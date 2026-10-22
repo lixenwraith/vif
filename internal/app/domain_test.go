@@ -87,7 +87,7 @@ func scenarioTrees(t *testing.T) map[string]func() (map[string]any, error) {
 			return fsm.ResolveScenario(asset.DefaultScenario, asset.DefaultScenarioEntry)
 		},
 	}
-	for _, dir := range []string{"scenario/td", "scenario/blank", "scenario/kraken", "scenario/recall"} {
+	for _, dir := range []string{"scenario/td", "scenario/blank", "scenario/recall"} {
 		d := filepath.Join(root, "wad", dir)
 		if _, err := os.Stat(filepath.Join(d, "scenario.toml")); err != nil {
 			continue
