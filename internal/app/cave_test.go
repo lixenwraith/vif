@@ -12,12 +12,13 @@ import (
 	"github.com/lixenwraith/vif/internal/resource"
 )
 
-// TestCaveRaidersBeamInAtTheRightEdgeAndNeverStandInRock plays the shipped
+// TestCaveRaidersSpawnAtTheRightEdgeAndNeverStandInRock plays the shipped
 // cave scenario with nobody steering, through the resets its crushes and
-// collisions bring: raiders beam in at the right edge, at most three fly at once,
-// and no tick ends with one standing in rock, which pushes them as it scrolls and
-// which their teleports land beside.
-func TestCaveRaidersBeamInAtTheRightEdgeAndNeverStandInRock(t *testing.T) {
+// collisions bring: raiders of several types spawn directly at the right edge, no
+// fuse beaming them in and no drain ever standing, at most three fly at once, and
+// no tick ends with one standing in rock, which pushes them as it scrolls and which
+// their teleports land beside.
+func TestCaveRaidersSpawnAtTheRightEdgeAndNeverStandInRock(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "cave"}
 	if _, err := resource.ScenarioPath(opts); err != nil {
@@ -31,9 +32,20 @@ func TestCaveRaidersBeamInAtTheRightEdgeAndNeverStandInRock(t *testing.T) {
 
 	w := a.World()
 	var created []event.SpeciesCreatedPayload
+	beams := 0
 	a.SetDispatchTap(func(ev event.GameEvent) {
-		if p, ok := ev.Payload.(*event.SpeciesCreatedPayload); ok && p.Species >= component.SpeciesDataFirst {
-			created = append(created, *p)
+		switch p := ev.Payload.(type) {
+		case *event.SpeciesCreatedPayload:
+			if p.Species >= component.SpeciesDataFirst {
+				created = append(created, *p)
+			}
+		case *event.FuseBehaviorRequestPayload:
+			beams++
+
+		case *event.MaterializeAreaRequestPayload:
+			if p.Species >= component.SpeciesDataFirst {
+				beams++
+			}
 		}
 	})
 
@@ -41,8 +53,9 @@ func TestCaveRaidersBeamInAtTheRightEdgeAndNeverStandInRock(t *testing.T) {
 	for tick := range 1200 {
 		a.Tick(1)
 		var stuck core.Entity
-		live := 0
+		live, drains := 0, 0
 		w.RunSafe(func() {
+			drains = w.Components.Drain.CountEntities()
 			for _, header := range w.Components.Behavior.Entities() {
 				live++
 				h, _ := w.Components.Header.GetComponent(header)
@@ -56,16 +69,29 @@ func TestCaveRaidersBeamInAtTheRightEdgeAndNeverStandInRock(t *testing.T) {
 		if stuck != 0 {
 			t.Fatalf("tick %d: raider %d stands in rock", tick, stuck)
 		}
+		if drains != 0 {
+			t.Fatalf("tick %d: %d drains stand, want none", tick, drains)
+		}
 		most = max(most, live)
 	}
 
 	if len(created) < 3 {
-		t.Fatalf("%d raiders beamed in over a minute, want several", len(created))
+		t.Fatalf("%d raiders spawned over a minute, want several", len(created))
+	}
+	if beams != 0 {
+		t.Fatalf("%d beams brought raiders in, want each spawned directly", beams)
+	}
+	types := map[component.SpeciesType]bool{}
+	for _, p := range created {
+		types[p.Species] = true
+	}
+	if len(types) < 2 {
+		t.Fatalf("%d raiders of %d types, want the raid to pick among its types", len(created), len(types))
 	}
 	width := w.Resources.Config.MapWidth
 	for _, p := range created {
 		if p.X < width*3/4 {
-			t.Fatalf("a raider beamed in at (%d,%d), want the right quarter of a %d-wide map", p.X, p.Y, width)
+			t.Fatalf("a raider spawned at (%d,%d), want the right quarter of a %d-wide map", p.X, p.Y, width)
 		}
 	}
 	if most > 3 {
@@ -74,7 +100,7 @@ func TestCaveRaidersBeamInAtTheRightEdgeAndNeverStandInRock(t *testing.T) {
 }
 
 // TestCaveAShotDownRaiderDropsAUThatRaisesTheGun plays the shipped scenario
-// and ends two raiders as they beam in: one that dies by no player's hand drops
+// and ends two raiders as they arrive: one that dies by no player's hand drops
 // nothing, and one the player shoots down drops a U where it fell, which flies to
 // the ship and raises its gun a level of cave's path; a new game starts the
 // path over.
@@ -139,7 +165,7 @@ func TestCaveAShotDownRaiderDropsAUThatRaisesTheGun(t *testing.T) {
 				return
 			}
 		}
-		t.Fatal("no raider beamed in")
+		t.Fatal("no raider spawned")
 	}
 
 	for range 60 {
