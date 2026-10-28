@@ -86,10 +86,10 @@ func scenarioTrees(t *testing.T) map[string]func() (map[string]any, error) {
 	root := repoRoot(t)
 	trees := map[string]func() (map[string]any, error){
 		"asset(embedded)": func() (map[string]any, error) {
-			return fsm.ResolveScenario(asset.DefaultScenario, asset.DefaultScenarioEntry)
+			return fsm.ResolveScenario(asset.MainScenario, asset.MainScenarioEntry)
 		},
 	}
-	for _, dir := range []string{"scenario/td", "scenario/blank", "scenario/recall", "scenario/cave"} {
+	for _, dir := range []string{"scenario/td", "scenario/blank", "scenario/recall", "scenario/cave", "scenario/dummy"} {
 		d := filepath.Join(root, "wad", dir)
 		if _, err := os.Stat(filepath.Join(d, "scenario.toml")); err != nil {
 			continue

@@ -319,7 +319,7 @@ func TestTowerVictoryDropsAGunThatAddsALane(t *testing.T) {
 func TestEveryShippedScenarioResetsOnAnyCursorDefeat(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
-	for _, name := range []string{"main", "blank", "td", "recall", "cave", ""} {
+	for _, name := range []string{"main", "blank", "td", "recall", "cave", "dummy", ""} {
 		label := name
 		if label == "" {
 			label = resource.EmbeddedLabel
