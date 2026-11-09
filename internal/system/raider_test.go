@@ -24,7 +24,7 @@ import (
 // the one cycle. It returns the raider's states by name.
 func newRaiderWorld(t *testing.T) (*engine.World, *BehaviorSystem, core.Entity, map[string]component.BehaviorState) {
 	t.Helper()
-	const dir = "../../wad/scenario/cave"
+	const dir = "../../wad/scenario/base/cave"
 	if _, err := os.Stat(dir); err != nil {
 		t.Skipf("cave scenario not present: %v", err)
 	}
@@ -218,7 +218,7 @@ func caveBehaviors(t *testing.T) (*BehaviorSet, map[string]map[string]any) {
 // caveScenario is caveBehaviors with the expanded scenario beside them
 func caveScenario(t *testing.T) (*BehaviorSet, map[string]map[string]any, map[string]any) {
 	t.Helper()
-	const dir = "../../wad/scenario/cave"
+	const dir = "../../wad/scenario/base/cave"
 	if _, err := os.Stat(dir); err != nil {
 		t.Skipf("cave scenario not present: %v", err)
 	}

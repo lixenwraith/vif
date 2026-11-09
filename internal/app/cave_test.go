@@ -809,7 +809,7 @@ func TestCavesLostGameFreezesUnderARedStrobeThenStartsOver(t *testing.T) {
 // rank of that cave's types.
 func TestCavesRaidClimbsToTheKrakenAndStartsOverInTheNextCave(t *testing.T) {
 	t.Parallel()
-	merged, err := fsm.ResolveScenario(os.DirFS(soakRoot+"/scenario/cave"), "scenario.toml")
+	merged, err := fsm.ResolveScenario(os.DirFS(soakRoot+"/scenario/base/cave"), "scenario.toml")
 	if err != nil {
 		t.Skipf("cave scenario not present: %v", err)
 	}
