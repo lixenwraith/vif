@@ -120,7 +120,7 @@ and the room the site has: `sessions_max`, the fleet's size, `doors` and
   "scenario_descriptions": {
     "main": "Survive escalating storms, lure Krakens through mazes, and defend the tower.",
     "blank": "An empty arena for experimenting with commands and building scenarios.",
-    "recall": "Recall: listen to the notes, then repeat them with keys 1-4 or by clicking the buttons.",
+    "recall": "Recall: repeat the sequence with keys 1-4 or by clicking the buttons; each level adds a step.",
     "td": "Defend two central towers in a sprawling maze against escalating enemy waves."
   },
   "scenario_fixed_maps": {"td": "500x250"},

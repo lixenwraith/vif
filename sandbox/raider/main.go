@@ -1,4 +1,4 @@
-// Command raider shows cave's raider types as its scenario declares them: a
+// Command raider shows the cave scenario's raider types as it declares them: a
 // band for each stone art, its types weakest rank first between a ceiling and a
 // floor of that art's rock, in the colours their programs give them or one hue a
 // slider picks, on the game's truecolor tier or its console tier as a VGA or
@@ -494,8 +494,7 @@ func (a *app) drawHeader() {
 	a.buf.SetWriteMask(visual.MaskUI)
 	a.clearRow(0)
 	a.clearRow(1)
-	a.text(1, 0, "CAVE RAIDERS", rgb(255, 255, 255), terminal.AttrBold)
-	a.text(19, 0, "each cave's types by tier, T1 the weakest", rgb(150, 150, 165), terminal.AttrNone)
+	a.text(1, 0, "each cave's types by rank, R1 the weakest", rgb(150, 150, 165), terminal.AttrNone)
 	help := "←/→ colour  c tier  b backdrop  s state  ↑/↓ scroll  q quit"
 	if a.native {
 		help = "←/→ colour  b backdrop  s state  ↑/↓ scroll  q quit"

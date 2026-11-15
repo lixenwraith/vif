@@ -11,7 +11,7 @@ until its rename to vif in September 2026.
 - vi-style motions, counts, operators, find/till and `%`
 - Normal, Insert, Search and Command modes
 - Ping grid, coordinate highlighting, heat and score
-- Decay, then a digital-rain falling decay
+- Decay, then a decay of falling characters
 - Code blocks from files as the text to type
 - Gold, cleaners, nuggets with the `Tab` jump, drains
 - Sound effects, then an audio engine with `Ctrl-S` mute
@@ -202,7 +202,7 @@ until its rename to vif in September 2026.
 - Soundlab editors, mixer and keyboard
 - `vif.toml` written back with its comments kept
 - Behavior machines: `pkg/machine`, data species
-- Cave: a cave side-scroller with raiders
+- The cave scenario: a side-scroller with raiders
 - Payload enums by name in scenarios
 - Load shedding; the host sets the session's rate
 - One pulse system for every pulse

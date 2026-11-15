@@ -521,8 +521,8 @@ program over one macro of states.
 A program uses the fsm dialect's keys with the machine's additions: `duration_ms`,
 `flags`, `probe`, `cues`, `suspend`, `[[global]]`, a candidate list as `target`,
 `fallback`, the `Timeout` and `AfterTick` triggers, and a `[prototype]` table. The
-scarab's lock, as cave's `RaiderStates` macro expands it with the scarab's
-timings:
+scarab's lock, as the `cave` scenario's `RaiderStates` macro expands it with the
+scarab's timings:
 
 ```toml
 [states.Lock]
@@ -575,7 +575,7 @@ per instance:
   (`resolveBaseTarget`, the nearest cursor) and `FindLanding`
   (`FindFreeAreaInside` over the footprint). `LineOfSight` and `FindLanding` read
   the live target, or with `to = "stored"` the cell `StoreTarget` kept, so a
-  lock's charge or teleport goes to the cell it stored, as cave's raiders' do,
+  lock's charge or teleport goes to the cell it stored, as the raiders in `cave` do,
   or with `to = "home"` the cell the header spawned on (`BehaviorComponent.HomeX`,
   `HomeY`), which armada's ships fly back to.
 - Effects run on an enter, an exit, a cue or an edge: `StoreTarget`,
@@ -723,8 +723,8 @@ smaller part of it.
 
 A program draws itself from its prototype's look, plain data the renderers read, so
 a new species needs no renderer of its own and no code. The keys are in the
-[FSM reference](fsm-reference.md#behavior-programs); cave's thirty-two raiders
-(`wad/scenario/base/cave/behavior/<cave>/*.toml`) are the shipped examples, each
+[FSM reference](fsm-reference.md#behavior-programs); `cave`'s thirty-two raiders
+(`wad/scenario/base/cave/behavior/<art>/*.toml`) are the shipped examples, each
 its look under its tier's macro. To define one:
 
 - **Frames.** `frames` holds a table per frame whose `glyphs` are `height` strings

@@ -59,11 +59,12 @@ func TestTheTowersSetupChainCrossesOnce(t *testing.T) {
 	}
 }
 
-// TestRecallsNoteCrossesOnceInASession: recall's Listen lights a note by an internal
-// Tick transition whose own actions turn its guard false. The authority proposes it
-// once and takes no other Tick transition in the region until it lands, so at level
-// 1 each of Listen's transitions crosses once on both instances, one note as solo.
-func TestRecallsNoteCrossesOnceInASession(t *testing.T) {
+// TestAnInternalTickTransitionCrossesOnceInASession: recall's Listen lights a note
+// by an internal Tick transition whose own actions turn its guard false. The
+// authority proposes it once and takes no other Tick transition in the region until
+// it lands, so at level 1 each of Listen's transitions crosses once on both
+// instances, one note as solo.
+func TestAnInternalTickTransitionCrossesOnceInASession(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "recall"}
 	if _, err := resource.ScenarioPath(opts); err != nil {

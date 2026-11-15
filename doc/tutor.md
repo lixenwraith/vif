@@ -1,13 +1,13 @@
-# Tutorial scenario
+# Tutor scenario
 
 A working doc: what the tutorial is, what its foundation already holds, what is
 still to lay, and the decisions it waits on. The todo item points here.
 
 ## 1. What it is
 
-A scenario, `wad/scenario/base/tutor`, that teaches vim's motions the way `:Tutor`
-does: one lesson at a time on a responsive map, combat off. Each lesson is laid
-out the same way, top to bottom:
+A scenario, `wad/scenario/base/tutor`, that teaches vif's vi-style motions the way
+Vim's `:Tutor` does: one lesson at a time on a responsive map, combat off. Each
+lesson is laid out the same way, top to bottom:
 
 - a heading in the small splash face (`EventSplashTextRequest`, `font = "small"`):
   the key or keys to press, as `press w`;

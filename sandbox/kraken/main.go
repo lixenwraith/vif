@@ -61,7 +61,7 @@ type Kraken struct {
 
 	// Tuning Controls
 	BodyRadius   float64
-	BodyProfile  float64 // 0: Dome, 1: Void, 2: Dark Core, 3: Plasma
+	BodyProfile  float64 // 0: Lit Dome, 1: Void Hole, 2: Dark Core, 3: Plasma
 	LegLength    float64
 	LegThickness float64
 	AttackReach  float64

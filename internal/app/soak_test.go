@@ -407,9 +407,9 @@ func TestEveryShippedScenarioResetsOnAnyCursorDefeat(t *testing.T) {
 	})
 }
 
-// TestALightShowsForItsWholeSpan: a note recall's machine lights in a tick stays lit
-// its whole span of ticks, as one lit between ticks does: the clock it arms first
-// counts on the tick after the one that armed it.
+// TestALightShowsForItsWholeSpan: a note recall's machine lights in a tick stays
+// lit its whole span of ticks, as one lit between ticks does: the clock it arms
+// first counts on the tick after the one that armed it.
 func TestALightShowsForItsWholeSpan(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "recall"}
@@ -467,11 +467,11 @@ func TestALightShowsForItsWholeSpan(t *testing.T) {
 	}
 }
 
-// TestRecallTakesBackWhatItShowed plays the shipped recall scenario through each way a
-// press arrives: a typed key, a click on the button, and a bot's press. Each level
-// shows one more note, a press sounds once on the pressing instance, a key the game
-// is not taking crosses nothing, and a wrong note starts a new game.
-func TestRecallTakesBackWhatItShowed(t *testing.T) {
+// TestEveryWayAPressArrivesAnswersTheSequence plays recall through each way a press
+// arrives: a typed key, a click on the button, and a bot's press. Each level shows
+// one more note, a press sounds once on the pressing instance, a key the game is
+// not taking crosses nothing, and a wrong note starts a new game.
+func TestEveryWayAPressArrivesAnswersTheSequence(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "recall"}
 	if _, err := resource.ScenarioPath(opts); err != nil {
