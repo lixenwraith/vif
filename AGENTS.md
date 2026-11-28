@@ -159,9 +159,10 @@ in the same PR.
 - Work that continues after its PR merged starts again from the latest main; never
   stack new commits on merged history.
 - Finish and push one commit before starting the next.
-- Workflow upkeep is no part of the task: never delete, prune or inspect a branch,
-  merged, stale or only cached, and a report says nothing of branches, CI or a PR's
-  metadata unless asked.
+- Workflow upkeep is no part of the task, and a report says nothing of branches, CI
+  or a PR's metadata unless asked. On GitHub, never delete, prune or inspect a
+  branch, merged, stale or only cached. Locally, a session removes the branches and
+  worktrees it or its agents made once its work is pushed.
 
 ## Agents
 
