@@ -235,8 +235,11 @@ past the Job's hour-long deadline, so the tmpfs holds live sessions and the ones
 that just ended rather than hours of finished ones. A standing session's file is
 never that quiet, so its live file and those two rotations bound it. From then on
 `update.sh logs` keeps the five files current: a change to the cleanup restarts its
-timer, which runs it at once; one to the mount or the drop-in remounts the tmpfs,
-emptying it, so it waits for an empty fleet.
+timer, which runs it at once; one to the mount's options reloads it, a remount in
+place that keeps its files and restarts nothing; one to the drop-in restarts K3s,
+so it waits for an empty fleet. A mount that is new or changes what it is (`What=`,
+`Where=`, `Type=`) is refused: it is installed as above and the node rebooted, which
+brings the tmpfs, K3s, LogWisp and the router back in order (read on the node).
 
 ## 8. The session image
 
