@@ -210,18 +210,6 @@ The Join a session row's description (`config_form.go:84`) lists `host:port[/nam
 Add `vifs://` after `vif://` in that string; the Spectate row says "as Join takes
 one" and follows.
 
-### Count -doors-per-address by the admission key, not the whole host
-
-- Priority: P2, to review
-- Affected files: `tool/vif-router/tcp_proxy.go`
-
-`tcpRouter.tunnel` passes `TunnelHub.Publish` the dialer's whole host
-(`addressHost(from)`, `tool/vif-router/tcp_proxy.go:382`). The join budget charged
-for the same publication, and the router's spectator and create counts, use the /64
-(`network.AdmissionKey`). So one IPv6 /64 that rotates hosts holds
-`-doors-per-address` doors per host, up to `-tunnels`. Fix: pass
-`network.AdmissionKey(from)` and delete `addressHost`.
-
 ### Lift the top diagonal exclusion slots `padding` rows clear of the exclusion
 
 - Priority: P2, to review
@@ -1680,57 +1668,25 @@ first, and holds both under other numbers until a correction. A hit's
 `TargetEntity` and `HitEntity` are not checked against what their producer meant,
 as a typed member's end is (`CompositeSystem.destroyMember`).
 
-### Publish a player's session at the router
+### Publish a door under an account
 
 - Priority: P3
-- Affected files: `tool/vif-router`, `internal/app/internal/membership/host.go`,
-  `internal/network`, `web/vif.js`; on the site, `vif-lobby.js`
-- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
+- Affected files: `tool/vif-router`, `internal/network` (`tunnel.go`),
+  `internal/app/internal/membership` (`publishDoor`, `publishGameLocked`)
+- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6,
+  [Auth and session design §3.6](auth-session-design.md#36-admission-tickets-and-accounts)
 
-A run publishes its `-relay` door through the router's reverse tunnel and is
-reached at the site; a host's door published the same way is a **routed game**, a
-player's own session reached there from a terminal, a page or Android, the router
-neither allocating nor authoring, the word the site's lobby uses too. The deployment this
-leads to serves as many pods as the node has resources for (`-sessions-max`,
-twelve today, two of them standing) and routes every session beyond them. The tunnel carries a door already
-(`tool/vif-router/README.md`, Doors). Joins and creates are budgeted by account
-where a sign-in names one; a publication is budgeted by address alone, and its
-`Resume` token is the last bearer secret on the wire
-([Auth and session design §2](auth-session-design.md#2-what-authenticates)).
-
-Steam Networking Sockets and its datagram relay would hide a player-hosted
-session's addresses too, and tie hosting to Steam: an option beside this one, not
-part of it.
-
-What the feature itself needs, best shaped by deploying it step by step:
-- `-host vif://<site>:7777` opening the door through the router rather than binding
-  one (only a joined run's `-relay` publishes today, `config.RelayRouter`), and the
-  host's run reporting its state on the control connection (players, ceiling,
-  scenario, whether it admits) so the router lists it without a `/health` read
-  through the tunnel.
-- The session's row in `/vif/api/sessions`, with `kind` `routed` beside the pods',
-  listed only where its player asked (`-listing public`, a `PublishRequest` field;
-  `private` when the flag is absent, as a menu row and `:host` take it too), a
-  private one routed all the same and reached by its link alone; its lifetime (the
-  control connection's, plus the resume window), and the create budget charged to
-  the publisher's address as a pod's is. `limits.host_target` names the address a
-  host publishes at: the site's lobby shows its Host area's command by it, and
-  lists public `routed` rows under Routed.
-- The publish ticket: the publish frame carries the run's key and, over TLS, its
-  sign-in (`PublishRequest` is JSON, so a field is added without a protocol change);
-  the router asks which account the sign-in names and refuses a publication by none
-  (D12: publishing a door takes an account), budgets doors by account beside
-  `-doors-per-address`, and a resume signs the router's nonce with the run's key in
-  place of presenting the bearer `Resume` token, so no bearer secret is left on the
-  wire ([Auth and session design §3.6](auth-session-design.md#36-admission-tickets-and-accounts),
-  [§3.7](auth-session-design.md#37-budgets)). Implication: a `-relay` or hosted
-  publication needs `:login` first; an anonymous run still joins through a published
-  door.
-- A page hosts after [Host a routed game from a page](#host-a-routed-game-from-a-page).
-- `-doors-per-address` counted as the join budget counts an address. It counts the
-  dialer's whole host (`addressHost`), so one IPv6 /64 holds that many doors an
-  address, up to `-tunnels`; the join budget and a session's spectators are
-  counted by `network.AdmissionKey`.
+A relay's door and a routed game are published anonymously, budgeted by address
+alone, and a door's `Resume` token is the last bearer secret on the wire. D12 has
+publishing take an account: the publish frame carries the run's key and, over TLS,
+its sign-in (`PublishRequest` is JSON, so a field is added without a protocol
+change); the router asks which account the sign-in names and refuses a publication
+by none, budgets doors by account beside `-doors-per-address` and a routed game's
+create under `-account-creates`, and a resume signs the router's nonce with the
+run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Then a
+`-relay` or hosted publication needs `:login` first; an anonymous run still joins
+through a published door. A page hosts after
+[Host a routed game from a page](#host-a-routed-game-from-a-page).
 
 ### Host a routed game from a page
 
@@ -1871,8 +1827,9 @@ that leaves:
   (`Membership.feedEnded`). Under `-authority migrate` the session plays on at a
   successor's port, which a viewer is never shown (`SessionOffer.Watched()` carries
   no chain), so that nobody's address reaches a run that only watches. Following
-  takes a door that names no participant: the session's own at the router
-  ([Publish a player's session at the router](#publish-a-players-session-at-the-router)).
+  takes a door that names no participant: the session's own at the router, a
+  routed game's name its successor takes up
+  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)).
 - **A door a run published, and a relay's.** A guest's door serves joins alone and
   refuses a watch dial (`errNotHosting`; the router's `ErrUnwatched` for a tunnel).
   A guest subscribed to its host's feed could repeat it at its door

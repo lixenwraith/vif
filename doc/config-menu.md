@@ -120,12 +120,15 @@ participants rejoin.
 
 **Current session** heads the page with the session's summary. **Host this
 game** takes a listening address such as `:4242`, `127.0.0.1:4242` or
-`ws://:4242`, and an Authority: blank keeps this run's policy, `host` unless it
-asked for `migrate`; `host` ends the session when its authority leaves, `migrate`
-moves it to a guest that turned Take over as host on. The status bar
-reports the bound address; share one your guests can reach, since the menu does
-not change network reachability. A browser can join a session but not host one,
-since a page cannot accept connections; the row says so.
+`ws://:4242`, or a site's router, `vifs://lixen.com:7777`, which routes guests to
+this game wherever it runs; an Authority: blank keeps this run's policy, `host`
+unless it asked for `migrate`; `host` ends the session when its authority leaves,
+`migrate` moves it to a guest that turned Take over as host on; and, for a router,
+a Listing: `public` lists the game in the site's lobby, `private`, as blank has it
+unless the run asked for `public`, leaves its link the only way in. The status bar
+reports the bound address or the link the router named; share one your guests can
+reach, since the menu does not change network reachability. A browser can join a
+session but not host one, since a page cannot accept connections; the row says so.
 
 **Join a session** is a text box for `host:port[/name]`, `vif://`, `vifs://` and
 `tcp://` links or `ws(s)://` URLs; an `http(s)://` site requests a new session
