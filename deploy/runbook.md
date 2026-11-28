@@ -20,8 +20,8 @@ reservation, a K3s drop-in), `objects` (namespace, quota, policy, Role), `wad`,
 green and incoming ones red; a file the update removes prints as `deleted <path>`.
 `k3s`, `image`, `router` and `logwisp` need an empty fleet and refuse otherwise,
 naming the components that do not: `k3s` restarts K3s, and the router with it. So
-does `logs` when its mount or drop-in changed, since it remounts the tmpfs empty;
-the cleanup alone updates under a match. `filter` and `wad` never interrupt one,
+does `logs` when K3s's drop-in on the mount changed; the cleanup and the mount's
+options, reloaded in place with its files kept, update under a match. `filter` and `wad` never interrupt one,
 since established connections and running pods keep what they started with.
 `router` and `logwisp` keep one `.previous` set, which
 [`guest/README.md`](guest/README.md) restores, as it removes the reservation; every
@@ -51,7 +51,7 @@ target — and exits non-zero once that session has left the fleet.
 
 ## Empty the fleet
 
-`k3s`, `image`, `router`, `logwisp` and a remount by `logs` refuse to update while
+`k3s`, `image`, `router`, `logwisp` and a K3s restart by `logs` refuse to update while
 any fleet object exists but the standing sessions of a running router, which
 stopping it removes.
 
@@ -172,7 +172,7 @@ sudo jq -c 'select(.sub == "admit")' '/var/log/vif-fleet/<session-id>.jsonl'
 
 ## Preserve
 
-`drain`, the cleanup timer and a remount by `update.sh logs` remove log files. None
+`drain`, the cleanup timer and a reboot of the node remove log files. None
 deletes the mount or the Bound PV/PVC, and nothing here should: deleting either is
 a commissioning operation, not an operational one, and
 [`guest/README.md`](guest/README.md) is where it lives.
