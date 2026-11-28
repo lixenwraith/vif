@@ -79,21 +79,27 @@ check_filter() {
 	show nftables.conf "$work/nftables.conf" "$guest/nftables.conf"
 }
 
-# The cleanup takes a timer restart. The mount unit and K3s's drop-in on it take a
-# remount, which empties the tmpfs, so only a change to them waits for an empty fleet.
+# The cleanup takes a timer restart, and the mount a reload: a remount in place that
+# keeps the tmpfs's files. K3s's drop-in on it restarts K3s, so it waits for an empty
+# fleet. What the mount is (What=, Where=, Type=) is never changed live.
 check_logs() {
 	status=0
 	show vif-fleet-log-cleanup.py "$cleanup" "$guest/vif-fleet-log-cleanup.py" || status=1
 	for unit in vif-fleet-log-cleanup.service vif-fleet-log-cleanup.timer; do
 		show "$unit" "/etc/systemd/system/$unit" "$guest/$unit" || status=1
 	done
-	for unit in "$mount_unit" "$mount_drop_in"; do
-		show "$unit" "/etc/systemd/system/$unit" "$guest/$unit" || remount=true
-	done
-	[ "$remount" = true ] || return "$status"
-	echo "the update remounts the tmpfs, emptying it, so it needs an empty fleet"
-	return 1
+	if ! show "$mount_unit" "/etc/systemd/system/$mount_unit" "$guest/$mount_unit"; then
+		status=1 reload_mount=true
+		[ "$(identity "/etc/systemd/system/$mount_unit")" = "$(identity "$guest/$mount_unit")" ] ||
+			die "logs: the mount is new or changes what it is: install it as doc/kube-docker-deploy.md §7 does, then reboot the node"
+	fi
+	if ! show "$mount_drop_in" "/etc/systemd/system/$mount_drop_in" "$guest/$mount_drop_in"; then
+		status=1 restart_k3s=true
+		echo "the update restarts K3s, so it needs an empty fleet"
+	fi
+	return "$status"
 }
+identity() { grep -E '^(What|Where|Type)=' "$1" 2>/dev/null || :; }
 
 check_k3s() {
 	sudo_copy "$k3s_config" "$work/k3s-kubelet.yaml"
@@ -215,9 +221,10 @@ apply_filter() {
 	sudo install -m 0644 "$guest/nftables.conf" /etc/nftables.conf
 	sudo nft -f /etc/nftables.conf
 }
-# A remount restarts what requires the mount: K3s, with the router, which removes
-# its standing sessions as it stops, and LogWisp, whose own namespace would hold on
-# to the old tmpfs. A timer restart runs the cleanup at once, its OnBootSec long past.
+# A reload remounts the tmpfs with the unit's new options, its files and everything
+# that requires it left running. K3s reads its drop-in as it starts, and the router,
+# which Requires it, restarts too, removing its standing sessions as it stops. A
+# timer restart runs the cleanup at once, its OnBootSec long past.
 apply_logs() {
 	router=$(systemctl is-active vif-router.service || :)
 	sudo install -D -m 0644 "$guest/vif-fleet-log-cleanup.py" "$cleanup"
@@ -226,8 +233,9 @@ apply_logs() {
 		sudo install -D -m 0644 "$guest/$unit" "/etc/systemd/system/$unit"
 	done
 	sudo systemctl daemon-reload
-	if [ "$remount" = true ]; then
-		sudo systemctl restart "$mount_unit"
+	[ "$reload_mount" != true ] || sudo systemctl reload "$mount_unit"
+	if [ "$restart_k3s" = true ]; then
+		sudo systemctl restart k3s.service
 		[ "$router" != active ] || sudo systemctl start vif-router.service
 	fi
 	sudo systemctl restart vif-fleet-log-cleanup.timer
@@ -268,7 +276,8 @@ apply_logwisp() {
 }
 
 pending=
-remount=false
+reload_mount=false
+restart_k3s=false
 for component in $all; do
 	case " $selected " in *" $component "*) ;; *) continue ;; esac
 	say "$component"
@@ -290,13 +299,13 @@ if [ "$diff_only" = true ]; then
 	exit 1
 fi
 
-# What may update under a live match; the rest restart the router, replace what a
-# session runs or remount its log tmpfs.
+# What may update under a live match; the rest restart the router or K3s, or replace
+# what a session runs.
 safe=
 for c in $pending; do
 	case $c in
 		filter|objects|wad) safe="$safe $c" ;;
-		logs) [ "$remount" = true ] || safe="$safe $c" ;;
+		logs) [ "$restart_k3s" = true ] || safe="$safe $c" ;;
 	esac
 done
 if [ "$safe" != "$pending" ]; then
