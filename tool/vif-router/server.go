@@ -14,13 +14,16 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 const maxCreateBody = 1024
@@ -43,6 +46,7 @@ type sessionAllocator interface {
 }
 
 type apiServer struct {
+	cfg       allocatorConfig    // what a routed game's row is reached by, as a pod's is
 	tunnels   *network.TunnelHub // the doors runs publish, counted in the listing's limits; nil publishes none
 	audiences *audiences         // the sessions being watched, counted in the listing; nil shows none
 	ceiling   *ceiling           // the router's whole, read into the listing's limits; nil bounds nothing
@@ -95,7 +99,7 @@ type apiErrorResponse struct {
 
 func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL *url.URL, cfg allocatorConfig,
 	held *holds, joins *network.AdmissionLimiter) *apiServer {
-	server := &apiServer{allocator: allocator, log: logger, mux: http.NewServeMux(),
+	server := &apiServer{cfg: cfg, allocator: allocator, log: logger, mux: http.NewServeMux(),
 		clientHeader: cfg.ClientAddressHeader}
 	if logStreamURL != nil {
 		server.logProxy = newLogStreamProxy(logStreamURL, logger)
@@ -298,6 +302,7 @@ func (s *apiServer) readFleet(read *fleetRead) {
 	read.limits = s.allocator.limits()
 	if s.tunnels != nil {
 		read.limits.Doors, read.limits.DoorsMax = s.tunnels.Count(), s.tunnels.Max()
+		read.sessions = append(read.sessions, s.routedGames(time.Now())...)
 	}
 	if c := s.ceiling; c != nil {
 		read.limits.Carried, read.limits.CarriedMax = c.used.Load(), c.max
@@ -319,6 +324,49 @@ func (s *apiServer) readFleet(read *fleetRead) {
 	}
 	l.mu.Unlock()
 	close(read.done)
+}
+
+// kindRouted is a routed game's row: a player's own host, reached through a door.
+const kindRouted = "routed"
+
+// routedGames are the public routed games as rows beside the pods, oldest first: each
+// field a host reported is bounded, since a public page shows what an anonymous host
+// wrote, and a row whose host is away is unroutable, counting down the window its
+// name is kept for it, its last report kept.
+func (s *apiServer) routedGames(now time.Time) []session {
+	games := s.tunnels.Games()
+	rows := make([]session, 0, len(games))
+	for _, g := range games {
+		live := g.Away.IsZero()
+		state := sessionHealth{Live: live, Ready: live && g.Game.Admits,
+			Capacity: min(max(g.Game.Capacity, 0), parameter.MaxPlayers),
+			Guests:   min(max(g.Game.Guests, 0), parameter.MaxPlayers)}
+		state.Bots = min(max(g.Game.Bots, 0), state.Guests)
+		for p := lifecycle.PhaseUnstarted; p <= lifecycle.PhaseExpired; p++ {
+			if g.Game.Phase == p.String() {
+				state.Phase = g.Game.Phase
+			}
+		}
+		if sizePattern.MatchString(g.Game.Map) {
+			state.Map = g.Game.Map
+		}
+		if !live {
+			state.Reason, state.ExpiresIn = "host away", max(g.Away.Sub(now), 0).Round(time.Second).String()
+		}
+		row := session{ID: g.ID, Kind: kindRouted, JoinTarget: s.cfg.joinTarget(g.ID), DoorFingerprint: s.cfg.DoorFingerprint,
+			WebSocketURL: s.cfg.webSocketURL(g.ID), CreatedAt: g.Since.UTC().Format(time.RFC3339), Routable: live, State: state}
+		if scenarioPattern.MatchString(g.Game.Scenario) {
+			row.Scenario = g.Game.Scenario
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].CreatedAt == rows[j].CreatedAt {
+			return rows[i].ID < rows[j].ID
+		}
+		return rows[i].CreatedAt < rows[j].CreatedAt
+	})
+	return rows
 }
 
 // forgetFleet drops a reading a create made stale, and keeps any under way from

@@ -72,7 +72,8 @@ func TestParseConfigRejectsUnsafeLogStreamURL(t *testing.T) {
 
 // TestRequestBoundsFailClosed pins what an unconfigured deployment will accept: the
 // default roster and nothing more verbose than debug, so publishing the API does not
-// hand an anonymous caller the fleet's log rate or a sixteen-player world.
+// hand an anonymous caller the fleet's log rate or a sixteen-player world, and no game
+// a player hosts, a host target being a front door of this router's scheme.
 func TestRequestBoundsFailClosed(t *testing.T) {
 	base := []string{
 		"-image", "docker.io/library/vif:test",
@@ -93,6 +94,9 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 	if cfg.Allocator.BotsMax != 0 {
 		t.Fatalf("bots-max = %d by default, want 0", cfg.Allocator.BotsMax)
 	}
+	if cfg.Allocator.HostTarget != "" {
+		t.Fatalf("host-target = %q by default, want none", cfg.Allocator.HostTarget)
+	}
 	for _, extra := range [][]string{
 		{"-players", "8", "-players-max", "4"},
 		{"-players-max", "17"},
@@ -102,11 +106,20 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 		{"-log-level", "trace"},
 		{"-size", "1x1"},
 		{"-sessions-max", "0"},
+		{"-host-target", "tcp://play.example.com:7777"},
+		{"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
+		{"-host-target", "vifs://play.example.com:7777"},
+		{"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
 	} {
 		args := append(append([]string{}, base...), extra...)
 		if _, err := parseConfig(args, io.Discard); err == nil {
 			t.Fatalf("parseConfig accepted %v", extra)
 		}
+	}
+	target := "vifs://play.example.com:7777"
+	if cfg, err := parseConfig(append(slices.Clone(base), "-route-secure", "-host-target", target), io.Discard); err != nil ||
+		cfg.Allocator.HostTarget != target {
+		t.Fatalf("a host target at the front door under TLS: %q, %v", cfg.Allocator.HostTarget, err)
 	}
 }
 
@@ -172,7 +185,7 @@ func TestTheBrowserRouteIsPublishedByABareOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := (&allocator{cfg: cfg.Allocator}).webSocketURL("0123456789abcdef"); got !=
+	if got := cfg.Allocator.webSocketURL("0123456789abcdef"); got !=
 		"wss://play.example.com/vif/ws/0123456789abcdef" {
 		t.Fatalf("webSocketURL = %q", got)
 	}
@@ -195,7 +208,7 @@ func TestTheSiteLeadsTheOriginsTheBrowserRouteAnswers(t *testing.T) {
 		!slices.Equal(cfg.Allocator.ListedOrigins, []string{extension, "https://www.example.com"}) {
 		t.Fatalf("the site is %q and the route also answers %q", cfg.Allocator.WebOrigin, cfg.Allocator.ListedOrigins)
 	}
-	if got := (&allocator{cfg: cfg.Allocator}).webSocketURL("0123456789abcdef"); got !=
+	if got := cfg.Allocator.webSocketURL("0123456789abcdef"); got !=
 		"wss://play.example.com/vif/ws/0123456789abcdef" {
 		t.Fatalf("webSocketURL = %q, want the site's", got)
 	}
