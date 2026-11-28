@@ -10,9 +10,9 @@ and it ends itself when nobody is in it.
 | Commission a new node | this document, §3 to §14, once |
 
 `deploy/update.sh` brings every component to the checkout's HEAD — node filter,
-the kubelet's reservation, K3s objects, scenario volume, session image, router,
-LogWisp's configuration and unit — and LogWisp's binary to upstream `main`, skipping
-what is current and showing each change as a diff first.
+log tmpfs and its cleanup, the kubelet's reservation, K3s objects, scenario volume,
+session image, router, LogWisp's configuration and unit — and LogWisp's binary to
+upstream `main`, skipping what is current and showing each change as a diff first.
 [The fleet design](kubernetes-fleet.md) holds the design and [todo](todo.md#fleet)
 its open work; where each host artifact lands and how to back one out is
 [`deploy/guest/README.md`](../deploy/guest/README.md).
@@ -216,23 +216,15 @@ hostile. The table admits the front door's 7777 from anywhere; §11 adds 9080 to
 
 Sessions write `<session-id>.jsonl` to a 256 MiB tmpfs through a node-affine local
 PV, and K3s is made to *require* the mount, so a failed mount cannot fall through
-to root storage:
+to root storage. After the identity, `update.sh logs` installs the mount, K3s's
+drop-in on it, the cleanup and its timer, and mounts the tmpfs, restarting K3s:
 
 ```sh
-MOUNT_UNIT='var-log-vif\x2dfleet.mount'
 sudo install -D -m 0644 deploy/guest/vif-fleet.sysusers /etc/sysusers.d/vif-fleet.conf
 sudo systemd-sysusers /etc/sysusers.d/vif-fleet.conf
 test "$(id -u vif-fleet)" = 65532 && test "$(id -g vif-fleet)" = 65532
-sudo install -D -m 0644 "deploy/guest/$MOUNT_UNIT" "/etc/systemd/system/$MOUNT_UNIT"
-sudo install -D -m 0644 deploy/guest/k3s.service.d/10-vif-fleet-logs.conf \
-  /etc/systemd/system/k3s.service.d/10-vif-fleet-logs.conf
-sudo install -D -m 0644 deploy/guest/vif-fleet-log-cleanup.py /usr/local/libexec/vif-fleet-log-cleanup.py
-sudo install -D -m 0644 -t /etc/systemd/system \
-  deploy/guest/vif-fleet-log-cleanup.service deploy/guest/vif-fleet-log-cleanup.timer
-sudo systemctl daemon-reload
-sudo systemctl enable "$MOUNT_UNIT" vif-fleet-log-cleanup.timer
-sudo systemctl restart k3s.service         # pulls the mount in; empty the fleet first on a live node
-sudo systemctl start vif-fleet-log-cleanup.timer
+./deploy/update.sh logs
+sudo systemctl enable 'var-log-vif\x2dfleet.mount' vif-fleet-log-cleanup.timer
 findmnt -no TARGET,FSTYPE,SIZE,OPTIONS /var/log/vif-fleet
 ```
 
@@ -241,7 +233,10 @@ The cleanup timer owns retention: each session's two newest rotations (an older
 one goes once it is five minutes old), and no file untouched for 75 minutes, just
 past the Job's hour-long deadline, so the tmpfs holds live sessions and the ones
 that just ended rather than hours of finished ones. A standing session's file is
-never that quiet, so its live file and those two rotations bound it.
+never that quiet, so its live file and those two rotations bound it. From then on
+`update.sh logs` keeps the five files current: a change to the cleanup restarts its
+timer, which runs it at once; one to the mount or the drop-in remounts the tmpfs,
+emptying it, so it waits for an empty fleet.
 
 ## 8. The session image
 

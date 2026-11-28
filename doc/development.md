@@ -696,6 +696,12 @@ reports map iteration whose order can reach simulation state, and
 streams, entity domains and component stores its system touches. Each allowlist
 entry carries a reason.
 
+A node helper (`deploy/update.sh` and what it runs) is exercised without a node in
+a private mount namespace (`unshare --mount --propagation private`) whose `/etc`
+and `/usr/local` are overlays on a scratch tmpfs, with `sudo`, `systemctl` and
+`kubectl` stubs first on `PATH` logging each call, from a clone holding the change
+committed, since an update refuses a dirty worktree.
+
 For audio documents, use stapes' `validate`; for visual behavior, exercise the
 blend tester and both color modes. Runtime terminal interactions still need a
 manual smoke test because unit tests do not reproduce every emulator.

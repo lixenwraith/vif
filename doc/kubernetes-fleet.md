@@ -230,12 +230,14 @@ defaults:
 
 Ten of these is roughly 30 KiB/s into the 256 MiB tmpfs, which the 8 MB rotation and
 the cleanup timer carry: a file untouched for 75 minutes, past the Job's deadline,
-is an ended session's and goes, so a full fleet holds about 140 MiB of the tmpfs
-rather than filling it in two and a half hours. A standing session's file is never
+is an ended session's and goes. A fleet kept full so holds its last 75 minutes and
+up to a rotation more for each of its ten, 130 to 210 MiB, where with no cleanup it
+would fill the tmpfs in two and a half hours. A standing session's file is never
 that quiet: its live file and the two newest rotations the timer keeps bound it, at
 24 MB, which its pod's memory carries too, since a session's log pages on the tmpfs
-are charged to the pod that wrote them. The two standing sessions, read on the node
-by `kubectl top` with nobody watching:
+are charged to the pod that wrote them. The two of them and a full fleet at its
+most take 254 MiB of the 256. The two standing sessions, read on the node by
+`kubectl top` with nobody watching:
 
 ```
 fighter, 2 bots   133m CPU of a 228m request   140 MiB of a 160 MiB request
@@ -599,10 +601,9 @@ These constraints hold for every change until then:
   [§13](kube-docker-deploy.md#13-first-session) passes.
 
 Rollback restores the preceding router or LogWisp from its updater's `.previous`
-set; the session image, the scenario tree, the node filter and the fleet objects come
-back by running `./deploy/update.sh` for that component at the earlier revision,
-which rebuilds the session image the image update removed. It may also disable the
-site's routes or stop LogWisp. It never lowers Pod Security, mounts a direct
-`hostPath`, deletes a Bound PV/PVC in use, or unmounts the tmpfs while K3s is
-running. The per-component commands are in
+set; every other component comes back by running `./deploy/update.sh` for it at the
+earlier revision, which rebuilds the session image the image update removed. It
+may also disable the site's routes or stop LogWisp. It never lowers Pod Security,
+mounts a direct `hostPath`, deletes a Bound PV/PVC in use, or unmounts the tmpfs
+while K3s is running. The per-component commands are in
 [`deploy/guest/README.md`](../deploy/guest/README.md).

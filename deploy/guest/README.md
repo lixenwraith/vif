@@ -15,11 +15,11 @@ back one out.
 | Artifact | Destination | Owner and mode | Requires |
 |---|---|---|---|
 | `vif-fleet.sysusers` | `/etc/sysusers.d/vif-fleet.conf` | root 0644 | `systemd-sysusers`; creates the locked identity at UID/GID 65532 |
-| `var-log-vif\x2dfleet.mount` | `/etc/systemd/system/` | root 0644 | the identity above; mounts 256 MiB `nodev,nosuid,noexec` tmpfs at mode 770 |
+| `var-log-vif\x2dfleet.mount` | `/etc/systemd/system/` | root 0644 | the identity above; mounts 256 MiB `nodev,nosuid,noexec` tmpfs at mode 770; `update.sh logs` installs it and the drop-in below, remounting the tmpfs empty behind the empty-fleet gate when either changed |
 | `k3s.service.d/10-vif-fleet-logs.conf` | `/etc/systemd/system/k3s.service.d/` | root 0644 | the mount unit; makes K3s require and start after it |
 | `k3s-kubelet.yaml` | `/etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml` | root 0644 | K3s; the kubelet's reservation and hard eviction thresholds, which `update.sh k3s` installs and restarts K3s for behind the empty-fleet gate |
 | `vif-fleet-log-cleanup.py` | `/usr/local/libexec/` | root 0644 | `python3`; refuses a non-tmpfs path |
-| `vif-fleet-log-cleanup.service` / `.timer` | `/etc/systemd/system/` | root 0644 | runs the cleanup as `vif-fleet` once per minute |
+| `vif-fleet-log-cleanup.service` / `.timer` | `/etc/systemd/system/` | root 0644 | runs the cleanup as `vif-fleet` once per minute; `update.sh logs` installs the three and restarts the timer |
 | `nftables.conf` | `/etc/nftables.conf` | root 0644 | the include below; owns one `inet vif` table, admits the front door's 7777, never flushes the ruleset; `update.sh filter` installs and loads it |
 | `vif-operator.nft.example` | `/etc/nftables.d/vif-operator.nft` | root 0644 | site values: the one address allowed to reach the node, and its ports |
 | `logwisp.sysusers` | `/etc/sysusers.d/logwisp.conf` | root 0644 | creates the locked `logwisp` identity; tmpfs read access comes from the `vif-fleet` supplementary group alone |
@@ -62,9 +62,9 @@ Each block assumes allocation is stopped and the fleet is empty:
 `./deploy/k3s/session.sh blockers`, then `drain` if it refuses. None of them lowers
 Pod Security, deletes a Bound PV/PVC in use, or unmounts the tmpfs while K3s runs.
 
-The session image, the scenario volume, the node filter, the kubelet's reservation
-and the fleet objects come from the checkout: check out the revision to return to
-and run `./deploy/update.sh` naming that component. To no reservation at all:
+Every component but the router and LogWisp comes from the checkout: check out the
+revision to return to and run `./deploy/update.sh` naming that component. To no
+reservation at all:
 `sudo rm /etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml`, then
 `sudo systemctl restart k3s.service`.
 
