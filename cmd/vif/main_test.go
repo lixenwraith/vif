@@ -321,6 +321,32 @@ func TestSpectateFlags(t *testing.T) {
 	}
 }
 
+// TestHostTakesARouterAndItsListing: -host names a router, vif:// or vifs://, beside
+// doors of its own, to publish its game through, and -listing how the site lists it:
+// refused without a router, as a second router, a router naming a game and a router
+// for -serve are.
+func TestHostTakesARouterAndItsListing(t *testing.T) {
+	saved := flagSession
+	t.Cleanup(func() { flagSession = saved })
+	for _, ok := range []sessionFlags{{host: "vifs://lixen.com:7777", listing: "public"},
+		{host: ":7777,vif://router.example:7777", listing: "private"}, {host: "vifs://lixen.com:7777"}} {
+		if err := ok.validateInvocation(false, false, ""); err != nil {
+			t.Errorf("%+v refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []sessionFlags{{host: ":7777", listing: "public"}, {listing: "public"},
+		{host: "vifs://lixen.com:7777", listing: "everyone"}, {host: "vifs://lixen.com:7777/0123456789abcdef"},
+		{host: "vif://a.example:7777,vifs://b.example:7777"}, {serve: "vifs://lixen.com:7777"}} {
+		if err := bad.validateInvocation(false, false, ""); err == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+	flagSession = sessionFlags{host: " :7777 , vifs://lixen.com:7777", listing: "public"}
+	if m := buildConfig().Membership; m.HostAddress != ":7777,vifs://lixen.com:7777" || m.Listing != "public" {
+		t.Fatalf("-host and -listing built host %q listing %q", m.HostAddress, m.Listing)
+	}
+}
+
 // TestSizeNamesAScreenOrAsksToFit: -size WxH is the run's size, fit asks for its
 // screen's and names none, and any other word is refused.
 func TestSizeNamesAScreenOrAsksToFit(t *testing.T) {

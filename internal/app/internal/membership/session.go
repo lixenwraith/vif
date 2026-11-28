@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -1250,6 +1252,32 @@ func (m *Membership) PlaceWaits() bool {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	return m.awayPlaceLocked()
+}
+
+// Admits reports whether a dial would be given a place now in a session holding
+// guests of capacity, life being the run's lifetime as last read: the lobby is not
+// closing, a seat is free or a place waits for a participant away, and the lifetime
+// admits. The probe's readiness is this and a live clock.
+func (m *Membership) Admits(life lifecycle.State, guests, capacity int) bool {
+	return life.Admit && !m.LobbyClosing() && (guests < capacity || m.PlaceWaits())
+}
+
+// routedGame is the game this run hosts as its routed door reports it, its session
+// of capacity guest seats: the lifetime's phase over the guests it holds, bots among
+// them, whether a dial would be given a seat now (Admits), its scenario and its map.
+func (m *Membership) routedGame(capacity int) network.GameState {
+	guests, bots := m.RosterGuests()
+	life := m.life.Observe(guests, time.Now())
+	game := network.GameState{Phase: life.Phase.String(), Guests: guests, Bots: bots, Capacity: capacity,
+		Admits: m.Admits(life, guests, capacity)}
+	if name := m.scenario.Shown(); len(name) <= network.MaxGameScenario {
+		game.Scenario = name
+	}
+	ints := m.world.Resources.Status.Ints
+	if w, h := ints.Get("context.map_w").Load(), ints.Get("context.map_h").Load(); w > 0 && h > 0 {
+		game.Map = strconv.FormatInt(w, 10) + "x" + strconv.FormatInt(h, 10)
+	}
+	return game
 }
 
 // yieldsPlaces reports whether a full session gives a newcomer the place of a

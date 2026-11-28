@@ -165,11 +165,14 @@ type Membership struct {
 	// tunnelMu guards the -relay door: tunnelStop ends one this run publishes through
 	// a router (publishDoor), relayBound is where it bound one itself (serveRelay),
 	// and returnDoor names the session a pinned fork kept the people it relayed from,
-	// whom alone the door takes back from then on (reopenRelayDoor).
+	// whom alone the door takes back from then on (reopenRelayDoor), and game, the
+	// host's own door a router routes, which gameStop ends (publishGameLocked).
 	tunnelMu   sync.Mutex
 	tunnelStop context.CancelFunc
 	relayBound string
 	returnDoor *string
+	game       *network.DoorTunnel
+	gameStop   context.CancelFunc
 
 	// joinedThrough is the relay this run joined the session through, zero on a
 	// dial to the authority; the barrier reaches the authority through it.
@@ -232,6 +235,12 @@ type RestartAsk struct {
 	Migrate  bool
 	NoCheats bool
 	Door     *network.DoorVerifier
+
+	// Routed is the name the door of the routed game this run hosts held, and Listing
+	// how the game was listed, so the door Host reopens resumes the name and the link
+	// the game was shared by holds.
+	Routed  network.DoorName
+	Listing string
 
 	// Rejoin says the next run follows this session rather than leads it, and Join
 	// where to dial now that succession moved the door. Join alone is a :join target
@@ -300,8 +309,10 @@ type Wiring struct {
 	Door *network.DoorVerifier
 
 	// HostListeners are the first run's -host doors, bound before its terminal
-	// started; the run serves them once its clock runs.
+	// started; the run serves them once its clock runs. Routed is the name the routed
+	// game of the run this one replaces held, which its door resumes (publishGameLocked).
 	HostListeners []net.Listener
+	Routed        network.DoorName
 
 	// JoinPress says this run's join is one its player started, at launch or from a
 	// :join, whose seat waits for their press (joinWaits). A run dialed on
@@ -343,9 +354,10 @@ func hostNetwork(s config.Membership, addr string) *link.Config {
 	return &cfg.Config
 }
 
-// BindDoors binds every door addr names for s's run, none when one cannot be had.
+// BindDoors binds every door addr names for s's run, none when one cannot be had; a
+// router it names takes no bind.
 func BindDoors(s config.Membership, addr string) ([]net.Listener, error) {
-	doors, err := link.Doors(addr)
+	doors, _, err := config.HostDoors(addr)
 	if err != nil {
 		return nil, err
 	}

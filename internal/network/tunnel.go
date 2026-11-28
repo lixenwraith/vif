@@ -23,8 +23,12 @@ import (
 // doc/multi-player.md §5.6.
 
 // MaxTunnelFrame bounds a tunnel frame's payload: a publication's name, two tokens
-// and its game, each bounded, or a link.
-const MaxTunnelFrame = 1024
+// and its game, each bounded, or a link. MaxGameScenario bounds the scenario a game
+// names, a longer one reported as none.
+const (
+	MaxTunnelFrame  = 1024
+	MaxGameScenario = 64
+)
 
 // PublishRequest is what a run sends to publish its door: the name the door answers
 // to, and the name and token of a door it resumes after a lost connection. Game is a
@@ -473,8 +477,9 @@ func (t *DoorTunnel) End() {
 // Run publishes and serves until ctx ends. published is told the door's link on
 // each publication, serve runs a door's handshake on each connection opened back,
 // and lost is told why a control connection ended; each may be nil. A name the
-// router no longer keeps is published anew; another refusal no retry helps ends it.
-func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve func(net.Conn), lost func(error)) {
+// router no longer keeps is published anew; a refusal no retry helps ends Run, which
+// returns it, and nil once ctx ended.
+func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve func(net.Conn), lost func(error)) error {
 	t.mu.Lock()
 	if t.id == "" {
 		t.id, t.resume = t.Resumes.ID, t.Resumes.Resume
@@ -484,21 +489,22 @@ func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve
 	for ctx.Err() == nil {
 		err := t.hold(ctx, published, serve)
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 		if lost != nil {
 			lost(err)
 		}
 		if !t.forgot(err) && RetryOf(err) == RetryNever {
-			return
+			return err
 		}
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
-			return
+			return nil
 		}
 		wait = min(wait*2, 30*time.Second)
 	}
+	return nil
 }
 
 // forgot drops a name the router would not resume, kept no longer or never this
