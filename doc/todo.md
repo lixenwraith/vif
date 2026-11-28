@@ -1476,11 +1476,11 @@ A session's own bots are read here before a request may ask for them
 ### Apply the fleet log retention on the node
 
 - Priority: P1
-- Affected files: `deploy/guest/vif-fleet-log-cleanup.py`, `doc/kube-docker-deploy.md`
+- Affected files: `deploy/guest/vif-fleet-log-cleanup.py`
 
-Apply the cleanup's 75-minute stale age on the node: reinstall the cleanup script
-as [Fleet deploy](kube-docker-deploy.md) §7 does, then watch `findmnt` after a
-full hour of play.
+`./deploy/update.sh logs` installs the cleanup on the node; then read the tmpfs
+after a full hour of play: `findmnt`, the files and their ages, the cleanup's
+journal, and LogWisp streaming every live session.
 
 ### Promote verified images to the node
 

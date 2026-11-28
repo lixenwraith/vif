@@ -599,10 +599,9 @@ These constraints hold for every change until then:
   [§13](kube-docker-deploy.md#13-first-session) passes.
 
 Rollback restores the preceding router or LogWisp from its updater's `.previous`
-set; the session image, the scenario tree, the node filter and the fleet objects come
-back by running `./deploy/update.sh` for that component at the earlier revision,
-which rebuilds the session image the image update removed. It may also disable the
-site's routes or stop LogWisp. It never lowers Pod Security, mounts a direct
-`hostPath`, deletes a Bound PV/PVC in use, or unmounts the tmpfs while K3s is
-running. The per-component commands are in
+set; every other component comes back by running `./deploy/update.sh` for it at the
+earlier revision, which rebuilds the session image the image update removed. It
+may also disable the site's routes or stop LogWisp. It never lowers Pod Security,
+mounts a direct `hostPath`, deletes a Bound PV/PVC in use, or unmounts the tmpfs
+while K3s is running. The per-component commands are in
 [`deploy/guest/README.md`](../deploy/guest/README.md).
