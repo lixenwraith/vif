@@ -244,6 +244,11 @@ fighter, 2 bots   133m CPU of a 228m request   140 MiB of a 160 MiB request
 cave, 1 bot        62m CPU of a 164m request    77 MiB of a 128 MiB request
 ```
 
+Their logs, read over an hour on the node (2026-11-28), run at 9.4 and 4.0 KiB/s,
+so the two newest rotations, not the 75 minutes, bound both, fighter rotating every
+14 minutes; a debug session of one player on `fighter` logs 4.9. LogWisp lets go
+of each file the timer removes: the tmpfs's used bytes were exactly its files'.
+
 Do not scale the CPU and memory figures from here;
 [Measure a full roster](todo.md#measure-a-full-roster) measures a four-player world,
 which is the shape the manifest's values are for. The quota totals in

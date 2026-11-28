@@ -1456,12 +1456,12 @@ Job's deadline allows, which tick slips and correction magnitude need. Requests,
 limits and the quota totals then come from that measurement rather than from
 single-guest history and estimates. It passes with no OOM, liveness restart,
 sustained tick slip or growing correction magnitude, the deadline ending each
-session. The log tmpfs has no room past 3 KiB/s a session: the cleanup holds a
-fleet kept full and the standing two to 254 MiB of its 256, so a faster rate takes
-a smaller rotation or a shorter stale age. The socket readings
-(`TestNetcodeReadingsOverSockets`) cannot seat sixteen td guests inside their join
-wait, so the td-16 column of netcode design §3.1 has not been re-read since phase 1
-and is this measurement's to take.
+session. The log tmpfs has no room past 3 KiB/s a session, and one at debug logs
+4.9: the cleanup holds a fleet kept full and the standing two to 254 MiB of its
+256, so a faster rate takes a smaller rotation or a shorter stale age. The socket
+readings (`TestNetcodeReadingsOverSockets`) cannot seat sixteen td guests inside
+their join wait, so the td-16 column of netcode design §3.1 has not been re-read
+since phase 1 and is this measurement's to take.
 
 A session's own bots are read here before a request may ask for them
 (`VIF_ROUTER_BOTS_MAX`, 0 until then):
@@ -1475,15 +1475,6 @@ A session's own bots are read here before a request may ask for them
   sessions of three bots, and the router refuses the next as `fleet_full`. Raise
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
-
-### Apply the fleet log retention on the node
-
-- Priority: P1
-- Affected files: `deploy/guest/vif-fleet-log-cleanup.py`
-
-`./deploy/update.sh logs` installs the cleanup on the node; then read the tmpfs
-after a full hour of play: `findmnt`, the files and their ages, the cleanup's
-journal, and LogWisp streaming every live session.
 
 ### Promote verified images to the node
 
