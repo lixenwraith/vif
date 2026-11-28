@@ -10,6 +10,7 @@ catalog.txt
 combined.txt
 web/*.wasm
 web/NOTICES
+web/LICENSE.font
 web/terminal.js
 web/worker.js
 *.apk

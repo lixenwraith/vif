@@ -243,15 +243,17 @@ wasm: check-go $(WEB_DIR)
 
 # page writes the page's two scripts, which no commit holds: terminal.js is the
 # terminal module's page.js, the screen and its input, and then web/vif.js, and
-# worker.js is the module's, both of the version the build links. They go to
-# PAGE_DIR, web/ unless set, as the release sets it.
+# worker.js is the module's, both of the version the build links; and beside them
+# LICENSE.font, the license of the face vif.wasm embeds. They go to PAGE_DIR, web/
+# unless set, as the release sets it.
 page: check-go
 	@set -eu; mod=github.com/lixenwraith/terminal; \
 	$(GO) mod download $$mod; dir=$$($(GO) list -m -f '{{.Dir}}' $$mod); \
 	[ -f "$$dir/web/page.js" ] || { echo "page: $$mod has no web/page.js in '$$dir'" >&2; exit 1; }; \
 	mkdir -p '$(PAGE_DIR)'; \
 	cat "$$dir/web/page.js" $(WEB_DIR)/vif.js >'$(PAGE_DIR)/terminal.js'; \
-	install -m 0644 "$$dir/web/worker.js" '$(PAGE_DIR)/worker.js'
+	install -m 0644 "$$dir/web/worker.js" '$(PAGE_DIR)/worker.js'; \
+	install -m 0644 "$$dir/atlas/LICENSE" '$(PAGE_DIR)/LICENSE.font'
 
 .PHONY: extension
 
@@ -267,13 +269,11 @@ extension: wasm $(BIN_DIR)
 	printf '%s\n' '$(EXT_VERSION)' | awk -F. '$(EXT_VERSION_AWK)' || \
 		{ echo "extension: EXT_VERSION '$(EXT_VERSION)' is not one to four integers up to 65535, not all zero" >&2; exit 1; }; \
 	rm -rf "$$out"; install -d -m 0755 "$$out" "$$out/fonts"; \
-	for f in index.html terminal.css terminal.js worker.js wasm_exec.js audio-worklet.js $(BINARY).wasm NOTICES; do \
+	for f in index.html terminal.css terminal.js worker.js wasm_exec.js audio-worklet.js $(BINARY).wasm NOTICES LICENSE.font; do \
 		install -m 0644 "$(WEB_DIR)/$$f" "$$out/$$f"; done; \
 	for f in $(WEB_DIR)/fonts/*; do install -m 0644 "$$f" "$$out/fonts/"; done; \
 	for f in $(PKG_DIR)/chrome/*; do install -m 0644 "$$f" "$$out/"; done; \
 	install -m 0644 LICENSE "$$out/LICENSE"; \
-	font=$$($(GO) list -m -f '{{.Dir}}' github.com/lixenwraith/terminal); \
-	install -m 0644 "$${font:-vendor/github.com/lixenwraith/terminal}/atlas/LICENSE" "$$out/LICENSE.font"; \
 	swap "$$out/index.html" '<script src="terminal.js"></script>' \
 		'<script src="extension.js"></script><script src="terminal.js" data-worker="extension-worker.js" data-share="'"$$site"'/vif/wasm/"></script>'; \
 	swap "$$out/index.html" '<a href="/vif/">' '<a href="'"$$site"'/vif/">'; \
