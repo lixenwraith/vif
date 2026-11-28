@@ -339,10 +339,10 @@ Tests · Locks · Docs · Git and branches.
 - `git checkout <file>` to take back one line takes the file's whole uncommitted
   work with it: undo a line with an edit, and commit a checkpoint before a long
   tuning run.
-- A session pushes only its own branch. A rebase its owner asked for goes up with
-  `git push --force-with-lease=<branch>:<the head its PR shows>`, which is taken; a
-  force push with no lease was refused, so a branch whose PR merged starts again
-  from main only once its owner deletes it: ask.
+- A session pushes only its own branch. A rebase its owner asked for, or a merged
+  PR's branch started again from main, goes up with
+  `git push --force-with-lease=<branch>:<its remote head>`; a force push with no
+  lease was refused.
 - An agent's `git rm` stages its deletions in the checkout it shares, and the
   parent's next `git commit` takes them with another agent's work: a commit that
   does not build alone. An agent deletes with `rm`; the parent commits by path
