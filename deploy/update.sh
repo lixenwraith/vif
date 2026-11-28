@@ -3,15 +3,18 @@
 # that differs is shown as a diff (installed -, incoming +) and then updated, in
 # dependency order; a current one is skipped. --diff shows and changes nothing, and
 # exits 1 if anything differs.
-# Usage: deploy/update.sh [--diff] [filter k3s objects wad image router logwisp]
+# Usage: deploy/update.sh [--diff] [filter logs k3s objects wad image router logwisp]
 set -eu
 
 deploy=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$deploy/.." && pwd)
 guest=$deploy/guest
-all="filter k3s objects wad image router logwisp"
+all="filter logs k3s objects wad image router logwisp"
 wad_root=${VIF_WAD_ROOT:-/var/db/vif/wad}
 k3s_config=/etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml
+cleanup=/usr/local/libexec/vif-fleet-log-cleanup.py
+mount_unit='var-log-vif\x2dfleet.mount'
+mount_drop_in=k3s.service.d/10-vif-fleet-logs.conf
 
 diff_only=false
 selected=
@@ -19,7 +22,7 @@ for arg in "$@"; do
 	case $arg in
 		-h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		--diff) diff_only=true ;;
-		filter|k3s|objects|wad|image|router|logwisp) selected="$selected $arg" ;;
+		filter|logs|k3s|objects|wad|image|router|logwisp) selected="$selected $arg" ;;
 		*) echo "usage: $0 [--diff] [$all]" >&2; exit 2 ;;
 	esac
 done
@@ -74,6 +77,22 @@ trap 'rm -rf -- "$work"' EXIT HUP INT TERM
 check_filter() {
 	sudo_copy /etc/nftables.conf "$work/nftables.conf"
 	show nftables.conf "$work/nftables.conf" "$guest/nftables.conf"
+}
+
+# The cleanup takes a timer restart. The mount unit and K3s's drop-in on it take a
+# remount, which empties the tmpfs, so only a change to them waits for an empty fleet.
+check_logs() {
+	status=0
+	show vif-fleet-log-cleanup.py "$cleanup" "$guest/vif-fleet-log-cleanup.py" || status=1
+	for unit in vif-fleet-log-cleanup.service vif-fleet-log-cleanup.timer; do
+		show "$unit" "/etc/systemd/system/$unit" "$guest/$unit" || status=1
+	done
+	for unit in "$mount_unit" "$mount_drop_in"; do
+		show "$unit" "/etc/systemd/system/$unit" "$guest/$unit" || remount=true
+	done
+	[ "$remount" = true ] || return "$status"
+	echo "the update remounts the tmpfs, emptying it, so it needs an empty fleet"
+	return 1
 }
 
 check_k3s() {
@@ -196,6 +215,23 @@ apply_filter() {
 	sudo install -m 0644 "$guest/nftables.conf" /etc/nftables.conf
 	sudo nft -f /etc/nftables.conf
 }
+# A remount restarts what requires the mount: K3s, with the router, which removes
+# its standing sessions as it stops, and LogWisp, whose own namespace would hold on
+# to the old tmpfs. A timer restart runs the cleanup at once, its OnBootSec long past.
+apply_logs() {
+	router=$(systemctl is-active vif-router.service || :)
+	sudo install -D -m 0644 "$guest/vif-fleet-log-cleanup.py" "$cleanup"
+	for unit in vif-fleet-log-cleanup.service vif-fleet-log-cleanup.timer \
+		"$mount_unit" "$mount_drop_in"; do
+		sudo install -D -m 0644 "$guest/$unit" "/etc/systemd/system/$unit"
+	done
+	sudo systemctl daemon-reload
+	if [ "$remount" = true ]; then
+		sudo systemctl restart "$mount_unit"
+		[ "$router" != active ] || sudo systemctl start vif-router.service
+	fi
+	sudo systemctl restart vif-fleet-log-cleanup.timer
+}
 # K3s reads the drop-in as it starts. The router Requires K3s, so it restarts too,
 # removing its standing sessions as it stops; containers outlive the restart. Done
 # once the new kubelet answers with a reservation, and the router is back.
@@ -232,6 +268,7 @@ apply_logwisp() {
 }
 
 pending=
+remount=false
 for component in $all; do
 	case " $selected " in *" $component "*) ;; *) continue ;; esac
 	say "$component"
@@ -253,14 +290,19 @@ if [ "$diff_only" = true ]; then
 	exit 1
 fi
 
-# These restart the router or replace what a session runs, so no match may be live.
-case "$pending" in
-	*k3s*|*image*|*router*|*logwisp*)
-		"$deploy/k3s/session.sh" blockers ||
-			die "empty the fleet first (./deploy/k3s/session.sh drain), or update only:$(
-				for c in $pending; do case $c in filter|objects|wad) printf ' %s' "$c" ;; esac; done)"
-		;;
-esac
+# What may update under a live match; the rest restart the router, replace what a
+# session runs or remount its log tmpfs.
+safe=
+for c in $pending; do
+	case $c in
+		filter|objects|wad) safe="$safe $c" ;;
+		logs) [ "$remount" = true ] || safe="$safe $c" ;;
+	esac
+done
+if [ "$safe" != "$pending" ]; then
+	"$deploy/k3s/session.sh" blockers ||
+		die "empty the fleet first (./deploy/k3s/session.sh drain), or update only:$safe"
+fi
 
 for component in $pending; do
 	say "updating $component"
