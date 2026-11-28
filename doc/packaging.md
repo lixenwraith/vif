@@ -68,8 +68,9 @@ These hold regardless of which repository is targeted first.
   with is Hack, under the MIT license and Bitstream Vera's, which the terminal
   module embeds; its license is that module's `atlas/LICENSE`, below the root
   `notices` reads, so it travels beside `NOTICES` as `LICENSE.font`: `make
-  release` copies it to `bin/` and `make install` stops without it, and the
-  release workflow and Gradle copy it from the module they build with. The
+  release` copies it to `bin/` and `make install` stops without it, `make page`
+  (in `make wasm`) beside the page, and the release workflow and Gradle copy it
+  from the module they build with. The
   page's own text is lixen.com's Hack Proportional and the Android app's Hack
   Nerd Font, both under Hack's two licenses and Nerd Fonts' OFL, whose texts lie
   beside their files in `web/fonts/` and the APK's `assets/fonts/`, so the web
