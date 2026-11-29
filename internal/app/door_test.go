@@ -350,7 +350,7 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 		return e
 	}
 	e := routed("")
-	if game, _ := hub.Game(e.Name); game.Spectators != parameter.FeedAudience {
+	if game, _, _ := hub.Game(e.Name); game.Spectators != parameter.FeedAudience {
 		t.Fatalf("the routed game reports %d spectator(s), want its host's ceiling, %d", game.Spectators, parameter.FeedAudience)
 	}
 	cfg := network.DebugConfig(link.RolePeer, "")
@@ -369,7 +369,7 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 	}
 	viewer.Close()
 
-	if game, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
+	if game, _, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
 		t.Fatalf("a routed game behind a passphrase reports %d spectator(s), want none", game.Spectators)
 	}
 }

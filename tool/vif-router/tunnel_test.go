@@ -151,6 +151,70 @@ func TestTheFrontDoorPlacesADialOnAPublishedDoor(t *testing.T) {
 	}
 }
 
+// TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces: a routed game's door is
+// held to its roster, its guests' seats and its host's own place, not -route-max, and
+// listed with a place until it carries them all, the next dial refused as busy.
+func TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces(t *testing.T) {
+	var held *holds
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames, func(r *tcpRouter) { held = r.holds })
+	server := testServer(&fakeSessionAllocator{})
+	server.routeDoors(hub)
+	server.held = held
+	control, ans := publishDoor(t, addr, network.PublishRequest{Public: true,
+		Game: &network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true}})
+	t.Cleanup(func() { _ = control.Close() })
+	answerOpens(addr, control)
+	ready := func() bool { rows := listed(t, server).Sessions; return len(rows) == 1 && rows[0].State.Ready }
+	for n := range 4 {
+		if !ready() {
+			t.Fatalf("a routed game of three seats carrying %d connection(s), -route-max %d, lists no place", n, held.max)
+		}
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = link.NewMessage(network.MsgSessionRoute, []byte(ans.ID)).Encode(conn)
+		_, _ = conn.Write([]byte("ping"))
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if buf := make([]byte, 4); func() error { _, err := io.ReadFull(conn, buf); return err }() != nil {
+			t.Fatalf("dial %d on a routed game of three seats was not placed", n+1)
+		}
+	}
+	if err := join(addr, ans.ID); ready() || err == nil || !strings.Contains(err.Error(), "as many connections") {
+		t.Fatalf("a routed game carrying its roster's places lists a place %t, and a dial is answered %v", ready(), err)
+	}
+}
+
+// answerOpens has a door's run answer each open on control with a connection back that
+// echoes what it is sent after its route frame, as a game carries a guest.
+func answerOpens(addr string, control net.Conn) {
+	go func() {
+		for {
+			msg, err := link.DecodeWithin(control, network.MaxTunnelFrame)
+			if err != nil {
+				return
+			}
+			var ticket network.TunnelTicket
+			if msg.Type != network.MsgTunnelOpen || json.Unmarshal(msg.Payload, &ticket) != nil {
+				continue
+			}
+			back, err := net.Dial("tcp", addr)
+			if err != nil {
+				return
+			}
+			body, _ := json.Marshal(ticket)
+			_ = link.NewMessage(network.MsgTunnelAccept, body).Encode(back)
+			go func() {
+				defer back.Close()
+				if _, err := network.ReadSessionRoute(back); err == nil {
+					_, _ = io.Copy(back, back)
+				}
+			}()
+		}
+	}()
+}
+
 // hostTarget is the front door a test router routes games players host at.
 const hostTarget = "vif://play.example.com:7777"
 

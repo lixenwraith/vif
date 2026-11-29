@@ -1407,19 +1407,6 @@ A session's own bots are read here before a request may ask for them
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
 
-### Route as many players to a routed game as it seats
-
-- Priority: P2, a setting to choose
-- Affected files: `tool/vif-router/tcp_proxy.go` (`holds`), `config.go`,
-  `deploy/guest/vif-router.env`
-- Guide: [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
-
-`-route-max` holds every session to the connections a fleet pod needs, 6 on the
-site for its four players, and a routed game to the same: one that seats fifteen
-guests is refused its seventh connection, a dial waiting on its press among them,
-and its row then lists no place at 6 of 15. Closes with a bound of a door's own,
-the roster's size, or the row's seats held to what the router routes.
-
 ### Name in the listing what the lobby cannot count
 
 - Priority: P3

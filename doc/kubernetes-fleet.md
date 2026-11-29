@@ -144,7 +144,8 @@ What bounds a stranger:
   ([Deployment §6](kube-docker-deploy.md#6-the-nodes-own-filter));
 - on both proxied routes: a 16-hex identifier looked up in Kubernetes state rather
   than supplied, a refusal for a session that is not live and ready, and
-  `-route-max` connections per session over the two together, each released when
+  `-route-max` connections per session over the two together, a routed game its
+  roster's places, each released when
   its splice ends: a write stalled ten seconds ends a direction, and the other then
   has ten seconds. The browser route adds the `Origin`s it lists and the edge's rate limits,
   refused before the upgrade. The front door, the router's one Internet-facing
@@ -432,7 +433,7 @@ alone, so no dial goes around the router's checks.
 
 | Route | Link | Path | Refuses a bad dial |
 |---|---|---|---|
-| Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, unready or full, one at `-route-max`; then, in the exchange it runs through itself, a proof that fails |
+| Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
 | Browser | `wss://<site>/vif/ws/<id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
 | Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that opens no connection back within the route timeout |
 
@@ -588,7 +589,8 @@ stands between here and there:
 - ten concurrent files have distinct names and matching self-tags;
 - the browser route refuses another origin before the upgrade, and both routes
   refuse an unknown session, a session that is not ready and the connection past
-  `-route-max` before any dial, with a reason the player reads; both refuse a player
+  what it is routed (`-route-max`, a routed game its roster's places) before any dial,
+  with a reason the player reads; both refuse a player
   past its join budget, and the API one past its creation budget;
 - session pods remain Restricted, tokenless, and free of direct `hostPath`;
 - router RBAC cannot read `pods/log`;

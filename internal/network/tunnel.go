@@ -379,17 +379,17 @@ func (h *TunnelHub) Away(id string) bool {
 }
 
 // Game is what the door published under id last reported of its game, zero for a
-// relay's door, and whether one is published under id.
-func (h *TunnelHub) Game(id string) (GameState, bool) {
+// relay's door, whether one is published under id, and whether it is a routed game.
+func (h *TunnelHub) Game(id string) (game GameState, door, routed bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch d := h.doors[id]; {
 	case d == nil:
-		return GameState{}, false
+		return GameState{}, false, false
 	case d.listing == nil:
-		return GameState{}, true
+		return GameState{}, true, false
 	default:
-		return d.listing.game, true
+		return d.listing.game, true, true
 	}
 }
 

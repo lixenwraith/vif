@@ -319,8 +319,8 @@ func (s *apiServer) readFleet(read *fleetRead) {
 	for i := range read.sessions {
 		row := &read.sessions[i]
 		row.Spectators = s.audiences.watching(row.ID)
-		// A dial past -route-max is refused whatever the session's own seats.
-		if row.State.Ready && s.held.full(row.ID) {
+		// A dial past what the session is routed is refused whatever its own seats.
+		if row.State.Ready && s.held.full(row.ID, s.held.most(row.Kind == kindRouted, row.State.Capacity)) {
 			row.State.Ready, row.State.Reason = false, errRouteBusy.Reason
 		}
 	}

@@ -161,11 +161,11 @@ func TestARowCarryingEveryConnectionItIsRoutedListsNoPlace(t *testing.T) {
 		}
 		return listed.Sessions[0].State
 	}
-	first, _ := server.held.hold(routedID)
+	first, _ := server.held.hold(routedID, server.held.max)
 	if got := ready(); !got.Ready {
 		t.Fatalf("a row with a connection to spare lists %+v", got)
 	}
-	if _, ok := server.held.hold(routedID); !ok {
+	if _, ok := server.held.hold(routedID, server.held.max); !ok {
 		t.Fatal("the second of two connections was refused")
 	}
 	if got := ready(); got.Ready || got.Reason != errRouteBusy.Reason {

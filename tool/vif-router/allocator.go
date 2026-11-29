@@ -68,8 +68,8 @@ type allocatorConfig struct {
 	// HostTarget is where a player's own host publishes its game, a routed game, which
 	// the listing names; empty refuses a host's publication (tcpRouter.tunnel).
 	HostTarget string
-	// RouteMax bounds one session's connections through the front door and the
-	// browser route together; see holds.
+	// RouteMax bounds a pod's session's or a relay door's connections through the front
+	// door and the browser route together, a routed game's being its roster's; see holds.
 	RouteMax int
 	// Spectators is how many one session is shown to at once through this router,
 	// 0 for none, and SpectatorsPerAddress those one address may be; see audiences.
