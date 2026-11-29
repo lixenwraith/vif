@@ -1402,18 +1402,6 @@ A session's own bots are read here before a request may ask for them
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
 
-### Rebuild the router when a package it builds from changes
-
-- Priority: P1
-- Affected files: `deploy/update.sh` (`check_router`)
-
-`check_router` holds the installed router current while `tool/vif-router`,
-`go.mod` and `go.sum` are unchanged since its revision, but it builds from 19
-more of the module's packages (`go list -deps ./tool/vif-router`), as
-`internal/network`: a change there alone, as a field of `AuthRequest`, which the
-router re-encodes, leaves the old router running. Fix: diff the directories
-`go list -deps` names in the module beside those three.
-
 ### Promote verified images to the node
 
 - Priority: P2

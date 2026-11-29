@@ -175,6 +175,15 @@ check_image() {
 	return 1
 }
 
+# router_sources names the directories of the router's packages in this module, its
+# own and each it imports at HEAD. Offline: what a build would fetch first comes with
+# a go.mod or go.sum change, which check_router counts anyway.
+router_sources() {
+	module=$(GOPROXY=off go -C "$repo_root" list -m) &&
+		packages=$(GOPROXY=off go -C "$repo_root" list -deps -f '{{.ImportPath}}' ./tool/vif-router) &&
+		printf '%s\n' "$packages" | sed -n "s|^$module/||p"
+}
+
 check_router() {
 	status=0
 	"$guest/update-vif-router.sh" --render >"$work/router.env.next" || return 2
@@ -184,12 +193,18 @@ check_router() {
 		"$guest/vif-router.service" || status=1
 	revision=$(go version -m /usr/local/bin/vif-router 2>/dev/null |
 		awk '$1 == "build" && $2 ~ /^vcs\.revision=/ { sub(/^vcs\.revision=/, "", $2); print $2 }')
+	sources=$(router_sources) || sources=
+	# shellcheck disable=SC2086 # sources is one package directory a word
 	if [ -z "$revision" ] || ! git_ rev-parse -q --verify "$revision^{commit}" >/dev/null; then
 		echo "binary: unknown revision -> $(git_ rev-parse --short=8 HEAD)"
 		status=1
-	elif ! git_ diff --quiet "$revision" HEAD -- tool/vif-router go.mod go.sum; then
+	elif [ -z "$sources" ]; then
+		echo "binary: $(printf '%.8s' "$revision") -> $(git_ rev-parse --short=8 HEAD):" \
+			"what it builds from is unknown"
+		status=1
+	elif ! git_ diff --quiet "$revision" HEAD -- $sources go.mod go.sum; then
 		echo "binary: $(printf '%.8s' "$revision") -> $(git_ rev-parse --short=8 HEAD):$(git_ diff \
-			--shortstat "$revision" HEAD -- tool/vif-router go.mod go.sum)"
+			--shortstat "$revision" HEAD -- $sources go.mod go.sum)"
 		status=1
 	fi
 	return "$status"

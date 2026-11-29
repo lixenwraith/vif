@@ -361,11 +361,12 @@ curl -fsS http://127.0.0.1:9080/readyz      # ok
 
 The image line names the tag §8 imported, and the key is the ticket seed
 `VIF_ROUTER_TICKET_KEY` names, without which the router does not start. From then
-on, `./deploy/update.sh router` rebuilds, installs the env file and unit, restarts
-behind an empty-fleet gate, and keeps one `.previous` set to roll back to. The
-router makes the standing sessions `VIF_ROUTER_STANDING` names as it starts and
-removes them as it stops, so an update that stops it meets an empty fleet and they
-come back on the new revision
+on, `./deploy/update.sh router` rebuilds once a package the router builds from
+(`go list -deps ./tool/vif-router`), `go.mod` or `go.sum` changed since the installed
+binary's revision, installs the env file and unit, restarts behind an empty-fleet
+gate, and keeps one `.previous` set to roll back to. The router makes the standing
+sessions `VIF_ROUTER_STANDING` names as it starts and removes them as it stops, so
+an update that stops it meets an empty fleet and they come back on the new revision
 ([fleet design §9](kubernetes-fleet.md#9-the-session-routes)).
 
 The credential is a short-lived ServiceAccount token in a file, re-read on every
