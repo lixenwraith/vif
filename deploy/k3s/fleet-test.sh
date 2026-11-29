@@ -180,7 +180,7 @@ EOF
 				metrics=$(curl -fsS -m 2 "http://$ip:7778/metrics" 2>/dev/null || :)
 				dropped=$(printf '%s\n' "$metrics" | sed -n 's/^vif_engine_ticks_dropped //p')
 				mismatch=$(printf '%s\n' "$metrics" | sed -n 's/^vif_network_digest_mismatches //p')
-				echo "$id ${state% *} $(((tick - before) / (now - last))) ticks/s dropped=${dropped:-?} mismatches=${mismatch:-?}"
+				echo "$id ${state% *} $(((tick - before) / (now - last))) ticks/s dropped=${dropped:-0} mismatches=${mismatch:-0}"
 			done
 			last=$now
 			kube -n "$namespace" top pods 2>/dev/null | sed 's/^/  /' || :

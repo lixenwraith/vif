@@ -185,6 +185,12 @@ Tests · Locks · Docs · Git and branches.
   `OriginDevice`, never journaled and outside the event tallies, so a replay, which
   has an operator of its own, still matches: one left on the ambient origin diverges
   every replay whose recording made it.
+- An event the session layer authors from outside a tick, a probe's handler or a
+  signal's, goes in under the world lock as `PushEventFull(..., event.OriginSession,
+  core.DomainPlayer)`, as `crossArrivalLocked` and `Membership.Announce` do:
+  `PushCrossing` stamps the ambient origin, which off the tick's goroutine is
+  whatever the tick last set. A type with no row in `crossingRules` is refused from
+  its own producer too, so the authority's copy never applies either.
 - A run's tick is `World.TickInterval`, which its host may choose (`-tick`,
   [Runtime §3](runtime.md#3-runtime-clocks-and-cadence));
   `parameter.GameUpdateInterval` is only the default. Code converting ticks to time
