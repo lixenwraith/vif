@@ -1,0 +1,9 @@
+//go:build !(linux || darwin || dragonfly || freebsd || netbsd || openbsd || windows)
+
+package paths
+
+import "os"
+
+// tryLock takes no lock on a system vif locks no file on: a place there is held from
+// this process's other stores alone.
+func tryLock(*os.File) (bool, error) { return true, nil }

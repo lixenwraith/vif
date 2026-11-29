@@ -107,7 +107,7 @@ type Membership struct {
 	// SignInStore keeps the sign-ins this process holds, one a site, past its life, a
 	// file for the user alone; nil for a page, whose browser keeps the cookie, and
 	// for a run that keeps none.
-	SignInStore PlaceStore
+	SignInStore DocumentStore
 
 	// PlaceStore keeps the places this process comes back to its sessions with past
 	// its own life: a page's across a reload, a terminal's or a phone's across a
@@ -115,10 +115,21 @@ type Membership struct {
 	PlaceStore PlaceStore
 }
 
-// PlaceStore keeps a process's places, the keys it holds them under, past the
-// process: a page's in the tab's own storage, a terminal's in a file of the user's
-// state directory. Without one they last as long as the process does.
+// PlaceStore keeps a process's places past the process, a document a place under its
+// name: a page's in the tab's own storage, a terminal's, a window's or a phone's a
+// file each in the user's state directory. A place one process holds is held from
+// every other until that one lets it go or ends. Without a store, places last as
+// long as the process does.
 type PlaceStore interface {
+	Names() ([]string, error)               // the places kept, the longest unwritten first
+	Hold(name string) ([]byte, bool, error) // a place held and read, false where another holds it or it is gone
+	Store(name string, doc []byte) error    // a place held written whole, a new one held from then
+	Remove(name string) error               // a place held removed
+	Release(name string)                    // a place held let go
+}
+
+// DocumentStore keeps one document past the process, replaced whole: the sign-ins.
+type DocumentStore interface {
 	Load() ([]byte, error)
 	Store([]byte) error
 }
