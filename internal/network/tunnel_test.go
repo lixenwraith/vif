@@ -349,7 +349,8 @@ func (c *heldWrite) Write(p []byte) (int, error) {
 
 // TestADoorsAnswerIsItsControlConnectionsFirstFrame: a dial placed on a name as its
 // run resumes it opens no stream before the door's answer is written, so the run
-// reads its answer first and the connection has one writer at a time.
+// reads its answer first and the connection has one writer at a time; the
+// connection the name was resumed from is closed.
 func TestADoorsAnswerIsItsControlConnectionsFirstFrame(t *testing.T) {
 	t.Parallel()
 	hub := NewTunnelHub(func(id string) string { return id }, 2, 0)
@@ -384,6 +385,10 @@ func TestADoorsAnswerIsItsControlConnectionsFirstFrame(t *testing.T) {
 	}
 	if err := within(t, "the open", opened); !errors.Is(err, ErrDoorUnanswered) {
 		t.Fatalf("the stream nobody took: %v", err)
+	}
+	_ = lost.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := lost.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("the connection the name was resumed from read %v; want it closed", err)
 	}
 }
 

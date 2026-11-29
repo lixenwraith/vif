@@ -342,6 +342,11 @@ func TestAStreamsDeadlinesAndItsCloseEndItsPendingCalls(t *testing.T) {
 	if r, w := within(t, "the read", read), within(t, "the write", write); !errors.Is(r, net.ErrClosed) || !errors.Is(w, net.ErrClosed) {
 		t.Fatalf("Close ended the pending read with %v and the write with %v", r, w)
 	}
+	eventually(t, "the peer told of the close", func() bool {
+		far.mu.Lock()
+		defer far.mu.Unlock()
+		return far.gone
+	})
 	_ = far.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if n, err := io.Copy(io.Discard, far); n != int64(window) || err != nil {
 		t.Fatalf("the peer of a closed stream read %d bytes, then %v; want the %d sent, then its end", n, err, window)
@@ -590,9 +595,9 @@ func TestAPeerThatReadsNothingDoesNotHoldTheReader(t *testing.T) {
 }
 
 // TestAStreamIdIsNeverUsedTwice: a router's end opens each stream under a higher id
-// than any before, a closed one's never again, in the order its run reads them
-// however many open at once, and ends the connection once none is left; a run's end
-// ends it on an open that names an id used before.
+// than any before, a closed one's never again, taken as its open is written so the
+// run reads them rising, and ends the connection once none is left; a run's end ends
+// it on an open that names an id used before.
 func TestAStreamIdIsNeverUsedTwice(t *testing.T) {
 	t.Parallel()
 	p := newMuxPair(t)
@@ -602,27 +607,17 @@ func TestAStreamIdIsNeverUsedTwice(t *testing.T) {
 	if second.id <= first.id {
 		t.Fatalf("a stream was opened as %d after %d was closed", second.id, first.id)
 	}
-	_ = second.Close()
-	// Opened at once, streams still reach the run in the order of their ids.
-	for range 16 {
-		var opening sync.WaitGroup
-		streams := make(chan *muxStream, parameter.NetworkTunnelStreams)
-		for range parameter.NetworkTunnelStreams {
-			opening.Go(func() {
-				s, err := p.router.open(5 * time.Second)
-				if err != nil {
-					t.Errorf("opening streams at once: %v", err)
-					return
-				}
-				streams <- s
-			})
-		}
-		opening.Wait()
-		close(streams)
-		for s := range streams {
-			_ = s.Close()
-			<-p.taken
-		}
+	// An id is taken only with the writer held for its open, so opens that race still
+	// reach the run in the order of their ids.
+	p.router.write.Lock()
+	racing := pending(func() error { _, err := p.router.open(5 * time.Second); return err })
+	time.Sleep(50 * time.Millisecond)
+	p.router.mu.Lock()
+	taken := p.router.last
+	p.router.mu.Unlock()
+	p.router.write.Unlock()
+	if err := within(t, "the open", racing); err != nil || taken != second.id {
+		t.Fatalf("an open waiting on the writer took id %d after %d, then %v; want none taken before its frame", taken, second.id, err)
 	}
 	p.router.mu.Lock()
 	p.router.last = math.MaxUint32
