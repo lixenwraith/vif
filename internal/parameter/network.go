@@ -183,6 +183,16 @@ const (
 	NetworkTunnelKeepInterval = 20 * time.Second
 	NetworkTunnelKeepLost     = 3 * NetworkTunnelKeepInterval
 	NetworkTunnelOpenTimeout  = 5 * time.Second
+	// NetworkTunnelStreams is how many streams a door's control connection carries at
+	// once: a full roster's links, each join waiting on its press, the router's feed.
+	NetworkTunnelStreams = 2 * MaxPlayers
+	// NetworkTunnelStreamWindow is what a stream's receiver holds unread, the credit
+	// its sender spends: memory the router keeps for each dial it placed, so modest,
+	// and a stream moves a window a round trip at most.
+	NetworkTunnelStreamWindow = 64 << 10
+	// NetworkTunnelChunk is the most of a stream one frame carries, so a stream
+	// sending a capture holds the control connection's writer no longer than that.
+	NetworkTunnelChunk = 16 << 10
 	// NetworkTunnelStateInterval is how often a host's door reads its game, reporting
 	// it to the router when it changed, so the site's listing follows within a poll.
 	NetworkTunnelStateInterval = 2 * time.Second

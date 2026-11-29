@@ -101,6 +101,10 @@ var ErrNoDoorToResume = &Refusal{Code: RefusalIdentity, Reason: "no door of this
 // one may.
 var ErrDoorsPerAddress = &Refusal{Code: RefusalFull, Reason: "this address publishes as many doors as it may"}
 
+// ErrDoorFull refuses a dial on a door carrying as many streams as one may
+// (NetworkTunnelStreams).
+var ErrDoorFull = &Refusal{Code: RefusalFull, Reason: "this door carries as many connections as it may"}
+
 // PublishedDoor is one door a router carries: its name, the name its run answers
 // to, its token, the address it was published from and the control connection the
 // run holds.
