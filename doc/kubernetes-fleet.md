@@ -135,7 +135,7 @@ What bounds a stranger:
   everything else denied, no egress;
 - the router's published surface: exactly the create/list, log-stream, key,
   account and session-socket routes and the front door, bounded by the ten-session
-  quota, the 90-second first-join expiry, `-client-creates` sessions per address
+  quota, the two-minute first-join expiry, `-client-creates` sessions per address
   (an IPv6 one's /64) in that window, one reading of the fleet per 2 s however many
   lobby pages list it, the advertised `limits` on what a caller may select, and the
   edge's rate limits on the browser route; without `-client-address-header` the API
