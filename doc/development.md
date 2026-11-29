@@ -1101,11 +1101,10 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
 
 ### A session in tmux
 
-- Each run of a session needs a state root of its own (`XDG_STATE_HOME`): a place is
-  kept under the key that root holds, so a second run from one root is refused as
-  "this player's place is still linked to the run it left". `-nw` seats a run
-  without its press, and a run started with `-bot -watch` is driven and never
-  redials.
+- Runs of a session may share a state root (`XDG_STATE_HOME`): each holds the places
+  it plays under a lock of its own and proves only those no other run holds, so a
+  second run joins as another player. `-nw` seats a run without its press, and a run
+  started with `-bot -watch` is driven and never redials.
 - A host loss is three runs: a host opened with `:host`, two guests that `:join` it
   mid-run, then `:q` on the host. `:session` on each guest, and its log's `session`
   and `net` lines (`-l=<dir>`), say who took the term or why nobody did. `kill -9`

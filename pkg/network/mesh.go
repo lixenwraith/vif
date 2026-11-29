@@ -521,6 +521,18 @@ func (p *MeshPort) answerLocally(in Inbound) bool {
 	return false
 }
 
+// Heard is now for a link that is there: an in-process link delivers as it is sent,
+// so none goes quiet.
+func (p *MeshPort) Heard(peerID uint32) (time.Time, bool) {
+	p.mu.Lock()
+	_, ok := p.links[PeerID(peerID)]
+	p.mu.Unlock()
+	if !ok {
+		return time.Time{}, false
+	}
+	return time.Now(), true // [wall] what a socket's link reads
+}
+
 // Disconnect severs one link, reporting whether it was there. Both ends observe
 // the loss naming the participant they lost, exactly as they would if the far end
 // had closed: a link the session refuses and a link that failed are the same event

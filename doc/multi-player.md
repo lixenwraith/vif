@@ -1137,12 +1137,18 @@ after one, or whose arrival the reset crossed again, plays the cursor the new ga
 built: leaving ahead of a loss brings nothing back. A Wraith is driven by nobody,
 its own participant included, until that arrival.
 
-A key whose place is still linked, which the host has not yet seen go, closes that
-link (`Membership.closeStaleLink`): its departure crosses as any lost link's does, and the
-dial is refused `RefusalReturning`, which it retries in a moment into the place. A
-place held through a relay waits for the relay to see its link go, or with the
-relay gone for the silence window, and one another dial is taking back is refused
-the same way. The roster carries public keys alone
+A key whose place is still linked closes that link only once it has carried nothing
+for a probe interval (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`), which
+a live link never does, its far end answering each probe on receipt: the link is one
+its player left that the host has not seen go, its departure crosses as any lost
+link's does, and the dial is refused `RefusalReturning`, which it retries in a moment
+into the place, so a run restarted on a machine that slept is back at once. A link
+that answers is another run of the player's playing there, one that proves a place
+another run holds, as a build without place locks does: the dial is refused
+`RefusalInUse`, for good, and the link kept, so two such runs never take the place
+from each other in turn. A place held through a relay waits for the relay to see its
+link go, or with the relay gone for the silence window, and one another dial is
+taking back is refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce at one door, so no other peer can take a place
 from what it reads; a relay carries a dial's proofs to the authority over a
 challenge it asked the authority for (`RelayNonce`), so it can take none either. A
@@ -1930,6 +1936,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     dial reaching a host with `MaxHandshakes` (8) handshakes in flight is closed
     unanswered, which the dialer reads as `io.EOF` ("connected, but no vif session
     answered there"), and is retried as a refusal is (`scriptedRun`).
+  - A guest joined through `quietable` (`host_test.go`) is a run whose machine slept
+    once `quiet` stops the link carrying: its host's transport still holds the link,
+    which a `Close` would end at once.
   - `:join`, the menu's join and a redial dial on the run they replace and hand the
     dial to the next (`wiring.dialed`): a test of that path calls
     `membership.DialJoin` on a wiring of its own and builds its run with `driveRun` on

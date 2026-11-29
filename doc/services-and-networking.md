@@ -511,8 +511,9 @@ A join refused before an identity is allocated — a name that is not this
 session's, a dialing host past its admission budget, a session electing a new
 authority, closing its lobby, ending, full, its one seat the host's own
 (`RefusalNoSeat`, for good), full while a Wraith gives up its place for this dial,
-a kept place still linked or already coming back, or a seat
-asked for past its ready period — is answered
+a kept place whose link went quiet or already coming back, one another run of its
+player's plays under (`RefusalInUse`, for good), or a seat asked for past its ready
+period — is answered
 with a `MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than
 by closing the stream. The dialer acts on
 the kind, never the wording: one table gives each kind's retry (`RetryOf`: a seat

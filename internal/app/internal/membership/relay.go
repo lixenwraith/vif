@@ -639,7 +639,7 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 		}
 		if err == nil {
 			ans.Offer, err = m.assignFor(m.joinAnchorLocked(), relay, m.departingLocked(), keys, pass, nil, m.relaySeatingLocked())
-			m.closeStaleLink(err, m.sessionTransportLocked())
+			err = m.settleStaleLink(err, m.sessionTransportLocked())
 		}
 	case req.Step == network.RelayReady:
 		err = m.admitRelayedLocked(relay, req.Leaf, req.Report)

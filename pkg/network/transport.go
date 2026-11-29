@@ -507,6 +507,9 @@ func (t *Transport) Connected(id PeerID) bool { return t.peers.Connected(id) }
 // Disconnect drops one peer, reporting whether it was connected.
 func (t *Transport) Disconnect(id PeerID) bool { return t.peers.Disconnect(id) }
 
+// Heard is when one peer's last frame arrived, false with no such peer.
+func (t *Transport) Heard(id PeerID) (time.Time, bool) { return t.peers.Heard(id) }
+
 // Addr returns the bound listener address, nil for a client or before Start.
 func (t *Transport) Addr() net.Addr {
 	t.listenMu.Lock()

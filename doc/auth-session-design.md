@@ -870,7 +870,7 @@ Membership, `internal/app/internal/membership`:
 - `identity.go`: `buildIdentity`, `joinerReport`.
 - `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
   `keepOutKey`, `issuePassLocked`, `checkPass`, `keyedLocked`, `ownKey`, `LocalKey`,
-  `closeStaleLink`, `yieldLocked`, `redialSeat`.
+  `settleStaleLink`, `yieldLocked`, `redialSeat`.
 - `relay.go`: a relay's acceptor, `relayNonce`, and the proofs it carries to the
   authority, which `issueRelayNonce` and `relayedKeys` check.
 - `converge.go`: `redial`, `redialDoor`, where a pass is shown.
