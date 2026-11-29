@@ -526,16 +526,22 @@ func (t *DoorTunnel) End() {
 // each publication, serve runs a door's handshake on each connection opened back,
 // and lost is told why a control connection ended; each may be nil. A name the
 // router no longer keeps is published anew; a refusal no retry helps ends Run, which
-// returns it, and nil once ctx ended.
+// returns it, and nil once ctx ended. It publishes again at a redial's pace (Redial),
+// which starts over at a publication that held.
 func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve func(net.Conn), lost func(error)) error {
 	t.mu.Lock()
 	if t.id == "" {
 		t.id, t.resume = t.Resumes.ID, t.Resumes.Resume
 	}
 	t.mu.Unlock()
-	wait := time.Second
+	var pace Redial
 	for ctx.Err() == nil {
-		err := t.hold(ctx, published, serve)
+		err := t.hold(ctx, func(door string) {
+			pace = Redial{}
+			if published != nil {
+				published(door)
+			}
+		}, serve)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -546,11 +552,10 @@ func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve
 			return err
 		}
 		select {
-		case <-time.After(wait):
+		case <-time.After(pace.Next()):
 		case <-ctx.Done():
 			return nil
 		}
-		wait = min(wait*2, 30*time.Second)
 	}
 	return nil
 }

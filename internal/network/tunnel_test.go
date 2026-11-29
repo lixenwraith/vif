@@ -448,6 +448,34 @@ func TestAHostAwayIsListedForAsLongAsItsNameIsKept(t *testing.T) {
 	})
 }
 
+// TestADoorPublishesAgainAtOnceAfterEachLoss: a door whose control connection drops
+// publishes again after the wait a first loss costs, however many it has lost before:
+// the wait grows across publications that fail, and starts over at one that held.
+func TestADoorPublishesAgainAtOnceAfterEachLoss(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	tunnel := &DoorTunnel{Router: r.addr}
+	published := make(chan time.Time, 4)
+	go tunnel.Run(t.Context(), func(string) { published <- time.Now() }, nil, nil) // [wall] a link's pace
+	drop := func() time.Time {
+		t.Helper()
+		<-published
+		r.hub.mu.Lock()
+		door := r.hub.doors[tunnel.Held().ID]
+		r.hub.mu.Unlock()
+		if door == nil {
+			t.Fatal("the hub holds no door for the name the run was given")
+		}
+		_ = door.control.Close()
+		return time.Now() // [wall]
+	}
+	drop()
+	lost := drop()
+	if again := (<-published).Sub(lost); again > 1500*time.Millisecond {
+		t.Fatalf("after its second loss the door published again %s later; want the second a first loss costs", again)
+	}
+}
+
 // TestADoorItsRunEndedKeepsNoName: a run that ends its door has it forgotten at once,
 // its game listed no longer, and its name resumed by nobody.
 func TestADoorItsRunEndedKeepsNoName(t *testing.T) {
