@@ -3758,9 +3758,9 @@ func TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting(t *testing.T) {
 
 // TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet: a dial proving the key of a
 // place whose link answers is refused as another run's of its player, for good, and the
-// link kept. Once that link is quiet past a probe interval, as a machine that slept
-// leaves it, the dial is told to retry in a moment and the link closed; the session
-// answers the same until the departure applies, and the retry takes the place back.
+// link kept, through a gap jitter leaves. Once that link has stopped, as a machine that
+// slept leaves it (NetworkProbeLostAfter), the dial is told to retry in a moment and the
+// link closed; the session answers so until the departure applies, and the retry takes it.
 func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host := mustHosting(t, Membership{})
@@ -3778,7 +3778,12 @@ func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 		t.Fatalf("a key on a place whose link answers was answered %v, the link kept %t; want it refused for good, kept", err, linked)
 	}
 	quiet()
-	time.Sleep(3 * parameter.NetworkProbeInterval) // [wall] the link's far end asleep
+	time.Sleep(2 * parameter.NetworkProbeInterval) // [wall] a gap jitter or a stalled edge leaves
+	_, _, err = dialOnce(host.HostAddr(), store.key(t))
+	if linked := portOf(t, host).Connected(uint32(id)); !errors.Is(err, &network.Refusal{Code: network.RefusalInUse}) || !linked {
+		t.Fatalf("a key on a place whose link carried nothing for two probe intervals was answered %v, the link kept %t; want it in use still, kept", err, linked)
+	}
+	time.Sleep(parameter.NetworkProbeLostAfter) // [wall] the link's far end asleep
 	refused := func(place string) {
 		t.Helper()
 		_, _, err := dialOnce(host.HostAddr(), store.key(t))

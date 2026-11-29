@@ -563,6 +563,17 @@ func (m *Membership) takeOwnPlaceLocked() {
 // errRedialEnded turns down an admission the redialing run no longer takes.
 var errRedialEnded = errors.New("the run went on without this host")
 
+// redialEnds reports whether err ends a run's redial of its own place for good: a
+// refusal no retry helps, or a door nothing answers at where gone says that is its host
+// gone. A place read as in use is the link this run lost, which its host has yet to see
+// stop, and is dialed again.
+func redialEnds(err error, gone bool) bool {
+	if errors.Is(err, errPlaceInUse) {
+		return false
+	}
+	return network.RetryOf(err) == network.RetryNever || gone && errors.Is(err, syscall.ECONNREFUSED)
+}
+
 // redial takes this run back to the host it lost, which it had a link of its own
 // to: a link that dropped on this side alone leaves a place that host's Wraith gives
 // back, under the key the run joined with. The chain names where each host but the
@@ -636,7 +647,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		if err != nil {
 			// A relay's door nothing answers at may be its run on the way back to a
 			// relay of its own, and is dialed again; a host's is that host gone.
-			if network.RetryOf(err) == network.RetryNever || errors.Is(err, syscall.ECONNREFUSED) && !relay {
+			if redialEnds(err, !relay) {
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
@@ -705,7 +716,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 				err = d.seat(wire.Holder != 0)
 			}
 			if err != nil {
-				if network.RetryOf(err) == network.RetryNever || errors.Is(err, syscall.ECONNREFUSED) {
+				if redialEnds(err, true) {
 					done[id] = true
 					m.log.Info("session", "msg", "a candidate refused the rejoin", "candidate", uint64(id), "error", err.Error())
 				}

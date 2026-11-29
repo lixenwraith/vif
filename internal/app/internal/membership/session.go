@@ -804,21 +804,22 @@ type staleLink struct {
 func (s *staleLink) Unwrap() error { return s.Refusal }
 
 // errPlaceInUse refuses a dial whose key holds a place whose link answers: another
-// run of the player's plays there, which no retry of this dial moves.
+// run of the player's plays there, which no retry of this dial moves; a run redialing
+// its own place dials again all the same (redialEnds).
 var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this player's place is in use by another of their runs"}
 
 // settleStaleLink is the refusal a dial a place still linked refused is given. A link
-// quiet past a probe interval is one its player left, closed so its departure
-// crosses and the retry takes the place back; one that answers refuses the dial as in
-// use; a place held through a relay waits for the relay to see its link go, or with the
-// relay gone for the authority's silence window.
+// that stopped (NetworkProbeLostAfter, so jitter closes none) is one its player left,
+// closed so its departure crosses and the retry takes the place back; one that answers
+// refuses the dial as in use; a place held through a relay waits for the relay to see
+// its link go, or with the relay gone for the authority's silence window.
 func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 	var s *staleLink
 	p, ok := port.(engine.PeerDroppingPort)
 	if !ok || !errors.As(err, &s) {
 		return err
 	}
-	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= parameter.NetworkProbeInterval { // [wall] a link's
+	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= parameter.NetworkProbeLostAfter { // [wall] a link's
 		return errPlaceInUse
 	}
 	if p.Disconnect(uint32(s.id)) {

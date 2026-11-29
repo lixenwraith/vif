@@ -1149,16 +1149,18 @@ after one, or whose arrival the reset crossed again, plays the cursor the new ga
 built: leaving ahead of a loss brings nothing back. A Wraith is driven by nobody,
 its own participant included, until that arrival.
 
-A key whose place is still linked closes that link only once it has carried nothing
-for a probe interval (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`), which
-a live link never does, its far end answering each probe on receipt: the link is one
+A key whose place is still linked closes that link only once it has stopped, carrying
+nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge
+leaves closes none (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`); a live
+link never goes that long, its far end answering each probe on receipt: the link is one
 its player left that the host has not seen go, its departure crosses as any lost
 link's does, and the dial is refused `RefusalReturning`, which it retries in a moment
 into the place, so a run restarted on a machine that slept is back at once. A link
 that answers is another run of the player's playing there, one that proves a place
 another run holds, as a build without place locks does: the dial is refused
 `RefusalInUse`, for good, and the link kept, so two such runs never take the place
-from each other in turn. A place held through a relay waits for the relay to see its
+from each other in turn; a run redialing its own place, whose host has yet to see
+the link it lost stop, dials on through that answer (`redialEnds`). A place held through a relay waits for the relay to see its
 link go, or with the relay gone for the silence window, and one another dial is
 taking back is refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce at one door, so no other peer can take a place
