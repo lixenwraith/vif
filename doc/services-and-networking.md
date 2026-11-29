@@ -563,7 +563,8 @@ links the question's `Path` names. A run publishes its door through the router w
 stream on it for a dial with `MsgTunnelOpen` (0x34), which the run takes with
 `MsgTunnelAccept` (0x35), the stream's bytes ride `MsgTunnelData` (0x3A) within
 the credit `MsgTunnelWindow` (0x3B) grants and it ends with `MsgTunnelClose` (0x3C),
-and either end keeps the control connection alive with `MsgTunnelKeep` (0x36)
+and either end keeps the control connection alive with `MsgTunnelKeep` (0x36);
+`MsgTunnelSay` (0x3D) is the router's line for everyone in a host's game
 ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A dial that only watches
 opens with `MsgSessionWatch` (0x37) in the route frame's place, which a door tells
 it from a join by; it is admitted and previewed as a join is, asks for no place,

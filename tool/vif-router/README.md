@@ -402,14 +402,16 @@ it as `EventSessionAnnounce`. The line goes to the session's pod as an order,
 `network.OrderBody` signed with the key the tickets are, POSTed to `/order` on the
 pod's probe port; the pod takes it at the gate its tickets pass
 (`TicketGate.Order`), for itself and once. A router with no `-ticket-key` sends none.
+A routed game's host is told on its door's control connection (`MsgTunnelSay`,
+`TunnelHub.Say`) and says it to its game the same way.
 
 - **A session's end.** `-lifetime` is the Job's `activeDeadlineSeconds`, 15 minutes,
   played or not; the router says `This server closes in 5 minutes` and `in 1
   minute` ahead of it (`announcer.pass`), and the pod, signaled, says `This server
   is closing in 20s` as its drain begins. A standing session has no end.
 - **An operator's word.** `POST /admin/announce` with `{"text": ..., "session":
-  ...}` says the line to every session, or to the one named, and answers how many
-  heard it: `./deploy/k3s/session.sh announce '<text>'`. `deploy/update.sh` says
+  ...}` says the line to every session and routed game, or to the one named, and
+  answers how many heard it: `./deploy/k3s/session.sh announce '<text>'`. `deploy/update.sh` says
   `Servers are restarting for an update` ahead of a drain.
 
 `/admin/` answers the node alone: a request from loopback that names no player

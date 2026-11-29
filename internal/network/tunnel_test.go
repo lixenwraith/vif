@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -462,6 +463,43 @@ func TestAHostsDoorReportsItsGameAsItChanges(t *testing.T) {
 	want := game
 	mu.Unlock()
 	eventually(t, "the game listed as it changed", listed(want))
+}
+
+// TestARoutersWordReachesARoutedGamesRun: what a router says goes to each routed
+// game's run on its control connection, or to the one it names, for that run to
+// tell everyone in its game; a relay's door, which has no game, is told nothing.
+func TestARoutersWordReachesARoutedGamesRun(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 3)
+	var mu sync.Mutex
+	said := map[string][]string{}
+	publish := func(name string, game bool) *DoorTunnel {
+		tunnel := &DoorTunnel{Router: r.addr, Said: func(text string) {
+			mu.Lock()
+			defer mu.Unlock()
+			said[name] = append(said[name], text)
+		}}
+		if game {
+			tunnel.Game = func() GameState { return GameState{Phase: "occupied"} }
+		}
+		go tunnel.Run(t.Context(), nil, nil, nil)
+		eventually(t, name+"'s door published", func() bool { return r.hub.Has(tunnel.Held().ID) })
+		return tunnel
+	}
+	first, second := publish("first", true), publish("second", true)
+	publish("relay", false)
+	if told := r.hub.Say("Servers are restarting for an update", ""); told != 2 {
+		t.Fatalf("the router told %d run(s), want the two that host a game", told)
+	}
+	if told := r.hub.Say("For one", second.Held().ID); told != 1 || first.Held().ID == second.Held().ID {
+		t.Fatalf("the router told %d run(s) a word for one game", told)
+	}
+	eventually(t, "each run told the router's word", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Equal(said["first"], []string{"Servers are restarting for an update"}) &&
+			slices.Equal(said["second"], []string{"Servers are restarting for an update", "For one"}) && len(said["relay"]) == 0
+	})
 }
 
 // TestAHostAwayIsListedForAsLongAsItsNameIsKept: a public game whose control

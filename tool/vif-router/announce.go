@@ -243,16 +243,20 @@ func (s *apiServer) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("Request body names text, one printable line of at most %d bytes", parameter.SessionAnnounceMax))
 		return
 	}
-	if s.announcer == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "no_ticket_key",
-			"This router signs no tickets, so its sessions take no orders")
-		return
+	// A routed game hears it on its door's control connection, a pod by an order.
+	var heard int
+	var failed map[string]string
+	if s.tunnels != nil {
+		heard = s.tunnels.Say(req.Text, req.Session)
 	}
-	heard, failed, err := s.announcer.sayAll(r.Context(), req.Text, req.Session)
-	if err != nil {
-		s.log.Error("announce", "error", err)
-		writeAPIError(w, http.StatusBadGateway, "kubernetes_error", "Could not read sessions")
-		return
+	if s.announcer != nil {
+		pods, refused, err := s.announcer.sayAll(r.Context(), req.Text, req.Session)
+		if err != nil {
+			s.log.Error("announce", "error", err)
+			writeAPIError(w, http.StatusBadGateway, "kubernetes_error", "Could not read sessions")
+			return
+		}
+		heard, failed = heard+pods, refused
 	}
 	s.log.Info("announced", "text", req.Text, "session", req.Session, "heard", heard, "failed", len(failed))
 	writeJSON(w, http.StatusOK, announceResponse{Heard: heard, Failed: failed})

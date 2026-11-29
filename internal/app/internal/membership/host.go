@@ -814,7 +814,8 @@ func (m *Membership) publishGameLocked(router string) {
 	m.life.Start(time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: resumes,
-		Game: func() network.GameState { return m.routedGame(capacity) }}
+		Game: func() network.GameState { return m.routedGame(capacity) },
+		Said: func(text string) { core.Go(func() { m.Announce(text) }) }}
 	m.wiring.Routed = network.DoorName{}
 	m.tunnelMu.Lock()
 	m.game, m.gameStop = t, cancel

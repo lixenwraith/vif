@@ -350,6 +350,25 @@ func (h *TunnelHub) Games() []RoutedGame {
 	return out
 }
 
+// Say tells each routed game's run a line for everyone in its game, or the one
+// published under only, and reports how many it told; a relay's door has no game.
+func (h *TunnelHub) Say(text, only string) (told int) {
+	h.mu.Lock()
+	var games []*PublishedDoor
+	for id, d := range h.doors {
+		if d.listing != nil && (only == "" || only == id) {
+			games = append(games, d)
+		}
+	}
+	h.mu.Unlock()
+	for _, d := range games {
+		if d.mux.send(MsgTunnelSay, nil, []byte(text)) == nil {
+			told++
+		}
+	}
+	return told
+}
+
 // Has reports a door published under id.
 func (h *TunnelHub) Has(id string) bool {
 	h.mu.Lock()
@@ -430,6 +449,9 @@ type DoorTunnel struct {
 	Resumes DoorName
 	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://.
 	Dial func(addr string) (net.Conn, error)
+	// Said is told each line the router says to everyone in this door's game
+	// (TunnelHub.Say), on the control connection's reader: it returns at once.
+	Said func(text string)
 
 	mu                    sync.Mutex
 	id, resume, door, web string
@@ -571,7 +593,12 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 	if serve == nil {
 		serve = func(conn net.Conn) { _ = conn.Close() }
 	}
-	return m.serve(nil, serve)
+	return m.serve(func(msg *link.Message) error {
+		if msg.Type == MsgTunnelSay && t.Said != nil && len(msg.Payload) <= parameter.SessionAnnounceMax {
+			t.Said(string(msg.Payload))
+		}
+		return nil
+	}, serve)
 }
 
 // keep says the run is there until the connection ends, and reports a host's game
