@@ -39,6 +39,7 @@ const (
 type sessionAllocator interface {
 	createSession(context.Context, sessionRequest) (session, error)
 	listSessions(context.Context) ([]session, error)
+	sessionsRoom(context.Context) (int, error)
 	routeSession(context.Context, string, network.AdmissionKind) (string, error)
 	standing(string) bool
 	limits() fleetLimits
@@ -298,9 +299,12 @@ func (s *apiServer) fleet(ctx context.Context) ([]session, fleetLimits, error) {
 // the one that started it leaving must not cancel it for the rest.
 func (s *apiServer) readFleet(read *fleetRead) {
 	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
-	read.sessions, read.err = s.allocator.listSessions(ctx)
-	cancel()
 	read.limits = s.allocator.limits()
+	read.sessions, read.err = s.allocator.listSessions(ctx)
+	if read.err == nil {
+		read.limits.SessionsRoom, read.err = s.allocator.sessionsRoom(ctx)
+	}
+	cancel()
 	if s.tunnels != nil {
 		read.limits.Doors, read.limits.DoorsMax = s.tunnels.Count(), s.tunnels.Max()
 		read.sessions = append(read.sessions, s.routedGames(time.Now())...)
@@ -315,8 +319,8 @@ func (s *apiServer) readFleet(read *fleetRead) {
 	for i := range read.sessions {
 		row := &read.sessions[i]
 		row.Spectators = s.audiences.watching(row.ID)
-		// A dial past -route-max is refused whatever the session's own seats.
-		if row.State.Ready && s.held.full(row.ID) {
+		// A dial past what the session is routed is refused whatever its own seats.
+		if row.State.Ready && s.held.full(row.ID, s.held.most(row.Kind == kindRouted, row.State.Capacity)) {
 			row.State.Ready, row.State.Reason = false, errRouteBusy.Reason
 		}
 	}

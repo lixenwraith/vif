@@ -306,6 +306,7 @@ separate:
 | Replay journals | `$XDG_STATE_HOME/vif/journal/` | `-j=DIR`, `paths.journal` |
 | Music recordings | `$XDG_STATE_HOME/vif/music/` | `-mw=DIR`, `paths.music` |
 | The places a run comes back to its sessions with, the key each is held under, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/places/` | `[session] resume_after_restart = false` keeps none. A `places.json` beside it is an older build's, every key in one file: a run removes it as it starts (`paths.Places`), whatever the setting |
+| The doors of the routed games a run hosts, each game's name at its router and the token that resumes it, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/doors/` | `[session] resume_after_restart = false` keeps none; a game its host ends leaves none |
 | The sign-ins a run holds, one a site, for the user alone (mode 0600) | `$XDG_STATE_HOME/vif/signins.json` | `:logout <site>` forgets one |
 
 On macOS and Windows the platform user-cache directory is the base. Only when no

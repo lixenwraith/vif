@@ -609,8 +609,9 @@ func buildConfig() app.Config {
 
 	cfg.Play, cfg.Settings, cfg.Notice = settings.Play, settingsStore, settingsNotice
 	// A page keeps its places for its tab; a terminal or a window keeps them past the
-	// process in the user's state directory while [session] resume_after_restart says.
-	// A dedicated host has no place to come back to, and a pod's filesystem is read-only.
+	// process in the user's state directory while [session] resume_after_restart says,
+	// and the doors of the routed games it hosts beside them. A dedicated host has no
+	// place to come back to nor a routed game, and a pod's filesystem is read-only.
 	cfg.Membership.PlaceStore = pagePlaces
 	if pagePlaces == nil && paths.ExternalFiles() {
 		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
@@ -618,7 +619,7 @@ func buildConfig() app.Config {
 	if pagePlaces == nil {
 		places := paths.Places() // built with resume off too, for what building it removes
 		if settings.Session.ResumeAfterRestart && flagSession.serve == "" {
-			cfg.Membership.PlaceStore = places
+			cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
 		}
 	}
 	// -mute either way names both channels for this run, and -nw the wait; unset,

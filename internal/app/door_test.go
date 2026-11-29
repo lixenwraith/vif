@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,12 +17,14 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // routerStandIn is a front door for doors alone, as vif-router places them: a run's
-// publication becomes a control connection, a dial on a door's name, to join or to
+// publication becomes a control connection, answered with its door's link at the
+// front door and at a browser route, and a dial on a door's name, to join or to
 // watch, is spliced to the connection the run opens back for it.
 func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Helper()
@@ -37,6 +42,7 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Cleanup(func() { _ = ln.Close() })
 	addr := ln.Addr().String()
 	hub := network.NewTunnelHub(func(id string) string { return scheme + addr + "/" + id }, 4, 0)
+	hub.LinkWeb(func(id string) string { return standInWeb + id })
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -141,9 +147,10 @@ func relayThroughRouter(t *testing.T, scheme string) {
 
 // TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://
 // under TLS, publishes the host's own door through it and binds none, a listing word
-// needing one: the router names the link, the game is listed as its player asked in
-// the lifetime's words, a person dialing the link joins it and the router hears its
-// game change, its tick as it runs; a host that quits leaves the listing at once.
+// needing one: the router names the link, shown with the one a page joins by, the game
+// is listed as its player asked in the lifetime's words, a person dialing the link
+// joins it and the router hears its game change, its tick as it runs; a host that
+// quits leaves the listing at once.
 func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
@@ -167,8 +174,8 @@ func hostThroughRouter(t *testing.T, scheme string) {
 		t.Fatalf("the game's link is %q (%v), hosting %q; want a link at the router naming a door it carries",
 			door, err, host.HostAddr())
 	}
-	if line := ex(host, "session"); !strings.Contains(line, door+" (public)") {
-		t.Fatalf(":session reads %q; want the game's link and listing", line)
+	if line := ex(host, "session"); !strings.Contains(line, door+" or "+standInWeb+e.Name+" from a browser (public)") {
+		t.Fatalf(":session reads %q; want the game's links and listing", line)
 	}
 	waitUntil(t, listedAs(hub, e.Name, "waiting", 0), "the game listed as published")
 	join := e.Addr
@@ -187,6 +194,9 @@ func hostThroughRouter(t *testing.T, scheme string) {
 	host.Close()
 	waitUntil(t, func() bool { return len(hub.Games()) == 0 && !hub.Has(e.Name) }, "the ended game gone from the listing")
 }
+
+// standInWeb is where routerStandIn says a page joins a door, its name appended.
+const standInWeb = "wss://site.example/vif/ws/"
 
 // routedLink is the link the router named for the game a routes there.
 func routedLink(t *testing.T, a *App) (door string) {
@@ -252,6 +262,48 @@ func TestARebuiltHostKeepsItsRoutedGamesLink(t *testing.T) {
 	}, "the game kept for the rebuilt run")
 }
 
+// TestARestartedHostResumesItsRoutedGamesLink: a routed game's door is kept beside the
+// places, for its user alone, so a host whose run ended with no goodbye, a crash, and
+// that starts again within the router's window publishes under the same name, the
+// link the game was shared by; a game ended for good leaves no door kept.
+func TestARestartedHostResumesItsRoutedGamesLink(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, hub := routerStandIn(t, "vif://")
+	doors := paths.PlaceDir{Path: filepath.Join(t.TempDir(), paths.DoorsDirName)}
+	host := func() (*App, func()) {
+		a, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,
+			Resources: resource.Options{Embedded: true}, Membership: Membership{DoorStore: doors}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tickUntilCursor(t, a)
+		stop := tickInBackground(a)
+		t.Cleanup(func() { stop(); a.Close() })
+		return a, func() { stop(); a.Close() }
+	}
+	first, crashed := host()
+	ex(first, "host vif://"+router+" public")
+	door := routedLink(t, first)
+	e, _ := link.ParseEndpoint(door)
+	info, err := os.Stat(filepath.Join(doors.Path, e.Name+".json"))
+	if names, _ := doors.Names(); err != nil || info.Mode().Perm() != 0o600 || !slices.Equal(names, []string{e.Name}) {
+		t.Fatalf("the routed game's door is kept as %v (%v); want %s alone, for its user alone", names, err, e.Name)
+	}
+	first.membership.CloseDoor(true) // the run's door goes without its goodbye, as a crash takes it
+	waitUntil(t, func() bool { return !hub.Has(e.Name) }, "the door lost")
+	crashed()
+
+	second, ended := host()
+	ex(second, "host vif://"+router+" public")
+	if again := routedLink(t, second); again != door {
+		t.Fatalf("the restarted host's game is at %q; want the link it was shared by, %q", again, door)
+	}
+	ended()
+	if names, _ := doors.Names(); len(names) != 0 || hub.Has(e.Name) {
+		t.Fatalf("a game ended for good left its door kept as %v, carried %t", names, hub.Has(e.Name))
+	}
+}
+
 // TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router
 // places on a relay's door reaches the relay from the router's address and spends no
 // budget there, the router having charged each dialer: more of them than an
@@ -298,7 +350,7 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 		return e
 	}
 	e := routed("")
-	if game, _ := hub.Game(e.Name); game.Spectators != parameter.FeedAudience {
+	if game, _, _ := hub.Game(e.Name); game.Spectators != parameter.FeedAudience {
 		t.Fatalf("the routed game reports %d spectator(s), want its host's ceiling, %d", game.Spectators, parameter.FeedAudience)
 	}
 	cfg := network.DebugConfig(link.RolePeer, "")
@@ -317,7 +369,7 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 	}
 	viewer.Close()
 
-	if game, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
+	if game, _, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
 		t.Fatalf("a routed game behind a passphrase reports %d spectator(s), want none", game.Spectators)
 	}
 }

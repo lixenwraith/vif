@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
@@ -29,10 +30,10 @@ type wsRouter struct {
 }
 
 // holds bounds the connections one session carries through this router, over
-// the front door and the browser route alike. The pod's per-address limiter cannot:
-// every proxied participant reaches it from the node.
+// the front door and the browser route alike, to its bound (most). The pod's
+// per-address limiter cannot: every proxied participant reaches it from the node.
 type holds struct {
-	max int
+	max int // -route-max
 
 	mu sync.Mutex
 	n  map[string]int
@@ -40,10 +41,23 @@ type holds struct {
 
 func newHolds(max int) *holds { return &holds{max: max, n: make(map[string]int)} }
 
-func (h *holds) hold(id string) (func(), bool) {
+// most is the connections a session carries at once: a routed game as many as its
+// roster has places, its guests' seats and its host's own, which no guest takes, so a
+// guest's redial is placed while its last connection still closes; any other -route-max.
+func (h *holds) most(routed bool, capacity int) int {
+	switch {
+	case routed:
+		return min(max(capacity, 0)+1, parameter.MaxPlayers)
+	case h == nil:
+		return 0
+	}
+	return h.max
+}
+
+func (h *holds) hold(id string, most int) (func(), bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.n[id] >= h.max {
+	if h.n[id] >= most {
 		return nil, false
 	}
 	h.n[id]++
@@ -58,14 +72,14 @@ func (h *holds) hold(id string) (func(), bool) {
 	}, true
 }
 
-// full reports a session carrying every connection it is routed, so the next is refused.
-func (h *holds) full(id string) bool {
+// full reports a session carrying the most it is routed, so the next is refused.
+func (h *holds) full(id string, most int) bool {
 	if h == nil {
 		return false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.n[id] >= h.max
+	return h.n[id] >= most
 }
 
 // handleSessionSocket answers before the upgrade only what HTTP must: the route,

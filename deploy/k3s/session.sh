@@ -59,8 +59,9 @@ fleet_objects() {
 
 # One verdict per fleet object under the selector, because "these names exist"
 # does not tell an operator whether anyone is playing. A finished Job keeps its
-# object for ttlSecondsAfterFinished after the match ended, which is why the public
-# session list can be empty while an update still refuses.
+# object until the running router removes it, seconds after its pod ended, or else
+# for ttlSecondsAfterFinished, which is why the public session list can be empty
+# while an update still refuses.
 fleet_report() {
 	kube -n "$namespace" get jobs,pods,services -l "$1" -o json |
 		jq -r --argjson now "$(date -u +%s)" '

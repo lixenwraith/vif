@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -653,11 +654,12 @@ func TestANamedSessionAdmitsOnlyTheDialerThatNamedIt(t *testing.T) {
 	}
 }
 
-// TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists: a link whose route never
-// answers is looked up by its session's name on the site that issued it; a vifs://
-// door it lists is dialed and kept under TLS, never in the clear, and one it does not
-// list fails as its own route did, the site's word beside it.
-func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
+// TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames: a link whose route never
+// answers is looked up by its session's name on the site that issued it: the vifs://
+// door it lists for the name, or for a name it lists not, a private game's, the front
+// door its limits name for any name, is dialed and kept under TLS, never in the clear;
+// with neither, the link fails as its own route did, the site's word beside it.
+func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 	offer := testOffer()
 	hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
 	hostCfg.ParticipantID = offer.Host
@@ -675,9 +677,13 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	door := tlsListen(t, served, servedBy(host, hostCfg.AcceptSession))
+	listed := fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, door)
+	private := fmt.Sprintf(`{"sessions":[],"limits":{"join_prefix":"vifs://%s/"}}`, door)
+	var reply atomic.Value
+	reply.Store(listed)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/vif/api/sessions" {
-			_, _ = fmt.Fprintf(w, `{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, door)
+			_, _ = io.WriteString(w, reply.Load().(string))
 			return
 		}
 		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
@@ -691,23 +697,25 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 		return DialSession("ws"+strings.TrimPrefix(site.URL, "http")+"/vif/ws/"+name, cfg)
 	}
 
-	pending, got, err := join("7f3c1a")
-	if err != nil {
-		t.Fatalf("a route that never answered did not join by the one its site lists: %v", err)
+	for _, named := range []string{listed, private} {
+		reply.Store(named)
+		pending, got, err := join("7f3c1a")
+		if err != nil {
+			t.Fatalf("site %s: a route that never answered did not join by the one its site names: %v", named, err)
+		}
+		if got.Assigned != offer.Assigned || pending.TransportConfig().Address != "vifs://"+door {
+			t.Fatalf("site %s: offer assigned %d at %q, want %d at its door under TLS", named, got.Assigned,
+				pending.TransportConfig().Address, offer.Assigned)
+		}
+		pending.Close()
 	}
-	defer pending.Close()
-	if got.Assigned != offer.Assigned || pending.TransportConfig().Address != "vifs://"+door {
-		t.Fatalf("offer assigned %d at %q, want %d at the listed door under TLS", got.Assigned,
-			pending.TransportConfig().Address, offer.Assigned)
-	}
-	// A private game is on no list, so what its own route answered stands, the site's
-	// word beside it.
+	reply.Store(`{"sessions":[]}`)
 	_, _, err = join("1a3c7f")
 	if err == nil {
-		t.Fatal("a session the site does not list was joined")
+		t.Fatal("a session the site names no route to was joined")
 	}
 	if own, _, said := strings.Cut(err.Error(), "; "+site.URL+" lists no session 1a3c7f"); !said || own == "" {
-		t.Fatalf("joining a session the site does not list: %v; want its route's failure, then the site's word", err)
+		t.Fatalf("joining a session the site names no route to: %v; want its route's failure, then the site's word", err)
 	}
 }
 

@@ -435,7 +435,8 @@ names others in their place, separated by colons.
 .TP
 .I $XDG_STATE_HOME/vif
 Logs, journals, music recordings, the places a run comes back to its sessions
-with and the sign-ins it holds, normally
+with, the doors of the games it hosts through a site and the sign-ins it holds,
+normally
 .IR ~/.local/state/vif .
 .SH SEE ALSO
 https://lixen.com/vif/, https://github.com/lixenwraith/vif

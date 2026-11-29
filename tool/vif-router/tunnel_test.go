@@ -17,6 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
 // startDoorFrontDoor serves a front door whose pods resolve to pod and which carries
@@ -150,6 +151,70 @@ func TestTheFrontDoorPlacesADialOnAPublishedDoor(t *testing.T) {
 	}
 }
 
+// TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces: a routed game's door is
+// held to its roster, its guests' seats and its host's own place, not -route-max, and
+// listed with a place until it carries them all, the next dial refused as busy.
+func TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces(t *testing.T) {
+	var held *holds
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames, func(r *tcpRouter) { held = r.holds })
+	server := testServer(&fakeSessionAllocator{})
+	server.routeDoors(hub)
+	server.held = held
+	control, ans := publishDoor(t, addr, network.PublishRequest{Public: true,
+		Game: &network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true}})
+	t.Cleanup(func() { _ = control.Close() })
+	answerOpens(addr, control)
+	ready := func() bool { rows := listed(t, server).Sessions; return len(rows) == 1 && rows[0].State.Ready }
+	for n := range 4 {
+		if !ready() {
+			t.Fatalf("a routed game of three seats carrying %d connection(s), -route-max %d, lists no place", n, held.max)
+		}
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = link.NewMessage(network.MsgSessionRoute, []byte(ans.ID)).Encode(conn)
+		_, _ = conn.Write([]byte("ping"))
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if buf := make([]byte, 4); func() error { _, err := io.ReadFull(conn, buf); return err }() != nil {
+			t.Fatalf("dial %d on a routed game of three seats was not placed", n+1)
+		}
+	}
+	if err := join(addr, ans.ID); ready() || err == nil || !strings.Contains(err.Error(), "as many connections") {
+		t.Fatalf("a routed game carrying its roster's places lists a place %t, and a dial is answered %v", ready(), err)
+	}
+}
+
+// answerOpens has a door's run answer each open on control with a connection back that
+// echoes what it is sent after its route frame, as a game carries a guest.
+func answerOpens(addr string, control net.Conn) {
+	go func() {
+		for {
+			msg, err := link.DecodeWithin(control, network.MaxTunnelFrame)
+			if err != nil {
+				return
+			}
+			var ticket network.TunnelTicket
+			if msg.Type != network.MsgTunnelOpen || json.Unmarshal(msg.Payload, &ticket) != nil {
+				continue
+			}
+			back, err := net.Dial("tcp", addr)
+			if err != nil {
+				return
+			}
+			body, _ := json.Marshal(ticket)
+			_ = link.NewMessage(network.MsgTunnelAccept, body).Encode(back)
+			go func() {
+				defer back.Close()
+				if _, err := network.ReadSessionRoute(back); err == nil {
+					_, _ = io.Copy(back, back)
+				}
+			}()
+		}
+	}()
+}
+
 // hostTarget is the front door a test router routes games players host at.
 const hostTarget = "vif://play.example.com:7777"
 
@@ -193,6 +258,45 @@ func TestAHostsGameIsRoutedOnlyWhereAHostTargetIsSet(t *testing.T) {
 		if limits.HostTarget != target {
 			t.Fatalf("the listing names host_target %q, want %q", limits.HostTarget, target)
 		}
+	}
+}
+
+// TestAPrivateRoutedGameIsReachedByItsNameOnEitherRoute: a game on no list is reached
+// by its name alone: its publication names the link a page joins it by beside the
+// front door's, the listing names where any name is on each route, and a dial on the
+// browser route at that name is placed on its door.
+func TestAPrivateRoutedGameIsReachedByItsNameOnEitherRoute(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	cfg := allocatorConfig{JoinHost: "127.0.0.1", RoutePort: 7777, WebOrigin: "http://" + server.Listener.Addr().String(),
+		HostTarget: hostTarget}
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames)
+	hub.LinkWeb(cfg.webSocketURL)
+	api := newAPIServer(&fakeSessionAllocator{bounds: (&allocator{cfg: cfg}).limits()}, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil, cfg, newHolds(1), network.NewAdmissionLimiter())
+	api.routeDoors(hub)
+	api.ws.route.opens = 100 * time.Millisecond
+	server.Config.Handler = api
+	server.Start()
+	t.Cleanup(server.Close)
+	control, ans := publishDoor(t, addr, network.PublishRequest{Game: &network.GameState{Phase: "waiting", Capacity: 3, Admits: true}})
+	t.Cleanup(func() { _ = control.Close() })
+	listing := listed(t, api)
+	if l := listing.Limits; len(listing.Sessions) != 0 || ans.WebLink == "" || ans.WebLink != l.WSPrefix+ans.ID ||
+		l.JoinPrefix+ans.ID != cfg.joinTarget(ans.ID) {
+		t.Fatalf("a private game published %+v beside %d row(s) and prefixes %q, %q; want it listed nowhere, its page's link at the browser route's",
+			ans, len(listing.Sessions), l.JoinPrefix, l.WSPrefix)
+	}
+	socket, err := websocket.Dial(t.Context(), ans.WebLink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = socket.Close() })
+	if err := link.NewMessage(network.MsgSessionRoute, []byte(ans.ID)).Encode(socket); err != nil {
+		t.Fatal(err)
+	}
+	_ = control.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if msg, err := link.DecodeWithin(control, network.MaxTunnelFrame); err != nil || msg.Type != network.MsgTunnelOpen {
+		t.Fatalf("a dial on the browser route at the game's name asked its run %v, %v; want a connection back", msg, err)
 	}
 }
 
@@ -256,8 +360,8 @@ func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 
 // TestARoutedGameIsListedUnroutableWhileItsHostIsAway: a host that lost its control
 // connection keeps its row, its last report standing, unroutable and counting down
-// the window its name is kept for it; one that ended its game leaves at once; the
-// router's log tells the two apart.
+// the minute a reconnect takes; one that ended its game leaves at once; the router's
+// log tells the two apart.
 func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	logs := &accountingLog{}
 	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames,
@@ -279,8 +383,8 @@ func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	})
 	left, err := time.ParseDuration(rows[0].State.ExpiresIn)
 	if st := rows[0].State; err != nil || st.Live || st.Ready || st.Reason != "host away" || st.Phase != "occupied" ||
-		left <= parameter.NetworkTunnelResumeWindow-time.Minute || left > parameter.NetworkTunnelResumeWindow {
-		t.Fatalf("the game whose host is away is listed as %+v; want it unroutable for the resume window", st)
+		left <= parameter.NetworkTunnelAwayListed-10*time.Second || left > parameter.NetworkTunnelAwayListed {
+		t.Fatalf("the game whose host is away is listed as %+v; want it unroutable as long as a reconnect takes", st)
 	}
 	for id, want := range map[string]string{lost.ID: "ended=false", gone.ID: "ended=true"} {
 		eventually(t, "the door closed logged "+want, func() bool {

@@ -1407,19 +1407,6 @@ A session's own bots are read here before a request may ask for them
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
 
-### Route as many players to a routed game as it seats
-
-- Priority: P2, a setting to choose
-- Affected files: `tool/vif-router/tcp_proxy.go` (`holds`), `config.go`,
-  `deploy/guest/vif-router.env`
-- Guide: [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
-
-`-route-max` holds every session to the connections a fleet pod needs, 6 on the
-site for its four players, and a routed game to the same: one that seats fifteen
-guests is refused its seventh connection, a dial waiting on its press among them,
-and its row then lists no place at 6 of 15. Closes with a bound of a door's own,
-the roster's size, or the row's seats held to what the router routes.
-
 ### Name in the listing what the lobby cannot count
 
 - Priority: P3
@@ -1429,25 +1416,9 @@ the roster's size, or the row's seats held to what the router routes.
 
 The site's lobby draws each row from the listing, and offers what the router then
 refuses where the listing has no figure: an address's share of a session's
-spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`), and
-the Jobs a create counts that the list leaves out, finished ones until their TTL
-collects them, so "2 free" can answer a Launch with `fleet_full` for two minutes.
-Closes with each in `limits`, as `players_room` is, read by the lobby.
-
-### Count a host away against its address's doors
-
-- Priority: P3, a bound to choose
-- Affected files: `internal/network/tunnel.go` (`TunnelHub.admit`, `remove`,
-  `Count`)
-- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
-
-A door whose control connection dropped keeps its name for the resume window and,
-public, its row, listed as its host away, but counts toward neither `-tunnels` nor
-`-doors-per-address`: the create budget alone bounds how many one address leaves
-listed, about seven at a create every 90 s. Counting them holds the list to the
-doors the router carries, and refuses a host that crashed four times its fifth
-game for ten minutes; choose between that and a shorter wait for a name nobody
-resumed with a token.
+spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
+Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
+lobby.
 
 ### Promote verified images to the node
 
@@ -1686,22 +1657,6 @@ run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Th
 `-relay` or hosted publication needs `:login` first; an anonymous run still joins
 through a published door. A page hosts after
 [Host a routed game from a page](#host-a-routed-game-from-a-page).
-
-### Reach a private routed game by either route
-
-- Priority: P2
-- Affected files: `pkg/network/endpoint.go` (`ListedLinks`),
-  `tool/vif-router/server.go`, `internal/network/tunnel.go` (`Published`)
-- Guide: [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
-
-A private routed game, as a relay's door, is on no list, so the lookup that takes a
-link to the route another client dials finds none for it: its `vifs://` link joins
-from a terminal that reaches the front door's port and from nothing else, not a page
-(`:join vifs://…`) nor a network that blocks 7777, though the browser route places
-the name (`wss://<site>/vif/ws/<id>`). Closes with the listing naming where each
-route to any name is (in `limits`, as `host_target` is), which the lookup falls back
-to for a name the list has not, and the host shown the page's link beside the
-`vifs://` one (`Published`).
 
 ### Host a routed game from a page
 

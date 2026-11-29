@@ -7,8 +7,8 @@ allocator only performs the fixed transaction that Kubernetes has no anonymous
 endpoint for:
 
 1. count the fleet's Jobs as the quota does and refuse past `-sessions-max`, or
-   where the namespace's quota has no room left for the session's requests and
-   limits, which a session's own bots grow;
+   where the namespace's quota has no room left for a Job, a Service and a pod and
+   for the session's requests and limits, which a session's own bots grow;
 2. create one non-retryable Job, whose pod answers to the session's identifier;
 3. read its UID and create the owner-referenced ClusterIP Service, which nothing
    dials: its EndpointSlice is how the pod's readiness is read;
@@ -26,7 +26,10 @@ parse, retain, or reserialize stream events.
 
 It has no database. Jobs and Services are the durable state, and startup
 reconciliation deletes a Job left without its Service or a Service left without a
-valid Job owner. Completed Jobs are never resurrected.
+valid Job owner. Completed Jobs are never resurrected: a session whose pod has
+exited, which is how a pod says its session is over, loses its Job and Service at
+the keeper's next pass, every 5 s, so neither the count nor the quota holds it; the
+Job's `ttlSecondsAfterFinished` is the backstop while the router is down.
 
 It keeps the standing sessions `-standing` names (`fighter:2,cave:1`) by the same
 transaction, charged to no address: each at start and whenever it is gone, under
@@ -50,7 +53,7 @@ atomically without restarting the router. See
 | Request | Result |
 |---|---|
 | `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one is a `400`. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. |
-| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for live, non-completed Jobs and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
+| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
 | `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. |
@@ -97,21 +100,24 @@ One session row has this shape:
 there is one, except that `expires_in` is the sooner of the game's countdown and the
 Job's `activeDeadlineSeconds`. An occupied game runs no countdown, so the Job's
 deadline is what it reports. `guests` counts the session's own bots too, since each
-holds a seat; `bots` is how many of them are bots. `ready` says the door takes a dial
-for a place: a seat is free, or a guest away holds one, which their reload takes
-back and, past a session's one place, a newcomer is given; `guests` below `capacity`
-tells which. A session carrying `-route-max` connections lists `ready` false with
-the reason its next dial is refused by, whatever its seats. A pod that is not ready, or whose probe fails, reports `live=false`
-with its pod phase or `starting`, and `routable` is false until its address is a
-ready endpoint. `scenario` and `size` are
-what the session was created with, kept as annotations on its Job; `map` is the map
-it has, from the first tick on. `watch_only`, present and true alone, marks a
-standing session, its seats all its own bots': its pod seats no dial, being full,
-and a page offers it to spectators. `build` is the binary the session runs, named as a
-refusal of another build names it, so a page can be told before it dials one.
-`spectators` is how many watch the session through this router now, a dial still
-being answered included, and `spectators_max` the most it is shown to at once, the
-router's `-spectators`.
+holds a seat; `bots` is how many of them are bots. `ready` says the door takes a
+dial for a place: a seat is free, or a guest away holds one, which their reload
+takes back and, past a session's one place, a newcomer is given; `guests` below
+`capacity` tells which. A session carrying all the connections it is routed (Front
+door, below) lists `ready` false with the reason its next dial is refused by,
+whatever its seats. A pod that is not ready, or whose probe fails, reports
+`live=false` with its pod phase or `starting`, and `routable` is false until its
+address is a ready endpoint. A pod being deleted is read all the same and listed
+`draining` until it exits, `ready` and `routable` false, its `expires_in` the sooner
+of its own and the deadline its deletion set. `scenario` and `size` are what the
+session was created with, kept as annotations on its Job; `map` is the map it has,
+from the first tick on. `watch_only`, present and true alone, marks a standing
+session, its seats all its own bots': its pod seats no dial, being full, and a page
+offers it to spectators. `build` is the binary the session runs, named as a refusal
+of another build names it, so a page can be told before it dials one. `spectators`
+is how many watch the session through this router now, a dial still being answered
+included, and `spectators_max` the most it is shown to at once, the router's
+`-spectators`.
 
 A routed game's row is a pod's in shape, with `kind` `routed` and what its host
 reports: `id`, `join_target`, `ws_url`, `scenario`, `created_at` (its first
@@ -122,19 +128,25 @@ words, `guests`, `bots`, `capacity` (the seats guests take, the host's own apart
 `map` and `tick`. Each field is bounded before it is listed: a phase not the
 lifetime's, a scenario outside the scenario pattern and a map not `WxH` are dropped,
 counts are held to a roster's and the tick to 2^53 - 1, the most a page reads
-exactly. While its host is away the row is unroutable and not
-watchable, `live` and `ready` false, `reason` `host away` and `expires_in` the
-resume window left.
+exactly. While its host is away the row is unroutable and not watchable, `live` and
+`ready` false, `reason` `host away` and `expires_in` what is left of the minute it is
+listed so, as long as a reconnect takes; its name is kept unlisted for the rest of
+the resume window.
 
 `limits` names what this deployment will accept — `players_max`, `bots_max`, the
 allowed `log_levels`, most verbose first, and the installed `scenarios`, default
 first — and what an omitted choice gets, so a caller offers only choices that would
 be granted, and can name the defaults, rather than discovering either by refusal;
-and the room the site has: `sessions_max`, the fleet's size, `doors` and
+and the room the site has: `sessions_max`, the fleet's size, `sessions_room`, how
+many more sessions a create is given now, counted as a create is checked, so a page
+offers a Launch only where it would be granted, `doors` and
 `doors_max`, the doors runs publish through the router and the most it carries now,
 `spectators_max`, the most one session is shown to at once, 0 where none is,
 `host_target`, where a player's own host publishes a routed game (Doors, below),
-absent where the router routes none, and the router's own ceiling (Ceiling, below):
+absent where the router routes none, `join_prefix` and `ws_prefix`, the link to any
+name on the front door and the browser route with the name appended, by which a
+client reaches a name the list holds not, a private routed game's, on the route its
+link does not name, and the router's own ceiling (Ceiling, below):
 
 ```json
 {
@@ -145,6 +157,7 @@ absent where the router routes none, and the router's own ceiling (Ceiling, belo
   "log_level_default": "info",
   "size_default": "first",
   "sessions_max": 10,
+  "sessions_room": 8,
   "doors": 0,
   "doors_max": 16,
   "spectators_max": 256,
@@ -153,6 +166,8 @@ absent where the router routes none, and the router's own ceiling (Ceiling, belo
   "players_room": 1330,
   "spectators_room": 5321,
   "host_target": "vifs://play.example.com:7777",
+  "join_prefix": "vifs://play.example.com:7777/",
+  "ws_prefix": "wss://play.example.com/vif/ws/",
   "scenarios": ["fighter", "blank", "recall", "td"],
   "scenario_descriptions": {
     "fighter": "Survive escalating storms, lure Krakens through mazes, cut the Devourer's guts, and defend the tower.",
@@ -216,7 +231,7 @@ lists (`403`) and the handshake itself (`426` for another version, `400` for a b
 key) — then answers the `101` with `pkg/websocket` and places the stream as the
 front door places a dial, 32 at once: the route frame, the player's join budget (the
 front door's, below), the router's ceiling, the session's liveness and readiness in
-reconciled Kubernetes state, `-route-max` connections for that session counted with
+reconciled Kubernetes state, the connections that session is routed counted with
 the front door's, and the pod's game port. Each of those is refused as the join reply a page reads, since a
 browser is never shown a status, and the stream is then spliced to the pod. It never
 accepts an upstream a caller named: the identifier is a routing key looked up in
@@ -246,7 +261,10 @@ in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
 address past `-client-joins` (the game's own budget of six joins a minute, shared
 with the browser route), the router at its ceiling (below), a session unknown,
 unready or full, in its pod's own kind (ending, starting while its lobby closes on
-its roster, else full), and one holding `-route-max` connections over both routes. Logs
+its roster, else full), and one carrying all the connections it is routed over both
+routes: `-route-max` for a pod's session or a relay's door, and for a routed game as
+many as its roster has places, its guests' seats and its host's own, which no guest
+takes, so a guest's redial is placed while its last connection still closes. Logs
 name the session, never the dialer;
 each connection placed, on a pod or a door, is accounted for as it closes
 (`session route closed`: the session, whether a door, the bytes each way, the seconds).
@@ -302,10 +320,11 @@ connection alive (`MsgTunnelKeep`); a silent run is dropped. A publication costs
 publisher's address a join, and waits while the router's ceiling has no room for its
 first guest; `-tunnels` bounds the doors carried at once and `-doors-per-address`
 those one address, an IPv6 one's /64, holds; a name is resumed only by the run it
-was issued to, live or within ten minutes of losing its control connection, so no
-run takes a pod's name or another's, and a run that ends its door (`MsgTunnelEnd`)
-leaves no name to resume, which the log's `door closed` says (`ended`). The
-listing's `limits` count doors (`doors`, `doors_max`).
+was issued to, live or within ten minutes of losing its control connection, a host
+restarted within them by the token it kept, so no run takes a pod's name or
+another's, and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume,
+which the log's `door closed` says (`ended`). The listing's `limits` count doors
+(`doors`, `doors_max`).
 
 A host's own door is a **routed game** (`vif -host vifs://<site>:7777`, `-listing
 public`): its publication carries its game (`network.GameState`), the spectators it
@@ -316,8 +335,9 @@ for good, relay doors unchanged. A new one spends its address's create budget, t
 API's `-client-creates` per `-first-join` window, and is refused past it to retry,
 given back when the door is refused; its resume spends a join. A public one is
 listed beside the pods (HTTP API, above) for its control connection's life and, its
-host away, the resume window; a private one is routed all the same and listed
-nowhere. The design is
+host away, a minute more; a private one is routed all the same and listed nowhere,
+its name the only way in. Its publication is answered with the link a page joins it
+by (`ws_url`) beside the front door's, which its host shows. The design is
 [Multiplayer §5.6](../../doc/multi-player.md#56-relay-doors-and-the-router).
 
 ## Spectators
@@ -400,7 +420,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-scenario`, `-wad` | `fighter`, `/var/db/vif/wad` | the scenario a request runs when it names none, and the volume scanned for the others |
 | `-size` | `first` | the default session screen, the host's `-size`: `WxH`, or `first` for the first person's terminal, which a session seating bots plays at 120x40 instead; a scenario may or may not make it its map |
 | `-first-join`, `-empty`, `-drain` | `90s`, `90s`, `20s` | the session's lifetime bounds, passed to its pod |
-| `-route-max` | `8` | connections one session may hold over both proxied routes (1–16) |
+| `-route-max` | `8` | connections a pod's session or a relay's door may hold over both proxied routes (1–16); a routed game holds its roster's places, under `-carry` and `-tunnels` |
 | `-tunnels` | `16` | doors runs may publish through this router at once (0–64); 0 publishes none |
 | `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |
 | `-host-target` | empty | where a player's own host publishes a routed game, `vif://host:port`, or `vifs://` under `-route-secure`, listed as `limits.host_target`; empty refuses a host's publication |
@@ -410,6 +430,6 @@ their defaults; `vif-router -h` lists every flag.
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
 | `-client-joins`, `-client-creates` | `6`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
 | `-account-creates` | `4` | sessions per signed-in account per `-first-join` window, charged in place of the address's budget; an account's joins count under the account at `-client-joins`; 0 budgets every create by address |
-| `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, a finished one until its TTL collects it, the standing ones among them (1–64) |
+| `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |
 | `-ready-timeout`, `-poll-interval` | `75s`, `1s` | how long a create waits for readiness, and how often it looks |

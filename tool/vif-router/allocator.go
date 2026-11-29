@@ -68,8 +68,8 @@ type allocatorConfig struct {
 	// HostTarget is where a player's own host publishes its game, a routed game, which
 	// the listing names; empty refuses a host's publication (tcpRouter.tunnel).
 	HostTarget string
-	// RouteMax bounds one session's connections through the front door and the
-	// browser route together; see holds.
+	// RouteMax bounds a pod's session's or a relay door's connections through the front
+	// door and the browser route together, a routed game's being its roster's; see holds.
 	RouteMax int
 	// Spectators is how many one session is shown to at once through this router,
 	// 0 for none, and SpectatorsPerAddress those one address may be; see audiences.
@@ -144,11 +144,13 @@ type fleetLimits struct {
 	FixedMaps       map[string]string `json:"scenario_fixed_maps,omitempty"`
 	MinPlayers      map[string]int    `json:"scenario_min_players,omitempty"`
 	MaxPlayers      map[string]int    `json:"scenario_max_players,omitempty"`
-	// SessionsMax is the fleet's size (-sessions-max); Doors and DoorsMax the doors
-	// runs publish through the router and the most it carries, Doors while it has
-	// no room for a door's first guest. SpectatorsMax is the most one session is
-	// shown to at once (-spectators), 0 where the router shows none; a row names its own.
+	// SessionsMax is the fleet's size (-sessions-max) and SessionsRoom how many more
+	// sessions a create is given now, counted as one is checked (room); Doors and
+	// DoorsMax the doors runs publish through the router and the most it carries, Doors
+	// while it has no room for a door's first guest. SpectatorsMax is the most one
+	// session is shown to at once (-spectators), 0 where none; a row names its own.
 	SessionsMax   int `json:"sessions_max"`
+	SessionsRoom  int `json:"sessions_room"`
 	Doors         int `json:"doors"`
 	DoorsMax      int `json:"doors_max"`
 	SpectatorsMax int `json:"spectators_max"`
@@ -162,7 +164,12 @@ type fleetLimits struct {
 	SpectatorsRoom int   `json:"spectators_room"`
 	// HostTarget is where a player's own host publishes its game (-host-target),
 	// absent where the router routes none, which a page reads as hosting not offered.
+	// JoinPrefix and WSPrefix are the link to any name on the front door and on the
+	// browser route, the name appended: how a name the list holds not, a private
+	// routed game's, is reached by the route its own link does not name.
 	HostTarget string `json:"host_target,omitempty"`
+	JoinPrefix string `json:"join_prefix,omitempty"`
+	WSPrefix   string `json:"ws_prefix,omitempty"`
 }
 
 type session struct {
@@ -226,7 +233,8 @@ func (a *allocator) limits() fleetLimits {
 	w := a.cfg.Workload
 	out := fleetLimits{PlayersMax: a.cfg.PlayersMax, PlayersDefault: w.Players, BotsMax: a.cfg.BotsMax,
 		LogLevels: a.cfg.LogLevels, LogLevelDefault: w.LogLevel, SizeDefault: w.Size,
-		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget}
+		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget,
+		JoinPrefix: a.cfg.joinTarget(""), WSPrefix: a.cfg.webSocketURL("")}
 	var dirs map[string]string
 	out.Scenarios, dirs = a.scenarios()
 	a.describe(&out, dirs)
@@ -491,8 +499,8 @@ func (a *allocator) createSession(ctx context.Context, req sessionRequest) (sess
 func (a *allocator) createTransaction(ctx context.Context, workload workloadConfig) (createdObjects, error) {
 	a.createMu.Lock()
 	defer a.createMu.Unlock()
-	if err := a.room(ctx, workload); err != nil {
-		return createdObjects{}, err
+	if left, err := a.room(ctx, workload); err != nil || left == 0 {
+		return createdObjects{}, cmp.Or(err, errFleetFull)
 	}
 	var err error
 	for range 5 {
@@ -508,22 +516,25 @@ func (a *allocator) createTransaction(ctx context.Context, workload workloadConf
 	return createdObjects{}, fmt.Errorf("create Job after ID collisions: %w", err)
 }
 
-// room refuses a session the fleet's count or its quotas have no room for. Caller
-// holds createMu.
-func (a *allocator) room(ctx context.Context, workload workloadConfig) error {
+// room is how many more sessions of workload's envelope the fleet takes now: its size
+// less every Job the quota counts, an ended session's until the router removes it
+// (keepPass), and no more than any quota has room for, so the router refuses where the
+// API server would. A create holds createMu across it and what it makes.
+func (a *allocator) room(ctx context.Context, workload workloadConfig) (int, error) {
 	jobs, err := a.kube.listJobs(ctx)
 	if err != nil {
-		return fmt.Errorf("list Jobs: %w", err)
+		return 0, fmt.Errorf("list Jobs: %w", err)
 	}
-	if fleetSize(jobs) >= a.cfg.SessionsMax {
-		return errFleetFull
+	quotas, err := a.kube.listQuotas(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list ResourceQuotas: %w", err)
 	}
-	if fits, err := a.fits(ctx, workload.envelope()); err != nil {
-		return fmt.Errorf("list ResourceQuotas: %w", err)
-	} else if !fits {
-		return errFleetFull
-	}
-	return nil
+	return max(min(a.cfg.SessionsMax-fleetSize(jobs), quotaRoom(quotas, workload.envelope())), 0), nil
+}
+
+// sessionsRoom is the room a create of the deployment's default is checked against.
+func (a *allocator) sessionsRoom(ctx context.Context) (int, error) {
+	return a.room(ctx, a.cfg.Workload)
 }
 
 // createObjects makes the Job named for id and the Service it owns. A conflict is
@@ -555,28 +566,27 @@ func (a *allocator) createObjects(ctx context.Context, id string, workload workl
 	return created, nil
 }
 
-// fits reports whether the namespace's quotas have room for one more session of
-// this envelope beside what the API server counts used. Past them it would take
-// the Job and make no pod, which a create would wait out to its timeout.
-func (a *allocator) fits(ctx context.Context, e envelope) (bool, error) {
-	quotas, err := a.kube.listQuotas(ctx)
-	if err != nil {
-		return false, err
-	}
-	const mi = 1000 << 20 // a MiB, in thousandths of a byte
+// quotaRoom is how many more sessions of this envelope the namespace's quotas take
+// beside what the API server counts used: each a Job, its Service and its pod, and the
+// envelope's requests and limits. Past it the API server would refuse the Job, or take
+// it and make no pod, which a create would wait out to its timeout.
+func quotaRoom(quotas []resourceQuota, e envelope) int {
+	const one, mi = 1000, 1000 << 20 // a count and a MiB, in thousandths
 	needs := map[string]int64{
+		"count/jobs.batch": one, "count/services": one, "count/pods": one,
 		"requests.cpu": int64(e.cpuRequest), "limits.cpu": int64(e.cpuLimit),
 		"requests.memory": int64(e.memoryRequest) * mi, "limits.memory": int64(e.memoryLimit) * mi,
 	}
+	room := math.MaxInt
 	for _, q := range quotas {
 		for name, need := range needs {
 			hard, bounded := quantity(q.Status.Hard[name])
-			if used, _ := quantity(q.Status.Used[name]); bounded && used+need > hard {
-				return false, nil
+			if used, _ := quantity(q.Status.Used[name]); bounded && need > 0 {
+				room = min(room, int(max(hard-used, 0)/need))
 			}
 		}
 	}
-	return true, nil
+	return room
 }
 
 // quantity reads a Kubernetes quantity in thousandths of its unit: a number, then
@@ -592,8 +602,8 @@ func quantity(s string) (int64, bool) {
 	return int64(math.Round(n * scale)), true
 }
 
-// fleetSize counts the Jobs as the quota does, finished ones included until their
-// TTL collects them, so the router refuses where the API server would.
+// fleetSize counts the Jobs as the quota does, an ended session's included until the
+// router removes it, so the router refuses where the API server would.
 func fleetSize(jobs []job) int {
 	n := 0
 	for _, item := range jobs {
@@ -696,11 +706,11 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 	}
 	var candidates []candidate
 	for _, item := range jobs {
-		if !isManaged(item.Metadata.Labels) || jobFinished(item) || item.Metadata.DeletionTimestamp != nil {
+		if !isManaged(item.Metadata.Labels) || item.Metadata.DeletionTimestamp != nil {
 			continue
 		}
 		id, ok := sessionID(item.Metadata)
-		if !ok {
+		if !ok || ended(item, podsByID[id]) {
 			continue
 		}
 		service, ok := servicesByName[item.Metadata.Name]
@@ -726,22 +736,35 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 			routable := false
 			addresses := addressesByService[item.serviceName]
 			for _, candidatePod := range item.pods {
-				if !podReady(candidatePod) {
+				leaving := podLeaving(candidatePod)
+				if !podReady(candidatePod) && leaving.IsZero() {
 					if candidatePod.Status.Phase != "" {
 						state.Phase = strings.ToLower(candidatePod.Status.Phase)
 					}
 					continue
 				}
-				routable = addresses[candidatePod.Status.PodIP]
+				routable = leaving.IsZero() && addresses[candidatePod.Status.PodIP]
 				probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 				observed, probeErr := a.health.probe(probeCtx, candidatePod.Status.PodIP)
 				cancel()
+				now := time.Now()
 				if probeErr == nil {
 					state = observed
-					state.ExpiresIn = expiresIn(observed.ExpiresIn, item.job, time.Now())
+					state.ExpiresIn = expiresIn(observed.ExpiresIn, item.job, now)
+				} else {
+					state.Reason = "health unavailable: " + probeErr.Error()
+				}
+				// A pod being deleted takes nobody new and drains until it exits, by the
+				// deadline its deletion set at the latest, whatever it said last.
+				if !leaving.IsZero() {
+					state.Ready, state.ExpiresIn = false, sooner(state.ExpiresIn, leaving.Sub(now))
+					if state.Phase != lifecycle.PhaseExpired.String() {
+						state.Phase = lifecycle.PhaseDraining.String()
+					}
+				}
+				if probeErr == nil || !leaving.IsZero() {
 					break
 				}
-				state.Reason = "health unavailable: " + probeErr.Error()
 			}
 			result[i] = a.sessionRecord(item.id, item.job.Metadata, routable, state)
 		}()
@@ -953,7 +976,12 @@ func expiresIn(reported string, item job, now time.Time) string {
 	if err != nil || item.Spec.ActiveDeadlineSeconds <= 0 {
 		return reported
 	}
-	left := max(start.Add(time.Duration(item.Spec.ActiveDeadlineSeconds)*time.Second).Sub(now), 0)
+	return sooner(reported, start.Add(time.Duration(item.Spec.ActiveDeadlineSeconds)*time.Second).Sub(now))
+}
+
+// sooner is the sooner of a reported countdown and left, as a duration a page reads.
+func sooner(reported string, left time.Duration) string {
+	left = max(left, 0)
 	if game, err := time.ParseDuration(reported); err == nil && game <= left {
 		return reported
 	}

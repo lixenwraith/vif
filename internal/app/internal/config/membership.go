@@ -113,6 +113,11 @@ type Membership struct {
 	// its own life: a page's across a reload, a terminal's or a phone's across a
 	// restart or a crash; nil keeps them while it runs.
 	PlaceStore PlaceStore
+
+	// DoorStore keeps the name and token of each routed game this process hosts past
+	// its life, a document a door under its name, as PlaceStore keeps places, so a host
+	// restarted within its router's window resumes the game's link; nil keeps none.
+	DoorStore PlaceStore
 }
 
 // PlaceStore keeps a process's places past the process, a document a place under its

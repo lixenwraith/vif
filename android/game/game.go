@@ -108,7 +108,7 @@ func Start(files, wad string, width, height int32, density float32, raster, away
 	// a backgrounded process, and its places come back with the next.
 	places := paths.Places() // built with resume off too, for what building it removes
 	if settings.Session.ResumeAfterRestart {
-		cfg.Membership.PlaceStore = places
+		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
 		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
 	}
 	if len(notes) > 0 && own {
