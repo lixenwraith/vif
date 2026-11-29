@@ -327,7 +327,12 @@ func (s *apiServer) readFleet(read *fleetRead) {
 }
 
 // kindRouted is a routed game's row: a player's own host, reached through a door.
-const kindRouted = "routed"
+// maxListedTick bounds the tick a host reports to the largest integer a page reads
+// exactly.
+const (
+	kindRouted    = "routed"
+	maxListedTick = 1<<53 - 1
+)
 
 // routedGames are the public routed games as rows beside the pods, oldest first: each
 // field a host reported is bounded, since a public page shows what an anonymous host
@@ -338,7 +343,7 @@ func (s *apiServer) routedGames(now time.Time) []session {
 	rows := make([]session, 0, len(games))
 	for _, g := range games {
 		live := g.Away.IsZero()
-		state := sessionHealth{Live: live, Ready: live && g.Game.Admits,
+		state := sessionHealth{Live: live, Ready: live && g.Game.Admits, Tick: min(g.Game.Tick, maxListedTick),
 			Capacity: min(max(g.Game.Capacity, 0), parameter.MaxPlayers),
 			Guests:   min(max(g.Game.Guests, 0), parameter.MaxPlayers)}
 		state.Bots = min(max(g.Game.Bots, 0), state.Guests)

@@ -488,8 +488,10 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 		r.log.Info("door published", "session", door.ID(), "doors", r.tunnels.Count(),
 			"game", req.Game != nil, "public", req.Public)
 		go func() {
-			r.tunnels.Serve(door)
-			r.log.Info("door closed", "session", door.ID(), "doors", r.tunnels.Count())
+			// ended tells a run that ended its door, and leaves no name to resume,
+			// from one lost, which is kept within the resume window.
+			ended := r.tunnels.Serve(door)
+			r.log.Info("door closed", "session", door.ID(), "doors", r.tunnels.Count(), "ended", ended)
 		}()
 	case network.MsgTunnelAccept:
 		var ticket network.TunnelTicket

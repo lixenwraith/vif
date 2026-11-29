@@ -143,7 +143,7 @@ func relayThroughRouter(t *testing.T, scheme string) {
 // under TLS, publishes the host's own door through it and binds none, a listing word
 // needing one: the router names the link, the game is listed as its player asked in
 // the lifetime's words, a person dialing the link joins it and the router hears its
-// game change; a host that quits leaves the listing at once.
+// game change, its tick as it runs; a host that quits leaves the listing at once.
 func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
@@ -180,6 +180,9 @@ func hostThroughRouter(t *testing.T, scheme string) {
 	t.Cleanup(tickInBackground(guest))
 	waitForCursors(t, host, 2)
 	waitUntil(t, listedAs(hub, e.Name, "occupied", 1), "the game listed with its guest")
+	tick := hub.Games()[0].Game.Tick
+	waitUntil(t, func() bool { games := hub.Games(); return len(games) == 1 && games[0].Game.Tick > tick },
+		"the game's tick reported as it runs")
 	stop()
 	host.Close()
 	waitUntil(t, func() bool { return len(hub.Games()) == 0 && !hub.Has(e.Name) }, "the ended game gone from the listing")

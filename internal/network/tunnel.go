@@ -44,8 +44,8 @@ type PublishRequest struct {
 
 // GameState is what a host's door reports of its game, on publishing and as it
 // changes (MsgTunnelState): its phase in the lifecycle's words, its guests, bots among
-// them, the seats it has for them, its scenario and map, and whether a dial would be
-// given a place now. The router bounds each field before a page is shown it.
+// them, the seats it has for them, its scenario, map and tick, and whether a dial
+// would be given a place now. The router bounds each field before a page is shown it.
 type GameState struct {
 	Phase    string `json:"phase"`
 	Guests   int    `json:"guests"`
@@ -53,6 +53,7 @@ type GameState struct {
 	Capacity int    `json:"capacity"`
 	Scenario string `json:"scenario,omitempty"`
 	Map      string `json:"map,omitempty"`
+	Tick     uint64 `json:"tick"`
 	Admits   bool   `json:"admits"`
 }
 
@@ -272,8 +273,9 @@ func (h *TunnelHub) heldByLocked(from string) int {
 
 // Serve reads the door's control connection until it ends: keeps are answered, a
 // host's report of its game kept, and a run silent past NetworkTunnelKeepLost is
-// gone. The door is removed with it, for good where its run ended it.
-func (h *TunnelHub) Serve(d *PublishedDoor) {
+// gone. The door is removed with it, for good where its run ended it, which it
+// reports.
+func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
 	for open := true; open; {
 		_ = d.control.SetReadDeadline(time.Now().Add(parameter.NetworkTunnelKeepLost))
 		msg, err := link.DecodeWithin(d.control, MaxTunnelFrame)
@@ -291,11 +293,12 @@ func (h *TunnelHub) Serve(d *PublishedDoor) {
 			h.mu.Lock()
 			d.ended = true
 			h.mu.Unlock()
-			open = false
+			open, ended = false, true
 		}
 	}
 	h.remove(d)
 	_ = d.control.Close()
+	return ended
 }
 
 // report keeps what a host's door said of its game; a relay's door lists none.

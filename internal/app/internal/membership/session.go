@@ -1264,12 +1264,12 @@ func (m *Membership) Admits(life lifecycle.State, guests, capacity int) bool {
 
 // routedGame is the game this run hosts as its routed door reports it, its session
 // of capacity guest seats: the lifetime's phase over the guests it holds, bots among
-// them, whether a dial would be given a seat now (Admits), its scenario and its map.
+// them, whether a dial would be given a seat now (Admits), its scenario, map and tick.
 func (m *Membership) routedGame(capacity int) network.GameState {
 	guests, bots := m.RosterGuests()
 	life := m.life.Observe(guests, time.Now())
 	game := network.GameState{Phase: life.Phase.String(), Guests: guests, Bots: bots, Capacity: capacity,
-		Admits: m.Admits(life, guests, capacity)}
+		Tick: m.run.Position().Tick, Admits: m.Admits(life, guests, capacity)}
 	if name := m.scenario.Shown(); len(name) <= network.MaxGameScenario {
 		game.Scenario = name
 	}

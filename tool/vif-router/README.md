@@ -114,9 +114,10 @@ A routed game's row is a pod's in shape, with `kind` `routed` and what its host
 reports: `id`, `join_target`, `ws_url`, `scenario`, `created_at` (its first
 publication), `routable`, `spectators` 0, and `state` with `live`, `ready`,
 `phase` in the lifetime's words, `guests`, `bots`, `capacity` (the seats guests
-take, the host's own apart) and `map`. Each field is bounded before it is listed: a
-phase not the lifetime's, a scenario outside the scenario pattern and a map not
-`WxH` are dropped, and counts are held to a roster's. While its host is away the row
+take, the host's own apart), `map` and `tick`. Each field is bounded before it is
+listed: a phase not the lifetime's, a scenario outside the scenario pattern and a
+map not `WxH` are dropped, counts are held to a roster's and the tick to 2^53 - 1,
+the most a page reads exactly. While its host is away the row
 is unroutable, `live` and `ready` false, `reason` `host away` and `expires_in` the
 resume window left.
 
@@ -296,8 +297,9 @@ router's ceiling has no room for its first guest; `-tunnels` bounds the doors
 carried at once and `-doors-per-address` those one address, an IPv6 one's /64,
 holds; a name is resumed only by the run it was issued to, live or within ten
 minutes of losing its control connection, so no run takes a pod's name or another's,
-and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume. The listing's
-`limits` count doors (`doors`, `doors_max`).
+and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume, which the
+log's `door closed` says (`ended`). The listing's `limits` count doors (`doors`,
+`doors_max`).
 
 A host's own door is a **routed game** (`vif -host vifs://<site>:7777`, `-listing
 public`): its publication carries its game (`network.GameState`), which it reports
