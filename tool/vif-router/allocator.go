@@ -183,8 +183,11 @@ type session struct {
 	Scenario string `json:"scenario,omitempty"`
 	Size     string `json:"size,omitempty"`
 	// WatchOnly is a session its own bots fill, made to be watched: its pod seats
-	// no dial, being full, and a page offers it to spectators alone.
+	// no dial, being full, and a page offers it to spectators alone. Watchable is a
+	// routed game whose door carries its feed, its host there and showing it to
+	// spectators; a pod's feed is spectators_max's to say.
 	WatchOnly bool   `json:"watch_only,omitempty"`
+	Watchable bool   `json:"watchable,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
 	Routable  bool   `json:"routable"`
 	// Spectators is how many watch it through this router now (audiences).
@@ -750,12 +753,11 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 	return result, nil
 }
 
-// routeSession resolves one session identifier to the address of its one ready
-// pod. The identifier is a routing key looked up in Kubernetes state; no caller
-// ever names an upstream, which is the whole of why this is a lookup rather than
-// a parameter. kind is what the dial is for: one that only watches takes no place,
-// so a session with none free is still its to reach, and a standing one with no
-// pod to reach yet is being made anew under its name (errFeedOver).
+// routeSession resolves one session identifier, a routing key looked up in
+// Kubernetes state so that no caller ever names an upstream, to its one ready pod.
+// kind is what the dial is for: one that only watches takes no place, so a session
+// with none free is still its to reach, and a standing one with no pod to reach yet
+// is being made anew under its name (errFeedOver).
 func (a *allocator) routeSession(ctx context.Context, id string, kind network.AdmissionKind) (string, error) {
 	absent := func(err error) error {
 		if kind == network.AdmitWatch && a.standing(id) {

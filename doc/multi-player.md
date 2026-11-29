@@ -1334,15 +1334,16 @@ way (`config.HostDoors`), once the clock of a run its player plays runs. The hos
 shows the link it was given (status line, `:session`), which shares a private game;
 `-listing public`, `:host`'s word or the menu's Listing has the site list it too. The
 publication carries the game, the lifetime's phase over its guests, its seats,
-scenario, map and tick and whether it admits (`network.GameState`), reported again
-on the control connection as it changes (`MsgTunnelState`), so the router lists it
-with no `/health` read through the tunnel. A connection back runs the session's
-handshake with no address budget, the router having budgeted the dial. A game lives
-as long as its control connection and, its host away, the resume window, its row
-unroutable meanwhile; a host that quits or leaves ends it at once (`MsgTunnelEnd`),
-and a scenario change hands the name to the run rebuilt in its place
-(`RestartAsk.Routed`), so its guests redial the link they joined at. The router
-takes it only where `-host-target` names where
+scenario, map and tick, whether it admits and the spectators the router may show it
+to (`network.GameState`), reported again on the control connection as it changes
+(`MsgTunnelState`), so the router lists it with no `/health` read through the
+tunnel. A connection back runs the session's handshake, or the watch handshake of
+the router's one subscription to its feed (§5.8), with no address budget, the router
+having budgeted the dial. A game lives as long as its control connection and, its
+host away, the resume window, its row unroutable meanwhile; a host that quits or
+leaves ends it at once (`MsgTunnelEnd`), and a scenario change hands the name to the
+run rebuilt in its place (`RestartAsk.Routed`), so its guests redial the link they
+joined at. The router takes it only where `-host-target` names where
 ([Router: Doors](../tool/vif-router/README.md#doors)); a successor's `:host` names
 no router, and a dedicated, bot or scripted host binds its doors. Owed: the publish
 ticket ([todo](todo.md#publish-a-door-under-an-account)) and a page hosting
@@ -1490,7 +1491,8 @@ it (§5.5), as `RefusalAudience` past the ceiling, `-spectators` (8, `FeedAudien
 lobby, which holds players alone: a refusal a person retries and a dial does not,
 since a lobby can outlast the budget a dial retrying in moments would spend. A
 port a run opens serves the watch dial at every door it answers at, a second one's
-included (`link.Config.AcceptWatch`), and `Membership.watchParticipant` decides
+included (`link.Config.AcceptWatch`), a routed game's on each connection back too
+(`SocketPort.ServeConn`), and `Membership.watchParticipant` decides
 whether the session is shown, so a door that must show it to nobody, as the one a
 pinned fork keeps for the players it relayed, is refused there, and a test of such
 a door dials it with `network.WatchSession` as well as a join.
@@ -1519,11 +1521,16 @@ nothing, its commands are those that inspect the run or change its own settings
 `?arg=-spectate=<link>` and leaves after two minutes hidden, a Wraith's wait,
 since a feed nobody looks at is its session's bandwidth for nothing.
 
-**A fleet session** is watched through the router, which holds one subscription to
-the pod's feed and repeats it to every spectator (`FeedHub.Repeat`), so the pod
-serves one subscriber however many watch, and a standing session's spectators watch
-on across its pods ([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)). A door a run
-published carries no feed: it is a guest's, or one a fork keeps for its own players.
+**Through the router** a session is watched from one subscription to its feed,
+which the router repeats to every spectator (`FeedHub.Repeat`), so the session serves
+one subscriber however many watch: a fleet pod, whose standing session's spectators
+watch on across its pods, and a routed game (§5.6) on a connection its host opens
+back, shown to no more than the router's `-spectators` and the ceiling its host
+reports with its game, none where its door takes a passphrase the subscription
+cannot show. With its host away it has no feed, and its spectators are told so as
+when a pod's link is lost
+([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)). A relay's door carries
+no feed: it is a guest's, or one a fork keeps for its own players.
 
 **Not chosen**, each kept in the todo with what would reopen it:
 [the feed as segments a cache serves](todo.md#serve-a-sessions-feed-as-cacheable-segments),

@@ -83,7 +83,7 @@ func (m *Membership) publishDoor(router string) {
 			m.tellAuthority(network.RelayJoin{Step: network.RelayDoor, Door: door})
 		}, func(conn net.Conn) {
 			port, accept := m.doorHandshake()
-			if port == nil || port.ServeConn(conn, accept, m.releaseRelayedJoiner) != nil {
+			if port == nil || port.ServeConn(conn, accept, nil, m.releaseRelayedJoiner) != nil {
 				_ = conn.Close()
 			}
 		}, func(err error) {

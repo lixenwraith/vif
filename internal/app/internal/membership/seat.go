@@ -231,7 +231,7 @@ func (m *Membership) seatLink() (net.Conn, error) {
 		return nil, errors.New("the holder is in no session")
 	}
 	near, far := link.Pipe()
-	if err := port.ServeConn(near, accept, admitted); err != nil {
+	if err := port.ServeConn(near, accept, nil, admitted); err != nil {
 		_ = far.Close()
 		return nil, err
 	}

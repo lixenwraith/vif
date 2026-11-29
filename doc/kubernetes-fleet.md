@@ -466,36 +466,41 @@ router and not spliced. On either route it is placed as a join is, by the frame,
 the identifier and the dialer's budget, and then served the watch handshake by
 the router itself (`network.ServeWatch`), holding no connection to the pod and
 none of `-route-max`. The first to watch a session opens the router's one
-subscription to its pod (`audiences`, `tcpRouter.subscribe`): a watch dial of the
-router's own, under a ticket of kind `watch` it signs for itself (subject
-`router:feed`), which takes the session as shown, its scenario and its feed. A hub
-repeats that feed to every spectator, each record as it came (`FeedHub.Repeat`),
-and shows a new dial the session of the feed's newest starting point, so the world
-a dial builds is the one its feed begins from.
+subscription to it (`audiences`, `tcpRouter.subscribe`): a watch dial of the
+router's own at its pod, or on a connection a routed game's host opens back, under
+a ticket of kind `watch` it signs for itself (subject `router:feed`), which takes
+the session as shown, its scenario and its feed. A hub repeats that feed to every
+spectator, each record as it came (`FeedHub.Repeat`), and shows a new dial the
+session of the feed's newest starting point, so the world a dial builds is the one
+its feed begins from.
 
-- **Cost.** A pod serves one subscriber however many watch, and with nobody
+- **Cost.** A session serves one subscriber however many watch, and with nobody
   watching copies nothing. A spectator costs the router a copy: the feed's 0.9 to
   1.9 kB/s, about 10 µs of CPU a record, two records a second
   ([Netcode design §3.8](netcode-design.md#38-the-feed)), and 12 to 21 KiB (§6).
 - **Ceilings.** `-spectators` (256; 1024 at most; 0 shows no session) bounds a
-  session's audience and `-spectators-per-address` (4; 0 leaves it to the first)
-  one address's share of it, counted as the join budget counts an address, and so
-  not at all on the browser route without `-client-address-header`; the router's
-  own ceiling (§6) bounds them with every player's connection. A dial past any of
-  them is refused as `RefusalAudience`, which a client retries when a spectator
-  leaves. A session with no seat free is still shown, a spectator taking none; one
-  that is not live is refused as a join is, and one still in its lobby as not
-  started (`ErrUnstarted`), read off its health before its pod is dialed.
+  session's audience, a routed game's to the most its host reports with its game
+  (`GameState.Spectators`), and `-spectators-per-address` (4; 0 leaves it to the
+  first) one address's share of it, counted as the join budget counts an address,
+  and so not at all on the browser route without `-client-address-header`; the
+  router's own ceiling (§6) bounds them with every player's connection. A dial past
+  any of them is refused as `RefusalAudience`, which a client retries when a
+  spectator leaves. A session with no seat free is still shown, a spectator taking
+  none; one that is not live is refused as a join is, and a pod still in its lobby
+  as not started (`ErrUnstarted`), read off its health before it is dialed.
 - **Lifetime.** The subscription is dropped `audienceLinger` (15 s) after its last
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
-  again, and the redial opens a new subscription. A standing session's tells them
+  again, and the redial opens a new subscription, as does a routed game's whose host
+  is away, though its connection back still stands. A standing session's tells them
   to watch again either way (below).
-- **Listing.** `GET /vif/api/sessions` carries `spectators` in each session, and
+- **Listing.** `GET /vif/api/sessions` carries `spectators` in each session,
+  `watchable` in a routed game's while its door carries its feed, and
   `spectators_max` and `spectators_room`, how many more the router's ceiling takes,
   in `limits`, for a lobby to offer what would be granted.
-- **Not fed.** A tunnel's door is a guest's and writes no feed, so a dial that only
-  watches one is refused (`ErrUnwatched`), as it is with `-spectators 0`.
+- **Not fed.** A relay's door is a guest's and writes no feed, so a dial that only
+  watches one is refused (`ErrUnwatched`), as it is with `-spectators 0` and at a
+  routed game its host shows to nobody.
 
 **Standing sessions.** The lobby always has the games `-standing` names to show
 (`VIF_ROUTER_STANDING`, `fighter:2,cave:1`): each a scenario its own bots play,

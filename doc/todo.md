@@ -1817,7 +1817,7 @@ that leaves:
   the listing saying so); and a player's own switch that keeps the view off its
   cursor, carried on the roster entry as `Key` is, seats taking their holder's.
   Players are told nothing: only a host's `:session` counts its spectators, and a
-  fleet pod counts one, the router.
+  fleet pod or a routed game's host counts one, the router.
 - **A passphrase on `:spectate` and the menu's form.** A spectator shows a gated
   door the phrase its run already holds (`-passphrase`, an earlier `:join`);
   neither `:spectate <target> [slot]` nor Spectate a session takes one, as
@@ -1829,13 +1829,15 @@ that leaves:
   no chain), so that nobody's address reaches a run that only watches. Following
   takes a door that names no participant: the session's own at the router, a
   routed game's name its successor takes up
-  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)).
-- **A door a run published, and a relay's.** A guest's door serves joins alone and
-  refuses a watch dial (`errNotHosting`; the router's `ErrUnwatched` for a tunnel).
-  A guest subscribed to its host's feed could repeat it at its door
-  (`FeedHub.Repeat`, as the router does), which would also take the audience's
-  bytes off the host. A routed game's row whose door carries the feed is marked
-  `watchable`, which the site's lobby offers Watch by.
+  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A routed
+  game's spectators told its host is away redial a name the router keeps for it,
+  across a scenario change too until the rebuilt run takes it up, and are told no
+  such session (`errSessionUnknown`, retried by nobody); refused as away for a
+  retry, they would follow the game back.
+- **A relay's door.** A guest's door serves joins alone and refuses a watch dial
+  (`errNotHosting`; the router's `ErrUnwatched` for a relay's door). A guest
+  subscribed to its host's feed could repeat it at its door (`FeedHub.Repeat`, as
+  the router does), which would also take the audience's bytes off the host.
 - **A lobby that has not started.** A watch dial at a session in its lobby is
   refused as not started (`ErrUnstarted`), for a person to retry; held at the door
   and fed from the first tick, a spectator would see the start.

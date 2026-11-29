@@ -253,7 +253,7 @@ func TestADoorStartsTheLinkHistoryOverOnlyWhereNobodyCouldDial(t *testing.T) {
 				gate := make(chan struct{})
 				near, far := Pipe()
 				t.Cleanup(func() { _ = far.Close() })
-				if err := port.ServeConn(near, func(net.Conn) (PeerID, error) { <-gate; return 2, nil }, nil); err != nil {
+				if err := port.ServeConn(near, func(net.Conn) (PeerID, error) { <-gate; return 2, nil }, nil, nil); err != nil {
 					t.Fatalf("link: %v", err)
 				}
 				return func() { close(gate) }
