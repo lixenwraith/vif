@@ -260,6 +260,11 @@ Tests · Locks · Docs · Git and branches.
   proves nothing: keep the name read (`false && x`). One that deadlocks hangs where
   it should fail: run it under `timeout`, whose 124 is the test holding, and give a
   run past ten minutes `-test.timeout 0`.
+- A test of what two goroutines do in some order passes one run in several while its
+  rule is broken: run it `-count=200` before trusting it, and its mutations against
+  the whole package, where a neighbor's timing shows what one run hid. An overlay
+  adds a file as it replaces one, so a scratch `_test.go` named into the package
+  runs there and leaves the tree alone.
 - The cadence tests (`internal/app/cadence_test.go`) run a shaped mesh on its
   virtual clock and are deterministic: one fails every run alone or never, so it is
   not load. A capture a few bytes larger or smaller reshapes every publication over
