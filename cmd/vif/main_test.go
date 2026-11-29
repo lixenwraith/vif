@@ -163,6 +163,9 @@ func TestConfigFlagAliasesShareOneConfig(t *testing.T) {
 // own vif.toml and keymap and leave them as they are; any other run writes each back
 // brought up to date, once, the status line naming the changes.
 func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser has no configuration root")
+	}
 	t.Setenv(paths.SystemRootsEnv, "")
 	was, wasOptions, wasCheck, wasSchema := settingsStore, flagConfig.Options, *flagCheck, *flagSchema
 	t.Cleanup(func() {
