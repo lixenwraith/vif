@@ -2202,7 +2202,6 @@ What to look at:
   already used, and nobody's address goes to anyone new.
 - Whether the door, which asks no passphrase, should ask the session's, and what it
   trusts a returning player's record with.
-- The fork issues no passes (Issue a pass in a session opened past its first term).
 - Gaps seen while building it, none worse than before, when each person forked alone at
   once: a person whose link to the relay blipped as it forked is not kept, nor one
   behind a door of theirs that passed nothing on within the epoch window; a relay
@@ -2483,23 +2482,6 @@ with nobody in it, such as td's two sides attacking each other's towers, needs a
 lobby quorum of 0 so a server starts without a guest, `holdVacant` parking only
 below the scenario's minimum, the ownerless boot cursor dropped without a park, and
 spawns that do not anchor on a cursor: the gold cycle fails and retries with none.
-
-### Issue a pass in a session opened past its first term
-
-- Priority: P3
-- Affected files: `internal/app/internal/membership/host.go` (`openSessionLocked`),
-  `internal/app/internal/membership/session.go` (`issuePassLocked`, `checkPass`),
-  `internal/converge/authority.go` (`extendTermKeys`)
-- Guide: [Multi-player §5.4](multi-player.md#54-wraiths) (the pass)
-
-A pass names the session's first authority key, `TermKeys[0]`. A session a run opens
-after `:leave` or a fork starts at the next term with no term keys, so `Open` fills
-the earlier terms with empty keys: `issuePassLocked` signs over an empty authority
-key and fails ("pass not issued", logged for every bot the leave seats again), and
-`checkPass` holds every pass shown to that empty key. Nobody there is given a pass,
-so a passphrase `:host` sets on such a session later spares no redial its phrase.
-What would close it: a pass names the first key the session's own terms hold, or a
-reopened session keeps its own term's key first.
 
 ### Publish a new session's link once its port runs
 

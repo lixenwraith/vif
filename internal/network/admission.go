@@ -709,6 +709,18 @@ func ChoosePass(passes []*Signed, authority string, keys []Key, now time.Time) *
 	return nil
 }
 
+// SessionKey is the key a session is named by, at its doors and in its passes: the
+// first a term holds among those it carries. A run that held a term opens its next
+// session at the term after, so that session's earlier terms hold none.
+func SessionKey(termKeys []string) string {
+	for _, k := range termKeys {
+		if k != "" {
+			return k
+		}
+	}
+	return ""
+}
+
 // TermKey is the authority key of a term among the keys a session carries, the
 // first term's first (SessionOffer.TermKeys); nil for a term they do not reach or
 // one no authority held, which a pass of that term is refused against.

@@ -944,15 +944,12 @@ func (m *Membership) termKeysLocked() []string {
 }
 
 // firstTermKey is the session's identity a pass names, its first authority key as
-// the roster carries it (Coordinator.Authority); empty before a session has one,
-// which is a door that takes no pass.
+// the roster carries it (Coordinator.Authority, network.SessionKey); empty before a
+// session has one, which is a door that takes no pass.
 func (m *Membership) firstTermKey() string {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	if keys := m.termKeysLocked(); len(keys) != 0 {
-		return keys[0]
-	}
-	return ""
+	return network.SessionKey(m.termKeysLocked())
 }
 
 // checkPass is the door's answer to a pass a dial showed (Coordinator.Pass): good
@@ -969,7 +966,7 @@ func (m *Membership) checkPass(shown *network.Signed, keys []string) (*network.P
 	}
 	key := network.EncodeKey(body.Key)
 	switch {
-	case len(termKeys) == 0 || network.EncodeKey(body.Authority) != termKeys[0]:
+	case len(termKeys) == 0 || network.EncodeKey(body.Authority) != network.SessionKey(termKeys):
 		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the pass shown is another session's"}
 	case !slices.Contains(keys, key):
 		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the pass shown names a key the dial did not prove"}
@@ -993,7 +990,7 @@ func (m *Membership) issuePassLocked(entry network.RosterEntry, shown *network.P
 	case shown != nil && shown.Term == term && network.EncodeKey(shown.Key) == entry.Key && !shown.Renewable(now):
 		return nil
 	}
-	body := network.PassBody{Session: m.cfg.SessionName, Authority: network.DecodeKey(termKeys[0]),
+	body := network.PassBody{Session: m.cfg.SessionName, Authority: network.DecodeKey(network.SessionKey(termKeys)),
 		Key: network.DecodeKey(entry.Key), Kind: network.AdmitPlay, Term: term, Account: entry.Account, Name: entry.Name}
 	s, err := network.SignPass(m.LocalKey(), body, now, 0)
 	if err != nil {

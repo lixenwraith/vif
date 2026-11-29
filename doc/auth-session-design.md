@@ -335,8 +335,10 @@ the site.
 
 - **Issued** at every seat: the offer carries it (`SessionOffer.Pass`), signed by the
   authority with its own participant key (a fleet pod's is the key it makes at
-  start). It names the session, the first term's authority key, so a later session
-  under the same name refuses it, the participant's key, the kind, the account and
+  start). It names the session, the first authority key its terms hold
+  (`SessionKey`: a session a run opens after another counts its terms on from that
+  one's, so its first terms hold none), so a later session under the same name
+  refuses it, the participant's key, the kind, the account and
   name when a ticket named one, the term and an expiry (`PassBody`, `PassLifetime`).
   A redial showing a pass of the current term for the place it takes, still under
   half its life, takes none in its offer (`Renewable`); any other seat takes a fresh
