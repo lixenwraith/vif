@@ -936,6 +936,7 @@ func (a *allocator) sessionRecord(id string, job objectMeta, routable bool, stat
 		WatchOnly:       job.Labels[labelWatchOnly] == "true",
 		CreatedAt:       job.CreationTimestamp,
 		Routable:        routable,
+		SpectatorsMax:   a.cfg.Spectators,
 		State:           state,
 	}
 }

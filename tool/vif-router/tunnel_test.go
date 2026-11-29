@@ -336,7 +336,8 @@ func TestEveryRowNamesTheMostItIsShownTo(t *testing.T) {
 	small, own := publishDoor(t, addr, network.PublishRequest{Game: &under, Public: true})
 	large, routers := publishDoor(t, addr, network.PublishRequest{Game: &over, Public: true})
 	t.Cleanup(func() { _, _ = small.Close(), large.Close() })
-	server := testServer(&fakeSessionAllocator{sessions: []session{{ID: routedID}}})
+	pod := newAllocator(nil, nil, allocatorConfig{Spectators: 8}).sessionRecord(routedID, objectMeta{}, true, sessionHealth{})
+	server := testServer(&fakeSessionAllocator{sessions: []session{pod}})
 	server.routeDoors(hub)
 	server.showSessions(newAudiences(8, 0))
 	want := map[string]int{routedID: 8, own.ID: 2, routers.ID: 8}

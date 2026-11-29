@@ -299,9 +299,6 @@ func (s *apiServer) readFleet(read *fleetRead) {
 	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	read.sessions, read.err = s.allocator.listSessions(ctx)
 	cancel()
-	for i := range read.sessions {
-		read.sessions[i].SpectatorsMax = s.audiences.most(network.GameState{}, false)
-	}
 	read.limits = s.allocator.limits()
 	if s.tunnels != nil {
 		read.limits.Doors, read.limits.DoorsMax = s.tunnels.Count(), s.tunnels.Max()
