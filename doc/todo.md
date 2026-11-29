@@ -1853,12 +1853,6 @@ that leaves:
   (`errNotHosting`; the router's `ErrUnwatched` for a relay's door). A guest
   subscribed to its host's feed could repeat it at its door (`FeedHub.Repeat`, as
   the router does), which would also take the audience's bytes off the host.
-- **A routed game's ceiling in the listing.** The router shows a routed game to the
-  fewer of its `-spectators` and its host's (`audiences.most`), but the listing names
-  the router's alone (`limits.spectators_max`), so past a host's smaller ceiling the
-  site's lobby still offers Watch and the dial is refused as a full audience. Fix: a
-  routed row carries its own (`spectators_max`, `apiServer.routedGames`), which the
-  lobby reads in its place.
 - **A lobby that has not started.** A watch dial at a session in its lobby is
   refused as not started (`ErrUnstarted`), for a person to retry; held at the door
   and fed from the first tick, a spectator would see the start.

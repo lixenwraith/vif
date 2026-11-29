@@ -76,6 +76,7 @@ One session row has this shape:
   "created_at": "2026-09-11T12:00:00Z",
   "routable": true,
   "spectators": 0,
+  "spectators_max": 256,
   "state": {
     "live": true,
     "ready": true,
@@ -108,17 +109,19 @@ standing session, its seats all its own bots': its pod seats no dial, being full
 and a page offers it to spectators. `build` is the binary the session runs, named as a
 refusal of another build names it, so a page can be told before it dials one.
 `spectators` is how many watch the session through this router now, a dial still
-being answered included.
+being answered included, and `spectators_max` the most it is shown to at once, the
+router's `-spectators`.
 
 A routed game's row is a pod's in shape, with `kind` `routed` and what its host
 reports: `id`, `join_target`, `ws_url`, `scenario`, `created_at` (its first
-publication), `routable`, `spectators`, `watchable`, present and true while its door
-carries its feed (Spectators, below), and `state` with `live`, `ready`, `phase` in
-the lifetime's words, `guests`, `bots`, `capacity` (the seats guests take, the
-host's own apart), `map` and `tick`. Each field is bounded before it is listed: a
-phase not the lifetime's, a scenario outside the scenario pattern and a map not
-`WxH` are dropped, counts are held to a roster's and the tick to 2^53 - 1, the most
-a page reads exactly. While its host is away the row is unroutable and not
+publication), `routable`, `spectators`, `spectators_max`, the fewer of the router's
+and its host's, `watchable`, present and true while its door carries its feed
+(Spectators, below), and `state` with `live`, `ready`, `phase` in the lifetime's
+words, `guests`, `bots`, `capacity` (the seats guests take, the host's own apart),
+`map` and `tick`. Each field is bounded before it is listed: a phase not the
+lifetime's, a scenario outside the scenario pattern and a map not `WxH` are dropped,
+counts are held to a roster's and the tick to 2^53 - 1, the most a page reads
+exactly. While its host is away the row is unroutable and not
 watchable, `live` and `ready` false, `reason` `host away` and `expires_in` the
 resume window left.
 
@@ -128,7 +131,7 @@ first — and what an omitted choice gets, so a caller offers only choices that 
 be granted, and can name the defaults, rather than discovering either by refusal;
 and the room the site has: `sessions_max`, the fleet's size, `doors` and
 `doors_max`, the doors runs publish through the router and the most it carries now,
-`spectators_max`, how many one session is shown to at once, 0 where none is,
+`spectators_max`, the most one session is shown to at once, 0 where none is,
 `host_target`, where a player's own host publishes a routed game (Doors, below),
 absent where the router routes none, and the router's own ceiling (Ceiling, below):
 
