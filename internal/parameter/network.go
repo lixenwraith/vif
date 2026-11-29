@@ -179,7 +179,7 @@ const (
 	// NetworkTunnelKeepInterval is how often each end of a door's control connection
 	// through the router says it is there, NetworkTunnelKeepLost how long a silent one
 	// is kept, and NetworkTunnelOpenTimeout how long a dial placed on a door waits for
-	// its run to open a connection back, the route timeout a pod gets.
+	// its run to take the stream, the route timeout a pod gets.
 	NetworkTunnelKeepInterval = 20 * time.Second
 	NetworkTunnelKeepLost     = 3 * NetworkTunnelKeepInterval
 	NetworkTunnelOpenTimeout  = 5 * time.Second

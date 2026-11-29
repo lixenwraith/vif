@@ -25,7 +25,7 @@ import (
 // routerStandIn is a front door for doors alone, as vif-router places them: a run's
 // publication becomes a control connection, answered with its door's link at the
 // front door and at a browser route, and a dial on a door's name, to join or to
-// watch, is spliced to the connection the run opens back for it.
+// watch, is spliced to a stream opened on that connection for it.
 func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -61,12 +61,6 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 					_ = json.Unmarshal(first.Payload, &req)
 					if d, err := hub.Publish(conn, "", req); err == nil {
 						hub.Serve(d)
-					}
-				case network.MsgTunnelAccept:
-					var ticket network.TunnelTicket
-					_ = json.Unmarshal(first.Payload, &ticket)
-					if !hub.Accept(conn, ticket.Ticket) {
-						_ = conn.Close()
 					}
 				case network.MsgSessionRoute, network.MsgSessionWatch:
 					upstream, session, err := hub.Open(string(first.Payload), parameter.NetworkTunnelOpenTimeout)

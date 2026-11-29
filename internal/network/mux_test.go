@@ -378,29 +378,33 @@ func TestAHalfClosedStreamIsReadToItsEndAndWrittenBack(t *testing.T) {
 	}
 }
 
-// TestADoorCarriesAsManyStreamsAsItMay: past NetworkTunnelStreams the router's end
-// refuses the next as full, until either end closes one, which frees its place; and
-// a run's end, its router opening one more than that, resets it.
+// TestADoorCarriesAsManyStreamsAsItMay: past NetworkTunnelStreams the hub refuses to
+// open the next as full, until either end closes one, which frees its place; and a
+// run's end, its router opening one more than that, resets it.
 func TestADoorCarriesAsManyStreamsAsItMay(t *testing.T) {
 	t.Parallel()
 	most := parameter.NetworkTunnelStreams
-	p := newMuxPair(t)
-	var near, far []*muxStream
-	for range most {
-		a, b := p.open(t)
-		near, far = append(near, a), append(far, b)
-	}
+	r := startDoorRouter(t, 1)
+	published, taken := make(chan string, 4), make(chan net.Conn, most)
+	tunnel := &DoorTunnel{Router: r.addr}
+	go tunnel.Run(t.Context(), func(door string) { published <- door }, func(conn net.Conn) { taken <- conn }, nil)
+	<-published
+	var near, far []net.Conn
 	full := func() bool {
-		s, err := p.router.open(5 * time.Second)
+		s, _, err := r.hub.Open(tunnel.Held().ID, 5*time.Second)
 		if err == nil {
-			near = append(near, s)
-			far = append(far, <-p.taken)
+			near, far = append(near, s), append(far, <-taken)
 			return false
 		}
 		if refused := new(*Refusal); !errors.As(err, refused) || (*refused).Code != RefusalFull {
 			t.Fatalf("opening a stream past the door's most: %v", err)
 		}
 		return true
+	}
+	for len(near) < most {
+		if full() {
+			t.Fatalf("the door carrying %d streams took no other, of the %d it may", len(near), most)
+		}
 	}
 	if !full() {
 		t.Fatalf("the door took a stream past the %d it carries", most)
@@ -414,20 +418,20 @@ func TestADoorCarriesAsManyStreamsAsItMay(t *testing.T) {
 
 	conn, wire := tcpPair(t)
 	go newMux(conn).serve(nil, func(net.Conn) {})
-	router, taken := rawPeer{t, wire}, 0
+	router, took := rawPeer{t, wire}, 0
 	for id := range uint32(most + 1) {
 		router.send(MsgTunnelOpen, id+1)
 	}
 	for range most + 1 {
 		switch kind, id, _ := router.next(); {
 		case kind == MsgTunnelAccept && id <= uint32(most):
-			taken++
+			took++
 		case kind != MsgTunnelClose || id != uint32(most+1):
 			t.Fatalf("the run's end answered %#x for stream %d", kind, id)
 		}
 	}
-	if taken != most {
-		t.Fatalf("the run's end took %d streams, want the %d a door carries", taken, most)
+	if took != most {
+		t.Fatalf("the run's end took %d streams, want the %d a door carries", took, most)
 	}
 }
 
@@ -641,19 +645,23 @@ func TestAStreamIdIsNeverUsedTwice(t *testing.T) {
 	}
 }
 
-// TestAStreamFrameTooShortToNameAStreamEndsItsConnection: a stream's frame whose
-// payload holds no whole id is nobody's, and ends the connection rather than a read
-// past its end.
-func TestAStreamFrameTooShortToNameAStreamEndsItsConnection(t *testing.T) {
+// TestAFrameNothingCanTakeEndsItsConnection: a stream's frame whose payload holds no
+// whole id is nobody's, and a door's own past MaxTunnelFrame is none it sends: each
+// ends the connection, the first rather than a read past its end.
+func TestAFrameNothingCanTakeEndsItsConnection(t *testing.T) {
 	t.Parallel()
+	frames := map[link.MessageType]int{MsgTunnelKeep: MaxTunnelFrame + 1, MsgTunnelState: MaxTunnelFrame + 1}
 	for _, kind := range []link.MessageType{MsgTunnelOpen, MsgTunnelAccept, MsgTunnelData, MsgTunnelWindow, MsgTunnelClose} {
+		frames[kind] = muxID - 1
+	}
+	for kind, size := range frames {
 		conn, wire := tcpPair(t)
 		ended := pending(func() error { return newMux(conn).serve(nil, func(net.Conn) {}) })
-		if err := link.NewMessage(kind, []byte{0, 0, 1}).Encode(wire); err != nil {
+		if err := link.NewMessage(kind, make([]byte, size)).Encode(wire); err != nil {
 			t.Fatal(err)
 		}
-		if err := within(t, fmt.Sprintf("the reader sent a short %#x", kind), ended); !errors.Is(err, errMuxFrame) {
-			t.Fatalf("a short %#x ended the reader with %v", kind, err)
+		if err := within(t, fmt.Sprintf("the reader sent %d bytes of %#x", size, kind), ended); !errors.Is(err, errMuxFrame) {
+			t.Fatalf("%d bytes of %#x ended the reader with %v", size, kind, err)
 		}
 	}
 }

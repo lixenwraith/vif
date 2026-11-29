@@ -333,9 +333,9 @@ func TestARoutedGameIsShownToTheFewerSpectatorsOfItsHostsAndTheRouters(t *testin
 }
 
 // TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost: a routed game whose host
-// is away has no feed, though the host's connection back still stands: its
+// is away has no feed, its stream gone with the host's control connection: its
 // spectators are told the feed was lost, to find it again, as when a pod's link is.
-// One whose host ended its game is told in the host's own words.
+// One whose host ended its feed before its door is told in the host's own words.
 func TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost(t *testing.T) {
 	ended := func(t *testing.T, port *link.FeedPort) link.FeedEnded {
 		t.Helper()
@@ -366,17 +366,12 @@ func TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost(t *testing.T) {
 	id, tunnel, away := hostRouted(t, addr, pod, 8)
 	pending, _, err = spectate(addr, id, nil)
 	port, _ = fed(t, pending, err)
-	tunnel.End()
-	away()
-	select {
-	case <-port.Done():
-		t.Fatalf("a spectator was told %v as the host ended its door, before the host ended its feed", port.Err())
-	case <-time.After(300 * time.Millisecond):
-	}
 	pod.hub.End("The host closed the session", false)
 	if end := ended(t, port); end.Reason != "The host closed the session" || end.Again {
 		t.Fatalf("a spectator of a host that ended its game was told %+v; want the host's words", end)
 	}
+	tunnel.End()
+	away()
 }
 
 // TestARoutedGameWhoseHostIsAwayIsRefusedForARetry: while a routed game's name is kept

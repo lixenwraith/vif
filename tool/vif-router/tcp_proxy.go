@@ -439,9 +439,9 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 	return podIP, err
 }
 
-// placeDoor places a dial on a door a run published: the run opens a connection
-// back, which takes the dialer's bytes after the name the run's door answers to, as
-// a pod takes them after its own; the door carries most connections at once (holds).
+// placeDoor places a dial on a door a run published: a stream on the door's control
+// connection, which takes the dialer's bytes after the name the run's door answers
+// to, as a pod takes them after its own; the door carries most at once (holds).
 func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(error) (net.Conn, func(), placement)) (net.Conn, func(), placement) {
 	release, ok := r.holds.hold(id, most)
 	if !ok {
@@ -465,9 +465,9 @@ func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(
 	return upstream, release, placement{id: id, name: session, door: true}
 }
 
-// tunnel takes a run's frame on the front door: a publication, which the run's
-// stream then carries as its control connection, or a connection back for a dial
-// waiting on its ticket, handed to that dial. Anything else is closed unanswered.
+// tunnel takes a run's frame on the front door: a publication, whose stream the run
+// then holds as its control connection, carrying each dial placed on its door.
+// Anything else is closed unanswered.
 func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) {
 	switch first.Type {
 	case network.MsgSessionPublish:
@@ -506,12 +506,6 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 				r.audiences.lose(door.ID())
 			}
 		}()
-	case network.MsgTunnelAccept:
-		var ticket network.TunnelTicket
-		_ = client.SetDeadline(time.Time{})
-		if json.Unmarshal(first.Payload, &ticket) != nil || !r.tunnels.Accept(client, ticket.Ticket) {
-			_ = client.Close()
-		}
 	default:
 		_ = client.Close()
 	}

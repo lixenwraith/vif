@@ -59,11 +59,12 @@ const (
 
 // errControlEnded fails a stream whose control connection ended and errStreamReset
 // one whose peer broke its rules; errMuxFrame ends a connection that carried a
-// stream frame no stream could be told, and errMuxSpent one with no id left to open.
+// frame nothing could take, a stream's that names none or a door's own past
+// MaxTunnelFrame, and errMuxSpent one with no id left to open.
 var (
 	errControlEnded = errors.New("the door's control connection ended")
 	errStreamReset  = errors.New("the door's stream was reset")
-	errMuxFrame     = errors.New("the control connection carried a malformed stream frame")
+	errMuxFrame     = errors.New("the control connection carried a malformed frame")
 	errMuxSpent     = errors.New("the control connection has opened every stream it can")
 )
 
@@ -151,14 +152,17 @@ func (m *mux) serve(control func(*link.Message) error, taken func(net.Conn)) err
 func (m *mux) take(msg *link.Message, control func(*link.Message) error, taken func(net.Conn)) error {
 	switch msg.Type {
 	case MsgTunnelOpen, MsgTunnelAccept, MsgTunnelData, MsgTunnelWindow, MsgTunnelClose:
+		if len(msg.Payload) < muxID {
+			return errMuxFrame
+		}
 	default:
-		if control == nil {
+		switch {
+		case len(msg.Payload) > MaxTunnelFrame:
+			return errMuxFrame
+		case control == nil:
 			return nil
 		}
 		return control(msg)
-	}
-	if len(msg.Payload) < muxID {
-		return errMuxFrame
 	}
 	id, body := binary.BigEndian.Uint32(msg.Payload), msg.Payload[muxID:]
 	if msg.Type == MsgTunnelOpen {
