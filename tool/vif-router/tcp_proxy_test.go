@@ -596,6 +596,49 @@ func TestTheFrontDoorMintsATicketForTheKeyTheDialProves(t *testing.T) {
 	}
 }
 
+// TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged: the answer the door receives
+// is the dial's own but for the ticket the router adds and the sign-in it keeps back,
+// however that is spelled: a field this build does not know goes on as it was written.
+func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
+	door := newTCPRouter(nil, newHolds(2), network.NewAdmissionLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	door.ticket = network.NewKey()
+	client, dialer := net.Pipe()
+	upstream, pod := net.Pipe()
+	defer dialer.Close()
+	defer pod.Close()
+	done := make(chan error, 1)
+	go func() { done <- door.exchange(client, upstream, placement{id: routedID, name: routedID}, nil, "") }()
+
+	const nonce = "a nonce"
+	ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: nonce})
+	go func() { _ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod) }()
+	if _, err := link.Decode(dialer); err != nil {
+		t.Fatal(err)
+	}
+	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, nil)})
+	const unknown = `{"account":"a <b> & c","terms":[1,2]}`
+	answer := `{"keys":` + string(proof) + `,"SIGN_IN":"secret","publish":` + unknown + `}`
+	go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
+	got, err := link.Decode(pod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	var typed network.AuthRequest
+	if json.Unmarshal(got.Payload, &fields) != nil || json.Unmarshal(got.Payload, &typed) != nil {
+		t.Fatalf("the door received %q", got.Payload)
+	}
+	if string(fields["publish"]) != unknown || string(fields["keys"]) != string(proof) {
+		t.Errorf("the door received publish %s and keys %s; want both as the dial wrote them", fields["publish"], fields["keys"])
+	}
+	if typed.SignIn != "" || typed.Ticket == nil {
+		t.Errorf("the door received sign-in %q and ticket %v; want none and the router's", typed.SignIn, typed.Ticket)
+	}
+}
+
 // TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS: with -route-proxy-protocol the
 // dialer's address is the header's, a connection without one is closed, and with
 // -route-cert the door ends TLS, which a vifs:// dial opens.

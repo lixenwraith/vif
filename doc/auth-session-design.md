@@ -317,7 +317,9 @@ bounded (`MaxAuthFrame`) and the join handshake's fuzz target scripts them.
 Through the router (D5) the same frames run end to end, the router placing itself
 between the question and the answer for one frame each way (`tcpRouter.exchange`):
 it reads the dialer's answer, forwards a pass whole, and turns a sign-in or nothing
-into a ticket (§3.6); a passphrase door's later steps it splices. A stand-in pod
+into a ticket (§3.6), every other field going on as the dial wrote it, one its
+build does not know among them (`RelayAnswer`); a passphrase door's later steps it
+splices. A stand-in pod
 in a test hands its connection to `HostAcceptor` whole, which reads the route
 frame itself.
 
