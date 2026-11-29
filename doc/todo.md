@@ -1420,6 +1420,22 @@ spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
 Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
 lobby.
 
+### Choose what an emptied game waits past its last place
+
+- Priority: P3, a rule to choose
+- Affected files: `tool/vif-router/config.go` (`-empty`), `internal/lifecycle`
+  (`Policy.Empty`)
+- Guide: [Session fleet §2](kubernetes-fleet.md#2-runtime-contract)
+
+The empty grace starts once no place waits, so an abandoned fleet game holds its
+server four minutes: its last player's place the away window, then the grace the
+same again, in which only a newcomer finds the parked world. The choices:
+- **Keep both**: a link opened late still joins, for a server held twice as long.
+- **A short grace** (`-empty 1s`; 0 disables the bound): the game ends as its last
+  place lapses, one figure for a player.
+- **Count the grace from the last departure**, beside the place's wait: a
+  `lifecycle` change, where the other two are a setting.
+
 ### Promote verified images to the node
 
 - Priority: P2
