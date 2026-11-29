@@ -1325,17 +1325,31 @@ session's name, with no passphrase, its key being the proof, and no newcomer
 newcomers; the `-relay` door stays the people's, and is not among the doors `:host`
 names or the local network beacon offers (`Membership.newcomerDoors`).
 
+**A host's own door is a routed game.** A player's session reached through the
+site, the router neither allocating nor authoring: `-host vif://<site>:7777`
+(`vifs://` under TLS), alone or beside doors the run binds (`-host :7777,vifs://…`),
+and `:host` or the menu's Host row naming a router, publish the host's door the same
+way (`config.HostDoors`), once the clock of a run its player plays runs. The host
+shows the link it was given (status line, `:session`), which shares a private game;
+`-listing public`, `:host`'s word or the menu's Listing has the site list it too. The
+publication carries the game, the lifetime's phase over its guests, its seats,
+scenario and map and whether it admits (`network.GameState`), reported again on the
+control connection as it changes (`MsgTunnelState`), so the router lists it with no
+`/health` read through the tunnel. A connection back runs the session's handshake
+with no address budget, the router having budgeted the dial. A game lives as long
+as its control connection and, its host away, the resume window, its row unroutable
+meanwhile; a host that quits or leaves ends it at once (`MsgTunnelEnd`), and a
+scenario change hands the name to the run rebuilt in its place (`RestartAsk.Routed`),
+so its guests redial the link they joined at. The router takes it only where
+`-host-target` names where ([Router: Doors](../tool/vif-router/README.md#doors)); a
+successor's `:host` names no router, and a dedicated, bot or scripted host binds its
+doors. Owed: the publish ticket ([todo](todo.md#publish-a-door-under-an-account))
+and a page hosting ([todo](todo.md#host-a-routed-game-from-a-page)).
+
 **What was not chosen.** Hole punching needs a rendezvous and UDP or WebRTC, which
 the networks that need a relay most block first (services §7.3); a rendezvous in
 every host would be a second front door where one already places by name; relay
-trees the authority chooses stay dropped (netcode design §4). **Later**: a host's
-door published the same way is a **routed game**, a player's own session reached
-through the site, the router neither allocating nor authoring, listed only where its
-player asks (`-listing public`), which needs its listing and lifetime in
-`/vif/api/sessions` and the create budget
-([todo](todo.md#publish-a-players-session-at-the-router)); the router's ceiling
-already bounds its guests with every other connection
-([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)). A relayed topology is
+trees the authority chooses stay dropped (netcode design §4). A relayed topology is
 verified under `LinkShape`s by `TestARelayedTopologyConvergesUnderShape`, asserting
 hash-only convergence and the authority's per-link fan-out.
 

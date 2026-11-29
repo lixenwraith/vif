@@ -1,6 +1,7 @@
 # Generated from cmd/vif/usage.go by TestGeneratedFilesAreTheHelpTable; do not edit.
 complete -c vif -f
-complete -c vif -o host -x -d 'Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket'
+complete -c vif -o host -x -d 'Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket, or a site\'s router, vif(s)://<site>:7777, which routes them to this game wherever it runs and names the link they join at'
+complete -c vif -o listing -x -a 'public private' -d 'How the site lists a game -host routes through its router: public in its lobby; private, the default, reached by its link alone'
 complete -c vif -o serve -x -d 'Bind a headless session with no local cursor at one or more doors, e.g. :7777 or :7777,wss://:7778'
 complete -c vif -o cert -x -d 'Certificate chain a wss:// door serves, PEM; for -host, -serve or :host'
 complete -c vif -o key -x -d 'The certificate\'s private key, PEM; default the -cert file'

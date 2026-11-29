@@ -32,7 +32,8 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 	return []flagSection{{
 		title: "Session",
 		lines: []flagLine{
-			{names: []string{"host"}, arg: "<doors>", hint: "Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket"},
+			{names: []string{"host"}, arg: "<doors>", hint: "Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket, or a site's router, vif(s)://<site>:7777, which routes them to this game wherever it runs and names the link they join at"},
+			{names: []string{"listing"}, arg: "public|private", hint: "How the site lists a game -host routes through its router: public in its lobby; private, the default, reached by its link alone"},
 			{names: []string{"serve"}, arg: "<doors>", hint: "Bind a headless session with no local cursor at one or more doors, e.g. :7777 or :7777,wss://:7778"},
 			{names: []string{"cert"}, arg: "<file>", hint: "Certificate chain a wss:// door serves, PEM; for -host, -serve or :host"},
 			{names: []string{"key"}, arg: "<file>", hint: "The certificate's private key, PEM; default the -cert file"},

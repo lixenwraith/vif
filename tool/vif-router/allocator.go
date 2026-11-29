@@ -65,6 +65,9 @@ type allocatorConfig struct {
 	Tunnels       int // doors runs may publish through the router at once; 0 publishes none
 	// DoorsPerAddress bounds the doors one address holds at once; 0 leaves it to -tunnels.
 	DoorsPerAddress int
+	// HostTarget is where a player's own host publishes its game, a routed game, which
+	// the listing names; empty refuses a host's publication (tcpRouter.tunnel).
+	HostTarget string
 	// RouteMax bounds one session's connections through the front door and the
 	// browser route together; see holds.
 	RouteMax int
@@ -95,6 +98,21 @@ func (c allocatorConfig) joinTarget(id string) string {
 		scheme = "vifs://"
 	}
 	return scheme + net.JoinHostPort(c.JoinHost, strconv.Itoa(c.RoutePort)) + "/" + id
+}
+
+// webSocketURL is derived from the site's origin, which the route accepts, rather
+// than configured beside it: a page handed a URL whose origin this router would
+// refuse is a player told to dial a door that will not open.
+func (c allocatorConfig) webSocketURL(id string) string {
+	if c.WebOrigin == "" {
+		return ""
+	}
+	authority := strings.TrimPrefix(strings.TrimPrefix(c.WebOrigin, "https://"), "http://")
+	scheme := "wss://"
+	if strings.HasPrefix(c.WebOrigin, "http://") {
+		scheme = "ws://"
+	}
+	return scheme + authority + wsRoutePrefix + id
 }
 
 // sessionRequest is what a caller may choose about the session it is asking for.
@@ -142,10 +160,16 @@ type fleetLimits struct {
 	CarriedMax     int64 `json:"carried_max"`
 	PlayersRoom    int   `json:"players_room"`
 	SpectatorsRoom int   `json:"spectators_room"`
+	// HostTarget is where a player's own host publishes its game (-host-target),
+	// absent where the router routes none, which a page reads as hosting not offered.
+	HostTarget string `json:"host_target,omitempty"`
 }
 
 type session struct {
 	ID string `json:"id"`
+	// Kind is kindRouted for a routed game, a player's own host reached through a
+	// door, and absent for a pod.
+	Kind string `json:"kind,omitempty"`
 	// JoinTarget is the front door, one address for every session, carrying the
 	// name the pod answers to. DoorFingerprint is the certificate the door serves
 	// where the router made it (sha256:<hex>), which a dial pins as -ca does.
@@ -196,7 +220,7 @@ func (a *allocator) limits() fleetLimits {
 	w := a.cfg.Workload
 	out := fleetLimits{PlayersMax: a.cfg.PlayersMax, PlayersDefault: w.Players, BotsMax: a.cfg.BotsMax,
 		LogLevels: a.cfg.LogLevels, LogLevelDefault: w.LogLevel, SizeDefault: w.Size,
-		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators}
+		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget}
 	var dirs map[string]string
 	out.Scenarios, dirs = a.scenarios()
 	a.describe(&out, dirs)
@@ -901,7 +925,7 @@ func (a *allocator) sessionRecord(id string, job objectMeta, routable bool, stat
 		ID:              id,
 		JoinTarget:      a.cfg.joinTarget(id),
 		DoorFingerprint: a.cfg.DoorFingerprint,
-		WebSocketURL:    a.webSocketURL(id),
+		WebSocketURL:    a.cfg.webSocketURL(id),
 		Scenario:        job.Annotations[annotationScenario],
 		Size:            job.Annotations[annotationSize],
 		WatchOnly:       job.Labels[labelWatchOnly] == "true",
@@ -923,21 +947,6 @@ func expiresIn(reported string, item job, now time.Time) string {
 		return reported
 	}
 	return left.Round(time.Second).String()
-}
-
-// webSocketURL is derived from the site's origin, which the route accepts, rather
-// than configured beside it: a page handed a URL whose origin this router would
-// refuse is a player told to dial a door that will not open.
-func (a *allocator) webSocketURL(id string) string {
-	if a.cfg.WebOrigin == "" {
-		return ""
-	}
-	authority := strings.TrimPrefix(strings.TrimPrefix(a.cfg.WebOrigin, "https://"), "http://")
-	scheme := "wss://"
-	if strings.HasPrefix(a.cfg.WebOrigin, "http://") {
-		scheme = "ws://"
-	}
-	return scheme + authority + wsRoutePrefix + id
 }
 
 func randomSessionID() (string, error) {

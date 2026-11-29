@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -362,5 +363,111 @@ func TestAnAddressPublishesAsManyDoorsAsItMay(t *testing.T) {
 	}
 	if hub.Count() != 3 {
 		t.Fatalf("the hub carries %d doors, want 3", hub.Count())
+	}
+}
+
+// eventually polls cond until it holds, or two report intervals and a second pass.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2*parameter.NetworkTunnelStateInterval + time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// TestAHostsDoorReportsItsGameAsItChanges: a host's door publishes with its game, is
+// listed by it, and reports it again on its control connection once it changed.
+func TestAHostsDoorReportsItsGameAsItChanges(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	var mu sync.Mutex
+	game := GameState{Phase: "waiting", Capacity: 3, Scenario: "fighter", Admits: true}
+	tunnel := &DoorTunnel{Router: r.addr, Public: true, Game: func() GameState {
+		mu.Lock()
+		defer mu.Unlock()
+		return game
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go tunnel.Run(ctx, nil, nil, nil)
+	listed := func(want GameState) func() bool {
+		return func() bool {
+			games := r.hub.Games()
+			return len(games) == 1 && games[0].Game == want && games[0].ID == tunnel.Held().ID && games[0].Away.IsZero()
+		}
+	}
+	eventually(t, "the game listed as published", listed(game))
+	mu.Lock()
+	game.Phase, game.Guests = "occupied", 1
+	want := game
+	mu.Unlock()
+	eventually(t, "the game listed as it changed", listed(want))
+}
+
+// TestADoorItsRunEndedKeepsNoName: a run that ends its door has it forgotten at once,
+// its game listed no longer, and its name resumed by nobody.
+func TestADoorItsRunEndedKeepsNoName(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	tunnel := &DoorTunnel{Router: r.addr, Public: true, Game: func() GameState { return GameState{Phase: "waiting"} }}
+	ctx, cancel := context.WithCancel(t.Context())
+	published := make(chan string, 1)
+	go tunnel.Run(ctx, func(door string) { published <- door }, nil, nil)
+	<-published
+	held := tunnel.Held()
+	tunnel.End()
+	cancel()
+	eventually(t, "the ended door gone", func() bool { return !r.hub.Has(held.ID) && len(r.hub.Games()) == 0 })
+	r.hub.mu.Lock()
+	_, kept := r.hub.lost[held.ID]
+	r.hub.mu.Unlock()
+	if kept {
+		t.Fatal("the router kept the name of a door its run ended, for a resume")
+	}
+}
+
+// TestARebuiltRunResumesItsDoorsName: a run handed the name of the door the run it
+// replaces held publishes under it, the game keeping when it was first published;
+// a name the router no longer keeps is published anew instead of ending the door.
+func TestARebuiltRunResumesItsDoorsName(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	game := func() GameState { return GameState{Phase: "waiting"} }
+	first := &DoorTunnel{Router: r.addr, Public: true, Game: game}
+	ctx, cancel := context.WithCancel(t.Context())
+	published := make(chan string, 1)
+	go first.Run(ctx, func(door string) { published <- door }, nil, nil)
+	<-published
+	held := first.Held()
+	since := r.hub.Games()[0].Since
+	cancel() // the run is rebuilt: its control connection closes and its name is kept
+	eventually(t, "the door lost", func() bool { return !r.hub.Has(held.ID) })
+	for _, c := range []struct {
+		what    string
+		resumes DoorName
+		same    bool
+	}{
+		{"the name the run before held", held, true},
+		{"a name the router never kept", DoorName{ID: "0123456789abcdef", Resume: "0000"}, false},
+	} {
+		next := &DoorTunnel{Router: r.addr, Public: true, Game: game, Resumes: c.resumes}
+		ctx, cancel := context.WithCancel(t.Context())
+		published := make(chan string, 4)
+		go next.Run(ctx, func(door string) { published <- door }, nil, nil)
+		select {
+		case <-published:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: nothing was published", c.what)
+		}
+		got := next.Held().ID
+		if (got == c.resumes.ID) != c.same || !r.hub.Has(got) {
+			t.Fatalf("%s: published as %q; want the name kept %t", c.what, got, c.same)
+		}
+		if games := r.hub.Games(); c.same && (len(games) != 1 || !games[0].Since.Equal(since)) {
+			t.Fatalf("%s: listed %+v; want the game first published at %v", c.what, games, since)
+		}
+		cancel()
+		eventually(t, "the door lost", func() bool { return !r.hub.Has(got) })
 	}
 }

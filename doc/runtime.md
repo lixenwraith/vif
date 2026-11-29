@@ -98,9 +98,9 @@ Four ways to be in a session, which differ in less than the flag names suggest:
 
 | Flag | Binds a port | Local cursor | Terminal | Startup lobby | Default `-authority` |
 |---|---:|---:|---:|---|---|
-| `-host <addr>` | yes | yes | yes | none — plays from its first tick, opens once its clock runs; a script or bot waits in one (§1.2) | `host` |
+| `-host <addr>` | yes, or a router's door it publishes ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)) | yes | yes | none — plays from its first tick, opens once its clock runs; a script or bot waits in one (§1.2) | `host` |
 | `-serve <addr>` | yes | no | no | its first guest: nobody plays until one arrives | `host` |
-| `:host <doors> [host\|migrate]` | yes | yes | yes | none — the session opens at the tick it is running | the word given, else the run's, `host` unless it asked; a successor's stays `migrate` |
+| `:host <doors> [host\|migrate] [public\|private]` | yes, or a router's door, as `-host` | yes | yes | none — the session opens at the tick it is running | the word given, else the run's, `host` unless it asked; a successor's stays `migrate` |
 | `-join <addr>` | in a migrate session, one of its own where its player lets it take over; with `-relay <addr>`, one that admits people who cannot reach the host | yes | yes | waits for its player's press ([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)), then for the host's start gate | adopted from the offer |
 
 The guest's port is what makes migration mean anything, and it is the guest's to

@@ -169,6 +169,9 @@ const (
 	NetworkTunnelKeepInterval = 20 * time.Second
 	NetworkTunnelKeepLost     = 3 * NetworkTunnelKeepInterval
 	NetworkTunnelOpenTimeout  = 5 * time.Second
+	// NetworkTunnelStateInterval is how often a host's door reads its game, reporting
+	// it to the router when it changed, so the site's listing follows within a poll.
+	NetworkTunnelStateInterval = 2 * time.Second
 	// NetworkTunnelResumeWindow is how long a router keeps a door's name and token
 	// after its control connection went, for the run that held it to resume it.
 	NetworkTunnelResumeWindow = 10 * time.Minute

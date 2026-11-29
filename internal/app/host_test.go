@@ -87,7 +87,7 @@ func TestAllocatorRequestForwardsOptionsAndPreservesRunOnRefusal(t *testing.T) {
 		if err := ctl.AddBot("default"); err == nil {
 			t.Error("seated bots during a pending join")
 		}
-		if err := ctl.BeginHosting("127.0.0.1:0", ""); err == nil {
+		if err := ctl.BeginHosting("127.0.0.1:0", "", ""); err == nil {
 			t.Error("hosted during a pending join")
 		}
 		if err := ctl.RequestSession(site.URL, 3, 2, "tower"); err == nil {
@@ -752,7 +752,7 @@ func TestAScenarioChangeReopensTheDoorUnderTheSessionsPolicy(t *testing.T) {
 			defer a.Close()
 			a.cfg.Mode = ModePlay
 			tickUntilCursor(t, a)
-			a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", word) })
+			a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", word, "") })
 			if err != nil {
 				t.Fatalf("begin hosting: %v", err)
 			}
@@ -846,11 +846,11 @@ func TestARunWithOnlyItsBotsOpensTheirSessionToOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForSeats(t, a, 1)
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate) })
+	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "") })
 	if err != nil {
 		t.Fatalf(":host beside its own bot: %v", err)
 	}
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "") })
+	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", "") })
 	if err == nil || !strings.Contains(err.Error(), "already hosting") {
 		t.Fatalf("a second :host = %v; want it refused as hosting", err)
 	}
@@ -1036,12 +1036,12 @@ func TestHostCarriesItsAuthorityPolicy(t *testing.T) {
 			var err error
 			a.World().RunSafe(func() {
 				a.cfg.Membership.Migrate = tt.migrate
-				err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "leader")
+				err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "leader", "")
 			})
 			if err == nil {
 				t.Fatal("an unknown authority policy was accepted")
 			}
-			a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", tt.word) })
+			a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", tt.word, "") })
 			if err != nil {
 				t.Fatalf("begin hosting: %v", err)
 			}
@@ -2525,7 +2525,7 @@ func guestOfAHost(t *testing.T, policy string) (host, guest *App, store *keptPla
 	tickUntilCursor(t, host)
 	stopTicking := tickInBackground(host)
 	t.Cleanup(stopTicking)
-	host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", policy) })
+	host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", policy, "") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2654,7 +2654,7 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	tickUntilCursor(t, host)
 	stopHost := tickInBackground(host)
 	t.Cleanup(stopHost)
-	host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityHost) })
+	host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityHost, "") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2807,7 +2807,7 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	var hosting string
 	relay.World().RunSafe(func() {
 		relay.ctx.ClearStatusMessage() // the fork's alert, which a notice does not replace
-		err = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "")
+		err = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", "")
 		hosting = relay.ctx.GetStatusMessage()
 	})
 	if err != nil {
@@ -3000,7 +3000,7 @@ func TestAForkKeepsTheHoldItsLostHostSet(t *testing.T) {
 		tickUntilCursor(t, a)
 		var err error
 		a.World().RunSafe(func() {
-			if err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", ""); err == nil {
+			if err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", ""); err == nil {
 				tt.stop(a.ctx)
 			}
 		})
