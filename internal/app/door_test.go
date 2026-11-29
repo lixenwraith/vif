@@ -368,6 +368,32 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 	}
 }
 
+// TestARoutedGamesViewerIsToldItsHostClosedIt: a routed game's feed rides its door's
+// control connection, so a run ends its feed before its door: a viewer through the
+// door reads that the host closed the session, not a feed it lost and dials again.
+func TestARoutedGamesViewerIsToldItsHostClosedIt(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, _ := routerStandIn(t, "vif://")
+	a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	ex(a, "host vif://"+router+" public")
+	e, _ := link.ParseEndpoint(routedLink(t, a))
+	viewer, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
+		Membership: Membership{JoinAddress: e.Addr, SessionName: e.Name, Watch: true}}, socketWait)
+	if err != nil {
+		t.Fatalf("spectating the routed game through its door: %v", err)
+	}
+	t.Cleanup(viewer.Close)
+	viewer.World().RunSafe(func() { viewer.cfg.Mode = ModePlay }) // a replaced run is its loop's to serve
+	stop()
+	a.Close()
+	tickUntil(t, viewer, "the viewer's run was never replaced", func() bool { return viewer.restart.Load() != nil })
+	if req := viewer.restart.Load(); req.Rejoin || req.Notice != "The host closed the session; started a local game" {
+		t.Fatalf("a routed game its host closed replaced its viewer's run with %+v", req.RestartAsk)
+	}
+}
+
 // TestADoorBehindTheRouterTakesThePassphrase: a routed game's door and a relay's,
 // published through a front door under TLS, bind the passphrase exchange to the
 // leaf their tunnel is shown, the one a dial over that TLS is shown too: the
