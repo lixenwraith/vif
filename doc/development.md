@@ -1261,6 +1261,14 @@ resizes it, and the run's size is its log's `init completed` line
   native `vif -host ws://127.0.0.1:<port> -name <id> -bot 2`. The name must be the
   route's last segment, or the host answers `this address is not serving the session
   that was dialed`.
+- The deployed site is read the same way, with nothing created there:
+  `chromium.launch({ proxy: { server: process.env.HTTPS_PROXY } })` opens
+  `https://lixen.com/vif/wasm/`, where `?arg=-spectate=wss://lixen.com/vif/ws/<id>`
+  of a standing session's id from `GET /vif/api/sessions` spectates through the
+  router, the page, the router and the session image in one read, and
+  `?arg=-s=<a scenario link of the lobby's>` plays off the site. The served wasm
+  names its commit in its bytes (`grep -a -o 'vcs\.revision=[0-9a-f]*'`), and each
+  listed session its build (`state.build`).
 - Chromium on Linux takes its proxy from the environment, so in a container whose
   `HTTPS_PROXY` is set its own calls home, and any stray request of a test, leave
   through it: `--proxy-server=http://127.0.0.1:<port>` naming a local server that
