@@ -585,9 +585,9 @@ its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
 anew, already pressed (`Membership.TakeSeat`). A press refused for a moment dials
-again after `SessionSeatBackoff`, a second, twice as long after each refusal since,
-while the rejoin window lasts, so it stays inside its address's join budget; any
-other refusal ends the dials at once. A press that seats nobody leaves the gate
+again after a wait that grows, as every redial does (`network.Redial`), while the
+rejoin window lasts, so it stays inside its address's join budget; any other refusal
+ends the dials at once. A press that seats nobody leaves the gate
 standing with why ("Join failed: ..."), for the next press or a quit, rather than
 ending the run. A run no player is pressing for seats at
 once: a bot seat, a redial after a lost host, a run following its session to a new
@@ -1559,9 +1559,9 @@ cannot show. With its host away it has no feed, and its spectators are told so a
 when a pod's link is lost
 ([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)); their redial is
 refused as its host away (`ErrHostAway`) while the router keeps its name, across a
-scenario change until the rebuilt run takes it up, which a viewer dials again every
-`SessionAwayInterval` rather than within the rejoin window, so it follows the game
-back, and as no such session once the window ends. A relay's door carries
+scenario change until the rebuilt run takes it up, which a viewer dials again at
+every redial's pace for as long as it is told so, so it follows the game back, and
+as no such session once the window ends. A relay's door carries
 no feed: it is a guest's, or one a fork keeps for its own players.
 
 **Not chosen**, each kept in the todo with what would reopen it:

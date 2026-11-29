@@ -134,21 +134,16 @@ const (
 	// taking or giving up a place writes at once. Wall time: a restart is.
 	PlaceStoreInterval = time.Second
 
-	// SessionRejoinWindow and SessionRejoinInterval bound a participant redialing
-	// the coordinator that told it the session is rebuilding on another scenario. The
-	// window covers a world build, so it is generous; the interval is what a refused
-	// dial costs. Wall time: neither run has a clock while this is measured.
-	SessionRejoinWindow   = 30 * time.Second
-	SessionRejoinInterval = 250 * time.Millisecond
-	// SessionSeatBackoff is how long a pressed seat refused for a moment waits to dial
-	// again, twice as long after each refusal since: over the rejoin window a press
-	// dials five times at most, which with the dial it prepared on is one address's
-	// NetworkAdmitBurst a window. Wall time: a link wait.
-	SessionSeatBackoff = time.Second
-	// SessionAwayInterval paces a viewer dialing a routed game whose host is away, as
-	// long as the router keeps its name (NetworkTunnelResumeWindow): each answer costs
-	// the router a connection and no lookup. Wall time.
-	SessionAwayInterval = 5 * time.Second
+	// SessionRejoinWindow bounds a run redialing a session that refused it for a
+	// retry: a first join, a pressed seat, a rejoin, a bot's seat, a viewer. It covers
+	// a world build. Wall time: neither run has a clock while this is measured.
+	SessionRejoinWindow = 30 * time.Second
+	// SessionRedialBackoff is how long such a run waits to dial again, twice as long
+	// after each refusal since and SessionRedialMost at most (network.Redial): seven
+	// dials in its first minute, so one run's retries leave its address's join budget
+	// to whoever else is behind it. Wall time: a link wait.
+	SessionRedialBackoff = time.Second
+	SessionRedialMost    = 16 * time.Second
 
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install

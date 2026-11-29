@@ -535,8 +535,7 @@ listing's `sessions_room` names the room a create would find.
   watch dial that finds no pod while the keeper makes the next, looking each second
   for 10 s (`standingWait`), inside the 15 s a spectator waits for an answer, then
   refusing it as starting again, which a spectator retries for 30 s. So a page keeps
-  watching across pods at a dial of its budget each, where a refusal retried every
-  250 ms would spend a minute's budget in a second and a half.
+  watching across pods at a dial of its budget each.
 - **Lifetime.** The router removes them as it stops and waits for their pods to go,
   so an update that stops it meets an empty fleet, and they come back on the new
   revision as it starts; a crash leaves them, for the restarted router to keep.

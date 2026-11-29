@@ -116,6 +116,9 @@ func TestAllocatorRequestForwardsOptionsAndPreservesRunOnRefusal(t *testing.T) {
 // comment at its use.
 const joinTestTickInterval = 10 * time.Millisecond
 
+// refusedPause is how long a harness waits before it dials a refusal again.
+const refusedPause = 250 * time.Millisecond
+
 func TestMidRunHostUsesConfiguredCapOrMaximum(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	for _, tt := range []struct {
@@ -462,7 +465,7 @@ func dialSession(t *testing.T, addr string, keys ...network.Key) (*network.Pendi
 		last = err
 		pause := time.Millisecond
 		if errors.As(err, new(*network.Refusal)) {
-			pause = parameter.SessionRejoinInterval
+			pause = refusedPause
 		}
 		time.Sleep(pause)
 	}
@@ -1075,7 +1078,7 @@ func scriptedRun(cfg Config, wait time.Duration) (*App, error) {
 	deadline := time.Now().Add(wait) // [wall] a link bound, not a game one
 	for {
 		a, err := newScriptApp(rc, joinDeadline(wait))
-		pause := parameter.SessionRejoinInterval
+		pause := refusedPause
 		switch {
 		case err == nil || cfg.Membership.JoinAddress == "":
 			return a, err

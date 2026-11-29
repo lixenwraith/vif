@@ -2037,19 +2037,6 @@ file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
 
-### Pace a first join's and a rejoin's redials as a pressed seat's
-
-- Priority: P2
-- Affected files: `internal/app/loop.go` (`openRun`),
-  `internal/app/internal/membership/seat.go` (`playSeat`)
-- Guide: [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
-
-A pressed seat backs off from `SessionSeatBackoff`, but a first join, a rejoin and a
-bot's seat dial a refusal for a moment again every `SessionRejoinInterval`, 250 ms,
-so one that lasts, an election's few seconds, spends an address's join budget in
-1.5 s and ends a first join, a page's `-join` among them, whose page takes the press.
-Closes with the seat's backoff in both loops.
-
 ### Tell a host that stalls from one that is gone
 
 - Priority: P2

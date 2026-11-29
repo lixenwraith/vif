@@ -519,13 +519,13 @@ by closing the stream. The dialer acts on
 the kind, never the wording: one table gives each kind's retry (`RetryOf`: a seat
 and a first join retry only a `RetrySoon` kind, a rejoin anything but
 `RetryNever`) and the advice its player reads after the reason, and `cmd/vif` exits
-76 (`EX_PROTOCOL`) on any refusal. A `RetrySoon` refusal is redialed every
-`parameter.SessionRejoinInterval` (250 ms), a first dial's as a rejoin's, so six
-dials spend an address's budget for a minute: a state that can last, as a lobby
-does for a dial that only watches, takes a refusal a person retries instead
-(`ErrUnstarted`, [Multiplayer §5.8](multi-player.md#58-watching-a-session)). A
-pressed seat backs off instead, from `parameter.SessionSeatBackoff` (a second),
-doubling, five dials at most over the rejoin window. A
+76 (`EX_PROTOCOL`) on any refusal. Every loop that dials again waits by one rule
+(`network.Redial`): `parameter.SessionRedialBackoff`, a second, twice as long after
+each refusal since, `SessionRedialMost` (16 s) at most, so one run dials seven times
+in its first minute and leaves its address's budget to others. A state that can
+last, as a lobby does for a dial that only watches, still takes a refusal a person
+retries instead (`ErrUnstarted`,
+[Multiplayer §5.8](multi-player.md#58-watching-a-session)). A
 relayed join's answer (`RelayAdmit`) and a peer link's `MsgAck` carry the same two
 fields. Gameplay uses `MsgEvent` for a closed crossing epoch and `MsgStateSync`
 for one owner-authored cursor snapshot. Authority travels as

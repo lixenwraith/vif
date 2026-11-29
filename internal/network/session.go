@@ -1132,6 +1132,17 @@ func RetryOf(err error) Retry {
 	return RetryLater
 }
 
+// Redial paces a run's dials of one session after a refusal a retry may pass:
+// SessionRedialBackoff, twice as long after each refusal since, SessionRedialMost at
+// most. Every loop that dials again waits by one, so none outspends a join budget.
+type Redial struct{ wait time.Duration }
+
+// Next is how long to wait before the next dial.
+func (r *Redial) Next() time.Duration {
+	r.wait = min(max(2*r.wait, parameter.SessionRedialBackoff), parameter.SessionRedialMost)
+	return r.wait
+}
+
 // refusalField is a refusal as a frame carries it: the code, and the reason
 // without the advice, which the reader's own build adds.
 type refusalField struct {
