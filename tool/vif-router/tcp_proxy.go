@@ -245,7 +245,8 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 // dialer, its answer comes back, its proofs are checked over the door's nonce, and
 // a dial showing no pass is given a ticket under the router's key naming the first
 // key it proved and the account its sign-in names, else its address. The sign-in
-// never reaches the door, and a door that asked nothing has its frame passed on.
+// never reaches the door, the rest of the answer goes on as the dial wrote it
+// (network.RelayAnswer), and a door that asked nothing has its frame passed on.
 func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.Addr, signIn string) error {
 	deadline := time.Now().Add(routeTimeout)
 	_ = client.SetDeadline(deadline)
@@ -280,6 +281,7 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 		network.RefuseJoin(client, err, routeTimeout)
 		return err
 	}
+	var ticket *network.Signed
 	if ans.Pass == nil {
 		// The subject names the player as the budgets key it, or the connection's
 		// peer where the edge named no player: the router can name no better.
@@ -298,12 +300,11 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 			r.admit.Refund(from)
 			body.Subject, body.Name = "acct:"+who.ID, who.Name
 		}
-		if ans.Ticket, err = network.SignTicket(r.ticket, body, time.Now()); err != nil {
+		if ticket, err = network.SignTicket(r.ticket, body, time.Now()); err != nil {
 			return err
 		}
 	}
-	ans.SignIn = ""
-	payload, err := json.Marshal(ans)
+	payload, err := network.RelayAnswer(answer.Payload, ticket)
 	if err != nil {
 		return err
 	}

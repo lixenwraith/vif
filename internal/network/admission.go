@@ -1,6 +1,7 @@
 package network
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"runtime/debug"
 	"slices"
@@ -108,6 +110,34 @@ type AuthRequest struct {
 	SignIn string          `json:"sign_in,omitempty"`
 	Scram  json.RawMessage `json:"scram,omitempty"`
 	Bound  string          `json:"bound,omitempty"`
+}
+
+// RelayAnswer is a dial's answer as a router between sends it on: each field as the
+// dial wrote it, one this build does not know among them, but the sign-in, kept back,
+// and the ticket where the router adds its own.
+func RelayAnswer(payload []byte, ticket *Signed) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		return nil, err
+	}
+	// Folded as the door's decoder folds a name, so no spelling of either slips by.
+	maps.DeleteFunc(fields, func(name string, _ json.RawMessage) bool {
+		return strings.EqualFold(name, "sign_in") || ticket != nil && strings.EqualFold(name, "ticket")
+	})
+	if ticket != nil {
+		raw, err := json.Marshal(ticket)
+		if err != nil {
+			return nil, err
+		}
+		fields["ticket"] = raw
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false) // a value goes on byte for byte
+	if err := enc.Encode(fields); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte{'\n'}), nil
 }
 
 // How a dial bound its passphrase exchange (AuthRequest.Bound), a claim its proof
@@ -677,6 +707,18 @@ func ChoosePass(passes []*Signed, authority string, keys []Key, now time.Time) *
 		}
 	}
 	return nil
+}
+
+// SessionKey is the key a session is named by, at its doors and in its passes: the
+// first a term holds among those it carries. A run that held a term opens its next
+// session at the term after, so that session's earlier terms hold none.
+func SessionKey(termKeys []string) string {
+	for _, k := range termKeys {
+		if k != "" {
+			return k
+		}
+	}
+	return ""
 }
 
 // TermKey is the authority key of a term among the keys a session carries, the

@@ -615,8 +615,11 @@ func buildConfig() app.Config {
 	if pagePlaces == nil && paths.ExternalFiles() {
 		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
 	}
-	if pagePlaces == nil && settings.Session.ResumeAfterRestart && flagSession.serve == "" {
-		cfg.Membership.PlaceStore = paths.PlaceDir{Path: paths.PlacesDir()}
+	if pagePlaces == nil {
+		places := paths.Places() // built with resume off too, for what building it removes
+		if settings.Session.ResumeAfterRestart && flagSession.serve == "" {
+			cfg.Membership.PlaceStore = places
+		}
 	}
 	// -mute either way names both channels for this run, and -nw the wait; unset,
 	// [play] stands, and a value set here is never written back

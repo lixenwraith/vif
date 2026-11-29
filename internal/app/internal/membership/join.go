@@ -125,7 +125,7 @@ func (m *Membership) JoinSessionAt(o network.SessionOffer, cap snapshot.SharedCa
 // no handshake to prove a key in (JoinSession, HostSession); a dial's seat holds its
 // own (bindSeat) and a host its first roster entry's (ownKey).
 func (m *Membership) HoldKey(k network.Key) {
-	m.place.Store(m.places.issue(m.wiring.Holder != 0, k, nil, parameter.NoPlayerSlot))
+	m.place.Store(m.places.issue(m.wiring.Holder != 0, k, nil, parameter.NoPlayerSlot, ""))
 }
 
 // HostSession applies the same map and roster sequence after a guest accepts.
