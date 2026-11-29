@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -141,7 +142,7 @@ func TestAPressRefusedForAMomentBacksOffInsideTheJoinBudget(t *testing.T) {
 	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
 
 	gate := pressGate(waiting, screen)
-	time.Sleep(2 * parameter.SessionSeatBackoff) // [wall] the other dial holding the place
+	time.Sleep(2 * parameter.SessionRedialBackoff) // [wall] the other dial holding the place
 	_ = taking.Close()
 	if next, err := gate.answer(t); next != nil || err != nil || waiting.membership.LocalParticipant() != uint32(id) {
 		t.Fatalf("the press was answered %v, %v, seated as %d; want participant %d's place",
@@ -222,11 +223,18 @@ func (g *gateRun) quit(t *testing.T) (*restartRequest, error) {
 // admits as any joiner's.
 func TestALatePressDialsAgainIntoTheSameGame(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
-	host := hostingRun(t, 0x3032, 0)
+	host := mustHeadless(t, 0x3032, 120, 40)
+	t.Cleanup(host.Close)
+	host.cfg.wiring.membership.ReadyPeriod = refusedPause // a person's is half a minute
+	tickUntilCursor(t, host)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatalf("begin hosting: %v", err)
+	}
+	t.Cleanup(tickInBackground(host))
 	guest, screen := waitingJoiner(t, host.HostAddr())
 	world := guest.World()
 
-	time.Sleep(parameter.NetworkJoinPressWindow + parameter.SessionRejoinInterval) // [wall] the player away past the ready period
+	time.Sleep(2 * refusedPause) // [wall] the player away past the ready period
 	if n := host.membership.GuestCount(); n != 0 {
 		t.Fatalf("the host holds %d guest(s) for a join whose ready period ran out", n)
 	}
@@ -274,7 +282,7 @@ func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 	}
 	deadline := time.Now().Add(parameter.NetworkJoinReadyTimeout) // [wall] the host's handshake ends off this goroutine
 	for host.membership.GuestCount() != 0 && time.Now().Before(deadline) {
-		time.Sleep(parameter.SessionRejoinInterval) // [wall]
+		time.Sleep(refusedPause) // [wall]
 	}
 	if n := host.membership.GuestCount(); n != 0 {
 		t.Fatalf("the host holds %d guest(s) for a seat its joiner turned down", n)
@@ -370,6 +378,46 @@ func TestARelayRefusesAGateItsSessionsNewGameOutran(t *testing.T) {
 	// The refusal ends the gate: no world follows it down the link.
 	if _, err := pending.WaitStart(); err == nil {
 		t.Fatal("the relay sent a start gate after refusing it")
+	}
+}
+
+// TestAJoinRefusedForAMomentWaitsLongerBeforeEachDial: a first join dials a refusal
+// for a moment again as every loop does (network.Redial), a backoff after the first
+// dial and twice that after the second, so a refusal that lasts leaves its address's
+// join budget to whoever else is behind it.
+func TestAJoinRefusedForAMomentWaitsLongerBeforeEachDial(t *testing.T) {
+	// Not parallel: this reads wall-clock gaps between real dials.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	dialed := make(chan time.Time, 8)
+	go func() {
+		for n := 0; ; n++ {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			dialed <- time.Now() // [wall] a link's pace
+			refusal := &network.Refusal{Code: network.RefusalStarting, Reason: "session is starting"}
+			if n == 2 {
+				refusal = &network.Refusal{Code: network.RefusalEnding, Reason: "session is ending"}
+			}
+			_, _ = network.ReadSessionRoute(conn)
+			network.RefuseJoin(conn, refusal, time.Second)
+			_ = conn.Close()
+		}
+	}()
+	if _, err := openRun(joinerConfig(ln.Addr().String(), false), false); !errors.Is(err, &network.Refusal{Code: network.RefusalEnding}) {
+		t.Fatalf("the join ended with %v; want the refusal no retry helps", err)
+	}
+	first, second, third := <-dialed, <-dialed, <-dialed
+	if gap := second.Sub(first); gap < parameter.SessionRedialBackoff {
+		t.Fatalf("the second dial came %s after the first; want %s at least", gap, parameter.SessionRedialBackoff)
+	}
+	if gap := third.Sub(second); gap < 2*parameter.SessionRedialBackoff {
+		t.Fatalf("the third dial came %s after the second; want %s at least", gap, 2*parameter.SessionRedialBackoff)
 	}
 }
 

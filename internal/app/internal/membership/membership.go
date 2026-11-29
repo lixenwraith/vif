@@ -320,7 +320,10 @@ type Wiring struct {
 	// JoinPress says this run's join is one its player started, at launch or from a
 	// :join, whose seat waits for their press (joinWaits). A run dialed on
 	// its own, or whose player already pressed, takes its seat once its world is built.
-	JoinPress bool
+	// ReadyPeriod is how long this run's doors keep a prepared join for its press, a
+	// harness's to shorten; zero is parameter.NetworkJoinPressWindow.
+	JoinPress   bool
+	ReadyPeriod time.Duration
 
 	// Subnets and Listening are the platform's part in finding games on the local
 	// network (link.DiscoveryConfig): Android's, where the system keeps the device's

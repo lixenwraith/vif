@@ -580,14 +580,14 @@ a held game, the command line, the menu, help, mute and quit, and seat nobody, T
 and the other function keys do nothing, and Ctrl-C leaves (`App.joinPressed`,
 `Router.Operates`). The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
-any joiner does. The host keeps the handshake for a ready period of 5 s, and tells
+any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
 its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
 anew, already pressed (`Membership.TakeSeat`). A press refused for a moment dials
-again after `SessionSeatBackoff`, a second, twice as long after each refusal since,
-while the rejoin window lasts, so it stays inside its address's join budget; any
-other refusal ends the dials at once. A press that seats nobody leaves the gate
+again after a wait that grows, as every redial does (`network.Redial`), while the
+rejoin window lasts, so it stays inside its address's join budget; any other refusal
+ends the dials at once. A press that seats nobody leaves the gate
 standing with why ("Join failed: ..."), for the next press or a quit, rather than
 ending the run. A run no player is pressing for seats at
 once: a bot seat, a redial after a lost host, a run following its session to a new
@@ -743,7 +743,12 @@ The procedure on each survivor is:
    that dropped on its side alone leaves a place the host's Wraith gives back, and
    the run admitted back replaces this one, as `:join` does. It waits up to a
    window, however many other survivors lost the host too, so a host that went
-   silent costs that window; a host that is gone ends it at once — nothing
+   silent costs that window; in a session pinned to its host, where no candidate's
+   turn follows, it waits the away window, as long as its place does
+   (`Authority.redialWindowLocked`), each dial after a wait that grows
+   (`network.Redial`), saying "Host lost; reconnecting; :leave plays on alone", and
+   `:leave` forks it sooner, the freeze ending with the session left
+   (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
    listening, a refusal no retry helps, or no place for this run. A survivor that
    reached its host through another participant walks at once, but for a person
    in play a relay carries in a session that does not migrate: that relay redials
@@ -966,8 +971,11 @@ drop`, a holder dropping its seat, an abandoned relayed join that crossed in, an
 instance with no link (§5.2), and the authority's own two, which it crosses once
 (`NetworkSystem.expireWraiths`):
 
-- **Timeout.** A Wraith is dismissed `WraithTimeout` (2 min) of game time after it
-  turned; a bot whose holder waits too goes in its holder's dismissal. A reset
+- **Timeout.** A Wraith is dismissed `WraithTimeout` of game time after it turned,
+  two minutes, the **away window** every wait for somebody away takes
+  (`parameter.SessionAwayWindow`): the run redialing its session, an emptied or
+  unclaimed fleet game, a hidden page, a routed game for its host. A bot whose
+  holder waits too goes in its holder's dismissal. A reset
   rebuilds a Wraith as a Wraith, its wait going on from the last game's, so no run
   of resets keeps one, and as the new game's cursor, which takes nothing of the last
   (Coming back). The wait is the same in every session, one with no door (§5.0)
@@ -1141,16 +1149,18 @@ after one, or whose arrival the reset crossed again, plays the cursor the new ga
 built: leaving ahead of a loss brings nothing back. A Wraith is driven by nobody,
 its own participant included, until that arrival.
 
-A key whose place is still linked closes that link only once it has carried nothing
-for a probe interval (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`), which
-a live link never does, its far end answering each probe on receipt: the link is one
+A key whose place is still linked closes that link only once it has stopped, carrying
+nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge
+leaves closes none (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`); a live
+link never goes that long, its far end answering each probe on receipt: the link is one
 its player left that the host has not seen go, its departure crosses as any lost
 link's does, and the dial is refused `RefusalReturning`, which it retries in a moment
 into the place, so a run restarted on a machine that slept is back at once. A link
 that answers is another run of the player's playing there, one that proves a place
 another run holds, as a build without place locks does: the dial is refused
 `RefusalInUse`, for good, and the link kept, so two such runs never take the place
-from each other in turn. A place held through a relay waits for the relay to see its
+from each other in turn; a run redialing its own place, whose host has yet to see
+the link it lost stop, dials on through that answer (`redialEnds`). A place held through a relay waits for the relay to see its
 link go, or with the relay gone for the silence window, and one another dial is
 taking back is refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce at one door, so no other peer can take a place
@@ -1360,11 +1370,10 @@ to (`network.GameState`), reported again on the control connection as it changes
 tunnel. A connection back runs the session's handshake, or the watch handshake of
 the router's one subscription to its feed (§5.8), with no address budget, the router
 having budgeted the dial. A game lives as long as its control connection; its host
-away, its row is listed unroutable as long as a redial takes
-(`NetworkTunnelAwayListed`, a minute) and its name kept unlisted for the rest of the
-resume window, for the host's token, which the run keeps beside its places (a file a
-door for the user alone, `DoorStore`, while `resume_after_restart` says), so a host
-restarted within the window resumes the name and the link. A host that quits or
+away, its row is listed unroutable and its name kept for the away window
+(`NetworkTunnelResumeWindow`), for the host's token, which the run keeps beside its
+places (a file a door for the user alone, `DoorStore`, while `resume_after_restart`
+says), so a host restarted within the window resumes the name and the link. A host that quits or
 leaves ends it at once (`MsgTunnelEnd`), its kept door with it, and a scenario change
 hands the name to the run rebuilt in its place (`RestartAsk.Routed`), so its guests
 redial the link they joined at. The router takes it only where `-host-target` names where
@@ -1378,8 +1387,8 @@ the networks that need a relay most block first (services §7.3); a rendezvous i
 every host would be a second front door where one already places by name; relay
 trees the authority chooses stay dropped (netcode design §4). Counting a host away
 against `-tunnels` and `-doors-per-address` would refuse a host that crashed its next
-game for ten minutes, where its minute's row already holds the list to the doors the
-router carries and those lost a moment ago. A relayed topology is
+game for the away window, where its row already holds the list to the doors the
+router carries and those lost within it. A relayed topology is
 verified under `LinkShape`s by `TestARelayedTopologyConvergesUnderShape`, asserting
 hash-only convergence and the authority's per-link fan-out.
 
@@ -1546,8 +1555,8 @@ Wraith it had (`World.KeepView`). A run that spectates again after its feed ende
 looks from the slot it had come to (`RestartAsk.Follow`). Its other play keys do
 nothing, its commands are those that inspect the run or change its own settings
 (`inspects`), and `:leave` starts a local game. A page spectates with
-`?arg=-spectate=<link>` and leaves after two minutes hidden, a Wraith's wait,
-since a feed nobody looks at is its session's bandwidth for nothing.
+`?arg=-spectate=<link>` and leaves after the away window hidden, as a playing page
+does, since a feed nobody looks at is its session's bandwidth for nothing.
 
 **Through the router** a session is watched from one subscription to its feed,
 which the router repeats to every spectator (`FeedHub.Repeat`), so the session serves
@@ -1559,9 +1568,9 @@ cannot show. With its host away it has no feed, and its spectators are told so a
 when a pod's link is lost
 ([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)); their redial is
 refused as its host away (`ErrHostAway`) while the router keeps its name, across a
-scenario change until the rebuilt run takes it up, which a viewer dials again every
-`SessionAwayInterval` rather than within the rejoin window, so it follows the game
-back, and as no such session once the window ends. A relay's door carries
+scenario change until the rebuilt run takes it up, which a viewer dials again at
+every redial's pace for as long as it is told so, so it follows the game back, and
+as no such session once the window ends. A relay's door carries
 no feed: it is a guest's, or one a fork keeps for its own players.
 
 **Not chosen**, each kept in the todo with what would reopen it:
@@ -1933,10 +1942,10 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     on the authority, after the tick that crosses the reset and before the one that
     applies it.
 - **Dials and succession.**
-  - A host admits `NetworkAdmitBurst` (6) dials from one address per
+  - A host admits `NetworkAdmitBurst` (20) dials from one address per
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
-    test lobby past six dials fills a window more per six (`lobbySession` sizes its
-    wait so); a dial refused after admission counts and a budget refusal does not. A
+    test lobby past a burst of dials fills a window more per burst (`lobbySession`
+    sizes its wait so); a dial refused after admission counts and a budget refusal does not. A
     dial reaching a host with `MaxHandshakes` (8) handshakes in flight is closed
     unanswered, which the dialer reads as `io.EOF` ("connected, but no vif session
     answered there"), and is retried as a refusal is (`scriptedRun`).

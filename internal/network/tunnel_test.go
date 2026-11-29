@@ -412,38 +412,67 @@ func TestAHostsDoorReportsItsGameAsItChanges(t *testing.T) {
 	eventually(t, "the game listed as it changed", listed(want))
 }
 
-// TestAHostAwayIsListedAsLongAsAReconnectTakes: a public game whose control
-// connection went without its goodbye is listed as its host away for as long as a
-// redial takes, then leaves the list, its name still kept for the window: a dial on
-// it is told its host is away, and a restarted host resumes it with its token, listed
-// again since it was first published.
-func TestAHostAwayIsListedAsLongAsAReconnectTakes(t *testing.T) {
+// TestAHostAwayIsListedForAsLongAsItsNameIsKept: a public game whose control
+// connection went without its goodbye is listed as its host away for the one window
+// its name is kept, a dial on it told so meanwhile, and a restarted host resumes it
+// with its token, listed again since it was first published; past the window it is
+// neither listed nor anybody's.
+func TestAHostAwayIsListedForAsLongAsItsNameIsKept(t *testing.T) {
 	t.Parallel()
 	r := startDoorRouter(t, 2)
-	r.hub.awayListed = 200 * time.Millisecond
+	r.hub.resumeWindow = 400 * time.Millisecond
 	game := func() GameState { return GameState{Phase: "occupied", Guests: 1, Capacity: 3} }
-	first := &DoorTunnel{Router: r.addr, Public: true, Game: game}
-	ctx, cancel := context.WithCancel(t.Context())
-	published := make(chan string, 1)
-	go first.Run(ctx, func(door string) { published <- door }, nil, nil)
-	<-published
+	publish := func(resumes DoorName) (*DoorTunnel, context.CancelFunc) {
+		t.Helper()
+		tunnel := &DoorTunnel{Router: r.addr, Public: true, Game: game, Resumes: resumes}
+		ctx, cancel := context.WithCancel(t.Context())
+		published := make(chan string, 1)
+		go tunnel.Run(ctx, func(door string) { published <- door }, nil, nil)
+		<-published
+		return tunnel, cancel
+	}
+	first, lose := publish(DoorName{})
 	held, since := first.Held(), r.hub.Games()[0].Since
-	cancel()
+	lose()
 	eventually(t, "the game listed as its host away", func() bool {
 		games := r.hub.Games()
-		return len(games) == 1 && !games[0].Away.IsZero() && time.Until(games[0].Away) <= r.hub.awayListed
+		return len(games) == 1 && !games[0].Away.IsZero() && r.hub.Away(held.ID)
 	})
-	eventually(t, "the game gone from the list", func() bool { return len(r.hub.Games()) == 0 })
-	if !r.hub.Away(held.ID) {
-		t.Fatal("the name of a game unlisted within the resume window is no longer its host's")
-	}
-	restarted := &DoorTunnel{Router: r.addr, Public: true, Game: game, Resumes: held}
-	again, stop := context.WithCancel(t.Context())
-	defer stop()
-	go restarted.Run(again, func(door string) { published <- door }, nil, nil)
-	<-published
+	restarted, lose := publish(held)
 	if games := r.hub.Games(); restarted.Held() != held || len(games) != 1 || !games[0].Since.Equal(since) || !games[0].Away.IsZero() {
 		t.Fatalf("the restarted host holds %+v, listed %+v; want its name back, listed since %s", restarted.Held(), games, since)
+	}
+	lose()
+	eventually(t, "the game neither listed nor its host's past the window", func() bool {
+		return len(r.hub.Games()) == 0 && !r.hub.Away(held.ID) && !r.hub.Has(held.ID)
+	})
+}
+
+// TestADoorPublishesAgainAtOnceAfterEachLoss: a door whose control connection drops
+// publishes again after the wait a first loss costs, however many it has lost before:
+// the wait grows across publications that fail, and starts over at one that held.
+func TestADoorPublishesAgainAtOnceAfterEachLoss(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	tunnel := &DoorTunnel{Router: r.addr}
+	published := make(chan time.Time, 4)
+	go tunnel.Run(t.Context(), func(string) { published <- time.Now() }, nil, nil) // [wall] a link's pace
+	drop := func() time.Time {
+		t.Helper()
+		<-published
+		r.hub.mu.Lock()
+		door := r.hub.doors[tunnel.Held().ID]
+		r.hub.mu.Unlock()
+		if door == nil {
+			t.Fatal("the hub holds no door for the name the run was given")
+		}
+		_ = door.control.Close()
+		return time.Now() // [wall]
+	}
+	drop()
+	lost := drop()
+	if again := (<-published).Sub(lost); again > 1500*time.Millisecond {
+		t.Fatalf("after its second loss the door published again %s later; want the second a first loss costs", again)
 	}
 }
 

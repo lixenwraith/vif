@@ -116,6 +116,9 @@ func TestAllocatorRequestForwardsOptionsAndPreservesRunOnRefusal(t *testing.T) {
 // comment at its use.
 const joinTestTickInterval = 10 * time.Millisecond
 
+// refusedPause is how long a harness waits before it dials a refusal again.
+const refusedPause = 250 * time.Millisecond
+
 func TestMidRunHostUsesConfiguredCapOrMaximum(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	for _, tt := range []struct {
@@ -462,7 +465,7 @@ func dialSession(t *testing.T, addr string, keys ...network.Key) (*network.Pendi
 		last = err
 		pause := time.Millisecond
 		if errors.As(err, new(*network.Refusal)) {
-			pause = parameter.SessionRejoinInterval
+			pause = refusedPause
 		}
 		time.Sleep(pause)
 	}
@@ -1075,7 +1078,7 @@ func scriptedRun(cfg Config, wait time.Duration) (*App, error) {
 	deadline := time.Now().Add(wait) // [wall] a link bound, not a game one
 	for {
 		a, err := newScriptApp(rc, joinDeadline(wait))
-		pause := parameter.SessionRejoinInterval
+		pause := refusedPause
 		switch {
 		case err == nil || cfg.Membership.JoinAddress == "":
 			return a, err
@@ -2546,7 +2549,7 @@ func guestOfAHost(t *testing.T, policy string) (host, guest *App, store *keptPla
 func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, tt := range []struct{ policy, notice string }{
-		{AuthorityHost, "Host lost; reconnecting"},
+		{AuthorityHost, "Host lost; reconnecting; :leave plays on alone"},
 		{AuthorityMigrate, "Host lost; waiting for the next host"},
 	} {
 		t.Run(tt.policy, func(t *testing.T) {
@@ -2556,6 +2559,27 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 				t.Fatalf("a guest frozen under the %s policy says %q; want %q", tt.policy, msg, tt.notice)
 			}
 		})
+	}
+}
+
+// TestLeaveEndsARedialsFreeze: a guest frozen while it redials the host it is pinned
+// to leaves on :leave as any guest does, into a session of its own that plays on at
+// once: the freeze ends with the session it stood for.
+func TestLeaveEndsARedialsFreeze(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	_, guest, _ := guestOfAHost(t, AuthorityHost)
+	guest.membership.Freeze() // as its session asks while it redials its host
+	var err error
+	guest.World().RunSafe(func() { err = guest.ctx.SessionCtl.Leave() })
+	if err != nil || !guest.membership.Leaving() {
+		t.Fatalf(":leave under a redial's freeze: %v, leaving %t", err, guest.membership.Leaving())
+	}
+	guest.membership.LeaveSession() // as Run's loop does
+	if guest.ctx.TimeCtl.Held() {
+		t.Fatal("the run that left its session still stands frozen")
+	}
+	if msg := guest.Context().GetStatusMessage(); msg != "Left the session; playing on alone" {
+		t.Fatalf("after leaving under a redial's freeze the guest says %q", msg)
 	}
 }
 
@@ -3734,9 +3758,9 @@ func TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting(t *testing.T) {
 
 // TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet: a dial proving the key of a
 // place whose link answers is refused as another run's of its player, for good, and the
-// link kept. Once that link is quiet past a probe interval, as a machine that slept
-// leaves it, the dial is told to retry in a moment and the link closed; the session
-// answers the same until the departure applies, and the retry takes the place back.
+// link kept, through a gap jitter leaves. Once that link has stopped, as a machine that
+// slept leaves it (NetworkProbeLostAfter), the dial is told to retry in a moment and the
+// link closed; the session answers so until the departure applies, and the retry takes it.
 func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host := mustHosting(t, Membership{})
@@ -3754,7 +3778,12 @@ func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 		t.Fatalf("a key on a place whose link answers was answered %v, the link kept %t; want it refused for good, kept", err, linked)
 	}
 	quiet()
-	time.Sleep(3 * parameter.NetworkProbeInterval) // [wall] the link's far end asleep
+	time.Sleep(2 * parameter.NetworkProbeInterval) // [wall] a gap jitter or a stalled edge leaves
+	_, _, err = dialOnce(host.HostAddr(), store.key(t))
+	if linked := portOf(t, host).Connected(uint32(id)); !errors.Is(err, &network.Refusal{Code: network.RefusalInUse}) || !linked {
+		t.Fatalf("a key on a place whose link carried nothing for two probe intervals was answered %v, the link kept %t; want it in use still, kept", err, linked)
+	}
+	time.Sleep(parameter.NetworkProbeLostAfter) // [wall] the link's far end asleep
 	refused := func(place string) {
 		t.Helper()
 		_, _, err := dialOnce(host.HostAddr(), store.key(t))

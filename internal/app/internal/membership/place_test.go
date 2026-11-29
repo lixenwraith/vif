@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -463,5 +464,22 @@ func TestAPlaceKeepsThePassItsSeatGave(t *testing.T) {
 	}
 	if k.issue(false, network.NewKey(), o.Pass, 1, kept).Pass != o.Pass || k.issue(false, network.Key{}, o.Pass, 1, kept).Pass != nil {
 		t.Fatal("issue keeps the pass given for a proved key, none for a key made here")
+	}
+}
+
+// TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost: a run redialing its place while its
+// host still hears the link it lost is told the place is in use, which ends another
+// run's dial for good and not this one's: it dials again until that link has stopped.
+// A refusal no retry helps, or its host's door gone, still ends it.
+func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
+	t.Parallel()
+	inUse := fmt.Errorf("join: %w", fmt.Errorf("refused by the host: %w", errPlaceInUse))
+	if network.RetryOf(inUse) != network.RetryNever || redialEnds(inUse, true) {
+		t.Fatalf("a place in use ends another run's dial %v and a redial %v; want the first for good, the second dialing on",
+			network.RetryOf(inUse) == network.RetryNever, redialEnds(inUse, true))
+	}
+	ending := &network.Refusal{Code: network.RefusalEnding, Reason: "session is ending"}
+	if !redialEnds(ending, false) || !redialEnds(syscall.ECONNREFUSED, true) || redialEnds(syscall.ECONNREFUSED, false) {
+		t.Fatal("a redial ends on a refusal no retry helps and on its host's door gone, and dials a relay's door again")
 	}
 }

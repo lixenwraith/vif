@@ -564,6 +564,26 @@ func TestAPressAfterTheReadyPeriodLeavesNothingHeld(t *testing.T) {
 	}
 }
 
+// TestAPersonsPressSeatsOnTheDialItPreparedOn: the ready period outlasts a person
+// reading the gate, so a press ten seconds after it asked takes its place on the dial
+// that prepared, costing its address one join and no second dial.
+func TestAPersonsPressSeatsOnTheDialItPreparedOn(t *testing.T) {
+	offer := testOffer()
+	host, assigned, _ := pressHost(t, offer, 0)
+	pending, _, err := PreviewSession(host.Addr().String(), DebugConfig(link.RolePeer, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pending.Close()
+	if err := pending.Prepared(); err != nil {
+		t.Fatal(err)
+	}
+	pending.prepared = time.Now().Add(-10 * time.Second) // [wall] a person's reading, as this end measures it
+	if _, err := pending.Seat(); err != nil || assigned.Load() != 1 {
+		t.Fatalf("a press ten seconds after the gate asked: %v, %d assigned; want its seat", err, assigned.Load())
+	}
+}
+
 // TestAPreviewRefusesAnotherBuildBeforeAnySeat: a build that cannot share the session
 // learns it from the preview, before it builds a world, and the host assigns it
 // nothing; the order before the press told it in the offer, a place already held.
@@ -745,6 +765,21 @@ func servedBy(host *link.SocketPort, accept func(net.Conn) (link.PeerID, error))
 	return func(conn net.Conn) {
 		if host.ServeConn(conn, accept, nil, nil) != nil {
 			_ = conn.Close()
+		}
+	}
+}
+
+// TestAnAddressesBudgetCoversAHousehold: four players behind one address each join,
+// come back once and spectate once inside one window, twelve dials, and none is
+// refused as the address joining too often.
+func TestAnAddressesBudgetCoversAHousehold(t *testing.T) {
+	t.Parallel()
+	l := NewAdmissionLimiter()
+	for player := range 4 {
+		for _, dial := range []string{"joins", "comes back", "spectates"} {
+			if err := l.Admit(admitFrom("10.0.0.1", 7000+player)); err != nil {
+				t.Fatalf("player %d of one address %s: %v", player+1, dial, err)
+			}
 		}
 	}
 }
