@@ -16,7 +16,7 @@ in [`script/`](../script/README.md).
 | Session unit | One `vif -serve` process, one pod, one Job, one ClusterIP Service nothing dials, whose EndpointSlice is the router's readiness signal. |
 | Concurrency ceiling | 12, the router's two standing sessions among them (§9), enforced by namespace `ResourceQuota`; the router's `-sessions-max` refuses before attempting a thirteenth. |
 | First-guest window | 2 min, the away window (`parameter.SessionAwayWindow`). A session nobody reaches exits 0 and is removed. |
-| Empty grace | 2 min, the away window, counted once no player's place waits: a player who left holds a place that long first, as a guest, so a session ends four minutes after its last player went. |
+| Empty grace | 2 min, the away window, counted from the last player's departure, beside the wait of the place it left: a session ends two minutes after its last player went, and a return inside them takes the place back. |
 | Drain | 20 s on `SIGTERM`, inside a 30 s termination grace period. A second signal exits at once. |
 | Trigger | `tool/vif-router`, a hardened node service, is the website-facing control-plane boundary. A caller selects roster size, the session's own bots, log level and scenario from what it advertises in `limits`, and the screen size; everything else in the workload is the deployment's. `deploy/k3s/session.sh` drives it from a shell and can also render the template directly. No session pod runs between requests but the router's standing ones (§9). |
 | Image | `scratch` plus the static `vif_headless` binary (about 14 MiB), non-root, read-only root filesystem, no shell. Its one scenario is the embedded `fighter` fallback; the rest come off a node volume, so what else the fleet serves changes without a rebuild. |
@@ -354,11 +354,12 @@ What a cluster has not yet been put through is
 - **Allocated session, not a long-lived one.** A website creates the container, so
   the container ends itself. The long-lived shape remains available and is what the
   lifetime flags select when omitted.
-- **`-empty` owns a bounded vacancy.** It preserves the parked world until expiry;
-  the fresh-world reset is only for an unbounded hand-started server.
-- **One away window, twice.** The first-guest window and the empty grace are the
-  router's defaults, both `parameter.SessionAwayWindow`, and different bounds; a
-  dropped player's window to come back is its Wraith's, ahead of the grace.
+- **`-empty` owns a bounded vacancy.** It preserves the world until expiry; the
+  fresh-world reset is only for an unbounded hand-started server.
+- **One away window.** The first-guest window and the empty grace are the router's
+  defaults, both `parameter.SessionAwayWindow`. The grace counts the guests here
+  (`Membership.GuestsPresent`), so it runs beside the last place's wait and not
+  after it: a place that waits is nobody here, and its world runs on for its Wraith.
 - **Twelve sessions, two of them standing, enforced by quota as well as by the
   router.** A ceiling only the router believes is one a router bug removes. The
   quota's compute totals are the API server's to count: the router reads them and

@@ -252,7 +252,7 @@ last line.
 | `-size <WxH\|fit>` | The size a run's map is fixed at, or `fit` for its screen's as it starts ([Runtime §1](runtime.md#1-process-modes)). A player's map keeps it however their terminal or window is resized and through each new game, a window opens at it, and their guests play on it. Omitted, a player's map follows their screen and a bot alone or a script plays 120x40, watched or not; on a server, the first person's terminal, or the size they name, sizes the session, or a bot's 120x40 when the server seats bots of its own. Refused with `-spectate` and `-replay`. |
 | `-probe <addr>` | Serve `/health` and `/metrics`; `-serve` only. |
 | `-first-join <dur>` | End a `-serve` run if no guest has connected within `dur`; zero waits forever. |
-| `-empty <dur>` | End a `-serve` run `dur` after the last guest leaves; zero keeps the session. Also the window a dropped guest has to reclaim its slot. |
+| `-empty <dur>` | End a `-serve` run `dur` after the last guest here leaves; zero keeps the session. A dropped guest's place waits beside it, the away window of game time. |
 | `-drain <dur>` | How long a termination signal waits for a `-serve` roster to empty before exiting anyway; zero exits at once, and a second signal always does. |
 
 ### Configuration

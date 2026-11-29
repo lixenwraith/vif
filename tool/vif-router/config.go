@@ -136,7 +136,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	// Each as long as a place waits for its player (parameter.SessionAwayWindow).
 	away := parameter.SessionAwayWindow.String()
 	set.StringVar(&firstJoin, "first-join", away, "first guest deadline")
-	set.StringVar(&empty, "empty", away, "empty roster grace, counted once no player's place waits")
+	set.StringVar(&empty, "empty", away, "empty roster grace, counted from the last player's departure")
 	set.StringVar(&drain, "drain", "20s", "termination drain deadline")
 	set.StringVar(&cfg.Allocator.JoinHost, "join-host", "", "public host every join_target and door link names (required)")
 	set.StringVar(&webOrigins, "web-origin", "",

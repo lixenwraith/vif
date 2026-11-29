@@ -116,7 +116,7 @@ func (a *App) Serve() error {
 			a.releaseFrame()
 
 		case now := <-life.C:
-			st := a.life.Observe(a.membership.GuestCount(), now)
+			st := a.observeLife(now)
 			if st.Expired {
 				a.logSessionEnd(st)
 				return nil
@@ -133,12 +133,19 @@ func (a *App) Serve() error {
 	}
 }
 
+// observeLife folds the guests here into the lifetime policy: a place that waits for
+// its player is nobody here, so the grace counts from the last departure, beside
+// that place's wait, and a drain waits for no Wraith.
+func (a *App) observeLife(now time.Time) lifecycle.State {
+	return a.life.Observe(a.membership.GuestsPresent(), now)
+}
+
 // interrupt folds the roster in at the instant of the signal and only then asks the
-// policy what a termination request means. A drain waits for the guests the session
-// holds, and the loop's last observation can be a whole parameter.LifecycleInterval old, so a
-// stale empty roster would end a session somebody had only just joined.
+// policy what a termination request means: the loop's last observation can be a whole
+// parameter.LifecycleInterval old, and a stale empty roster would end a session
+// somebody had only just joined.
 func (a *App) interrupt(now time.Time, reason string) lifecycle.State {
-	a.life.Observe(a.membership.GuestCount(), now)
+	a.observeLife(now)
 	return a.life.Interrupt(now, reason)
 }
 
@@ -147,13 +154,15 @@ func (a *App) interrupt(now time.Time, reason string) lifecycle.State {
 // a reconnect inside the grace returns to the same match.
 func (a *App) holdVacant(st lifecycle.State) {
 	if st.Phase != lifecycle.PhaseVacant {
-		// The vacancy is over rather than merely interrupted, so the restart it
-		// already spent is spent. Cleared here rather than on the resume, because a
-		// dial that never becomes a participant leaves the phase vacant and its
-		// clock running — and a restart re-armed by that dial would fire again on
-		// the very next reading.
+		// The vacancy is over, so the restart it spent is spent. Cleared here and not
+		// on the resume: a dial that never becomes a participant leaves the phase
+		// vacant, and a restart it re-armed would fire on the next reading.
 		a.vacantReset.Store(false)
 		a.resumeVacant()
+		return
+	}
+	// A place that waits keeps the world running: its wait is game time.
+	if a.membership.GuestCount() > 0 {
 		return
 	}
 	if a.ctx.TimeCtl.SetPaused(true) {

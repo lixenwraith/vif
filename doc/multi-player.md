@@ -1031,8 +1031,9 @@ every cursor or Wraith writes that roster too (`JoinRestore`, `RestartWaits`); a
 queue event pushed in between goes with the queue.
 
 A notice dismisses only a seat, which its holder dropped; a player whose link
-closed is only ever away. A Wraith counts as a guest, so a dedicated host stays
-occupied and its clock runs while one waits, which is what lets its wait run out.
+closed is only ever away. A Wraith holds its seat and a dedicated host's clock runs
+while one waits, which is what lets its wait run out; the lifetime policy counts
+it as nobody here, so the empty grace runs beside the last one's wait (§5.4).
 A defeat is the persons left in play: a Wraith neither loses nor holds a person's
 defeat up. While a person holds a place, in play or away, a bot's defeat or crush
 ends no game. `MetaSystem` keeps the tick each latch was set at and asks for that

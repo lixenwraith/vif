@@ -229,6 +229,27 @@ func (m *Membership) RosterGuests() (guests, bots int) {
 	return max(len(m.sessionRoster)-1, 0), bots
 }
 
+// GuestsPresent is how many of the guests are here: not one whose place waits for
+// it, unless a dial is taking it back, nor a bot whose holder's does. What the
+// lifetime policy counts, so an emptied session's grace runs beside its last place's
+// wait and not after it.
+func (m *Membership) GuestsPresent() int {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	here := func(id link.PeerID) bool {
+		_, back := m.returning[id]
+		i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
+		return i >= 0 && (!m.sessionRoster[i].Away || back)
+	}
+	present := -1 // this run's own entry, which is no guest
+	for _, p := range m.sessionRoster {
+		if here(p.ID) && (p.Holder == 0 || here(p.Holder)) {
+			present++
+		}
+	}
+	return max(present, 0)
+}
+
 // lobbyQuorum is how many guests the start gate waits for before it closes the lobby
 // and releases tick zero: one, or as many as the scenario's min_players needs beside
 // this host's own cursor, unless `-players` named a party on a host that is not

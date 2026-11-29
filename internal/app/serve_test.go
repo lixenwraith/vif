@@ -480,6 +480,32 @@ func TestABoundedVacantHostPreservesItsWorldUntilExpiry(t *testing.T) {
 	}
 }
 
+// TestAnEmptiedSessionsGraceRunsBesideItsLastPlacesWait: with its one guest away the
+// session is vacant at once, its grace counting from the departure while the place
+// waits and the world runs on; the player's return ends the vacancy.
+func TestAnEmptiedSessionsGraceRunsBesideItsLastPlacesWait(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	a := awayGuest(t)
+	const grace = time.Minute
+	a.host.life = lifecycle.New(lifecycle.Policy{Empty: grace})
+	now := time.Now()
+	a.host.life.Start(now)
+	a.host.life.Observe(1, now) // its guest, while it played
+	st := a.host.observeLife(now)
+	if guests := a.host.membership.GuestCount(); st.Phase != lifecycle.PhaseVacant || st.Remaining != grace || guests != 1 {
+		t.Fatalf("with its guest away the session is %s with %s left and %d guests; want vacant, its whole grace left, the place kept",
+			st.Phase, st.Remaining, guests)
+	}
+	if a.host.holdVacant(st); a.host.ctx.TimeCtl.IsPaused() {
+		t.Fatal("the world was parked under a place that waits in game time")
+	}
+	back, offered := dialSession(t, a.host.HostAddr(), a.key)
+	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40})
+	if st := a.host.observeLife(time.Now()); st.Phase != lifecycle.PhaseOccupied {
+		t.Fatalf("with its player back the session is %s, want occupied", st.Phase)
+	}
+}
+
 // TestServerModeIsWiredWithoutATerminal pins the shape of a dedicated host: it
 // runs the real clock and the scheduler goroutine like interactive play, and
 // builds none of the I/O a person would use.
