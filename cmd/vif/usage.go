@@ -60,7 +60,7 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 			{names: []string{"slow-bytes"}, arg: "<n>",
 				hint: fmt.Sprintf("...and at least this many bytes per second of it on its link; 0 ignores throughput (default %d)", parameter.NetworkSlowBytesPerSecond)},
 			{names: []string{"shed-window"}, arg: "<dur>",
-				hint: fmt.Sprintf("Window the host's own tick keeping is judged over; past %.0f%% of its ticks dropped, it drops its newest bot, then player; host only, 0 never sheds (default %s)",
+				hint: fmt.Sprintf("Window the host's own tick keeping is judged over; past %.0f%% of its ticks dropped over two running, it drops its newest bot, then player; host only, 0 never sheds (default %s)",
 					parameter.NetworkShedShare*100, parameter.NetworkShedWindow)},
 			{names: []string{"listen"}, arg: "<addr>",
 				hint: "Listen here so this run can take a migrate session over, whatever [play] takeover says; -join only, and the session shares the address"},

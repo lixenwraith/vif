@@ -46,6 +46,10 @@ Tests · Locks · Docs · Git and branches.
 - A long session's Go build cache fills the disk allowance, 27 GB after some sixty
   scratch builds, and a link then fails with "no space left on device":
   `go clean -cache` frees it and the next build takes 40 s.
+- `GOOS=js GOARCH=wasm go test` runs under Node through `go_js_wasm_exec` (put
+  `"$(go env GOROOT)/lib/wasm"` on `PATH`), which refuses a cloud container's
+  environment as too long: run it under `env -i` with `HOME`, `PATH`, `GOCACHE`,
+  `GOMODCACHE`, `GOPATH` and `GOTOOLCHAIN=local` alone.
 - `git ls-files <path>` before creating a file: `internal/app` names its test files
   for concepts (`door_test.go`), and a write to a path that exists replaces it.
 - A session's scratchpad can sit on a `/tmp` that a reboot empties: keep a long

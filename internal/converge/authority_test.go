@@ -1255,9 +1255,9 @@ func TestABudgetHoldsPerSecondOfPlay(t *testing.T) {
 }
 
 // TestAnAuthorityThatCannotKeepItsTickShedsItsNewestBotThenPlayer: past its share of
-// dropped ticks over a window the authority dismisses its newest bot, then with
-// none left its newest player, never itself or a Wraith; the roster's change starts
-// the next window, and a window that kept its tick sheds nobody.
+// dropped ticks over two windows running the authority dismisses its newest bot, then
+// with none left its newest player, never itself or a Wraith; the roster's change
+// starts the count over, and a window that kept its tick sheds nobody.
 func TestAnAuthorityThatCannotKeepItsTickShedsItsNewestBotThenPlayer(t *testing.T) {
 	t.Parallel()
 	host := newRun(t, 1, nil, []network.RosterEntry{
@@ -1268,7 +1268,8 @@ func TestAnAuthorityThatCannotKeepItsTickShedsItsNewestBotThenPlayer(t *testing.
 	host.u.SetShedPolicy(ShedPolicy{Window: time.Second, Share: 0.1})
 	dropped := host.reg.Ints.Get("engine.ticks_dropped")
 	start := time.Unix(1_000_000, 0)
-	windows := []struct{ played, lost int64 }{{0, 0}, {19, 1}, {15, 5}, {15, 5}, {15, 5}, {15, 5}, {15, 5}}
+	windows := []struct{ played, lost int64 }{{0, 0}, {19, 1}, {15, 5}, {15, 5}, {15, 5}, {15, 5}, {15, 5}, {15, 5},
+		{15, 5}, {15, 5}}
 	for i, w := range windows {
 		host.world.advance(uint64(w.played))
 		dropped.Add(w.lost)
@@ -1279,6 +1280,42 @@ func TestAnAuthorityThatCannotKeepItsTickShedsItsNewestBotThenPlayer(t *testing.
 	}
 	if want := []uint32{5, 4, 3}; !slices.Equal(host.world.shed, want) {
 		t.Fatalf("shed %v, want the newest bot, the next, then the newest player: %v", host.world.shed, want)
+	}
+}
+
+// TestAFreezeThroughAJoinShedsNobody: a host frozen 1.5 to 4 s, as a joiner's capture
+// freezes a slow one, drops the debt at once in a window that closes before the join's
+// roster starts the count over; at the default policy and tick that one window, past
+// the share as it is, sheds nobody.
+func TestAFreezeThroughAJoinShedsNobody(t *testing.T) {
+	t.Parallel()
+	const step = 500 * time.Millisecond
+	perStep := uint64(step / parameter.GameUpdateInterval)
+	window := parameter.NetworkShedWindow
+	for _, freeze := range []time.Duration{1500 * time.Millisecond, 4 * time.Second} {
+		host := newRun(t, 1, nil, []network.RosterEntry{{ID: 1}, {ID: 2, Slot: 1}})
+		host.open(1, nil, true)
+		dropped := host.reg.Ints.Get("engine.ticks_dropped")
+		start := time.Unix(1_000_000, 0)
+		froze, joined := window-freeze-time.Second, window+time.Second
+		host.u.driveShedding(start)
+		for at := step; at <= 3*window; at += step {
+			switch {
+			case at == froze+freeze:
+				dropped.Add(int64(freeze / parameter.GameUpdateInterval))
+			case at > froze && at < froze+freeze:
+				continue
+			case at == joined:
+				host.world.mu.Lock()
+				host.world.roster = append(host.world.roster, network.RosterEntry{ID: 3, Slot: 2})
+				host.world.mu.Unlock()
+			}
+			host.world.advance(perStep)
+			host.u.driveShedding(start.Add(at))
+		}
+		if len(host.world.shed) != 0 {
+			t.Fatalf("a %s freeze through a join shed %v", freeze, host.world.shed)
+		}
 	}
 }
 

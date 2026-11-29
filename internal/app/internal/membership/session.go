@@ -520,8 +520,9 @@ var ErrSessionMoved = &network.Refusal{Code: network.RefusalBehind,
 // TakeSeat seats this run in the session it prepared for: the host assigns its place
 // now, binding the identity its port and world were built without, and the run
 // replies as to an offer. Pressed for, a host that dropped the handshake while its
-// player was away, or refused for a moment, is dialed again while the game is still
-// this world's, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
+// player was away is dialed again at once, and a refusal for a moment after a backoff
+// (SessionSeatBackoff), while the game is still this world's and the rejoin window
+// lasts, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
 func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 	defer func() { m.proving.done() }() // seated or dropped by the time this returns
 	pending := m.pendingJoin
@@ -532,21 +533,19 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 	}
 	var refusal *network.Refusal
 	redial := pressed && err != nil && (!errors.As(err, &refusal) || network.RetryOf(err) == network.RetrySoon)
-	for deadline := time.Now().Add(parameter.SessionRejoinWindow); redial && time.Now().Before(deadline); { // [wall] a link bound
-		m.log.Info("session", "msg", "seat dialed again", "error", err.Error())
+	var wait time.Duration // [wall] a link wait
+	if refusal != nil && !errors.Is(err, network.ErrPressLapsed) {
+		wait = parameter.SessionSeatBackoff
+	}
+	for deadline := time.Now().Add(parameter.SessionRejoinWindow); redial && time.Now().Add(wait).Before(deadline); { // [wall] a link bound
+		m.log.Info("session", "msg", "seat dialed again", "error", err.Error(), "after", wait.String())
 		m.run.ShowJoinStatus("Joining " + link.Shown(m.cfg.JoinAddress) + "... (" + err.Error() + ")")
-		pending, offer, err = m.redialSeat()
-		if redial = err != nil && network.RetryOf(err) == network.RetrySoon && !errors.Is(err, ErrSessionMoved); redial {
-			select {
-			case <-signals:
-				return ErrSessionSignaled
-			case ev := <-m.run.LobbyEvents():
-				if m.run.LobbyEventCancels(ev) {
-					return ErrSessionCanceled
-				}
-			case <-time.After(parameter.SessionRejoinInterval):
-			}
+		if err := m.awaitRedial(wait, signals); err != nil {
+			return err
 		}
+		pending, offer, err = m.redialSeat()
+		redial = err != nil && network.RetryOf(err) == network.RetrySoon && !errors.Is(err, ErrSessionMoved)
+		wait = max(2*wait, parameter.SessionSeatBackoff)
 	}
 	if err == nil && !m.preparedFor(offer) {
 		err = ErrSessionMoved
@@ -556,6 +555,25 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 		return err
 	}
 	return m.bindSeat(pending, offer, m.places.take(offer, m.wiring.Holder != 0))
+}
+
+// awaitRedial waits out a seat's backoff, answering the terminal and signals as the
+// gate does: a key typed meanwhile is the wait's, and dials nothing sooner.
+func (m *Membership) awaitRedial(wait time.Duration, signals <-chan os.Signal) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case <-signals:
+			return ErrSessionSignaled
+		case ev := <-m.run.LobbyEvents():
+			if m.run.LobbyEventCancels(ev) {
+				return ErrSessionCanceled
+			}
+		case <-timer.C:
+			return nil
+		}
+	}
 }
 
 // redialSeat dials this run's session again and seats at once, while the game there
@@ -746,8 +764,7 @@ func (m *Membership) assignWith(a network.Admission, seats seating) (network.Ses
 	var departing []uint32
 	m.world.RunSafe(func() { anchor, departing = m.joinAnchorLocked(), m.departingLocked() })
 	o, err := m.assignFor(anchor, 0, departing, a.Keys(), a.Pass, a.Ticket, seats)
-	m.closeStaleLink(err, m.SessionTransport())
-	return o, err
+	return o, m.settleStaleLink(err, m.SessionTransport())
 }
 
 // departingLocked is each participant whose departure a held session has crossed and
@@ -775,7 +792,8 @@ type returnPlace struct {
 }
 
 // staleLink refuses a dial whose key holds a place still linked: whoever proves the
-// key is its player, and the link one it left that the host has not yet seen go.
+// key is its player, and the link either one it left that the host has not yet seen
+// go, or another run of that player's playing there (settleStaleLink).
 type staleLink struct {
 	id link.PeerID
 	*network.Refusal
@@ -783,15 +801,28 @@ type staleLink struct {
 
 func (s *staleLink) Unwrap() error { return s.Refusal }
 
-// closeStaleLink closes the link a refusal found a returning player's place held
-// on. Its departure crosses as any lost link's does, and the dial's retry takes the
-// place back; a place held through a relay waits for that relay to see its link go,
-// or with the relay gone for the authority's silence window.
-func (m *Membership) closeStaleLink(err error, port engine.NetworkPort) {
+// errPlaceInUse refuses a dial whose key holds a place whose link answers: another
+// run of the player's plays there, which no retry of this dial moves.
+var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this player's place is in use by another of their runs"}
+
+// settleStaleLink is the refusal a dial a place still linked refused is given. A link
+// quiet past a probe interval is one its player left, closed so its departure
+// crosses and the retry takes the place back; one that answers refuses the dial as in
+// use; a place held through a relay waits for the relay to see its link go, or with the
+// relay gone for the authority's silence window.
+func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 	var s *staleLink
-	if p, ok := port.(engine.PeerDroppingPort); ok && errors.As(err, &s) && p.Disconnect(uint32(s.id)) {
+	p, ok := port.(engine.PeerDroppingPort)
+	if !ok || !errors.As(err, &s) {
+		return err
+	}
+	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= parameter.NetworkProbeInterval { // [wall] a link's
+		return errPlaceInUse
+	}
+	if p.Disconnect(uint32(s.id)) {
 		m.log.Info("session", "msg", "stale link closed for a returning player", "peer", uint64(s.id))
 	}
+	return err
 }
 
 // assignFor is the allocation itself. holder is the participant a bot joins through,
@@ -1079,8 +1110,8 @@ func (m *Membership) holdsPersonLocked(keys []string) bool {
 // keyedLocked is the place one of the keys a dial proved takes back: an away entry
 // its Wraith keeps, or one of the departing, away from here on, held for the dial
 // until its arrival crosses. A bot comes back through its own holder, and never where
-// people alone come back. A place still linked, or coming back on another dial,
-// refuses this one for a retry. Caller holds sessionMu.
+// people alone come back. A place still linked refuses this one as settleStaleLink
+// says, and one coming back on another dial for a retry. Caller holds sessionMu.
 func (m *Membership) keyedLocked(keys []string, holder link.PeerID, departing []uint32, people bool) (network.RosterEntry, error) {
 	var refused error
 	for _, k := range keys {

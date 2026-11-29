@@ -525,7 +525,8 @@ func (a *App) takeStart(ev terminal.Event, intent *input.Intent) bool {
 // checked and its session told it is ready. Its keys go down the loop's pipe, so the
 // operator's (command line, menu, help, mute, quit) work over the wait as over a held
 // game and seat nobody. A press past the host's ready period dials again (TakeSeat);
-// one made after the session started another game seats the run that joins it anew.
+// one made after the session started another game seats the run that joins it anew,
+// and one that seats nobody leaves the gate standing with why, for the next or a quit.
 func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) {
 	a.showJoinAsk()
 	for {
@@ -545,7 +546,14 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 				continue
 			}
 			a.showJoinStatus("Joining " + link.Shown(a.cfg.Membership.JoinAddress) + "...")
-			return a.joinAnew(a.membership.TakeSeat(true, signals))
+			err := a.membership.TakeSeat(true, signals)
+			if err == nil || a.membership.HoldsPlace() || errors.Is(err, membership.ErrSessionCanceled) ||
+				errors.Is(err, membership.ErrSessionMoved) {
+				return a.joinAnew(err)
+			}
+			a.log.Info("session", "msg", "join refused at its press", "join", link.Shown(a.cfg.Membership.JoinAddress),
+				"error", err.Error())
+			a.showJoinRefused(err)
 		}
 	}
 }

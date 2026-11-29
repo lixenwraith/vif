@@ -503,16 +503,18 @@ document made from the embedded one at the first change and brought up to date a
 each visit, as a `vif.toml` is ([Filesystem §3](filesystem-layout.md#3-resolution-policy)).
 A private window, or a site whose storage is blocked, keeps them to the run. The participant
 keys a run comes back to its session with live in the site's storage
-(`localStorage`), held under a Web Lock by the first tab opened on a game's link
-(`-join`), so a reload or a new tab after a closed one takes back the place it left;
-a second such tab beside the first keeps its own in `sessionStorage` and is another
-player, and so does a tab opened to play alone or to spectate, which leaves the
-site's to a tab that plays in a session: a game it joins later from its own menu
-is come back to while that tab stays open ([Multiplayer §5.4](multi-player.md#54-wraiths)).
+(`localStorage`), an entry a place, each held under a Web Lock of its own name by
+the tab that plays under it or dials to prove it and let go as that tab closes, so a
+reload or any tab opened after a closed one takes back the place it left, a tab
+beside it is another player, and no tab writes another's entry. The Worker has no
+storage, so the run asks the page for each place in turn (`tabPlaces`, `onPlace`),
+opening the page for it if a launch's dial comes first. Where locks are not offered
+each tab keeps its own in `sessionStorage` ([Multiplayer §5.4](multi-player.md#54-wraiths)).
 
 What a page keeps is tested under Node with a `terminalPage` of the test's own, whose
 `kept` holds the documents of an earlier visit and whose `post` hears each `keep`
-(`cmd/vif/browser_test.go`).
+(`cmd/vif/browser_test.go`); its places across tabs in Chromium against a native
+host (`script/places-check.mjs`).
 
 A guest already receives custom maps. When the scenario it resolves does not have
 the session's digest, the coordinator serves it during the join, between the offer

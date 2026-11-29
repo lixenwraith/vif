@@ -244,7 +244,7 @@ last line.
 | `-authority host\|migrate` | With `-host` or `-serve`, where authorship goes when the authoring participant leaves; a guest adopts the host's policy. `host`, the default, keeps it with the starting machine, so losing that machine leaves each survivor playing alone; `migrate` walks the succession chain, each surviving member that declared a port taking a term of its own in its turn, never a bot. |
 | `-no-cheats` | Refuse the grants, `:god`, `:demon`, `:energy`, `:heat`, `:boost` and `:w`, in this run and to every participant of a session it hosts, which a successor keeps; a fleet pod's Job sets it ([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)). |
 | `-slow-window <dur>`, `-slow-late <n>`, `-slow-bytes <n>` | A host's eviction policy for a participant that cannot keep up: this many late epochs per second of game time over the window, on a link carrying at least this many bytes per second of it. A zero window never evicts; a zero rate drops its condition. See [Multiplayer](multi-player.md) §3.5. |
-| `-shed-window <dur>` | A host's shedding when it cannot keep its own tick: past a tenth of the ticks it owed dropped over the window, it dismisses its newest bot, then its newest player, one a window. `0` never sheds. See [Multiplayer](multi-player.md) §3.5. |
+| `-shed-window <dur>` | A host's shedding when it cannot keep its own tick: past a tenth of the ticks it owed dropped over each of two windows running, it dismisses its newest bot, then its newest player, one every two windows. `0` never sheds. See [Multiplayer](multi-player.md) §3.5. |
 | `-listen <addr>` | With `-join`, the address the other participants reach this one at in a migrate session, which makes it a candidate whatever `[play] takeover` says; a guest with neither is a leaf, never a candidate ([Multiplayer](multi-player.md) §5.3). |
 | `-relay <addr>` | With `-join`, admit participants that cannot reach the host here and carry their traffic, or at a door published through `vif://<router>`, `vifs://` under TLS ([Multiplayer](multi-player.md) §5.6). |
 | `-passphrase <phrase\|new>` | With `-host` or `-serve`, the passphrase the doors take through an Argon2-SCRAM exchange, or `new` for one made and printed; with `-join`, the one shown to a door that asks. Eight bytes at least; `:session` shows a host's ([Multiplayer](multi-player.md) §5.4). |
@@ -1101,11 +1101,10 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
 
 ### A session in tmux
 
-- Each run of a session needs a state root of its own (`XDG_STATE_HOME`): a place is
-  kept under the key that root holds, so a second run from one root is refused as
-  "this player's place is still linked to the run it left". `-nw` seats a run
-  without its press, and a run started with `-bot -watch` is driven and never
-  redials.
+- Runs of a session may share a state root (`XDG_STATE_HOME`): each holds the places
+  it plays under a lock of its own and proves only those no other run holds, so a
+  second run joins as another player. `-nw` seats a run without its press, and a run
+  started with `-bot -watch` is driven and never redials.
 - A host loss is three runs: a host opened with `:host`, two guests that `:join` it
   mid-run, then `:q` on the host. `:session` on each guest, and its log's `session`
   and `net` lines (`-l=<dir>`), say who took the term or why nobody did. `kill -9`
@@ -1230,7 +1229,10 @@ resizes it, and the run's size is its log's `init completed` line
   `make page PAGE_DIR=<copy>`.
   - `?arg=-join=ws://127.0.0.1:9/x` ends the run at once with a refused join's
     message, and a native `-host ws://127.0.0.1:<port> -bot 2` in tmux is a session
-    the page joins or spectates, its status line read beside the page's.
+    the page joins or spectates, its status line read beside the page's. A native
+    `-serve` with `-probe` publishes each slot's cursor every tick in `/metrics`
+    (`vif_player_<n>_entity`, `_peer`, `_wraith`): a tab is seated once its cursor is
+    there, which its link opening, ahead of the gate, does not say.
   - With `wad/scenario/base` linked into the served copy, `?arg=-s=http://127.0.0.1:<port>/<link>/td/`
     plays `td` from its link, the Worker fetching each file once.
   - The start screen covers the page and takes the press that starts the game:

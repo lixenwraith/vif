@@ -157,16 +157,16 @@
         }
     }
 
-    /* The places a run comes back to its session with. The first tab opened on a game's
-       link holds the site's places (localStorage) under a lock released when it closes,
-       so a closed tab is come back to from a new one, as a terminal comes back to the
-       places its process left; a tab beside it, and every tab where locks are not
-       offered, is another player with places of its own (sessionStorage), as is one
-       opened to play alone or to spectate, which leaves the site's to a tab that plays in
-       a session. Refused, they last the run. */
-    const PLACES_KEY = 'vif.places';
-    const PLACES_LOCK = 'vif.places';
-    let placesStorage = null;
+    /* The places a run comes back to its session with, an entry a place in this site's
+       storage, each held under a lock of its own name by the tab that plays under it or
+       dials to prove it and let go as that tab closes, so any tab takes a closed one's
+       back; no tab writes an entry it does not hold. Where locks are not offered each
+       tab keeps its own (sessionStorage); refused, they last the run. */
+    const PLACE_KEY = 'vif.place/';
+    const locked = !!(navigator.locks && typeof navigator.locks.request === 'function');
+    const placeStore = storageOf(locked ? 'localStorage' : 'sessionStorage');
+    const heldPlaces = new Map();   // name → { holds, release, settled }
+    const lettingGo = new Map();    // name → its last lock's settling
 
     function storageOf(name) {
         try {
@@ -176,40 +176,132 @@
         }
     }
 
-    function claimPlaces(player) {
-        return new Promise(function(resolve) {
-            const settle = function(storage) {
-                if (placesStorage === null) placesStorage = storage || storageOf('sessionStorage');
-                resolve();
-            };
-            if (!player || !navigator.locks || typeof navigator.locks.request !== 'function') {
-                settle(null);
-                return;
-            }
-            navigator.locks.request(PLACES_LOCK, { ifAvailable: true }, function(lock) {
-                if (!lock) {
-                    settle(null);
-                    return undefined;
-                }
-                settle(storageOf('localStorage'));
-                return new Promise(function() {}); /* held until the tab closes */
-            }).catch(function() { settle(null); });
-        });
-    }
-
-    function keptPlaces() {
+    // The one document of every place older pages kept holds private keys nothing reads.
+    for (const name of ['localStorage', 'sessionStorage']) {
         try {
-            return (placesStorage && placesStorage.getItem(PLACES_KEY)) || '';
+            const kept = storageOf(name);
+            if (kept) kept.removeItem('vif.places');
         } catch (err) {
-            return '';
+            /* nothing kept */
         }
     }
 
-    function keepPlaces(text) {
+    function readPlace(name) {
         try {
-            if (placesStorage) placesStorage.setItem(PLACES_KEY, text);
+            const entry = JSON.parse(placeStore.getItem(PLACE_KEY + name));
+            return entry && typeof entry.doc === 'string' ? entry : null;
         } catch (err) {
-            /* nothing to tell: the run keeps them */
+            return null;
+        }
+    }
+
+    function writePlace(name, text) {
+        try {
+            placeStore.setItem(PLACE_KEY + name, JSON.stringify({ at: Date.now(), doc: text }));
+            return true;
+        } catch (err) {
+            return false;   // the run keeps it
+        }
+    }
+
+    // placeNames are the places kept, the longest unwritten first
+    function placeNames() {
+        const kept = [];
+        try {
+            for (let i = 0; i < placeStore.length; i++) {
+                const key = placeStore.key(i);
+                const entry = key.startsWith(PLACE_KEY) && readPlace(key.slice(PLACE_KEY.length));
+                if (entry) kept.push({ name: key.slice(PLACE_KEY.length), at: entry.at });
+            }
+        } catch (err) {
+            /* none kept */
+        }
+        kept.sort(function(a, b) { return a.at - b.at; });
+        return kept.map(function(p) { return p.name; });
+    }
+
+    /* lockPlace takes name's lock for this tab, then granted: true with it held, false
+       where another tab holds it or there, with none taken. A lock this tab is letting
+       go is waited out first; without locks the tab holds every place it keeps. */
+    function lockPlace(name, there, granted) {
+        if (!locked) {
+            const ok = there();
+            if (ok) heldPlaces.set(name, { holds: 1 });
+            granted(ok);
+            return;
+        }
+        (lettingGo.get(name) || Promise.resolve()).then(function() {
+            const settled = navigator.locks.request(PLACE_KEY + name, { ifAvailable: true }, function(lock) {
+                if (!lock || !there()) {
+                    granted(false);
+                    return undefined;
+                }
+                return new Promise(function(release) {
+                    heldPlaces.set(name, { holds: 1, release: release, settled: settled });
+                    granted(true);
+                });
+            });
+            settled.catch(function() { granted(false); });
+        });
+    }
+
+    function letPlaceGo(name, held) {
+        heldPlaces.delete(name);
+        if (!held.release) return;
+        const settled = held.settled.catch(function() {}).then(function() {
+            if (lettingGo.get(name) === settled) lettingGo.delete(name);
+        });
+        lettingGo.set(name, settled);
+        held.release();
+    }
+
+    // onPlace answers the program's ask of its places, one at a time, in order
+    function onPlace(msg) {
+        const answer = function(fields) { page.send(Object.assign({ type: 'place', id: msg.id }, fields)); };
+        const held = heldPlaces.get(msg.name);
+        if (!placeStore) {
+            if (msg.op !== 'release') answer({ held: false, names: [] });
+            return;
+        }
+        switch (msg.op) {
+        case 'names':
+            answer({ names: placeNames() });
+            break;
+        case 'hold':
+            if (held && readPlace(msg.name)) {
+                held.holds++;
+                answer({ held: true, text: readPlace(msg.name).doc });
+            } else if (held) {
+                answer({ held: false });
+            } else {
+                lockPlace(msg.name, function() { return !!readPlace(msg.name); }, function(ok) {
+                    answer(ok ? { held: true, text: readPlace(msg.name).doc } : { held: false });
+                });
+            }
+            break;
+        case 'store':   // one held, or a new one, held from here
+            if (held) {
+                answer({ held: writePlace(msg.name, msg.text) });
+            } else {
+                lockPlace(msg.name, function() { return !readPlace(msg.name); }, function(ok) {
+                    answer({ held: ok && writePlace(msg.name, msg.text) });
+                });
+            }
+            break;
+        case 'remove':
+            if (held) {
+                try {
+                    placeStore.removeItem(PLACE_KEY + msg.name);
+                } catch (err) {
+                    /* gone with the run */
+                }
+                letPlaceGo(msg.name, held);
+            }
+            answer({ held: !!held });
+            break;
+        case 'release':
+            if (held && --held.holds <= 0) letPlaceGo(msg.name, held);
+            break;
         }
     }
 
@@ -1141,10 +1233,8 @@
             worker: WORKER_PATH,
             exec: EXEC_PATH,
             argv: argv,
-            kept: claimPlaces(argv.some(function(arg) { return /^-join(=|$)/.test(arg); })).then(function() {
-                return Object.assign({ settings: keptSettings(), places: keptPlaces() }, keptBots());
-            }),
-            features: ['menu', 'audio', 'fetch'],
+            kept: Object.assign({ settings: keptSettings() }, keptBots()),
+            features: ['menu', 'audio', 'fetch', 'place'],
             hold: true,
             cell: CELL,
             on: {
@@ -1172,10 +1262,10 @@
                     if (msg.type === 'audio') onAudio(msg.data);
                     else if (msg.type === 'menu') applyMenu(msg.json);
                     else if (msg.type === 'fetch') loading.textContent = fmtFetched(msg);
+                    else if (msg.type === 'place') onPlace(msg);
                 },
                 keep: function(name, text) {
                     if (name === 'settings') keepSettings(text);
-                    else if (name === 'places') keepPlaces(text);
                     else if (name.startsWith('bot/')) keepBot(name.slice(4), text);
                 },
                 gesture: arm,

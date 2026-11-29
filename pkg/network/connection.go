@@ -657,6 +657,17 @@ func (pm *PeerManager) Disconnect(id PeerID) bool {
 	return true
 }
 
+// Heard is when one peer's last frame arrived, false with no such peer.
+func (pm *PeerManager) Heard(id PeerID) (time.Time, bool) {
+	pm.mu.RLock()
+	peer, ok := pm.peers[id]
+	pm.mu.RUnlock()
+	if !ok {
+		return time.Time{}, false
+	}
+	return time.Unix(0, peer.LastSeen.Load()), true
+}
+
 // Peers returns the connected participants, for a caller that has to act on each
 // link rather than on the session — a per-peer probe, a per-peer schedule.
 func (pm *PeerManager) Peers() []PeerID {

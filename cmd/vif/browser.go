@@ -3,8 +3,8 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -26,16 +26,16 @@ import (
 
 // What crosses the page's bridge that is vif's own, as web/vif.js names it: the
 // menu's snapshot out and its ops back, the mixer's PCM out, the player leaving for
-// the start screen and returning, a scenario link's files as they arrive, and the
-// documents the page keeps: the settings, the places, and under docBot each
-// population, which docBots names, a line each
+// the start screen and returning, a scenario link's files as they arrive, the places
+// asked for and answered, and the documents the page keeps: the settings, and under
+// docBot each population, which docBots names, a line each
 const (
 	kindMenu    = "menu"
 	kindAudio   = "audio"
 	kindAway    = "away"
 	kindFetch   = "fetch"
+	kindPlace   = "place"
 	docSettings = "settings"
-	docPlaces   = "places"
 	docBots     = "bots"
 	docBot      = "bot/"
 )
@@ -45,15 +45,16 @@ const (
 const pageQueue = 256
 
 func init() {
-	var pres app.Presentation = &browserHost{}
+	host := &browserHost{}
+	var pres app.Presentation = host
 	if terminal.PageHas(kindMenu) {
-		pres = &menuHost{browserHost: &browserHost{}, ops: make(chan mode.MenuOp, pageQueue)}
+		pres = &menuHost{browserHost: host, ops: make(chan mode.MenuOp, pageQueue)}
 	}
 	platformHost = app.Host{Presentation: pres, Audio: speaker(), Pressed: true, StartScreen: true}
 	pageSettings = func(s *paths.Settings) (paths.SettingsStore, []string) {
 		return keptSettings(terminal.PageKept(docSettings), s)
 	}
-	pagePlaces = &tabPlaces{}
+	pagePlaces = &tabPlaces{open: host.open}
 	pagePopulations = &keptPopulations{kept: map[string][]byte{}}
 	if terminal.PageHas(kindFetch) {
 		pageProgress = pageFetch{}
@@ -108,77 +109,112 @@ func (p *pageStore) Store(doc []byte) error {
 	return nil
 }
 
-// tabPlaces is the places as the tab keeps them across a reload, one document of them
-// all, the longest unwritten first: the tab is the one run its storage serves, so it
-// holds every place there.
+// tabPlaces is the places as the page keeps them, an entry a place under a lock of its
+// own name that the tab holds while it plays under it or a dial proves it, which the
+// page answers each ask of in turn (web/vif.js onPlace). A run asks one at a time, as
+// its PlaceKeeper does, from no callback of the page's. Without a page none is kept.
 type tabPlaces struct {
-	mu     sync.Mutex
-	places []tabPlace
-	read   bool
+	open func() (*terminal.Page, error)
+
+	mu      sync.Mutex
+	opened  bool
+	asked   int
+	waiting map[int]chan placeAnswer
 }
 
-type tabPlace struct {
-	Name string          `json:"name"`
-	Doc  json.RawMessage `json:"doc"`
+// placeAnswer is the page's answer to one ask: the place held and its document, or
+// the places kept, the longest unwritten first.
+type placeAnswer struct {
+	held  bool
+	doc   []byte
+	names []string
 }
 
-// loadLocked reads the tab's document once; one of another form keeps none.
-func (t *tabPlaces) loadLocked() {
-	if !t.read {
-		t.read = true
-		if json.Unmarshal(terminal.PageKept(docPlaces), &t.places) != nil {
-			t.places = nil
+// placeWait bounds an ask the page answers in a task or two, as its lock is granted.
+const placeWait = 5 * time.Second
+
+// ask posts op on name and waits for the page's answer; false with no page to ask,
+// none in time, or a release, which is answered by nothing.
+func (t *tabPlaces) ask(op, name string, doc []byte) (placeAnswer, bool) {
+	if !terminal.PageHas(kindPlace) {
+		return placeAnswer{}, false
+	}
+	t.mu.Lock()
+	if !t.opened {
+		page, err := t.open()
+		if err != nil {
+			t.mu.Unlock()
+			return placeAnswer{}, false
 		}
-		t.places = slices.DeleteFunc(t.places, func(p tabPlace) bool { return p.Name == "" })
+		t.opened, t.waiting = true, map[int]chan placeAnswer{}
+		page.Handle(kindPlace, t.answered)
+	}
+	t.asked++
+	id, answer := t.asked, make(chan placeAnswer, 1)
+	if op != "release" {
+		t.waiting[id] = answer
+	}
+	t.mu.Unlock()
+	terminal.PagePost(kindPlace, map[string]any{"op": op, "id": id, "name": name, "text": string(doc)})
+	if op == "release" {
+		return placeAnswer{}, false
+	}
+	select {
+	case a := <-answer:
+		return a, true
+	case <-time.After(placeWait):
+		t.mu.Lock()
+		delete(t.waiting, id)
+		t.mu.Unlock()
+		return placeAnswer{}, false
+	}
+}
+
+// answered takes the page's answer on the worker's event loop, which it never holds.
+func (t *tabPlaces) answered(msg js.Value) {
+	a := placeAnswer{held: msg.Get("held").Truthy()}
+	if text := msg.Get("text"); text.Type() == js.TypeString {
+		a.doc = []byte(text.String())
+	}
+	if names := msg.Get("names"); names.Type() == js.TypeObject {
+		for i := range names.Length() {
+			a.names = append(a.names, names.Index(i).String())
+		}
+	}
+	t.mu.Lock()
+	answer := t.waiting[msg.Get("id").Int()]
+	delete(t.waiting, msg.Get("id").Int())
+	t.mu.Unlock()
+	if answer != nil {
+		answer <- a
 	}
 }
 
 func (t *tabPlaces) Names() ([]string, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.loadLocked()
-	names := make([]string, len(t.places))
-	for i, p := range t.places {
-		names[i] = p.Name
-	}
-	return names, nil
+	a, _ := t.ask("names", "", nil)
+	return a.names, nil
 }
 
 func (t *tabPlaces) Hold(name string) ([]byte, bool, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.loadLocked()
-	if i := slices.IndexFunc(t.places, func(p tabPlace) bool { return p.Name == name }); i >= 0 {
-		return t.places[i].Doc, true, nil
-	}
-	return nil, false, nil
+	a, _ := t.ask("hold", name, nil)
+	return a.doc, a.held, nil
 }
 
 func (t *tabPlaces) Store(name string, doc []byte) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.loadLocked()
-	t.places = append(slices.DeleteFunc(t.places, func(p tabPlace) bool { return p.Name == name }), tabPlace{name, doc})
-	return t.saveLocked()
+	if a, ok := t.ask("store", name, doc); !ok || !a.held {
+		return fmt.Errorf("place %s is not kept", name)
+	}
+	return nil
 }
 
 func (t *tabPlaces) Remove(name string) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.loadLocked()
-	t.places = slices.DeleteFunc(t.places, func(p tabPlace) bool { return p.Name == name })
-	return t.saveLocked()
-}
-
-func (t *tabPlaces) Release(string) {}
-
-func (t *tabPlaces) saveLocked() error {
-	doc, err := json.Marshal(t.places)
-	if err == nil {
-		terminal.PageKeep(docPlaces, doc)
+	if a, ok := t.ask("remove", name, nil); !ok || !a.held {
+		return fmt.Errorf("place %s is not held", name)
 	}
-	return err
+	return nil
 }
+
+func (t *tabPlaces) Release(name string) { t.ask("release", name, nil) }
 
 // keptPopulations is what the page keeps of what bots learned, a document a
 // population, in the browser's storage for this site, as it keeps the settings.
@@ -258,8 +294,10 @@ func (pageSpeaker) Write(p []byte) (int, error) {
 func (pageSpeaker) Close() error { return nil }
 
 // browserHost is the page as the run's Presentation. A scenario change rebuilds the
-// run, not the page: it opens on the first Init and lives as long as the Worker.
+// run, not the page: it opens on the first Init, or the first ask of the places a
+// launch's dial makes before it, and lives as long as the Worker.
 type browserHost struct {
+	mu   sync.Mutex
 	page *terminal.Page
 	away chan bool // the player left for the page's start screen, or came back
 }
@@ -270,13 +308,20 @@ func (h *browserHost) Start() error           { return nil }
 func (h *browserHost) Stop() error            { return nil }
 
 func (h *browserHost) Init() error {
+	_, err := h.open()
+	return err
+}
+
+func (h *browserHost) open() (*terminal.Page, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.page != nil {
-		return nil
+		return h.page, nil
 	}
 	page, err := terminal.OpenPage(terminal.PageConfig{BarRows: parameter.StatusRows, Cell: settings.Presentation.Cell,
 		CellLeast: parameter.CellLeast, CellMost: parameter.CellMost, CellStep: parameter.CellStep, Font: atlas.HackWeb()})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	h.page, h.away = page, make(chan bool, pageQueue)
 	page.Handle(kindAway, func(msg js.Value) {
@@ -285,7 +330,7 @@ func (h *browserHost) Init() error {
 		default:
 		}
 	})
-	return nil
+	return page, nil
 }
 
 func (h *browserHost) Surface() render.Surface             { return h.page }

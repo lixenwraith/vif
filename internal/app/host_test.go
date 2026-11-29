@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -3440,11 +3441,13 @@ func relayAnswerAny(t *testing.T, holder *link.SocketPort, nonce uint32) network
 
 // keptPlaces is a PlaceStore a test reads: one user's places as its state directory
 // keeps them, seen by one process of that user. process is another process of the
-// same user, and end lets every place a process holds go, as a process that ends does.
+// same user, and end lets every place a process holds go, as a process that ends does;
+// older is one of a build before place locks, which reads every place and holds none.
 type keptPlaces struct {
-	once sync.Once
-	user *userPlaces
-	held map[string]int // what this process holds, with how many holds
+	once     sync.Once
+	user     *userPlaces
+	held     map[string]int // what this process holds, with how many holds
+	lockless bool
 }
 
 type userPlaces struct {
@@ -3466,6 +3469,8 @@ func (s *keptPlaces) users() *userPlaces {
 }
 
 func (s *keptPlaces) process() *keptPlaces { return &keptPlaces{user: s.users()} }
+
+func (s *keptPlaces) older() *keptPlaces { return &keptPlaces{user: s.users(), lockless: true} }
 
 func (s *keptPlaces) end() {
 	u := s.users()
@@ -3489,11 +3494,13 @@ func (s *keptPlaces) Hold(name string) ([]byte, bool, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	doc, kept := u.docs[name]
-	if h := u.holders[name]; !kept || h != nil && h != s {
+	if h := u.holders[name]; !kept || !s.lockless && h != nil && h != s {
 		return nil, false, nil
 	}
-	u.holders[name] = s
-	s.held[name]++
+	if !s.lockless {
+		u.holders[name] = s
+		s.held[name]++
+	}
 	return slices.Clone(doc), true, nil
 }
 
@@ -3502,6 +3509,7 @@ func (s *keptPlaces) Store(name string, doc []byte) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	switch h := u.holders[name]; {
+	case s.lockless:
 	case h != nil && h != s:
 		return fmt.Errorf("place %s is another process's", name)
 	case h == nil && u.docs[name] != nil:
@@ -3519,11 +3527,13 @@ func (s *keptPlaces) Remove(name string) error {
 	u := s.users()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.holders[name] != s {
+	if !s.lockless && u.holders[name] != s {
 		return fmt.Errorf("place %s is not held", name)
 	}
-	delete(u.holders, name)
-	delete(s.held, name)
+	if !s.lockless {
+		delete(u.holders, name)
+		delete(s.held, name)
+	}
 	delete(u.docs, name)
 	u.order = slices.DeleteFunc(u.order, func(n string) bool { return n == name })
 	return nil
@@ -3722,20 +3732,29 @@ func TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting(t *testing.T) {
 	_ = took().Close()
 }
 
-// TestAKeyOnAPlaceStillLinkedClosesTheLinkItLeft: a dial proving the key of a
-// place whose link the host still holds is told to retry in a moment, and that link
-// is closed, so its departure crosses. A session that is not held answers the same
-// until that departure applies, a few ticks on, and the retry takes the place back.
-func TestAKeyOnAPlaceStillLinkedClosesTheLinkItLeft(t *testing.T) {
+// TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet: a dial proving the key of a
+// place whose link answers is refused as another run's of its player, for good, and the
+// link kept. Once that link is quiet past a probe interval, as a machine that slept
+// leaves it, the dial is told to retry in a moment and the link closed; the session
+// answers the same until the departure applies, and the retry takes the place back.
+func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host := mustHosting(t, Membership{})
 	stop := tickInBackground(host)
 	defer stop()
 	store := &keptPlaces{}
-	guest, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
+	addr, quiet := quietable(t, host.HostAddr())
+	guest, _ := mustSocketJoiner(t, addr, fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
 	id, slot := arrival(t, host, guest)
 	stop() // ticked by hand from here, to stand inside the departure's lead
 
+	_, _, err := dialOnce(host.HostAddr(), store.key(t))
+	if linked := portOf(t, host).Connected(uint32(id)); !errors.Is(err, &network.Refusal{Code: network.RefusalInUse}) ||
+		network.RetryOf(err) != network.RetryNever || !linked {
+		t.Fatalf("a key on a place whose link answers was answered %v, the link kept %t; want it refused for good, kept", err, linked)
+	}
+	quiet()
+	time.Sleep(3 * parameter.NetworkProbeInterval) // [wall] the link's far end asleep
 	refused := func(place string) {
 		t.Helper()
 		_, _, err := dialOnce(host.HostAddr(), store.key(t))
@@ -3746,7 +3765,7 @@ func TestAKeyOnAPlaceStillLinkedClosesTheLinkItLeft(t *testing.T) {
 			t.Fatal("the link the returning player left is still open")
 		}
 	}
-	refused("still linked")
+	refused("whose link went quiet")
 	waitUntil(t, func() bool { host.Tick(1); return slices.Contains(departing(host), uint32(id)) }, "the closed link's departure crossing")
 	refused("crossed out and not yet turned")
 	waitUntil(t, func() bool { host.Tick(1); return wraithIn(host, slot) }, "the closed link's departure")
@@ -3755,6 +3774,62 @@ func TestAKeyOnAPlaceStillLinkedClosesTheLinkItLeft(t *testing.T) {
 	if offered.Assigned != id || assignedSlot(offered) != slot {
 		t.Fatalf("the retry was given %d on slot %d; want participant %d's place on slot %d", offered.Assigned, assignedSlot(offered), id, slot)
 	}
+}
+
+// quietable carries a dialer's connections to addr both ways until quiet, which leaves
+// each open and carries nothing more: the link of a run whose machine slept, as its
+// host reads it. A dial made after quiet is closed unanswered.
+func quietable(t *testing.T, addr string) (string, func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var quiet atomic.Bool
+	var mu sync.Mutex
+	var open []net.Conn
+	t.Cleanup(func() {
+		_ = ln.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range open {
+			_ = c.Close()
+		}
+	})
+	carry := func(dst, src net.Conn) {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := src.Read(buf)
+			if err != nil || quiet.Load() {
+				return
+			}
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", addr)
+			if err != nil || quiet.Load() {
+				_ = conn.Close()
+				if up != nil {
+					_ = up.Close()
+				}
+				continue
+			}
+			mu.Lock()
+			open = append(open, conn, up)
+			mu.Unlock()
+			go carry(up, conn)
+			go carry(conn, up)
+		}
+	}()
+	return ln.Addr().String(), func() { quiet.Store(true) }
 }
 
 // TestAPlayerWhoLeftAsANewGameBeganComesBack: a link lost inside a new game's lead
@@ -3944,8 +4019,8 @@ func TestAHeldSessionTakesBackAPlayerWhoseLinkDropped(t *testing.T) {
 				}
 			}
 			var refusal *network.Refusal
-			if _, _, err := dialOnce(h.host.HostAddr(), h.store.key(t)); !errors.As(err, &refusal) || refusal.Code != network.RefusalReturning {
-				t.Fatalf("a further dial under the key of a place its run plays in: %v; want it refused as linked", err)
+			if _, _, err := dialOnce(h.host.HostAddr(), h.store.key(t)); !errors.As(err, &refusal) || refusal.Code != network.RefusalInUse {
+				t.Fatalf("a further dial under the key of a place its run plays in: %v; want it refused as in use", err)
 			}
 		})
 	}

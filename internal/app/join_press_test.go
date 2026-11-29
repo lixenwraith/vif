@@ -2,7 +2,9 @@ package app
 
 import (
 	"errors"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -84,14 +86,134 @@ func TestAJoinWaitingForItsPressHoldsNoPlace(t *testing.T) {
 	}
 
 	mustSocketJoiner(t, host.HostAddr(), seed, 120, 40)
+	gate := pressGate(waiting, screen)
+	gate.refused(t, "session is full", "the press into a session filled meanwhile")
+	if next, err := gate.quit(t); next != nil || waiting.membership.HoldsPlace() {
+		t.Fatalf("the refused press was answered %v, %v at its quit, its run seated %t", next, err, waiting.membership.HoldsPlace())
+	}
+}
+
+// TestAPressRefusedAsAnotherRunsPlaceStandsAtTheGate: a press under the key of a place
+// another run of its player's plays in, as a build without place locks proves it, is
+// refused at once, that run kept on its link, and no retry of it dials; the gate stands
+// with why, takes the next press, refused the same, and a quit.
+func TestAPressRefusedAsAnotherRunsPlaceStandsAtTheGate(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3035
+	host := hostingRun(t, seed, 0)
+	user := &keptPlaces{}
+	playing, _ := mustSocketJoiner(t, host.HostAddr(), seed, 120, 40, func(c *Config) { c.Membership.PlaceStore = user })
+	id, _ := arrival(t, host, playing)
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.older())
+
+	gate := pressGate(waiting, screen)
+	for _, what := range []string{"a press under a key another run plays in", "the press after it"} {
+		gate.refused(t, "in use by another of their runs", what)
+		if !portOf(t, host).Connected(uint32(id)) || waiting.membership.HoldsPlace() {
+			t.Fatalf("after %s the run playing there is linked %t, the pressing run seated %t; want it linked, nobody seated",
+				what, portOf(t, host).Connected(uint32(id)), waiting.membership.HoldsPlace())
+		}
+		waiting.ctx.SetStatusMessage("", parameter.StatusNotice)
+		screen.events <- press
+	}
+	if next, err := gate.quit(t); next != nil || !errors.Is(err, membership.ErrSessionSignaled) {
+		t.Fatalf("the quit at a standing gate was answered %v, %v; want the run's end", next, err)
+	}
+}
+
+// TestAPressRefusedForAMomentBacksOffInsideTheJoinBudget: a press whose place another
+// dial of its player's is taking back is refused for a moment and dials again after a
+// second, then two, so the few seconds that dial holds the place cost its address as
+// many dials, inside its join budget, and it takes the place once that dial is gone.
+func TestAPressRefusedForAMomentBacksOffInsideTheJoinBudget(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3036
+	host := hostingRun(t, seed, 0)
+	user := &keptPlaces{}
+	left, port := mustSocketJoiner(t, host.HostAddr(), seed, 120, 40, func(c *Config) { c.Membership.PlaceStore = user })
+	id, slot := arrival(t, host, left)
+	key := user.key(t)
+	_ = port.Close()
+	left.Close()
+	user.end()
+	waitUntil(t, func() bool { return wraithIn(host, slot) }, "the player's departure")
+	taking, _ := dialSession(t, host.HostAddr(), key) // seated, its world building
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
+
+	gate := pressGate(waiting, screen)
+	time.Sleep(2 * parameter.SessionSeatBackoff) // [wall] the other dial holding the place
+	_ = taking.Close()
+	if next, err := gate.answer(t); next != nil || err != nil || waiting.membership.LocalParticipant() != uint32(id) {
+		t.Fatalf("the press was answered %v, %v, seated as %d; want participant %d's place",
+			next, err, waiting.membership.LocalParticipant(), id)
+	}
+}
+
+// waitingJoinerOn is waitingJoiner for a player whose places store keeps.
+func waitingJoinerOn(t *testing.T, addr string, store *keptPlaces) (*App, *pressPresentation) {
+	t.Helper()
+	cfg := joinerConfig(addr, true)
+	cfg.Membership.PlaceStore = store
+	waiting, err := newSessionApp(cfg)
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	t.Cleanup(waiting.Close)
+	return waiting, cfg.host.Presentation.(*pressPresentation)
+}
+
+// gateRun is a waiting join's gate running on a goroutine of its own, pressed at once.
+type gateRun struct {
+	run     *App
+	signals chan os.Signal
+	ended   chan gateEnd
+}
+
+type gateEnd struct {
+	next *restartRequest
+	err  error
+}
+
+func pressGate(run *App, screen *pressPresentation) *gateRun {
+	g := &gateRun{run: run, signals: make(chan os.Signal, 1), ended: make(chan gateEnd, 1)}
+	go func() {
+		next, err := run.awaitJoinPress(g.signals)
+		g.ended <- gateEnd{next, err}
+	}()
 	screen.events <- press
-	next, err := waiting.awaitJoinPress(nil)
-	if next != nil || !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
-		t.Fatalf("the press into a session filled meanwhile was answered %v, %v; want a full session's refusal", next, err)
+	return g
+}
+
+// refused waits for the gate to say why its press seated nobody, failing if it ends.
+func (g *gateRun) refused(t *testing.T, why, what string) {
+	t.Helper()
+	waitUntil(t, func() bool {
+		select {
+		case e := <-g.ended:
+			t.Fatalf("the gate ended at %s, answered %v, %v; want it standing", what, e.next, e.err)
+		default:
+		}
+		return strings.Contains(g.run.ctx.GetStatusMessage(), why)
+	}, what+" refused: "+why)
+}
+
+// answer is what the gate ended with, a socket deadline away.
+func (g *gateRun) answer(t *testing.T) (*restartRequest, error) {
+	t.Helper()
+	select {
+	case e := <-g.ended:
+		return e.next, e.err
+	case <-time.After(socketWait): // [wall] a link bound
+		t.Fatalf("the gate did not end within %s; it reads %q", socketWait, g.run.ctx.GetStatusMessage())
+		return nil, nil
 	}
-	if waiting.membership.HoldsPlace() {
-		t.Fatal("the refused press seated its run")
-	}
+}
+
+// quit ends a standing gate as a signal does.
+func (g *gateRun) quit(t *testing.T) (*restartRequest, error) {
+	t.Helper()
+	g.signals <- os.Interrupt
+	return g.answer(t)
 }
 
 // TestALatePressDialsAgainIntoTheSameGame: the host keeps a prepared join's handshake

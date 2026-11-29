@@ -430,12 +430,14 @@ voids. Every receiver takes each source's crossing sequence once
 (`NetworkSequenceWindow`), whatever epoch carries it.
 
 An authority that cannot keep its own tick sheds what it carries
-(`Authority.driveShedding`): when over `-shed-window` its scheduler dropped more
-than `NetworkShedShare` of the ticks it owed (`engine.ticks_dropped`, the debt it
-drops past two ticks), it dismisses its newest bot by identity, or with none left
-its newest player, never itself or a Wraith. Played or headless, nobody is asked. A
-pause or a hold drops no tick, and a new run or a change of roster starts the window
-over, so a join's stall is grace and one shed waits a whole window for the next. The
+(`Authority.driveShedding`): when over two `-shed-window`s running its scheduler
+dropped more than `NetworkShedShare` of the ticks it owed in each
+(`engine.ticks_dropped`, the debt it drops past two ticks), it dismisses its newest
+bot by identity, or with none left its newest player, never itself or a Wraith.
+Played or headless, nobody is asked. A pause or a hold drops no tick, and a new run
+or a change of roster starts the count over, so one shed waits two windows for the
+next. A freeze the links survive, a joiner's capture on a slow host, drops its debt
+at once in one window, past the share as that window may be, and sheds nobody. The
 dismissal carries `Shed`: every participant reads which bot or player went and why,
 and the dropped one starts a local game saying so. `-shed-window 0` turns it off.
 
@@ -582,7 +584,12 @@ any joiner does. The host keeps the handshake for a ready period of 5 s, and tel
 its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
-anew, already pressed (`Membership.TakeSeat`). A run no player is pressing for seats at
+anew, already pressed (`Membership.TakeSeat`). A press refused for a moment dials
+again after `SessionSeatBackoff`, a second, twice as long after each refusal since,
+while the rejoin window lasts, so it stays inside its address's join budget; any
+other refusal ends the dials at once. A press that seats nobody leaves the gate
+standing with why ("Join failed: ..."), for the next press or a quit, rather than
+ending the run. A run no player is pressing for seats at
 once: a bot seat, a redial after a lost host, a run following its session to a new
 game, a page or Android host that took its own start press, and any run with the
 wait off (`-nw`, `[play] wait = false`). Nothing stands in for the waiting player on
@@ -1055,10 +1062,9 @@ participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose publ
 half the roster entry and the cursor carry, so a successor's roster carries it too.
 The host's own entry carries one, and signs its succession messages with it. The
 keeper keeps its places past the process (`PlaceStore`): a page's in the site's
-`localStorage`, held by the first tab opened on a game's link under a Web Lock
-released when it closes, so a reload or a new tab after a closed one comes back to
-them, while a tab beside it, or one opened to play alone or to spectate, is another
-player with places of its own in its `sessionStorage`;
+`localStorage`, an entry a place under a Web Lock of its name, which the tab playing
+under it holds and lets go as it closes, so a reload or any tab after a closed one
+comes back to them, while a tab beside it is another player with places of its own;
 a terminal's or a desktop window's in a file each under the user's state directory,
 held by one process at a time, and Android's in the app's files, so a restart, a
 crash or a reboot comes back to them, unless `[session] resume_after_restart` is
@@ -1135,12 +1141,18 @@ after one, or whose arrival the reset crossed again, plays the cursor the new ga
 built: leaving ahead of a loss brings nothing back. A Wraith is driven by nobody,
 its own participant included, until that arrival.
 
-A key whose place is still linked, which the host has not yet seen go, closes that
-link (`Membership.closeStaleLink`): its departure crosses as any lost link's does, and the
-dial is refused `RefusalReturning`, which it retries in a moment into the place. A
-place held through a relay waits for the relay to see its link go, or with the
-relay gone for the silence window, and one another dial is taking back is refused
-the same way. The roster carries public keys alone
+A key whose place is still linked closes that link only once it has carried nothing
+for a probe interval (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`), which
+a live link never does, its far end answering each probe on receipt: the link is one
+its player left that the host has not seen go, its departure crosses as any lost
+link's does, and the dial is refused `RefusalReturning`, which it retries in a moment
+into the place, so a run restarted on a machine that slept is back at once. A link
+that answers is another run of the player's playing there, one that proves a place
+another run holds, as a build without place locks does: the dial is refused
+`RefusalInUse`, for good, and the link kept, so two such runs never take the place
+from each other in turn. A place held through a relay waits for the relay to see its
+link go, or with the relay gone for the silence window, and one another dial is
+taking back is refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce at one door, so no other peer can take a place
 from what it reads; a relay carries a dial's proofs to the authority over a
 challenge it asked the authority for (`RelayNonce`), so it can take none either. A
@@ -1928,6 +1940,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     dial reaching a host with `MaxHandshakes` (8) handshakes in flight is closed
     unanswered, which the dialer reads as `io.EOF` ("connected, but no vif session
     answered there"), and is retried as a refusal is (`scriptedRun`).
+  - A guest joined through `quietable` (`host_test.go`) is a run whose machine slept
+    once `quiet` stops the link carrying: its host's transport still holds the link,
+    which a `Close` would end at once.
   - `:join`, the menu's join and a redial dial on the run they replace and hand the
     dial to the next (`wiring.dialed`): a test of that path calls
     `membership.DialJoin` on a wiring of its own and builds its run with `driveRun` on

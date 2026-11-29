@@ -1054,7 +1054,7 @@ const (
 	RefusalBehind                            // the join could not catch up with the session
 	RefusalUnknown                           // no such session at this address
 	RefusalYielding                          // full, and a Wraith is giving up its place
-	RefusalReturning                         // the claimed place is still linked or already coming back
+	RefusalReturning                         // the claimed place's link went quiet, or it is already coming back
 	RefusalUnpressed                         // the dialer's player did not press within the ready period
 	RefusalSignIn                            // the door admits a pass, a ticket or a passphrase, and the dial showed none
 	RefusalCredential                        // what the dial showed was refused: a bad proof, pass, ticket or passphrase
@@ -1063,6 +1063,7 @@ const (
 	RefusalUnstarted                         // the game has not started, and its lobby holds players alone
 	RefusalNoSeat                            // no seat is ever this dial's: its one is the host's, or it takes no bot
 	RefusalAway                              // the game's host is away, and the router keeps its name for it
+	RefusalInUse                             // the claimed place is played by another run of its player's
 )
 
 // Retry is what a refused dialer can do about it.
@@ -1098,6 +1099,7 @@ var refusals = [...]struct {
 	RefusalUnstarted:  {RetryLater, "retry once it has"},
 	RefusalNoSeat:     {RetryNever, ""},
 	RefusalAway:       {RetryLater, "retry once it is back"},
+	RefusalInUse:      {RetryNever, ""},
 }
 
 // Refusal is a join turned away. Code is the kind and Reason what the player

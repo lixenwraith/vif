@@ -511,8 +511,9 @@ A join refused before an identity is allocated — a name that is not this
 session's, a dialing host past its admission budget, a session electing a new
 authority, closing its lobby, ending, full, its one seat the host's own
 (`RefusalNoSeat`, for good), full while a Wraith gives up its place for this dial,
-a kept place still linked or already coming back, or a seat
-asked for past its ready period — is answered
+a kept place whose link went quiet or already coming back, one another run of its
+player's plays under (`RefusalInUse`, for good), or a seat asked for past its ready
+period — is answered
 with a `MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than
 by closing the stream. The dialer acts on
 the kind, never the wording: one table gives each kind's retry (`RetryOf`: a seat
@@ -523,6 +524,8 @@ and a first join retry only a `RetrySoon` kind, a rejoin anything but
 dials spend an address's budget for a minute: a state that can last, as a lobby
 does for a dial that only watches, takes a refusal a person retries instead
 (`ErrUnstarted`, [Multiplayer §5.8](multi-player.md#58-watching-a-session)). A
+pressed seat backs off instead, from `parameter.SessionSeatBackoff` (a second),
+doubling, five dials at most over the rejoin window. A
 relayed join's answer (`RelayAdmit`) and a peer link's `MsgAck` carry the same two
 fields. Gameplay uses `MsgEvent` for a closed crossing epoch and `MsgStateSync`
 for one owner-authored cursor snapshot. Authority travels as

@@ -56,6 +56,16 @@ needs `playwright` (1.63.0 is the version it is held to) and that version's
 Chromium (`npx playwright install --no-shell chromium`), and reaches no network:
 the browser's one proxy is the script's own, which refuses everything.
 
+## The page's places
+
+`node script/places-check.mjs <page dir> <vif binary>` plays a page built by
+`make wasm` (or a copy, as [Development](../doc/development.md#the-browser-under-playwright)
+says) in Playwright's Chromium, headless, against a native `-serve ws://` host on
+loopback, a line a check: a tab that joins holds the place it plays under, a second
+tab holds one of its own, a closed tab's place waits on the host with its entry
+kept, and a tab opened after it takes that place back. The binary may be any build,
+`-tags vif_headless` the smallest; Chromium wants a short `TMPDIR`.
+
 ## Go
 
 `toolchain.sh GO DIST` is what `make`'s `check-go` runs when the Go command `GO`
