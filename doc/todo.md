@@ -2092,18 +2092,6 @@ file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
 
-### Say how long a budget refusal lasts
-
-- Priority: P3
-- Affected files: `internal/network/session.go` (`AdmissionLimiter.AdmitKeyBurst`,
-  `refusals`), `tool/vif-router/tcp_proxy.go` (`errHostBudget`)
-- Guide: [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
-
-A dial past its address's join budget reads "retry in a minute" whatever is left of
-the window, and so does a host's publication past the create budget, whose window
-is the first-join's two minutes. Closes with the wait in the refusal
-(`AdmissionLimiter.Wait`), as the API's `Retry-After` carries a create's.
-
 ### Keep a shed's judgment across a roster change
 
 - Priority: P3, a rule to choose

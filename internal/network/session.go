@@ -1086,7 +1086,7 @@ var refusals = [...]struct {
 	RefusalHandoff:    {RetrySoon, "retry in a moment"},
 	RefusalEnding:     {RetryNever, ""},
 	RefusalIdentity:   {RetryNever, ""},
-	RefusalBudget:     {RetryLater, "retry in a minute"},
+	RefusalBudget:     {RetryLater, "retry in a minute"}, // its Wait, where the refuser knew it
 	RefusalBehind:     {RetrySoon, "retry in a moment"},
 	RefusalUnknown:    {RetryNever, ""},
 	RefusalYielding:   {RetrySoon, "retry in a moment"},
@@ -1104,14 +1104,21 @@ var refusals = [...]struct {
 
 // Refusal is a join turned away. Code is the kind and Reason what the player
 // reads, to which Error adds the advice for its kind; detail belongs in Reason,
-// since the advice ends the sentence. One refusal matches another of its kind.
+// since the advice ends the sentence. Wait is how long until the same dial may pass,
+// where its refuser knows, as a budget does, and then is the advice, rounded up to a
+// second. One refusal matches another of its kind.
 type Refusal struct {
 	Code   RefusalCode
 	Reason string
+	Wait   time.Duration
 }
 
 func (r *Refusal) Error() string {
-	if advice := refusals[r.Code].advice; advice != "" {
+	advice := refusals[r.Code].advice
+	if r.Wait > 0 {
+		advice = "retry in " + (r.Wait + time.Second - 1).Truncate(time.Second).String()
+	}
+	if advice != "" {
 		return r.Reason + "; " + advice
 	}
 	return r.Reason
@@ -1143,19 +1150,21 @@ func (r *Redial) Next() time.Duration {
 	return r.wait
 }
 
-// refusalField is a refusal as a frame carries it: the code, and the reason
-// without the advice, which the reader's own build adds.
+// refusalField is a refusal as a frame carries it: the code, the reason without the
+// advice, which the reader's own build adds, and its wait in seconds, rounded up.
 type refusalField struct {
 	Code  RefusalCode `json:"code,omitempty"`
 	Error string      `json:"error,omitempty"`
+	Wait  int         `json:"wait,omitempty"`
 }
 
 // Refuse makes err the refusal this frame carries.
 func (f *refusalField) Refuse(err error) {
-	f.Code, f.Error = 0, err.Error()
+	f.Code, f.Error, f.Wait = 0, err.Error(), 0
 	var r *Refusal
 	if errors.As(err, &r) {
 		f.Code, f.Error = r.Code, r.Reason
+		f.Wait = int((r.Wait + time.Second - 1) / time.Second)
 	}
 }
 
@@ -1168,7 +1177,7 @@ func (f refusalField) Refused() error {
 	case f.Code == 0 || int(f.Code) >= len(refusals):
 		return errors.New(f.Error)
 	}
-	return &Refusal{Code: f.Code, Reason: f.Error}
+	return &Refusal{Code: f.Code, Reason: f.Error, Wait: time.Duration(max(f.Wait, 0)) * time.Second}
 }
 
 // RefusalReply is a MsgJoinReply's body turning a join away for cause, which a
@@ -1880,7 +1889,8 @@ func (l *AdmissionLimiter) AdmitKeyBurst(key string, burst int) error {
 	}
 
 	if entry.count >= burst {
-		return &Refusal{Code: RefusalBudget, Reason: keyHolder(key) + " has joined too often"}
+		return &Refusal{Code: RefusalBudget, Reason: keyHolder(key) + " has joined too often",
+			Wait: l.window - now.Sub(entry.opened)}
 	}
 	entry.count++
 	return nil

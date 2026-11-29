@@ -784,6 +784,27 @@ func TestAnAddressesBudgetCoversAHousehold(t *testing.T) {
 	}
 }
 
+// TestABudgetRefusalSaysHowLongItsWindowLasts: a dial past its budget reads what is
+// left of the window, where it is refused and across the frame that carries it.
+func TestABudgetRefusalSaysHowLongItsWindowLasts(t *testing.T) {
+	t.Parallel()
+	l := NewAdmissionLimiterOf(90*time.Second, 1)
+	from := admitFrom("10.0.0.1", 7000)
+	if err := l.Admit(from); err != nil {
+		t.Fatal(err)
+	}
+	err := l.Admit(from)
+	if got, want := fmt.Sprint(err), "this address has joined too often; retry in 1m30s"; got != want {
+		t.Fatalf("the refusal reads %q, want %q", got, want)
+	}
+	var carried, read refusalField
+	carried.Refuse(err)
+	body, _ := json.Marshal(carried)
+	if json.Unmarshal(body, &read) != nil || fmt.Sprint(read.Refused()) != fmt.Sprint(err) {
+		t.Fatalf("the frame carries %s, read as %v", body, read.Refused())
+	}
+}
+
 func admitFrom(host string, port int) net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP(host), Port: port}
 }

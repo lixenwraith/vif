@@ -529,7 +529,7 @@ func (r *tcpRouter) chargePublication(req network.PublishRequest, from net.Addr)
 	case req.Game != nil && req.ID == "" && req.Resume == "":
 		key := network.AdmissionKey(from)
 		if r.creates.AdmitKey(key) != nil {
-			return none, errHostBudget
+			return none, &network.Refusal{Code: errHostBudget.Code, Reason: errHostBudget.Reason, Wait: r.creates.WaitKey(key)}
 		}
 		return func() { r.creates.RefundKey(key) }, nil
 	}

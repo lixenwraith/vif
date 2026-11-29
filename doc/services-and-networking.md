@@ -396,7 +396,8 @@ per connect.
 rather than by identity — an identity is what the attack consumes and is released
 the moment the connection drops. A holder's bot seats join on in-process streams
 (`network.Pipe`), which have no dialer and spend nothing. A refusal is written back
-as a `MsgJoinReply` carrying its reason, for the same reason a mid-succession
+as a `MsgJoinReply` carrying its reason and what is left of the window
+(`Refusal.Wait`, read as "retry in 37s"), for the same reason a mid-succession
 refusal is: a dialer that can read why it was turned away backs off, where one that
 only sees the stream end retries immediately.
 
