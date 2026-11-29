@@ -62,12 +62,14 @@ type GameState struct {
 // hands the one rebuilt in its place, so the link its game was shared by holds.
 type DoorName struct{ ID, Resume string }
 
-// Published is the router's answer: the door's name, the link it is reached at and
-// the token that resumes it, or why not.
+// Published is the router's answer: the door's name, the link it is reached at, the
+// one a page joins it by where the router has a browser route, and the token that
+// resumes it, or why not.
 type Published struct {
-	ID     string `json:"id,omitempty"`
-	Link   string `json:"link,omitempty"`
-	Resume string `json:"resume,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Link    string `json:"link,omitempty"`
+	WebLink string `json:"ws_url,omitempty"`
+	Resume  string `json:"resume,omitempty"`
 	refusalField
 }
 
@@ -154,7 +156,7 @@ func (d *PublishedDoor) send(kind link.MessageType, payload []byte) error {
 
 // TunnelHub is a router's registry of the doors published through it.
 type TunnelHub struct {
-	link         func(id string) string
+	link, web    func(id string) string // a door's link at the front door, and on the browser route
 	max          int
 	perAddress   int // doors one address may hold at once; 0 for no bound
 	resumeWindow time.Duration
@@ -180,6 +182,10 @@ func NewTunnelHub(link func(id string) string, max, perAddress int) *TunnelHub {
 // Max is how many doors the hub carries at most.
 func (h *TunnelHub) Max() int { return h.max }
 
+// LinkWeb has each publication answered with the door's link on the browser route as
+// well, which its run shows beside the front door's; set before the hub serves.
+func (h *TunnelHub) LinkWeb(link func(id string) string) { h.web = link }
+
 // Publish takes a run's publication on control, which the hub holds as the door's
 // control connection from here, and answers it on the same stream: the door's name,
 // link and token, or the refusal returned, the stream closed. A run resuming its name
@@ -192,6 +198,9 @@ func (h *TunnelHub) Publish(control net.Conn, from string, req PublishRequest) (
 		ans.Refuse(err)
 	} else {
 		ans = Published{ID: d.id, Link: h.link(d.id), Resume: d.resume}
+		if h.web != nil {
+			ans.WebLink = h.web(d.id)
+		}
 	}
 	body, _ := json.Marshal(ans) // plain data cannot fail to encode
 	_ = control.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
@@ -478,17 +487,24 @@ type DoorTunnel struct {
 	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://.
 	Dial func(addr string) (net.Conn, error)
 
-	mu               sync.Mutex
-	id, resume, door string
-	control          net.Conn // the control connection held now, nil between them
-	writeMu          sync.Mutex
+	mu                    sync.Mutex
+	id, resume, door, web string
+	control               net.Conn // the control connection held now, nil between them
+	writeMu               sync.Mutex
 }
 
-// Door is the link the router last named for this door, empty before one.
+// Door is the link the router last named for this door, empty before one, and WebDoor
+// the one a page joins it by, empty where the router has no browser route.
 func (t *DoorTunnel) Door() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.door
+}
+
+func (t *DoorTunnel) WebDoor() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.web
 }
 
 // Held is the name this door holds and its token, for a run rebuilt in its place.
@@ -591,7 +607,7 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 	}
 	_ = conn.SetDeadline(time.Time{})
 	t.mu.Lock()
-	t.id, t.resume, t.door, t.control = ans.ID, ans.Resume, ans.Link, conn
+	t.id, t.resume, t.door, t.web, t.control = ans.ID, ans.Resume, ans.Link, ans.WebLink, conn
 	t.mu.Unlock()
 	defer func() {
 		t.mu.Lock()

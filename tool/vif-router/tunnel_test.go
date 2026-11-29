@@ -17,6 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
 // startDoorFrontDoor serves a front door whose pods resolve to pod and which carries
@@ -193,6 +194,45 @@ func TestAHostsGameIsRoutedOnlyWhereAHostTargetIsSet(t *testing.T) {
 		if limits.HostTarget != target {
 			t.Fatalf("the listing names host_target %q, want %q", limits.HostTarget, target)
 		}
+	}
+}
+
+// TestAPrivateRoutedGameIsReachedByItsNameOnEitherRoute: a game on no list is reached
+// by its name alone: its publication names the link a page joins it by beside the
+// front door's, the listing names where any name is on each route, and a dial on the
+// browser route at that name is placed on its door.
+func TestAPrivateRoutedGameIsReachedByItsNameOnEitherRoute(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	cfg := allocatorConfig{JoinHost: "127.0.0.1", RoutePort: 7777, WebOrigin: "http://" + server.Listener.Addr().String(),
+		HostTarget: hostTarget}
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames)
+	hub.LinkWeb(cfg.webSocketURL)
+	api := newAPIServer(&fakeSessionAllocator{bounds: (&allocator{cfg: cfg}).limits()}, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nil, cfg, newHolds(1), network.NewAdmissionLimiter())
+	api.routeDoors(hub)
+	api.ws.route.opens = 100 * time.Millisecond
+	server.Config.Handler = api
+	server.Start()
+	t.Cleanup(server.Close)
+	control, ans := publishDoor(t, addr, network.PublishRequest{Game: &network.GameState{Phase: "waiting", Capacity: 3, Admits: true}})
+	t.Cleanup(func() { _ = control.Close() })
+	listing := listed(t, api)
+	if l := listing.Limits; len(listing.Sessions) != 0 || ans.WebLink == "" || ans.WebLink != l.WSPrefix+ans.ID ||
+		l.JoinPrefix+ans.ID != cfg.joinTarget(ans.ID) {
+		t.Fatalf("a private game published %+v beside %d row(s) and prefixes %q, %q; want it listed nowhere, its page's link at the browser route's",
+			ans, len(listing.Sessions), l.JoinPrefix, l.WSPrefix)
+	}
+	socket, err := websocket.Dial(t.Context(), ans.WebLink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = socket.Close() })
+	if err := link.NewMessage(network.MsgSessionRoute, []byte(ans.ID)).Encode(socket); err != nil {
+		t.Fatal(err)
+	}
+	_ = control.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if msg, err := link.DecodeWithin(control, network.MaxTunnelFrame); err != nil || msg.Type != network.MsgTunnelOpen {
+		t.Fatalf("a dial on the browser route at the game's name asked its run %v, %v; want a connection back", msg, err)
 	}
 }
 

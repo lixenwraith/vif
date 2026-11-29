@@ -790,7 +790,7 @@ func (m *Membership) publishGameLocked(router string) {
 			if public {
 				listed = ", listed in the site's lobby"
 			}
-			m.ctx.SetStatusMessage("Hosting on "+door+listed, parameter.StatusNotice)
+			m.ctx.SetStatusMessage("Hosting on "+gameLinks(door, t.WebDoor())+listed, parameter.StatusNotice)
 		}, func(conn net.Conn) {
 			port := m.joinPort()
 			if port == nil || port.ServeConn(conn, accept, watch, m.admitLateJoiner) != nil {
@@ -861,6 +861,15 @@ func (m *Membership) keepDoor(store config.PlaceStore, router string, held netwo
 	if err := store.Store(held.ID, doc); err != nil {
 		m.log.Warn("session", "msg", "routed game's door not kept", "error", err.Error())
 	}
+}
+
+// gameLinks names a routed game's links as its host is shown them: the front door's,
+// which a terminal joins by, and the one a page does, where the router names one.
+func gameLinks(door, web string) string {
+	if door == "" || web == "" {
+		return door
+	}
+	return door + " or " + web + " from a browser"
 }
 
 // GameDoor is the link the router named for the game this run routes there, empty
@@ -1329,9 +1338,11 @@ func (m *Membership) sessionSummaryLocked() string {
 	if addr != "" {
 		where += " " + addr
 	}
-	if door := m.GameDoor(); door != "" {
-		where += ", routed at " + door + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
+	m.tunnelMu.Lock()
+	if m.game != nil && m.game.Door() != "" {
+		where += ", routed at " + gameLinks(m.game.Door(), m.game.WebDoor()) + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
 	}
+	m.tunnelMu.Unlock()
 	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !m.sessionRoleLocked().joined() {
 		where += " (certificate " + fp + ")"
 	}

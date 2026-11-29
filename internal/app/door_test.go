@@ -23,7 +23,8 @@ import (
 )
 
 // routerStandIn is a front door for doors alone, as vif-router places them: a run's
-// publication becomes a control connection, a dial on a door's name, to join or to
+// publication becomes a control connection, answered with its door's link at the
+// front door and at a browser route, and a dial on a door's name, to join or to
 // watch, is spliced to the connection the run opens back for it.
 func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Helper()
@@ -41,6 +42,7 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Cleanup(func() { _ = ln.Close() })
 	addr := ln.Addr().String()
 	hub := network.NewTunnelHub(func(id string) string { return scheme + addr + "/" + id }, 4, 0)
+	hub.LinkWeb(func(id string) string { return standInWeb + id })
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -145,9 +147,10 @@ func relayThroughRouter(t *testing.T, scheme string) {
 
 // TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://
 // under TLS, publishes the host's own door through it and binds none, a listing word
-// needing one: the router names the link, the game is listed as its player asked in
-// the lifetime's words, a person dialing the link joins it and the router hears its
-// game change, its tick as it runs; a host that quits leaves the listing at once.
+// needing one: the router names the link, shown with the one a page joins by, the game
+// is listed as its player asked in the lifetime's words, a person dialing the link
+// joins it and the router hears its game change, its tick as it runs; a host that
+// quits leaves the listing at once.
 func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
@@ -171,8 +174,8 @@ func hostThroughRouter(t *testing.T, scheme string) {
 		t.Fatalf("the game's link is %q (%v), hosting %q; want a link at the router naming a door it carries",
 			door, err, host.HostAddr())
 	}
-	if line := ex(host, "session"); !strings.Contains(line, door+" (public)") {
-		t.Fatalf(":session reads %q; want the game's link and listing", line)
+	if line := ex(host, "session"); !strings.Contains(line, door+" or "+standInWeb+e.Name+" from a browser (public)") {
+		t.Fatalf(":session reads %q; want the game's links and listing", line)
 	}
 	waitUntil(t, listedAs(hub, e.Name, "waiting", 0), "the game listed as published")
 	join := e.Addr
@@ -191,6 +194,9 @@ func hostThroughRouter(t *testing.T, scheme string) {
 	host.Close()
 	waitUntil(t, func() bool { return len(hub.Games()) == 0 && !hub.Has(e.Name) }, "the ended game gone from the listing")
 }
+
+// standInWeb is where routerStandIn says a page joins a door, its name appended.
+const standInWeb = "wss://site.example/vif/ws/"
 
 // routedLink is the link the router named for the game a routes there.
 func routedLink(t *testing.T, a *App) (door string) {

@@ -142,7 +142,10 @@ offers a Launch only where it would be granted, `doors` and
 `doors_max`, the doors runs publish through the router and the most it carries now,
 `spectators_max`, the most one session is shown to at once, 0 where none is,
 `host_target`, where a player's own host publishes a routed game (Doors, below),
-absent where the router routes none, and the router's own ceiling (Ceiling, below):
+absent where the router routes none, `join_prefix` and `ws_prefix`, the link to any
+name on the front door and the browser route with the name appended, by which a
+client reaches a name the list holds not, a private routed game's, on the route its
+link does not name, and the router's own ceiling (Ceiling, below):
 
 ```json
 {
@@ -162,6 +165,8 @@ absent where the router routes none, and the router's own ceiling (Ceiling, belo
   "players_room": 1330,
   "spectators_room": 5321,
   "host_target": "vifs://play.example.com:7777",
+  "join_prefix": "vifs://play.example.com:7777/",
+  "ws_prefix": "wss://play.example.com/vif/ws/",
   "scenarios": ["fighter", "blank", "recall", "td"],
   "scenario_descriptions": {
     "fighter": "Survive escalating storms, lure Krakens through mazes, cut the Devourer's guts, and defend the tower.",
@@ -325,7 +330,9 @@ for good, relay doors unchanged. A new one spends its address's create budget, t
 API's `-client-creates` per `-first-join` window, and is refused past it to retry,
 given back when the door is refused; its resume spends a join. A public one is
 listed beside the pods (HTTP API, above) for its control connection's life and, its
-host away, a minute more; a private one is routed all the same and listed nowhere. The design is
+host away, a minute more; a private one is routed all the same and listed nowhere,
+its name the only way in. Its publication is answered with the link a page joins it
+by (`ws_url`) beside the front door's, which its host shows. The design is
 [Multiplayer §5.6](../../doc/multi-player.md#56-relay-doors-and-the-router).
 
 ## Spectators

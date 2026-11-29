@@ -164,7 +164,12 @@ type fleetLimits struct {
 	SpectatorsRoom int   `json:"spectators_room"`
 	// HostTarget is where a player's own host publishes its game (-host-target),
 	// absent where the router routes none, which a page reads as hosting not offered.
+	// JoinPrefix and WSPrefix are the link to any name on the front door and on the
+	// browser route, the name appended: how a name the list holds not, a private
+	// routed game's, is reached by the route its own link does not name.
 	HostTarget string `json:"host_target,omitempty"`
+	JoinPrefix string `json:"join_prefix,omitempty"`
+	WSPrefix   string `json:"ws_prefix,omitempty"`
 }
 
 type session struct {
@@ -228,7 +233,8 @@ func (a *allocator) limits() fleetLimits {
 	w := a.cfg.Workload
 	out := fleetLimits{PlayersMax: a.cfg.PlayersMax, PlayersDefault: w.Players, BotsMax: a.cfg.BotsMax,
 		LogLevels: a.cfg.LogLevels, LogLevelDefault: w.LogLevel, SizeDefault: w.Size,
-		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget}
+		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget,
+		JoinPrefix: a.cfg.joinTarget(""), WSPrefix: a.cfg.webSocketURL("")}
 	var dirs map[string]string
 	out.Scenarios, dirs = a.scenarios()
 	a.describe(&out, dirs)

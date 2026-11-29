@@ -1337,7 +1337,9 @@ site, the router neither allocating nor authoring: `-host vif://<site>:7777`
 (`vifs://` under TLS), alone or beside doors the run binds (`-host :7777,vifs://…`),
 and `:host` or the menu's Host row naming a router, publish the host's door the same
 way (`config.HostDoors`), once the clock of a run its player plays runs. The host
-shows the link it was given (status line, `:session`), which shares a private game;
+shows the link it was given and the one a page joins it by (status line,
+`:session`), which share a private game, each client reaching it by either
+([Fleet §9](kubernetes-fleet.md#9-the-session-routes));
 `-listing public`, `:host`'s word or the menu's Listing has the site list it too. The
 publication carries the game, the lifetime's phase over its guests, its seats,
 scenario, map and tick, whether it admits and the spectators the router may show it

@@ -436,14 +436,14 @@ alone, so no dial goes around the router's checks.
 | Browser | `wss://<site>/vif/ws/<id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
 | Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that opens no connection back within the route timeout |
 
-Any of these links to a listed session joins from either client. A browser cannot
-dial a `vif://` link, and a link can be typed onto another route's port, so a client
-that no route answers looks the name up in the site's `GET /vif/api/sessions` and
-dials the routes listed for it; a route's own refusal stands, and so does its
-failure where the site lists no such session, as it lists no private routed game
-and no relay's door: those are reached by the route their link names alone
-([todo](todo.md#reach-a-private-routed-game-by-either-route),
-[Services §6](services-and-networking.md#6-operator-session-surface)).
+Any of these links joins from either client. A browser cannot dial a `vif://` link,
+and a link can be typed onto another route's port, so a client that no route answers
+looks the name up in the site's `GET /vif/api/sessions` and dials the routes listed
+for it, or, for a name the list holds not, a private routed game's or a relay's
+door, the name at each route's prefix its `limits` name (`join_prefix`, `ws_prefix`);
+a route's own refusal stands, and so does its failure where the site names neither
+([Services §6](services-and-networking.md#6-operator-session-surface)). A private
+game stays on no list, its name the only way in.
 
 **A tunnel** is a door a run publishes through the router rather than a pod: the
 run holds a control connection open to the front door, is named from the pods'
