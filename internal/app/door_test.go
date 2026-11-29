@@ -252,6 +252,35 @@ func TestARebuiltHostKeepsItsRoutedGamesLink(t *testing.T) {
 	}, "the game kept for the rebuilt run")
 }
 
+// TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router
+// places on a relay's door reaches the relay from the router's address and spends no
+// budget there, the router having charged each dialer: more of them than an
+// address's budget are each shown the session.
+func TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	addr := freeAddress(t)
+	host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, host, 2)
+	router, _ := routerStandIn(t, "vif://")
+	relay, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: "vif://" + router}}, "default", nil)
+	var door string
+	waitUntil(t, func() bool {
+		d, ok := host.authority.Chain().Door(link.PeerID(relay.membership.LocalParticipant()))
+		door = d
+		return ok
+	}, "the host's chain naming the relay's door")
+	e, _ := link.ParseEndpoint(door)
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Keys = e.Name, []network.Key{network.NewKey()}
+	for i := range parameter.NetworkAdmitBurst + 1 {
+		pending, _, err := network.PreviewSession(e.Addr, cfg)
+		if err != nil {
+			t.Fatalf("dial %d the router placed on the relay's door was refused: %v", i+1, err)
+		}
+		_ = pending.Close()
+	}
+}
+
 const doorPhrase, otherPhrase = "door-phrase-one", "other-phrase-two"
 
 // ex runs one command as the command line does, in play as Run's loop serves it,

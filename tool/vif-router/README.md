@@ -289,17 +289,17 @@ dial on that name is placed as a dial on a pod is — the route frame, the join
 budget, the router's ceiling, the session's — and then the router asks the run on
 the control connection to open a connection back (`MsgTunnelOpen`), which the run
 does naming its ticket (`MsgTunnelAccept`); the two are spliced, the name the run's
-door answers to re-encoded to it as a pod is sent its own. A run that opens nothing
-within the open timeout refuses the dial for a retry, as a pod out of reach does.
-Both ends keep the control connection alive (`MsgTunnelKeep`); a silent run is
-dropped. A publication costs the publisher's address a join, and waits while the
-router's ceiling has no room for its first guest; `-tunnels` bounds the doors
-carried at once and `-doors-per-address` those one address, an IPv6 one's /64,
-holds; a name is resumed only by the run it was issued to, live or within ten
-minutes of losing its control connection, so no run takes a pod's name or another's,
-and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume, which the
-log's `door closed` says (`ended`). The listing's `limits` count doors (`doors`,
-`doors_max`).
+door answers to re-encoded to it as a pod is sent its own, and the run charges the
+dial no budget of its own. A run that opens nothing within the open timeout refuses
+the dial for a retry, as a pod out of reach does. Both ends keep the control
+connection alive (`MsgTunnelKeep`); a silent run is dropped. A publication costs the
+publisher's address a join, and waits while the router's ceiling has no room for its
+first guest; `-tunnels` bounds the doors carried at once and `-doors-per-address`
+those one address, an IPv6 one's /64, holds; a name is resumed only by the run it
+was issued to, live or within ten minutes of losing its control connection, so no
+run takes a pod's name or another's, and a run that ends its door (`MsgTunnelEnd`)
+leaves no name to resume, which the log's `door closed` says (`ended`). The
+listing's `limits` count doors (`doors`, `doors_max`).
 
 A host's own door is a **routed game** (`vif -host vifs://<site>:7777`, `-listing
 public`): its publication carries its game (`network.GameState`), which it reports

@@ -1312,9 +1312,10 @@ router asks the run on the control connection to open a connection back, matches
 the two by a ticket and splices them, re-encoding to the door the name the run
 answers to; a run that does not open within the route timeout refuses the dial as a
 pod out of reach does. So a door behind a NAT is reached at the site's address, with
-the budget, the ceiling and the refusals the pods have, the router never dialing an
-address a caller named, and the run never binding a port the world can reach. A
-browser relays nothing and publishes nothing, as before.
+the budget, the ceiling and the refusals the pods have, its run charging no budget
+of its own (`doorHandshake`), the router never dialing an address a caller named,
+and the run never binding a port the world can reach. A browser relays nothing and
+publishes nothing, as before.
 
 **A fork keeps its door for its people.** A relay that forks from a session pinned
 to its host takes the people it relayed along (§5.5), and its door, at the address

@@ -1668,17 +1668,6 @@ first, and holds both under other numbers until a correction. A hit's
 `TargetEntity` and `HitEntity` are not checked against what their producer meant,
 as a typed member's end is (`CompositeSystem.destroyMember`).
 
-### Spend no relay budget on a dial the router placed
-
-- Priority: P2
-- Affected files: `internal/app/internal/membership/relay.go` (`doorHandshake`)
-
-A dial at a `-relay` door the router publishes reaches the relay from the router's
-address, and `doorHandshake` serves it with `relayAcceptor(m.admissions.Admit,
-true)`, so everyone the router places on the door shares one budget of six joins a
-minute at the relay, though the router charged each dialer already, as a routed
-game's door spends none at its host (`publishGameLocked`). Fix: pass no budget there.
-
 ### Publish a door under an account
 
 - Priority: P3
