@@ -41,6 +41,13 @@ const (
 var errRouteBusy = &network.Refusal{Code: network.RefusalFull,
 	Reason: "this session is carrying as many connections as it accepts"}
 
+// errHostsUnrouted refuses a host's publication where -host-target is empty, and
+// errHostBudget one past its address's create budget, as a create past it is refused.
+var (
+	errHostsUnrouted = &network.Refusal{Code: network.RefusalUnknown, Reason: "this site routes no games players host"}
+	errHostBudget    = &network.Refusal{Code: network.RefusalBudget, Reason: "this address has started as many games as it may for now"}
+)
+
 // carryKind is what the router's ceiling charges: a player's connection, spliced to
 // a pod or a door, or a spectator fed from its session's one subscription.
 type carryKind uint8
@@ -141,6 +148,10 @@ type tcpRouter struct {
 	// accounts asks which account a sign-in names, so a ticket names the account
 	// in place of the address; nil mints anonymous tickets alone.
 	accounts *identityClient
+	// hostTarget routes a player's own host published here, and creates is the
+	// budget its new game is charged to, a create's; empty routes none.
+	hostTarget string
+	creates    *network.AdmissionLimiter
 }
 
 func newTCPRouter(sessions sessionAllocator, held *holds, joins *network.AdmissionLimiter, logger *slog.Logger) *tcpRouter {
@@ -456,26 +467,26 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			_ = client.Close()
 			return
 		}
-		// A publication costs the budget a join does, so one address cannot fill
-		// the doors the router carries.
-		if err := r.admit.Admit(from); err != nil {
+		refund, err := r.chargePublication(req, from)
+		// A door the router has no room for a guest of would refuse every dial on it.
+		if err == nil && r.ceiling.room(carryPlayer) == 0 {
+			err = carryKinds[carryPlayer].full
+		}
+		if err != nil {
+			refund()
 			network.RefusePublish(client, err)
 			_ = client.Close()
 			return
 		}
-		// A door the router has no room for a guest of would refuse every dial on it.
-		if r.ceiling.room(carryPlayer) == 0 {
-			network.RefusePublish(client, carryKinds[carryPlayer].full)
-			_ = client.Close()
-			return
-		}
 		_ = client.SetDeadline(time.Time{})
-		door, err := r.tunnels.Publish(client, addressHost(from), req)
+		door, err := r.tunnels.Publish(client, network.AdmissionKey(from), req)
 		if err != nil {
-			r.log.Info("door refused", "error", err)
+			refund()
+			r.log.Info("door refused", "game", req.Game != nil, "error", err)
 			return
 		}
-		r.log.Info("door published", "session", door.ID(), "doors", r.tunnels.Count())
+		r.log.Info("door published", "session", door.ID(), "doors", r.tunnels.Count(),
+			"game", req.Game != nil, "public", req.Public)
 		go func() {
 			r.tunnels.Serve(door)
 			r.log.Info("door closed", "session", door.ID(), "doors", r.tunnels.Count())
@@ -491,17 +502,23 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 	}
 }
 
-// addressHost is the address a publication is counted to: the dialer's host with
-// no port, or none for a dialer with no address.
-func addressHost(from net.Addr) string {
-	if from == nil {
-		return ""
+// chargePublication is what a publication costs its address: a host's new game a
+// create, as a pod's is, under the create budget; any other, its resume or a relay's
+// door, a join, so one address cannot fill the doors the router carries. It returns
+// what gives a create back should the door be refused after all.
+func (r *tcpRouter) chargePublication(req network.PublishRequest, from net.Addr) (func(), error) {
+	none := func() {}
+	switch {
+	case req.Game != nil && r.hostTarget == "":
+		return none, errHostsUnrouted
+	case req.Game != nil && req.ID == "" && req.Resume == "":
+		key := network.AdmissionKey(from)
+		if r.creates.AdmitKey(key) != nil {
+			return none, errHostBudget
+		}
+		return func() { r.creates.RefundKey(key) }, nil
 	}
-	host, _, err := net.SplitHostPort(from.String())
-	if err != nil {
-		return from.String()
-	}
-	return host
+	return none, r.admit.Admit(from)
 }
 
 // splice copies both ways, passing each side's end on as a half-close, and closes

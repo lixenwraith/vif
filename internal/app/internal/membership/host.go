@@ -2,6 +2,7 @@ package membership
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,8 +30,8 @@ import (
 // players its host may drop. Its caller holds the world lock.
 type Control struct{ m *Membership }
 
-func (c Control) BeginHosting(addr, authority string) error {
-	return c.m.beginHostingLocked(addr, authority)
+func (c Control) BeginHosting(addr, authority, listing string) error {
+	return c.m.beginHostingLocked(addr, authority, listing)
 }
 func (c Control) Join(target string) error { return c.m.joinLocked(target) }
 func (c Control) Spectate(target string, slot uint8) error {
@@ -429,6 +430,12 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 			return false, errors.New("this participant has no address its session can return to")
 		}
 		req.Migrate, req.NoCheats = !m.authority.Fixed(), m.cfg.NoCheats || m.wiring.SessionNoCheats
+		req.Listing = m.cfg.Listing
+		m.tunnelMu.Lock()
+		if m.game != nil {
+			req.Routed = m.game.Held()
+		}
+		m.tunnelMu.Unlock()
 		m.sessionMu.Lock()
 		req.Door = m.doorVerifierLocked()
 		m.sessionMu.Unlock()
@@ -453,9 +460,10 @@ func (m *Membership) receiveSessionRestart(from uint32, addr string) {
 	if m.run.Mode() != config.ModePlay || !m.sessionRoleLocked().joined() {
 		return // a coordinator hears its own broadcast back on a mesh; a driven run has no loop
 	}
-	// A host's own doors are bind addresses with no host, and say the session stayed
-	// where this run joined it; a successor's address names a host, and says where.
-	if doors, err := link.Doors(addr); err == nil && doors[0].Hostless() {
+	// A host's own doors are bind addresses with no host or a router routing its game,
+	// and say the session stayed where this run joined it; a successor's address names
+	// a host, and says where.
+	if doors, router, err := config.HostDoors(addr); err == nil && (router != "" || doors[0].Hostless()) {
 		addr = ""
 	}
 	if m.run.ReplaceWith(&RestartAsk{Rejoin: true, Join: addr}) {
@@ -641,7 +649,7 @@ const (
 func (m *Membership) BeginHosting(addr string) error {
 	m.run.Settle()
 	var err error
-	m.world.RunSafe(func() { err = m.beginHostingLocked(addr, "") })
+	m.world.RunSafe(func() { err = m.beginHostingLocked(addr, "", "") })
 	return err
 }
 
@@ -660,20 +668,29 @@ func (m *Membership) hostErrorLocked() error {
 	return nil
 }
 
-// The world lock keeps admission from reading a partly attached session.
-func (m *Membership) beginHostingLocked(addr, authority string) error {
+// The world lock keeps admission from reading a partly attached session. Empty
+// authority and listing keep the run's.
+func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 	if err := m.hostErrorLocked(); err != nil {
 		return err
 	}
 	if addr == "" {
 		return errors.New("host: no address")
 	}
-	doors, err := link.Doors(addr)
-	if err != nil {
+	doors, router, err := config.HostDoors(addr)
+	switch {
+	case err != nil:
 		return fmt.Errorf("host: %w", err)
+	case listing != "" && listing != config.ListingPublic && listing != config.ListingPrivate:
+		return fmt.Errorf("host: listing %q is not %q or %q", listing, config.ListingPublic, config.ListingPrivate)
+	case listing != "" && router == "":
+		return errors.New("host: a listing is a router's, for the game it routes: name one, vif:// or vifs://")
 	}
-	addr = link.DoorList(doors)
+	addr = config.HostList(doors, router)
 	successor := m.sessionRoleLocked() == roleSuccessor
+	if successor && router != "" {
+		return errors.New("host: a session this run took over keeps the doors it has; a router routes a game its host opened")
+	}
 	switch authority {
 	case "", AuthorityMigrate:
 	case AuthorityHost:
@@ -725,16 +742,73 @@ func (m *Membership) beginHostingLocked(addr, authority string) error {
 	}
 	// The policy is the session's from here: only this run's bots were offered one.
 	m.sessionMu.Lock()
-	m.cfg.HostAddress = addr
+	m.cfg.HostAddress, m.cfg.Listing = addr, cmp.Or(listing, m.cfg.Listing)
 	m.sessionMu.Unlock()
 	m.restartWaitsLocked()
 	m.authority.Pin(!m.cfg.Migrate)
 	bound := doorsText(m.newcomerDoors(port))
-	m.log.Info("session", "msg", "hosting opened mid-run", "address", bound,
+	m.log.Info("session", "msg", "hosting opened mid-run", "address", bound, "router", router,
 		"certificate", link.Fingerprint(m.cfg.TLS), "tick", m.run.Position().Tick, "capacity", m.SessionCapacity()+1)
-	m.ctx.SetStatusMessage(m.hostingNotice(bound), parameter.StatusNotice)
+	if bound != "" {
+		m.ctx.SetStatusMessage(m.hostingNotice(bound), parameter.StatusNotice)
+	}
+	if router != "" {
+		port.Route()
+		m.publishGameLocked(router)
+	}
 	m.announce()
 	return nil
+}
+
+// publishGameLocked publishes this host's own door through router, a routed game
+// (network.DoorTunnel): each connection the router opens back runs the session's
+// handshake on its port, the dial budgeted at the router, the game is reported for
+// the site's listing, and the link the router names is the one it is shared by.
+// Caller MUST hold updateMutex.
+func (m *Membership) publishGameLocked(router string) {
+	dial, _ := config.RelayRouter(router)
+	accept, public := m.sessionAcceptor(nil, true), m.cfg.Listing == config.ListingPublic
+	capacity := m.SessionCapacity() // the session's, read here: the tunnel's goroutine holds no lock
+	m.life.Start(time.Now())
+	ctx, cancel := context.WithCancel(context.Background())
+	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: m.wiring.Routed,
+		Game: func() network.GameState { return m.routedGame(capacity) }}
+	m.wiring.Routed = network.DoorName{}
+	m.tunnelMu.Lock()
+	m.game, m.gameStop = t, cancel
+	m.tunnelMu.Unlock()
+	m.ctx.SetStatusMessage("Publishing this game through "+router+"...", parameter.StatusProgress)
+	core.Go(func() {
+		err := t.Run(ctx, func(door string) {
+			m.log.Info("session", "msg", "hosting through a router", "router", router, "door", door, "public", public)
+			listed := "; share the link: the game is listed nowhere"
+			if public {
+				listed = ", listed in the site's lobby"
+			}
+			m.ctx.SetStatusMessage("Hosting on "+door+listed, parameter.StatusNotice)
+		}, func(conn net.Conn) {
+			port := m.joinPort()
+			if port == nil || port.ServeConn(conn, accept, m.admitLateJoiner) != nil {
+				_ = conn.Close()
+			}
+		}, func(err error) {
+			m.log.Warn("session", "msg", "router door lost", "router", router, "error", err.Error())
+		})
+		if err != nil {
+			m.ctx.SetStatusMessage("Hosting through "+router+" refused: "+err.Error(), parameter.StatusAlert)
+		}
+	})
+}
+
+// GameDoor is the link the router named for the game this run routes there, empty
+// before one or with none.
+func (m *Membership) GameDoor() string {
+	m.tunnelMu.Lock()
+	defer m.tunnelMu.Unlock()
+	if m.game == nil {
+		return ""
+	}
+	return m.game.Door()
 }
 
 // openAwayLocked starts who is away from a session this run opens: whom it kept a
@@ -1088,12 +1162,13 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 	m.reach.Close()
 	if len(relayed) > 0 {
 		// Before the session is anyone's to dial: from here the door takes back the
-		// people kept, and nobody else (returnAcceptor).
+		// people kept, and nobody else (returnAcceptor). A game it routed is over.
 		m.tunnelMu.Lock()
 		m.returnDoor = &left.name
 		m.tunnelMu.Unlock()
+		m.closeGame(false)
 	} else {
-		m.CloseDoor()
+		m.CloseDoor(false)
 	}
 	// Every link the drops were for closes unread with the port.
 	m.seatsMu.Lock()
@@ -1189,6 +1264,9 @@ func (m *Membership) sessionSummaryLocked() string {
 	}
 	if addr != "" {
 		where += " " + addr
+	}
+	if door := m.GameDoor(); door != "" {
+		where += ", routed at " + door + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
 	}
 	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !m.sessionRoleLocked().joined() {
 		where += " (certificate " + fp + ")"

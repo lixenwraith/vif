@@ -41,6 +41,18 @@ type (
 	PlaceStore = config.PlaceStore
 )
 
+// The doors -host names and the words -listing takes, as config reads them, for the
+// command line that checks them (config.HostDoors).
+var (
+	HostDoors = config.HostDoors
+	HostList  = config.HostList
+)
+
+const (
+	ListingPublic  = config.ListingPublic
+	ListingPrivate = config.ListingPrivate
+)
+
 // runConfig is a run's Config with what the run is built with beside it: host, the
 // platform's adapters its caller hands over, and the wiring, which this package
 // sets and no caller can. The App keeps it as cfg; its Validate adds the wiring's
@@ -190,6 +202,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	if next.Host != "" {
 		// The session's, whoever set them: :host's word, or the host it came from
 		c.Membership.Migrate, c.wiring.membership.SessionNoCheats = next.Migrate, next.NoCheats
+		c.Membership.Listing, c.wiring.membership.Routed = next.Listing, next.Routed
 	}
 	switch {
 	case next.Rejoin:

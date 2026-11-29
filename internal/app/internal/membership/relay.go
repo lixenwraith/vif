@@ -92,16 +92,35 @@ func (m *Membership) publishDoor(router string) {
 	})
 }
 
-// CloseDoor ends the door this run publishes through a router, if any, and whatever
-// the -relay door took back for a fork: the session it served is being left.
-func (m *Membership) CloseDoor() {
+// CloseDoor ends the doors this run publishes through a router, if any, and whatever
+// the -relay door took back for a fork: the session it served is being left. A routed
+// game's door ends for good, unless reopened by the run rebuilt in its place.
+func (m *Membership) CloseDoor(reopened bool) {
 	m.tunnelMu.Lock()
-	defer m.tunnelMu.Unlock()
 	if m.tunnelStop != nil {
 		m.tunnelStop()
 		m.tunnelStop = nil
 	}
 	m.relayBound, m.returnDoor = "", nil
+	m.tunnelMu.Unlock()
+	m.closeGame(reopened)
+}
+
+// closeGame ends the door of the routed game this run hosts, if any: for good, the
+// router forgetting its name and listing it no longer, unless reopened, the run
+// rebuilt in its place resuming the name.
+func (m *Membership) closeGame(reopened bool) {
+	m.tunnelMu.Lock()
+	game, stop := m.game, m.gameStop
+	m.game, m.gameStop = nil, nil
+	m.tunnelMu.Unlock()
+	if game == nil {
+		return
+	}
+	if !reopened {
+		game.End()
+	}
+	stop()
 }
 
 // doorHandshake is the port a connection at the -relay door joins and the
@@ -143,7 +162,7 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	}
 	if err != nil {
 		m.log.Warn("session", "msg", "relay door not kept for the players it relayed", "error", err.Error())
-		m.CloseDoor() // nobody comes back through it, so the session keeps it for nobody
+		m.CloseDoor(false) // nobody comes back through it, so the session keeps it for nobody
 		return err
 	}
 	m.tunnelMu.Lock()

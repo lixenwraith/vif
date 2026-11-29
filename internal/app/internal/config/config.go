@@ -269,9 +269,18 @@ func (c Config) Validate() error {
 		}
 	}
 	if c.Membership.HostAddress != "" {
-		if _, err := link.Doors(c.Membership.HostAddress); err != nil {
+		// A run that binds its doors before it starts opens no router's: a routed game
+		// is published once a played run's clock runs, as :host publishes one.
+		_, router, err := HostDoors(c.Membership.HostAddress)
+		if err == nil && router != "" && c.Mode != ModePlay {
+			err = fmt.Errorf("%s: a game is routed through a router by a run its player plays, with -host or :host", c.Mode)
+		}
+		if err != nil {
 			return err
 		}
+	}
+	if l := c.Membership.Listing; l != "" && l != ListingPublic && l != ListingPrivate {
+		return fmt.Errorf("-listing %q is not %q or %q", l, ListingPublic, ListingPrivate)
 	}
 	if c.Membership.RelayAddress != "" {
 		relay, err := link.ParseEndpoint(c.Membership.RelayAddress)

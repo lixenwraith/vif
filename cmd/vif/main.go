@@ -583,7 +583,7 @@ func buildConfig() app.Config {
 		cfg.Membership.Watch, cfg.Membership.Follow = watched != "", follow
 	}
 	cfg.Membership.Spectators, _ = flagSession.audience()
-	cfg.Membership.HostAddress = doorList(flagSession.host)
+	cfg.Membership.HostAddress, cfg.Membership.Listing = doorList(flagSession.host), flagSession.listing
 	cfg.Membership.ListenAddress = endpoint(flagSession.listen).Addr
 	cfg.Membership.RelayAddress = relayTarget(flagSession.relay)
 	cfg.Membership.TLS, cfg.Membership.Trust = sessionTLS, sessionTrust
@@ -703,6 +703,7 @@ type sessionFlags struct {
 	noCheats   bool
 	listen     string
 	relay      string
+	listing    string // how the site lists a game a -host router routes: public, or private as none says
 	cert, key  string
 	selfsign   bool
 	ca         string
@@ -762,6 +763,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.bot, "bot", "", "")
 	fs.StringVar(&f.listen, "listen", "", "")
 	fs.StringVar(&f.relay, "relay", "", "")
+	fs.StringVar(&f.listing, "listing", "", "")
 	fs.DurationVar(&f.slow.Window, "slow-window", parameter.NetworkSlowWindow, "")
 	fs.Float64Var(&f.slow.LatePerSecond, "slow-late", parameter.NetworkSlowLatePerSecond, "")
 	fs.Float64Var(&f.slow.BytesPerSecond, "slow-bytes", parameter.NetworkSlowBytesPerSecond, "")
@@ -786,9 +788,9 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		return fmt.Errorf("-authority is the policy a host sets for its session; a guest adopts the one it is offered")
 	}
 	if (f.host != "" || f.join != "" || f.serve != "" || f.probe != "" || f.players != 0 || f.bot != "" ||
-		f.authority != "" || f.listen != "" || f.relay != "" || f.name != "" || f.cert != "" || f.key != "" ||
+		f.authority != "" || f.listen != "" || f.relay != "" || f.listing != "" || f.name != "" || f.cert != "" || f.key != "" ||
 		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.lifetime().Bounded()) && (schema || check || replay != "") {
-		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -bot, -authority, -listen, -relay, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
+		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
 	}
 	if f.spectate != "" && (f.host != "" || f.join != "" || f.serve != "") {
 		return fmt.Errorf("-spectate only watches a session; it does not combine with -host, -join or -serve")
@@ -825,16 +827,30 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 	if f.name != "" && (f.join != "" || (f.host == "" && f.serve == "")) {
 		return fmt.Errorf("-name is what a host answers to; a joiner names the session in its -join target")
 	}
+	router := ""
 	for _, a := range []struct{ flag, target string }{{"-host", f.host}, {"-serve", f.serve}} {
-		doors, err := link.Doors(a.target)
+		if a.target == "" {
+			continue
+		}
+		doors, routes, err := app.HostDoors(a.target)
+		if err == nil && routes != "" && a.flag == "-serve" {
+			err = errors.New("a dedicated host binds its doors; a router routes the game a player hosts with -host")
+		}
 		for _, d := range doors {
 			if d.Secure() && f.cert == "" && !f.selfsign {
 				err = errors.New("a wss:// door serves a certificate; give one with -cert or make one with -selfsign")
 			}
 		}
-		if a.target != "" && err != nil {
+		if err != nil {
 			return fmt.Errorf("%s: %w", a.flag, err)
 		}
+		router = cmp.Or(router, routes)
+	}
+	switch {
+	case f.listing != "" && f.listing != app.ListingPublic && f.listing != app.ListingPrivate:
+		return fmt.Errorf("-listing %q is not %q or %q", f.listing, app.ListingPublic, app.ListingPrivate)
+	case f.listing != "" && router == "":
+		return errors.New("-listing lists the game a router routes, and -host names no router, vif:// or vifs://")
 	}
 	watched, _, _ := f.spectated()
 	for _, a := range []struct {
@@ -940,13 +956,13 @@ func relayTarget(target string) string {
 	return endpoint(target).Addr
 }
 
-// doorList is a host's doors as validateInvocation read them; "" binds none.
+// doorList is a host's doors and router as validateInvocation read them; "" binds none.
 func doorList(target string) string {
 	if target == "" {
 		return ""
 	}
-	doors, _ := link.Doors(target)
-	return link.DoorList(doors)
+	doors, router, _ := app.HostDoors(target)
+	return app.HostList(doors, router)
 }
 
 // doorHosts are the hosts the wss:// doors of -host and -serve name, which a
@@ -954,7 +970,7 @@ func doorList(target string) string {
 func (f sessionFlags) doorHosts() []string {
 	var hosts []string
 	for _, target := range []string{f.host, f.serve} {
-		doors, _ := link.Doors(target)
+		doors, _, _ := app.HostDoors(target)
 		for _, d := range doors {
 			if u, err := url.Parse(d.Addr); err == nil && d.Secure() && u.Hostname() != "" {
 				hosts = append(hosts, u.Hostname())

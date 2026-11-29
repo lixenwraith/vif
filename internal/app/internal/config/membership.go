@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/tls"
+	"errors"
 	"strings"
 
 	"github.com/lixenwraith/vif/internal/converge"
@@ -12,11 +13,17 @@ import (
 // the rules it opens one with, how the run is reached and relays for others, the bots
 // it seats and the keys it comes back with. It is all of Config the membership holds.
 type Membership struct {
-	// HostAddress is the address this run hosts a session on. An interactive run
-	// opens it once its clock runs, as :host does; a scripted, bot-driven or
-	// dedicated host holds tick zero in a lobby until lobbyQuorum guests pass the
+	// HostAddress is the address this run hosts a session on: the doors it binds and
+	// a router it publishes its own door through (HostDoors). An interactive run opens
+	// it once its clock runs, as :host does; a scripted, bot-driven or dedicated host
+	// binds its doors and holds tick zero in a lobby until lobbyQuorum guests pass the
 	// start gate.
 	HostAddress string
+
+	// Listing is how a game this run hosts through a router is listed at its site:
+	// ListingPublic in its lobby, ListingPrivate or empty reached by its link alone
+	// (-listing, :host's word).
+	Listing string
 
 	// TLS is the certificate a wss:// door serves, -cert and -key or the one -selfsign
 	// made for the run; nil opens none. It is the run's, so a door :host opens later
@@ -116,10 +123,57 @@ type PlaceStore interface {
 	Store([]byte) error
 }
 
+// The words -listing and :host take: a game routed through a router is listed in its
+// site's lobby, or reached by its link alone, as no word has it.
+const (
+	ListingPublic  = "public"
+	ListingPrivate = "private"
+)
+
+// HostDoors reads the doors -host or :host names, comma-separated: those this run
+// binds, as link.Doors reads them, and at most one router to publish its own door
+// through instead, named as -relay names one (RelayRouter): a routed game, reached at
+// the link the router names wherever this run is (doc/multi-player.md §5.6).
+func HostDoors(list string) (bound []link.Endpoint, router string, err error) {
+	var binds []string
+	for _, target := range strings.Split(list, ",") {
+		target = strings.TrimSpace(target)
+		if _, ok := RelayRouter(target); !ok {
+			binds = append(binds, target)
+			continue
+		}
+		e, _ := link.ParseEndpoint(target)
+		switch {
+		case e.Name != "":
+			return nil, "", errors.New("a router names the game it routes; name the router by its address alone")
+		case router != "":
+			return nil, "", errors.New("a game is routed through one router")
+		}
+		router = "vif://" + e.Addr
+		if e.TLS {
+			router = "vifs://" + e.Addr
+		}
+	}
+	if len(binds) > 0 {
+		bound, err = link.Doors(strings.Join(binds, ","))
+	}
+	return bound, router, err
+}
+
+// HostList is the list HostDoors read: each door as it is bound, then the router.
+func HostList(bound []link.Endpoint, router string) string {
+	list := link.DoorList(bound)
+	if router != "" && list != "" {
+		return list + "," + router
+	}
+	return list + router
+}
+
 // RelayRouter is the router -relay names with the vif:// scheme, or vifs:// where its
 // front door is under TLS, to publish this run's door through rather than an address
 // to bind: a door behind a NAT, reached at the router's address (doc/multi-player.md
-// §5.6). It returns what the door's tunnel dials, vifs:// kept.
+// §5.6), as a -host door names one too. It returns what the door's tunnel dials,
+// vifs:// kept.
 func RelayRouter(relay string) (string, bool) {
 	if !strings.HasPrefix(relay, "vif://") && !strings.HasPrefix(relay, "vifs://") {
 		return "", false

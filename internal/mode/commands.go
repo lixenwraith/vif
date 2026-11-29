@@ -1271,14 +1271,17 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 		setCommandError(ctx, sessionsUnavailable)
 		return CommandResult{Continue: true}
 	}
-	const usage = "Usage: :host <doors> [host|migrate] [passphrase [<phrase>]]  (e.g. :host :7777 migrate, :host :7777,wss://:7778 passphrase)"
-	if len(args) < 1 || len(args) > 4 {
+	const usage = "Usage: :host <doors> [host|migrate] [public|private] [passphrase [<phrase>]]  (e.g. :host :7777 migrate, :host :7777,wss://:7778 passphrase, :host vifs://lixen.com:7777 public)"
+	if len(args) < 1 || len(args) > 5 {
 		setCommandError(ctx, usage)
 		return CommandResult{Continue: true}
 	}
-	authority, rest := "", args[1:]
+	authority, listing, rest := "", "", args[1:]
 	if len(rest) > 0 && (rest[0] == "host" || rest[0] == "migrate") {
 		authority, rest = rest[0], rest[1:]
+	}
+	if len(rest) > 0 && (rest[0] == "public" || rest[0] == "private") {
+		listing, rest = rest[0], rest[1:]
 	}
 	shown := ""
 	if len(rest) > 0 {
@@ -1300,7 +1303,7 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 			return CommandResult{Continue: true}
 		}
 	}
-	if err := ctx.SessionCtl.BeginHosting(args[0], authority); err != nil {
+	if err := ctx.SessionCtl.BeginHosting(args[0], authority, listing); err != nil {
 		setCommandError(ctx, sentence(err))
 		return CommandResult{Continue: true}
 	}

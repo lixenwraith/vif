@@ -634,11 +634,12 @@ func (a *App) initScheduler() error {
 func (a *App) Close() {
 	a.log.Info("app", "msg", "shutdown started")
 	begin := time.Now()
-	a.membership.CloseDoor()
+	// Its viewers watch again, and a routed game is resumed, where the run replacing
+	// this one reopens the door.
+	req := a.restart.Load()
+	a.membership.CloseDoor(req != nil && req.Host != "")
 	a.membership.CloseNearby()
 	a.membership.CloseSeats(false)
-	// Its viewers watch again where the run replacing this one reopens the door.
-	req := a.restart.Load()
 	a.membership.CloseFeed(req != nil && req.Host != "")
 	if a.scheduler != nil {
 		a.scheduler.Stop()

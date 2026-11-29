@@ -15,6 +15,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 var (
@@ -141,7 +142,9 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.IntVar(&cfg.Allocator.Tunnels, "tunnels", 16,
 		"doors runs may publish through this router at once, reached by name as a pod is; 0 publishes none (at most 64)")
 	set.IntVar(&cfg.Allocator.DoorsPerAddress, "doors-per-address", 4,
-		"doors one address may publish at once; 0 leaves it to -tunnels")
+		"doors one address, an IPv6 one's /64, may publish at once; 0 leaves it to -tunnels")
+	set.StringVar(&cfg.Allocator.HostTarget, "host-target", "",
+		"where a player's own host publishes its game, routed to it through a door, e.g. vifs://example.com:7777, which the listing names as limits.host_target; empty routes no game a player hosts")
 	set.IntVar(&cfg.Allocator.RouteMax, "route-max", 8,
 		"concurrent connections one session may hold through the front door and the browser route together")
 	set.IntVar(&cfg.Allocator.Spectators, "spectators", 256,
@@ -253,6 +256,9 @@ func validateConfig(cfg runtimeConfig) error {
 	if n := cfg.Allocator.DoorsPerAddress; n < 0 || n > 64 {
 		return fmt.Errorf("-doors-per-address %d must be 0 to 64", n)
 	}
+	if err := validateHostTarget(cfg.Allocator); err != nil {
+		return err
+	}
 	if cfg.Allocator.RouteMax < 1 || cfg.Allocator.RouteMax > 16 {
 		return fmt.Errorf("-route-max must be between 1 and 16")
 	}
@@ -360,6 +366,26 @@ func validateWebRoute(cfg allocatorConfig) error {
 		if !siteOrigin(listed) && !extensionOriginPattern.MatchString(listed) {
 			return fmt.Errorf("-web-origin lists %q, neither a bare http(s)://host[:port] origin nor chrome-extension://<id>", listed)
 		}
+	}
+	return nil
+}
+
+// validateHostTarget: -host-target is the front door a host publishes at, vifs://
+// where the front door is under TLS and vif:// where not, naming no game, since the
+// router names each; empty routes none.
+func validateHostTarget(cfg allocatorConfig) error {
+	target := cfg.HostTarget
+	if target == "" {
+		return nil
+	}
+	e, err := link.ParseEndpoint(target)
+	switch {
+	case err != nil || e.Name != "" || !strings.HasPrefix(target, "vif://") && !strings.HasPrefix(target, "vifs://"):
+		return fmt.Errorf("-host-target %q must be vif://host:port or vifs://host:port, naming no game", target)
+	case e.TLS != cfg.RouteSecure:
+		return fmt.Errorf("-host-target %q must read vifs:// where the front door is under TLS (-route-secure), vif:// where not", target)
+	case cfg.Tunnels == 0:
+		return fmt.Errorf("-host-target routes games through doors, which -tunnels 0 publishes none of")
 	}
 	return nil
 }

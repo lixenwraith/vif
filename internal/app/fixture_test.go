@@ -56,7 +56,7 @@ func takingOver() paths.Play {
 func hostMigrating(t *testing.T, a *App) {
 	t.Helper()
 	var err error
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate) })
+	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "") })
 	if err != nil {
 		t.Fatalf("begin hosting: %v", err)
 	}

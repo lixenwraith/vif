@@ -139,6 +139,116 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	waitForMotion(t, host, cursorOf(t, host, person.membership.LocalParticipant()), "the person's cursor on the host")
 }
 
+// TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://
+// under TLS, publishes the host's own door through it and binds none, a listing word
+// needing one: the router names the link, the game is listed as its player asked in
+// the lifetime's words, a person dialing the link joins it and the router hears its
+// game change; a host that quits leaves the listing at once.
+func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
+	for _, scheme := range []string{"vif://", "vifs://"} {
+		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
+	}
+}
+
+func hostThroughRouter(t *testing.T, scheme string) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, hub := routerStandIn(t, scheme)
+	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, host)
+	stop := tickInBackground(host)
+	t.Cleanup(func() { stop(); host.Close() })
+	if got := ex(host, "host 127.0.0.1:0 public"); !strings.Contains(got, "a listing is a router's") {
+		t.Fatalf(":host listing a game no router routes reads %q", got)
+	}
+	ex(host, "host "+scheme+router+" public")
+	door := routedLink(t, host)
+	e, err := link.ParseEndpoint(door)
+	if err != nil || e.Addr != router || !hub.Has(e.Name) || host.HostAddr() != scheme+router {
+		t.Fatalf("the game's link is %q (%v), hosting %q; want a link at the router naming a door it carries",
+			door, err, host.HostAddr())
+	}
+	if line := ex(host, "session"); !strings.Contains(line, door+" (public)") {
+		t.Fatalf(":session reads %q; want the game's link and listing", line)
+	}
+	waitUntil(t, listedAs(hub, e.Name, "waiting", 0), "the game listed as published")
+	join := e.Addr
+	if e.TLS {
+		join = "vifs://" + e.Addr
+	}
+	guest, _ := mustSocketJoiner(t, join, fixtureSeed, BotWidth, BotHeight,
+		func(c *Config) { c.Membership.SessionName = e.Name })
+	t.Cleanup(tickInBackground(guest))
+	waitForCursors(t, host, 2)
+	waitUntil(t, listedAs(hub, e.Name, "occupied", 1), "the game listed with its guest")
+	stop()
+	host.Close()
+	waitUntil(t, func() bool { return len(hub.Games()) == 0 && !hub.Has(e.Name) }, "the ended game gone from the listing")
+}
+
+// routedLink is the link the router named for the game a routes there.
+func routedLink(t *testing.T, a *App) (door string) {
+	t.Helper()
+	waitUntil(t, func() bool { door = a.membership.GameDoor(); return door != "" }, "the router naming the game's link")
+	return door
+}
+
+// listedAs reports whether hub lists the game id as published with phase and guests.
+func listedAs(hub *network.TunnelHub, id, phase string, guests int) func() bool {
+	return func() bool {
+		games := hub.Games()
+		return len(games) == 1 && games[0].ID == id && games[0].Game.Phase == phase && games[0].Game.Guests == guests
+	}
+}
+
+// TestARebuiltHostKeepsItsRoutedGamesLink: a scenario change keeps the link a routed
+// game is shared by: the next run resumes the name its door held, listed as it was,
+// the router keeping it meanwhile, and a guest joined at the link redials that link.
+func TestARebuiltHostKeepsItsRoutedGamesLink(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	root := t.TempDir()
+	writeScenario(t, root, "other", "A scenario this root holds.")
+	line := runConfig{Config: Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Dir: root}}}
+	host, err := NewHeadless(line.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickUntilCursor(t, host)
+	stop := tickInBackground(host)
+	t.Cleanup(func() { stop(); host.Close() })
+	router, hub := routerStandIn(t, "vif://")
+	ex(host, "host vif://"+router+" public")
+	e, _ := link.ParseEndpoint(routedLink(t, host))
+	guest, _ := mustSocketJoiner(t, e.Addr, fixtureSeed, BotWidth, BotHeight,
+		func(c *Config) { c.Membership.SessionName = e.Name })
+	t.Cleanup(tickInBackground(guest))
+	guest.World().RunSafe(func() { // what -join sets, and the loop a restart serves
+		guest.cfg.Mode, guest.cfg.Membership.JoinAddress = ModePlay, e.Addr
+	})
+	waitForCursors(t, host, 2)
+
+	host.World().RunSafe(func() { host.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
+	ex(host, "n other")
+	changed := host.restart.Load()
+	if changed == nil || changed.Routed.ID != e.Name || changed.Routed.Resume == "" || changed.Listing != ListingPublic {
+		t.Fatalf("the scenario change asked for %+v; want the routed game's name and listing", changed)
+	}
+	if next, _ := line.restarted(changed); next.wiring.membership.Routed != changed.Routed ||
+		next.Membership.Listing != ListingPublic || next.wiring.resumeHost != "vif://"+router {
+		t.Fatalf("the next run hosts %q resuming %+v listed %q", next.wiring.resumeHost,
+			next.wiring.membership.Routed, next.Membership.Listing)
+	}
+	waitUntil(t, func() bool { return guest.restart.Load() != nil }, "the guest told of the restart")
+	if back := guest.restart.Load(); !back.Rejoin || back.Join != "" {
+		t.Fatalf("the guest redials %+v; want the link it joined at", back)
+	}
+	stop()
+	host.Close()
+	waitUntil(t, func() bool {
+		games := hub.Games()
+		return len(games) == 1 && games[0].ID == e.Name && !games[0].Away.IsZero()
+	}, "the game kept for the rebuilt run")
+}
+
 const doorPhrase, otherPhrase = "door-phrase-one", "other-phrase-two"
 
 // ex runs one command as the command line does, in play as Run's loop serves it,

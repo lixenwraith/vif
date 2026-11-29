@@ -78,11 +78,11 @@ func (s *menuSession) ChangeScenario(name string) (bool, error) {
 	s.calls = append(s.calls, "scenario "+name)
 	return true, nil
 }
-func (s *menuSession) BeginHosting(addr, authority string) error {
+func (s *menuSession) BeginHosting(addr, authority, listing string) error {
 	if s.err != nil {
 		return s.err
 	}
-	s.calls = append(s.calls, "host "+addr+" "+authority)
+	s.calls = append(s.calls, "host "+addr+" "+authority+" "+listing)
 	return nil
 }
 func (s *menuSession) Join(target string) error {
@@ -465,7 +465,7 @@ func TestConfigSessionActionsRevalidateAndForwardFormValues(t *testing.T) {
 	}{
 		{"multiplayer", "multiplayer/#Bots/add", []string{"2", "default"}, "add 2:default"},
 		{"multiplayer", "multiplayer/#Bots/files", []string{"create mine import cave"}, "files create|mine|import|cave"},
-		{"multiplayer", "multiplayer/#Session/host", []string{"127.0.0.1:0", "host"}, "host 127.0.0.1:0 host"},
+		{"multiplayer", "multiplayer/#Session/host", []string{"vifs://lixen.com:7777", "host", "public"}, "host vifs://lixen.com:7777 host public"},
 		{"multiplayer", "multiplayer/#Session/join", []string{"vif://example.test:4242/run"}, "join vif://example.test:4242/run"},
 		{"multiplayer", "multiplayer/#Session/spectate", []string{"vif://example.test:4242/run"}, "spectate vif://example.test:4242/run 0"},
 		{"multiplayer", "multiplayer/#Session/request", []string{"https://example.test", "3", "1", "tower"}, "request https://example.test 3 1 tower"},

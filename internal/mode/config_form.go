@@ -70,14 +70,15 @@ var configForms = map[string]configFormSpec{
 		},
 	},
 	"host": {
-		label: "Host this game", description: "Open this running game to other players at a listening address.", command: "host",
+		label: "Host this game", description: "Open this running game to other players at a listening address, or through a site's router wherever this game runs.", command: "host",
 		fields: []configFormField{
-			{"Address", ":4242", "Listen address, e.g. :4242, 127.0.0.1:4242 or ws://:4242. Share a reachable address with guests.", inputURI},
+			{"Address", ":4242", "Listen address, e.g. :4242, 127.0.0.1:4242 or ws://:4242, or a router, vifs://lixen.com:7777, which names the link guests join at. Share a reachable address or that link with guests.", inputURI},
 			{"Authority", "", "Blank keeps this run's policy, host unless it asked for migrate. host ends the session when you leave; migrate moves it to a guest that turned Take over as host on, whose address the session shares.", inputText},
+			{"Listing", "", "For a router's address: public lists the game in the site's lobby; private, as blank has it unless this run asked for public, leaves its link the only way in.", inputText},
 		},
 		unavailable: engine.SessionController.HostError,
 		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
-			return ctx.SessionCtl.BeginHosting(strings.TrimSpace(f.Value(0)), strings.TrimSpace(f.Value(1)))
+			return ctx.SessionCtl.BeginHosting(strings.TrimSpace(f.Value(0)), strings.TrimSpace(f.Value(1)), strings.TrimSpace(f.Value(2)))
 		},
 	},
 	"join": {

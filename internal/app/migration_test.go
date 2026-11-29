@@ -362,7 +362,7 @@ func TestASuccessorTakesPlayersAsTheFirstHostDid(t *testing.T) {
 	at := freeAddress(t)
 	var fixed, opened, again error
 	successor.World().RunSafe(func() {
-		fixed, opened = successor.ctx.SessionCtl.BeginHosting(at, AuthorityHost), successor.ctx.SessionCtl.BeginHosting(at, "")
+		fixed, opened = successor.ctx.SessionCtl.BeginHosting(at, AuthorityHost, ""), successor.ctx.SessionCtl.BeginHosting(at, "", "")
 		again = successor.ctx.SessionCtl.HostError()
 	})
 	if fixed == nil || opened != nil || again == nil || !strings.Contains(again.Error(), "already hosting") {
@@ -428,7 +428,7 @@ func TestASuccessorHostsAtItsOwnPort(t *testing.T) {
 	var gate, opened, again error
 	successor.World().RunSafe(func() {
 		_, gate = successor.ctx.SessionCtl.SetPassphrase("a phrase of its own")
-		opened = successor.ctx.SessionCtl.BeginHosting(own, "")
+		opened = successor.ctx.SessionCtl.BeginHosting(own, "", "")
 		again = successor.ctx.SessionCtl.HostError()
 	})
 	if gate == nil || !strings.Contains(gate.Error(), "keeps the passphrase") {

@@ -104,7 +104,7 @@ func TestAGuestListensOnlyWhereItsPlayerLetTheSessionMoveToIt(t *testing.T) {
 			host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
 			tickUntilCursor(t, host)
 			var err error
-			host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", tt.policy) })
+			host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", tt.policy, "") })
 			if err != nil {
 				t.Fatalf("begin hosting: %v", err)
 			}

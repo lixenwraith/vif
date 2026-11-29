@@ -50,7 +50,7 @@ atomically without restarting the router. See
 | Request | Result |
 |---|---|
 | `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one is a `400`. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. |
-| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for live, non-completed Jobs. One reading of the fleet answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
+| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for live, non-completed Jobs and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
 | `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. |
@@ -110,14 +110,25 @@ refusal of another build names it, so a page can be told before it dials one.
 `spectators` is how many watch the session through this router now, a dial still
 being answered included.
 
+A routed game's row is a pod's in shape, with `kind` `routed` and what its host
+reports: `id`, `join_target`, `ws_url`, `scenario`, `created_at` (its first
+publication), `routable`, `spectators` 0, and `state` with `live`, `ready`,
+`phase` in the lifetime's words, `guests`, `bots`, `capacity` (the seats guests
+take, the host's own apart) and `map`. Each field is bounded before it is listed: a
+phase not the lifetime's, a scenario outside the scenario pattern and a map not
+`WxH` are dropped, and counts are held to a roster's. While its host is away the row
+is unroutable, `live` and `ready` false, `reason` `host away` and `expires_in` the
+resume window left.
+
 `limits` names what this deployment will accept — `players_max`, `bots_max`, the
 allowed `log_levels`, most verbose first, and the installed `scenarios`, default
 first — and what an omitted choice gets, so a caller offers only choices that would
 be granted, and can name the defaults, rather than discovering either by refusal;
 and the room the site has: `sessions_max`, the fleet's size, `doors` and
 `doors_max`, the doors runs publish through the router and the most it carries now,
-`spectators_max`, how many one session is shown to at once, 0 where none is, and the
-router's own ceiling (Ceiling, below):
+`spectators_max`, how many one session is shown to at once, 0 where none is,
+`host_target`, where a player's own host publishes a routed game (Doors, below),
+absent where the router routes none, and the router's own ceiling (Ceiling, below):
 
 ```json
 {
@@ -135,6 +146,7 @@ router's own ceiling (Ceiling, below):
   "carried_max": 134217728,
   "players_room": 1330,
   "spectators_room": 5321,
+  "host_target": "vifs://play.example.com:7777",
   "scenarios": ["fighter", "blank", "recall", "td"],
   "scenario_descriptions": {
     "fighter": "Survive escalating storms, lure Krakens through mazes, cut the Devourer's guts, and defend the tower.",
@@ -281,11 +293,23 @@ within the open timeout refuses the dial for a retry, as a pod out of reach does
 Both ends keep the control connection alive (`MsgTunnelKeep`); a silent run is
 dropped. A publication costs the publisher's address a join, and waits while the
 router's ceiling has no room for its first guest; `-tunnels` bounds the doors
-carried at once and `-doors-per-address` those one address holds; a name is resumed
-only by the run it was issued to, live or within ten minutes of losing its control
-connection, so no run takes a pod's name or another's. Doors are not listed and are
-not sessions, though the listing's `limits` count them (`doors`, `doors_max`). The
-design is [Multiplayer §5.6](../../doc/multi-player.md#56-relay-doors-and-the-router).
+carried at once and `-doors-per-address` those one address, an IPv6 one's /64,
+holds; a name is resumed only by the run it was issued to, live or within ten
+minutes of losing its control connection, so no run takes a pod's name or another's,
+and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume. The listing's
+`limits` count doors (`doors`, `doors_max`).
+
+A host's own door is a **routed game** (`vif -host vifs://<site>:7777`, `-listing
+public`): its publication carries its game (`network.GameState`), which it reports
+again on the control connection as it changes (`MsgTunnelState`). It is taken only
+where `-host-target` names where hosts publish, which the listing names as
+`limits.host_target`; with none it is refused for good, relay doors unchanged. A new
+one spends its address's create budget, the API's `-client-creates` per
+`-first-join` window, and is refused past it to retry, given back when the door is
+refused; its resume spends a join. A public one is listed beside the pods (HTTP API,
+above) for its control connection's life and, its host away, the resume window; a
+private one is routed all the same and listed nowhere. The design is
+[Multiplayer §5.6](../../doc/multi-player.md#56-relay-doors-and-the-router).
 
 ## Spectators
 
@@ -361,7 +385,8 @@ their defaults; `vif-router -h` lists every flag.
 | `-first-join`, `-empty`, `-drain` | `90s`, `90s`, `20s` | the session's lifetime bounds, passed to its pod |
 | `-route-max` | `8` | connections one session may hold over both proxied routes (1–16) |
 | `-tunnels` | `16` | doors runs may publish through this router at once (0–64); 0 publishes none |
-| `-doors-per-address` | `4` | doors one address may publish at once (0–64); 0 leaves it to `-tunnels` |
+| `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |
+| `-host-target` | empty | where a player's own host publishes a routed game, `vif://host:port`, or `vifs://` under `-route-secure`, listed as `limits.host_target`; empty refuses a host's publication |
 | `-spectators` | `256` | spectators one session is shown to at once through this router, each sent a copy of the one feed its pod writes (0–1024); 0 shows no session |
 | `-spectators-per-address` | `4` | spectators one address, an IPv6 one's /64, may be in one session at once (0–1024); 0 leaves it to `-spectators` |
 | `-carry` | `128` | MiB the router's players' connections and spectators hold at once, over both routes and every session and door (Ceiling, above; 1–16384) |

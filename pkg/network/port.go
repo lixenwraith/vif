@@ -23,6 +23,7 @@ type SocketPort struct {
 	refused  atomic.Uint64
 	received atomic.Uint64
 	ever     atomic.Bool
+	routed   atomic.Bool // takes joins at a door a router publishes for it (Route)
 
 	// confirmed names the peers that passed a start gate, rather than counting the
 	// confirmations: one peer confirming twice would satisfy a gate waiting on two,
@@ -113,15 +114,29 @@ func (p *SocketPort) Close() error {
 // starts the link's history over: it waits for its first joiner as a fresh host's
 // does, whatever streams the port held, a stream linking meanwhile counted (whileEmpty).
 func (p *SocketPort) Serve(ln net.Listener) error {
+	p.opening()
+	return p.transport.serve(ln, nil)
+}
+
+// Route says this port takes joins at a door a router publishes for it, on streams
+// handed to ServeConn, so it waits for joiners as a port at a door of its own does.
+func (p *SocketPort) Route() {
+	p.opening()
+	p.routed.Store(true)
+}
+
+// opening starts the link's history over for a door opened where nobody could dial.
+func (p *SocketPort) opening() {
 	if p.IsRunning() && p.unreachable() {
 		p.transport.peers.whileEmpty(func() { p.ever.Store(false) })
 	}
-	return p.transport.serve(ln, nil)
 }
 
 // unreachable reports a host's port at no door, which only this process's own
 // streams can link to.
-func (p *SocketPort) unreachable() bool { return p.config.Role == RoleHost && p.Addr() == nil }
+func (p *SocketPort) unreachable() bool {
+	return p.config.Role == RoleHost && p.Addr() == nil && !p.routed.Load()
+}
 
 // ListensOn reports whether the port this participant bound for its peers, which
 // takes joins too, answers at addr already: a TCP address on that port with no host,

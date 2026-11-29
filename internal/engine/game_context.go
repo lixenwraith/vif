@@ -41,8 +41,8 @@ type NavigationDebugState struct {
 
 // SessionController methods run under the world lock; taking it again deadlocks.
 type SessionController interface {
-	// Empty authority keeps the run's policy.
-	BeginHosting(addr, authority string) error
+	// Empty authority keeps the run's policy, empty listing its listing.
+	BeginHosting(addr, authority, listing string) error
 	Join(target string) error
 	// Spectate replaces the run with one that only watches target's session, from
 	// the slot named first: it takes no place there.

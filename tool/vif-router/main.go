@@ -150,11 +150,14 @@ func run(args []string, logger *slog.Logger) error {
 			"image", cfg.Allocator.Workload.Image, "proxy_protocol", cfg.RouteProxyProtocol,
 			"route_tls", routeTLS != nil, "door_fingerprint", cfg.Allocator.DoorFingerprint,
 			"tickets", ticket.Valid(), "accounts", accounts != nil, "spectators", cfg.Allocator.Spectators,
-			"carry_mib", cfg.Allocator.Carry)
+			"carry_mib", cfg.Allocator.Carry, "host_target", cfg.Allocator.HostTarget)
 		errCh <- server.Serve(listener)
 	}()
 	frontDoor := newTCPRouter(controller, held, joins, logger)
 	frontDoor.tunnels, frontDoor.audiences, frontDoor.ceiling = tunnels, watched, whole
+	// A player's own host publishes at the front door alone, its new game charged as
+	// the API charges a create.
+	frontDoor.hostTarget, frontDoor.creates = cfg.Allocator.HostTarget, handler.creates
 	frontDoor.ticket, frontDoor.proxyProtocol, frontDoor.tls = ticket, cfg.RouteProxyProtocol, routeTLS
 	frontDoor.accounts = accounts
 	go frontDoor.serve(routeListener)

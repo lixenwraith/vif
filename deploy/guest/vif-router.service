@@ -35,6 +35,7 @@ ExecStart=/usr/local/bin/vif-router \
     -route-max ${VIF_ROUTER_ROUTE_MAX} \
     -tunnels ${VIF_ROUTER_TUNNELS} \
     -doors-per-address ${VIF_ROUTER_DOORS_PER_ADDRESS} \
+    -host-target ${VIF_ROUTER_HOST_TARGET} \
     -spectators ${VIF_ROUTER_SPECTATORS} \
     -spectators-per-address ${VIF_ROUTER_SPECTATORS_PER_ADDRESS} \
     -carry ${VIF_ROUTER_CARRY} \

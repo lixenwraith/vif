@@ -498,11 +498,9 @@ addresses take a share each) or an account, tables bounded at
 - **At a pod**: every dial arrives from the node's address, so a pod run with
   `-admit ticket` spends no address budget and charges the ticket's subject, the
   player the router named; a pass, a participant's own redial, spends none.
-- **Doors**: `-doors-per-address` publications an address holds, the address
-  counted by its whole host and not its /64
-  ([todo](todo.md#count--doors-per-address-by-the-admission-key-not-the-whole-host)),
-  and the join budget per publication; by account once the publish ticket lands
-  (§9).
+- **Doors**: `-doors-per-address` publications an address holds, an IPv6 one's
+  /64, and the join budget per publication; a routed game's new name spends the
+  create budget instead; by account once the publish ticket lands (§9).
 - **The identity service's**: 5 registrations, 10 sign-ins and 5 deletions a minute
   per address, believed from the router's forward alone.
 
@@ -734,7 +732,7 @@ A projection is not a result: the readings are [the todo's](todo.md#take-the-aut
 
 Each in [the todo list](todo.md), with what it needs from here:
 
-- [Publish a player's session at the router](todo.md#publish-a-players-session-at-the-router)
+- [Publish a door under an account](todo.md#publish-a-door-under-an-account)
   (P3): the publish ticket (D12), the run's key in place of the bearer `Resume`
   token, doors budgeted by account.
 - [Name a fleet session's creator to its pod](todo.md#name-a-fleet-sessions-creator-to-its-pod)
