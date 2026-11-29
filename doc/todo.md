@@ -2727,8 +2727,6 @@ reads as farther; a distinct attribute for bright would separate the three.
 
 The console landed ([Input §9](input-and-modes.md#9-command-mode)). Open:
 
-- `StatusAnnounce` has its rank and colors, but nothing posts one: a server's word
-  to its players needs a message on the wire first.
 - A finger scrolls the console, as it does help, only on its one-cell scrollbar; a
   drag over its rows would suit a phone better.
 - Help and telemetry still center on the whole screen under a touch keyboard, whose

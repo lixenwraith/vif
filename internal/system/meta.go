@@ -561,9 +561,15 @@ func (s *MetaSystem) handleGameReset(purge, wait bool) {
 	}
 }
 
-// handleMessageRequest displays a message in status bar
+// handleMessageRequest displays a message in status bar. An announcement is the
+// server's to post (handleAnnounce) and holds the line from all else, so a scenario
+// that names one posts an alert.
 func (s *MetaSystem) handleMessageRequest(payload *event.MetaStatusMessagePayload) {
-	s.ctx.SetStatusMessage(payload.Message, payload.Kind)
+	kind := payload.Kind
+	if kind == parameter.StatusAnnounce {
+		kind = parameter.StatusAlert
+	}
+	s.ctx.SetStatusMessage(payload.Message, kind)
 }
 
 // handleAnnounce shows what the session's server told everyone in it. The line

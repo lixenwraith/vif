@@ -83,7 +83,7 @@ func (r *Router) MenuSnapshot() []byte {
 		return nil
 	}
 	s := menuSnapshot{Title: configMenuTitle(r.ctx, ""), Nodes: menuNodes(r.ctx, "", configPages)}
-	if text, kind := r.ctx.ShownStatus(r.ctx.TimeCtl.RealTime().UnixNano()); text != "" {
+	if text, kind, _ := r.ctx.ShownStatus(r.ctx.TimeCtl.RealTime().UnixNano()); text != "" {
 		s.Status = &menuStatus{Text: text, Kind: parameter.StatusKindNames[kind]}
 	}
 	if f := r.configForm; f != nil && f.err != "" {

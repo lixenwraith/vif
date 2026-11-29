@@ -181,7 +181,8 @@ final class MenuDialog extends Dialog {
         if (line != null) {
             status.setText(line.optString("text"));
             String kind = line.optString("kind");
-            status.setTextColor(kind.equals("alert") ? StartScreen.DANGER : kind.equals("progress") ? StartScreen.ACCENT : Color.WHITE);
+            status.setTextColor(kind.equals("alert") ? StartScreen.DANGER : kind.equals("announce") ? StartScreen.ANNOUNCE
+                    : kind.equals("progress") ? StartScreen.ACCENT : Color.WHITE);
         }
         Map<String, JSONObject> nodes = new HashMap<>();
         index(snapshot.optJSONArray("nodes"), nodes);
