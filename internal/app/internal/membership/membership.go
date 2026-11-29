@@ -167,13 +167,15 @@ type Membership struct {
 	// a router (publishDoor), relayBound is where it bound one itself (serveRelay),
 	// and returnDoor names the session a pinned fork kept the people it relayed from,
 	// whom alone the door takes back from then on (reopenRelayDoor), and game, the
-	// host's own door a router routes, which gameStop ends (publishGameLocked).
+	// host's own door a router routes, which gameStop ends (publishGameLocked), and
+	// doorKept the name its door's document is held under in DoorStore (keepDoor).
 	tunnelMu   sync.Mutex
 	tunnelStop context.CancelFunc
 	relayBound string
 	returnDoor *string
 	game       *network.DoorTunnel
 	gameStop   context.CancelFunc
+	doorKept   string
 
 	// joinedThrough is the relay this run joined the session through, zero on a
 	// dial to the authority; the barrier reaches the authority through it.

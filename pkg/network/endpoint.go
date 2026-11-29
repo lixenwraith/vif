@@ -513,8 +513,9 @@ type siteSession struct {
 const siteReplyBytes = 64 << 10
 
 // ListedLinks asks the site that issued addr, a link to the session named name, for
-// the links this build can take to that session. The first site that lists its
-// sessions answers for them; with none answering, there are no links and no error.
+// the links this build can take to that session: those it lists for it, or for a name
+// it lists not, a private routed game's, the name at each route's prefix its limits
+// name. The first site that lists its sessions answers; with none, no links, no error.
 func ListedLinks(addr, name string, timeout time.Duration) ([]string, error) {
 	client := &http.Client{Timeout: timeout}
 	for _, site := range linkSites(addr) {
@@ -522,7 +523,13 @@ func ListedLinks(addr, name string, timeout time.Duration) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		var reply struct{ Sessions []siteSession }
+		var reply struct {
+			Sessions []siteSession
+			Limits   struct {
+				JoinPrefix string `json:"join_prefix"`
+				WSPrefix   string `json:"ws_prefix"`
+			}
+		}
 		listed := resp.StatusCode == http.StatusOK &&
 			json.NewDecoder(io.LimitReader(resp.Body, siteReplyBytes)).Decode(&reply) == nil
 		_ = resp.Body.Close()
@@ -538,9 +545,21 @@ func ListedLinks(addr, name string, timeout time.Duration) ([]string, error) {
 			}
 			return nil, fmt.Errorf("%s lists session %s with no route this build has", site, name)
 		}
+		if links := sessionLinks(named(reply.Limits.JoinPrefix, name), named(reply.Limits.WSPrefix, name)); len(links) > 0 {
+			return links, nil
+		}
 		return nil, fmt.Errorf("%s lists no session %s", site, name)
 	}
 	return nil, nil
+}
+
+// named is the link to name at a route's prefix: none for no prefix, or for a name a
+// link's path cannot carry as it is.
+func named(prefix, name string) string {
+	if prefix == "" || name == "" || url.PathEscape(name) != name {
+		return ""
+	}
+	return prefix + name
 }
 
 // linkSites are the origins that may have issued a link: a WebSocket route's own,

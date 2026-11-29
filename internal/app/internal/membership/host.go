@@ -769,9 +769,13 @@ func (m *Membership) publishGameLocked(router string) {
 	dial, _ := config.RelayRouter(router)
 	accept, watch, public := m.sessionAcceptor(nil, true), m.watchAcceptor(nil), m.cfg.Listing == config.ListingPublic
 	capacity := m.SessionCapacity() // the session's, read here: the tunnel's goroutine holds no lock
+	store, resumes := m.cfg.DoorStore, m.wiring.Routed
+	if resumes == (network.DoorName{}) {
+		resumes = m.storedDoor(store, dial)
+	}
 	m.life.Start(time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: m.wiring.Routed,
+	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: resumes,
 		Game: func() network.GameState { return m.routedGame(capacity) }}
 	m.wiring.Routed = network.DoorName{}
 	m.tunnelMu.Lock()
@@ -780,12 +784,13 @@ func (m *Membership) publishGameLocked(router string) {
 	m.ctx.SetStatusMessage("Publishing this game through "+router+"...", parameter.StatusProgress)
 	core.Go(func() {
 		err := t.Run(ctx, func(door string) {
+			m.keepDoor(store, dial, t.Held())
 			m.log.Info("session", "msg", "hosting through a router", "router", router, "door", door, "public", public)
 			listed := "; share the link: the game is listed nowhere"
 			if public {
 				listed = ", listed in the site's lobby"
 			}
-			m.ctx.SetStatusMessage("Hosting on "+door+listed, parameter.StatusNotice)
+			m.ctx.SetStatusMessage("Hosting on "+gameLinks(door, t.WebDoor())+listed, parameter.StatusNotice)
 		}, func(conn net.Conn) {
 			port := m.joinPort()
 			if port == nil || port.ServeConn(conn, accept, watch, m.admitLateJoiner) != nil {
@@ -798,6 +803,73 @@ func (m *Membership) publishGameLocked(router string) {
 			m.ctx.SetStatusMessage("Hosting through "+router+" refused: "+err.Error(), parameter.StatusAlert)
 		}
 	})
+}
+
+// storedDoor is the door of a routed game this process hosted through router that no
+// other run holds, newest first, taken and held: kept past a crash, so a host restarted
+// within the router's window resumes its name. A garbled document is removed; zero
+// where none is kept, a name the router no longer keeps being published anew.
+func (m *Membership) storedDoor(store config.PlaceStore, router string) network.DoorName {
+	if store == nil {
+		return network.DoorName{}
+	}
+	names, _ := store.Names()
+	for _, name := range slices.Backward(names) {
+		doc, held, err := store.Hold(name)
+		if !held || err != nil {
+			continue
+		}
+		var door storedDoor
+		switch {
+		case json.Unmarshal(doc, &door) != nil || door.ID != name:
+			_ = store.Remove(name)
+		case door.Router != router:
+			store.Release(name)
+		default:
+			m.tunnelMu.Lock()
+			m.doorKept = name
+			m.tunnelMu.Unlock()
+			return network.DoorName{ID: door.ID, Resume: door.Resume}
+		}
+	}
+	return network.DoorName{}
+}
+
+// storedDoor is a routed game's door as DoorStore keeps it, for the user alone.
+type storedDoor struct {
+	Router string `json:"router"`
+	ID     string `json:"id"`
+	Resume string `json:"resume"`
+}
+
+// keepDoor stores the name the routed game's door holds, in place of one it held under
+// another name, which the router no longer keeps.
+func (m *Membership) keepDoor(store config.PlaceStore, router string, held network.DoorName) {
+	if store == nil || held.ID == "" {
+		return
+	}
+	m.tunnelMu.Lock()
+	defer m.tunnelMu.Unlock()
+	if m.doorKept != held.ID {
+		if m.doorKept != "" {
+			_ = store.Remove(m.doorKept)
+		}
+		_, _, _ = store.Hold(held.ID) // a door this process kept already, as a rebuilt run's
+		m.doorKept = held.ID
+	}
+	doc, _ := json.Marshal(storedDoor{Router: router, ID: held.ID, Resume: held.Resume})
+	if err := store.Store(held.ID, doc); err != nil {
+		m.log.Warn("session", "msg", "routed game's door not kept", "error", err.Error())
+	}
+}
+
+// gameLinks names a routed game's links as its host is shown them: the front door's,
+// which a terminal joins by, and the one a page does, where the router names one.
+func gameLinks(door, web string) string {
+	if door == "" || web == "" {
+		return door
+	}
+	return door + " or " + web + " from a browser"
 }
 
 // GameDoor is the link the router named for the game this run routes there, empty
@@ -1266,9 +1338,11 @@ func (m *Membership) sessionSummaryLocked() string {
 	if addr != "" {
 		where += " " + addr
 	}
-	if door := m.GameDoor(); door != "" {
-		where += ", routed at " + door + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
+	m.tunnelMu.Lock()
+	if m.game != nil && m.game.Door() != "" {
+		where += ", routed at " + gameLinks(m.game.Door(), m.game.WebDoor()) + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
 	}
+	m.tunnelMu.Unlock()
 	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !m.sessionRoleLocked().joined() {
 		where += " (certificate " + fp + ")"
 	}

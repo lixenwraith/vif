@@ -71,7 +71,8 @@ func TestTheRouterKeepsTheStandingSessionsItNames(t *testing.T) {
 		t.Fatal("the keeper made a standing session that stands again")
 	}
 	kube.mu.Lock()
-	kube.jobs[0].Status.Failed = 1
+	kube.jobs[0].Status.Failed = 1 // with its pod, as the Job controller fails one
+	kube.pods[0].Status.Phase = "Failed"
 	kube.mu.Unlock()
 	controller.keepPass(ctx, made, log)
 	controller.keepPass(ctx, made, log)

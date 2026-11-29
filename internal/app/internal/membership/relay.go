@@ -107,18 +107,24 @@ func (m *Membership) CloseDoor(reopened bool) {
 }
 
 // closeGame ends the door of the routed game this run hosts, if any: for good, the
-// router forgetting its name and listing it no longer, unless reopened, the run
-// rebuilt in its place resuming the name.
+// router forgetting its name and listing it no longer and its kept document removed,
+// unless reopened, the run rebuilt in its place resuming the name.
 func (m *Membership) closeGame(reopened bool) {
 	m.tunnelMu.Lock()
-	game, stop := m.game, m.gameStop
+	game, stop, kept := m.game, m.gameStop, m.doorKept
 	m.game, m.gameStop = nil, nil
+	if !reopened {
+		m.doorKept = ""
+	}
 	m.tunnelMu.Unlock()
 	if game == nil {
 		return
 	}
 	if !reopened {
 		game.End()
+		if kept != "" {
+			_ = m.cfg.DoorStore.Remove(kept)
+		}
 	}
 	stop()
 }

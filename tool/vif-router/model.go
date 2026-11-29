@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	applicationName = "vif"
@@ -159,6 +162,31 @@ func jobFinished(item job) bool {
 		}
 	}
 	return false
+}
+
+// ended reports a session whose pod has exited, which is how a pod says its session
+// is over: none of its pods running, one being deleted included, as it drains until
+// it exits, and its Job finished or every pod it made ended.
+func ended(item job, pods []pod) bool {
+	for _, p := range pods {
+		if p.Status.Phase != "Succeeded" && p.Status.Phase != "Failed" {
+			return false
+		}
+	}
+	return jobFinished(item) || len(pods) > 0
+}
+
+// podLeaving is the deadline a running pod's deletion set, by which it is ended at the
+// latest; zero for a pod that is not running or not being deleted.
+func podLeaving(item pod) time.Time {
+	if item.Metadata.DeletionTimestamp == nil || item.Status.Phase != "Running" || item.Status.PodIP == "" {
+		return time.Time{}
+	}
+	at, err := time.Parse(time.RFC3339, *item.Metadata.DeletionTimestamp)
+	if err != nil {
+		return time.Now()
+	}
+	return at
 }
 
 func ownedByJob(meta objectMeta, owner job) bool {

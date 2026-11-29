@@ -93,7 +93,9 @@ binaural_preset = "relax"
 # Whether a run keeps the places it holds in its sessions past the process, so a
 # restart, a crash or a reboot comes back to the place its Wraith kept for it: the
 # key each place is held under, a file each in $XDG_STATE_HOME/vif/places/, readable
-# by you alone. false keeps them for the run; a page keeps them for its tab either way.
+# by you alone; and the door of a game it hosts through a site beside them, in
+# doors/, so a restart within ten minutes keeps the game's link. false keeps them for
+# the run; a page keeps its places for its tab either way.
 [session]
 resume_after_restart = true
 # Whether a scenario a session's host sends, because no root here holds its exact

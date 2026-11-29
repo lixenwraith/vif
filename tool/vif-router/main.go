@@ -105,6 +105,7 @@ func run(args []string, logger *slog.Logger) error {
 	var tunnels *network.TunnelHub
 	if cfg.Allocator.Tunnels > 0 {
 		tunnels = network.NewTunnelHub(cfg.Allocator.joinTarget, cfg.Allocator.Tunnels, cfg.Allocator.DoorsPerAddress)
+		tunnels.LinkWeb(cfg.Allocator.webSocketURL)
 	}
 	watched := newAudiences(cfg.Allocator.Spectators, cfg.Allocator.SpectatorsPerAddress)
 	whole := &ceiling{max: int64(cfg.Allocator.Carry) << 20}

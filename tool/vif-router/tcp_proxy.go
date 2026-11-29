@@ -364,9 +364,9 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	if err := r.admit.Admit(from); err != nil {
 		return refuse(err)
 	}
-	kind, game, door, most := carryPlayer, network.GameState{}, false, 0
+	kind, game, door, routed, most := carryPlayer, network.GameState{}, false, false, 0
 	if r.tunnels != nil {
-		game, door = r.tunnels.Game(id)
+		game, door, routed = r.tunnels.Game(id)
 	}
 	if first.Type == network.MsgSessionWatch {
 		if most = r.audiences.most(game, door); most == 0 {
@@ -385,7 +385,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 		return nil, charged, placement{id: id, name: id, watch: true, most: most}
 	}
 	if door {
-		upstream, held, at := r.placeDoor(client, id, refuse)
+		upstream, held, at := r.placeDoor(client, id, r.holds.most(routed, game.Capacity), refuse)
 		if upstream == nil {
 			return nil, nil, at
 		}
@@ -395,7 +395,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	if err != nil {
 		return refuse(err)
 	}
-	held, ok := r.holds.hold(id)
+	held, ok := r.holds.hold(id, r.holds.max)
 	if !ok {
 		return refuse(errRouteBusy)
 	}
@@ -441,9 +441,9 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 
 // placeDoor places a dial on a door a run published: the run opens a connection
 // back, which takes the dialer's bytes after the name the run's door answers to, as
-// a pod takes them after its own. -route-max counts it as it counts a pod's.
-func (r *tcpRouter) placeDoor(client net.Conn, id string, refuse func(error) (net.Conn, func(), placement)) (net.Conn, func(), placement) {
-	release, ok := r.holds.hold(id)
+// a pod takes them after its own; the door carries most connections at once (holds).
+func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(error) (net.Conn, func(), placement)) (net.Conn, func(), placement) {
+	release, ok := r.holds.hold(id, most)
 	if !ok {
 		return refuse(errRouteBusy)
 	}

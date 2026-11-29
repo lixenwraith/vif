@@ -412,6 +412,41 @@ func TestAHostsDoorReportsItsGameAsItChanges(t *testing.T) {
 	eventually(t, "the game listed as it changed", listed(want))
 }
 
+// TestAHostAwayIsListedAsLongAsAReconnectTakes: a public game whose control
+// connection went without its goodbye is listed as its host away for as long as a
+// redial takes, then leaves the list, its name still kept for the window: a dial on
+// it is told its host is away, and a restarted host resumes it with its token, listed
+// again since it was first published.
+func TestAHostAwayIsListedAsLongAsAReconnectTakes(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	r.hub.awayListed = 200 * time.Millisecond
+	game := func() GameState { return GameState{Phase: "occupied", Guests: 1, Capacity: 3} }
+	first := &DoorTunnel{Router: r.addr, Public: true, Game: game}
+	ctx, cancel := context.WithCancel(t.Context())
+	published := make(chan string, 1)
+	go first.Run(ctx, func(door string) { published <- door }, nil, nil)
+	<-published
+	held, since := first.Held(), r.hub.Games()[0].Since
+	cancel()
+	eventually(t, "the game listed as its host away", func() bool {
+		games := r.hub.Games()
+		return len(games) == 1 && !games[0].Away.IsZero() && time.Until(games[0].Away) <= r.hub.awayListed
+	})
+	eventually(t, "the game gone from the list", func() bool { return len(r.hub.Games()) == 0 })
+	if !r.hub.Away(held.ID) {
+		t.Fatal("the name of a game unlisted within the resume window is no longer its host's")
+	}
+	restarted := &DoorTunnel{Router: r.addr, Public: true, Game: game, Resumes: held}
+	again, stop := context.WithCancel(t.Context())
+	defer stop()
+	go restarted.Run(again, func(door string) { published <- door }, nil, nil)
+	<-published
+	if games := r.hub.Games(); restarted.Held() != held || len(games) != 1 || !games[0].Since.Equal(since) || !games[0].Away.IsZero() {
+		t.Fatalf("the restarted host holds %+v, listed %+v; want its name back, listed since %s", restarted.Held(), games, since)
+	}
+}
+
 // TestADoorItsRunEndedKeepsNoName: a run that ends its door has it forgotten at once,
 // its game listed no longer, and its name resumed by nobody.
 func TestADoorItsRunEndedKeepsNoName(t *testing.T) {

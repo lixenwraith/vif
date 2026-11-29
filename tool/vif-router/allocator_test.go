@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -266,7 +268,7 @@ func TestCreateSessionOwnsItsService(t *testing.T) {
 	}
 }
 
-// A finished Job counts until its TTL collects it, as the quota counts it; a Job
+// A finished Job counts until the router removes it, as the quota counts it; a Job
 // that is not the fleet's does not.
 func TestCreateSessionRefusesFullFleetBeforeCreatingJob(t *testing.T) {
 	kube := &fakeKube{jobs: []job{{Metadata: objectMeta{Name: "vif-other"}}}}
@@ -286,6 +288,80 @@ func TestCreateSessionRefusesFullFleetBeforeCreatingJob(t *testing.T) {
 	}
 	if len(kube.jobObjects) != 1 {
 		t.Fatalf("allocator created %d Jobs, want the tenth alone", len(kube.jobObjects))
+	}
+}
+
+// TestASessionIsRemovedOnceItsPodHasEnded: a session whose pod exited loses its Job
+// and Service at the keeper's next pass, not its Job's TTL, and the room the listing
+// names is the room a create is checked against, before the pass and after it; one
+// whose pod still drains, its Job past its deadline, is kept to its end.
+func TestASessionIsRemovedOnceItsPodHasEnded(t *testing.T) {
+	ctx := context.Background()
+	kube := &fakeKube{}
+	cfg := testAllocatorConfig(t)
+	cfg.SessionsMax = 3
+	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}}, cfg)
+	ids := []string{"00000000000000e1", "00000000000000e2", "00000000000000e3"}
+	for _, id := range ids {
+		controller.newID = func() (string, error) { return id, nil }
+		if _, err := controller.createSession(ctx, sessionRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(25 * time.Second).UTC().Format(time.RFC3339)
+	kube.mu.Lock()
+	kube.jobs[0].Status.Succeeded, kube.pods[0].Status.Phase = 1, "Succeeded"
+	kube.jobs[1].Status.Failed, kube.pods[1].Metadata.DeletionTimestamp = 1, &deadline
+	kube.mu.Unlock()
+	server := testServer(controller)
+	controller.newID = func() (string, error) { return "00000000000000e4", nil }
+	for pass := range 2 {
+		listing := listed(t, server)
+		_, err := controller.createSession(ctx, sessionRequest{})
+		if room := listing.Limits.SessionsRoom; len(listing.Sessions) != 2 || room != pass || errors.Is(err, errFleetFull) != (room == 0) {
+			t.Fatalf("pass %d: %d session(s) listed with room for %d, a create answered %v; want the two not ended, room as the create found",
+				pass, len(listing.Sessions), room, err)
+		}
+		controller.keepPass(ctx, map[string]time.Time{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if !slices.Equal(kube.deletedJobs, []string{sessionPrefix + ids[0]}) || !slices.Equal(kube.deletedServices, kube.deletedJobs) {
+			t.Fatalf("pass %d removed Jobs %v and Services %v; want the ended session's alone", pass, kube.deletedJobs, kube.deletedServices)
+		}
+	}
+}
+
+// TestADrainingSessionIsListedEndingWithItsDeadline: a pod being deleted is still
+// read, and listed as ending, taking nobody and unroutable, its countdown the sooner
+// of its own and its deletion's deadline; a session whose pod exited is listed no
+// longer, though its Job is not marked finished yet.
+func TestADrainingSessionIsListedEndingWithItsDeadline(t *testing.T) {
+	ctx := context.Background()
+	kube := &fakeKube{}
+	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}}, testAllocatorConfig(t))
+	for _, id := range []string{"00000000000000d1", "00000000000000d2"} {
+		controller.newID = func() (string, error) { return id, nil }
+		if _, err := controller.createSession(ctx, sessionRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(25 * time.Second).UTC().Format(time.RFC3339)
+	kube.mu.Lock()
+	kube.pods[0].Metadata.DeletionTimestamp, kube.pods[1].Status.Phase = &deadline, "Succeeded"
+	kube.mu.Unlock()
+	for reported, want := range map[sessionHealth]time.Duration{
+		{Live: true, Ready: true, Capacity: 4, Phase: "occupied"}:                 25 * time.Second,
+		{Live: true, Capacity: 4, Phase: "draining", ExpiresIn: "15s", Guests: 2}: 15 * time.Second,
+	} {
+		controller.health = fakeHealth{state: reported}
+		sessions, err := controller.listSessions(ctx)
+		if err != nil || len(sessions) != 1 || sessions[0].ID != "00000000000000d1" {
+			t.Fatalf("a %s pod being deleted beside an exited one lists %+v, %v; want the draining one alone", reported.Phase, sessions, err)
+		}
+		left, err := time.ParseDuration(sessions[0].State.ExpiresIn)
+		if st := sessions[0].State; err != nil || st.Phase != "draining" || st.Ready || sessions[0].Routable ||
+			left > want || left < want-2*time.Second {
+			t.Errorf("a %s pod being deleted is listed %+v, routable %t; want it draining, taking nobody, ending in %s",
+				reported.Phase, st, sessions[0].Routable, want)
+		}
 	}
 }
 

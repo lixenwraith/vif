@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,8 +59,9 @@ func standingID(scenario string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// keep makes each standing session at start and again whenever it is gone, until
-// ctx ends; see doc/kubernetes-fleet.md §9.
+// keep removes each session whose pod ended, its Job's TTL the backstop, and makes
+// each standing session at start and again whenever it is gone, until ctx ends; see
+// doc/kubernetes-fleet.md §9.
 func (a *allocator) keep(ctx context.Context, log *slog.Logger) {
 	made := make(map[string]time.Time)
 	tick := time.NewTicker(standingPoll)
@@ -76,32 +78,46 @@ func (a *allocator) keep(ctx context.Context, log *slog.Logger) {
 	}
 }
 
-// keepPass makes the standing sessions that are gone, at most one a standingRetry
-// each, and removes one that finished, whose name its successor takes, and one
-// under a name the router keeps none under.
+// keepPass removes every session that ended, so neither the fleet's count nor its
+// quota holds it, a standing one's name for its successor, and a standing one under a
+// name the router keeps none under; then makes the standing sessions that are gone,
+// at most one a standingRetry each.
 func (a *allocator) keepPass(ctx context.Context, made map[string]time.Time, log *slog.Logger) {
 	jobs, err := a.kube.listJobs(ctx)
 	if err != nil {
-		log.Warn("standing sessions not read", "error", err)
+		log.Warn("sessions not read", "error", err)
 		return
 	}
-	found := make(map[string]job)
-	for _, item := range jobs {
-		if id, ok := sessionID(item.Metadata); ok && isStanding(item.Metadata) {
-			found[id] = item
+	pods, err := a.kube.listPods(ctx, labelPartOf+"="+partOfName)
+	if err != nil {
+		log.Warn("sessions not read", "error", err)
+		return
+	}
+	podsByID := make(map[string][]pod)
+	for _, item := range pods {
+		if id := item.Metadata.Labels[labelSession]; isManaged(item.Metadata.Labels) && id != "" {
+			podsByID[id] = append(podsByID[id], item)
 		}
 	}
-	for id, item := range found {
-		if !a.standing(id) && item.Metadata.DeletionTimestamp == nil {
-			a.remove(ctx, log, id, "the router keeps none of its name")
+	found := make(map[string]bool)
+	for _, item := range jobs {
+		id, ok := sessionID(item.Metadata)
+		if !ok || !isManaged(item.Metadata.Labels) {
+			continue
+		}
+		standing := isStanding(item.Metadata)
+		found[id] = found[id] || standing
+		switch {
+		case item.Metadata.DeletionTimestamp != nil:
+		case ended(item, podsByID[id]):
+			a.remove(ctx, log, id, standing, "it ended")
+		case standing && !a.standing(id):
+			a.remove(ctx, log, id, standing, "the router keeps none of its name")
 		}
 	}
 	for _, e := range a.cfg.Standing {
-		item, ok := found[e.ID]
 		switch {
-		case ok && item.Metadata.DeletionTimestamp == nil && jobFinished(item):
-			a.remove(ctx, log, e.ID, "it ended")
-		case ok || time.Since(made[e.ID]) < standingRetry:
+		case found[e.ID] || time.Since(made[e.ID]) < standingRetry:
 			// standing, going, or made too lately to make again
 		default:
 			made[e.ID] = time.Now()
@@ -114,11 +130,11 @@ func (a *allocator) keepPass(ctx context.Context, made map[string]time.Time, log
 	}
 }
 
-// remove deletes a standing session's objects, for why.
-func (a *allocator) remove(ctx context.Context, log *slog.Logger, id, why string) {
-	log.Info("standing session removed", "session", id, "reason", why)
+// remove deletes a session's objects, for why.
+func (a *allocator) remove(ctx context.Context, log *slog.Logger, id string, standing bool, why string) {
+	log.Info("session removed", "session", id, "standing", standing, "reason", why)
 	if err := a.removeObjects(ctx, id); err != nil {
-		log.Warn("standing session not removed", "session", id, "error", err)
+		log.Warn("session not removed", "session", id, "error", err)
 	}
 }
 
@@ -129,8 +145,8 @@ func (a *allocator) createStanding(ctx context.Context, e standingEntry) error {
 	workload.Scenario, workload.Players, workload.Bots, workload.WatchOnly = e.Scenario, e.Bots, e.Bots, true
 	a.createMu.Lock()
 	defer a.createMu.Unlock()
-	if err := a.room(ctx, workload); err != nil {
-		return err
+	if left, err := a.room(ctx, workload); err != nil || left == 0 {
+		return cmp.Or(err, errFleetFull)
 	}
 	_, err := a.createObjects(ctx, e.ID, workload)
 	return err
