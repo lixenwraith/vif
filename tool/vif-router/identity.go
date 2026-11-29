@@ -127,8 +127,9 @@ func (s *apiServer) serveAccounts(c *identityClient) {
 // its budgets count the player and not the router.
 func (s *apiServer) handleAuth(w http.ResponseWriter, r *http.Request) {
 	if s.clientHeader != "" {
+		from := s.clientAddr(r) // read before the header goes: it is where the edge wrote it
 		r.Header.Del(s.clientHeader)
-		if from := s.clientAddr(r); from != nil {
+		if from != nil {
 			if host, _, err := net.SplitHostPort(from.String()); err == nil {
 				r.Header.Set(s.clientHeader, host)
 			}
