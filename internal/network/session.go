@@ -974,15 +974,20 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if ask.Nonce == "" {
 		return nil, &Refusal{Code: RefusalSignIn, Reason: "this door asks for a credential this build cannot show"}
 	}
-	proofs := make([]Proof, 0, len(base.Keys))
-	for _, k := range base.Keys {
+	keys, passes := base.Keys, base.Passes
+	if base.Kept != nil {
+		kept, shown := base.Kept(ask.Authority)
+		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
+	}
+	proofs := make([]Proof, 0, len(keys))
+	for _, k := range keys {
 		if k.Valid() {
 			proofs = append(proofs, k.Prove(ask.Nonce, nil))
 		}
 	}
 	answer := AuthRequest{Keys: proofs}
 	if slices.Contains(ask.Methods, MethodPass) {
-		answer.Pass = ChoosePass(base.Passes, ask.Authority, base.Keys, time.Now()) // [wall] the pass's window
+		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
 	}
 	// A door that takes the site's ticket is answered with the keys alone: the
 	// router between adds the ticket, and a dial that reached it by another way is

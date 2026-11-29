@@ -257,9 +257,16 @@ ever opens a link.
 
 [Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used. A run
 makes a `Key` for each place as it takes it (`PlaceKeeper`, `place.go`) and its dial
-proves a fresh one first, then every kept place of its kind no run holds; the
-coordinator records the key on the roster entry (`RosterEntry.Key`), the arrival
-crosses it, so every instance, cursor and capture holds it. A peer link is a
+proves a fresh one first, then each place of its kind no run holds that it keeps for
+the session the door's question names (`AuthResponse.Authority`, recorded with the
+place as its pass's is, `place.Session`): no door is shown a key another session's
+roster carries, so no host links a player across them, and a door that names no
+session is shown the fresh key alone. A run's own redial proves the place it let go
+for it whatever the door names (`lend`), since a relay that went on without its
+host opens a session of another name over the roster's keys, and a place given back
+there takes the process's other places of the session it left with it, its bots'
+(`take`). The coordinator records the key on the roster entry (`RosterEntry.Key`),
+the arrival crosses it, so every instance, cursor and capture holds it. A peer link is a
 challenge both ways, signed over the nonce and both identities, its keys read from
 the session's roster; a report and a handoff record carry their author's signature
 (`Sign`, `Verify`), checked against the roster's key for the participant they name.
@@ -307,7 +314,8 @@ MsgAuthRequest{scram proof}              -->
 ```
 
 Every answer carries the keys the dial proves (`Proof`), the first its own for a new
-place and the rest the places it may come back to, at most `PlacesKept`; a pass or a
+place and the rest the places it may come back to in the session the question
+names (`Config.Kept`), at most `PlacesKept`; a pass or a
 ticket says what admits one of them. A key on the roster names its place, so nothing
 is left to claim. A refusal is `RefusalSignIn` when the door takes no bare key,
 `RefusalCredential` for what was shown, `RefusalDropped` for a key or account on the

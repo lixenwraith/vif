@@ -104,42 +104,45 @@ func (m *memoryPlaces) Release(name string) {
 	}
 }
 
-// proved is the roster form of the keys a dial of the kind proves but the first, the
-// fresh one, the dial dropped once it has.
+// kept names the session the places here are kept for, as its doors name it.
+const kept = "the session"
+
+// proved is the roster form of the keys a dial of the kind proves a door of kept, the
+// dial dropped once it has.
 func proved(k *PlaceKeeper, bot bool) []string {
 	d := k.dial(bot)
 	defer d.done()
-	keys, _ := d.proofs()
+	keys, _ := d.proofs(kept)
 	return ids(keys)
 }
 
-// offerOf is an offer of the place a roster entry holds under p's key.
+// offerOf is kept's offer of the place a roster entry holds under p's key.
 func offerOf(p *place) network.SessionOffer {
-	return network.SessionOffer{Assigned: 2, Roster: []network.RosterEntry{{ID: 2, Slot: 1, Key: p.id()}}}
+	return network.SessionOffer{Assigned: 2, Roster: []network.RosterEntry{{ID: 2, Slot: 1, Key: p.id()}}, TermKeys: []string{kept}}
 }
 
 // person is a new person's place on slot, released, as a run that left it leaves it.
 func person(k *PlaceKeeper, slot uint8) *place {
-	p := k.issue(false, network.NewKey(), nil, slot)
+	p := k.issue(false, network.NewKey(), nil, slot, kept)
 	k.release(p)
 	return p
 }
 
-// ids is the roster form of each key but the first, the fresh one a dial proves.
+// ids is the roster form of each key.
 func ids(keys []network.Key) []string {
 	out := make([]string, 0, len(keys))
-	for _, k := range keys[1:] {
+	for _, k := range keys {
 		out = append(out, k.ID())
 	}
 	return out
 }
 
-// TestADialProvesTheKeysNoRunHoldsOfItsKind: a dial proves a fresh key first, then
+// TestADialProvesTheKeysNoRunHoldsOfItsKind: a dial proves, after its fresh key,
 // a seat its bots' places and a player its own, none a run is in its session under;
 // an offer of a place one of them holds hands that place to the run.
 func TestADialProvesTheKeysNoRunHoldsOfItsKind(t *testing.T) {
 	k := NewPlaceKeeper(nil)
-	person, bot := k.issue(false, network.NewKey(), nil, 1), k.issue(true, network.Key{}, nil, 2)
+	person, bot := k.issue(false, network.NewKey(), nil, 1, kept), k.issue(true, network.Key{}, nil, 2, kept)
 	if !bot.Key.Valid() {
 		t.Fatal("a place issued with no key holds none")
 	}
@@ -148,8 +151,8 @@ func TestADialProvesTheKeysNoRunHoldsOfItsKind(t *testing.T) {
 	}
 	k.release(person)
 	k.release(bot)
-	if got, _ := k.dial(false).proofs(); len(got) != 2 || !got[0].Valid() || got[0].ID() == person.id() || !slices.Equal(ids(got), []string{person.id()}) {
-		t.Fatalf("a player proves %v, want a fresh key and its own place alone", ids(got))
+	if got := proved(k, false); !slices.Equal(got, []string{person.id()}) {
+		t.Fatalf("a player proves %q, want its own place alone", got)
 	}
 	if got := proved(k, true); !slices.Equal(got, []string{bot.id()}) {
 		t.Fatalf("a seat proves %q, want its bot's place alone", got)
@@ -169,7 +172,7 @@ func TestADialProvesTheKeysNoRunHoldsOfItsKind(t *testing.T) {
 // is in its session under it, and what the last one held once the run leaves.
 func TestAPlayerBringsBackWhatItLeftWith(t *testing.T) {
 	k := NewPlaceKeeper(nil)
-	p := k.issue(false, network.NewKey(), nil, 1)
+	p := k.issue(false, network.NewKey(), nil, 1, kept)
 	left := event.CursorRecord{Energy: 500, Heat: 3, HitPoints: 61}
 	k.keep(p, event.CursorRecord{Energy: 100})
 	k.keep(p, left)
@@ -186,7 +189,7 @@ func TestAPlayerBringsBackWhatItLeftWith(t *testing.T) {
 // stood. Only a place a run gave up is carried.
 func TestAPlaceCarriedOnKeepsTheRecordItLeftWith(t *testing.T) {
 	k := NewPlaceKeeper(nil)
-	left := k.issue(true, network.NewKey(), nil, 1)
+	left := k.issue(true, network.NewKey(), nil, 1, kept)
 	k.keep(left, event.CursorRecord{Energy: 500, Charges: []int{2, 1}})
 	if k.carry(left.id()) != nil {
 		t.Fatal("a place its run still holds was carried")
@@ -216,7 +219,7 @@ func TestAPlaceCarriedOnKeepsTheRecordItLeftWith(t *testing.T) {
 func TestAStoreKeepsItsPlacesAcrossARestart(t *testing.T) {
 	store := newPlaces()
 	k := NewPlaceKeeper(store)
-	bot := k.issue(true, network.NewKey(), nil, 1)
+	bot := k.issue(true, network.NewKey(), nil, 1, kept)
 	k.keep(bot, event.CursorRecord{Energy: 77})
 	k.release(bot)
 	store.end()
@@ -242,7 +245,7 @@ func TestAStoreKeepsItsPlacesAcrossARestart(t *testing.T) {
 	store = newPlaces()
 	k = NewPlaceKeeper(store)
 	oldest := person(k, 1)
-	held := k.issue(false, network.NewKey(), nil, 2)
+	held := k.issue(false, network.NewKey(), nil, 2, kept)
 	for range parameter.PlacesKept - 1 {
 		person(k, 3)
 	}
@@ -259,8 +262,8 @@ func TestAStoreKeepsItsPlacesAcrossARestart(t *testing.T) {
 func TestAPlaceOneProcessHoldsIsProvedByNoOther(t *testing.T) {
 	user := newPlaces()
 	host, guest := NewPlaceKeeper(user), NewPlaceKeeper(user.process())
-	own := host.issue(false, network.NewKey(), nil, 0)
-	left := guest.issue(false, network.NewKey(), nil, 1)
+	own := host.issue(false, network.NewKey(), nil, 0, kept)
+	left := guest.issue(false, network.NewKey(), nil, 1, kept)
 	guest.keep(left, event.CursorRecord{Energy: 41})
 	guest.release(left)
 	host.keep(own, event.CursorRecord{Energy: 9})
@@ -310,7 +313,7 @@ func TestAPlaceADialProvesIsNoOtherDialsUntilItsJoinIsTakenOrDropped(t *testing.
 	gone.store.(*memoryPlaces).end()
 	first, second := NewPlaceKeeper(user.process()), NewPlaceKeeper(user.process())
 	dial := first.dial(false)
-	if keys, _ := dial.proofs(); !slices.Equal(ids(keys), []string{low.id(), high.id()}) {
+	if keys, _ := dial.proofs(kept); !slices.Equal(ids(keys), []string{low.id(), high.id()}) {
 		t.Fatalf("the first rerun proves %q; want both places left", ids(keys))
 	}
 	if got := proved(second, false); len(got) != 0 {
@@ -321,12 +324,69 @@ func TestAPlaceADialProvesIsNoOtherDialsUntilItsJoinIsTakenOrDropped(t *testing.
 	}
 	dial.done()
 	dropped := second.dial(false)
-	if keys, _ := dropped.proofs(); !slices.Equal(ids(keys), []string{high.id()}) {
+	if keys, _ := dropped.proofs(kept); !slices.Equal(ids(keys), []string{high.id()}) {
 		t.Fatalf("once the first is seated a second rerun proves %q; want the place it left free", ids(keys))
 	}
 	dropped.done()
 	if got := proved(NewPlaceKeeper(user.process()), false); !slices.Equal(got, []string{high.id()}) {
 		t.Fatalf("after a dropped dial a third rerun proves %q; want the place it let go", got)
+	}
+}
+
+// TestADialProvesThePlacesKeptForTheSessionItsDoorNames: a place is proved to a door
+// that names the session it was taken in and to no other, this process's or one the
+// store keeps, and none to a door that names no session; the place a run lets go for
+// its own redial is proved at whatever door that dials.
+func TestADialProvesThePlacesKeptForTheSessionItsDoorNames(t *testing.T) {
+	const other = "another session"
+	user := newPlaces()
+	gone := NewPlaceKeeper(user.process())
+	free := person(gone, 1)
+	elsewhere := gone.issue(false, network.NewKey(), nil, 2, other)
+	gone.release(elsewhere)
+	gone.store.(*memoryPlaces).end()
+	k := NewPlaceKeeper(user.process())
+	own := person(k, 3)
+	left := k.issue(false, network.NewKey(), nil, 4, other)
+	k.release(left)
+	shown := func(session string) []string {
+		d := k.dial(false)
+		defer d.done()
+		keys, _ := d.proofs(session)
+		return ids(keys)
+	}
+	if got := shown(kept); !slices.Equal(got, []string{own.id(), free.id()}) {
+		t.Fatalf("a door of the session is proved %q; want the places kept for it alone", got)
+	}
+	if got := shown(other); !slices.Equal(got, []string{left.id(), elsewhere.id()}) {
+		t.Fatalf("a door of the other session is proved %q; want its places alone", got)
+	}
+	if got := shown(""); len(got) != 0 {
+		t.Fatalf("a door that names no session is proved %q", got)
+	}
+	redialed := k.issue(false, network.NewKey(), nil, 5, other)
+	k.lend(redialed)
+	if got := shown(kept); !slices.Equal(got, []string{own.id(), redialed.id(), free.id()}) {
+		t.Fatalf("a redial proves %q; want the place its run lent it too", got)
+	}
+}
+
+// TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo: a fork goes on
+// under another name with its roster's keys, so the session a lent place is given
+// back in is the one this process's other places of the session it left are kept for.
+func TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo(t *testing.T) {
+	const fork = "the fork"
+	k := NewPlaceKeeper(nil)
+	own, bot := k.issue(false, network.NewKey(), nil, 1, kept), k.issue(true, network.NewKey(), nil, 2, kept)
+	elsewhere := k.issue(false, network.NewKey(), nil, 3, "another session")
+	k.release(bot)
+	k.release(elsewhere)
+	k.lend(own)
+	o := offerOf(own)
+	o.TermKeys = []string{fork}
+	if k.take(o, false) != own || own.Session != fork || bot.Session != fork || elsewhere.Session == fork {
+		t.Fatalf("after the fork gave the place back the sessions are %q, %q and %q; want the bot's carried to the fork, the third left",
+			own.Session, bot.Session, elsewhere.Session)
 	}
 }
 
@@ -339,7 +399,7 @@ func TestAForkLetsItsPlaceGo(t *testing.T) {
 	for _, mode := range []config.Mode{config.ModePlay, config.ModeHeadless} {
 		m := wraithWorld()()
 		m.run, m.places = stubRun{mode: mode}, NewPlaceKeeper(nil)
-		p := m.places.issue(false, network.NewKey(), nil, 1)
+		p := m.places.issue(false, network.NewKey(), nil, 1, kept)
 		m.place.Store(p)
 		m.forked(nil, 2)
 		if proved := slices.Contains(proved(m.places, false), p.id()); m.place.Load() != nil || !proved {
@@ -387,7 +447,7 @@ func TestAPlaceKeepsThePassItsSeatGave(t *testing.T) {
 	passes := func(k *PlaceKeeper, bot bool) []*network.Signed {
 		d := k.dial(bot)
 		defer d.done()
-		_, shown := d.proofs()
+		_, shown := d.proofs(authority.ID())
 		return shown
 	}
 	if got := passes(k, false); len(got) != 0 {
@@ -401,7 +461,7 @@ func TestAPlaceKeepsThePassItsSeatGave(t *testing.T) {
 	if got := passes(NewPlaceKeeper(store.process()), false); len(got) != 1 || !slices.Equal(got[0].Sig, o.Pass.Sig) {
 		t.Fatal("the pass did not outlive the process")
 	}
-	if k.issue(false, network.NewKey(), o.Pass, 1).Pass != o.Pass || k.issue(false, network.Key{}, o.Pass, 1).Pass != nil {
+	if k.issue(false, network.NewKey(), o.Pass, 1, kept).Pass != o.Pass || k.issue(false, network.Key{}, o.Pass, 1, kept).Pass != nil {
 		t.Fatal("issue keeps the pass given for a proved key, none for a key made here")
 	}
 }

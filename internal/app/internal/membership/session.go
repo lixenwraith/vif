@@ -433,7 +433,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring) (*network.Config, *provin
 		return netCfg, nil
 	}
 	proving := wire.Places.dial(wire.Holder != 0)
-	netCfg.Keys, netCfg.Passes = proving.proofs()
+	netCfg.Kept = proving.proofs
 	return netCfg, proving
 }
 
@@ -610,7 +610,7 @@ func (m *Membership) bindSeat(pending *network.PendingJoin, offer network.Sessio
 		return err
 	}
 	if p == nil {
-		p = m.places.issue(m.wiring.Holder != 0, pending.Key(), passFor(offer, pending.Key()), seatSlot(offer))
+		p = m.places.issue(m.wiring.Holder != 0, pending.Key(), passFor(offer, pending.Key()), seatSlot(offer), sessionOf(offer))
 	}
 	// The latch reads it when the first tick opens, as it would have read it from New.
 	m.world.RunSafe(func() { m.world.Resources.Network.ParticipantID = uint32(offer.Assigned) })
@@ -1145,7 +1145,8 @@ func (m *Membership) openRosterLocked() {
 func (m *Membership) ownKey() string {
 	p := m.place.Load()
 	if p == nil {
-		p = m.places.issue(m.wiring.Holder != 0, network.Key{}, nil, m.hostSlot())
+		k := network.NewKey() // the session's first authority key, which names it
+		p = m.places.issue(m.wiring.Holder != 0, k, nil, m.hostSlot(), k.ID())
 		m.place.Store(p)
 	}
 	return p.id()

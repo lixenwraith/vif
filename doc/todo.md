@@ -2208,7 +2208,9 @@ What to look at:
   that takes longer than a succession window to come back to its own relay leaves
   those behind it to fork alone; a host that stalled rather than went takes its
   relay back, and the person redials that relay's new run, whose host may still hold
-  the person's place as linked; and a door the router publishes is covered by no test.
+  the person's place as linked; a person whose process restarts as its relay forks
+  proves no place at the fork's door, which names another session than its key was
+  kept for, and is turned away; and a door the router publishes is covered by no test.
 - A holder is the joiner's own word at the host (`noteJoinerReport`), so a place a
   direct guest of the host claimed was a relayed person's bot is kept too, and that
   person's own `-relay` door could seat it.

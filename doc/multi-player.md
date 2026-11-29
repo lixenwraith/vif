@@ -1063,8 +1063,8 @@ held by one process at a time, and Android's in the app's files, so a restart, a
 crash or a reboot comes back to them, unless `[session] resume_after_restart` is
 off. When the door asks (`MsgAuthResponse`, a nonce), before it assigns a place, a
 dial proves its keys over the nonce (`MsgAuthRequest`), unbound on every route: a
-fresh one first for the place it may be given, then those it keeps of its kind, a
-seat its bots' and a player its own, its process's first and then those no process
+fresh one first for the place it may be given, then those it keeps of its kind for
+the session the door names, a seat its bots' and a player its own, its process's first and then those no process
 of the user's holds, lowest slot first, held for the dial until it is seated or
 dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
 takes that place back, a full session's too: the same identity,

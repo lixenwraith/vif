@@ -29,14 +29,18 @@ type PlaceKeeper struct {
 // slot it holds in its session. Bot marks a seat's, which only a seat proves; held is
 // a run of this process in its session under it, which no other dial proves.
 type place struct {
-	Key    network.Key         `json:"key"`
-	Bot    bool                `json:"bot,omitempty"`
-	Slot   uint8               `json:"slot"`
-	Record *event.CursorRecord `json:"record,omitempty"`
+	Key  network.Key `json:"key"`
+	Bot  bool        `json:"bot,omitempty"`
+	Slot uint8       `json:"slot"`
+	// Session names the session the place is kept for, its first authority key as a
+	// door names it: a dial proves the place to that session's doors and no other's.
+	Session string              `json:"session,omitempty"`
+	Record  *event.CursorRecord `json:"record,omitempty"`
 	// Pass is the admission the place's last seat gave it, shown at a door that
 	// names its session's first authority key (network.ChoosePass).
 	Pass   *network.Signed `json:"pass,omitempty"`
 	held   bool
+	lent   bool      // let go for its run's redial, which proves it at whatever door it dials
 	stored time.Time // [wall] the last write a sync made
 }
 
@@ -73,17 +77,17 @@ type proving struct {
 // dial is what a dial of the kind proves; nothing is held until it does.
 func (k *PlaceKeeper) dial(bot bool) *proving { return &proving{keeper: k, bot: bot} }
 
-// proofs is what the dial proves and shows: a fresh key for the place it may be given,
-// then each of this process's places of the kind no run holds, then each the store
-// keeps that no process holds, lowest slot first, with their passes for the door to
-// pick from (network.ChoosePass). The host gives back the first a place waits under,
-// so a redial comes back to its own place and a new process to the lowest one free.
-func (d *proving) proofs() ([]network.Key, []*network.Signed) {
+// proofs is what the dial proves and shows a door that names session, after the fresh
+// key for the place it may be given (network.Config.Kept): each of this process's
+// places of the kind kept for that session no run holds, and the one a redial was
+// lent, then each the store keeps for it that no process holds, lowest slot first,
+// with their passes. The host gives back the first a place waits under, so a redial
+// comes back to its own place and a new process to the lowest one free.
+func (d *proving) proofs(session string) (keys []network.Key, passes []*network.Signed) {
 	k := d.keeper
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	d.doneLocked()
-	keys, passes := []network.Key{network.NewKey()}, []*network.Signed(nil)
 	prove := func(p *place) {
 		keys = append(keys, p.Key)
 		if p.Pass != nil {
@@ -91,11 +95,11 @@ func (d *proving) proofs() ([]network.Key, []*network.Signed) {
 		}
 	}
 	for _, p := range k.places {
-		if p.Bot == d.bot && !p.held {
+		if p.Bot == d.bot && !p.held && (p.lent || p.keptFor(session)) {
 			prove(p)
 		}
 	}
-	for _, p := range k.freeLocked(d.bot) {
+	for _, p := range k.freeLocked(d.bot, session) {
 		d.free = append(d.free, p.name())
 		k.proved[p.name()]++
 		prove(p)
@@ -126,10 +130,18 @@ func (d *proving) doneLocked() {
 	d.free = nil
 }
 
-// freeLocked is each place of the kind the store keeps that no process holds, this
-// one's aside, lowest slot first, each held from here for the dial that proves it.
-// Caller holds mu.
-func (k *PlaceKeeper) freeLocked(bot bool) []*place {
+// keptFor reports whether p is a place of the session a door names; none is of a
+// session unnamed.
+func (p *place) keptFor(session string) bool { return session != "" && p.Session == session }
+
+// sessionOf is the name an offer's session goes by at each of its doors, its first
+// authority key; "" for an offer that carries none.
+func sessionOf(o network.SessionOffer) string { return network.SessionKey(o.TermKeys) }
+
+// freeLocked is each place of the kind the store keeps for session that no process
+// holds, this one's aside, lowest slot first, each held from here for the dial that
+// proves it. Caller holds mu.
+func (k *PlaceKeeper) freeLocked(bot bool, session string) []*place {
 	if k.store == nil {
 		return nil
 	}
@@ -140,7 +152,7 @@ func (k *PlaceKeeper) freeLocked(bot bool) []*place {
 			continue
 		}
 		if p := k.readLocked(name); p != nil {
-			if p.Bot != bot {
+			if p.Bot != bot || !p.keptFor(session) {
 				k.store.Release(name)
 				continue
 			}
@@ -177,7 +189,9 @@ func (k *PlaceKeeper) ownLocked(name string) *place {
 
 // take holds the place an offer gives back: the one its key the roster entry names,
 // this process's or one the store kept that no process held, this process's from
-// here. Nil is an offer of a new place.
+// here, kept for the offer's session. A fork goes on under another name with its
+// roster's keys, so a place given back in one carries this process's other places of
+// the session it left with it. Nil is an offer of a new place.
 func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 	entry, _ := o.Entry(o.Assigned)
 	name := placeName(entry.Key)
@@ -199,7 +213,16 @@ func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 	if p == nil || p.Bot != bot || p.held {
 		return nil
 	}
-	p.held, p.Slot = true, entry.Slot
+	p.held, p.lent, p.Slot = true, false, entry.Slot
+	if s := sessionOf(o); s != "" && s != p.Session {
+		for _, q := range k.places {
+			if q != p && q.keptFor(p.Session) {
+				q.Session = s
+				k.storeLocked(q)
+			}
+		}
+		p.Session = s
+	}
 	if s := passFor(o, p.Key); s != nil {
 		p.Pass = s
 	}
@@ -209,12 +232,13 @@ func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 
 // issue holds a new place on slot under key, the one the dial proved for it, or a key
 // made here when it proved none this keeper holds; pass is the offer's for that key
-// (passFor), none for a key made here.
-func (k *PlaceKeeper) issue(bot bool, key network.Key, pass *network.Signed, slot uint8) *place {
+// (passFor), none for a key made here. session is the one it is kept for, the key's
+// own for a place that opens one.
+func (k *PlaceKeeper) issue(bot bool, key network.Key, pass *network.Signed, slot uint8, session string) *place {
 	if !key.Valid() {
 		key, pass = network.NewKey(), nil
 	}
-	p := &place{Key: key, Bot: bot, Slot: slot, Pass: pass, held: true}
+	p := &place{Key: key, Bot: bot, Slot: slot, Session: session, Pass: pass, held: true}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.addLocked(p)
@@ -246,7 +270,7 @@ func passFor(o network.SessionOffer, key network.Key) *network.Signed {
 // carry is the place a bot's seat goes on under in the session its run opens next: a
 // new key over the record the place left with, so the key it left under keeps that
 // record for a return to the session it left. Nil when no place a run gave up has
-// that key.
+// that key. It is kept for no session until that one is open (keepFor).
 func (k *PlaceKeeper) carry(key string) *place {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -262,6 +286,17 @@ func (k *PlaceKeeper) carry(key string) *place {
 	}
 	k.addLocked(p)
 	return p
+}
+
+// keepFor keeps the places carried into the session a run opened for it, as its doors
+// name it.
+func (k *PlaceKeeper) keepFor(carried []*place, session string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, p := range carried {
+		p.Session = session
+		k.storeLocked(p)
+	}
 }
 
 // addLocked keeps one more place, this process's from here, and the longest unwritten
@@ -327,7 +362,16 @@ func (k *PlaceKeeper) keep(p *place, r event.CursorRecord) {
 func (k *PlaceKeeper) release(p *place) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	p.held = false
+	p.held, p.lent = false, false
+	k.storeLocked(p)
+}
+
+// lend gives a place up for its run's redial to prove at whatever door that dials:
+// its own host's, a relay's, or the session of a relay that went on without the host.
+func (k *PlaceKeeper) lend(p *place) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	p.held, p.lent = false, true
 	k.storeLocked(p)
 }
 
@@ -339,7 +383,7 @@ func (k *PlaceKeeper) hold(p *place) bool {
 	if p.held || !slices.Contains(k.places, p) {
 		return false
 	}
-	p.held = true
+	p.held, p.lent = true, false
 	return true
 }
 
