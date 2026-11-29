@@ -1345,11 +1345,15 @@ to (`network.GameState`), reported again on the control connection as it changes
 (`MsgTunnelState`), so the router lists it with no `/health` read through the
 tunnel. A connection back runs the session's handshake, or the watch handshake of
 the router's one subscription to its feed (§5.8), with no address budget, the router
-having budgeted the dial. A game lives as long as its control connection and, its
-host away, the resume window, its row unroutable meanwhile; a host that quits or
-leaves ends it at once (`MsgTunnelEnd`), and a scenario change hands the name to the
-run rebuilt in its place (`RestartAsk.Routed`), so its guests redial the link they
-joined at. The router takes it only where `-host-target` names where
+having budgeted the dial. A game lives as long as its control connection; its host
+away, its row is listed unroutable as long as a redial takes
+(`NetworkTunnelAwayListed`, a minute) and its name kept unlisted for the rest of the
+resume window, for the host's token, which the run keeps beside its places (a file a
+door for the user alone, `DoorStore`, while `resume_after_restart` says), so a host
+restarted within the window resumes the name and the link. A host that quits or
+leaves ends it at once (`MsgTunnelEnd`), its kept door with it, and a scenario change
+hands the name to the run rebuilt in its place (`RestartAsk.Routed`), so its guests
+redial the link they joined at. The router takes it only where `-host-target` names where
 ([Router: Doors](../tool/vif-router/README.md#doors)); a successor's `:host` names
 no router, and a dedicated, bot or scripted host binds its doors. Owed: the publish
 ticket ([todo](todo.md#publish-a-door-under-an-account)) and a page hosting
@@ -1358,7 +1362,10 @@ ticket ([todo](todo.md#publish-a-door-under-an-account)) and a page hosting
 **What was not chosen.** Hole punching needs a rendezvous and UDP or WebRTC, which
 the networks that need a relay most block first (services §7.3); a rendezvous in
 every host would be a second front door where one already places by name; relay
-trees the authority chooses stay dropped (netcode design §4). A relayed topology is
+trees the authority chooses stay dropped (netcode design §4). Counting a host away
+against `-tunnels` and `-doors-per-address` would refuse a host that crashed its next
+game for ten minutes, where its minute's row already holds the list to the doors the
+router carries and those lost a moment ago. A relayed topology is
 verified under `LinkShape`s by `TestARelayedTopologyConvergesUnderShape`, asserting
 hash-only convergence and the authority's per-link fan-out.
 

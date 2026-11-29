@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -250,6 +254,48 @@ func TestARebuiltHostKeepsItsRoutedGamesLink(t *testing.T) {
 		games := hub.Games()
 		return len(games) == 1 && games[0].ID == e.Name && !games[0].Away.IsZero()
 	}, "the game kept for the rebuilt run")
+}
+
+// TestARestartedHostResumesItsRoutedGamesLink: a routed game's door is kept beside the
+// places, for its user alone, so a host whose run ended with no goodbye, a crash, and
+// that starts again within the router's window publishes under the same name, the
+// link the game was shared by; a game ended for good leaves no door kept.
+func TestARestartedHostResumesItsRoutedGamesLink(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, hub := routerStandIn(t, "vif://")
+	doors := paths.PlaceDir{Path: filepath.Join(t.TempDir(), paths.DoorsDirName)}
+	host := func() (*App, func()) {
+		a, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,
+			Resources: resource.Options{Embedded: true}, Membership: Membership{DoorStore: doors}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tickUntilCursor(t, a)
+		stop := tickInBackground(a)
+		t.Cleanup(func() { stop(); a.Close() })
+		return a, func() { stop(); a.Close() }
+	}
+	first, crashed := host()
+	ex(first, "host vif://"+router+" public")
+	door := routedLink(t, first)
+	e, _ := link.ParseEndpoint(door)
+	info, err := os.Stat(filepath.Join(doors.Path, e.Name+".json"))
+	if names, _ := doors.Names(); err != nil || info.Mode().Perm() != 0o600 || !slices.Equal(names, []string{e.Name}) {
+		t.Fatalf("the routed game's door is kept as %v (%v); want %s alone, for its user alone", names, err, e.Name)
+	}
+	first.membership.CloseDoor(true) // the run's door goes without its goodbye, as a crash takes it
+	waitUntil(t, func() bool { return !hub.Has(e.Name) }, "the door lost")
+	crashed()
+
+	second, ended := host()
+	ex(second, "host vif://"+router+" public")
+	if again := routedLink(t, second); again != door {
+		t.Fatalf("the restarted host's game is at %q; want the link it was shared by, %q", again, door)
+	}
+	ended()
+	if names, _ := doors.Names(); len(names) != 0 || hub.Has(e.Name) {
+		t.Fatalf("a game ended for good left its door kept as %v, carried %t", names, hub.Has(e.Name))
+	}
 }
 
 // TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router

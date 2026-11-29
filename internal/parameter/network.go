@@ -177,8 +177,12 @@ const (
 	// it to the router when it changed, so the site's listing follows within a poll.
 	NetworkTunnelStateInterval = 2 * time.Second
 	// NetworkTunnelResumeWindow is how long a router keeps a door's name and token
-	// after its control connection went, for the run that held it to resume it.
+	// after its control connection went, for the run that held it to resume it, and
+	// NetworkTunnelAwayListed how long of it a public routed game stays listed as its
+	// host away: as long as the host's redials take to reach it, a restarted host's
+	// return being no listing's to wait for.
 	NetworkTunnelResumeWindow = 10 * time.Minute
+	NetworkTunnelAwayListed   = time.Minute
 
 	// NetworkLanPort is the UDP port a run announces its game and looks for games
 	// on, the default game port's twin. NetworkLanInterval is a visible host's

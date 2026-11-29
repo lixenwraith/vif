@@ -1433,21 +1433,6 @@ spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
 Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
 lobby.
 
-### Count a host away against its address's doors
-
-- Priority: P3, a bound to choose
-- Affected files: `internal/network/tunnel.go` (`TunnelHub.admit`, `remove`,
-  `Count`)
-- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
-
-A door whose control connection dropped keeps its name for the resume window and,
-public, its row, listed as its host away, but counts toward neither `-tunnels` nor
-`-doors-per-address`: the create budget alone bounds how many one address leaves
-listed, about seven at a create every 90 s. Counting them holds the list to the
-doors the router carries, and refuses a host that crashed four times its fifth
-game for ten minutes; choose between that and a shorter wait for a name nobody
-resumed with a token.
-
 ### Promote verified images to the node
 
 - Priority: P2

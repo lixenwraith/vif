@@ -36,6 +36,7 @@ const (
 	JournalDirName      = "journal"
 	MusicDirName        = "music"
 	PlacesDirName       = "places"
+	DoorsDirName        = "doors"
 	SignInsFileName     = "signins.json"
 
 	ScenarioFile     = "scenario.toml"
@@ -248,6 +249,11 @@ func DefaultMusicDir() string { return stateDir(MusicDirName) }
 // PlacesDir is where a run keeps the places it comes back to its sessions with, the
 // key each is held under, beside its logs; a file each, for the user alone.
 func PlacesDir() string { return filepath.Join(stateDir(""), PlacesDirName) }
+
+// DoorsDir is where a run keeps the name and token of each routed game it hosts, beside
+// its places and as they are, a file each for the user alone, so a host restarted
+// within its router's window resumes the game's name and the link it was shared by.
+func DoorsDir() string { return filepath.Join(stateDir(""), DoorsDirName) }
 
 // placesFileBefore is the one document builds before PlaceDir kept every place's key
 // in, beside the directory.

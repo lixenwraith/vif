@@ -256,8 +256,8 @@ func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 
 // TestARoutedGameIsListedUnroutableWhileItsHostIsAway: a host that lost its control
 // connection keeps its row, its last report standing, unroutable and counting down
-// the window its name is kept for it; one that ended its game leaves at once; the
-// router's log tells the two apart.
+// the minute a reconnect takes; one that ended its game leaves at once; the router's
+// log tells the two apart.
 func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	logs := &accountingLog{}
 	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames,
@@ -279,8 +279,8 @@ func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	})
 	left, err := time.ParseDuration(rows[0].State.ExpiresIn)
 	if st := rows[0].State; err != nil || st.Live || st.Ready || st.Reason != "host away" || st.Phase != "occupied" ||
-		left <= parameter.NetworkTunnelResumeWindow-time.Minute || left > parameter.NetworkTunnelResumeWindow {
-		t.Fatalf("the game whose host is away is listed as %+v; want it unroutable for the resume window", st)
+		left <= parameter.NetworkTunnelAwayListed-10*time.Second || left > parameter.NetworkTunnelAwayListed {
+		t.Fatalf("the game whose host is away is listed as %+v; want it unroutable as long as a reconnect takes", st)
 	}
 	for id, want := range map[string]string{lost.ID: "ended=false", gone.ID: "ended=true"} {
 		eventually(t, "the door closed logged "+want, func() bool {
