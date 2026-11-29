@@ -72,8 +72,8 @@ stay closed on this deployment (`VIF_ROUTER_BOTS_MAX=0`) until their cost is rea
 there ([Measure a full roster](todo.md#measure-a-full-roster)). The standing learner
 loses what it learned with its pod
 ([todo](todo.md#keep-the-standing-learners-population-across-pods)). Each address
-creates one session per first-join window and joins or spectates six times a minute,
-loose for a player whose link drops and comes back; one NAT is one address.
+creates one session per first-join window and joins or spectates 20 times a minute,
+a household's dials beside one run's redials; one NAT is one address.
 
 ## 4. Security posture
 
@@ -92,7 +92,7 @@ than play.
 
 What bounds a stranger:
 
-- at most `NetworkAdmitBurst` (6) admissions per address in each
+- at most `NetworkAdmitBurst` (20) admissions per address in each
   `NetworkAdmitWindow` (1 minute), tracked for at most `NetworkAdmitTracked` (1024)
   addresses, past which a new one is refused, so the defense cannot become the
   exhaustion. It is keyed on the player's own address at the router, before its

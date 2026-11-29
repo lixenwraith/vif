@@ -468,10 +468,11 @@ const (
 	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often
 	// one dialing address may be admitted: each join costs the session a whole world
 	// for one connect. Keyed by address, since an identity is released when the
-	// connection drops; one NAT is one key, so the burst is generous. Tracked bounds
-	// the limiter itself, so the defense cannot become the leak.
+	// connection drops; one NAT is one key, so the burst covers a household, four
+	// players each joining, coming back and spectating, beside one run's redials.
+	// Tracked bounds the limiter itself, so the defense cannot become the leak.
 	NetworkAdmitWindow  = time.Minute
-	NetworkAdmitBurst   = 6
+	NetworkAdmitBurst   = 20
 	NetworkAdmitTracked = 1024
 
 	// AuthNonceBytes is the randomness in a door's admission nonce: past guessing for

@@ -1933,10 +1933,10 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     on the authority, after the tick that crosses the reset and before the one that
     applies it.
 - **Dials and succession.**
-  - A host admits `NetworkAdmitBurst` (6) dials from one address per
+  - A host admits `NetworkAdmitBurst` (20) dials from one address per
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
-    test lobby past six dials fills a window more per six (`lobbySession` sizes its
-    wait so); a dial refused after admission counts and a budget refusal does not. A
+    test lobby past a burst of dials fills a window more per burst (`lobbySession`
+    sizes its wait so); a dial refused after admission counts and a budget refusal does not. A
     dial reaching a host with `MaxHandshakes` (8) handshakes in flight is closed
     unanswered, which the dialer reads as `io.EOF` ("connected, but no vif session
     answered there"), and is retried as a refusal is (`scriptedRun`).

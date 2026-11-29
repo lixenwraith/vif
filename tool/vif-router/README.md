@@ -258,7 +258,7 @@ and copies bytes both ways until each side has closed, or until a write has stal
 ten seconds or the other direction ended ten seconds before. A stream that does not
 open with a route frame is closed unanswered. Every other refusal precedes the dial,
 in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
-address past `-client-joins` (the game's own budget of six joins a minute, shared
+address past `-client-joins` (the game's own budget of 20 joins a minute, shared
 with the browser route), the router at its ceiling (below), a session unknown,
 unready or full, in its pod's own kind (ending, starting while its lobby closes on
 its roster, else full), and one carrying all the connections it is routed over both
@@ -428,7 +428,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-spectators-per-address` | `4` | spectators one address, an IPv6 one's /64, may be in one session at once (0–1024); 0 leaves it to `-spectators` |
 | `-carry` | `128` | MiB the router's players' connections and spectators hold at once, over both routes and every session and door (Ceiling, above; 1–16384) |
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
-| `-client-joins`, `-client-creates` | `6`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
+| `-client-joins`, `-client-creates` | `20`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
 | `-account-creates` | `4` | sessions per signed-in account per `-first-join` window, charged in place of the address's budget; an account's joins count under the account at `-client-joins`; 0 budgets every create by address |
 | `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |

@@ -769,6 +769,21 @@ func servedBy(host *link.SocketPort, accept func(net.Conn) (link.PeerID, error))
 	}
 }
 
+// TestAnAddressesBudgetCoversAHousehold: four players behind one address each join,
+// come back once and spectate once inside one window, twelve dials, and none is
+// refused as the address joining too often.
+func TestAnAddressesBudgetCoversAHousehold(t *testing.T) {
+	t.Parallel()
+	l := NewAdmissionLimiter()
+	for player := range 4 {
+		for _, dial := range []string{"joins", "comes back", "spectates"} {
+			if err := l.Admit(admitFrom("10.0.0.1", 7000+player)); err != nil {
+				t.Fatalf("player %d of one address %s: %v", player+1, dial, err)
+			}
+		}
+	}
+}
+
 func admitFrom(host string, port int) net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP(host), Port: port}
 }
