@@ -323,10 +323,10 @@ func (t *Transport) closeSession(bound string) bool {
 	return true
 }
 
-// serveConn runs one admission handshake on a stream this process opened to itself,
-// as the accept loop runs one on a stream a listener took. It waits for a handshake
-// slot rather than refusing: the dialer is this process, not a flood.
-func (t *Transport) serveConn(conn net.Conn, accept func(net.Conn) (PeerID, error), admitted func(PeerID)) error {
+// serveConn runs d's handshake on a stream this process opened to itself, as the
+// accept loop runs one on a stream a listener took. It waits for a handshake slot
+// rather than refusing: the dialer is this process, not a flood.
+func (t *Transport) serveConn(conn net.Conn, d door) error {
 	select {
 	case t.handshakes <- struct{}{}:
 	case <-t.stopCh:
@@ -341,7 +341,7 @@ func (t *Transport) serveConn(conn net.Conn, accept func(net.Conn) (PeerID, erro
 		return errors.New("transport is stopped")
 	}
 	t.wg.Add(1)
-	go t.handshake(conn, door{join: accept, admitted: admitted})
+	go t.handshake(conn, d)
 	return nil
 }
 

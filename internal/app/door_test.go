@@ -19,8 +19,8 @@ import (
 )
 
 // routerStandIn is a front door for doors alone, as vif-router places them: a run's
-// publication becomes a control connection, a dial on a door's name is spliced to
-// the connection the run opens back for it.
+// publication becomes a control connection, a dial on a door's name, to join or to
+// watch, is spliced to the connection the run opens back for it.
 func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -62,14 +62,14 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 					if !hub.Accept(conn, ticket.Ticket) {
 						_ = conn.Close()
 					}
-				case network.MsgSessionRoute:
+				case network.MsgSessionRoute, network.MsgSessionWatch:
 					upstream, session, err := hub.Open(string(first.Payload), parameter.NetworkTunnelOpenTimeout)
 					if err != nil {
 						network.RefuseJoin(conn, err, time.Second)
 						_ = conn.Close()
 						return
 					}
-					_ = link.NewMessage(network.MsgSessionRoute, []byte(session)).Encode(upstream)
+					_ = link.NewMessage(first.Type, []byte(session)).Encode(upstream)
 					var done sync.WaitGroup
 					done.Add(2)
 					pipe := func(dst, src net.Conn) {
@@ -250,6 +250,76 @@ func TestARebuiltHostKeepsItsRoutedGamesLink(t *testing.T) {
 		games := hub.Games()
 		return len(games) == 1 && games[0].ID == e.Name && !games[0].Away.IsZero()
 	}, "the game kept for the rebuilt run")
+}
+
+// TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router
+// places on a relay's door reaches the relay from the router's address and spends no
+// budget there, the router having charged each dialer: more of them than an
+// address's budget are each shown the session.
+func TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	addr := freeAddress(t)
+	host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, host, 2)
+	router, _ := routerStandIn(t, "vif://")
+	relay, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: "vif://" + router}}, "default", nil)
+	var door string
+	waitUntil(t, func() bool {
+		d, ok := host.authority.Chain().Door(link.PeerID(relay.membership.LocalParticipant()))
+		door = d
+		return ok
+	}, "the host's chain naming the relay's door")
+	e, _ := link.ParseEndpoint(door)
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Keys = e.Name, []network.Key{network.NewKey()}
+	for i := range parameter.NetworkAdmitBurst + 1 {
+		pending, _, err := network.PreviewSession(e.Addr, cfg)
+		if err != nil {
+			t.Fatalf("dial %d the router placed on the relay's door was refused: %v", i+1, err)
+		}
+		_ = pending.Close()
+	}
+}
+
+// TestARoutedGameIsWatchedThroughItsDoor: a routed game reports the spectators its
+// router may show it to, its host's ceiling, and a connection back runs a watch
+// dial's handshake as it runs a join's, spending no budget, so a spectator watches
+// through it; one whose door takes a passphrase the router cannot show reports none.
+func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, hub := routerStandIn(t, "vif://")
+	routed := func(passphrase string) link.Endpoint {
+		a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+		tickUntilCursor(t, a)
+		stop := tickInBackground(a)
+		t.Cleanup(func() { stop(); a.Close() })
+		ex(a, "host vif://"+router+" public"+passphrase)
+		e, _ := link.ParseEndpoint(routedLink(t, a))
+		return e
+	}
+	e := routed("")
+	if game, _ := hub.Game(e.Name); game.Spectators != parameter.FeedAudience {
+		t.Fatalf("the routed game reports %d spectator(s), want its host's ceiling, %d", game.Spectators, parameter.FeedAudience)
+	}
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Keys = e.Name, []network.Key{network.NewKey()}
+	for i := range parameter.NetworkAdmitBurst + 1 {
+		pending, _, err := network.WatchSession(e.Addr, cfg)
+		if err != nil {
+			t.Fatalf("watch dial %d through the routed game's door was refused: %v", i+1, err)
+		}
+		_ = pending.Close()
+	}
+	viewer, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
+		Membership: Membership{JoinAddress: e.Addr, SessionName: e.Name, Watch: true}}, socketWait)
+	if err != nil {
+		t.Fatalf("spectating the routed game through its door: %v", err)
+	}
+	viewer.Close()
+
+	if game, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
+		t.Fatalf("a routed game behind a passphrase reports %d spectator(s), want none", game.Spectators)
+	}
 }
 
 const doorPhrase, otherPhrase = "door-phrase-one", "other-phrase-two"

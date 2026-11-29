@@ -762,12 +762,12 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 
 // publishGameLocked publishes this host's own door through router, a routed game
 // (network.DoorTunnel): each connection the router opens back runs the session's
-// handshake on its port, the dial budgeted at the router, the game is reported for
-// the site's listing, and the link the router names is the one it is shared by.
-// Caller MUST hold updateMutex.
+// handshake on its port, or the watch handshake of the router's one subscription to
+// its feed, each budgeted at the router; the game is reported for the site's listing,
+// and the link the router names is the one it is shared by. Caller MUST hold updateMutex.
 func (m *Membership) publishGameLocked(router string) {
 	dial, _ := config.RelayRouter(router)
-	accept, public := m.sessionAcceptor(nil, true), m.cfg.Listing == config.ListingPublic
+	accept, watch, public := m.sessionAcceptor(nil, true), m.watchAcceptor(nil), m.cfg.Listing == config.ListingPublic
 	capacity := m.SessionCapacity() // the session's, read here: the tunnel's goroutine holds no lock
 	m.life.Start(time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
@@ -788,7 +788,7 @@ func (m *Membership) publishGameLocked(router string) {
 			m.ctx.SetStatusMessage("Hosting on "+door+listed, parameter.StatusNotice)
 		}, func(conn net.Conn) {
 			port := m.joinPort()
-			if port == nil || port.ServeConn(conn, accept, m.admitLateJoiner) != nil {
+			if port == nil || port.ServeConn(conn, accept, watch, m.admitLateJoiner) != nil {
 				_ = conn.Close()
 			}
 		}, func(err error) {

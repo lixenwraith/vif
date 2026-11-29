@@ -336,8 +336,8 @@ const (
 
 // routedGames are the public routed games as rows beside the pods, oldest first: each
 // field a host reported is bounded, since a public page shows what an anonymous host
-// wrote, and a row whose host is away is unroutable, counting down the window its
-// name is kept for it, its last report kept.
+// wrote, and a row whose host is away is unroutable and has no feed, counting down
+// the window its name is kept for it, its last report kept.
 func (s *apiServer) routedGames(now time.Time) []session {
 	games := s.tunnels.Games()
 	rows := make([]session, 0, len(games))
@@ -359,7 +359,8 @@ func (s *apiServer) routedGames(now time.Time) []session {
 			state.Reason, state.ExpiresIn = "host away", max(g.Away.Sub(now), 0).Round(time.Second).String()
 		}
 		row := session{ID: g.ID, Kind: kindRouted, JoinTarget: s.cfg.joinTarget(g.ID), DoorFingerprint: s.cfg.DoorFingerprint,
-			WebSocketURL: s.cfg.webSocketURL(g.ID), CreatedAt: g.Since.UTC().Format(time.RFC3339), Routable: live, State: state}
+			WebSocketURL: s.cfg.webSocketURL(g.ID), CreatedAt: g.Since.UTC().Format(time.RFC3339), Routable: live,
+			Watchable: live && s.audiences.most(g.Game, true) > 0, State: state}
 		if scenarioPattern.MatchString(g.Game.Scenario) {
 			row.Scenario = g.Game.Scenario
 		}
