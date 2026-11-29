@@ -108,6 +108,28 @@ HOLD=true ./deploy/k3s/session.sh allocate 4 info td
 ./deploy/k3s/session.sh announce 'Servers are restarting for an update'
 ```
 
+## Fill and load the fleet
+
+What one address cannot do from outside, done from the node:
+
+```sh
+./deploy/k3s/fleet-test.sh fill            # held sessions until the router answers fleet_full
+./deploy/k3s/fleet-test.sh stress 10 td 1  # ten td sessions, each joined by a headless bot
+./deploy/k3s/fleet-test.sh clear           # remove what either made
+```
+
+`fill` makes operator's sessions, each waiting its whole life for a first guest,
+until the router refuses the next as `fleet_full`, so a Launch from the lobby meets
+a full fleet; they are real sessions, which the lobby lists and anyone joins.
+`stress` makes its sessions and joins each from the node with a headless run of
+bots, through the front door behind a PROXY header naming an address of its own
+(192.0.2.0/24), so no two share a join budget. Every 15 s it prints each game's
+phase, players and ticks a second, its pod's dropped ticks and digest mismatches,
+and `kubectl top pods` where the cluster serves metrics; Ctrl-C ends it and removes
+its sessions. The bots are worlds in the joining runs, outside the pods and their
+quota: a large map costs the node that memory a bot, which the script prints
+before it starts. A session's own bots stay closed (`VIF_ROUTER_BOTS_MAX`).
+
 ## Why a helper refused
 
 | Message | Cause | Fix |
