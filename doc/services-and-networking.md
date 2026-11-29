@@ -86,14 +86,14 @@ audio capabilities, then build capabilities constrain them further. A
 adapter. Native networking is role-selected separately:
 play constructs the no-op-capable socket adapter, while every other mode
 constructs it only for a host or join address, which only a script or bot run and
-`-serve` may be given. A browser registers the same adapter
-for a `-join` naming its site's route `wss://<site>/vif/ws/<session>`, or a
-session's `vif://` link, which it joins by the route its site lists, and is refused
-`-host`, `-serve` and a bare `host:port`, none of which it could bind or dial. The
-router terminates the route and splices it to the session's game port; a native
-client may dial it too, and otherwise keeps TCP, under TLS at a `vifs://` front
-door. Replay input controls playback rather than the mode router, and its terminal
-resize affects presentation rather than recorded geometry.
+`-serve` may be given. A browser registers the same adapter for a `-join` naming
+its site's route `wss://<site>/vif/ws/<session>`, or a session's `vif://` or
+`vifs://` link, which it joins by the route its site lists, and is refused `-host`,
+`-serve` and a bare `host:port`, none of which it could bind or dial. The router
+terminates the route and splices it to the session's game port; a native client
+may dial it too, and otherwise keeps TCP, under TLS at a `vifs://` front door.
+Replay input controls playback rather than the mode router, and its terminal resize
+affects presentation rather than recorded geometry.
 
 Content and audio details are covered in
 [Content, assets, and tools](content-assets-and-tools.md) and

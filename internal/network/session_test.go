@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -654,7 +655,8 @@ func TestANamedSessionAdmitsOnlyTheDialerThatNamedIt(t *testing.T) {
 
 // TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists: a link whose route never
 // answers is looked up by its session's name on the site that issued it, whose list
-// is the word on whether that session exists.
+// is the word on whether that session exists; a vifs:// door it lists is dialed and
+// kept under TLS, never in the clear.
 func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 	offer := testOffer()
 	hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
@@ -668,9 +670,10 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 	if err := host.Start(); err != nil {
 		t.Fatal(err)
 	}
+	door, _ := tlsDoor(t, host, hostCfg.AcceptSession)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/vif/api/sessions" {
-			_, _ = fmt.Fprintf(w, `{"sessions":[{"id":"7f3c1a","join_target":"vif://%s/7f3c1a"}]}`, host.Addr())
+			_, _ = fmt.Fprintf(w, `{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, door)
 			return
 		}
 		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
@@ -689,12 +692,42 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 		t.Fatalf("a route that never answered did not join by the one its site lists: %v", err)
 	}
 	defer pending.Close()
-	if got.Assigned != offer.Assigned {
-		t.Fatalf("offer assigned %d, want %d", got.Assigned, offer.Assigned)
+	if got.Assigned != offer.Assigned || pending.TransportConfig().Address != "vifs://"+door {
+		t.Fatalf("offer assigned %d at %q, want %d at the listed door under TLS", got.Assigned,
+			pending.TransportConfig().Address, offer.Assigned)
 	}
 	if _, _, err := join("1a3c7f"); err == nil || !strings.Contains(err.Error(), "lists no session 1a3c7f") {
 		t.Fatalf("joining a session the site does not list: %v", err)
 	}
+}
+
+// tlsDoor serves accept on host behind a TLS listener of its own, a vifs:// door
+// whose TLS ends at the door, and returns its address and what it serves.
+func tlsDoor(t *testing.T, host *link.SocketPort, accept func(net.Conn) (link.PeerID, error)) (string, *tls.Config) {
+	t.Helper()
+	serverTLS, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", serverTLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				if host.ServeConn(conn, accept, nil, nil) != nil {
+					_ = conn.Close()
+				}
+			}()
+		}
+	}()
+	return ln.Addr().String(), serverTLS
 }
 
 func admitFrom(host string, port int) net.Addr {

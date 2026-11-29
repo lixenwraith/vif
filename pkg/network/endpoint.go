@@ -547,7 +547,8 @@ func ListedLinks(addr, name string, timeout time.Duration) ([]string, error) {
 // then its host's over https, which is also where a front door's site answers.
 func linkSites(addr string) []string {
 	var sites []string
-	host, _, err := net.SplitHostPort(addr)
+	e, _ := ParseEndpoint(addr) // a vifs:// door's host:port, which no split takes whole
+	host, _, err := net.SplitHostPort(e.Addr)
 	if u, uerr := url.Parse(addr); uerr == nil && (u.Scheme == "ws" || u.Scheme == "wss") {
 		sites = append(sites, strings.Replace(u.Scheme, "ws", "http", 1)+"://"+u.Host)
 		host, err = u.Hostname(), nil

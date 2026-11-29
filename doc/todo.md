@@ -15,18 +15,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Look up and dial a vifs:// link's listed routes
-
-- Priority: P1, to review
-- Affected files: `pkg/network/endpoint.go` (`linkSites`),
-  `internal/network/session.go` (`dialListed`)
-
-`linkSites` (`endpoint.go:550`) splits the join address with `net.SplitHostPort`,
-which refuses `vifs://host:port`, so the router's `vifs://` links are never looked
-up: no WebSocket fallback, no browser join. `dialListed` (`session.go:1608-1613`)
-dials and stores a listed `vifs://` door's bare `e.Addr`, in the clear. Fix: split
-and compare the failed `ParseEndpoint(addr).Addr`; dial and store `e.Dialable()`.
-
 ### Bind a passphrase exchange the same way at both ends
 
 - Priority: P1, to review

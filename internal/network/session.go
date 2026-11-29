@@ -1600,19 +1600,21 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 // dialListed dials base's session by another link its site lists, once nothing
 // answered at its own address: a player may hold the link another kind of client
 // joins by. With no site answering, the failure of the address it was given stands.
+// A link is dialed and kept as its scheme says, a vifs:// door under TLS.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
+	tried, _ := link.ParseEndpoint(base.Address)
 	for _, route := range links {
 		e, err := link.ParseEndpoint(route)
-		if err != nil || e.Addr == base.Address {
+		if err != nil || e.Addr == tried.Addr {
 			continue
 		}
-		conn, err := link.Dial(e.Addr, &base.Config)
+		conn, err := link.Dial(e.Dialable(), &base.Config)
 		if err == nil {
-			base.Address = e.Addr
+			base.Address = e.Dialable()
 			return conn, nil
 		}
 		failed = fmt.Errorf("%s: %w", route, err)

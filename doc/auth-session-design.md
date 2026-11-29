@@ -430,10 +430,10 @@ version 1 or 2, when `-route-proxy-protocol` says an edge fronts it, and ends TL
 itself under `-route-cert` or `-route-selfsign`; `-route-secure`, implied by either,
 has every link read `vifs://`, which the game dials with the system's roots, `-ca`
 or the fingerprint the sessions API carries (`door_fingerprint`). A join address
-keeps that scheme wherever it is kept (`Endpoint.Dialable`): a bare host:port kept
-for a `:join` (`membership.Joining`) or in the flags dials a TLS door in the
-clear. `vif-router keygen` writes the seed `-ticket-key` names;
-`GET /vif/api/keys` lists the public key.
+keeps that scheme wherever it is kept or dialed (`Endpoint.Dialable`), a route its
+site lists among them: a bare host:port kept for a `:join` (`membership.Joining`)
+or in the flags dials a TLS door in the clear. `vif-router keygen` writes the seed
+`-ticket-key` names; `GET /vif/api/keys` lists the public key.
 
 Accounts are the identity service's (D8), whose routes and introspection are:
 
