@@ -20,7 +20,7 @@ complete -c vif -o no-cheats -d 'Refuse :god, :demon, :energy, :heat, :boost and
 complete -c vif -o slow-window -x -d 'Window a participant\'s lateness is judged over; host only, 0 never evicts (default 20s)'
 complete -c vif -o slow-late -x -d 'Evict at this many late epochs per second of game time over the window; 0 ignores lateness (default 5)'
 complete -c vif -o slow-bytes -x -d '...and at least this many bytes per second of it on its link; 0 ignores throughput (default 8192)'
-complete -c vif -o shed-window -x -d 'Window the host\'s own tick keeping is judged over; past 10% of its ticks dropped, it drops its newest bot, then player; host only, 0 never sheds (default 10s)'
+complete -c vif -o shed-window -x -d 'Window the host\'s own tick keeping is judged over; past 10% of its ticks dropped over two running, it drops its newest bot, then player; host only, 0 never sheds (default 10s)'
 complete -c vif -o listen -x -d 'Listen here so this run can take a migrate session over, whatever [play] takeover says; -join only, and the session shares the address'
 complete -c vif -o relay -x -d 'Admit participants that cannot reach the host here and carry their traffic, or at a door published through vif://<router> (vifs:// under TLS); -join only'
 complete -c vif -o size -x -d 'Size a run\'s map is fixed at, WxH or fit for its screen\'s as it starts: a player\'s keeps it however their screen is resized, and a desktop window opens at it. Without it a player\'s map follows their screen, a run no player sits at plays 120x40, and a -serve session its first player\'s'

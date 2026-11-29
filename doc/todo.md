@@ -2041,29 +2041,21 @@ the file, so they wait for a pause between waves of netcode work.
 ### Tell a host that stalls from one that is gone
 
 - Priority: P2
-- Affected files: `internal/converge/authority.go` (`driveShedding`, `peerLost`),
+- Affected files: `internal/converge/authority.go` (`peerLost`),
   `internal/converge/correction.go` (`observeFloor`), `internal/converge/reach.go`
   (`Reach.cutOff`), `internal/render/renderer/status_bar.go`
-- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing),
-  [§5.1](multi-player.md#51-succession)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
 
 A guest reads its host's silence from its link alone: one that stops answering is
-dead at `NetworkLinkDeadAfter`, and the guest redials or walks (§5.1). Two stalls
-fall between that and a host that only slows:
-- **A host whose loop stalls while its transport answers**, a deadlock on the world
-  lock or a pathological tick: the probe is answered on transport goroutines, so the
-  link stays up and the guest predicts alone for as long as the stall lasts. Its
-  badge stays green, since `slow!` needs a cadence only a publisher writes, and the
-  one sign is the floor's 8 s alert. What would close it: a floor that stays
-  breached over a link that answers counts as the authority's loss and opens the
-  walk `Reach.cutOff` opens, and the badge shows a breach with no cadence.
-- **A host frozen for 1.1 to 5 s**, which every link survives: its clock projects
-  through the freeze, the scheduler drops the debt at once, and `driveShedding`
-  takes that one drop for overload, shedding the newest bot, else the newest guest
-  ("Removed by the host to keep its tick"). In a scratch converge test a 1 s freeze
-  shed nobody, and 1.5 s and 4 s shed the guest. What would close it: a single drop
-  longer than the link-dead time is not counted, or the share has to hold over two
-  windows.
+dead at `NetworkLinkDeadAfter`, and the guest redials or walks (§5.1). A host whose
+loop stalls while its transport answers, a deadlock on the world lock or a
+pathological tick, falls between that and a host that only slows: the probe is
+answered on transport goroutines, so the link stays up and the guest predicts alone
+for as long as the stall lasts. Its badge stays green, since `slow!` needs a cadence
+only a publisher writes, and the one sign is the floor's 8 s alert. What would close
+it: a floor that stays breached over a link that answers counts as the authority's
+loss and opens the walk `Reach.cutOff` opens, and the badge shows a breach with no
+cadence.
 
 ### Carry what no capture holds to a guest that lost its frame
 

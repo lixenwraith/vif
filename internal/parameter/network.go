@@ -84,8 +84,8 @@ const (
 	NetworkSlowBytesPerSecond = 8 << 10
 
 	// NetworkShedWindow and NetworkShedShare are when an authority sheds what it
-	// cannot carry: over the window its scheduler dropped more than this share of
-	// the ticks it owed, so it dismisses its newest bot, then its newest player.
+	// cannot carry: over two windows running its scheduler dropped more than this
+	// share of the ticks it owed, so it dismisses its newest bot, then its newest player.
 	NetworkShedWindow = 10 * time.Second
 	NetworkShedShare  = 0.1
 
