@@ -64,6 +64,11 @@
         document.addEventListener('keyup', startKey, true);
         document.getElementById('menu-reload').addEventListener('click', function() { location.reload(); });
         document.getElementById('menu-solo').addEventListener('click', playSolo);
+        // Offered until the start, to a join that names no place yet
+        const fresh = document.getElementById('start-new');
+        fresh.hidden = !launched.some(function(arg) { return /^-join(=|$)/.test(arg); }) ||
+            launched.some(function(arg) { return /^-place(=|$)/.test(arg); });
+        fresh.addEventListener('click', joinNew);
         document.getElementById('share').addEventListener('click', share);
         linkCode.addEventListener('beforetoggle', function(e) {
             if (e.newState === 'open' && !drawCode(shareLink())) e.preventDefault();
@@ -109,6 +114,7 @@
     function begin() {
         if (tapped) return;
         tapped = true;
+        document.getElementById('start-new').hidden = true;
         document.getElementById('loading').classList.add('ask');
         page.focus();   // keys follow, in a frame that had no focus too
         if (!audio) openAudio();
@@ -589,6 +595,15 @@
             if (session[1] === 'spectate' && /^[0-9a-fA-F]{1,2}$/.test(args[i + 1] || '')) i++;
         }
         url.hash = '';
+        location.replace(url.href);
+    }
+
+    // joinNew opens this page again to join its session as a new player (-place new),
+    // giving up the place this browser kept there: a load, since the program's
+    // arguments are the page's as it loads.
+    function joinNew() {
+        const url = new URL(location.href);
+        url.searchParams.append('arg', '-place=new');
         location.replace(url.href);
     }
 

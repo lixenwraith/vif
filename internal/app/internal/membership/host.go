@@ -927,7 +927,7 @@ func (m *Membership) GameDoor() string {
 // identity it hands out again is somebody new. Caller holds sessionMu and MUST hold
 // updateMutex.
 func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
-	m.awayOrder, m.yielding, m.returning = m.awayOrderLocked(kept), 0, nil
+	m.awayOrder, m.yielding, m.returning, m.dropping = m.awayOrderLocked(kept), 0, nil, nil
 	m.dismissWraith.Store(0)
 }
 

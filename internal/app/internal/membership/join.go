@@ -377,7 +377,7 @@ func (m *Membership) BindSessionHooks(r *engine.NetworkResource) {
 	r.OnRelayJoin = m.onRelayJoin
 	r.SeatsOnly = m.seatsOnly
 	r.OnAuthorityAhead = m.authorityAhead
-	r.DismissWraith = func() uint32 { return m.dismissWraith.Swap(0) }
+	r.DismissWraith = m.nextDismissal
 	r.WraithKept = m.wraithKept
 	// Read as each artifact arrives, since the context is built after the world.
 	r.Relaying = func() bool { return m.ctx.Relaying.Load() }

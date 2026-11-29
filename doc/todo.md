@@ -1543,22 +1543,17 @@ What would close it:
   (`removeParticipant`), so the survivor's side of a place given back needs the
   reopened link this item brings.
 
-### Join at a chosen slot
+### Ask a touch player which kept place
 
-- Priority: P2
-- Affected files: `internal/app/internal/membership/place.go` (`proving.proofs`),
-  `internal/mode/commands.go`, `cmd/vif/main.go`
-- Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys)
+- Priority: P3
+- Affected files: `internal/app/loop.go` (`joinPlace`, `joinPrompt`), `web/vif.js`,
+  `android/app/src/main/java/com/lixen/vif/StartScreen.java`
+- Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
-A dial proves each place the user keeps for the session it dials that no process
-holds, lowest slot first, so of two runs that dropped together the first back takes
-the lower slot, whichever it held. Two ways to close it, either or both:
-- **A slot on the join**, `:join <target> slot <S>|new` and `-join … -slot`: the dial
-  proves the kept place whose slot is S, or none for a new place.
-- **The run asks**, where the places it keeps for the session are several: each kept
-  slot, or a new place, which proves none and leaves the others to their waits.
-A dial could also prefer the places its terminal pane last held (`TMUX_PANE`, the
-tty), a guess where the slot is a choice.
+A start gate's press names a kept place by its slot's digit, or a new player's by N,
+which a touch cannot say: a tap takes the first place that waits. The page's start
+screen offers the new player's before its start and Android's offers neither.
+Closes with the choices as buttons on each start screen and under the gate's ask.
 
 ### Carry a routed game's guests on its control connection
 

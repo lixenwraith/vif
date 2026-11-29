@@ -42,6 +42,7 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 			{names: []string{"admit"}, arg: "<open|ticket:key>", hint: "What a -host or -serve door admits beside a pass: open, or the site's tickets under the router's public key(s), comma-separated, and no bare key"},
 			{names: []string{"ca"}, arg: "<file|sha256:hex>", hint: "What a wss:// host's certificate is trusted by when joining, beyond the system's roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate's own fingerprint"},
 			{names: []string{"join"}, arg: "<addr>", hint: "Join a session at [tcp://|vif://|vifs://]host:port[/name] or a ws(s):// URL, or a new one an http(s):// site creates; tcp when no scheme is given"},
+			{names: []string{"place"}, arg: "<slot|new>", hint: "With -join, the place to come back to in the session: the slot of one this user left there, or new to join as a new player, giving up the one place kept there"},
 			{names: []string{"spectate"}, arg: "<addr>", hint: "Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first"},
 			{names: []string{"spectators"}, arg: "<n>", hint: fmt.Sprintf(
 				"How many spectators a session this run hosts feeds at once, 0..%d; 0 takes none (default %d)", parameter.FeedAudienceMax, parameter.FeedAudience)},

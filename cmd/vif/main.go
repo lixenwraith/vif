@@ -581,6 +581,7 @@ func buildConfig() app.Config {
 		cfg.Membership.JoinAddress = join.Dialable()
 		cfg.Membership.SessionName = cmp.Or(join.Name, cfg.Membership.SessionName)
 		cfg.Membership.Watch, cfg.Membership.Follow = watched != "", follow
+		cfg.Membership.JoinPlace, _ = flagSession.joinPlace()
 	}
 	cfg.Membership.Spectators, _ = flagSession.audience()
 	cfg.Membership.HostAddress, cfg.Membership.Listing = doorList(flagSession.host), flagSession.listing
@@ -718,6 +719,7 @@ type sessionFlags struct {
 	// looks from first, as :spectate takes them; spectators is how many a hosted
 	// session feeds at once, a count kept as given so that none given is the default.
 	spectate   string
+	place      string
 	spectators string
 
 	// slow is the eviction policy a host applies to a participant that cannot keep
@@ -749,6 +751,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.host, "host", "", "")
 	fs.StringVar(&f.join, "join", "", "")
 	fs.StringVar(&f.spectate, "spectate", "", "")
+	fs.StringVar(&f.place, "place", "", "")
 	fs.StringVar(&f.spectators, "spectators", "", "")
 	fs.StringVar(&f.name, "name", "", "")
 	fs.StringVar(&f.serve, "serve", "", "")
@@ -798,6 +801,9 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 	}
 	if f.spectate != "" && (f.host != "" || f.join != "" || f.serve != "") {
 		return fmt.Errorf("-spectate only watches a session; it does not combine with -host, -join or -serve")
+	}
+	if _, err := f.joinPlace(); err != nil {
+		return err
 	}
 	if _, _, err := f.spectated(); err != nil {
 		return err
@@ -911,6 +917,24 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		return errors.New("-size sizes the map a run plays; a replay plays its journal's and a spectator watches its session's")
 	}
 	return nil
+}
+
+// joinPlace is the place -place has a -join ask its session for: new, a new
+// player's, or the slot of a place this user kept there.
+func (f sessionFlags) joinPlace() (app.JoinPlace, error) {
+	switch {
+	case f.place == "":
+		return app.JoinPlace{}, nil
+	case f.join == "":
+		return app.JoinPlace{}, errors.New("-place names the place a -join comes back to")
+	case strings.EqualFold(f.place, "new"):
+		return app.JoinPlace{New: true}, nil
+	}
+	slot, err := mode.ParsePlayerSlot(f.place)
+	if err != nil {
+		return app.JoinPlace{}, fmt.Errorf("-place: new, or %w", err)
+	}
+	return app.JoinPlace{Named: true, Slot: uint8(slot)}, nil
 }
 
 // spectated is -spectate's session and the slot looked from first, the first when

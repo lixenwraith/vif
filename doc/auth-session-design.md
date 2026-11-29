@@ -284,8 +284,9 @@ other processes neither prove nor write over it, and none rewrites another's. A 
 redial comes back to its own, then those no process holds, lowest slot first, each
 held for that dial (`proving`) until its seat is taken or it is dropped, so a
 second run of the user dialing beside it proves none of them: of two runs that
-dropped together, the first back takes the lower slot, until a join can name one
-([todo](todo.md#join-at-a-chosen-slot)).
+dropped together, the first back takes the lower slot unless its seat names the
+other, at the start gate's ask or by `-place`, or asks for a new place
+([Multiplayer §5.4](multi-player.md#54-wraiths)).
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new

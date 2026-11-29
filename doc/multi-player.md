@@ -587,7 +587,15 @@ launch on the start screen's button: "Click or press a key to join *host*",
 a click off the status bar, seats it; the operator's keys work over the wait as over
 a held game, the command line, the menu, help, mute and quit, and seat nobody, Tab
 and the other function keys do nothing, and Ctrl-C leaves (`App.joinPressed`,
-`Router.Operates`). The seat binds the identity the run's port and world were
+`Router.Operates`). With places of its user's waiting in the session the ask names
+them, as its preview's roster holds them (`Membership.KeptPlaces`): one, "…to rejoin
+*host* on slot S; N joins as a new player", which any press comes back to, or
+several, "Press S, T or U to rejoin *host* on that slot, N to join as a new
+player", where a slot's digit takes that place and any other press, a touch's too,
+the first (`joinPlace`); a run that seats without a press waits for one where it
+keeps several. `-place <slot|new>` names the place at the launch, and the page's
+start screen offers a join "Join as a new player", which loads it with `-place=new`.
+The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
 any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
 its player who is ready to join and waiting for their press; a press
@@ -1095,7 +1103,13 @@ dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-k
 takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does
-not complete gives it back to the Wraith. A holder's bots come back the same way
+not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
+`MsgJoinSeat` frame's body, carried on by a relay): nothing, the first place that
+waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
+place under its first key, each place `Drop` names given up, its Wraith dismissed at
+the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new player gives up
+its user's one waiting place and the user's store forgets it (`PlaceKeeper.giveUp`);
+where several wait it gives up none, since they are not all that run's to give. A holder's bots come back the same way
 once it seats them again.
 
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the
