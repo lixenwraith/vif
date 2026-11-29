@@ -608,7 +608,7 @@ func sign(domain string, key Key, body any) (*Signed, error) {
 // that is not key's, not of this domain or not a body this build reads is refused.
 func (s *Signed) open(domain string, key []byte, v any) error {
 	if s == nil || len(s.Body) == 0 || len(s.Body) > maxSignedBody || len(s.Sig) != ed25519.SignatureSize {
-		return fmt.Errorf("a %s of another form", domain)
+		return fmt.Errorf("the %s is of another form", domain)
 	}
 	if !ValidPublicKey(key) || !ed25519.Verify(ed25519.PublicKey(key), signable(domain, s.Body), s.Sig) {
 		return fmt.Errorf("the %s is not signed by the key it is checked against", domain)
