@@ -323,12 +323,13 @@ func (c Control) Participants() []engine.SessionParticipant {
 	return out
 }
 
-// Announce tells everyone in this run's session one line, at one tick: a fleet
-// router's word passed on (network.OrderBody), or a draining host's own that it is
-// closing. A run that is no session's authority has nobody to tell.
+// Announce tells everyone in this run's session one line, at one tick, its
+// spectators too, which a host with no guest still has: a router's word passed on
+// (network.OrderBody, DoorTunnel.Said), or a draining host's own that it is closing.
+// A run that is no session's authority has nobody to tell.
 func (m *Membership) Announce(text string) {
 	m.world.RunSafe(func() {
-		if m.world.Session().Live && m.world.IsSessionCoordinator() {
+		if m.world.IsSessionCoordinator() {
 			m.world.PushEventFull(event.EventSessionAnnounce, &event.SessionAnnouncePayload{Text: text},
 				event.OriginSession, core.DomainPlayer)
 		}
