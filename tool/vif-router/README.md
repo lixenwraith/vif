@@ -337,7 +337,10 @@ free is still shown, and a pod still in its lobby is refused as not started befo
 it is dialed. The subscription is dropped 15 s after its last spectator left. A
 routed game whose host is away has no feed: its spectators are told the feed was
 lost, as a pod's are when its link is, and a host that ends its game tells them in
-its own words. A relay's door carries no feed, nor a routed game whose host shows it
+its own words. A dial on it meanwhile, to watch or to play, is refused as its host
+away for a retry, charged nothing, until a run takes its name up again, a scenario
+change's rebuilt run included, or the window ends and it is no such session; a door
+that opens nothing for the router's subscription is its host away too. A relay's door carries no feed, nor a routed game whose host shows it
 to nobody, and a dial that only watches one is told so. The design is
 [Fleet §9](../../doc/kubernetes-fleet.md#9-the-session-routes) and
 [Multiplayer §5.8](../../doc/multi-player.md#58-watching-a-session).

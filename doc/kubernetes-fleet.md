@@ -492,7 +492,10 @@ its feed begins from.
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
   again, and the redial opens a new subscription, as does a routed game's whose host
-  is away, though its connection back still stands. A standing session's tells them
+  is away, though its connection back still stands. A dial on one whose name the
+  router keeps for its host meanwhile, or whose door opens nothing for the
+  subscription, is refused as its host away (`ErrHostAway`), charged nothing, for a
+  viewer to dial again until the game is back or its name is no longer kept. A standing session's tells them
   to watch again either way (below).
 - **Listing.** `GET /vif/api/sessions` carries `spectators` and `spectators_max`,
   the most it is shown to (a routed game's at most its host's), in each session,

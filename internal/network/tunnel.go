@@ -80,6 +80,11 @@ type TunnelTicket struct {
 // in time, which a dialer may retry: the run may be slow, or gone unnoticed yet.
 var ErrDoorUnanswered = errors.New("the door did not open in time")
 
+// ErrHostAway refuses a dial on a routed game whose host is away, its name kept for it
+// within NetworkTunnelResumeWindow, or whose door does not open for a watch: a viewer
+// dials it again for as long as it is told so.
+var ErrHostAway = &Refusal{Code: RefusalAway, Reason: "the game's host is away"}
+
 // ErrDoorTaken refuses a run resuming a name another run holds live.
 var ErrDoorTaken = &Refusal{Code: RefusalIdentity, Reason: "this door is published by another run"}
 
@@ -350,6 +355,15 @@ func (h *TunnelHub) Has(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.doors[id] != nil
+}
+
+// Away reports a routed game whose host is away, its name kept for it until the
+// resume window ends.
+func (h *TunnelHub) Away(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	lost, ok := h.lost[id]
+	return ok && lost.listing != nil && time.Now().Before(lost.until)
 }
 
 // Game is what the door published under id last reported of its game, zero for a

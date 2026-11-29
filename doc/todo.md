@@ -1839,16 +1839,12 @@ that leaves:
   `:join <target> [passphrase]` does.
 - **A session whose host went.** A viewer that lost its feed's link dials the
   address it watched and starts a local game when nothing answers
-  (`Membership.feedEnded`). Under `-authority migrate` the session plays on at a
+  (`Membership.watchAgain`). Under `-authority migrate` the session plays on at a
   successor's port, which a viewer is never shown (`SessionOffer.Watched()` carries
   no chain), so that nobody's address reaches a run that only watches. Following
   takes a door that names no participant: the session's own at the router, a
   routed game's name its successor takes up
-  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A routed
-  game's spectators told its host is away redial a name the router keeps for it,
-  across a scenario change too until the rebuilt run takes it up, and are told no
-  such session (`errSessionUnknown`, retried by nobody); refused as away for a
-  retry, they would follow the game back.
+  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)).
 - **A relay's door.** A guest's door serves joins alone and refuses a watch dial
   (`errNotHosting`; the router's `ErrUnwatched` for a relay's door). A guest
   subscribed to its host's feed could repeat it at its door (`FeedHub.Repeat`, as
