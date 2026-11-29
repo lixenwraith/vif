@@ -3438,45 +3438,170 @@ func relayAnswerAny(t *testing.T, holder *link.SocketPort, nonce uint32) network
 	return network.RelayAdmit{}
 }
 
-// keptPlaces is a PlaceStore a test reads: the places document as a process last
-// stored it, as a page's storage or a places file holds it.
+// keptPlaces is a PlaceStore a test reads: one user's places as its state directory
+// keeps them, seen by one process of that user. process is another process of the
+// same user, and end lets every place a process holds go, as a process that ends does.
 type keptPlaces struct {
-	mu  sync.Mutex
-	doc []byte
+	once sync.Once
+	user *userPlaces
+	held map[string]int // what this process holds, with how many holds
 }
 
-func (s *keptPlaces) Load() ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.doc), nil
+type userPlaces struct {
+	mu      sync.Mutex
+	order   []string // the longest unwritten first
+	docs    map[string][]byte
+	holders map[string]*keptPlaces
 }
 
-func (s *keptPlaces) Store(doc []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.doc = slices.Clone(doc)
+// users is the user s is a process of, a zero one's made with it.
+func (s *keptPlaces) users() *userPlaces {
+	s.once.Do(func() {
+		if s.user == nil {
+			s.user = &userPlaces{docs: make(map[string][]byte), holders: make(map[string]*keptPlaces)}
+		}
+		s.held = make(map[string]int)
+	})
+	return s.user
+}
+
+func (s *keptPlaces) process() *keptPlaces { return &keptPlaces{user: s.users()} }
+
+func (s *keptPlaces) end() {
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for name := range s.held {
+		delete(u.holders, name)
+	}
+	clear(s.held)
+}
+
+func (s *keptPlaces) Names() ([]string, error) {
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return slices.Clone(u.order), nil
+}
+
+func (s *keptPlaces) Hold(name string) ([]byte, bool, error) {
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	doc, kept := u.docs[name]
+	if h := u.holders[name]; !kept || h != nil && h != s {
+		return nil, false, nil
+	}
+	u.holders[name] = s
+	s.held[name]++
+	return slices.Clone(doc), true, nil
+}
+
+func (s *keptPlaces) Store(name string, doc []byte) error {
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	switch h := u.holders[name]; {
+	case h != nil && h != s:
+		return fmt.Errorf("place %s is another process's", name)
+	case h == nil && u.docs[name] != nil:
+		return fmt.Errorf("place %s is kept and not held", name)
+	case h == nil:
+		u.holders[name] = s
+		s.held[name] = 1
+	}
+	u.docs[name] = slices.Clone(doc)
+	u.order = append(slices.DeleteFunc(u.order, func(n string) bool { return n == name }), name)
 	return nil
 }
 
-// key is the newest place the document keeps for a person: the key the last run of
-// its process to join a session joined under.
-func (s *keptPlaces) key(t *testing.T) network.Key {
-	t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var kept []struct {
-		Key network.Key `json:"key"`
-		Bot bool        `json:"bot,omitempty"`
+func (s *keptPlaces) Remove(name string) error {
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.holders[name] != s {
+		return fmt.Errorf("place %s is not held", name)
 	}
-	if err := json.Unmarshal(s.doc, &kept); err != nil {
-		t.Fatalf("the places document %q: %v", s.doc, err)
-	}
-	for _, c := range slices.Backward(kept) {
-		if !c.Bot {
-			return c.Key
+	delete(u.holders, name)
+	delete(s.held, name)
+	delete(u.docs, name)
+	u.order = slices.DeleteFunc(u.order, func(n string) bool { return n == name })
+	return nil
+}
+
+func (s *keptPlaces) Release(name string) {
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.holders[name] == s {
+		if s.held[name]--; s.held[name] <= 0 {
+			delete(s.held, name)
+			delete(u.holders, name)
 		}
 	}
-	t.Fatalf("the places document %q keeps no person's place", s.doc)
+}
+
+// TestEachRunOfOneUserComesBackToAPlaceOfItsOwn: the runs one user plays at once each
+// hold a place of their own, the host's run writing its own beside them as it plays,
+// so a second guest takes none of the first's; once both guests' processes end, the
+// next run to join takes back the lowest slot left waiting and the run after it the
+// other, whichever left first.
+func TestEachRunOfOneUserComesBackToAPlaceOfItsOwn(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	user := &keptPlaces{}
+	host := mustHosting(t, Membership{PlaceStore: user})
+	t.Cleanup(tickInBackground(host))
+	join := func() (*App, *keptPlaces) {
+		process := user.process()
+		guest, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40,
+			func(c *Config) { c.Membership.PlaceStore = process })
+		return guest, process
+	}
+	first, firstProcess := join()
+	firstID, firstSlot := arrival(t, host, first)
+	second, secondProcess := join()
+	secondID, secondSlot := arrival(t, host, second)
+	if secondID == firstID || link.PeerID(first.membership.LocalParticipant()) != firstID {
+		t.Fatalf("the second guest is %d and the first %d, which joined as %d; want each its own place",
+			secondID, first.membership.LocalParticipant(), firstID)
+	}
+	for _, quit := range []struct {
+		run     *App
+		process *keptPlaces
+		slot    uint8
+	}{{second, secondProcess, secondSlot}, {first, firstProcess, firstSlot}} {
+		quit.run.Close()
+		quit.process.end()
+		waitUntil(t, func() bool { return wraithIn(host, quit.slot) }, "the guest that quit waiting as a Wraith")
+	}
+	for _, want := range []link.PeerID{firstID, secondID} {
+		back, _ := join()
+		if got, slot := arrival(t, host, back); got != want {
+			t.Fatalf("a run back took participant %d on slot %d; want %d, the lowest slot left waiting", got, slot, want)
+		}
+	}
+}
+
+// key is the newest place the user keeps for a person: the key the last run of its
+// processes to join a session joined under.
+func (s *keptPlaces) key(t *testing.T) network.Key {
+	t.Helper()
+	u := s.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for _, name := range slices.Backward(u.order) {
+		var kept struct {
+			Key network.Key `json:"key"`
+			Bot bool        `json:"bot,omitempty"`
+		}
+		if err := json.Unmarshal(u.docs[name], &kept); err != nil {
+			t.Fatalf("the place %s reads %q: %v", name, u.docs[name], err)
+		}
+		if !kept.Bot {
+			return kept.Key
+		}
+	}
+	t.Fatalf("the user keeps no person's place among %d", len(u.order))
 	return network.Key{}
 }
 

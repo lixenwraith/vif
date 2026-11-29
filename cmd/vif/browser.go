@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -52,7 +53,7 @@ func init() {
 	pageSettings = func(s *paths.Settings) (paths.SettingsStore, []string) {
 		return keptSettings(terminal.PageKept(docSettings), s)
 	}
-	pagePlaces = tabPlaces{}
+	pagePlaces = &tabPlaces{}
 	pagePopulations = &keptPopulations{kept: map[string][]byte{}}
 	if terminal.PageHas(kindFetch) {
 		pageProgress = pageFetch{}
@@ -107,14 +108,76 @@ func (p *pageStore) Store(doc []byte) error {
 	return nil
 }
 
-// tabPlaces is the places document as the tab keeps it, across a reload
-type tabPlaces struct{}
+// tabPlaces is the places as the tab keeps them across a reload, one document of them
+// all, the longest unwritten first: the tab is the one run its storage serves, so it
+// holds every place there.
+type tabPlaces struct {
+	mu     sync.Mutex
+	places []tabPlace
+	read   bool
+}
 
-func (tabPlaces) Load() ([]byte, error) { return terminal.PageKept(docPlaces), nil }
+type tabPlace struct {
+	Name string          `json:"name"`
+	Doc  json.RawMessage `json:"doc"`
+}
 
-func (tabPlaces) Store(doc []byte) error {
-	terminal.PageKeep(docPlaces, doc)
-	return nil
+// loadLocked reads the tab's document once; one of another form keeps none.
+func (t *tabPlaces) loadLocked() {
+	if !t.read {
+		t.read = true
+		if json.Unmarshal(terminal.PageKept(docPlaces), &t.places) != nil {
+			t.places = nil
+		}
+		t.places = slices.DeleteFunc(t.places, func(p tabPlace) bool { return p.Name == "" })
+	}
+}
+
+func (t *tabPlaces) Names() ([]string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	names := make([]string, len(t.places))
+	for i, p := range t.places {
+		names[i] = p.Name
+	}
+	return names, nil
+}
+
+func (t *tabPlaces) Hold(name string) ([]byte, bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	if i := slices.IndexFunc(t.places, func(p tabPlace) bool { return p.Name == name }); i >= 0 {
+		return t.places[i].Doc, true, nil
+	}
+	return nil, false, nil
+}
+
+func (t *tabPlaces) Store(name string, doc []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	t.places = append(slices.DeleteFunc(t.places, func(p tabPlace) bool { return p.Name == name }), tabPlace{name, doc})
+	return t.saveLocked()
+}
+
+func (t *tabPlaces) Remove(name string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	t.places = slices.DeleteFunc(t.places, func(p tabPlace) bool { return p.Name == name })
+	return t.saveLocked()
+}
+
+func (t *tabPlaces) Release(string) {}
+
+func (t *tabPlaces) saveLocked() error {
+	doc, err := json.Marshal(t.places)
+	if err == nil {
+		terminal.PageKeep(docPlaces, doc)
+	}
+	return err
 }
 
 // keptPopulations is what the page keeps of what bots learned, a document a

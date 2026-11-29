@@ -1,19 +1,24 @@
 // Package paths defines vif's external filesystem layout: the configuration roots
 // in priority order, the categorized names under each, the user-state directories
-// and vif.toml. It finds files and reads only vif.toml; callers decide which
-// resources are required and read them.
+// and vif.toml. It finds files, and reads and writes vif.toml and what a run keeps
+// in the user's state; callers decide which resources are required and read them.
 package paths
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 const (
@@ -30,7 +35,7 @@ const (
 	LogDirName          = "log"
 	JournalDirName      = "journal"
 	MusicDirName        = "music"
-	PlacesFileName      = "places.json"
+	PlacesDirName       = "places"
 	SignInsFileName     = "signins.json"
 
 	ScenarioFile     = "scenario.toml"
@@ -240,19 +245,19 @@ func DefaultJournalDir() string { return stateDir(JournalDirName) }
 // DefaultMusicDir returns where a recorded run's music is written, beside its logs.
 func DefaultMusicDir() string { return stateDir(MusicDirName) }
 
-// PlacesFile is where a run keeps the places it comes back to its sessions with,
-// the key each is held under, beside its logs; a file for the user alone.
-func PlacesFile() string { return filepath.Join(stateDir(""), PlacesFileName) }
+// PlacesDir is where a run keeps the places it comes back to its sessions with, the
+// key each is held under, beside its logs; a file each, for the user alone.
+func PlacesDir() string { return filepath.Join(stateDir(""), PlacesDirName) }
 
 // SignInsFile is where a run keeps the sign-ins it holds, one a site, beside its
 // places; a file for the user alone, since each is the account until it is revoked.
 func SignInsFile() string { return filepath.Join(stateDir(""), SignInsFileName) }
 
-// PlaceFile is the places document at Path: one not there yet reads as none, and a
-// write replaces it whole under a mode the user alone reads, by rename.
-type PlaceFile struct{ Path string }
+// PrivateFile is a document at Path for the user alone, the sign-ins or what a bot
+// learned: one not there yet reads as none, and a write replaces it whole by rename.
+type PrivateFile struct{ Path string }
 
-func (f PlaceFile) Load() ([]byte, error) {
+func (f PrivateFile) Load() ([]byte, error) {
 	data, err := os.ReadFile(f.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -260,7 +265,7 @@ func (f PlaceFile) Load() ([]byte, error) {
 	return data, err
 }
 
-func (f PlaceFile) Store(data []byte) error {
+func (f PrivateFile) Store(data []byte) error {
 	dir := filepath.Dir(f.Path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -276,6 +281,211 @@ func (f PlaceFile) Store(data []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), f.Path)
+}
+
+// PlaceDir keeps a process's places in the directory at Path, a file a place named
+// for it, each held under its file's lock by the one process holding the place: no
+// other reads, writes or removes it, and the system lets the lock go as that process
+// ends. Every PlaceDir of one directory in a process shares the process's holds.
+type PlaceDir struct{ Path string }
+
+// placeHolds are the place files this process holds open under their locks, by path,
+// with how many holds each has.
+var placeHolds = struct {
+	sync.Mutex
+	files map[string]*placeHold
+}{files: make(map[string]*placeHold)}
+
+type placeHold struct {
+	f     *os.File
+	holds int
+}
+
+const placeExt = ".json"
+
+// Names are the places the directory keeps, the longest unwritten first.
+func (d PlaceDir) Names() ([]string, error) {
+	entries, err := os.ReadDir(d.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	type kept struct {
+		name string
+		at   time.Time
+	}
+	var places []kept
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), placeExt)
+		if info, ierr := e.Info(); ok && placeName(name) && ierr == nil && info.Mode().IsRegular() {
+			places = append(places, kept{name, info.ModTime()})
+		}
+	}
+	slices.SortStableFunc(places, func(a, b kept) int { return a.at.Compare(b.at) })
+	names := make([]string, len(places))
+	for i, p := range places {
+		names[i] = p.name
+	}
+	return names, err
+}
+
+// Hold takes the place name for this process and reads it, until it is let go or
+// removed; false where another process holds it or no place is there.
+func (d PlaceDir) Hold(name string) ([]byte, bool, error) {
+	at := d.path(name)
+	if at == "" {
+		return nil, false, nil
+	}
+	placeHolds.Lock()
+	defer placeHolds.Unlock()
+	h := placeHolds.files[at]
+	if h == nil {
+		f, err := os.OpenFile(at, os.O_RDWR, 0)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		if ok, err := lockPlace(f, at); !ok {
+			_ = f.Close()
+			return nil, false, err
+		}
+		h = &placeHold{f: f}
+		placeHolds.files[at] = h
+	}
+	doc, err := readPlace(h.f)
+	if err != nil && h.holds == 0 {
+		delete(placeHolds.files, at)
+		_ = h.f.Close()
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	h.holds++
+	return doc, true, nil
+}
+
+// Store writes the place name whole, in place under its lock: one this process holds,
+// or a new one, held from then on.
+func (d PlaceDir) Store(name string, doc []byte) error {
+	at := d.path(name)
+	if at == "" {
+		return fmt.Errorf("%q names no place", name)
+	}
+	placeHolds.Lock()
+	defer placeHolds.Unlock()
+	h := placeHolds.files[at]
+	if h == nil {
+		if err := os.MkdirAll(d.Path, 0o700); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(at, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		if ok, err := lockPlace(f, at); !ok {
+			_ = f.Close()
+			return cmp.Or(err, fmt.Errorf("place %s is held already", name))
+		}
+		h = &placeHold{f: f, holds: 1}
+		placeHolds.files[at] = h
+	}
+	return writePlace(h.f, doc)
+}
+
+// Remove deletes the place name this process holds, with every hold on it.
+func (d PlaceDir) Remove(name string) error {
+	at := d.path(name)
+	placeHolds.Lock()
+	defer placeHolds.Unlock()
+	h := placeHolds.files[at]
+	if h == nil {
+		return fmt.Errorf("place %s is not held", name)
+	}
+	delete(placeHolds.files, at)
+	err := os.Remove(at)
+	closed := h.f.Close()
+	if err != nil {
+		err = os.Remove(at) // where no file held open is removed
+	}
+	return errors.Join(err, closed)
+}
+
+// Release lets one hold on the place name go, and its lock with the last.
+func (d PlaceDir) Release(name string) {
+	at := d.path(name)
+	placeHolds.Lock()
+	defer placeHolds.Unlock()
+	if h := placeHolds.files[at]; h != nil {
+		if h.holds--; h.holds <= 0 {
+			delete(placeHolds.files, at)
+			_ = h.f.Close()
+		}
+	}
+}
+
+// path is where the place name is kept, "" for a name no place takes.
+func (d PlaceDir) path(name string) string {
+	if !placeName(name) {
+		return ""
+	}
+	return filepath.Join(d.Path, name+placeExt)
+}
+
+// placeName reports a name a place's file takes: its key in a URL's base64 alphabet,
+// which leaves the directory nowhere.
+func placeName(name string) bool {
+	return name != "" && len(name) <= 64 && !strings.ContainsFunc(name, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_'
+	})
+}
+
+// lockPlace takes f's lock and reports it held where f is still the regular file at
+// path: one removed or replaced while its lock was taken holds no place.
+func lockPlace(f *os.File, path string) (bool, error) {
+	if ok, err := tryLock(f); !ok {
+		return false, err
+	}
+	held, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	there, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && held.Mode().IsRegular() && os.SameFile(held, there), err
+}
+
+// readPlace reads a held place's file whole.
+func readPlace(f *os.File) ([]byte, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	doc := make([]byte, info.Size())
+	if _, err := f.ReadAt(doc, 0); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return doc, nil
+}
+
+// writePlace replaces a held place's document in place, since the file is its lock:
+// a longer one is blanked past the new end before the cut, so a process that ends
+// between the two leaves a document that still reads.
+func writePlace(f *os.File, doc []byte) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	out := doc
+	if pad := int(info.Size()) - len(doc); pad > 0 {
+		out = append(slices.Clip(doc), bytes.Repeat([]byte{' '}, pad)...)
+	}
+	if _, err := f.WriteAt(out, 0); err != nil {
+		return err
+	}
+	return errors.Join(f.Truncate(int64(len(doc))), f.Sync())
 }
 
 func stateDir(kind string) string {

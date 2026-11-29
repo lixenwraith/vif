@@ -730,7 +730,7 @@ func TestABotIsCreatedFromItsScenariosAndTakesWeightsByNetwork(t *testing.T) {
 }
 
 // held is a place populations are kept that is no directory, as a browser's page
-type held map[string]*paths.PlaceFile
+type held map[string]*paths.PrivateFile
 
 func (h held) Names() []string            { return slices.Sorted(maps.Keys(h)) }
 func (h held) Open(name string) bot.Store { return h[name] }

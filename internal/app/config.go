@@ -250,7 +250,7 @@ func (c runConfig) alone() *runConfig {
 
 // SignInFor is the sign-in the process keeps for target's site, read from store as a
 // run's keeper reads it, for a request made before any run is built.
-func SignInFor(store config.PlaceStore, target string) string {
+func SignInFor(store config.DocumentStore, target string) string {
 	return membership.NewSignInKeeper(store).Token(target)
 }
 
