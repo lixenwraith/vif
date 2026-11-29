@@ -1333,18 +1333,19 @@ way (`config.HostDoors`), once the clock of a run its player plays runs. The hos
 shows the link it was given (status line, `:session`), which shares a private game;
 `-listing public`, `:host`'s word or the menu's Listing has the site list it too. The
 publication carries the game, the lifetime's phase over its guests, its seats,
-scenario and map and whether it admits (`network.GameState`), reported again on the
-control connection as it changes (`MsgTunnelState`), so the router lists it with no
-`/health` read through the tunnel. A connection back runs the session's handshake
-with no address budget, the router having budgeted the dial. A game lives as long
-as its control connection and, its host away, the resume window, its row unroutable
-meanwhile; a host that quits or leaves ends it at once (`MsgTunnelEnd`), and a
-scenario change hands the name to the run rebuilt in its place (`RestartAsk.Routed`),
-so its guests redial the link they joined at. The router takes it only where
-`-host-target` names where ([Router: Doors](../tool/vif-router/README.md#doors)); a
-successor's `:host` names no router, and a dedicated, bot or scripted host binds its
-doors. Owed: the publish ticket ([todo](todo.md#publish-a-door-under-an-account))
-and a page hosting ([todo](todo.md#host-a-routed-game-from-a-page)).
+scenario, map and tick and whether it admits (`network.GameState`), reported again
+on the control connection as it changes (`MsgTunnelState`), so the router lists it
+with no `/health` read through the tunnel. A connection back runs the session's
+handshake with no address budget, the router having budgeted the dial. A game lives
+as long as its control connection and, its host away, the resume window, its row
+unroutable meanwhile; a host that quits or leaves ends it at once (`MsgTunnelEnd`),
+and a scenario change hands the name to the run rebuilt in its place
+(`RestartAsk.Routed`), so its guests redial the link they joined at. The router
+takes it only where `-host-target` names where
+([Router: Doors](../tool/vif-router/README.md#doors)); a successor's `:host` names
+no router, and a dedicated, bot or scripted host binds its doors. Owed: the publish
+ticket ([todo](todo.md#publish-a-door-under-an-account)) and a page hosting
+([todo](todo.md#host-a-routed-game-from-a-page)).
 
 **What was not chosen.** Hole punching needs a rendezvous and UDP or WebRTC, which
 the networks that need a relay most block first (services §7.3); a rendezvous in

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -202,7 +203,8 @@ func TestARoutedGameIsListedWhereItsHostAsked(t *testing.T) {
 	server := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
 		allocatorConfig{JoinHost: "play.example.com", RoutePort: 7777, WebOrigin: "https://play.example.com"}, nil, nil)
 	server.routeDoors(hub)
-	game := network.GameState{Phase: "occupied", Guests: 2, Bots: 1, Capacity: 3, Scenario: "fighter", Map: "120x36", Admits: true}
+	game := network.GameState{Phase: "occupied", Guests: 2, Bots: 1, Capacity: 3, Scenario: "fighter", Map: "120x36",
+		Tick: 4321, Admits: true}
 	public, shown := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
 	private, hidden := publishDoor(t, addr, network.PublishRequest{Game: &game})
 	t.Cleanup(func() { _, _ = public.Close(), private.Close() })
@@ -215,7 +217,7 @@ func TestARoutedGameIsListedWhereItsHostAsked(t *testing.T) {
 	}
 	row, want := rows[0], session{ID: shown.ID, Kind: kindRouted, JoinTarget: "vif://play.example.com:7777/" + shown.ID,
 		WebSocketURL: "wss://play.example.com/vif/ws/" + shown.ID, Scenario: "fighter", Routable: true,
-		State: sessionHealth{Live: true, Ready: true, Capacity: 3, Guests: 2, Bots: 1, Phase: "occupied", Map: "120x36"}}
+		State: sessionHealth{Live: true, Ready: true, Capacity: 3, Guests: 2, Bots: 1, Phase: "occupied", Map: "120x36", Tick: 4321}}
 	if since, err := time.Parse(time.RFC3339, row.CreatedAt); err != nil || time.Since(since) > time.Minute {
 		t.Fatalf("created_at %q (%v); want when the game was published", row.CreatedAt, err)
 	}
@@ -227,7 +229,8 @@ func TestARoutedGameIsListedWhereItsHostAsked(t *testing.T) {
 
 // TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim: every field a host reports is
 // bounded before a page is shown it: a phase not the lifecycle's, a scenario not a
-// name and a map not a size are dropped, and counts are held to a roster's.
+// name and a map not a size are dropped, counts are held to a roster's and the tick
+// to what a page reads exactly.
 func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 	hub := network.NewTunnelHub(func(id string) string { return id }, 4, 0)
 	server := testServer(&fakeSessionAllocator{})
@@ -236,7 +239,7 @@ func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 	t.Cleanup(func() { _, _ = run.Close(), control.Close() })
 	go func() { _, _ = link.DecodeWithin(run, network.MaxTunnelFrame) }()
 	claimed := network.GameState{Phase: "<b>open</b>", Guests: 99, Bots: 120, Capacity: -3,
-		Scenario: "../../etc/passwd", Map: "99x99<script>", Admits: true}
+		Scenario: "../../etc/passwd", Map: "99x99<script>", Tick: math.MaxUint64, Admits: true}
 	if _, err := hub.Publish(control, "", network.PublishRequest{Game: &claimed, Public: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +247,7 @@ func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("listed %d rows, want the one game", len(rows))
 	}
-	want := sessionHealth{Live: true, Ready: true, Guests: parameter.MaxPlayers, Bots: parameter.MaxPlayers}
+	want := sessionHealth{Live: true, Ready: true, Guests: parameter.MaxPlayers, Bots: parameter.MaxPlayers, Tick: 1<<53 - 1}
 	if got := rows[0]; got.State != want || got.Scenario != "" {
 		t.Fatalf("the claims were listed as %+v, scenario %q; want %+v and none", got.State, got.Scenario, want)
 	}
@@ -252,14 +255,17 @@ func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 
 // TestARoutedGameIsListedUnroutableWhileItsHostIsAway: a host that lost its control
 // connection keeps its row, its last report standing, unroutable and counting down
-// the window its name is kept for it; one that ended its game leaves at once.
+// the window its name is kept for it; one that ended its game leaves at once; the
+// router's log tells the two apart.
 func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
-	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames)
+	logs := &accountingLog{}
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames,
+		func(r *tcpRouter) { r.log = slog.New(slog.NewTextHandler(logs, nil)) })
 	server := testServer(&fakeSessionAllocator{})
 	server.routeDoors(hub)
 	game := network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true}
-	away, _ := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
-	ended, _ := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
+	away, lost := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
+	ended, gone := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
 	t.Cleanup(func() { _, _ = away.Close(), ended.Close() })
 	if err := link.NewMessage(network.MsgTunnelEnd, nil).Encode(ended); err != nil {
 		t.Fatal(err)
@@ -274,6 +280,16 @@ func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	if st := rows[0].State; err != nil || st.Live || st.Ready || st.Reason != "host away" || st.Phase != "occupied" ||
 		left <= parameter.NetworkTunnelResumeWindow-time.Minute || left > parameter.NetworkTunnelResumeWindow {
 		t.Fatalf("the game whose host is away is listed as %+v; want it unroutable for the resume window", st)
+	}
+	for id, want := range map[string]string{lost.ID: "ended=false", gone.ID: "ended=true"} {
+		eventually(t, "the door closed logged "+want, func() bool {
+			for _, l := range strings.Split(logs.String(), "\n") {
+				if strings.Contains(l, `msg="door closed"`) && strings.Contains(l, "session="+id+" ") && strings.Contains(l, want) {
+					return true
+				}
+			}
+			return false
+		})
 	}
 }
 
