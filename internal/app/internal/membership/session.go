@@ -377,8 +377,9 @@ type JoinDial struct {
 
 	// place is the one the offer gives back, nil for a new place, held from places
 	// until the run built on this dial takes it.
-	places *PlaceKeeper
-	place  *place
+	places  *PlaceKeeper
+	place   *place
+	proving *proving // what the dial holds to prove, until its seat is taken or it is dropped
 }
 
 // DialJoin dials cfg's session and prepares on its preview: the scenario it plays.
@@ -387,13 +388,16 @@ type JoinDial struct {
 // proves every place of its kind it keeps, so a place one of them waits under is the
 // one its seat is offered.
 func DialJoin(cfg config.Membership, wire Wiring, base JoinBase) (*JoinDial, error) {
-	dial, netCfg := network.PreviewSession, joinNetConfig(cfg, wire)
+	dial := network.PreviewSession
+	netCfg, proving := joinNetConfig(cfg, wire)
 	if cfg.Watch {
-		// Under a key of its own, proving no place this process keeps and showing no
-		// sign-in: a viewer comes back to none, and either would tell who watches.
-		dial, netCfg.Keys, netCfg.Passes, netCfg.SignIn = network.WatchSession, nil, nil, ""
+		// Under a key of its own and showing no sign-in: either would tell who watches.
+		dial, netCfg.SignIn = network.WatchSession, ""
 	}
 	pending, preview, err := dial(cfg.JoinAddress, netCfg)
+	if err != nil {
+		proving.done()
+	}
 	switch {
 	case err != nil && cfg.Watch:
 		return nil, fmt.Errorf("spectate %s: %w", link.Shown(cfg.JoinAddress), err)
@@ -402,7 +406,7 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase) (*JoinDial, err
 	case err != nil:
 		return nil, fmt.Errorf("join %s: %w", link.Shown(cfg.JoinAddress), err)
 	}
-	d := &JoinDial{pending: pending, offer: preview, places: wire.Places}
+	d := &JoinDial{pending: pending, offer: preview, places: wire.Places, proving: proving}
 	resources, notice, err := base.Prepare(cfg, pending, preview)
 	if err != nil {
 		d.Abandon(err)
@@ -412,25 +416,32 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase) (*JoinDial, err
 	return d, nil
 }
 
-// joinNetConfig is the transport a dial of cfg's session runs on.
-func joinNetConfig(cfg config.Membership, wire Wiring) *network.Config {
+// joinNetConfig is the transport a dial of cfg's session runs on, and what the dial
+// holds to prove: a viewer's proves no place this process keeps, since it comes back
+// to none. Its caller lets that go (done) once the join is taken or dropped.
+func joinNetConfig(cfg config.Membership, wire Wiring) (*network.Config, *proving) {
 	netCfg := network.DebugConfig(link.RolePeer, cfg.JoinAddress)
 	netCfg.OnError = logSessionError
 	netCfg.Identity = buildIdentity()
 	netCfg.SessionName = cfg.SessionName
 	netCfg.Dial = wire.Relay
 	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
-	netCfg.Keys, netCfg.Passes = wire.Places.proofs(wire.Holder != 0)
 	netCfg.Passphrase = cfg.Passphrase
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
 	netCfg.TLS = cfg.Trust
-	return netCfg
+	if cfg.Watch {
+		return netCfg, nil
+	}
+	proving := wire.Places.dial(wire.Holder != 0)
+	netCfg.Keys, netCfg.Passes = proving.proofs()
+	return netCfg, proving
 }
 
 // seat takes this dial's place before a run is built on it, for a caller that has to
 // know which place it is: a redial coming back to its own. Its place is held from
 // here, until the run built on it takes it.
 func (d *JoinDial) seat(bot bool) error {
+	defer d.proving.done()
 	offer, err := d.pending.Seat()
 	if err != nil {
 		_ = d.pending.Close()
@@ -457,6 +468,7 @@ func (d *JoinDial) TransportConfig() *link.Config { return d.pending.TransportCo
 func (d *JoinDial) Abandon(cause error) {
 	_ = d.pending.Complete(cause, network.JoinerReport{})
 	_ = d.pending.Close()
+	d.proving.done()
 	if d.place != nil {
 		d.places.release(d.place)
 	}
@@ -467,7 +479,7 @@ func (d *JoinDial) Abandon(cause error) {
 // seated replies here.
 func (m *Membership) TakeDial(d *JoinDial) error {
 	pending, offer := d.pending, d.offer
-	m.pendingJoin = pending
+	m.pendingJoin, m.proving = pending, d.proving
 	m.sessionOffer = offer
 	m.keepOut = slices.Clone(offer.KeepOut)
 	// Identity now, world and roster at the start gate: a mismatched joiner must be
@@ -511,10 +523,12 @@ var ErrSessionMoved = &network.Refusal{Code: network.RefusalBehind,
 // player was away, or refused for a moment, is dialed again while the game is still
 // this world's, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
 func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
+	defer func() { m.proving.done() }() // seated or dropped by the time this returns
 	pending := m.pendingJoin
 	offer, err := pending.Seat()
 	if err != nil {
 		_ = pending.Close()
+		m.proving.done()
 	}
 	var refusal *network.Refusal
 	redial := pressed && err != nil && (!errors.As(err, &refusal) || network.RetryOf(err) == network.RetrySoon)
@@ -548,19 +562,23 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 // is the one this run's world was built on. What it dialed is closed unless it
 // seated.
 func (m *Membership) redialSeat() (*network.PendingJoin, network.SessionOffer, error) {
-	pending, preview, err := network.PreviewSession(m.cfg.JoinAddress, joinNetConfig(*m.cfg, *m.wiring))
+	netCfg, proving := joinNetConfig(*m.cfg, *m.wiring)
+	pending, preview, err := network.PreviewSession(m.cfg.JoinAddress, netCfg)
+	if err == nil && !m.preparedFor(preview) {
+		err = ErrSessionMoved
+		_ = pending.Complete(err, network.JoinerReport{})
+	}
+	var offer network.SessionOffer
+	if err == nil {
+		if offer, err = pending.Seat(); err != nil {
+			_ = pending.Close()
+		}
+	}
 	if err != nil {
+		proving.done()
 		return nil, network.SessionOffer{}, err
 	}
-	if !m.preparedFor(preview) {
-		_ = pending.Complete(ErrSessionMoved, network.JoinerReport{})
-		return nil, network.SessionOffer{}, ErrSessionMoved
-	}
-	offer, err := pending.Seat()
-	if err != nil {
-		_ = pending.Close()
-		return nil, network.SessionOffer{}, err
-	}
+	m.proving = proving
 	return pending, offer, nil
 }
 

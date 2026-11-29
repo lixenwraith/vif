@@ -20,7 +20,8 @@ import (
 // places past the process, each held by the process that made or took it.
 type PlaceKeeper struct {
 	mu     sync.Mutex
-	places []*place // this process's, held in the store until forgotten, oldest first
+	places []*place       // this process's, held in the store until forgotten, oldest first
+	proved map[string]int // the store's names its dials hold to prove, with how many do
 	store  config.PlaceStore
 }
 
@@ -56,16 +57,32 @@ func placeName(id string) string {
 }
 
 // NewPlaceKeeper keeps a process's places in store, which a dial reads as it proves.
-func NewPlaceKeeper(store config.PlaceStore) *PlaceKeeper { return &PlaceKeeper{store: store} }
+func NewPlaceKeeper(store config.PlaceStore) *PlaceKeeper {
+	return &PlaceKeeper{store: store, proved: make(map[string]int)}
+}
 
-// proofs is what a dial of the kind proves and shows: a fresh key for the place it may
-// be given, then each of this process's places of the kind no run holds, then each the
-// store keeps that no process holds, lowest slot first, with their passes for the door
-// to pick from (network.ChoosePass). The host gives back the first a place waits under,
+// proving is one dial's hold on the places it proves that no process held: its
+// process's alone from the proof until the dial's join is taken or dropped (done), so
+// no other run of the user proves them too.
+type proving struct {
+	keeper *PlaceKeeper
+	bot    bool
+	free   []string // the store's names held for the dial
+}
+
+// dial is what a dial of the kind proves; nothing is held until it does.
+func (k *PlaceKeeper) dial(bot bool) *proving { return &proving{keeper: k, bot: bot} }
+
+// proofs is what the dial proves and shows: a fresh key for the place it may be given,
+// then each of this process's places of the kind no run holds, then each the store
+// keeps that no process holds, lowest slot first, with their passes for the door to
+// pick from (network.ChoosePass). The host gives back the first a place waits under,
 // so a redial comes back to its own place and a new process to the lowest one free.
-func (k *PlaceKeeper) proofs(bot bool) ([]network.Key, []*network.Signed) {
+func (d *proving) proofs() ([]network.Key, []*network.Signed) {
+	k := d.keeper
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	d.doneLocked()
 	keys, passes := []network.Key{network.NewKey()}, []*network.Signed(nil)
 	prove := func(p *place) {
 		keys = append(keys, p.Key)
@@ -74,19 +91,44 @@ func (k *PlaceKeeper) proofs(bot bool) ([]network.Key, []*network.Signed) {
 		}
 	}
 	for _, p := range k.places {
-		if p.Bot == bot && !p.held {
+		if p.Bot == d.bot && !p.held {
 			prove(p)
 		}
 	}
-	for _, p := range k.freeLocked(bot) {
+	for _, p := range k.freeLocked(d.bot) {
+		d.free = append(d.free, p.name())
+		k.proved[p.name()]++
 		prove(p)
 	}
 	return keys, passes
 }
 
+// done lets go each place the dial held to prove that its seat did not take: called
+// once its join is taken or dropped, and safe on a dial that proved nothing.
+func (d *proving) done() {
+	if d == nil {
+		return
+	}
+	d.keeper.mu.Lock()
+	defer d.keeper.mu.Unlock()
+	d.doneLocked()
+}
+
+// Caller holds the keeper's mu.
+func (d *proving) doneLocked() {
+	k := d.keeper
+	for _, name := range d.free {
+		if k.proved[name]--; k.proved[name] <= 0 {
+			delete(k.proved, name)
+		}
+		k.store.Release(name)
+	}
+	d.free = nil
+}
+
 // freeLocked is each place of the kind the store keeps that no process holds, this
-// one's aside, lowest slot first: each is held to read it and let go at once. Caller
-// holds mu.
+// one's aside, lowest slot first, each held from here for the dial that proves it.
+// Caller holds mu.
 func (k *PlaceKeeper) freeLocked(bot bool) []*place {
 	if k.store == nil {
 		return nil
@@ -98,10 +140,11 @@ func (k *PlaceKeeper) freeLocked(bot bool) []*place {
 			continue
 		}
 		if p := k.readLocked(name); p != nil {
-			k.store.Release(name)
-			if p.Bot == bot {
-				free = append(free, p)
+			if p.Bot != bot {
+				k.store.Release(name)
+				continue
 			}
+			free = append(free, p)
 		}
 	}
 	slices.SortStableFunc(free, func(a, b *place) int { return cmp.Compare(a.Slot, b.Slot) })
@@ -230,7 +273,7 @@ func (k *PlaceKeeper) addLocked(p *place) {
 }
 
 // trimLocked keeps PlacesKept places at most, the longest unwritten that no run holds
-// giving way, this process's or none's. Caller holds mu.
+// and no dial proves giving way, this process's or none's. Caller holds mu.
 func (k *PlaceKeeper) trimLocked() {
 	if k.store == nil {
 		for i := 0; len(k.places) > parameter.PlacesKept && i < len(k.places); i++ {
@@ -252,6 +295,8 @@ func (k *PlaceKeeper) trimLocked() {
 				continue
 			}
 			k.places = slices.DeleteFunc(k.places, func(o *place) bool { return o == p })
+		} else if k.proved[name] > 0 {
+			continue
 		} else if _, ok, herr := k.store.Hold(name); herr != nil || !ok {
 			continue
 		}

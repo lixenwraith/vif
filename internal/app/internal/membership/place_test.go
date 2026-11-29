@@ -105,9 +105,11 @@ func (m *memoryPlaces) Release(name string) {
 }
 
 // proved is the roster form of the keys a dial of the kind proves but the first, the
-// fresh one.
+// fresh one, the dial dropped once it has.
 func proved(k *PlaceKeeper, bot bool) []string {
-	keys, _ := k.proofs(bot)
+	d := k.dial(bot)
+	defer d.done()
+	keys, _ := d.proofs()
 	return ids(keys)
 }
 
@@ -146,7 +148,7 @@ func TestADialProvesTheKeysNoRunHoldsOfItsKind(t *testing.T) {
 	}
 	k.release(person)
 	k.release(bot)
-	if got, _ := k.proofs(false); len(got) != 2 || !got[0].Valid() || got[0].ID() == person.id() || !slices.Equal(ids(got), []string{person.id()}) {
+	if got, _ := k.dial(false).proofs(); len(got) != 2 || !got[0].Valid() || got[0].ID() == person.id() || !slices.Equal(ids(got), []string{person.id()}) {
 		t.Fatalf("a player proves %v, want a fresh key and its own place alone", ids(got))
 	}
 	if got := proved(k, true); !slices.Equal(got, []string{bot.id()}) {
@@ -297,6 +299,37 @@ func TestADialProvesItsOwnPlacesThenTheFreeLowestSlotFirst(t *testing.T) {
 	}
 }
 
+// TestAPlaceADialProvesIsNoOtherDialsUntilItsJoinIsTakenOrDropped: a free place a
+// dial proves is that dial's process's alone from then, so a second rerun of the user
+// proves none of them; once the join is seated the rest are free again, as all are
+// once a dial is dropped.
+func TestAPlaceADialProvesIsNoOtherDialsUntilItsJoinIsTakenOrDropped(t *testing.T) {
+	user := newPlaces()
+	gone := NewPlaceKeeper(user.process())
+	low, high := person(gone, 1), person(gone, 3)
+	gone.store.(*memoryPlaces).end()
+	first, second := NewPlaceKeeper(user.process()), NewPlaceKeeper(user.process())
+	dial := first.dial(false)
+	if keys, _ := dial.proofs(); !slices.Equal(ids(keys), []string{low.id(), high.id()}) {
+		t.Fatalf("the first rerun proves %q; want both places left", ids(keys))
+	}
+	if got := proved(second, false); len(got) != 0 {
+		t.Fatalf("a second rerun proves %q while the first's dial proves them", got)
+	}
+	if p := first.take(offerOf(low), false); p == nil {
+		t.Fatal("the first rerun's seat took no place")
+	}
+	dial.done()
+	dropped := second.dial(false)
+	if keys, _ := dropped.proofs(); !slices.Equal(ids(keys), []string{high.id()}) {
+		t.Fatalf("once the first is seated a second rerun proves %q; want the place it left free", ids(keys))
+	}
+	dropped.done()
+	if got := proved(NewPlaceKeeper(user.process()), false); !slices.Equal(got, []string{high.id()}) {
+		t.Fatalf("after a dropped dial a third rerun proves %q; want the place it let go", got)
+	}
+}
+
 // TestAForkLetsItsPlaceGo: what a fork plays is not what its player brings back, so
 // the place it was in its session under is let go as it stood, whether its loop
 // takes it into a session of its own or it plays on where it stood; the loop is
@@ -352,7 +385,9 @@ func TestAPlaceKeepsThePassItsSeatGave(t *testing.T) {
 		t.Fatal("the pass the seat gave was not kept")
 	}
 	passes := func(k *PlaceKeeper, bot bool) []*network.Signed {
-		_, shown := k.proofs(bot)
+		d := k.dial(bot)
+		defer d.done()
+		_, shown := d.proofs()
 		return shown
 	}
 	if got := passes(k, false); len(got) != 0 {

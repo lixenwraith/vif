@@ -1065,8 +1065,8 @@ off. When the door asks (`MsgAuthResponse`, a nonce), before it assigns a place,
 dial proves its keys over the nonce (`MsgAuthRequest`), unbound on every route: a
 fresh one first for the place it may be given, then those it keeps of its kind, a
 seat its bots' and a player its own, its process's first and then those no process
-of the user's holds, lowest slot first ([Auth and session design
-§3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
+of the user's holds, lowest slot first, held for the dial until it is seated or
+dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
 takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does

@@ -274,9 +274,11 @@ user alone (`paths.PlaceDir`), Android's in the app's files, each behind
 or took under the file's lock (`flock`, `LockFileEx`) until it forgets the place or
 ends, a crash included, so the user's other processes neither prove nor write over
 it, and none rewrites another's. A dial proves its process's places first, so a
-redial comes back to its own, then those no process holds, lowest slot first: of two
-runs that dropped together, the first back takes the lower slot, until a join can
-name one ([todo](todo.md#join-at-a-chosen-slot)).
+redial comes back to its own, then those no process holds, lowest slot first, each
+held for that dial (`proving`) until its seat is taken or it is dropped, so a
+second run of the user dialing beside it proves none of them: of two runs that
+dropped together, the first back takes the lower slot, until a join can name one
+([todo](todo.md#join-at-a-chosen-slot)).
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new
@@ -849,7 +851,8 @@ The protocol and the run:
 Membership, `internal/app/internal/membership`:
 
 - `place.go`: `PlaceKeeper`, which keeps keys, passes and slots, each place held by
-  its process (`proofs`, `take`).
+  its process, and `proving`, a dial's hold on what it proves (`dial`, `proofs`,
+  `take`).
 - `signin.go`: `SignInKeeper`, the sign-ins by site.
 - `identity.go`: `buildIdentity`, `joinerReport`.
 - `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
