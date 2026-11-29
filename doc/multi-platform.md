@@ -424,8 +424,8 @@ it to `TerminalPage.open` as `argv`, which terminal's worker hands to the progra
 stands: the page, its stylesheet, its `fonts/` and the AudioWorklet, and what the
 Makefile writes there: `vif.wasm` and `wasm_exec.js` from one Go, `NOTICES`, and
 the two scripts no commit holds, `terminal.js` (the terminal module's
-`web/page.js`, then `web/vif.js`, vif's part) and `worker.js` (the module's), of
-the version the build links (`make page`). A deployment needs no `vif.js`, and one
+`web/page.js`, qr's `web/qr.js`, then `web/vif.js`, vif's part) and `worker.js`
+(the terminal module's), of the versions `go.mod` names (`make page`). A deployment needs no `vif.js`, and one
 that edits any of the rest has forked the launcher, the fork only visible the next
 time one side changes.
 
@@ -764,7 +764,8 @@ is the game's, the Ctrl-letter chords and the other function keys among them
 ([the page](https://github.com/lixenwraith/terminal/blob/main/web/README.md) has
 the rest). A hidden tab draws nothing and is handed the whole screen on return;
 the run is not paused ([§5](#a-hidden-tab)). vif's part of the page is
-`web/vif.js`, the rest of `terminal.js`: the start screen, the launch arguments,
+`web/vif.js`, the rest of `terminal.js` but qr's encoder: the start screen, whose
+share button copies the game's link and opens its QR code, the launch arguments,
 the hidden tab's leave, the kept settings and places (`terminal.PageKept`,
 `PageKeep`), and sound, the menu and Back as messages of its own
 (`terminal.PagePost`, `Page.Handle`). Its speakers are `Host.Audio`

@@ -1077,21 +1077,6 @@ screen could read the clipboard (or a field to paste into), strip a leading `vif
 link and join it as `:join` does; a `vifs://` intent filter would open links
 tapped elsewhere. Unchecked without an emulator or a phone, so not built yet.
 
-### Show the game's link as a QR code from the start screen
-
-- Priority: P2
-- Affected files: `web/vif.js` (`share`), `web/terminal.css`, `Makefile` (`page`)
-
-The start screen's share button copies the link that opens the same game. The
-site's lobby also shows a game's link as a QR code, from its own link glyph, for
-a phone held up to the screen; the share button would do the same: its press
-copies the link and opens its code in a popover, dark on a light quiet zone four
-modules wide, about 264 CSS px, the link under it, closed by Escape, a press
-elsewhere or the button again. The encoder is
-[qr](https://github.com/lixenwraith/qr)'s `web/qr.js` (`qr.encode`), which `page`
-would put in `terminal.js` ahead of `web/vif.js`, read from its module as the
-terminal module's `page.js` is.
-
 ### Warn in the site's lobby when a session runs another build
 
 - Priority: P2
