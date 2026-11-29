@@ -473,7 +473,7 @@ the identifier and the dialer's budget, and then served the watch handshake by
 the router itself (`network.ServeWatch`), holding no connection to the pod and
 none of `-route-max`. The first to watch a session opens the router's one
 subscription to it (`audiences`, `tcpRouter.subscribe`): a watch dial of the
-router's own at its pod, or on a connection a routed game's host opens back, under
+router's own at its pod, or on a stream of a routed game's door, under
 a ticket of kind `watch` it signs for itself (subject `router:feed`), which takes
 the session as shown, its scenario and its feed. A hub repeats that feed to every
 spectator, each record as it came (`FeedHub.Repeat`), and shows a new dial the

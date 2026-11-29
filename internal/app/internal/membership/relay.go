@@ -64,7 +64,7 @@ func (m *Membership) serveRelay() {
 }
 
 // publishDoor publishes this run's door through a router (network.DoorTunnel): each
-// connection the router opens back runs the door's handshake as a stream the relay
+// stream the router opens on it runs the door's handshake as a connection the relay
 // listener took would, on the port the run holds then (doorHandshake), and the link
 // the router names is the door the chain carries.
 func (m *Membership) publishDoor(router string) {

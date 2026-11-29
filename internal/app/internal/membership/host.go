@@ -800,7 +800,7 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 }
 
 // publishGameLocked publishes this host's own door through router, a routed game
-// (network.DoorTunnel): each connection the router opens back runs the session's
+// (network.DoorTunnel): each stream the router opens on it runs the session's
 // handshake on its port, or the watch handshake of the router's one subscription to
 // its feed, each budgeted at the router; the game is reported for the site's listing,
 // and the link the router names is the one it is shared by. Caller MUST hold updateMutex.

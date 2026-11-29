@@ -349,7 +349,7 @@ and is answered here, on the front door and the browser route alike: placed as a
 join is, by the frame, the identifier and the dialer's join budget, then served the
 watch handshake by the router, holding no connection to the session and none of
 `-route-max`. The first spectator of a session opens the router's one subscription
-to its feed, at its pod or on a connection a routed game's host opens back, under a
+to its feed, at its pod or on a stream of a routed game's door, under a
 ticket of kind `watch` the router signs for itself where it signs tickets, and every
 spectator is sent a copy, so the session serves one subscriber however many watch.
 `-spectators` bounds a session's audience, a routed game's to the most its host

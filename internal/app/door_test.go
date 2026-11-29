@@ -96,8 +96,8 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 // TestARelayPublishesItsDoorThroughTheRouter: a guest with -relay vif://<router>, or
 // vifs:// at a front door under TLS, publishes its door through the router rather
 // than binding one, the chain names the link the router gave it, and a person who
-// dials that link joins through the guest, the router placing the dial on the
-// connection the guest opened back.
+// dials that link joins through the guest, the router placing the dial on a stream
+// of the connection the guest holds to it.
 func TestARelayPublishesItsDoorThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { relayThroughRouter(t, scheme) })
@@ -328,7 +328,7 @@ func TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces(t *testing.T) {
 }
 
 // TestARoutedGameIsWatchedThroughItsDoor: a routed game reports the spectators its
-// router may show it to, its host's ceiling, and a connection back runs a watch
+// router may show it to, its host's ceiling, and a stream of its door runs a watch
 // dial's handshake as it runs a join's, spending no budget, so a spectator watches
 // through it; one whose door takes a passphrase the router cannot show reports none.
 func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {

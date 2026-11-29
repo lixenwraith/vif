@@ -1557,7 +1557,7 @@ it (§5.5), as `RefusalAudience` past the ceiling, `-spectators` (8, `FeedAudien
 lobby, which holds players alone: a refusal a person retries and a dial does not,
 since a lobby can outlast the budget a dial retrying in moments would spend. A
 port a run opens serves the watch dial at every door it answers at, a second one's
-included (`link.Config.AcceptWatch`), a routed game's on each connection back too
+included (`link.Config.AcceptWatch`), a routed game's on each stream of its door too
 (`SocketPort.ServeConn`), and `Membership.watchParticipant` decides
 whether the session is shown, so a door that must show it to nobody, as the one a
 pinned fork keeps for the players it relayed, is refused there, and a test of such
