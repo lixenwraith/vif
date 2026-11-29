@@ -188,10 +188,10 @@ What each surface checks, and what it trusts:
   under, whose public half the roster, the cursor and every capture carry; a dial
   proves it over the door's nonce, through its relay if it has one, which carries
   the proofs to the authority with the challenge it asked for them. A page keeps its
-  places in the site's `localStorage`, held by one tab at a time under a Web Lock,
-  the first opened on a game's link, a terminal or a desktop window a file each under the user's state directory, held
-  by one process at a time under the file's lock, Android in the app's files, each
-  as `[session] resume_after_restart` says. A key
+  places in the site's `localStorage`, an entry each held by one tab at a time under
+  a Web Lock of its name, a terminal or a desktop window a file each under the user's
+  state directory, held by one process at a time under the file's lock, Android in
+  the app's files, each as `[session] resume_after_restart` says. A key
   keeps a place from another player for `WraithTimeout` (2 min of game time), except
   where a full session of more than one place gives it to a newcomer
   ([Multiplayer §5.4](multi-player.md#54-wraiths)).
@@ -273,15 +273,14 @@ the session's roster; a report and a handoff record carry their author's signatu
 A returning dial proves its key and is seated in the place that key holds, whatever
 gate the door keeps; a relay asks the authority for the challenge its door asks
 (`RelayNonce`) and carries the proofs on, so it can take nobody's place. The
-keeper's store is every host's: a page's `localStorage`, held by the first tab
-opened on a game's link (`-join`), a tab beside it, and one opened to play alone or
-to spectate, keeping its own in `sessionStorage`, a terminal's or a
+keeper's store is every host's: a page's `localStorage`, an entry a place, each
+tab's own `sessionStorage` where Web Locks are not offered, a terminal's or a
 desktop window's `places/` under the user's state directory, a file a place for the
 user alone (`paths.PlaceDir`), Android's in the app's files, each behind
-`[session] resume_after_restart`, on by default. A process holds each place it made
-or took under the file's lock (`flock`, `LockFileEx`) until it forgets the place or
-ends, a crash included, so the user's other processes neither prove nor write over
-it, and none rewrites another's. A dial proves its process's places first, so a
+`[session] resume_after_restart`, on by default. A process, or a tab, holds each
+place it made or took under its lock (`flock`, `LockFileEx`, a Web Lock of the
+place's name) until it forgets the place or ends, a crash included, so the user's
+other processes neither prove nor write over it, and none rewrites another's. A dial proves its process's places first, so a
 redial comes back to its own, then those no process holds, lowest slot first, each
 held for that dial (`proving`) until its seat is taken or it is dropped, so a
 second run of the user dialing beside it proves none of them: of two runs that
@@ -901,8 +900,8 @@ Parameters, paths, settings and commands:
 
 Hosts:
 
-- `web/vif.js`: the site's places in `localStorage` under a Web Lock a tab opened
-  on a game's link takes, any other tab's in `sessionStorage`, the launch arguments.
+- `web/vif.js`: the places, an entry each in `localStorage` under a Web Lock of its
+  name, which the Worker asks for (`onPlace`), and the launch arguments.
 - `android/game/game.go`, and `StartScreen.java` and `MainActivity.java` under
   `android/app/src/main/java/com/lixen/vif`: the Android run, whose places and
   sign-ins are in the app's files.

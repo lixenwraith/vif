@@ -1670,8 +1670,7 @@ browser route wants a session id in its path before the first frame, so a publis
 needs a path of its own, which the listing names as `limits.host_ws_target`: the
 site's Host area then opens the page as `?arg=-s=<link>&arg=-host=<that path>`,
 with `-listing=public` where asked. A hosting page must be exempt from
-`LEAVE_HIDDEN_MS`, holds the site's places as a tab opened on a game's link does
-(`claimPlaces`), plays a scenario from its link (`-s`), and is never a successor
+`LEAVE_HIDDEN_MS`, plays a scenario from its link (`-s`), and is never a successor
 door; until then a page's `-host` is refused (`config.ErrBrowserHosting`). Wasm
 runs host work about 3.9x slower than a native core: `fighter` with eight
 participants takes under half the page's thread and `td` does not fit, so the
