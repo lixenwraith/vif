@@ -108,16 +108,22 @@ const (
 	// graph MaxPlayers participants can form.
 	NetworkRelayHopLimit = 16
 
+	// SessionAwayWindow is how long anything waits for somebody who is away, the one
+	// figure a player learns: a place for its player (WraithTimeout), a run redialing
+	// its session, an emptied or unclaimed fleet game, a parked host's world, a hidden
+	// page, a routed game for its host. Two minutes covers a reload or a reconnect.
+	SessionAwayWindow = 2 * time.Minute
+
 	// SessionVacantReset is how long an unbounded dedicated host holds an emptied,
 	// parked session before starting a fresh one: a world nobody came back to is not
-	// the one the next guest should be dropped into, and a minute covers a reconnect.
-	// Wall time on purpose: the clock it is measured beside is stopped.
-	SessionVacantReset = time.Minute
+	// the one the next guest should be dropped into. Wall time on purpose: the clock
+	// it is measured beside is stopped.
+	SessionVacantReset = SessionAwayWindow
 
 	// WraithTimeout is how long a departed participant's cursor waits as a Wraith
 	// before the authority drops it and its bots. Game time: a paused or held
-	// session ages nobody's wait, and two minutes covers a reload or a reconnect.
-	WraithTimeout = 2 * time.Minute
+	// session ages nobody's wait.
+	WraithTimeout = SessionAwayWindow
 
 	// BotRespawn is how long a bot that went down beside a person stays down before
 	// it is equipped again, long enough to be seen. Game time, in the run's ticks.
@@ -134,21 +140,16 @@ const (
 	// taking or giving up a place writes at once. Wall time: a restart is.
 	PlaceStoreInterval = time.Second
 
-	// SessionRejoinWindow and SessionRejoinInterval bound a participant redialing
-	// the coordinator that told it the session is rebuilding on another scenario. The
-	// window covers a world build, so it is generous; the interval is what a refused
-	// dial costs. Wall time: neither run has a clock while this is measured.
-	SessionRejoinWindow   = 30 * time.Second
-	SessionRejoinInterval = 250 * time.Millisecond
-	// SessionSeatBackoff is how long a pressed seat refused for a moment waits to dial
-	// again, twice as long after each refusal since: over the rejoin window a press
-	// dials five times at most, which with the dial it prepared on is one address's
-	// NetworkAdmitBurst a window. Wall time: a link wait.
-	SessionSeatBackoff = time.Second
-	// SessionAwayInterval paces a viewer dialing a routed game whose host is away, as
-	// long as the router keeps its name (NetworkTunnelResumeWindow): each answer costs
-	// the router a connection and no lookup. Wall time.
-	SessionAwayInterval = 5 * time.Second
+	// SessionRejoinWindow bounds a run redialing a session that refused it for a
+	// retry: a first join, a pressed seat, a rejoin, a bot's seat, a viewer. As long
+	// as its place waits. Wall time: neither run has a clock while this is measured.
+	SessionRejoinWindow = SessionAwayWindow
+	// SessionRedialBackoff is how long such a run waits to dial again, twice as long
+	// after each refusal since and SessionRedialMost at most (network.Redial): seven
+	// dials in its first minute, so one run's retries leave its address's join budget
+	// to whoever else is behind it. Wall time: a link wait.
+	SessionRedialBackoff = time.Second
+	SessionRedialMost    = 16 * time.Second
 
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install
@@ -158,10 +159,10 @@ const (
 
 	// NetworkJoinPressWindow is a joiner's ready period: how long a coordinator keeps
 	// the handshake of a dialer that prepared, and holds nothing else for it, waiting
-	// for its player's press. Past it the candidate is dropped, freeing the handshake
-	// for the next dial; a later press dials again. Aligned with the gate's bound,
-	// so each step of a join waits as long as the next.
-	NetworkJoinPressWindow = NetworkJoinReadyTimeout
+	// for its player's press. A person reads the gate and presses inside it, so a join
+	// is one dial; past it the candidate is dropped and a later press dials again.
+	// Under the minute an edge keeps an idle stream. Wall time: a person's wait.
+	NetworkJoinPressWindow = 30 * time.Second
 
 	// NetworkSessionRequestTimeout bounds asking a site for a session, which answers
 	// once the session's pod is ready rather than when the request arrives. Wall time.
@@ -182,12 +183,9 @@ const (
 	// it to the router when it changed, so the site's listing follows within a poll.
 	NetworkTunnelStateInterval = 2 * time.Second
 	// NetworkTunnelResumeWindow is how long a router keeps a door's name and token
-	// after its control connection went, for the run that held it to resume it, and
-	// NetworkTunnelAwayListed how long of it a public routed game stays listed as its
-	// host away: as long as the host's redials take to reach it, a restarted host's
-	// return being no listing's to wait for.
-	NetworkTunnelResumeWindow = 10 * time.Minute
-	NetworkTunnelAwayListed   = time.Minute
+	// after its control connection went, for the run that held it to resume it, a
+	// public routed game listed as its host away meanwhile.
+	NetworkTunnelResumeWindow = SessionAwayWindow
 
 	// NetworkLanPort is the UDP port a run announces its game and looks for games
 	// on, the default game port's twin. NetworkLanInterval is a visible host's
@@ -473,10 +471,11 @@ const (
 	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often
 	// one dialing address may be admitted: each join costs the session a whole world
 	// for one connect. Keyed by address, since an identity is released when the
-	// connection drops; one NAT is one key, so the burst is generous. Tracked bounds
-	// the limiter itself, so the defense cannot become the leak.
+	// connection drops; one NAT is one key, so the burst covers a household, four
+	// players each joining, coming back and spectating, beside one run's redials.
+	// Tracked bounds the limiter itself, so the defense cannot become the leak.
 	NetworkAdmitWindow  = time.Minute
-	NetworkAdmitBurst   = 6
+	NetworkAdmitBurst   = 20
 	NetworkAdmitTracked = 1024
 
 	// AuthNonceBytes is the randomness in a door's admission nonce: past guessing for

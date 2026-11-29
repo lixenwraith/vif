@@ -92,7 +92,7 @@ func (m *Membership) sessionAcceptor(admit func(net.Addr) error, door bool) func
 		Pass:        m.checkPass,
 		Binding:     network.LeafBinding(m.cfg.TLS),
 		Scenario:    m.scenarioBody,
-		PressWindow: parameter.NetworkJoinPressWindow,
+		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
 		c.Passphrase, c.Ticket, c.Gated = m.passphraseDoor, m.ticketHook(network.AdmitPlay), m.gated
@@ -520,9 +520,10 @@ var ErrSessionMoved = &network.Refusal{Code: network.RefusalBehind,
 // TakeSeat seats this run in the session it prepared for: the host assigns its place
 // now, binding the identity its port and world were built without, and the run
 // replies as to an offer. Pressed for, a host that dropped the handshake while its
-// player was away is dialed again at once, and a refusal for a moment after a backoff
-// (SessionSeatBackoff), while the game is still this world's and the rejoin window
-// lasts, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
+// player was away is dialed again at once, and a refusal for a moment after a wait
+// that grows (network.Redial), while the game is still this world's and the rejoin
+// window lasts, reading Ctrl-C between dials; a seat at once leaves the retry to its
+// caller.
 func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 	defer func() { m.proving.done() }() // seated or dropped by the time this returns
 	pending := m.pendingJoin
@@ -533,9 +534,10 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 	}
 	var refusal *network.Refusal
 	redial := pressed && err != nil && (!errors.As(err, &refusal) || network.RetryOf(err) == network.RetrySoon)
+	var pace network.Redial
 	var wait time.Duration // [wall] a link wait
 	if refusal != nil && !errors.Is(err, network.ErrPressLapsed) {
-		wait = parameter.SessionSeatBackoff
+		wait = pace.Next()
 	}
 	for deadline := time.Now().Add(parameter.SessionRejoinWindow); redial && time.Now().Add(wait).Before(deadline); { // [wall] a link bound
 		m.log.Info("session", "msg", "seat dialed again", "error", err.Error(), "after", wait.String())
@@ -545,7 +547,7 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 		}
 		pending, offer, err = m.redialSeat()
 		redial = err != nil && network.RetryOf(err) == network.RetrySoon && !errors.Is(err, ErrSessionMoved)
-		wait = max(2*wait, parameter.SessionSeatBackoff)
+		wait = pace.Next()
 	}
 	if err == nil && !m.preparedFor(offer) {
 		err = ErrSessionMoved
@@ -802,21 +804,22 @@ type staleLink struct {
 func (s *staleLink) Unwrap() error { return s.Refusal }
 
 // errPlaceInUse refuses a dial whose key holds a place whose link answers: another
-// run of the player's plays there, which no retry of this dial moves.
+// run of the player's plays there, which no retry of this dial moves; a run redialing
+// its own place dials again all the same (redialEnds).
 var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this player's place is in use by another of their runs"}
 
 // settleStaleLink is the refusal a dial a place still linked refused is given. A link
-// quiet past a probe interval is one its player left, closed so its departure
-// crosses and the retry takes the place back; one that answers refuses the dial as in
-// use; a place held through a relay waits for the relay to see its link go, or with the
-// relay gone for the authority's silence window.
+// that stopped (NetworkProbeLostAfter, so jitter closes none) is one its player left,
+// closed so its departure crosses and the retry takes the place back; one that answers
+// refuses the dial as in use; a place held through a relay waits for the relay to see
+// its link go, or with the relay gone for the authority's silence window.
 func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 	var s *staleLink
 	p, ok := port.(engine.PeerDroppingPort)
 	if !ok || !errors.As(err, &s) {
 		return err
 	}
-	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= parameter.NetworkProbeInterval { // [wall] a link's
+	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= parameter.NetworkProbeLostAfter { // [wall] a link's
 		return errPlaceInUse
 	}
 	if p.Disconnect(uint32(s.id)) {

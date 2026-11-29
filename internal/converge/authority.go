@@ -740,7 +740,18 @@ func (u *Authority) RedialRefused(lost link.PeerID) {
 // redialOpenLocked is Redialing at now. Caller holds mu.
 func (u *Authority) redialOpenLocked(lost link.PeerID, now time.Time) bool {
 	return u.contested != 0 && u.lost == lost && u.redialing && u.walkFrom.IsZero() &&
-		now.Sub(u.opened) < parameter.NetworkSuccessionWindow
+		now.Sub(u.opened) < u.redialWindowLocked()
+}
+
+// redialWindowLocked is how long a redial of the authority this instance lost holds
+// its walk: a succession window where a candidate's turn follows, and the away window
+// in a session pinned to that host, where nobody's does and this instance's place
+// waits as long. Caller holds mu.
+func (u *Authority) redialWindowLocked() time.Duration {
+	if u.fixed && u.redialing {
+		return parameter.SessionAwayWindow
+	}
+	return parameter.NetworkSuccessionWindow
 }
 
 // sendReport floods this survivor's notice that its authority went, again on a link
@@ -862,8 +873,8 @@ func (u *Authority) drive() {
 
 // driveWalk takes this instance's turn on the list when it comes, and gives the
 // session up past the last one, or at once in a pinned session, which has nobody
-// to walk to. A redial nothing ended runs one window, and a follower waits on its
-// relay for NetworkFollowWindow, or until that relay's link goes.
+// to walk to. A redial nothing ended runs its window (redialWindowLocked), and a
+// follower waits on its relay for NetworkFollowWindow, or until that relay's link goes.
 func (u *Authority) driveWalk(now time.Time) {
 	roster := u.currentRoster()
 	u.mu.Lock()
@@ -876,7 +887,7 @@ func (u *Authority) driveWalk(now time.Time) {
 		return
 	}
 	u.mu.Lock()
-	wait := parameter.NetworkSuccessionWindow
+	wait := u.redialWindowLocked()
 	if u.following {
 		wait = parameter.NetworkFollowWindow
 	}

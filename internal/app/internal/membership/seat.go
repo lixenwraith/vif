@@ -240,9 +240,9 @@ func (m *Membership) seatLink() (net.Conn, error) {
 
 // playSeat runs one seat until its holder halts it, its graph quits, or the session
 // ends for it, standing still while its holder's pause does. A join refused for a
-// moment is retried, as the refusal asks, within the rejoin window, which starts
-// over while its holder stands held: the moment is then the hold's. Any other
-// failure ends it.
+// moment is retried, as the refusal asks, after a wait that grows (network.Redial),
+// within the rejoin window, which starts over while its holder stands held: the
+// moment is then the hold's. Any other failure ends it.
 func (m *Membership) playSeat(s *seat, play SeatPlay) {
 	defer close(s.done)
 	defer m.forgetSeat(s)
@@ -254,6 +254,7 @@ func (m *Membership) playSeat(s *seat, play SeatPlay) {
 		play.Hold = m.ctx.TimeCtl.OwnPause
 	}
 	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
+	var pace network.Redial
 	for {
 		var driver *bot.Driver
 		finished, err := m.run.PlaySeat(play, func(run *Membership, d *bot.Driver) int {
@@ -272,7 +273,7 @@ func (m *Membership) playSeat(s *seat, play SeatPlay) {
 			deadline = time.Now().Add(parameter.SessionRejoinWindow) // [wall] a hold's moment lasts as it does
 		}
 		if driver == nil && err != nil && network.RetryOf(err) == network.RetrySoon && time.Now().Before(deadline) &&
-			WaitScriptTick(s.stop, parameter.SessionRejoinInterval) {
+			WaitScriptTick(s.stop, pace.Next()) {
 			continue
 		}
 		switch {

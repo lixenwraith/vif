@@ -15,8 +15,8 @@ in [`script/`](../script/README.md).
 |---|---|
 | Session unit | One `vif -serve` process, one pod, one Job, one ClusterIP Service nothing dials, whose EndpointSlice is the router's readiness signal. |
 | Concurrency ceiling | 12, the router's two standing sessions among them (§9), enforced by namespace `ResourceQuota`; the router's `-sessions-max` refuses before attempting a thirteenth. |
-| First-guest window | 90 s. A session nobody reaches exits 0 and is removed. |
-| Empty grace | 90 s after the last guest leaves; also the window a dropped player has to reclaim their slot. |
+| First-guest window | 2 min, the away window (`parameter.SessionAwayWindow`). A session nobody reaches exits 0 and is removed. |
+| Empty grace | 2 min, the away window, counted once no player's place waits: a player who left holds a place that long first, as a guest, so a session ends four minutes after its last player went. |
 | Drain | 20 s on `SIGTERM`, inside a 30 s termination grace period. A second signal exits at once. |
 | Trigger | `tool/vif-router`, a hardened node service, is the website-facing control-plane boundary. A caller selects roster size, the session's own bots, log level and scenario from what it advertises in `limits`, and the screen size; everything else in the workload is the deployment's. `deploy/k3s/session.sh` drives it from a shell and can also render the template directly. No session pod runs between requests but the router's standing ones (§9). |
 | Image | `scratch` plus the static `vif_headless` binary (about 14 MiB), non-root, read-only root filesystem, no shell. Its one scenario is the embedded `fighter` fallback; the rest come off a node volume, so what else the fleet serves changes without a rebuild. |
@@ -72,8 +72,8 @@ stay closed on this deployment (`VIF_ROUTER_BOTS_MAX=0`) until their cost is rea
 there ([Measure a full roster](todo.md#measure-a-full-roster)). The standing learner
 loses what it learned with its pod
 ([todo](todo.md#keep-the-standing-learners-population-across-pods)). Each address
-creates one session per first-join window and joins or spectates six times a minute,
-loose for a player whose link drops and comes back; one NAT is one address.
+creates one session per first-join window and joins or spectates 20 times a minute,
+a household's dials beside one run's redials; one NAT is one address.
 
 ## 4. Security posture
 
@@ -92,7 +92,7 @@ than play.
 
 What bounds a stranger:
 
-- at most `NetworkAdmitBurst` (6) admissions per address in each
+- at most `NetworkAdmitBurst` (20) admissions per address in each
   `NetworkAdmitWindow` (1 minute), tracked for at most `NetworkAdmitTracked` (1024)
   addresses, past which a new one is refused, so the defense cannot become the
   exhaustion. It is keyed on the player's own address at the router, before its
@@ -135,7 +135,7 @@ What bounds a stranger:
   everything else denied, no egress;
 - the router's published surface: exactly the create/list, log-stream, key,
   account and session-socket routes and the front door, bounded by the ten-session
-  quota, the 90-second first-join expiry, `-client-creates` sessions per address
+  quota, the two-minute first-join expiry, `-client-creates` sessions per address
   (an IPv6 one's /64) in that window, one reading of the fleet per 2 s however many
   lobby pages list it, the advertised `limits` on what a caller may select, and the
   edge's rate limits on the browser route; without `-client-address-header` the API
@@ -333,7 +333,7 @@ By hand, on a dev machine — see [`script/README.md`](../script/README.md):
 
 # the flag set the containers run; from another terminal, its probe and a join
 ./bin/vif -serve 127.0.0.1:7777 -probe 127.0.0.1:7778 -name 0123456789abcdef \
-    -authority host -no-cheats -d -size 120x40 -players 4 -first-join 90s -empty 90s -drain 20s
+    -authority host -no-cheats -d -size 120x40 -players 4 -first-join 2m -empty 2m -drain 20s
 curl -s http://127.0.0.1:7778/health          # and /metrics
 ./bin/vif -join vif://127.0.0.1:7777/0123456789abcdef
 ```
@@ -355,9 +355,10 @@ What a cluster has not yet been put through is
   the container ends itself. The long-lived shape remains available and is what the
   lifetime flags select when omitted.
 - **`-empty` owns a bounded vacancy.** It preserves the parked world until expiry;
-  the one-minute fresh-world reset is only for an unbounded hand-started server.
-- **Ninety seconds, twice.** The first-guest window and the empty grace are the same
-  number and different bounds; the second doubles as the reconnect window.
+  the fresh-world reset is only for an unbounded hand-started server.
+- **One away window, twice.** The first-guest window and the empty grace are the
+  router's defaults, both `parameter.SessionAwayWindow`, and different bounds; a
+  dropped player's window to come back is its Wraith's, ahead of the grace.
 - **Twelve sessions, two of them standing, enforced by quota as well as by the
   router.** A ceiling only the router believes is one a router bug removes. The
   quota's compute totals are the API server's to count: the router reads them and
@@ -534,9 +535,8 @@ listing's `sessions_room` names the room a create would find.
   router tells the spectators to watch again whatever the pod said, and holds a
   watch dial that finds no pod while the keeper makes the next, looking each second
   for 10 s (`standingWait`), inside the 15 s a spectator waits for an answer, then
-  refusing it as starting again, which a spectator retries for 30 s. So a page keeps
-  watching across pods at a dial of its budget each, where a refusal retried every
-  250 ms would spend a minute's budget in a second and a half.
+  refusing it as starting again, which a spectator retries for the away window. So a page keeps
+  watching across pods at a dial of its budget each.
 - **Lifetime.** The router removes them as it stops and waits for their pods to go,
   so an update that stops it meets an empty fleet, and they come back on the new
   revision as it starts; a crash leaves them, for the restarted router to keep.

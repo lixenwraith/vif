@@ -366,13 +366,12 @@
         start: function(reason) { return 'Failed to start vif (' + reason + ').'; },
     };
 
-    /* A joined page hidden this long leaves its session: its Worker is ended, so the
-       session sees the player go and one nobody else plays ends on its grace. Shown
-       again after that long, ended here or frozen by the browser, the page reloads,
-       which rejoins with the tab's claim while the place waits. A page that only
-       spectates holds no place, and goes after a Wraith's wait (WraithTimeout): a
-       look elsewhere costs no reload, a forgotten tab no audience place for long. */
-    const LEAVE_HIDDEN_MS = 5 * 60 * 1000, SPECTATE_HIDDEN_MS = 2 * 60 * 1000;
+    /* A joined page hidden for the away window (Go's parameter.SessionAwayWindow, which
+       a Go test holds this to) leaves its session, playing or spectating: its Worker is
+       ended, so the session sees the player go. Shown again after that long, ended
+       here or frozen by the browser, the page reloads, which joins anew: a look
+       elsewhere costs no reload, a forgotten tab no place or audience place for long. */
+    const AWAY_MS = 2 * 60 * 1000;
     let hiddenAt = 0, leaveTimer = 0, left = false;
 
     function leave() {
@@ -386,12 +385,12 @@
         if (document.hidden) {
             if (joined && playing && page.running && !hiddenAt) {
                 hiddenAt = Date.now();
-                leaveTimer = setTimeout(leave, hiddenLimit);
+                leaveTimer = setTimeout(leave, AWAY_MS);
             }
             return;
         }
         clearTimeout(leaveTimer);
-        if (left || hiddenAt && Date.now() - hiddenAt >= hiddenLimit) location.reload();
+        if (left || hiddenAt && Date.now() - hiddenAt >= AWAY_MS) location.reload();
         hiddenAt = 0;
     });
 
@@ -517,8 +516,6 @@
         }
     })();
     const joined = launched.some(function(arg) { return sessionArg.test(arg); });
-    const hiddenLimit = launched.some(function(arg) { return /^-spectate(=|$)/.test(arg); })
-        ? SPECTATE_HIDDEN_MS : LEAVE_HIDDEN_MS;
     let playing = false;   // the first frame came
     let away = false;      // the start screen is up over the game
     let traps = 0;         // entries above the page's own for back to land on

@@ -554,7 +554,7 @@ func TestAViewerWaitsOutItsHostAway(t *testing.T) {
 	tickUntil(t, v, "the viewer was never told its host is away", func() bool {
 		return strings.HasPrefix(v.Context().GetStatusMessage(), "The game's host is away")
 	})
-	time.Sleep(parameter.SessionAwayInterval / 2) // [wall] the pace of its next dial
+	time.Sleep(parameter.SessionRedialBackoff / 2) // [wall] the pace of its next dial
 	if n, req := dials.Load(), v.restart.Load(); n != 1 || req != nil {
 		t.Fatalf("a viewer told its host is away dialed %d time(s) and was replaced with %+v; want one dial, waiting", n, req)
 	}

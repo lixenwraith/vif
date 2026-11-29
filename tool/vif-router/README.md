@@ -129,9 +129,8 @@ words, `guests`, `bots`, `capacity` (the seats guests take, the host's own apart
 lifetime's, a scenario outside the scenario pattern and a map not `WxH` are dropped,
 counts are held to a roster's and the tick to 2^53 - 1, the most a page reads
 exactly. While its host is away the row is unroutable and not watchable, `live` and
-`ready` false, `reason` `host away` and `expires_in` what is left of the minute it is
-listed so, as long as a reconnect takes; its name is kept unlisted for the rest of
-the resume window.
+`ready` false, `reason` `host away` and `expires_in` what is left of the away window
+its name is kept for (`parameter.SessionAwayWindow`, two minutes).
 
 `limits` names what this deployment will accept — `players_max`, `bots_max`, the
 allowed `log_levels`, most verbose first, and the installed `scenarios`, default
@@ -258,7 +257,7 @@ and copies bytes both ways until each side has closed, or until a write has stal
 ten seconds or the other direction ended ten seconds before. A stream that does not
 open with a route frame is closed unanswered. Every other refusal precedes the dial,
 in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
-address past `-client-joins` (the game's own budget of six joins a minute, shared
+address past `-client-joins` (the game's own budget of 20 joins a minute, shared
 with the browser route), the router at its ceiling (below), a session unknown,
 unready or full, in its pod's own kind (ending, starting while its lobby closes on
 its roster, else full), and one carrying all the connections it is routed over both
@@ -320,7 +319,7 @@ connection alive (`MsgTunnelKeep`); a silent run is dropped. A publication costs
 publisher's address a join, and waits while the router's ceiling has no room for its
 first guest; `-tunnels` bounds the doors carried at once and `-doors-per-address`
 those one address, an IPv6 one's /64, holds; a name is resumed only by the run it
-was issued to, live or within ten minutes of losing its control connection, a host
+was issued to, live or within the away window of losing its control connection, a host
 restarted within them by the token it kept, so no run takes a pod's name or
 another's, and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume,
 which the log's `door closed` says (`ended`). The listing's `limits` count doors
@@ -419,7 +418,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-log-level`, `-log-level-min` | `info`, `debug` | the default session level and the most verbose a request may select |
 | `-scenario`, `-wad` | `fighter`, `/var/db/vif/wad` | the scenario a request runs when it names none, and the volume scanned for the others |
 | `-size` | `first` | the default session screen, the host's `-size`: `WxH`, or `first` for the first person's terminal, which a session seating bots plays at 120x40 instead; a scenario may or may not make it its map |
-| `-first-join`, `-empty`, `-drain` | `90s`, `90s`, `20s` | the session's lifetime bounds, passed to its pod |
+| `-first-join`, `-empty`, `-drain` | `2m0s`, `2m0s`, `20s` | the session's lifetime bounds, passed to its pod; the first two default to the away window (`parameter.SessionAwayWindow`) |
 | `-route-max` | `8` | connections a pod's session or a relay's door may hold over both proxied routes (1–16); a routed game holds its roster's places, under `-carry` and `-tunnels` |
 | `-tunnels` | `16` | doors runs may publish through this router at once (0–64); 0 publishes none |
 | `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |
@@ -428,7 +427,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-spectators-per-address` | `4` | spectators one address, an IPv6 one's /64, may be in one session at once (0–1024); 0 leaves it to `-spectators` |
 | `-carry` | `128` | MiB the router's players' connections and spectators hold at once, over both routes and every session and door (Ceiling, above; 1–16384) |
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
-| `-client-joins`, `-client-creates` | `6`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
+| `-client-joins`, `-client-creates` | `20`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
 | `-account-creates` | `4` | sessions per signed-in account per `-first-join` window, charged in place of the address's budget; an account's joins count under the account at `-client-joins`; 0 budgets every create by address |
 | `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |

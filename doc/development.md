@@ -490,7 +490,7 @@ created by a website when a player asked for a game — bounds its own life inst
 
 ```bash
 ./bin/vif -serve :7777 -probe :7778 -log-stdout -lv info \
-    -players 4 -size 120x40 -first-join 90s -empty 90s -drain 20s
+    -players 4 -size 120x40 -first-join 2m -empty 2m -drain 20s
 ```
 
 It ends if no guest arrives inside the first window, ends after the roster has been

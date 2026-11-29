@@ -437,7 +437,7 @@ them on the script element
 
 The acceptance check for the node, and the one to repeat after any change to a live
 workload, the router, the Role, the mount or LogWisp. Have `bin/vif` ready on a
-second machine: **the 90-second first-join clock starts when `allocate` returns.**
+second machine: **the two-minute first-join clock starts when `allocate` returns.**
 
 ```sh
 curl -fsS http://127.0.0.1:9080/readyz && ./deploy/k3s/session.sh blockers &&

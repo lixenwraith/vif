@@ -1080,10 +1080,11 @@ func (m *Membership) leaveLocked() error {
 }
 
 // LeaveSession takes this run out of its session, on :leave or once the session gave
-// it up (forked), into one of its own with the world as it stands. Its bots leave
-// first, as when it quits, waiting as Wraiths, and each takes its place back once the
-// door it had is shut. Runs on Loop, which holds no lock: the port it closes waits
-// for handshakes that take the world lock.
+// it up (forked), into one of its own with the world as it stands; a freeze the left
+// session set, as for a redial of its host, ends with it. Its bots leave first, as
+// when it quits, waiting as Wraiths, and each takes its place back once the door it
+// had is shut. Runs on Loop, which holds no lock: the port it closes waits for
+// handshakes that take the world lock.
 func (m *Membership) LeaveSession() {
 	lost := ForkCell(m.world).Load()       // read before the reopen clears it
 	keepAll := lost && !m.fixedAuthority() // and before it pins this run's own policy
@@ -1109,14 +1110,19 @@ func (m *Membership) LeaveSession() {
 	m.leaving.Store(false)
 	m.announce()
 	m.world.RunSafe(func() {
-		held := lost && m.thawLocked()
+		froze := err == nil && m.ctx.TimeCtl.Holds(engine.HoldFreeze)
+		held := (lost || froze) && m.thawLocked()
 		if err != nil {
 			m.log.Warn("session", "msg", "session not left", "host_lost", lost, "error", err.Error())
 		} else {
 			m.log.Info("session", "msg", "session left", "tick", m.run.Position().Tick,
 				"bots", len(bots), "host_lost", lost, "held", held)
 		}
-		m.ctx.SetStatusMessage(leftNotice(err, lost, held, len(bots) > 0, relayed > 0 && doorErr == nil))
+		said, kind := leftNotice(err, lost, held, len(bots) > 0, relayed > 0 && doorErr == nil)
+		if froze {
+			kind = parameter.StatusAlert // over the loss it answers, which an alert said
+		}
+		m.ctx.SetStatusMessage(said, kind)
 		if doorErr != nil {
 			m.ctx.SetStatusMessage("Relay: "+doorErr.Error(), parameter.StatusAlert) // after, or the notice replaces it
 		}

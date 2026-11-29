@@ -530,6 +530,39 @@ func TestTheWalkWaitsOnARedial(t *testing.T) {
 	}
 }
 
+// TestAPinnedSurvivorRedialsItsHostForTheAwayWindow: a session pinned to its host has
+// nobody to walk to, so a survivor with a link of its own redials that host for as
+// long as its place waits there, the away window, and forks only then, or as soon as
+// the redial is refused.
+func TestAPinnedSurvivorRedialsItsHostForTheAwayWindow(t *testing.T) {
+	t.Parallel()
+	lose := func() *run {
+		r := session(t, 3, nil)[1]
+		r.u.Pin(true)
+		r.world.redial = true
+		r.u.beginSuccession(1)
+		return r
+	}
+	waiting := lose()
+	rewind(waiting, parameter.NetworkSuccessionWindow)
+	waiting.u.drive()
+	if !waiting.u.Redialing(1) || waiting.u.State().Fork {
+		t.Fatalf("a succession window after the loss: redialing %v, forked %v; want it still redialing its host",
+			waiting.u.Redialing(1), waiting.u.State().Fork)
+	}
+	rewind(waiting, parameter.SessionAwayWindow)
+	waiting.u.drive()
+	if waiting.u.Redialing(1) || !waiting.u.State().Fork {
+		t.Fatalf("past the away window: redialing %v, forked %v; want the fork", waiting.u.Redialing(1), waiting.u.State().Fork)
+	}
+	refused := lose()
+	refused.u.RedialRefused(1)
+	refused.u.drive()
+	if !refused.u.State().Fork {
+		t.Fatal("a pinned survivor whose redial was refused did not fork at once")
+	}
+}
+
 // TestAWalkingSurvivorIsTakenBackThroughACandidate: a survivor whose redial ended
 // rejoins through the candidates whose turn has come, and is taken back while its
 // walk is open, by its host or by a candidate relaying for it; one that followed a

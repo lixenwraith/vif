@@ -499,9 +499,10 @@ func (m *Membership) feedEnded(err error) {
 }
 
 // watchAgain dials the session this viewer lost until a dial is taken, which the
-// run it replaces is built on: a refusal for a retry is dialed again within the
-// rejoin window, counted from the last word that the game's host is away, which is
-// dialed again for as long as the router keeps its game; any other starts a local game.
+// run it replaces is built on: a refusal for a retry is dialed again after a wait that
+// grows (network.Redial), within the rejoin window, counted from the last word that the
+// game's host is away, which is dialed again for as long as the router keeps its game;
+// any other starts a local game.
 func (m *Membership) watchAgain(cfg config.Membership, wire Wiring, base JoinBase, slot uint8) {
 	closed := func() bool {
 		m.sessionMu.Lock()
@@ -509,9 +510,9 @@ func (m *Membership) watchAgain(cfg config.Membership, wire Wiring, base JoinBas
 		return m.unwatched != nil // CloseFeed: the run is over
 	}
 	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
+	var pace network.Redial
 	for !m.run.Replacing() && !closed() {
 		d, err := DialJoin(cfg, wire, base)
-		wait := parameter.SessionRejoinInterval
 		switch {
 		case err == nil:
 			if !m.run.ReplaceWith(&RestartAsk{Rejoin: true, Follow: slot, Dialed: d}) {
@@ -520,11 +521,11 @@ func (m *Membership) watchAgain(cfg config.Membership, wire Wiring, base JoinBas
 			return
 		case errors.Is(err, network.ErrHostAway):
 			m.ctx.SetStatusMessage("The game's host is away; spectating again once it is back", parameter.StatusProgress)
-			deadline, wait = time.Now().Add(parameter.SessionRejoinWindow), parameter.SessionAwayInterval
+			deadline = time.Now().Add(parameter.SessionRejoinWindow)
 		case network.RetryOf(err) == network.RetryNever || !time.Now().Before(deadline):
 			m.run.ReplaceWith(&RestartAsk{Notice: "Spectate failed: " + err.Error()})
 			return
 		}
-		time.Sleep(wait) // [wall] a link wait, not a game one
+		time.Sleep(pace.Next()) // [wall] a link wait, not a game one
 	}
 }

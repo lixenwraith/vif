@@ -174,7 +174,7 @@ What each surface checks, and what it trusts:
   `vifs://` where TLS fronts the door, its tunnel and its passphrase exchange then
   under that TLS, bound to its leaf):
   `PublishRequest` names the session, and its `Resume` token, a bearer secret, keeps
-  the door's name for `NetworkTunnelResumeWindow` (10 min) after a lost control
+  the door's name for `NetworkTunnelResumeWindow` (the away window) after a lost control
   connection; `-doors-per-address`, and the join budget per publication. The token
   is the last bearer secret on the wire (§9).
 - **The join handshake** (`network.HostAcceptor`): route, budget

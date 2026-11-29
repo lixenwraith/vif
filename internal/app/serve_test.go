@@ -458,7 +458,7 @@ func TestABoundedVacantHostPreservesItsWorldUntilExpiry(t *testing.T) {
 	tickUntilCursor(t, a)
 	a.Tick(20)
 
-	const grace = 90 * time.Second
+	const grace = parameter.SessionVacantReset + 30*time.Second // the reset point inside it
 	a.life = lifecycle.New(lifecycle.Policy{Empty: grace})
 	now := time.Now()
 	a.life.Start(now)

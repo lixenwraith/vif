@@ -201,7 +201,7 @@ func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) fun
 		Authority:   m.firstTermKey,
 		Pass:        m.checkPass,
 		Scenario:    m.scenarioBody,
-		PressWindow: parameter.NetworkJoinPressWindow,
+		PressWindow: m.wiring.ReadyPeriod,
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
 }
@@ -308,7 +308,7 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 		Authority:   m.firstTermKey,
 		Pass:        m.checkPass,
 		Scenario:    m.scenarioBody,
-		PressWindow: parameter.NetworkJoinPressWindow,
+		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
 		c.Passphrase, c.Gated = m.passphraseDoor, m.gated

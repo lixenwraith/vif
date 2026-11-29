@@ -334,6 +334,40 @@ func introspecting(t *testing.T, accounts map[string]string) *identityClient {
 	return client
 }
 
+// TestAnAccountRequestCarriesThePlayersAddress: the identity service budgets by the
+// address the router names in the header the edge wrote, the player's, one value and a
+// valid one; a request the edge named no single address on carries none, never the
+// client's own.
+func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
+	seen := make(chan []string, 1)
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Values("X-Real-IP")
+	}))
+	t.Cleanup(service.Close)
+	client, err := newIdentityClient(service.URL+"/vif/api/auth/", service.URL+"/introspect", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
+	api.serveAccounts(client)
+	ask := func(addresses ...string) []string {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, authPrefix+"login", strings.NewReader("{}"))
+		for _, a := range addresses {
+			request.Header.Add("X-Real-IP", a)
+		}
+		api.ServeHTTP(httptest.NewRecorder(), request)
+		return <-seen
+	}
+	if got := ask("203.0.113.9"); !slices.Equal(got, []string{"203.0.113.9"}) {
+		t.Fatalf("the identity service was named %q as the player; want the address the edge wrote", got)
+	}
+	if got := ask("203.0.113.9", "198.51.100.7"); len(got) != 0 {
+		t.Fatalf("a request naming two addresses reached the identity service as %q; want none", got)
+	}
+}
+
 // TestOneReadingAnswersEveryListUntilACreate: each reading costs the API server
 // four lists and every pod a probe, and every open lobby page polls, so one reading
 // answers every list while fresh; a create makes the next list read the fleet anew.

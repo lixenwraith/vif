@@ -17,9 +17,11 @@ map $http_upgrade $vif_connection_upgrade {
 }
 
 # What the session route is bounded by at the edge; see the location below. The site
-# takes connections over PROXY protocol, so the player is $proxy_protocol_addr.
+# takes connections over PROXY protocol, so the player is $proxy_protocol_addr. The
+# rate is the router's own join budget (-client-joins, 20 a minute), so the router
+# refuses first, in a reply the game shows, and never the edge with a bare 503.
 limit_conn_zone $proxy_protocol_addr zone=vif_ws_conn:10m;
-limit_req_zone  $proxy_protocol_addr zone=vif_ws_req:10m rate=12r/m;
+limit_req_zone  $proxy_protocol_addr zone=vif_ws_req:10m rate=20r/m;
 
 # The Content-Security-Policy on the page that *opens* the socket — the one
 # loading the WASM build, not the one listing sessions — must permit it. CSP 3
@@ -32,9 +34,11 @@ limit_req_zone  $proxy_protocol_addr zone=vif_ws_req:10m rate=12r/m;
 
 # --- server context, inside the site's TLS server block ---
 
-# Create and list. Finite requests, so ordinary proxy timeouts apply. X-Real-IP is
-# overwritten with the player's address, which the router's -client-address-header
-# names and keys its per-address creation budget on; a client's own is discarded.
+# Create and list. A create holds its request until the session's pod is ready, the
+# router's bound on it being 115 s at its defaults, so the read timeout is past that.
+# X-Real-IP is overwritten with the player's address, which the router's
+# -client-address-header names and keys its per-address creation budget on; a
+# client's own is discarded.
 location = /vif/api/sessions {
     proxy_pass http://vif_router;
     proxy_http_version 1.1;
@@ -42,7 +46,7 @@ location = /vif/api/sessions {
     proxy_set_header X-Real-IP $proxy_protocol_addr;
 
     proxy_connect_timeout 5s;
-    proxy_read_timeout 30s;
+    proxy_read_timeout 120s;
     proxy_send_timeout 30s;
 }
 
@@ -132,18 +136,18 @@ location ~ "^/vif/ws/[0-9a-f]{16}$" {
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
 
-    # Open sockets and handshake rate per player, which the router's join budget
-    # (dials a minute) does not bound. Four is a household behind one address —
-    # raise it behind carrier NAT.
-    limit_conn vif_ws_conn 4;
-    limit_req zone=vif_ws_req burst=4 nodelay;
+    # Open sockets per address, which the router's join budget (dials a minute) does
+    # not bound: a household's players and what they spectate; raise it behind
+    # carrier NAT. The handshake rate mirrors that budget, burst and all.
+    limit_conn vif_ws_conn 8;
+    limit_req zone=vif_ws_req burst=20 nodelay;
 }
 
 # A stream-layer proxy_timeout in front of this server bounds *inactivity* on the
-# whole TLS connection, and a session holds one open for the length of a match. The
-# game heartbeats every ten seconds in both directions, so a 30-second stream
-# timeout is not reached by a live session; anything under that interval ends
-# matches for a reason no log on this host will name.
+# whole TLS connection, and a session holds one open for the length of a match. A
+# live link crosses a probe every 200 ms each way and a feed a record every two
+# seconds, so a timeout of a minute is not reached by a live session; one under a
+# few seconds ends matches for a reason no log on this host will name.
 
 # Exact locations, because /healthz, /readyz and every other router path stay
 # on the node: a /vif/ prefix would publish whatever is added there later.
@@ -159,7 +163,9 @@ location ~ "^/vif/ws/[0-9a-f]{16}$" {
 # The stream context inherits nothing from http, so the certificate and the
 # protocols are stated again. proxy_timeout bounds inactivity, not duration: a live
 # link crosses a probe every 200 ms each way and the game drops one silent for five
-# seconds, so this only reaps a pair both ends abandoned.
+# seconds, a join waiting on its press is kept 30 s and a routed host's control
+# connection says it is there every 20 s, so a minute only reaps a pair both ends
+# abandoned.
 upstream vif_front_door {
     server <node-address>:7777;
 }
@@ -178,7 +184,9 @@ server {
     proxy_protocol on;
     proxy_connect_timeout 5s;
     proxy_timeout 60s;
-    # Open connections per player address; a household behind one address is a
-    # handful, carrier NAT more.
-    limit_conn vif_door_conn 8;
+    # Open connections per address. A host routing its own game holds its control
+    # connection, one back for each guest and each join waiting on its press, and one
+    # for its feed, all from its own address: a full roster is 18. Its household's
+    # other runs come on top, carrier NAT more.
+    limit_conn vif_door_conn 32;
 }
