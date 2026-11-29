@@ -1552,10 +1552,45 @@ What would close it:
 
 A dial proves each place the user keeps for the session it dials that no process
 holds, lowest slot first, so of two runs that dropped together the first back takes
-the lower slot, whichever it held. Close it with a slot on a join, `:join <target> slot <S>|new` and
-`-join … -slot`: the dial proves the kept place whose slot is S, or none for a new
-place. A dial could also prefer the places its terminal pane last held
-(`TMUX_PANE`, the tty), a guess where the slot is a choice.
+the lower slot, whichever it held. Two ways to close it, either or both:
+- **A slot on the join**, `:join <target> slot <S>|new` and `-join … -slot`: the dial
+  proves the kept place whose slot is S, or none for a new place.
+- **The run asks**, where the places it keeps for the session are several: each kept
+  slot, or a new place, which proves none and leaves the others to their waits.
+A dial could also prefer the places its terminal pane last held (`TMUX_PANE`, the
+tty), a guess where the slot is a choice.
+
+### Carry a routed game's guests on its control connection
+
+- Priority: P2
+- Affected files: `internal/network/tunnel.go` (`DoorTunnel.answer`, `TunnelHub.Open`),
+  `tool/vif-router/tcp_proxy.go` (`placeDoor`), `deploy/website/vif.nginx.example`
+- Guide: [Multi-player §5.6](multi-player.md#56-relay-doors-and-the-router)
+
+A routed host opens a connection to the front door for each guest, each join waiting
+on its press and its feed, all from its own address, so an edge's cap on one
+address's connections bounds its roster: 18 for a full one, where the example edge
+allows 32 and a household's other runs share them. The choices:
+- **One stream**: the connections back ride the control connection, multiplexed, and
+  a host costs its address one.
+- **A listener of its own** for hosts at the edge, capped apart from players.
+- **Leave it**: the deployment holds the cap above a roster.
+
+### Tell a fleet game's players before its hour ends
+
+- Priority: P2
+- Affected files: `tool/vif-router/manifest.go` (`activeDeadlineSeconds`),
+  `internal/app/serve.go`, `internal/lifecycle`
+- Guide: [Session fleet §2](kubernetes-fleet.md#2-runtime-contract)
+
+A fleet game ends at its Job's hour: the pod is signaled, drains 20 s holding its
+players, and exits; they read nothing until their link drops, their redial is
+refused as the session ending and each plays on alone. The listing counts it down
+(`expires_in`) and the game does not. The choices:
+- **Say it**: the pod is told its deadline and every participant reads a line ahead
+  of it (`StatusAnnounce`, which nothing posts yet) and as the drain begins.
+- **Lift it** while a person plays, the hour bounding an abandoned session alone.
+- **Leave it**: the lobby's countdown is the notice.
 
 ### Close what a relayed player's departure still leaves open
 
@@ -1590,6 +1625,10 @@ behind. What those rules leave:
   returned player came back from after that player's gate, a tick ahead of the
   arrival, and closes the new link, leaving the player to the window and a second
   dial (read off `removeParticipant`, not reproduced).
+- **A relayed person's wait** on its relay is still two windows, and a cut-off
+  run's redial of its relay one (`NetworkFollowWindow`, `cutRedialOpenLocked`), where
+  a direct link's redial of a pinned host lasts the away window: the relayed one
+  forks long before its place lapses.
 - **Telemetry.** A guest that takes a departure from a capture rather than its
   crossing never marks the source, and it marks no participant it was not carrying:
   a person whose relay left, playing on behind another guest, counts that relay in
@@ -2036,6 +2075,30 @@ to the system whose `Name` it declares (`declaredName`), so it must first credit
 file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
+
+### Say how long a budget refusal lasts
+
+- Priority: P3
+- Affected files: `internal/network/session.go` (`AdmissionLimiter.AdmitKeyBurst`,
+  `refusals`), `tool/vif-router/tcp_proxy.go` (`errHostBudget`)
+- Guide: [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
+
+A dial past its address's join budget reads "retry in a minute" whatever is left of
+the window, and so does a host's publication past the create budget, whose window
+is the first-join's two minutes. Closes with the wait in the refusal
+(`AdmissionLimiter.Wait`), as the API's `Retry-After` carries a create's.
+
+### Keep a shed's judgment across a roster change
+
+- Priority: P3, a rule to choose
+- Affected files: `internal/converge/authority.go` (`driveShedding`)
+- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
+
+An authority sheds once two `-shed-window`s running each dropped past its share, 20
+to 30 s at the default, and any arrival or departure starts the windows over, so a
+host joined every few seconds stays overloaded and sheds nobody. Either the breach
+outlives a roster that only grew, or it stays as it is: a join's capture is the
+freeze the two windows were made to forgive.
 
 ### Tell a host that stalls from one that is gone
 
