@@ -78,8 +78,8 @@ make dev       # generated code + race-enabled debug build
 - `wasm`: build log-free `web/vif.wasm` for the browser page in `web/`, with its
   toolchain's `web/wasm_exec.js`, the page's scripts (`page`) and its `NOTICES`.
 - `page`: write the page's two scripts, which no commit holds, into `PAGE_DIR`
-  (`web/`): `terminal.js`, the terminal module's `web/page.js` followed by
-  `web/vif.js`, and the module's `worker.js`, of the version the build links.
+  (`web/`): `terminal.js`, the terminal module's `web/page.js`, qr's `web/qr.js`
+  and `web/vif.js`, and the terminal module's `worker.js`, as `go.mod` pins them.
 - `extension`: build `wasm`, then pack the page as a Chrome extension:
   `bin/vif-chrome/` to load unpacked and `bin/vif-chrome.zip` for the store
   (`EXT_VERSION`, `EXT_KEY`; [Packaging §8](packaging.md#8-chrome-web-store)).
@@ -760,7 +760,8 @@ terminal/audio smoke tests.
 ### WASM host
 
 `web/index.html` holds a canvas and a hidden text field; `web/terminal.js`, which
-`make wasm` assembles from the terminal module's `page.js` and `web/vif.js`, sizes
+`make wasm` assembles from the terminal module's `page.js`, qr's `qr.js` and
+`web/vif.js`, sizes
 the grid to the cells the page holds, starts the Go WASM instance in a Worker (the
 module's `worker.js`), so a frame the page takes long to draw never delays a tick,
 a probe echo or a socket read, draws each frame the Worker hands it (the cells
@@ -1240,6 +1241,10 @@ resizes it, and the run's size is its log's `init completed` line
     `page.keyboard.press('Control+g')` is the desktop's.
   - `page.goBack({ waitUntil: 'commit' })` is the Back button, landing on the
     entries the page pushes in a gesture, which a key `press` in the game is.
+  - The share button shows behind a joined game alone: a check of its QR code
+    unhides `#share` as `showAway` does on an unstarted `?arg=-spectate=` page, reads
+    the copy with `clipboard-read` granted, and decodes the code's screenshot with a
+    reader of its own (jsQR); focus stays on the game's field, as in play.
   - `page.evaluate` and `page.waitForFunction` run as a user gesture, so a test that
     polls a page keeps `navigator.userActivation.isActive` true: a path that must
     find no gesture needs six seconds with no evaluate, an ask sent from the service

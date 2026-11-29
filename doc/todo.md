@@ -1077,21 +1077,6 @@ screen could read the clipboard (or a field to paste into), strip a leading `vif
 link and join it as `:join` does; a `vifs://` intent filter would open links
 tapped elsewhere. Unchecked without an emulator or a phone, so not built yet.
 
-### Show the game's link as a QR code from the start screen
-
-- Priority: P2
-- Affected files: `web/vif.js` (`share`), `web/terminal.css`, `Makefile` (`page`)
-
-The start screen's share button copies the link that opens the same game. The
-site's lobby also shows a game's link as a QR code, from its own link glyph, for
-a phone held up to the screen; the share button would do the same: its press
-copies the link and opens its code in a popover, dark on a light quiet zone four
-modules wide, about 264 CSS px, the link under it, closed by Escape, a press
-elsewhere or the button again. The encoder is
-[qr](https://github.com/lixenwraith/qr)'s `web/qr.js` (`qr.encode`), which `page`
-would put in `terminal.js` ahead of `web/vif.js`, read from its module as the
-terminal module's `page.js` is.
-
 ### Warn in the site's lobby when a session runs another build
 
 - Priority: P2
@@ -1839,26 +1824,16 @@ that leaves:
   `:join <target> [passphrase]` does.
 - **A session whose host went.** A viewer that lost its feed's link dials the
   address it watched and starts a local game when nothing answers
-  (`Membership.feedEnded`). Under `-authority migrate` the session plays on at a
+  (`Membership.watchAgain`). Under `-authority migrate` the session plays on at a
   successor's port, which a viewer is never shown (`SessionOffer.Watched()` carries
   no chain), so that nobody's address reaches a run that only watches. Following
   takes a door that names no participant: the session's own at the router, a
   routed game's name its successor takes up
-  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A routed
-  game's spectators told its host is away redial a name the router keeps for it,
-  across a scenario change too until the rebuilt run takes it up, and are told no
-  such session (`errSessionUnknown`, retried by nobody); refused as away for a
-  retry, they would follow the game back.
+  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)).
 - **A relay's door.** A guest's door serves joins alone and refuses a watch dial
   (`errNotHosting`; the router's `ErrUnwatched` for a relay's door). A guest
   subscribed to its host's feed could repeat it at its door (`FeedHub.Repeat`, as
   the router does), which would also take the audience's bytes off the host.
-- **A routed game's ceiling in the listing.** The router shows a routed game to the
-  fewer of its `-spectators` and its host's (`audiences.most`), but the listing names
-  the router's alone (`limits.spectators_max`), so past a host's smaller ceiling the
-  site's lobby still offers Watch and the dial is refused as a full audience. Fix: a
-  routed row carries its own (`spectators_max`, `apiServer.routedGames`), which the
-  lobby reads in its place.
 - **A lobby that has not started.** A watch dial at a session in its lobby is
   refused as not started (`ErrUnstarted`), for a person to retry; held at the door
   and fed from the first tick, a spectator would see the start.

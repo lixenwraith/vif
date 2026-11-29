@@ -10,6 +10,7 @@ require (
 	github.com/lixenwraith/color v0.1.7
 	github.com/lixenwraith/genetic v0.4.0
 	github.com/lixenwraith/log v0.1.19
+	github.com/lixenwraith/qr v0.2.0
 	github.com/lixenwraith/terminal v0.8.0
 	github.com/lixenwraith/terminal/window v0.8.0
 	github.com/lixenwraith/toml v0.10.0

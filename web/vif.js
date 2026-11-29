@@ -32,6 +32,7 @@
        inside one plays from the first buffer. */
     const start = document.getElementById('start');
     const help = document.getElementById('help');
+    const linkCode = document.getElementById('share-qr');   // the share button's QR code
     const PROMPT = touch ? 'Tap to start' : 'Click or press a key to start';
     // The named keys that start the game: Escape, Tab and the F keys stay the
     // browser's and the screen's, as do chords
@@ -48,10 +49,15 @@
         controls.setAttribute('aria-label', title);
         start.hidden = false;
         // A tap here leaves focus where it is: on the field, once the program loaded.
-        start.addEventListener('pointerdown', function(e) { e.preventDefault(); });
+        // One while the link's code is open closes it alone.
+        let closing = false;
+        start.addEventListener('pointerdown', function(e) {
+            e.preventDefault();
+            closing = linkCode.matches(':popover-open');
+        });
         // Anywhere but a button starts the game, or returns to the one kept behind.
         start.addEventListener('click', function(e) {
-            if (e.target.closest('button')) return;
+            if (e.target.closest('button') || closing) return;
             if (away) resume(); else begin();
         });
         document.addEventListener('keydown', startKey, true);
@@ -59,6 +65,9 @@
         document.getElementById('menu-reload').addEventListener('click', function() { location.reload(); });
         document.getElementById('menu-solo').addEventListener('click', playSolo);
         document.getElementById('share').addEventListener('click', share);
+        linkCode.addEventListener('beforetoggle', function(e) {
+            if (e.newState === 'open' && !drawCode(shareLink())) e.preventDefault();
+        });
         // The ? sits nearer the edge than the window, and would show past its corner.
         controls.addEventListener('click', function() { controls.hidden = true; help.showModal(); });
         help.addEventListener('close', function() { controls.hidden = false; });
@@ -71,6 +80,13 @@
        window's while it is open and the ?'s while it has focus. Back from a game,
        a key returns to it the same way. */
     function startKey(e) {
+        // Escape closes the link's code here: the field focus stays on cancels it.
+        if (e.key === 'Escape' && linkCode.matches(':popover-open')) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.type === 'keydown') linkCode.hidePopover();
+            return;
+        }
         if ((tapped && !away) || help.open || e.target.closest('button')) return;
         if (e.type === 'keyup') {
             if (e.code !== startCode) return;
@@ -459,6 +475,7 @@
         start.classList.remove('menu');
         document.getElementById('menu').hidden = true;
         document.getElementById('share').hidden = true;
+        if (linkCode.matches(':popover-open')) linkCode.hidePopover();
         page.send({ type: 'away', away: false });
         page.setHidden(false);
         page.focus();
@@ -484,10 +501,20 @@
         location.replace(url.href);
     }
 
-    // share copies the address that opens the same game as this page did: this
+    // shareLink is the address that opens the same game as this page did: this
     // page's own, or SHARE_PAGE with this page's arguments
+    function shareLink() {
+        if (!SHARE_PAGE) return location.href.split('#')[0];
+        const shared = new URL(SHARE_PAGE, location.href);
+        for (const arg of new URLSearchParams(location.search).getAll('arg')) shared.searchParams.append('arg', arg);
+        return shared.href;
+    }
+
+    // share copies that address as the press opens its code (popovertarget), and
+    // nothing as the press closes it.
     let shareTimer = 0;
     function share() {
+        if (linkCode.matches(':popover-open')) return;
         const done = document.getElementById('share-done');
         const say = function(text) {
             done.textContent = text;
@@ -495,18 +522,38 @@
             clearTimeout(shareTimer);
             shareTimer = setTimeout(function() { done.hidden = true; }, 1500);
         };
-        let url = location.href.split('#')[0];
-        if (SHARE_PAGE) {
-            const shared = new URL(SHARE_PAGE, location.href);
-            for (const arg of new URLSearchParams(location.search).getAll('arg')) shared.searchParams.append('arg', arg);
-            url = shared.href;
-        }
         if (!navigator.clipboard) {
             say('Copy needs a secure page');
             return;
         }
-        navigator.clipboard.writeText(url).then(function() { say('Link copied'); },
+        navigator.clipboard.writeText(shareLink()).then(function() { say('Link copied'); },
             function() { say('Copy refused'); });
+    }
+
+    // drawCode draws link's QR code, qr's web/qr.js ahead of this script in
+    // terminal.js: rows of dark runs in one path on a light quiet zone four modules
+    // wide, the link under it as typed. False where qr makes none, past 213 bytes,
+    // and the press copies alone.
+    function drawCode(link) {
+        const rows = typeof qr === 'object' ? qr.encode(link) : null;
+        if (!rows) return false;
+        let path = '';
+        rows.forEach(function(row, y) {
+            for (let x = 0; x < row.length; x++) {
+                if (!row[x]) continue;
+                const from = x;
+                while (row[x + 1]) x++;
+                path += 'M' + from + ' ' + y + 'h' + (x - from + 1) + 'v1H' + from + 'z';
+            }
+        });
+        const svg = linkCode.querySelector('svg');
+        const side = rows.length + 8;
+        svg.setAttribute('viewBox', '-4 -4 ' + side + ' ' + side);
+        svg.firstElementChild.setAttribute('d', path);
+        let shown = link;
+        try { shown = decodeURIComponent(link); } catch (e) { /* shown as it is */ }
+        document.getElementById('share-link').textContent = shown;
+        return true;
     }
 
     // === Configuration menu ===

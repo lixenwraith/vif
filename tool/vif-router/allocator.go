@@ -146,8 +146,8 @@ type fleetLimits struct {
 	MaxPlayers      map[string]int    `json:"scenario_max_players,omitempty"`
 	// SessionsMax is the fleet's size (-sessions-max); Doors and DoorsMax the doors
 	// runs publish through the router and the most it carries, Doors while it has
-	// no room for a door's first guest. SpectatorsMax is how many one session is
-	// shown to at once (-spectators), 0 where the router shows none.
+	// no room for a door's first guest. SpectatorsMax is the most one session is
+	// shown to at once (-spectators), 0 where the router shows none; a row names its own.
 	SessionsMax   int `json:"sessions_max"`
 	Doors         int `json:"doors"`
 	DoorsMax      int `json:"doors_max"`
@@ -190,9 +190,12 @@ type session struct {
 	Watchable bool   `json:"watchable,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
 	Routable  bool   `json:"routable"`
-	// Spectators is how many watch it through this router now (audiences).
-	Spectators int           `json:"spectators"`
-	State      sessionHealth `json:"state"`
+	// Spectators is how many watch it through this router now, and SpectatorsMax the
+	// most it is shown to at once: a pod's the router's, a routed game's at most its
+	// host's (audiences.most).
+	Spectators    int           `json:"spectators"`
+	SpectatorsMax int           `json:"spectators_max"`
+	State         sessionHealth `json:"state"`
 }
 
 type reconcileResult struct {
@@ -933,6 +936,7 @@ func (a *allocator) sessionRecord(id string, job objectMeta, routable bool, stat
 		WatchOnly:       job.Labels[labelWatchOnly] == "true",
 		CreatedAt:       job.CreationTimestamp,
 		Routable:        routable,
+		SpectatorsMax:   a.cfg.Spectators,
 		State:           state,
 	}
 }

@@ -352,6 +352,11 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	if !sessionIDPattern.MatchString(id) {
 		return refuse(errSessionUnknown)
 	}
+	// Refused before it is charged, an answer that costs no lookup: a routed game's
+	// spectators and guests ask until its host is back or its name is no longer kept.
+	if r.tunnels != nil && r.tunnels.Away(id) {
+		return refuse(network.ErrHostAway)
+	}
 	// Keyed on the dialer, whose address the host forwards unchanged or the edge
 	// names, and charged before the lookup: that costs the API server two lists and
 	// the pod a probe.

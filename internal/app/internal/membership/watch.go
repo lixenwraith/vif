@@ -465,27 +465,66 @@ func (m *Membership) followFeed(port *link.FeedPort) {
 
 // feedEnded takes a viewer out of a session whose feed is over, once. A person's
 // run watches again where the host is to serve the session anew, or only the link
-// went, and otherwise starts a game of its own; a driven run has no loop to do
-// either from, and ends.
+// went, dialing from its last frame, and otherwise starts a game of its own; a
+// driven run has no loop to do either from, and ends.
 func (m *Membership) feedEnded(err error) {
 	if !m.feedOver.CompareAndSwap(false, true) {
 		return
 	}
 	var ended link.FeedEnded
 	over := errors.As(err, &ended) && !ended.Again
-	var slot uint8 // whom it looks from now, which the run that spectates again starts at
-	m.world.RunSafe(func() { slot = m.world.Resources.Player.ViewSlot() })
+	var (
+		slot uint8 // whom it looks from now, which the run that spectates again starts at
+		cfg  config.Membership
+		wire Wiring
+		base JoinBase
+	)
+	m.world.RunSafe(func() {
+		slot, cfg, wire, base = m.world.Resources.Player.ViewSlot(), *m.cfg, *m.wiring, m.run.JoinBase()
+	})
 	m.log.Info("session", "msg", "viewer's feed ended", "error", fmt.Sprint(err), "over", over, "tick", m.run.Position().Tick)
 	switch {
 	case m.run.Mode() != config.ModePlay:
 		m.dismissed.Store(true)
+		return
 	case over:
 		m.run.ReplaceWith(&RestartAsk{Notice: cmp.Or(ended.Reason, "The session ended") + "; started a local game"})
+		return
 	case ended.Again:
 		m.ctx.SetStatusMessage("Session restarting; spectating again...", parameter.StatusProgress)
-		m.run.ReplaceWith(&RestartAsk{Rejoin: true, Follow: slot})
 	default:
 		m.ctx.SetStatusMessage("Lost the session; spectating again...", parameter.StatusProgress)
-		m.run.ReplaceWith(&RestartAsk{Rejoin: true, Follow: slot})
+	}
+	core.Go(func() { m.watchAgain(cfg, wire, base, slot) })
+}
+
+// watchAgain dials the session this viewer lost until a dial is taken, which the
+// run it replaces is built on: a refusal for a retry is dialed again within the
+// rejoin window, counted from the last word that the game's host is away, which is
+// dialed again for as long as the router keeps its game; any other starts a local game.
+func (m *Membership) watchAgain(cfg config.Membership, wire Wiring, base JoinBase, slot uint8) {
+	closed := func() bool {
+		m.sessionMu.Lock()
+		defer m.sessionMu.Unlock()
+		return m.unwatched != nil // CloseFeed: the run is over
+	}
+	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
+	for !m.run.Replacing() && !closed() {
+		d, err := DialJoin(cfg, wire, base)
+		wait := parameter.SessionRejoinInterval
+		switch {
+		case err == nil:
+			if !m.run.ReplaceWith(&RestartAsk{Rejoin: true, Follow: slot, Dialed: d}) {
+				d.Abandon(errors.New("the run that dialed is being replaced"))
+			}
+			return
+		case errors.Is(err, network.ErrHostAway):
+			m.ctx.SetStatusMessage("The game's host is away; spectating again once it is back", parameter.StatusProgress)
+			deadline, wait = time.Now().Add(parameter.SessionRejoinWindow), parameter.SessionAwayInterval
+		case network.RetryOf(err) == network.RetryNever || !time.Now().Before(deadline):
+			m.run.ReplaceWith(&RestartAsk{Notice: "Spectate failed: " + err.Error()})
+			return
+		}
+		time.Sleep(wait) // [wall] a link wait, not a game one
 	}
 }

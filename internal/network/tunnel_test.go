@@ -262,9 +262,9 @@ func TestADialOnASilentDoorIsRefusedInTime(t *testing.T) {
 }
 
 // TestADoorNameIsResumedOnlyByItsRun: a name is resumed by the run that was issued
-// it, live or within the window of losing its control connection; a name the router
-// never issued, a pod's or anyone's, is nobody's to take, and one lost longer ago
-// than the window is gone.
+// it, live or within the window of losing its control connection, its routed game's
+// host away meanwhile; a name the router never issued, a pod's or anyone's, is
+// nobody's to take, and one lost longer ago than the window is gone.
 func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 	t.Parallel()
 	r := startDoorRouter(t, 2)
@@ -305,13 +305,14 @@ func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 	_ = conn.Close()
 	refused(ans, "a name never issued here")
 
-	control, first := publish(PublishRequest{Session: "mine"})
+	game := &GameState{Phase: "occupied"}
+	control, first := publish(PublishRequest{Session: "mine", Game: game})
 	if err := first.Refused(); err != nil {
 		t.Fatalf("published: %v", err)
 	}
 	_ = control.Close()
 	gone(first.ID)
-	control, again := publish(PublishRequest{ID: first.ID, Resume: first.Resume})
+	control, again := publish(PublishRequest{ID: first.ID, Resume: first.Resume, Game: game})
 	if err := again.Refused(); err != nil || again.ID != first.ID {
 		t.Fatalf("resumed as %+v (%v), want %q kept", again, err, first.ID)
 	}
@@ -321,7 +322,13 @@ func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 
 	_ = control.Close()
 	gone(first.ID)
+	if !r.hub.Away(first.ID) {
+		t.Fatal("a routed game whose name is kept is not its host away")
+	}
 	time.Sleep(400 * time.Millisecond)
+	if r.hub.Away(first.ID) {
+		t.Fatal("a routed game lost longer ago than the window is still its host away")
+	}
 	conn, ans = publish(PublishRequest{ID: first.ID, Resume: first.Resume})
 	_ = conn.Close()
 	refused(ans, "a name lost longer ago than the window")

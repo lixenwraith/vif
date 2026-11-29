@@ -242,11 +242,11 @@ type RestartAsk struct {
 	Routed  network.DoorName
 	Listing string
 
-	// Rejoin says the next run follows this session rather than leads it, and Join
-	// where to dial now that succession moved the door. Join alone is a :join target
-	// that Dialed holds already admitted; Dialed alone is this run's own door,
-	// redialed once its host went. With none the next run is solo, which is what an
-	// authority with an empty roster has become.
+	// Rejoin says the next run follows this session rather than leads it, Join where
+	// to dial now that succession moved the door, and Dialed a viewer's redial, taken.
+	// Join alone is a :join target that Dialed holds admitted; Dialed alone is this
+	// run's own door, redialed once its host went. With none the next run is solo,
+	// which is what an authority with an empty roster has become.
 	Rejoin bool
 	Join   string
 	Dialed *JoinDial

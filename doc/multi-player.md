@@ -1505,7 +1505,8 @@ says to the same view. The world it builds is the players' Shared world, whose
 cursors carry what every participant reads there (`CursorComponent`): a name, and
 the public half of a key made for that place, which takes no place without the
 private half. When its feed ends a viewer watches again where the host serves the
-session anew or only its link went, and otherwise starts a local game
+session anew or only its link went, dialing from its last frame until a dial is
+taken (`Membership.watchAgain`), and otherwise starts a local game
 (`Membership.feedEnded`); a driven run ends.
 
 **The run** looks from one player's cursor (`PlayerResource.Follow`, `World.Follow`),
@@ -1529,7 +1530,11 @@ back, shown to no more than the router's `-spectators` and the ceiling its host
 reports with its game, none where its door takes a passphrase the subscription
 cannot show. With its host away it has no feed, and its spectators are told so as
 when a pod's link is lost
-([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)). A relay's door carries
+([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)); their redial is
+refused as its host away (`ErrHostAway`) while the router keeps its name, across a
+scenario change until the rebuilt run takes it up, which a viewer dials again every
+`SessionAwayInterval` rather than within the rejoin window, so it follows the game
+back, and as no such session once the window ends. A relay's door carries
 no feed: it is a guest's, or one a fork keeps for its own players.
 
 **Not chosen**, each kept in the todo with what would reopen it:

@@ -25,6 +25,8 @@ PKG_DIR := deploy/package
 WAD_ARCHIVE ?= $(BIN_DIR)/vif-wad.tar.gz
 NOTICES ?= $(BIN_DIR)/NOTICES
 PAGE_DIR ?= $(WEB_DIR)
+# QR_MOD is the module whose web/qr.js draws the share button's QR code (page).
+QR_MOD := github.com/lixenwraith/qr
 # The Chrome extension: EXT_DIR to load unpacked, EXT_ZIP for the store, EXT_KEY
 # the store item's public key once it has one (doc/packaging.md §8).
 EXT_DIR ?= $(BIN_DIR)/vif-chrome
@@ -242,16 +244,18 @@ wasm: check-go $(WEB_DIR)
 	@GOOS=js GOARCH=wasm $(MAKE) -s notices NOTICES=$(WEB_DIR)/NOTICES
 
 # page writes the page's two scripts, which no commit holds: terminal.js is the
-# terminal module's page.js, the screen and its input, and then web/vif.js, and
-# worker.js is the module's, both of the version the build links; and beside them
-# LICENSE.font, the license of the face vif.wasm embeds. They go to PAGE_DIR, web/
-# unless set, as the release sets it.
+# terminal module's page.js, the screen and its input, qr's web/qr.js, the share
+# button's QR code, and then web/vif.js, and worker.js is the terminal module's,
+# each of the version go.mod names (web/modules.go keeps qr's); and beside them
+# LICENSE.font, the license of the face vif.wasm embeds, to PAGE_DIR, web/ unless set.
 page: check-go
 	@set -eu; mod=github.com/lixenwraith/terminal; \
-	$(GO) mod download $$mod; dir=$$($(GO) list -m -f '{{.Dir}}' $$mod); \
+	$(GO) mod download $$mod $(QR_MOD); dir=$$($(GO) list -m -f '{{.Dir}}' $$mod); \
+	qr=$$($(GO) list -m -f '{{.Dir}}' $(QR_MOD)); \
 	[ -f "$$dir/web/page.js" ] || { echo "page: $$mod has no web/page.js in '$$dir'" >&2; exit 1; }; \
+	[ -f "$$qr/web/qr.js" ] || { echo "page: $(QR_MOD) has no web/qr.js in '$$qr'" >&2; exit 1; }; \
 	mkdir -p '$(PAGE_DIR)'; \
-	cat "$$dir/web/page.js" $(WEB_DIR)/vif.js >'$(PAGE_DIR)/terminal.js'; \
+	cat "$$dir/web/page.js" "$$qr/web/qr.js" $(WEB_DIR)/vif.js >'$(PAGE_DIR)/terminal.js'; \
 	install -m 0644 "$$dir/web/worker.js" '$(PAGE_DIR)/worker.js'; \
 	install -m 0644 "$$dir/atlas/LICENSE" '$(PAGE_DIR)/LICENSE.font'
 
@@ -476,12 +480,15 @@ release-readme:
 # What a build links, a line a package: its module's path, version and directory,
 # which a vendored tree leaves empty. The build is the one GOOS, GOARCH and TAGS
 # name, the host's release unless set; NOTICES_OF=android is the Android library,
-# both ABIs, into which gomobile links x/mobile.
+# both ABIs, into which gomobile links x/mobile, and a page's, GOOS js, carries
+# qr's web/qr.js too, which page puts in terminal.js.
 NOTICE_MODS = if [ '$(NOTICES_OF)' = android ]; then \
 		for arch in arm64 amd64; do GOOS=android GOARCH=$$arch $(GO) -C android list -deps -f '{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}' ./game || exit 1; done; \
 		$(GO) -C android mod download golang.org/x/mobile && \
 		$(GO) -C android list -m -f '{{.Path}}|{{.Version}}|{{.Dir}}' golang.org/x/mobile; \
-	else CGO_ENABLED=0 $(GO) list -deps -tags "$(TAGS)" -f '{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}' $(SRC); fi
+	else CGO_ENABLED=0 $(GO) list -deps -tags "$(TAGS)" -f '{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}' $(SRC) && \
+		if [ "$$($(GO) env GOOS)" = js ]; then $(GO) mod download $(QR_MOD) && \
+			$(GO) list -m -f '{{.Path}}|{{.Version}}|{{.Dir}}' $(QR_MOD); fi; fi
 
 # notices writes the licenses a binary copy carries: Go's, then each linked module's
 # license, copying and notice files from the module cache or vendor/, so a new

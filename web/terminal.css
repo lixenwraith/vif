@@ -254,6 +254,38 @@ html, body {
 
 #share-done[hidden] { display: none; }
 
+/* The link's QR code the share button opens, at the center: dark modules on a light
+   quiet zone whatever the theme, about 264px where the screen holds it, the link
+   under it. The reset above takes the popover's own centering margin. */
+#share-qr {
+    --qr-size: min(264px, 100vw - 64px, 100dvh - 160px);
+    margin: auto;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--muted);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+#share-qr svg {
+    display: block;
+    width: var(--qr-size);
+    height: var(--qr-size);
+    border-radius: 4px;
+    background: #fff;
+    shape-rendering: crispEdges;
+}
+
+#share-qr path { fill: #000; }
+
+#share-link {
+    width: var(--qr-size);
+    margin-top: 8px;
+    font: 15px/1.45 var(--ui);
+    overflow-wrap: anywhere;
+}
+
 /* The controls and the configuration menu: a window inset 16px from the page's
    edges, its list scrolling under the title and the close button. */
 #help,

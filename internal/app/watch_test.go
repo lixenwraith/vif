@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -474,8 +476,8 @@ func TestAViewersClockKeepsStepWithItsFeed(t *testing.T) {
 }
 
 // TestAViewerLeavesWithItsFeed: a session its host closed ends a driven viewer and
-// starts a person's a game of its own, saying why; one its host restarts is watched
-// again where it reopens.
+// starts a person's a game of its own, saying why; one its host restarts is dialed
+// again from the viewer's last frame, its run replaced once the reopened door takes it.
 func TestAViewerLeavesWithItsFeed(t *testing.T) {
 	t.Parallel()
 	person := func(host *App) *App {
@@ -498,15 +500,63 @@ func TestAViewerLeavesWithItsFeed(t *testing.T) {
 
 	host = mustHosting(t, Membership{})
 	played = person(host)
-	host.restart.Store(&restartRequest{RestartAsk: membership.RestartAsk{Host: host.HostAddr()}})
+	addr := host.HostAddr()
+	host.restart.Store(&restartRequest{RestartAsk: membership.RestartAsk{Host: addr}})
 	host.Close()
-	if req := replaced(played); !req.Rejoin || req.Notice != "" {
+	reopened, err := NewHeadless(Config{Seed: fixtureSeed, Width: 120, Height: 40, Resources: resource.Options{Embedded: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reopened.Close)
+	tickUntilCursor(t, reopened)
+	if err := reopened.BeginHosting(addr); err != nil {
+		t.Fatalf("the host reopening at %s: %v", addr, err)
+	}
+	req := replaced(played)
+	if !req.Rejoin || req.Dialed == nil || req.Notice != "" {
 		t.Fatalf("a restarting session replaced its viewer's run with %+v", req.RestartAsk)
 	}
-	next, solo := played.cfg.restarted(played.restart.Load())
-	if !next.Membership.Watch || next.Membership.JoinAddress != played.cfg.Membership.JoinAddress ||
+	defer req.Dialed.Abandon(errors.New("the test is over"))
+	next, solo := played.cfg.restarted(req)
+	if !next.Membership.Watch || next.Membership.JoinAddress != played.cfg.Membership.JoinAddress || next.wiring.dialed != req.Dialed ||
 		solo == nil || solo.Membership.Watch || solo.Membership.JoinAddress != "" {
-		t.Fatalf("the viewer's next run is %+v, falling back to %+v; want watching again, or alone", next.Membership, solo)
+		t.Fatalf("the viewer's next run is %+v, falling back to %+v; want watching again on its dial, or alone", next.Membership, solo)
+	}
+}
+
+// TestAViewerWaitsOutItsHostAway: a viewer whose redial is told the game's host is
+// away says so and dials again at a host away's pace, on its last frame, rather than
+// ending in a game of its own as a refusal past the rejoin window would.
+func TestAViewerWaitsOutItsHostAway(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	var dials atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			dials.Add(1)
+			network.RefuseJoin(conn, network.ErrHostAway, time.Second)
+			_ = conn.Close()
+		}
+	}()
+	host := mustHosting(t, Membership{})
+	v := mustWatching(t, host.HostAddr())
+	v.World().RunSafe(func() { v.cfg.Mode, v.cfg.Membership.JoinAddress = ModePlay, ln.Addr().String() })
+	host.restart.Store(&restartRequest{RestartAsk: membership.RestartAsk{Host: host.HostAddr()}})
+	host.Close()
+	tickUntil(t, v, "the viewer was never told its host is away", func() bool {
+		return strings.HasPrefix(v.Context().GetStatusMessage(), "The game's host is away")
+	})
+	time.Sleep(parameter.SessionAwayInterval / 2) // [wall] the pace of its next dial
+	if n, req := dials.Load(), v.restart.Load(); n != 1 || req != nil {
+		t.Fatalf("a viewer told its host is away dialed %d time(s) and was replaced with %+v; want one dial, waiting", n, req)
 	}
 }
 

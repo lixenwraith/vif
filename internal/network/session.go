@@ -1048,6 +1048,7 @@ const (
 	RefusalAudience                          // the session feeds every viewer it takes
 	RefusalUnstarted                         // the game has not started, and its lobby holds players alone
 	RefusalNoSeat                            // no seat is ever this dial's: its one is the host's, or it takes no bot
+	RefusalAway                              // the game's host is away, and the router keeps its name for it
 )
 
 // Retry is what a refused dialer can do about it.
@@ -1082,6 +1083,7 @@ var refusals = [...]struct {
 	RefusalAudience:   {RetryLater, "retry when a spectator leaves"},
 	RefusalUnstarted:  {RetryLater, "retry once it has"},
 	RefusalNoSeat:     {RetryNever, ""},
+	RefusalAway:       {RetryLater, "retry once it is back"},
 }
 
 // Refusal is a join turned away. Code is the kind and Reason what the player

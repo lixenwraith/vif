@@ -321,7 +321,8 @@ func (r *tcpRouter) subscribe(a *audience) {
 // open dials a's session as a dial that only watches, its pod or through its door,
 // under a ticket of the router's own where it signs them, and takes the session as
 // shown, its scenario and its feed. What fails is what a's dials are told: the
-// session's refusal, or no more than that its pod is out of reach or its door unanswered.
+// session's refusal, or no more than that its pod is out of reach or its host away,
+// a door watched being a routed game's.
 func (r *tcpRouter) open(a *audience) error {
 	door := r.tunnels != nil && r.tunnels.Has(a.id)
 	fail := func(step string, err error) error {
@@ -330,7 +331,7 @@ func (r *tcpRouter) open(a *audience) error {
 		}
 		r.log.Warn("session feed not opened", "session", a.id, "door", door, "step", step, "error", err)
 		if door {
-			return network.ErrDoorUnanswered
+			return network.ErrHostAway
 		}
 		return errSessionUnroutable
 	}

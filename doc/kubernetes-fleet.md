@@ -492,12 +492,16 @@ its feed begins from.
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
   again, and the redial opens a new subscription, as does a routed game's whose host
-  is away, though its connection back still stands. A standing session's tells them
+  is away, though its connection back still stands. A dial on one whose name the
+  router keeps for its host meanwhile, or whose door opens nothing for the
+  subscription, is refused as its host away (`ErrHostAway`), charged nothing, for a
+  viewer to dial again until the game is back or its name is no longer kept. A standing session's tells them
   to watch again either way (below).
-- **Listing.** `GET /vif/api/sessions` carries `spectators` in each session,
-  `watchable` in a routed game's while its door carries its feed, and
-  `spectators_max` and `spectators_room`, how many more the router's ceiling takes,
-  in `limits`, for a lobby to offer what would be granted.
+- **Listing.** `GET /vif/api/sessions` carries `spectators` and `spectators_max`,
+  the most it is shown to (a routed game's at most its host's), in each session,
+  `watchable` in a routed game's while its door carries its feed, and the router's
+  `spectators_max` and `spectators_room`, how many more its ceiling takes, in
+  `limits`, for a lobby to offer what would be granted.
 - **Not fed.** A relay's door is a guest's and writes no feed, so a dial that only
   watches one is refused (`ErrUnwatched`), as it is with `-spectators 0` and at a
   routed game its host shows to nobody.
