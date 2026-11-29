@@ -3441,11 +3441,13 @@ func relayAnswerAny(t *testing.T, holder *link.SocketPort, nonce uint32) network
 
 // keptPlaces is a PlaceStore a test reads: one user's places as its state directory
 // keeps them, seen by one process of that user. process is another process of the
-// same user, and end lets every place a process holds go, as a process that ends does.
+// same user, and end lets every place a process holds go, as a process that ends does;
+// older is one of a build before place locks, which reads every place and holds none.
 type keptPlaces struct {
-	once sync.Once
-	user *userPlaces
-	held map[string]int // what this process holds, with how many holds
+	once     sync.Once
+	user     *userPlaces
+	held     map[string]int // what this process holds, with how many holds
+	lockless bool
 }
 
 type userPlaces struct {
@@ -3467,6 +3469,8 @@ func (s *keptPlaces) users() *userPlaces {
 }
 
 func (s *keptPlaces) process() *keptPlaces { return &keptPlaces{user: s.users()} }
+
+func (s *keptPlaces) older() *keptPlaces { return &keptPlaces{user: s.users(), lockless: true} }
 
 func (s *keptPlaces) end() {
 	u := s.users()
@@ -3490,11 +3494,13 @@ func (s *keptPlaces) Hold(name string) ([]byte, bool, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	doc, kept := u.docs[name]
-	if h := u.holders[name]; !kept || h != nil && h != s {
+	if h := u.holders[name]; !kept || !s.lockless && h != nil && h != s {
 		return nil, false, nil
 	}
-	u.holders[name] = s
-	s.held[name]++
+	if !s.lockless {
+		u.holders[name] = s
+		s.held[name]++
+	}
 	return slices.Clone(doc), true, nil
 }
 
@@ -3503,6 +3509,7 @@ func (s *keptPlaces) Store(name string, doc []byte) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	switch h := u.holders[name]; {
+	case s.lockless:
 	case h != nil && h != s:
 		return fmt.Errorf("place %s is another process's", name)
 	case h == nil && u.docs[name] != nil:
@@ -3520,11 +3527,13 @@ func (s *keptPlaces) Remove(name string) error {
 	u := s.users()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.holders[name] != s {
+	if !s.lockless && u.holders[name] != s {
 		return fmt.Errorf("place %s is not held", name)
 	}
-	delete(u.holders, name)
-	delete(s.held, name)
+	if !s.lockless {
+		delete(u.holders, name)
+		delete(s.held, name)
+	}
 	delete(u.docs, name)
 	u.order = slices.DeleteFunc(u.order, func(n string) bool { return n == name })
 	return nil

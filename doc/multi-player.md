@@ -584,7 +584,12 @@ any joiner does. The host keeps the handshake for a ready period of 5 s, and tel
 its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
-anew, already pressed (`Membership.TakeSeat`). A run no player is pressing for seats at
+anew, already pressed (`Membership.TakeSeat`). A press refused for a moment dials
+again after `SessionSeatBackoff`, a second, twice as long after each refusal since,
+while the rejoin window lasts, so it stays inside its address's join budget; any
+other refusal ends the dials at once. A press that seats nobody leaves the gate
+standing with why ("Join failed: ..."), for the next press or a quit, rather than
+ending the run. A run no player is pressing for seats at
 once: a bot seat, a redial after a lost host, a run following its session to a new
 game, a page or Android host that took its own start press, and any run with the
 wait off (`-nw`, `[play] wait = false`). Nothing stands in for the waiting player on

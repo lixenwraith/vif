@@ -520,8 +520,9 @@ var ErrSessionMoved = &network.Refusal{Code: network.RefusalBehind,
 // TakeSeat seats this run in the session it prepared for: the host assigns its place
 // now, binding the identity its port and world were built without, and the run
 // replies as to an offer. Pressed for, a host that dropped the handshake while its
-// player was away, or refused for a moment, is dialed again while the game is still
-// this world's, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
+// player was away is dialed again at once, and a refusal for a moment after a backoff
+// (SessionSeatBackoff), while the game is still this world's and the rejoin window
+// lasts, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
 func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 	defer func() { m.proving.done() }() // seated or dropped by the time this returns
 	pending := m.pendingJoin
@@ -532,21 +533,19 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 	}
 	var refusal *network.Refusal
 	redial := pressed && err != nil && (!errors.As(err, &refusal) || network.RetryOf(err) == network.RetrySoon)
-	for deadline := time.Now().Add(parameter.SessionRejoinWindow); redial && time.Now().Before(deadline); { // [wall] a link bound
-		m.log.Info("session", "msg", "seat dialed again", "error", err.Error())
+	var wait time.Duration // [wall] a link wait
+	if refusal != nil && !errors.Is(err, network.ErrPressLapsed) {
+		wait = parameter.SessionSeatBackoff
+	}
+	for deadline := time.Now().Add(parameter.SessionRejoinWindow); redial && time.Now().Add(wait).Before(deadline); { // [wall] a link bound
+		m.log.Info("session", "msg", "seat dialed again", "error", err.Error(), "after", wait.String())
 		m.run.ShowJoinStatus("Joining " + link.Shown(m.cfg.JoinAddress) + "... (" + err.Error() + ")")
-		pending, offer, err = m.redialSeat()
-		if redial = err != nil && network.RetryOf(err) == network.RetrySoon && !errors.Is(err, ErrSessionMoved); redial {
-			select {
-			case <-signals:
-				return ErrSessionSignaled
-			case ev := <-m.run.LobbyEvents():
-				if m.run.LobbyEventCancels(ev) {
-					return ErrSessionCanceled
-				}
-			case <-time.After(parameter.SessionRejoinInterval):
-			}
+		if err := m.awaitRedial(wait, signals); err != nil {
+			return err
 		}
+		pending, offer, err = m.redialSeat()
+		redial = err != nil && network.RetryOf(err) == network.RetrySoon && !errors.Is(err, ErrSessionMoved)
+		wait = max(2*wait, parameter.SessionSeatBackoff)
 	}
 	if err == nil && !m.preparedFor(offer) {
 		err = ErrSessionMoved
@@ -556,6 +555,25 @@ func (m *Membership) TakeSeat(pressed bool, signals <-chan os.Signal) error {
 		return err
 	}
 	return m.bindSeat(pending, offer, m.places.take(offer, m.wiring.Holder != 0))
+}
+
+// awaitRedial waits out a seat's backoff, answering the terminal and signals as the
+// gate does: a key typed meanwhile is the wait's, and dials nothing sooner.
+func (m *Membership) awaitRedial(wait time.Duration, signals <-chan os.Signal) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case <-signals:
+			return ErrSessionSignaled
+		case ev := <-m.run.LobbyEvents():
+			if m.run.LobbyEventCancels(ev) {
+				return ErrSessionCanceled
+			}
+		case <-timer.C:
+			return nil
+		}
+	}
 }
 
 // redialSeat dials this run's session again and seats at once, while the game there

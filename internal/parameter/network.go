@@ -140,6 +140,11 @@ const (
 	// dial costs. Wall time: neither run has a clock while this is measured.
 	SessionRejoinWindow   = 30 * time.Second
 	SessionRejoinInterval = 250 * time.Millisecond
+	// SessionSeatBackoff is how long a pressed seat refused for a moment waits to dial
+	// again, twice as long after each refusal since: over the rejoin window a press
+	// dials five times at most, which with the dial it prepared on is one address's
+	// NetworkAdmitBurst a window. Wall time: a link wait.
+	SessionSeatBackoff = time.Second
 	// SessionAwayInterval paces a viewer dialing a routed game whose host is away, as
 	// long as the router keeps its name (NetworkTunnelResumeWindow): each answer costs
 	// the router a connection and no lookup. Wall time.

@@ -524,6 +524,8 @@ and a first join retry only a `RetrySoon` kind, a rejoin anything but
 dials spend an address's budget for a minute: a state that can last, as a lobby
 does for a dial that only watches, takes a refusal a person retries instead
 (`ErrUnstarted`, [Multiplayer §5.8](multi-player.md#58-watching-a-session)). A
+pressed seat backs off instead, from `parameter.SessionSeatBackoff` (a second),
+doubling, five dials at most over the rejoin window. A
 relayed join's answer (`RelayAdmit`) and a peer link's `MsgAck` carry the same two
 fields. Gameplay uses `MsgEvent` for a closed crossing epoch and `MsgStateSync`
 for one owner-authored cursor snapshot. Authority travels as
