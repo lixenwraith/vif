@@ -435,9 +435,10 @@ dropped more than `NetworkShedShare` of the ticks it owed in each
 (`engine.ticks_dropped`, the debt it drops past two ticks), it dismisses its newest
 bot by identity, or with none left its newest player, never itself or a Wraith.
 Played or headless, nobody is asked. A pause or a hold drops no tick, and a new run
-or a change of roster starts the count over, so one shed waits two windows for the
-next. A freeze the links survive, a joiner's capture on a slow host, drops its debt
-at once in one window, past the share as that window may be, and sheds nobody. The
+or a departure starts the count over, so one shed waits two windows for the next;
+an arrival does not, so a host joined in every window still sheds. A freeze the
+links survive, a joiner's capture on a slow host, drops its debt at once in one
+window, past the share as that window may be, and sheds nobody. The
 dismissal carries `Shed`: every participant reads which bot or player went and why,
 and the dropped one starts a local game saying so. `-shed-window 0` turns it off.
 

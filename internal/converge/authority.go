@@ -233,7 +233,8 @@ func (u *Authority) SetShedPolicy(p ShedPolicy) { u.shed = p }
 
 // driveShedding drops what the authority cannot carry, played or headless alike and
 // asking nobody. A pause or a hold drops no tick, so neither reads as falling behind;
-// a new run or roster starts the window over, and a freeze the links survive, a join's
+// a new run or a departure starts the window over, an arrival does not, so a host
+// joined in every window still sheds, and a freeze the links survive, a join's
 // capture on a slow host, is one drop in one window, which sheds nobody alone.
 func (u *Authority) driveShedding(now time.Time) {
 	if u.shed.Window <= 0 || !u.isAuthority() {
@@ -244,11 +245,12 @@ func (u *Authority) driveShedding(now time.Time) {
 	next := shedWatch{since: now, run: at.Run, members: len(roster), played: int64(at.Tick),
 		dropped: u.statDropped.Load()}
 	w := u.shedFrom
-	if w.since.IsZero() || at.Run != w.run || w.members != next.members ||
+	if w.since.IsZero() || at.Run != w.run || next.members < w.members ||
 		next.played < w.played || next.dropped < w.dropped {
 		u.shedFrom = next
 		return
 	}
+	u.shedFrom.members = next.members
 	if now.Sub(w.since) < u.shed.Window {
 		return
 	}

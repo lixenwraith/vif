@@ -2092,18 +2092,6 @@ file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
 
-### Keep a shed's judgment across a roster change
-
-- Priority: P3, a rule to choose
-- Affected files: `internal/converge/authority.go` (`driveShedding`)
-- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
-
-An authority sheds once two `-shed-window`s running each dropped past its share, 20
-to 30 s at the default, and any arrival or departure starts the windows over, so a
-host joined every few seconds stays overloaded and sheds nobody. Either the breach
-outlives a roster that only grew, or it stays as it is: a join's capture is the
-freeze the two windows were made to forgive.
-
 ### Tell a host that stalls from one that is gone
 
 - Priority: P2
