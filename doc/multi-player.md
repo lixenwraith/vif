@@ -1055,9 +1055,10 @@ participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose publ
 half the roster entry and the cursor carry, so a successor's roster carries it too.
 The host's own entry carries one, and signs its succession messages with it. The
 keeper keeps its places past the process (`PlaceStore`): a page's in the site's
-`localStorage`, held by the first tab on the site under a Web Lock released when it
-closes, so a reload or a new tab after a closed one comes back to them, while a tab
-beside the first is another player with places of its own in its `sessionStorage`;
+`localStorage`, held by the first tab opened on a game's link under a Web Lock
+released when it closes, so a reload or a new tab after a closed one comes back to
+them, while a tab beside it, or one opened to play alone or to spectate, is another
+player with places of its own in its `sessionStorage`;
 a terminal's or a desktop window's in a file each under the user's state directory,
 held by one process at a time, and Android's in the app's files, so a restart, a
 crash or a reboot comes back to them, unless `[session] resume_after_restart` is

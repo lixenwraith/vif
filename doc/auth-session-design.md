@@ -188,8 +188,8 @@ What each surface checks, and what it trusts:
   under, whose public half the roster, the cursor and every capture carry; a dial
   proves it over the door's nonce, through its relay if it has one, which carries
   the proofs to the authority with the challenge it asked for them. A page keeps its
-  places in the site's `localStorage`, held by one tab at a time under a Web Lock, a
-  terminal or a desktop window a file each under the user's state directory, held
+  places in the site's `localStorage`, held by one tab at a time under a Web Lock,
+  the first opened on a game's link, a terminal or a desktop window a file each under the user's state directory, held
   by one process at a time under the file's lock, Android in the app's files, each
   as `[session] resume_after_restart` says. A key
   keeps a place from another player for `WraithTimeout` (2 min of game time), except
@@ -273,8 +273,9 @@ the session's roster; a report and a handoff record carry their author's signatu
 A returning dial proves its key and is seated in the place that key holds, whatever
 gate the door keeps; a relay asks the authority for the challenge its door asks
 (`RelayNonce`) and carries the proofs on, so it can take nobody's place. The
-keeper's store is every host's: a page's `localStorage`, held by the first tab on
-the site, a tab beside it keeping its own in `sessionStorage`, a terminal's or a
+keeper's store is every host's: a page's `localStorage`, held by the first tab
+opened on a game's link (`-join`), a tab beside it, and one opened to play alone or
+to spectate, keeping its own in `sessionStorage`, a terminal's or a
 desktop window's `places/` under the user's state directory, a file a place for the
 user alone (`paths.PlaceDir`), Android's in the app's files, each behind
 `[session] resume_after_restart`, on by default. A process holds each place it made
@@ -900,8 +901,8 @@ Parameters, paths, settings and commands:
 
 Hosts:
 
-- `web/vif.js`: the site's places in `localStorage` under a Web Lock, a second
-  tab's in `sessionStorage`, the launch arguments.
+- `web/vif.js`: the site's places in `localStorage` under a Web Lock a tab opened
+  on a game's link takes, any other tab's in `sessionStorage`, the launch arguments.
 - `android/game/game.go`, and `StartScreen.java` and `MainActivity.java` under
   `android/app/src/main/java/com/lixen/vif`: the Android run, whose places and
   sign-ins are in the app's files.

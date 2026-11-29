@@ -1,6 +1,7 @@
 /* Loads a built, unpacked Chrome extension (make extension) in Playwright's
    Chromium, headless, and holds it to what a player meets: the toolbar button,
-   the start screen, a press, a frame, the share link and a silent network.
+   the start screen, a press, a frame, the share link, a silent network and the
+   places' lock.
    One line a check; the first failure ends the run with its reason. */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -175,6 +176,25 @@ async function check(context) {
         }));
     if (strays.length) fail('solo play asks nothing of a network', 'it asked for ' + strays[0]);
     ok('solo play asks nothing of a network: ' + requests.length + ' requests, each for a file of the extension');
+
+    /* The lock is the site's places, held by the tab that plays in a session: a page
+       that plays alone leaves it for one opened on a game's link, which holds it from
+       its load, before any press dials. */
+    const held = function(tab) {
+        return tab.evaluate(async function() {
+            return (await navigator.locks.query()).held.some(function(lock) { return lock.name === 'vif.places'; });
+        });
+    };
+    if (await held(page)) fail("a page that plays alone leaves the site's places", 'it holds their lock');
+    const joining = await context.newPage();
+    await joining.goto(root + 'index.html?arg=' + encodeURIComponent('-join=' + sites[0].origin.replace(/^http/, 'ws') + '/vif/ws/0'));
+    await joining.waitForFunction(function() { return document.readyState === 'complete'; }, null, { timeout: 10000 });
+    let holds = false;
+    for (const end = Date.now() + 5000; !(holds = await held(joining)) && Date.now() < end;) {
+        await new Promise(function(resolve) { setTimeout(resolve, 100); });
+    }
+    if (!holds) fail("a page opened on a game's link holds the site's places", 'no page holds their lock');
+    ok("a page that plays alone leaves the site's places to one opened on a game's link");
 }
 
 // until polls a condition the browser gives no event for
