@@ -188,8 +188,8 @@ What each surface checks, and what it trusts:
   under, whose public half the roster, the cursor and every capture carry; a dial
   proves it over the door's nonce, through its relay if it has one, which carries
   the proofs to the authority with the challenge it asked for them. A page keeps its
-  places in the site's `localStorage`, held by one tab at a time under a Web Lock, a
-  terminal or a desktop window a file each under the user's state directory, held
+  places in the site's `localStorage`, held by one tab at a time under a Web Lock,
+  the first opened on a game's link, a terminal or a desktop window a file each under the user's state directory, held
   by one process at a time under the file's lock, Android in the app's files, each
   as `[session] resume_after_restart` says. A key
   keeps a place from another player for `WraithTimeout` (2 min of game time), except
@@ -257,26 +257,36 @@ ever opens a link.
 
 [Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used. A run
 makes a `Key` for each place as it takes it (`PlaceKeeper`, `place.go`) and its dial
-proves a fresh one first, then every kept place of its kind no run holds; the
-coordinator records the key on the roster entry (`RosterEntry.Key`), the arrival
-crosses it, so every instance, cursor and capture holds it. A peer link is a
+proves a fresh one first, then each place of its kind no run holds that it keeps for
+the session the door's question names (`AuthResponse.Authority`, recorded with the
+place as its pass's is, `place.Session`): no door is shown a key another session's
+roster carries, so no host links a player across them, and a door that names no
+session is shown the fresh key alone. A run's own redial proves the place it let go
+for it whatever the door names (`lend`), since a relay that went on without its
+host opens a session of another name over the roster's keys, and a place given back
+there takes the process's other places of the session it left with it, its bots'
+(`take`). The coordinator records the key on the roster entry (`RosterEntry.Key`),
+the arrival crosses it, so every instance, cursor and capture holds it. A peer link is a
 challenge both ways, signed over the nonce and both identities, its keys read from
 the session's roster; a report and a handoff record carry their author's signature
 (`Sign`, `Verify`), checked against the roster's key for the participant they name.
 A returning dial proves its key and is seated in the place that key holds, whatever
 gate the door keeps; a relay asks the authority for the challenge its door asks
 (`RelayNonce`) and carries the proofs on, so it can take nobody's place. The
-keeper's store is every host's: a page's `localStorage`, held by the first tab on
-the site, a tab beside it keeping its own in `sessionStorage`, a terminal's or a
+keeper's store is every host's: a page's `localStorage`, held by the first tab
+opened on a game's link (`-join`), a tab beside it, and one opened to play alone or
+to spectate, keeping its own in `sessionStorage`, a terminal's or a
 desktop window's `places/` under the user's state directory, a file a place for the
 user alone (`paths.PlaceDir`), Android's in the app's files, each behind
 `[session] resume_after_restart`, on by default. A process holds each place it made
 or took under the file's lock (`flock`, `LockFileEx`) until it forgets the place or
 ends, a crash included, so the user's other processes neither prove nor write over
 it, and none rewrites another's. A dial proves its process's places first, so a
-redial comes back to its own, then those no process holds, lowest slot first: of two
-runs that dropped together, the first back takes the lower slot, until a join can
-name one ([todo](todo.md#join-at-a-chosen-slot)).
+redial comes back to its own, then those no process holds, lowest slot first, each
+held for that dial (`proving`) until its seat is taken or it is dropped, so a
+second run of the user dialing beside it proves none of them: of two runs that
+dropped together, the first back takes the lower slot, until a join can name one
+([todo](todo.md#join-at-a-chosen-slot)).
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new
@@ -305,7 +315,8 @@ MsgAuthRequest{scram proof}              -->
 ```
 
 Every answer carries the keys the dial proves (`Proof`), the first its own for a new
-place and the rest the places it may come back to, at most `PlacesKept`; a pass or a
+place and the rest the places it may come back to in the session the question
+names (`Config.Kept`), at most `PlacesKept`; a pass or a
 ticket says what admits one of them. A key on the roster names its place, so nothing
 is left to claim. A refusal is `RefusalSignIn` when the door takes no bare key,
 `RefusalCredential` for what was shown, `RefusalDropped` for a key or account on the
@@ -315,7 +326,9 @@ bounded (`MaxAuthFrame`) and the join handshake's fuzz target scripts them.
 Through the router (D5) the same frames run end to end, the router placing itself
 between the question and the answer for one frame each way (`tcpRouter.exchange`):
 it reads the dialer's answer, forwards a pass whole, and turns a sign-in or nothing
-into a ticket (§3.6); a passphrase door's later steps it splices. A stand-in pod
+into a ticket (§3.6), every other field going on as the dial wrote it, one its
+build does not know among them (`RelayAnswer`); a passphrase door's later steps it
+splices. A stand-in pod
 in a test hands its connection to `HostAcceptor` whole, which reads the route
 frame itself.
 
@@ -331,8 +344,10 @@ the site.
 
 - **Issued** at every seat: the offer carries it (`SessionOffer.Pass`), signed by the
   authority with its own participant key (a fleet pod's is the key it makes at
-  start). It names the session, the first term's authority key, so a later session
-  under the same name refuses it, the participant's key, the kind, the account and
+  start). It names the session, the first authority key its terms hold
+  (`SessionKey`: a session a run opens after another counts its terms on from that
+  one's, so its first terms hold none), so a later session under the same name
+  refuses it, the participant's key, the kind, the account and
   name when a ticket named one, the term and an expiry (`PassBody`, `PassLifetime`).
   A redial showing a pass of the current term for the place it takes, still under
   half its life, takes none in its offer (`Renewable`); any other seat takes a fresh
@@ -849,7 +864,8 @@ The protocol and the run:
 Membership, `internal/app/internal/membership`:
 
 - `place.go`: `PlaceKeeper`, which keeps keys, passes and slots, each place held by
-  its process (`proofs`, `take`).
+  its process, and `proving`, a dial's hold on what it proves (`dial`, `proofs`,
+  `take`).
 - `signin.go`: `SignInKeeper`, the sign-ins by site.
 - `identity.go`: `buildIdentity`, `joinerReport`.
 - `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
@@ -871,8 +887,8 @@ Parameters, paths, settings and commands:
   `NetworkSessionRequestTimeout`, `AuthNonceBytes`, `TicketLifetime`,
   `SpentTicketsKept`, `PassLifetime`, `AuthClockLeeway`, `DoorArgonMemory`,
   `DoorArgonTime`, `DoorArgonThreads`.
-- `internal/paths/paths.go` (`PlacesDir`, `PlaceDir`, `SignInsFile`, `PrivateFile`,
-  `stateDir`) and `lock_*.go` (the place's lock)
+- `internal/paths/paths.go` (`Places`, `PlacesDir`, `PlaceDir`, `SignInsFile`,
+  `PrivateFile`, `stateDir`) and `lock_*.go` (the place's lock)
   and `settings.go` (`Session`, `resume_after_restart`).
 - `internal/mode/commands.go`, `config_menu.go` and `config_form.go`: `:host`,
   `:join`, `:session`, `:player`, `:register`, `:login`, `:logout`, the Multiplayer
@@ -885,8 +901,8 @@ Parameters, paths, settings and commands:
 
 Hosts:
 
-- `web/vif.js`: the site's places in `localStorage` under a Web Lock, a second
-  tab's in `sessionStorage`, the launch arguments.
+- `web/vif.js`: the site's places in `localStorage` under a Web Lock a tab opened
+  on a game's link takes, any other tab's in `sessionStorage`, the launch arguments.
 - `android/game/game.go`, and `StartScreen.java` and `MainActivity.java` under
   `android/app/src/main/java/com/lixen/vif`: the Android run, whose places and
   sign-ins are in the app's files.

@@ -335,6 +335,21 @@ func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
 	}
 }
 
+// TestASessionIsNamedByTheFirstKeyATermHolds: a session a run opened after holding
+// another's term carries no key for the terms before its own, and is named by the
+// first one a term holds, as one opened at the first term is; one with none has no name.
+func TestASessionIsNamedByTheFirstKeyATermHolds(t *testing.T) {
+	first, second := NewKey().ID(), NewKey().ID()
+	for _, c := range []struct {
+		keys []string
+		want string
+	}{{[]string{first, second}, first}, {[]string{"", "", second}, second}, {[]string{"", ""}, ""}, {nil, ""}} {
+		if got := SessionKey(c.keys); got != c.want {
+			t.Errorf("a session carrying %q is named %q, want %q", c.keys, got, c.want)
+		}
+	}
+}
+
 // TestADialShowsThePassForTheDoorsAuthority: among the passes a dial holds, the one
 // shown names the door's first authority key, is within its window and is over a key
 // the dial proves; the rest, and a door naming no authority, show none.

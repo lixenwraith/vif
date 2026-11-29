@@ -157,11 +157,13 @@
         }
     }
 
-    /* The places a run comes back to its session with. The first tab on this site
-       holds the site's places (localStorage) under a lock released when it closes, so
-       a closed tab is come back to from a new one, as a terminal comes back to the
-       places its process left; a tab beside it, and every tab where locks are not offered, is
-       another player with places of its own (sessionStorage). Refused, they last the run. */
+    /* The places a run comes back to its session with. The first tab opened on a game's
+       link holds the site's places (localStorage) under a lock released when it closes,
+       so a closed tab is come back to from a new one, as a terminal comes back to the
+       places its process left; a tab beside it, and every tab where locks are not
+       offered, is another player with places of its own (sessionStorage), as is one
+       opened to play alone or to spectate, which leaves the site's to a tab that plays in
+       a session. Refused, they last the run. */
     const PLACES_KEY = 'vif.places';
     const PLACES_LOCK = 'vif.places';
     let placesStorage = null;
@@ -174,13 +176,13 @@
         }
     }
 
-    function claimPlaces() {
+    function claimPlaces(player) {
         return new Promise(function(resolve) {
             const settle = function(storage) {
                 if (placesStorage === null) placesStorage = storage || storageOf('sessionStorage');
                 resolve();
             };
-            if (!navigator.locks || typeof navigator.locks.request !== 'function') {
+            if (!player || !navigator.locks || typeof navigator.locks.request !== 'function') {
                 settle(null);
                 return;
             }
@@ -1139,7 +1141,7 @@
             worker: WORKER_PATH,
             exec: EXEC_PATH,
             argv: argv,
-            kept: claimPlaces().then(function() {
+            kept: claimPlaces(argv.some(function(arg) { return /^-join(=|$)/.test(arg); })).then(function() {
                 return Object.assign({ settings: keptSettings(), places: keptPlaces() }, keptBots());
             }),
             features: ['menu', 'audio', 'fetch'],

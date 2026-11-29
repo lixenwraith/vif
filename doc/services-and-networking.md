@@ -171,8 +171,9 @@ so a restart or rejoin follows that session rather than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
 of the site that issued it (the link's own origin, then its host's `https`), and the
-routes listed for this build are dialed. A route's own refusal stands, and a site
-that answers but does not list the session says so. The scheme picks the transport
+routes listed for this build are dialed. A route's own refusal stands, and the
+failure of the route dialed stands beside the word of a site that answers but does
+not list the session, since a private routed game is on no list. The scheme picks the transport
 and tcp is the default. A host's bound address (`-host`, `-serve`, `:host`) is one
 or more **doors**, comma-separated (`network.Doors`), each tcp, plain `ws://host:port`
 or `wss://host:port`, one protocol per listener and one session behind them all, so

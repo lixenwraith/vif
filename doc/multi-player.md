@@ -1055,18 +1055,19 @@ participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose publ
 half the roster entry and the cursor carry, so a successor's roster carries it too.
 The host's own entry carries one, and signs its succession messages with it. The
 keeper keeps its places past the process (`PlaceStore`): a page's in the site's
-`localStorage`, held by the first tab on the site under a Web Lock released when it
-closes, so a reload or a new tab after a closed one comes back to them, while a tab
-beside the first is another player with places of its own in its `sessionStorage`;
+`localStorage`, held by the first tab opened on a game's link under a Web Lock
+released when it closes, so a reload or a new tab after a closed one comes back to
+them, while a tab beside it, or one opened to play alone or to spectate, is another
+player with places of its own in its `sessionStorage`;
 a terminal's or a desktop window's in a file each under the user's state directory,
 held by one process at a time, and Android's in the app's files, so a restart, a
 crash or a reboot comes back to them, unless `[session] resume_after_restart` is
 off. When the door asks (`MsgAuthResponse`, a nonce), before it assigns a place, a
 dial proves its keys over the nonce (`MsgAuthRequest`), unbound on every route: a
-fresh one first for the place it may be given, then those it keeps of its kind, a
-seat its bots' and a player its own, its process's first and then those no process
-of the user's holds, lowest slot first ([Auth and session design
-§3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
+fresh one first for the place it may be given, then those it keeps of its kind for
+the session the door names, a seat its bots' and a player its own, its process's first and then those no process
+of the user's holds, lowest slot first, held for the dial until it is seated or
+dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
 takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does

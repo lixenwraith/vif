@@ -249,6 +249,17 @@ func DefaultMusicDir() string { return stateDir(MusicDirName) }
 // key each is held under, beside its logs; a file each, for the user alone.
 func PlacesDir() string { return filepath.Join(stateDir(""), PlacesDirName) }
 
+// placesFileBefore is the one document builds before PlaceDir kept every place's key
+// in, beside the directory.
+const placesFileBefore = "places.json"
+
+// Places is the user's place store. Building it removes the document older builds
+// kept, which holds private keys and which nothing reads.
+func Places() PlaceDir {
+	_ = os.Remove(filepath.Join(stateDir(""), placesFileBefore))
+	return PlaceDir{Path: PlacesDir()}
+}
+
 // SignInsFile is where a run keeps the sign-ins it holds, one a site, beside its
 // places; a file for the user alone, since each is the account until it is revoked.
 func SignInsFile() string { return filepath.Join(stateDir(""), SignInsFileName) }

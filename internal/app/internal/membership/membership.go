@@ -62,6 +62,7 @@ type Membership struct {
 	leaving    atomic.Bool // a :leave or a fork is waiting for Loop, or being served by it
 
 	pendingJoin *network.PendingJoin
+	proving     *proving // what the pending join's dial holds to prove, until its seat
 	// landingHeld and landingStart are the hold the world a join installs lands in,
 	// set around that install for the journal to record with it (LandingHold).
 	landingHeld, landingStart bool
@@ -443,6 +444,7 @@ func (m *Membership) ClosePendingJoin() {
 	if m.pendingJoin != nil {
 		_ = m.pendingJoin.Close()
 	}
+	m.proving.done()
 }
 
 // ForkCell is a run's own "no session left" flag: it lost its authority and nobody

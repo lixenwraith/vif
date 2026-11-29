@@ -503,9 +503,12 @@ document made from the embedded one at the first change and brought up to date a
 each visit, as a `vif.toml` is ([Filesystem §3](filesystem-layout.md#3-resolution-policy)).
 A private window, or a site whose storage is blocked, keeps them to the run. The participant
 keys a run comes back to its session with live in the site's storage
-(`localStorage`), held by the first tab under a Web Lock, so a reload or a new tab
-after a closed one takes back the place it left; a second tab beside the first
-keeps its own in `sessionStorage` and is another player ([Multiplayer §5.4](multi-player.md#54-wraiths)).
+(`localStorage`), held under a Web Lock by the first tab opened on a game's link
+(`-join`), so a reload or a new tab after a closed one takes back the place it left;
+a second such tab beside the first keeps its own in `sessionStorage` and is another
+player, and so does a tab opened to play alone or to spectate, which leaves the
+site's to a tab that plays in a session: a game it joins later from its own menu
+is come back to while that tab stays open ([Multiplayer §5.4](multi-player.md#54-wraiths)).
 
 What a page keeps is tested under Node with a `terminalPage` of the test's own, whose
 `kept` holds the documents of an earlier visit and whose `post` hears each `keep`

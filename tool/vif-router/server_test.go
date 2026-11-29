@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -42,7 +43,7 @@ func (f *fakeSessionAllocator) limits() fleetLimits { return f.bounds }
 
 func (f *fakeSessionAllocator) listSessions(context.Context) ([]session, error) {
 	f.lists++
-	return f.sessions, f.listErr
+	return slices.Clone(f.sessions), f.listErr // each reading its own, as the allocator's is
 }
 
 func (f *fakeSessionAllocator) ready(context.Context) error { return f.readyErr }
@@ -138,6 +139,38 @@ func TestGetSessionsAlwaysReturnsArray(t *testing.T) {
 		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0}}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+// TestARowCarryingEveryConnectionItIsRoutedListsNoPlace: a session that holds
+// -route-max connections is refused the next, so its row says a dial would be given
+// no place, and says so again once one is let go.
+func TestARowCarryingEveryConnectionItIsRoutedListsNoPlace(t *testing.T) {
+	server := testWebServer(&fakeSessionAllocator{sessions: []session{{ID: routedID, Routable: true,
+		State: sessionHealth{Live: true, Ready: true, Capacity: 15, Guests: 2}}}})
+	ready := func() sessionHealth {
+		server.forgetFleet()
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/vif/api/sessions", nil))
+		var listed sessionsResponse
+		if err := json.NewDecoder(response.Body).Decode(&listed); err != nil || len(listed.Sessions) != 1 {
+			t.Fatalf("listing: %v, %d sessions", err, len(listed.Sessions))
+		}
+		return listed.Sessions[0].State
+	}
+	first, _ := server.held.hold(routedID)
+	if got := ready(); !got.Ready {
+		t.Fatalf("a row with a connection to spare lists %+v", got)
+	}
+	if _, ok := server.held.hold(routedID); !ok {
+		t.Fatal("the second of two connections was refused")
+	}
+	if got := ready(); got.Ready || got.Reason != errRouteBusy.Reason {
+		t.Fatalf("a row carrying every connection it is routed lists ready %t, %q; want no place, as a dial is told", got.Ready, got.Reason)
+	}
+	first()
+	if got := ready(); !got.Ready {
+		t.Fatalf("once a connection was let go the row lists %+v", got)
 	}
 }
 

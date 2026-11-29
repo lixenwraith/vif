@@ -24,6 +24,11 @@ type Config struct {
 	// it shows the one for the session the door names (ChoosePass), or none.
 	Passes []*Signed
 
+	// Kept is the places the dial keeps for the session a door names by its first
+	// authority key (AuthResponse.Authority): their keys, proved after Keys, and
+	// their passes, so no other session's door is shown them. Nil keeps none.
+	Kept func(session string) ([]Key, []*Signed)
+
 	// Passphrase is what the dial shows a door that takes one and no bare key, in the
 	// SCRAM exchange whose KDF runs here; empty shows none, and such a door refuses it.
 	Passphrase string

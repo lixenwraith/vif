@@ -963,7 +963,9 @@ and cues a lesson cleared.
   beside an index (name, description, players, digest) and the site publishes
   under its digest: one fetch, held to the digest as a transfer is. The index,
   named to the launcher as `data-scenarios`, is the Scenarios page's list and
-  what `-s td` resolves through in a page.
+  what `-s td` resolves through in a page. A routed game's row names its scenario
+  by its host's word, so one that claims a site scenario's name is listed under it
+  whatever it runs: the digest in the row (`GameState`) tells them apart.
 - To decide: a visitor's own scenario, picked or dropped on the start screen or
   carried in a link's fragment, and whether a stranger's may run; a native run's
   link to another origin, and a publisher's signature for it; the extension, whose
@@ -1018,12 +1020,15 @@ tapped elsewhere. Unchecked without an emulator or a phone, so not built yet.
 ### Warn in the site's lobby when a session runs another build
 
 - Priority: P2
-- Affected files: the Hugo site's `vif-lobby.js`, `.github/workflows/release.yml`
+- Affected files: `internal/app/probe.go`, `internal/network/tunnel.go`
+  (`GameState`), `Makefile` (`wasm`), the Hugo site's `vif-lobby.js`
 
-Each row of the router's session list names the build its session runs
-(`state.build`), as the refusal a page of another build reads does. The site's
-lobby can show it, and warn before a Play that would be refused once it knows the
-page's own build, which the release's web bundle does not name yet.
+A join is refused by what its identity compares, the protocol, the simulation's
+fingerprint and the capture and journal schemas (`network.PeerIdentity`), never by
+the build string, which only names the two builds in the refusal. A fleet row names
+that string (`state.build`), a routed row nothing (`GameState`), and the page names
+neither of itself. Closes with a row and the release's web bundle each naming what
+is compared, and the site's lobby warning before a Play that would be refused.
 
 ### Sign in from the extension
 
@@ -1402,6 +1407,48 @@ A session's own bots are read here before a request may ask for them
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
 
+### Route as many players to a routed game as it seats
+
+- Priority: P2, a setting to choose
+- Affected files: `tool/vif-router/tcp_proxy.go` (`holds`), `config.go`,
+  `deploy/guest/vif-router.env`
+- Guide: [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
+
+`-route-max` holds every session to the connections a fleet pod needs, 6 on the
+site for its four players, and a routed game to the same: one that seats fifteen
+guests is refused its seventh connection, a dial waiting on its press among them,
+and its row then lists no place at 6 of 15. Closes with a bound of a door's own,
+the roster's size, or the row's seats held to what the router routes.
+
+### Name in the listing what the lobby cannot count
+
+- Priority: P3
+- Affected files: `tool/vif-router/allocator.go` (`fleetLimits`), `server.go`; the
+  Hugo site's `vif-lobby.js`
+- Guide: [Router: the listing](../tool/vif-router/README.md)
+
+The site's lobby draws each row from the listing, and offers what the router then
+refuses where the listing has no figure: an address's share of a session's
+spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`), and
+the Jobs a create counts that the list leaves out, finished ones until their TTL
+collects them, so "2 free" can answer a Launch with `fleet_full` for two minutes.
+Closes with each in `limits`, as `players_room` is, read by the lobby.
+
+### Count a host away against its address's doors
+
+- Priority: P3, a bound to choose
+- Affected files: `internal/network/tunnel.go` (`TunnelHub.admit`, `remove`,
+  `Count`)
+- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
+
+A door whose control connection dropped keeps its name for the resume window and,
+public, its row, listed as its host away, but counts toward neither `-tunnels` nor
+`-doors-per-address`: the create budget alone bounds how many one address leaves
+listed, about seven at a create every 90 s. Counting them holds the list to the
+doors the router carries, and refuses a host that crashed four times its fifth
+game for ten minutes; choose between that and a shorter wait for a name nobody
+resumed with a token.
+
 ### Promote verified images to the node
 
 - Priority: P2
@@ -1528,13 +1575,13 @@ What would close it:
 ### Join at a chosen slot
 
 - Priority: P2
-- Affected files: `internal/app/internal/membership/place.go` (`proofs`),
+- Affected files: `internal/app/internal/membership/place.go` (`proving.proofs`),
   `internal/mode/commands.go`, `cmd/vif/main.go`
 - Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys)
 
-A dial proves every place of the user's that no process holds, lowest slot first,
-so of two runs that dropped together the first back takes the lower slot, whichever
-it held. Close it with a slot on a join, `:join <target> slot <S>|new` and
+A dial proves each place the user keeps for the session it dials that no process
+holds, lowest slot first, so of two runs that dropped together the first back takes
+the lower slot, whichever it held. Close it with a slot on a join, `:join <target> slot <S>|new` and
 `-join … -slot`: the dial proves the kept place whose slot is S, or none for a new
 place. A dial could also prefer the places its terminal pane last held
 (`TMUX_PANE`, the tty), a guess where the slot is a choice.
@@ -1640,6 +1687,22 @@ run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Th
 through a published door. A page hosts after
 [Host a routed game from a page](#host-a-routed-game-from-a-page).
 
+### Reach a private routed game by either route
+
+- Priority: P2
+- Affected files: `pkg/network/endpoint.go` (`ListedLinks`),
+  `tool/vif-router/server.go`, `internal/network/tunnel.go` (`Published`)
+- Guide: [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
+
+A private routed game, as a relay's door, is on no list, so the lookup that takes a
+link to the route another client dials finds none for it: its `vifs://` link joins
+from a terminal that reaches the front door's port and from nothing else, not a page
+(`:join vifs://…`) nor a network that blocks 7777, though the browser route places
+the name (`wss://<site>/vif/ws/<id>`). Closes with the listing naming where each
+route to any name is (in `limits`, as `host_target` is), which the lookup falls back
+to for a name the list has not, and the host shown the page's link beside the
+`vifs://` one (`Published`).
+
 ### Host a routed game from a page
 
 - Priority: P3
@@ -1652,7 +1715,8 @@ browser route wants a session id in its path before the first frame, so a publis
 needs a path of its own, which the listing names as `limits.host_ws_target`: the
 site's Host area then opens the page as `?arg=-s=<link>&arg=-host=<that path>`,
 with `-listing=public` where asked. A hosting page must be exempt from
-`LEAVE_HIDDEN_MS`, plays a scenario from its link (`-s`), and is never a successor
+`LEAVE_HIDDEN_MS`, holds the site's places as a tab opened on a game's link does
+(`claimPlaces`), plays a scenario from its link (`-s`), and is never a successor
 door; until then a page's `-host` is refused (`config.ErrBrowserHosting`). Wasm
 runs host work about 3.9x slower than a native core: `fighter` with eight
 participants takes under half the page's thread and `td` does not fit, so the
@@ -1793,7 +1857,9 @@ that leaves:
   minute at a host's door, and the router adds `-spectators-per-address` (4): a
   classroom behind one NAT shares both. A viewer shows no sign-in, so no account's
   budget applies. Options: a wider budget for a dial that only watches, or an
-  account's share for a viewer that chooses to show one.
+  account's share for a viewer that chooses to show one. The listing names neither
+  figure, so the site's lobby offers a Watch the router refuses the fifth of one
+  address ([above](#name-in-the-listing-what-the-lobby-cannot-count)).
 - **A spectator's journal.** A viewer keeps none: `-spectate` refuses `-journal`
   and `:journal` is unavailable while spectating. Its feed from a starting point
   on is a whole recording of the shared world: written to a file as it arrives, a
@@ -2202,14 +2268,15 @@ What to look at:
   already used, and nobody's address goes to anyone new.
 - Whether the door, which asks no passphrase, should ask the session's, and what it
   trusts a returning player's record with.
-- The fork issues no passes (Issue a pass in a session opened past its first term).
 - Gaps seen while building it, none worse than before, when each person forked alone at
   once: a person whose link to the relay blipped as it forked is not kept, nor one
   behind a door of theirs that passed nothing on within the epoch window; a relay
   that takes longer than a succession window to come back to its own relay leaves
   those behind it to fork alone; a host that stalled rather than went takes its
   relay back, and the person redials that relay's new run, whose host may still hold
-  the person's place as linked; and a door the router publishes is covered by no test.
+  the person's place as linked; a person whose process restarts as its relay forks
+  proves no place at the fork's door, which names another session than its key was
+  kept for, and is turned away; and a door the router publishes is covered by no test.
 - A holder is the joiner's own word at the host (`noteJoinerReport`), so a place a
   direct guest of the host claimed was a relayed person's bot is kept too, and that
   person's own `-relay` door could seat it.
@@ -2483,23 +2550,6 @@ with nobody in it, such as td's two sides attacking each other's towers, needs a
 lobby quorum of 0 so a server starts without a guest, `holdVacant` parking only
 below the scenario's minimum, the ownerless boot cursor dropped without a park, and
 spawns that do not anchor on a cursor: the gold cycle fails and retries with none.
-
-### Issue a pass in a session opened past its first term
-
-- Priority: P3
-- Affected files: `internal/app/internal/membership/host.go` (`openSessionLocked`),
-  `internal/app/internal/membership/session.go` (`issuePassLocked`, `checkPass`),
-  `internal/converge/authority.go` (`extendTermKeys`)
-- Guide: [Multi-player §5.4](multi-player.md#54-wraiths) (the pass)
-
-A pass names the session's first authority key, `TermKeys[0]`. A session a run opens
-after `:leave` or a fork starts at the next term with no term keys, so `Open` fills
-the earlier terms with empty keys: `issuePassLocked` signs over an empty authority
-key and fails ("pass not issued", logged for every bot the leave seats again), and
-`checkPass` holds every pass shown to that empty key. Nobody there is given a pass,
-so a passphrase `:host` sets on such a session later spares no redial its phrase.
-What would close it: a pass names the first key the session's own terms hold, or a
-reopened session keeps its own term's key first.
 
 ### Publish a new session's link once its port runs
 

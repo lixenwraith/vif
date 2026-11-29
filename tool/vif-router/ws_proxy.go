@@ -58,6 +58,16 @@ func (h *holds) hold(id string) (func(), bool) {
 	}, true
 }
 
+// full reports a session carrying every connection it is routed, so the next is refused.
+func (h *holds) full(id string) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.n[id] >= h.max
+}
+
 // handleSessionSocket answers before the upgrade only what HTTP must: the route,
 // the upgrade and its origin. After the 101 the stream is placed as the front door
 // places one, so a refusal is the join reply either client reads rather than a

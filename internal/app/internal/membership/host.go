@@ -1154,6 +1154,7 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 	if prior != nil {
 		m.places.release(prior)
 	}
+	m.places.keepFor(carried, m.firstTermKey())
 	for _, sys := range m.world.Systems() {
 		if s, ok := sys.(interface{ LeaveSession() }); ok {
 			s.LeaveSession()

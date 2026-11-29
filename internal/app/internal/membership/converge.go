@@ -589,7 +589,7 @@ func (m *Membership) redial(lost link.PeerID) bool {
 		return false
 	}
 	m.lent.Store(c)
-	m.places.release(c)
+	m.places.lend(c)
 	if relay {
 		m.log.Info("session", "msg", "redialing the lost relay", "relay", uint64(lost), "dial", link.Shown(addr))
 	} else {

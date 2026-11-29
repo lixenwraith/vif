@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -839,6 +840,28 @@ func TestPlaceHolderChild(t *testing.T) {
 	}
 	fmt.Println("held")
 	_, _ = io.Copy(io.Discard, os.Stdin) // until killed
+}
+
+// TestThePlaceStoreRemovesTheDocumentOlderBuildsKept: the one file older builds kept
+// every place's key in, beside the directory, is gone once a run builds its store.
+func TestThePlaceStoreRemovesTheDocumentOlderBuildsKept(t *testing.T) {
+	if !isUnixLike() || runtime.GOOS == "android" {
+		t.Skip("XDG state layout is Unix-specific")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old := filepath.Join(stateDir(""), placesFileBefore)
+	if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte(`[{"key":"private"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if d := Places(); d.Path != PlacesDir() {
+		t.Fatalf("the store keeps its places in %q; want %q", d.Path, PlacesDir())
+	}
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the older document is still there: %v", err)
+	}
 }
 
 // TestPlaceDirsOfOneProcessShareItsHolds: every PlaceDir of a directory holds its

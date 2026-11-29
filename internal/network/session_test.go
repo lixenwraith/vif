@@ -654,9 +654,9 @@ func TestANamedSessionAdmitsOnlyTheDialerThatNamedIt(t *testing.T) {
 }
 
 // TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists: a link whose route never
-// answers is looked up by its session's name on the site that issued it, whose list
-// is the word on whether that session exists; a vifs:// door it lists is dialed and
-// kept under TLS, never in the clear.
+// answers is looked up by its session's name on the site that issued it; a vifs://
+// door it lists is dialed and kept under TLS, never in the clear, and one it does not
+// list fails as its own route did, the site's word beside it.
 func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 	offer := testOffer()
 	hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
@@ -700,8 +700,14 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 		t.Fatalf("offer assigned %d at %q, want %d at the listed door under TLS", got.Assigned,
 			pending.TransportConfig().Address, offer.Assigned)
 	}
-	if _, _, err := join("1a3c7f"); err == nil || !strings.Contains(err.Error(), "lists no session 1a3c7f") {
-		t.Fatalf("joining a session the site does not list: %v", err)
+	// A private game is on no list, so what its own route answered stands, the site's
+	// word beside it.
+	_, _, err = join("1a3c7f")
+	if err == nil {
+		t.Fatal("a session the site does not list was joined")
+	}
+	if own, _, said := strings.Cut(err.Error(), "; "+site.URL+" lists no session 1a3c7f"); !said || own == "" {
+		t.Fatalf("joining a session the site does not list: %v; want its route's failure, then the site's word", err)
 	}
 }
 

@@ -974,15 +974,20 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if ask.Nonce == "" {
 		return nil, &Refusal{Code: RefusalSignIn, Reason: "this door asks for a credential this build cannot show"}
 	}
-	proofs := make([]Proof, 0, len(base.Keys))
-	for _, k := range base.Keys {
+	keys, passes := base.Keys, base.Passes
+	if base.Kept != nil {
+		kept, shown := base.Kept(ask.Authority)
+		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
+	}
+	proofs := make([]Proof, 0, len(keys))
+	for _, k := range keys {
 		if k.Valid() {
 			proofs = append(proofs, k.Prove(ask.Nonce, nil))
 		}
 	}
 	answer := AuthRequest{Keys: proofs}
 	if slices.Contains(ask.Methods, MethodPass) {
-		answer.Pass = ChoosePass(base.Passes, ask.Authority, base.Keys, time.Now()) // [wall] the pass's window
+		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
 	}
 	// A door that takes the site's ticket is answered with the keys alone: the
 	// router between adds the ticket, and a dial that reached it by another way is
@@ -1608,12 +1613,13 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 
 // dialListed dials base's session by another link its site lists, once nothing
 // answered at its own address: a player may hold the link another kind of client
-// joins by. With no site answering, the failure of the address it was given stands.
-// A link is dialed and kept as its scheme says, a vifs:// door under TLS.
+// joins by. With no site answering, the failure of the address it was given stands,
+// as it does beside the word of a site that lists no such session: a private game is
+// on no list. A link is dialed and kept as its scheme says, a vifs:// door under TLS.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
 	tried, _ := link.ParseEndpoint(base.Address)
 	for _, route := range links {
