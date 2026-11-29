@@ -309,12 +309,14 @@ connection, and the router names the door from the pods' identifier space and
 answers with the link (`vif://<site>:7777/<id>`, or `vifs://` as `join_target`
 reads) and a token the run resumes the same name with after a lost connection. A
 dial on that name is placed as a dial on a pod is — the route frame, the join
-budget, the router's ceiling, the session's — and then the router asks the run on
-the control connection to open a connection back (`MsgTunnelOpen`), which the run
-does naming its ticket (`MsgTunnelAccept`); the two are spliced, the name the run's
-door answers to re-encoded to it as a pod is sent its own, and the run charges the
-dial no budget of its own. A run that opens nothing within the open timeout refuses
-the dial for a retry, as a pod out of reach does. Both ends keep the control
+budget, the router's ceiling, the session's — and then the router opens a stream
+on the control connection (`MsgTunnelOpen`), which the run takes
+(`MsgTunnelAccept`); the dial is spliced to it, the name the run's door answers to
+re-encoded to it as a pod is sent its own, and the run charges the dial no budget
+of its own. The streams share the one connection, 32 at once, so a run costs its
+address one connection whatever its roster, and every stream ends with it. A run
+that takes none within the open timeout refuses the dial for a retry, as a pod out
+of reach does. Both ends keep the control
 connection alive (`MsgTunnelKeep`); a silent run is dropped. A publication costs the
 publisher's address a join, and waits while the router's ceiling has no room for its
 first guest; `-tunnels` bounds the doors carried at once and `-doors-per-address`

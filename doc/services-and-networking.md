@@ -559,11 +559,12 @@ its door is open, to name that door in the chain (`RelayDoor`); all but the
 retirement and the door are answered with `MsgRelayAdmit` (0x2F), back down the
 links the question's `Path` names. A run publishes its door through the router with
 `MsgSessionPublish` (0x32) on the front door, answered with `MsgSessionPublished`
-(0x33) on the stream it then holds as its control connection; the router asks it to
-open a connection back for a dial with `MsgTunnelOpen` (0x34), which the run opens
-naming its ticket with `MsgTunnelAccept` (0x35), and either end keeps the control
-connection alive with `MsgTunnelKeep` (0x36) ([Multiplayer
-§5.6](multi-player.md#56-relay-doors-and-the-router)). A dial that only watches
+(0x33) on the stream it then holds as its control connection; the router opens a
+stream on it for a dial with `MsgTunnelOpen` (0x34), which the run takes with
+`MsgTunnelAccept` (0x35), the stream's bytes ride `MsgTunnelData` (0x3A) within
+the credit `MsgTunnelWindow` (0x3B) grants and it ends with `MsgTunnelClose` (0x3C),
+and either end keeps the control connection alive with `MsgTunnelKeep` (0x36)
+([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A dial that only watches
 opens with `MsgSessionWatch` (0x37) in the route frame's place, which a door tells
 it from a join by; it is admitted and previewed as a join is, asks for no place,
 and its seat request is answered by `MsgStart`, after which the stream carries a

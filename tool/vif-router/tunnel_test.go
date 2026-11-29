@@ -442,8 +442,9 @@ func TestAHostsNewGameIsChargedAsACreate(t *testing.T) {
 	}
 	again, refused := publishDoor(t, addr, network.PublishRequest{Game: game})
 	_ = again.Close()
-	if err := refused.Refused(); !errors.Is(err, errHostBudget) || network.RetryOf(err) != network.RetryLater {
-		t.Fatalf("a second new game from the address answered %v; want the create budget's refusal", err)
+	if err := refused.Refused(); !errors.Is(err, errHostBudget) || network.RetryOf(err) != network.RetryLater ||
+		!strings.HasSuffix(err.Error(), "; retry in 1m0s") {
+		t.Fatalf("a second new game from the address answered %v; want the create budget's refusal and its minute's wait", err)
 	}
 	create := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
 	create.Header.Set("X-Real-IP", "127.0.0.1")

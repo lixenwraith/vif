@@ -1360,10 +1360,16 @@ blip, within `NetworkTunnelResumeWindow` of losing its control connection, a nam
 the router never issued being nobody's to take; the run declares that link as its
 door. For each dial the front door places on
 it, after the route frame, the budget and the ceiling it applies to a pod, the
-router asks the run on the control connection to open a connection back, matches
-the two by a ticket and splices them, re-encoding to the door the name the run
-answers to; a run that does not open within the route timeout refuses the dial as a
-pod out of reach does. So a door behind a NAT is reached at the site's address, with
+router opens a stream on the control connection, which the run takes, and splices
+the dial to it, re-encoding to the door the name the run answers to; a run that
+takes none within the route timeout refuses the dial as a pod out of reach does.
+The streams are multiplexed on that one connection (`mux`: a frame names its
+stream, each end grants the other credit as its reader reads, a window of
+`NetworkTunnelStreamWindow`, and a chunk of `NetworkTunnelChunk` is the most a frame
+holds), `NetworkTunnelStreams` at once, so a publishing run costs its address one
+connection whatever its roster, a stalled stream blocks its own writer alone, and
+every stream ends with the control connection: a run ends its feed and its links
+before its door (`App.Close`, `FeedHub.Settled`). So a door behind a NAT is reached at the site's address, with
 the budget, the ceiling and the refusals the pods have, its run charging no budget
 of its own (`doorHandshake`), the router never dialing an address a caller named,
 and the run never binding a port the world can reach. A browser relays nothing and
@@ -1391,7 +1397,7 @@ publication carries the game, the lifetime's phase over its guests, its seats,
 scenario, map and tick, whether it admits and the spectators the router may show it
 to (`network.GameState`), reported again on the control connection as it changes
 (`MsgTunnelState`), so the router lists it with no `/health` read through the
-tunnel. A connection back runs the session's handshake, or the watch handshake of
+tunnel. A stream runs the session's handshake, or the watch handshake of
 the router's one subscription to its feed (§5.8), with no address budget, the router
 having budgeted the dial. A game lives as long as its control connection; its host
 away, its row is listed unroutable and its name kept for the away window

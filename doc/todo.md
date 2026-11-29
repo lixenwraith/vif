@@ -1555,22 +1555,6 @@ which a touch cannot say: a tap takes the first place that waits. The page's sta
 screen offers the new player's before its start and Android's offers neither.
 Closes with the choices as buttons on each start screen and under the gate's ask.
 
-### Carry a routed game's guests on its control connection
-
-- Priority: P2
-- Affected files: `internal/network/tunnel.go` (`DoorTunnel.answer`, `TunnelHub.Open`),
-  `tool/vif-router/tcp_proxy.go` (`placeDoor`), `deploy/website/vif.nginx.example`
-- Guide: [Multi-player §5.6](multi-player.md#56-relay-doors-and-the-router)
-
-A routed host opens a connection to the front door for each guest, each join waiting
-on its press and its feed, all from its own address, so an edge's cap on one
-address's connections bounds its roster: 18 for a full one, where the example edge
-allows 32 and a household's other runs share them. The choices:
-- **One stream**: the connections back ride the control connection, multiplexed, and
-  a host costs its address one.
-- **A listener of its own** for hosts at the edge, capped apart from players.
-- **Leave it**: the deployment holds the cap above a roster.
-
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3

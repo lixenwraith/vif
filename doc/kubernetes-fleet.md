@@ -437,7 +437,7 @@ alone, so no dial goes around the router's checks.
 |---|---|---|---|
 | Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
 | Browser | `wss://<site>/vif/ws/<id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
-| Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that opens no connection back within the route timeout |
+| Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
 Any of these links joins from either client. A browser cannot dial a `vif://` link,
 and a link can be typed onto another route's port, so a client that no route answers
@@ -451,7 +451,7 @@ game stays on no list, its name the only way in.
 **A tunnel** is a door a run publishes through the router rather than a pod: the
 run holds a control connection open to the front door, is named from the pods'
 identifier space and handed the link, and for each dial placed on that name the
-router asks it to open a connection back, matched by a ticket and spliced as a pod's
+router opens a stream on that connection, spliced as a pod's connection
 is ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). The front
 door's checks run first, so a tunnel costs what a pod costs; what it adds is the open
 the run owes within the route timeout, and a publication costs its address a join.
@@ -498,7 +498,7 @@ its feed begins from.
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
   again, and the redial opens a new subscription, as does a routed game's whose host
-  is away, though its connection back still stands. A dial on one whose name the
+  is away. A dial on one whose name the
   router keeps for its host meanwhile, or whose door opens nothing for the
   subscription, is refused as its host away (`ErrHostAway`), charged nothing, for a
   viewer to dial again until the game is back or its name is no longer kept. A standing session's tells them

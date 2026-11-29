@@ -136,7 +136,7 @@ type tcpRouter struct {
 	audiences *audiences         // the sessions being watched; nil shows none
 	ceiling   *ceiling           // the router's whole, both routes'; nil bounds nothing
 	browser   bool               // places the browser route's streams, at its costs
-	opens     time.Duration      // how long a door's run has to open a connection back
+	opens     time.Duration      // how long a door's run has to take a stream
 	log       *slog.Logger
 	game      string // the pod port dialed; a test points it at a stand-in
 	placing   chan struct{}
@@ -321,8 +321,8 @@ func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
 // place answers the route frame with the session's pod or door, the frame replayed
 // to it, or with a refusal the dialer reads as its reason; every refusal precedes a
 // dial, the join budget is charged to from and the ceiling to what was placed, which
-// the release gives back. A run's publication or connection back (tunnels) is taken
-// here, holding no placement, and a dial that only watches is charged and dials nothing.
+// the release gives back. A run's publication (tunnels) is taken here, holding no
+// placement, and a dial that only watches is charged and dials nothing.
 func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), placement) {
 	select {
 	case r.placing <- struct{}{}:
