@@ -209,21 +209,23 @@ func perPlayedSecond(perWallSecond float64, rate engine.TimeScale) float64 {
 // SetSlowPolicy replaces the eviction policy. Call before the session runs.
 func (u *Authority) SetSlowPolicy(p SlowPolicy) { u.slow = p }
 
-// ShedPolicy is when the authority sheds what it cannot carry: over Window its
-// scheduler dropped more than Share of the ticks it owed, so it dismisses the newest
-// bot, or with none left the newest player, one a window. No window disables it.
+// ShedPolicy is when the authority sheds what it cannot carry: over two windows
+// running its scheduler dropped more than Share of the ticks it owed each, so it
+// dismisses the newest bot, or with none left the newest player. No window disables it.
 type ShedPolicy struct {
 	Window time.Duration
 	Share  float64
 }
 
 // shedWatch is the authority's own window: where it started, in which run, over
-// which roster, and the ticks played and dropped by then.
+// which roster, the ticks played and dropped by then, and whether the window before
+// it dropped past its share.
 type shedWatch struct {
 	since           time.Time
 	run             uint64
 	members         int
 	played, dropped int64
+	breached        bool
 }
 
 // SetShedPolicy replaces the shedding policy. Call before the session runs.
@@ -231,7 +233,8 @@ func (u *Authority) SetShedPolicy(p ShedPolicy) { u.shed = p }
 
 // driveShedding drops what the authority cannot carry, played or headless alike and
 // asking nobody. A pause or a hold drops no tick, so neither reads as falling behind;
-// a new run or roster starts the window over, so a join's stall or a shed is grace.
+// a new run or roster starts the window over, and a freeze the links survive, a join's
+// capture on a slow host, is one drop in one window, which sheds nobody alone.
 func (u *Authority) driveShedding(now time.Time) {
 	if u.shed.Window <= 0 || !u.isAuthority() {
 		u.shedFrom = shedWatch{}
@@ -253,6 +256,9 @@ func (u *Authority) driveShedding(now time.Time) {
 	lost := next.dropped - w.dropped
 	owed := next.played - w.played + lost
 	if owed == 0 || float64(lost) <= u.shed.Share*float64(owed) {
+		return
+	}
+	if u.shedFrom.breached = !w.breached; u.shedFrom.breached {
 		return
 	}
 	if id := shedCandidate(roster, link.PeerID(u.inst.LocalParticipant())); id != 0 && u.inst.ShedParticipant(uint32(id)) {

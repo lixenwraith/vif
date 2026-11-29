@@ -1355,10 +1355,12 @@ type PeerDialingPort interface {
 }
 
 // PeerDroppingPort is a transport the session may close one link on, rather than
-// waiting for the peer to close it. Asserted for like the dialing and measuring
-// ports: a transport that cannot drop a peer is still a working one.
+// waiting for the peer to close it, and reads when that link last carried a frame.
+// Asserted for like the dialing and measuring ports: a transport that cannot drop a
+// peer is still a working one.
 type PeerDroppingPort interface {
 	Disconnect(peerID uint32) bool
+	Heard(peerID uint32) (time.Time, bool)
 }
 
 // NetworkSessionPort exposes the identity negotiated before simulation starts.

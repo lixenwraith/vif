@@ -1670,8 +1670,7 @@ browser route wants a session id in its path before the first frame, so a publis
 needs a path of its own, which the listing names as `limits.host_ws_target`: the
 site's Host area then opens the page as `?arg=-s=<link>&arg=-host=<that path>`,
 with `-listing=public` where asked. A hosting page must be exempt from
-`LEAVE_HIDDEN_MS`, holds the site's places as a tab opened on a game's link does
-(`claimPlaces`), plays a scenario from its link (`-s`), and is never a successor
+`LEAVE_HIDDEN_MS`, plays a scenario from its link (`-s`), and is never a successor
 door; until then a page's `-host` is refused (`config.ErrBrowserHosting`). Wasm
 runs host work about 3.9x slower than a native core: `fighter` with eight
 participants takes under half the page's thread and `td` does not fit, so the
@@ -2038,32 +2037,37 @@ file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
 
+### Pace a first join's and a rejoin's redials as a pressed seat's
+
+- Priority: P2
+- Affected files: `internal/app/loop.go` (`openRun`),
+  `internal/app/internal/membership/seat.go` (`playSeat`)
+- Guide: [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
+
+A pressed seat backs off from `SessionSeatBackoff`, but a first join, a rejoin and a
+bot's seat dial a refusal for a moment again every `SessionRejoinInterval`, 250 ms,
+so one that lasts, an election's few seconds, spends an address's join budget in
+1.5 s and ends a first join, a page's `-join` among them, whose page takes the press.
+Closes with the seat's backoff in both loops.
+
 ### Tell a host that stalls from one that is gone
 
 - Priority: P2
-- Affected files: `internal/converge/authority.go` (`driveShedding`, `peerLost`),
+- Affected files: `internal/converge/authority.go` (`peerLost`),
   `internal/converge/correction.go` (`observeFloor`), `internal/converge/reach.go`
   (`Reach.cutOff`), `internal/render/renderer/status_bar.go`
-- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing),
-  [§5.1](multi-player.md#51-succession)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
 
 A guest reads its host's silence from its link alone: one that stops answering is
-dead at `NetworkLinkDeadAfter`, and the guest redials or walks (§5.1). Two stalls
-fall between that and a host that only slows:
-- **A host whose loop stalls while its transport answers**, a deadlock on the world
-  lock or a pathological tick: the probe is answered on transport goroutines, so the
-  link stays up and the guest predicts alone for as long as the stall lasts. Its
-  badge stays green, since `slow!` needs a cadence only a publisher writes, and the
-  one sign is the floor's 8 s alert. What would close it: a floor that stays
-  breached over a link that answers counts as the authority's loss and opens the
-  walk `Reach.cutOff` opens, and the badge shows a breach with no cadence.
-- **A host frozen for 1.1 to 5 s**, which every link survives: its clock projects
-  through the freeze, the scheduler drops the debt at once, and `driveShedding`
-  takes that one drop for overload, shedding the newest bot, else the newest guest
-  ("Removed by the host to keep its tick"). In a scratch converge test a 1 s freeze
-  shed nobody, and 1.5 s and 4 s shed the guest. What would close it: a single drop
-  longer than the link-dead time is not counted, or the share has to hold over two
-  windows.
+dead at `NetworkLinkDeadAfter`, and the guest redials or walks (§5.1). A host whose
+loop stalls while its transport answers, a deadlock on the world lock or a
+pathological tick, falls between that and a host that only slows: the probe is
+answered on transport goroutines, so the link stays up and the guest predicts alone
+for as long as the stall lasts. Its badge stays green, since `slow!` needs a cadence
+only a publisher writes, and the one sign is the floor's 8 s alert. What would close
+it: a floor that stays breached over a link that answers counts as the authority's
+loss and opens the walk `Reach.cutOff` opens, and the badge shows a breach with no
+cadence.
 
 ### Carry what no capture holds to a guest that lost its frame
 

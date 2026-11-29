@@ -197,6 +197,17 @@ func (a *App) showJoinAsk() {
 	}
 }
 
+// showJoinRefused stands the gate with why its press seated nobody: under the start
+// screen's button, or ahead of the ask on the status line.
+func (a *App) showJoinRefused(err error) {
+	if !a.cfg.wiring.startScreen {
+		a.showJoinStatus("Join failed: " + err.Error() + ". " + a.joinPrompt())
+		return
+	}
+	a.ctx.SetStatusMessage("Join failed: "+err.Error(), parameter.StatusAlert)
+	a.showJoinAsk()
+}
+
 // startHelp says ev is a click on the start screen's help button, which opens help
 // rather than the game; an overlay drawn over the button keeps the presses on it
 func (a *App) startHelp(ev terminal.Event) bool {

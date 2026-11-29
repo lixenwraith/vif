@@ -308,6 +308,13 @@ func (p *SocketPort) Disconnect(peerID uint32) bool {
 	return p.transport.Disconnect(PeerID(peerID))
 }
 
+// Heard is when one participant's last frame arrived, false with no link to it: the
+// far end answers each probe on receipt, so a link quiet past a probe interval has
+// lost its far end.
+func (p *SocketPort) Heard(peerID uint32) (time.Time, bool) {
+	return p.transport.Heard(PeerID(peerID))
+}
+
 // PeerCount reports the currently connected participants.
 func (p *SocketPort) PeerCount() int { return p.transport.PeerCount() }
 
