@@ -483,13 +483,13 @@ func (m *Membership) awayOrderLocked(roster []network.RosterEntry) []link.PeerID
 }
 
 // freeze stops this run while its session's host changes, or while it redials a host
-// it is pinned to, through the request the session makes, settled at once as
-// releaseHold settles its end, so a replay stands still in the pass the run did. A
-// hold standing already stays the host's.
+// it is pinned to, which :leave ends sooner (LeaveSession), through the request the
+// session makes, settled at once as releaseHold settles its end, so a replay stands
+// still in the pass the run did. A hold standing already stays the host's.
 func (m *Membership) freeze() {
 	notice := "Host lost; waiting for the next host"
 	if m.fixedAuthority() {
-		notice = "Host lost; reconnecting"
+		notice = noticeReconnecting
 	}
 	m.world.RunSafe(func() {
 		if !m.ctx.TimeCtl.Held() {
@@ -499,6 +499,11 @@ func (m *Membership) freeze() {
 		m.ctx.SetStatusMessage(notice, parameter.StatusAlert)
 	})
 }
+
+// noticeReconnecting is what a run frozen on the redial of the host it is pinned to
+// says: an alert as the loss lands, and once that may be replaced, what the run waits
+// on for as long as it does, since an alert lasts seconds and the redial the away window.
+const noticeReconnecting = "Host lost; reconnecting; :leave plays on alone"
 
 // thaw resumes the session this run took over.
 func (m *Membership) thaw() {
@@ -600,10 +605,11 @@ func (m *Membership) redial(lost link.PeerID) bool {
 }
 
 // redialDoor dials the lost host, or the lost relay, at addr while this run waits on
-// it. Admitted back into its own place, the run is replaced by the one admitted; a
-// refusal no retry helps, a host's door nothing answers at, or a place that is not
-// this run's begins the walk, which a lost host's run then rejoins through
-// (rejoinThrough). A run that stays in its session holds its place again.
+// it, each dial after a wait that grows (network.Redial). Admitted back into its own
+// place, the run is replaced by the one admitted; a refusal no retry helps, a host's
+// door nothing answers at, or a place that is not this run's begins the walk, which a
+// lost host's run then rejoins through (rejoinThrough). A run that stays in its
+// session holds its place again.
 func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBase, addr string, lost link.PeerID, c *place, relay bool) {
 	defer m.lent.Store(nil) // after the place is held again, where it is
 	dial := cfg
@@ -612,6 +618,15 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 	if relay {
 		notice = "Relay connection restored"
 	}
+	if !relay && m.authority.Fixed() {
+		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's
+			if m.authority.Redialing(lost) {
+				m.ctx.SetStatusMessage(noticeReconnecting, parameter.StatusProgress)
+			}
+		})
+		defer said.Stop()
+	}
+	var pace network.Redial
 	for m.authority.Redialing(lost) {
 		d, err := DialJoin(dial, wire, base)
 		if err == nil {
@@ -625,7 +640,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
-				time.Sleep(parameter.NetworkRejoinPassInterval) // [wall] a link wait, not a game one
+				time.Sleep(pace.Next()) // [wall] a link wait, not a game one
 			}
 			continue
 		}

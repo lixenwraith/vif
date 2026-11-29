@@ -2549,7 +2549,7 @@ func guestOfAHost(t *testing.T, policy string) (host, guest *App, store *keptPla
 func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, tt := range []struct{ policy, notice string }{
-		{AuthorityHost, "Host lost; reconnecting"},
+		{AuthorityHost, "Host lost; reconnecting; :leave plays on alone"},
 		{AuthorityMigrate, "Host lost; waiting for the next host"},
 	} {
 		t.Run(tt.policy, func(t *testing.T) {
@@ -2559,6 +2559,27 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 				t.Fatalf("a guest frozen under the %s policy says %q; want %q", tt.policy, msg, tt.notice)
 			}
 		})
+	}
+}
+
+// TestLeaveEndsARedialsFreeze: a guest frozen while it redials the host it is pinned
+// to leaves on :leave as any guest does, into a session of its own that plays on at
+// once: the freeze ends with the session it stood for.
+func TestLeaveEndsARedialsFreeze(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	_, guest, _ := guestOfAHost(t, AuthorityHost)
+	guest.membership.Freeze() // as its session asks while it redials its host
+	var err error
+	guest.World().RunSafe(func() { err = guest.ctx.SessionCtl.Leave() })
+	if err != nil || !guest.membership.Leaving() {
+		t.Fatalf(":leave under a redial's freeze: %v, leaving %t", err, guest.membership.Leaving())
+	}
+	guest.membership.LeaveSession() // as Run's loop does
+	if guest.ctx.TimeCtl.Held() {
+		t.Fatal("the run that left its session still stands frozen")
+	}
+	if msg := guest.Context().GetStatusMessage(); msg != "Left the session; playing on alone" {
+		t.Fatalf("after leaving under a redial's freeze the guest says %q", msg)
 	}
 }
 

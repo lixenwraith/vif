@@ -743,7 +743,12 @@ The procedure on each survivor is:
    that dropped on its side alone leaves a place the host's Wraith gives back, and
    the run admitted back replaces this one, as `:join` does. It waits up to a
    window, however many other survivors lost the host too, so a host that went
-   silent costs that window; a host that is gone ends it at once — nothing
+   silent costs that window; in a session pinned to its host, where no candidate's
+   turn follows, it waits the away window, as long as its place does
+   (`Authority.redialWindowLocked`), each dial after a wait that grows
+   (`network.Redial`), saying "Host lost; reconnecting; :leave plays on alone", and
+   `:leave` forks it sooner, the freeze ending with the session left
+   (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
    listening, a refusal no retry helps, or no place for this run. A survivor that
    reached its host through another participant walks at once, but for a person
    in play a relay carries in a session that does not migrate: that relay redials
