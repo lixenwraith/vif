@@ -92,7 +92,7 @@ func (m *Membership) sessionAcceptor(admit func(net.Addr) error, door bool) func
 		Pass:        m.checkPass,
 		Binding:     network.LeafBinding(m.cfg.TLS),
 		Scenario:    m.scenarioBody,
-		PressWindow: parameter.NetworkJoinPressWindow,
+		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
 		c.Passphrase, c.Ticket, c.Gated = m.passphraseDoor, m.ticketHook(network.AdmitPlay), m.gated

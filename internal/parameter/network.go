@@ -153,10 +153,10 @@ const (
 
 	// NetworkJoinPressWindow is a joiner's ready period: how long a coordinator keeps
 	// the handshake of a dialer that prepared, and holds nothing else for it, waiting
-	// for its player's press. Past it the candidate is dropped, freeing the handshake
-	// for the next dial; a later press dials again. Aligned with the gate's bound,
-	// so each step of a join waits as long as the next.
-	NetworkJoinPressWindow = NetworkJoinReadyTimeout
+	// for its player's press. A person reads the gate and presses inside it, so a join
+	// is one dial; past it the candidate is dropped and a later press dials again.
+	// Under the minute an edge keeps an idle stream. Wall time: a person's wait.
+	NetworkJoinPressWindow = 30 * time.Second
 
 	// NetworkSessionRequestTimeout bounds asking a site for a session, which answers
 	// once the session's pod is ready rather than when the request arrives. Wall time.

@@ -223,11 +223,18 @@ func (g *gateRun) quit(t *testing.T) (*restartRequest, error) {
 // admits as any joiner's.
 func TestALatePressDialsAgainIntoTheSameGame(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
-	host := hostingRun(t, 0x3032, 0)
+	host := mustHeadless(t, 0x3032, 120, 40)
+	t.Cleanup(host.Close)
+	host.cfg.wiring.membership.ReadyPeriod = refusedPause // a person's is half a minute
+	tickUntilCursor(t, host)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatalf("begin hosting: %v", err)
+	}
+	t.Cleanup(tickInBackground(host))
 	guest, screen := waitingJoiner(t, host.HostAddr())
 	world := guest.World()
 
-	time.Sleep(parameter.NetworkJoinPressWindow + refusedPause) // [wall] the player away past the ready period
+	time.Sleep(2 * refusedPause) // [wall] the player away past the ready period
 	if n := host.membership.GuestCount(); n != 0 {
 		t.Fatalf("the host holds %d guest(s) for a join whose ready period ran out", n)
 	}

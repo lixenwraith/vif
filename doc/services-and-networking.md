@@ -985,9 +985,11 @@ once the authority has had no news of it for `NetworkSilenceWindow` (15 s, [Mult
 §5.4](multi-player.md#54-wraiths)).
 
 The one wait in a handshake a person paces is a join's ready period,
-`parameter.NetworkJoinPressWindow` (5 s, the gate's own `NetworkJoinReadyTimeout`):
-the coordinator keeps a prepared dialer's stream that long for its seat and holds
-nothing else for it. Every other handshake read is bounded by `ConnectTimeout`.
+`parameter.NetworkJoinPressWindow` (30 s, a person's reading of the gate, under
+the minute an edge keeps an idle stream): the coordinator keeps a prepared dialer's
+stream that long for its seat and holds nothing else for it, a handshake of its
+`MaxHandshakes` and, behind a router, a connection of `-route-max`. Every other
+handshake read is bounded by `ConnectTimeout`.
 
 What the operator surface does not cover:
 

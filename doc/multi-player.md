@@ -580,7 +580,7 @@ a held game, the command line, the menu, help, mute and quit, and seat nobody, T
 and the other function keys do nothing, and Ctrl-C leaves (`App.joinPressed`,
 `Router.Operates`). The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
-any joiner does. The host keeps the handshake for a ready period of 5 s, and tells
+any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
 its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
