@@ -76,17 +76,6 @@ the "three Kubernetes requests" a create makes before readiness, but
 the default `-kube-timeout`; past it a ready session's 201 is lost (at 16 s: EOF at
 66 s, deadline 63 s). Fix: `4*cfg.RequestTimeout` and "four" in the comment.
 
-### Word the -join-host help for a TLS front door
-
-- Priority: P2, to review
-- Affected files: `tool/vif-router/config.go`
-
-`config.go:137` helps `-join-host` as "public raw-TCP host returned to players", but
-under `-route-secure` (this deployment), `-route-cert` or `-route-selfsign` every
-`join_target` and door link it names reads `vifs://` (`allocator.go:88`,
-`main.go:107`). Fix: "public host every join_target and door link names (required)",
-the README's wording with doors added.
-
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
 - Priority: P2, to review
@@ -158,18 +147,6 @@ only `alert` (danger) and `progress` (accent), so a refusal shows white like a
 notice. The console draws it salmon, and the same sentence refusing a form's submit
 shows in danger under the form. Smallest fix: give `error` the danger color `alert`
 already has, on both hosts. Traced, not run.
-
-### Name vifs:// in the menu's join row
-
-- Priority: P2, to review
-- Affected files: `internal/mode/config_form.go`
-
-The Join a session row's description (`config_form.go:84`) lists `host:port[/name]`,
-`vif://`, `tcp://` or `ws(s)://` but not `vifs://`. Yet `-join`, `:join` and
-`network.ParseEndpoint` take `vifs://`, a TLS front door's links use it, and
-`doc/config-menu.md` names it for this box. A menu search for `vifs` finds no row.
-Add `vifs://` after `vif://` in that string; the Spectate row says "as Join takes
-one" and follows.
 
 ### Lift the top diagonal exclusion slots `padding` rows clear of the exclusion
 

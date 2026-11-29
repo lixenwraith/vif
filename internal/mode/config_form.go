@@ -82,7 +82,7 @@ var configForms = map[string]configFormSpec{
 		},
 	},
 	"join": {
-		label: "Join a session", description: "Type a session address or link here: host:port[/name], vif://, tcp:// or ws(s)://; an http(s):// site requests a session with server defaults. A failed connection keeps this game intact.", command: "join",
+		label: "Join a session", description: "Type a session address or link here: host:port[/name], vif://, vifs://, tcp:// or ws(s)://; an http(s):// site requests a session with server defaults. A failed connection keeps this game intact.", command: "join",
 		fields:      []configFormField{{"Target", "", "", inputURI}},
 		unavailable: engine.SessionController.JoinError,
 		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
