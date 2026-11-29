@@ -18,11 +18,15 @@ mount, K3s's drop-in on it, the cleanup and its timer), `k3s` (the kubelet's
 reservation, a K3s drop-in), `objects` (namespace, quota, policy, Role), `wad`,
 `image`, `router` and `logwisp`. A current one is skipped. Installed lines print
 green and incoming ones red; a file the update removes prints as `deleted <path>`.
-`k3s`, `image`, `router` and `logwisp` need an empty fleet and refuse otherwise,
-naming the components that do not: `k3s` restarts K3s, and the router with it. So
-does `logs` when K3s's drop-in on the mount changed; the cleanup and the mount's
-options, reloaded in place with its files kept, update under a match. `filter` and `wad` never interrupt one,
-since established connections and running pods keep what they started with.
+`k3s`, `image`, `router` and `logwisp` need an empty fleet: `k3s` restarts K3s, and
+the router with it. So does `logs` when K3s's drop-in on the mount changed; the
+cleanup and the mount's options, reloaded in place with its files kept, update
+under a match. An update that needs the fleet empty says `Servers are restarting
+for an update` to every session, a standing one's spectators too, and where a
+match may be in play waits `--notice` seconds, 60, then drains the fleet; Ctrl-C in
+that wait keeps it, and the line names the components that update without it.
+`filter` and `wad` never interrupt a match, since established connections and
+running pods keep what they started with.
 `router` and `logwisp` keep one `.previous` set, which
 [`guest/README.md`](guest/README.md) restores, as it removes the reservation; every
 other component comes back by running `update.sh` for it at the earlier revision,
@@ -51,9 +55,9 @@ target — and exits non-zero once that session has left the fleet.
 
 ## Empty the fleet
 
-`k3s`, `image`, `router`, `logwisp` and a K3s restart by `logs` refuse to update while
-any fleet object exists but the standing sessions of a running router, which
-stopping it removes.
+`k3s`, `image`, `router`, `logwisp` and a K3s restart by `logs` update over an empty
+fleet, the standing sessions of a running router apart, which stopping it removes.
+`update.sh` tells the sessions and drains it; by hand:
 
 ```sh
 ./deploy/k3s/session.sh drain
@@ -96,7 +100,13 @@ SESSION_ID=$(./deploy/k3s/session.sh allocate 1 debug td)
 The arguments — players, log level, scenario, bots — are optional, in that order,
 and bounded by `-players-max`, `-log-level-min`, the installed scenarios and
 `-bots-max`; `GET /vif/api/sessions` advertises what this deployment accepts as
-`limits`.
+`limits`. `HOLD=true` makes it an operator's create, which waits its whole life for
+a first guest, and `announce` says a line to everyone in every session, or in one:
+
+```sh
+HOLD=true ./deploy/k3s/session.sh allocate 4 info td
+./deploy/k3s/session.sh announce 'Servers are restarting for an update'
+```
 
 ## Why a helper refused
 

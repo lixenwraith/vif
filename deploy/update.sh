@@ -2,8 +2,10 @@
 # Bring the node to this checkout's HEAD, and LogWisp to upstream main. Each component
 # that differs is shown as a diff (installed -, incoming +) and then updated, in
 # dependency order; a current one is skipped. --diff shows and changes nothing, and
-# exits 1 if anything differs.
-# Usage: deploy/update.sh [--diff] [filter logs k3s objects wad image router logwisp]
+# exits 1 if anything differs. An update that restarts the router or K3s, or replaces
+# what a session runs, tells every session so, waits --notice seconds (60) where a
+# match may be in play, and drains the fleet.
+# Usage: deploy/update.sh [--diff] [--notice SECONDS] [filter logs k3s objects wad image router logwisp]
 set -eu
 
 deploy=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -17,14 +19,22 @@ mount_unit='var-log-vif\x2dfleet.mount'
 mount_drop_in=k3s.service.d/10-vif-fleet-logs.conf
 
 diff_only=false
+notice=60
 selected=
-for arg in "$@"; do
-	case $arg in
-		-h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+while [ "$#" -gt 0 ]; do
+	case $1 in
+		-h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		--diff) diff_only=true ;;
-		filter|logs|k3s|objects|wad|image|router|logwisp) selected="$selected $arg" ;;
-		*) echo "usage: $0 [--diff] [$all]" >&2; exit 2 ;;
+		--notice)
+			shift
+			case ${1:-} in
+				''|*[!0-9]*) echo "$0: --notice takes seconds" >&2; exit 2 ;;
+			esac
+			notice=$1 ;;
+		filter|logs|k3s|objects|wad|image|router|logwisp) selected="$selected $1" ;;
+		*) echo "usage: $0 [--diff] [--notice SECONDS] [$all]" >&2; exit 2 ;;
 	esac
+	shift
 done
 [ -n "$selected" ] || selected=$all
 
@@ -324,8 +334,15 @@ for c in $pending; do
 	esac
 done
 if [ "$safe" != "$pending" ]; then
-	"$deploy/k3s/session.sh" blockers ||
-		die "empty the fleet first (./deploy/k3s/session.sh drain), or update only:$safe"
+	# Every session is told, a standing one's spectators too; the wait is for a match
+	# that may be in play, which the drain then ends. Ctrl-C in it keeps the fleet.
+	"$deploy/k3s/session.sh" announce "Servers are restarting for an update" ||
+		echo "the sessions were not told: the router did not announce"
+	if ! "$deploy/k3s/session.sh" blockers; then
+		say "draining the fleet in ${notice}s; Ctrl-C keeps it, and then update only:$safe"
+		sleep "$notice"
+		"$deploy/k3s/session.sh" drain || die "the fleet did not drain"
+	fi
 fi
 
 for component in $pending; do
