@@ -7,12 +7,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
@@ -156,6 +159,34 @@ func TestConfigFlagAliasesShareOneConfig(t *testing.T) {
 	if cfg.Dir != "root" || cfg.Scenario != "scenario.toml" || cfg.Content != "content" ||
 		cfg.Keymap != "keys.toml" || cfg.Music != "music.toml" || cfg.Sounds != "sounds.toml" || cfg.Embedded {
 		t.Fatalf("config flags = %+v", cfg)
+	}
+}
+
+// TestThePageLeavesAHiddenTabAfterTheAwayWindow: a page hidden as long as anything
+// waits for somebody away leaves its session, playing or spectating, and reloads on
+// return, so it never redials a place that lapsed (parameter.SessionAwayWindow).
+func TestThePageLeavesAHiddenTabAfterTheAwayWindow(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "vif.js"))
+	if err != nil {
+		t.Skip("the page's script is not beside this test: " + err.Error())
+	}
+	m := regexp.MustCompile(`const AWAY_MS = ([0-9* ]+);`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("web/vif.js declares no AWAY_MS")
+	}
+	ms := int64(1)
+	for _, factor := range strings.Split(string(m[1]), "*") {
+		n, err := strconv.ParseInt(strings.TrimSpace(factor), 10, 64)
+		if err != nil {
+			t.Fatalf("AWAY_MS is %q", m[1])
+		}
+		ms *= n
+	}
+	if want := parameter.SessionAwayWindow.Milliseconds(); ms != want {
+		t.Fatalf("the page leaves a hidden tab after %d ms; the away window is %d ms", ms, want)
+	}
+	if regexp.MustCompile(`HIDDEN_MS`).Match(src) {
+		t.Fatal("web/vif.js keeps a hidden limit of its own beside AWAY_MS")
 	}
 }
 

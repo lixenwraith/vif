@@ -133,8 +133,10 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.StringVar(&cfg.Allocator.Workload.Scenario, "scenario", paths.FighterScenarioName, "scenario a request runs when it names none")
 	set.StringVar(&cfg.Allocator.WadDir, "wad", defaultWadDir,
 		"node resource volume, scanned for the scenarios a request may select")
-	set.StringVar(&firstJoin, "first-join", "90s", "first guest deadline")
-	set.StringVar(&empty, "empty", "90s", "empty roster grace")
+	// Each as long as a place waits for its player (parameter.SessionAwayWindow).
+	away := parameter.SessionAwayWindow.String()
+	set.StringVar(&firstJoin, "first-join", away, "first guest deadline")
+	set.StringVar(&empty, "empty", away, "empty roster grace, counted once no player's place waits")
 	set.StringVar(&drain, "drain", "20s", "termination drain deadline")
 	set.StringVar(&cfg.Allocator.JoinHost, "join-host", "", "public host every join_target and door link names (required)")
 	set.StringVar(&webOrigins, "web-origin", "",

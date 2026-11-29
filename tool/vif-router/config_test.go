@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 func TestParseConfigUsesFleetDefaults(t *testing.T) {
@@ -24,8 +26,9 @@ func TestParseConfigUsesFleetDefaults(t *testing.T) {
 	if cfg.Allocator.SessionsMax != 10 {
 		t.Fatalf("sessions-max = %d, want the quota's ten", cfg.Allocator.SessionsMax)
 	}
-	if cfg.Allocator.Workload.FirstJoin != "90s" ||
-		cfg.Allocator.Workload.Empty != "90s" ||
+	// A game nobody claimed and one everybody left wait as long as a place does.
+	if away := parameter.SessionAwayWindow.String(); cfg.Allocator.Workload.FirstJoin != away ||
+		cfg.Allocator.Workload.Empty != away ||
 		cfg.Allocator.Workload.Drain != "20s" {
 		t.Fatalf("unexpected lifecycle defaults: %+v", cfg.Allocator.Workload)
 	}

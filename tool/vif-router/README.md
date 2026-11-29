@@ -129,9 +129,8 @@ words, `guests`, `bots`, `capacity` (the seats guests take, the host's own apart
 lifetime's, a scenario outside the scenario pattern and a map not `WxH` are dropped,
 counts are held to a roster's and the tick to 2^53 - 1, the most a page reads
 exactly. While its host is away the row is unroutable and not watchable, `live` and
-`ready` false, `reason` `host away` and `expires_in` what is left of the minute it is
-listed so, as long as a reconnect takes; its name is kept unlisted for the rest of
-the resume window.
+`ready` false, `reason` `host away` and `expires_in` what is left of the away window
+its name is kept for (`parameter.SessionAwayWindow`, two minutes).
 
 `limits` names what this deployment will accept — `players_max`, `bots_max`, the
 allowed `log_levels`, most verbose first, and the installed `scenarios`, default
@@ -320,7 +319,7 @@ connection alive (`MsgTunnelKeep`); a silent run is dropped. A publication costs
 publisher's address a join, and waits while the router's ceiling has no room for its
 first guest; `-tunnels` bounds the doors carried at once and `-doors-per-address`
 those one address, an IPv6 one's /64, holds; a name is resumed only by the run it
-was issued to, live or within ten minutes of losing its control connection, a host
+was issued to, live or within the away window of losing its control connection, a host
 restarted within them by the token it kept, so no run takes a pod's name or
 another's, and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume,
 which the log's `door closed` says (`ended`). The listing's `limits` count doors
@@ -419,7 +418,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-log-level`, `-log-level-min` | `info`, `debug` | the default session level and the most verbose a request may select |
 | `-scenario`, `-wad` | `fighter`, `/var/db/vif/wad` | the scenario a request runs when it names none, and the volume scanned for the others |
 | `-size` | `first` | the default session screen, the host's `-size`: `WxH`, or `first` for the first person's terminal, which a session seating bots plays at 120x40 instead; a scenario may or may not make it its map |
-| `-first-join`, `-empty`, `-drain` | `90s`, `90s`, `20s` | the session's lifetime bounds, passed to its pod |
+| `-first-join`, `-empty`, `-drain` | `2m0s`, `2m0s`, `20s` | the session's lifetime bounds, passed to its pod; the first two default to the away window (`parameter.SessionAwayWindow`) |
 | `-route-max` | `8` | connections a pod's session or a relay's door may hold over both proxied routes (1–16); a routed game holds its roster's places, under `-carry` and `-tunnels` |
 | `-tunnels` | `16` | doors runs may publish through this router at once (0–64); 0 publishes none |
 | `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |

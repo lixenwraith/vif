@@ -124,16 +124,16 @@ type listing struct {
 
 // lostDoor is a door whose control connection went: its token, for the run that held
 // it to resume the name by until a deadline, and the routed game it was, listed as its
-// host away until listed, as long as a reconnect takes.
+// host away meanwhile.
 type lostDoor struct {
-	resume        string
-	until, listed time.Time
-	listing       *listing
+	resume  string
+	until   time.Time
+	listing *listing
 }
 
 // RoutedGame is a public routed game the hub lists: its door's name, when that was
 // first published and what its host last reported; Away, while the host is away,
-// until when it is listed so, zero while its control connection holds.
+// until when its name is kept for it, zero while its control connection holds.
 type RoutedGame struct {
 	ID    string
 	Since time.Time
@@ -160,7 +160,6 @@ type TunnelHub struct {
 	max          int
 	perAddress   int // doors one address may hold at once; 0 for no bound
 	resumeWindow time.Duration
-	awayListed   time.Duration // of the window, how long a public game's row stays
 
 	mu      sync.Mutex
 	doors   map[string]*PublishedDoor
@@ -175,8 +174,7 @@ type TunnelHub struct {
 // reached at link(id).
 func NewTunnelHub(link func(id string) string, max, perAddress int) *TunnelHub {
 	return &TunnelHub{link: link, max: max, perAddress: perAddress, resumeWindow: parameter.NetworkTunnelResumeWindow,
-		awayListed: parameter.NetworkTunnelAwayListed, doors: make(map[string]*PublishedDoor),
-		waiting: make(map[string]chan net.Conn), lost: make(map[string]lostDoor)}
+		doors: make(map[string]*PublishedDoor), waiting: make(map[string]chan net.Conn), lost: make(map[string]lostDoor)}
 }
 
 // Max is how many doors the hub carries at most.
@@ -334,16 +332,14 @@ func (h *TunnelHub) remove(d *PublishedDoor) {
 	defer h.mu.Unlock()
 	if h.doors[d.id] == d {
 		delete(h.doors, d.id)
-		if now := time.Now(); !d.ended {
-			h.lost[d.id] = lostDoor{resume: d.resume, until: now.Add(h.resumeWindow),
-				listed: now.Add(min(h.awayListed, h.resumeWindow)), listing: d.listing}
+		if !d.ended {
+			h.lost[d.id] = lostDoor{resume: d.resume, until: time.Now().Add(h.resumeWindow), listing: d.listing}
 		}
 	}
 }
 
 // Games lists the public routed games: each whose host holds its control connection,
-// and each whose host is away as long as a reconnect takes; its name is kept unlisted
-// for the rest of the resume window, for a restarted host to take up.
+// and each whose host is away, for as long as its name is kept for a resume.
 func (h *TunnelHub) Games() []RoutedGame {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -355,8 +351,8 @@ func (h *TunnelHub) Games() []RoutedGame {
 	}
 	now := time.Now()
 	for id, lost := range h.lost {
-		if l := lost.listing; l != nil && l.public && now.Before(lost.listed) {
-			out = append(out, RoutedGame{ID: id, Since: l.since, Game: l.game, Away: lost.listed})
+		if l := lost.listing; l != nil && l.public && now.Before(lost.until) {
+			out = append(out, RoutedGame{ID: id, Since: l.since, Game: l.game, Away: lost.until})
 		}
 	}
 	return out

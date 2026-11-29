@@ -108,16 +108,22 @@ const (
 	// graph MaxPlayers participants can form.
 	NetworkRelayHopLimit = 16
 
+	// SessionAwayWindow is how long anything waits for somebody who is away, the one
+	// figure a player learns: a place for its player (WraithTimeout), a run redialing
+	// its session, an emptied or unclaimed fleet game, a parked host's world, a hidden
+	// page, a routed game for its host. Two minutes covers a reload or a reconnect.
+	SessionAwayWindow = 2 * time.Minute
+
 	// SessionVacantReset is how long an unbounded dedicated host holds an emptied,
 	// parked session before starting a fresh one: a world nobody came back to is not
-	// the one the next guest should be dropped into, and a minute covers a reconnect.
-	// Wall time on purpose: the clock it is measured beside is stopped.
-	SessionVacantReset = time.Minute
+	// the one the next guest should be dropped into. Wall time on purpose: the clock
+	// it is measured beside is stopped.
+	SessionVacantReset = SessionAwayWindow
 
 	// WraithTimeout is how long a departed participant's cursor waits as a Wraith
 	// before the authority drops it and its bots. Game time: a paused or held
-	// session ages nobody's wait, and two minutes covers a reload or a reconnect.
-	WraithTimeout = 2 * time.Minute
+	// session ages nobody's wait.
+	WraithTimeout = SessionAwayWindow
 
 	// BotRespawn is how long a bot that went down beside a person stays down before
 	// it is equipped again, long enough to be seen. Game time, in the run's ticks.
@@ -135,9 +141,9 @@ const (
 	PlaceStoreInterval = time.Second
 
 	// SessionRejoinWindow bounds a run redialing a session that refused it for a
-	// retry: a first join, a pressed seat, a rejoin, a bot's seat, a viewer. It covers
-	// a world build. Wall time: neither run has a clock while this is measured.
-	SessionRejoinWindow = 30 * time.Second
+	// retry: a first join, a pressed seat, a rejoin, a bot's seat, a viewer. As long
+	// as its place waits. Wall time: neither run has a clock while this is measured.
+	SessionRejoinWindow = SessionAwayWindow
 	// SessionRedialBackoff is how long such a run waits to dial again, twice as long
 	// after each refusal since and SessionRedialMost at most (network.Redial): seven
 	// dials in its first minute, so one run's retries leave its address's join budget
@@ -177,12 +183,9 @@ const (
 	// it to the router when it changed, so the site's listing follows within a poll.
 	NetworkTunnelStateInterval = 2 * time.Second
 	// NetworkTunnelResumeWindow is how long a router keeps a door's name and token
-	// after its control connection went, for the run that held it to resume it, and
-	// NetworkTunnelAwayListed how long of it a public routed game stays listed as its
-	// host away: as long as the host's redials take to reach it, a restarted host's
-	// return being no listing's to wait for.
-	NetworkTunnelResumeWindow = 10 * time.Minute
-	NetworkTunnelAwayListed   = time.Minute
+	// after its control connection went, for the run that held it to resume it, a
+	// public routed game listed as its host away meanwhile.
+	NetworkTunnelResumeWindow = SessionAwayWindow
 
 	// NetworkLanPort is the UDP port a run announces its game and looks for games
 	// on, the default game port's twin. NetworkLanInterval is a visible host's

@@ -1574,7 +1574,7 @@ that applies, and hears of a lost link only from the instance its participant is
 behind. What those rules leave:
 - **Under a hold** the window does not run, a held authority taking no tick. A
   person whose relay left under one stays live until the hold ends and the window
-  passes, its key refused `RefusalReturning` meanwhile, past its dial's 30 s. And a
+  passes, its key refused `RefusalReturning` meanwhile, past its dial's window. And a
   departure the window crosses within a lead of a hold stays scheduled through it,
   the relay's link standing: a key that comes back through another door, its old
   link dropping after, is announced by the old relay behind its arrival
@@ -1670,7 +1670,7 @@ browser route wants a session id in its path before the first frame, so a publis
 needs a path of its own, which the listing names as `limits.host_ws_target`: the
 site's Host area then opens the page as `?arg=-s=<link>&arg=-host=<that path>`,
 with `-listing=public` where asked. A hosting page must be exempt from
-`LEAVE_HIDDEN_MS`, plays a scenario from its link (`-s`), and is never a successor
+`AWAY_MS`, plays a scenario from its link (`-s`), and is never a successor
 door; until then a page's `-host` is refused (`config.ErrBrowserHosting`). Wasm
 runs host work about 3.9x slower than a native core: `fighter` with eight
 participants takes under half the page's thread and `td` does not fit, so the

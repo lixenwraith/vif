@@ -966,8 +966,11 @@ drop`, a holder dropping its seat, an abandoned relayed join that crossed in, an
 instance with no link (§5.2), and the authority's own two, which it crosses once
 (`NetworkSystem.expireWraiths`):
 
-- **Timeout.** A Wraith is dismissed `WraithTimeout` (2 min) of game time after it
-  turned; a bot whose holder waits too goes in its holder's dismissal. A reset
+- **Timeout.** A Wraith is dismissed `WraithTimeout` of game time after it turned,
+  two minutes, the **away window** every wait for somebody away takes
+  (`parameter.SessionAwayWindow`): the run redialing its session, an emptied or
+  unclaimed fleet game, a hidden page, a routed game for its host. A bot whose
+  holder waits too goes in its holder's dismissal. A reset
   rebuilds a Wraith as a Wraith, its wait going on from the last game's, so no run
   of resets keeps one, and as the new game's cursor, which takes nothing of the last
   (Coming back). The wait is the same in every session, one with no door (§5.0)
@@ -1360,11 +1363,10 @@ to (`network.GameState`), reported again on the control connection as it changes
 tunnel. A connection back runs the session's handshake, or the watch handshake of
 the router's one subscription to its feed (§5.8), with no address budget, the router
 having budgeted the dial. A game lives as long as its control connection; its host
-away, its row is listed unroutable as long as a redial takes
-(`NetworkTunnelAwayListed`, a minute) and its name kept unlisted for the rest of the
-resume window, for the host's token, which the run keeps beside its places (a file a
-door for the user alone, `DoorStore`, while `resume_after_restart` says), so a host
-restarted within the window resumes the name and the link. A host that quits or
+away, its row is listed unroutable and its name kept for the away window
+(`NetworkTunnelResumeWindow`), for the host's token, which the run keeps beside its
+places (a file a door for the user alone, `DoorStore`, while `resume_after_restart`
+says), so a host restarted within the window resumes the name and the link. A host that quits or
 leaves ends it at once (`MsgTunnelEnd`), its kept door with it, and a scenario change
 hands the name to the run rebuilt in its place (`RestartAsk.Routed`), so its guests
 redial the link they joined at. The router takes it only where `-host-target` names where
@@ -1378,8 +1380,8 @@ the networks that need a relay most block first (services §7.3); a rendezvous i
 every host would be a second front door where one already places by name; relay
 trees the authority chooses stay dropped (netcode design §4). Counting a host away
 against `-tunnels` and `-doors-per-address` would refuse a host that crashed its next
-game for ten minutes, where its minute's row already holds the list to the doors the
-router carries and those lost a moment ago. A relayed topology is
+game for the away window, where its row already holds the list to the doors the
+router carries and those lost within it. A relayed topology is
 verified under `LinkShape`s by `TestARelayedTopologyConvergesUnderShape`, asserting
 hash-only convergence and the authority's per-link fan-out.
 
@@ -1546,8 +1548,8 @@ Wraith it had (`World.KeepView`). A run that spectates again after its feed ende
 looks from the slot it had come to (`RestartAsk.Follow`). Its other play keys do
 nothing, its commands are those that inspect the run or change its own settings
 (`inspects`), and `:leave` starts a local game. A page spectates with
-`?arg=-spectate=<link>` and leaves after two minutes hidden, a Wraith's wait,
-since a feed nobody looks at is its session's bandwidth for nothing.
+`?arg=-spectate=<link>` and leaves after the away window hidden, as a playing page
+does, since a feed nobody looks at is its session's bandwidth for nothing.
 
 **Through the router** a session is watched from one subscription to its feed,
 which the router repeats to every spectator (`FeedHub.Repeat`), so the session serves
