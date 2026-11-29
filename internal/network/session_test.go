@@ -670,7 +670,11 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 	if err := host.Start(); err != nil {
 		t.Fatal(err)
 	}
-	door, _ := tlsDoor(t, host, hostCfg.AcceptSession)
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	door := tlsListen(t, served, servedBy(host, hostCfg.AcceptSession))
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/vif/api/sessions" {
 			_, _ = fmt.Fprintf(w, `{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, door)
@@ -701,15 +705,11 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteLists(t *testing.T) {
 	}
 }
 
-// tlsDoor serves accept on host behind a TLS listener of its own, a vifs:// door
-// whose TLS ends at the door, and returns its address and what it serves.
-func tlsDoor(t *testing.T, host *link.SocketPort, accept func(net.Conn) (link.PeerID, error)) (string, *tls.Config) {
+// tlsListen serves each stream behind a TLS listener of its own, which ends TLS
+// under served as a vifs:// front door does, and returns the listener's address.
+func tlsListen(t *testing.T, served *tls.Config, serve func(net.Conn)) string {
 	t.Helper()
-	serverTLS, err := link.SelfSignedTLS(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", serverTLS)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", served)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -720,14 +720,19 @@ func tlsDoor(t *testing.T, host *link.SocketPort, accept func(net.Conn) (link.Pe
 			if err != nil {
 				return
 			}
-			go func() {
-				if host.ServeConn(conn, accept, nil, nil) != nil {
-					_ = conn.Close()
-				}
-			}()
+			go serve(conn)
 		}
 	}()
-	return ln.Addr().String(), serverTLS
+	return ln.Addr().String()
+}
+
+// servedBy runs host's join handshake on a stream, as a door it ends TLS for would.
+func servedBy(host *link.SocketPort, accept func(net.Conn) (link.PeerID, error)) func(net.Conn) {
+	return func(conn net.Conn) {
+		if host.ServeConn(conn, accept, nil, nil) != nil {
+			_ = conn.Close()
+		}
+	}
 }
 
 func admitFrom(host string, port int) net.Addr {
@@ -1267,50 +1272,178 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 	<-seen
 }
 
-// TestAWssPassphraseDoorBindsItsExchange: over a wss door both ends bind the
-// exchange to the certificate the door serves, so the dial that trusts it and holds
-// the passphrase is admitted, and the binding each computed was the same one.
-func TestAWssPassphraseDoorBindsItsExchange(t *testing.T) {
-	dir := t.TempDir()
-	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
-	writeIssued(t, certFile, caFile)
-	serverTLS, err := link.LoadTLS(certFile, "")
+// TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound: the phrase is admitted
+// and another refused at a vifs:// door ending its own TLS, at a wss:// door dialed
+// natively and from a page, which reads no leaf, and at a door that sees no TLS
+// behind a front door's: bound where both ends see the leaf, unbound where not.
+func TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound(t *testing.T) {
+	door, served, ws := gatedDoors(t)
+	hidden := tlsListen(t, served, func(conn net.Conn) { door(hideTLS(conn)) })
+	for name, dial := range map[string]func(string) error{
+		"a vifs:// door ending its own TLS": dialPhrase("vifs://"+tlsListen(t, served, door), nil),
+		"a wss:// door, dialed natively":    dialPhrase(ws, nil),
+		"a wss:// door, dialed from a page": dialPhrase(ws, hideTLS),
+		"a door behind TLS it does not see": dialPhrase("vifs://"+hidden, nil),
+	} {
+		if err := dial(gatePhrase); err != nil {
+			t.Errorf("%s refused its phrase: %v", name, err)
+		}
+		if err := dial("another phrase"); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
+			t.Errorf("%s, another phrase: %v", name, err)
+		}
+	}
+}
+
+// TestAMachineInTheMiddleCannotUnbindAPassphraseExchange: a stranger that ends a
+// dial's TLS under a leaf of its own and dials the door on is refused the phrase at a
+// vifs:// door and a wss:// one, relaying the frames as they are or dropping the
+// door's binding, stripping the dial's claim or flipping it: the proof covers the
+// claim, so it cannot have both ends skip binding.
+func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
+	door, served, ws := gatedDoors(t)
+	vifs := "vifs://" + tlsListen(t, served, door)
+	middleTLS, err := link.SelfSignedTLS(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if LeafBinding(serverTLS) == nil || LeafBinding(nil) != nil {
-		t.Fatal("LeafBinding reads the served certificate alone")
+	unbind := func(ask *AuthResponse) { ask.Binds = false }
+	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
+	for name, tt := range map[string]struct {
+		ask func(*AuthResponse)
+		ans func(*AuthRequest)
+	}{
+		"as they are":                                    {},
+		"the dial's claim stripped":                      {ans: claim("")},
+		"the door's binding dropped":                     {ask: unbind},
+		"the door's binding dropped, the claim stripped": {ask: unbind, ans: claim("")},
+		"the door's binding dropped, the claim flipped":  {ask: unbind, ans: claim(BoundLeaf)},
+	} {
+		for _, at := range []string{vifs, ws} {
+			middle := middleOf(t, at, middleTLS, tt.ask, tt.ans)
+			if err := dialPhrase(middle, nil)(gatePhrase); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
+				t.Errorf("%s at %s: %v", name, strings.SplitN(at, ":", 2)[0], err)
+			}
+		}
 	}
-	door, err := NewPassphraseDoor("open sesame now")
+}
+
+const gatePhrase = "open sesame now"
+
+// gatedDoors is one session behind gatePhrase at two doors: a handshake for streams
+// that end TLS under served, the leaf it binds to, and a wss:// door serving it.
+func gatedDoors(t *testing.T) (serve func(net.Conn), served *tls.Config, ws string) {
+	t.Helper()
+	gate, err := NewPassphraseDoor(gatePhrase)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer door.Close()
+	t.Cleanup(gate.Close)
+	if served, err = link.SelfSignedTLS(nil); err != nil {
+		t.Fatal(err)
+	}
 	offer := testOffer()
 	hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
-	hostCfg.TLS = serverTLS
-	hostCfg.ParticipantID = offer.Host
+	hostCfg.TLS, hostCfg.ParticipantID = served, offer.Host
 	hostCfg.AcceptSession = HostAcceptor(Coordinator{
 		Assign:     func(Admission) (SessionOffer, error) { return offer, nil },
-		Passphrase: func() *PassphraseDoor { return door },
-		Binding:    LeafBinding(serverTLS),
+		Passphrase: func() *PassphraseDoor { return gate },
+		Binding:    LeafBinding(served),
 	}, 5*time.Second)
 	host := link.NewSocketPort(&hostCfg.Config)
-	defer host.Close()
+	t.Cleanup(func() { _ = host.Close() })
 	if err := host.Start(); err != nil {
 		t.Fatal(err)
 	}
-	cfg := DebugConfig(link.RolePeer, "")
-	if cfg.TLS, err = link.TrustTLS(caFile); err != nil {
-		t.Fatal(err)
+	return servedBy(host, hostCfg.AcceptSession), served, host.Addr().String() + "/"
+}
+
+// dialPhrase joins addr showing a phrase, its stream wrapped by over where given.
+func dialPhrase(addr string, over func(net.Conn) net.Conn) func(phrase string) error {
+	return func(phrase string) error {
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.Passphrase = phrase
+		if over != nil {
+			cfg.Dial = func() (net.Conn, error) {
+				conn, err := link.Dial(addr, &DebugConfig(link.RolePeer, "").Config)
+				if err != nil {
+					return nil, err
+				}
+				return over(conn), nil
+			}
+		}
+		pending, _, err := DialSession(addr, cfg)
+		if err == nil {
+			_ = pending.Close()
+		}
+		return err
 	}
-	cfg.Passphrase = "open sesame now"
-	pending, got, err := DialSession(host.Addr().String()+"/", cfg)
-	if err != nil {
-		t.Fatalf("the bound exchange failed: %v", err)
+}
+
+// hideTLS is a stream that shows no TLS beneath it: a page's socket, which reads no
+// leaf, or a front door's splice to a door that ends none.
+func hideTLS(conn net.Conn) net.Conn { return struct{ net.Conn }{conn} }
+
+// middleOf is a stranger between a dial and the door at at: it ends the dial's TLS
+// under its own leaf, dials the door, and relays each frame, the door's question
+// and the dial's answer rewritten by ask and ans where given. It returns its address.
+func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse), ans func(*AuthRequest)) string {
+	t.Helper()
+	rewrite := func(m *link.Message) {
+		switch {
+		case m.Type == MsgAuthResponse && ask != nil:
+			var q AuthResponse
+			if json.Unmarshal(m.Payload, &q) == nil && q.Nonce != "" {
+				ask(&q)
+				m.Payload, _ = json.Marshal(q)
+			}
+		case m.Type == MsgAuthRequest && ans != nil:
+			var a AuthRequest
+			if json.Unmarshal(m.Payload, &a) == nil && len(a.Keys) != 0 {
+				ans(&a)
+				m.Payload, _ = json.Marshal(a)
+			}
+		}
 	}
-	_ = pending.Close()
-	if got.Assigned != offer.Assigned {
-		t.Fatalf("the dial was offered %+v", got)
+	relay := func(dst, src net.Conn) {
+		defer dst.Close()
+		for {
+			m, err := link.Decode(src)
+			if err != nil {
+				return
+			}
+			rewrite(m)
+			if m.Encode(dst) != nil {
+				return
+			}
+		}
 	}
+	serve := func(conn net.Conn) {
+		defer conn.Close()
+		up, err := link.Dial(at, &DebugConfig(link.RolePeer, "").Config)
+		if err != nil {
+			return
+		}
+		go relay(up, conn)
+		relay(conn, up)
+	}
+	if strings.HasPrefix(at, "wss://") {
+		cfg := DebugConfig(link.RoleHost, "")
+		cfg.TLS = own
+		ln, err := link.Listen("wss://127.0.0.1:0", &cfg.Config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go serve(conn)
+			}
+		}()
+		return ln.Addr().String() + "/"
+	}
+	return "vifs://" + tlsListen(t, own, serve)
 }

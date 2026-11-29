@@ -15,20 +15,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Bind a passphrase exchange the same way at both ends
-
-- Priority: P1, to review
-- Affected files: `internal/network/session.go`, `internal/network/admission.go`,
-  `internal/network/session_test.go`, `internal/app/door_test.go`,
-  `doc/auth-session-design.md`
-
-A door binds SCRAM to its leaf over TLS (`session.go:946-949`), a dial to the leaf
-it sees or none (`session.go:1026`); bound never verifies unbound, so a `vifs://`
-dial at a relay door the router publishes (`relayAcceptor`, no `Binding`) and a page
-at a gated `wss://` door (`wsConn`, no TLS) have the right phrase refused. Fix:
-`AuthRequest` says whether the dial bound; the door binds likewise, a tunnel's to
-`bindingOf(conn)`.
-
 ### Present a replay on the platform's host, as -watch does
 
 - Priority: P2, to review
@@ -1438,6 +1424,18 @@ A session's own bots are read here before a request may ask for them
   sessions of three bots, and the router refuses the next as `fleet_full`. Raise
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
+
+### Rebuild the router when a package it builds from changes
+
+- Priority: P1
+- Affected files: `deploy/update.sh` (`check_router`)
+
+`check_router` holds the installed router current while `tool/vif-router`,
+`go.mod` and `go.sum` are unchanged since its revision, but it builds from 19
+more of the module's packages (`go list -deps ./tool/vif-router`), as
+`internal/network`: a change there alone, as a field of `AuthRequest`, which the
+router re-encodes, leaves the old router running. Fix: diff the directories
+`go list -deps` names in the module beside those three.
 
 ### Promote verified images to the node
 

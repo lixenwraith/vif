@@ -167,9 +167,11 @@ What each surface checks, and what it trusts:
   self-signed certificate as it is, or what `-ca` names: an issuer's PEM, or
   `sha256:<hex>` pinning the leaf, which the host prints and `:session` reads
   (`network.TrustTLS`). A ws door checks no `Origin`. A passphrase door (§3.5)
-  authenticates both ends over TLS and the handshake alone on tcp and ws.
+  authenticates both ends over TLS to a native dial, and the handshake alone on tcp
+  and ws and to a page.
 - **A relay door published through the router** (`-relay vif://<site>:7777`,
-  `vifs://` where TLS fronts the door, its tunnel then under that TLS):
+  `vifs://` where TLS fronts the door, its tunnel and its passphrase exchange then
+  under that TLS, bound to its leaf):
   `PublishRequest` names the session, and its `Resume` token, a bearer secret, keeps
   the door's name for `NetworkTunnelResumeWindow` (10 min) after a lost control
   connection; `-doors-per-address`, and the join budget per publication. The token
@@ -220,7 +222,7 @@ sign-in never crosses there (D5).
 32-byte seed in JSON, with `Prove`/`VerifyProof` over a door's nonce and a binding
 every dial leaves empty, `VerifyProofs` over a dial's list and
 `EncodeKey`/`DecodeKey`, the roster form; `ChannelBinding`, the SHA-256 of a leaf
-certificate, which a passphrase exchange binds to (§3.5);
+certificate, which a passphrase exchange binds to beside the dial's claim (§3.5);
 `Signed`, the body as signed and the signature under a domain tag (`signable`:
 `vif <domain>\0`, then each field behind its length), so a proof, a pass, a ticket,
 a peer link and a succession message under one key never stand in for each other;
@@ -232,7 +234,10 @@ names, `PassLifetime` the cap, `Renewable` past half-life) and `TicketBody`,
 address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x30
 bodies, `MaxAuthFrame` their bound; the refusal kinds `RefusalSignIn` (retry after
 signing in), `RefusalCredential` and `RefusalDropped` (no retry). Tests, one a rule,
-and fuzz targets over the token forms, the join handshake and the peer link.
+and fuzz targets over the token forms, the join handshake and the peer link. A
+passphrase exchange's binding shows in a refusal alone, since a stream that hides
+its leaf leaves the exchange unbound and admitted: its tests end the dial's TLS in a
+stranger (`middleOf`, `strangerBefore`).
 
 A public key travels as its base64 string (`network.EncodeKey`), not `[]byte`:
 `RosterEntry` is compared with `slices.Equal` (`SameRoster`), a payload field is TOML
@@ -280,11 +285,11 @@ step it replaced, so an open door pays no round trip it did not pay before:
 ```
 dialer                                   door
 MsgSessionRoute                          -->
-                                         <--  MsgAuthResponse{methods, nonce}
+                                         <--  MsgAuthResponse{methods, nonce, binds}
 MsgAuthRequest{keys}                     -->  an open door: done
 MsgAuthRequest{keys, pass}               -->  a returning participant: done
 MsgAuthRequest{keys, ticket}             -->  a fleet join: done
-MsgAuthRequest{keys, scram first}        -->  a passphrase door:
+MsgAuthRequest{keys, scram first, bound} -->  a passphrase door:
                                          <--  MsgAuthResponse{scram challenge}
 MsgAuthRequest{scram proof}              -->
                                          <--  MsgAuthResponse{scram final}, or a refusal
@@ -381,29 +386,43 @@ advice names the passphrase: the refusal is the prompt, a dial retries with the
 phrase. A wrong one is refused `RefusalCredential`, saying no more. A pass spares the
 exchange on every redial.
 
-On a TLS door both ends bind the exchange to the leaf certificate the door serves
-(`LeafBinding` on the door, the handshake's peer certificate on the dial, under a
-websocket too), so a self-signed door is authenticated both ways; on tcp and ws it
-authenticates the handshake alone. `auth` reads an empty binding as an error, not
-as unbound, so the binding is passed only over TLS (`bindingOption`), and the leaf
-is read from under a websocket (`tlsOf`), stopping at the `*tls.Conn`, which has a
-`NetConn` of its own. The offer carries the credential's verifier
-(`SessionOffer.Door`, `DoorVerifier`: the salt, the cost and the two keys, never
-the phrase), which every participant proved, so a relay's door and a successor's
-serve the exchange from it (`OpenDoor`) and a newcomer joins there as at the host's;
-a scenario change hands it to the run that reopens the door (`RestartAsk.Door`),
-and a run's own bots, on a stream inside the process, are asked for none.
-A gated door with no verifier, a fixture's, admits a pass alone (`Coordinator.Gated`).
-What a participant is trusted with, the verifier among it, is
+Over TLS both ends bind the exchange to the leaf certificate the dial was shown, so
+a self-signed door, and one behind the router, is authenticated both ways. The
+door's question says whether it binds (`AuthResponse.Binds`): to the leaf it serves
+where it ends TLS itself (`LeafBinding`), and where its stream is a tunnel it dialed
+under TLS, a relay's or a routed game's door, to the leaf the tunnel was shown
+(`leafOf`), the front door's, which a dial over that TLS is shown too, the site's
+edge serving one certificate on 7777 and 443. The dial says how it bound
+(`AuthRequest.Bound`), as SCRAM's channel-binding flag does: `leaf`, to the leaf it
+was shown; `declined`, shown one where the question binds none; nothing, shown none,
+over tcp and ws and from a page, which reads no leaf. Both ends hand `auth` the
+digest of the claim and the leaf (`exchangeBinding`), never empty, which `auth`
+refuses rather than reading as unbound: the door refuses `leaf` with nothing to bind
+to and `declined` where it binds, and a claim flipped or stripped on the way fails
+the proof, so a machine in the middle cannot have both ends skip binding where the
+dial can bind. A door that sees no TLS, as a session behind a front door that ends
+it, takes a dial shown a leaf unbound; a page's exchange is unbound, its browser's
+check of the certificate standing in. The leaf is read from under a websocket
+(`tlsOf`), stopping at the `*tls.Conn`, which has a `NetConn` of its own.
+
+The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`:
+the salt, the cost and the two keys, never the phrase), which every participant
+proved, so a relay's door and a successor's serve the exchange from it (`OpenDoor`)
+and a newcomer joins there as at the host's; a scenario change hands it to the run
+that reopens the door (`RestartAsk.Door`), and a run's own bots, on a stream inside
+the process, are asked for none. A gated door with no verifier, a fixture's, admits
+a pass alone (`Coordinator.Gated`). What a participant is trusted with, the verifier
+among it, is
 [the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to audit.
 
 A machine in the middle that answers for the door receives a proof it can test
 passphrases against offline, at Argon2's cost a guess: a generated code is past
 guessing, a chosen phrase must be long. A door published through the router is
 reached over the front door, and holds its tunnel open over it, under TLS to the
-site's edge where TLS fronts it (`vifs://`) and plaintext where none does; the door
-serves no certificate of its own there, so it runs its exchange unbound (§4). The
-KDF's cost on a page and a phone is a reading still to take (§9).
+site's edge where TLS fronts it (`vifs://`) and plaintext where none does: it serves
+no certificate of its own there, and binds to the one its tunnel is shown, the
+edge's or the router's own, or, where no TLS fronts it, to none (§4). The KDF's cost
+on a page and a phone is a reading still to take (§9).
 
 ### 3.6 Admission tickets and accounts
 
@@ -601,7 +620,9 @@ The threats, and the part that meets each:
 
 1. A stranger who reaches a participant's port and names a participant identity:
    keys on peer links (§3.2).
-2. A machine in the middle of a self-signed door: a bound passphrase door (§3.5).
+2. A machine in the middle of a self-signed door or of the router's TLS: a
+   passphrase exchange bound to the leaf both ends were shown, the dial's claim of
+   how it bound under the proof (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
    tickets (§3.6), and keep-out by key or account (§3.4).
 4. Guessing and enumerating accounts, and exhausting a server's KDF memory: SCRAM
@@ -773,8 +794,8 @@ The session layer, `internal/network`:
 
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,
-  `DoorVerifier`, `OpenDoor`, `LeafBinding`, `GeneratePassphrase`,
-  `CheckPassphrase`.
+  `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leafOf`, `exchangeBinding`,
+  `doorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
 - `protocol.go`: the kinds, `MsgAuthRequest`, `MsgAuthResponse`, `MsgSessionRoute`,
   `MsgConnect`/`MsgAck`, the tunnel's kinds.
 - `session.go`: `RosterEntry` (`Key`, `Account`, `Name`), `SessionOffer` (`Pass`,
