@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -293,6 +294,37 @@ func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	}
 }
 
+// TestARoutedGameIsListedWatchableWhileItsDoorCarriesItsFeed: a routed game's row is
+// watchable while its host is there and shows it to spectators, and not where its
+// host shows it to none, while its host is away, or where the router shows none.
+func TestARoutedGameIsListedWatchableWhileItsDoorCarriesItsFeed(t *testing.T) {
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames)
+	shows := network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true, Spectators: 2}
+	none := shows
+	none.Spectators = 0
+	shown, watchable := publishDoor(t, addr, network.PublishRequest{Game: &shows, Public: true})
+	hidden, unwatched := publishDoor(t, addr, network.PublishRequest{Game: &none, Public: true})
+	away, gone := publishDoor(t, addr, network.PublishRequest{Game: &shows, Public: true})
+	t.Cleanup(func() { _, _, _ = shown.Close(), hidden.Close(), away.Close() })
+	_ = away.Close()
+	server := testServer(&fakeSessionAllocator{})
+	server.routeDoors(hub)
+	for _, watched := range []*audiences{newAudiences(8, 0), nil} {
+		server.showSessions(watched)
+		var rows []session
+		eventually(t, "the host away listed unroutable", func() bool {
+			rows = listed(t, server).Sessions
+			return len(rows) == 3 && slices.ContainsFunc(rows, func(r session) bool { return r.ID == gone.ID && !r.Routable })
+		})
+		for _, row := range rows {
+			if want := row.ID == watchable.ID && watched != nil; row.Watchable != want {
+				t.Fatalf("shown %t: game %s (unwatched %t, away %t) is listed watchable %t, want %t", watched != nil,
+					row.ID, row.ID == unwatched.ID, row.ID == gone.ID, row.Watchable, want)
+			}
+		}
+	}
+}
+
 // TestAHostsNewGameIsChargedAsACreate: a host's new game spends its address's create
 // budget, the one the API's creates spend, and is refused past it to retry later; its
 // resume after a lost connection, and a relay's door, spend a join instead.
@@ -371,13 +403,13 @@ func TestDoorsPerAddressCountAnIPv6SlashSixtyFourAsOne(t *testing.T) {
 	}
 }
 
-// TestTheRoutersCeilingChargesARoutedGamesPlayers: a dial on a routed game is charged
-// to the router's ceiling as one on a pod is, and one past it is refused as the
-// router's own before the host is asked for a connection back.
-func TestTheRoutersCeilingChargesARoutedGamesPlayers(t *testing.T) {
+// TestTheRoutersCeilingChargesARoutedGamesDials: a dial on a routed game, a player's
+// or a spectator's, is charged to the router's ceiling as one on a pod is, and one
+// past it is refused as the router's own before the host is asked for a connection back.
+func TestTheRoutersCeilingChargesARoutedGamesDials(t *testing.T) {
 	whole := &ceiling{max: carryKinds[carryPlayer].browser}
-	addr, _ := startDoorFrontDoor(t, startPod(t), 4, whole, routesGames)
-	control, ans := publishDoor(t, addr, network.PublishRequest{Game: &network.GameState{Phase: "waiting", Capacity: 3}})
+	addr, _ := startDoorFrontDoor(t, startPod(t), 4, whole, routesGames, func(r *tcpRouter) { r.audiences = newAudiences(8, 0) })
+	control, ans := publishDoor(t, addr, network.PublishRequest{Game: &network.GameState{Phase: "occupied", Capacity: 3, Spectators: 8}})
 	t.Cleanup(func() { _ = control.Close() })
 	if err := ans.Refused(); err != nil {
 		t.Fatal(err)
@@ -389,6 +421,9 @@ func TestTheRoutersCeilingChargesARoutedGamesPlayers(t *testing.T) {
 	defer release()
 	if err := join(addr, ans.ID); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !strings.Contains(err.Error(), carryFull) {
 		t.Fatalf("a player past the ceiling dialing a routed game: %v; want the router's own refusal", err)
+	}
+	if _, _, err := spectate(addr, ans.ID, nil); !errors.Is(err, &network.Refusal{Code: network.RefusalAudience}) || !strings.Contains(err.Error(), carryFull) {
+		t.Fatalf("a spectator past the ceiling watching a routed game: %v; want the router's own refusal", err)
 	}
 	_ = control.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 	if msg, err := link.DecodeWithin(control, network.MaxTunnelFrame); err == nil {

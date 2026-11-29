@@ -83,7 +83,7 @@ func (m *Membership) publishDoor(router string) {
 			m.tellAuthority(network.RelayJoin{Step: network.RelayDoor, Door: door})
 		}, func(conn net.Conn) {
 			port, accept := m.doorHandshake()
-			if port == nil || port.ServeConn(conn, accept, m.releaseRelayedJoiner) != nil {
+			if port == nil || port.ServeConn(conn, accept, nil, m.releaseRelayedJoiner) != nil {
 				_ = conn.Close()
 			}
 		}, func(err error) {
@@ -123,9 +123,11 @@ func (m *Membership) closeGame(reopened bool) {
 	stop()
 }
 
-// doorHandshake is the port a connection at the -relay door joins and the
-// handshake it runs there: the relay's, or once a pinned fork kept the people it
-// relayed, the one that takes them back (returnAcceptor). Nil with no port.
+// doorHandshake is the port a connection at the -relay door a router publishes
+// joins and the handshake it runs there: the relay's, or once a pinned fork kept the
+// people it relayed, the one that takes them back (returnAcceptor). Neither spends a
+// budget, the router having charged each dialer, as a routed game's door spends none
+// at its host. Nil with no port.
 func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.PeerID, error)) {
 	port := m.joinPort()
 	if port == nil {
@@ -135,9 +137,9 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 	name := m.returnDoor
 	m.tunnelMu.Unlock()
 	if name != nil {
-		return port, m.returnAcceptor(*name)
+		return port, m.returnAcceptor(*name, nil)
 	}
-	return port, m.relayAcceptor(m.admissions.Admit, true)
+	return port, m.relayAcceptor(nil, true)
 }
 
 // reopenRelayDoor moves the -relay door to the session a pinned fork goes on in, for
@@ -158,7 +160,7 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	}
 	err := errors.New("the session it goes on in has no socket port")
 	if port := m.joinPort(); port != nil {
-		bound, err = port.ServeSession(bound, m.returnAcceptor(*name), m.releaseRelayedJoiner)
+		bound, err = port.ServeSession(bound, m.returnAcceptor(*name, m.admissions.Admit), m.releaseRelayedJoiner)
 	}
 	if err != nil {
 		m.log.Warn("session", "msg", "relay door not kept for the players it relayed", "error", err.Error())
@@ -173,11 +175,11 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 }
 
 // returnAcceptor is the -relay door of the session a pinned fork goes on in: the
-// host's handshake, for a dial whose key holds the place of a person this run relayed
-// into the session it left (reopenRelayDoor). It answers to that session's name, which
-// they dial, and asks no passphrase: the key it proves is the place's. Nobody new is
-// let in at it; :host opens a door that lets them in.
-func (m *Membership) returnAcceptor(name string) func(net.Conn) (link.PeerID, error) {
+// host's handshake, admit's budget first, for a dial whose key holds the place of a
+// person this run relayed into the session it left (reopenRelayDoor), under that
+// session's name, which they dial, and no passphrase: the key it proves is the
+// place's. Nobody new is let in at it; :host opens a door that lets them in.
+func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) func(net.Conn) (link.PeerID, error) {
 	c := network.Coordinator{
 		Preview: func(a network.Admission) (network.SessionOffer, error) {
 			return m.previewSeat(a, seatReturning)
@@ -186,7 +188,7 @@ func (m *Membership) returnAcceptor(name string) func(net.Conn) (link.PeerID, er
 			return m.assignWith(a, seatReturning)
 		},
 		Release:     m.releaseParticipant,
-		Admit:       m.admissions.Admit,
+		Admit:       admit,
 		Report:      m.noteJoinerReport,
 		Prepared:    m.showJoinerPrepared,
 		Name:        name,

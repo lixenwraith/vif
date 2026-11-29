@@ -113,12 +113,14 @@ func (c *ceiling) room(kind carryKind) int {
 
 // placement is what a connection was placed on: its session's pod, or a door a run
 // published under the session's name; or, for a dial that only watches, the session
-// whose feed it is to be copied (watch), which holds no pod connection of its own.
+// whose feed it is to be copied (watch), shown to most at once, which holds no
+// connection of its own to the session.
 type placement struct {
 	id    string
 	name  string // the name sent upstream: the pod's, or the one a door answers to
 	door  bool
 	watch bool
+	most  int
 }
 
 // tcpRouter is the native front door: one port for every session, which places a
@@ -186,7 +188,7 @@ func (r *tcpRouter) route(client net.Conn, from net.Addr, signIn string) {
 	upstream, release, at := r.place(client, from)
 	switch {
 	case at.watch:
-		r.watch(client, from, at.id, release)
+		r.watch(client, from, at, release)
 	case upstream != nil:
 		defer release()
 		r.carry(client, upstream, at, from, signIn)
@@ -315,12 +317,11 @@ func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
 		"bytes_in", in, "bytes_out", out, "seconds", int64(time.Since(started)/time.Second))
 }
 
-// place answers the route frame with the session's pod, the frame replayed to it,
-// or with a refusal the dialer reads as its reason; every refusal precedes a dial,
-// the join budget is charged to from and the router's ceiling to what was placed,
-// which the release gives back. A run's publication or connection back (tunnels)
-// opens on the same port and is taken here, holding no placement. A dial that only
-// watches is named and charged as a join is, and dials no pod.
+// place answers the route frame with the session's pod or door, the frame replayed
+// to it, or with a refusal the dialer reads as its reason; every refusal precedes a
+// dial, the join budget is charged to from and the ceiling to what was placed, which
+// the release gives back. A run's publication or connection back (tunnels) is taken
+// here, holding no placement, and a dial that only watches is charged and dials nothing.
 func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), placement) {
 	select {
 	case r.placing <- struct{}{}:
@@ -357,10 +358,12 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	if err := r.admit.Admit(from); err != nil {
 		return refuse(err)
 	}
-	kind := carryPlayer
+	kind, game, door, most := carryPlayer, network.GameState{}, false, 0
+	if r.tunnels != nil {
+		game, door = r.tunnels.Game(id)
+	}
 	if first.Type == network.MsgSessionWatch {
-		// A door a run published is a guest's, which writes no feed to copy.
-		if r.audiences == nil || (r.tunnels != nil && r.tunnels.Has(id)) {
+		if most = r.audiences.most(game, door); most == 0 {
 			return refuse(network.ErrUnwatched)
 		}
 		kind = carrySpectator
@@ -373,9 +376,9 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	}
 	charged = release
 	if kind == carrySpectator {
-		return nil, charged, placement{id: id, name: id, watch: true}
+		return nil, charged, placement{id: id, name: id, watch: true, most: most}
 	}
-	if r.tunnels != nil && r.tunnels.Has(id) {
+	if door {
 		upstream, held, at := r.placeDoor(client, id, refuse)
 		if upstream == nil {
 			return nil, nil, at
@@ -492,6 +495,10 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			// from one lost, which is kept within the resume window.
 			ended := r.tunnels.Serve(door)
 			r.log.Info("door closed", "session", door.ID(), "doors", r.tunnels.Count(), "ended", ended)
+			// A host away has no feed; one that ended its door ends the feed in its own words.
+			if !ended && !r.tunnels.Has(door.ID()) {
+				r.audiences.lose(door.ID())
+			}
 		}()
 	case network.MsgTunnelAccept:
 		var ticket network.TunnelTicket

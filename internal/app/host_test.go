@@ -2693,7 +2693,7 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	near, far := net.Pipe()
 	t.Cleanup(func() { _ = far.Close() })
 	old := relay.membership.SessionTransport().(*link.SocketPort)
-	if err := old.ServeConn(near, func(net.Conn) (link.PeerID, error) { return 10, nil }, nil); err != nil {
+	if err := old.ServeConn(near, func(net.Conn) (link.PeerID, error) { return 10, nil }, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, func() bool { return old.Connected(10) }, "the stalled link on the relay's port")

@@ -31,11 +31,12 @@ const (
 var errFeedOver = &network.Refusal{Code: network.RefusalStarting, Reason: "the session is starting again"}
 
 // audiences are the sessions watched through this router. Each is one subscription
-// to its pod's feed, which a hub here repeats to every spectator, so a spectator
-// costs the router a copy and its pod nothing. The front door and the browser
-// route share them; see doc/kubernetes-fleet.md §9.
+// to its session's feed, a pod's or a routed game's through its door, which a hub
+// here repeats to every spectator, so a spectator costs the router a copy and the
+// session nothing. The front door and the browser route share them; see
+// doc/kubernetes-fleet.md §9.
 type audiences struct {
-	max        int // spectators one session is shown to at once
+	max        int // the most spectators one session is shown to at once
 	perAddress int // of them from one address; 0 leaves it to max
 	linger     time.Duration
 	retry      time.Duration // between the lookups of a standing session made anew
@@ -77,10 +78,24 @@ func newAudiences(max, perAddress int) *audiences {
 		m: make(map[string]*audience)}
 }
 
+// most is how many spectators a session is shown to at once: a pod's as many as the
+// router shows, a door's game the fewer of those and its host's, a relay's door, which
+// writes no feed and reports no game, none; a nil s shows none.
+func (s *audiences) most(game network.GameState, door bool) int {
+	switch {
+	case s == nil:
+		return 0
+	case door:
+		return min(max(game.Spectators, 0), s.max)
+	}
+	return s.max
+}
+
 // enter counts a dial into id's audience, which open begins for the first, and
-// returns what gives its place back; or the refusal of a session, or an address,
-// that has every spectator it takes. A dial still being answered holds a place.
-func (s *audiences) enter(id, from string, open func(*audience)) (*audience, func(), error) {
+// returns what gives its place back; or the refusal of a session that has the most
+// spectators it takes, or an address that has its share. A dial still being answered
+// holds a place.
+func (s *audiences) enter(id, from string, most int, open func(*audience)) (*audience, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.m[id]
@@ -89,9 +104,9 @@ func (s *audiences) enter(id, from string, open func(*audience)) (*audience, fun
 		a = &audience{id: id, ready: make(chan struct{}), done: make(chan struct{}), from: make(map[string]int)}
 		s.m[id] = a
 		go open(a)
-	case a.viewers >= s.max:
+	case a.viewers >= most:
 		return nil, nil, &network.Refusal{Code: network.RefusalAudience,
-			Reason: fmt.Sprintf("session has the %d spectator(s) it takes", s.max)}
+			Reason: fmt.Sprintf("session has the %d spectator(s) it takes", most)}
 	case s.perAddress > 0 && from != "" && a.from[from] >= s.perAddress:
 		return nil, nil, &network.Refusal{Code: network.RefusalAudience,
 			Reason: fmt.Sprintf("this address has the %d spectator(s) it may in one session", s.perAddress)}
@@ -123,8 +138,8 @@ func (s *audiences) leave(a *audience, from string) {
 	}
 }
 
-// unwatched closes the subscription of an audience still empty after its linger,
-// which ends its repeating; the next dial opens the session's feed anew.
+// unwatched closes the subscription of an audience still empty after its linger;
+// the next dial opens the session's feed anew.
 func (s *audiences) unwatched(a *audience) {
 	s.mu.Lock()
 	empty := a.viewers == 0 && !a.over
@@ -133,9 +148,21 @@ func (s *audiences) unwatched(a *audience) {
 	}
 	s.mu.Unlock()
 	if empty {
-		if <-a.ready; a.feed != nil {
-			_ = a.feed.Close()
-		}
+		a.close()
+	}
+}
+
+// lose closes the subscription of id's audience, whose door's host is away: its
+// spectators are told the feed was lost, as when a pod's link is (subscribe).
+func (s *audiences) lose(id string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	a := s.m[id]
+	s.mu.Unlock()
+	if a != nil {
+		a.close()
 	}
 }
 
@@ -170,6 +197,13 @@ func (s *audiences) watching(id string) int {
 		return a.viewers
 	}
 	return 0
+}
+
+// close ends a's subscription once it is open, which ends its repeating.
+func (a *audience) close() {
+	if <-a.ready; a.feed != nil {
+		_ = a.feed.Close()
+	}
 }
 
 // session is the session as a watching dial is shown it: what the feed's newest
@@ -221,12 +255,13 @@ func (c *spectator) Close() error {
 	return c.Conn.Close()
 }
 
-// watch serves a dial that only watches a fleet session as the session's own door
-// would, from the copy of its feed this router keeps, which the first to ask opens.
-// The dial holds a place in the audience from here, and no connection to the pod;
-// charged is its charge to the router's ceiling, given back as it leaves.
-func (r *tcpRouter) watch(client net.Conn, from net.Addr, id string, charged func()) {
-	a, leave, err := r.audiences.enter(id, network.AdmissionKey(from), r.subscribe)
+// watch serves a dial that only watches a session as the session's own door would,
+// from the copy of its feed this router keeps, which the first to ask opens. The dial
+// holds a place in the audience from here, of the most at names, and no connection
+// to the session; charged is its charge to the router's ceiling, given back as it leaves.
+func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged func()) {
+	id := at.id
+	a, leave, err := r.audiences.enter(id, network.AdmissionKey(from), at.most, r.subscribe)
 	if err == nil {
 		select {
 		case <-a.ready:
@@ -255,7 +290,7 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, id string, charged fun
 	r.log.Info("session watched", "session", id, "spectators", r.audiences.watching(id))
 }
 
-// subscribe opens a's subscription and repeats it to a's spectators until the pod
+// subscribe opens a's subscription and repeats it to a's spectators until the session
 // ends the feed, the link to it is lost, or nobody has watched for the linger.
 func (r *tcpRouter) subscribe(a *audience) {
 	a.err = r.open(a)
@@ -283,35 +318,49 @@ func (r *tcpRouter) subscribe(a *audience) {
 		"bytes", totals.Stream+totals.Heads, "seconds", int64(time.Since(started)/time.Second))
 }
 
-// open dials a's pod as a dial that only watches, under a ticket of the router's
-// own where it signs them, and takes the session as shown, its scenario and its
-// feed. What fails is what a's dials are told: the pod's refusal, or no more than
-// that the pod is out of reach.
+// open dials a's session as a dial that only watches, its pod or through its door,
+// under a ticket of the router's own where it signs them, and takes the session as
+// shown, its scenario and its feed. What fails is what a's dials are told: the
+// session's refusal, or no more than that its pod is out of reach or its door unanswered.
 func (r *tcpRouter) open(a *audience) error {
-	podIP, err := r.lookup(a.id, network.AdmitWatch)
-	// A standing session's dials wait for its pod rather than spend a budget asking.
-	for deadline := time.Now().Add(standingWait); errors.Is(err, errFeedOver) && time.Now().Before(deadline); {
-		time.Sleep(r.audiences.retry)
-		podIP, err = r.lookup(a.id, network.AdmitWatch)
-	}
-	if err != nil {
-		return err
-	}
+	door := r.tunnels != nil && r.tunnels.Has(a.id)
 	fail := func(step string, err error) error {
 		if refused := new(*network.Refusal); errors.As(err, refused) {
 			return *refused
 		}
-		r.log.Warn("session feed not opened", "session", a.id, "step", step, "error", err)
+		r.log.Warn("session feed not opened", "session", a.id, "door", door, "step", step, "error", err)
+		if door {
+			return network.ErrDoorUnanswered
+		}
 		return errSessionUnroutable
 	}
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
+	var (
+		conn  net.Conn
+		podIP string
+		err   error
+	)
+	name := a.id
+	if door {
+		conn, name, err = r.tunnels.Open(a.id, r.opens)
+	} else {
+		podIP, err = r.lookup(a.id, network.AdmitWatch)
+		// A standing session's dials wait for its pod rather than spend a budget asking.
+		for deadline := time.Now().Add(standingWait); errors.Is(err, errFeedOver) && time.Now().Before(deadline); {
+			time.Sleep(r.audiences.retry)
+			podIP, err = r.lookup(a.id, network.AdmitWatch)
+		}
+		if err != nil {
+			return err
+		}
+		conn, err = net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
+	}
 	if err != nil {
 		return fail("dial", err)
 	}
 	cfg := network.DefaultConfig()
-	cfg.SessionName, cfg.ConnectTimeout, cfg.Keys = a.id, routeTimeout, []network.Key{network.NewKey()}
+	cfg.SessionName, cfg.ConnectTimeout, cfg.Keys = name, routeTimeout, []network.Key{network.NewKey()}
 	if r.ticket.Valid() {
-		body := network.TicketBody{Session: a.id, Kind: network.AdmitWatch, Subject: feedSubject, Key: cfg.Keys[0].Public()}
+		body := network.TicketBody{Session: name, Kind: network.AdmitWatch, Subject: feedSubject, Key: cfg.Keys[0].Public()}
 		if cfg.Ticket, err = network.SignTicket(r.ticket, body, time.Now()); err != nil {
 			_ = conn.Close()
 			return fail("ticket", err)

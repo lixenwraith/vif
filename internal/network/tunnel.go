@@ -17,10 +17,9 @@ import (
 
 // A door published through a router: the run holds a control connection to the
 // router's front door, is named and handed the link it is reached at, and opens a
-// connection back for each dial the router places on that name, matched by a ticket
-// and spliced to the dialer. A host's own door is a routed game, which reports its
-// game there. TunnelHub is the router's half, DoorTunnel the run's; see
-// doc/multi-player.md §5.6.
+// connection back for each dial placed on that name, matched by a ticket and spliced
+// to the dialer; a host's own door is a routed game, which reports its game there.
+// TunnelHub is the router's half, DoorTunnel the run's; see doc/multi-player.md §5.6.
 
 // MaxTunnelFrame bounds a tunnel frame's payload: a publication's name, two tokens
 // and its game, each bounded, or a link. MaxGameScenario bounds the scenario a game
@@ -44,17 +43,19 @@ type PublishRequest struct {
 
 // GameState is what a host's door reports of its game, on publishing and as it
 // changes (MsgTunnelState): its phase in the lifecycle's words, its guests, bots among
-// them, the seats it has for them, its scenario, map and tick, and whether a dial
-// would be given a place now. The router bounds each field before a page is shown it.
+// them, the seats it has for them, its scenario, map and tick, whether a dial would be
+// given a place now, and how many spectators the router may show it to. The router
+// bounds each field before a page is shown it.
 type GameState struct {
-	Phase    string `json:"phase"`
-	Guests   int    `json:"guests"`
-	Bots     int    `json:"bots"`
-	Capacity int    `json:"capacity"`
-	Scenario string `json:"scenario,omitempty"`
-	Map      string `json:"map,omitempty"`
-	Tick     uint64 `json:"tick"`
-	Admits   bool   `json:"admits"`
+	Phase      string `json:"phase"`
+	Guests     int    `json:"guests"`
+	Bots       int    `json:"bots"`
+	Capacity   int    `json:"capacity"`
+	Scenario   string `json:"scenario,omitempty"`
+	Map        string `json:"map,omitempty"`
+	Tick       uint64 `json:"tick"`
+	Admits     bool   `json:"admits"`
+	Spectators int    `json:"spectators"`
 }
 
 // DoorName is a published door's name and the token that resumes it, which a run
@@ -349,6 +350,21 @@ func (h *TunnelHub) Has(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.doors[id] != nil
+}
+
+// Game is what the door published under id last reported of its game, zero for a
+// relay's door, and whether one is published under id.
+func (h *TunnelHub) Game(id string) (GameState, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch d := h.doors[id]; {
+	case d == nil:
+		return GameState{}, false
+	case d.listing == nil:
+		return GameState{}, true
+	default:
+		return d.listing.game, true
+	}
 }
 
 // Count is how many doors the hub carries.

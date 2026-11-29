@@ -167,9 +167,10 @@ func (p *SocketPort) ServeSession(addr string, accept func(net.Conn) (PeerID, er
 func (p *SocketPort) CloseSession(bound string) bool { return p.transport.closeSession(bound) }
 
 // ServeConn runs a join handshake on one end of a stream this process opened, the
-// other end of which is a participant joining through this one.
-func (p *SocketPort) ServeConn(conn net.Conn, accept func(net.Conn) (PeerID, error), admitted func(PeerID)) error {
-	return p.transport.serveConn(conn, accept, admitted)
+// other end of which is a participant joining through this one, or, given watch, a
+// dial that only watches, told from a join by its first frame as at a door.
+func (p *SocketPort) ServeConn(conn net.Conn, accept func(net.Conn) (PeerID, error), watch func(net.Conn) error, admitted func(PeerID)) error {
+	return p.transport.serveConn(conn, door{join: accept, watch: watch, admitted: admitted})
 }
 
 // ParticipantID is the canonical source order used by the barrier, zero for a

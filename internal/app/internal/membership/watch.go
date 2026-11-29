@@ -28,12 +28,13 @@ type audience struct {
 }
 
 // watchAcceptor is the handshake this run's doors serve a dial that only watches,
-// which takes no pass: a viewer comes back to no place. A dial it turns away is the
-// log's alone, since nobody playing is told who came to watch.
-func (m *Membership) watchAcceptor() func(net.Conn) error {
+// which takes no pass: a viewer comes back to no place. admit takes or refuses the
+// dial first. A dial it turns away is the log's alone, since nobody playing is told
+// who came to watch.
+func (m *Membership) watchAcceptor(admit func(net.Addr) error) func(net.Conn) error {
 	serve := network.WatchAcceptor(network.Coordinator{
 		Name:       m.cfg.SessionName,
-		Admit:      m.joinBudget(),
+		Admit:      admit,
 		Watch:      m.watchParticipant,
 		Feed:       m.feedTo,
 		Scenario:   m.scenarioBody,
@@ -94,6 +95,18 @@ func (m *Membership) watchParticipant(network.Admission) (network.SessionOffer, 
 // audienceCeiling is how many viewers this run's feed takes at once.
 func (m *Membership) audienceCeiling() int {
 	return max(cmp.Or(m.cfg.Spectators, parameter.FeedAudience), 0)
+}
+
+// routedAudience is how many spectators the router may show this run's routed game
+// to: its ceiling, or none where its door is gated and takes no ticket, the one
+// credential the router's subscription shows.
+func (m *Membership) routedAudience() int {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	if m.gatedLocked() && len(m.cfg.TicketKeys) == 0 {
+		return 0
+	}
+	return m.audienceCeiling()
 }
 
 // feedTo subscribes a watching dial's stream to this session's feed, which its

@@ -148,7 +148,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.IntVar(&cfg.Allocator.RouteMax, "route-max", 8,
 		"concurrent connections one session may hold through the front door and the browser route together")
 	set.IntVar(&cfg.Allocator.Spectators, "spectators", 256,
-		"spectators one session is shown to at once through this router, each sent a copy of the one feed its pod writes; 0 shows no session (at most 1024)")
+		"spectators one session is shown to at once through this router, a routed game at most its host's, each sent a copy of the one feed the session writes; 0 shows no session (at most 1024)")
 	set.IntVar(&cfg.Allocator.SpectatorsPerAddress, "spectators-per-address", 4,
 		"spectators one address may be in one session at once; 0 leaves it to -spectators")
 	set.IntVar(&cfg.Allocator.Carry, "carry", 128,

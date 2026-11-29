@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,11 +23,13 @@ import (
 
 // feedingPod stands in for a session's pod whose door serves a dial that only
 // watches: it counts those dials and the scenarios it sent, checks the router's
-// ticket where it takes them, and feeds each dial what its test writes.
+// ticket where it takes them, and feeds each dial what its test writes. serve is its
+// door's handshake, which a routed game's host runs on each connection back.
 type feedingPod struct {
 	addr      string
 	hub       *link.FeedHub
 	writer    *link.FeedWriter
+	serve     func(net.Conn) error
 	dials     atomic.Int32
 	scenarios atomic.Int32
 	tickets   chan network.TicketBody
@@ -78,22 +81,52 @@ func startFeedingPod(t *testing.T, router network.Key) *feedingPod {
 			return body, err
 		}
 	}
-	serve := network.WatchAcceptor(door, 2*time.Second)
+	pod.serve = network.WatchAcceptor(door, 2*time.Second)
 	go func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			pod.dials.Add(1)
-			go func() {
-				if serve(conn) != nil {
-					_ = conn.Close()
-				}
-			}()
+			go pod.answer(conn)
 		}
 	}()
 	return pod
+}
+
+// answer counts a dial and runs the door's handshake on it.
+func (p *feedingPod) answer(conn net.Conn) {
+	p.dials.Add(1)
+	if p.serve(conn) != nil {
+		_ = conn.Close()
+	}
+}
+
+// hostRouted publishes a public routed game at the front door addr whose host shows
+// it to spectators at once and serves each connection back as pod's door serves a
+// dial. It returns the game's name, its tunnel, and what takes its host away.
+func hostRouted(t *testing.T, addr string, pod *feedingPod, spectators int) (string, *network.DoorTunnel, func()) {
+	t.Helper()
+	tunnel := &network.DoorTunnel{Router: addr, Session: routedID, Public: true, Game: func() network.GameState {
+		return network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true, Spectators: spectators}
+	}}
+	ctx, away := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tunnel.Run(ctx, nil, pod.answer, nil)
+	}()
+	t.Cleanup(func() { away(); <-done })
+	eventually(t, "the game published", func() bool { return tunnel.Door() != "" })
+	return tunnel.Held().ID, tunnel, away
+}
+
+// watchingRoutes serves a front door that routes games players host and shows
+// sessions to watched's spectators.
+func watchingRoutes(t *testing.T, watched *audiences, with ...func(*tcpRouter)) (string, *network.TunnelHub) {
+	t.Helper()
+	return startDoorFrontDoor(t, startPod(t), 4, nil, append([]func(*tcpRouter){routesGames,
+		func(r *tcpRouter) { r.audiences = watched }}, with...)...)
 }
 
 // start writes the feed a starting point showing o, at the tick it stands at.
@@ -240,6 +273,112 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 	}
 }
 
+// TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor: however many
+// watch a routed game, its host is asked once for a connection back, on which the
+// router dials to watch the name the host's door answers to, under a ticket of its
+// own; each spectator is fed the host's records from the router's copy, and the
+// subscription is dropped once the last has left, as a pod's is.
+func TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor(t *testing.T) {
+	key := network.NewKey()
+	pod := startFeedingPod(t, key)
+	first := pod.start(t, game(1), 0)
+	watched := newAudiences(8, 0)
+	watched.linger = 100 * time.Millisecond
+	addr, _ := watchingRoutes(t, watched, func(r *tcpRouter) { r.ticket = key })
+	id, _, _ := hostRouted(t, addr, pod, 8)
+
+	var ports []*link.FeedPort
+	for range 3 {
+		pending, _, err := spectate(addr, id, nil)
+		port, head := fed(t, pending, err)
+		if string(head) != string(first) {
+			t.Fatalf("a spectator began from %d bytes, want the host's starting point", len(head))
+		}
+		ports = append(ports, port)
+	}
+	if ticket := <-pod.tickets; ticket.Kind != network.AdmitWatch || ticket.Subject != feedSubject || ticket.Session != routedID {
+		t.Fatalf("the router's subscription showed the ticket %+v; want its own, to watch the name the door answers to", ticket)
+	}
+	pod.writer.Frame(network.MsgEvent, []byte("t1"))
+	pod.writer.Mark(1)
+	pod.writer.Flush()
+	for _, port := range ports {
+		eventually(t, "a spectator's tick", func() bool { return port.Ready(1) })
+	}
+	if n := pod.dials.Load(); n != 1 {
+		t.Fatalf("three spectators cost the host %d connection(s) back, want one", n)
+	}
+	for _, port := range ports {
+		_ = port.Close()
+	}
+	eventually(t, "the unwatched subscription's end", func() bool { return pod.hub.Subscribers() == 0 })
+}
+
+// TestARoutedGameIsShownToTheFewerSpectatorsOfItsHostsAndTheRouters: a routed game
+// takes as many spectators as the smaller of its host's ceiling and the router's
+// allows, a dial past it refused as a full audience.
+func TestARoutedGameIsShownToTheFewerSpectatorsOfItsHostsAndTheRouters(t *testing.T) {
+	full := &network.Refusal{Code: network.RefusalAudience}
+	for _, c := range []struct{ host, router int }{{1, 8}, {8, 1}} {
+		pod := startFeedingPod(t, network.Key{})
+		pod.start(t, game(1), 0)
+		addr, _ := watchingRoutes(t, newAudiences(c.router, 0))
+		id, _, _ := hostRouted(t, addr, pod, c.host)
+		pending, _, err := spectate(addr, id, nil)
+		fed(t, pending, err)
+		if _, _, err := spectate(addr, id, nil); !errors.Is(err, full) || !strings.Contains(err.Error(), "the 1 spectator(s) it takes") {
+			t.Fatalf("host %d, router %d: a second spectator ended %v; want the smaller ceiling's refusal", c.host, c.router, err)
+		}
+	}
+}
+
+// TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost: a routed game whose host
+// is away has no feed, though the host's connection back still stands: its
+// spectators are told the feed was lost, to find it again, as when a pod's link is.
+// One whose host ended its game is told in the host's own words.
+func TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost(t *testing.T) {
+	ended := func(t *testing.T, port *link.FeedPort) link.FeedEnded {
+		t.Helper()
+		select {
+		case <-port.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("a spectator never learned the feed ended")
+		}
+		var end link.FeedEnded
+		if !errors.As(port.Err(), &end) {
+			t.Fatalf("the feed ended as %v, want an end it was told", port.Err())
+		}
+		return end
+	}
+	addr, _ := watchingRoutes(t, newAudiences(8, 0))
+	pod := startFeedingPod(t, network.Key{})
+	pod.start(t, game(1), 0)
+	id, _, away := hostRouted(t, addr, pod, 8)
+	pending, _, err := spectate(addr, id, nil)
+	port, _ := fed(t, pending, err)
+	away()
+	if end := ended(t, port); end.Reason != "The feed was lost" || !end.Again {
+		t.Fatalf("a spectator of a host away was told %+v; want the feed lost, to find it again", end)
+	}
+
+	pod = startFeedingPod(t, network.Key{})
+	pod.start(t, game(1), 0)
+	id, tunnel, away := hostRouted(t, addr, pod, 8)
+	pending, _, err = spectate(addr, id, nil)
+	port, _ = fed(t, pending, err)
+	tunnel.End()
+	away()
+	select {
+	case <-port.Done():
+		t.Fatalf("a spectator was told %v as the host ended its door, before the host ended its feed", port.Err())
+	case <-time.After(300 * time.Millisecond):
+	}
+	pod.hub.End("The host closed the session", false)
+	if end := ended(t, port); end.Reason != "The host closed the session" || end.Again {
+		t.Fatalf("a spectator of a host that ended its game was told %+v; want the host's words", end)
+	}
+}
+
 // TestAnAudienceTakesWhatItsCeilingsAllow: a session is shown to as many dials as
 // -spectators names and one address to as many as -spectators-per-address, each
 // past it refused as a full audience is; a spectator that leaves frees its place.
@@ -343,9 +482,10 @@ func TestAStandingSessionsSpectatorsWaitForItAndWatchAgain(t *testing.T) {
 	}
 }
 
-// TestAWatchDialNobodyFeedsIsToldSo: a router that shows no session, and a door a
-// run published, which is a guest's and writes no feed, each answer a dial that
-// only watches as a door with no feed does, before any pod or run is asked.
+// TestAWatchDialNobodyFeedsIsToldSo: a router that shows no session, a relay's
+// door, which is a guest's and writes no feed, and a routed game whose host shows
+// it to nobody each answer a dial that only watches as a door with no feed does,
+// before any pod or run is asked.
 func TestAWatchDialNobodyFeedsIsToldSo(t *testing.T) {
 	pod := startFeedingPod(t, network.Key{})
 	sessions := &fakeSessionAllocator{podIP: "127.0.0.1"}
@@ -367,9 +507,18 @@ func TestAWatchDialNobodyFeedsIsToldSo(t *testing.T) {
 	control, door := publishDoor(t, addr, network.PublishRequest{Session: "match"})
 	defer control.Close()
 	if _, _, err := spectate(addr, door.ID, nil); !errors.Is(err, network.ErrUnwatched) || !strings.Contains(err.Error(), "no session to spectate") {
-		t.Fatalf("a watch dial on a published door answered %v", err)
+		t.Fatalf("a watch dial on a relay's door answered %v", err)
 	}
 	if n := pod.dials.Load(); n != 0 {
 		t.Fatalf("refused watch dials reached the pod %d time(s)", n)
+	}
+
+	routes, _ := watchingRoutes(t, newAudiences(8, 0))
+	id, _, _ := hostRouted(t, routes, pod, 0)
+	if _, _, err := spectate(routes, id, nil); !errors.Is(err, network.ErrUnwatched) {
+		t.Fatalf("a watch dial on a routed game whose host shows none answered %v", err)
+	}
+	if n := pod.dials.Load(); n != 0 {
+		t.Fatalf("refused watch dials reached the host %d time(s)", n)
 	}
 }
