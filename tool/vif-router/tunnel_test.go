@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -52,6 +53,9 @@ func publishDoor(t *testing.T, addr string, req network.PublishRequest) (net.Con
 	if err != nil {
 		t.Fatal(err)
 	}
+	if req.Protocol == 0 {
+		req.Protocol = network.ProtocolVersion // this build's, unless the test names another
+	}
 	body, _ := json.Marshal(req)
 	if err := link.NewMessage(network.MsgSessionPublish, body).Encode(control); err != nil {
 		t.Fatal(err)
@@ -64,6 +68,20 @@ func publishDoor(t *testing.T, addr string, req network.PublishRequest) (net.Con
 	}
 	_ = control.SetReadDeadline(time.Time{})
 	return control, ans
+}
+
+// TestARunOfAnotherProtocolPublishesNoDoor: the front door refuses a publication
+// from a run that speaks another protocol, for good and saying both, where its door
+// would have published and then taken no dial.
+func TestARunOfAnotherProtocolPublishesNoDoor(t *testing.T) {
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil)
+	control, ans := publishDoor(t, addr, network.PublishRequest{Session: "match", Protocol: network.ProtocolVersion - 1})
+	t.Cleanup(func() { _ = control.Close() })
+	err := ans.Refused()
+	want := fmt.Sprintf("another build: the router speaks protocol %d and this run %d", network.ProtocolVersion, network.ProtocolVersion-1)
+	if err == nil || err.Error() != want || network.RetryOf(err) != network.RetryNever || hub.Count() != 0 {
+		t.Fatalf("a run of another protocol was answered %v, %d door(s) published; want %q and none", err, hub.Count(), want)
+	}
 }
 
 // TestTheFrontDoorPlacesADialOnAPublishedDoor: a run publishes its door and is handed
@@ -485,7 +503,7 @@ func TestDoorsPerAddressCountAnIPv6SlashSixtyFourAsOne(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = control.Close() })
 		_, _ = io.WriteString(control, "PROXY TCP6 "+host+" 2001:db8::ffff 40000 7777\r\n")
-		body, _ := json.Marshal(network.PublishRequest{Session: "match"})
+		body, _ := json.Marshal(network.PublishRequest{Session: "match", Protocol: network.ProtocolVersion})
 		_ = link.NewMessage(network.MsgSessionPublish, body).Encode(control)
 		_ = control.SetReadDeadline(time.Now().Add(2 * time.Second))
 		msg, err := link.DecodeWithin(control, network.MaxTunnelFrame)

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"sync"
@@ -39,6 +40,19 @@ type PublishRequest struct {
 	Resume  string     `json:"resume,omitempty"`
 	Game    *GameState `json:"game,omitempty"`
 	Public  bool       `json:"public,omitempty"`
+	// Protocol is the run's ProtocolVersion: the door's streams are frames the run
+	// and its router share, so a front door refuses a run of another (PublishedBy).
+	Protocol uint32 `json:"protocol,omitempty"`
+}
+
+// PublishedBy refuses a publication from a run of another protocol than this
+// build's, for good: its door would publish and then take no dial.
+func (req PublishRequest) PublishedBy() error {
+	if req.Protocol != ProtocolVersion {
+		return &Refusal{Code: RefusalIdentity, Reason: fmt.Sprintf(
+			"another build: the router speaks protocol %d and this run %d", ProtocolVersion, req.Protocol)}
+	}
+	return nil
 }
 
 // GameState is what a host's door reports of its game, on publishing and as it
@@ -551,7 +565,7 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	t.mu.Lock()
-	req := PublishRequest{Session: t.Session, ID: t.id, Resume: t.resume, Public: t.Public}
+	req := PublishRequest{Session: t.Session, ID: t.id, Resume: t.resume, Public: t.Public, Protocol: ProtocolVersion}
 	t.mu.Unlock()
 	if t.Game != nil {
 		game := t.Game()

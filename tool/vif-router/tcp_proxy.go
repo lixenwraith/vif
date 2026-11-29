@@ -476,6 +476,11 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			_ = client.Close()
 			return
 		}
+		if err := req.PublishedBy(); err != nil {
+			network.RefusePublish(client, err)
+			_ = client.Close()
+			return
+		}
 		refund, err := r.chargePublication(req, from)
 		// A door the router has no room for a guest of would refuse every dial on it.
 		if err == nil && r.ceiling.room(carryPlayer) == 0 {
