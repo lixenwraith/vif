@@ -62,6 +62,7 @@ type apiServer struct {
 	unattributed atomic.Bool               // warned once that the edge sent no address
 	creates      *network.AdmissionLimiter // per address, and per account under its own burst
 	accountBurst int
+	held         *holds // the connections each session carries, both routes'; nil counts none
 	list         fleetList
 }
 
@@ -100,7 +101,7 @@ type apiErrorResponse struct {
 func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL *url.URL, cfg allocatorConfig,
 	held *holds, joins *network.AdmissionLimiter) *apiServer {
 	server := &apiServer{cfg: cfg, allocator: allocator, log: logger, mux: http.NewServeMux(),
-		clientHeader: cfg.ClientAddressHeader}
+		clientHeader: cfg.ClientAddressHeader, held: held}
 	if logStreamURL != nil {
 		server.logProxy = newLogStreamProxy(logStreamURL, logger)
 	}
@@ -312,7 +313,12 @@ func (s *apiServer) readFleet(read *fleetRead) {
 		}
 	}
 	for i := range read.sessions {
-		read.sessions[i].Spectators = s.audiences.watching(read.sessions[i].ID)
+		row := &read.sessions[i]
+		row.Spectators = s.audiences.watching(row.ID)
+		// A dial past -route-max is refused whatever the session's own seats.
+		if row.State.Ready && s.held.full(row.ID) {
+			row.State.Ready, row.State.Reason = false, errRouteBusy.Reason
+		}
 	}
 	l := &s.list
 	l.mu.Lock()

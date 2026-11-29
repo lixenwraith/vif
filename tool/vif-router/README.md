@@ -100,7 +100,8 @@ deadline is what it reports. `guests` counts the session's own bots too, since e
 holds a seat; `bots` is how many of them are bots. `ready` says the door takes a dial
 for a place: a seat is free, or a guest away holds one, which their reload takes
 back and, past a session's one place, a newcomer is given; `guests` below `capacity`
-tells which. A pod that is not ready, or whose probe fails, reports `live=false`
+tells which. A session carrying `-route-max` connections lists `ready` false with
+the reason its next dial is refused by, whatever its seats. A pod that is not ready, or whose probe fails, reports `live=false`
 with its pod phase or `starting`, and `routable` is false until its address is a
 ready endpoint. `scenario` and `size` are
 what the session was created with, kept as annotations on its Job; `map` is the map
