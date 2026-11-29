@@ -336,8 +336,8 @@ type Coordinator struct {
 	// Passphrase is the credential this door takes the exchange against as each dial
 	// arrives, since a run sets it after its port is made; Gated says the session's
 	// doors take no bare key, for a door with none to check, which then admits a pass
-	// alone; Binding is the leaf this door serves over TLS (LeafBinding), which the
-	// exchange is bound to there.
+	// alone; Binding is the leaf this door serves where it ends TLS (LeafBinding),
+	// which the exchange is bound to there, as to a tunnel's (leafOf).
 	Passphrase func() *PassphraseDoor
 	Gated      func() bool
 	Binding    []byte
@@ -889,8 +889,10 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 	}
 	open := door == nil && c.Ticket == nil && (c.Gated == nil || !c.Gated())
 	question := AuthResponse{Nonce: nonce}
+	var leaf []byte
 	if door != nil {
-		question.Methods = append(question.Methods, MethodScram)
+		leaf = leafOf(conn, c.Binding)
+		question.Methods, question.Binds = append(question.Methods, MethodScram), leaf != nil
 	}
 	if c.Ticket != nil {
 		question.Methods = append(question.Methods, MethodTicket)
@@ -942,11 +944,7 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		case c.Ticket != nil && ans.Ticket != nil:
 			adm.Ticket, err = c.Ticket(ans.Ticket, keys)
 		case door != nil && len(ans.Scram) != 0:
-			var binding []byte
-			if tlsOf(conn) != nil {
-				binding = c.Binding
-			}
-			err = door.serve(conn, ans.Scram, binding)
+			err = door.serve(conn, ans.Scram, ans.Bound, leaf)
 		case c.Ticket != nil:
 			err = &Refusal{Code: RefusalSignIn, Reason: "this door takes the site's ticket, and the dial came with none"}
 		case door != nil:
@@ -998,6 +996,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		answer.SignIn = base.SignIn
 	}
 	var client *auth.ScramClient
+	var binding []byte
 	if !slices.Contains(ask.Methods, MethodKey) && !slices.Contains(ask.Methods, MethodTicket) && answer.Pass == nil {
 		switch {
 		case !slices.Contains(ask.Methods, MethodScram):
@@ -1010,7 +1009,17 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		if err != nil {
 			return nil, err
 		}
-		answer.Scram = rawJSON(first)
+		// Shown a leaf, the dial binds to it where the question binds, and says it
+		// declined where the question binds none, which a door that binds refuses:
+		// its question lost the binding on the way.
+		leaf := bindingOf(conn)
+		switch {
+		case leaf != nil && ask.Binds:
+			answer.Bound = BoundLeaf
+		case leaf != nil:
+			answer.Bound, leaf = BoundDeclined, nil
+		}
+		answer.Scram, binding = rawJSON(first), exchangeBinding(answer.Bound, leaf)
 	}
 	body, err := json.Marshal(answer)
 	if err != nil {
@@ -1023,7 +1032,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if err != nil || client == nil {
 		return msg, err
 	}
-	return finishPassphrase(conn, client, msg, bindingOf(conn))
+	return finishPassphrase(conn, client, msg, binding)
 }
 
 // RefusalCode is the kind of a join refusal, which a dialer acts on rather than on
@@ -1600,19 +1609,21 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 // dialListed dials base's session by another link its site lists, once nothing
 // answered at its own address: a player may hold the link another kind of client
 // joins by. With no site answering, the failure of the address it was given stands.
+// A link is dialed and kept as its scheme says, a vifs:// door under TLS.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
+	tried, _ := link.ParseEndpoint(base.Address)
 	for _, route := range links {
 		e, err := link.ParseEndpoint(route)
-		if err != nil || e.Addr == base.Address {
+		if err != nil || e.Addr == tried.Addr {
 			continue
 		}
-		conn, err := link.Dial(e.Addr, &base.Config)
+		conn, err := link.Dial(e.Dialable(), &base.Config)
 		if err == nil {
-			base.Address = e.Addr
+			base.Address = e.Dialable()
 			return conn, nil
 		}
 		failed = fmt.Errorf("%s: %w", route, err)

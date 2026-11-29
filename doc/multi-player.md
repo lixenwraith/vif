@@ -1096,11 +1096,14 @@ the exchange at every door of its own: the question names it in place of a bare
 key, the dial given the phrase (`-passphrase`, `:join <target> <passphrase>`) runs
 Argon2id once, 64 MiB over three passes, proves the phrase and verifies that the
 door holds it too, and only then reads the preview. A dial without one is refused
-with the advice to join with it; a wrong one is refused, saying no more. Over a
-wss door both ends bind the exchange to the certificate the door serves, so a
-self-signed door is proved both ways. A pass spares the phrase on every redial. The
-offer carries the credential's verifier, never the phrase, so a relay's door and a
-successor's serve the same exchange, and a newcomer joins there as at the host's.
+with the advice to join with it; a wrong one is refused, saying no more. Over TLS
+both ends bind the exchange to the certificate the dial was shown, the door's own or,
+behind the router, the front door's, the dial's word on how it bound under its
+proof, so a self-signed door and one behind the router are proved both ways; a page,
+which reads no certificate, runs it unbound. A pass spares the phrase on every
+redial. The offer carries the credential's verifier, never the phrase, so a relay's
+door and a successor's serve the same exchange, and a newcomer joins there as at
+the host's.
 A door reads its credential as each dial arrives (`Coordinator.Passphrase`), so a
 phrase typed after the run's port was made, behind its bots or a session it left,
 gates the door it was typed for. From there the phrase is the session's: a run in

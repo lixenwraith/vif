@@ -347,6 +347,24 @@ func TestHostTakesARouterAndItsListing(t *testing.T) {
 	}
 }
 
+// TestRelayNamesARouterByEitherScheme: -relay vif://<router>, or vifs:// at a front
+// door under TLS, is the router the run publishes its door through, kept as given;
+// any other address is one the run binds.
+func TestRelayNamesARouterByEitherScheme(t *testing.T) {
+	saved := flagSession
+	t.Cleanup(func() { flagSession = saved })
+	for relay, want := range map[string]string{"vif://router.example:7777": "vif://router.example:7777",
+		"vifs://lixen.com:7777": "vifs://lixen.com:7777", "tcp://:7778": ":7778"} {
+		flagSession = sessionFlags{join: "host.example:7777", relay: relay}
+		if err := flagSession.validateInvocation(false, false, ""); err != nil {
+			t.Errorf("-relay %s refused: %v", relay, err)
+		}
+		if got := buildConfig().Membership.RelayAddress; got != want {
+			t.Errorf("-relay %s relays at %q, want %q", relay, got, want)
+		}
+	}
+}
+
 // TestSizeNamesAScreenOrAsksToFit: -size WxH is the run's size, fit asks for its
 // screen's and names none, and any other word is refused.
 func TestSizeNamesAScreenOrAsksToFit(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 func TestALinkIsLookedUpWhereItsSiteAnswers(t *testing.T) {
 	for addr, want := range map[string][]string{
 		"lixen.com:7777":            {"https://lixen.com"},
+		"vifs://lixen.com:7777":     {"https://lixen.com"},
 		"[::1]:7777":                {"https://[::1]"},
 		"wss://lixen.com/vif/ws/a1": {"https://lixen.com"},
 		"wss://lixen.com:7777/a1":   {"https://lixen.com:7777", "https://lixen.com"},

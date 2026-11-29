@@ -239,15 +239,17 @@ Tests · Locks · Docs · Git and branches.
   `HOME` and `AppData` there too and skip where `paths.UserRoot` still lies
   elsewhere, or write a `-config-dir` root instead. A store test never names
   `/dev/null`, which a broken refusal renames over as root: use a FIFO.
-- A test is proven to pin its rule by undoing the rule. One file's mutation compiles
-  in its place under `go test -overlay <json>`
-  (`{"Replace":{"<the file's absolute path>":"<the scratch file>"}}`), several in a
-  `tar` copy of the tree, so the working tree stays editable. A mutation that
-  survives is run against main's own tests in a `git worktree`, where surviving too
-  makes it an old gap rather than a lost pin. One that only fails to build, a name
-  left unused, proves nothing: keep the name read (`false && x`). One that
-  deadlocks hangs where it should fail: run it under `timeout`, whose 124 is the
-  test holding, and give a run past ten minutes `-test.timeout 0`.
+- A test is proven to pin its rule by undoing the rule. A mutation compiles in place
+  of the files it changes under `go test -overlay <json>`
+  (`{"Replace":{"<a file's absolute path>":"<its scratch copy>", ...}}`), in any
+  package the test builds, so the working tree stays editable. A fix's own test,
+  which names what the fix adds, is proven against the old rule written into the new
+  files, since the old ones do not build under it. A mutation that survives is run
+  against main's own tests in a `git worktree`, where surviving too makes it an old
+  gap rather than a lost pin. One that only fails to build, a name left unused,
+  proves nothing: keep the name read (`false && x`). One that deadlocks hangs where
+  it should fail: run it under `timeout`, whose 124 is the test holding, and give a
+  run past ten minutes `-test.timeout 0`.
 - The cadence tests (`internal/app/cadence_test.go`) run a shaped mesh on its
   virtual clock and are deterministic: one fails every run alone or never, so it is
   not load. A capture a few bytes larger or smaller reshapes every publication over

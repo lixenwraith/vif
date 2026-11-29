@@ -388,7 +388,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |
 | `-route-selfsign` | off | end TLS on the front door with a certificate made for this run, in place of `-route-cert`; the sessions API carries its fingerprint (`door_fingerprint`), which a dial pins |
 | `-identity-url`, `-introspect-url` | empty | the identity service's two loopback listeners: `/vif/api/auth/` is forwarded to the first byte for byte, the second is asked which account a sign-in names; empty publishes no accounts |
-| `-join-host` | required | the host every `join_target` names |
+| `-join-host` | required | the host every `join_target` and door link names |
 | `-web-origin` | empty | the origins the browser route answers, comma-separated: the site's first, which `ws_url` is built from and whose page alone signs in by its cookie, then any other site's or an extension's `chrome-extension://<id>`; empty publishes no browser route |
 | `-image` | required | the session image; `update-vif-image.sh` writes it on the node |
 | `-log-stream-url` | required | the loopback LogWisp stream `/vif/api/logs` proxies |

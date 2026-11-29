@@ -136,7 +136,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.StringVar(&firstJoin, "first-join", "90s", "first guest deadline")
 	set.StringVar(&empty, "empty", "90s", "empty roster grace")
 	set.StringVar(&drain, "drain", "20s", "termination drain deadline")
-	set.StringVar(&cfg.Allocator.JoinHost, "join-host", "", "public raw-TCP host returned to players (required)")
+	set.StringVar(&cfg.Allocator.JoinHost, "join-host", "", "public host every join_target and door link names (required)")
 	set.StringVar(&webOrigins, "web-origin", "",
 		"origins allowed to open a browser session, comma-separated: the site's first, e.g. https://example.com, which ws_url is built from and whose sign-in cookie alone is read, then any further one, another site's or chrome-extension://<id>; empty publishes no WebSocket route")
 	set.IntVar(&cfg.Allocator.Tunnels, "tunnels", 16,

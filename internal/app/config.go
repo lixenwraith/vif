@@ -41,11 +41,12 @@ type (
 	PlaceStore = config.PlaceStore
 )
 
-// The doors -host names and the words -listing takes, as config reads them, for the
-// command line that checks them (config.HostDoors).
+// The doors -host names, the router -relay names and the words -listing takes, as
+// config reads them, for the command line that checks them (config.HostDoors).
 var (
-	HostDoors = config.HostDoors
-	HostList  = config.HostList
+	HostDoors   = config.HostDoors
+	HostList    = config.HostList
+	RelayRouter = config.RelayRouter
 )
 
 const (

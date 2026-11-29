@@ -861,9 +861,10 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 			continue
 		}
 		e, err := link.ParseEndpoint(a.target)
-		// -relay vif://<router> publishes the door through the router rather than
-		// binding one, so it is a dial's shape, named by the router.
-		router := a.flag == "-relay" && strings.HasPrefix(a.target, "vif://")
+		// -relay naming a router, vif:// or vifs://, publishes the door through it
+		// rather than binding one, so it is a dial's shape.
+		_, router := app.RelayRouter(a.target)
+		router = router && a.flag == "-relay"
 		switch {
 		case err != nil:
 		case a.flag == "-spectate" && e.Scheme == link.SchemeSite:
@@ -947,10 +948,10 @@ func endpoint(target string) link.Endpoint {
 	return e
 }
 
-// relayTarget keeps -relay's vif:// form, which names a router to publish the door
-// through rather than an address to bind (doc/multi-player.md §5.6).
+// relayTarget keeps -relay's router as given, vif:// or vifs://, a router to publish
+// the door through rather than an address to bind (doc/multi-player.md §5.6).
 func relayTarget(target string) string {
-	if strings.HasPrefix(target, "vif://") {
+	if _, ok := app.RelayRouter(target); ok {
 		return target
 	}
 	return endpoint(target).Addr
