@@ -1799,7 +1799,7 @@ permission, but it finds mDNS services, which vif does not announce.
 - Priority: P2
 - Affected files: `internal/app/internal/membership/watch.go`, `host.go`,
   `internal/mode/commands.go` (`handleSpectateCommand`), `config_form.go`,
-  `cmd/vif`, `tool/vif-router/audience.go`,
+  `cmd/vif`, `tool/vif-router/audience.go`, `server.go`,
   `internal/app/internal/scribe/journal.go`, `internal/system/particle.go`,
   `glyph.go`
 - Guide: [Multiplayer §5.8](multi-player.md#58-watching-a-session),
@@ -1838,6 +1838,12 @@ that leaves:
   (`errNotHosting`; the router's `ErrUnwatched` for a relay's door). A guest
   subscribed to its host's feed could repeat it at its door (`FeedHub.Repeat`, as
   the router does), which would also take the audience's bytes off the host.
+- **A routed game's ceiling in the listing.** The router shows a routed game to the
+  fewer of its `-spectators` and its host's (`audiences.most`), but the listing names
+  the router's alone (`limits.spectators_max`), so past a host's smaller ceiling the
+  site's lobby still offers Watch and the dial is refused as a full audience. Fix: a
+  routed row carries its own (`spectators_max`, `apiServer.routedGames`), which the
+  lobby reads in its place.
 - **A lobby that has not started.** A watch dial at a session in its lobby is
   refused as not started (`ErrUnstarted`), for a person to retry; held at the door
   and fed from the first tick, a spectator would see the start.
