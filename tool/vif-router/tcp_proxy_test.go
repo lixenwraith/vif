@@ -143,8 +143,9 @@ func TestEitherRouteRefusesBeforeDialing(t *testing.T) {
 	}{
 		{"an identifier no session could have", "not-a-session", "no such session", nil, pod, network.RetryNever},
 		{"an unknown session", routedID, "no such session", errSessionUnknown, pod, network.RetryNever},
-		{"a full session", routedID, "not accepting players", sessionRefusing("occupied"), pod, network.RetryLater},
-		{"a draining session", routedID, "not accepting players", sessionRefusing("draining"), pod, network.RetryNever},
+		{"a full session", routedID, "not accepting players", sessionRefusing(sessionHealth{Phase: "occupied", Capacity: 4, Guests: 4}), pod, network.RetryLater},
+		{"a session closing its lobby", routedID, "not accepting players", sessionRefusing(sessionHealth{Phase: "waiting", Capacity: 4, Guests: 1}), pod, network.RetrySoon},
+		{"a draining session", routedID, "not accepting players", sessionRefusing(sessionHealth{Phase: "draining", Capacity: 4, Guests: 1}), pod, network.RetryNever},
 		{"a session with no reachable pod", routedID, "no reachable pod", errSessionUnroutable, pod, network.RetryLater},
 		{"a pod that refuses the dial", routedID, "no reachable pod", nil, refusing, network.RetryLater},
 	} {

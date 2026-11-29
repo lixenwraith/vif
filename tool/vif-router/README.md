@@ -245,7 +245,8 @@ open with a route frame is closed unanswered. Every other refusal precedes the d
 in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
 address past `-client-joins` (the game's own budget of six joins a minute, shared
 with the browser route), the router at its ceiling (below), a session unknown,
-unready or full, and one holding `-route-max` connections over both routes. Logs
+unready or full, in its pod's own kind (ending, starting while its lobby closes on
+its roster, else full), and one holding `-route-max` connections over both routes. Logs
 name the session, never the dialer;
 each connection placed, on a pod or a door, is accounted for as it closes
 (`session route closed`: the session, whether a door, the bytes each way, the seconds).

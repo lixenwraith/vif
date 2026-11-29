@@ -796,7 +796,7 @@ func (a *allocator) routeSession(ctx context.Context, id string, kind network.Ad
 		// draining refuses the dial itself; refusing here costs it nothing and
 		// tells the caller which of the two it is.
 		if !state.Ready && kind != network.AdmitWatch {
-			return "", sessionRefusing(state.Phase)
+			return "", sessionRefusing(state)
 		}
 		// A lobby holds players alone, and its pod would say so to each dial.
 		if kind == network.AdmitWatch && state.Tick == 0 && state.Clock == probe.ClockStopped {
@@ -815,14 +815,19 @@ func (a *allocator) standing(id string) bool {
 	return slices.ContainsFunc(a.cfg.Standing, func(e standingEntry) bool { return e.ID == id })
 }
 
-// sessionRefusing is a live pod's refusal, of the kind its phase names: a session
-// draining or expired is ending, and any other one is full.
-func sessionRefusing(phase string) error {
+// sessionRefusing is a live pod's refusal, of the kind its state names, as the pod
+// would say it: a session draining or expired is ending, one with a seat free is
+// closing its lobby on its roster, which a dial retries in a moment, and any other
+// is full.
+func sessionRefusing(state sessionHealth) error {
 	code := network.RefusalFull
-	if phase == lifecycle.PhaseDraining.String() || phase == lifecycle.PhaseExpired.String() {
+	switch {
+	case state.Phase == lifecycle.PhaseDraining.String() || state.Phase == lifecycle.PhaseExpired.String():
 		code = network.RefusalEnding
+	case state.Guests < state.Capacity:
+		code = network.RefusalStarting
 	}
-	return &network.Refusal{Code: code, Reason: "session is not accepting players: " + phase}
+	return &network.Refusal{Code: code, Reason: "session is not accepting players: " + state.Phase}
 }
 
 func (a *allocator) reconcile(ctx context.Context) (reconcileResult, error) {
