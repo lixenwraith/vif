@@ -874,8 +874,8 @@ Parameters, paths, settings and commands:
   `NetworkSessionRequestTimeout`, `AuthNonceBytes`, `TicketLifetime`,
   `SpentTicketsKept`, `PassLifetime`, `AuthClockLeeway`, `DoorArgonMemory`,
   `DoorArgonTime`, `DoorArgonThreads`.
-- `internal/paths/paths.go` (`PlacesDir`, `PlaceDir`, `SignInsFile`, `PrivateFile`,
-  `stateDir`) and `lock_*.go` (the place's lock)
+- `internal/paths/paths.go` (`Places`, `PlacesDir`, `PlaceDir`, `SignInsFile`,
+  `PrivateFile`, `stateDir`) and `lock_*.go` (the place's lock)
   and `settings.go` (`Session`, `resume_after_restart`).
 - `internal/mode/commands.go`, `config_menu.go` and `config_form.go`: `:host`,
   `:join`, `:session`, `:player`, `:register`, `:login`, `:logout`, the Multiplayer
