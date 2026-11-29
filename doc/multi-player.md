@@ -531,6 +531,14 @@ rate: the host chooses it, every status bar shows it, and an authority that cann
 keep it sheds load (§3.5). A guest on its host's machine at 8x held a lead of 3 to
 4 ticks, 19 to 25 ms.
 
+A session's server tells everyone in it a line the same way: the authority crosses
+`EventSessionAnnounce` (`Membership.Announce`), not bound to the barrier since it
+changes no world, and each instance shows it as an announcement, one printable line
+of `SessionAnnounceMax` bytes (`MetaSystem.handleAnnounce`); a relayed player and a
+spectator read it as they read every committed crossing. A fleet session says what
+its router orders ([router: Announcements](../tool/vif-router/README.md#announcements)),
+and any dedicated host that it is closing as its drain begins.
+
 ## 4. Correction pipeline
 
 The pipeline, the descent and the playout buffer are [Netcode design §2](netcode-design.md#2-the-correction-pipeline).

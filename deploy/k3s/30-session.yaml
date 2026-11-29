@@ -26,11 +26,11 @@ spec:
   backoffLimit: 0
   completions: 1
   parallelism: 1
-  # The absolute ceiling, well above a match, which runs minutes unless reset. The
-  # application's own bounds (-first-join, -empty) end an idle session in two
-  # minutes; this ends one they never do. A standing session has none: what its
+  # The session's lifetime (the router's -lifetime), played or not, which the router
+  # tells its players ahead of. The application's own bounds (-first-join, -empty)
+  # end an idle session in two minutes. A standing session has none: what its
   # learner learned lives no longer than its pod.
-  activeDeadlineSeconds: 3600
+  activeDeadlineSeconds: 900
   # Long enough for a router or an operator to read why the session ended,
   # short enough that finished objects do not accumulate against count/jobs.
   ttlSecondsAfterFinished: 120

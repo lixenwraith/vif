@@ -223,7 +223,10 @@ terminal nobody has.
 path whose code is liveness and whose body carries everything else, plus `/metrics`.
 See [Services and networking](services-and-networking.md) §12. It binds before the
 lobby, because a run waiting for its first guest is a run a supervisor is watching
-start.
+start. `/order` there takes what the router that made the session tells it, a line
+for everyone in it, signed with the key its tickets are (`Membership.Order`); a
+host whose doors take no tickets takes none. A signal that starts a drain tells
+everyone `This server is closing in <drain>`.
 
 #### The allocated session
 

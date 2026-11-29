@@ -825,6 +825,57 @@ func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*T
 	return &body, nil
 }
 
+// OrderBody is what a router tells a session it made, signed with the key its
+// tickets are: Say, a line everyone in the session reads. An order is its session's
+// alone and good once, within a ticket's life.
+type OrderBody struct {
+	Session string `json:"session"`
+	Say     string `json:"say,omitempty"`
+	ID      string `json:"jti"`
+	Issued  int64  `json:"iat"`
+	Expires int64  `json:"exp"`
+}
+
+// SignOrder issues an order under the router's key, good from now for
+// TicketLifetime, with a fresh id.
+func SignOrder(router Key, body OrderBody, now time.Time) (*Signed, error) {
+	switch {
+	case body.Session == "" || len(body.Session) > MaxSessionName:
+		return nil, errors.New("an order names its session")
+	case body.Say == "" || len(body.Say) > parameter.SessionAnnounceMax:
+		return nil, fmt.Errorf("an order says one line of at most %d bytes", parameter.SessionAnnounceMax)
+	}
+	body.ID = NewNonce()
+	body.Issued = now.Unix()
+	body.Expires = now.Add(parameter.TicketLifetime).Unix()
+	return sign("order", router, body)
+}
+
+// Order is the gate's answer to an order shown it: good under one of the router's
+// keys, in its window, this session's and unspent; or why not.
+func (g *TicketGate) Order(shown *Signed) (*OrderBody, error) {
+	now := time.Now() // [wall] the order's window
+	var body OrderBody
+	err := errors.New("the session holds no key to check it against")
+	for _, key := range g.Keys {
+		if err = shown.open("order", key, &body); err == nil {
+			break
+		}
+	}
+	if err == nil {
+		err = checkToken(body.Issued, body.Expires, now)
+	}
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("the order was refused: %w", err)
+	case body.Session != g.Session:
+		return nil, errors.New("the order is another session's")
+	case body.ID == "" || !g.spent.Spend(TicketBody{ID: body.ID, Expires: body.Expires}, now):
+		return nil, errors.New("the order was spent")
+	}
+	return &body, nil
+}
+
 // ParseTicketKeys reads the router's public keys as -admit ticket:<key>[,<key>]
 // names them, each as EncodeKey writes it.
 func ParseTicketKeys(spec string) ([][]byte, error) {

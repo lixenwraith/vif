@@ -202,7 +202,7 @@ scenario's own bot, or the embedded `default` graph where it carries none. A new
 session is ready only while a seat is free, since nobody is away from it yet, so a
 request is also refused bots that leave no seat for a person: at most
 `players - 1`. The bots occupy the session as people do, so one nobody else joins
-plays on until a drain or the Job's one-hour `activeDeadlineSeconds` ends it. A
+plays on until a drain or its `-lifetime`, the Job's `activeDeadlineSeconds`, ends it. A
 standing session's bots are the deployment's, which `-bots-max` does not bound.
 `-bots-max` is at most 6, the most whose pod envelope fits the namespace's
 `LimitRange`. Each bot is a world of its own, measured on a 120x40 screen, so bots
@@ -392,6 +392,31 @@ counted alone at the browser route's charge, the dearer; `doors_max` is `doors`
 while `players_room` is 0. A page tells the router's ceiling from a session's own
 limits by them.
 
+## Announcements
+
+The router tells a session a line, which everyone in it reads on the status line,
+each player, one behind a relay and each spectator: the session's authority crosses
+it as `EventSessionAnnounce`. The line goes to the session's pod as an order,
+`network.OrderBody` signed with the key the tickets are, POSTed to `/order` on the
+pod's probe port; the pod takes it at the gate its tickets pass
+(`TicketGate.Order`), for itself and once. A router with no `-ticket-key` sends none.
+
+- **A session's end.** `-lifetime` is the Job's `activeDeadlineSeconds`, 15 minutes,
+  played or not; the router says `This server closes in 5 minutes` and `in 1
+  minute` ahead of it (`announcer.pass`), and the pod, signaled, says `This server
+  is closing in 20s` as its drain begins. A standing session has no end.
+- **An operator's word.** `POST /admin/announce` with `{"text": ..., "session":
+  ...}` says the line to every session, or to the one named, and answers how many
+  heard it: `./deploy/k3s/session.sh announce '<text>'`. `deploy/update.sh` says
+  `Servers are restarting for an update` ahead of a drain.
+
+`/admin/` answers the node alone: a request from loopback that names no player
+(`-client-address-header`), which every request the edge passes does; any other is
+answered as a path nobody serves. `POST /admin/sessions` is a create charged to
+nobody, taking a create's body and `hold`, which has the session wait its whole
+life for a first guest, so it holds one of the fleet's places with nobody in it
+(`HOLD=true ./deploy/k3s/session.sh allocate`).
+
 ## Settings
 
 The production unit sets the flags it names from the installed copy of
@@ -419,6 +444,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-scenario`, `-wad` | `fighter`, `/var/db/vif/wad` | the scenario a request runs when it names none, and the volume scanned for the others |
 | `-size` | `first` | the default session screen, the host's `-size`: `WxH`, or `first` for the first person's terminal, which a session seating bots plays at 120x40 instead; a scenario may or may not make it its map |
 | `-first-join`, `-empty`, `-drain` | `2m0s`, `2m0s`, `20s` | the session's lifetime bounds, passed to its pod; the first two default to the away window (`parameter.SessionAwayWindow`) |
+| `-lifetime` | `15m0s` | how long a session runs at most, its Job's deadline, which its players are told ahead of (Announcements, above); 0 sets none |
 | `-route-max` | `8` | connections a pod's session or a relay's door may hold over both proxied routes (1–16); a routed game holds its roster's places, under `-carry` and `-tunnels` |
 | `-tunnels` | `16` | doors runs may publish through this router at once (0–64); 0 publishes none |
 | `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |

@@ -44,6 +44,7 @@ ExecStart=/usr/local/bin/vif-router \
     -client-creates ${VIF_ROUTER_CLIENT_CREATES} \
     -account-creates ${VIF_ROUTER_ACCOUNT_CREATES} \
     -sessions-max ${VIF_ROUTER_SESSIONS_MAX} \
+    -lifetime ${VIF_ROUTER_LIFETIME} \
     -standing ${VIF_ROUTER_STANDING} \
     -log-stream-url ${VIF_ROUTER_LOG_STREAM_URL}
 Restart=on-failure

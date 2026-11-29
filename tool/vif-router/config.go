@@ -138,6 +138,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.StringVar(&firstJoin, "first-join", away, "first guest deadline")
 	set.StringVar(&empty, "empty", away, "empty roster grace, counted from the last player's departure")
 	set.StringVar(&drain, "drain", "20s", "termination drain deadline")
+	set.DurationVar(&cfg.Allocator.Workload.Lifetime, "lifetime", 15*time.Minute,
+		"how long a session runs at most, which its players are told ahead of; 0 sets no end, and a standing session has none")
 	set.StringVar(&cfg.Allocator.JoinHost, "join-host", "", "public host every join_target and door link names (required)")
 	set.StringVar(&webOrigins, "web-origin", "",
 		"origins allowed to open a browser session, comma-separated: the site's first, e.g. https://example.com, which ws_url is built from and whose sign-in cookie alone is read, then any further one, another site's or chrome-extension://<id>; empty publishes no WebSocket route")
@@ -326,6 +328,9 @@ func validateConfig(cfg runtimeConfig) error {
 		if err != nil || duration <= 0 {
 			return fmt.Errorf("%s must be a positive duration", name)
 		}
+	}
+	if life := cfg.Allocator.Workload.Lifetime; life != 0 && life < time.Minute {
+		return fmt.Errorf("-lifetime must be 0 or at least a minute")
 	}
 	if cfg.Allocator.JoinHost == "" || strings.Contains(cfg.Allocator.JoinHost, "/") {
 		return fmt.Errorf("-join-host must be a host without a scheme or port")

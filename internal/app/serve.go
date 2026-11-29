@@ -111,6 +111,7 @@ func (a *App) Serve() error {
 				a.logSessionEnd(st)
 				return nil
 			}
+			a.membership.Announce("This server is closing in " + a.life.Policy().Drain.String())
 
 		case <-frameTicker.C:
 			a.releaseFrame()

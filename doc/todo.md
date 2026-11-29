@@ -1382,8 +1382,8 @@ number from [Measure a full roster](#measure-a-full-roster).
 
 Drive nine sessions with headless joiners for the fleet-level readings (CPU,
 memory, tmpfs, log rate, rotations), plus one real four-player session over real
-links, through a tower and a storm and on `wad/scenario/base/td`, for the hour the
-Job's deadline allows, which tick slips and correction magnitude need. Requests,
+links, through a tower and a storm and on `wad/scenario/base/td`, for as long as
+the Job's deadline allows (`-lifetime`, raised for the reading), which tick slips and correction magnitude need. Requests,
 limits and the quota totals then come from that measurement rather than from
 single-guest history and estimates. It passes with no OOM, liveness restart,
 sustained tick slip or growing correction magnitude, the deadline ending each
@@ -1575,22 +1575,6 @@ allows 32 and a household's other runs share them. The choices:
   a host costs its address one.
 - **A listener of its own** for hosts at the edge, capped apart from players.
 - **Leave it**: the deployment holds the cap above a roster.
-
-### Tell a fleet game's players before its hour ends
-
-- Priority: P2
-- Affected files: `tool/vif-router/manifest.go` (`activeDeadlineSeconds`),
-  `internal/app/serve.go`, `internal/lifecycle`
-- Guide: [Session fleet §2](kubernetes-fleet.md#2-runtime-contract)
-
-A fleet game ends at its Job's hour: the pod is signaled, drains 20 s holding its
-players, and exits; they read nothing until their link drops, their redial is
-refused as the session ending and each plays on alone. The listing counts it down
-(`expires_in`) and the game does not. The choices:
-- **Say it**: the pod is told its deadline and every participant reads a line ahead
-  of it (`StatusAnnounce`, which nothing posts yet) and as the drain begins.
-- **Lift it** while a person plays, the hour bounding an abandoned session alone.
-- **Leave it**: the lobby's countdown is the notice.
 
 ### Close what a relayed player's departure still leaves open
 

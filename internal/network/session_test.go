@@ -1517,3 +1517,33 @@ func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse),
 	}
 	return "vifs://" + tlsListen(t, own, serve)
 }
+
+// TestAnOrderIsItsSessionsOnceUnderTheRoutersKey: a session takes a router's order
+// signed with the key its tickets are, for itself and once; another key's, another
+// session's, a spent one and a ticket shown in its place are each refused.
+func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
+	t.Parallel()
+	router, now := NewKey(), time.Now()
+	gate := &TicketGate{Keys: [][]byte{router.Public()}, Session: "abcdabcdabcdabcd"}
+	order := func(key Key, session string) *Signed {
+		signed, err := SignOrder(key, OrderBody{Session: session, Say: "This server closes in 5 minutes"}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
+	good := order(router, gate.Session)
+	if body, err := gate.Order(good); err != nil || body.Say != "This server closes in 5 minutes" {
+		t.Fatalf("the router's order was answered %+v, %v", body, err)
+	}
+	ticket, err := SignTicket(router, TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:10.0.0.1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for why, shown := range map[string]*Signed{"spent": good, "under another key": order(NewKey(), gate.Session),
+		"another session's": order(router, "0123012301230123"), "a ticket": ticket} {
+		if body, err := gate.Order(shown); err == nil {
+			t.Fatalf("an order %s was taken: %+v", why, body)
+		}
+	}
+}

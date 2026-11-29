@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/component"
@@ -133,6 +135,7 @@ func (s *MetaSystem) EventTypes() []event.EventType {
 		event.EventGameHoldRequest,
 		event.EventGameHold,
 		event.EventGameSpeed,
+		event.EventSessionAnnounce,
 		event.EventSpeciesKilled,
 		event.EventDrainDefeated,
 		event.EventCursorDefeatState,
@@ -253,6 +256,11 @@ func (s *MetaSystem) HandleEvent(ev event.GameEvent) {
 	case event.EventGameSpeed:
 		if p, ok := ev.Payload.(*event.GameSpeedPayload); ok {
 			s.handleSpeed(engine.TimeScale{Num: p.Num, Den: p.Den}, ev.Origin == event.OriginNetwork)
+		}
+
+	case event.EventSessionAnnounce:
+		if p, ok := ev.Payload.(*event.SessionAnnouncePayload); ok {
+			s.handleAnnounce(p.Text)
 		}
 
 	case event.EventSpeciesKilled:
@@ -556,6 +564,24 @@ func (s *MetaSystem) handleGameReset(purge, wait bool) {
 // handleMessageRequest displays a message in status bar
 func (s *MetaSystem) handleMessageRequest(payload *event.MetaStatusMessagePayload) {
 	s.ctx.SetStatusMessage(payload.Message, payload.Kind)
+}
+
+// handleAnnounce shows what the session's server told everyone in it. The line
+// crossed a link, so it is held to what prints and to SessionAnnounceMax.
+func (s *MetaSystem) handleAnnounce(text string) {
+	text = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, text)
+	for len(text) > parameter.SessionAnnounceMax {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = text[:len(text)-size]
+	}
+	if text != "" {
+		s.ctx.SetStatusMessage(text, parameter.StatusAnnounce)
+	}
 }
 
 // handleMapSetup reconfigures map dimensions and clears entities

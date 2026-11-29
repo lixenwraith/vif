@@ -1671,6 +1671,36 @@ func TestAShedIsToldToEveryParticipant(t *testing.T) {
 	}
 }
 
+// TestAnAnnouncementReachesEveryParticipant: what a session's authority announces is
+// read by each participant, one behind a relay too, as one printable line held to
+// SessionAnnounceMax; a guest's own tells nobody.
+func TestAnAnnouncementReachesEveryParticipant(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0xA1AB, 3, [][2]int{{1, 2}, {2, 3}})
+	localCursors(t, apps)
+	say := func(from *App, text string) {
+		from.membership.Announce(text)
+		from.Settle()
+		for range parameter.NetworkBarrierMaxDelayTicks + 2 {
+			tickAll(apps)
+		}
+	}
+	say(apps[1], "A guest's word")
+	for i, a := range apps {
+		if got := a.Context().GetStatusMessage(); got == "A guest's word" {
+			t.Fatalf("participant %d read a guest's announcement", i+1)
+		}
+	}
+	tail := strings.Repeat("x", parameter.SessionAnnounceMax)
+	say(apps[0], "This server closes in 5 minutes\n"+tail)
+	want := ("This server closes in 5 minutes" + tail)[:parameter.SessionAnnounceMax]
+	for i, a := range apps {
+		if got := a.Context().GetStatusMessage(); got != want {
+			t.Fatalf("participant %d read %q, want %q", i+1, got, want)
+		}
+	}
+}
+
 // TestTheHostsNextTickResumesItsGuests: a held host sends nothing, so its first epoch
 // after :pause off is the resume, and the guest runs on from the tick both stood at.
 func TestTheHostsNextTickResumesItsGuests(t *testing.T) {

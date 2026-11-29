@@ -151,6 +151,10 @@ const (
 	SessionRedialBackoff = time.Second
 	SessionRedialMost    = 16 * time.Second
 
+	// SessionAnnounceMax bounds a line a session's server tells everyone in it, in
+	// bytes: one status line, which nobody's terminal wraps.
+	SessionAnnounceMax = 120
+
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install
 	// bound: a participant that needs longer cannot keep the playout lead, and its
