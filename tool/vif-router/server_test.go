@@ -30,6 +30,7 @@ type fakeSessionAllocator struct {
 	readyErr  error
 	routeErr  error
 	lists     int
+	room      int          // what a create is checked against
 	kept      string       // the session it keeps standing
 	starting  atomic.Int32 // lookups left that find the kept one being made anew
 }
@@ -45,6 +46,8 @@ func (f *fakeSessionAllocator) listSessions(context.Context) ([]session, error) 
 	f.lists++
 	return slices.Clone(f.sessions), f.listErr // each reading its own, as the allocator's is
 }
+
+func (f *fakeSessionAllocator) sessionsRoom(context.Context) (int, error) { return f.room, nil }
 
 func (f *fakeSessionAllocator) ready(context.Context) error { return f.readyErr }
 
@@ -135,7 +138,7 @@ func TestGetSessionsAlwaysReturnsArray(t *testing.T) {
 
 	want := `{"sessions":[],"limits":{"players_max":4,"players_default":4,"bots_max":0,` +
 		`"log_levels":["info"],"log_level_default":"info","size_default":"first","scenarios":["fighter"],` +
-		`"sessions_max":0,"doors":0,"doors_max":0,"spectators_max":0,` +
+		`"sessions_max":0,"sessions_room":0,"doors":0,"doors_max":0,"spectators_max":0,` +
 		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0}}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())

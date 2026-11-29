@@ -39,8 +39,8 @@ the node.
 ```
 
 `status` gives every fleet object a verdict — a match in play, a standing session,
-a Job that finished and is waiting out its `ttlSecondsAfterFinished`, a pod still
-terminating — then the fleet log files and the five units. `blockers` is that
+a Job that finished and is waiting for the router or its `ttlSecondsAfterFinished`,
+a pod still terminating — then the fleet log files and the five units. `blockers` is that
 report as an assertion: `the fleet is empty` and exit 0, or the same annotated
 lines and exit 1; a standing session is no blocker while the router runs, since the
 router removes it as it stops. It is the check `update.sh` and the image and router
@@ -102,7 +102,7 @@ and bounded by `-players-max`, `-log-level-min`, the installed scenarios and
 
 | Message | Cause | Fix |
 |---|---|---|
-| `the fleet is not empty` | Printed by `blockers` after one annotated line per surviving object; the helper that called it then names its own refusal. A finished Job is the usual cause: it outlives the match by its 120-second `ttlSecondsAfterFinished`, so the public session list is already empty while the update still refuses. | Wait out the TTL the report names, or `./deploy/k3s/session.sh drain`. |
+| `the fleet is not empty` | Printed by `blockers` after one annotated line per surviving object; the helper that called it then names its own refusal. A finished Job is the usual cause where the router is stopped: the router removes one within seconds of its pod's end, and its 120-second `ttlSecondsAfterFinished` otherwise, so the public session list is already empty while the update still refuses. | Wait out the TTL the report names, or `./deploy/k3s/session.sh drain`. |
 | `a fleet object remained after allocation stopped` | A session was created between the first check and the stop. | Re-run `drain`; it waits for the cascade. |
 | `the fleet did not drain` | A pod outlived the background cascade by more than 60 seconds. | `./deploy/k3s/session.sh drain --force` |
 | `… is a standing session, which the router makes again under its name` | `delete` named a session the running router keeps for the lobby. | Leave it to the router; restarting the router makes every standing session anew. |

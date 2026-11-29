@@ -1429,10 +1429,9 @@ the roster's size, or the row's seats held to what the router routes.
 
 The site's lobby draws each row from the listing, and offers what the router then
 refuses where the listing has no figure: an address's share of a session's
-spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`), and
-the Jobs a create counts that the list leaves out, finished ones until their TTL
-collects them, so "2 free" can answer a Launch with `fleet_full` for two minutes.
-Closes with each in `limits`, as `players_room` is, read by the lobby.
+spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
+Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
+lobby.
 
 ### Count a host away against its address's doors
 

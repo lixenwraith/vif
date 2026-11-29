@@ -516,7 +516,10 @@ filling every seat, so its pod seats no dial but a watch. The router's keeper
 making one at most once a minute, so one whose pod never stands costs a create a
 minute. It is charged to no address and counted as any session is, by
 `-sessions-max` and the quota; one gone while the fleet is full comes back as a
-session ends.
+session ends. The same pass removes every session whose pod has exited, standing or
+not, so a Launch is checked against the sessions the listing shows, not finished
+Jobs waiting out their TTL, which stays the backstop while the router is down; the
+listing's `sessions_room` names the room a create would find.
 
 - **Name.** A standing session answers to its scenario's name in every pod it is
   made in (`standingID`, a digest cut to 16 hex), so its links outlive each pod.

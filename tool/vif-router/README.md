@@ -7,8 +7,8 @@ allocator only performs the fixed transaction that Kubernetes has no anonymous
 endpoint for:
 
 1. count the fleet's Jobs as the quota does and refuse past `-sessions-max`, or
-   where the namespace's quota has no room left for the session's requests and
-   limits, which a session's own bots grow;
+   where the namespace's quota has no room left for a Job, a Service and a pod and
+   for the session's requests and limits, which a session's own bots grow;
 2. create one non-retryable Job, whose pod answers to the session's identifier;
 3. read its UID and create the owner-referenced ClusterIP Service, which nothing
    dials: its EndpointSlice is how the pod's readiness is read;
@@ -26,7 +26,10 @@ parse, retain, or reserialize stream events.
 
 It has no database. Jobs and Services are the durable state, and startup
 reconciliation deletes a Job left without its Service or a Service left without a
-valid Job owner. Completed Jobs are never resurrected.
+valid Job owner. Completed Jobs are never resurrected: a session whose pod has
+exited, which is how a pod says its session is over, loses its Job and Service at
+the keeper's next pass, every 5 s, so neither the count nor the quota holds it; the
+Job's `ttlSecondsAfterFinished` is the backstop while the router is down.
 
 It keeps the standing sessions `-standing` names (`fighter:2,cave:1`) by the same
 transaction, charged to no address: each at start and whenever it is gone, under
@@ -50,7 +53,7 @@ atomically without restarting the router. See
 | Request | Result |
 |---|---|
 | `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one is a `400`. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. |
-| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for live, non-completed Jobs and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
+| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
 | `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. |
@@ -101,9 +104,11 @@ holds a seat; `bots` is how many of them are bots. `ready` says the door takes a
 for a place: a seat is free, or a guest away holds one, which their reload takes
 back and, past a session's one place, a newcomer is given; `guests` below `capacity`
 tells which. A session carrying `-route-max` connections lists `ready` false with
-the reason its next dial is refused by, whatever its seats. A pod that is not ready, or whose probe fails, reports `live=false`
-with its pod phase or `starting`, and `routable` is false until its address is a
-ready endpoint. `scenario` and `size` are
+the reason its next dial is refused by, whatever its seats. A pod that is not ready,
+or whose probe fails, reports `live=false` with its pod phase or `starting`, and
+`routable` is false until its address is a ready endpoint. A pod being deleted is
+read all the same and listed `draining` until it exits, `ready` and `routable`
+false, its `expires_in` the sooner of its own and the deadline its deletion set. `scenario` and `size` are
 what the session was created with, kept as annotations on its Job; `map` is the map
 it has, from the first tick on. `watch_only`, present and true alone, marks a
 standing session, its seats all its own bots': its pod seats no dial, being full,
@@ -130,7 +135,9 @@ resume window left.
 allowed `log_levels`, most verbose first, and the installed `scenarios`, default
 first — and what an omitted choice gets, so a caller offers only choices that would
 be granted, and can name the defaults, rather than discovering either by refusal;
-and the room the site has: `sessions_max`, the fleet's size, `doors` and
+and the room the site has: `sessions_max`, the fleet's size, `sessions_room`, how
+many more sessions a create is given now, counted as a create is checked, so a page
+offers a Launch only where it would be granted, `doors` and
 `doors_max`, the doors runs publish through the router and the most it carries now,
 `spectators_max`, the most one session is shown to at once, 0 where none is,
 `host_target`, where a player's own host publishes a routed game (Doors, below),
@@ -145,6 +152,7 @@ absent where the router routes none, and the router's own ceiling (Ceiling, belo
   "log_level_default": "info",
   "size_default": "first",
   "sessions_max": 10,
+  "sessions_room": 8,
   "doors": 0,
   "doors_max": 16,
   "spectators_max": 256,
@@ -410,6 +418,6 @@ their defaults; `vif-router -h` lists every flag.
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
 | `-client-joins`, `-client-creates` | `6`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
 | `-account-creates` | `4` | sessions per signed-in account per `-first-join` window, charged in place of the address's budget; an account's joins count under the account at `-client-joins`; 0 budgets every create by address |
-| `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, a finished one until its TTL collects it, the standing ones among them (1–64) |
+| `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |
 | `-ready-timeout`, `-poll-interval` | `75s`, `1s` | how long a create waits for readiness, and how often it looks |
