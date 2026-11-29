@@ -1613,12 +1613,13 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 
 // dialListed dials base's session by another link its site lists, once nothing
 // answered at its own address: a player may hold the link another kind of client
-// joins by. With no site answering, the failure of the address it was given stands.
-// A link is dialed and kept as its scheme says, a vifs:// door under TLS.
+// joins by. With no site answering, the failure of the address it was given stands,
+// as it does beside the word of a site that lists no such session: a private game is
+// on no list. A link is dialed and kept as its scheme says, a vifs:// door under TLS.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
 	tried, _ := link.ParseEndpoint(base.Address)
 	for _, route := range links {

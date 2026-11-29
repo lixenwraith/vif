@@ -1640,6 +1640,22 @@ run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Th
 through a published door. A page hosts after
 [Host a routed game from a page](#host-a-routed-game-from-a-page).
 
+### Reach a private routed game by either route
+
+- Priority: P2
+- Affected files: `pkg/network/endpoint.go` (`ListedLinks`),
+  `tool/vif-router/server.go`, `internal/network/tunnel.go` (`Published`)
+- Guide: [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
+
+A private routed game, as a relay's door, is on no list, so the lookup that takes a
+link to the route another client dials finds none for it: its `vifs://` link joins
+from a terminal that reaches the front door's port and from nothing else, not a page
+(`:join vifs://…`) nor a network that blocks 7777, though the browser route places
+the name (`wss://<site>/vif/ws/<id>`). Closes with the listing naming where each
+route to any name is (in `limits`, as `host_target` is), which the lookup falls back
+to for a name the list has not, and the host shown the page's link beside the
+`vifs://` one (`Published`).
+
 ### Host a routed game from a page
 
 - Priority: P3
