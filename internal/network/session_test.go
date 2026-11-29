@@ -1273,17 +1273,17 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 }
 
 // TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound: the phrase is admitted
-// and another refused at a vifs:// door ending its own TLS, at a wss:// door dialed
-// natively and from a page, which reads no leaf, and at a door that sees no TLS
-// behind a front door's: bound where both ends see the leaf, unbound where not.
+// and another refused at a vifs:// door ending its own TLS, at one whose front door
+// ends it and dials the door in the clear, and at a wss:// door dialed natively and
+// from a page, which reads no leaf: bound where both ends see the leaf, else not.
 func TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound(t *testing.T) {
 	door, served, ws := gatedDoors(t)
 	hidden := tlsListen(t, served, func(conn net.Conn) { door(hideTLS(conn)) })
 	for name, dial := range map[string]func(string) error{
-		"a vifs:// door ending its own TLS": dialPhrase("vifs://"+tlsListen(t, served, door), nil),
-		"a wss:// door, dialed natively":    dialPhrase(ws, nil),
-		"a wss:// door, dialed from a page": dialPhrase(ws, hideTLS),
-		"a door behind TLS it does not see": dialPhrase("vifs://"+hidden, nil),
+		"a vifs:// door ending its own TLS":  dialPhrase("vifs://"+tlsListen(t, served, door), nil),
+		"a vifs:// door dialed in the clear": dialPhrase("vifs://"+hidden, nil),
+		"a wss:// door, dialed natively":     dialPhrase(ws, nil),
+		"a wss:// door, dialed from a page":  dialPhrase(ws, hideTLS),
 	} {
 		if err := dial(gatePhrase); err != nil {
 			t.Errorf("%s refused its phrase: %v", name, err)
