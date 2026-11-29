@@ -322,6 +322,77 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 	}
 }
 
+// TestADoorBehindTheRouterTakesThePassphrase: a routed game's door and a relay's,
+// published through a front door under TLS, bind the passphrase exchange to the
+// leaf their tunnel is shown, the one a dial over that TLS is shown too: the
+// session's phrase is admitted at each, and another refused, as is the phrase
+// itself through a stranger who ends the dial's TLS on the way to the router.
+func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, _ := routerStandIn(t, "vifs://")
+	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, host)
+	stop := tickInBackground(host)
+	t.Cleanup(func() { stop(); host.Close() })
+	ex(host, "host 127.0.0.1:0,vifs://"+router+" passphrase "+doorPhrase)
+	game := routedLink(t, host)
+	relay, _ := driveBot(t, Config{Membership: Membership{JoinAddress: host.HostAddr(),
+		RelayAddress: "vifs://" + router, Passphrase: doorPhrase}}, "default", nil)
+	var door string
+	waitUntil(t, func() bool {
+		d, ok := host.authority.Chain().Door(link.PeerID(relay.membership.LocalParticipant()))
+		door = d
+		return ok
+	}, "the host's chain naming the relay's door")
+	stranger := strangerBefore(t, router)
+	wrong := &network.Refusal{Code: network.RefusalCredential}
+	for name, at := range map[string]string{"the routed game's door": game, "the relay's door": door} {
+		if err := previewWith(at, doorPhrase); err != nil {
+			t.Errorf("%s refused the session's passphrase: %v", name, err)
+		}
+		if err := previewWith(at, otherPhrase); !errors.Is(err, wrong) {
+			t.Errorf("%s, another phrase: %v; want it refused", name, err)
+		}
+		if err := previewWith(strings.Replace(at, router, stranger, 1), doorPhrase); !errors.Is(err, wrong) {
+			t.Errorf("%s through a stranger's TLS: %v; want it refused", name, err)
+		}
+	}
+}
+
+// strangerBefore ends a dial's TLS under a leaf of its own and splices its bytes on
+// to the front door at router under the router's TLS; it returns its address.
+func strangerBefore(t *testing.T, router string) string {
+	t.Helper()
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				up, err := link.Dial("vifs://"+router, &network.DebugConfig(link.RolePeer, "").Config)
+				if err != nil {
+					return
+				}
+				defer up.Close()
+				go func() { _, _ = io.Copy(up, conn) }()
+				_, _ = io.Copy(conn, up)
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
 const doorPhrase, otherPhrase = "door-phrase-one", "other-phrase-two"
 
 // ex runs one command as the command line does, in play as Run's loop serves it,
@@ -336,11 +407,16 @@ func ex(a *App, line string) string {
 	return a.Context().GetStatusMessage()
 }
 
-// previewWith dials addr as a newcomer showing phrase, and says how the door answered.
-func previewWith(addr, phrase string) error {
+// previewWith dials the link at as a newcomer showing phrase, and says how the door
+// answered.
+func previewWith(at, phrase string) error {
+	e, err := link.ParseEndpoint(at)
+	if err != nil {
+		return err
+	}
 	cfg := network.DebugConfig(link.RolePeer, "")
-	cfg.Keys, cfg.Passphrase = []network.Key{network.NewKey()}, phrase
-	pending, _, err := network.PreviewSession(addr, cfg)
+	cfg.SessionName, cfg.Keys, cfg.Passphrase = e.Name, []network.Key{network.NewKey()}, phrase
+	pending, _, err := network.PreviewSession(e.Dialable(), cfg)
 	if err == nil {
 		_ = pending.Close()
 	}

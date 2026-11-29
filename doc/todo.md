@@ -15,45 +15,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Let -relay take vifs:// on the command line
-
-- Priority: P1, to review
-- Affected files: `cmd/vif/main.go`, `cmd/vif/main_test.go`, `doc/development.md`,
-  `doc/runtime.md`, `doc/services-and-networking.md`
-
-`validateInvocation` (`cmd/vif/main.go:875`) takes only `vif://` as a router, so
-`-join … -relay vifs://<router>` exits 1 ("vifs:// is dialed, never bound"), and
-`relayTarget` (`:962`) would cut it to host:port; `config.RelayRouter` takes it, and
-the `-relay` hint, `vif-router.env`, the router README, multi-player §5.6,
-auth-session §2 and §3.5 and term-index's tunnel name it. Fix: test either scheme at
-both sites, a `cmd/vif` case, `vifs://` in the three docs above.
-
-### Look up and dial a vifs:// link's listed routes
-
-- Priority: P1, to review
-- Affected files: `pkg/network/endpoint.go` (`linkSites`),
-  `internal/network/session.go` (`dialListed`)
-
-`linkSites` (`endpoint.go:550`) splits the join address with `net.SplitHostPort`,
-which refuses `vifs://host:port`, so the router's `vifs://` links are never looked
-up: no WebSocket fallback, no browser join. `dialListed` (`session.go:1608-1613`)
-dials and stores a listed `vifs://` door's bare `e.Addr`, in the clear. Fix: split
-and compare the failed `ParseEndpoint(addr).Addr`; dial and store `e.Dialable()`.
-
-### Bind a passphrase exchange the same way at both ends
-
-- Priority: P1, to review
-- Affected files: `internal/network/session.go`, `internal/network/admission.go`,
-  `internal/network/session_test.go`, `internal/app/door_test.go`,
-  `doc/auth-session-design.md`
-
-A door binds SCRAM to its leaf over TLS (`session.go:946-949`), a dial to the leaf
-it sees or none (`session.go:1026`); bound never verifies unbound, so a `vifs://`
-dial at a relay door the router publishes (`relayAcceptor`, no `Binding`) and a page
-at a gated `wss://` door (`wsConn`, no TLS) have the right phrase refused. Fix:
-`AuthRequest` says whether the dial bound; the door binds likewise, a tunnel's to
-`bindingOf(conn)`.
-
 ### Present a replay on the platform's host, as -watch does
 
 - Priority: P2, to review
@@ -114,17 +75,6 @@ the "three Kubernetes requests" a create makes before readiness, but
 (`fits`), `createJob`, `createService`. The 10 s slack covers the fourth only up to
 the default `-kube-timeout`; past it a ready session's 201 is lost (at 16 s: EOF at
 66 s, deadline 63 s). Fix: `4*cfg.RequestTimeout` and "four" in the comment.
-
-### Word the -join-host help for a TLS front door
-
-- Priority: P2, to review
-- Affected files: `tool/vif-router/config.go`
-
-`config.go:137` helps `-join-host` as "public raw-TCP host returned to players", but
-under `-route-secure` (this deployment), `-route-cert` or `-route-selfsign` every
-`join_target` and door link it names reads `vifs://` (`allocator.go:88`,
-`main.go:107`). Fix: "public host every join_target and door link names (required)",
-the README's wording with doors added.
 
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
@@ -197,18 +147,6 @@ only `alert` (danger) and `progress` (accent), so a refusal shows white like a
 notice. The console draws it salmon, and the same sentence refusing a form's submit
 shows in danger under the form. Smallest fix: give `error` the danger color `alert`
 already has, on both hosts. Traced, not run.
-
-### Name vifs:// in the menu's join row
-
-- Priority: P2, to review
-- Affected files: `internal/mode/config_form.go`
-
-The Join a session row's description (`config_form.go:84`) lists `host:port[/name]`,
-`vif://`, `tcp://` or `ws(s)://` but not `vifs://`. Yet `-join`, `:join` and
-`network.ParseEndpoint` take `vifs://`, a TLS front door's links use it, and
-`doc/config-menu.md` names it for this box. A menu search for `vifs` finds no row.
-Add `vifs://` after `vif://` in that string; the Spectate row says "as Join takes
-one" and follows.
 
 ### Lift the top diagonal exclusion slots `padding` rows clear of the exclusion
 
