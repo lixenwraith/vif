@@ -136,9 +136,14 @@ func (a *App) Serve() error {
 
 // observeLife folds the guests here into the lifetime policy: a place that waits for
 // its player is nobody here, so the grace counts from the last departure, beside
-// that place's wait, and a drain waits for no Wraith.
+// that place's wait, and a drain waits for no Wraith. A guest that came and went
+// between two readings left a place too, which ends the first-guest window.
 func (a *App) observeLife(now time.Time) lifecycle.State {
-	return a.life.Observe(a.membership.GuestsPresent(), now)
+	present := a.membership.GuestsPresent()
+	if present == 0 && a.membership.GuestCount() > 0 && a.life.State(now).Phase == lifecycle.PhaseWaiting {
+		a.life.Observe(1, now)
+	}
+	return a.life.Observe(present, now)
 }
 
 // interrupt folds the roster in at the instant of the signal and only then asks the

@@ -481,16 +481,16 @@ func TestABoundedVacantHostPreservesItsWorldUntilExpiry(t *testing.T) {
 }
 
 // TestAnEmptiedSessionsGraceRunsBesideItsLastPlacesWait: with its one guest away the
-// session is vacant at once, its grace counting from the departure while the place
-// waits and the world runs on; the player's return ends the vacancy.
+// session is vacant at once, though no reading saw that guest here, its grace
+// counting from the departure while the place waits and the world runs on; the
+// player's return ends the vacancy.
 func TestAnEmptiedSessionsGraceRunsBesideItsLastPlacesWait(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	a := awayGuest(t)
 	const grace = time.Minute
-	a.host.life = lifecycle.New(lifecycle.Policy{Empty: grace})
+	a.host.life = lifecycle.New(lifecycle.Policy{FirstJoin: time.Second, Empty: grace})
 	now := time.Now()
 	a.host.life.Start(now)
-	a.host.life.Observe(1, now) // its guest, while it played
 	st := a.host.observeLife(now)
 	if guests := a.host.membership.GuestCount(); st.Phase != lifecycle.PhaseVacant || st.Remaining != grace || guests != 1 {
 		t.Fatalf("with its guest away the session is %s with %s left and %d guests; want vacant, its whole grace left, the place kept",
