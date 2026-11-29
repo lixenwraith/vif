@@ -15,19 +15,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Let -relay take vifs:// on the command line
-
-- Priority: P1, to review
-- Affected files: `cmd/vif/main.go`, `cmd/vif/main_test.go`, `doc/development.md`,
-  `doc/runtime.md`, `doc/services-and-networking.md`
-
-`validateInvocation` (`cmd/vif/main.go:875`) takes only `vif://` as a router, so
-`-join … -relay vifs://<router>` exits 1 ("vifs:// is dialed, never bound"), and
-`relayTarget` (`:962`) would cut it to host:port; `config.RelayRouter` takes it, and
-the `-relay` hint, `vif-router.env`, the router README, multi-player §5.6,
-auth-session §2 and §3.5 and term-index's tunnel name it. Fix: test either scheme at
-both sites, a `cmd/vif` case, `vifs://` in the three docs above.
-
 ### Look up and dial a vifs:// link's listed routes
 
 - Priority: P1, to review

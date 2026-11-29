@@ -179,9 +179,9 @@ or `wss://host:port`, one protocol per listener and one session behind them all,
 `:7777,wss://:7778` takes terminals and pages at once; a `wss://` door serves the
 certificate `-cert` and `-key` name, or one `-selfsign` makes for the run. `-listen`
 and a bound `-relay` are tcp, which participants link to each other over;
-`-relay vif://<router>` publishes its door at the router instead ([Multiplayer
-§5.6](multi-player.md#56-relay-doors-and-the-router)), and any other scheme is
-refused (§7.3).
+`-relay vif://<router>`, `vifs://` under TLS, publishes its door at the router
+instead ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)), and
+any other scheme is refused (§7.3).
 
 `-host` and `:host` are one path: the host plays from its first tick and a joiner
 takes the roster, then the world it names, as a chunked `MsgStateSnapshot` from
