@@ -17,12 +17,12 @@ import (
 type SignInKeeper struct {
 	mu     sync.Mutex
 	tokens map[string]string // by the site's host
-	store  config.PlaceStore
+	store  config.DocumentStore
 }
 
 // NewSignInKeeper reads the sign-ins the store kept, if any; a document this build
 // cannot read is left out, and replaced at the next change.
-func NewSignInKeeper(store config.PlaceStore) *SignInKeeper {
+func NewSignInKeeper(store config.DocumentStore) *SignInKeeper {
 	k := &SignInKeeper{tokens: make(map[string]string), store: store}
 	if store == nil {
 		return k

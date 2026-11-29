@@ -54,7 +54,7 @@ type Settings struct {
 
 // Session is the [session] table: what a run keeps of its sessions past the
 // process. ResumeAfterRestart keeps the keys its places are held under in the
-// user's state directory (PlacesFile), so a restart, a crash or a reboot comes back
+// user's state directory (PlacesDir), so a restart, a crash or a reboot comes back
 // to the place its Wraith kept; off, they last the run. SaveDownloads keeps a
 // scenario a host sends in [paths] downloads; off, it lasts the run.
 type Session struct {

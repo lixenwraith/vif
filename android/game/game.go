@@ -107,8 +107,8 @@ func Start(files, wad string, width, height int32, density float32, raster, away
 	// The app's private files, where the state root was put above: the system ends
 	// a backgrounded process, and its places come back with the next.
 	if settings.Session.ResumeAfterRestart {
-		cfg.Membership.PlaceStore = paths.PlaceFile{Path: paths.PlacesFile()}
-		cfg.Membership.SignInStore = paths.PlaceFile{Path: paths.SignInsFile()}
+		cfg.Membership.PlaceStore = paths.PlaceDir{Path: paths.PlacesDir()}
+		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
 	}
 	if len(notes) > 0 && own {
 		cfg.Notice = paths.UpgradeStore(cfg.Settings)

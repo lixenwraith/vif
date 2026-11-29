@@ -159,8 +159,8 @@
 
     /* The places a run comes back to its session with. The first tab on this site
        holds the site's places (localStorage) under a lock released when it closes, so
-       a closed tab is come back to from a new one, as a terminal comes back to
-       places.json; a tab beside it, and every tab where locks are not offered, is
+       a closed tab is come back to from a new one, as a terminal comes back to the
+       places its process left; a tab beside it, and every tab where locks are not offered, is
        another player with places of its own (sessionStorage). Refused, they last the run. */
     const PLACES_KEY = 'vif.places';
     const PLACES_LOCK = 'vif.places';

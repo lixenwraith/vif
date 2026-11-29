@@ -1,6 +1,8 @@
 package membership
 
 import (
+	"cmp"
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"sync"
@@ -15,109 +17,173 @@ import (
 // PlaceKeeper is what one process comes back to its sessions with: the key each of
 // its runs and seats holds its place under, and what its cursor held when it left.
 // Every run of the process and every seat it holds shares one; its store keeps the
-// keys past the process where the host has one.
+// places past the process, each held by the process that made or took it.
 type PlaceKeeper struct {
 	mu     sync.Mutex
-	places []*place // oldest first
+	places []*place // this process's, held in the store until forgotten, oldest first
 	store  config.PlaceStore
-	stored time.Time // [wall] the last write a sync made
 }
 
-// place is one place a run can come back to, under the key it holds it with. Bot
-// marks a seat's, which only a seat proves; held is a run in its session under it,
-// which no other dial proves.
+// place is one place a run can come back to, under the key it holds it with, on the
+// slot it holds in its session. Bot marks a seat's, which only a seat proves; held is
+// a run of this process in its session under it, which no other dial proves.
 type place struct {
 	Key    network.Key         `json:"key"`
 	Bot    bool                `json:"bot,omitempty"`
+	Slot   uint8               `json:"slot"`
 	Record *event.CursorRecord `json:"record,omitempty"`
 	// Pass is the admission the place's last seat gave it, shown at a door that
 	// names its session's first authority key (network.ChoosePass).
-	Pass *network.Signed `json:"pass,omitempty"`
-	held bool
+	Pass   *network.Signed `json:"pass,omitempty"`
+	held   bool
+	stored time.Time // [wall] the last write a sync made
 }
 
 // id is the place's key as the roster carries it.
 func (p *place) id() string { return p.Key.ID() }
 
-// NewPlaceKeeper reads the places the store kept, if any; a document or a place this
-// build cannot read is left out, and replaced at the next change.
-func NewPlaceKeeper(store config.PlaceStore) *PlaceKeeper {
-	k := &PlaceKeeper{store: store}
-	if store == nil {
-		return k
+// name is the place's name in its store.
+func (p *place) name() string { return placeName(p.id()) }
+
+// placeName is the store's name for the place the roster key id holds: the key in a
+// URL's base64 alphabet, which a file name takes; "" for no key.
+func placeName(id string) string {
+	pub := network.DecodeKey(id)
+	if pub == nil {
+		return ""
 	}
-	var kept []*place
-	if doc, err := store.Load(); err != nil || len(doc) == 0 || json.Unmarshal(doc, &kept) != nil {
-		return k
-	}
-	kept = slices.DeleteFunc(kept, func(p *place) bool { return p == nil || !p.Key.Valid() })
-	k.places = kept[max(0, len(kept)-parameter.PlacesKept):]
-	return k
+	return base64.RawURLEncoding.EncodeToString(pub)
 }
 
-// keys is what a dial of the kind proves: a fresh key for the place it may be given,
-// then each kept place of the kind no run holds, so a place one of them waits under
-// is the one its seat is offered.
-func (k *PlaceKeeper) keys(bot bool) []network.Key {
+// NewPlaceKeeper keeps a process's places in store, which a dial reads as it proves.
+func NewPlaceKeeper(store config.PlaceStore) *PlaceKeeper { return &PlaceKeeper{store: store} }
+
+// proofs is what a dial of the kind proves and shows: a fresh key for the place it may
+// be given, then each of this process's places of the kind no run holds, then each the
+// store keeps that no process holds, lowest slot first, with their passes for the door
+// to pick from (network.ChoosePass). The host gives back the first a place waits under,
+// so a redial comes back to its own place and a new process to the lowest one free.
+func (k *PlaceKeeper) proofs(bot bool) ([]network.Key, []*network.Signed) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	out := []network.Key{network.NewKey()}
-	for _, p := range k.places {
-		if p.Bot == bot && !p.held {
-			out = append(out, p.Key)
+	keys, passes := []network.Key{network.NewKey()}, []*network.Signed(nil)
+	prove := func(p *place) {
+		keys = append(keys, p.Key)
+		if p.Pass != nil {
+			passes = append(passes, p.Pass)
 		}
 	}
-	return out
+	for _, p := range k.places {
+		if p.Bot == bot && !p.held {
+			prove(p)
+		}
+	}
+	for _, p := range k.freeLocked(bot) {
+		prove(p)
+	}
+	return keys, passes
 }
 
-// take holds the place an offer gives back: the one its key the roster entry names.
-// Nil is an offer of a new place.
+// freeLocked is each place of the kind the store keeps that no process holds, this
+// one's aside, lowest slot first: each is held to read it and let go at once. Caller
+// holds mu.
+func (k *PlaceKeeper) freeLocked(bot bool) []*place {
+	if k.store == nil {
+		return nil
+	}
+	names, _ := k.store.Names()
+	var free []*place
+	for _, name := range names {
+		if k.ownLocked(name) != nil {
+			continue
+		}
+		if p := k.readLocked(name); p != nil {
+			k.store.Release(name)
+			if p.Bot == bot {
+				free = append(free, p)
+			}
+		}
+	}
+	slices.SortStableFunc(free, func(a, b *place) int { return cmp.Compare(a.Slot, b.Slot) })
+	return free
+}
+
+// readLocked holds the place name for this process and reads it: nil where another
+// holds it, it is gone, or this build cannot read it. Caller holds mu.
+func (k *PlaceKeeper) readLocked(name string) *place {
+	doc, ok, err := k.store.Hold(name)
+	if err != nil || !ok {
+		return nil
+	}
+	p := new(place)
+	if json.Unmarshal(doc, p) != nil || !p.Key.Valid() || p.name() != name {
+		k.store.Release(name)
+		return nil
+	}
+	return p
+}
+
+// ownLocked is this process's place under name, nil for none. Caller holds mu.
+func (k *PlaceKeeper) ownLocked(name string) *place {
+	i := slices.IndexFunc(k.places, func(p *place) bool { return p.name() == name })
+	if i < 0 {
+		return nil
+	}
+	return k.places[i]
+}
+
+// take holds the place an offer gives back: the one its key the roster entry names,
+// this process's or one the store kept that no process held, this process's from
+// here. Nil is an offer of a new place.
 func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 	entry, _ := o.Entry(o.Assigned)
-	if entry.Key == "" {
+	name := placeName(entry.Key)
+	if name == "" {
 		return nil
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	for _, p := range k.places {
-		if p.Bot == bot && !p.held && p.id() == entry.Key {
-			p.held = true
-			if s := passFor(o, p.Key); s != nil {
-				p.Pass = s
-				k.storeLocked()
-			}
-			return p
+	p := k.ownLocked(name)
+	if p == nil && k.store != nil {
+		if p = k.readLocked(name); p != nil && p.Bot != bot {
+			k.store.Release(name)
+			return nil
+		}
+		if p != nil {
+			k.places = append(k.places, p)
 		}
 	}
-	return nil
+	if p == nil || p.Bot != bot || p.held {
+		return nil
+	}
+	p.held, p.Slot = true, entry.Slot
+	if s := passFor(o, p.Key); s != nil {
+		p.Pass = s
+	}
+	k.storeLocked(p)
+	return p
 }
 
-// issue holds a new place under key, the one the dial proved for it, or a key made
-// here when it proved none this keeper holds; pass is the offer's for that key
+// issue holds a new place on slot under key, the one the dial proved for it, or a key
+// made here when it proved none this keeper holds; pass is the offer's for that key
 // (passFor), none for a key made here.
-func (k *PlaceKeeper) issue(bot bool, key network.Key, pass *network.Signed) *place {
+func (k *PlaceKeeper) issue(bot bool, key network.Key, pass *network.Signed, slot uint8) *place {
 	if !key.Valid() {
 		key, pass = network.NewKey(), nil
 	}
-	p := &place{Key: key, Bot: bot, Pass: pass, held: true}
+	p := &place{Key: key, Bot: bot, Slot: slot, Pass: pass, held: true}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.addLocked(p)
 	return p
 }
 
-// passes is what a dial of the kind shows beside its keys: the pass of each kept
-// place of the kind no run holds, for the door to pick from (network.ChoosePass).
-func (k *PlaceKeeper) passes(bot bool) []*network.Signed {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	var out []*network.Signed
-	for _, p := range k.places {
-		if p.Bot == bot && !p.held && p.Pass != nil {
-			out = append(out, p.Pass)
-		}
+// seatSlot is the slot an offer seats its place on, NoPlayerSlot where it names none.
+func seatSlot(o network.SessionOffer) uint8 {
+	if e, ok := o.Entry(o.Assigned); ok {
+		return e.Slot
 	}
-	return out
+	return parameter.NoPlayerSlot
 }
 
 // passFor is the pass an offer gives the place key holds: the offer's, when it
@@ -145,7 +211,7 @@ func (k *PlaceKeeper) carry(key string) *place {
 	if i < 0 {
 		return nil
 	}
-	p := &place{Key: network.NewKey(), Bot: k.places[i].Bot}
+	p := &place{Key: network.NewKey(), Bot: k.places[i].Bot, Slot: parameter.NoPlayerSlot}
 	if r := k.places[i].Record; r != nil {
 		record := *r
 		record.Charges = slices.Clone(r.Charges)
@@ -155,17 +221,44 @@ func (k *PlaceKeeper) carry(key string) *place {
 	return p
 }
 
-// addLocked keeps one more place, and the oldest no run holds give way to it.
-// Caller holds mu.
+// addLocked keeps one more place, this process's from here, and the longest unwritten
+// no run holds give way to it past PlacesKept. Caller holds mu.
 func (k *PlaceKeeper) addLocked(p *place) {
 	k.places = append(k.places, p)
-	for i := 0; len(k.places) > parameter.PlacesKept && i < len(k.places); i++ {
-		if !k.places[i].held {
-			k.places = slices.Delete(k.places, i, i+1)
-			i--
+	k.storeLocked(p)
+	k.trimLocked()
+}
+
+// trimLocked keeps PlacesKept places at most, the longest unwritten that no run holds
+// giving way, this process's or none's. Caller holds mu.
+func (k *PlaceKeeper) trimLocked() {
+	if k.store == nil {
+		for i := 0; len(k.places) > parameter.PlacesKept && i < len(k.places); i++ {
+			if !k.places[i].held {
+				k.places = slices.Delete(k.places, i, i+1)
+				i--
+			}
+		}
+		return
+	}
+	names, err := k.store.Names()
+	excess := len(names) - parameter.PlacesKept
+	for _, name := range names {
+		if err != nil || excess <= 0 {
+			return
+		}
+		if p := k.ownLocked(name); p != nil {
+			if p.held {
+				continue
+			}
+			k.places = slices.DeleteFunc(k.places, func(o *place) bool { return o == p })
+		} else if _, ok, herr := k.store.Hold(name); herr != nil || !ok {
+			continue
+		}
+		if k.store.Remove(name) == nil {
+			excess--
 		}
 	}
-	k.storeLocked()
 }
 
 // keep records the cursor a held place's run plays as its last sync sent it, which
@@ -177,19 +270,20 @@ func (k *PlaceKeeper) keep(p *place, r event.CursorRecord) {
 		return
 	}
 	p.Record = &r
-	if now := time.Now(); now.Sub(k.stored) >= parameter.PlaceStoreInterval { // [wall] see PlaceStoreInterval
-		k.stored = now
-		k.storeLocked()
+	if now := time.Now(); now.Sub(p.stored) >= parameter.PlaceStoreInterval { // [wall] see PlaceStoreInterval
+		p.stored = now
+		k.storeLocked(p)
 	}
 }
 
 // release gives a place up once its run is out of the session, its record as it was
 // then: what the run plays afterwards, alone or elsewhere, is not what it brings back.
+// The process keeps it until it forgets it or ends.
 func (k *PlaceKeeper) release(p *place) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	p.held = false
-	k.storeLocked()
+	k.storeLocked(p)
 }
 
 // hold takes a place back for the run that let it go to redial its host, its record
@@ -209,15 +303,17 @@ func (k *PlaceKeeper) forget(p *place) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.places = slices.DeleteFunc(k.places, func(o *place) bool { return o == p })
-	k.storeLocked()
+	if k.store != nil {
+		_ = k.store.Remove(p.name())
+	}
 }
 
-// storeLocked hands the store the places as they stand. Caller holds mu.
-func (k *PlaceKeeper) storeLocked() {
+// storeLocked writes p whole to the store. Caller holds mu.
+func (k *PlaceKeeper) storeLocked(p *place) {
 	if k.store == nil {
 		return
 	}
-	if doc, err := json.Marshal(k.places); err == nil {
-		_ = k.store.Store(doc)
+	if doc, err := json.Marshal(p); err == nil {
+		_ = k.store.Store(p.name(), doc)
 	}
 }

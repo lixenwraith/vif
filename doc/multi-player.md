@@ -1058,14 +1058,16 @@ keeper keeps its places past the process (`PlaceStore`): a page's in the site's
 `localStorage`, held by the first tab on the site under a Web Lock released when it
 closes, so a reload or a new tab after a closed one comes back to them, while a tab
 beside the first is another player with places of its own in its `sessionStorage`;
-a terminal's or a desktop window's in `places.json` under the user's state
-directory and Android's in the app's files, so a restart, a crash or a reboot comes
-back to them, unless
-`[session] resume_after_restart` is off. When the door asks (`MsgAuthResponse`, a
-nonce), before it assigns a place, a dial proves its keys over the nonce
-(`MsgAuthRequest`), unbound on every route: a fresh one first for the place it may be
-given, then those it keeps of its kind, a seat its bots' and a player its own. A key an
-away entry carries takes that place back, a full session's too: the same identity,
+a terminal's or a desktop window's in a file each under the user's state directory,
+held by one process at a time, and Android's in the app's files, so a restart, a
+crash or a reboot comes back to them, unless `[session] resume_after_restart` is
+off. When the door asks (`MsgAuthResponse`, a nonce), before it assigns a place, a
+dial proves its keys over the nonce (`MsgAuthRequest`), unbound on every route: a
+fresh one first for the place it may be given, then those it keeps of its kind, a
+seat its bots' and a player its own, its process's first and then those no process
+of the user's holds, lowest slot first ([Auth and session design
+§3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
+takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does
 not complete gives it back to the Wraith. A holder's bots come back the same way
@@ -1842,6 +1844,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
   - A solo run takes a transition a local event triggers in place, so only a session
     shows its ask (D-20): `tutorialSession` is a cursorless host and its guest on a
     mesh, the guest's keys typed with `tutorialPress` and both ticked a lead or two.
+  - Runs given one `keptPlaces` are one process of a user's: `process()` is another
+    of the same user's, and `end()` lets its places go as a process that ends does,
+    which a run's `Close` does not.
   - A run that only watches is `mustWatching` (`internal/app/watch_test.go`), its dial
     one more in its host's budget. `followTo` steps it to its host's tick, which shows
     what a player crossed only a lead later: play the lead out on the players first. A

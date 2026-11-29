@@ -1525,6 +1525,20 @@ What would close it:
   (`removeParticipant`), so the survivor's side of a place given back needs the
   reopened link this item brings.
 
+### Join at a chosen slot
+
+- Priority: P2
+- Affected files: `internal/app/internal/membership/place.go` (`proofs`),
+  `internal/mode/commands.go`, `cmd/vif/main.go`
+- Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys)
+
+A dial proves every place of the user's that no process holds, lowest slot first,
+so of two runs that dropped together the first back takes the lower slot, whichever
+it held. Close it with a slot on a join, `:join <target> slot <S>|new` and
+`-join … -slot`: the dial proves the kept place whose slot is S, or none for a new
+place. A dial could also prefer the places its terminal pane last held
+(`TMUX_PANE`, the tty), a guess where the slot is a choice.
+
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3

@@ -1,17 +1,21 @@
 package paths
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/asset"
@@ -771,4 +775,122 @@ func FuzzSavePlayKeepsTheDocument(f *testing.F) {
 			t.Fatalf("read back %+v, want %+v\n%s", after, before, store.doc)
 		}
 	})
+}
+
+// placeHolderEnv names the directory TestPlaceHolderChild holds its place in.
+const placeHolderEnv = "VIF_TEST_PLACE_HOLDER"
+
+// TestAPlaceIsHeldByOneProcessUntilItEnds: a place one process holds is held from
+// another, which can neither read nor remove it, until that process ends, killed
+// as by a crash; then the other holds it and reads what the first wrote last.
+func TestAPlaceIsHeldByOneProcessUntilItEnds(t *testing.T) {
+	dir := t.TempDir()
+	child := exec.Command(os.Args[0], "-test.run=^TestPlaceHolderChild$")
+	child.Env = append(os.Environ(), placeHolderEnv+"="+dir)
+	stdin, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	out, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "held\n" {
+		_ = child.Process.Kill()
+		t.Fatalf("the holding process said %q, %v", line, err)
+	}
+	d := PlaceDir{Path: dir}
+	if doc, ok, err := d.Hold("place"); ok || err != nil {
+		t.Fatalf("another process's place was held here: %q, %v", doc, err)
+	}
+	if err := d.Remove("place"); err == nil {
+		t.Fatal("another process's place was removed")
+	}
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	doc, ok, err := d.Hold("place")
+	if !ok || err != nil || string(doc) != `{"last":2}` {
+		t.Fatalf("once its process ended the place reads %q, %t, %v; want its last write, held", doc, ok, err)
+	}
+	if err := d.Remove("place"); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := d.Names(); len(names) != 0 || err != nil {
+		t.Fatalf("a removed place is still kept: %q, %v", names, err)
+	}
+}
+
+// TestPlaceHolderChild holds a place for TestAPlaceIsHeldByOneProcessUntilItEnds,
+// rewritten shorter, until it is killed. It does nothing unless that test runs it.
+func TestPlaceHolderChild(t *testing.T) {
+	dir := os.Getenv(placeHolderEnv)
+	if dir == "" {
+		t.Skip("not a child process")
+	}
+	d := PlaceDir{Path: dir}
+	for _, doc := range []string{`{"first":1,"longer":"than the last"}`, `{"last":2}`} {
+		if err := d.Store("place", []byte(doc)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fmt.Println("held")
+	_, _ = io.Copy(io.Discard, os.Stdin) // until killed
+}
+
+// TestPlaceDirsOfOneProcessShareItsHolds: every PlaceDir of a directory holds its
+// places as the one process it is in, a hold counted for each, so one that lets its
+// hold go leaves the place locked for another still holding it.
+func TestPlaceDirsOfOneProcessShareItsHolds(t *testing.T) {
+	dir := t.TempDir()
+	first, second := PlaceDir{Path: dir}, PlaceDir{Path: dir}
+	if err := first.Store("place", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := second.Hold("place"); !ok || err != nil {
+		t.Fatalf("a second PlaceDir of the process was refused its place: %v", err)
+	}
+	second.Release("place")
+	placeHolds.Lock()
+	h := placeHolds.files[first.path("place")]
+	placeHolds.Unlock()
+	if h == nil || h.holds != 1 {
+		t.Fatalf("after one hold of two went the place holds %+v; want it still held once", h)
+	}
+	first.Release("place")
+}
+
+// TestAPlaceDirListsItsPlacesLongestUnwrittenFirst: the directory names its places
+// by when each was last written, oldest first, and no file of another name; a name
+// that would leave the directory is no place's.
+func TestAPlaceDirListsItsPlacesLongestUnwrittenFirst(t *testing.T) {
+	dir := t.TempDir()
+	d := PlaceDir{Path: dir}
+	for _, name := range []string{"a", "b"} {
+		if err := d.Store(name, []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		d.Release(name)
+	}
+	at := time.Now()
+	for name, ago := range map[string]time.Duration{"a": time.Minute, "b": time.Hour} {
+		if err := os.Chtimes(filepath.Join(dir, name+placeExt), at.Add(-ago), at.Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.json.tmp"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := d.Names(); err != nil || !slices.Equal(names, []string{"b", "a"}) {
+		t.Fatalf("the directory names %q, %v; want b, written longest ago, then a", names, err)
+	}
+	if err := d.Store("../escape", []byte(`{}`)); err == nil {
+		t.Fatal("a name leaving the directory was written")
+	}
+	if _, ok, _ := d.Hold("../a"); ok {
+		t.Fatal("a name leaving the directory was held")
+	}
 }

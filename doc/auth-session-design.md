@@ -24,8 +24,9 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   identifiable at once: the roster carries its public half, every redial proves it,
   and nothing links it to another session or to a person. Its pass (D13) and its
   private half are kept past the process by default, a page's in the site's storage
-  under a lock one tab holds, a terminal's or a desktop window's in a 0600 file
-  under the user's state directory, Android's in the app's private files, so a
+  under a lock one tab holds, a terminal's or a desktop window's in a 0600 file a
+  place under the user's state directory, locked by the process holding it,
+  Android's in the app's private files, so a
   crash, a restart or a reboot brings the player back to its Wraith's place, at the
   same host or a successor's, with one signature and no prompt.
   `[session] resume_after_restart = false` keeps nothing past the process.
@@ -188,8 +189,9 @@ What each surface checks, and what it trusts:
   proves it over the door's nonce, through its relay if it has one, which carries
   the proofs to the authority with the challenge it asked for them. A page keeps its
   places in the site's `localStorage`, held by one tab at a time under a Web Lock, a
-  terminal or a desktop window in `places.json` under the user's state directory,
-  Android in the app's files, each as `[session] resume_after_restart` says. A key
+  terminal or a desktop window a file each under the user's state directory, held
+  by one process at a time under the file's lock, Android in the app's files, each
+  as `[session] resume_after_restart` says. A key
   keeps a place from another player for `WraithTimeout` (2 min of game time), except
   where a full session of more than one place gives it to a newcomer
   ([Multiplayer §5.4](multi-player.md#54-wraiths)).
@@ -266,9 +268,15 @@ gate the door keeps; a relay asks the authority for the challenge its door asks
 (`RelayNonce`) and carries the proofs on, so it can take nobody's place. The
 keeper's store is every host's: a page's `localStorage`, held by the first tab on
 the site, a tab beside it keeping its own in `sessionStorage`, a terminal's or a
-desktop window's `places.json` under the user's state directory
-(`paths.PlacesFile`, a file for the user alone), Android's in the app's files, each
-behind `[session] resume_after_restart`, on by default.
+desktop window's `places/` under the user's state directory, a file a place for the
+user alone (`paths.PlaceDir`), Android's in the app's files, each behind
+`[session] resume_after_restart`, on by default. A process holds each place it made
+or took under the file's lock (`flock`, `LockFileEx`) until it forgets the place or
+ends, a crash included, so the user's other processes neither prove nor write over
+it, and none rewrites another's. A dial proves its process's places first, so a
+redial comes back to its own, then those no process holds, lowest slot first: of two
+runs that dropped together, the first back takes the lower slot, until a join can
+name one ([todo](todo.md#join-at-a-chosen-slot)).
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new
@@ -840,7 +848,8 @@ The protocol and the run:
 
 Membership, `internal/app/internal/membership`:
 
-- `place.go`: `PlaceKeeper`, which keeps keys and passes.
+- `place.go`: `PlaceKeeper`, which keeps keys, passes and slots, each place held by
+  its process (`proofs`, `take`).
 - `signin.go`: `SignInKeeper`, the sign-ins by site.
 - `identity.go`: `buildIdentity`, `joinerReport`.
 - `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
@@ -852,7 +861,7 @@ Membership, `internal/app/internal/membership`:
 - `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
   `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
 - `internal/app/internal/config/membership.go`: `Membership`, `PlaceStore`,
-  `SignInStore`, `Passphrase`, `TicketKeys`.
+  `SignInStore` and its `DocumentStore`, `Passphrase`, `TicketKeys`.
 
 Parameters, paths, settings and commands:
 
@@ -862,7 +871,8 @@ Parameters, paths, settings and commands:
   `NetworkSessionRequestTimeout`, `AuthNonceBytes`, `TicketLifetime`,
   `SpentTicketsKept`, `PassLifetime`, `AuthClockLeeway`, `DoorArgonMemory`,
   `DoorArgonTime`, `DoorArgonThreads`.
-- `internal/paths/paths.go` (`PlacesFile`, `SignInsFile`, `PlaceFile`, `stateDir`)
+- `internal/paths/paths.go` (`PlacesDir`, `PlaceDir`, `SignInsFile`, `PrivateFile`,
+  `stateDir`) and `lock_*.go` (the place's lock)
   and `settings.go` (`Session`, `resume_after_restart`).
 - `internal/mode/commands.go`, `config_menu.go` and `config_form.go`: `:host`,
   `:join`, `:session`, `:player`, `:register`, `:login`, `:logout`, the Multiplayer

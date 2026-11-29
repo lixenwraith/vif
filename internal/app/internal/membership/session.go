@@ -420,8 +420,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring) *network.Config {
 	netCfg.SessionName = cfg.SessionName
 	netCfg.Dial = wire.Relay
 	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
-	netCfg.Keys = wire.Places.keys(wire.Holder != 0)
-	netCfg.Passes = wire.Places.passes(wire.Holder != 0)
+	netCfg.Keys, netCfg.Passes = wire.Places.proofs(wire.Holder != 0)
 	netCfg.Passphrase = cfg.Passphrase
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
 	netCfg.TLS = cfg.Trust
@@ -593,7 +592,7 @@ func (m *Membership) bindSeat(pending *network.PendingJoin, offer network.Sessio
 		return err
 	}
 	if p == nil {
-		p = m.places.issue(m.wiring.Holder != 0, pending.Key(), passFor(offer, pending.Key()))
+		p = m.places.issue(m.wiring.Holder != 0, pending.Key(), passFor(offer, pending.Key()), seatSlot(offer))
 	}
 	// The latch reads it when the first tick opens, as it would have read it from New.
 	m.world.RunSafe(func() { m.world.Resources.Network.ParticipantID = uint32(offer.Assigned) })
@@ -1131,7 +1130,7 @@ func (m *Membership) openRosterLocked() {
 func (m *Membership) ownKey() string {
 	p := m.place.Load()
 	if p == nil {
-		p = m.places.issue(m.wiring.Holder != 0, network.Key{}, nil)
+		p = m.places.issue(m.wiring.Holder != 0, network.Key{}, nil, m.hostSlot())
 		m.place.Store(p)
 	}
 	return p.id()

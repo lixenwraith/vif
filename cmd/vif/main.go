@@ -401,7 +401,7 @@ func requestSiteSession(scenario string) error {
 	fmt.Printf("requesting a session from %s\n", site.Addr)
 	var signIn string
 	if paths.ExternalFiles() {
-		signIn = app.SignInFor(paths.PlaceFile{Path: paths.SignInsFile()}, site.Addr)
+		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr)
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
 	target, fingerprint, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
@@ -613,10 +613,10 @@ func buildConfig() app.Config {
 	// A dedicated host has no place to come back to, and a pod's filesystem is read-only.
 	cfg.Membership.PlaceStore = pagePlaces
 	if pagePlaces == nil && paths.ExternalFiles() {
-		cfg.Membership.SignInStore = paths.PlaceFile{Path: paths.SignInsFile()}
+		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
 	}
 	if pagePlaces == nil && settings.Session.ResumeAfterRestart && flagSession.serve == "" {
-		cfg.Membership.PlaceStore = paths.PlaceFile{Path: paths.PlacesFile()}
+		cfg.Membership.PlaceStore = paths.PlaceDir{Path: paths.PlacesDir()}
 	}
 	// -mute either way names both channels for this run, and -nw the wait; unset,
 	// [play] stands, and a value set here is never written back

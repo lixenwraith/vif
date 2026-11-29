@@ -31,7 +31,7 @@ type populationDir string
 
 func (d populationDir) Names() []string { return stems(string(d), ".json") }
 func (d populationDir) Open(name string) bot.Store {
-	return paths.PlaceFile{Path: filepath.Join(string(d), name+".json")}
+	return paths.PrivateFile{Path: filepath.Join(string(d), name+".json")}
 }
 func (d populationDir) Remove(name string) error {
 	return os.Remove(filepath.Join(string(d), name+".json"))
