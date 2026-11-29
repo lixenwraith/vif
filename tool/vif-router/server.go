@@ -358,9 +358,10 @@ func (s *apiServer) routedGames(now time.Time) []session {
 		if !live {
 			state.Reason, state.ExpiresIn = "host away", max(g.Away.Sub(now), 0).Round(time.Second).String()
 		}
+		most := s.audiences.most(g.Game, true)
 		row := session{ID: g.ID, Kind: kindRouted, JoinTarget: s.cfg.joinTarget(g.ID), DoorFingerprint: s.cfg.DoorFingerprint,
 			WebSocketURL: s.cfg.webSocketURL(g.ID), CreatedAt: g.Since.UTC().Format(time.RFC3339), Routable: live,
-			Watchable: live && s.audiences.most(g.Game, true) > 0, State: state}
+			Watchable: live && most > 0, SpectatorsMax: most, State: state}
 		if scenarioPattern.MatchString(g.Game.Scenario) {
 			row.Scenario = g.Game.Scenario
 		}

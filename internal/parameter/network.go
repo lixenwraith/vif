@@ -140,6 +140,10 @@ const (
 	// dial costs. Wall time: neither run has a clock while this is measured.
 	SessionRejoinWindow   = 30 * time.Second
 	SessionRejoinInterval = 250 * time.Millisecond
+	// SessionAwayInterval paces a viewer dialing a routed game whose host is away, as
+	// long as the router keeps its name (NetworkTunnelResumeWindow): each answer costs
+	// the router a connection and no lookup. Wall time.
+	SessionAwayInterval = 5 * time.Second
 
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install

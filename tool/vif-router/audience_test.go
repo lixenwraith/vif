@@ -379,6 +379,43 @@ func TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost(t *testing.T) {
 	}
 }
 
+// TestARoutedGameWhoseHostIsAwayIsRefusedForARetry: while a routed game's name is kept
+// for its host, a dial to watch or to play it is refused as its host away, for a
+// retry and charged nothing, so its spectators ask until a run takes the name up
+// again, a rebuilt one as a host come back, and they watch it again from there.
+func TestARoutedGameWhoseHostIsAwayIsRefusedForARetry(t *testing.T) {
+	// A resume spends one join and a watch another: an away dial charged starves both.
+	addr, hub := watchingRoutes(t, newAudiences(8, 0), func(r *tcpRouter) { r.admit = network.NewAdmissionLimiterOf(time.Minute, 2) })
+	pod := startFeedingPod(t, network.Key{})
+	pod.start(t, game(1), 0)
+	id, tunnel, away := hostRouted(t, addr, pod, 8)
+	held := tunnel.Held()
+	away()
+	eventually(t, "the host away", func() bool { return hub.Away(id) })
+	for range 3 {
+		if _, _, err := spectate(addr, id, nil); !errors.Is(err, network.ErrHostAway) || network.RetryOf(err) != network.RetryLater {
+			t.Fatalf("a watch dial on a game whose host is away ended %v; want its host away, for a retry", err)
+		}
+	}
+	if err := join(addr, id); !errors.Is(err, network.ErrHostAway) {
+		t.Fatalf("a join on a game whose host is away ended %v; want its host away", err)
+	}
+
+	back := &network.DoorTunnel{Router: addr, Session: routedID, Public: true, Resumes: held, Game: func() network.GameState {
+		return network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true, Spectators: 8}
+	}}
+	ctx, gone := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = back.Run(ctx, nil, pod.answer, nil)
+	}()
+	t.Cleanup(func() { gone(); <-done })
+	eventually(t, "the name taken up again", func() bool { return hub.Has(id) })
+	pending, _, err := spectate(addr, id, nil)
+	fed(t, pending, err)
+}
+
 // TestAnAudienceTakesWhatItsCeilingsAllow: a session is shown to as many dials as
 // -spectators names and one address to as many as -spectators-per-address, each
 // past it refused as a full audience is; a spectator that leaves frees its place.

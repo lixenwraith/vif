@@ -325,6 +325,33 @@ func TestARoutedGameIsListedWatchableWhileItsDoorCarriesItsFeed(t *testing.T) {
 	}
 }
 
+// TestEveryRowNamesTheMostItIsShownTo: a pod's row names the router's ceiling and a
+// routed game's the fewer of its host's and the router's, the ceiling a dial to watch
+// it is held to, so a lobby stops offering Watch where the dial would be refused.
+func TestEveryRowNamesTheMostItIsShownTo(t *testing.T) {
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames)
+	under := network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true, Spectators: 2}
+	over := under
+	over.Spectators = 20
+	small, own := publishDoor(t, addr, network.PublishRequest{Game: &under, Public: true})
+	large, routers := publishDoor(t, addr, network.PublishRequest{Game: &over, Public: true})
+	t.Cleanup(func() { _, _ = small.Close(), large.Close() })
+	pod := newAllocator(nil, nil, allocatorConfig{Spectators: 8}).sessionRecord(routedID, objectMeta{}, true, sessionHealth{})
+	server := testServer(&fakeSessionAllocator{sessions: []session{pod}})
+	server.routeDoors(hub)
+	server.showSessions(newAudiences(8, 0))
+	want := map[string]int{routedID: 8, own.ID: 2, routers.ID: 8}
+	rows := listed(t, server).Sessions
+	if len(rows) != len(want) {
+		t.Fatalf("listed %d rows, want a pod and two routed games", len(rows))
+	}
+	for _, row := range rows {
+		if row.SpectatorsMax != want[row.ID] {
+			t.Fatalf("row %s (kind %q) names %d spectators at most, want %d", row.ID, row.Kind, row.SpectatorsMax, want[row.ID])
+		}
+	}
+}
+
 // TestAHostsNewGameIsChargedAsACreate: a host's new game spends its address's create
 // budget, the one the API's creates spend, and is refused past it to retry later; its
 // resume after a lost connection, and a relay's door, spend a join instead.
