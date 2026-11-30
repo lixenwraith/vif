@@ -225,7 +225,7 @@ func TestAViewerHoldsItsHostsWorldTickForTick(t *testing.T) {
 // step. It prints the feed's bytes, counted once however many viewers it is copied
 // to, beside what the host sent each guest, and each starting point: its size, its
 // capture's stall on the host, its encoding, and what it moved of the viewer's world.
-// VIF_FEED_SCOPE=player has the host show its own player domain, whose extra
+// VIF_FEED_DOMAIN=player has the host show its own player domain, whose extra
 // records it prints.
 func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	if os.Getenv("VIF_FEED") == "" {
@@ -249,7 +249,7 @@ func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	for _, a := range players {
 		injectExCommand(t, a, "god")
 	}
-	host.Context().ScopePlayer.Store(os.Getenv("VIF_FEED_SCOPE") == parameter.SpectatorScopePlayer)
+	host.Context().SpectatePlayer.Store(os.Getenv("VIF_FEED_DOMAIN") == parameter.SpectateDomainPlayer)
 	viewer := mustWatching(t, host.HostAddr())
 	tel := viewer.glue.Telemetry()
 	rng := vmath.NewFastRand(7)
@@ -766,12 +766,12 @@ func playerGlyphs(a *App) (n int) {
 	return n
 }
 
-// TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld: a host whose spectator
-// scope is player feeds the player domain of the cursor it plays, a tick's as its
+// TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld: a host whose spectate
+// domain is player feeds the player domain of the cursor it plays, a tick's as its
 // differences, so a viewer looking from that cursor holds what its player held a
 // tick before, on a shared world still its host's, whichever starting point it began
 // at. Looking from a guest's, whose domain never left its run, it holds none.
-func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
+func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 	t.Parallel()
 	host, guest, viewer := watchedSession(t)
 	players := []*App{host, guest}
@@ -782,7 +782,7 @@ func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
 	brawl(t, rng, parameter.FeedRecordTicks, players, viewer)
 	followTo(t, host, viewer)
 	if n := playerGlyphs(viewer); n != 0 || playerGlyphs(host) == 0 {
-		t.Fatalf("a viewer of the shared scope holds %d player glyphs, its host %d", n, playerGlyphs(host))
+		t.Fatalf("a viewer of the shared domain holds %d player glyphs, its host %d", n, playerGlyphs(host))
 	}
 
 	// A frame past its budget leaves changes waiting, so the domains are compared once
@@ -826,9 +826,9 @@ func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
 			t.Fatalf("%d ticks of a domain of %d bytes took the feed %d: each went whole", calm, len(want), after.ExtraPlain-before.ExtraPlain)
 		}
 	}
-	host.Context().ScopePlayer.Store(true)
+	host.Context().SpectatePlayer.Store(true)
 	held(viewer)
-	if s := viewer.SessionSummary(); !strings.Contains(s, "following slot 0 in its player scope") {
+	if s := viewer.SessionSummary(); !strings.Contains(s, "following slot 0 in its player domain") {
 		t.Fatalf("a viewer shown its player's domain reads %q", s)
 	}
 
@@ -851,14 +851,14 @@ func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
 }
 
 // TestABotsPlayerDomainReachesItsHoldersSpectators: a bot is a run of its own in its
-// holder's process, so a host whose spectator scope is player feeds its bots'
+// holder's process, so a host whose spectate domain is player feeds its bots'
 // player domains as its own, and a viewer looking from one holds what the bot does.
 func TestABotsPlayerDomainReachesItsHoldersSpectators(t *testing.T) {
 	// Not parallel: paced runs against wall-clock deadlines.
 	addr := freeAddress(t)
 	holder, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
 	waitForCursors(t, holder, 2)
-	holder.Context().ScopePlayer.Store(true)
+	holder.Context().SpectatePlayer.Store(true)
 	viewer, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
 		Membership: Membership{JoinAddress: addr, Watch: true, Follow: 1}}, socketWait)
 	if err != nil {
@@ -866,19 +866,19 @@ func TestABotsPlayerDomainReachesItsHoldersSpectators(t *testing.T) {
 	}
 	t.Cleanup(viewer.Close)
 	tickUntil(t, viewer, "a viewer looking from a host's bot never held a player glyph of its", func() bool {
-		return playerGlyphs(viewer) > 0 && strings.Contains(viewer.SessionSummary(), "following slot 1 in its player scope")
+		return playerGlyphs(viewer) > 0 && strings.Contains(viewer.SessionSummary(), "following slot 1 in its player domain")
 	})
 }
 
-// TestARoutedGamesSpectatorsAreFedTheSharedScope: no player domain leaves through a
-// router's door, so a host whose spectator scope is player shows it to a viewer at
-// a door it binds and not to one through the door its router routes.
-func TestARoutedGamesSpectatorsAreFedTheSharedScope(t *testing.T) {
+// TestARoutedGamesSpectatorsAreFedTheSharedDomain: no player domain leaves through
+// a router's door, so a host whose spectate domain is player shows it to a viewer
+// at a door it binds and not to one through the door its router routes.
+func TestARoutedGamesSpectatorsAreFedTheSharedDomain(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	router, _ := routerStandIn(t, "vif://")
 	a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
 	tickUntilCursor(t, a)
-	a.Context().ScopePlayer.Store(true)
+	a.Context().SpectatePlayer.Store(true)
 	stop := tickInBackground(a)
 	t.Cleanup(func() { stop(); a.Close() })
 	ex(a, "host 127.0.0.1:0,vif://"+router+" public")

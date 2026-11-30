@@ -311,7 +311,7 @@ Tests · Locks · Docs · Git and branches.
   for one reading its state, however long the wait.
 - A viewer's player domain is compared with its host's a tick before, and only
   where no frame left changes waiting: a storm of particles changes hundreds of
-  rows a tick, so `TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld` waits
+  rows a tick, so `TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld` waits
   until a coder beside the host's said none did for three records' ticks. An
   install into a viewer's world publishes no telemetry (`InstallPlayerWorld` does,
   out of cadence, which breaks its parity on `spatial|indexed_shared`).
@@ -322,6 +322,13 @@ Tests · Locks · Docs · Git and branches.
   `TestAFeedOverAFightReadsItsCost`'s host-to-guest figure from 2.4 to 20 kB/s.
 - A bot run that hosts with no seat waits in its lobby, so `driveBot` returns only
   once `Membership.Bots` seats one or a guest joins.
+- A loopback socket that reads nothing can stall what it sends itself: once it drops
+  an in-window segment for want of memory and shuts its window, it takes each later
+  segment of the other end as beyond that window, unread, window updates included,
+  so its own writes stop for good once the other end's reader falls behind
+  (`BeyondWindow` and `TCPWinProbe` in `/proc/net/netstat`, `snd_wnd` 0 in its
+  `TCP_INFO`). A test's peer that reads nothing is a `net.Pipe`, which holds nothing
+  (`TestAPeerThatReadsNothingDoesNotHoldTheReader`).
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's

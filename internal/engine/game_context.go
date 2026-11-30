@@ -266,10 +266,10 @@ type GameContext struct {
 	// sets it; off unless its player turns it on
 	Lan atomic.Bool
 
-	// ScopePlayer shows the spectators of a session this run hosts the player domain
-	// of each cursor its process plays beside the shared world, as [play]
-	// spectator_scope sets it; off, the shared scope, unless its player asks
-	ScopePlayer atomic.Bool
+	// SpectatePlayer shows the spectators of a session this run hosts the player
+	// domain of each cursor its process plays beside the shared world, as [play]
+	// spectate_domain sets it; off, the shared domain, unless its player asks
+	SpectatePlayer atomic.Bool
 
 	// WaitStart holds each new game this run starts until its player's first press;
 	// only a run a person plays turns it on
@@ -520,12 +520,12 @@ func ViewportFits(width, height int) bool {
 	return width > parameter.LeftMargin && height > parameter.TopMargin+parameter.BottomMargin
 }
 
-// SpectatorScope is ScopePlayer by its parameter.SpectatorScopes word.
-func (ctx *GameContext) SpectatorScope() string {
-	if ctx.ScopePlayer.Load() {
-		return parameter.SpectatorScopePlayer
+// SpectateDomain is SpectatePlayer by its parameter.SpectateDomains word.
+func (ctx *GameContext) SpectateDomain() string {
+	if ctx.SpectatePlayer.Load() {
+		return parameter.SpectateDomainPlayer
 	}
-	return parameter.SpectatorScopeShared
+	return parameter.SpectateDomainShared
 }
 
 // mapSizeLocal reports whether this instance may derive map bounds from its own terminal.

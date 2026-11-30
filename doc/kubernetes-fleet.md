@@ -309,8 +309,8 @@ this deployment's 128 MiB, of one kind alone:
 
 The per-session settings' most, 156 players (ten sessions and sixteen doors at
 `-route-max` 6) and 3,072 spectators (twelve sessions at 256), is 87 MiB of it and
-6.2 MB/s, in the shared scope; a standing session's spectators under the player
-scope are sent 10 to 15 kB/s each (§9), so there the uplink bounds an audience
+6.2 MB/s, in the shared domain; a standing session's spectators under the player
+domain are sent 10 to 15 kB/s each (§9), so there the uplink bounds an audience
 before the ceiling does. So memory bounds the router before an uplink of 125 Mbit/s or more could,
 and its CPU, noise a message, does not. Its unit holds it to `MemoryMax=256M` under
 `GOMEMLIMIT=200MiB`: the ceiling's 128 MiB and the router's own, 12 MiB at rest and
@@ -489,8 +489,8 @@ its feed begins from.
   watching copies nothing. A spectator costs the router a copy: the feed's 0.9 to
   1.9 kB/s, about 10 µs of CPU a record, two records a second
   ([Netcode design §3.8](netcode-design.md#38-the-feed)), and 12 to 21 KiB (§6).
-- **Scope.** `-spectator-scope player` (`VIF_ROUTER_SPECTATOR_SCOPE`; `shared`
-  unless set) starts each pod in the player scope
+- **Domain.** `-spectate-domain player` (`VIF_ROUTER_SPECTATE_DOMAIN`; `shared`
+  unless set) starts each pod in the player domain
   ([Multiplayer §5.8](multi-player.md#58-watching-a-session)): its feed carries what
   each bot it seats sees alone, as extra records, which the router's hub repeats to
   a pod's spectators and leaves out for a routed game's (`audience.door`), whatever

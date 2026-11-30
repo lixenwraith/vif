@@ -368,9 +368,9 @@ gate, and keeps one `.previous` set to roll back to. The router makes the standi
 sessions `VIF_ROUTER_STANDING` names as it starts and removes them as it stops, so
 an update that stops it meets an empty fleet and they come back on the new revision
 ([fleet design §9](kubernetes-fleet.md#9-the-session-routes)).
-`VIF_ROUTER_SPECTATOR_SCOPE=player`, as the env file ships, starts every pod in
-the player scope, so a standing session's spectators see what its bots see alone,
-at 10 to 15 kB/s a spectator where the shared scope is 1 to 2; `shared`, or the
+`VIF_ROUTER_SPECTATE_DOMAIN=player`, as the env file ships, starts every pod in
+the player domain, so a standing session's spectators see what its bots see alone,
+at 10 to 15 kB/s a spectator where the shared domain is 1 to 2; `shared`, or the
 line left empty, shows the shared world alone.
 
 The credential is a short-lived ServiceAccount token in a file, re-read on every
@@ -404,7 +404,7 @@ the edge in front of 9080:
   long-lived connections a session.** A spectator holds one connection for as long
   as it watches ([Fleet §9](kubernetes-fleet.md#9-the-session-routes)); an edge that
   admits fewer in all, or per address, than the router does is the audience's real
-  ceiling. Under the player scope each is sent 10 to 15 kB/s of a standing
+  ceiling. Under the player domain each is sent 10 to 15 kB/s of a standing
   session, 50 Mbit/s for the shipped two at 256 spectators each: size the uplink,
   or `VIF_ROUTER_SPECTATORS`, to it.
 - **Pass `/vif/api/logs` unbuffered, with an hour-long read timeout.** It is one

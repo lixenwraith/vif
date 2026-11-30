@@ -225,8 +225,8 @@ func multiplayerConfigOptions(ctx *engine.GameContext) []configNode {
 		configNode{kind: kindToggle, key: "lan", label: "Visible on this network", description: "Announce the games this run hosts to players on the same network, who find them under Nearby games with no address to type. Off by default; it applies whenever this run hosts. Saved for the next run.",
 			command: "lan", choices: []string{"off", "on"},
 			read: func(ctx *engine.GameContext) string { return toggleWord(ctx.Lan.Load()) }, disabled: lanUnavailable},
-		configNode{kind: kindToggle, key: "scope", label: "Spectator scope", description: "What a game this run hosts shows its spectators. shared: the world its players share. player: with it, what each player this run itself plays sees alone, you and your bots: glyphs, nuggets, shots and loot, at several times the feed's bytes. A player who joined is never shown so, nor a game spectators reach through a site's router. Shared by default. Saved for the next run.",
-			command: "scope", choices: parameter.SpectatorScopes[:], read: (*engine.GameContext).SpectatorScope, disabled: scopeUnavailable})
+		configNode{kind: kindToggle, key: "domain", label: "Spectate domain", description: "What a game this run hosts shows its spectators. shared: the world its players share. player: with it, what each player this run itself plays sees alone, you and your bots: glyphs, nuggets, shots and loot, at several times the feed's bytes. A player who joined is never shown so, nor a game spectators reach through a site's router. Shared by default. Saved for the next run.",
+			command: "domain", choices: parameter.SpectateDomains[:], read: (*engine.GameContext).SpectateDomain, disabled: domainUnavailable})
 	options := []configNode{section("Session", session)}
 	if ctx.SessionCtl == nil {
 		return options

@@ -70,12 +70,12 @@ func TestBuildJobUsesFixedSessionShape(t *testing.T) {
 	if encoded, err := json.Marshal(buildJob("abc123", first)); err != nil || strings.Contains(string(encoded), `"-size"`) {
 		t.Errorf("a first-guest Job names a -size (err %v)", err)
 	}
-	// The shared scope is a session's own and names no flag; player is asked of the pod.
+	// The shared domain is a session's own and names no flag; player is asked of the pod.
 	shown := cfg
-	shown.SpectatorScope = parameter.SpectatorScopePlayer
-	if encoded, err := json.Marshal(buildJob("abc123", shown)); err != nil || strings.Contains(text, `"-spectator-scope"`) ||
-		!strings.Contains(string(encoded), `"-spectator-scope","player"`) {
-		t.Errorf("a Job asks its pod for the player scope only where its router does (err %v)", err)
+	shown.SpectateDomain = parameter.SpectateDomainPlayer
+	if encoded, err := json.Marshal(buildJob("abc123", shown)); err != nil || strings.Contains(text, `"-spectate-domain"`) ||
+		!strings.Contains(string(encoded), `"-spectate-domain","player"`) {
+		t.Errorf("a Job asks its pod for the player domain only where its router does (err %v)", err)
 	}
 	// A bot grows the session container by a seat's cost; none leaves it as it was.
 	for bots, want := range map[int][]string{

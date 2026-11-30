@@ -49,7 +49,7 @@ type showing struct {
 // which takes no pass: a viewer comes back to no place. admit takes or refuses the
 // dial first. A dial it turns away is the log's alone, since nobody playing is told
 // who came to watch. One at routed, the door a router routes, is fed the shared
-// scope whatever this run's: no player domain leaves through a router.
+// domain whatever this run's: no player domain leaves through a router.
 func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func(net.Conn) error {
 	serve := network.WatchAcceptor(network.Coordinator{
 		Name:       m.cfg.SessionName,
@@ -130,7 +130,7 @@ func (m *Membership) routedAudience() int {
 
 // feedTo subscribes a watching dial's stream to this session's feed, which its
 // first viewer opens, and where players says so to the player domains it carries
-// while this run's spectator scope is player. The hub owns conn from here on.
+// while this run's spectate domain is player. The hub owns conn from here on.
 func (m *Membership) feedTo(conn net.Conn, players bool) error {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
@@ -333,9 +333,9 @@ func (m *Membership) Audience() (viewers int, totals link.FeedTotals) {
 }
 
 // fedPlayers is the audience this run and its seats show their player domains to:
-// its own while its spectator scope is player, nil otherwise.
+// its own while its spectate domain is player, nil otherwise.
 func (m *Membership) fedPlayers() *audience {
-	if !m.ctx.ScopePlayer.Load() {
+	if !m.ctx.SpectatePlayer.Load() {
 		return nil
 	}
 	return m.audience.Load()

@@ -863,7 +863,7 @@ and the pod one subscriber's 1.9 kB/s; the bytes are what grow with an audience,
 which [segments a cache serves](todo.md#serve-a-sessions-feed-as-cacheable-segments)
 would take off the node.
 
-**The player scope.** The same reading with `VIF_FEED_SCOPE=player` on 2026-11-30,
+**The player domain.** The same reading with `VIF_FEED_DOMAIN=player` on 2026-11-30,
 protocol 68: the host shows its own player domain
 ([Multiplayer §5.8](multi-player.md#58-watching-a-session)), whose frames are extra
 records beside the feed, deflated in a stream of their own:
@@ -875,7 +875,7 @@ Players  Feed B/s  Extra records B/s  Before compression B/s
 ```
 
 A player shown costs a viewer's copy five to twelve times the feed it rides beside,
-which is why the scope is its host's to turn on. Read once more with harnesses not
+which is why the domain is its host's to turn on. Read once more with harnesses not
 kept:
 
 - **A bot's frames** are 6.4 kB/s on `fighter` and 9.1 on `cave`, in two-bot

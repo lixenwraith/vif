@@ -589,16 +589,16 @@ const (
 	FeedPlayerFrameBytes = 512
 )
 
-// The spectator scopes, what a host shows the spectators of a session it authors
-// (-spectator-scope, [play] spectator_scope): the shared world alone, or with it the
+// The spectate domains, what a host shows the spectators of a session it authors
+// (-spectate-domain, [play] spectate_domain): the shared world alone, or with it the
 // player domain of each cursor the host's own process plays, its bots' among them.
 const (
-	SpectatorScopeShared = "shared"
-	SpectatorScopePlayer = "player"
+	SpectateDomainShared = "shared"
+	SpectateDomainPlayer = "player"
 )
 
-// SpectatorScopes are the scopes' words, the shared one first.
-var SpectatorScopes = [...]string{SpectatorScopeShared, SpectatorScopePlayer}
+// SpectateDomains are the domains' words, the shared one first.
+var SpectateDomains = [...]string{SpectateDomainShared, SpectateDomainPlayer}
 
 // A feed's wall cadences [wall]
 const (

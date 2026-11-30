@@ -186,7 +186,7 @@ while the menu is open, and for five seconds after. A browser cannot look, and
 its list says so. See
 [Multiplayer §5.7](multi-player.md#57-games-on-the-local-network).
 
-**Spectator scope** runs `:scope shared|player` and is saved in `[play]`: `shared`,
+**Spectate domain** runs `:domain shared|player` and is saved in `[play]`: `shared`,
 the default, shows the spectators of a game this run hosts the world its players
 share; `player` shows them with it what each player this run's own process plays
 sees alone, the host and its bots, at several times the feed's bytes. A player

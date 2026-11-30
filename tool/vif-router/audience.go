@@ -281,7 +281,7 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 		return
 	}
 	conn := &spectator{Conn: client, leave: func() { leave(); charged() }}
-	// A pod's player scope is the site's own to show; a host's leaves through no door.
+	// A pod's player domain is the site's own to show; a host's leaves through no door.
 	door := network.Coordinator{Name: id, Watch: a.session, Scenario: a.scenarioBody,
 		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, !a.door) }}
 	if err := network.ServeWatch(conn, door, routeTimeout); err != nil {

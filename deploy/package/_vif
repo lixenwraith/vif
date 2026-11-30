@@ -14,7 +14,7 @@ _arguments \
   '-place[With -join, the place to come back to in the session: the slot of one this user left there, or new to join under a new identity, giving up each place kept there]:slot|new: ' \
   '-spectate[Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first]:addr: ' \
   '-spectators[How many spectators a session this run hosts feeds at once, 0..1024; 0 takes none (default 8)]:n: ' \
-  '-spectator-scope[What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed'\''s bytes. Never a player who joined, nor through a site'\''s router; unset, \[play\] spectator_scope, shared by default]:value:(shared player)' \
+  '-spectate-domain[What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed'\''s bytes. Never a player who joined, nor through a site'\''s router; unset, \[play\] spectate_domain, shared by default]:value:(shared player)' \
   '-name[Name this host answers to, so one address can serve several sessions]:name: ' \
   '-players[Roster ceiling including self, 2..16 (with -serve, guests only, 1..16); unset holds the whole roster; with a -join site, the one requested]:n: ' \
   '-bot[Add bots alongside you: one where no count is given, the scenario'\''s own bot where no graph is, default where it carries none; -host/-join keep your player. Or a verb of :bot that keeps bot files, which acts and exits: list, create, import, export, clear]' \

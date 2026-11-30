@@ -27,7 +27,7 @@ usage() {
 	echo "       $0 delete SESSION_ID                remove one session and its log files" >&2
 	echo "       $0 create SESSION_ID [IMAGE] [PLAYERS] [MAP_SIZE]" >&2
 	echo "                                          SCENARIO=, LOG_LEVEL=, BOTS=, WATCH_ONLY= and" >&2
-	echo "                                          SPECTATOR_SCOPE= override;" >&2
+	echo "                                          SPECTATE_DOMAIN= override;" >&2
 	echo "                                          WATCH_ONLY=true is a standing session, which a running" >&2
 	echo "                                          router keeps only under the names it gives" >&2
 	echo "       $0 list" >&2
