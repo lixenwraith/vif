@@ -2634,6 +2634,42 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	}
 }
 
+// TestARedialsLineLeavesANewGamesPromptAlone: a guest redialing its pinned host says
+// by itself, a while after the loss, that it plays on; with a new game of its own
+// waiting for its start it does not, so the prompt asking for the press stands.
+func TestARedialsLineLeavesANewGamesPromptAlone(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	const playingOn = "Host lost; playing on while reconnecting; :leave gives the session up"
+	for _, waits := range []bool{true, false} {
+		host, guest, _ := guestOfAHost(t, AuthorityHost)
+		t.Cleanup(tickInBackground(guest))
+		// Its host ticks no more, so the dial back stays out
+		if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
+			t.Fatal("the guest's link would not drop")
+		}
+		waitUntil(t, func() bool { return guest.Context().GetStatusMessage() == playingOn }, "the loss said")
+		t.Cleanup(func() {
+			if req := guest.restart.Load(); req != nil && req.Dialed != nil {
+				req.Dialed.Abandon(errors.New("the test is over"))
+			}
+		})
+		if waits {
+			guest.ctx.HoldAs(engine.HoldStart)
+		}
+		time.Sleep(parameter.StatusKinds[parameter.StatusAlert].Min + time.Second) // [wall] past the redial's own line
+		lines, _ := guest.Context().ConsoleLines(nil)
+		said := 0
+		for _, l := range lines {
+			if l.Text == playingOn {
+				said++
+			}
+		}
+		if want := map[bool]int{true: 1, false: 2}[waits]; said != want {
+			t.Fatalf("with a new game waiting for its start %t, the guest said it plays on %d time(s), want %d", waits, said, want)
+		}
+	}
+}
+
 // TestLeaveEndsARedialsFreeze: a guest frozen while it redials the host it is pinned
 // to leaves on :leave as any guest does, into a session of its own that plays on at
 // once: the freeze ends with the session it stood for.

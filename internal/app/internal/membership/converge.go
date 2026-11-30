@@ -650,7 +650,8 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 	}
 	if !relay && m.authority.Fixed() {
 		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's
-			if m.authority.Redialing(lost) {
+			// A new game waiting for its start keeps the prompt that asks for it.
+			if m.authority.Redialing(lost) && !m.ctx.TimeCtl.Holds(engine.HoldStart) {
 				m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusProgress)
 			}
 		})
