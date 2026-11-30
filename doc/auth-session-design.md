@@ -40,7 +40,7 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   reachable from the node alone. A fleet pod budgets by the ticket's subject, the
   player the router named, since every dial reaches it from the node's address.
 - **D4. TLS on the front door.** The native fleet link is
-  `vifs://<site>:7777/<id>` where TLS fronts the door, `vif://` where none does
+  `vifs://<site>:7777/<session-id>` where TLS fronts the door, `vif://` where none does
   (§2). Where TLS ends at the site's edge, the edge hands the router each
   connection under PROXY protocol so the dialer's address still keys its budgets;
   the router ends it itself for a deployment with no such edge (`-route-cert` and
@@ -150,7 +150,7 @@ What each surface checks, and what it trusts:
   key the router's tickets verify under. `/vif/api/auth/*` is the identity service's,
   forwarded byte for byte with the player's address. `network.RequestSession` shows
   a refusal's message.
-- **The browser route**, `wss://<site>/vif/ws/<session>` (`handleSessionSocket`):
+- **The browser route**, `wss://<site>/vif/ws/<session-id>` (`handleSessionSocket`):
   the method, the id's syntax, the upgrade and an `Origin` that `-web-origin`
   lists. TLS ends at the site's edge; the stream is then placed as the front door
   places one, the admission exchange run through the router, the site's page's

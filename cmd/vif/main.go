@@ -520,8 +520,9 @@ func logRuntimeReport(r core.RuntimeReport) {
 // it the desktop window, nil without one, which windowByDefault opens unless -g=false
 // and windowOnly marks a build with no terminal to play in; it opens maximized or full
 // screen as asked. A browser, with no vif.toml, keeps its settings, its runs' places
-// and its bots' learning in pageSettings, pagePlaces and pagePopulations, and shows
-// a scenario link's files as they arrive by pageProgress.
+// and its bots' learning in pageSettings, pagePlaces and pagePopulations, shows a
+// scenario link's files as they arrive by pageProgress, and says by pageJoinsNew
+// whether its start screen reset the identity the join takes.
 var (
 	platformHost                      app.Host
 	openWindow                        func()
@@ -529,6 +530,7 @@ var (
 	windowMaximized, windowFullscreen bool
 	pageSettings                      func(*paths.Settings) (paths.SettingsStore, []string)
 	pagePlaces                        app.PlaceStore
+	pageJoinsNew                      func() bool
 	pagePopulations                   resource.Populations
 	pageProgress                      resource.Progress
 	sessionTLS, sessionTrust          *tls.Config // -cert and -key or -selfsign, and -ca, read once validated
@@ -582,6 +584,9 @@ func buildConfig() app.Config {
 		cfg.Membership.SessionName = cmp.Or(join.Name, cfg.Membership.SessionName)
 		cfg.Membership.Watch, cfg.Membership.Follow = watched != "", follow
 		cfg.Membership.JoinPlace, _ = flagSession.joinPlace()
+		if flagSession.place == "" && watched == "" && pageJoinsNew != nil && pageJoinsNew() {
+			cfg.Membership.JoinPlace = app.JoinPlace{New: true}
+		}
 	}
 	cfg.Membership.Spectators, _ = flagSession.audience()
 	cfg.Membership.HostAddress, cfg.Membership.Listing = doorList(flagSession.host), flagSession.listing

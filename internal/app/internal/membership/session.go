@@ -557,16 +557,18 @@ func (m *Membership) KeptPlaces() (kept []KeptPlace) {
 }
 
 // seatChoice is what a seat asks its host for place: the kept place on the slot
-// named, refused where none of this run's waits there; a new place, giving up the
-// kept one where just one waits, since several are not all this run's to give; or
-// nothing, which is the first that waits.
+// named, refused where none of this run's waits there; a new place, giving up each
+// that waits, which its dial proved and no running process holds, so the identity
+// kept in the game is cleared whole; or nothing, which is the first that waits.
 func (m *Membership) seatChoice(place config.JoinPlace) (network.SeatChoice, error) {
 	kept := m.KeptPlaces()
 	switch {
-	case place.New && len(kept) == 1:
-		return network.SeatChoice{New: true, Drop: []string{kept[0].key}}, nil
 	case place.New:
-		return network.SeatChoice{New: true}, nil
+		choice := network.SeatChoice{New: true}
+		for _, k := range kept {
+			choice.Drop = append(choice.Drop, k.key)
+		}
+		return choice, nil
 	case place.Named:
 		for _, k := range kept {
 			if k.Slot == place.Slot {
@@ -707,6 +709,7 @@ func (m *Membership) bindSeat(pending *network.PendingJoin, offer network.Sessio
 	if p == nil {
 		p = m.places.issue(m.wiring.Holder != 0, pending.Key(), passFor(offer, pending.Key()), seatSlot(offer), sessionOf(offer))
 	}
+	m.places.joinedBy(p, joinedLink(m.cfg.JoinAddress, m.cfg.SessionName))
 	// The latch reads it when the first tick opens, as it would have read it from New.
 	m.world.RunSafe(func() { m.world.Resources.Network.ParticipantID = uint32(offer.Assigned) })
 	m.sessionMu.Lock()

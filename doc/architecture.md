@@ -452,7 +452,7 @@ A WASM build runs in a Worker behind the bundled page, which draws its cell
 frames on a WebGL canvas (`terminal.Page`), uses embedded FSM/content/keymap
 assets without host-directory discovery, streams its sound to an AudioWorklet on
 the page, and omits logging. It cannot open a socket, so it joins a session over
-the same-origin route `wss://<site>/vif/ws/<session>`: the page's own WebSocket
+the same-origin route `wss://<site>/vif/ws/<session-id>`: the page's own WebSocket
 wrapped as a `net.Conn`, carrying the protocol unchanged through the router
 to the session's game port. `-host`, `-serve` and a join by anything but a
 WebSocket link are rejected, because a browser can bind nothing and dial nothing

@@ -455,6 +455,51 @@ func TestOnlyAReceiverSaysItsAuthorityArrivesAgain(t *testing.T) {
 	}
 }
 
+// TestARunWhoseAuthorityIsLostSaysNothingOfItsFloor: a guest that lost its authority
+// reads no floor breach and says nothing of one, the loss being said already and
+// nothing able to arrive until it ends; one that had said its floor was breached says
+// no recovery as the loss opens.
+func TestARunWhoseAuthorityIsLostSaysNothingOfItsFloor(t *testing.T) {
+	t.Parallel()
+	const breach, recovered = "No authoritative world within the convergence floor; this instance is predicting alone",
+		"Link recovered; the authority is arriving again"
+	past := uint64(parameter.SnapshotFloorKeyframeTicks + parameter.SnapshotFloorGraceTicks + 1)
+	for _, saidFirst := range []bool{false, true} {
+		guest := newRun(t, 2, nil, roster(2))
+		guest.open(1, chainOf(1, 2), false)
+		guest.c.installedMu.Lock()
+		guest.c.haveBase = true
+		guest.c.installedMu.Unlock()
+		if saidFirst {
+			guest.world.stamp.Tick = past
+			guest.c.observeFloor()
+			if !slices.Contains(guest.world.said, breach) {
+				t.Fatalf("a guest past its floor said %q", guest.world.said)
+			}
+		}
+		guest.u.beginSuccession(1)
+		if !guest.u.Migrating() {
+			t.Fatal("the loss of its authority opened no succession")
+		}
+		said := len(guest.world.said)
+		quiet := func(when string) {
+			t.Helper()
+			guest.world.stamp.Tick += past
+			guest.c.observeFloor()
+			if guest.reg.Bools.Get("snapshot.cadence_floor_breached").Load() ||
+				slices.Contains(guest.world.said[said:], breach) || slices.Contains(guest.world.said[said:], recovered) {
+				t.Fatalf("having said its floor first %t, a guest %s reads a breach or said %q", saidFirst, when, guest.world.said[said:])
+			}
+		}
+		quiet("whose authority is lost")
+		guest.u.giveUp("the test's")
+		if guest.u.Migrating() || !guest.u.State().Fork {
+			t.Fatalf("giving up left the succession open %t, a fork %t", guest.u.Migrating(), guest.u.State().Fork)
+		}
+		quiet("that forked, before a session of its own is opened")
+	}
+}
+
 // TestTheWalkDialsEachCandidateInTurn: a survivor dials the first candidate while it
 // redials its lost host, and one more each window after, passing over a participant
 // away, which has no link to serve a term from; one cut off dials them all.

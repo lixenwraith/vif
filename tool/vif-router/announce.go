@@ -280,7 +280,7 @@ type dropResponse struct {
 
 // handleDrop ends the routed game, or the relay's door, an operator names, for good
 // (TunnelHub.Drop): POST {"session": ..., "text": ...} from the node, as
-// deploy/game.sh does. A fleet session is its Job, which the router deletes for
+// deploy/game.sh does. A session the site hosts is its Job, which the router deletes for
 // nobody: deploy/k3s/session.sh delete does.
 func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 	if !s.operator(r) {
@@ -312,8 +312,8 @@ func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("drop", "session", req.Session, "error", err)
 		writeAPIError(w, http.StatusBadGateway, "kubernetes_error", "Could not read sessions")
 	case slices.ContainsFunc(sessions, func(row session) bool { return row.ID == req.Session && row.Kind != kindRouted }):
-		writeAPIError(w, http.StatusConflict, "fleet_session",
-			"This is a fleet session, which deploy/k3s/session.sh delete removes")
+		writeAPIError(w, http.StatusConflict, "hosted_session",
+			"This is a session the site hosts, which deploy/k3s/session.sh delete removes")
 	default:
 		writeAPIError(w, http.StatusNotFound, "unknown_session", "No door is published under this name")
 	}

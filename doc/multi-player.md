@@ -596,9 +596,17 @@ waits for one where it keeps several. `-place <slot|new>` names the place at the
 launch. A join that waits with a place kept may reset its identity instead: its
 start screen shows a round `!` under the prompt, on the terminal, the window and
 the page alike, which a click or the `!` key opens as a question (Reset Identity:
-"This game drops the place it kept for you, cursor and all. You join under a new
-identity."), Enter resetting and Escape or a click outside closing it
-(`App.askIdentity`, `render.LayStart`; the page loads again with `-place=new`).
+"This clears your saved identity for this game and joins you under a new one. Your
+progress in this session will be lost."), Enter resetting and Escape or a click
+outside closing it (`App.askIdentity`, `render.LayStart`). The terminal and the
+window offer it once the dial showed a place waiting under a key it proved. The
+page asks before its program runs, so it offers it where a place it keeps names the
+game joined (the place's `link`, the session id a link ends with: `keptHere`), was
+written inside the time a game keeps a place and is held by no open tab, dialing
+nothing to know, and its program asks it for the answer as it reads its join
+(`pageJoinsNew`, the page's `identity` feature); a cached older program, which
+does not ask, has the page load again with `-place=new`, taken off the address
+once read (`forgetReset`).
 `:identity reset` does the same from the command line, and the menu's Multiplayer
 page has it as a row, which is Android's way: its start screen comes before any
 join (`SessionController.ResetIdentity`). The press then joins under a new
@@ -755,7 +763,8 @@ The procedure on each survivor is:
 
 1. **Stop, and flood a loss notice.** Nobody plays on in a world the next host is
    about to replace, so a survivor freezes its clock when it sees its authority go,
-   by its own link, a notice or a record reaching it first (`engine.HoldFreeze`).
+   by its own link, a notice or a record reaching it first (`engine.HoldFreeze`);
+   a session pinned to its host has no next host, and its survivor plays on (step 2).
    The freeze is the hold the session itself asks for, settled at once as the end
    of one is (§3.6), so a replay stands still in the pass the run did. Only a direct
    neighbor of the authority sees the link drop, and the departure crossing that
@@ -771,13 +780,15 @@ The procedure on each survivor is:
    silent costs that window; in a session pinned to its host, where no candidate's
    turn follows, it waits the away window, as long as its place does
    (`Authority.redialWindowLocked`), each dial after a wait that grows
-   (`network.Redial`), saying "Host lost; reconnecting; :leave plays on alone", and
-   `:leave` forks it sooner, the freeze ending with the session left
-   (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
-   listening, a refusal no retry helps, or no place for this run. So a run pinned
-   to its host plays on while its first dial back is out, and stands still only if
-   that dial is unanswered after `SessionRedialGrace` (`Membership.freeze`): a game
-   whose server ended goes on alone without a hitch, the badge flashing the loss.
+   (`network.Redial`), saying "Host lost; playing on while reconnecting; :leave gives the session up", and
+   `:leave` forks it sooner (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
+   listening, a refusal no retry helps, or no place for this run. A run pinned to
+   its host does not stand still for its redial: it plays on, predicting alone,
+   and says so (`Membership.freeze`), so a game whose server ended goes on without
+   a hitch and one whose link is gone a while is not stopped for it; the run
+   admitted back takes its place, the host's world with it, and what it played
+   alone meanwhile is the fork's or nobody's. One a relay carries waits on that
+   relay, standing still.
    A survivor that
    reached its host through another participant walks at once, but for a person
    in play a relay carries in a session that does not migrate: that relay redials
@@ -815,8 +826,9 @@ The procedure on each survivor is:
    continues as an explicit local fork. In a session that does not migrate nothing
    walks: a survivor forks once its redial ends, at once without one, and a person
    its relay carries once `NetworkFollowWindow` passes with that relay linked, or as a
-   person cut off from its relay does once that relay has gone (step 2); only a
-   redial or that wait freezes it. A migrate session none of whose guests takes
+   person cut off from its relay does once that relay has gone (step 2); only that
+   wait on a relay freezes it, a redial of its host being played through. A migrate
+   session none of whose guests takes
    over has no candidate, and each survivor forks as its walk opens.
 
 Retention *ordering* is deliberately not an eligibility test: the list decides who
@@ -1120,9 +1132,10 @@ not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
 waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
 place under its first key, each place `Drop` names given up, its Wraith dismissed at
 the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new identity gives up
-its user's one waiting place and the user's store forgets it (`PlaceKeeper.giveUp`);
-where several wait it gives up none, since they are not all that run's to give. A holder's bots come back the same way
-once it seats them again.
+each of its user's places that waits there, which its dial proved and no running
+process holds, and the user's store forgets them (`PlaceKeeper.giveUp`), so what the
+user kept in the game is cleared whole. A holder's bots come back the same way once
+it seats them again.
 
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the
 authority's signed word, under its own key for its term, that this key was admitted
@@ -1366,7 +1379,7 @@ frame on the pod that answers to it; a **tunnel** is a door it places the same w
 run publishes its door through the router (`-relay vif://<site>:7777`, `vifs://`
 where TLS fronts it, the router's address and no name) by holding a control
 connection open to the front door: the router names the door, from the pods'
-identifier space, and answers with the link (`vif://<site>:7777/<id>`, `vifs://`
+identifier space, and answers with the link (`vif://<site>:7777/<session-id>`, `vifs://`
 under TLS) and a token the run resumes the same name with after a
 blip, within `NetworkTunnelResumeWindow` of losing its control connection, a name
 the router never issued being nobody's to take; the run declares that link as its

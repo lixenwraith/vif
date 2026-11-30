@@ -28,16 +28,18 @@ import (
 // menu's snapshot out and its ops back, the mixer's PCM out, the player leaving for
 // the start screen and returning, a scenario link's files as they arrive, the places
 // asked for and answered, and the documents the page keeps: the settings, and under
-// docBot each population, which docBots names, a line each
+// docBot each population, which docBots names, a line each. kindIdentity is a
+// feature alone: a page that has it answers the places' ask of an identity reset.
 const (
-	kindMenu    = "menu"
-	kindAudio   = "audio"
-	kindAway    = "away"
-	kindFetch   = "fetch"
-	kindPlace   = "place"
-	docSettings = "settings"
-	docBots     = "bots"
-	docBot      = "bot/"
+	kindMenu     = "menu"
+	kindAudio    = "audio"
+	kindAway     = "away"
+	kindFetch    = "fetch"
+	kindPlace    = "place"
+	kindIdentity = "identity"
+	docSettings  = "settings"
+	docBots      = "bots"
+	docBot       = "bot/"
 )
 
 // pageQueue bounds what the page's own messages queue for the run: a post never
@@ -54,7 +56,11 @@ func init() {
 	pageSettings = func(s *paths.Settings) (paths.SettingsStore, []string) {
 		return keptSettings(terminal.PageKept(docSettings), s)
 	}
-	pagePlaces = &tabPlaces{open: host.open}
+	places := &tabPlaces{open: host.open}
+	pagePlaces = places
+	if terminal.PageHas(kindIdentity) { // an older page answers no such ask, and is not waited on
+		pageJoinsNew = places.joinsNew
+	}
 	pagePopulations = &keptPopulations{kept: map[string][]byte{}}
 	if terminal.PageHas(kindFetch) {
 		pageProgress = pageFetch{}
@@ -122,10 +128,11 @@ type tabPlaces struct {
 	waiting map[int]chan placeAnswer
 }
 
-// placeAnswer is the page's answer to one ask: the place held and its document, or
-// the places kept, the longest unwritten first.
+// placeAnswer is the page's answer to one ask: the place held and its document, the
+// places kept, the longest unwritten first, or whether its join's identity was reset.
 type placeAnswer struct {
 	held  bool
+	fresh bool
 	doc   []byte
 	names []string
 }
@@ -172,7 +179,7 @@ func (t *tabPlaces) ask(op, name string, doc []byte) (placeAnswer, bool) {
 
 // answered takes the page's answer on the worker's event loop, which it never holds.
 func (t *tabPlaces) answered(msg js.Value) {
-	a := placeAnswer{held: msg.Get("held").Truthy()}
+	a := placeAnswer{held: msg.Get("held").Truthy(), fresh: msg.Get("fresh").Truthy()}
 	if text := msg.Get("text"); text.Type() == js.TypeString {
 		a.doc = []byte(text.String())
 	}
@@ -215,6 +222,14 @@ func (t *tabPlaces) Remove(name string) error {
 }
 
 func (t *tabPlaces) Release(name string) { t.ask("release", name, nil) }
+
+// joinsNew reports whether the page's player reset the identity its join takes, at
+// the page's start screen (web/vif.js askIdentity): the page says so once, to the
+// run that reads its join.
+func (t *tabPlaces) joinsNew() bool {
+	a, _ := t.ask("choice", "", nil)
+	return a.fresh
+}
 
 // keptPopulations is what the page keeps of what bots learned, a document a
 // population, in the browser's storage for this site, as it keeps the settings.

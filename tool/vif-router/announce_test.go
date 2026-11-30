@@ -146,7 +146,7 @@ func TestOnlyTheNodeItselfDropsARoutedGame(t *testing.T) {
 		t.Fatalf("a drop of a name nobody publishes under was answered %d %s", code, body)
 	}
 	if code, body := drop("127.0.0.1:4000", "", routedID); code != http.StatusConflict ||
-		!strings.Contains(body, `"code":"fleet_session"`) || !strings.Contains(body, "deploy/k3s/session.sh delete") {
+		!strings.Contains(body, `"code":"hosted_session"`) || !strings.Contains(body, "deploy/k3s/session.sh delete") {
 		t.Fatalf("a drop of a fleet session was answered %d %s; want what deletes one named", code, body)
 	}
 	if n := rows(); n != 2 {

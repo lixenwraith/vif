@@ -1436,6 +1436,10 @@ func TestAGuestsBotsJoinThroughIt(t *testing.T) {
 	if h, g := host.membership.SessionTransport().PeerCount(), guest.membership.SessionTransport().PeerCount(); h != 2 || g != 2 {
 		t.Fatalf("the host holds %d links and the guest %d, want 2 each", h, g)
 	}
+	// The session a guest is in reads as the link it joined, name and all
+	if line, want := guest.SessionSummary(), "Session joined "+addr+"/named,"; !strings.HasPrefix(line, want) {
+		t.Fatalf("the guest's session reads %q, want it to start %q", line, want)
+	}
 	local := link.PeerID(guest.membership.LocalParticipant())
 	roster := host.instance().WorldRoster()
 	i := slices.IndexFunc(roster, func(e network.RosterEntry) bool { return e.Holder == local })

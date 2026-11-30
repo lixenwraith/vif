@@ -531,6 +531,14 @@ func (u *Authority) watching() bool {
 	return u.term > 0 && u.local == 0
 }
 
+// awaitsNone reports an instance no authority's world is due at: its authority went
+// and the succession for it is open, or closed as a fork, which authors from here.
+func (u *Authority) awaitsNone() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.contested != 0 || u.fork
+}
+
 // Migrating reports whether a succession is in progress, which is what refuses a
 // join rather than admitting it into a term that is about to end.
 func (u *Authority) Migrating() bool {

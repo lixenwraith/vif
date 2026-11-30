@@ -348,7 +348,7 @@ flowchart LR
     Router -->|"payload, TCP 7777"| Pod["vif -serve"]
 ```
 
-`wss://<site>/vif/ws/<session>`. The session identifier is a routing key, not a
+`wss://<site>/vif/ws/<session-id>`. The session identifier is a routing key, not a
 secret. The site's nginx terminates TLS and forwards `Upgrade` without interpreting
 a frame. The router checks the method, the identifier's syntax, that the request
 is an upgrade and that its `Origin` is one `-web-origin` lists before it answers
@@ -472,7 +472,7 @@ the run starts, from the page's own site, which is all `connect-src 'self'` admi
 the start screen counts the files and bytes as they arrive (`Options.Progress`, the
 bridge's `fetch`). The site's lobby opens each scenario's Solo this way.
 
-The page passes `-join=wss://<site>/vif/ws/<session>` through this bridge; typing
+The page passes `-join=wss://<site>/vif/ws/<session-id>` through this bridge; typing
 `:join <that link>` in a running solo game does the same without a reload. A
 `ws://` or `wss://` target is dialed whole, and its last path segment is the name
 sent first, as a `vif://` link's is. An `http(s)://` site creates a session, and the

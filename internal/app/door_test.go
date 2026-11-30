@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -365,6 +366,40 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 
 	if game, _, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
 		t.Fatalf("a routed game behind a passphrase reports %d spectator(s), want none", game.Spectators)
+	}
+}
+
+// TestAHostWhoseRoutedGameWasDroppedHostsAtNoDoor: a routed game its router's
+// operator drops is refused for good, and its host says so and is routed no longer:
+// with no other door it waits for nobody, its link reading idle and its session
+// naming no link.
+func TestAHostWhoseRoutedGameWasDroppedHostsAtNoDoor(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, hub := routerStandIn(t, "vif://")
+	a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	t.Cleanup(func() { stop(); a.Close() })
+	ex(a, "host vif://"+router+" public")
+	e, _ := link.ParseEndpoint(routedLink(t, a))
+	state := func() string { return a.world.Resources.Status.Strings.Get("network.state").Load() }
+	waitUntil(t, func() bool { return state() == "waiting" }, "the routed game waiting for joiners")
+	if !strings.Contains(a.SessionSummary(), "routed at") {
+		t.Fatalf("a routed game's session reads %q", a.SessionSummary())
+	}
+
+	if !hub.Drop(e.Name, "") {
+		t.Fatal("the router held no door to drop")
+	}
+	waitUntil(t, func() bool {
+		lines, _ := a.Context().ConsoleLines(nil)
+		return slices.ContainsFunc(lines, func(l engine.ConsoleLine) bool {
+			return strings.HasSuffix(l.Text, "refused: the site closed this game")
+		})
+	}, "the host saying its game was closed")
+	waitUntil(t, func() bool { return state() == "idle" }, "the dropped host's link reading idle, not "+state())
+	if s := a.SessionSummary(); strings.Contains(s, "routed at") {
+		t.Fatalf("after its drop the host's session still reads %q", s)
 	}
 }
 

@@ -72,11 +72,11 @@ try {
 process.exit(status);
 
 async function check(context, url) {
-    const first = await play(context, url, 1, 'the first tab');
+    const first = await play(context, url, 1, 'the first tab', 'none');
     const [mine] = first.held;
     ok('a tab that joins holds the place it plays under, its entry kept: ' + mine);
 
-    const second = await play(context, url, 2, 'a second tab');
+    const second = await play(context, url, 2, 'a second tab', 'none');   // the one place kept is the first tab's, held
     const theirs = second.held.find(function(name) { return name !== mine; });
     if (!theirs || !second.held.includes(mine)) fail('a second tab holds a place of its own', 'the tabs hold ' + second.held.join(', '));
     ok('a second tab holds a place of its own beside the first: ' + theirs);
@@ -95,23 +95,44 @@ async function check(context, url) {
     await third.tab.close();
     const waiting = await settle(first.tab, function(state) { return state.roster.away === 1 && state.held.length === 1; });
     if (!waiting.done) fail('the closed tab\'s place waits again', shown(waiting));
-    const fresh = await play(context, url, 2, 'a tab joining under a new identity', true);
+    const other = await context.newPage();
+    await other.goto(url + encodeURIComponent('/0123456789abcdef'));   // the same door, another session's name
+    await other.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
+        fail('a join of another game starts', 'the page never asked for its press');
+    });
+    await new Promise(function(resolve) { setTimeout(resolve, 500); });   // the button waits on the locks' answer
+    if (await other.isVisible('#identity')) {
+        fail('a join of another game is offered no reset', 'the identity button shows where this browser keeps no place');
+    }
+    await other.close();
+    ok('a join of another game is offered no identity to reset, with a place kept in this one');
+    const fresh = await play(context, url, 2, 'a tab joining under a new identity', 'reset');
     if (fresh.roster.away !== 0 || fresh.kept.includes(theirs)) {
         fail('a tab that resets its identity gives up the place kept', shown(fresh));
     }
     ok('a tab that resets its identity holds a place of its own, the one kept given up on the host and here: ' + theirs);
+
+    const named = await context.newPage();
+    await named.goto(url + '&arg=' + encodeURIComponent('-place=new'));
+    await named.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
+        fail('a launch that names a new identity starts', 'the page never asked for its press');
+    });
+    if (/place/.test(named.url())) fail('a launch that names a new identity forgets it once read', 'its address stays ' + named.url());
+    await named.close();
+    ok('a launch that names a new identity keeps it off its address, so a later load does not reset again');
 }
 
 /* play opens a tab on url, starts it at the start screen's press, and waits until the
    host plays want tabs' cursors and the origin holds as many place locks, each over an
-   entry it keeps and no more entries than locks: the tab seated under a place. */
-async function play(context, url, want, what, asNew) {
+   entry it keeps and no more entries than locks: the tab seated under a place. identity
+   is what its start screen does first: 'reset' its identity, or offer 'none' to reset. */
+async function play(context, url, want, what, identity) {
     const tab = await context.newPage();
     await tab.goto(url);
     await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
         fail(what + ' starts', 'the page never asked for its press');
     });
-    if (asNew) {   // the start screen's identity button, by its key, then its window's Reset: the page loads again
+    if (identity === 'reset') {   // the start screen's identity button, by its key, then its window's Reset, which loads nothing
         await tab.waitForSelector('#identity:not([hidden])', { timeout: 10000 }).catch(function() {
             fail(what + ' starts', 'the start screen of a browser that keeps a place offers no identity button');
         });
@@ -119,14 +140,25 @@ async function play(context, url, want, what, asNew) {
         const asked = await tab.waitForSelector('dialog.sheet[open]', { timeout: 5000 }).catch(function() { return null; });
         if (!asked) fail(what + ' starts', 'the identity button\'s key opened no window');
         const text = await asked.innerText();
-        if (!/Reset Identity/.test(text) || !/under a new identity/.test(text)) fail(what + ' starts', 'the window reads "' + text + '"');
-        await Promise.all([tab.waitForNavigation(), tab.keyboard.press('Enter')]);
-        await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
-            fail(what + ' starts', 'the page never asked for its press under a new identity');
+        if (!/Reset Identity/.test(text) || !/under a new one/.test(text)) fail(what + ' starts', 'the window reads "' + text + '"');
+        const off = await tab.evaluate(function() {
+            const box = function(el) { return el.getBoundingClientRect(); };
+            const sheet = box(document.querySelector('dialog.sheet[open]'));
+            const buttons = [...document.querySelectorAll('dialog.sheet[open] .actions button')].map(box);
+            return Math.abs((buttons[0].left + buttons[buttons.length - 1].right) / 2 - (sheet.left + sheet.right) / 2);
         });
-        if (await tab.isVisible('#identity')) fail(what + ' starts', 'a join that named a new identity still offers to reset it');
-    } else if (want === 1 && await tab.isVisible('#identity')) {
-        fail(what + ' starts', 'a browser that keeps no place is offered an identity to reset');
+        if (off > 1) fail(what + ' starts', 'the window\'s buttons sit ' + off + 'px off its center');
+        const address = tab.url();
+        await tab.keyboard.press('Enter');
+        await tab.waitForSelector('#identity-note:not([hidden])', { timeout: 5000 }).catch(function() {
+            fail(what + ' starts', 'the start screen says nothing of the identity reset');
+        });
+        if (tab.url() !== address || await tab.isVisible('#identity')) {
+            fail(what + ' starts', 'a reset loaded the page again, at ' + tab.url() + ', or still offers itself');
+        }
+    } else if (identity === 'none') {
+        await new Promise(function(resolve) { setTimeout(resolve, 500); });   // the button waits on the locks' answer
+        if (await tab.isVisible('#identity')) fail(what + ' starts', 'it is offered an identity to reset with no place of its game waiting');
     }
     const view = tab.viewportSize();
     await tab.mouse.click(view.width / 2, view.height / 2);
