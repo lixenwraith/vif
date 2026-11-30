@@ -324,8 +324,10 @@ func TestAResetIdentityJoinsInAPlaceOfItsOwn(t *testing.T) {
 		MouseX: button.X0 + button.Width()/2, MouseY: button.Y0 + 1}
 	gate.stands(t, screen, click, "a click on the identity button")
 	gate.stands(t, screen, keyOf(terminal.KeyEnter, 0), "Enter in the window")
-	// The gate stands idle, so its state is this goroutine's to read
-	if got, want := waiting.joinPrompt(), "under a new identity"; !strings.Contains(got, want) || !waiting.startLayout().Identity.Empty() {
+	// An idle gate orders nothing: its state is read under the world lock its reset took
+	var got string
+	waiting.World().RunSafe(func() { got = waiting.joinPrompt() })
+	if want := "under a new identity"; !strings.Contains(got, want) || !waiting.startLayout().Identity.Empty() {
 		t.Fatalf("after its reset the gate asks %q, its button still there %t; want %q and no button",
 			got, !waiting.startLayout().Identity.Empty(), want)
 	}
