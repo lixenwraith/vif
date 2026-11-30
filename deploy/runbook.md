@@ -76,8 +76,10 @@ first if a gate still needs it:
 sudo cp -a /var/log/vif-fleet/. "$(mktemp -d /tmp/vif-logs.XXXXXX)/"
 ```
 
-A single session goes without touching the rest. `delete` waits for the
-background-cascaded pod, removes only that session's log files, and prints its own
+A single session goes without touching the rest. `delete` deletes its Job in the
+foreground, so the Job outlives its pod's drain and the lobby lists the session as
+`draining`, with what the drain has left, while its players read that it closes;
+it waits for the pod, removes only that session's log files, and prints its own
 verdict, what it removed or, exiting 1, that the fleet held nothing of that name —
 so read the session's JSONL before running it, not after. It refuses a
 standing session, which the running router would make again; restarting the router

@@ -280,9 +280,10 @@ case "$command" in
 		printf '%s: %s\n' "$2" "$reported"
 		;;
 	delete)
-		# Deleting is not finished until the cascade is: a pod that outlives its
-		# Job still counts against the fleet, and a retained log file against the
-		# tmpfs. Read the session's JSONL before running this.
+		# In the foreground: the Job stays, being deleted, until its pod has drained
+		# and gone, so the router lists the session as draining while its players
+		# read that it closes. A retained log file counts against the tmpfs: read
+		# the session's JSONL before running this.
 		[ "$#" -eq 2 ] || usage
 		id=$2
 		name=$(session_name "$id")
@@ -295,7 +296,7 @@ case "$command" in
 			-l "$session_label=$id" -o name)
 		found=$(lines "$remaining")
 		kube -n "$namespace" delete job "$name" \
-			--cascade=background --wait=false --ignore-not-found
+			--cascade=foreground --wait=false --ignore-not-found
 		kube -n "$namespace" delete service "$name" --ignore-not-found
 		attempt=0
 		while [ -n "$remaining" ] && [ "$attempt" -lt 60 ]; do

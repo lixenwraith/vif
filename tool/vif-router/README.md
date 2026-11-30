@@ -109,7 +109,9 @@ whatever its seats. A pod that is not ready, or whose probe fails, reports
 `live=false` with its pod phase or `starting`, and `routable` is false until its
 address is a ready endpoint. A pod being deleted is read all the same and listed
 `draining` until it exits, `ready` and `routable` false, its `expires_in` the sooner
-of its own and the deadline its deletion set. `scenario` and `size` are what the
+of its own and the deadline its deletion set; so is the session of a Job being
+deleted in the foreground, as `deploy/k3s/session.sh delete` deletes one, its
+Service gone ahead of it, until no pod of it is left. `scenario` and `size` are what the
 session was created with, kept as annotations on its Job; `map` is the map it has,
 from the first tick on. `watch_only`, present and true alone, marks a standing
 session, its seats all its own bots': its pod seats no dial, being full, and a page

@@ -365,6 +365,48 @@ func TestADrainingSessionIsListedEndingWithItsDeadline(t *testing.T) {
 	}
 }
 
+// TestASessionBeingDeletedIsListedDrainingUntilItsPodIsGone: a session whose Job is
+// being deleted, its Service gone ahead of it, stays listed while its pod drains:
+// draining, taking nobody, unroutable, ending by the pod's deadline and holding its
+// one place in the fleet. No dial reaches it, and with no pod left it is listed no more.
+func TestASessionBeingDeletedIsListedDrainingUntilItsPodIsGone(t *testing.T) {
+	ctx := context.Background()
+	kube := &fakeKube{}
+	cfg := testAllocatorConfig(t)
+	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4, Phase: "occupied"}}, cfg)
+	created, err := controller.createSession(ctx, sessionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	asked, deadline := now.Format(time.RFC3339), now.Add(25*time.Second).Format(time.RFC3339)
+	kube.mu.Lock()
+	// The slice is left as it was: the pod's own deletion is what takes it off the routes.
+	kube.jobs[0].Metadata.DeletionTimestamp, kube.pods[0].Metadata.DeletionTimestamp, kube.services = &asked, &deadline, nil
+	kube.mu.Unlock()
+	sessions, err := controller.listSessions(ctx)
+	if room, roomErr := controller.sessionsRoom(ctx); err != nil || roomErr != nil || len(sessions) != 1 || room != cfg.SessionsMax-1 {
+		t.Fatalf("a session being deleted lists %+v (%v) beside room for %d (%v); want it listed, holding one of %d places",
+			sessions, err, room, roomErr, cfg.SessionsMax)
+	}
+	left, err := time.ParseDuration(sessions[0].State.ExpiresIn)
+	if row := sessions[0]; err != nil || row.ID != created.ID || row.State.Phase != "draining" || row.State.Ready || row.Routable ||
+		left > 25*time.Second || left < 23*time.Second {
+		t.Fatalf("a session being deleted is listed %+v; want it draining, taking nobody, unroutable, ending in 25s", row)
+	}
+	for _, kind := range []network.AdmissionKind{network.AdmitPlay, network.AdmitWatch} {
+		if ip, err := controller.routeSession(ctx, created.ID, kind); err == nil {
+			t.Fatalf("a dial to %s a session being deleted reached %q", kind, ip)
+		}
+	}
+	kube.mu.Lock()
+	kube.pods = nil
+	kube.mu.Unlock()
+	if sessions, err := controller.listSessions(ctx); err != nil || len(sessions) != 0 {
+		t.Fatalf("a session being deleted with no pod left lists %+v, %v; want it gone", sessions, err)
+	}
+}
+
 func TestCreateSessionRollsBackJobWhenServiceFails(t *testing.T) {
 	kube := &fakeKube{createServiceErr: fmt.Errorf("admission failed")}
 	controller := newAllocator(kube, fakeHealth{}, testAllocatorConfig(t))

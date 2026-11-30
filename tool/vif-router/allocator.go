@@ -712,20 +712,25 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 	}
 	var candidates []candidate
 	for _, item := range jobs {
-		if !isManaged(item.Metadata.Labels) || item.Metadata.DeletionTimestamp != nil {
+		if !isManaged(item.Metadata.Labels) {
 			continue
 		}
 		id, ok := sessionID(item.Metadata)
 		if !ok || ended(item, podsByID[id]) {
 			continue
 		}
-		service, ok := servicesByName[item.Metadata.Name]
-		if !ok || !a.validService(service, item) {
+		// A Job deleted in the foreground stays while its pod drains, and is listed so
+		// until that pod is gone; its Service, a dependent too, goes first.
+		if item.Metadata.DeletionTimestamp != nil {
+			if !draining(podsByID[id]) {
+				continue
+			}
+		} else if service, ok := servicesByName[item.Metadata.Name]; !ok || !a.validService(service, item) {
 			continue
 		}
 		candidates = append(candidates, candidate{
 			id:          id,
-			serviceName: service.Metadata.Name,
+			serviceName: item.Metadata.Name,
 			job:         item,
 			pods:        podsByID[id],
 		})
