@@ -65,7 +65,7 @@ func startFeedingPod(t *testing.T, router network.Key) *feedingPod {
 			defer pod.mu.Unlock()
 			return pod.shown, pod.refuse
 		},
-		Feed: func(conn net.Conn, _ network.Admission) error { return hub.Subscribe(conn) },
+		Feed: func(conn net.Conn, _ network.Admission) error { return hub.Subscribe(conn, true) },
 		Scenario: func(digest string) ([]byte, error) {
 			pod.scenarios.Add(1)
 			return []byte("scenario " + digest), nil

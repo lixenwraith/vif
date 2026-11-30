@@ -124,7 +124,7 @@ func (m *Membership) feedTo(conn net.Conn, _ network.Admission) error {
 		m.audience = a
 		core.Go(func() { m.serveAudience(a) })
 	}
-	if err := a.hub.Subscribe(conn); err != nil {
+	if err := a.hub.Subscribe(conn, false); err != nil {
 		return err
 	}
 	m.log.Info("session", "msg", "viewer watching", "viewers", a.hub.Subscribers())

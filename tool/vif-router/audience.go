@@ -281,7 +281,7 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 	}
 	conn := &spectator{Conn: client, leave: func() { leave(); charged() }}
 	door := network.Coordinator{Name: id, Watch: a.session, Scenario: a.scenarioBody,
-		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn) }}
+		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, true) }}
 	if err := network.ServeWatch(conn, door, routeTimeout); err != nil {
 		r.log.Info("watch dial not served", "session", id, "error", err)
 		_ = conn.Close()
