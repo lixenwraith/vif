@@ -1130,6 +1130,11 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   nothing (`[bot]`, one region, one empty state): `fighter`'s drains end it in about
   100 s of game time, where its own bots last minutes. A `-serve` run takes no
   `-speed`.
+- A live session on the site is read through a spectator in tmux, under a scratch
+  `XDG_STATE_HOME` and `XDG_CONFIG_HOME`: `vif -cli -mute -spectate <its ws_url in
+  /vif/api/sessions> -lt 200 -ls stat+fsm -l=<dir>`. A viewer derives the host's
+  Shared world, so its `kills`, `energy` and `fsm.*` stat lines are the session's; a
+  value that jumps at a starting point (every 600 ticks) is one it computes otherwise.
 
 ### The router without a cluster
 
@@ -1571,6 +1576,13 @@ A change made for performance reports its reading before and after
   file of the checkout fails once that file changes: a chain holds copies. A script a
   background run is running is replaced by a rename, never edited in place: bash
   reads a script as it goes.
+- A game that never ends, as a standing session's bots play it, runs headless at
+  `-speed max` under `-bot 1:<graph>`, a copy of `internal/asset/bot/default.toml`
+  with `learn = false` and `round_seconds = 0`: a graph that learns plays several
+  games at once and closes each at its round. A scenario copy whose `MonitorActive`
+  adds heat every tick (`on_update`) holds the ember up as the live bots' is, and
+  `fighter` then plays a week of game time in about half an hour; its `-lt` stat
+  lines show what climbs, read from the `fsm` and `stat` lines, as `PROC` carries tick 0.
 
 ## 15. Source map
 

@@ -604,8 +604,8 @@ transitions = [
 ]
 
 # A wave down: a green strobe, the pace a step faster and the stars rushing past as
-# the armada regroups ahead. The ranks' fall doubles species damage, and every energy
-# penalty with it, as a storm kill doubles it in fighter.
+# the armada regroups ahead. The ranks' fall raises species damage a step, and every
+# energy penalty with it, as a storm kill does in fighter.
 [states.Cleared]
 parent = "Root"
 on_enter = [

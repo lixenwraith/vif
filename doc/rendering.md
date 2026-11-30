@@ -704,7 +704,11 @@ their notches derive from the same division, so a level of 10k ends exactly on
 the k-th notch at any width. The status bar
 is two rows (`StatusRows`) on every host. The upper one holds the status items in
 a fixed priority: session badge, time control, FSM phase, energy, damage
-multiplier, boost, and the metrics, dropped first when space is tight.
+multiplier, boost, and the metrics, dropped first when space is tight. Energy and
+the multiplier take a thousandfold suffix (`status.FormatCount`); the tick and the
+whole seconds of the phase timer and boost, which move as they are read, group their
+thousands, and from a billion show three figures of their magnitude beside their
+last three digits, `1.23B…890` (`status.FormatTicker`).
 Those that fit span the row edge to edge, each in a slot at least its width and
 the slots as equal as those widths allow, so an item's edges move when the items
 shown change, not when a value grows a digit. The bottom row holds the audio
