@@ -1020,8 +1020,8 @@ func TestTheRaidClimbsToTheKrakenAndStartsOverInTheNextCave(t *testing.T) {
 		if want := map[component.LootType]int{component.LootLauncher: 1, component.LootHeat: 1, component.LootEnergy: 2}; !maps.Equal(drops, want) {
 			t.Fatalf("tier %d: the Kraken dropped %v, want %v", cycle, drops, want)
 		}
-		if multiplier != 2<<cycle || !slices.Contains(messages, "Species Damage Up") {
-			t.Fatalf("tier %d: species damage x%d after the Kraken, messages %q; want x%d and its notice", cycle, multiplier, messages, 2<<cycle)
+		if multiplier != int64(cycle)+2 || !slices.Contains(messages, "Species Damage Up") {
+			t.Fatalf("tier %d: species damage x%d after the Kraken, messages %q; want x%d and its notice", cycle, multiplier, messages, cycle+2)
 		}
 
 		// The next cave: another stone art, the rock and the drift rushing in at twice

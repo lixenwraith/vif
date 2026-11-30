@@ -591,8 +591,9 @@ The telemetry overlay and its cards resolve through `FormatInt`; vif-log reads
 the unit off a record's projected field name by its last segment
 (`logfile.DurationUnit`).
 The log stores the raw integer. Where a value has to fit a
-column rather than a line, `FormatCount` gives it a thousandfold suffix and
-`FormatLatency` picks the time unit; both are display only.
+column rather than a line, `FormatCount` gives it a thousandfold suffix,
+`FormatTicker` keeps a climbing count's last digits beside its magnitude and
+`FormatLatency` picks the time unit; all are display only.
 
 The telemetry overlay (`:t`) shows one card per visible group. `/` filters the
 cards by group or metric name, and `j`/`k` scrolls through the full height of a

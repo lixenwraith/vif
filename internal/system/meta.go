@@ -295,15 +295,17 @@ func (s *MetaSystem) HandleEvent(ev event.GameEvent) {
 		}
 
 	case event.EventCycleDamageMultiplierIncrease:
-		s.setDamageMultiplier(s.damageMultiplier * 2)
+		s.setDamageMultiplier(s.damageMultiplier + 1)
 
 	case event.EventCycleDamageMultiplierReset:
 		s.setDamageMultiplier(1)
 	}
 }
 
-// setDamageMultiplier is the single writer of the cycle scaling factor.
+// setDamageMultiplier is the single writer of the cycle scaling factor, held from
+// one to DamageMultiplierMax so a step at the cap, or a capture past it, stays there
 func (s *MetaSystem) setDamageMultiplier(v int64) {
+	v = min(max(v, 1), parameter.DamageMultiplierMax)
 	s.damageMultiplier = v
 	s.statDamageMultiplier.Store(v)
 }
@@ -465,7 +467,7 @@ func (s *MetaSystem) LoadShared(data []byte) error {
 	s.downSince = snap.DownSince
 	s.defeatResetTick = snap.DefeatResetTick
 	s.publishDefeatState()
-	s.setDamageMultiplier(max(snap.DamageMultiplier, 1))
+	s.setDamageMultiplier(snap.DamageMultiplier)
 	return nil
 }
 

@@ -26,6 +26,34 @@ func TestFormatCountKeepsDisplayWidthBounded(t *testing.T) {
 	}
 }
 
+// TestFormatTickerKeepsItsLastDigitsMoving: a count read as it climbs shows the
+// digits that move, grouped while it fits a dozen columns and beside its magnitude
+// past them, that magnitude cut so it never reads ahead of the count.
+func TestFormatTickerKeepsItsLastDigitsMoving(t *testing.T) {
+	tests := []struct {
+		v    int64
+		want string
+	}{
+		{0, "0"},
+		{999, "999"},
+		{1_000, "1,000"},
+		{36_288_123, "36,288,123"},
+		{999_999_999, "999,999,999"},
+		{1_000_000_000, "1.00B…000"},
+		{1_999_999_999, "1.99B…999"},
+		{12_345_678_901, "12.3B…901"},
+		{123_456_789_012, "123B…012"},
+		{4_000_000_000_007, "4.00T…007"},
+		{-1_234, "-1,234"},
+		{-9_223_372_036_854_775_808, "-9223Q…808"},
+	}
+	for _, tt := range tests {
+		if got := FormatTicker(tt.v); got != tt.want {
+			t.Errorf("FormatTicker(%d) = %q, want %q", tt.v, got, tt.want)
+		}
+	}
+}
+
 // TestFormatLatencyChangesUnitRatherThanWidth pins the reading a player takes
 // from the session badge: a link is milliseconds until it is seconds.
 func TestFormatLatencyChangesUnitRatherThanWidth(t *testing.T) {

@@ -1,6 +1,8 @@
 package system
 
 import (
+	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -59,5 +61,24 @@ func TestOnlyAServerAnnounces(t *testing.T) {
 	lines, _ := ctx.ConsoleLines(nil)
 	if len(lines) != 2 || lines[1].Text != wave || lines[1].Kind != parameter.StatusAlert {
 		t.Fatalf("the console lists %+v, want the scenario's message as an alert", lines)
+	}
+}
+
+// A capture naming more than DamageMultiplierMax installs the cap, and a cycle
+// step there leaves it at the cap.
+func TestTheDamageMultiplierHoldsAtItsCap(t *testing.T) {
+	w := engine.NewWorld()
+	meta := ready(NewMetaSystem(engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock()))).(*MetaSystem)
+	stat := w.Resources.Status.Ints.Get("energy.damage_multiplier")
+	data, _ := json.Marshal(metaSnapshot{DamageMultiplier: math.MaxInt64})
+	if err := meta.LoadShared(data); err != nil {
+		t.Fatal(err)
+	}
+	if got := stat.Load(); got != parameter.DamageMultiplierMax {
+		t.Fatalf("a capture naming x%d installed x%d, want the cap x%d", int64(math.MaxInt64), got, parameter.DamageMultiplierMax)
+	}
+	meta.HandleEvent(event.GameEvent{Type: event.EventCycleDamageMultiplierIncrease})
+	if got := stat.Load(); got != parameter.DamageMultiplierMax {
+		t.Fatalf("a step at the cap read x%d, want the cap x%d", got, parameter.DamageMultiplierMax)
 	}
 }
