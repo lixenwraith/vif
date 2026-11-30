@@ -1124,9 +1124,10 @@ not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
 waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
 place under its first key, each place `Drop` names given up, its Wraith dismissed at
 the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new identity gives up
-its user's one waiting place and the user's store forgets it (`PlaceKeeper.giveUp`);
-where several wait it gives up none, since they are not all that run's to give. A holder's bots come back the same way
-once it seats them again.
+each of its user's places that waits there, which its dial proved and no running
+process holds, and the user's store forgets them (`PlaceKeeper.giveUp`), so what the
+user kept in the game is cleared whole. A holder's bots come back the same way once
+it seats them again.
 
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the
 authority's signed word, under its own key for its term, that this key was admitted

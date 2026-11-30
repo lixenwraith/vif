@@ -351,6 +351,42 @@ func TestAResetIdentityJoinsInAPlaceOfItsOwn(t *testing.T) {
 	}
 }
 
+// TestANewIdentityGivesUpEveryPlaceKept: with two places of its user's waiting in the
+// session, a join that takes a new identity is seated in neither, both lose their
+// Wraith and the user keeps one place there, the new one, which names the link joined.
+func TestANewIdentityGivesUpEveryPlaceKept(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3044
+	host := hostingRun(t, seed, 4)
+	user := &keptPlaces{}
+	left := leavePlaces(t, host, seed, user, 2)
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
+	waiting.cfg.Membership.JoinPlace = JoinPlace{New: true}
+	if next, err := pressGate(waiting, screen).answer(t); next != nil || err != nil {
+		t.Fatalf("the press was answered %v, %v", next, err)
+	}
+	seated := link.PeerID(waiting.membership.LocalParticipant())
+	if seated == 0 || seated == left[0].id || seated == left[1].id {
+		t.Fatalf("a new identity was seated as participant %d; the places given up were %d's and %d's", seated, left[0].id, left[1].id)
+	}
+	waitUntil(t, func() bool { return !wraithIn(host, left[0].slot) && !wraithIn(host, left[1].slot) },
+		"both places given up losing their Wraiths")
+	u := user.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if len(u.docs) != 1 {
+		t.Fatalf("the user keeps %d place(s) after its reset, want the new one alone", len(u.docs))
+	}
+	for name, doc := range u.docs {
+		var kept struct {
+			Link string `json:"link"`
+		}
+		if err := json.Unmarshal(doc, &kept); err != nil || kept.Link != waiting.cfg.Membership.JoinAddress {
+			t.Fatalf("the place %s names the link %q (%v), want the one joined, %q", name, kept.Link, err, waiting.cfg.Membership.JoinAddress)
+		}
+	}
+}
+
 // refused waits for the gate to say why its press seated nobody, failing if it ends.
 func (g *gateRun) refused(t *testing.T, why, what string) {
 	t.Helper()

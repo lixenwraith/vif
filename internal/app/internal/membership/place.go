@@ -34,8 +34,11 @@ type place struct {
 	Slot uint8       `json:"slot"`
 	// Session names the session the place is kept for, its first authority key as a
 	// door names it: a dial proves the place to that session's doors and no other's.
-	Session string              `json:"session,omitempty"`
-	Record  *event.CursorRecord `json:"record,omitempty"`
+	Session string `json:"session,omitempty"`
+	// Link is the link its run joined that session by (joinedLink), which tells a
+	// host's start screen whose game the place is in before anything is dialed.
+	Link   string              `json:"link,omitempty"`
+	Record *event.CursorRecord `json:"record,omitempty"`
 	// Pass is the admission the place's last seat gave it, shown at a door that
 	// names its session's first authority key (network.ChoosePass).
 	Pass   *network.Signed `json:"pass,omitempty"`
@@ -246,6 +249,17 @@ func (k *PlaceKeeper) issue(bot bool, key network.Key, pass *network.Signed, slo
 	defer k.mu.Unlock()
 	k.addLocked(p)
 	return p
+}
+
+// joinedBy records the link the run of a place joined its session by.
+func (k *PlaceKeeper) joinedBy(p *place, link string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if link == "" || p.Link == link {
+		return
+	}
+	p.Link = link
+	k.storeLocked(p)
 }
 
 // seatSlot is the slot an offer seats its place on, NoPlayerSlot where it names none.
