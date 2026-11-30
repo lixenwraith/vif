@@ -1633,11 +1633,13 @@ content among it.
   and the first under each cut of the feed, is whole, so a viewer that begins at any
   starting point holds it; any other carries each store's rows gone, rows set and,
   of a row that changed, every leaf's difference.
-- **A frame's budget** is `FeedPlayerFrameBytes` (2,048): past it a store's changed
-  rows wait for a later frame, the store first in turn going whatever its size and
-  the turn passing to the first left waiting. Rows gone and set never wait, so an
-  entity a viewer holds is whole, and a frame that left changes waiting says it is
-  partial. A storm of particles is what meets it: hundreds of rows a tick.
+- **A frame's budget** is `FeedPlayerFrameBytes` (512) of changed rows: the stores
+  that fit go smallest first, so a shot's or a drain's few rows never wait, then of
+  those left the one whose turn it is, whatever its size, and the rest wait for a
+  later frame (`PlayerCoder.choose`). Rows gone and set never wait, so an entity a
+  viewer holds is whole, and a frame that left changes waiting says it is partial.
+  A storm of particles is what meets it: hundreds of rows a tick in three or four
+  stores, each then sent one frame in that many.
 - **Extra records** (`link.FeedExtra`, `FeedWriter.Extra`) carry the frames: beside
   the data, deflated in a stream of their own since the cut, each published ahead
   of the data record that closes its ticks and marking only the ticks that have

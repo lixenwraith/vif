@@ -124,13 +124,15 @@ func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
 	}
 }
 
-// TestAFrameOverItsBudgetSendsItsChangesInTurn: past its budget a frame carries the
-// rows gone and set, the changed rows of the store whose turn it is, and says it is
-// partial; the next carry the rest. The world it is installed in keeps what it made
-// of a row whose store waits, unless told to take the frame whole, and holds the
-// sender's domain once a frame leaves nothing waiting.
-func TestAFrameOverItsBudgetSendsItsChangesInTurn(t *testing.T) {
-	const budget = 128 // one store's changes here, never two
+// TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn: past its budget of changed
+// rows a frame carries the stores that fit, smallest first, then the one of those
+// left whose turn it is, whatever its size, with every row gone and set, and says it
+// is partial; the next carry the rest in turn, a store that fits never waiting
+// behind them. The world it is installed in keeps what it made of a row whose store
+// waits, unless told to take the frame whole, and holds the sender's domain once a
+// frame leaves nothing waiting.
+func TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn(t *testing.T) {
+	const budget = 28 // one row's change or twelve one-leaf rows', not both, and none of forty
 	src, dst := NewWorld(), NewWorld()
 	var motes []core.Entity
 	for i := range 40 {
@@ -139,6 +141,14 @@ func TestAFrameOverItsBudgetSendsItsChangesInTurn(t *testing.T) {
 		src.Components.Kinetic.SetComponent(e, component.KineticComponent{Kinetic: physics.Kinetic{PreciseX: float64(i)}})
 		src.Components.Timer.SetComponent(e, component.TimerComponent{})
 		motes = append(motes, e)
+	}
+	few := src.CreateEntity(core.DomainPlayer)
+	src.Components.Glyph.SetComponent(few, component.GlyphComponent{Rune: 'a'})
+	var pebbles []core.Entity
+	for range 12 {
+		e := src.CreateEntity(core.DomainPlayer)
+		src.Components.Nugget.SetComponent(e, component.NuggetComponent{Char: 'a'})
+		pebbles = append(pebbles, e)
 	}
 	var enc, dec, unbound PlayerCoder
 	take := func() int {
@@ -152,11 +162,25 @@ func TestAFrameOverItsBudgetSendsItsChangesInTurn(t *testing.T) {
 		}
 		return len(frame)
 	}
-	row := func(w *World) (y int, precise float64, remaining time.Duration) {
+	row := func(w *World) (y int, precise float64, remaining time.Duration, one, twelve rune) {
 		pos, _ := w.Positions.GetPosition(motes[0])
 		k, _ := w.Components.Kinetic.GetComponent(motes[0])
 		c, _ := w.Components.Timer.GetComponent(motes[0])
-		return pos.Y, k.PreciseY, c.Slots[0].Remaining
+		g, _ := w.Components.Glyph.GetComponent(few)
+		n, _ := w.Components.Nugget.GetComponent(pebbles[0])
+		return pos.Y, k.PreciseY, c.Slots[0].Remaining, g.Rune, n.Char
+	}
+	climb := func(y int, r rune) {
+		for _, e := range motes {
+			pos, _ := src.Positions.GetPosition(e)
+			src.Positions.SetPosition(e, component.PositionComponent{X: pos.X, Y: y})
+		}
+		g, _ := src.Components.Glyph.GetPtr(few)
+		g.Rune = r
+		for _, e := range pebbles {
+			n, _ := src.Components.Nugget.GetPtr(e)
+			n.Char = r
+		}
 	}
 	take()
 	unbound.Encode(nil, src, false, 0)
@@ -164,42 +188,40 @@ func TestAFrameOverItsBudgetSendsItsChangesInTurn(t *testing.T) {
 		t.Fatal("a frame that stands alone waited on its budget")
 	}
 
+	climb(2, 'b')
 	for _, e := range motes {
-		pos, _ := src.Positions.GetPosition(e)
-		src.Positions.SetPosition(e, component.PositionComponent{X: pos.X, Y: 2})
 		k, _ := src.Components.Kinetic.GetPtr(e)
 		k.PreciseY = 2.5
 		c, _ := src.Components.Timer.GetPtr(e)
 		c.Slots[0].Remaining = time.Second
 	}
 	born := src.CreateEntity(core.DomainPlayer)
-	src.Components.Nugget.SetComponent(born, component.NuggetComponent{Char: 'n'})
+	src.Components.Flash.SetComponent(born, component.FlashComponent{})
 	if first, all := take(), len(unbound.Encode(nil, src, false, 0)); !dec.Partial() || first >= all {
 		t.Fatalf("a frame of %d bytes, %d unbound, left nothing waiting past a budget of %d", first, all, budget)
 	}
-	if y, precise, remaining := row(dst); y != 2 || precise == 2.5 || remaining == time.Second || !dst.Components.Nugget.HasEntity(born) {
-		t.Fatalf("the frame carried a row to y %d, %g and %s, the entity born held %v: want the first store's changes and every row set",
-			y, precise, remaining, dst.Components.Nugget.HasEntity(born))
+	if y, precise, remaining, one, twelve := row(dst); y != 2 || precise == 2.5 || remaining == time.Second || one != 'b' || twelve != 'a' ||
+		!dst.Components.Flash.HasEntity(born) {
+		t.Fatalf("the frame carried a row to y %d, %g and %s, the one row to %q and the twelve to %q, the entity born held %v: want the smallest store, the first of the rest and every row set",
+			y, precise, remaining, one, twelve, dst.Components.Flash.HasEntity(born))
 	}
 
-	// The first store changes again: the one that waited first still goes before it
-	for _, e := range motes {
-		pos, _ := src.Positions.GetPosition(e)
-		src.Positions.SetPosition(e, component.PositionComponent{X: pos.X, Y: 3})
-	}
+	// What went changes again: the smallest goes, and of the rest the next in turn
+	climb(3, 'c')
 	c, _ := dst.Components.Timer.GetPtr(motes[0])
 	c.Slots[0].Remaining = 7
 	take()
-	if _, precise, remaining := row(dst); precise != 2.5 || remaining != 7 {
-		t.Fatalf("the next frame left the row at %g and %s: want the store that waited first, and the receiver's own where one still waits", precise, remaining)
+	if y, precise, remaining, one, twelve := row(dst); y != 2 || precise == 2.5 || remaining != 7 || one != 'c' || twelve != 'c' {
+		t.Fatalf("the next frame left the row at y %d, %g and %s, the one row at %q and the twelve at %q: want the smallest store, the next of the rest in turn, and the receiver's own where one still waits",
+			y, precise, remaining, one, twelve)
 	}
 	if err := dec.Install(dst, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, remaining := row(dst); remaining == 7 {
+	if _, _, remaining, _, _ := row(dst); remaining == 7 {
 		t.Fatal("an install told to take its frame whole left a row the receiver made")
 	}
-	for range 2 {
+	for range 3 {
 		take()
 	}
 	if dec.Partial() || !samePlayerDomain(src, dst) {

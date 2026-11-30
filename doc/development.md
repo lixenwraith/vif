@@ -180,6 +180,7 @@ input enum declarations. `go generate ./internal/manifest/...` runs
 | `internal/engine/snapshot_world_gen.go` | manifest components | the shared-world capture, its delta, the install/reconcile passes over every store, and the player-world capture a journal's opening carries |
 | `internal/engine/snapshot_pages_gen.go` | manifest components | the canonical page rows a correction manifest is hashed over, and the writer one repaired page is applied through |
 | `internal/engine/snapshot_columns_gen.go` | the component types | each store's columnar keyframe layout: entities as deltas, then each field over every row |
+| `internal/engine/player_frame_gen.go` | the component types | each store a player entity may sit in as leaves, the integers a player frame carries a row by, with the capture, restore and reconcile over those stores |
 | `internal/manifest/build_gen.go` | manifest systems | core constructors, active-name list, profiles, and snapshot declarations |
 | `internal/manifest/build_audio_gen.go` | systems with the `audio` capability | audio-capable constructors and names |
 | `internal/manifest/build_noaudio_gen.go` | audio capability boundary | audio-free event-sink constructors |

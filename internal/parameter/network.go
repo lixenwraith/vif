@@ -583,10 +583,10 @@ const (
 	// its feed has sent no frame of: the run that played it left, or shows it no more.
 	FeedPlayerStaleTicks = 2 * FeedRecordTicks
 
-	// FeedPlayerFrameBytes is what one tick's player frame may weigh before its
-	// stores' changed rows take turns: a calm tick's fits whole, and a storm of
-	// particles costs the feed no more than this a tick for each cursor shown.
-	FeedPlayerFrameBytes = 2048
+	// FeedPlayerFrameBytes is what the changed rows of one tick's player frame may
+	// weigh before its larger stores take turns: a calm tick's fit whole, and in a
+	// storm of particles the few rows of a shot or a drain never wait behind them.
+	FeedPlayerFrameBytes = 512
 )
 
 // The spectator scopes, what a host shows the spectators of a session it authors

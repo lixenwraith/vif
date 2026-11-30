@@ -863,6 +863,39 @@ and the pod one subscriber's 1.9 kB/s; the bytes are what grow with an audience,
 which [segments a cache serves](todo.md#serve-a-sessions-feed-as-cacheable-segments)
 would take off the node.
 
+**The player scope.** The same reading with `VIF_FEED_SCOPE=player` on 2026-11-30,
+protocol 68: the host shows its own player domain
+([Multiplayer §5.8](multi-player.md#58-watching-a-session)), whose frames are extra
+records beside the feed, deflated in a stream of their own:
+
+```
+Players  Feed B/s  Extra records B/s  Before compression B/s
+2             712               8700                   33027
+4            1644               9084                   32665
+```
+
+A player shown costs a viewer's copy five to twelve times the feed it rides beside,
+which is why the scope is its host's to turn on. Read once more with harnesses not
+kept:
+
+- **A bot's frames** are 6.4 kB/s on `fighter` and 9.1 on `cave`, in two-bot
+  sessions whose shared feed is 1.8 and 0.9 kB/s. On `fighter` a tick sets and
+  removes some 55 rows, a glyph's three and a particle's five among them, and
+  changes 130, most of them a particle's; on `cave` 1,300 change, 840 of them
+  placements, seven in ten of those along a straight line.
+- **The budget** (`FeedPlayerFrameBytes`, 512 bytes of changed rows) bounds a
+  storm: unbounded, a two-player brawl's coder wrote 33.0 kB/s and 185 kB in its
+  worst second, bounded 15.2 and 48, 982 frames of 1,300 partial. The largest
+  frame, 53 kB either way, is a wave of particles born in one tick, whose rows
+  never wait ([todo](todo.md#watch-a-session-as-a-spectator)).
+- **A viewer under it** holds its player's entities a tick behind in every frame,
+  none missing and none of its own left. Mid-brawl, of the rows that wait their
+  turn, a third to three quarters of a particle store's stand off their player's
+  by more than a quantum, 4% of the placements, and of a shot's, an orb's or a
+  drain's none to a quarter.
+- **The coder** costs its host about 50 µs a tick for each cursor shown, and a
+  viewer about 100 µs to decode and install.
+
 ## 4. Phase 2
 
 Each approach below says what of it is in, what is left and what it needs before

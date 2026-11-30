@@ -1956,10 +1956,15 @@ that leaves:
 - **A storm's births.** A player frame's changed rows wait their turn past its
   budget and its rows set never do, so a wave of particles born in one tick is a
   frame of its own size, 53 kB the largest of the brawl netcode design §3.8 reads.
-  Options: the budget by entity, so a birth waits whole; a moving row's floats
-  predicted from its last two frames within a tolerance, so only a turn is sent.
+  Smallest: the budget by entity, so a birth waits whole.
+- **Rows a viewer moves itself.** A frame carries every changed row, and most
+  change as the viewer's own systems move them: a timer counting down, a row
+  scrolling at a steady rate, a particle in flight (netcode design §3.8). Options:
+  a leaf's difference from the straight line of its last two frames, exact for a
+  count and a scroll and nothing to send; a particle's rows sent at its birth and
+  death alone.
 - **One player's frames.** Every spectator of the player scope is sent every shown
-  player's frames, whichever it looks from: 7 to 9 kB/s a bot (fleet §9). A viewer
+  player's frames, whichever it looks from: 6 to 9 kB/s a bot (fleet §9). A viewer
   sends nothing, so its hub cannot tell. Smallest: a viewer names the slot it
   looks from on its dial and as it turns, and a hub, the router's among them,
   sends it that slot's extra records alone.

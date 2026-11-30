@@ -276,7 +276,7 @@ render abstraction, while the orchestrator owns the presentation's surface.
 | `internal/asset` | Every embedded shipped file — the fighter campaign a run falls back to, tutorial corpus, the default and vim keymaps and `vif.toml`, shipped bot graphs, the source-archive version stamp — plus the splash bitmap faces. The module's only package with an `embed` directive; the shipped sound and music banks are the audio module's `bank`, and the cell font the terminal module's `atlas`. |
 | `internal/component` | Pure ECS component data, enums/masks and per-kind tables; logic over them lives in the owning system (exceptions in [ECS](ecs-and-events.md#4-component-catalog)). `PositionComponent` is `position.Point`, vmath's flat cell coordinate, and `engine` stores it in the rows beside the spatial index. |
 | `internal/core` | Small shared value types, entity ID and replication domain, modes, code blocks, the deterministic dependency resolver `service` orders its lifecycle with and `engine` checks the system graph with, crash and stderr-capture support. |
-| `internal/engine` | World, typed stores, the position binding (the rows, and `pkg/position`'s index with the wall entities as its blocks and the rock as its surfaces), resources, game context/state, pausable/manual clocks, time control, scheduler, locking, world copies, the shared-world state and paged delta a capture is built from, the shared-death prediction ledger, and the roster/control re-derivation an install performs over the cursor store. |
+| `internal/engine` | World, typed stores, the position binding (the rows, and `pkg/position`'s index with the wall entities as its blocks and the rock as its surfaces), resources, game context/state, pausable/manual clocks, time control, scheduler, locking, world copies, the shared-world state and paged delta a capture is built from, the shared-death prediction ledger, the roster/control re-derivation an install performs over the cursor store, and the player frame a spectator of the player scope is sent (`PlayerCoder`). |
 | `internal/event` | Event catalog/payload registry, the names an authored payload's enum fields take, replication classes and the wire predicate, producer origins, replay record/anchor schema, the MPSC queue and its wire-sink hooks, crossing frame encoding, handler router, pooled/batched payload support. |
 | `internal/fsm` | Generic hierarchical, parallel-region machine; TOML graph loader with macro expansion; transitions, delayed actions, variables, per-region trigger masks, system policy, capture import/export, and optional transition/region observation hooks. |
 | `internal/fsm/std` | Reusable HFSM actions/guards and the `Host` capability set. It does not import the game engine. |
@@ -355,7 +355,8 @@ registries:
 `internal/gen-manifest` and updates the core, audio and audio-free system
 builders, the terminal renderer builder, typed component stores/removal masks and
 the component domain table, the shared-world capture, install, delta and store
-rows, the event reflection registry, and input enum strings.
+rows, the leaf layout a player frame carries a row by, the event reflection
+registry, and input enum strings.
 Stable tie-breaking comes from manifest order when two systems or renderers share
 a priority. Audio is the current local-only implementation capability; audio-free
 builds select null event sinks without changing the simulation fingerprint.

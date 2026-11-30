@@ -121,7 +121,7 @@ func holdsRow[T any](rows []StoreEntry[T], e core.Entity) bool {
 }
 
 // A frame's flags: key stands alone, its decoder dropping what it held, and partial
-// left some stores' changed rows for a later frame, their turn past its budget.
+// left some stores' changed rows for a later frame, past its budget.
 const (
 	playerFrameKey     = 1
 	playerFramePartial = 2
@@ -139,7 +139,7 @@ type PlayerCoder struct {
 	partial    bool   // the frame taken last left changes waiting
 	frames     uint32 // frames decoded: what stamps a row with the last that changed it
 	installed  uint32 // of them, the last an install wrote
-	turn       int    // the store whose changed rows go first: the first left waiting
+	turn       int    // where the stores a budget leaves take their turn from
 
 	order      []int32
 	gone       []core.Entity
@@ -148,6 +148,7 @@ type PlayerCoder struct {
 	parts      [playerStoreCount]storePart
 	body       []byte
 	pairs      []int32
+	sized      []int32 // the stores with changed rows, smallest first
 	rows       PlayerWorldState
 	emptied    []core.Entity
 }
@@ -164,9 +165,9 @@ func (c *PlayerCoder) Reset() { c.held = false }
 func (c *PlayerCoder) Partial() bool { return c.partial }
 
 // Encode appends w's player domain as it differs from the frame encoded last, whole
-// where key says so or none is held. Past budget bytes, 0 for no bound, a store's
-// changed rows wait for a later frame, the store first in turn sent whatever its
-// size, and the rows gone and set never wait. Caller MUST hold w's updateMutex.
+// where key says so or none is held. budget, 0 for none, bounds its changed rows
+// (choose): the stores left wait for a later frame, and the rows gone and set never
+// wait. Caller MUST hold w's updateMutex.
 func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte {
 	w.capturePlayerLeaves(&c.next, &c.order)
 	flags := byte(0)
@@ -176,7 +177,7 @@ func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte 
 			c.last[i].reset()
 		}
 	}
-	body, pairs, used := c.body[:0], c.pairs[:0], 0
+	body, pairs := c.body[:0], c.pairs[:0]
 	for i := range c.next {
 		p, last, next := &c.parts[i], &c.last[i], &c.next[i]
 		p.pairs[0], p.lists[0] = len(pairs), len(body)
@@ -189,32 +190,21 @@ func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte 
 			body = appendChanges(body, moved, last, next)
 		}
 		p.changes[1] = len(body)
-		used += p.lists[1] - p.lists[0]
 	}
-	var stores, sent uint64
-	waits := -1
-	for n := range c.parts {
-		i := (c.turn + n) % len(c.parts)
+	var stores uint64
+	sent := c.choose(budget)
+	for i := range c.parts {
 		p := &c.parts[i]
-		switch size := p.changes[1] - p.changes[0]; {
-		case size == 0:
-		case sent == 0 || budget <= 0 || used+size <= budget:
-			sent, used = sent|1<<i, used+size
-		default:
+		if sent&(1<<i) == 0 && p.changes[1] > p.changes[0] {
 			// What waits is still what the decoder holds
 			for m := p.pairs[0]; m < p.pairs[1]; m += 2 {
 				copy(c.next[i].row(int(pairs[m])), c.last[i].row(int(pairs[m+1])))
 			}
-			if waits < 0 {
-				waits = i
-			}
+			flags |= playerFramePartial
 		}
 		if sent&(1<<i) != 0 || p.lists[1] > p.lists[0] {
 			stores |= 1 << i
 		}
-	}
-	if c.turn = max(waits, 0); waits >= 0 {
-		flags |= playerFramePartial
 	}
 	dst = binary.AppendUvarint(append(dst, flags), stores)
 	for i := range c.parts {
@@ -233,6 +223,36 @@ func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte 
 	}
 	c.body, c.pairs, c.last, c.next, c.held = body, pairs, c.next, c.last, true
 	return dst
+}
+
+// choose names the stores whose changed rows a frame of budget bytes of them
+// carries: the smallest first while they fit, so a few rows never wait behind a
+// storm's, then of those left the one first in turn, whatever its size.
+func (c *PlayerCoder) choose(budget int) (sent uint64) {
+	size := func(i int32) int { return c.parts[i].changes[1] - c.parts[i].changes[0] }
+	sized := c.sized[:0]
+	for i := range c.parts {
+		if size(int32(i)) > 0 {
+			sized = append(sized, int32(i))
+		}
+	}
+	c.sized = sized
+	slices.SortFunc(sized, func(a, b int32) int { return cmp.Or(cmp.Compare(size(a), size(b)), cmp.Compare(a, b)) })
+	used, left := 0, uint64(0)
+	for _, i := range sized {
+		if budget <= 0 || used+size(i) <= budget {
+			sent, used = sent|1<<i, used+size(i)
+		} else {
+			left |= 1 << i
+		}
+	}
+	for n := range c.parts {
+		if i := (c.turn + n) % len(c.parts); left&(1<<i) != 0 {
+			c.turn = (i + 1) % len(c.parts)
+			return sent | 1<<i
+		}
+	}
+	return sent
 }
 
 // diffStore reads next's rows against last's: the entities gone into c.gone, the

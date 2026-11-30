@@ -225,6 +225,8 @@ func TestAViewerHoldsItsHostsWorldTickForTick(t *testing.T) {
 // step. It prints the feed's bytes, counted once however many viewers it is copied
 // to, beside what the host sent each guest, and each starting point: its size, its
 // capture's stall on the host, its encoding, and what it moved of the viewer's world.
+// VIF_FEED_SCOPE=player has the host show its own player domain, whose extra
+// records it prints.
 func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	if os.Getenv("VIF_FEED") == "" {
 		t.Skip("set VIF_FEED=1 to run the feed's reading")
@@ -247,6 +249,7 @@ func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	for _, a := range players {
 		injectExCommand(t, a, "god")
 	}
+	host.Context().ScopePlayer.Store(os.Getenv("VIF_FEED_SCOPE") == parameter.SpectatorScopePlayer)
 	viewer := mustWatching(t, host.HostAddr())
 	tel := viewer.glue.Telemetry()
 	rng := vmath.NewFastRand(7)
@@ -268,6 +271,10 @@ func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 		len(players), seconds, totals.Stream, float64(totals.Stream)/seconds, totals.Plain, totals.Heads, float64(totals.Heads)/seconds)
 	t.Logf("the host sent each guest %.0f B/s meanwhile",
 		float64(statOf(host, "network.wire_bytes_out")-sent)/seconds/float64(len(players)-1))
+	if totals.Extra > 0 {
+		t.Logf("the host's player domain beside it: extra records %d bytes (%.0f B/s; %d before compression)",
+			totals.Extra, float64(totals.Extra)/seconds, totals.ExtraPlain)
+	}
 	vlog.Stop()
 	f, err := os.Open(path)
 	if err != nil {
@@ -779,14 +786,15 @@ func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
 	}
 
 	// A frame past its budget leaves changes waiting, so the domains are compared once
-	// every frame of a feed record's ticks and the turns before them fit theirs.
+	// a coder beside the host's left none for a feed record's ticks and every store's
+	// turn before them.
 	held := func(viewers ...*App) {
 		t.Helper()
 		const calm = 3 * parameter.FeedRecordTicks
 		var (
-			want   []byte
-			probe  engine.PlayerCoder
-			before link.FeedTotals
+			want, frame []byte
+			probe, read engine.PlayerCoder
+			before      link.FeedTotals
 		)
 		for n, quiet := 0, 0; quiet < calm; n++ {
 			if n > 40*calm {
@@ -796,9 +804,13 @@ func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
 				_, before = host.membership.Audience()
 			}
 			brawl(t, rng, 1, players)
-			var size int
-			host.World().RunSafe(func() { size = len(probe.Encode(nil, host.World(), false, 0)) })
-			if quiet++; size > parameter.FeedPlayerFrameBytes*3/4 {
+			host.World().RunSafe(func() {
+				frame = probe.Encode(frame[:0], host.World(), false, parameter.FeedPlayerFrameBytes)
+			})
+			if err := read.Decode(frame); err != nil {
+				t.Fatal(err)
+			}
+			if quiet++; read.Partial() {
 				quiet = 0
 			}
 		}

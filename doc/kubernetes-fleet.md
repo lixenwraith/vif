@@ -310,7 +310,7 @@ this deployment's 128 MiB, of one kind alone:
 The per-session settings' most, 156 players (ten sessions and sixteen doors at
 `-route-max` 6) and 3,072 spectators (twelve sessions at 256), is 87 MiB of it and
 6.2 MB/s, in the shared scope; a standing session's spectators under the player
-scope are sent 10 to 16 kB/s each (§9), so there the uplink bounds an audience
+scope are sent 10 to 15 kB/s each (§9), so there the uplink bounds an audience
 before the ceiling does. So memory bounds the router before an uplink of 125 Mbit/s or more could,
 and its CPU, noise a message, does not. Its unit holds it to `MemoryMax=256M` under
 `GOMEMLIMIT=200MiB`: the ceiling's 128 MiB and the router's own, 12 MiB at rest and
@@ -495,11 +495,12 @@ its feed begins from.
   each bot it seats sees alone, as extra records, which the router's hub repeats to
   a pod's spectators and leaves out for a routed game's (`audience.door`), whatever
   that host's feed carries. A player who joined is at no pod, so a launched
-  session shows its bots' alone. Each bot adds 7.1 kB/s to a spectator's copy on
-  `fighter` and 8.8 on `cave`: a standing `fighter:2` is 16 kB/s a spectator against
-  1.8 shared, a `cave:1` about 10 against 0.9, and the two at 256 spectators each
-  6.6 MB/s of egress, 53 Mbit/s, where shared they are 0.7. `-spectators` is what
-  bounds it.
+  session shows its bots' alone. Each bot adds 6.4 kB/s to a spectator's copy on
+  `fighter` and 9.1 on `cave`
+  ([Netcode design §3.8](netcode-design.md#38-the-feed)): a standing `fighter:2`
+  is 15 kB/s a spectator against 1.8 shared, a `cave:1` about 10 against 0.9, and
+  the two at 256 spectators each 6.3 MB/s of egress, 50 Mbit/s, where shared they
+  are 0.7. `-spectators` is what bounds it.
 - **Ceilings.** `-spectators` (256; 1024 at most; 0 shows no session) bounds a
   session's audience, a routed game's to the most its host reports with its game
   (`GameState.Spectators`), and `-spectators-per-address` (4; 0 leaves it to the
