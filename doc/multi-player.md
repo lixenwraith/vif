@@ -1550,7 +1550,7 @@ that computes differently (below). It owns no cursor, so it simulates no player
 (D-2) and lays no glyph or nugget of its own (`GlyphSystem`, `NuggetSystem`): its
 screen is the Shared domain, with the session-wide effects every instance raises
 for it (D-6), and a player's glyphs, weapon shots and loot stay on that player's
-run, as they do between players, unless its host shows them (the spectator scope,
+run, as they do between players, unless its host shows them (the spectate domain,
 below). A system that lays Player-domain entities returns
 early on a viewer's world (`World.Watches`,
 `TestAViewersWorldLaysNoFieldOfItsOwn`), or it draws them on a spectator's screen,
@@ -1614,14 +1614,14 @@ nothing, its commands are those that inspect the run or change its own settings
 `?arg=-spectate=<link>` and leaves after the away window hidden, as a playing page
 does, since a feed nobody looks at is its session's bandwidth for nothing.
 
-**The spectator scope** (`-spectator-scope shared|player`, `:scope`, the
-Multiplayer page's row, `[play] spectator_scope`; `GameContext.ScopePlayer`) is
+**The spectate domain** (`-spectate-domain shared|player`, `:domain`, the
+Multiplayer page's row, `[play] spectate_domain`; `GameContext.SpectatePlayer`) is
 what a host shows its session's spectators. `shared`, the default, is all of the
 above. Under `player` its feed also carries the player domain of each cursor the
 host's own process plays: its own, and each of its bots', a run of its own in that
 process (`Membership.showPlayer`, `Wiring.fed`). A participant that joined holds
 its domain on its own machine and none of it reaches the host (D-2), so a viewer
-looking from one reads the shared scope, and a dedicated host shows its bots'
+looking from one reads the shared domain, and a dedicated host shows its bots'
 alone. What it shows is all a player sees alone, the text of that player's own
 content among it.
 
@@ -1646,7 +1646,7 @@ content among it.
   frames. A hub sends them to the subscribers that take them
   (`FeedHub.Subscribe`), a hub repeating a feed passes them on, and none is made
   while nobody takes any. A dial at a door its host binds takes them; one through
-  the door a router routes does not, whatever the scope (`watchAcceptor`): no
+  the door a router routes does not, whatever the domain (`watchAcceptor`): no
   player domain leaves through a router. A fleet pod's feed the router subscribes
   to at the pod's own door, so its spectators read the pod's bots'.
 - **A viewer** keeps each slot's frames decoded (`receivePlayerFrame`) and, as it
@@ -1658,7 +1658,7 @@ content among it.
   last install are written, and its own systems move what waits. Nothing Shared
   reads the player domain (D-1, D-12) and a viewer crosses nothing, so its shared
   world stays its host's. A domain its feed sent no frame of for
-  `FeedPlayerStaleTicks` (20) is emptied, its run gone or its host's scope
+  `FeedPlayerStaleTicks` (20) is emptied, its run gone or its host's domain
   changed, and looking from another player it takes that one's whole, or none.
 
 Its cost is [Netcode design §3.8](netcode-design.md#38-the-feed).
@@ -1683,7 +1683,7 @@ no feed: it is a guest's, or one a fork keeps for its own players.
 flat at the node only where a cache fronts the site, and 3 to 6 s behind; and
 [spectators as guest links](todo.md#seat-a-spectator-as-a-guest-with-no-cursor),
 live to the tick at a guest's cost each. What spectating still lacks, the player
-scope's part with it, is [its own item](todo.md#watch-a-session-as-a-spectator).
+domain's part with it, is [its own item](todo.md#watch-a-session-as-a-spectator).
 
 ## 6. Current operating point
 

@@ -311,7 +311,7 @@ Tests · Locks · Docs · Git and branches.
   for one reading its state, however long the wait.
 - A viewer's player domain is compared with its host's a tick before, and only
   where no frame left changes waiting: a storm of particles changes hundreds of
-  rows a tick, so `TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld` waits
+  rows a tick, so `TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld` waits
   until a coder beside the host's said none did for three records' ticks. An
   install into a viewer's world publishes no telemetry (`InstallPlayerWorld` does,
   out of cadence, which breaks its parity on `spatial|indexed_shared`).

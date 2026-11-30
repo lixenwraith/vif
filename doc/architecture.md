@@ -470,7 +470,7 @@ WebSocket, is exposed through `-host`, `-join`, `-serve` and `-players`, and in 
 running game through `:host` and `:join`; a viewer watches one with `-spectate` or
 `:spectate`, holding no place in it, from a feed its host encodes once for every
 viewer, which carries the player domains the host's own process plays where its
-spectator scope says so ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). The join
+spectate domain says so ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). The join
 handshake resolves the host anchor before the joining world is constructed, the
 roster every instance builds from arrives with the start gate, a server's scheduler
 stays at tick zero until its lobby's first guest while an interactive host plays

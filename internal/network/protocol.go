@@ -34,7 +34,7 @@ const (
 
 	// MsgPlayerDomain is one cursor's player domain as the run that plays it holds
 	// it, its slot and then a frame (engine.PlayerCoder). Only a feed carries it, in
-	// its extra records, from a host whose spectator scope is player to a viewer.
+	// its extra records, from a host whose spectate domain is player to a viewer.
 	MsgPlayerDomain link.MessageType = 0x13 // Live: one played cursor's player domain, for a session's spectators
 
 	// MsgScenarioRequest and MsgScenarioBody carry the session's scenario to a joiner

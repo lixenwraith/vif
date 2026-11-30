@@ -202,17 +202,17 @@ func TestSettingsTakeABinauralModeAndPreset(t *testing.T) {
 	}
 }
 
-// TestSettingsTakeASpectatorScope: [play] spectator_scope is one of
-// parameter.SpectatorScopes, shared as shipped; any other word fails, so an upgrade
+// TestSettingsTakeASpectateDomain: [play] spectate_domain is one of
+// parameter.SpectateDomains, shared as shipped; any other word fails, so an upgrade
 // resets it.
-func TestSettingsTakeASpectatorScope(t *testing.T) {
-	if got := DefaultPlay().SpectatorScope; got != parameter.SpectatorScopeShared {
-		t.Fatalf("the shipped [play] shows spectators the %q scope, want shared", got)
+func TestSettingsTakeASpectateDomain(t *testing.T) {
+	if got := DefaultPlay().SpectateDomain; got != parameter.SpectateDomainShared {
+		t.Fatalf("the shipped [play] shows spectators the %q domain, want shared", got)
 	}
-	for _, v := range append([]string{"", "on", "all"}, parameter.SpectatorScopes[:]...) {
-		s, err := ParseSettings(fmt.Appendf(nil, "[play]\nspectator_scope = %q\n", v))
-		if ok := slices.Contains(parameter.SpectatorScopes[:], v); (err == nil) != ok || ok && s.Play.SpectatorScope != v {
-			t.Errorf("play.spectator_scope = %q: read %q, error %v", v, s.Play.SpectatorScope, err)
+	for _, v := range append([]string{"", "on", "all"}, parameter.SpectateDomains[:]...) {
+		s, err := ParseSettings(fmt.Appendf(nil, "[play]\nspectate_domain = %q\n", v))
+		if ok := slices.Contains(parameter.SpectateDomains[:], v); (err == nil) != ok || ok && s.Play.SpectateDomain != v {
+			t.Errorf("play.spectate_domain = %q: read %q, error %v", v, s.Play.SpectateDomain, err)
 		}
 	}
 }

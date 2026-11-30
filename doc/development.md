@@ -239,7 +239,7 @@ last line.
 | `-ca <file\|sha256:hex>` | With `-join` or `-spectate`, what a `wss://` host's certificate is trusted by beyond the system's roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate's own fingerprint. |
 | `-spectate <addr>` | Watch a session at an address `-join` takes, from one of its players and taking no place in it; a slot after the address names the player looked from first. It only watches, so it takes no `-host`, `-join`, `-serve`, `-bot`, `-listen`, `-relay` or `-j` ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
 | `-spectators <n>` | How many spectators a session this run hosts feeds at once, `0`..`parameter.FeedAudienceMax`; `0` takes none, unset `parameter.FeedAudience`. |
-| `-spectator-scope shared\|player` | What a session this run hosts shows its spectators, for this run: `shared` the world its players share, `player` with it the player domain of each cursor the run's own process plays. Unset, `[play] spectator_scope` stands, `shared` as shipped ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
+| `-spectate-domain shared\|player` | What a session this run hosts shows its spectators, for this run: `shared` the world its players share, `player` with it the player domain of each cursor the run's own process plays. Unset, `[play] spectate_domain` stands, `shared` as shipped ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
 | `-name <name>` | With `-host` or `-serve`, the session name this host answers to, so one address serves several. |
 | `-players <n>` | Roster ceiling including self, `2`..`parameter.MaxPlayers`, beside the scenario's `max_players`, the lower holding; with a `-join` site, the size requested. Unset holds the whole roster; under the scenario's `min_players` it is refused. With `-serve` it counts guests from `1`, because the server is not one of them, and the session starts on its first guest and admits the rest as they arrive. |
 | `-bot [N[:graph]\|graph\|verb ...]` | Add bots beside this run's participant, which under `-headless` or `-watch` is the first bot; no count is one and no graph the scenario's own bot, `default` where it carries none, and a count of 0 adds none. With `-serve`, bots keep the session occupied. A verb of `:bot` that keeps bot files (`list`, `create`, `import`, `export`, `clear`) acts and exits ([Bots](bots.md#a-players-bot-files)). |
@@ -358,7 +358,7 @@ that ends a process must not silently do nothing.
 `-serve` is a host of its own and does not combine with `-host` or `-join`. `-host`
 and `-join` are mutually exclusive and available on interactive play and on driven
 `-script` and bot runs. They, `-serve`, `-spectate`, `-probe`, `-players`,
-`-spectators`, `-spectator-scope`, `-bot`, `-authority`, `-listen`, `-relay`, `-name`, `-cert`, `-key`,
+`-spectators`, `-spectate-domain`, `-bot`, `-authority`, `-listen`, `-relay`, `-name`, `-cert`, `-key`,
 `-selfsign`, `-ca` and the lifetime bounds are an error beside `-check`, `-schema`
 or `-replay`. An interactive `-host` plays at once and opens its
 port once the clock runs; `:host <addr> [host|migrate]` does the same on a run that

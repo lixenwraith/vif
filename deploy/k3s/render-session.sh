@@ -7,7 +7,7 @@ set -eu
 
 usage() {
 	echo "usage: $0 SESSION_ID [IMAGE] [PLAYERS] [MAP_SIZE]" >&2
-	echo "       SCENARIO, LOG_LEVEL, BOTS, WATCH_ONLY, SPECTATOR_SCOPE, FIRST_JOIN, EMPTY_GRACE, ADMIT" >&2
+	echo "       SCENARIO, LOG_LEVEL, BOTS, WATCH_ONLY, SPECTATE_DOMAIN, FIRST_JOIN, EMPTY_GRACE, ADMIT" >&2
 	echo "       and JOB_UID" >&2
 	echo "       override the defaults from the environment" >&2
 	exit 2
@@ -25,7 +25,7 @@ SCENARIO=${SCENARIO:-fighter}
 LOG_LEVEL=${LOG_LEVEL:-info}
 BOTS=${BOTS:-0}
 WATCH_ONLY=${WATCH_ONLY:-false}
-SPECTATOR_SCOPE=${SPECTATOR_SCOPE:-shared}
+SPECTATE_DOMAIN=${SPECTATE_DOMAIN:-shared}
 ADMIT=${ADMIT:-open}
 JOB_UID=${JOB_UID:-}
 
@@ -51,9 +51,9 @@ case "$WATCH_ONLY" in
 	true | false ) ;;
 	* ) echo "$0: WATCH_ONLY must be true or false" >&2; exit 2 ;;
 esac
-case "$SPECTATOR_SCOPE" in
+case "$SPECTATE_DOMAIN" in
 	shared | player ) ;;
-	* ) echo "$0: SPECTATOR_SCOPE must be shared or player" >&2; exit 2 ;;
+	* ) echo "$0: SPECTATE_DOMAIN must be shared or player" >&2; exit 2 ;;
 esac
 # open, or the router's public key in base64, which the session takes tickets under
 case "$ADMIT" in
@@ -114,9 +114,9 @@ else
 	rendered=$(printf '%s\n' "$rendered" |
 		sed -e '/watch-only: "true"/d' -e '/# A standing session.s bots are its whole game/,/- "0"$/d')
 fi
-# The shared scope is a session's own, as the router passes it no flag.
-if [ "$SPECTATOR_SCOPE" = shared ]; then
-	rendered=$(printf '%s\n' "$rendered" | sed '/# The player scope: spectators are shown/,/- "player"$/d')
+# The shared domain is a session's own, as the router passes it no flag.
+if [ "$SPECTATE_DOMAIN" = shared ]; then
+	rendered=$(printf '%s\n' "$rendered" | sed '/# The player domain: spectators are shown/,/- "player"$/d')
 fi
 
 printf '%s\n' "$rendered"

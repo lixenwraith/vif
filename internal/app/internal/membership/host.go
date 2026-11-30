@@ -1397,7 +1397,7 @@ func (m *Membership) sessionSummaryLocked() string {
 			line += fmt.Sprintf(", following slot %X", roster.ViewSlot())
 		}
 		if m.showed != nil {
-			line += " in its player scope"
+			line += " in its player domain"
 		}
 		return line + "; :spectate <slot> follows another, :leave starts a local game"
 	}
@@ -1445,8 +1445,8 @@ func (m *Membership) sessionSummaryLocked() string {
 	if viewers, _ := m.Audience(); viewers > 0 {
 		line += fmt.Sprintf(", %d spectator(s)", viewers)
 	}
-	if m.ctx.ScopePlayer.Load() {
-		line += ", spectator scope " + parameter.SpectatorScopePlayer
+	if m.ctx.SpectatePlayer.Load() {
+		line += ", spectate domain " + parameter.SpectateDomainPlayer
 	}
 	if m.authority != nil {
 		if s := m.authority.Summary(); s != "" {

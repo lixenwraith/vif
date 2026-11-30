@@ -1947,7 +1947,7 @@ that leaves:
   account's share for a viewer that chooses to show one. The listing names neither
   figure, so the site's lobby offers a Watch the router refuses the fifth of one
   address ([above](#name-in-the-listing-what-the-lobby-cannot-count)).
-- **The rest of a player's scope.** Under `-spectator-scope player` a viewer holds
+- **The rest of a player's domain.** Under `-spectate-domain player` a viewer holds
   its player's entities, and still reads that player's screen effects (strobe,
   grayout), the cursor's own presentation (`CursorViewComponent`, `PingComponent`)
   and its cell as a guest reads another's: the shared ones, the cell a lead behind
@@ -1963,7 +1963,7 @@ that leaves:
   a leaf's difference from the straight line of its last two frames, exact for a
   count and a scroll and nothing to send; a particle's rows sent at its birth and
   death alone.
-- **One player's frames.** Every spectator of the player scope is sent every shown
+- **One player's frames.** Every spectator of the player domain is sent every shown
   player's frames, whichever it looks from: 6 to 9 kB/s a bot (fleet §9). A viewer
   sends nothing, so its hub cannot tell. Smallest: a viewer names the slot it
   looks from on its dial and as it turns, and a hub, the router's among them,
