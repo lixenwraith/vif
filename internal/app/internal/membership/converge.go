@@ -487,32 +487,25 @@ func (m *Membership) awayOrderLocked(roster []network.RosterEntry) []link.PeerID
 // session makes, settled at once as releaseHold settles its end, so a replay stands
 // still in the pass the run did. A hold standing already stays the host's.
 func (m *Membership) freeze() {
-	if !m.fixedAuthority() {
-		m.hold("Host lost; waiting for the next host", nil)
-		return
+	switch {
+	case !m.fixedAuthority():
+		m.hold("Host lost; waiting for the next host")
+	case m.lent.Load() != nil:
+		// A redial of the host it is pinned to (lent): the run plays on meanwhile,
+		// predicting alone, as it does from the loss to here. A hold would stop a game
+		// whose server ended, or whose link is only gone a while, for nothing a later
+		// fork or the run that is admitted back needs.
+		m.world.RunSafe(func() { m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusAlert) })
+	default:
+		m.hold(noticeReconnecting)
 	}
-	// A redial under way (lent) may be answered at once: a host that is over says so
-	// in one dial, and its run plays on alone. Only one still out after the grace
-	// stands the run still, while the run is in the session it lost its host of.
-	if m.lent.Load() == nil {
-		m.hold(noticeReconnecting, nil)
-		return
-	}
-	lost := m.authority.Holder()
-	time.AfterFunc(cmp.Or(m.wiring.RedialGrace, parameter.SessionRedialGrace), func() { // [wall] a link wait
-		if m.authority.Redialing(lost) {
-			m.hold(noticeReconnecting, func() bool { return !m.world.IsSessionCoordinator() })
-		}
-	})
 }
 
-// hold stands the run still under notice, unless still, asked under the world lock,
-// says the wait it would stand for is over.
-func (m *Membership) hold(notice string, still func() bool) {
+// hold stands the run still under notice, through the request the session makes,
+// settled at once as releaseHold settles its end, so a replay stands still in the
+// pass the run did. A hold standing already stays the host's.
+func (m *Membership) hold(notice string) {
 	m.world.RunSafe(func() {
-		if still != nil && !still() {
-			return
-		}
 		if !m.ctx.TimeCtl.Held() {
 			m.ctx.PushLocalOrigin(event.EventGameHoldRequest, &event.GamePausePayload{Paused: true}, event.OriginSession)
 			m.scheduler.SettleLocked()
@@ -521,10 +514,15 @@ func (m *Membership) hold(notice string, still func() bool) {
 	})
 }
 
-// noticeReconnecting is what a run frozen on the redial of the host it is pinned to
-// says: an alert as the loss lands, and once that may be replaced, what the run waits
-// on for as long as it does, since an alert lasts seconds and the redial the away window.
-const noticeReconnecting = "Host lost; reconnecting; :leave plays on alone"
+// noticeReconnecting is what a run says that stands still for its pinned host's
+// return, as one a relay carries does. noticePlayingOn is what one says that redials
+// that host itself and plays on meanwhile: an alert as the loss lands, and once that
+// may be replaced, what the run waits on for as long as it does, since an alert lasts
+// seconds and the redial the away window.
+const (
+	noticeReconnecting = "Host lost; reconnecting; :leave plays on alone"
+	noticePlayingOn    = "Host lost; playing on while reconnecting; :leave gives the session up"
+)
 
 // thaw resumes the session this run took over.
 func (m *Membership) thaw() {
@@ -653,7 +651,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 	if !relay && m.authority.Fixed() {
 		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's
 			if m.authority.Redialing(lost) {
-				m.ctx.SetStatusMessage(noticeReconnecting, parameter.StatusProgress)
+				m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusProgress)
 			}
 		})
 		defer said.Stop()

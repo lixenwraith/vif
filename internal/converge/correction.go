@@ -1569,7 +1569,10 @@ func (c *Corrections) observeFloor() {
 	// window is measured against, so a successor that installed until it took the
 	// term would report its own publication as an absence. Nor is a viewer held to
 	// the floor: it predicts nothing, and its worlds come on its feed's period.
-	breached := !c.authority.isAuthority() && !c.authority.watching() &&
+	// Nor one whose authority is lost: that is said already, nothing arrives until the
+	// loss ends, and its end is another run's or this one's own term.
+	lost := c.authority.Migrating()
+	breached := !lost && !c.authority.isAuthority() && !c.authority.watching() &&
 		age > parameter.SnapshotFloorKeyframeTicks+parameter.SnapshotFloorGraceTicks
 	m.FloorBreached.Store(breached)
 	if breached {
@@ -1584,8 +1587,8 @@ func (c *Corrections) observeFloor() {
 		return
 	}
 	if !breached {
-		if c.authority.isAuthority() {
-			return // it took the term, here or in a fork: nothing arrived, nor need it
+		if lost || c.authority.isAuthority() {
+			return // its authority went, or it took the term, here or in a fork: nothing arrived
 		}
 		c.log.Info("converge", "msg", "authoritative world arrived inside the convergence floor",
 			"age_ticks", age)
