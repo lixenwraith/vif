@@ -223,9 +223,10 @@ Blue, green, and red glyphs start with different signed base values. The energy
 system adjusts the actual change with current heat, so the relationship is part
 of the live resource economy rather than a fixed reward table. The cycle damage
 multiplier doubles on each `EventCycleDamageMultiplierIncrease` (every storm kill
-in the campaign) and survives encounter changes; a game reset or
-`EventCycleDamageMultiplierReset` returns it to one. Shield drains are the only
-penalties the game produces, so an unshielded hit's heat loss is not multiplied.
+in the campaign) up to `parameter.DamageMultiplierMax` (`x1.0M`), where it holds,
+and survives encounter changes; a game reset or `EventCycleDamageMultiplierReset`
+returns it to one. Shield drains are the only penalties the game produces, so an
+unshielded hit's heat loss is not multiplied.
 
 ### Heat and ember
 

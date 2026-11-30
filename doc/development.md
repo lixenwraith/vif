@@ -1130,6 +1130,11 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   nothing (`[bot]`, one region, one empty state): `fighter`'s drains end it in about
   100 s of game time, where its own bots last minutes. A `-serve` run takes no
   `-speed`.
+- A live session on the site is read through a spectator in tmux, under a scratch
+  `XDG_STATE_HOME` and `XDG_CONFIG_HOME`: `vif -cli -mute -spectate <its ws_url in
+  /vif/api/sessions> -lt 200 -ls stat+fsm -l=<dir>`. A viewer derives the host's
+  Shared world, so its `kills`, `energy` and `fsm.*` stat lines are the session's; a
+  value that jumps at a starting point (every 600 ticks) is one it computes otherwise.
 
 ### The router without a cluster
 

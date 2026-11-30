@@ -302,8 +302,10 @@ func (s *MetaSystem) HandleEvent(ev event.GameEvent) {
 	}
 }
 
-// setDamageMultiplier is the single writer of the cycle scaling factor.
+// setDamageMultiplier is the single writer of the cycle scaling factor, held from
+// one to DamageMultiplierMax so a doubling at the cap, or a capture past it, stays there
 func (s *MetaSystem) setDamageMultiplier(v int64) {
+	v = min(max(v, 1), parameter.DamageMultiplierMax)
 	s.damageMultiplier = v
 	s.statDamageMultiplier.Store(v)
 }
@@ -465,7 +467,7 @@ func (s *MetaSystem) LoadShared(data []byte) error {
 	s.downSince = snap.DownSince
 	s.defeatResetTick = snap.DefeatResetTick
 	s.publishDefeatState()
-	s.setDamageMultiplier(max(snap.DamageMultiplier, 1))
+	s.setDamageMultiplier(snap.DamageMultiplier)
 	return nil
 }
 

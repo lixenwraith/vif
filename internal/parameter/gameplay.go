@@ -35,6 +35,10 @@ const (
 
 	// ErrorBlinkTimeout is the duration for error cursor flash
 	ErrorBlinkTimeout = 200 * time.Millisecond
+
+	// DamageMultiplierMax is where an endless run's cycle doublings stop: unbounded,
+	// the 63rd wraps the int64 and the factor falls back to one
+	DamageMultiplierMax = 1 << 20
 )
 
 // Glyph Energy
