@@ -124,13 +124,11 @@ func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
 	}
 }
 
-// TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn: past its budget of changed
-// rows a frame carries the stores that fit, smallest first, then the one of those
-// left whose turn it is, whatever its size, with every row gone and set, and says it
-// is partial; the next carry the rest in turn, a store that fits never waiting
-// behind them. The world it is installed in keeps what it made of a row whose store
-// waits, unless told to take the frame whole, and holds the sender's domain once a
-// frame leaves nothing waiting.
+// TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn: past its budget a frame
+// carries the stores that fit, smallest first, then of those left the one whose turn
+// it is, with every row gone and set, and says it is partial. The world it is
+// installed in keeps its own of a row whose store waits, unless told to take the
+// frame whole, and holds the sender's domain once a frame leaves nothing waiting.
 func TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn(t *testing.T) {
 	const budget = 28 // one row's change or twelve one-leaf rows', not both, and none of forty
 	src, dst := NewWorld(), NewWorld()
