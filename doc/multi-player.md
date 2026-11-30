@@ -1370,7 +1370,7 @@ frame on the pod that answers to it; a **tunnel** is a door it places the same w
 run publishes its door through the router (`-relay vif://<site>:7777`, `vifs://`
 where TLS fronts it, the router's address and no name) by holding a control
 connection open to the front door: the router names the door, from the pods'
-identifier space, and answers with the link (`vif://<site>:7777/<id>`, `vifs://`
+identifier space, and answers with the link (`vif://<site>:7777/<session-id>`, `vifs://`
 under TLS) and a token the run resumes the same name with after a
 blip, within `NetworkTunnelResumeWindow` of losing its control connection, a name
 the router never issued being nobody's to take; the run declares that link as its

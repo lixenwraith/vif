@@ -56,18 +56,18 @@ naming the session, and every dial on either reaches the pod from the node:
 
 | String | What it is | Who reads it |
 |---|---|---|
-| `vif://<site-host>:7777/<id>`, `vifs://` where the edge ends TLS for 7777 | `join_target`: the router's front door, one address for every session. | `vif -join`, and `vif -join https://<site-host>`, which creates the session first. |
-| `wss://<site-host>/vif/ws/<id>` | `ws_url`: the browser route, through the site to the router, which answers the WebSocket and splices it to the pod. | The WASM build, or `vif -join` where 7777 is blocked. |
+| `vif://<site-host>:7777/<session-id>`, `vifs://` where the edge ends TLS for 7777 | `join_target`: the router's front door, one address for every session. | `vif -join`, and `vif -join https://<site-host>`, which creates the session first. |
+| `wss://<site-host>/vif/ws/<session-id>` | `ws_url`: the browser route, through the site to the router, which answers the WebSocket and splices it to the pod. | The WASM build, or `vif -join` where 7777 is blocked. |
 
-Every route sends the name before the handshake, and the pod runs `-name <id>`, so a
+Every route sends the name before the handshake, and the pod runs `-name <session-id>`, so a
 link that names another session is refused rather than seated in it
 ([fleet design §9](kubernetes-fleet.md#9-the-session-routes)).
 
 ## 2. The public edge
 
 Site configuration, kept outside this repository. A player reaches a session by
-the two URLs the router hands out, `vifs://<site-host>:7777/<id>` (`vif://` where
-7777 reaches the node raw) and `wss://<site-host>/vif/ws/<id>`, and by nothing
+the two URLs the router hands out, `vifs://<site-host>:7777/<session-id>` (`vif://` where
+7777 reaches the node raw) and `wss://<site-host>/vif/ws/<session-id>`, and by nothing
 else: no port of a session's own exists at the edge. What it must provide:
 
 | Requirement | Why |
@@ -384,19 +384,19 @@ Site configuration, kept outside this repository. What the router needs from
 the edge in front of 9080:
 
 - **Publish only `/vif/api/sessions`, `/vif/api/logs`, `/vif/api/keys`,
-  `/vif/api/auth/*` and `/vif/ws/<session>`.** `/healthz`, `/readyz` and any later
+  `/vif/api/auth/*` and `/vif/ws/<session-id>`.** `/healthz`, `/readyz` and any later
   router path stay on the node. `GET /vif/api/keys` is the public key the router's
   tickets verify under, for a host that admits the site's players by them.
-- **Forward `Upgrade` and `Connection` on `/vif/ws/<session>`.** The router answers
+- **Forward `Upgrade` and `Connection` on `/vif/ws/<session-id>`.** The router answers
   the WebSocket handshake itself and splices the socket to the pod.
 - **Leave `Origin` untouched.** The router compares it with the origins
   `VIF_ROUTER_WEB_ORIGIN` lists and refuses any other.
-- **Limit open sockets and handshakes per player on `/vif/ws/<session>`.** The
+- **Limit open sockets and handshakes per player on `/vif/ws/<session-id>`.** The
   router's join budget counts dials a minute, `VIF_ROUTER_ROUTE_MAX` a session's
   players' connections and `VIF_ROUTER_SPECTATORS_PER_ADDRESS` an address's
   spectators of one session; none bounds the sockets one player holds open over
   every session.
-- **Leave room on `/vif/ws/<session>` and 7777 for `VIF_ROUTER_SPECTATORS`
+- **Leave room on `/vif/ws/<session-id>` and 7777 for `VIF_ROUTER_SPECTATORS`
   long-lived connections a session.** A spectator holds one connection for as long
   as it watches ([Fleet §9](kubernetes-fleet.md#9-the-session-routes)); an edge that
   admits fewer in all, or per address, than the router does is the audience's real
@@ -455,7 +455,7 @@ bin/vif -join 'vifs://<site-host>:7777/0000000000000000'    # no such session
 ```
 
 Where the browser route is published, check it in the same window, from off the
-node, against `https://<site-host>/vif/ws/<session>`:
+node, against `https://<site-host>/vif/ws/<session-id>`:
 
 ```sh
 ws=https://<site-host>/vif/ws/<session-id>

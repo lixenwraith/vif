@@ -1142,8 +1142,8 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   is set.
 - A pod is a local run: a pod object whose `podIP` is 127.0.0.1, beside its Job, the
   Service that Job owns and a ready EndpointSlice, is `vif -serve 127.0.0.1:7777
-  -probe 127.0.0.1:7778 -name <id>`, which a router with no `-ticket-key` probes,
-  lists and places a real `-join vif://127.0.0.1:<port>/<id>` on. Objects edited
+  -probe 127.0.0.1:7778 -name <session-id>`, which a router with no `-ticket-key` probes,
+  lists and places a real `-join vif://127.0.0.1:<port>/<session-id>` on. Objects edited
   between two requests play a deletion: a `deletionTimestamp` on the Job and the pod,
   then the signal.
 - The node's scripts take the router in `VIF_ROUTER_URL`, and `session.sh` a
@@ -1281,12 +1281,12 @@ resizes it, and the run's size is its log's `init completed` line
   whether the game ran while away.
 - A stand-in for the site is a few lines of node: `GET` and `POST /vif/api/sessions`
   answering a `ws_url`, and an `upgrade` handler that writes the request on to a
-  native `vif -host ws://127.0.0.1:<port> -name <id> -bot 2`. The name must be the
+  native `vif -host ws://127.0.0.1:<port> -name <session-id> -bot 2`. The name must be the
   route's last segment, or the host answers `this address is not serving the session
   that was dialed`.
 - The deployed site is read the same way, with nothing created there:
   `chromium.launch({ proxy: { server: process.env.HTTPS_PROXY } })` opens
-  `https://lixen.com/vif/wasm/`, where `?arg=-spectate=wss://lixen.com/vif/ws/<id>`
+  `https://lixen.com/vif/wasm/`, where `?arg=-spectate=wss://lixen.com/vif/ws/<session-id>`
   of a standing session's id from `GET /vif/api/sessions` spectates through the
   router, the page, the router and the session image in one read, and
   `?arg=-s=<a scenario link of the lobby's>` plays off the site. The served wasm

@@ -22,9 +22,9 @@ in [`script/`](../script/README.md).
 | Image | `scratch` plus the static `vif_headless` binary (about 14 MiB), non-root, read-only root filesystem, no shell. Its one scenario is the embedded `fighter` fallback; the rest come off a node volume, so what else the fleet serves changes without a rebuild. |
 | Scenario | Chosen per session from the router's advertised list, served from a read-only node directory (`/var/db/vif/wad`) mounted `scenario/` and `image/` only. The corpus and keymap are the image's embedded ones, player domain that is never compared with a guest's; a guest is served the session's scenario at the join, so it needs none of the node's files. |
 | Transport | Framed TCP, not HTTP, for every participant, the front door's under TLS to the site's edge (`vifs://`). A WebSocket route carries the same bytes for a browser, or for a terminal whose network blocks 7777: the router terminates it with the repository's standard-library `pkg/websocket` and splices it to the pod (§9). Admitted by the router's ticket (§4). |
-| Reached by | Its name, through the router alone, on two routes (§9): `vif://<site>:7777/<session>` at the front door, `vifs://` where the edge ends TLS for it, and `wss://<site>/vif/ws/<session>` through the site's edge; both reach the pod from the node, the only source its game port admits. |
+| Reached by | Its name, through the router alone, on two routes (§9): `vif://<site>:7777/<session-id>` at the front door, `vifs://` where the edge ends TLS for it, and `wss://<site>/vif/ws/<session-id>` through the site's edge; both reach the pod from the node, the only source its game port admits. |
 | Logs and metrics | Each Job writes `<session-id>.jsonl` through a Bound local PVC onto a 256 MiB node tmpfs. One standalone LogWisp node service, built from upstream LogWisp `main`, has a read-only view and a loopback-only listener; the router reverse-proxies its SSE bytes at `/vif/api/logs` without parsing a record. |
-| Public API | Exactly `/vif/api/sessions`, `/vif/api/logs`, `/vif/api/keys`, `/vif/api/auth/*` (the identity service's, forwarded) and `/vif/ws/<session>`, over TLS through the site's edge. `/healthz`, `/readyz` and every node port but the front door's stay unreachable from outside. |
+| Public API | Exactly `/vif/api/sessions`, `/vif/api/logs`, `/vif/api/keys`, `/vif/api/auth/*` (the identity service's, forwarded) and `/vif/ws/<session-id>`, over TLS through the site's edge. `/healthz`, `/readyz` and every node port but the front door's stay unreachable from outside. |
 
 ```mermaid
 flowchart LR
@@ -435,9 +435,9 @@ alone, so no dial goes around the router's checks.
 
 | Route | Link | Path | Refuses a bad dial |
 |---|---|---|---|
-| Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, over (§2), unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
-| Browser | `wss://<site>/vif/ws/<id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
-| Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
+| Front door | `vif://<site>:7777/<session-id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, over (§2), unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
+| Browser | `wss://<site>/vif/ws/<session-id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
+| Tunnel | `vif://<site>:7777/<session-id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
 Any of these links joins from either client. A browser cannot dial a `vif://` link,
 and a link can be typed onto another route's port, so a client that no route answers

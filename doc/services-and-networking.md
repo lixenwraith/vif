@@ -87,7 +87,7 @@ adapter. Native networking is role-selected separately:
 play constructs the no-op-capable socket adapter, while every other mode
 constructs it only for a host or join address, which only a script or bot run and
 `-serve` may be given. A browser registers the same adapter for a `-join` naming
-its site's route `wss://<site>/vif/ws/<session>`, or a session's `vif://` or
+its site's route `wss://<site>/vif/ws/<session-id>`, or a session's `vif://` or
 `vifs://` link, which it joins by the route its site lists, and is refused `-host`,
 `-serve` and a bare `host:port`, none of which it could bind or dial. The router
 terminates the route and splices it to the session's game port; a native client
