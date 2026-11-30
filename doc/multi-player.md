@@ -1693,8 +1693,9 @@ background that is green, amber or red by the worst of the round trip and that
 qualifier. A run in no session shows none, nor does one hosting at no door with
 nobody linked, which nobody can reach (`link.StateIdle`); a door `:host` opens there
 reads `Net: wait` as a fresh host's does, whoever the session held before.
-`Net: down` leaves after `StatusNetworkDownDuration` (10 s); `Host lost` and
-`Migrating` stay while the loss lasts. The rest of the measurements — jitter,
+`Host lost` and `Net: down` flash red and amber for `StatusFlashDuration` (3 s)
+as the loss lands, a lost host's even where the run plays on alone at once; then
+`Net: down` leaves, and `Host lost` and `Migrating` stay while the loss lasts. The rest of the measurements — jitter,
 cadence, keyframe interval, byte rate, the D-14 latch — are read in the status
 snapshot and in `:session`, where they can be compared.
 

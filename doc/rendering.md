@@ -723,7 +723,7 @@ and an alert where it names an announcement, which is its server's alone.
 The newest replaces the one shown, except that a lower kind does not displace an
 alert younger than its minimum or an announcement while it shows, and each leaves
 after its kind's wall time. An announcement, its server's word, reads in orange
-(`visual.RgbStatusAnnounce`), and for its first `StatusAnnounceSweeps` a band
+(`visual.RgbStatusAnnounce`), and for its first `StatusFlashDuration` a band
 crosses it start to end in each `StatusAnnounceSweepDuration`, through yellow to
 green at its middle and back to the text's color `StatusAnnounceSweepReach` cells
 either side (`announceBand`): blended in truecolor, which an emulator in 256

@@ -399,7 +399,7 @@ limits by them.
 The router tells a session a line, which everyone in it reads on the status line,
 each player, one behind a relay and each spectator: the session's authority crosses
 it as `EventSessionAnnounce`. It reads in orange, a band of yellow and green
-crossing it twice a second for its first five, and holds the line for twelve
+crossing it twice a second for its first three, and holds the line for twelve
 whatever the game posts meanwhile, the console keeping each
 ([Rendering §9](../../doc/rendering.md#9-ui-and-debug-projections)). The line goes
 to the session's pod as an order, `network.OrderBody` signed with the key the

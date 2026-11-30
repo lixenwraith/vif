@@ -365,6 +365,89 @@ func TestStatusBarDownBadgeLeavesAfterItsDuration(t *testing.T) {
 	}
 }
 
+// TestTheBadgeFlashesAtALostHost: a host lost reads on the badge in the failing and the
+// degrading colors turn about for StatusFlashDuration, whatever became of the session
+// meanwhile, since a run its server ended plays on alone at once; then the loss reads
+// steady while it lasts and not at all once it is over. A link gone down flashes its
+// own word the same way, a succession's badge outranks both, and a bar made after a
+// loss shows none of it.
+func TestTheBadgeFlashesAtALostHost(t *testing.T) {
+	r, clock := newStatusBar(t)
+	failing, degrading := r.pal.net[severityFailing], r.pal.net[severityDegrading]
+	half := parameter.StatusFlashHalf
+	flashes := func(text string) {
+		t.Helper()
+		for at := time.Duration(0); at < parameter.StatusFlashDuration; at += half {
+			want := failing
+			if at/half%2 == 1 {
+				want = degrading
+			}
+			if item, ok := r.networkItem(); !ok || item != want.with(text) {
+				t.Fatalf("%v after the loss the badge is %q on %v (%v), want %q on %v", at, item.text, item.bg, ok, text, want.bg)
+			}
+			clock.Step(half)
+		}
+	}
+
+	r.statNet.Store("connected")
+	seatPlayers(r, 2)
+	r.networkItem()
+	r.statHostLosses.Add(1)
+	r.statHostLost.Store(true)
+	flashes(" Host lost ")
+	for range 3 {
+		if item, ok := r.networkItem(); !ok || item != failing.with(" Host lost ") {
+			t.Fatalf("past its flash a host still lost reads %q on %v (%v)", item.text, item.bg, ok)
+		}
+		clock.Step(half)
+	}
+
+	// Its server ended: the run was on its own before a frame was drawn
+	r.statHostLost.Store(false)
+	r.statNet.Store("off")
+	r.statHostLosses.Add(1)
+	flashes(" Host lost ")
+	if item, ok := r.networkItem(); ok {
+		t.Fatalf("its flash over, a run on its own shows the badge %q", item.text)
+	}
+
+	r.statNet.Store("down")
+	flashes(" Net: down ")
+	if item, ok := r.networkItem(); ok {
+		t.Fatalf("its flash over, a link down shows the badge %q", item.text)
+	}
+
+	r.statNet.Store("connected")
+	r.networkItem()
+	r.statHostLosses.Add(1)
+	r.statMigrating.Store(true)
+	clock.Step(parameter.StatusNetworkHoldDuration) // past the reading the badge held
+	if item, ok := r.networkItem(); !ok || item.text != " Migrating " {
+		t.Fatalf("a succession under way reads %q (%v) over the loss that opened it", item.text, ok)
+	}
+
+	// A new game sets the count back, which is no loss
+	r.statMigrating.Store(false)
+	r.statNet.Store("off")
+	clock.Step(parameter.StatusFlashDuration)
+	r.networkItem()
+	r.statHostLosses.Store(0)
+	if item, ok := r.networkItem(); ok {
+		t.Fatalf("a count set back reads as a loss: %q", item.text)
+	}
+	r.statHostLosses.Add(1)
+	if item, ok := r.networkItem(); !ok || item.text != " Host lost " {
+		t.Fatalf("the first loss after a count set back reads %q (%v)", item.text, ok)
+	}
+
+	later := NewStatusBarRenderer(r.gameCtx)
+	later.statMigrating.Store(false)
+	later.statNet.Store("off")
+	if item, ok := later.networkItem(); ok {
+		t.Fatalf("a bar made after a loss shows %q for it", item.text)
+	}
+}
+
 // TestTheBarShowsAMessageThenThePromptThenTheGoal: a scenario's goal is held under
 // every message and the press a held game waits on, so what the run reports shows
 // over the prompt, and the goal returns once the game runs and a message has gone.
@@ -395,7 +478,7 @@ func TestTheBarShowsAMessageThenThePromptThenTheGoal(t *testing.T) {
 }
 
 // TestABandOfColorCrossesAnAnnouncement: a server's announcement reads on the line
-// in its own color, and for its first StatusAnnounceSweeps a band crosses it start to
+// in its own color, and for its first StatusFlashDuration a band crosses it start to
 // end in each StatusAnnounceSweepDuration: the crest at its middle, the mid halfway out,
 // the text's color a reach away, the same either side. No message under its rank shows
 // in its place, and the text is its own color alone once the band has crossed its times.
@@ -467,7 +550,7 @@ func TestABandOfColorCrossesAnAnnouncement(t *testing.T) {
 		t.Fatalf("a crossing left cell %d of the announcement its own color throughout", i)
 	}
 
-	clock.Step(time.Duration(parameter.StatusAnnounceSweeps-2) * pass)
+	clock.Step(parameter.StatusFlashDuration - 2*pass)
 	plain("its crossings over, where the next would start,")
 	clock.Step(pass / 2)
 	plain("half a crossing past its last")
@@ -482,7 +565,7 @@ func TestAnAnnouncementKeepsToTheBarWhateverTakesTheLine(t *testing.T) {
 	const word = "This server closes in 1 minute"
 	band, rc := r.pal.announce, statusContext(80)
 	r.gameCtx.SetStatusMessage(word, parameter.StatusAnnounce)
-	clock.Step(time.Duration(parameter.StatusAnnounceSweeps) * parameter.StatusAnnounceSweepDuration)
+	clock.Step(parameter.StatusFlashDuration)
 
 	r.gameCtx.SetMode(core.ModeCommand)
 	r.gameCtx.SetCommandText("session")

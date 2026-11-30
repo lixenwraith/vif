@@ -134,6 +134,7 @@ type NetworkSystem struct {
 	statConnection    *status.AtomicString
 	statMapLatched    *atomic.Bool
 	statHostLost      *atomic.Bool
+	statHostLosses    *atomic.Int64 // each loss of the authority this run saw, for the bar's flash
 	statLostIn        *atomic.Int64
 	statLostOut       *atomic.Int64
 	statSentKind      [link.KindCount]*atomic.Int64
@@ -459,6 +460,7 @@ func NewNetworkSystem(world *engine.World) engine.System {
 	// continues simulating its local fork and a game reset must not make that loss
 	// disappear from the player-facing status surface.
 	s.statHostLost = reg.Bools.Get("network.host_lost")
+	s.statHostLosses = reg.Ints.Get("network.host_losses")
 	s.statLostIn = s.intStat(reg, "network.transport_lost_in")
 	s.statLostOut = s.intStat(reg, "network.transport_lost_out")
 	for k := range s.statSentKind {
@@ -2131,6 +2133,7 @@ func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped 
 		// unsaid while it tries, so the honest state is published first and
 		// withdrawn only once a handoff has actually been adopted.
 		s.statHostLost.Store(true)
+		s.statHostLosses.Add(1)
 		message = "Host connection lost; continuing locally from the last authoritative state"
 	}
 	// Every departure reaches the session layer, not only the authority's: a

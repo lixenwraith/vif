@@ -81,7 +81,7 @@ var StatusKinds = [StatusKindCount]struct {
 	StatusProgress: {Shown: NetworkSessionRequestTimeout}, // the longest wait a run reports on
 	StatusInput:    {Shown: 5 * time.Second},
 	StatusError:    {Shown: 5 * time.Second},
-	StatusAlert:    {Min: 3 * time.Second, Shown: 8 * time.Second},
+	StatusAlert:    {Min: StatusFlashDuration, Shown: 8 * time.Second},
 	StatusAnnounce: {Min: 12 * time.Second, Shown: 12 * time.Second},
 	StatusGoal:     {Held: true},
 }
@@ -140,22 +140,28 @@ const (
 	// search's and every overlay text field's
 	CursorBlinkDuration = 250 * time.Millisecond
 
+	// StatusFlashDuration is how long the bar calls for the eye as news begins, one
+	// time for all of it: the session badge flashing at a lost host or a link gone
+	// down, the band crossing an announcement, and the least an alert stays up
+	// (StatusKinds). StatusFlashHalf is each half of a flash.
+	StatusFlashDuration = 3 * time.Second
+	StatusFlashHalf     = 500 * time.Millisecond
+
 	// StatusAnnounceSweepDuration is how long a band of color takes to cross an
-	// announcement from its start to its end, StatusAnnounceSweeps how many times one
-	// crosses from the posting, the text its own color after, and
-	// StatusAnnounceSweepReach the cells from the band's middle to where it ends
-	StatusAnnounceSweepDuration = 500 * time.Millisecond
-	StatusAnnounceSweeps        = 10
+	// announcement from its start to its end, again and again for StatusFlashDuration
+	// from the posting, the text its own color after, and StatusAnnounceSweepReach the
+	// cells from the band's middle to where it ends
+	StatusAnnounceSweepDuration = StatusFlashHalf
 	StatusAnnounceSweepReach    = 4
 
 	// StatusNetworkHoldDuration is the shortest interval the session cell may
 	// change over. Its inputs move on the correction cadence and the cell's width
 	// reflows every item beside it, so an unheld cell is unreadable.
-	StatusNetworkHoldDuration = 500 * time.Millisecond
+	StatusNetworkHoldDuration = StatusFlashHalf
 
-	// StatusNetworkDownDuration is how long the badge says a link went down before
-	// it leaves, as a notice does: the loss was read, and the run plays on alone
-	StatusNetworkDownDuration = 10 * time.Second
+	// StatusNetworkDownDuration is how long the badge says a link went down, flashing,
+	// before it leaves: the loss was read, and the run plays on alone
+	StatusNetworkDownDuration = StatusFlashDuration
 
 	// CursorChar is the typing cursor drawn on a line rather than in a field: the
 	// command line's, search's and an overlay filter's
