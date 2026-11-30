@@ -151,6 +151,10 @@ const (
 	SessionRedialBackoff = time.Second
 	SessionRedialMost    = 16 * time.Second
 
+	// SessionAnnounceMax bounds a line a session's server tells everyone in it, in
+	// bytes: one status line, which nobody's terminal wraps.
+	SessionAnnounceMax = 120
+
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install
 	// bound: a participant that needs longer cannot keep the playout lead, and its
@@ -175,10 +179,20 @@ const (
 	// NetworkTunnelKeepInterval is how often each end of a door's control connection
 	// through the router says it is there, NetworkTunnelKeepLost how long a silent one
 	// is kept, and NetworkTunnelOpenTimeout how long a dial placed on a door waits for
-	// its run to open a connection back, the route timeout a pod gets.
+	// its run to take the stream, the route timeout a pod gets.
 	NetworkTunnelKeepInterval = 20 * time.Second
 	NetworkTunnelKeepLost     = 3 * NetworkTunnelKeepInterval
 	NetworkTunnelOpenTimeout  = 5 * time.Second
+	// NetworkTunnelStreams is how many streams a door's control connection carries at
+	// once: a full roster's links, each join waiting on its press, the router's feed.
+	NetworkTunnelStreams = 2 * MaxPlayers
+	// NetworkTunnelStreamWindow is what a stream's receiver holds unread, the credit
+	// its sender spends: memory the router keeps for each dial it placed, so modest,
+	// and a stream moves a window a round trip at most.
+	NetworkTunnelStreamWindow = 64 << 10
+	// NetworkTunnelChunk is the most of a stream one frame carries, so a stream
+	// sending a capture holds the control connection's writer no longer than that.
+	NetworkTunnelChunk = 16 << 10
 	// NetworkTunnelStateInterval is how often a host's door reads its game, reporting
 	// it to the router when it changed, so the site's listing follows within a poll.
 	NetworkTunnelStateInterval = 2 * time.Second

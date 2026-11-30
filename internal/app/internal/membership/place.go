@@ -72,6 +72,7 @@ type proving struct {
 	keeper *PlaceKeeper
 	bot    bool
 	free   []string // the store's names held for the dial
+	kept   []string // the roster key of each place it proved
 }
 
 // dial is what a dial of the kind proves; nothing is held until it does.
@@ -88,8 +89,10 @@ func (d *proving) proofs(session string) (keys []network.Key, passes []*network.
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	d.doneLocked()
+	d.kept = nil
 	prove := func(p *place) {
 		keys = append(keys, p.Key)
+		d.kept = append(d.kept, p.id())
 		if p.Pass != nil {
 			passes = append(passes, p.Pass)
 		}
@@ -385,6 +388,23 @@ func (k *PlaceKeeper) hold(p *place) bool {
 	}
 	p.held, p.lent = true, false
 	return true
+}
+
+// giveUp forgets each place under keys, which its player gave up to come in as a
+// new one: this process's that no run holds, and the store's that a dial held.
+func (k *PlaceKeeper) giveUp(keys []string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, id := range keys {
+		name := placeName(id)
+		if name == "" {
+			continue
+		}
+		k.places = slices.DeleteFunc(k.places, func(p *place) bool { return !p.held && p.name() == name })
+		if k.store != nil {
+			_ = k.store.Remove(name)
+		}
+	}
 }
 
 // forget drops a place that is gone: its participant was dismissed.

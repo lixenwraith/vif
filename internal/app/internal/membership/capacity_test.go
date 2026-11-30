@@ -128,7 +128,7 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 		t.Fatal("a one-place session whose player left reads as seating no dial; its door takes that player back")
 	}
 	for range 2 {
-		_, err := m.assignFor(event.JoinAnchor{}, 0, nil, []string{network.NewKey().ID()}, nil, nil, seatAnyone)
+		_, err := m.assignFor(event.JoinAnchor{}, 0, nil, []string{network.NewKey().ID()}, network.SeatChoice{}, nil, nil, seatAnyone)
 		if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || m.dismissWraith.Load() != 0 {
 			t.Fatalf("a newcomer to a one-place session whose player left was answered %v, participant %d dismissed; want it full, nobody dismissed",
 				err, m.dismissWraith.Load())

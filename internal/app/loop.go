@@ -523,11 +523,12 @@ func (a *App) takeStart(ev terminal.Event, intent *input.Intent) bool {
 }
 
 // awaitJoinPress seats this joining run at its player's press, its world built and
-// checked and its session told it is ready. Its keys go down the loop's pipe, so the
-// operator's (command line, menu, help, mute, quit) work over the wait as over a held
-// game and seat nobody. A press past the host's ready period dials again (TakeSeat);
-// one made after the session started another game seats the run that joins it anew,
-// and one that seats nobody leaves the gate standing with why, for the next or a quit.
+// checked and its session told it is ready, in the place the press asks for
+// (joinPlace). Its keys go down the loop's pipe, so the operator's (command line,
+// menu, help, mute, quit) work over the wait as over a held game and seat nobody. A
+// press past the host's ready period dials again (TakeSeat); one made after the
+// session started another game seats the run that joins it anew, and one that seats
+// nobody leaves the gate standing with why, for the next or a quit.
 func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) {
 	a.showJoinAsk()
 	for {
@@ -535,9 +536,11 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 		case <-signals:
 			return nil, membership.ErrSessionSignaled
 		case ev := <-a.lobbyEvents():
-			pressed := false
+			pressed, place := false, a.cfg.Membership.JoinPlace
 			if !a.takeEventWith(ev, func(ev terminal.Event, intent *input.Intent) bool {
-				pressed = a.joinPressed(ev, intent)
+				if pressed = a.joinPressed(ev, intent); pressed {
+					place = joinPlace(ev, place, a.membership.KeptPlaces())
+				}
 				return pressed
 			}) {
 				return nil, membership.ErrSessionCanceled
@@ -547,7 +550,7 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 				continue
 			}
 			a.showJoinStatus("Joining " + link.Shown(a.cfg.Membership.JoinAddress) + "...")
-			err := a.membership.TakeSeat(true, signals)
+			err := a.membership.TakeSeat(true, place, signals)
 			if err == nil || a.membership.HoldsPlace() || errors.Is(err, membership.ErrSessionCanceled) ||
 				errors.Is(err, membership.ErrSessionMoved) {
 				return a.joinAnew(err)
@@ -602,17 +605,60 @@ func joinPress(ev terminal.Event, mouseOff bool) bool {
 	return false
 }
 
+// joinPlace is the place a press at the gate asks for, with places of this run's
+// waiting in the session: N a new player's, the digit a waiting slot is labeled with
+// that slot's, and any other press the one the launch named, the first that waits
+// where it named none.
+func joinPlace(ev terminal.Event, named config.JoinPlace, kept []membership.KeptPlace) config.JoinPlace {
+	if ev.Type != terminal.EventKey || ev.Key != terminal.KeyRune || len(kept) == 0 {
+		return named
+	}
+	key := unicode.ToUpper(ev.Rune)
+	if key == 'N' {
+		return config.JoinPlace{New: true}
+	}
+	for _, k := range kept {
+		if key == rune(fmt.Sprintf("%X", k.Slot)[0]) {
+			return config.JoinPlace{Named: true, Slot: k.Slot}
+		}
+	}
+	return named
+}
+
 // joinPrompt is the status line a join waiting for its press stands with, asking for
-// the press the player's last suggests, as startPrompt does.
+// the press the player's last suggests, as startPrompt does, and saying which places
+// of this run's wait in the session: one, which the press comes back to, or several,
+// which it chooses among; a touch takes the first.
 func (a *App) joinPrompt() string {
 	host := link.Shown(a.cfg.Membership.JoinAddress)
+	press := "Click or press a key"
 	switch {
 	case a.touched:
-		return "Tap to join " + host
+		press = "Tap"
 	case a.ctx.MouseDisabled.Load():
-		return "Press a key to join " + host
+		press = "Press a key"
 	}
-	return "Click or press a key to join " + host
+	kept, named := a.membership.KeptPlaces(), a.cfg.Membership.JoinPlace
+	switch {
+	case len(kept) == 0:
+		return press + " to join " + host
+	case named.New:
+		return press + " to join " + host + " as a new player"
+	case named.Named:
+		return fmt.Sprintf("%s to rejoin %s on slot %X", press, host, named.Slot)
+	case len(kept) == 1 || a.touched:
+		ask := fmt.Sprintf("%s to rejoin %s on slot %X", press, host, kept[0].Slot)
+		if a.touched {
+			return ask
+		}
+		return ask + "; N joins as a new player"
+	}
+	slots := make([]string, len(kept))
+	for i, k := range kept {
+		slots[i] = fmt.Sprintf("%X", k.Slot)
+	}
+	return "Press " + strings.Join(slots[:len(slots)-1], ", ") + " or " + slots[len(slots)-1] +
+		" to rejoin " + host + " on that slot, N to join as a new player"
 }
 
 // startPrompt is the status line a waiting game stands with: a guest waits for its

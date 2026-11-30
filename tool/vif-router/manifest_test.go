@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildJobUsesFixedSessionShape(t *testing.T) {
@@ -16,6 +17,7 @@ func TestBuildJobUsesFixedSessionShape(t *testing.T) {
 		FirstJoin: "90s",
 		Empty:     "90s",
 		Drain:     "20s",
+		Lifetime:  15 * time.Minute,
 	}
 	encoded, err := json.Marshal(buildJob("abc123", cfg))
 	if err != nil {
@@ -26,7 +28,7 @@ func TestBuildJobUsesFixedSessionShape(t *testing.T) {
 		`"name":"vif-session-abc123"`,
 		`"image":"docker.io/library/vif:revision"`,
 		`"backoffLimit":0`,
-		`"activeDeadlineSeconds":3600`,
+		`"activeDeadlineSeconds":900`,
 		`"ttlSecondsAfterFinished":120`,
 		`"-name","abc123"`,
 		`"-authority","host","-no-cheats"`,

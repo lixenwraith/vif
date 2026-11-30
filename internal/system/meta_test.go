@@ -6,6 +6,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // A scenario's ask for a play mode waits on the context for the router, which alone
@@ -36,5 +37,27 @@ func TestMetaLeavesAPlayModeAskForTheRouter(t *testing.T) {
 	}
 	if _, ok := ctx.TakeModeAsk(); ok {
 		t.Fatal("a replay kept an ask its recording answers")
+	}
+}
+
+// TestOnlyAServerAnnounces: the line a session's server says is posted as an
+// announcement, and a scenario's message that names that kind as an alert, which
+// takes no line from the server's word.
+func TestOnlyAServerAnnounces(t *testing.T) {
+	w := engine.NewWorld()
+	clock := engine.NewManualClock()
+	ctx := engine.NewGameContextWithClock(w, 40, 24, clock)
+	meta := ready(NewMetaSystem(ctx)).(*MetaSystem)
+	const word, wave = "This server closes in 1 minute", "WAVE 10"
+
+	meta.HandleEvent(event.GameEvent{Type: event.EventSessionAnnounce, Payload: &event.SessionAnnouncePayload{Text: word}})
+	meta.HandleEvent(event.GameEvent{Type: event.EventMetaStatusMessageRequest,
+		Payload: &event.MetaStatusMessagePayload{Message: wave, Kind: parameter.StatusAnnounce}})
+	if text, kind, _ := ctx.ShownStatus(clock.Now().UnixNano()); text != word || kind != parameter.StatusAnnounce {
+		t.Fatalf("the line reads %q as %s, want the server's word", text, parameter.StatusKindNames[kind])
+	}
+	lines, _ := ctx.ConsoleLines(nil)
+	if len(lines) != 2 || lines[1].Text != wave || lines[1].Kind != parameter.StatusAlert {
+		t.Fatalf("the console lists %+v, want the scenario's message as an alert", lines)
 	}
 }

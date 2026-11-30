@@ -24,7 +24,7 @@ import (
 // feedingPod stands in for a session's pod whose door serves a dial that only
 // watches: it counts those dials and the scenarios it sent, checks the router's
 // ticket where it takes them, and feeds each dial what its test writes. serve is its
-// door's handshake, which a routed game's host runs on each connection back.
+// door's handshake, which a routed game's host runs on each stream of its door.
 type feedingPod struct {
 	addr      string
 	hub       *link.FeedHub
@@ -103,8 +103,8 @@ func (p *feedingPod) answer(conn net.Conn) {
 }
 
 // hostRouted publishes a public routed game at the front door addr whose host shows
-// it to spectators at once and serves each connection back as pod's door serves a
-// dial. It returns the game's name, its tunnel, and what takes its host away.
+// it to spectators at once and serves each stream of its door as pod's door serves
+// a dial. It returns the game's name, its tunnel, and what takes its host away.
 func hostRouted(t *testing.T, addr string, pod *feedingPod, spectators int) (string, *network.DoorTunnel, func()) {
 	t.Helper()
 	tunnel := &network.DoorTunnel{Router: addr, Session: routedID, Public: true, Game: func() network.GameState {
@@ -274,7 +274,7 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 }
 
 // TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor: however many
-// watch a routed game, its host is asked once for a connection back, on which the
+// watch a routed game, its host is asked once for a stream of its door, on which the
 // router dials to watch the name the host's door answers to, under a ticket of its
 // own; each spectator is fed the host's records from the router's copy, and the
 // subscription is dropped once the last has left, as a pod's is.
@@ -306,7 +306,7 @@ func TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor(t *testin
 		eventually(t, "a spectator's tick", func() bool { return port.Ready(1) })
 	}
 	if n := pod.dials.Load(); n != 1 {
-		t.Fatalf("three spectators cost the host %d connection(s) back, want one", n)
+		t.Fatalf("three spectators cost the host %d stream(s) of its door, want one", n)
 	}
 	for _, port := range ports {
 		_ = port.Close()
@@ -333,9 +333,9 @@ func TestARoutedGameIsShownToTheFewerSpectatorsOfItsHostsAndTheRouters(t *testin
 }
 
 // TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost: a routed game whose host
-// is away has no feed, though the host's connection back still stands: its
+// is away has no feed, its stream gone with the host's control connection: its
 // spectators are told the feed was lost, to find it again, as when a pod's link is.
-// One whose host ended its game is told in the host's own words.
+// One whose host ended its feed before its door is told in the host's own words.
 func TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost(t *testing.T) {
 	ended := func(t *testing.T, port *link.FeedPort) link.FeedEnded {
 		t.Helper()
@@ -366,17 +366,12 @@ func TestARoutedGamesSpectatorsAreToldItsFeedEndedWithItsHost(t *testing.T) {
 	id, tunnel, away := hostRouted(t, addr, pod, 8)
 	pending, _, err = spectate(addr, id, nil)
 	port, _ = fed(t, pending, err)
-	tunnel.End()
-	away()
-	select {
-	case <-port.Done():
-		t.Fatalf("a spectator was told %v as the host ended its door, before the host ended its feed", port.Err())
-	case <-time.After(300 * time.Millisecond):
-	}
 	pod.hub.End("The host closed the session", false)
 	if end := ended(t, port); end.Reason != "The host closed the session" || end.Again {
 		t.Fatalf("a spectator of a host that ended its game was told %+v; want the host's words", end)
 	}
+	tunnel.End()
+	away()
 }
 
 // TestARoutedGameWhoseHostIsAwayIsRefusedForARetry: while a routed game's name is kept

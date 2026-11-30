@@ -47,6 +47,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGameStepRequest:                 func() any { return new(GameStepPayload) },
 	EventGameHoldRequest:                 func() any { return new(GamePausePayload) },
 	EventGameSpeed:                       func() any { return new(GameSpeedPayload) },
+	EventSessionAnnounce:                 func() any { return new(SessionAnnouncePayload) },
 	EventFSMRegionRequest:                func() any { return new(FSMRegionPayload) },
 	EventFSMTransition:                   func() any { return new(FSMTransitionPayload) },
 	EventFSMTransitionRequest:            func() any { return new(FSMTransitionRequestPayload) },
@@ -240,6 +241,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGameStepRequest:                 &codecGameStepPayload,
 	EventGameHoldRequest:                 &codecGamePausePayload,
 	EventGameSpeed:                       &codecGameSpeedPayload,
+	EventSessionAnnounce:                 &codecSessionAnnouncePayload,
 	EventFSMRegionRequest:                &codecFSMRegionPayload,
 	EventFSMTransition:                   &codecFSMTransitionPayload,
 	EventFSMTransitionRequest:            &codecFSMTransitionRequestPayload,
@@ -699,6 +701,14 @@ var codecGameStepPayload = structCodec{size: unsafe.Sizeof(GameStepPayload{}), f
 	{off: unsafe.Offsetof(GameStepPayload{}.Den), kind: kindInt, size: unsafe.Sizeof(int64(0))},
 	{off: unsafe.Offsetof(GameStepPayload{}.Pause), kind: kindBool},
 	{off: unsafe.Offsetof(GameStepPayload{}.Off), kind: kindBool},
+}}
+
+func (p *SessionAnnouncePayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecSessionAnnouncePayload, unsafe.Pointer(p)
+}
+
+var codecSessionAnnouncePayload = structCodec{size: unsafe.Sizeof(SessionAnnouncePayload{}), fields: []field{
+	{off: unsafe.Offsetof(SessionAnnouncePayload{}.Text), kind: kindString},
 }}
 
 func (p *FSMRegionPayload) codec() (*structCodec, unsafe.Pointer) {

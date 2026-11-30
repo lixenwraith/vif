@@ -1,7 +1,9 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"slices"
@@ -175,14 +177,110 @@ type gateEnd struct {
 	err  error
 }
 
-func pressGate(run *App, screen *pressPresentation) *gateRun {
+func pressGate(run *App, screen *pressPresentation, key ...rune) *gateRun {
 	g := &gateRun{run: run, signals: make(chan os.Signal, 1), ended: make(chan gateEnd, 1)}
 	go func() {
 		next, err := run.awaitJoinPress(g.signals)
 		g.ended <- gateEnd{next, err}
 	}()
-	screen.events <- press
+	pressed := press
+	if len(key) > 0 {
+		pressed.Rune = key[0]
+	}
+	screen.events <- pressed
 	return g
+}
+
+// leftPlace is a place a run of a user's left in a session: who waits there, on
+// which slot.
+type leftPlace struct {
+	id   link.PeerID
+	slot uint8
+}
+
+// leavePlaces has n runs of user join host's session together and then end, each
+// leaving its place to a Wraith; the places come back lowest slot first.
+func leavePlaces(t *testing.T, host *App, seed uint64, user *keptPlaces, n int) []leftPlace {
+	t.Helper()
+	left := make([]leftPlace, n)
+	ends := make([]func(), n)
+	for i := range left {
+		process := user.process()
+		guest, port := mustSocketJoiner(t, host.HostAddr(), seed, 120, 40, func(c *Config) { c.Membership.PlaceStore = process })
+		left[i].id, left[i].slot = arrival(t, host, guest)
+		ends[i] = func() {
+			_ = port.Close()
+			guest.Close()
+			process.end()
+		}
+	}
+	for i, end := range ends {
+		end()
+		waitUntil(t, func() bool { return wraithIn(host, left[i].slot) }, "a run that ended waiting as a Wraith")
+	}
+	slices.SortFunc(left, func(a, b leftPlace) int { return int(a.slot) - int(b.slot) })
+	return left
+}
+
+// TestAPressAtTheGateChoosesAmongTheKeptPlaces: with two places of its user's waiting
+// in the session the gate asks which, by their slots, and the press of a slot's digit
+// seats the run in that place, where any other key takes the first.
+func TestAPressAtTheGateChoosesAmongTheKeptPlaces(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3041
+	host := hostingRun(t, seed, 4)
+	user := &keptPlaces{}
+	left := leavePlaces(t, host, seed, user, 2)
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
+	want := fmt.Sprintf("Press %X or %X to rejoin %s on that slot, N to join as a new player",
+		left[0].slot, left[1].slot, link.Shown(waiting.cfg.Membership.JoinAddress))
+	if got := waiting.joinPrompt(); got != want {
+		t.Fatalf("the gate asks %q, want %q", got, want)
+	}
+	gate := pressGate(waiting, screen, rune(fmt.Sprintf("%x", left[1].slot)[0]))
+	if next, err := gate.answer(t); next != nil || err != nil {
+		t.Fatalf("the press of a kept slot was answered %v, %v", next, err)
+	}
+	if got := link.PeerID(waiting.membership.LocalParticipant()); got != left[1].id {
+		t.Fatalf("the press of slot %X seated participant %d, want %d, who waited there", left[1].slot, got, left[1].id)
+	}
+}
+
+// TestAPressOfNAtTheGateJoinsAsANewPlayer: with one place of its user's waiting the
+// gate offers it and a new player's; N seats the run in a place of its own, the one
+// left loses its Wraith instead of waiting, and the user keeps it no longer.
+func TestAPressOfNAtTheGateJoinsAsANewPlayer(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3042
+	host := hostingRun(t, seed, 3)
+	user := &keptPlaces{}
+	left := leavePlaces(t, host, seed, user, 1)[0]
+	old := user.key(t)
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
+	want := fmt.Sprintf("Click or press a key to rejoin %s on slot %X; N joins as a new player",
+		link.Shown(waiting.cfg.Membership.JoinAddress), left.slot)
+	if got := waiting.joinPrompt(); got != want {
+		t.Fatalf("the gate asks %q, want %q", got, want)
+	}
+	gate := pressGate(waiting, screen, 'n')
+	if next, err := gate.answer(t); next != nil || err != nil {
+		t.Fatalf("the press of N was answered %v, %v", next, err)
+	}
+	if got := link.PeerID(waiting.membership.LocalParticipant()); got == 0 || got == left.id {
+		t.Fatalf("a new player was seated as participant %d; the place given up was %d's", got, left.id)
+	}
+	waitUntil(t, func() bool { return !wraithIn(host, left.slot) }, "the place given up losing its Wraith")
+	u := user.users()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for name, doc := range u.docs {
+		var kept struct {
+			Key network.Key `json:"key"`
+		}
+		if json.Unmarshal(doc, &kept) == nil && kept.Key.ID() == old.ID() {
+			t.Fatalf("the user still keeps the place it gave up, as %s", name)
+		}
+	}
 }
 
 // refused waits for the gate to say why its press seated nobody, failing if it ends.

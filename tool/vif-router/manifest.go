@@ -1,6 +1,9 @@
 package main
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 // Each bot grows the session container by a seat's measured cost at 120x40, about
 // 28 MB resident and 60 ms of CPU a second (doc/kubernetes-fleet.md §6).
@@ -41,6 +44,9 @@ type workloadConfig struct {
 	Empty     string
 	Drain     string
 	TicketKey string // the router's public key, whose tickets the pod's doors take; empty runs open
+	// Lifetime is how long the session runs at most, its Job's deadline, which the
+	// router tells its players ahead of (announcer); zero sets none.
+	Lifetime time.Duration
 	// WatchOnly is a standing session: its bots fill every seat, and it has no
 	// deadline, as what its learner learned lives no longer than its pod.
 	WatchOnly bool
@@ -240,8 +246,8 @@ func buildJob(id string, cfg workloadConfig) map[string]any {
 			},
 		},
 	}
-	if !cfg.WatchOnly {
-		object["spec"].(map[string]any)["activeDeadlineSeconds"] = 3600
+	if !cfg.WatchOnly && cfg.Lifetime > 0 {
+		object["spec"].(map[string]any)["activeDeadlineSeconds"] = int64(cfg.Lifetime / time.Second)
 	}
 	return object
 }

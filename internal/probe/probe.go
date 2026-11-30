@@ -1,14 +1,15 @@
-// Package probe serves a supervised run's /health, and its status registry as
-// Prometheus text at /metrics. One health path: its code says only whether to
-// restart the process, and its body the rest, readiness to admit a dial included.
-// It keeps no answer of its own: a Snapshot function supplies the run's, so the
-// run decides what its words mean and this decides only how to say them.
+// Package probe serves a supervised run's /health, its status registry as
+// Prometheus text at /metrics, and takes its supervisor's orders at /order. It keeps
+// no answer of its own: a Snapshot function supplies the run's, and the run checks
+// whose an order is, so the run decides what its words mean and this only how to
+// say them. The health code says only whether to restart the process.
 package probe
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"sort"
@@ -54,11 +55,15 @@ const (
 	ClockStalled = "stalled"
 )
 
+// maxOrder bounds an order's body: a signed statement of one line.
+const maxOrder = 4096
+
 // Server is the probe endpoint. The zero value is not usable; call New.
 type Server struct {
 	addr     string
 	snapshot func() Snapshot
 	registry *status.Registry
+	order    func([]byte) error
 
 	http    *http.Server
 	ln      net.Listener
@@ -80,6 +85,7 @@ func New(addr string, snapshot func() Snapshot, registry *status.Registry) (*Ser
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/metrics", s.handleMetrics)
+	mux.HandleFunc("/order", s.handleOrder)
 	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout}
 	return s, nil
 }
@@ -122,6 +128,28 @@ func (s *Server) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	return s.http.Shutdown(ctx)
+}
+
+// TakeOrders has /order hand each body POSTed to it to take, whose refusal is the
+// answer; call before Start. With none, /order answers as a path nobody serves.
+func (s *Server) TakeOrders(take func([]byte) error) { s.order = take }
+
+// handleOrder passes a body on and decides nothing: the endpoint is reachable by
+// whatever can route to the pod, so the run checks whose the order is.
+func (s *Server) handleOrder(w http.ResponseWriter, r *http.Request) {
+	if s.order == nil || r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxOrder))
+	if err == nil {
+		err = s.order(body)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleHealth answers the one health question. The code is the verdict a

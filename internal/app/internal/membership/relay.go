@@ -64,7 +64,7 @@ func (m *Membership) serveRelay() {
 }
 
 // publishDoor publishes this run's door through a router (network.DoorTunnel): each
-// connection the router opens back runs the door's handshake as a stream the relay
+// stream the router opens on it runs the door's handshake as a connection the relay
 // listener took would, on the port the run holds then (doorHandshake), and the link
 // the router names is the door the chain carries.
 func (m *Membership) publishDoor(router string) {
@@ -358,7 +358,7 @@ func (m *Membership) relayNonce() (string, error) {
 // the keys the joiner proved takes back, and names this run as the far end of its
 // stream. The proofs and the challenge they answer travel whole.
 func (m *Membership) relayAssign(local link.PeerID, a network.Admission) (network.SessionOffer, error) {
-	ans, err := m.askAuthority(network.RelayJoin{Step: network.RelayAssign, Keys: a.Proofs, Pass: a.Shown, Challenge: a.Nonce})
+	ans, err := m.askAuthority(network.RelayJoin{Step: network.RelayAssign, Keys: a.Proofs, Pass: a.Shown, Challenge: a.Nonce, Seat: a.Seat})
 	if err != nil {
 		return network.SessionOffer{}, err
 	}
@@ -638,7 +638,7 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 			pass, err = m.checkPass(req.Pass, keys)
 		}
 		if err == nil {
-			ans.Offer, err = m.assignFor(m.joinAnchorLocked(), relay, m.departingLocked(), keys, pass, nil, m.relaySeatingLocked())
+			ans.Offer, err = m.assignFor(m.joinAnchorLocked(), relay, m.departingLocked(), keys, req.Seat, pass, nil, m.relaySeatingLocked())
 			err = m.settleStaleLink(err, m.sessionTransportLocked())
 		}
 	case req.Step == network.RelayReady:

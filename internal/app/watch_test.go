@@ -475,6 +475,20 @@ func TestAViewersClockKeepsStepWithItsFeed(t *testing.T) {
 	}
 }
 
+// TestAViewerReadsWhatItsSessionsServerAnnounces: a line the session's authority
+// announces reaches a spectator in its feed, as every committed crossing does, with
+// no guest in the session too.
+func TestAViewerReadsWhatItsSessionsServerAnnounces(t *testing.T) {
+	t.Parallel()
+	host := mustHosting(t, Membership{})
+	viewer := mustWatching(t, host.HostAddr())
+	host.membership.Announce("This server closes in 5 minutes")
+	tickUntil(t, viewer, "the viewer never read the announcement", func() bool {
+		host.Tick(1)
+		return viewer.Context().GetStatusMessage() == "This server closes in 5 minutes"
+	})
+}
+
 // TestAViewerLeavesWithItsFeed: a session its host closed ends a driven viewer and
 // starts a person's a game of its own, saying why; one its host restarts is dialed
 // again from the viewer's last frame, its run replaced once the reopened door takes it.

@@ -115,6 +115,9 @@ func run(args []string, logger *slog.Logger) error {
 	handler.carryUnder(whole)
 	handler.admitWith(ticket)
 	handler.serveAccounts(accounts)
+	if ticket.Valid() {
+		handler.announcer = newAnnouncer(controller.sessionPods, ticket, logger)
+	}
 	server := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           handler,
@@ -169,6 +172,9 @@ func run(args []string, logger *slog.Logger) error {
 		defer close(kept)
 		controller.keep(keeping, logger)
 	}()
+	if handler.announcer != nil {
+		go handler.announcer.watch(keeping)
+	}
 	notifyReady(logger)
 
 	select {

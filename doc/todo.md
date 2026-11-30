@@ -1382,8 +1382,8 @@ number from [Measure a full roster](#measure-a-full-roster).
 
 Drive nine sessions with headless joiners for the fleet-level readings (CPU,
 memory, tmpfs, log rate, rotations), plus one real four-player session over real
-links, through a tower and a storm and on `wad/scenario/base/td`, for the hour the
-Job's deadline allows, which tick slips and correction magnitude need. Requests,
+links, through a tower and a storm and on `wad/scenario/base/td`, for as long as
+the Job's deadline allows (`-lifetime`, raised for the reading), which tick slips and correction magnitude need. Requests,
 limits and the quota totals then come from that measurement rather than from
 single-guest history and estimates. It passes with no OOM, liveness restart,
 sustained tick slip or growing correction magnitude, the deadline ending each
@@ -1419,22 +1419,6 @@ refuses where the listing has no figure: an address's share of a session's
 spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
 Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
 lobby.
-
-### Choose what an emptied game waits past its last place
-
-- Priority: P3, a rule to choose
-- Affected files: `tool/vif-router/config.go` (`-empty`), `internal/lifecycle`
-  (`Policy.Empty`)
-- Guide: [Session fleet §2](kubernetes-fleet.md#2-runtime-contract)
-
-The empty grace starts once no place waits, so an abandoned fleet game holds its
-server four minutes: its last player's place the away window, then the grace the
-same again, in which only a newcomer finds the parked world. The choices:
-- **Keep both**: a link opened late still joins, for a server held twice as long.
-- **A short grace** (`-empty 1s`; 0 disables the bound): the game ends as its last
-  place lapses, one figure for a player.
-- **Count the grace from the last departure**, beside the place's wait: a
-  `lifecycle` change, where the other two are a setting.
 
 ### Promote verified images to the node
 
@@ -1559,54 +1543,17 @@ What would close it:
   (`removeParticipant`), so the survivor's side of a place given back needs the
   reopened link this item brings.
 
-### Join at a chosen slot
+### Ask a touch player which kept place
 
-- Priority: P2
-- Affected files: `internal/app/internal/membership/place.go` (`proving.proofs`),
-  `internal/mode/commands.go`, `cmd/vif/main.go`
-- Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys)
+- Priority: P3
+- Affected files: `internal/app/loop.go` (`joinPlace`, `joinPrompt`), `web/vif.js`,
+  `android/app/src/main/java/com/lixen/vif/StartScreen.java`
+- Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
-A dial proves each place the user keeps for the session it dials that no process
-holds, lowest slot first, so of two runs that dropped together the first back takes
-the lower slot, whichever it held. Two ways to close it, either or both:
-- **A slot on the join**, `:join <target> slot <S>|new` and `-join … -slot`: the dial
-  proves the kept place whose slot is S, or none for a new place.
-- **The run asks**, where the places it keeps for the session are several: each kept
-  slot, or a new place, which proves none and leaves the others to their waits.
-A dial could also prefer the places its terminal pane last held (`TMUX_PANE`, the
-tty), a guess where the slot is a choice.
-
-### Carry a routed game's guests on its control connection
-
-- Priority: P2
-- Affected files: `internal/network/tunnel.go` (`DoorTunnel.answer`, `TunnelHub.Open`),
-  `tool/vif-router/tcp_proxy.go` (`placeDoor`), `deploy/website/vif.nginx.example`
-- Guide: [Multi-player §5.6](multi-player.md#56-relay-doors-and-the-router)
-
-A routed host opens a connection to the front door for each guest, each join waiting
-on its press and its feed, all from its own address, so an edge's cap on one
-address's connections bounds its roster: 18 for a full one, where the example edge
-allows 32 and a household's other runs share them. The choices:
-- **One stream**: the connections back ride the control connection, multiplexed, and
-  a host costs its address one.
-- **A listener of its own** for hosts at the edge, capped apart from players.
-- **Leave it**: the deployment holds the cap above a roster.
-
-### Tell a fleet game's players before its hour ends
-
-- Priority: P2
-- Affected files: `tool/vif-router/manifest.go` (`activeDeadlineSeconds`),
-  `internal/app/serve.go`, `internal/lifecycle`
-- Guide: [Session fleet §2](kubernetes-fleet.md#2-runtime-contract)
-
-A fleet game ends at its Job's hour: the pod is signaled, drains 20 s holding its
-players, and exits; they read nothing until their link drops, their redial is
-refused as the session ending and each plays on alone. The listing counts it down
-(`expires_in`) and the game does not. The choices:
-- **Say it**: the pod is told its deadline and every participant reads a line ahead
-  of it (`StatusAnnounce`, which nothing posts yet) and as the drain begins.
-- **Lift it** while a person plays, the hour bounding an abandoned session alone.
-- **Leave it**: the lobby's countdown is the notice.
+A start gate's press names a kept place by its slot's digit, or a new player's by N,
+which a touch cannot say: a tap takes the first place that waits. The page's start
+screen offers the new player's before its start and Android's offers neither.
+Closes with the choices as buttons on each start screen and under the gate's ask.
 
 ### Close what a relayed player's departure still leaves open
 
@@ -1712,6 +1659,27 @@ run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Th
 `-relay` or hosted publication needs `:login` first; an anonymous run still joins
 through a published door. A page hosts after
 [Host a routed game from a page](#host-a-routed-game-from-a-page).
+
+### Leave an ended door for its router to close
+
+- Priority: P3
+- Affected files: `internal/network` (`DoorTunnel.End`, `hold`),
+  `internal/app/internal/membership` (`closeGame`), `internal/app` (`App.Close`)
+- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
+
+A run that ends its door writes `MsgTunnelEnd` and closes the control connection
+at once. Its guests' streams ride that connection, so a guest's bytes may still be
+coming in, and a close over unread bytes resets the connection and drops what was
+not yet sent, the goodbye with it on a link whose window is full. The router then
+keeps the name for a resume, and the listing reads `host away` for
+`NetworkTunnelResumeWindow` over a game that is over. Options:
+
+- The connection's release waits for the router's close, a second at most, where the
+  run ended the door (`context.AfterFunc` in `hold`), and `App.Close` waits for
+  `Run` to return; `leaveSessionLocked` holds the update lock and must not wait.
+- The run half-closes (`CloseWrite`) and reads until the router's close: no timer,
+  but TLS and the WebSocket adapter have no half-close of their own.
+- The router takes a reset on a door with no guest left as its end: guesses.
 
 ### Host a routed game from a page
 
@@ -2091,30 +2059,6 @@ to the system whose `Name` it declares (`declaredName`), so it must first credit
 file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
-
-### Say how long a budget refusal lasts
-
-- Priority: P3
-- Affected files: `internal/network/session.go` (`AdmissionLimiter.AdmitKeyBurst`,
-  `refusals`), `tool/vif-router/tcp_proxy.go` (`errHostBudget`)
-- Guide: [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
-
-A dial past its address's join budget reads "retry in a minute" whatever is left of
-the window, and so does a host's publication past the create budget, whose window
-is the first-join's two minutes. Closes with the wait in the refusal
-(`AdmissionLimiter.Wait`), as the API's `Retry-After` carries a create's.
-
-### Keep a shed's judgment across a roster change
-
-- Priority: P3, a rule to choose
-- Affected files: `internal/converge/authority.go` (`driveShedding`)
-- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
-
-An authority sheds once two `-shed-window`s running each dropped past its share, 20
-to 30 s at the default, and any arrival or departure starts the windows over, so a
-host joined every few seconds stays overloaded and sheds nobody. Either the breach
-outlives a roster that only grew, or it stays as it is: a join's capture is the
-freeze the two windows were made to forgive.
 
 ### Tell a host that stalls from one that is gone
 
@@ -2804,8 +2748,6 @@ reads as farther; a distinct attribute for bright would separate the three.
 
 The console landed ([Input §9](input-and-modes.md#9-command-mode)). Open:
 
-- `StatusAnnounce` has its rank and colors, but nothing posts one: a server's word
-  to its players needs a message on the wire first.
 - A finger scrolls the console, as it does help, only on its one-cell scrollbar; a
   drag over its rows would suit a phone better.
 - Help and telemetry still center on the whole screen under a touch keyboard, whose

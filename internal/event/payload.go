@@ -263,6 +263,12 @@ type GameSpeedPayload struct {
 	Den int64 `toml:"den"`
 }
 
+// SessionAnnouncePayload is what a session's server tells everyone in it: one line,
+// which its reader holds to parameter.SessionAnnounceMax.
+type SessionAnnouncePayload struct {
+	Text string `toml:"text"`
+}
+
 // GameStepPayload arms a debug step: Ticks > 0 advances that many game ticks
 // while paused, otherwise Mode selects a run-until condition
 type GameStepPayload struct {

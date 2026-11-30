@@ -309,6 +309,9 @@ func TestConsoleStatusItemsReadOnTheirBackgrounds(t *testing.T) {
 		c := render.ConsoleFor(p)
 		pal := statusPalette256(c)
 		textOnly := append(pal.audio[:], pal.negative)
+		for _, fg := range []color.RGB{pal.announce.text, pal.announce.mid, pal.announce.crest} {
+			textOnly = append(textOnly, statusItem{fg: fg, bg: visual.RgbBackground})
+		}
 		items := append(append(append([]statusItem{pal.wait, pal.speed, pal.alarm, pal.energy, pal.boost,
 			pal.apm, pal.gt, pal.fps, pal.label, pal.phase(0, 1)}, pal.mode[:]...), pal.net[:]...), pal.blink[:]...)
 		for i, item := range append(items, textOnly...) {
@@ -389,4 +392,216 @@ func TestTheBarShowsAMessageThenThePromptThenTheGoal(t *testing.T) {
 	r.gameCtx.SetStatusMessage("Auto: on", parameter.StatusNotice)
 	clock.Step(parameter.StatusKinds[parameter.StatusNotice].Shown)
 	reads(running, goal, "a notice's time after the start")
+}
+
+// TestABandOfColorCrossesAnAnnouncement: a server's announcement reads on the line
+// in its own color, and for its first StatusAnnounceSweeps a band crosses it start to
+// end in each StatusAnnounceSweepDuration: the crest at its middle, the mid halfway out,
+// the text's color a reach away, the same either side. No message under its rank shows
+// in its place, and the text is its own color alone once the band has crossed its times.
+func TestABandOfColorCrossesAnAnnouncement(t *testing.T) {
+	r, clock := newStatusBar(t)
+	const word = "This server closes in 1 minute"
+	band := r.pal.announce
+	if band.text != visual.RgbStatusAnnounce || band.mid != visual.RgbStatusAnnounceMid || band.crest != visual.RgbStatusAnnounceCrest {
+		t.Fatalf("an announcement's band is %+v", band)
+	}
+	rc := statusContext(80)
+	r.gameCtx.SetStatusMessage("Host connection lost", parameter.StatusAlert)
+	if line, inks := inksOf(t, r, rc, 23, "Host"); inks[0] != visual.RgbStatusMessageText {
+		t.Fatalf("an alert reads %q in %v, an announcement's color", line, inks[0])
+	}
+
+	r.gameCtx.SetStatusMessage(word, parameter.StatusAnnounce)
+	reach, pass := parameter.StatusAnnounceSweepReach, parameter.StatusAnnounceSweepDuration
+	plain := func(when string) {
+		t.Helper()
+		r.gameCtx.SetStatusMessage("Auto: on", parameter.StatusNotice)
+		line, inks := inksOf(t, r, rc, 23, word)
+		for i, ink := range inks {
+			if ink != band.text {
+				t.Fatalf("%s cell %d of %q is %v, want the text's own %v", when, i, line, ink, band.text)
+			}
+		}
+	}
+	plain("as it is posted, the band a reach before its start,")
+
+	// Half a crossing on, the band's middle stands on the middle of the band's way
+	clock.Step(pass / 2)
+	r.gameCtx.SetStatusMessage("Auto: on", parameter.StatusNotice)
+	line, inks := inksOf(t, r, rc, 23, word)
+	at := (len(word)+2*reach)/2 - reach
+	for d := 0; d <= reach+1; d++ {
+		before, after := inks[at-d], inks[at+d]
+		want := band.at(float64(d) / float64(reach))
+		if before != want || after != want {
+			t.Fatalf("half a crossing on, %d from the band's middle %q reads %v and %v, want %v", d, line, before, after, want)
+		}
+	}
+	if inks[at] != band.crest || inks[at-reach/2] != band.mid || inks[at-reach] != band.text || inks[at-1] == band.crest || inks[at-1] == band.mid {
+		t.Fatalf("the band about cell %d of %q is %v", at, line, inks[at-reach:at+reach+1])
+	}
+
+	// A whole crossing, in steps a frame apart: one band, moving toward the end
+	clock.Step(pass / 2)
+	last, crossed := -1, make([]bool, len(word))
+	for step := time.Duration(0); step < pass; step += pass / 50 {
+		_, inks := inksOf(t, r, rc, 23, word)
+		first, n := -1, 0
+		for i, ink := range inks {
+			if ink == band.text {
+				continue
+			}
+			if crossed[i] = true; first < 0 {
+				first = i
+			}
+			n++
+		}
+		if first >= 0 && (n > 2*reach || first < last || slices.Contains(inks[first:first+n], band.text)) {
+			t.Fatalf("%v into a crossing the band is cells %d to %d after starting at %d: %v", step, first, first+n-1, last, inks)
+		}
+		last = max(last, first)
+		clock.Step(pass / 50)
+	}
+	if i := slices.Index(crossed, false); i >= 0 {
+		t.Fatalf("a crossing left cell %d of the announcement its own color throughout", i)
+	}
+
+	clock.Step(time.Duration(parameter.StatusAnnounceSweeps-2) * pass)
+	plain("its crossings over, where the next would start,")
+	clock.Step(pass / 2)
+	plain("half a crossing past its last")
+}
+
+// TestAnAnnouncementKeepsToTheBarWhateverTakesTheLine: a long announcement rises over
+// the items, one band crossing both its rows; while the player types, which takes the
+// line, it reads on the items' row, unless a keyboard hides that row; and its time
+// over, it is gone.
+func TestAnAnnouncementKeepsToTheBarWhateverTakesTheLine(t *testing.T) {
+	r, clock := newStatusBar(t)
+	const word = "This server closes in 1 minute"
+	band, rc := r.pal.announce, statusContext(80)
+	r.gameCtx.SetStatusMessage(word, parameter.StatusAnnounce)
+	clock.Step(time.Duration(parameter.StatusAnnounceSweeps) * parameter.StatusAnnounceSweepDuration)
+
+	r.gameCtx.SetMode(core.ModeCommand)
+	r.gameCtx.SetCommandText("session")
+	items, inks := inksOf(t, r, rc, 22, word)
+	if line, _ := inksOf(t, r, rc, 23, word); len(inks) == 0 || inks[0] != band.text || strings.Contains(line, word) || !strings.Contains(line, "ession") {
+		t.Fatalf("while a command is typed the bar reads %q over %q", items, line)
+	}
+	covered := rc
+	covered.StatusCovered = true
+	if items, _ := inksOf(t, r, covered, 22, word); strings.Contains(items, word) {
+		t.Fatalf("under a keyboard the items' row reads %q", items)
+	}
+	r.gameCtx.SetMode(core.ModeNormal)
+
+	// Each cell of a long one, in reading order across its two rows, as one band crosses
+	long := strings.TrimSpace(strings.Repeat("Servers are restarting. ", 4))
+	r.gameCtx.SetStatusMessage(long, parameter.StatusAnnounce)
+	narrow, pass := statusContext(63), parameter.StatusAnnounceSweepDuration
+	head, _ := inksOf(t, r, narrow, 22, "Servers")
+	head = strings.TrimRight(head, " ")
+	if len(head) >= len(long) || long[len(head)] != ' ' {
+		t.Fatalf("a long announcement rises as %q, want it broken after a space", head)
+	}
+	rest := long[len(head)+1:]
+	crossed := make([]bool, len(long))
+	crossed[len(head)] = true // the space it broke after shows no color
+	for step := time.Duration(0); step < pass; step += pass / 100 {
+		_, over := inksOf(t, r, narrow, 22, head)
+		_, under := inksOf(t, r, narrow, 23, rest)
+		if len(over) != len(head) || len(under) != len(rest) {
+			t.Fatalf("a long announcement reads %d cells over %d, want %q over %q", len(over), len(under), head, rest)
+		}
+		first, end := -1, 0
+		for i, ink := range append(append(over, band.text), under...) {
+			if ink == band.text {
+				continue
+			}
+			if crossed[i] = true; first < 0 {
+				first = i
+			}
+			end = i + 1
+		}
+		if end-first > 2*parameter.StatusAnnounceSweepReach {
+			t.Fatalf("%v into a crossing a long announcement shows color from cell %d to %d, more than one band", step, first, end-1)
+		}
+		clock.Step(pass / 100)
+	}
+	if i := slices.Index(crossed, false); i >= 0 {
+		t.Fatalf("a crossing left cell %d of a long announcement its own color throughout", i)
+	}
+
+	clock.Step(parameter.StatusKinds[parameter.StatusAnnounce].Shown)
+	if line, _ := inksOf(t, r, rc, 23, "Servers"); strings.Contains(line, "Servers") {
+		t.Fatalf("its time over, the line reads %q", line)
+	}
+}
+
+// TestAnAnnouncementsBandSuitsEachColorTier: in truecolor the band blends, each step
+// out from its middle nearer the text's color and none of them a gray in xterm's cube,
+// which an emulator in 256 colors shows it through; on a text console it is the three
+// entries alone, crest, mid and text in turn.
+func TestAnAnnouncementsBandSuitsEachColorTier(t *testing.T) {
+	blend := statusPaletteTrueColor().announce
+	far := func(a, b color.RGB) int { return color.RedmeanDistance(a, b) }
+	prev, cube := blend.crest, []uint8{}
+	for step := 1; step <= 16; step++ {
+		c := blend.at(float64(step) / 16)
+		if far(c, blend.text) > far(prev, blend.text) {
+			t.Fatalf("%d sixteenths out the band is %v, farther from the text's color than %v before it", step, c, prev)
+		}
+		i := color.RGBTo256(c)
+		if i < 16 || i > 231 {
+			t.Fatalf("%d sixteenths out the band is %v, entry %d of 256: no color of the cube", step, c, i)
+		}
+		if len(cube) == 0 || cube[len(cube)-1] != i {
+			cube = append(cube, i)
+		}
+		prev = c
+	}
+	if len(cube) < 6 {
+		t.Fatalf("in 256 colors the band steps through %v, too few entries to read as a blend", cube)
+	}
+
+	stepped := statusPalette256(render.ConsoleFor(render.VGAPalette)).announce
+	var seen []color.RGB
+	for step := range 16 {
+		c := stepped.at(float64(step) / 16)
+		if c != stepped.crest && c != stepped.mid && c != stepped.text {
+			t.Fatalf("%d sixteenths out a text console's band is %v, no entry of its three", step, c)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != c {
+			seen = append(seen, c)
+		}
+	}
+	if !slices.Equal(seen, []color.RGB{stepped.crest, stepped.mid, stepped.text}) || stepped.at(1) != stepped.text {
+		t.Fatalf("a text console's band steps through %v, want its crest, mid and text", seen)
+	}
+}
+
+// inksOf renders the bar and reads row y: its text, and the foreground of each cell
+// of what, which stands on the bar's own background
+func inksOf(t *testing.T, r *StatusBarRenderer, rc render.RenderContext, y int, what string) (string, []color.RGB) {
+	t.Helper()
+	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, rc.ScreenWidth, rc.ScreenHeight)
+	r.Render(rc, buf)
+	var line strings.Builder
+	for x := range rc.ScreenWidth {
+		line.WriteRune(buf.CellAt(x, y).Rune)
+	}
+	x := strings.Index(line.String(), what)
+	if x < 0 {
+		return line.String(), nil
+	}
+	inks := make([]color.RGB, len(what))
+	for i := range inks {
+		if bg := buf.BackgroundAt(x+i, y, visual.RgbBackground); bg != visual.RgbBackground {
+			t.Fatalf("cell %d of %q stands on %v, not the bar's background", i, what, bg)
+		}
+		inks[i] = buf.CellAt(x+i, y).Fg
+	}
+	return line.String(), inks
 }

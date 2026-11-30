@@ -16,7 +16,7 @@ in [`script/`](../script/README.md).
 | Session unit | One `vif -serve` process, one pod, one Job, one ClusterIP Service nothing dials, whose EndpointSlice is the router's readiness signal. |
 | Concurrency ceiling | 12, the router's two standing sessions among them (§9), enforced by namespace `ResourceQuota`; the router's `-sessions-max` refuses before attempting a thirteenth. |
 | First-guest window | 2 min, the away window (`parameter.SessionAwayWindow`). A session nobody reaches exits 0 and is removed. |
-| Empty grace | 2 min, the away window, counted once no player's place waits: a player who left holds a place that long first, as a guest, so a session ends four minutes after its last player went. |
+| Empty grace | 2 min, the away window, counted from the last player's departure, beside the wait of the place it left: a session ends two minutes after its last player went, and a return inside them takes the place back. |
 | Drain | 20 s on `SIGTERM`, inside a 30 s termination grace period. A second signal exits at once. |
 | Trigger | `tool/vif-router`, a hardened node service, is the website-facing control-plane boundary. A caller selects roster size, the session's own bots, log level and scenario from what it advertises in `limits`, and the screen size; everything else in the workload is the deployment's. `deploy/k3s/session.sh` drives it from a shell and can also render the template directly. No session pod runs between requests but the router's standing ones (§9). |
 | Image | `scratch` plus the static `vif_headless` binary (about 14 MiB), non-root, read-only root filesystem, no shell. Its one scenario is the embedded `fighter` fallback; the rest come off a node volume, so what else the fleet serves changes without a rebuild. |
@@ -48,7 +48,7 @@ flowchart LR
 | Session unit | One process owns one match timeline. The world is in memory; no replacement pod inherits it. |
 | Authority | The dedicated host's Shared world is canonical; guests predict and accept corrections. |
 | Capacity | `-players` is a ceiling on guests, and so is the scenario's `max_players`. At capacity the health body reports `ready=false`, unless a guest away holds a place: a page reload takes it back, and past a session's one place a newcomer is given it; the process stays healthy. |
-| Allocated lifetime | `-first-join`, `-empty` and `-drain` are enforced by `internal/lifecycle` over roster observations, and published on `/health`. The session's own bots count as occupancy, so a session only they occupy runs until a drain, which sends them away at once, or the Job's one-hour `activeDeadlineSeconds`, which a standing session has none of (§9). |
+| Allocated lifetime | `-first-join`, `-empty` and `-drain` are enforced by `internal/lifecycle` over roster observations, and published on `/health`. The session's own bots count as occupancy, so a session only they occupy runs until a drain, which sends them away at once, or its lifetime, the Job's `activeDeadlineSeconds` (the router's `-lifetime`, 15 min), which the router tells its players five minutes and one minute ahead of and a standing session has none of (§9). |
 | Join identity | The coordinator refuses a peer whose protocol, simulation fingerprint, capture schema, journal schema, tick interval, seed, RNG session or scenario digest differs from the offer it made. The corpus is not among them: glyphs are player domain, so each participant reads its own and a peer with different text still joins. |
 | Session name | Optional. `-name` makes one address able to serve several sessions: the dialer sends it before the handshake, so a front door can route on it, and the session refuses a name that is not its own. A routing key, not a credential. Every fleet pod answers to its session ID, on every route (§9). |
 | Crossing ordering | Ordinary crossings are judged by the capture's per-source sequence fence, not by their apply tick, so a link that misses the playout lead costs freshness rather than the player's action (§5). |
@@ -354,11 +354,12 @@ What a cluster has not yet been put through is
 - **Allocated session, not a long-lived one.** A website creates the container, so
   the container ends itself. The long-lived shape remains available and is what the
   lifetime flags select when omitted.
-- **`-empty` owns a bounded vacancy.** It preserves the parked world until expiry;
-  the fresh-world reset is only for an unbounded hand-started server.
-- **One away window, twice.** The first-guest window and the empty grace are the
-  router's defaults, both `parameter.SessionAwayWindow`, and different bounds; a
-  dropped player's window to come back is its Wraith's, ahead of the grace.
+- **`-empty` owns a bounded vacancy.** It preserves the world until expiry; the
+  fresh-world reset is only for an unbounded hand-started server.
+- **One away window.** The first-guest window and the empty grace are the router's
+  defaults, both `parameter.SessionAwayWindow`. The grace counts the guests here
+  (`Membership.GuestsPresent`), so it runs beside the last place's wait and not
+  after it: a place that waits is nobody here, and its world runs on for its Wraith.
 - **Twelve sessions, two of them standing, enforced by quota as well as by the
   router.** A ceiling only the router believes is one a router bug removes. The
   quota's compute totals are the API server's to count: the router reads them and
@@ -436,7 +437,7 @@ alone, so no dial goes around the router's checks.
 |---|---|---|---|
 | Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
 | Browser | `wss://<site>/vif/ws/<id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
-| Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that opens no connection back within the route timeout |
+| Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
 Any of these links joins from either client. A browser cannot dial a `vif://` link,
 and a link can be typed onto another route's port, so a client that no route answers
@@ -450,7 +451,7 @@ game stays on no list, its name the only way in.
 **A tunnel** is a door a run publishes through the router rather than a pod: the
 run holds a control connection open to the front door, is named from the pods'
 identifier space and handed the link, and for each dial placed on that name the
-router asks it to open a connection back, matched by a ticket and spliced as a pod's
+router opens a stream on that connection, spliced as a pod's connection
 is ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). The front
 door's checks run first, so a tunnel costs what a pod costs; what it adds is the open
 the run owes within the route timeout, and a publication costs its address a join.
@@ -472,7 +473,7 @@ the identifier and the dialer's budget, and then served the watch handshake by
 the router itself (`network.ServeWatch`), holding no connection to the pod and
 none of `-route-max`. The first to watch a session opens the router's one
 subscription to it (`audiences`, `tcpRouter.subscribe`): a watch dial of the
-router's own at its pod, or on a connection a routed game's host opens back, under
+router's own at its pod, or on a stream of a routed game's door, under
 a ticket of kind `watch` it signs for itself (subject `router:feed`), which takes
 the session as shown, its scenario and its feed. A hub repeats that feed to every
 spectator, each record as it came (`FeedHub.Repeat`), and shows a new dial the
@@ -497,7 +498,7 @@ its feed begins from.
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
   again, and the redial opens a new subscription, as does a routed game's whose host
-  is away, though its connection back still stands. A dial on one whose name the
+  is away. A dial on one whose name the
   router keeps for its host meanwhile, or whose door opens nothing for the
   subscription, is refused as its host away (`ErrHostAway`), charged nothing, for a
   viewer to dial again until the game is back or its name is no longer kept. A standing session's tells them

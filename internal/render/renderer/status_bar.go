@@ -50,6 +50,44 @@ func (t *statusText) hold(key int64, a, b string, format func() string) string {
 // tenths keys a duration in seconds by the one decimal its text shows
 func tenths(seconds float64) int64 { return int64(math.Round(seconds * 10)) }
 
+// announceBand is an announcement's colors on the line: its text's own, and the band
+// that crosses it, blending from the text's color through mid to crest at its middle.
+// stepped takes the nearest of the three instead, where entries do not blend.
+type announceBand struct {
+	text, mid, crest color.RGB
+	stepped          bool
+}
+
+// at is the band's color u of its reach from its middle, the text's own from 1 on
+func (b *announceBand) at(u float64) color.RGB {
+	switch {
+	case u >= 1:
+		return b.text
+	case b.stepped:
+		return [3]color.RGB{b.crest, b.mid, b.text}[int(u*3)]
+	case u < 0.5:
+		return b.crest.Lerp(b.mid, u*2)
+	}
+	return b.mid.Lerp(b.text, u*2-1)
+}
+
+// messageInk colors a message's cells on the bar's own background: fg, or while an
+// announcement's band crosses it the band's colors about middle, which counts the
+// message's cells from its first whichever row a cell is drawn on
+type messageInk struct {
+	fg     color.RGB
+	band   *announceBand
+	middle float64
+}
+
+// at is the color of the message's cell i
+func (k messageInk) at(i int) color.RGB {
+	if k.band == nil {
+		return k.fg
+	}
+	return k.band.at(math.Abs(float64(i)-k.middle) / parameter.StatusAnnounceSweepReach)
+}
+
 // statusPalette holds the status bar's colors. TrueColor takes the theme's, and so does an
 // emulator in 256 colors, through xterm's cube; a text console takes fixed entries, each apart
 // from the items beside it and with the text that reads best on it, since a theme color could
@@ -66,6 +104,7 @@ type statusPalette struct {
 	boost            statusItem
 	apm, gt, fps     statusItem
 	label            statusItem // the color mode, text included
+	announce         announceBand
 	phase            func(index, total int64) statusItem
 }
 
@@ -92,6 +131,9 @@ func statusPaletteTrueColor() *statusPalette {
 		gt:          on(visual.RgbGtBg),
 		fps:         on(visual.RgbFpsBg),
 		label:       on(visual.RgbColorModeIndicator).with(" TC "),
+		announce: announceBand{
+			text: visual.RgbStatusAnnounce, mid: visual.RgbStatusAnnounceMid, crest: visual.RgbStatusAnnounceCrest,
+		},
 		blink: [5]statusItem{
 			on(visual.RgbEnergyBlinkBlue), on(visual.RgbEnergyBlinkGreen), on(visual.RgbEnergyBlinkRed),
 			on(visual.RgbGlyphGold), on(visual.RgbEnergyBlinkWhite),
@@ -127,6 +169,10 @@ func statusPalette256(c *render.Console) *statusPalette {
 		gt:          on(visual.ConYellow),
 		fps:         on(visual.ConCyan),
 		label:       on(visual.ConWhite).with(" 256 "),
+		announce: announceBand{
+			text: c.Color(visual.StatusAnnounce256), mid: c.Color(visual.StatusAnnounceMid256),
+			crest: c.Color(visual.StatusAnnounceCrest256), stepped: true,
+		},
 		blink: [5]statusItem{
 			on(visual.ConBlue), on(visual.ConGreen), on(visual.ConRed), on(visual.ConYellow), on(visual.ConWhite),
 		},
@@ -438,6 +484,13 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 
 	// === INPUT WITH ITS CURSOR, OR THE MESSAGE SHOWN ===
 	textWidth := max(width-leftEndX, 0)
+	shown, kind, age := r.gameCtx.ShownStatus(realNow.UnixNano())
+	ink := messageInk{fg: visual.RgbStatusMessageText}
+	announced := shown != "" && kind == parameter.StatusAnnounce
+	if announced {
+		ink = r.announceInk(age, utf8.RuneCountInString(shown))
+	}
+	typed := true
 	switch {
 	case r.gameCtx.IsSearchMode():
 		text := "/" + r.gameCtx.GetSearchText()
@@ -446,26 +499,48 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 		text := ":" + r.gameCtx.GetCommandText()
 		r.renderInput(buf, lineY, leftEndX, textWidth, text, visual.RgbCommandInputText, r.gameCtx.GetCommandCursorPos()+1)
 	default:
+		typed = false
 		held := cmp.Or(ctx.Prompt, r.gameCtx.StatusGoal())
 		if ctx.StartScreen {
 			held = "" // the start screen's button asks, and shows no game a goal is for
 		}
-		text, _ := r.gameCtx.ShownStatus(realNow.UnixNano())
-		msg := r.runesOf(cmp.Or(text, held))
+		msg, rest := r.runesOf(cmp.Or(shown, held)), 0
 		// One longer than its room rises onto the items' row while it shows, as vim's
 		// long message rises over the window, and ends here; a keyboard hides that row
 		if len(msg) > textWidth && !ctx.StatusCovered {
 			head := spill(msg, ctx.ScreenWidth, textWidth)
-			for x := range ctx.ScreenWidth {
-				ch := ' '
-				if x < len(head) {
-					ch = head[x]
-				}
-				buf.SetWithBg(x, itemsY, ch, visual.RgbStatusMessageText, visual.RgbBackground)
-			}
-			msg = msg[len(head):]
+			r.clearRow(buf, itemsY, ctx.ScreenWidth)
+			r.renderStatusMessage(buf, itemsY, 0, ctx.ScreenWidth, head, ink, 0)
+			rest = len(head)
 		}
-		r.renderStatusMessage(buf, lineY, leftEndX, textWidth, msg)
+		r.renderStatusMessage(buf, lineY, leftEndX, textWidth, msg[rest:], ink, rest)
+	}
+	// Typing takes the line, not the server's word: an announcement rides the items'
+	// row until the line is its own again
+	if typed && announced && !ctx.StatusCovered {
+		r.clearRow(buf, itemsY, ctx.ScreenWidth)
+		r.renderStatusMessage(buf, itemsY, 0, ctx.ScreenWidth, r.runesOf(shown), ink, 0)
+	}
+}
+
+// announceInk colors an announcement of n cells age after its posting: its text's
+// color, under a band that crosses it start to end in each StatusAnnounceSweepDuration,
+// from a reach before its first cell to a reach past its last, StatusAnnounceSweeps
+// times; then its text's color alone
+func (r *StatusBarRenderer) announceInk(age time.Duration, n int) messageInk {
+	ink := messageInk{fg: r.pal.announce.text}
+	if age < parameter.StatusAnnounceSweeps*parameter.StatusAnnounceSweepDuration {
+		crossed := float64(age%parameter.StatusAnnounceSweepDuration) / float64(parameter.StatusAnnounceSweepDuration)
+		ink.band = &r.pal.announce
+		ink.middle = crossed*float64(n+2*parameter.StatusAnnounceSweepReach) - parameter.StatusAnnounceSweepReach
+	}
+	return ink
+}
+
+// clearRow blanks a row of the bar for a message to take whole
+func (r *StatusBarRenderer) clearRow(buf *render.RenderBuffer, y, width int) {
+	for x := range width {
+		buf.SetWithBg(x, y, ' ', visual.RgbBackground, visual.RgbBackground)
 	}
 }
 
@@ -823,8 +898,9 @@ func (r *StatusBarRenderer) runesOf(text string) []rune {
 	return r.runes
 }
 
-// renderStatusMessage renders status message with right-truncation (shows start of text)
-func (r *StatusBarRenderer) renderStatusMessage(buf *render.RenderBuffer, y, startX, maxWidth int, runes []rune) {
+// renderStatusMessage renders status message with right-truncation (shows start of
+// text): runes are its cells from the from-th on, each in ink's color for its place
+func (r *StatusBarRenderer) renderStatusMessage(buf *render.RenderBuffer, y, startX, maxWidth int, runes []rune, ink messageInk, from int) {
 	if maxWidth <= 0 {
 		return
 	}
@@ -833,7 +909,7 @@ func (r *StatusBarRenderer) renderStatusMessage(buf *render.RenderBuffer, y, sta
 
 	if textLen <= maxWidth {
 		for i, ch := range runes {
-			buf.SetWithBg(startX+i, y, ch, visual.RgbStatusMessageText, visual.RgbBackground)
+			buf.SetWithBg(startX+i, y, ch, ink.at(from+i), visual.RgbBackground)
 		}
 		return
 	}
@@ -844,7 +920,7 @@ func (r *StatusBarRenderer) renderStatusMessage(buf *render.RenderBuffer, y, sta
 	}
 
 	for i := range maxWidth - 1 {
-		buf.SetWithBg(startX+i, y, runes[i], visual.RgbStatusMessageText, visual.RgbBackground)
+		buf.SetWithBg(startX+i, y, runes[i], ink.at(from+i), visual.RgbBackground)
 	}
 	buf.SetWithBg(startX+maxWidth-1, y, '>', visual.RgbTruncateIndicator, visual.RgbTruncateIndicatorBg)
 }

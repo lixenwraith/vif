@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,8 +18,8 @@ import (
 )
 
 // doorRouter is a front door for doors alone, as a router's places them: a
-// publication becomes a control connection, a route frame opens the door it names
-// and splices the dial to the connection the run opens back for it.
+// publication becomes a control connection, and a route frame opens a stream on the
+// one of the door it names, which the dial is spliced to.
 type doorRouter struct {
 	addr string
 	hub  *TunnelHub
@@ -58,12 +59,6 @@ func (r *doorRouter) place(conn net.Conn) {
 		_ = json.Unmarshal(first.Payload, &req)
 		if d, err := r.hub.Publish(conn, "", req); err == nil {
 			r.hub.Serve(d)
-		}
-	case MsgTunnelAccept:
-		var ticket TunnelTicket
-		_ = json.Unmarshal(first.Payload, &ticket)
-		if !r.hub.Accept(conn, ticket.Ticket) {
-			_ = conn.Close()
 		}
 	case MsgSessionRoute:
 		upstream, session, err := r.hub.Open(string(first.Payload), r.open)
@@ -106,9 +101,30 @@ func dialDoor(t *testing.T, addr, id string) (net.Conn, error) {
 	return conn, nil
 }
 
+// publishByHand publishes req at addr as a run does and returns its control
+// connection, which nothing reads, with the router's answer.
+func publishByHand(t *testing.T, addr string, req PublishRequest) (net.Conn, Published) {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	body, _ := json.Marshal(req)
+	_ = link.NewMessage(MsgSessionPublish, body).Encode(conn)
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	msg, err := link.DecodeWithin(conn, MaxTunnelFrame)
+	var ans Published
+	if err != nil || msg.Type != MsgSessionPublished || json.Unmarshal(msg.Payload, &ans) != nil {
+		t.Fatalf("answered %v, %v", msg, err)
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+	return conn, ans
+}
+
 // TestADoorPublishedThroughARouterTakesADial: a run's door is named and linked by the
-// router, a dial on that name reaches the connection the run opens back carrying the
-// name the run's door answers to, and bytes pass both ways.
+// router, a dial on that name reaches the stream the run is handed for it, carrying
+// the name the run's door answers to, and bytes pass both ways.
 func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 	t.Parallel()
 	r := startDoorRouter(t, 2)
@@ -134,7 +150,7 @@ func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 	select {
 	case back = <-served:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the run was asked for no connection back")
+		t.Fatal("the run was handed no stream")
 	}
 	defer back.Close()
 	_ = back.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -174,7 +190,7 @@ func TestADoorResumesItsNameAndRefusesAnotherRun(t *testing.T) {
 	r.hub.mu.Lock()
 	d := r.hub.doors[e.Name]
 	r.hub.mu.Unlock()
-	_ = d.control.Close()
+	_ = d.mux.conn.Close()
 	select {
 	case again := <-published:
 		if again != first {
@@ -216,48 +232,47 @@ func TestADoorResumesItsNameAndRefusesAnotherRun(t *testing.T) {
 	}
 }
 
-// TestADialOnASilentDoorIsRefusedInTime: a run that opens no connection back within
-// the open timeout refuses the dial with a reason it may retry on, and the ticket
-// nobody answered is forgotten.
+// TestADialOnASilentDoorIsRefusedInTime: a run that takes no stream within the open
+// timeout refuses the dial with a reason it may retry on; the stream is forgotten
+// and its run told so, and what the run sends on it after is dropped unanswered,
+// the control connection standing.
 func TestADialOnASilentDoorIsRefusedInTime(t *testing.T) {
 	t.Parallel()
 	r := startDoorRouter(t, 1)
 	r.open = 200 * time.Millisecond
-	control, router := net.Pipe()
-	defer control.Close()
-	go func() { // the run reads its answer and the open, and does nothing
-		_, _ = link.DecodeWithin(control, MaxTunnelFrame)
-		_, _ = link.DecodeWithin(control, MaxTunnelFrame)
-	}()
-	d, err := r.hub.Publish(router, "", PublishRequest{Session: "quiet"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go r.hub.Serve(d)
-	dial, _ := dialDoor(t, r.addr, d.ID())
+	control, ans := publishByHand(t, r.addr, PublishRequest{Session: "quiet"})
+	run := rawPeer{t, control}
+	asked := time.Now()
+	dial, _ := dialDoor(t, r.addr, ans.ID)
 	defer dial.Close()
 	_ = dial.SetReadDeadline(time.Now().Add(2 * time.Second))
 	msg, err := link.DecodeWithin(dial, link.MaxPayloadSize)
 	if err != nil || msg.Type != MsgJoinReply {
 		t.Fatalf("the dialer read %v, %v; want a join reply refusing it", msg, err)
 	}
-	if !strings.Contains(string(msg.Payload), "did not open") {
-		t.Fatalf("the refusal reads %s; want the door's silence named", msg.Payload)
+	if waited := time.Since(asked); !strings.Contains(string(msg.Payload), "did not open") || waited < r.open {
+		t.Fatalf("the refusal reads %s after %s; want the door's silence named once the open timed out", msg.Payload, waited)
 	}
 	r.hub.mu.Lock()
-	waiting := len(r.hub.waiting)
+	door := r.hub.doors[ans.ID].mux
 	r.hub.mu.Unlock()
-	if waiting != 0 {
-		t.Fatalf("%d tickets wait after the dial was refused, want none", waiting)
+	door.mu.Lock()
+	held := len(door.streams)
+	door.mu.Unlock()
+	if held != 0 {
+		t.Fatalf("the door holds %d streams after the dial was refused, want none", held)
 	}
-	if conn, err := net.Dial("tcp", r.addr); err == nil {
-		body, _ := json.Marshal(TunnelTicket{Ticket: fmt.Sprintf("%032x", 1)})
-		_ = link.NewMessage(MsgTunnelAccept, body).Encode(conn)
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
-			t.Fatalf("a connection back on a ticket nobody waits for read %v, want it closed", err)
-		}
-		_ = conn.Close()
+	kind, id, _ := run.next()
+	if kind != MsgTunnelOpen {
+		t.Fatalf("the run was sent %#x, want a stream opened", kind)
+	}
+	run.wants(MsgTunnelClose, id, closeWhole)
+	run.send(MsgTunnelAccept, id)
+	run.send(MsgTunnelData, id, 1)
+	_ = link.NewMessage(MsgTunnelKeep, nil).Encode(control)
+	_ = control.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if msg, err := link.Decode(control); err != nil || msg.Type != MsgTunnelKeep {
+		t.Fatalf("after frames for the stream it took too late the run read %v, %v; want its keep answered alone", msg, err)
 	}
 }
 
@@ -269,23 +284,7 @@ func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 	t.Parallel()
 	r := startDoorRouter(t, 2)
 	r.hub.resumeWindow = 300 * time.Millisecond
-	publish := func(req PublishRequest) (net.Conn, Published) {
-		t.Helper()
-		conn, err := net.Dial("tcp", r.addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := json.Marshal(req)
-		_ = link.NewMessage(MsgSessionPublish, body).Encode(conn)
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		msg, err := link.DecodeWithin(conn, MaxTunnelFrame)
-		var ans Published
-		if err != nil || msg.Type != MsgSessionPublished || json.Unmarshal(msg.Payload, &ans) != nil {
-			t.Fatalf("answered %v, %v", msg, err)
-		}
-		_ = conn.SetReadDeadline(time.Time{})
-		return conn, ans
-	}
+	publish := func(req PublishRequest) (net.Conn, Published) { return publishByHand(t, r.addr, req) }
 	refused := func(ans Published, what string) {
 		t.Helper()
 		var refusal *Refusal
@@ -332,6 +331,65 @@ func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 	conn, ans = publish(PublishRequest{ID: first.ID, Resume: first.Resume})
 	_ = conn.Close()
 	refused(ans, "a name lost longer ago than the window")
+}
+
+// heldWrite is a connection whose first write waits for its gate.
+type heldWrite struct {
+	net.Conn
+	gate chan struct{}
+	held atomic.Bool
+}
+
+func (c *heldWrite) Write(p []byte) (int, error) {
+	if c.held.CompareAndSwap(false, true) {
+		<-c.gate
+	}
+	return c.Conn.Write(p)
+}
+
+// TestADoorsAnswerIsItsControlConnectionsFirstFrame: a dial placed on a name as its
+// run resumes it opens no stream before the door's answer is written, so the run
+// reads its answer first and the connection has one writer at a time; the
+// connection the name was resumed from is closed.
+func TestADoorsAnswerIsItsControlConnectionsFirstFrame(t *testing.T) {
+	t.Parallel()
+	hub := NewTunnelHub(func(id string) string { return id }, 2, 0)
+	lost, first := tcpPair(t)
+	go func() { _, _ = link.DecodeWithin(lost, MaxTunnelFrame) }()
+	door, err := hub.Publish(first, "", PublishRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, control := tcpPair(t)
+	answer := &heldWrite{Conn: control, gate: make(chan struct{})}
+	resumed := pending(func() error {
+		_, err := hub.Publish(answer, "", PublishRequest{ID: door.id, Resume: door.resume})
+		return err
+	})
+	eventually(t, "the name resumed", func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return hub.doors[door.id] != door
+	})
+	opened := pending(func() error { _, _, err := hub.Open(door.id, 200*time.Millisecond); return err })
+	time.Sleep(50 * time.Millisecond) // an open that did not wait is written by now
+	close(answer.gate)
+	_ = run.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for _, want := range []link.MessageType{MsgSessionPublished, MsgTunnelOpen} {
+		if msg, err := link.Decode(run); err != nil || msg.Type != want {
+			t.Fatalf("the run read %v, %v; want %#x", msg, err, want)
+		}
+	}
+	if err := within(t, "the publication", resumed); err != nil {
+		t.Fatal(err)
+	}
+	if err := within(t, "the open", opened); !errors.Is(err, ErrDoorUnanswered) {
+		t.Fatalf("the stream nobody took: %v", err)
+	}
+	_ = lost.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := lost.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("the connection the name was resumed from read %v; want it closed", err)
+	}
 }
 
 // TestAnAddressPublishesAsManyDoorsAsItMay: one address holds at most the doors the
@@ -412,6 +470,43 @@ func TestAHostsDoorReportsItsGameAsItChanges(t *testing.T) {
 	eventually(t, "the game listed as it changed", listed(want))
 }
 
+// TestARoutersWordReachesARoutedGamesRun: what a router says goes to each routed
+// game's run on its control connection, or to the one it names, for that run to
+// tell everyone in its game; a relay's door, which has no game, is told nothing.
+func TestARoutersWordReachesARoutedGamesRun(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 3)
+	var mu sync.Mutex
+	said := map[string][]string{}
+	publish := func(name string, game bool) *DoorTunnel {
+		tunnel := &DoorTunnel{Router: r.addr, Said: func(text string) {
+			mu.Lock()
+			defer mu.Unlock()
+			said[name] = append(said[name], text)
+		}}
+		if game {
+			tunnel.Game = func() GameState { return GameState{Phase: "occupied"} }
+		}
+		go tunnel.Run(t.Context(), nil, nil, nil)
+		eventually(t, name+"'s door published", func() bool { return r.hub.Has(tunnel.Held().ID) })
+		return tunnel
+	}
+	first, second := publish("first", true), publish("second", true)
+	publish("relay", false)
+	if told := r.hub.Say("Servers are restarting for an update", ""); told != 2 {
+		t.Fatalf("the router told %d run(s), want the two that host a game", told)
+	}
+	if told := r.hub.Say("For one", second.Held().ID); told != 1 || first.Held().ID == second.Held().ID {
+		t.Fatalf("the router told %d run(s) a word for one game", told)
+	}
+	eventually(t, "each run told the router's word", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Equal(said["first"], []string{"Servers are restarting for an update"}) &&
+			slices.Equal(said["second"], []string{"Servers are restarting for an update", "For one"}) && len(said["relay"]) == 0
+	})
+}
+
 // TestAHostAwayIsListedForAsLongAsItsNameIsKept: a public game whose control
 // connection went without its goodbye is listed as its host away for the one window
 // its name is kept, a dial on it told so meanwhile, and a restarted host resumes it
@@ -466,7 +561,7 @@ func TestADoorPublishesAgainAtOnceAfterEachLoss(t *testing.T) {
 		if door == nil {
 			t.Fatal("the hub holds no door for the name the run was given")
 		}
-		_ = door.control.Close()
+		_ = door.mux.conn.Close()
 		return time.Now() // [wall]
 	}
 	drop()

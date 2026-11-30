@@ -36,6 +36,10 @@ type Membership struct {
 	// identity before the App is constructed.
 	JoinAddress string
 
+	// JoinPlace is the place the join asks its session for, of those it kept there
+	// (-place): the zero value the first that waits, else a new one.
+	JoinPlace JoinPlace
+
 	// Watch makes the run a viewer of the session JoinAddress names: it holds no
 	// place there, drives no cursor and sends nothing, and runs from the feed that
 	// session's host copies to everyone watching it (doc/multi-player.md §5.8).
@@ -202,4 +206,13 @@ func RelayRouter(relay string) (string, bool) {
 		return "vifs://" + e.Addr, true
 	}
 	return e.Addr, true
+}
+
+// JoinPlace is which of the places a run kept in a session its join comes back to:
+// the zero value the first that waits there, else a new place; New none of them, a
+// new player whose one kept place is given up; Named the one on Slot.
+type JoinPlace struct {
+	New   bool
+	Named bool
+	Slot  uint8
 }

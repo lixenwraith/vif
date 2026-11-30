@@ -232,6 +232,8 @@ type FeedHub struct {
 
 	want chan struct{}
 	stop chan struct{}
+	// writers is the subscribers' writers still running, which Settled waits out.
+	writers sync.WaitGroup
 
 	plain, stream, heads atomic.Uint64
 }
@@ -373,6 +375,7 @@ func (h *FeedHub) Subscribe(conn net.Conn) error {
 		default:
 		}
 	}
+	h.writers.Add(1) // under mu, so none is added once the feed ended
 	h.mu.Unlock()
 	go s.write(h)
 	go s.watch(h)
@@ -422,6 +425,11 @@ func (h *FeedHub) End(reason string, again bool) {
 	}
 	h.Publish(feedRecord(FeedEnd, flag, []byte(reason)))
 }
+
+// Settled waits, after End, until every subscriber was written what it was owed,
+// the feed's end last, and let go: each write is held to WriteTimeout, so it
+// returns. What a run closing the link its subscribers ride waits for.
+func (h *FeedHub) Settled() { h.writers.Wait() }
 
 func (h *FeedHub) Totals() FeedTotals {
 	return FeedTotals{Plain: h.plain.Load(), Stream: h.stream.Load(), Heads: h.heads.Load()}
@@ -509,6 +517,7 @@ func (s *feedSub) write(h *FeedHub) {
 	defer func() {
 		h.drop(s)
 		_ = s.conn.Close()
+		h.writers.Done()
 	}()
 	var buf []byte
 	for {

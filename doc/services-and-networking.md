@@ -157,6 +157,7 @@ flags so no caller can bypass the start/ready gate. The entry points:
 | `-spectators <n>` | How many spectators a session this run hosts feeds at once, 0 to 1024; 8 unless set, 0 takes none. |
 | `-name <name>` | With `-host` or `-serve`, the name this session answers to, so one address can serve several. A host that sets one refuses a dial that names nothing, so it is taken with a front door that routes on the name or not at all. |
 | `:host <doors> [host\|migrate] [public\|private]` | Open a run that is **already playing**, at one or more doors, under the authority policy named. The port is bound before anything is written, so one the run cannot have leaves it solo; then the session's port is created, attached and started, unless the run's bots already opened one; the world latches as shared (D-14) and the barrier takes ownership of this instance's crossings from that tick; last the port serves the listener, and a router it names publishes the game's door, listed as the word says ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A successor serves it beside the port its session reaches it at, or takes that port when the address names it, and hosts from then on. A run that hosts already, or is in any other session it joined, refuses it by its [session role](multi-player.md#1-vocabulary-and-boundaries). |
+| `-place <slot\|new>` | With `-join`, the place the join comes back to in its session: the slot of one this user left there, or `new`, a new player's, which gives up the one place kept there. Unnamed, the first that waits, and the start gate asks where several do. |
 | `:join <target>` | The targets `-join` takes. Dials while this run plays on and replaces the run only once the host has admitted it, so a refusal leaves the game as it was. The next run is built from the live seats, play settings and journal; the dial carries only its handshake and resolved scenario. A run that hosts, or is in a joined session that still has others in it, refuses it by its session role. |
 | `:leave` | Takes a host or a guest out of its session into one of its own, as the same participant under the next term, the world as it stands ([Multiplayer §5.5](multi-player.md#55-leaving-a-session)). The command only asks: the run's loop serves it outside the world lock, since closing the port it leaves waits for handshakes that take that lock, and refuses a dial at the old door meanwhile. Its bots leave first, their places kept as Wraiths in the session left, and are seated again once that door is shut. A solo run, one whose session holds only its own bots, and a server refuse it by its session role. |
 | `:lan [on\|off]` | Sets whether the run announces the session it hosts to its local network, and alone reports the sessions found there: a beacon and a probe on one UDP socket, open only while the run announces or looks ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)). |
@@ -396,7 +397,8 @@ per connect.
 rather than by identity — an identity is what the attack consumes and is released
 the moment the connection drops. A holder's bot seats join on in-process streams
 (`network.Pipe`), which have no dialer and spend nothing. A refusal is written back
-as a `MsgJoinReply` carrying its reason, for the same reason a mid-succession
+as a `MsgJoinReply` carrying its reason and what is left of the window
+(`Refusal.Wait`, read as "retry in 37s"), for the same reason a mid-succession
 refusal is: a dialer that can read why it was turned away backs off, where one that
 only sees the stream end retries immediately.
 
@@ -501,8 +503,9 @@ world, and says it is ready (`MsgJoinPrepared`, 0x08), which opens its **ready
 period**, `NetworkJoinPressWindow`, and tells the coordinator's player who is about
 to join (`Coordinator.Prepared`, a status notice naming the dialer's address), since
 nothing stands for the dialer on the map before its seat. It asks for its place (`MsgJoinSeat`, 0x09) at
-its player's press, or at once when nobody is to press, and only then does the
-coordinator allocate; the handshake goes on as an offer and a reply. A ready period
+its player's press, or at once when nobody is to press, naming which of the places
+its keys hold it takes, or a new one and what it gives up (`SeatChoice`), and only
+then does the coordinator allocate; the handshake goes on as an offer and a reply. A ready period
 that runs out ends the handshake with `RefusalUnpressed`, with nothing to give back,
 so a dialer that never presses delays nobody and keeps nobody from the place. The
 dialer measures the period from its own readiness, and a press after it dials again
@@ -556,11 +559,13 @@ its door is open, to name that door in the chain (`RelayDoor`); all but the
 retirement and the door are answered with `MsgRelayAdmit` (0x2F), back down the
 links the question's `Path` names. A run publishes its door through the router with
 `MsgSessionPublish` (0x32) on the front door, answered with `MsgSessionPublished`
-(0x33) on the stream it then holds as its control connection; the router asks it to
-open a connection back for a dial with `MsgTunnelOpen` (0x34), which the run opens
-naming its ticket with `MsgTunnelAccept` (0x35), and either end keeps the control
-connection alive with `MsgTunnelKeep` (0x36) ([Multiplayer
-§5.6](multi-player.md#56-relay-doors-and-the-router)). A dial that only watches
+(0x33) on the stream it then holds as its control connection; the router opens a
+stream on it for a dial with `MsgTunnelOpen` (0x34), which the run takes with
+`MsgTunnelAccept` (0x35), the stream's bytes ride `MsgTunnelData` (0x3A) within
+the credit `MsgTunnelWindow` (0x3B) grants and it ends with `MsgTunnelClose` (0x3C),
+and either end keeps the control connection alive with `MsgTunnelKeep` (0x36);
+`MsgTunnelSay` (0x3D) is the router's line for everyone in a host's game
+([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A dial that only watches
 opens with `MsgSessionWatch` (0x37) in the route frame's place, which a door tells
 it from a join by; it is admitted and previewed as a join is, asks for no place,
 and its seat request is answered by `MsgStart`, after which the stream carries a

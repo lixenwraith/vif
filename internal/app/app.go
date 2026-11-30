@@ -637,7 +637,6 @@ func (a *App) Close() {
 	// Its viewers watch again, and a routed game is resumed, where the run replacing
 	// this one reopens the door.
 	req := a.restart.Load()
-	a.membership.CloseDoor(req != nil && req.Host != "")
 	a.membership.CloseNearby()
 	a.membership.CloseSeats(false)
 	a.membership.CloseFeed(req != nil && req.Host != "")
@@ -654,6 +653,9 @@ func (a *App) Close() {
 	a.membership.CloseMidRunPort()
 	a.glue.DiscardStaging()
 	a.hub.StopAll()
+	// Last of the links: a door's guests and its feed ride its control connection,
+	// so what the run told them on its way out goes before the door ends.
+	a.membership.CloseDoor(req != nil && req.Host != "")
 	a.scribe.CloseAtExit()
 
 	a.log.Info("app", "msg", "shutdown completed", "us", time.Since(begin).Microseconds())

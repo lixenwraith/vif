@@ -66,7 +66,7 @@ tutorial gave back to vi. What it stands on:
 - `EventModeRequest` asks the router for a play mode, which it enters as the
   mode's key would: each lesson asks for Normal as it stands the cursor.
 - `EventMetaStatusMessageRequest` takes a `kind`, a notice unless it names
-  another: the prompts are goals, which the bar holds under every message and the
+  another (`announce` posts an alert: a server's alone): the prompts are goals, which the bar holds under every message and the
   start prompt rather than showing for a notice's five seconds, so after `:n` it
   says a key starts lesson 1, and a command's answer gives the goal back as it ends.
   Each fits the line's 62 columns of an 80 column screen: a longer one would hold

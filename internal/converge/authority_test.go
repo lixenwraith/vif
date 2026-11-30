@@ -1352,6 +1352,30 @@ func TestAFreezeThroughAJoinShedsNobody(t *testing.T) {
 	}
 }
 
+// TestAnAuthorityJoinedInEveryWindowStillSheds: an arrival keeps the count, so a
+// host past its share over two windows running sheds its newest player though one
+// joined in each; a roster that shrank starts the count over, as a shed's own does.
+func TestAnAuthorityJoinedInEveryWindowStillSheds(t *testing.T) {
+	t.Parallel()
+	host := newRun(t, 1, nil, []network.RosterEntry{{ID: 1}, {ID: 2, Slot: 1}})
+	host.open(1, nil, true)
+	host.u.SetShedPolicy(ShedPolicy{Window: time.Second, Share: 0.1})
+	dropped := host.reg.Ints.Get("engine.ticks_dropped")
+	start := time.Unix(1_000_000, 0)
+	host.u.driveShedding(start)
+	for i, joiner := range []network.RosterEntry{{ID: 3, Slot: 2}, {ID: 4, Slot: 3}} {
+		host.world.mu.Lock()
+		host.world.roster = append(host.world.roster, joiner)
+		host.world.mu.Unlock()
+		host.world.advance(15)
+		dropped.Add(5)
+		host.u.driveShedding(start.Add(time.Duration(i+1) * time.Second))
+	}
+	if want := []uint32{4}; !slices.Equal(host.world.shed, want) {
+		t.Fatalf("shed %v over two windows past the share with a join in each, want %v", host.world.shed, want)
+	}
+}
+
 // TestOnlyTheParticipantThatStaysLateIsEvicted: the first window after arrival is
 // grace, a participant whose own crossings keep landing late is dropped at the end
 // of a window, and one that is never late is kept whatever the session costs it.

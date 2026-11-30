@@ -74,7 +74,7 @@ else: no port of a session's own exists at the edge. What it must provide:
 |---|---|
 | Forward TCP 7777, and only it, to the node: raw, or ended at the edge as TLS and forwarded under a PROXY header (§12) | The whole player-facing native surface, the router's front door; a session's own port never leaves the pod network. 7778 and 8081 are unauthenticated operational data and 6443 is the cluster API; none leaves the node. |
 | Do not rewrite the source address, or name it in the PROXY header | The front door keys its admission budgets and its tickets on the dialing address. |
-| Keep established TCP mappings for a whole match | A session holds one long-lived connection per player, up to the Job's one-hour ceiling, and probes it every 200 ms each way; a standing session's spectator holds one as long as it watches. |
+| Keep established TCP mappings for a whole match | A session holds one long-lived connection per player, up to the session's lifetime, and probes it every 200 ms each way; a standing session's spectator holds one as long as it watches. |
 | Admit the site host to the node's 9080 | The router's API and browser route, reached only through the site's nginx (§12). |
 
 Test the public port from a machine off the host: host-originated traffic can
@@ -230,8 +230,8 @@ findmnt -no TARGET,FSTYPE,SIZE,OPTIONS /var/log/vif-fleet
 
 Expected: `tmpfs`, about `256M`, `nodev,nosuid,noexec`, mode `770`, owner `65532`.
 The cleanup timer owns retention: each session's two newest rotations (an older
-one goes once it is five minutes old), and no file untouched for 75 minutes, just
-past the Job's hour-long deadline, so the tmpfs holds live sessions and the ones
+one goes once it is five minutes old), and no file untouched for 75 minutes, past
+any session's lifetime, so the tmpfs holds live sessions and the ones
 that just ended rather than hours of finished ones. A standing session's file is
 never that quiet, so its live file and those two rotations bound it. From then on
 `update.sh logs` keeps the five files current: a change to the cleanup restarts its

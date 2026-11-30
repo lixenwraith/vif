@@ -223,7 +223,10 @@ terminal nobody has.
 path whose code is liveness and whose body carries everything else, plus `/metrics`.
 See [Services and networking](services-and-networking.md) §12. It binds before the
 lobby, because a run waiting for its first guest is a run a supervisor is watching
-start.
+start. `/order` there takes what the router that made the session tells it, a line
+for everyone in it, signed with the key its tickets are (`Membership.Order`); a
+host whose doors take no tickets takes none. A signal that starts a drain tells
+everyone `This server is closing in <drain>`.
 
 #### The allocated session
 
@@ -234,7 +237,7 @@ flag that ends a process must not silently do nothing.
 | Flag | Meaning | Zero |
 |---|---|---|
 | `-first-join <d>` | End the run if no guest has connected within `d` of the listener binding. | Wait forever. |
-| `-empty <d>` | End the run `d` after the last guest leaves. A guest that dropped leaves when its Wraith is dismissed, two minutes on ([Multi-player §5.4](multi-player.md#54-wraiths)). | Stay open. |
+| `-empty <d>` | End the run `d` after the last guest here leaves. A guest that dropped is not here, though its Wraith holds its place two minutes of the game ([Multi-player §5.4](multi-player.md#54-wraiths)), so the two run side by side. | Stay open. |
 | `-drain <d>` | On a termination signal, stop admitting and wait up to `d` for the roster to empty before exiting anyway. A second signal exits at once. | Exit at once. |
 
 The policy itself is `internal/lifecycle`: a pure state machine over an injected
@@ -308,9 +311,11 @@ so a dial served by one would time out instead of being admitted. `/health` says
 `clock=paused` beside `phase=vacant` throughout, and stays live — a park is not a
 stall.
 
-`-empty` outranks the fresh-world reset. A bounded session still parks immediately,
-but keeps that exact world throughout the grace so a reconnect returns to the same
-match; expiry then ends the process. Only `-empty=0` permits an in-process reset.
+`-empty` outranks the fresh-world reset. A bounded session still parks once no
+place waits, but keeps that exact world throughout the grace so a reconnect returns
+to the same match; expiry then ends the process. Only `-empty=0` permits an
+in-process reset. The vacancy starts when the last guest here leaves; the clock
+runs on while a place waits for its player, whose wait is game time.
 
 A server outlives its guests. Its mid-run gate is installed at construction and
 armed once the scheduler is running, so a participant that dropped can dial back

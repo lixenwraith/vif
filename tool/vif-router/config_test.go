@@ -29,7 +29,7 @@ func TestParseConfigUsesFleetDefaults(t *testing.T) {
 	// A game nobody claimed and one everybody left wait as long as a place does.
 	if away := parameter.SessionAwayWindow.String(); cfg.Allocator.Workload.FirstJoin != away ||
 		cfg.Allocator.Workload.Empty != away ||
-		cfg.Allocator.Workload.Drain != "20s" {
+		cfg.Allocator.Workload.Drain != "20s" || cfg.Allocator.Workload.Lifetime != 15*time.Minute {
 		t.Fatalf("unexpected lifecycle defaults: %+v", cfg.Allocator.Workload)
 	}
 	if cfg.Allocator.ReadyTimeout != 75*time.Second {

@@ -91,17 +91,32 @@ async function check(context, url) {
     const third = await play(context, url, 2, 'a tab opened after it');
     if (third.roster.away !== 0 || !third.held.includes(theirs)) fail('a tab opened after one closed takes its place back', shown(third));
     ok('a tab opened after one closed takes its place back: ' + theirs);
+
+    await third.tab.close();
+    const waiting = await settle(first.tab, function(state) { return state.roster.away === 1 && state.held.length === 1; });
+    if (!waiting.done) fail('the closed tab\'s place waits again', shown(waiting));
+    const fresh = await play(context, url, 2, 'a tab joining as a new player', true);
+    if (fresh.roster.away !== 0 || fresh.kept.includes(theirs)) {
+        fail('a tab that joins as a new player gives up the place kept', shown(fresh));
+    }
+    ok('a tab that joins as a new player holds a place of its own, the one kept given up on the host and here: ' + theirs);
 }
 
 /* play opens a tab on url, starts it at the start screen's press, and waits until the
    host plays want tabs' cursors and the origin holds as many place locks, each over an
    entry it keeps and no more entries than locks: the tab seated under a place. */
-async function play(context, url, want, what) {
+async function play(context, url, want, what, asNew) {
     const tab = await context.newPage();
     await tab.goto(url);
     await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
         fail(what + ' starts', 'the page never asked for its press');
     });
+    if (asNew) {   // the start screen's own button, which loads the page again
+        await Promise.all([tab.waitForNavigation(), tab.click('#start-new')]);
+        await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
+            fail(what + ' starts', 'the page never asked for its press as a new player');
+        });
+    }
     const view = tab.viewportSize();
     await tab.mouse.click(view.width / 2, view.height / 2);
     const seated = await settle(tab, function(state) {

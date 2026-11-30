@@ -184,9 +184,8 @@ server {
     proxy_protocol on;
     proxy_connect_timeout 5s;
     proxy_timeout 60s;
-    # Open connections per address. A host routing its own game holds its control
-    # connection, one back for each guest and each join waiting on its press, and one
-    # for its feed, all from its own address: a full roster is 18. Its household's
-    # other runs come on top, carrier NAT more.
-    limit_conn vif_door_conn 32;
+    # Open connections per address: one a native player or spectator, and one a game
+    # the address hosts, whose guests and feed ride it as streams. Sixteen is a
+    # household's players and what they watch beside the doors it may publish.
+    limit_conn vif_door_conn 16;
 }

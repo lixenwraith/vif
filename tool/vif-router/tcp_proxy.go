@@ -136,7 +136,7 @@ type tcpRouter struct {
 	audiences *audiences         // the sessions being watched; nil shows none
 	ceiling   *ceiling           // the router's whole, both routes'; nil bounds nothing
 	browser   bool               // places the browser route's streams, at its costs
-	opens     time.Duration      // how long a door's run has to open a connection back
+	opens     time.Duration      // how long a door's run has to take a stream
 	log       *slog.Logger
 	game      string // the pod port dialed; a test points it at a stand-in
 	placing   chan struct{}
@@ -321,8 +321,8 @@ func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
 // place answers the route frame with the session's pod or door, the frame replayed
 // to it, or with a refusal the dialer reads as its reason; every refusal precedes a
 // dial, the join budget is charged to from and the ceiling to what was placed, which
-// the release gives back. A run's publication or connection back (tunnels) is taken
-// here, holding no placement, and a dial that only watches is charged and dials nothing.
+// the release gives back. A run's publication (tunnels) is taken here, holding no
+// placement, and a dial that only watches is charged and dials nothing.
 func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), placement) {
 	select {
 	case r.placing <- struct{}{}:
@@ -439,9 +439,9 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 	return podIP, err
 }
 
-// placeDoor places a dial on a door a run published: the run opens a connection
-// back, which takes the dialer's bytes after the name the run's door answers to, as
-// a pod takes them after its own; the door carries most connections at once (holds).
+// placeDoor places a dial on a door a run published: a stream on the door's control
+// connection, which takes the dialer's bytes after the name the run's door answers
+// to, as a pod takes them after its own; the door carries most at once (holds).
 func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(error) (net.Conn, func(), placement)) (net.Conn, func(), placement) {
 	release, ok := r.holds.hold(id, most)
 	if !ok {
@@ -465,14 +465,19 @@ func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(
 	return upstream, release, placement{id: id, name: session, door: true}
 }
 
-// tunnel takes a run's frame on the front door: a publication, which the run's
-// stream then carries as its control connection, or a connection back for a dial
-// waiting on its ticket, handed to that dial. Anything else is closed unanswered.
+// tunnel takes a run's frame on the front door: a publication, whose stream the run
+// then holds as its control connection, carrying each dial placed on its door.
+// Anything else is closed unanswered.
 func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) {
 	switch first.Type {
 	case network.MsgSessionPublish:
 		var req network.PublishRequest
 		if json.Unmarshal(first.Payload, &req) != nil {
+			_ = client.Close()
+			return
+		}
+		if err := req.PublishedBy(); err != nil {
+			network.RefusePublish(client, err)
 			_ = client.Close()
 			return
 		}
@@ -506,12 +511,6 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 				r.audiences.lose(door.ID())
 			}
 		}()
-	case network.MsgTunnelAccept:
-		var ticket network.TunnelTicket
-		_ = client.SetDeadline(time.Time{})
-		if json.Unmarshal(first.Payload, &ticket) != nil || !r.tunnels.Accept(client, ticket.Ticket) {
-			_ = client.Close()
-		}
 	default:
 		_ = client.Close()
 	}
@@ -529,7 +528,7 @@ func (r *tcpRouter) chargePublication(req network.PublishRequest, from net.Addr)
 	case req.Game != nil && req.ID == "" && req.Resume == "":
 		key := network.AdmissionKey(from)
 		if r.creates.AdmitKey(key) != nil {
-			return none, errHostBudget
+			return none, &network.Refusal{Code: errHostBudget.Code, Reason: errHostBudget.Reason, Wait: r.creates.WaitKey(key)}
 		}
 		return func() { r.creates.RefundKey(key) }, nil
 	}

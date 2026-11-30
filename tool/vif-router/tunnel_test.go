@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -51,6 +53,9 @@ func publishDoor(t *testing.T, addr string, req network.PublishRequest) (net.Con
 	if err != nil {
 		t.Fatal(err)
 	}
+	if req.Protocol == 0 {
+		req.Protocol = network.ProtocolVersion // this build's, unless the test names another
+	}
 	body, _ := json.Marshal(req)
 	if err := link.NewMessage(network.MsgSessionPublish, body).Encode(control); err != nil {
 		t.Fatal(err)
@@ -65,54 +70,40 @@ func publishDoor(t *testing.T, addr string, req network.PublishRequest) (net.Con
 	return control, ans
 }
 
+// TestARunOfAnotherProtocolPublishesNoDoor: the front door refuses a publication
+// from a run that speaks another protocol, for good and saying both, where its door
+// would have published and then taken no dial.
+func TestARunOfAnotherProtocolPublishesNoDoor(t *testing.T) {
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil)
+	control, ans := publishDoor(t, addr, network.PublishRequest{Session: "match", Protocol: network.ProtocolVersion - 1})
+	t.Cleanup(func() { _ = control.Close() })
+	err := ans.Refused()
+	want := fmt.Sprintf("another build: the router speaks protocol %d and this run %d", network.ProtocolVersion, network.ProtocolVersion-1)
+	if err == nil || err.Error() != want || network.RetryOf(err) != network.RetryNever || hub.Count() != 0 {
+		t.Fatalf("a run of another protocol was answered %v, %d door(s) published; want %q and none", err, hub.Count(), want)
+	}
+}
+
 // TestTheFrontDoorPlacesADialOnAPublishedDoor: a run publishes its door and is handed
 // a link at the front door's own address; a dial on it is placed with the front
-// door's own checks, the run opens a connection back for its ticket, the door reads
-// the name its run answers to and the bytes pass; a door nobody answers for refuses
-// the dial in time; the ceiling spans doors as it spans pods.
+// door's own checks, on a stream the run is handed, the door reads the name its run
+// answers to and the bytes pass; a door nobody answers for refuses the dial in
+// time; the ceiling spans doors as it spans pods.
 func TestTheFrontDoorPlacesADialOnAPublishedDoor(t *testing.T) {
 	pod := startPod(t)
 	addr, hub := startDoorFrontDoor(t, pod, 2, nil)
-	control, ans := publishDoor(t, addr, network.PublishRequest{Session: "match"})
-	defer control.Close()
-	if err := ans.Refused(); err != nil || ans.ID == "" || !strings.HasPrefix(ans.Link, "vif://"+addr+"/") || !hub.Has(ans.ID) {
-		t.Fatalf("published %+v, %v; want a door named at the front door", ans, err)
+	tunnel := &network.DoorTunnel{Router: addr, Session: "match"}
+	echoDoor(t, tunnel, pod.names)
+	door := tunnel.Held().ID
+	if at := tunnel.Door(); door == "" || at != "vif://"+addr+"/"+door || !hub.Has(door) {
+		t.Fatalf("published %q at %q; want a door named at the front door", door, at)
 	}
-	// The run answers each open with a connection back naming the ticket.
-	go func() {
-		for {
-			msg, err := link.DecodeWithin(control, network.MaxTunnelFrame)
-			if err != nil {
-				return
-			}
-			if msg.Type != network.MsgTunnelOpen {
-				continue
-			}
-			var ticket network.TunnelTicket
-			_ = json.Unmarshal(msg.Payload, &ticket)
-			back, err := net.Dial("tcp", addr)
-			if err != nil {
-				return
-			}
-			body, _ := json.Marshal(ticket)
-			_ = link.NewMessage(network.MsgTunnelAccept, body).Encode(back)
-			go func() {
-				defer back.Close()
-				name, err := network.ReadSessionRoute(back)
-				if err != nil {
-					return
-				}
-				pod.names <- name
-				_, _ = io.Copy(back, back)
-			}()
-		}
-	}()
 	conn, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := link.NewMessage(network.MsgSessionRoute, []byte(ans.ID)).Encode(conn); err != nil {
+	if err := link.NewMessage(network.MsgSessionRoute, []byte(door)).Encode(conn); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Write([]byte("ping")); err != nil {
@@ -131,11 +122,11 @@ func TestTheFrontDoorPlacesADialOnAPublishedDoor(t *testing.T) {
 	}
 	// The one connection the ceiling allows is held: a second dial is refused before
 	// the run is asked.
-	if err := join(addr, ans.ID); err == nil || !strings.Contains(err.Error(), "as many connections") {
+	if err := join(addr, door); err == nil || !strings.Contains(err.Error(), "as many connections") {
 		t.Fatalf("a second dial on a door at its ceiling: %v; want the ceiling's refusal", err)
 	}
 
-	// A door whose run never opens refuses the dial once the open times out.
+	// A door whose run never takes the stream refuses the dial once the open times out.
 	silent, quiet := publishDoor(t, addr, network.PublishRequest{Session: "quiet"})
 	defer silent.Close()
 	if err := quiet.Refused(); err != nil {
@@ -160,10 +151,11 @@ func TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces(t *testing.T) {
 	server := testServer(&fakeSessionAllocator{})
 	server.routeDoors(hub)
 	server.held = held
-	control, ans := publishDoor(t, addr, network.PublishRequest{Public: true,
-		Game: &network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true}})
-	t.Cleanup(func() { _ = control.Close() })
-	answerOpens(addr, control)
+	tunnel := &network.DoorTunnel{Router: addr, Public: true, Game: func() network.GameState {
+		return network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true}
+	}}
+	echoDoor(t, tunnel, nil)
+	id := tunnel.Held().ID
 	ready := func() bool { rows := listed(t, server).Sessions; return len(rows) == 1 && rows[0].State.Ready }
 	for n := range 4 {
 		if !ready() {
@@ -174,45 +166,42 @@ func TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = conn.Close() })
-		_ = link.NewMessage(network.MsgSessionRoute, []byte(ans.ID)).Encode(conn)
+		_ = link.NewMessage(network.MsgSessionRoute, []byte(id)).Encode(conn)
 		_, _ = conn.Write([]byte("ping"))
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		if buf := make([]byte, 4); func() error { _, err := io.ReadFull(conn, buf); return err }() != nil {
 			t.Fatalf("dial %d on a routed game of three seats was not placed", n+1)
 		}
 	}
-	if err := join(addr, ans.ID); ready() || err == nil || !strings.Contains(err.Error(), "as many connections") {
+	if err := join(addr, id); ready() || err == nil || !strings.Contains(err.Error(), "as many connections") {
 		t.Fatalf("a routed game carrying its roster's places lists a place %t, and a dial is answered %v", ready(), err)
 	}
 }
 
-// answerOpens has a door's run answer each open on control with a connection back that
-// echoes what it is sent after its route frame, as a game carries a guest.
-func answerOpens(addr string, control net.Conn) {
+// echoDoor runs tunnel, a door published at a front door, until the test ends, each
+// stream the router opens on it echoing what follows its route frame, as a game
+// carries a guest, the name it read sent to names where given; it returns once the
+// door is published.
+func echoDoor(t *testing.T, tunnel *network.DoorTunnel, names chan<- string) {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	go func() {
-		for {
-			msg, err := link.DecodeWithin(control, network.MaxTunnelFrame)
+		defer close(done)
+		_ = tunnel.Run(ctx, nil, func(conn net.Conn) {
+			defer conn.Close()
+			name, err := network.ReadSessionRoute(conn)
 			if err != nil {
 				return
 			}
-			var ticket network.TunnelTicket
-			if msg.Type != network.MsgTunnelOpen || json.Unmarshal(msg.Payload, &ticket) != nil {
-				continue
+			if names != nil {
+				names <- name
 			}
-			back, err := net.Dial("tcp", addr)
-			if err != nil {
-				return
-			}
-			body, _ := json.Marshal(ticket)
-			_ = link.NewMessage(network.MsgTunnelAccept, body).Encode(back)
-			go func() {
-				defer back.Close()
-				if _, err := network.ReadSessionRoute(back); err == nil {
-					_, _ = io.Copy(back, back)
-				}
-			}()
-		}
+			_, _ = io.Copy(conn, conn)
+		}, nil)
 	}()
+	t.Cleanup(func() { stop(); <-done })
+	eventually(t, "the door published", func() bool { return tunnel.Door() != "" })
 }
 
 // hostTarget is the front door a test router routes games players host at.
@@ -296,7 +285,7 @@ func TestAPrivateRoutedGameIsReachedByItsNameOnEitherRoute(t *testing.T) {
 	}
 	_ = control.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if msg, err := link.DecodeWithin(control, network.MaxTunnelFrame); err != nil || msg.Type != network.MsgTunnelOpen {
-		t.Fatalf("a dial on the browser route at the game's name asked its run %v, %v; want a connection back", msg, err)
+		t.Fatalf("a dial on the browser route at the game's name asked its run %v, %v; want a stream opened", msg, err)
 	}
 }
 
@@ -471,8 +460,9 @@ func TestAHostsNewGameIsChargedAsACreate(t *testing.T) {
 	}
 	again, refused := publishDoor(t, addr, network.PublishRequest{Game: game})
 	_ = again.Close()
-	if err := refused.Refused(); !errors.Is(err, errHostBudget) || network.RetryOf(err) != network.RetryLater {
-		t.Fatalf("a second new game from the address answered %v; want the create budget's refusal", err)
+	if err := refused.Refused(); !errors.Is(err, errHostBudget) || network.RetryOf(err) != network.RetryLater ||
+		!strings.HasSuffix(err.Error(), "; retry in 1m0s") {
+		t.Fatalf("a second new game from the address answered %v; want the create budget's refusal and its minute's wait", err)
 	}
 	create := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
 	create.Header.Set("X-Real-IP", "127.0.0.1")
@@ -513,7 +503,7 @@ func TestDoorsPerAddressCountAnIPv6SlashSixtyFourAsOne(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = control.Close() })
 		_, _ = io.WriteString(control, "PROXY TCP6 "+host+" 2001:db8::ffff 40000 7777\r\n")
-		body, _ := json.Marshal(network.PublishRequest{Session: "match"})
+		body, _ := json.Marshal(network.PublishRequest{Session: "match", Protocol: network.ProtocolVersion})
 		_ = link.NewMessage(network.MsgSessionPublish, body).Encode(control)
 		_ = control.SetReadDeadline(time.Now().Add(2 * time.Second))
 		msg, err := link.DecodeWithin(control, network.MaxTunnelFrame)
@@ -536,7 +526,7 @@ func TestDoorsPerAddressCountAnIPv6SlashSixtyFourAsOne(t *testing.T) {
 
 // TestTheRoutersCeilingChargesARoutedGamesDials: a dial on a routed game, a player's
 // or a spectator's, is charged to the router's ceiling as one on a pod is, and one
-// past it is refused as the router's own before the host is asked for a connection back.
+// past it is refused as the router's own before the host is asked for a stream.
 func TestTheRoutersCeilingChargesARoutedGamesDials(t *testing.T) {
 	whole := &ceiling{max: carryKinds[carryPlayer].browser}
 	addr, _ := startDoorFrontDoor(t, startPod(t), 4, whole, routesGames, func(r *tcpRouter) { r.audiences = newAudiences(8, 0) })

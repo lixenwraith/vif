@@ -124,16 +124,20 @@ const (
 
 	// A door published through the router (tunnel.go): a run publishes on the front
 	// door and holds the stream as its control connection; the router names the door
-	// and asks for a connection back for each dial it places on that name, which the
-	// run opens naming the ticket; either end keeps the control connection alive. A
-	// host's door reports its game on it, and a run ends its door there for good.
+	// and opens a stream on that connection for each dial it places on the name
+	// (mux.go); either end keeps the control connection alive. A host's door reports
+	// its game on it, and a run ends its door there for good.
 	MsgSessionPublish   link.MessageType = 0x32 // Live: a run publishing its door
 	MsgSessionPublished link.MessageType = 0x33 // Live: the router's answer, on the same stream
-	MsgTunnelOpen       link.MessageType = 0x34 // Live: the router asking the run to open a connection back
-	MsgTunnelAccept     link.MessageType = 0x35 // Live: the run's connection back, naming its ticket
+	MsgTunnelOpen       link.MessageType = 0x34 // Live: the router opening a stream for a dial: its id
+	MsgTunnelAccept     link.MessageType = 0x35 // Live: the run taking the stream: its id
 	MsgTunnelKeep       link.MessageType = 0x36 // Live: either end keeping the control connection alive
 	MsgTunnelState      link.MessageType = 0x38 // Live: a host's game as it stands, for the router's listing
 	MsgTunnelEnd        link.MessageType = 0x39 // Live: the run ending its door, its name kept for no resume
+	MsgTunnelData       link.MessageType = 0x3A // Live: a stream's bytes: its id, then at most a chunk of them
+	MsgTunnelWindow     link.MessageType = 0x3B // Live: credit a stream's reader grants its sender: its id, the bytes
+	MsgTunnelClose      link.MessageType = 0x3C // Live: a stream ended: its id, then 1 for its sender's half alone
+	MsgTunnelSay        link.MessageType = 0x3D // Live: the router's line for everyone in a host's game
 
 	// MsgSessionWatch opens a dial that only watches, in the route frame's place and
 	// with its payload, so a door and a front door tell it from a join by its first

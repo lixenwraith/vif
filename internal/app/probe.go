@@ -20,6 +20,7 @@ func (a *App) startProbe() error {
 	if err != nil {
 		return err
 	}
+	p.TakeOrders(a.membership.Order)
 	if err := p.Start(); err != nil {
 		return err
 	}

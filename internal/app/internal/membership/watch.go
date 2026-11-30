@@ -260,6 +260,7 @@ func (m *Membership) closeAudience(reason string, again bool, after error) {
 		return
 	}
 	a.hub.End(reason, again)
+	a.hub.Settled() // a routed game's feed rides its door, which its run ends next
 	close(a.stop)
 	<-a.done
 	m.world.RunSafe(func() { m.detachFeedLocked(a) })

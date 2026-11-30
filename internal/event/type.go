@@ -133,6 +133,8 @@ const (
 	EventGameHold
 	// EventGameSpeed (GameSpeedPayload) [bus] sets a live session's rate; its host crosses it, so every participant changes rate at one tick
 	EventGameSpeed
+	// EventSessionAnnounce (SessionAnnouncePayload) [bus] is a line a session's server tells everyone in it; its authority crosses it, so each player and spectator reads it
+	EventSessionAnnounce
 
 	// --- FSM ---
 

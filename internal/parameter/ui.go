@@ -47,7 +47,8 @@ var AudioText = [4]string{" X ", " S ", " M ", " O "}
 // message shown unless that one outranks it and has been up for less than its kind's
 // Min; Shown is how long a message stays. Both are wall time, so a message is read
 // at the rate it was written. A Held kind's line stays apart, under every message
-// and the start prompt, until the next of its kind or a new game.
+// and the start prompt, until the next of its kind or a new game. An announcement's
+// Min is its Shown: only another takes the line from it, and a new game leaves it.
 type StatusKind uint8
 
 const (
@@ -56,7 +57,7 @@ const (
 	StatusInput                      // a command the player ran, as it was typed
 	StatusError                      // a command refused or failed: an answer, still
 	StatusAlert                      // a failure or session change the player did not ask about
-	StatusAnnounce                   // what a server tells its players; nothing posts one yet
+	StatusAnnounce                   // what a server tells its players: its end, an operator's word
 	StatusGoal                       // what a scenario waits on the player for
 	StatusKindCount
 )
@@ -81,7 +82,7 @@ var StatusKinds = [StatusKindCount]struct {
 	StatusInput:    {Shown: 5 * time.Second},
 	StatusError:    {Shown: 5 * time.Second},
 	StatusAlert:    {Min: 3 * time.Second, Shown: 8 * time.Second},
-	StatusAnnounce: {Min: 3 * time.Second, Shown: 8 * time.Second},
+	StatusAnnounce: {Min: 12 * time.Second, Shown: 12 * time.Second},
 	StatusGoal:     {Held: true},
 }
 
@@ -138,6 +139,14 @@ const (
 	// CursorBlinkDuration is each half of a typing cursor's blink: the command line's,
 	// search's and every overlay text field's
 	CursorBlinkDuration = 250 * time.Millisecond
+
+	// StatusAnnounceSweepDuration is how long a band of color takes to cross an
+	// announcement from its start to its end, StatusAnnounceSweeps how many times one
+	// crosses from the posting, the text its own color after, and
+	// StatusAnnounceSweepReach the cells from the band's middle to where it ends
+	StatusAnnounceSweepDuration = 500 * time.Millisecond
+	StatusAnnounceSweeps        = 10
+	StatusAnnounceSweepReach    = 4
 
 	// StatusNetworkHoldDuration is the shortest interval the session cell may
 	// change over. Its inputs move on the correction cadence and the cell's width

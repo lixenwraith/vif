@@ -26,11 +26,11 @@ spec:
   backoffLimit: 0
   completions: 1
   parallelism: 1
-  # The absolute ceiling, well above a match, which runs minutes unless reset. The
-  # application's own bounds (-first-join, -empty) end an idle session in two
-  # minutes; this ends one they never do. A standing session has none: what its
+  # The session's lifetime (the router's -lifetime), played or not, which the router
+  # tells its players ahead of. The application's own bounds (-first-join, -empty)
+  # end an idle session in two minutes. A standing session has none: what its
   # learner learned lives no longer than its pod.
-  activeDeadlineSeconds: 3600
+  activeDeadlineSeconds: 900
   # Long enough for a router or an operator to read why the session ended,
   # short enough that finished objects do not accumulate against count/jobs.
   ttlSecondsAfterFinished: 120
@@ -140,8 +140,8 @@ spec:
             - "${BOTS}"
             # The allocated lifetime. The first is the window the player who
             # triggered this container has to arrive; the second is how long the
-            # session survives once no player's place waits in it, a player who
-            # dropped holding one for the game's own away window first.
+            # session survives its last player's departure, beside the wait of the
+            # place that player left, which a return inside it takes back.
             - "-first-join"
             - "${FIRST_JOIN}"
             - "-empty"
