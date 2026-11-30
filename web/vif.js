@@ -34,9 +34,10 @@
     const help = document.getElementById('help');
     const linkCode = document.getElementById('share-qr');   // the share button's QR code
     const identity = document.getElementById('identity');   // asks to reset the identity a join takes
+    const identityNote = document.getElementById('identity-note');   // says a reset waits for the start
     // The question it asks, as the terminal's start screen and the menu word it
     const ASK_TITLE = 'Reset Identity';
-    const ASK_TEXT = 'This game drops the place it kept for you, cursor and all. You join under a new identity.';
+    const ASK_TEXT = 'This clears your saved identity for this game and joins you under a new one. Your progress in this session will be lost.';
     const ASK_KEY = '!';   // the button's glyph is its key
     const PROMPT = touch ? 'Tap to start' : 'Click or press a key to start';
     // The named keys that start the game: Escape, Tab and the F keys stay the
@@ -44,6 +45,7 @@
     const START_KEYS = /^(Enter|Backspace|Delete|Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down)|Insert)$/;
     let ready = false;      // the program is compiled and held for the start
     let tapped = false;     // the tap, click or key press came
+    let fresh = false;      // the identity the join takes was reset here, for the program to ask of
     let startCode = null;   // the start key held down, which starts the game as it comes up
 
     function wireStart() {
@@ -122,7 +124,7 @@
     function begin() {
         if (tapped) return;
         tapped = true;
-        identity.hidden = true;
+        identity.hidden = identityNote.hidden = true;
         document.getElementById('loading').classList.add('ask');
         page.focus();   // keys follow, in a frame that had no focus too
         if (!audio) openAudio();
@@ -315,6 +317,10 @@
             break;
         case 'release':
             if (held && --held.holds <= 0) letPlaceGo(msg.name, held);
+            break;
+        case 'choice':   // asked once, as the run reads its join: a reset is that join's alone
+            answer({ fresh: fresh });
+            fresh = false;
             break;
         }
     }
@@ -606,39 +612,66 @@
         location.replace(url.href);
     }
 
-    // offerIdentity shows the identity button once the program is loaded and held for
-    // the start, where it has something to ask: the page joins a game, names no place
-    // yet, and this browser keeps one, here or in another game.
-    function offerIdentity() {
-        const joins = launched.some(function(arg) { return /^-join(=|$)/.test(arg); }) &&
-            !launched.some(function(arg) { return /^-place(=|$)/.test(arg); });
-        let kept = false;
+    // gameOf is what tells one game's link from another's whatever route it takes: the
+    // session id it ends with, its host where it names none; '' for no link.
+    function gameOf(link) {
         try {
-            for (let i = 0; i < localStorage.length && !kept; i++) kept = localStorage.key(i).startsWith(PLACE_KEY);
-        } catch (e) { /* storage refused: nothing is kept */ }
-        identity.hidden = !(joins && kept && ready && !tapped);
+            const url = new URL(link);
+            return url.pathname.split('/').filter(Boolean).pop() || url.host;
+        } catch (err) {
+            return '';
+        }
+    }
+
+    // joinLink is the link this page's -join names, '' where it joins nothing or names
+    // its place itself (-place).
+    function joinLink() {
+        if (launched.some(function(arg) { return /^-place(=|$)/.test(arg); })) return '';
+        for (let i = 0; i < launched.length; i++) {
+            const join = /^-join(?:=(.*))?$/.exec(launched[i]);
+            if (join) return join[1] === undefined ? launched[i + 1] || '' : join[1];
+        }
+        return '';
+    }
+
+    // keptHere says this browser keeps a player's place in the game the page joins:
+    // one whose document names that game's link (the place's link, as its run wrote
+    // it). Read from storage alone, so nothing is dialed and nothing dropped to know.
+    function keptHere() {
+        const game = gameOf(joinLink());
+        return game !== '' && !!placeStore && placeNames().some(function(name) {
+            try {
+                const place = JSON.parse(readPlace(name).doc);
+                return !place.bot && gameOf(place.link || '') === game;
+            } catch (err) {
+                return false;
+            }
+        });
+    }
+
+    // offerIdentity shows the identity button once the program is loaded and held for
+    // the start, where it has something to reset: a place kept in the game joined.
+    // Once reset, a line in its place says what the start then does.
+    function offerIdentity() {
+        const asks = ready && !tapped;
+        identity.hidden = !(asks && !fresh && keptHere());
+        identityNote.hidden = !(asks && fresh);
     }
 
     // askIdentity is the window the identity button opens: what a reset does, Cancel
     // and Reset, which Enter presses; a click outside it closes it, as Escape does.
+    // Reset is the program's to carry out once it runs, which asks for it (onPlace).
     function askIdentity() {
         const d = openSheet('identity', ASK_TITLE);
+        d.classList.add('ask');
         about(d, { description: ASK_TEXT }, '8px');
         sheetButtons(d, 'Reset', function() {
+            fresh = true;
             d.close();
-            joinNew();
+            offerIdentity();
         });
         d.showModal();
         d.querySelector('.go').focus();
-    }
-
-    // joinNew opens this page again to join its session under a new identity (-place
-    // new), giving up the place this browser kept there: a load, since the program's
-    // arguments are the page's as it loads.
-    function joinNew() {
-        const url = new URL(location.href);
-        url.searchParams.append('arg', '-place=new');
-        location.replace(url.href);
     }
 
     // shareLink is the address that opens the same game as this page did: this
@@ -1104,6 +1137,7 @@
     // The question before a destructive action: its description, Cancel and the action
     function confirmSheet(id, e) {
         const d = openSheet(id, e.label);
+        d.classList.add('ask');
         about(d, e.node, '8px');
         sheetButtons(d, e.label, function() {
             menuOp('activate', id, '');

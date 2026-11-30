@@ -95,6 +95,16 @@ async function check(context, url) {
     await third.tab.close();
     const waiting = await settle(first.tab, function(state) { return state.roster.away === 1 && state.held.length === 1; });
     if (!waiting.done) fail('the closed tab\'s place waits again', shown(waiting));
+    const other = await context.newPage();
+    await other.goto(url + encodeURIComponent('/0123456789abcdef'));   // the same door, another session's name
+    await other.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
+        fail('a join of another game starts', 'the page never asked for its press');
+    });
+    if (await other.isVisible('#identity')) {
+        fail('a join of another game is offered no reset', 'the identity button shows where this browser keeps no place');
+    }
+    await other.close();
+    ok('a join of another game is offered no identity to reset, with a place kept in this one');
     const fresh = await play(context, url, 2, 'a tab joining under a new identity', true);
     if (fresh.roster.away !== 0 || fresh.kept.includes(theirs)) {
         fail('a tab that resets its identity gives up the place kept', shown(fresh));
@@ -111,7 +121,7 @@ async function play(context, url, want, what, asNew) {
     await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
         fail(what + ' starts', 'the page never asked for its press');
     });
-    if (asNew) {   // the start screen's identity button, by its key, then its window's Reset: the page loads again
+    if (asNew) {   // the start screen's identity button, by its key, then its window's Reset, which loads nothing
         await tab.waitForSelector('#identity:not([hidden])', { timeout: 10000 }).catch(function() {
             fail(what + ' starts', 'the start screen of a browser that keeps a place offers no identity button');
         });
@@ -119,12 +129,22 @@ async function play(context, url, want, what, asNew) {
         const asked = await tab.waitForSelector('dialog.sheet[open]', { timeout: 5000 }).catch(function() { return null; });
         if (!asked) fail(what + ' starts', 'the identity button\'s key opened no window');
         const text = await asked.innerText();
-        if (!/Reset Identity/.test(text) || !/under a new identity/.test(text)) fail(what + ' starts', 'the window reads "' + text + '"');
-        await Promise.all([tab.waitForNavigation(), tab.keyboard.press('Enter')]);
-        await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
-            fail(what + ' starts', 'the page never asked for its press under a new identity');
+        if (!/Reset Identity/.test(text) || !/under a new one/.test(text)) fail(what + ' starts', 'the window reads "' + text + '"');
+        const off = await tab.evaluate(function() {
+            const box = function(el) { return el.getBoundingClientRect(); };
+            const sheet = box(document.querySelector('dialog.sheet[open]'));
+            const buttons = [...document.querySelectorAll('dialog.sheet[open] .actions button')].map(box);
+            return Math.abs((buttons[0].left + buttons[buttons.length - 1].right) / 2 - (sheet.left + sheet.right) / 2);
         });
-        if (await tab.isVisible('#identity')) fail(what + ' starts', 'a join that named a new identity still offers to reset it');
+        if (off > 1) fail(what + ' starts', 'the window\'s buttons sit ' + off + 'px off its center');
+        const address = tab.url();
+        await tab.keyboard.press('Enter');
+        await tab.waitForSelector('#identity-note:not([hidden])', { timeout: 5000 }).catch(function() {
+            fail(what + ' starts', 'the start screen says nothing of the identity reset');
+        });
+        if (tab.url() !== address || await tab.isVisible('#identity')) {
+            fail(what + ' starts', 'a reset loaded the page again, at ' + tab.url() + ', or still offers itself');
+        }
     } else if (want === 1 && await tab.isVisible('#identity')) {
         fail(what + ' starts', 'a browser that keeps no place is offered an identity to reset');
     }

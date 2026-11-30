@@ -596,9 +596,14 @@ waits for one where it keeps several. `-place <slot|new>` names the place at the
 launch. A join that waits with a place kept may reset its identity instead: its
 start screen shows a round `!` under the prompt, on the terminal, the window and
 the page alike, which a click or the `!` key opens as a question (Reset Identity:
-"This game drops the place it kept for you, cursor and all. You join under a new
-identity."), Enter resetting and Escape or a click outside closing it
-(`App.askIdentity`, `render.LayStart`; the page loads again with `-place=new`).
+"This clears your saved identity for this game and joins you under a new one. Your
+progress in this session will be lost."), Enter resetting and Escape or a click
+outside closing it (`App.askIdentity`, `render.LayStart`). The terminal and the
+window offer it once the dial showed a place waiting under a key it proved. The
+page asks before its program runs, so it offers it where a place it keeps names the
+game joined (the place's `link`, the session id a link ends with: `keptHere`),
+dialing nothing to know, and its program asks it for the answer as it reads its join
+(`pageJoinsNew`).
 `:identity reset` does the same from the command line, and the menu's Multiplayer
 page has it as a row, which is Android's way: its start screen comes before any
 join (`SessionController.ResetIdentity`). The press then joins under a new

@@ -54,7 +54,8 @@ func init() {
 	pageSettings = func(s *paths.Settings) (paths.SettingsStore, []string) {
 		return keptSettings(terminal.PageKept(docSettings), s)
 	}
-	pagePlaces = &tabPlaces{open: host.open}
+	places := &tabPlaces{open: host.open}
+	pagePlaces, pageJoinsNew = places, places.joinsNew
 	pagePopulations = &keptPopulations{kept: map[string][]byte{}}
 	if terminal.PageHas(kindFetch) {
 		pageProgress = pageFetch{}
@@ -122,10 +123,11 @@ type tabPlaces struct {
 	waiting map[int]chan placeAnswer
 }
 
-// placeAnswer is the page's answer to one ask: the place held and its document, or
-// the places kept, the longest unwritten first.
+// placeAnswer is the page's answer to one ask: the place held and its document, the
+// places kept, the longest unwritten first, or whether its join's identity was reset.
 type placeAnswer struct {
 	held  bool
+	fresh bool
 	doc   []byte
 	names []string
 }
@@ -172,7 +174,7 @@ func (t *tabPlaces) ask(op, name string, doc []byte) (placeAnswer, bool) {
 
 // answered takes the page's answer on the worker's event loop, which it never holds.
 func (t *tabPlaces) answered(msg js.Value) {
-	a := placeAnswer{held: msg.Get("held").Truthy()}
+	a := placeAnswer{held: msg.Get("held").Truthy(), fresh: msg.Get("fresh").Truthy()}
 	if text := msg.Get("text"); text.Type() == js.TypeString {
 		a.doc = []byte(text.String())
 	}
@@ -215,6 +217,14 @@ func (t *tabPlaces) Remove(name string) error {
 }
 
 func (t *tabPlaces) Release(name string) { t.ask("release", name, nil) }
+
+// joinsNew reports whether the page's player reset the identity its join takes, at
+// the page's start screen (web/vif.js askIdentity): the page says so once, to the
+// run that reads its join.
+func (t *tabPlaces) joinsNew() bool {
+	a, _ := t.ask("choice", "", nil)
+	return a.fresh
+}
 
 // keptPopulations is what the page keeps of what bots learned, a document a
 // population, in the browser's storage for this site, as it keeps the settings.
