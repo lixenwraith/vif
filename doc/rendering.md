@@ -767,7 +767,8 @@ status bar, `ConsoleShare` of the rows above it with `ConsoleMinRows` at least,
 under a rule with its title and the widest key hint that fits. A row starts with
 its message's local time (`ConsoleStamp`) and wraps under its text, colored by
 kind (`visual.RgbConsoleKind`, `visual.ConsoleKind256` on a text console): input
-teal, refusals salmon, alerts orange, announcements orchid, the rest as the bar.
+teal, refusals salmon, alerts yellow, announcements the orange the bar showed
+them in, the rest as the bar.
 `GameContext` keeps the last `ConsoleHistory` messages, a repeat of the newest
 counted on it (`(x3)`), and the renderer wraps them, and splits a count from its
 text, only when one comes or the width changes: a frame of 24 rows allocated

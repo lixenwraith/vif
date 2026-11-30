@@ -170,7 +170,7 @@ var ConsoleKind256 = [parameter.StatusKindCount]uint8{
 	parameter.StatusInput:    ConBrightCyan,
 	parameter.StatusError:    ConBrightRed,
 	parameter.StatusAlert:    ConBrightYellow,
-	parameter.StatusAnnounce: ConBrightMagenta,
+	parameter.StatusAnnounce: StatusAnnounce256,
 	parameter.StatusGoal:     ConWhite,
 }
 

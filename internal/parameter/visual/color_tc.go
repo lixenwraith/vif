@@ -333,13 +333,14 @@ var RgbPeerCursor = [...]color.RGB{
 }
 
 // RgbConsoleKind is a message's color in the console by its kind: what was typed
-// apart from what answered it, and an error or alert apart from both
+// apart from what answered it, an error or alert apart from both, and an
+// announcement in the color the status line showed it in
 var RgbConsoleKind = [parameter.StatusKindCount]color.RGB{
 	parameter.StatusNotice:   RgbStatusMessageText,
 	parameter.StatusProgress: RgbStatusMessageText,
 	parameter.StatusInput:    color.SkyTeal,
 	parameter.StatusError:    color.Salmon,
-	parameter.StatusAlert:    color.Orange,
-	parameter.StatusAnnounce: color.Orchid,
+	parameter.StatusAlert:    color.Yellow,
+	parameter.StatusAnnounce: RgbStatusAnnounce,
 	parameter.StatusGoal:     RgbStatusMessageText,
 }
