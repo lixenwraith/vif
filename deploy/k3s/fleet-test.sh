@@ -88,6 +88,8 @@ case $command in
 		case $games$bots in *[!0-9]*) usage ;; esac
 		[ "$bots" -ge 1 ] || usage
 		command -v python3 >/dev/null || die "python3 is needed for the front door's PROXY header"
+		# Asked for now: a password prompt inside the readings would stall one of them
+		sudo -v || die "sudo is needed to read the pods"
 		# A bot is a world of its own in the joining run, so a large map costs each one
 		# what the session's pod costs: read here before anything is started.
 		awk -v n="$((games * bots))" '/^MemAvailable:/ {
@@ -160,9 +162,10 @@ EOF
 		[ "$n" -eq "$games" ] || echo "the router made $n of $games sessions: $(refused)"
 
 		echo "watch them in the lobby; Ctrl-C ends the run and removes its sessions."
-		echo "every 15 s: phase, players, ticks a second, and the pod's dropped ticks and digest mismatches"
+		echo "every 15 s: phase, players, ticks a second since the reading before, and the pod's dropped"
+		echo "ticks and digest mismatches; the first reading has none before it to count from"
 		last=$(date +%s)
-		for id in $ids; do eval "tick_$id=0"; done
+		for id in $ids; do eval "tick_$id="; done
 		while sleep 15; do
 			now=$(date +%s)
 			list=$(listed)
@@ -180,7 +183,9 @@ EOF
 				metrics=$(curl -fsS -m 2 "http://$ip:7778/metrics" 2>/dev/null || :)
 				dropped=$(printf '%s\n' "$metrics" | sed -n 's/^vif_engine_ticks_dropped //p')
 				mismatch=$(printf '%s\n' "$metrics" | sed -n 's/^vif_network_digest_mismatches //p')
-				echo "$id ${state% *} $(((tick - before) / (now - last))) ticks/s dropped=${dropped:-0} mismatches=${mismatch:-0}"
+				rate=-
+				[ -z "$before" ] || [ "$now" -le "$last" ] || rate=$(((tick - before) / (now - last)))
+				echo "$id ${state% *} $rate ticks/s dropped=${dropped:-0} mismatches=${mismatch:-0}"
 			done
 			last=$now
 			kube -n "$namespace" top pods 2>/dev/null | sed 's/^/  /' || :

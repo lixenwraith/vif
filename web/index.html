@@ -40,14 +40,15 @@
             <button type="button" id="menu-solo" hidden>Play solo</button>
         </div>
     </div>
-    <!-- A join's alone, before its start: the place this browser kept there given up -->
-    <div class="actions"><button type="button" id="start-new" hidden>Join as a new player</button></div>
     <button type="button" id="share" popovertarget="share-qr" aria-label="Copy this game's link and show it as a QR code" title="Copy link, show QR code" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
     <span id="share-done" role="status" hidden></span>
     <div id="share-qr" popover><svg role="img" aria-label="QR code of this game's link"><path/></svg><p id="share-link"></p></div>
     <button type="button" id="controls" aria-label="Controls">?</button>
 </div>
 <div id="loading">Loading vif...</div>
+<!-- A join's alone, under the start button once the program is loaded and this browser
+     keeps a place: asks to reset the identity it joins under -->
+<button type="button" id="identity" aria-label="Reset identity" title="Reset identity" hidden>!</button>
 <div id="notice" role="status" hidden></div>
 <dialog id="help" aria-labelledby="help-title">
     <div id="help-head">

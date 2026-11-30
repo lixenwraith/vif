@@ -106,6 +106,11 @@ session_name() {
 	printf 'vif-session-%s\n' "$1"
 }
 
+# How many lines a listing holds.
+lines() {
+	printf '%s' "$1" | grep -c . || :
+}
+
 split_manifest() {
 	manifest=$1
 	job=$2
@@ -161,9 +166,11 @@ case "$command" in
 			2) [ "$2" = --force ] || usage; force=true ;;
 			*) usage ;;
 		esac
+		# In the foreground, as delete does: each Job stays until its pod has drained, so
+		# the router lists its session as draining while its players read that it closes.
 		for object in $(kube -n "$namespace" get jobs,services -l "$(scope)" -o name); do
 			kube -n "$namespace" delete "$object" \
-				--cascade=background --wait=false --ignore-not-found
+				--cascade=foreground --wait=false --ignore-not-found
 		done
 		remaining=$(fleet_objects)
 		attempt=0
@@ -275,9 +282,10 @@ case "$command" in
 		printf '%s: %s\n' "$2" "$reported"
 		;;
 	delete)
-		# Deleting is not finished until the cascade is: a pod that outlives its
-		# Job still counts against the fleet, and a retained log file against the
-		# tmpfs. Read the session's JSONL before running this.
+		# In the foreground: the Job stays, being deleted, until its pod has drained
+		# and gone, so the router lists the session as draining while its players
+		# read that it closes. A retained log file counts against the tmpfs: read
+		# the session's JSONL before running this.
 		[ "$#" -eq 2 ] || usage
 		id=$2
 		name=$(session_name "$id")
@@ -286,11 +294,12 @@ case "$command" in
 				"restarting the router makes every standing session anew" >&2
 			exit 1
 		fi
-		kube -n "$namespace" delete job "$name" \
-			--cascade=background --wait=false --ignore-not-found
-		kube -n "$namespace" delete service "$name" --ignore-not-found
 		remaining=$(kube -n "$namespace" get jobs,pods,services \
 			-l "$session_label=$id" -o name)
+		found=$(lines "$remaining")
+		kube -n "$namespace" delete job "$name" \
+			--cascade=foreground --wait=false --ignore-not-found
+		kube -n "$namespace" delete service "$name" --ignore-not-found
 		attempt=0
 		while [ -n "$remaining" ] && [ "$attempt" -lt 60 ]; do
 			sleep 1
@@ -303,11 +312,18 @@ case "$command" in
 			printf '%s\n' "$remaining" >&2
 			exit 1
 		fi
+		logs=
 		if [ -d "$fleet_logs" ]; then
-			sudo find "$fleet_logs" -maxdepth 1 -type f \
-				\( -name "$id.jsonl" -o -name "${id}_*.jsonl" \) -delete
+			logs=$(sudo find "$fleet_logs" -maxdepth 1 -type f \
+				\( -name "$id.jsonl" -o -name "${id}_*.jsonl" \) -print -delete)
 		fi
-		printf 'session %s removed: no objects, no log files\n' "$id"
+		# A routed game has a row in the router's list and no object here.
+		if [ "$found" -eq 0 ] && [ -z "$logs" ]; then
+			echo "$0: no session $id: the fleet held no object and no log file of it;" \
+				"a routed game is the router's to drop (deploy/game.sh drop)" >&2
+			exit 1
+		fi
+		printf 'session %s removed: %s object(s) and %s log file(s)\n' "$id" "$found" "$(lines "$logs")"
 		;;
 	create)
 		[ "$#" -ge 2 ] && [ "$#" -le 5 ] || usage

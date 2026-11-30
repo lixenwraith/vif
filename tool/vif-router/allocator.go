@@ -38,6 +38,9 @@ var (
 	errRequestRefused    = errors.New("session request refused")
 	errSessionUnknown    = &network.Refusal{Code: network.RefusalUnknown, Reason: "no such session"}
 	errSessionUnroutable = errors.New("session has no reachable pod")
+	// errSessionEnded refuses a dial to a session whose pod is going or gone, for good:
+	// a guest of it stops redialing, where one out of reach is asked again.
+	errSessionEnded = &network.Refusal{Code: network.RefusalEnding, Reason: "this game has ended"}
 )
 
 type allocatorConfig struct {
@@ -712,20 +715,25 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 	}
 	var candidates []candidate
 	for _, item := range jobs {
-		if !isManaged(item.Metadata.Labels) || item.Metadata.DeletionTimestamp != nil {
+		if !isManaged(item.Metadata.Labels) {
 			continue
 		}
 		id, ok := sessionID(item.Metadata)
 		if !ok || ended(item, podsByID[id]) {
 			continue
 		}
-		service, ok := servicesByName[item.Metadata.Name]
-		if !ok || !a.validService(service, item) {
+		// A Job deleted in the foreground stays while its pod drains, and is listed so
+		// until that pod is gone; its Service, a dependent too, goes first.
+		if item.Metadata.DeletionTimestamp != nil {
+			if !draining(podsByID[id]) {
+				continue
+			}
+		} else if service, ok := servicesByName[item.Metadata.Name]; !ok || !a.validService(service, item) {
 			continue
 		}
 		candidates = append(candidates, candidate{
 			id:          id,
-			serviceName: service.Metadata.Name,
+			serviceName: item.Metadata.Name,
 			job:         item,
 			pods:        podsByID[id],
 		})
@@ -836,7 +844,32 @@ func (a *allocator) routeSession(ctx context.Context, id string, kind network.Ad
 	if len(pods) == 0 {
 		return "", absent(errSessionUnknown)
 	}
+	switch over, err := a.sessionOver(ctx, id, pods); {
+	case err != nil:
+		return "", err
+	case over:
+		return "", absent(errSessionEnded)
+	}
 	return "", absent(fmt.Errorf("%w: %s", errSessionUnroutable, strings.Join(skipped, "; ")))
+}
+
+// sessionOver reports a session no dial reaches again: every pod of it is being
+// deleted or has exited, or its Job is finished, being deleted or gone. A Job makes
+// one pod and no second, so only a pod still starting is worth another dial.
+func (a *allocator) sessionOver(ctx context.Context, id string, pods []pod) (bool, error) {
+	if !slices.ContainsFunc(pods, func(p pod) bool { return isManaged(p.Metadata.Labels) && !podGone(p) }) {
+		return true, nil
+	}
+	jobs, err := a.kube.listJobs(ctx)
+	if err != nil {
+		return false, fmt.Errorf("list Jobs: %w", err)
+	}
+	for _, item := range jobs {
+		if item.Metadata.Name == sessionPrefix+id {
+			return item.Metadata.DeletionTimestamp != nil || jobFinished(item), nil
+		}
+	}
+	return true, nil
 }
 
 // standing reports whether id names one of the sessions the router keeps.

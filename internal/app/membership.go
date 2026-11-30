@@ -438,6 +438,30 @@ type sessionControl struct {
 	a *App
 }
 
+// ResetIdentity has the join waiting for its press give up the place its game kept
+// for this run: the press then joins under a new identity, and the host drops the
+// cursor that waited (membership.seatChoice). Runs on the loop, whose gate reads
+// the place the join names; ResetIdentityError is why it cannot.
+func (c sessionControl) ResetIdentity() error {
+	if err := c.ResetIdentityError(); err != nil {
+		return err
+	}
+	c.a.cfg.Membership.JoinPlace = config.JoinPlace{New: true}
+	return nil
+}
+
+func (c sessionControl) ResetIdentityError() error {
+	switch {
+	case !c.a.gate.Load():
+		return errors.New("no join is waiting for its press")
+	case c.a.cfg.Membership.JoinPlace.New:
+		return errors.New("this join takes a new identity already")
+	case len(c.a.membership.KeptPlaces()) == 0:
+		return errors.New("the game being joined keeps no place for this run")
+	}
+	return nil
+}
+
 func (c sessionControl) StartJournal(slot int) error { return c.a.scribe.StartJournalLocked(slot) }
 func (c sessionControl) StopJournal(slot int) error  { return c.a.scribe.StopJournalLocked(slot) }
 func (c sessionControl) JournalError() error         { return c.a.scribe.JournalErrorLocked() }

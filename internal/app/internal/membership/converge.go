@@ -487,11 +487,32 @@ func (m *Membership) awayOrderLocked(roster []network.RosterEntry) []link.PeerID
 // session makes, settled at once as releaseHold settles its end, so a replay stands
 // still in the pass the run did. A hold standing already stays the host's.
 func (m *Membership) freeze() {
-	notice := "Host lost; waiting for the next host"
-	if m.fixedAuthority() {
-		notice = noticeReconnecting
+	if !m.fixedAuthority() {
+		m.hold("Host lost; waiting for the next host", nil)
+		return
 	}
+	// A redial under way (lent) may be answered at once: a host that is over says so
+	// in one dial, and its run plays on alone. Only one still out after the grace
+	// stands the run still, while the run is in the session it lost its host of.
+	if m.lent.Load() == nil {
+		m.hold(noticeReconnecting, nil)
+		return
+	}
+	lost := m.authority.Holder()
+	time.AfterFunc(cmp.Or(m.wiring.RedialGrace, parameter.SessionRedialGrace), func() { // [wall] a link wait
+		if m.authority.Redialing(lost) {
+			m.hold(noticeReconnecting, func() bool { return !m.world.IsSessionCoordinator() })
+		}
+	})
+}
+
+// hold stands the run still under notice, unless still, asked under the world lock,
+// says the wait it would stand for is over.
+func (m *Membership) hold(notice string, still func() bool) {
 	m.world.RunSafe(func() {
+		if still != nil && !still() {
+			return
+		}
 		if !m.ctx.TimeCtl.Held() {
 			m.ctx.PushLocalOrigin(event.EventGameHoldRequest, &event.GamePausePayload{Paused: true}, event.OriginSession)
 			m.scheduler.SettleLocked()

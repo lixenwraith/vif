@@ -98,7 +98,10 @@ type App struct {
 	// restart is what this run is to be replaced by, latched either by the operator
 	// command surface or by the authority's notice on the tick goroutine, and read
 	// by Loop between two waits. Nil means this run ends when the player quits.
-	restart      atomic.Pointer[restartRequest]
+	restart atomic.Pointer[restartRequest]
+	// gate says this run's join waits for its player's press (awaitJoinPress), where
+	// alone its identity in the game it joins can be reset (sessionControl.ResetIdentity)
+	gate         atomic.Bool
 	inputMachine *input.Machine
 	router       *mode.Router
 

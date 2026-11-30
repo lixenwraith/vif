@@ -365,6 +365,48 @@ func TestADrainingSessionIsListedEndingWithItsDeadline(t *testing.T) {
 	}
 }
 
+// TestASessionBeingDeletedIsListedDrainingUntilItsPodIsGone: a session whose Job is
+// being deleted, its Service gone ahead of it, stays listed while its pod drains:
+// draining, taking nobody, unroutable, ending by the pod's deadline and holding its
+// one place in the fleet. No dial reaches it, and with no pod left it is listed no more.
+func TestASessionBeingDeletedIsListedDrainingUntilItsPodIsGone(t *testing.T) {
+	ctx := context.Background()
+	kube := &fakeKube{}
+	cfg := testAllocatorConfig(t)
+	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4, Phase: "occupied"}}, cfg)
+	created, err := controller.createSession(ctx, sessionRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	asked, deadline := now.Format(time.RFC3339), now.Add(25*time.Second).Format(time.RFC3339)
+	kube.mu.Lock()
+	// The slice is left as it was: the pod's own deletion is what takes it off the routes.
+	kube.jobs[0].Metadata.DeletionTimestamp, kube.pods[0].Metadata.DeletionTimestamp, kube.services = &asked, &deadline, nil
+	kube.mu.Unlock()
+	sessions, err := controller.listSessions(ctx)
+	if room, roomErr := controller.sessionsRoom(ctx); err != nil || roomErr != nil || len(sessions) != 1 || room != cfg.SessionsMax-1 {
+		t.Fatalf("a session being deleted lists %+v (%v) beside room for %d (%v); want it listed, holding one of %d places",
+			sessions, err, room, roomErr, cfg.SessionsMax)
+	}
+	left, err := time.ParseDuration(sessions[0].State.ExpiresIn)
+	if row := sessions[0]; err != nil || row.ID != created.ID || row.State.Phase != "draining" || row.State.Ready || row.Routable ||
+		left > 25*time.Second || left < 23*time.Second {
+		t.Fatalf("a session being deleted is listed %+v; want it draining, taking nobody, unroutable, ending in 25s", row)
+	}
+	for _, kind := range []network.AdmissionKind{network.AdmitPlay, network.AdmitWatch} {
+		if ip, err := controller.routeSession(ctx, created.ID, kind); err == nil {
+			t.Fatalf("a dial to %s a session being deleted reached %q", kind, ip)
+		}
+	}
+	kube.mu.Lock()
+	kube.pods = nil
+	kube.mu.Unlock()
+	if sessions, err := controller.listSessions(ctx); err != nil || len(sessions) != 0 {
+		t.Fatalf("a session being deleted with no pod left lists %+v, %v; want it gone", sessions, err)
+	}
+}
+
 func TestCreateSessionRollsBackJobWhenServiceFails(t *testing.T) {
 	kube := &fakeKube{createServiceErr: fmt.Errorf("admission failed")}
 	controller := newAllocator(kube, fakeHealth{}, testAllocatorConfig(t))
@@ -490,6 +532,82 @@ func TestADialThatOnlyWatchesReachesAGameNotASeat(t *testing.T) {
 				t.Errorf("a dial to %s a %s session reached %q, %v; want refusal %d", kind, tc.state.Phase, ip, err, refused)
 			}
 		}
+	}
+}
+
+// TestADialToASessionThatIsOverIsRefusedForGood: a session whose every pod is being
+// deleted or has exited, or whose Job is finished, being deleted or gone, refuses a
+// dial as ended on either route, which no retry passes. One whose pod is still
+// starting is out of reach, to be asked again, and a standing one's spectators are
+// told it is starting again.
+func TestADialToASessionThatIsOverIsRefusedForGood(t *testing.T) {
+	const id = "00000000000000c1"
+	ctx := context.Background()
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	held := func(mark func(*job)) *job {
+		item := &job{Metadata: objectMeta{Name: sessionPrefix + id, Labels: sessionLabels(id)}}
+		mark(item)
+		return item
+	}
+	live := held(func(*job) {})
+	in := func(phase string, deleting bool) pod {
+		item := pod{Metadata: objectMeta{Name: sessionPrefix + id + "-pod", Labels: sessionLabels(id)},
+			Status: podStatus{Phase: phase, PodIP: "10.42.0.20", Conditions: []condition{{Type: "Ready", Status: "True"}}}}
+		if deleting {
+			item.Metadata.DeletionTimestamp = &stamp
+		}
+		return item
+	}
+	var ending *allocator
+	for _, tc := range []struct {
+		name string
+		job  *job
+		pod  pod
+		over bool
+	}{
+		{"a pod being deleted", live, in("Running", true), true},
+		{"a pod that exited", live, in("Succeeded", false), true},
+		{"a finished Job whose pod is not told yet", held(func(j *job) { j.Status.Failed = 1 }), in("Pending", false), true},
+		{"a Job being deleted whose pod is not told yet", held(func(j *job) { j.Metadata.DeletionTimestamp = &stamp }), in("Pending", false), true},
+		{"a Job gone whose pod is not told yet", nil, in("Pending", false), true},
+		{"a pod still starting", live, in("Pending", false), false},
+	} {
+		kube := &fakeKube{pods: []pod{tc.pod}}
+		if tc.job != nil {
+			kube.jobs = []job{*tc.job}
+		}
+		controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}}, testAllocatorConfig(t))
+		if ending == nil {
+			ending = controller
+		}
+		for _, kind := range []network.AdmissionKind{network.AdmitPlay, network.AdmitWatch} {
+			_, err := controller.routeSession(ctx, id, kind)
+			if final := err != nil && err.Error() == errSessionEnded.Error() && network.RetryOf(err) == network.RetryNever; final != tc.over ||
+				!tc.over && (!errors.Is(err, errSessionUnroutable) || network.RetryOf(err) != network.RetryLater) {
+				t.Errorf("%s: a dial to %s was answered %v; want it ended for good %t, else out of reach for a retry", tc.name, kind, err, tc.over)
+			}
+		}
+	}
+	// A standing session is made again under its name, so its spectators wait for it.
+	ending.cfg.Standing = []standingEntry{{ID: id}}
+	if _, err := ending.routeSession(ctx, id, network.AdmitWatch); err != errFeedOver {
+		t.Errorf("a watch of a standing session whose pod is being deleted was answered %v, want %v", err, errFeedOver)
+	}
+	if _, err := ending.routeSession(ctx, id, network.AdmitPlay); err != errSessionEnded {
+		t.Errorf("a join of a standing session whose pod is being deleted was answered %v, want %v", err, errSessionEnded)
+	}
+	ending.cfg.Standing = nil
+	game := startPod(t)
+	for route, addr := range map[string]string{
+		"front door":    startFrontDoor(t, ending, newHolds(1), network.NewAdmissionLimiter(), game),
+		"browser route": startBrowserRoute(t, ending, newHolds(1), game) + id,
+	} {
+		if err := join(addr, id); err == nil || !strings.HasSuffix(err.Error(), ": this game has ended") || network.RetryOf(err) != network.RetryNever {
+			t.Errorf("over the %s a dialer of a session whose pod is being deleted read %v; want it told the game has ended, for good", route, err)
+		}
+	}
+	if n := game.accepted.Load(); n != 0 {
+		t.Fatalf("dials to a session that is over reached its pod %d time(s)", n)
 	}
 }
 

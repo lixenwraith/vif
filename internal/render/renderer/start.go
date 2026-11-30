@@ -1,8 +1,6 @@
 package renderer
 
 import (
-	"math"
-
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/tui"
@@ -16,6 +14,7 @@ import (
 // 256 colors but for an emulator's mark and button, which keep the site's through xterm's cube
 type startPalette struct {
 	bg, button, buttonText, ghost, ghostText color.RGB
+	ring, alarm                              color.RGB // the identity button's ring and its glyph
 }
 
 // StartScreenRenderer draws the start screen while the launch waits for its press on a
@@ -28,20 +27,27 @@ type StartScreenRenderer struct {
 	logo    logoCells
 	console *render.Console // a text console's, in whose entries the mark is drawn
 	pal     startPalette
-	frame   bool // a console's fonts lack the half blocks that round the button
-	exact   bool // an emulator in 256 colors: the mark and the button keep the site's colors
+	round   tui.LineType // the corners a small button's frame takes: rounded, or a console's single
+	frame   bool         // a console's fonts lack the half blocks that round the button
+	exact   bool         // an emulator in 256 colors: the mark and the button keep the site's colors
 }
 
 // NewStartScreenRenderer creates the start screen renderer
 func NewStartScreenRenderer(gameCtx *engine.GameContext) *StartScreenRenderer {
 	r := &StartScreenRenderer{
-		pal: startPalette{visual.RgbStartBg, visual.RgbStartButton, visual.RgbStartButtonText,
-			visual.RgbStartGhost, visual.RgbStartGhostText},
+		pal: startPalette{bg: visual.RgbStartBg, button: visual.RgbStartButton, buttonText: visual.RgbStartButtonText,
+			ghost: visual.RgbStartGhost, ghostText: visual.RgbStartGhostText,
+			ring: visual.RgbStartIdentityRing, alarm: visual.RgbStartIdentity},
+		round: tui.LineRounded,
 	}
 	if cfg := gameCtx.World.Resources.Config; cfg.ColorMode == terminal.ColorMode256 {
 		c := render.ConsoleFor(cfg.ConsolePalette)
 		r.frame, r.exact = cfg.TextConsole, !cfg.TextConsole
 		r.pal.ghost, r.pal.ghostText = c.Color(visual.Start256Ghost), c.Color(visual.Start256GhostText)
+		r.pal.ring, r.pal.alarm = c.Color(visual.Start256IdentityRing), c.Color(visual.Start256Identity)
+		if r.frame {
+			r.round = tui.LineSingle // a text console's font has no rounded corners
+		}
 		if r.frame {
 			r.console = c
 			r.pal.bg, r.pal.button, r.pal.buttonText = c.Color(visual.Start256Bg), c.Color(visual.Start256Button), c.Color(visual.Start256ButtonText)
@@ -69,43 +75,37 @@ func (r *StartScreenRenderer) Render(ctx render.RenderContext, buf *render.Rende
 	root := r.adapter.Region()
 
 	label := tui.Truncate(ctx.Prompt, w-2*parameter.StartButtonPadX)
-	bw, bh := tui.RuneLen(label)+2*parameter.StartButtonPadX, 3
-	if label == "" {
-		bw, bh = 0, 0
-	}
+	lay := render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), ctx.StartIdentity, ctx.StartAsk, askLines)
 
-	// The mark centered, as the page's is, moved up or shrunk so the button fits below it
-	lh := int(math.Round(parameter.StartLogoShare * min(float64(h), float64(w)*float64(ctx.CellAspect))))
-	lh = min(lh, h-bh-parameter.StartPromptGap)
-	if lh < parameter.StartLogoMinRows || ctx.CellAspect <= 0 {
-		lh = 0
-	}
-	top := (h - lh) / 2
-	gap := 0
-	var mark tui.Region
-	if lh > 0 {
-		gap = parameter.StartPromptGap
-		top = min(top, h-lh-gap-bh)
-		lw := int(math.Round(float64(lh) / float64(ctx.CellAspect)))
-		mark = root.Sub((w-lw)/2, top, lw, lh)
+	// The mark centered, as the page's is, moved up or shrunk so what stands under it fits
+	var mark, button tui.Region
+	if !lay.Mark.Empty() {
+		mark = root.Sub(lay.Mark.X0, lay.Mark.Y0, lay.Mark.Width(), lay.Mark.Height())
 		for i, c := range r.logo.layout(mark.W, mark.H, ctx.CellAspect, r.pal.bg, r.console) {
 			if c.Rune != 0 {
 				mark.CellOpaque(i%mark.W, i/mark.W, c.Rune, c.Fg, c.Bg, terminal.AttrNone)
 			}
 		}
-	} else {
-		top = (h - bh) / 2
 	}
-	var button tui.Region
-	if bh > 0 {
-		button = root.Sub((w-bw)/2, top+lh+gap, bw, bh)
+	if !lay.Button.Empty() {
+		button = root.Sub(lay.Button.X0, lay.Button.Y0, lay.Button.Width(), lay.Button.Height())
 		r.button(button, label)
+	}
+	// The identity button: the page's round one, a ring of the warning color about its glyph
+	if id := lay.Identity; !id.Empty() {
+		box := root.Sub(id.X0, id.Y0, id.Width(), id.Height())
+		box.Box(r.round, r.pal.ring)
+		box.TextCenter(1, string(parameter.StartIdentityKey), r.pal.alarm, r.pal.bg, terminal.AttrBold)
 	}
 
 	if help := render.StartHelpRect(w, ctx.StartHelp); ctx.StartHelp != "" && help.X0 >= 0 && help.Y1 <= h {
 		box := root.Sub(help.X0, help.Y0, help.Width(), help.Height())
 		box.Box(tui.LineSingle, r.pal.ghost) // a text console's font has no rounded corners
 		box.Text(2, 1, ctx.StartHelp, r.pal.ghostText, r.pal.bg, terminal.AttrNone)
+	}
+
+	if !lay.Ask.Empty() {
+		r.ask(root, lay)
 	}
 
 	r.adapter.FlushTo(buf, 0, 0, visual.MaskUI)
@@ -116,7 +116,31 @@ func (r *StartScreenRenderer) Render(ctx render.RenderContext, buf *render.Rende
 				buf.KeepExact(render.RectWH(x, y, kw, kh))
 			}
 		}
+		for _, kept := range [...]render.Rect{lay.Identity, lay.Ask} {
+			buf.KeepExact(kept)
+		}
 	}
+}
+
+// askLines is the rows the identity window's text wraps to at width
+func askLines(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) }
+
+// ask draws the window the identity button opens over the screen's middle: its title,
+// what a reset does, and its two buttons, the one Enter presses filled
+func (r *StartScreenRenderer) ask(root tui.Region, lay render.StartLayout) {
+	a := lay.Ask
+	win := root.Sub(a.X0, a.Y0, a.Width(), a.Height())
+	win.Fill(r.pal.bg)
+	win.Box(r.round, r.pal.ring)
+	win.TextCenter(1, parameter.StartAskTitle, r.pal.buttonText, r.pal.bg, terminal.AttrBold)
+	for i, line := range tui.WrapText(parameter.StartAskText, a.Width()-4) {
+		win.Text(2, 3+i, line, r.pal.ghostText, r.pal.bg, terminal.AttrNone)
+	}
+	yes := root.Sub(lay.AskYes.X0, lay.AskYes.Y0, lay.AskYes.Width(), 1)
+	yes.Fill(r.pal.button)
+	yes.TextCenter(0, parameter.StartAskYes, r.pal.buttonText, r.pal.button, terminal.AttrBold)
+	no := root.Sub(lay.AskNo.X0, lay.AskNo.Y0, lay.AskNo.Width(), 1)
+	no.TextCenter(0, "["+parameter.StartAskNo+"]", r.pal.ghostText, r.pal.bg, terminal.AttrNone)
 }
 
 // button draws the prompt as the site's primary button: a filled row between half-block

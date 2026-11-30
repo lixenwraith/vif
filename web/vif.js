@@ -33,6 +33,11 @@
     const start = document.getElementById('start');
     const help = document.getElementById('help');
     const linkCode = document.getElementById('share-qr');   // the share button's QR code
+    const identity = document.getElementById('identity');   // asks to reset the identity a join takes
+    // The question it asks, as the terminal's start screen and the menu word it
+    const ASK_TITLE = 'Reset Identity';
+    const ASK_TEXT = 'This game drops the place it kept for you, cursor and all. You join under a new identity.';
+    const ASK_KEY = '!';   // the button's glyph is its key
     const PROMPT = touch ? 'Tap to start' : 'Click or press a key to start';
     // The named keys that start the game: Escape, Tab and the F keys stay the
     // browser's and the screen's, as do chords
@@ -64,11 +69,7 @@
         document.addEventListener('keyup', startKey, true);
         document.getElementById('menu-reload').addEventListener('click', function() { location.reload(); });
         document.getElementById('menu-solo').addEventListener('click', playSolo);
-        // Offered until the start, to a join that names no place yet
-        const fresh = document.getElementById('start-new');
-        fresh.hidden = !launched.some(function(arg) { return /^-join(=|$)/.test(arg); }) ||
-            launched.some(function(arg) { return /^-place(=|$)/.test(arg); });
-        fresh.addEventListener('click', joinNew);
+        identity.addEventListener('click', askIdentity);
         document.getElementById('share').addEventListener('click', share);
         linkCode.addEventListener('beforetoggle', function(e) {
             if (e.newState === 'open' && !drawCode(shareLink())) e.preventDefault();
@@ -92,7 +93,14 @@
             if (e.type === 'keydown') linkCode.hidePopover();
             return;
         }
-        if ((tapped && !away) || help.open || e.target.closest('button')) return;
+        if ((tapped && !away) || help.open || (sheet && sheet.el.open) || e.target.closest('button')) return;
+        // The identity button's key presses it, and starts nothing
+        if (e.key === ASK_KEY && !identity.hidden) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.type === 'keydown' && !e.repeat) askIdentity();
+            return;
+        }
         if (e.type === 'keyup') {
             if (e.code !== startCode) return;
         } else if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey
@@ -114,7 +122,7 @@
     function begin() {
         if (tapped) return;
         tapped = true;
-        document.getElementById('start-new').hidden = true;
+        identity.hidden = true;
         document.getElementById('loading').classList.add('ask');
         page.focus();   // keys follow, in a frame that had no focus too
         if (!audio) openAudio();
@@ -598,8 +606,34 @@
         location.replace(url.href);
     }
 
-    // joinNew opens this page again to join its session as a new player (-place new),
-    // giving up the place this browser kept there: a load, since the program's
+    // offerIdentity shows the identity button once the program is loaded and held for
+    // the start, where it has something to ask: the page joins a game, names no place
+    // yet, and this browser keeps one, here or in another game.
+    function offerIdentity() {
+        const joins = launched.some(function(arg) { return /^-join(=|$)/.test(arg); }) &&
+            !launched.some(function(arg) { return /^-place(=|$)/.test(arg); });
+        let kept = false;
+        try {
+            for (let i = 0; i < localStorage.length && !kept; i++) kept = localStorage.key(i).startsWith(PLACE_KEY);
+        } catch (e) { /* storage refused: nothing is kept */ }
+        identity.hidden = !(joins && kept && ready && !tapped);
+    }
+
+    // askIdentity is the window the identity button opens: what a reset does, Cancel
+    // and Reset, which Enter presses; a click outside it closes it, as Escape does.
+    function askIdentity() {
+        const d = openSheet('identity', ASK_TITLE);
+        about(d, { description: ASK_TEXT }, '8px');
+        sheetButtons(d, 'Reset', function() {
+            d.close();
+            joinNew();
+        });
+        d.showModal();
+        d.querySelector('.go').focus();
+    }
+
+    // joinNew opens this page again to join its session under a new identity (-place
+    // new), giving up the place this browser kept there: a load, since the program's
     // arguments are the page's as it loads.
     function joinNew() {
         const url = new URL(location.href);
@@ -1260,6 +1294,7 @@
                     else {
                         loading.textContent = PROMPT;
                         loading.classList.add('ask');
+                        offerIdentity();
                     }
                 },
                 frame: function() {

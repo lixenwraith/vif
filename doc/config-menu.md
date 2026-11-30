@@ -60,7 +60,7 @@ differences are the host's:
 - A setting is a switch, a value that opens a list, or − and + around a value;
   a scenario is a radio row, and Start names the one marked; an action is a row that
   acts when tapped, after a confirming dialog where it restarts, starts or leaves a
-  game or drops a player or a bot; a one-field form is a field on its row, whose
+  game, drops a player or a bot, or resets the identity a waiting join takes; a one-field form is a field on its row, whose
   keyboard key submits, and a longer one opens a sheet with the focused field's help
   under it and Submit and Cancel; a read-only row is a label over its description.
   A field raises the keyboard its input takes: numbers for Count, Players and Bots,

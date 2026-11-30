@@ -52,7 +52,7 @@ flowchart LR
 | Join identity | The coordinator refuses a peer whose protocol, simulation fingerprint, capture schema, journal schema, tick interval, seed, RNG session or scenario digest differs from the offer it made. The corpus is not among them: glyphs are player domain, so each participant reads its own and a peer with different text still joins. |
 | Session name | Optional. `-name` makes one address able to serve several sessions: the dialer sends it before the handshake, so a front door can route on it, and the session refuses a name that is not its own. A routing key, not a credential. Every fleet pod answers to its session ID, on every route (§9). |
 | Crossing ordering | Ordinary crossings are judged by the capture's per-source sequence fence, not by their apply tick, so a link that misses the playout lead costs freshness rather than the player's action (§5). |
-| Shutdown | `SIGTERM` drains: readiness false, dials refused as ending (`RefusalEnding`), exit when the roster empties or `-drain` elapses. |
+| Shutdown | `SIGTERM` drains: readiness false, dials refused as ending (`RefusalEnding`), exit when the roster empties or `-drain` elapses. The router lists the session `draining`, unroutable, with what its pod's deletion leaves it, until that pod is gone: one past its lifetime, and one deleted from the node, which `session.sh delete` does in the foreground so its Job outlives the drain (`allocator.listSessions`). A dial to a session whose pods are all being deleted or exited, or whose Job is finished, being deleted or gone, is refused as ended, for good (`errSessionEnded`, `this game has ended`), so a guest of it stops redialing; a pod still starting is out of reach, for a retry. |
 | Health | One `/health` path. Its code is liveness; the body carries `ready`, `phase`, `expires_in`, roster, map, tick and build. |
 | Storage | Match state is never persisted. A 256 MiB node tmpfs backs one Retain local PV/PVC for ephemeral public game logs, and an 8 MiB node directory backs a second, read-only one for scenarios. A session Job mounts those two claims and nothing else. Replacing the scenario tree is an atomic rename: a running match keeps the inode its pod mounted, and the next pod gets the new one. |
 
@@ -435,7 +435,7 @@ alone, so no dial goes around the router's checks.
 
 | Route | Link | Path | Refuses a bad dial |
 |---|---|---|---|
-| Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
+| Front door | `vif://<site>:7777/<id>`, `vifs://` where the edge ends TLS | host forward, or the edge's stream server under a PROXY header, the router on the node, the pod's 7777 | the router, before any dial: a first frame that is not a route, an identifier that is not 16 hex, a dialer past its budget (§4), the router at its ceiling (§6), a session unknown, over (§2), unready or full, one carrying all it is routed (`-route-max`, a routed game its roster's places); then, in the exchange it runs through itself, a proof that fails |
 | Browser | `wss://<site>/vif/ws/<id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
 | Tunnel | `vif://<site>:7777/<id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
@@ -462,7 +462,10 @@ within `NetworkTunnelResumeWindow` of losing its control connection, so no run t
 a pod's name or another's. A relay's door is no session; a host's own is a **routed
 game**, published where `-host-target` names where, its new name spending its
 address's create budget, and a public one is listed beside the pods
-([Router: Doors](../tool/vif-router/README.md#doors)). Every connection placed, on
+([Router: Doors](../tool/vif-router/README.md#doors)). The node's operator ends a
+door for good, its name refused for the away window (`POST /admin/drop`,
+`deploy/game.sh drop`;
+[Router: Announcements](../tool/vif-router/README.md#announcements)). Every connection placed, on
 a pod or a door, is accounted for as it closes, by the session's name and never the
 dialer's address.
 

@@ -190,6 +190,22 @@ func TestThePageLeavesAHiddenTabAfterTheAwayWindow(t *testing.T) {
 	}
 }
 
+// TestThePageAsksToResetAnIdentityInTheGamesWords: the page's identity button and the
+// window it opens read as the terminal's start screen and the menu's row do.
+func TestThePageAsksToResetAnIdentityInTheGamesWords(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "vif.js"))
+	if err != nil {
+		t.Skip("the page's script is not beside this test: " + err.Error())
+	}
+	for name, want := range map[string]string{"ASK_TITLE": parameter.StartAskTitle, "ASK_TEXT": parameter.StartAskText,
+		"ASK_KEY": string(parameter.StartIdentityKey)} {
+		m := regexp.MustCompile(`const ` + name + ` = '([^']*)';`).FindSubmatch(src)
+		if m == nil || string(m[1]) != want {
+			t.Errorf("web/vif.js has %s as %q, the game %q", name, m, want)
+		}
+	}
+}
+
 // TestOnlyARunThatWritesBringsTheFilesUpToDate: -check and -schema read the player's
 // own vif.toml and keymap and leave them as they are; any other run writes each back
 // brought up to date, once, the status line naming the changes.
