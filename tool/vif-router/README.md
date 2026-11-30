@@ -262,6 +262,9 @@ open with a route frame is closed unanswered. Every other refusal precedes the d
 in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
 address past `-client-joins` (the game's own budget of 20 joins a minute, shared
 with the browser route), the router at its ceiling (below), a session unknown,
+one that is over (`this game has ended`, for good: every pod of it being deleted or
+exited, or its Job finished, being deleted or gone, where a pod still starting is
+out of reach, for a retry, and a standing session's spectators wait for the next),
 unready or full, in its pod's own kind (ending, starting while its lobby closes on
 its roster, else full), and one carrying all the connections it is routed over both
 routes: `-route-max` for a pod's session or a relay's door, and for a routed game as

@@ -535,6 +535,82 @@ func TestADialThatOnlyWatchesReachesAGameNotASeat(t *testing.T) {
 	}
 }
 
+// TestADialToASessionThatIsOverIsRefusedForGood: a session whose every pod is being
+// deleted or has exited, or whose Job is finished, being deleted or gone, refuses a
+// dial as ended on either route, which no retry passes. One whose pod is still
+// starting is out of reach, to be asked again, and a standing one's spectators are
+// told it is starting again.
+func TestADialToASessionThatIsOverIsRefusedForGood(t *testing.T) {
+	const id = "00000000000000c1"
+	ctx := context.Background()
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	held := func(mark func(*job)) *job {
+		item := &job{Metadata: objectMeta{Name: sessionPrefix + id, Labels: sessionLabels(id)}}
+		mark(item)
+		return item
+	}
+	live := held(func(*job) {})
+	in := func(phase string, deleting bool) pod {
+		item := pod{Metadata: objectMeta{Name: sessionPrefix + id + "-pod", Labels: sessionLabels(id)},
+			Status: podStatus{Phase: phase, PodIP: "10.42.0.20", Conditions: []condition{{Type: "Ready", Status: "True"}}}}
+		if deleting {
+			item.Metadata.DeletionTimestamp = &stamp
+		}
+		return item
+	}
+	var ending *allocator
+	for _, tc := range []struct {
+		name string
+		job  *job
+		pod  pod
+		over bool
+	}{
+		{"a pod being deleted", live, in("Running", true), true},
+		{"a pod that exited", live, in("Succeeded", false), true},
+		{"a finished Job whose pod is not told yet", held(func(j *job) { j.Status.Failed = 1 }), in("Pending", false), true},
+		{"a Job being deleted whose pod is not told yet", held(func(j *job) { j.Metadata.DeletionTimestamp = &stamp }), in("Pending", false), true},
+		{"a Job gone whose pod is not told yet", nil, in("Pending", false), true},
+		{"a pod still starting", live, in("Pending", false), false},
+	} {
+		kube := &fakeKube{pods: []pod{tc.pod}}
+		if tc.job != nil {
+			kube.jobs = []job{*tc.job}
+		}
+		controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}}, testAllocatorConfig(t))
+		if ending == nil {
+			ending = controller
+		}
+		for _, kind := range []network.AdmissionKind{network.AdmitPlay, network.AdmitWatch} {
+			_, err := controller.routeSession(ctx, id, kind)
+			if final := err != nil && err.Error() == errSessionEnded.Error() && network.RetryOf(err) == network.RetryNever; final != tc.over ||
+				!tc.over && (!errors.Is(err, errSessionUnroutable) || network.RetryOf(err) != network.RetryLater) {
+				t.Errorf("%s: a dial to %s was answered %v; want it ended for good %t, else out of reach for a retry", tc.name, kind, err, tc.over)
+			}
+		}
+	}
+	// A standing session is made again under its name, so its spectators wait for it.
+	ending.cfg.Standing = []standingEntry{{ID: id}}
+	if _, err := ending.routeSession(ctx, id, network.AdmitWatch); err != errFeedOver {
+		t.Errorf("a watch of a standing session whose pod is being deleted was answered %v, want %v", err, errFeedOver)
+	}
+	if _, err := ending.routeSession(ctx, id, network.AdmitPlay); err != errSessionEnded {
+		t.Errorf("a join of a standing session whose pod is being deleted was answered %v, want %v", err, errSessionEnded)
+	}
+	ending.cfg.Standing = nil
+	game := startPod(t)
+	for route, addr := range map[string]string{
+		"front door":    startFrontDoor(t, ending, newHolds(1), network.NewAdmissionLimiter(), game),
+		"browser route": startBrowserRoute(t, ending, newHolds(1), game) + id,
+	} {
+		if err := join(addr, id); err == nil || !strings.HasSuffix(err.Error(), ": this game has ended") || network.RetryOf(err) != network.RetryNever {
+			t.Errorf("over the %s a dialer of a session whose pod is being deleted read %v; want it told the game has ended, for good", route, err)
+		}
+	}
+	if n := game.accepted.Load(); n != 0 {
+		t.Fatalf("dials to a session that is over reached its pod %d time(s)", n)
+	}
+}
+
 // An occupied game reports no countdown, so the page's clock is the Job's deadline;
 // a game countdown that ends sooner still wins. Decoded as the API sends a Job.
 func TestASessionExpiresOnTheSoonerOfItsCountdownAndItsJobDeadline(t *testing.T) {

@@ -38,6 +38,9 @@ var (
 	errRequestRefused    = errors.New("session request refused")
 	errSessionUnknown    = &network.Refusal{Code: network.RefusalUnknown, Reason: "no such session"}
 	errSessionUnroutable = errors.New("session has no reachable pod")
+	// errSessionEnded refuses a dial to a session whose pod is going or gone, for good:
+	// a guest of it stops redialing, where one out of reach is asked again.
+	errSessionEnded = &network.Refusal{Code: network.RefusalEnding, Reason: "this game has ended"}
 )
 
 type allocatorConfig struct {
@@ -841,7 +844,32 @@ func (a *allocator) routeSession(ctx context.Context, id string, kind network.Ad
 	if len(pods) == 0 {
 		return "", absent(errSessionUnknown)
 	}
+	switch over, err := a.sessionOver(ctx, id, pods); {
+	case err != nil:
+		return "", err
+	case over:
+		return "", absent(errSessionEnded)
+	}
 	return "", absent(fmt.Errorf("%w: %s", errSessionUnroutable, strings.Join(skipped, "; ")))
+}
+
+// sessionOver reports a session no dial reaches again: every pod of it is being
+// deleted or has exited, or its Job is finished, being deleted or gone. A Job makes
+// one pod and no second, so only a pod still starting is worth another dial.
+func (a *allocator) sessionOver(ctx context.Context, id string, pods []pod) (bool, error) {
+	if !slices.ContainsFunc(pods, func(p pod) bool { return isManaged(p.Metadata.Labels) && !podGone(p) }) {
+		return true, nil
+	}
+	jobs, err := a.kube.listJobs(ctx)
+	if err != nil {
+		return false, fmt.Errorf("list Jobs: %w", err)
+	}
+	for _, item := range jobs {
+		if item.Metadata.Name == sessionPrefix+id {
+			return item.Metadata.DeletionTimestamp != nil || jobFinished(item), nil
+		}
+	}
+	return true, nil
 }
 
 // standing reports whether id names one of the sessions the router keeps.
