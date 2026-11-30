@@ -215,6 +215,9 @@ var (
 	RgbStartButtonText = color.White
 	RgbStartGhost      = RgbStartButton
 	RgbStartGhostText  = color.RGB{R: 142, G: 162, B: 255}
+	// The button that asks to reset an identity: the site's red in a yellow ring, as the page's
+	RgbStartIdentity     = color.RGB{R: 248, G: 113, B: 113}
+	RgbStartIdentityRing = color.RGB{R: 250, G: 204, B: 21}
 
 	// Pinned stats HUD
 	RgbHudBg     = color.Obsidian

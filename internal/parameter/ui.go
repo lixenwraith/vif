@@ -198,6 +198,21 @@ const (
 	StartHelpWord    = "help"
 	StartHelpMarginX = 2
 	StartHelpMarginY = 1
+
+	// StartIdentityKey is the round button under a join's prompt that asks to reset
+	// this run's identity in the game it joins, and the key that presses it: the
+	// glyph is its own hint on every host. StartIdentityWidth is the button's columns.
+	StartIdentityKey   = '!'
+	StartIdentityWidth = 5
+
+	// StartAskTitle and StartAskText are the window the button opens, as the page's
+	// and the menu's row word it; StartAskYes and StartAskNo its two buttons, the
+	// first Enter's and the second Escape's. StartAskWidth is its most columns.
+	StartAskTitle = "Reset Identity"
+	StartAskText  = "This game drops the place it kept for you, cursor and all. You join under a new identity."
+	StartAskYes   = "Reset"
+	StartAskNo    = "Cancel"
+	StartAskWidth = 52
 )
 
 // Overlay Window

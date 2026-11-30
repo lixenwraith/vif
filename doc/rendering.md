@@ -746,7 +746,12 @@ under it on a button, the site's colors in truecolor and console entries in 256
 colors. An emulator's mark and button keep the site's colors through xterm's cube;
 a console's fonts lack the half blocks that round it, so there it is the label in
 bright white framed in bright blue double lines, which fonts without them draw single. The status bar keeps its line under it and leaves its items' row clear;
-`RenderStatus` draws it too, for a join waiting for its press.
+`RenderStatus` draws it too, for a join waiting for its press. Where that join's
+game keeps a place for the run (`StartIdentity`), a small round button stands
+under the prompt's, a red `!` in a yellow ring as the page's is, and its window
+over the middle while it asks (`StartAsk`): the title, what a reset does and its
+two buttons. One function lays every part out, `render.LayStart`, which the
+renderer draws by and a click is read by.
 
 The relative row and column gutters number only the rows and columns the
 playfield covers and mark the rest with the void color, so the chrome agrees

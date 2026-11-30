@@ -210,7 +210,7 @@ func RelayRouter(relay string) (string, bool) {
 
 // JoinPlace is which of the places a run kept in a session its join comes back to:
 // the zero value the first that waits there, else a new place; New none of them, a
-// new player whose one kept place is given up; Named the one on Slot.
+// new identity whose one kept place is given up; Named the one on Slot.
 type JoinPlace struct {
 	New   bool
 	Named bool

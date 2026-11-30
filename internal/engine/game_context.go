@@ -64,6 +64,10 @@ type SessionController interface {
 	// stands; the run's loop serves it and the status line says how it went.
 	Leave() error
 	LeaveError() error
+	// ResetIdentity has the join this run waits at its gate with give up the place
+	// its game kept for the run, so its press joins under a new identity.
+	ResetIdentity() error
+	ResetIdentityError() error
 	// False means the current scenario can reset without replacing the run.
 	ChangeScenario(name string) (bool, error)
 	// Scenarios names what ChangeScenario starts by name, and the one running.

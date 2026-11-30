@@ -36,6 +36,8 @@ type presentationState struct {
 	// startScreen says the launch's first game waits behind the start screen, which
 	// lifts with its hold
 	startScreen bool
+	// asking says the window the start screen's identity button opens is up (askIdentity)
+	asking bool
 	// cell is the zoom the presentation opened at or the run last wrote back
 	cell float64
 	// menuHost is the presentation when it draws the menu itself, menu the snapshot
@@ -193,6 +195,7 @@ func (a *App) showJoinAsk() {
 	if a.orchestrator != nil && !pageHidden() && a.terminalTaking() {
 		ctx := a.renderContext()
 		ctx.StartScreen, ctx.StartHelp, ctx.Prompt = true, "", a.joinPrompt()
+		ctx.StartIdentity, ctx.StartAsk = a.identityOffered(), a.asking
 		a.orchestrator.RenderStatus(ctx, a.world)
 	}
 }

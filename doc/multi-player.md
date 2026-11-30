@@ -589,12 +589,20 @@ a held game, the command line, the menu, help, mute and quit, and seat nobody, T
 and the other function keys do nothing, and Ctrl-C leaves (`App.joinPressed`,
 `Router.Operates`). With places of its user's waiting in the session the ask names
 them, as its preview's roster holds them (`Membership.KeptPlaces`): one, "…to rejoin
-*host* on slot S; N joins as a new player", which any press comes back to, or
-several, "Press S, T or U to rejoin *host* on that slot, N to join as a new
-player", where a slot's digit takes that place and any other press, a touch's too,
-the first (`joinPlace`); a run that seats without a press waits for one where it
-keeps several. `-place <slot|new>` names the place at the launch, and the page's
-start screen offers a join "Join as a new player", which loads it with `-place=new`.
+*host* on slot S", which any press comes back to, or several, "Press S, T or U to
+rejoin *host* on that slot", where a slot's digit takes that place and any other
+press, a touch's too, the first (`joinPlace`); a run that seats without a press
+waits for one where it keeps several. `-place <slot|new>` names the place at the
+launch. A join that waits with a place kept may reset its identity instead: its
+start screen shows a round `!` under the prompt, on the terminal, the window and
+the page alike, which a click or the `!` key opens as a question (Reset Identity:
+"This game drops the place it kept for you, cursor and all. You join under a new
+identity."), Enter resetting and Escape or a click outside closing it
+(`App.askIdentity`, `render.LayStart`; the page loads again with `-place=new`).
+`:identity reset` does the same from the command line, and the menu's Multiplayer
+page has it as a row, which is Android's way: its start screen comes before any
+join (`SessionController.ResetIdentity`). The press then joins under a new
+identity.
 The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
 any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
@@ -1111,7 +1119,7 @@ not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
 `MsgJoinSeat` frame's body, carried on by a relay): nothing, the first place that
 waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
 place under its first key, each place `Drop` names given up, its Wraith dismissed at
-the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new player gives up
+the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new identity gives up
 its user's one waiting place and the user's store forgets it (`PlaceKeeper.giveUp`);
 where several wait it gives up none, since they are not all that run's to give. A holder's bots come back the same way
 once it seats them again.

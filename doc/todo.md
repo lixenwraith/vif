@@ -1550,10 +1550,10 @@ What would close it:
   `android/app/src/main/java/com/lixen/vif/StartScreen.java`
 - Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
-A start gate's press names a kept place by its slot's digit, or a new player's by N,
-which a touch cannot say: a tap takes the first place that waits. The page's start
-screen offers the new player's before its start and Android's offers neither.
-Closes with the choices as buttons on each start screen and under the gate's ask.
+A start gate's press names a kept place by its slot's digit, which a touch cannot
+say: a tap takes the first place that waits. Closes with the waiting slots as
+buttons on each start screen and under the gate's ask, beside the one that resets
+the identity.
 
 ### Close what a relayed player's departure still leaves open
 

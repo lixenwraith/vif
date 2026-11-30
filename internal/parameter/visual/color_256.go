@@ -100,11 +100,13 @@ const (
 // The start screen in 256 colors: its page, the prompt's label and, on a console, its frame,
 // and the help button's frame and label, bright since a blue line does not read on black
 const (
-	Start256Bg         = ConBlack
-	Start256Button     = ConBrightBlue
-	Start256ButtonText = ConBrightWhite
-	Start256Ghost      = ConBrightBlue
-	Start256GhostText  = ConBrightBlue
+	Start256Bg           = ConBlack
+	Start256Button       = ConBrightBlue
+	Start256ButtonText   = ConBrightWhite
+	Start256Ghost        = ConBrightBlue
+	Start256GhostText    = ConBrightBlue
+	Start256Identity     = ConBrightRed
+	Start256IdentityRing = ConBrightYellow
 )
 
 // Storm256Bodies is each storm sphere's flat body, by StormCircleType
