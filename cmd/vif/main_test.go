@@ -191,11 +191,16 @@ func TestThePageLeavesAHiddenTabAfterTheAwayWindow(t *testing.T) {
 }
 
 // TestThePageAsksToResetAnIdentityInTheGamesWords: the page's identity button and the
-// window it opens read as the terminal's start screen and the menu's row do.
+// window it opens read as the terminal's start screen and the menu's row do, and the
+// page offers it for as long as a game keeps a place nobody plays, a write's age over.
 func TestThePageAsksToResetAnIdentityInTheGamesWords(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "web", "vif.js"))
 	if err != nil {
 		t.Skip("the page's script is not beside this test: " + err.Error())
+	}
+	waits := (parameter.WraithTimeout + parameter.PlaceStoreInterval).Milliseconds()
+	if m := regexp.MustCompile(`const PLACE_WAITS_MS = (\d+);`).FindSubmatch(src); m == nil || string(m[1]) != strconv.FormatInt(waits, 10) {
+		t.Errorf("web/vif.js has PLACE_WAITS_MS as %q, the game %d", m, waits)
 	}
 	for name, want := range map[string]string{"ASK_TITLE": parameter.StartAskTitle, "ASK_TEXT": parameter.StartAskText,
 		"ASK_KEY": string(parameter.StartIdentityKey)} {

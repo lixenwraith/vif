@@ -231,6 +231,21 @@ html, body {
 
 #identity[hidden] { display: none; }
 
+/* The line that takes the button's place once the identity was reset */
+#identity-note {
+    position: fixed;
+    top: calc(50% + var(--logo) / 2 + 24px + 18px * 1.5 + 1.5em + 16px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 3;
+    color: #facc15;
+    font: 500 16px/1.5 var(--ui);
+    white-space: nowrap;
+    pointer-events: none;     /* a tap on the words is the screen's */
+}
+
+#identity-note[hidden] { display: none; }
+
 #identity:hover,
 #identity:focus-visible {
     background: #facc15;
@@ -704,6 +719,10 @@ html, body {
     justify-content: flex-end;
     padding-top: 16px;
 }
+
+/* A question's two answers sit under its words, centered as the game's own window
+   has them. */
+.sheet.ask .actions { justify-content: center; }
 
 .sheet .actions .go {
     background: var(--button);

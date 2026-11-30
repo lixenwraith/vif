@@ -840,9 +840,34 @@ func (m *Membership) publishGameLocked(router string) {
 			m.log.Warn("session", "msg", "router door lost", "router", router, "error", err.Error())
 		})
 		if err != nil {
+			// Refused for good: the game is routed no longer, and a run at no other
+			// door hosts where nobody can dial, its kept name nothing to resume.
+			m.tunnelMu.Lock()
+			kept := ""
+			if m.game == t {
+				m.game, m.gameStop, kept, m.doorKept = nil, nil, m.doorKept, ""
+			}
+			m.tunnelMu.Unlock()
+			cancel()
+			if kept != "" {
+				_ = m.cfg.DoorStore.Remove(kept)
+			}
+			if port := m.joinPort(); port != nil {
+				port.Unroute()
+			}
 			m.ctx.SetStatusMessage("Hosting through "+router+" refused: "+err.Error(), parameter.StatusAlert)
 		}
 	})
+}
+
+// joinedLink is the link a run joined or watches at, as its player was given it: the
+// address it dialed and the name its session goes by there, which the address holds
+// apart (link.Endpoint.Dialable) and a WebSocket route's URL ends with already.
+func joinedLink(addr, name string) string {
+	if name == "" || strings.HasSuffix(addr, "/"+name) {
+		return addr
+	}
+	return addr + "/" + name
 }
 
 // storedDoor is the door of a routed game this process hosted through router that no
@@ -1366,7 +1391,8 @@ func (m *Membership) sessionSummaryLocked() string {
 		return "Solo run; :host <addr> opens it to participants, :join <target> joins one"
 	}
 	if roster := m.world.Resources.Player; m.world.Watches() {
-		line := fmt.Sprintf("Spectating %s, tick %d: %d player(s)", link.Shown(m.cfg.JoinAddress), m.run.Position().Tick, roster.Count())
+		line := fmt.Sprintf("Spectating %s, tick %d: %d player(s)", joinedLink(link.Shown(m.cfg.JoinAddress), m.cfg.SessionName),
+			m.run.Position().Tick, roster.Count())
 		if roster.Viewed() != 0 {
 			line += fmt.Sprintf(", following slot %X", roster.ViewSlot())
 		}
@@ -1379,7 +1405,7 @@ func (m *Membership) sessionSummaryLocked() string {
 	// stands alone rather than trailing a blank.
 	where, addr := "hosting", cmp.Or(m.cfg.HostAddress, m.reach.DeclaredAddr())
 	if m.sessionRoleLocked().joined() {
-		where, addr = "joined", m.cfg.JoinAddress
+		where, addr = "joined", joinedLink(m.cfg.JoinAddress, m.cfg.SessionName)
 	}
 	if addr != "" {
 		where += " " + addr

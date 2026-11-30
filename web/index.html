@@ -47,8 +47,10 @@
 </div>
 <div id="loading">Loading vif...</div>
 <!-- A join's alone, under the start button once the program is loaded and this browser
-     keeps a place: asks to reset the identity it joins under -->
+     keeps a place in the game joined: asks to reset the identity it joins under, and
+     once reset the line says so in its place -->
 <button type="button" id="identity" aria-label="Reset identity" title="Reset identity" hidden>!</button>
+<p id="identity-note" role="status" hidden>You join under a new identity</p>
 <div id="notice" role="status" hidden></div>
 <dialog id="help" aria-labelledby="help-title">
     <div id="help-head">

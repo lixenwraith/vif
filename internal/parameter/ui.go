@@ -209,7 +209,7 @@ const (
 	// and the menu's row word it; StartAskYes and StartAskNo its two buttons, the
 	// first Enter's and the second Escape's. StartAskWidth is its most columns.
 	StartAskTitle = "Reset Identity"
-	StartAskText  = "This game drops the place it kept for you, cursor and all. You join under a new identity."
+	StartAskText  = "This clears your saved identity for this game and joins you under a new one. Your progress in this session will be lost."
 	StartAskYes   = "Reset"
 	StartAskNo    = "Cancel"
 	StartAskWidth = 52

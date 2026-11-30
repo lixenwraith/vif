@@ -70,7 +70,7 @@ none.
 `-log-session-id=<id>` adds `fields.session_id` to every record emitted through
 the vif logging facade. The key is absent when the flag is absent. IDs
 use the DNS-safe lowercase alphanumeric-and-hyphen subset of multiplayer session
-names. With file output, the active file is `<id>.jsonl`, so concurrent fleet
+names. With file output, the active file is `<session-id>.jsonl`, so concurrent fleet
 sessions cannot collide on the ordinary timestamp-derived filename.
 `session_id` is distinct from the RNG/replay field named `session`. The deployment
 field stays in the payload because `sub`, `run`, and `tick` are the stable

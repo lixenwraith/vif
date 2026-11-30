@@ -58,7 +58,7 @@ atomically without restarting the router. See
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
 | `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. |
 | `HEAD /vif/api/logs` | `200` and the stream's headers, answered here: upstream refuses a HEAD on the stream path, and a probe should not open a stream. Only the `GET` reports upstream availability. |
-| `GET /vif/ws/<session>` | `101` and one browser participant, whose socket this router terminates and splices to the resolved pod's game port or a published door (Doors, below), or one spectator, which it feeds itself (Spectators, below). Published only where `-web-origin` is set; elsewhere `501 web_route_not_configured`. |
+| `GET /vif/ws/<session-id>` | `101` and one browser participant, whose socket this router terminates and splices to the resolved pod's game port or a published door (Doors, below), or one spectator, which it feeds itself (Spectators, below). Published only where `-web-origin` is set; elsewhere `501 web_route_not_configured`. |
 
 An error is `{"error":{"code":"…","message":"…"}}`. A create can also answer
 `413 request_too_large` for a body over 1 KiB, `415 content_type` for one not sent
@@ -312,7 +312,7 @@ publish its `-relay` door through the router instead of binding one (`vif -join 
 -relay vif://<site>:7777`, `vifs://` under the edge's TLS): it sends
 `MsgSessionPublish` on the front door and holds the stream as its control
 connection, and the router names the door from the pods' identifier space and
-answers with the link (`vif://<site>:7777/<id>`, or `vifs://` as `join_target`
+answers with the link (`vif://<site>:7777/<session-id>`, or `vifs://` as `join_target`
 reads) and a token the run resumes the same name with after a lost connection. A
 dial on that name is placed as a dial on a pod is — the route frame, the join
 budget, the router's ceiling, the session's — and then the router opens a stream
@@ -432,7 +432,7 @@ life for a first guest, so it holds one of the fleet's places with nobody in it
 (`HOLD=true ./deploy/k3s/session.sh allocate`).
 
 `POST /admin/drop` with `{"session": ..., "text": ...}` ends a routed game, or a
-relay's door, for good (`TunnelHub.Drop`; `./deploy/game.sh drop <id> ['<text>']`),
+relay's door, for good (`TunnelHub.Drop`; `./deploy/game.sh drop <session-id> ['<text>']`),
 a private one by its name. The game's host is told the text, `This game was closed
 by the site` when none is given and nothing when it is empty, and says it to
 everyone in its game as it says an announcement, the door kept `NetworkTunnelDropGrace`
@@ -443,9 +443,9 @@ name lost is resumed and one unknown published anew: the run stops publishing an
 posts `Hosting through <router> refused: the site closed this game`, which its
 console keeps while the text holds the status line. It answers
 `{"dropped":true,"kind":"routed"}`, `404 unknown_session` where no door is
-published under the name, and `409 fleet_session` for a fleet session, whose Job
+published under the name, and `409 hosted_session` for a fleet session, whose Job
 the router deletes for nobody (`./deploy/k3s/session.sh delete`, which `game.sh
-drop` runs for one).
+drop` runs for one, after announcing it the text).
 
 ## Settings
 
