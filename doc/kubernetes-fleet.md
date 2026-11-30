@@ -462,7 +462,10 @@ within `NetworkTunnelResumeWindow` of losing its control connection, so no run t
 a pod's name or another's. A relay's door is no session; a host's own is a **routed
 game**, published where `-host-target` names where, its new name spending its
 address's create budget, and a public one is listed beside the pods
-([Router: Doors](../tool/vif-router/README.md#doors)). Every connection placed, on
+([Router: Doors](../tool/vif-router/README.md#doors)). The node's operator ends a
+door for good, its name refused for the away window (`POST /admin/drop`,
+`deploy/game.sh drop`;
+[Router: Announcements](../tool/vif-router/README.md#announcements)). Every connection placed, on
 a pod or a door, is accounted for as it closes, by the session's name and never the
 dialer's address.
 

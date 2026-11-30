@@ -593,6 +593,77 @@ func TestADoorItsRunEndedKeepsNoName(t *testing.T) {
 	}
 }
 
+// TestADroppedDoorIsGoneAndItsRunRefusedForGood: a door the router drops leaves at
+// once, its game listed nowhere and its host not away; a game's run is told why
+// first, a relay's nothing, and each, resuming its name on the connection it lost,
+// is refused for good, so Run returns the refusal and publishes no door anew.
+func TestADroppedDoorIsGoneAndItsRunRefusedForGood(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	said := make(chan string, 4)
+	host := &DoorTunnel{Router: r.addr, Public: true, Game: func() GameState { return GameState{Phase: "occupied"} },
+		Said: func(text string) { said <- text }}
+	relay := &DoorTunnel{Router: r.addr, Said: func(text string) { said <- "a relay told " + text }}
+	for _, tunnel := range []*DoorTunnel{host, relay} {
+		ended := pending(func() error { return tunnel.Run(t.Context(), nil, nil, nil) })
+		eventually(t, "the door published", func() bool { return r.hub.Has(tunnel.Held().ID) })
+		id := tunnel.Held().ID
+		if !r.hub.Drop(id, "Closed for the night") || r.hub.Has(id) || r.hub.Away(id) || len(r.hub.Games()) != 0 {
+			t.Fatalf("door %s dropped: carried %t, its host away %t, %d game(s) listed; want it gone at once",
+				id, r.hub.Has(id), r.hub.Away(id), len(r.hub.Games()))
+		}
+		err := within(t, "the dropped run's refusal", ended)
+		if !errors.Is(err, ErrDoorDropped) || errors.Is(err, ErrNoDoorToResume) || RetryOf(err) != RetryNever ||
+			err.Error() != "the site closed this game" || r.hub.Count() != 0 {
+			t.Fatalf("the run of dropped door %s ended with %v, the router carrying %d door(s); want it refused for good, none anew",
+				id, err, r.hub.Count())
+		}
+	}
+	close(said) // both runs have returned, so nothing more is said
+	var told []string
+	for text := range said {
+		told = append(told, text)
+	}
+	if !slices.Equal(told, []string{"Closed for the night"}) {
+		t.Fatalf("the dropped runs were told %q; want the game's alone told why", told)
+	}
+}
+
+// TestADroppedNameStaysOutForTheResumeWindow: a game whose host is away is dropped as
+// one whose host is there, its row gone with it; its token is refused for good while
+// the router keeps the name and, past the window, as a name never issued. A name the
+// hub holds no door under, a dropped one among them, drops nothing.
+func TestADroppedNameStaysOutForTheResumeWindow(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 2)
+	game := &GameState{Phase: "occupied"}
+	control, first := publishByHand(t, r.addr, PublishRequest{Game: game, Public: true})
+	_ = control.Close()
+	eventually(t, "the game listed as its host away", func() bool { return r.hub.Away(first.ID) && len(r.hub.Games()) == 1 })
+	r.hub.mu.Lock()
+	r.hub.resumeWindow = 500 * time.Millisecond
+	r.hub.mu.Unlock()
+	if unknown, away, again := r.hub.Drop("0123456789abcdef", ""), r.hub.Drop(first.ID, ""), r.hub.Drop(first.ID, ""); unknown || !away || again {
+		t.Fatalf("dropped a name never issued %t, a game whose host is away %t, and it again %t; want the away game's one drop",
+			unknown, away, again)
+	}
+	if r.hub.Away(first.ID) || len(r.hub.Games()) != 0 {
+		t.Fatalf("a dropped game is still its host away %t, %d listed", r.hub.Away(first.ID), len(r.hub.Games()))
+	}
+	resume := func() error {
+		conn, ans := publishByHand(t, r.addr, PublishRequest{ID: first.ID, Resume: first.Resume, Game: game})
+		_ = conn.Close()
+		return ans.Refused()
+	}
+	if err := resume(); !errors.Is(err, ErrDoorDropped) || RetryOf(err) != RetryNever {
+		t.Fatalf("the dropped name's token was answered %v; want it refused for good as dropped", err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if err := resume(); !errors.Is(err, ErrNoDoorToResume) {
+		t.Fatalf("past the window the dropped name's token was answered %v; want a name nobody holds", err)
+	}
+}
+
 // TestARebuiltRunResumesItsDoorsName: a run handed the name of the door the run it
 // replaces held publishes under it, the game keeping when it was first published;
 // a name the router no longer keeps is published anew instead of ending the door.

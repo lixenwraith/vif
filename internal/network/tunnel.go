@@ -106,6 +106,10 @@ var ErrNoDoor = errors.New("no door is published under this name")
 // it issued longer ago than NetworkTunnelResumeWindow: a pod's name, or anyone's.
 var ErrNoDoorToResume = &Refusal{Code: RefusalIdentity, Reason: "no door of this name was published here to resume"}
 
+// ErrDoorDropped refuses a run resuming a name the router's operator dropped
+// (TunnelHub.Drop), for good: no ErrNoDoorToResume, which its run publishes anew on.
+var ErrDoorDropped = &Refusal{Code: RefusalDropped, Reason: "the site closed this game"}
+
 // ErrDoorsPerAddress refuses a publication from an address holding as many doors as
 // one may.
 var ErrDoorsPerAddress = &Refusal{Code: RefusalFull, Reason: "this address publishes as many doors as it may"}
@@ -136,11 +140,12 @@ type listing struct {
 
 // lostDoor is a door whose control connection went: its token, for the run that held
 // it to resume the name by until a deadline, and the routed game it was, listed as its
-// host away meanwhile.
+// host away meanwhile. Dropped, it lists none and its name is kept to refuse that run.
 type lostDoor struct {
 	resume  string
 	until   time.Time
 	listing *listing
+	dropped bool
 }
 
 // RoutedGame is a public routed game the hub lists: its door's name, when that was
@@ -245,6 +250,9 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 			l, ok := h.lost[id]
 			if !ok || l.resume != resume {
 				return nil, ErrNoDoorToResume
+			}
+			if l.dropped {
+				return nil, ErrDoorDropped
 			}
 			delete(h.lost, id)
 			held = l.listing
@@ -381,6 +389,34 @@ func (h *TunnelHub) Say(text, only string) (told int) {
 		}
 	}
 	return told
+}
+
+// Drop ends the door published under id for good, its host there or away, and
+// reports whether the hub held one: a routed game's run is told text first, where
+// given, its control connection closes, every stream with it, and the name is kept
+// through the resume window only to refuse the run that resumes it (ErrDoorDropped).
+func (h *TunnelHub) Drop(id, text string) bool {
+	h.mu.Lock()
+	now := time.Now()
+	d, lost := h.doors[id], h.lost[id]
+	held, resume := lost.resume != "" && !lost.dropped && now.Before(lost.until), lost.resume
+	if d != nil {
+		held, resume = true, d.resume
+		delete(h.doors, id)
+	}
+	if held {
+		h.lost[id] = lostDoor{resume: resume, until: now.Add(h.resumeWindow), dropped: true}
+	}
+	game := d != nil && d.listing != nil
+	h.mu.Unlock()
+	if d == nil {
+		return held
+	}
+	if game && text != "" {
+		_ = d.mux.send(MsgTunnelSay, nil, []byte(text))
+	}
+	_ = d.mux.fail(net.ErrClosed)
+	return true
 }
 
 // Has reports a door published under id.

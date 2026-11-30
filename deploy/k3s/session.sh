@@ -106,6 +106,11 @@ session_name() {
 	printf 'vif-session-%s\n' "$1"
 }
 
+# How many lines a listing holds.
+lines() {
+	printf '%s' "$1" | grep -c . || :
+}
+
 split_manifest() {
 	manifest=$1
 	job=$2
@@ -286,11 +291,12 @@ case "$command" in
 				"restarting the router makes every standing session anew" >&2
 			exit 1
 		fi
+		remaining=$(kube -n "$namespace" get jobs,pods,services \
+			-l "$session_label=$id" -o name)
+		found=$(lines "$remaining")
 		kube -n "$namespace" delete job "$name" \
 			--cascade=background --wait=false --ignore-not-found
 		kube -n "$namespace" delete service "$name" --ignore-not-found
-		remaining=$(kube -n "$namespace" get jobs,pods,services \
-			-l "$session_label=$id" -o name)
 		attempt=0
 		while [ -n "$remaining" ] && [ "$attempt" -lt 60 ]; do
 			sleep 1
@@ -303,11 +309,18 @@ case "$command" in
 			printf '%s\n' "$remaining" >&2
 			exit 1
 		fi
+		logs=
 		if [ -d "$fleet_logs" ]; then
-			sudo find "$fleet_logs" -maxdepth 1 -type f \
-				\( -name "$id.jsonl" -o -name "${id}_*.jsonl" \) -delete
+			logs=$(sudo find "$fleet_logs" -maxdepth 1 -type f \
+				\( -name "$id.jsonl" -o -name "${id}_*.jsonl" \) -print -delete)
 		fi
-		printf 'session %s removed: no objects, no log files\n' "$id"
+		# A routed game has a row in the router's list and no object here.
+		if [ "$found" -eq 0 ] && [ -z "$logs" ]; then
+			echo "$0: no session $id: the fleet held no object and no log file of it;" \
+				"a routed game is the router's to drop (deploy/game.sh drop)" >&2
+			exit 1
+		fi
+		printf 'session %s removed: %s object(s) and %s log file(s)\n' "$id" "$found" "$(lines "$logs")"
 		;;
 	create)
 		[ "$#" -ge 2 ] && [ "$#" -le 5 ] || usage
