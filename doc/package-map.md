@@ -4,6 +4,191 @@ This document is the medium-level map between the high-level containers in
 [Architecture overview](architecture.md) and individual implementation files.
 It focuses on production packages first, then reusable libraries and tools.
 
+## Topics
+
+Search this file for the word you came with (`grep -n -i netcode
+doc/package-map.md`). Its topic below names the documents that explain it, the first
+one to read first, and every package that carries the topic lists it under Packages
+at a glance. A single term is looked up in `doc/term-index.md`.
+
+- **startup**: a run from its flags to its exit: the kinds of run (play, host, join,
+  serve, replay, script, bot, check), the loop and shutdown. `doc/architecture.md`,
+  `doc/runtime.md`, `doc/development.md` §4.
+- **ecs**: the engine the game runs on: entities, components, systems, events and
+  the tick. `doc/ecs-and-events.md`, `doc/runtime.md` §5, `doc/architecture.md` §5,
+  §6 below.
+- **gameplay**: what a player does and meets: typing, energy and heat, weapons,
+  collectibles, combat. `doc/gameplay.md`, `doc/combat.md`.
+- **species**: the enemies, their AI, and how they move, choose and adapt.
+  `doc/gameplay.md` §8, `doc/machine-design.md`, `doc/navigation-design.md`,
+  `doc/ai-physics-and-evolution.md`.
+- **maps**: walls, mazes, caves and the grid of cells everything stands on.
+  `doc/gameplay.md` §9, `doc/position-package.md`, `doc/navigation-design.md`.
+- **scenario**: the TOML a game mode or level is written in: regions, states,
+  actions, guards, behavior programs, loot, maps and macros.
+  `doc/fsm-and-configuration.md`, `doc/fsm-reference.md`, `doc/toml-macros.md`,
+  `doc/machine-design.md` §6, `doc/tutorial.md`.
+- **input**: the controls: keys, mouse and touch read as vi-style modes and
+  commands, and keymaps. `doc/input-and-modes.md`.
+- **ui**: the menu, help, console, status bar and overlays. `doc/config-menu.md`,
+  `doc/native-menu.md`, `doc/rendering.md` §9, `doc/input-and-modes.md` §9.
+- **rendering**: the graphics, from the world to cells on a screen: the compositor,
+  renderers, color modes and effects. `doc/rendering.md`.
+- **audio**: sound effects and the music that follows the player's pace.
+  `doc/audio.md`, then the audio library's own `doc/audio.md`.
+- **netcode**: one game shared over a network: what crosses the wire, how a guest
+  is corrected, who holds authority and how it moves on. `doc/multi-player.md`
+  first, `doc/netcode-design.md`, `doc/domain-design.md`,
+  `doc/services-and-networking.md`.
+- **multiplayer**: online play as players meet it: host, join, relay, watch, leave,
+  the lobby and games on the local network. `doc/multi-player.md` §5,
+  `doc/services-and-networking.md`, `doc/auth-session-design.md`.
+- **auth**: who may join: admission, passphrase doors, accounts and tickets.
+  `doc/auth-session-design.md`.
+- **fleet**: game servers on K3s, the router and the site's lobby.
+  `doc/kubernetes-fleet.md`, `doc/kube-docker-deploy.md`, `deploy/runbook.md`,
+  `tool/vif-router/README.md`.
+- **replay**: deterministic runs: journals, replays and authored tick scripts.
+  `doc/logging-and-diagnostics.md`, `doc/runtime.md`, `doc/development.md` §4.
+- **diagnostics**: logs, telemetry, status snapshots, the profiler and the flight
+  recorder. `doc/logging-and-diagnostics.md`, `doc/telemetry-reference.md`.
+- **bots**: bots that play as players: graphs, networks and learning.
+  `doc/bots.md`.
+- **platforms**: the terminal, the desktop window, the browser, Android and Windows,
+  and what each build holds. `doc/multi-platform.md`, `doc/packaging.md`,
+  `android/README.md`.
+- **config**: `vif.toml`, the configuration roots and where each file is found.
+  `doc/filesystem-layout.md`, `doc/config-menu.md`.
+- **content**: the text players type, the files built into the binary, and images.
+  `doc/content-assets-and-tools.md`.
+- **math**: vectors, geometry and physics. `doc/ai-physics-and-evolution.md`,
+  `doc/position-package.md`.
+- **build**: generated code, the Makefile, tests, CI and the tools.
+  `doc/development.md`, §6 below.
+
+## Packages at a glance
+
+A line a package: its path, its topics, and what it does in plain words. §4, §5
+and §9 give each one's responsibility and boundaries in full.
+
+- `cmd/vif` (startup, config, platforms): the `vif` command; reads the flags and
+  `vif.toml`, then starts the run asked for.
+- `internal/app` (startup, netcode, multiplayer, replay): builds a game and runs it:
+  the world, its services and loop, with its session, journal and corrections in
+  the three packages below it.
+- `internal/app/internal/config` (startup, config): what a run is configured with,
+  and the rules a configuration must pass.
+- `internal/app/internal/corrector` (netcode): takes and installs copies of the
+  shared world, which is how a guest is corrected.
+- `internal/app/internal/membership` (multiplayer, netcode, auth): a run's place in
+  a session: hosting, joining, relaying, watching, leaving, and the places players
+  come back to.
+- `internal/app/internal/scribe` (replay): a run's journal: starts and writes it,
+  replays and rewinds it.
+- `internal/converge` (netcode, multiplayer): who leads the shared game, how the
+  lead passes on when its holder goes, and how often each guest is corrected.
+- `internal/content` (content): the text players type: loads, cleans and hands it
+  out.
+- `internal/asset` (content, scenario, config): every file built into the binary:
+  the fallback campaign, keymaps, the default `vif.toml`, bot graphs, splash faces.
+- `internal/component` (ecs): the data an entity carries, such as its position,
+  health or weapon, with no logic.
+- `internal/core` (ecs): small types every package shares: entity ids, modes, code
+  blocks, crash support.
+- `internal/engine` (ecs, maps): the game world: entity storage, resources, clocks,
+  the tick scheduler and the world lock.
+- `internal/event` (ecs, scenario, netcode, replay): the events systems and
+  scenarios send each other, their payloads, and the queue that delivers them.
+- `internal/fsm` (scenario): the state machine a scenario's TOML becomes, and its
+  loader.
+- `internal/fsm/std` (scenario, bots): the standard actions and guards a scenario or
+  a bot graph uses, over a small host interface.
+- `internal/fsm/dialect` (scenario, bots): the TOML rules scenarios, bot graphs and
+  behavior programs share: comparisons, typed arguments, guard trees.
+- `internal/gen-manifest` (build, ecs): the code generator that writes the
+  manifest's `*_gen.go` files.
+- `internal/help` (ui, input): the help overlay's topics, built from the live key
+  bindings.
+- `internal/input` (input): turns key, mouse and touch events into commands; reads
+  keymaps.
+- `internal/bot` (bots): bots: their graphs, what they sense, what they press, and
+  how they learn.
+- `internal/behavior` (scenario, species): behavior programs, the species a
+  scenario defines in TOML, compiled to state machines.
+- `internal/journal` (replay): records and replays a run's input; fuzz input and
+  authored tick scripts.
+- `internal/lifecycle` (fleet, multiplayer): when a dedicated server's session
+  starts, waits, empties and ends.
+- `internal/manifest` (ecs, scenario, build): the list of every component, system
+  and renderer; the FSM bridge (`fsm_bridge.go`) that ties a scenario's actions and
+  guards to the game; and what `-schema` prints.
+- `internal/mode` (input, ui): carries out the player's commands: motions,
+  operators, search, macros, undo, the command line, the console and the menu.
+- `internal/network` (netcode, multiplayer, auth): the session protocol: handshakes,
+  admission, rosters and the messages a session sends.
+- `internal/parameter` (gameplay, species, audio): the game's tuning numbers.
+- `internal/parameter/visual` (rendering): the characters, colors and shapes the
+  renderers draw with.
+- `internal/paths` (config): where configuration and state files live; reads and
+  writes `vif.toml`.
+- `internal/resource` (config, scenario): finds scenarios, keymaps, corpora, audio
+  overrides and bot graphs in the configuration roots, and checks them (`-check`).
+- `internal/pattern` (content, rendering, maps): turns `.aimg` images into wall
+  cells, and draws rock.
+- `internal/prof` (diagnostics): the built-in profiler.
+- `internal/probe` (fleet, diagnostics): a dedicated server's `/health` and
+  `/metrics` endpoint.
+- `internal/profile` (gameplay, species): per-kind tables: combat, contact damage,
+  collision, homing, mass, and the code species' drops.
+- `internal/render` (rendering): the compositor: cell buffers, blending, color modes
+  and the renderer interface.
+- `internal/render/renderer` (rendering, ui): every thing drawn on screen, a
+  renderer each: entities, effects, the status bar and overlays.
+- `internal/service` (startup, platforms): starts and stops the I/O a run uses:
+  files, the terminal, content, audio and the network.
+- `internal/snapshot` (netcode, replay): the format of a copy of the shared world,
+  and how two copies are compared.
+- `internal/status` (diagnostics): the metric registry, per-player numbers and the
+  flight recorder.
+- `internal/system` (gameplay, species, ecs): the gameplay systems, a file a
+  mechanic, run in order each tick.
+- `internal/vlog` (diagnostics): the logger.
+- `pkg/position` (maps, math): the map's spatial index: what stands in each cell,
+  line of sight and searches for free space.
+- `pkg/network` (netcode, multiplayer): messages over TCP or WebSocket, connections,
+  the spectators' feed and finding games on the local network.
+- `pkg/linkpace` (netcode): measures each link, and sets how often its guest is
+  corrected.
+- `pkg/machine` (species): the state machine each entity of a species runs.
+- `pkg/maze` (maps): maze generation.
+- `pkg/cave` (maps): the side-scroller's cave walls.
+- `pkg/navigation` (species, maps): how species find their way: flow fields and
+  route graphs.
+- `pkg/vmath/physics` (math): motion, bounces, homing and collisions.
+- `pkg/vmath` (math): vectors, shapes, grid traversal and seeded randomness.
+- `pkg/websocket` (netcode, platforms): the WebSocket protocol, as client and
+  server.
+- `android/` (platforms): the Android app, a module of its own.
+- `script/` (build): end-to-end checks that need a built binary, and scripted
+  sparring partners.
+- `tool/blend-tester` (rendering, build): tries blend modes and palettes.
+- `tool/font-editor` (rendering, build): edits the splash screen's bitmap faces.
+- `tool/hierarchy-map` (build): picks Go source to hand a language model as context.
+- `tool/http-server` (platforms, build): serves the browser build locally
+  (`make serve`).
+- `tool/vif-router` (fleet, multiplayer, auth): the site's session router: creates
+  games on request and routes players to them.
+- `tool/vif-log` (diagnostics, replay): views session logs and replay journals.
+- `tool/vif-settings` (config): brings an older `vif.toml` or `keymap.toml` up to
+  date.
+- `wad/` (scenario, content): the files installed beside the binary: scenarios, a
+  corpus, a wall image.
+- `web/` (platforms): the page the browser build runs in.
+- `deploy/` (fleet, platforms): the session image, K3s objects, node scripts and
+  packaging files.
+- `sandbox/` (build): prototypes, experiments and benchmarks, none of them part of
+  the game; `sandbox/termbench` sets the terminal module against tcell.
+
 ## 1. Application package topology
 
 ```mermaid
