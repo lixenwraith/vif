@@ -567,20 +567,20 @@ func TestAPeerBreakingAStreamsRulesResetsThatStreamAlone(t *testing.T) {
 	carriesStill("an id never opened")
 }
 
-// TestAPeerThatReadsNothingDoesNotHoldTheReader: owed more resets than its socket
-// takes by a peer that reads none of them, the reader reads on, never writing
-// itself: bytes the peer sent a stream after them arrive.
+// TestAPeerThatReadsNothingDoesNotHoldTheReader: owed more resets than it holds by
+// a peer that reads none of them, the reader reads on, never writing itself: bytes
+// the peer sent a stream after them arrive. The peer is a pipe, which takes none of
+// them: over loopback TCP its own bytes can stall in the kernel (agent notes, Tests).
 func TestAPeerThatReadsNothingDoesNotHoldTheReader(t *testing.T) {
 	t.Parallel()
-	conn, wire := tcpPair(t)
-	_ = conn.(*net.TCPConn).SetWriteBuffer(4 << 10) // few resets fill the way back
-	_ = wire.(*net.TCPConn).SetReadBuffer(4 << 10)
+	conn, wire := net.Pipe()
+	t.Cleanup(func() { _, _ = conn.Close(), wire.Close() })
 	m := newMux(conn)
 	go m.serve(nil, nil)
 	peer := rawPeer{t, wire}
 	s := peer.take(m)
 	var unopened bytes.Buffer
-	for id := range uint32(20000) {
+	for id := range uint32(2 * muxOwed) {
 		_ = link.NewMessage(MsgTunnelData, binary.BigEndian.AppendUint32(nil, 1000+id)).Encode(&unopened)
 	}
 	_ = wire.SetWriteDeadline(time.Now().Add(3 * time.Second))
