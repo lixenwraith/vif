@@ -20,15 +20,16 @@ import (
 type playerFrame [playerStoreCount]storeLeaves
 
 // storeLeaves is one store's rows in a frame: the entities ascending, where each
-// row's leaves end, and the leaves.
+// row's leaves end, the leaves, and to a decoder the frame each row last changed in.
 type storeLeaves struct {
 	entities []core.Entity
 	ends     []int32
 	leaves   []int64
+	stamps   []uint32
 }
 
 func (s *storeLeaves) reset() {
-	s.entities, s.ends, s.leaves = s.entities[:0], s.ends[:0], s.leaves[:0]
+	s.entities, s.ends, s.leaves, s.stamps = s.entities[:0], s.ends[:0], s.leaves[:0], s.stamps[:0]
 }
 
 func (s *storeLeaves) row(i int) []int64 {
@@ -39,9 +40,9 @@ func (s *storeLeaves) row(i int) []int64 {
 	return s.leaves[start:s.ends[i]]
 }
 
-// add closes the row whose leaves were appended last as e's.
-func (s *storeLeaves) add(e core.Entity) {
-	s.entities, s.ends = append(s.entities, e), append(s.ends, int32(len(s.leaves)))
+// add closes the row whose leaves were appended last as e's, changed in frame stamp.
+func (s *storeLeaves) add(e core.Entity, stamp uint32) {
+	s.entities, s.ends, s.stamps = append(s.entities, e), append(s.ends, int32(len(s.leaves))), append(s.stamps, stamp)
 }
 
 // captureLeaves reads a store's player rows into dst, by entity.
@@ -60,7 +61,7 @@ func captureLeaves[T any](dst *storeLeaves, dense []T, entities []core.Entity, o
 	}
 	for _, i := range rows {
 		dst.leaves = flatten(dst.leaves, &dense[i])
-		dst.add(entities[i])
+		dst.add(entities[i], 0)
 	}
 	*order = rows
 }
@@ -77,8 +78,9 @@ func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *l
 }
 
 // reconcilePlayerStore brings a store's player rows to rows, which are by entity:
-// those it lacks leave, named in emptied, then each is written.
-func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], emptied *[]core.Entity) {
+// those it lacks leave, named in emptied, then each one stamped past since, or that
+// the store does not hold, is written.
+func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uint32, since uint32, emptied *[]core.Entity) {
 	n := len(*emptied)
 	for _, e := range s.entities {
 		if e.Domain() == core.DomainPlayer && !holdsRow(rows, e) {
@@ -89,12 +91,14 @@ func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], emptied *[]c
 		s.RemoveEntity(e)
 	}
 	for i := range rows {
-		s.SetComponent(rows[i].Entity, rows[i].Value)
+		if stamps[i] > since || !s.HasEntity(rows[i].Entity) {
+			s.SetComponent(rows[i].Entity, rows[i].Value)
+		}
 	}
 }
 
 // reconcilePlayerPositions is reconcilePlayerStore for the placements.
-func reconcilePlayerPositions(p *Position, rows []StoreEntry[component.PositionComponent], emptied *[]core.Entity) {
+func reconcilePlayerPositions(p *Position, rows []StoreEntry[component.PositionComponent], stamps []uint32, since uint32, emptied *[]core.Entity) {
 	n := len(*emptied)
 	for _, e := range p.entities {
 		if e.Domain() == core.DomainPlayer && !holdsRow(rows, e) {
@@ -105,7 +109,9 @@ func reconcilePlayerPositions(p *Position, rows []StoreEntry[component.PositionC
 		p.RemoveEntity(e)
 	}
 	for i := range rows {
-		p.SetPosition(rows[i].Entity, rows[i].Value)
+		if stamps[i] > since || !p.HasPosition(rows[i].Entity) {
+			p.SetPosition(rows[i].Entity, rows[i].Value)
+		}
 	}
 }
 
@@ -114,33 +120,54 @@ func holdsRow[T any](rows []StoreEntry[T], e core.Entity) bool {
 	return ok
 }
 
-// playerFrameKey flags a frame that stands alone: its decoder drops what it held.
-const playerFrameKey = 1
+// A frame's flags: key stands alone, its decoder dropping what it held, and partial
+// left some stores' changed rows for a later frame, their turn past its budget.
+const (
+	playerFrameKey     = 1
+	playerFramePartial = 2
+)
 
 // ErrPlayerFrameUnkeyed refuses a frame of differences with no frame to apply it to.
 var ErrPlayerFrameUnkeyed = errors.New("player frame: differences from a frame not held")
 
 // PlayerCoder holds the frame both ends of one player domain agreed on last: its
-// encoder's as its world stood, its decoder's as it was told.
+// encoder's as its world stood, less the changes still waiting their turn, and its
+// decoder's as it was told.
 type PlayerCoder struct {
 	last, next playerFrame
 	held       bool
+	partial    bool   // the frame taken last left changes waiting
+	frames     uint32 // frames decoded: what stamps a row with the last that changed it
+	installed  uint32 // of them, the last an install wrote
+	turn       int    // the store whose changed rows go first: the first left waiting
 
 	order      []int32
 	gone       []core.Entity
 	set, moved storeLeaves // a frame's rows set whole, and its changed rows' differences
 	from       []int32     // each changed row's row in last
+	parts      [playerStoreCount]storePart
 	body       []byte
+	pairs      []int32
 	rows       PlayerWorldState
 	emptied    []core.Entity
 }
 
+// storePart is one store's share of a frame being encoded, as ranges: its gone and
+// set lists and its changed list in the body, and its changed rows among the pairs,
+// each a row of next and then its row in last.
+type storePart struct{ lists, changes, pairs [2]int }
+
 // Reset drops the frame held: the next Encode is whole, and Decode waits for one.
 func (c *PlayerCoder) Reset() { c.held = false }
 
+// Partial reports that the frame decoded last left changes waiting for a later one.
+func (c *PlayerCoder) Partial() bool { return c.partial }
+
 // Encode appends w's player domain as it differs from the frame encoded last, whole
-// where key says so or none is held. Caller MUST hold w's updateMutex.
-func (c *PlayerCoder) Encode(dst []byte, w *World, key bool) []byte {
+// where key says so or none is held. Past budget bytes, 0 for no bound, a store's
+// changed rows wait for a later frame, the store first in turn sent whatever its
+// size, and the rows gone and set never wait. Caller MUST hold w's updateMutex.
+func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte {
 	w.capturePlayerLeaves(&c.next, &c.order)
 	flags := byte(0)
 	if key || !c.held {
@@ -149,26 +176,70 @@ func (c *PlayerCoder) Encode(dst []byte, w *World, key bool) []byte {
 			c.last[i].reset()
 		}
 	}
-	var stores uint64
-	body := c.body[:0]
+	body, pairs, used := c.body[:0], c.pairs[:0], 0
 	for i := range c.next {
-		n := len(body)
-		if body = c.encodeStore(body, &c.last[i], &c.next[i]); len(body) > n {
+		p, last, next := &c.parts[i], &c.last[i], &c.next[i]
+		p.pairs[0], p.lists[0] = len(pairs), len(body)
+		pairs = c.diffStore(pairs, last, next)
+		if len(c.gone)+len(c.order) > 0 {
+			body = appendSet(appendIDs(body, len(c.gone), func(n int) core.Entity { return c.gone[n] }), c.order, next)
+		}
+		p.pairs[1], p.lists[1], p.changes[0] = len(pairs), len(body), len(body)
+		if moved := pairs[p.pairs[0]:]; len(moved) > 0 {
+			body = appendChanges(body, moved, last, next)
+		}
+		p.changes[1] = len(body)
+		used += p.lists[1] - p.lists[0]
+	}
+	var stores, sent uint64
+	waits := -1
+	for n := range c.parts {
+		i := (c.turn + n) % len(c.parts)
+		p := &c.parts[i]
+		switch size := p.changes[1] - p.changes[0]; {
+		case size == 0:
+		case sent == 0 || budget <= 0 || used+size <= budget:
+			sent, used = sent|1<<i, used+size
+		default:
+			// What waits is still what the decoder holds
+			for m := p.pairs[0]; m < p.pairs[1]; m += 2 {
+				copy(c.next[i].row(int(pairs[m])), c.last[i].row(int(pairs[m+1])))
+			}
+			if waits < 0 {
+				waits = i
+			}
+		}
+		if sent&(1<<i) != 0 || p.lists[1] > p.lists[0] {
 			stores |= 1 << i
 		}
 	}
+	if c.turn = max(waits, 0); waits >= 0 {
+		flags |= playerFramePartial
+	}
 	dst = binary.AppendUvarint(append(dst, flags), stores)
-	dst = append(dst, body...)
-	c.body, c.last, c.next, c.held = body, c.next, c.last, true
+	for i := range c.parts {
+		p := &c.parts[i]
+		if stores&(1<<i) == 0 {
+			continue
+		}
+		if dst = append(dst, body[p.lists[0]:p.lists[1]]...); p.lists[1] == p.lists[0] {
+			dst = append(dst, 0, 0)
+		}
+		if sent&(1<<i) != 0 {
+			dst = append(dst, body[p.changes[0]:p.changes[1]]...)
+		} else {
+			dst = append(dst, 0)
+		}
+	}
+	c.body, c.pairs, c.last, c.next, c.held = body, pairs, c.next, c.last, true
 	return dst
 }
 
-// encodeStore appends next's rows against last's, nothing where they are the same:
-// the entities gone, the rows set whole with their widths, and the changed rows'
-// differences, each list's leaves a column.
-func (c *PlayerCoder) encodeStore(dst []byte, last, next *storeLeaves) []byte {
-	// moved pairs a changed row's index in next with its index in last
-	gone, set, moved := c.gone[:0], c.order[:0], c.from[:0]
+// diffStore reads next's rows against last's: the entities gone into c.gone, the
+// rows new or of another width into c.order, and each changed row appended to pairs,
+// its index in next and then in last.
+func (c *PlayerCoder) diffStore(pairs []int32, last, next *storeLeaves) []int32 {
+	gone, set := c.gone[:0], c.order[:0]
 	for i, j := 0, 0; i < len(last.entities) || j < len(next.entities); {
 		switch {
 		case j == len(next.entities) || i < len(last.entities) && last.entities[i] < next.entities[j]:
@@ -181,28 +252,32 @@ func (c *PlayerCoder) encodeStore(dst []byte, last, next *storeLeaves) []byte {
 			if a, b := last.row(i), next.row(j); len(a) != len(b) {
 				set = append(set, int32(j))
 			} else if !slices.Equal(a, b) {
-				moved = append(moved, int32(j), int32(i))
+				pairs = append(pairs, int32(j), int32(i))
 			}
 			i, j = i+1, j+1
 		}
 	}
-	c.gone, c.order, c.from = gone, set, moved
-	if len(gone)+len(set)+len(moved) == 0 {
-		return dst
-	}
-	dst = binary.AppendUvarint(dst, uint64(len(gone)))
+	c.gone, c.order = gone, set
+	return pairs
+}
+
+// appendIDs appends a list's count and its entities, ascending, each as its step
+// from the one before.
+func appendIDs(dst []byte, n int, at func(int) core.Entity) []byte {
+	dst = binary.AppendUvarint(dst, uint64(n))
 	var prev uint64
-	for _, e := range gone {
-		dst = binary.AppendUvarint(dst, e.ID()-prev)
-		prev = e.ID()
-	}
-	dst = binary.AppendUvarint(dst, uint64(len(set)))
-	prev = 0
-	for _, j := range set {
-		id := next.entities[j].ID()
+	for i := range n {
+		id := at(i).ID()
 		dst = binary.AppendUvarint(dst, id-prev)
 		prev = id
 	}
+	return dst
+}
+
+// appendSet appends the rows of next that set names, whole: their entities, their
+// widths, then their leaves, a column a leaf.
+func appendSet(dst []byte, set []int32, next *storeLeaves) []byte {
+	dst = appendIDs(dst, len(set), func(n int) core.Entity { return next.entities[set[n]] })
 	widest := 0
 	for _, j := range set {
 		n := len(next.row(int(j)))
@@ -216,12 +291,15 @@ func (c *PlayerCoder) encodeStore(dst []byte, last, next *storeLeaves) []byte {
 			}
 		}
 	}
-	dst = binary.AppendUvarint(dst, uint64(len(moved)/2))
-	prev, widest = 0, 0
+	return dst
+}
+
+// appendChanges appends the changed rows moved pairs: their entities, then each
+// leaf's difference from last's, a column a leaf.
+func appendChanges(dst []byte, moved []int32, last, next *storeLeaves) []byte {
+	dst = appendIDs(dst, len(moved)/2, func(n int) core.Entity { return next.entities[moved[2*n]] })
+	widest := 0
 	for m := 0; m < len(moved); m += 2 {
-		id := next.entities[moved[m]].ID()
-		dst = binary.AppendUvarint(dst, id-prev)
-		prev = id
 		widest = max(widest, len(next.row(int(moved[m]))))
 	}
 	for k := range widest {
@@ -237,7 +315,7 @@ func (c *PlayerCoder) encodeStore(dst []byte, last, next *storeLeaves) []byte {
 // Decode takes one frame Encode wrote and holds what it makes of the frame held. A
 // frame it cannot apply drops that: the next whole one starts it again.
 func (c *PlayerCoder) Decode(frame []byte) error {
-	if len(frame) == 0 || frame[0]&^playerFrameKey != 0 {
+	if len(frame) == 0 || frame[0]&^(playerFrameKey|playerFramePartial) != 0 {
 		c.held = false
 		return errors.New("player frame: no flags it knows")
 	}
@@ -249,6 +327,7 @@ func (c *PlayerCoder) Decode(frame []byte) error {
 	case !c.held:
 		return ErrPlayerFrameUnkeyed
 	}
+	c.frames++
 	r := newColumnReader(frame[1:])
 	stores := r.uvarint()
 	if stores>>playerStoreCount != 0 {
@@ -268,7 +347,7 @@ func (c *PlayerCoder) Decode(frame []byte) error {
 			c.last[i], c.next[i] = c.next[i], c.last[i]
 		}
 	}
-	c.held = true
+	c.held, c.partial = true, frame[0]&playerFramePartial != 0
 	return nil
 }
 
@@ -306,7 +385,8 @@ func readColumns(r *columnReader, s *storeLeaves) {
 	}
 }
 
-// decodeStore reads one store's lists and writes next as last with them applied.
+// decodeStore reads one store's lists and writes next as last with them applied, a
+// row set or changed stamped with this frame.
 func (c *PlayerCoder) decodeStore(r *columnReader, last, next *storeLeaves) {
 	c.gone = readIDs(r, c.gone[:0])
 
@@ -346,7 +426,7 @@ func (c *PlayerCoder) decodeStore(r *columnReader, last, next *storeLeaves) {
 				i++
 			}
 			next.leaves = append(next.leaves, c.set.row(s)...)
-			next.add(c.set.entities[s])
+			next.add(c.set.entities[s], c.frames)
 			s++
 			continue
 		}
@@ -361,11 +441,11 @@ func (c *PlayerCoder) decodeStore(r *columnReader, last, next *storeLeaves) {
 			for k, d := range c.moved.row(m) {
 				next.leaves = append(next.leaves, row[k]+d)
 			}
-			next.add(e)
+			next.add(e, c.frames)
 			m++
 		default:
 			next.leaves = append(next.leaves, row...)
-			next.add(e)
+			next.add(e, last.stamps[i])
 		}
 		i++
 	}
@@ -375,8 +455,10 @@ func (c *PlayerCoder) decodeStore(r *columnReader, last, next *storeLeaves) {
 }
 
 // Install brings w's player domain to the frame decoded last: what w held of its
-// own leaves, and its allocator stands past the frame's. Caller MUST hold updateMutex.
-func (c *PlayerCoder) Install(w *World) error {
+// own leaves, and its allocator stands past the frame's. While that frame is
+// partial, and unless whole says otherwise, only the rows changed since the last
+// install are written: w's own systems move what waits. Caller MUST hold updateMutex.
+func (c *PlayerCoder) Install(w *World, whole bool) error {
 	if !c.held {
 		return ErrPlayerFrameUnkeyed
 	}
@@ -384,8 +466,12 @@ func (c *PlayerCoder) Install(w *World) error {
 		c.held = false
 		return errors.New("player frame: a row's leaves do not make its component")
 	}
-	c.emptied = c.emptied[:0]
-	w.reconcilePlayerWorld(&c.rows, &c.emptied)
+	since := c.installed
+	if whole || !c.partial {
+		since = 0
+	}
+	c.emptied, c.installed = c.emptied[:0], c.frames
+	w.reconcilePlayerWorld(&c.rows, &c.last, since, &c.emptied)
 	// A store that let its last row of an entity go leaves the entity's empty mask
 	for _, e := range c.emptied {
 		if mask, ok := w.componentMask[e]; ok && mask == 0 {

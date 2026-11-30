@@ -77,37 +77,38 @@ func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 	return ok
 }
 
-// reconcilePlayerWorld brings this world's player domain to s, a store at a time:
-// the rows s lacks leave, then each of its rows is written. emptied names the
-// entities a store let go. Caller MUST hold updateMutex.
-func (w *World) reconcilePlayerWorld(s *PlayerWorldState, emptied *[]core.Entity) {
-	reconcilePlayerPositions(w.Positions, s.Positions, emptied)
-	reconcilePlayerStore(w.Components.Glyph, s.Glyph, emptied)
-	reconcilePlayerStore(w.Components.Sigil, s.Sigil, emptied)
-	reconcilePlayerStore(w.Components.Nugget, s.Nugget, emptied)
-	reconcilePlayerStore(w.Components.Protection, s.Protection, emptied)
-	reconcilePlayerStore(w.Components.Kinetic, s.Kinetic, emptied)
-	reconcilePlayerStore(w.Components.Loot, s.Loot, emptied)
-	reconcilePlayerStore(w.Components.Shield, s.Shield, emptied)
-	reconcilePlayerStore(w.Components.Orb, s.Orb, emptied)
-	reconcilePlayerStore(w.Components.Particle, s.Particle, emptied)
-	reconcilePlayerStore(w.Components.Tracer, s.Tracer, emptied)
-	reconcilePlayerStore(w.Components.Navigation, s.Navigation, emptied)
-	reconcilePlayerStore(w.Components.Combat, s.Combat, emptied)
-	reconcilePlayerStore(w.Components.Lightning, s.Lightning, emptied)
-	reconcilePlayerStore(w.Components.Missile, s.Missile, emptied)
-	reconcilePlayerStore(w.Components.Ray, s.Ray, emptied)
-	reconcilePlayerStore(w.Components.Pulse, s.Pulse, emptied)
-	reconcilePlayerStore(w.Components.Spirit, s.Spirit, emptied)
-	reconcilePlayerStore(w.Components.Materialize, s.Materialize, emptied)
-	reconcilePlayerStore(w.Components.Drain, s.Drain, emptied)
-	reconcilePlayerStore(w.Components.Bullet, s.Bullet, emptied)
-	reconcilePlayerStore(w.Components.Flash, s.Flash, emptied)
-	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, emptied)
-	reconcilePlayerStore(w.Components.Splash, s.Splash, emptied)
-	reconcilePlayerStore(w.Components.Marker, s.Marker, emptied)
-	reconcilePlayerStore(w.Components.Death, s.Death, emptied)
-	reconcilePlayerStore(w.Components.Timer, s.Timer, emptied)
+// reconcilePlayerWorld brings this world's player domain to s, the rows of f, a
+// store at a time: the rows s lacks leave, then each of its rows f stamps past since,
+// or that the store lacks, is written. emptied names the entities a store let go.
+// Caller MUST hold updateMutex.
+func (w *World) reconcilePlayerWorld(s *PlayerWorldState, f *playerFrame, since uint32, emptied *[]core.Entity) {
+	reconcilePlayerPositions(w.Positions, s.Positions, f[0].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Glyph, s.Glyph, f[1].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Sigil, s.Sigil, f[2].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Nugget, s.Nugget, f[3].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Protection, s.Protection, f[4].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Kinetic, s.Kinetic, f[5].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Loot, s.Loot, f[6].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Shield, s.Shield, f[7].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Orb, s.Orb, f[8].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Particle, s.Particle, f[9].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Tracer, s.Tracer, f[10].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Navigation, s.Navigation, f[11].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Combat, s.Combat, f[12].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Lightning, s.Lightning, f[13].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Missile, s.Missile, f[14].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Ray, s.Ray, f[15].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Pulse, s.Pulse, f[16].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Spirit, s.Spirit, f[17].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Materialize, s.Materialize, f[18].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Drain, s.Drain, f[19].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Bullet, s.Bullet, f[20].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Flash, s.Flash, f[21].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, f[22].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Splash, s.Splash, f[23].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Marker, s.Marker, f[24].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Death, s.Death, f[25].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Timer, s.Timer, f[26].stamps, since, emptied)
 }
 
 func leavesPositions(dst []int64, v *component.PositionComponent) []int64 {

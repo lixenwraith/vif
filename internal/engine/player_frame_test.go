@@ -72,7 +72,7 @@ func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
 		if err := dec.Decode(frame); err != nil {
 			t.Fatal(err)
 		}
-		if err := dec.Install(dst); err != nil {
+		if err := dec.Install(dst, false); err != nil {
 			t.Fatal(err)
 		}
 		if !samePlayerDomain(src, dst) {
@@ -82,12 +82,12 @@ func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
 			t.Fatal("an install moved the shared world")
 		}
 	}
-	whole := enc.Encode(nil, src, false)
+	whole := enc.Encode(nil, src, false, 0)
 	take(whole)
 	if dst.HasEntity(stale) {
 		t.Fatal("a player entity of the world's own outlived an install")
 	}
-	if got := enc.Encode(nil, src, false); len(got) != 2 {
+	if got := enc.Encode(nil, src, false, 0); len(got) != 2 {
 		t.Fatalf("a domain that held encodes to %d bytes, want its flags and no store", len(got))
 	}
 	if err := dec.Decode([]byte{0, 0}); err != nil {
@@ -111,7 +111,7 @@ func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
 	dst.Positions.SetPosition(mote, component.PositionComponent{X: 0, Y: 0})
 	dst.Components.Flash.SetComponent(dst.CreateEntity(core.DomainPlayer), component.FlashComponent{})
 
-	differences := enc.Encode(nil, src, false)
+	differences := enc.Encode(nil, src, false, 0)
 	if len(differences) >= len(whole) {
 		t.Fatalf("differences took %d bytes, the whole frame %d", len(differences), len(whole))
 	}
@@ -124,17 +124,100 @@ func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
 	}
 }
 
+// TestAFrameOverItsBudgetSendsItsChangesInTurn: past its budget a frame carries the
+// rows gone and set, the changed rows of the store whose turn it is, and says it is
+// partial; the next carry the rest. The world it is installed in keeps what it made
+// of a row whose store waits, unless told to take the frame whole, and holds the
+// sender's domain once a frame leaves nothing waiting.
+func TestAFrameOverItsBudgetSendsItsChangesInTurn(t *testing.T) {
+	const budget = 128 // one store's changes here, never two
+	src, dst := NewWorld(), NewWorld()
+	var motes []core.Entity
+	for i := range 40 {
+		e := src.CreateEntity(core.DomainPlayer)
+		src.Positions.SetPosition(e, component.PositionComponent{X: i, Y: 1})
+		src.Components.Kinetic.SetComponent(e, component.KineticComponent{Kinetic: physics.Kinetic{PreciseX: float64(i)}})
+		src.Components.Timer.SetComponent(e, component.TimerComponent{})
+		motes = append(motes, e)
+	}
+	var enc, dec, unbound PlayerCoder
+	take := func() int {
+		t.Helper()
+		frame := enc.Encode(nil, src, false, budget)
+		if err := dec.Decode(frame); err != nil {
+			t.Fatal(err)
+		}
+		if err := dec.Install(dst, false); err != nil {
+			t.Fatal(err)
+		}
+		return len(frame)
+	}
+	row := func(w *World) (y int, precise float64, remaining time.Duration) {
+		pos, _ := w.Positions.GetPosition(motes[0])
+		k, _ := w.Components.Kinetic.GetComponent(motes[0])
+		c, _ := w.Components.Timer.GetComponent(motes[0])
+		return pos.Y, k.PreciseY, c.Slots[0].Remaining
+	}
+	take()
+	unbound.Encode(nil, src, false, 0)
+	if dec.Partial() || !samePlayerDomain(src, dst) {
+		t.Fatal("a frame that stands alone waited on its budget")
+	}
+
+	for _, e := range motes {
+		pos, _ := src.Positions.GetPosition(e)
+		src.Positions.SetPosition(e, component.PositionComponent{X: pos.X, Y: 2})
+		k, _ := src.Components.Kinetic.GetPtr(e)
+		k.PreciseY = 2.5
+		c, _ := src.Components.Timer.GetPtr(e)
+		c.Slots[0].Remaining = time.Second
+	}
+	born := src.CreateEntity(core.DomainPlayer)
+	src.Components.Nugget.SetComponent(born, component.NuggetComponent{Char: 'n'})
+	if first, all := take(), len(unbound.Encode(nil, src, false, 0)); !dec.Partial() || first >= all {
+		t.Fatalf("a frame of %d bytes, %d unbound, left nothing waiting past a budget of %d", first, all, budget)
+	}
+	if y, precise, remaining := row(dst); y != 2 || precise == 2.5 || remaining == time.Second || !dst.Components.Nugget.HasEntity(born) {
+		t.Fatalf("the frame carried a row to y %d, %g and %s, the entity born held %v: want the first store's changes and every row set",
+			y, precise, remaining, dst.Components.Nugget.HasEntity(born))
+	}
+
+	// The first store changes again: the one that waited first still goes before it
+	for _, e := range motes {
+		pos, _ := src.Positions.GetPosition(e)
+		src.Positions.SetPosition(e, component.PositionComponent{X: pos.X, Y: 3})
+	}
+	c, _ := dst.Components.Timer.GetPtr(motes[0])
+	c.Slots[0].Remaining = 7
+	take()
+	if _, precise, remaining := row(dst); precise != 2.5 || remaining != 7 {
+		t.Fatalf("the next frame left the row at %g and %s: want the store that waited first, and the receiver's own where one still waits", precise, remaining)
+	}
+	if err := dec.Install(dst, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, remaining := row(dst); remaining == 7 {
+		t.Fatal("an install told to take its frame whole left a row the receiver made")
+	}
+	for range 2 {
+		take()
+	}
+	if dec.Partial() || !samePlayerDomain(src, dst) {
+		t.Fatal("the frames after a budget ran out never carried what waited")
+	}
+}
+
 // FuzzAPlayerFrameIsTakenWholeOrRefused: whatever bytes come as a frame, a decoder
 // takes them or refuses them, a refusal dropping what it held so that only a whole
 // frame starts it again, and what it took installs.
 func FuzzAPlayerFrameIsTakenWholeOrRefused(f *testing.F) {
 	src, glyph, mote, _ := playedWorld()
 	var enc PlayerCoder
-	whole := enc.Encode(nil, src, false)
+	whole := enc.Encode(nil, src, false, 0)
 	src.DestroyEntity(glyph)
 	k, _ := src.Components.Kinetic.GetPtr(mote)
 	k.PreciseX = 1
-	differences := enc.Encode(nil, src, false)
+	differences := enc.Encode(nil, src, false, 0)
 	for _, frame := range [][]byte{whole, differences} {
 		for n := range len(frame) + 1 {
 			f.Add(frame[:n], n%2 == 0)
@@ -149,7 +232,7 @@ func FuzzAPlayerFrameIsTakenWholeOrRefused(f *testing.F) {
 		}
 		w := NewWorld()
 		if err := dec.Decode(frame); err == nil {
-			err = dec.Install(w)
+			err = dec.Install(w, false)
 			for _, e := range w.Positions.Entities() {
 				if err == nil && e.Domain() != core.DomainPlayer {
 					t.Fatalf("a frame installed shared entity %d", e.ID())

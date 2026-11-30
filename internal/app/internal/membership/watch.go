@@ -27,16 +27,35 @@ type audience struct {
 	stop, done chan struct{}
 }
 
+// shownDomain is a run's own player domain as the audience it is shown to holds it:
+// the coder of the frames sent, the cut its last whole one went under, and over
+// while that cut's is too large for a record.
+type shownDomain struct {
+	to    *audience
+	coder engine.PlayerCoder
+	cut   uint64
+	over  bool
+	frame []byte
+}
+
+// showing is one played cursor's player domain as a viewer's feed carried it last,
+// and how many of the viewer's ticks ago.
+type showing struct {
+	coder engine.PlayerCoder
+	age   int
+}
+
 // watchAcceptor is the handshake this run's doors serve a dial that only watches,
 // which takes no pass: a viewer comes back to no place. admit takes or refuses the
 // dial first. A dial it turns away is the log's alone, since nobody playing is told
-// who came to watch.
-func (m *Membership) watchAcceptor(admit func(net.Addr) error) func(net.Conn) error {
+// who came to watch. One at routed, the door a router routes, is fed the shared
+// scope whatever this run's: no player domain leaves through a router.
+func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func(net.Conn) error {
 	serve := network.WatchAcceptor(network.Coordinator{
 		Name:       m.cfg.SessionName,
 		Admit:      admit,
 		Watch:      m.watchParticipant,
-		Feed:       m.feedTo,
+		Feed:       func(conn net.Conn, _ network.Admission) error { return m.feedTo(conn, !routed) },
 		Scenario:   m.scenarioBody,
 		Binding:    network.LeafBinding(m.cfg.TLS),
 		Passphrase: m.passphraseDoor,
@@ -82,7 +101,7 @@ func (m *Membership) watchParticipant(network.Admission) (network.SessionOffer, 
 		err = errSessionStarting
 	case ceiling == 0:
 		err = &network.Refusal{Code: network.RefusalUnknown, Reason: "this session takes no spectators"}
-	case m.audience != nil && m.audience.hub.Subscribers() >= ceiling:
+	case m.audience.Load() != nil && m.audience.Load().hub.Subscribers() >= ceiling:
 		err = &network.Refusal{Code: network.RefusalAudience,
 			Reason: fmt.Sprintf("session has the %d spectator(s) it takes", ceiling)}
 	}
@@ -110,21 +129,22 @@ func (m *Membership) routedAudience() int {
 }
 
 // feedTo subscribes a watching dial's stream to this session's feed, which its
-// first viewer opens. The hub owns conn from here on.
-func (m *Membership) feedTo(conn net.Conn, _ network.Admission) error {
+// first viewer opens, and where players says so to the player domains it carries
+// while this run's spectator scope is player. The hub owns conn from here on.
+func (m *Membership) feedTo(conn net.Conn, players bool) error {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	if m.unwatched != nil {
 		return m.unwatched
 	}
-	a := m.audience
+	a := m.audience.Load()
 	if a == nil {
 		hub := link.NewFeedHub(network.FeedConfig(m.audienceCeiling()))
 		a = &audience{hub: hub, writer: link.NewFeedWriter(hub), stop: make(chan struct{}), done: make(chan struct{})}
-		m.audience = a
+		m.audience.Store(a)
 		core.Go(func() { m.serveAudience(a) })
 	}
-	if err := a.hub.Subscribe(conn, false); err != nil {
+	if err := a.hub.Subscribe(conn, players); err != nil {
 		return err
 	}
 	m.log.Info("session", "msg", "viewer watching", "viewers", a.hub.Subscribers())
@@ -253,8 +273,8 @@ func encodeBatches(batches []event.WireBatch) ([][]byte, error) {
 // the feed anew. The caller MUST NOT hold updateMutex: its publisher takes it.
 func (m *Membership) closeAudience(reason string, again bool, after error) {
 	m.sessionMu.Lock()
-	a := m.audience
-	m.audience, m.unwatched = nil, cmp.Or(m.unwatched, after)
+	a := m.audience.Swap(nil)
+	m.unwatched = cmp.Or(m.unwatched, after)
 	m.sessionMu.Unlock()
 	if a == nil {
 		return
@@ -270,9 +290,7 @@ func (m *Membership) closeAudience(reason string, again bool, after error) {
 // dropAudience is closeAudience from a's own publisher, which nothing waits for.
 func (m *Membership) dropAudience(a *audience, reason string) {
 	m.sessionMu.Lock()
-	if m.audience == a {
-		m.audience = nil
-	}
+	m.audience.CompareAndSwap(a, nil)
 	m.sessionMu.Unlock()
 	a.hub.End(reason, false)
 	m.world.RunSafe(func() { m.detachFeedLocked(a) })
@@ -307,12 +325,99 @@ func (m *Membership) CloseFeed(restarting bool) {
 // Audience is how many viewers this run's feed has now, and the feed's bytes, each
 // counted once however many it is copied to.
 func (m *Membership) Audience() (viewers int, totals link.FeedTotals) {
-	m.sessionMu.Lock()
-	defer m.sessionMu.Unlock()
-	if m.audience == nil {
+	a := m.audience.Load()
+	if a == nil {
 		return 0, link.FeedTotals{}
 	}
-	return m.audience.hub.Subscribers(), m.audience.hub.Totals()
+	return a.hub.Subscribers(), a.hub.Totals()
+}
+
+// fedPlayers is the audience this run and its seats show their player domains to:
+// its own while its spectator scope is player, nil otherwise.
+func (m *Membership) fedPlayers() *audience {
+	if !m.ctx.ScopePlayer.Load() {
+		return nil
+	}
+	return m.audience.Load()
+}
+
+// showPlayer sends the audience that is shown this run's player domain, its own or
+// its holder's, the frame of the tick just closed, whole as each cut's first, so a
+// viewer that begins at any holds it. Caller MUST hold updateMutex.
+func (m *Membership) showPlayer() {
+	feeds, roster := m.fedPlayers, m.world.Resources.Player
+	if m.wiring.fed != nil {
+		feeds = m.wiring.fed
+	}
+	a := feeds()
+	if a == nil || !roster.Valid() {
+		return
+	}
+	st, slot := &m.shown, roster.LocalSlot()
+	if st.to != a {
+		*st = shownDomain{to: a}
+	}
+	sent := a.writer.Extra(network.MsgPlayerDomain, func(cut uint64) []byte {
+		if st.over && cut == st.cut {
+			return nil
+		}
+		st.frame = st.coder.Encode(append(st.frame[:0], slot), m.world, cut != st.cut, parameter.FeedPlayerFrameBytes)
+		st.cut, st.over = cut, false
+		return st.frame
+	})
+	if !sent {
+		// Asked again whole under the next cut, which a smaller domain passes
+		st.over = true
+		st.coder.Reset()
+		m.log.Warn("session", "msg", "player domain too large for the feed", "slot", slot, "bytes", len(st.frame))
+	}
+}
+
+// receivePlayerFrame keeps one played cursor's player domain as this viewer's feed
+// carried it. A frame of differences from before the viewer's starting point finds
+// nothing to apply to, and is none. Caller MUST hold updateMutex.
+func (m *Membership) receivePlayerFrame(body []byte) {
+	if len(body) == 0 || int(body[0]) >= len(m.showings) {
+		return
+	}
+	st := m.showings[body[0]]
+	if st == nil {
+		st = &showing{}
+		m.showings[body[0]] = st
+	}
+	switch err := st.coder.Decode(body[1:]); {
+	case err == nil:
+		st.age = 0
+	case !errors.Is(err, engine.ErrPlayerFrameUnkeyed):
+		m.log.Warn("session", "msg", "player frame not read", "slot", body[0], "error", err.Error())
+	}
+}
+
+// takeShown brings a viewer's player domain to that of the player it looks from,
+// where its feed still carries one, whole as it turns to that player, and empties
+// the one left of a player it does not: nothing else of a viewer's lays there.
+// Caller MUST hold updateMutex.
+func (m *Membership) takeShown() {
+	if !m.world.Watches() {
+		return
+	}
+	var held *showing
+	for slot, st := range m.showings {
+		if st == nil {
+			continue
+		}
+		if st.age++; st.age <= parameter.FeedPlayerStaleTicks && slot == int(m.world.Resources.Player.ViewSlot()) {
+			held = st
+		}
+	}
+	if held != nil && held.coder.Install(m.world, m.showed != held) == nil {
+		m.showed = held
+		return
+	}
+	if m.showed != nil {
+		m.world.DestroyDomainEntities(core.DomainPlayer)
+		m.showed = nil
+	}
 }
 
 // startWatchSession takes this run's dial through to its feed and begins from the

@@ -1904,7 +1904,7 @@ permission, but it finds mDNS services, which vif does not announce.
   `internal/mode/commands.go` (`handleSpectateCommand`), `config_form.go`,
   `cmd/vif`, `tool/vif-router/audience.go`, `server.go`,
   `internal/app/internal/scribe/journal.go`, `internal/system/particle.go`,
-  `glyph.go`
+  `glyph.go`, `internal/engine/player_frame.go`
 - Guide: [Multiplayer §5.8](multi-player.md#58-watching-a-session),
   [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
 
@@ -1947,6 +1947,20 @@ that leaves:
   account's share for a viewer that chooses to show one. The listing names neither
   figure, so the site's lobby offers a Watch the router refuses the fifth of one
   address ([above](#name-in-the-listing-what-the-lobby-cannot-count)).
+- **The rest of a player's scope.** Under `-spectator-scope player` a viewer holds
+  its player's entities, and still reads that player's screen effects (strobe,
+  grayout), the cursor's own presentation (`CursorViewComponent`, `PingComponent`)
+  and its cell as a guest reads another's: the shared ones, the cell a lead behind
+  what its player predicts (D-18). Smallest: those rows and the cell beside the
+  stores in a player frame, installed with them.
+- **A storm's births.** A player frame's changed rows wait their turn past its
+  budget and its rows set never do, so a wave of particles born in one tick is a
+  frame of its own size, 53 kB the largest of the brawl netcode design §3.8 reads.
+  Options: the budget by entity, so a birth waits whole; a moving row's floats
+  predicted from its last two frames within a tolerance, so only a turn is sent.
+- **A guest's player domain.** Only a cursor the feed's own process plays is shown.
+  A guest's would cross its own link, its uplink's cost and its player's consent,
+  as an owner sync does (D-13), for the host to feed.
 - **A spectator's journal.** A viewer keeps none: `-spectate` refuses `-journal`
   and `:journal` is unavailable while spectating. Its feed from a starting point
   on is a whole recording of the shared world: written to a file as it arrives, a
