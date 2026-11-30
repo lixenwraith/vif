@@ -52,9 +52,9 @@ type workloadConfig struct {
 	// WatchOnly is a standing session: its bots fill every seat, and it has no
 	// deadline, as what its learner learned lives no longer than its pod.
 	WatchOnly bool
-	// SpectatorScope is the pod's -spectator-scope, a parameter.SpectatorScopes
+	// SpectateDomain is the pod's -spectate-domain, a parameter.SpectateDomains
 	// word: under player its feed carries what each bot it seats sees alone.
-	SpectatorScope string
+	SpectateDomain string
 }
 
 // labels are the session's objects' labels, a standing one's marked.
@@ -123,8 +123,8 @@ func buildJob(id string, cfg workloadConfig) map[string]any {
 	}
 	// A pod is the site's own host, whose bots' domains its spectators may be
 	// shown; shared is the session's own default and passes nothing.
-	if cfg.SpectatorScope == parameter.SpectatorScopePlayer {
-		args = append(args, "-spectator-scope", cfg.SpectatorScope)
+	if cfg.SpectateDomain == parameter.SpectateDomainPlayer {
+		args = append(args, "-spectate-domain", cfg.SpectateDomain)
 	}
 	needs := cfg.envelope()
 	containerSecurity := map[string]any{

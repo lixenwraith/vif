@@ -169,7 +169,7 @@ how a run starts and what the configuration menu changes in it: the audio channe
 following, the telemetry HUD, relaying for others, taking over as host
 (`takeover`), announcing its games on the
 local network (`lan`), what the spectators of a game it hosts are shown
-(`spectator_scope`), each game started or restarted
+(`spectate_domain`), each game started or restarted
 waiting for its player's press, the most frames drawn a second (`max_fps`), and
 whether the menu or the command line pauses a game that can pause (`pause_menu`,
 `pause_command`), how near the view's sides the cursor comes before the view

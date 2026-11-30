@@ -160,9 +160,9 @@ spec:
             # seat opens to a player. Dropped from any other session.
             - "-shed-window"
             - "0"
-            # The player scope: spectators are shown what each bot this pod seats
-            # sees alone. Dropped from a session of the shared scope.
-            - "-spectator-scope"
+            # The player domain: spectators are shown what each bot this pod seats
+            # sees alone. Dropped from a session of the shared domain.
+            - "-spectate-domain"
             - "player"
           ports:
             - name: game
