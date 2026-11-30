@@ -1550,7 +1550,8 @@ that computes differently (below). It owns no cursor, so it simulates no player
 (D-2) and lays no glyph or nugget of its own (`GlyphSystem`, `NuggetSystem`): its
 screen is the Shared domain, with the session-wide effects every instance raises
 for it (D-6), and a player's glyphs, weapon shots and loot stay on that player's
-run, as they do between players. A system that lays Player-domain entities returns
+run, as they do between players, unless its host shows them (the spectator scope,
+below). A system that lays Player-domain entities returns
 early on a viewer's world (`World.Watches`,
 `TestAViewersWorldLaysNoFieldOfItsOwn`), or it draws them on a spectator's screen,
 where nobody plays them: no viewer test compares the Player domain, so only a
@@ -1613,6 +1614,55 @@ nothing, its commands are those that inspect the run or change its own settings
 `?arg=-spectate=<link>` and leaves after the away window hidden, as a playing page
 does, since a feed nobody looks at is its session's bandwidth for nothing.
 
+**The spectator scope** (`-spectator-scope shared|player`, `:scope`, the
+Multiplayer page's row, `[play] spectator_scope`; `GameContext.ScopePlayer`) is
+what a host shows its session's spectators. `shared`, the default, is all of the
+above. Under `player` its feed also carries the player domain of each cursor the
+host's own process plays: its own, and each of its bots', a run of its own in that
+process (`Membership.showPlayer`, `Wiring.fed`). A participant that joined holds
+its domain on its own machine and none of it reaches the host (D-2), so a viewer
+looking from one reads the shared scope, and a dedicated host shows its bots'
+alone. What it shows is all a player sees alone, the text of that player's own
+content among it.
+
+- **A player frame** (`MsgPlayerDomain`, `engine.PlayerCoder`) is what such a run
+  writes as it closes each tick: its slot, then every store a player entity may sit
+  in as integers, a row a component's leaves in declaration order
+  (`player_frame_gen.go`), a float as its count of `FeedPlayerQuantum` (1/256), an
+  entity as its step from the one before, a leaf a column. A coder's first frame,
+  and the first under each cut of the feed, is whole, so a viewer that begins at any
+  starting point holds it; any other carries each store's rows gone, rows set and,
+  of a row that changed, every leaf's difference.
+- **A frame's budget** is `FeedPlayerFrameBytes` (512) of changed rows: the stores
+  that fit go smallest first, so a shot's or a drain's few rows never wait, then of
+  those left the one whose turn it is, whatever its size, and the rest wait for a
+  later frame (`PlayerCoder.choose`). Rows gone and set never wait, so an entity a
+  viewer holds is whole, and a frame that left changes waiting says it is partial.
+  A storm of particles is what meets it: hundreds of rows a tick in three or four
+  stores, each then sent one frame in that many.
+- **Extra records** (`link.FeedExtra`, `FeedWriter.Extra`) carry the frames: beside
+  the data, deflated in a stream of their own since the cut, each published ahead
+  of the data record that closes its ticks and marking only the ticks that have
+  frames. A hub sends them to the subscribers that take them
+  (`FeedHub.Subscribe`), a hub repeating a feed passes them on, and none is made
+  while nobody takes any. A dial at a door its host binds takes them; one through
+  the door a router routes does not, whatever the scope (`watchAcceptor`): no
+  player domain leaves through a router. A fleet pod's feed the router subscribes
+  to at the pod's own door, so its spectators read the pod's bots'.
+- **A viewer** keeps each slot's frames decoded (`receivePlayerFrame`) and, as it
+  closes a tick, brings its own player domain to that of the player it looks from
+  (`takeShown`, `PlayerCoder.Install`): the rows the frame lacks leave, its own
+  session-wide effects among them, which that player's instance raised too, and
+  the rest are written. Between ticks it holds what its player held a tick before,
+  a float to its quantum. While frames are partial only the rows changed since its
+  last install are written, and its own systems move what waits. Nothing Shared
+  reads the player domain (D-1, D-12) and a viewer crosses nothing, so its shared
+  world stays its host's. A domain its feed sent no frame of for
+  `FeedPlayerStaleTicks` (20) is emptied, its run gone or its host's scope
+  changed, and looking from another player it takes that one's whole, or none.
+
+Its cost is [Netcode design §3.8](netcode-design.md#38-the-feed).
+
 **Through the router** a session is watched from one subscription to its feed,
 which the router repeats to every spectator (`FeedHub.Repeat`), so the session serves
 one subscriber however many watch: a fleet pod, whose standing session's spectators
@@ -1632,8 +1682,8 @@ no feed: it is a guest's, or one a fork keeps for its own players.
 [the feed as segments a cache serves](todo.md#serve-a-sessions-feed-as-cacheable-segments),
 flat at the node only where a cache fronts the site, and 3 to 6 s behind; and
 [spectators as guest links](todo.md#seat-a-spectator-as-a-guest-with-no-cursor),
-live to the tick at a guest's cost each. What spectating still lacks is
-[its own item](todo.md#watch-a-session-as-a-spectator).
+live to the tick at a guest's cost each. What spectating still lacks, the player
+scope's part with it, is [its own item](todo.md#watch-a-session-as-a-spectator).
 
 ## 6. Current operating point
 

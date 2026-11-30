@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -628,8 +629,9 @@ func buildConfig() app.Config {
 			cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
 		}
 	}
-	// -mute either way names both channels for this run, and -nw the wait; unset,
-	// [play] stands, and a value set here is never written back
+	// -mute either way names both channels for this run, -nw the wait and
+	// -spectator-scope what its spectators are shown; unset, [play] stands, and a
+	// value set here is never written back
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "mute":
@@ -638,6 +640,7 @@ func buildConfig() app.Config {
 			cfg.Play.Wait = !*flagNoWait
 		}
 	})
+	cfg.Play.SpectatorScope = cmp.Or(flagSession.scope, cfg.Play.SpectatorScope)
 	cfg.MusicWAV = musicWAVDir()
 	cfg.AudioBuffer = time.Duration(settings.Audio.BufferMs) * time.Millisecond
 	cfg.NoTmuxFrameCap = !settings.Presentation.TmuxFrameCap
@@ -722,10 +725,12 @@ type sessionFlags struct {
 
 	// spectate is the session a run only watches and, after a space, the slot it
 	// looks from first, as :spectate takes them; spectators is how many a hosted
-	// session feeds at once, a count kept as given so that none given is the default.
+	// session feeds at once, a count kept as given so that none given is the default,
+	// and scope what it shows them, a parameter.SpectatorScopes word or [play]'s.
 	spectate   string
 	place      string
 	spectators string
+	scope      string
 
 	// slow is the eviction policy a host applies to a participant that cannot keep
 	// up, and shed what it drops when it cannot keep its own tick; see
@@ -758,6 +763,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.spectate, "spectate", "", "")
 	fs.StringVar(&f.place, "place", "", "")
 	fs.StringVar(&f.spectators, "spectators", "", "")
+	fs.StringVar(&f.scope, "spectator-scope", "", "")
 	fs.StringVar(&f.name, "name", "", "")
 	fs.StringVar(&f.serve, "serve", "", "")
 	fs.StringVar(&f.cert, "cert", "", "")
@@ -801,8 +807,11 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 	}
 	if (f.host != "" || f.join != "" || f.serve != "" || f.probe != "" || f.players != 0 || f.bot != "" ||
 		f.authority != "" || f.listen != "" || f.relay != "" || f.listing != "" || f.name != "" || f.cert != "" || f.key != "" ||
-		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.lifetime().Bounded()) && (schema || check || replay != "") {
-		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
+		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.scope != "" || f.lifetime().Bounded()) && (schema || check || replay != "") {
+		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -spectator-scope, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
+	}
+	if f.scope != "" && !slices.Contains(parameter.SpectatorScopes[:], f.scope) {
+		return fmt.Errorf("-spectator-scope %q is not %q or %q", f.scope, parameter.SpectatorScopeShared, parameter.SpectatorScopePlayer)
 	}
 	if f.spectate != "" && (f.host != "" || f.join != "" || f.serve != "") {
 		return fmt.Errorf("-spectate only watches a session; it does not combine with -host, -join or -serve")

@@ -308,25 +308,25 @@ func TestARunBindsItsKeymapUpToDateAndWritesNothing(t *testing.T) {
 }
 
 // TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft: [play] sets auto-fire, the
-// mouse, the HUD and the camera's edge before the first tick; an unchanged run
-// writes no file, each value changed is written to the settings file and nothing
-// else, and a purge returns to the run's start.
+// mouse, the HUD, the camera's edge and the spectator scope before the first tick;
+// an unchanged run writes no file, each value changed is written to the settings
+// file and nothing else, and a purge returns to the run's start.
 func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv(paths.SystemRootsEnv, "")
 	dir := t.TempDir()
 	file := filepath.Join(dir, paths.SettingsFile)
 	a, err := NewHeadless(Config{Seed: 1, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Play: paths.Play{AutoFire: "off", HUD: true, SfxVolume: 0.5, CameraEdge: 20}, Settings: paths.FileStore{Path: file}})
+		Play: paths.Play{AutoFire: "off", HUD: true, SfxVolume: 0.5, CameraEdge: 20, SpectatorScope: parameter.SpectatorScopePlayer}, Settings: paths.FileStore{Path: file}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.Close)
 	ctx := a.ctx
 	if ctx.AutoFire.Load() != engine.AutoFireOff || !ctx.MouseDisabled.Load() || ctx.MouseFreeMode.Load() || !ctx.OverlayHUD.Load() ||
-		a.world.CameraEdge() != 20 {
-		t.Fatalf("the run did not start as [play] says: auto %d mouse off %v free %v hud %v camera edge %d",
-			ctx.AutoFire.Load(), ctx.MouseDisabled.Load(), ctx.MouseFreeMode.Load(), ctx.OverlayHUD.Load(), a.world.CameraEdge())
+		a.world.CameraEdge() != 20 || !ctx.ScopePlayer.Load() {
+		t.Fatalf("the run did not start as [play] says: auto %d mouse off %v free %v hud %v camera edge %d spectator scope %s",
+			ctx.AutoFire.Load(), ctx.MouseDisabled.Load(), ctx.MouseFreeMode.Load(), ctx.OverlayHUD.Load(), a.world.CameraEdge(), ctx.SpectatorScope())
 	}
 	a.persistPlay()
 	if _, err := os.Stat(file); err == nil {
@@ -340,8 +340,12 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	ctx.MaxFPS.Store(24)
 	ctx.PauseCommand.Store(true)
 	ctx.Takeover.Store(true)
+	ctx.ScopePlayer.Store(false)
 	a.world.SetCameraEdge(25)
 	a.persistPlay()
+	if got := a.cfg.Play.SpectatorScope; got != parameter.SpectatorScopeShared {
+		t.Fatalf("the scope its player turned to shared is kept as %q", got)
+	}
 	s, path, _, err := paths.LoadSettings(dir)
 	if err != nil || path != file || s.Play.AutoFire != "main" || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
 		!s.Play.PauseCommand || !s.Play.Takeover || s.Play.CameraEdge != 25 {

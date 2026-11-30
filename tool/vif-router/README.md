@@ -358,6 +358,10 @@ watch handshake by the router, holding no connection to the session and none of
 to its feed, at its pod or on a stream of a routed game's door, under a
 ticket of kind `watch` the router signs for itself where it signs tickets, and every
 spectator is sent a copy, so the session serves one subscriber however many watch.
+Under `-spectator-scope player` each pod is started in the player scope: its feed
+carries what each bot it seats sees alone, as extra records the router repeats to
+its spectators beside the rest. A routed game's spectators are sent none, whatever
+its host's feed carries: a host shows its player scope at its own doors alone.
 `-spectators` bounds a session's audience, a routed game's to the most its host
 reports (its `-spectators`, 8 unless set; none behind a passphrase), and
 `-spectators-per-address` one address's share, a dial past either, or past the
@@ -481,6 +485,7 @@ their defaults; `vif-router -h` lists every flag.
 | `-host-target` | empty | where a player's own host publishes a routed game, `vif://host:port`, or `vifs://` under `-route-secure`, listed as `limits.host_target`; empty refuses a host's publication |
 | `-spectators` | `256` | spectators one session is shown to at once through this router, a routed game at most its host's, each sent a copy of the one feed the session writes (0–1024); 0 shows no session |
 | `-spectators-per-address` | `4` | spectators one address, an IPv6 one's /64, may be in one session at once (0–1024); 0 leaves it to `-spectators` |
+| `-spectator-scope` | `shared` | what the sessions this router makes show their spectators, each pod's `-spectator-scope`: `shared`, the world its players share, or `player`, with it what each bot the pod seats sees alone; a routed game's spectators are sent the shared scope whatever its host shows |
 | `-carry` | `128` | MiB the router's players' connections and spectators hold at once, over both routes and every session and door (Ceiling, above; 1–16384) |
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
 | `-client-joins`, `-client-creates` | `20`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |

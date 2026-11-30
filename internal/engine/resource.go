@@ -1540,6 +1540,10 @@ type NetworkResource struct {
 	// Feed is where the authority copies what it commits while an audience watches,
 	// nil with none. Set and cleared under the world lock by the session layer.
 	Feed FeedSink
+
+	// OnPlayerFrame hands a viewer's session layer one played cursor's player domain
+	// as its feed carried it, under the world lock from the tick that drained it.
+	OnPlayerFrame func(body []byte)
 }
 
 // NewNetworkResource binds a poll endpoint and its deterministic barrier identity.

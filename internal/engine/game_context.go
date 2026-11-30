@@ -266,6 +266,11 @@ type GameContext struct {
 	// sets it; off unless its player turns it on
 	Lan atomic.Bool
 
+	// ScopePlayer shows the spectators of a session this run hosts the player domain
+	// of each cursor its process plays beside the shared world, as [play]
+	// spectator_scope sets it; off, the shared scope, unless its player asks
+	ScopePlayer atomic.Bool
+
 	// WaitStart holds each new game this run starts until its player's first press;
 	// only a run a person plays turns it on
 	WaitStart atomic.Bool
@@ -513,6 +518,14 @@ func ScreenSize(cfg *ConfigResource) (width, height int) {
 // cell, which is exactly the range over which ScreenSize inverts updateGameArea
 func ViewportFits(width, height int) bool {
 	return width > parameter.LeftMargin && height > parameter.TopMargin+parameter.BottomMargin
+}
+
+// SpectatorScope is ScopePlayer by its parameter.SpectatorScopes word.
+func (ctx *GameContext) SpectatorScope() string {
+	if ctx.ScopePlayer.Load() {
+		return parameter.SpectatorScopePlayer
+	}
+	return parameter.SpectatorScopeShared
 }
 
 // mapSizeLocal reports whether this instance may derive map bounds from its own terminal.

@@ -573,7 +573,32 @@ const (
 	// FeedAudienceMax the most it may be told to: each is a stream it writes itself.
 	FeedAudience    = 8
 	FeedAudienceMax = 1024
+
+	// FeedPlayerQuantum is how many steps a player frame cuts one unit of a float
+	// into, a cell, a second or a share: a spectator holds each within half a step
+	// of its player's, and a finer step costs the feed bytes nobody sees.
+	FeedPlayerQuantum = 256
+
+	// FeedPlayerStaleTicks is how many of its ticks a viewer shows a player domain
+	// its feed has sent no frame of: the run that played it left, or shows it no more.
+	FeedPlayerStaleTicks = 2 * FeedRecordTicks
+
+	// FeedPlayerFrameBytes is what the changed rows of one tick's player frame may
+	// weigh before its larger stores take turns: a calm tick's fit whole, and in a
+	// storm of particles the few rows of a shot or a drain never wait behind them.
+	FeedPlayerFrameBytes = 512
 )
+
+// The spectator scopes, what a host shows the spectators of a session it authors
+// (-spectator-scope, [play] spectator_scope): the shared world alone, or with it the
+// player domain of each cursor the host's own process plays, its bots' among them.
+const (
+	SpectatorScopeShared = "shared"
+	SpectatorScopePlayer = "player"
+)
+
+// SpectatorScopes are the scopes' words, the shared one first.
+var SpectatorScopes = [...]string{SpectatorScopeShared, SpectatorScopePlayer}
 
 // A feed's wall cadences [wall]
 const (

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net"
@@ -224,6 +225,8 @@ func TestAViewerHoldsItsHostsWorldTickForTick(t *testing.T) {
 // step. It prints the feed's bytes, counted once however many viewers it is copied
 // to, beside what the host sent each guest, and each starting point: its size, its
 // capture's stall on the host, its encoding, and what it moved of the viewer's world.
+// VIF_FEED_SCOPE=player has the host show its own player domain, whose extra
+// records it prints.
 func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	if os.Getenv("VIF_FEED") == "" {
 		t.Skip("set VIF_FEED=1 to run the feed's reading")
@@ -246,6 +249,7 @@ func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	for _, a := range players {
 		injectExCommand(t, a, "god")
 	}
+	host.Context().ScopePlayer.Store(os.Getenv("VIF_FEED_SCOPE") == parameter.SpectatorScopePlayer)
 	viewer := mustWatching(t, host.HostAddr())
 	tel := viewer.glue.Telemetry()
 	rng := vmath.NewFastRand(7)
@@ -267,6 +271,10 @@ func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 		len(players), seconds, totals.Stream, float64(totals.Stream)/seconds, totals.Plain, totals.Heads, float64(totals.Heads)/seconds)
 	t.Logf("the host sent each guest %.0f B/s meanwhile",
 		float64(statOf(host, "network.wire_bytes_out")-sent)/seconds/float64(len(players)-1))
+	if totals.Extra > 0 {
+		t.Logf("the host's player domain beside it: extra records %d bytes (%.0f B/s; %d before compression)",
+			totals.Extra, float64(totals.Extra)/seconds, totals.ExtraPlain)
+	}
 	vlog.Stop()
 	f, err := os.Open(path)
 	if err != nil {
@@ -741,5 +749,157 @@ func TestSpectatingReplacesARunOnceItsDialIsTaken(t *testing.T) {
 	}
 	if again, _ := next.restarted(&restartRequest{Rejoin: true, Follow: 3}); !again.Membership.Watch || again.Membership.Follow != 3 {
 		t.Fatalf("the run that spectates again is %+v; want a viewer at slot 3", again.Membership)
+	}
+}
+
+// playerDomainOf is a's player domain as one whole frame holds it: two worlds
+// holding one domain, a float to the frame's quantum, encode alike.
+func playerDomainOf(a *App) (frame []byte) {
+	a.World().RunSafe(func() { frame = new(engine.PlayerCoder).Encode(nil, a.World(), true, 0) })
+	return frame
+}
+
+// playerGlyphs counts the player-domain glyphs a's world holds, which a viewer lays
+// none of itself.
+func playerGlyphs(a *App) (n int) {
+	a.World().RunSafe(func() { n = len(a.World().CapturePlayerWorld().Glyph) })
+	return n
+}
+
+// TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld: a host whose spectator
+// scope is player feeds the player domain of the cursor it plays, a tick's as its
+// differences, so a viewer looking from that cursor holds what its player held a
+// tick before, on a shared world still its host's, whichever starting point it began
+// at. Looking from a guest's, whose domain never left its run, it holds none.
+func TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld(t *testing.T) {
+	t.Parallel()
+	host, guest, viewer := watchedSession(t)
+	players := []*App{host, guest}
+	for _, a := range players {
+		injectExCommand(t, a, "god")
+	}
+	rng := vmath.NewFastRand(7)
+	brawl(t, rng, parameter.FeedRecordTicks, players, viewer)
+	followTo(t, host, viewer)
+	if n := playerGlyphs(viewer); n != 0 || playerGlyphs(host) == 0 {
+		t.Fatalf("a viewer of the shared scope holds %d player glyphs, its host %d", n, playerGlyphs(host))
+	}
+
+	// A frame past its budget leaves changes waiting, so the domains are compared once
+	// a coder beside the host's left none for a feed record's ticks and every store's
+	// turn before them.
+	held := func(viewers ...*App) {
+		t.Helper()
+		const calm = 3 * parameter.FeedRecordTicks
+		var (
+			want, frame []byte
+			probe, read engine.PlayerCoder
+			before      link.FeedTotals
+		)
+		for n, quiet := 0, 0; quiet < calm; n++ {
+			if n > 40*calm {
+				t.Fatalf("the host's player domain changed past a frame's budget for %d ticks", n)
+			}
+			if want = playerDomainOf(host); quiet == 0 {
+				_, before = host.membership.Audience()
+			}
+			brawl(t, rng, 1, players)
+			host.World().RunSafe(func() {
+				frame = probe.Encode(frame[:0], host.World(), false, parameter.FeedPlayerFrameBytes)
+			})
+			if err := read.Decode(frame); err != nil {
+				t.Fatal(err)
+			}
+			if quiet++; read.Partial() {
+				quiet = 0
+			}
+		}
+		for _, v := range viewers {
+			followTo(t, host, v)
+			if got := playerDomainOf(v); !bytes.Equal(got, want) {
+				t.Fatalf("a viewer holds a player domain of %d bytes that is not the %d its player held a tick before", len(got), len(want))
+			}
+			assertSharedParity(t, host, v, 0)
+		}
+		// A tick's differences are a tenth of its domain here, and a whole one all of it
+		if _, after := host.membership.Audience(); int(after.ExtraPlain-before.ExtraPlain) >= calm*len(want)/3 {
+			t.Fatalf("%d ticks of a domain of %d bytes took the feed %d: each went whole", calm, len(want), after.ExtraPlain-before.ExtraPlain)
+		}
+	}
+	host.Context().ScopePlayer.Store(true)
+	held(viewer)
+	if s := viewer.SessionSummary(); !strings.Contains(s, "following slot 0 in its player scope") {
+		t.Fatalf("a viewer shown its player's domain reads %q", s)
+	}
+
+	viewer.World().RunSafe(func() { viewer.World().Follow(1, 0) })
+	brawl(t, rng, 2, players)
+	followTo(t, host, viewer)
+	if n := playerGlyphs(viewer); n != 0 {
+		t.Fatalf("a viewer looking from a guest holds %d player glyphs of its host's", n)
+	}
+	viewer.World().RunSafe(func() { viewer.World().Follow(0, 0) })
+
+	tel := viewer.glue.Telemetry()
+	for applied, fought := tel.Applied.Load(), 0; tel.Applied.Load() == applied; fought += parameter.FeedRecordTicks {
+		if fought > 2*parameter.FeedSyncTicks {
+			t.Fatalf("the feed carried no later starting point by tick %d", host.Position().Tick)
+		}
+		brawl(t, rng, parameter.FeedRecordTicks, players, viewer)
+	}
+	held(viewer, mustWatching(t, host.HostAddr()))
+}
+
+// TestABotsPlayerDomainReachesItsHoldersSpectators: a bot is a run of its own in its
+// holder's process, so a host whose spectator scope is player feeds its bots'
+// player domains as its own, and a viewer looking from one holds what the bot does.
+func TestABotsPlayerDomainReachesItsHoldersSpectators(t *testing.T) {
+	// Not parallel: paced runs against wall-clock deadlines.
+	addr := freeAddress(t)
+	holder, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, holder, 2)
+	holder.Context().ScopePlayer.Store(true)
+	viewer, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
+		Membership: Membership{JoinAddress: addr, Watch: true, Follow: 1}}, socketWait)
+	if err != nil {
+		t.Fatalf("watch %s: %v", addr, err)
+	}
+	t.Cleanup(viewer.Close)
+	tickUntil(t, viewer, "a viewer looking from a host's bot never held a player glyph of its", func() bool {
+		return playerGlyphs(viewer) > 0 && strings.Contains(viewer.SessionSummary(), "following slot 1 in its player scope")
+	})
+}
+
+// TestARoutedGamesSpectatorsAreFedTheSharedScope: no player domain leaves through a
+// router's door, so a host whose spectator scope is player shows it to a viewer at
+// a door it binds and not to one through the door its router routes.
+func TestARoutedGamesSpectatorsAreFedTheSharedScope(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, _ := routerStandIn(t, "vif://")
+	a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, a)
+	a.Context().ScopePlayer.Store(true)
+	stop := tickInBackground(a)
+	t.Cleanup(func() { stop(); a.Close() })
+	ex(a, "host 127.0.0.1:0,vif://"+router+" public")
+	e, _ := link.ParseEndpoint(routedLink(t, a))
+	watching := func(m Membership) *App {
+		t.Helper()
+		m.Watch = true
+		v, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40, Membership: m}, socketWait)
+		if err != nil {
+			t.Fatalf("watch %s: %v", m.JoinAddress, err)
+		}
+		t.Cleanup(v.Close)
+		return v
+	}
+	direct, routed := watching(Membership{JoinAddress: a.HostAddr()}), watching(Membership{JoinAddress: e.Addr, SessionName: e.Name})
+	tickUntil(t, direct, "a viewer at the host's own door never held a player glyph of its", func() bool { return playerGlyphs(direct) > 0 })
+	at := direct.Position()
+	tickUntil(t, routed, "the viewer through the router never reached the other's tick", func() bool {
+		return routed.Position().Run != at.Run || routed.Position().Tick >= at.Tick
+	})
+	if n := playerGlyphs(routed); n != 0 {
+		t.Fatalf("a viewer through a router's door holds %d player glyphs of its host's", n)
 	}
 }

@@ -66,7 +66,7 @@ func (m *Membership) HostNetworkConfig() *link.Config {
 	netCfg.MaxPeers = m.SessionCapacity()
 	netCfg.OnError = logSessionError
 	netCfg.AcceptSession = m.sessionAcceptor(m.joinBudget(), true)
-	netCfg.AcceptWatch = m.watchAcceptor(m.joinBudget())
+	netCfg.AcceptWatch = m.watchAcceptor(m.joinBudget(), false)
 	// Every host outlives its guests, so every host admits a dial after its lobby
 	// closed: a dropped participant comes back through the one gate a reconnect has
 	// ever had. The hook answers nothing until the run arms it, because until then

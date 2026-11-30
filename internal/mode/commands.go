@@ -39,7 +39,7 @@ var commandNames = []string{
 	"boost", "god", "demon", "w", "weapon", "blossom", "decay", "dust",
 	"sp", "speed", "st", "step",
 	"r", "region", "replay",
-	"host", "join", "spectate", "leave", "identity", "relay", "takeover", "lan", "session", "bot", "player", "menu", "g", "config", "journal", "wait", "fps", "edge", "binaural",
+	"host", "join", "spectate", "leave", "identity", "relay", "takeover", "lan", "scope", "session", "bot", "player", "menu", "g", "config", "journal", "wait", "fps", "edge", "binaural",
 	"register", "login", "logout", "console",
 }
 
@@ -167,6 +167,8 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 		return handleTakeoverCommand(ctx, args)
 	case "lan":
 		return handleLanCommand(ctx, args)
+	case "scope":
+		return handleScopeCommand(ctx, args)
 	case "session":
 		return handleSessionCommand(ctx)
 	case "register", "login", "logout":
@@ -217,7 +219,7 @@ func commandUnavailable(ctx *engine.GameContext, cmd string) string {
 	// its own settings, and leaves; nothing it types plays
 	if ctx.World.Watches() && !inspects(cmd) {
 		switch cmd {
-		case "m", "mouse", "session", "player", "spectate", "join", "leave", "identity", "lan", "relay", "takeover", "register", "login", "logout":
+		case "m", "mouse", "session", "player", "spectate", "join", "leave", "identity", "lan", "relay", "takeover", "scope", "register", "login", "logout":
 		default:
 			return spectatingUnavailable
 		}
@@ -229,7 +231,7 @@ func commandUnavailable(ctx *engine.GameContext, cmd string) string {
 	if ctx.World.DrivenByBot() && (cmd == "edge" || !inspects(cmd)) {
 		switch cmd {
 		case "p", "pause", "sp", "speed", "st", "step", "n", "new", "n!", "new!", "journal", "bot", "player", "session",
-			"host", "join", "spectate", "leave", "identity", "lan", "relay", "takeover", "register", "login", "logout":
+			"host", "join", "spectate", "leave", "identity", "lan", "relay", "takeover", "scope", "register", "login", "logout":
 		default:
 			return "Unavailable while a bot plays"
 		}
@@ -1368,6 +1370,32 @@ func handleLanCommand(ctx *engine.GameContext, args []string) CommandResult {
 // lanUnavailable refuses finding games on the local network where the run has no
 // socket to look or announce with: a browser
 var lanUnavailable = lacking(paths.ExternalFiles(), "Nearby games")
+
+// handleScopeCommand sets what a session this run hosts shows its spectators: the
+// world its players share, or with it the player domain of each cursor this run's
+// own process plays. With no argument it turns to the other.
+// Usage: :scope [shared|player]
+func handleScopeCommand(ctx *engine.GameContext, args []string) CommandResult {
+	if reason := scopeUnavailable(ctx); reason != "" {
+		setCommandError(ctx, reason)
+		return CommandResult{Continue: true}
+	}
+	player := !ctx.ScopePlayer.Load()
+	if len(args) > 0 {
+		if len(args) > 1 || !slices.Contains(parameter.SpectatorScopes[:], args[0]) {
+			setCommandError(ctx, "Usage: :scope [shared|player]")
+			return CommandResult{Continue: true}
+		}
+		player = args[0] == parameter.SpectatorScopePlayer
+	}
+	ctx.ScopePlayer.Store(player)
+	ctx.SetStatusMessage("Spectator scope "+ctx.SpectatorScope(), parameter.StatusNotice)
+	return CommandResult{Continue: true}
+}
+
+// scopeUnavailable refuses a spectator scope where the run feeds no spectator: a
+// browser hosts no session
+var scopeUnavailable = lacking(paths.ExternalFiles(), "Spectator scope")
 
 // handleJoinCommand replaces this solo run with one joined to a session.
 // Usage: :join <target>   the same forms -join takes

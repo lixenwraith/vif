@@ -1,0 +1,272 @@
+package engine
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/pkg/vmath/physics"
+)
+
+// playerLeaves reads a world's player domain as a frame holds it.
+func playerLeaves(w *World) (f playerFrame) {
+	var order []int32
+	w.capturePlayerLeaves(&f, &order)
+	return f
+}
+
+// samePlayerDomain reports whether two worlds hold one player domain, a float to
+// its quantum.
+func samePlayerDomain(a, b *World) bool {
+	fa, fb := playerLeaves(a), playerLeaves(b)
+	for i := range fa {
+		if !slices.Equal(fa[i].entities, fb[i].entities) || !slices.Equal(fa[i].ends, fb[i].ends) ||
+			!slices.Equal(fa[i].leaves, fb[i].leaves) {
+			return false
+		}
+	}
+	return true
+}
+
+// playedWorld is a world holding a player domain across its stores, a row of fixed
+// width, of floats, of a slice and of no leaf among them, beside a shared glyph.
+func playedWorld() (w *World, glyph, mote, flight core.Entity) {
+	w = NewWorld()
+	glyph = w.CreateEntity(core.DomainPlayer)
+	w.Positions.SetPosition(glyph, component.PositionComponent{X: 3, Y: 4})
+	w.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'a', Level: 1})
+	mote = w.CreateEntity(core.DomainPlayer)
+	w.Positions.SetPosition(mote, component.PositionComponent{X: 7, Y: 2})
+	w.Components.Kinetic.SetComponent(mote, component.KineticComponent{Kinetic: physics.Kinetic{PreciseX: 7.3, PreciseY: 2.71, VelX: -4.5, VelY: 0.001}})
+	w.Components.Timer.SetComponent(mote, component.TimerComponent{Slots: [component.TimerSlotCount]component.Countdown{{Remaining: 700 * time.Millisecond, Duration: time.Second}}})
+	w.Components.Death.SetComponent(mote, component.DeathComponent{})
+	flight = w.CreateEntity(core.DomainPlayer)
+	w.Components.Spirit.SetComponent(flight, component.SpiritComponent{LandX: 9, Parts: []component.SpiritPart{{FromX: 1.5, ToX: 2.25, Rune: 'x'}, {FromY: -3, Rune: 'y'}}})
+	gold := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(gold, component.PositionComponent{X: 1, Y: 1})
+	w.Components.Glyph.SetComponent(gold, component.GlyphComponent{Rune: 'g'})
+	return w, glyph, mote, flight
+}
+
+// TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain: a whole frame, then one of
+// differences, leave the world they are installed in holding the sender's player
+// domain and nothing of its own, whatever that world did to it meanwhile, with its
+// shared entities as they were and its allocator past the sender's.
+func TestAPlayerFrameBringsAnotherWorldToItsPlayersDomain(t *testing.T) {
+	src, glyph, mote, flight := playedWorld()
+	dst := NewWorld()
+	kept := dst.CreateEntity(core.DomainShared)
+	dst.Positions.SetPosition(kept, component.PositionComponent{X: 5, Y: 5})
+	var stale core.Entity // past the sender's, where glyph is an entity both allocated
+	for range 5 {
+		stale = dst.CreateEntity(core.DomainPlayer)
+	}
+	dst.Components.Glyph.SetComponent(stale, component.GlyphComponent{Rune: 'z'})
+	dst.Components.Nugget.SetComponent(glyph, component.NuggetComponent{Char: 'n'})
+
+	var enc, dec PlayerCoder
+	take := func(frame []byte) {
+		t.Helper()
+		if err := dec.Decode(frame); err != nil {
+			t.Fatal(err)
+		}
+		if err := dec.Install(dst, false); err != nil {
+			t.Fatal(err)
+		}
+		if !samePlayerDomain(src, dst) {
+			t.Fatalf("the world installed in holds another player domain:\n%+v\nwant\n%+v", dst.CapturePlayerWorld(), src.CapturePlayerWorld())
+		}
+		if pos, ok := dst.Positions.GetPosition(kept); !ok || pos.X != 5 || len(dst.CaptureSharedWorld().Positions) != 1 {
+			t.Fatal("an install moved the shared world")
+		}
+	}
+	whole := enc.Encode(nil, src, false, 0)
+	take(whole)
+	if dst.HasEntity(stale) {
+		t.Fatal("a player entity of the world's own outlived an install")
+	}
+	if got := enc.Encode(nil, src, false, 0); len(got) != 2 {
+		t.Fatalf("a domain that held encodes to %d bytes, want its flags and no store", len(got))
+	}
+	if err := dec.Decode([]byte{0, 0}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The sender plays on, and the receiver's own systems touch what it was handed
+	src.DestroyEntity(glyph)
+	src.Components.Death.RemoveEntity(mote)
+	k, _ := src.Components.Kinetic.GetPtr(mote)
+	k.PreciseX, k.VelY = 6.85, 12
+	src.Positions.SetPosition(mote, component.PositionComponent{X: 6, Y: 2})
+	s, _ := src.Components.Spirit.GetPtr(flight)
+	s.Parts = append(s.Parts, component.SpiritPart{ToY: 8})
+	var born core.Entity // past what the receiver's own allocator has issued
+	for range 10 {
+		born = src.CreateEntity(core.DomainPlayer)
+	}
+	src.Components.Nugget.SetComponent(born, component.NuggetComponent{Char: 'q'})
+	dst.Components.Kinetic.RemoveEntity(mote)
+	dst.Positions.SetPosition(mote, component.PositionComponent{X: 0, Y: 0})
+	dst.Components.Flash.SetComponent(dst.CreateEntity(core.DomainPlayer), component.FlashComponent{})
+
+	differences := enc.Encode(nil, src, false, 0)
+	if len(differences) >= len(whole) {
+		t.Fatalf("differences took %d bytes, the whole frame %d", len(differences), len(whole))
+	}
+	take(differences)
+	if dst.HasEntity(glyph) {
+		t.Fatal("an entity its player destroyed is still held, its stores emptied")
+	}
+	if next := dst.CreateEntity(core.DomainPlayer); next.ID() <= born.ID() {
+		t.Fatalf("the world allocates player entity %d, at or under the frame's %d", next.ID(), born.ID())
+	}
+}
+
+// TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn: past its budget a frame
+// carries the stores that fit, smallest first, then of those left the one whose turn
+// it is, with every row gone and set, and says it is partial. The world it is
+// installed in keeps its own of a row whose store waits, unless told to take the
+// frame whole, and holds the sender's domain once a frame leaves nothing waiting.
+func TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn(t *testing.T) {
+	const budget = 28 // one row's change or twelve one-leaf rows', not both, and none of forty
+	src, dst := NewWorld(), NewWorld()
+	var motes []core.Entity
+	for i := range 40 {
+		e := src.CreateEntity(core.DomainPlayer)
+		src.Positions.SetPosition(e, component.PositionComponent{X: i, Y: 1})
+		src.Components.Kinetic.SetComponent(e, component.KineticComponent{Kinetic: physics.Kinetic{PreciseX: float64(i)}})
+		src.Components.Timer.SetComponent(e, component.TimerComponent{})
+		motes = append(motes, e)
+	}
+	few := src.CreateEntity(core.DomainPlayer)
+	src.Components.Glyph.SetComponent(few, component.GlyphComponent{Rune: 'a'})
+	var pebbles []core.Entity
+	for range 12 {
+		e := src.CreateEntity(core.DomainPlayer)
+		src.Components.Nugget.SetComponent(e, component.NuggetComponent{Char: 'a'})
+		pebbles = append(pebbles, e)
+	}
+	var enc, dec, unbound PlayerCoder
+	take := func() int {
+		t.Helper()
+		frame := enc.Encode(nil, src, false, budget)
+		if err := dec.Decode(frame); err != nil {
+			t.Fatal(err)
+		}
+		if err := dec.Install(dst, false); err != nil {
+			t.Fatal(err)
+		}
+		return len(frame)
+	}
+	row := func(w *World) (y int, precise float64, remaining time.Duration, one, twelve rune) {
+		pos, _ := w.Positions.GetPosition(motes[0])
+		k, _ := w.Components.Kinetic.GetComponent(motes[0])
+		c, _ := w.Components.Timer.GetComponent(motes[0])
+		g, _ := w.Components.Glyph.GetComponent(few)
+		n, _ := w.Components.Nugget.GetComponent(pebbles[0])
+		return pos.Y, k.PreciseY, c.Slots[0].Remaining, g.Rune, n.Char
+	}
+	climb := func(y int, r rune) {
+		for _, e := range motes {
+			pos, _ := src.Positions.GetPosition(e)
+			src.Positions.SetPosition(e, component.PositionComponent{X: pos.X, Y: y})
+		}
+		g, _ := src.Components.Glyph.GetPtr(few)
+		g.Rune = r
+		for _, e := range pebbles {
+			n, _ := src.Components.Nugget.GetPtr(e)
+			n.Char = r
+		}
+	}
+	take()
+	unbound.Encode(nil, src, false, 0)
+	if dec.Partial() || !samePlayerDomain(src, dst) {
+		t.Fatal("a frame that stands alone waited on its budget")
+	}
+
+	climb(2, 'b')
+	for _, e := range motes {
+		k, _ := src.Components.Kinetic.GetPtr(e)
+		k.PreciseY = 2.5
+		c, _ := src.Components.Timer.GetPtr(e)
+		c.Slots[0].Remaining = time.Second
+	}
+	born := src.CreateEntity(core.DomainPlayer)
+	src.Components.Flash.SetComponent(born, component.FlashComponent{})
+	if first, all := take(), len(unbound.Encode(nil, src, false, 0)); !dec.Partial() || first >= all {
+		t.Fatalf("a frame of %d bytes, %d unbound, left nothing waiting past a budget of %d", first, all, budget)
+	}
+	if y, precise, remaining, one, twelve := row(dst); y != 2 || precise == 2.5 || remaining == time.Second || one != 'b' || twelve != 'a' ||
+		!dst.Components.Flash.HasEntity(born) {
+		t.Fatalf("the frame carried a row to y %d, %g and %s, the one row to %q and the twelve to %q, the entity born held %v: want the smallest store, the first of the rest and every row set",
+			y, precise, remaining, one, twelve, dst.Components.Flash.HasEntity(born))
+	}
+
+	// What went changes again: the smallest goes, and of the rest the next in turn
+	climb(3, 'c')
+	c, _ := dst.Components.Timer.GetPtr(motes[0])
+	c.Slots[0].Remaining = 7
+	take()
+	if y, precise, remaining, one, twelve := row(dst); y != 2 || precise == 2.5 || remaining != 7 || one != 'c' || twelve != 'c' {
+		t.Fatalf("the next frame left the row at y %d, %g and %s, the one row at %q and the twelve at %q: want the smallest store, the next of the rest in turn, and the receiver's own where one still waits",
+			y, precise, remaining, one, twelve)
+	}
+	if err := dec.Install(dst, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, remaining, _, _ := row(dst); remaining == 7 {
+		t.Fatal("an install told to take its frame whole left a row the receiver made")
+	}
+	for range 3 {
+		take()
+	}
+	if dec.Partial() || !samePlayerDomain(src, dst) {
+		t.Fatal("the frames after a budget ran out never carried what waited")
+	}
+}
+
+// FuzzAPlayerFrameIsTakenWholeOrRefused: whatever bytes come as a frame, a decoder
+// takes them or refuses them, a refusal dropping what it held so that only a whole
+// frame starts it again, and what it took installs.
+func FuzzAPlayerFrameIsTakenWholeOrRefused(f *testing.F) {
+	src, glyph, mote, _ := playedWorld()
+	var enc PlayerCoder
+	whole := enc.Encode(nil, src, false, 0)
+	src.DestroyEntity(glyph)
+	k, _ := src.Components.Kinetic.GetPtr(mote)
+	k.PreciseX = 1
+	differences := enc.Encode(nil, src, false, 0)
+	for _, frame := range [][]byte{whole, differences} {
+		for n := range len(frame) + 1 {
+			f.Add(frame[:n], n%2 == 0)
+		}
+	}
+	f.Fuzz(func(t *testing.T, frame []byte, held bool) {
+		var dec PlayerCoder
+		if held {
+			if err := dec.Decode(whole); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := NewWorld()
+		if err := dec.Decode(frame); err == nil {
+			err = dec.Install(w, false)
+			for _, e := range w.Positions.Entities() {
+				if err == nil && e.Domain() != core.DomainPlayer {
+					t.Fatalf("a frame installed shared entity %d", e.ID())
+				}
+			}
+			if err == nil {
+				return
+			}
+		}
+		if err := dec.Decode(differences); err == nil {
+			t.Fatal("a decoder that refused a frame took differences from it")
+		}
+		if err := dec.Decode(whole); err != nil {
+			t.Fatalf("a whole frame did not start a decoder again: %v", err)
+		}
+	})
+}

@@ -55,6 +55,7 @@ type audience struct {
 
 	feed     net.Conn
 	hub      *link.FeedHub
+	door     bool // a routed game's, whose spectators are sent no extra record
 	digest   string
 	scenario []byte
 
@@ -280,8 +281,9 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 		return
 	}
 	conn := &spectator{Conn: client, leave: func() { leave(); charged() }}
+	// A pod's player scope is the site's own to show; a host's leaves through no door.
 	door := network.Coordinator{Name: id, Watch: a.session, Scenario: a.scenarioBody,
-		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn) }}
+		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, !a.door) }}
 	if err := network.ServeWatch(conn, door, routeTimeout); err != nil {
 		r.log.Info("watch dial not served", "session", id, "error", err)
 		_ = conn.Close()
@@ -325,6 +327,7 @@ func (r *tcpRouter) subscribe(a *audience) {
 // a door watched being a routed game's.
 func (r *tcpRouter) open(a *audience) error {
 	door := r.tunnels != nil && r.tunnels.Has(a.id)
+	a.door = door
 	fail := func(step string, err error) error {
 		if refused := new(*network.Refusal); errors.As(err, refused) {
 			return *refused
