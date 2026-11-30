@@ -64,23 +64,21 @@ func TestOnlyAServerAnnounces(t *testing.T) {
 	}
 }
 
-// An endless run's cycle doublings hold at DamageMultiplierMax, past the 63 an
-// int64 holds, and a capture naming more installs the cap.
+// A capture naming more than DamageMultiplierMax installs the cap, and a cycle
+// step there leaves it at the cap.
 func TestTheDamageMultiplierHoldsAtItsCap(t *testing.T) {
 	w := engine.NewWorld()
 	meta := ready(NewMetaSystem(engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock()))).(*MetaSystem)
 	stat := w.Resources.Status.Ints.Get("energy.damage_multiplier")
-	for range 64 {
-		meta.HandleEvent(event.GameEvent{Type: event.EventCycleDamageMultiplierIncrease})
-	}
-	if got := stat.Load(); got != parameter.DamageMultiplierMax {
-		t.Fatalf("64 doublings read x%d, want the cap x%d", got, parameter.DamageMultiplierMax)
-	}
 	data, _ := json.Marshal(metaSnapshot{DamageMultiplier: math.MaxInt64})
 	if err := meta.LoadShared(data); err != nil {
 		t.Fatal(err)
 	}
 	if got := stat.Load(); got != parameter.DamageMultiplierMax {
 		t.Fatalf("a capture naming x%d installed x%d, want the cap x%d", int64(math.MaxInt64), got, parameter.DamageMultiplierMax)
+	}
+	meta.HandleEvent(event.GameEvent{Type: event.EventCycleDamageMultiplierIncrease})
+	if got := stat.Load(); got != parameter.DamageMultiplierMax {
+		t.Fatalf("a step at the cap read x%d, want the cap x%d", got, parameter.DamageMultiplierMax)
 	}
 }

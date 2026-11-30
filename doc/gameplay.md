@@ -222,11 +222,12 @@ Glyph changes remain signed by color and can move energy across zero.
 Blue, green, and red glyphs start with different signed base values. The energy
 system adjusts the actual change with current heat, so the relationship is part
 of the live resource economy rather than a fixed reward table. The cycle damage
-multiplier doubles on each `EventCycleDamageMultiplierIncrease` (every storm kill
-in the campaign) up to `parameter.DamageMultiplierMax` (`x1.0M`), where it holds,
-and survives encounter changes; a game reset or `EventCycleDamageMultiplierReset`
-returns it to one. Shield drains are the only penalties the game produces, so an
-unshielded hit's heat loss is not multiplied.
+multiplier rises by one, a penalty's whole base again, on each
+`EventCycleDamageMultiplierIncrease` (every storm kill in the campaign: x2, x3 and
+on) up to `parameter.DamageMultiplierMax` (`x1.0M`), where it holds, and survives
+encounter changes; a game reset or `EventCycleDamageMultiplierReset` returns it to
+one. Shield drains are the only penalties the game produces, so an unshielded hit's
+heat loss is not multiplied.
 
 ### Heat and ember
 
@@ -630,7 +631,7 @@ game's start ([FSM §5](fsm-and-configuration.md#5-tick-processing)).
    cursor, pause `main`, and begin a quasar encounter.
 2. The quasar holds that owner's grayout and drains. Three quasar kills lead to a
    storm; earlier kills return to `main`.
-3. Each storm kill doubles the cycle damage multiplier on shield drains (§5);
+3. Each storm kill raises the cycle damage multiplier on shield drains by one (§5);
    the notice reads `Species Damage Up`. Every third storm kill opens the next
    boss in turn, which `next_boss` names: the Kraken, the Devourer, then the
    tower, and the turn starts over. For a Kraken a full-map maze without rooms
@@ -773,7 +774,7 @@ the first cave, thirty seconds of the gun on it (a hit's immunity window lets on
 tracer of a volley land, four a second whatever the lanes), and twice the last
 Kraken's in each cave after. Its touch is `fighter`'s, so a ship that stays in its reach
 is lost within seconds. A player's kill of it drops a missile charge, heat and two
-energy for every player, doubles species damage as a storm kill does in `fighter`, every
+energy for every player, raises species damage a step as a storm kill does in `fighter`, every
 energy penalty with it ("Species Damage Up"), and lays the next cave behind its open
 mouth, of a stone art drawn from the three it is not, scrolling a fifth faster in
 whole columns a second (20, 24, 29, 35, and on to the soft cap of 200), its drift
@@ -830,7 +831,7 @@ dives through where its target stood and off the bottom, the rest climb out wher
 they came in (`Leave`). The flagship circles a station over the top's middle, its
 emitter laying a ray at the nearest cursor that fires after a warning, and launches
 wasps from its bay; shot down, it drops every player a `U`, a heat and two energy. A
-formation shot down doubles species damage as a storm kill does in `fighter`
+formation shot down raises species damage a step as a storm kill does in `fighter`
 ("Species Damage Up"), and a squadron wave none of whose ships got away drops every
 player a heat. A kill rolls the armada drop table for
 every player: heat at 2%, the `U` at 10% and energy at 10%. Defeat is as in `cave`:

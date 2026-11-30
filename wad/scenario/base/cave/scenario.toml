@@ -14,7 +14,7 @@ bots = ["bot/cave.toml", "bot/seed.toml"]
 # that raise the gun a level, from one shot forward to three each way, energy and
 # heat. Four ranks shot down end the cave: once no raider is left it opens to no
 # rock, the scroll halts and the Kraken rises, with twice the hit points each cave,
-# and once it is shot down species damage doubles and the next cave comes in, faster
+# and once it is shot down species damage rises a step and the next cave comes in, faster
 # and of another stone.
 
 # Twice the cave's narrowest gap, so even the smallest map opens past its narrowest
@@ -327,7 +327,7 @@ transitions = [
     { trigger = "EventKrakenSpawnFailed", target = "BossSpawnRetry" },
 ]
 
-# The Kraken down: species damage doubles, and every energy penalty with it, the
+# The Kraken down: species damage rises a step, and every energy penalty with it, the
 # next Kraken's hit points double, and the next cave comes in past the right edge
 # behind its open mouth, in a stone art drawn from the three it is not, a fifth
 # faster in whole columns a second (20, 24, 29, 35 and on to the cap of 200). Its

@@ -138,7 +138,7 @@ const (
 
 	// --- FSM ---
 
-	// EventCycleDamageMultiplierIncrease [shared] signals cycle completion, doubles damage multiplier
+	// EventCycleDamageMultiplierIncrease [shared] signals cycle completion, raises damage multiplier by one
 	EventCycleDamageMultiplierIncrease
 	// EventCycleDamageMultiplierReset [shared] signals cycle reset, resets damage multiplier to 1
 	EventCycleDamageMultiplierReset

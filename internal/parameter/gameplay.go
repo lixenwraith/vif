@@ -36,8 +36,8 @@ const (
 	// ErrorBlinkTimeout is the duration for error cursor flash
 	ErrorBlinkTimeout = 200 * time.Millisecond
 
-	// DamageMultiplierMax is where an endless run's cycle doublings stop: unbounded,
-	// the 63rd wraps the int64 and the factor falls back to one
+	// DamageMultiplierMax is where an endless run's cycle steps stop, keeping a
+	// penalty it scales, and a factor a capture names, far inside an int64
 	DamageMultiplierMax = 1 << 20
 )
 

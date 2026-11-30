@@ -194,7 +194,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `session.all_defeated` (bool) | The latch of every cursor whose defeat decides is set, there being one |
 | `kills.<species>` (int) | Species deaths. `kills.drain` counts `EventDrainDefeated`, not `EventSpeciesKilled`. A tower's death is never counted: the structure is the players' own, and `kills.tower` stays zero |
 | `kills.total`, `kills.uncredited` (int) | All counted deaths, and those whose killer resolves to no roster cursor |
-| `energy.damage_multiplier` (int) | The cycle damage factor. `MetaSystem.setDamageMultiplier` is its only writer: it doubles on `EventCycleDamageMultiplierIncrease` up to `parameter.DamageMultiplierMax` and returns to 1 on `EventCycleDamageMultiplierReset` and in `Init`. `EnergySystem` multiplies penalties by it |
+| `energy.damage_multiplier` (int) | The cycle damage factor. `MetaSystem.setDamageMultiplier` is its only writer: it rises by one on `EventCycleDamageMultiplierIncrease` up to `parameter.DamageMultiplierMax` and returns to 1 on `EventCycleDamageMultiplierReset` and in `Init`. `EnergySystem` multiplies penalties by it |
 | `heat.burst` (int) | The burst meter heat gained and shield hits fill, up to `BurstFull` (100); only a scenario spends it (`EventBurstSpendRequest`) |
 | `energy.penalty_rejects` (int) | Penalties absorbed by an active boost or ember |
 | `energy.missing_energy_rejects` (int) | Resolved cursor requests whose cursor had no energy component |
