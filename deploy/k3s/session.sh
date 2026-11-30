@@ -166,9 +166,11 @@ case "$command" in
 			2) [ "$2" = --force ] || usage; force=true ;;
 			*) usage ;;
 		esac
+		# In the foreground, as delete does: each Job stays until its pod has drained, so
+		# the router lists its session as draining while its players read that it closes.
 		for object in $(kube -n "$namespace" get jobs,services -l "$(scope)" -o name); do
 			kube -n "$namespace" delete "$object" \
-				--cascade=background --wait=false --ignore-not-found
+				--cascade=foreground --wait=false --ignore-not-found
 		done
 		remaining=$(fleet_objects)
 		attempt=0
