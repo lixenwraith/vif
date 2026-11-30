@@ -298,6 +298,12 @@ Tests · Locks · Docs · Git and branches.
   after the wait has run out, since a dump ahead of the racing step moves it. A
   probe in `World.removeEntity` printing the stack when the entity is a cursor
   names whatever ended one without a despawn.
+- A race CI's package run reports most runs can pass its test alone every run: the
+  detector keeps four accesses an 8-byte word, overwriting one at random when full,
+  so the writer's own later read can evict its write. An overlay that reads what the
+  writer touches once after (`framePresentation.Flush`'s frames), or cuts its later
+  reads, reports the pair every run. A goroutine parked in its select orders nothing
+  for one reading its state, however long the wait.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's
