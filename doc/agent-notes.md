@@ -14,8 +14,9 @@ Where the rest lives:
 
 - Builds in a container (the APK, the session image, another architecture, dead
   code): [Development §12](development.md#12-builds-in-a-container).
-- Looking at the game without a device (tmux, sessions, headless probes, the window
-  under Xvfb, real keys, the browser under Playwright, the emulator, Wine, sound):
+- Looking at the game without a device (tmux, sessions, the router without a
+  cluster, headless probes, the window under Xvfb, real keys, the browser under
+  Playwright, the emulator, Wine, sound):
   [Development §13](development.md#13-looking-at-the-game-without-a-device).
 - Measuring (two builds compared, benches that mislead, the compiler's output,
   profiles, a terminal's bytes, threads and clocks, long runs):
