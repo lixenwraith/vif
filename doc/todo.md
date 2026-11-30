@@ -1958,6 +1958,11 @@ that leaves:
   frame of its own size, 53 kB the largest of the brawl netcode design §3.8 reads.
   Options: the budget by entity, so a birth waits whole; a moving row's floats
   predicted from its last two frames within a tolerance, so only a turn is sent.
+- **One player's frames.** Every spectator of the player scope is sent every shown
+  player's frames, whichever it looks from: 7 to 9 kB/s a bot (fleet §9). A viewer
+  sends nothing, so its hub cannot tell. Smallest: a viewer names the slot it
+  looks from on its dial and as it turns, and a hub, the router's among them,
+  sends it that slot's extra records alone.
 - **A guest's player domain.** Only a cursor the feed's own process plays is shown.
   A guest's would cross its own link, its uplink's cost and its player's consent,
   as an owner sync does (D-13), for the host to feed.

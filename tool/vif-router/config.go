@@ -155,6 +155,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		"spectators one session is shown to at once through this router, a routed game at most its host's, each sent a copy of the one feed the session writes; 0 shows no session (at most 1024)")
 	set.IntVar(&cfg.Allocator.SpectatorsPerAddress, "spectators-per-address", 4,
 		"spectators one address may be in one session at once; 0 leaves it to -spectators")
+	set.StringVar(&cfg.Allocator.Workload.SpectatorScope, "spectator-scope", parameter.SpectatorScopeShared,
+		"what the sessions this router makes show their spectators, each pod's -spectator-scope: shared, the world its players share, or player, with it what each bot the pod seats sees alone, at several times the feed's bytes; a routed game is fed shared whatever its host shows")
 	set.IntVar(&cfg.Allocator.Carry, "carry", 128,
 		"MiB the router's players' connections and spectators may hold together, over both routes and every session and door, each charged what one was measured to hold; past it a dial is refused as the router's ceiling (1 to 16384)")
 	set.StringVar(&cfg.Allocator.ClientAddressHeader, "client-address-header", "",
@@ -271,6 +273,9 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if n := cfg.Allocator.SpectatorsPerAddress; n < 0 || n > parameter.FeedAudienceMax {
 		return fmt.Errorf("-spectators-per-address %d must be 0 to %d", n, parameter.FeedAudienceMax)
+	}
+	if scope := cfg.Allocator.Workload.SpectatorScope; !slices.Contains(parameter.SpectatorScopes[:], scope) {
+		return fmt.Errorf("-spectator-scope %q must be %s or %s", scope, parameter.SpectatorScopeShared, parameter.SpectatorScopePlayer)
 	}
 	if n := cfg.Allocator.Carry; n < 1 || n > 16<<10 {
 		return fmt.Errorf("-carry %d must be 1 to %d MiB", n, 16<<10)
