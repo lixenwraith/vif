@@ -460,7 +460,7 @@ func NewNetworkSystem(world *engine.World) engine.System {
 	// continues simulating its local fork and a game reset must not make that loss
 	// disappear from the player-facing status surface.
 	s.statHostLost = reg.Bools.Get("network.host_lost")
-	s.statHostLosses = reg.Ints.Get("network.host_losses")
+	s.statHostLosses = s.intStat(reg, "network.host_losses") // a count, which a new game starts over
 	s.statLostIn = s.intStat(reg, "network.transport_lost_in")
 	s.statLostOut = s.intStat(reg, "network.transport_lost_out")
 	for k := range s.statSentKind {
