@@ -845,6 +845,16 @@ func (m *Membership) publishGameLocked(router string) {
 	})
 }
 
+// joinedLink is the link a run joined or watches at, as its player was given it: the
+// address it dialed and the name its session goes by there, which the address holds
+// apart (link.Endpoint.Dialable) and a WebSocket route's URL ends with already.
+func joinedLink(addr, name string) string {
+	if name == "" || strings.HasSuffix(addr, "/"+name) {
+		return addr
+	}
+	return addr + "/" + name
+}
+
 // storedDoor is the door of a routed game this process hosted through router that no
 // other run holds, newest first, taken and held: kept past a crash, so a host restarted
 // within the router's window resumes its name. A garbled document is removed; zero
@@ -1366,7 +1376,8 @@ func (m *Membership) sessionSummaryLocked() string {
 		return "Solo run; :host <addr> opens it to participants, :join <target> joins one"
 	}
 	if roster := m.world.Resources.Player; m.world.Watches() {
-		line := fmt.Sprintf("Spectating %s, tick %d: %d player(s)", link.Shown(m.cfg.JoinAddress), m.run.Position().Tick, roster.Count())
+		line := fmt.Sprintf("Spectating %s, tick %d: %d player(s)", joinedLink(link.Shown(m.cfg.JoinAddress), m.cfg.SessionName),
+			m.run.Position().Tick, roster.Count())
 		if roster.Viewed() != 0 {
 			line += fmt.Sprintf(", following slot %X", roster.ViewSlot())
 		}
@@ -1379,7 +1390,7 @@ func (m *Membership) sessionSummaryLocked() string {
 	// stands alone rather than trailing a blank.
 	where, addr := "hosting", cmp.Or(m.cfg.HostAddress, m.reach.DeclaredAddr())
 	if m.sessionRoleLocked().joined() {
-		where, addr = "joined", m.cfg.JoinAddress
+		where, addr = "joined", joinedLink(m.cfg.JoinAddress, m.cfg.SessionName)
 	}
 	if addr != "" {
 		where += " " + addr
