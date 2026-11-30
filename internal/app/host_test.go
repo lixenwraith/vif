@@ -2592,6 +2592,51 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 	}
 }
 
+// TestAGuestOfAnEndedHostPlaysOnWithoutStandingStill: a guest whose pinned host is
+// over, its door answering the first dial back for good, never stands still for it nor
+// says it reconnects: it plays on alone, the loss said once. One whose dial back is
+// still out when the grace is over stands still and says what it waits for.
+func TestAGuestOfAnEndedHostPlaysOnWithoutStandingStill(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	const reconnecting = "Host lost; reconnecting; :leave plays on alone"
+	said := func(a *App, text string) bool {
+		lines, _ := a.Context().ConsoleLines(nil)
+		return slices.ContainsFunc(lines, func(l engine.ConsoleLine) bool { return l.Text == text })
+	}
+
+	host, guest, _ := guestOfAHost(t, AuthorityHost)
+	grace := 200 * time.Millisecond
+	guest.cfg.wiring.membership.RedialGrace = grace
+	loseTheHost(t, host, guest)
+	guest.membership.LeaveSession() // as Run's loop does
+	time.Sleep(2 * grace)
+	if guest.ctx.TimeCtl.Held() || said(guest, reconnecting) {
+		t.Fatalf("a guest of an ended host stands held %t, and said it reconnects %t", guest.ctx.TimeCtl.Held(), said(guest, reconnecting))
+	}
+	if msg := guest.Context().GetStatusMessage(); msg != "Host connection lost; playing on in a session of your own" {
+		t.Fatalf("a guest of an ended host says %q", msg)
+	}
+
+	host, guest, _ = guestOfAHost(t, AuthorityHost)
+	guest.cfg.wiring.membership.RedialGrace = time.Nanosecond // over before any dial is answered
+	stopGuest := tickInBackground(guest)
+	t.Cleanup(stopGuest)
+	if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
+		t.Fatal("the guest's link would not drop")
+	}
+	// Well inside the time its redial would say so by itself, standing or not (redialDoor)
+	held := func() bool { return guest.ctx.TimeCtl.Held() && said(guest, reconnecting) }
+	for deadline := time.Now().Add(parameter.StatusKinds[parameter.StatusAlert].Min / 2); !held() && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	}
+	if !held() {
+		t.Fatalf("a guest whose dial back outlasted the grace stands held %t, and said it reconnects %t",
+			guest.ctx.TimeCtl.Held(), said(guest, reconnecting))
+	}
+	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
+		req.Dialed.Abandon(errors.New("the test is over"))
+	}
+}
+
 // TestLeaveEndsARedialsFreeze: a guest frozen while it redials the host it is pinned
 // to leaves on :leave as any guest does, into a session of its own that plays on at
 // once: the freeze ends with the session it stood for.

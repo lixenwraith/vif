@@ -150,6 +150,11 @@ const (
 	// to whoever else is behind it. Wall time: a link wait.
 	SessionRedialBackoff = time.Second
 	SessionRedialMost    = 16 * time.Second
+	// SessionRedialGrace is how long a run plays on while the first dial back to the
+	// host it is pinned to is out, before it stands still to wait: a host that is over
+	// says so in one dial, and the run it ended plays on alone without a hitch. Wall
+	// time: a link wait.
+	SessionRedialGrace = time.Second
 
 	// SessionAnnounceMax bounds a line a session's server tells everyone in it, in
 	// bytes: one status line, which nobody's terminal wraps.

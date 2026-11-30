@@ -766,7 +766,11 @@ The procedure on each survivor is:
    (`network.Redial`), saying "Host lost; reconnecting; :leave plays on alone", and
    `:leave` forks it sooner, the freeze ending with the session left
    (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
-   listening, a refusal no retry helps, or no place for this run. A survivor that
+   listening, a refusal no retry helps, or no place for this run. So a run pinned
+   to its host plays on while its first dial back is out, and stands still only if
+   that dial is unanswered after `SessionRedialGrace` (`Membership.freeze`): a game
+   whose server ended goes on alone without a hitch, the badge flashing the loss.
+   A survivor that
    reached its host through another participant walks at once, but for a person
    in play a relay carries in a session that does not migrate: that relay redials
    the host and then forks keeping the person's place (§5.5), so the person waits
