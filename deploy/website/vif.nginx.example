@@ -154,7 +154,7 @@ location ~ "^/vif/ws/[0-9a-f]{16}$" {
 
 # --- stream context: the front door under the site's TLS ---
 
-# The native route, vifs://<site>:7777/<id>: the edge ends TLS with the site's
+# The native route, vifs://<site>:7777/<session-id>: the edge ends TLS with the site's
 # certificate and forwards to the router's front door on the node under a PROXY
 # header, version 1 here, the one nginx writes, so the router budgets and tickets
 # the player's address rather than the edge's. The router then runs with

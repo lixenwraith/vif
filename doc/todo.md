@@ -2545,6 +2545,7 @@ that misses it changes `-route-max`, `MemoryMax` or the splice before anything e
 ### Hold the floor's line back on a link gone silent
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/converge/correction.go` (`observeFloor`),
   `internal/system/network.go` (`reportDisconnect`)
 - Guide: [Multi-player §5.1](multi-player.md#51-succession)
