@@ -1570,8 +1570,8 @@ func (c *Corrections) observeFloor() {
 	// term would report its own publication as an absence. Nor is a viewer held to
 	// the floor: it predicts nothing, and its worlds come on its feed's period.
 	// Nor one whose authority is lost: that is said already, nothing arrives until the
-	// loss ends, and its end is another run's or this one's own term.
-	lost := c.authority.Migrating()
+	// loss ends, and its end is another run's or this one's own term, a fork's too.
+	lost := c.authority.awaitsNone()
 	breached := !lost && !c.authority.isAuthority() && !c.authority.watching() &&
 		age > parameter.SnapshotFloorKeyframeTicks+parameter.SnapshotFloorGraceTicks
 	m.FloorBreached.Store(breached)

@@ -482,13 +482,21 @@ func TestARunWhoseAuthorityIsLostSaysNothingOfItsFloor(t *testing.T) {
 			t.Fatal("the loss of its authority opened no succession")
 		}
 		said := len(guest.world.said)
-		guest.world.stamp.Tick = 2 * past
-		guest.c.observeFloor()
-		if guest.reg.Bools.Get("snapshot.cadence_floor_breached").Load() ||
-			slices.Contains(guest.world.said[said:], breach) || slices.Contains(guest.world.said[said:], recovered) {
-			t.Fatalf("having said its floor first %t, a guest whose authority is lost reads a breach or said %q",
-				saidFirst, guest.world.said[said:])
+		quiet := func(when string) {
+			t.Helper()
+			guest.world.stamp.Tick += past
+			guest.c.observeFloor()
+			if guest.reg.Bools.Get("snapshot.cadence_floor_breached").Load() ||
+				slices.Contains(guest.world.said[said:], breach) || slices.Contains(guest.world.said[said:], recovered) {
+				t.Fatalf("having said its floor first %t, a guest %s reads a breach or said %q", saidFirst, when, guest.world.said[said:])
+			}
 		}
+		quiet("whose authority is lost")
+		guest.u.giveUp("the test's")
+		if guest.u.Migrating() || !guest.u.State().Fork {
+			t.Fatalf("giving up left the succession open %t, a fork %t", guest.u.Migrating(), guest.u.State().Fork)
+		}
+		quiet("that forked, before a session of its own is opened")
 	}
 }
 
