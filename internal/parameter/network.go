@@ -573,6 +573,11 @@ const (
 	// FeedAudienceMax the most it may be told to: each is a stream it writes itself.
 	FeedAudience    = 8
 	FeedAudienceMax = 1024
+
+	// FeedPlayerQuantum is how many steps a player frame cuts one unit of a float
+	// into, a cell, a second or a share: a spectator holds each within half a step
+	// of its player's, and a finer step costs the feed bytes nobody sees.
+	FeedPlayerQuantum = 256
 )
 
 // A feed's wall cadences [wall]
