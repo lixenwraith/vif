@@ -7,9 +7,9 @@ It focuses on production packages first, then reusable libraries and tools.
 ## Topics
 
 Search this file for the word you came with (`grep -n -i netcode
-doc/package-map.md`). Its topic below names the documents that explain it, the first
-one to read first, and every package that carries the topic lists it under Packages
-at a glance. A single term is looked up in `doc/term-index.md`.
+doc/package-map.md`). Its topic below names the documents that explain it, in
+reading order, and every package that carries the topic lists it under Packages at
+a glance. A single term is looked up in `doc/term-index.md`.
 
 - **startup**: a run from its flags to its exit: the kinds of run (play, host, join,
   serve, replay, script, bot, check), the loop and shutdown. `doc/architecture.md`,
