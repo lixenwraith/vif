@@ -67,6 +67,9 @@ Spectate a session at an address \-join takes: watch it from one of its players,
 .B \-spectators <n>
 How many spectators a session this run hosts feeds at once, 0..1024; 0 takes none (default 8)
 .TP
+.B \-spectator\-scope shared|player
+What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed's bytes. Never a player who joined, nor through a site's router; unset, [play] spectator_scope, shared by default
+.TP
 .B \-name <name>
 Name this host answers to, so one address can serve several sessions
 .TP
@@ -311,6 +314,15 @@ own: glyphs, nuggets, shots and loot show on that player's screen alone. Nothing
 else it types plays; :leave starts a local game. Players are not told who
 watches. A host feeds \-spectators spectators at once, and :session counts them.
 .PP
+A host chooses what its spectators are shown, its spectator scope:
+\-spectator\-scope, :scope [shared|player] or Spectator scope on the Multiplayer
+page. Under player, a spectator looking from a player the host's own run plays,
+the host or one of its bots, also sees what that player sees alone, the text of
+the host's own content among it, and :session says so on both runs. It costs
+the session's feed several times its bytes. A player who joined is never shown
+so, and neither is a game its spectators reach through a site's router; a
+server shows its own bots.
+.PP
 Settings holds sound effects, their volume, music and the binaural beat under
 it; auto-fire, mouse input and
 pointer following; the frame cap, the telemetry HUD and the camera edge, how near
@@ -331,9 +343,9 @@ following the music's tempo; Binaural beat and Beat preset under Sound set it, a
 the music. It needs headphones: through speakers both ears hear both tones and
 the beat is fainter, and a phone's one speaker loses it.
 .PP
-Settings, Relay for others, Take over as host and Visible on this network are
-vif.toml's [play]: a run writes each back as it changes, so the next run starts as
-this one was left:
+Settings, Relay for others, Take over as host, Visible on this network and
+Spectator scope are vif.toml's [play]: a run writes each back as it changes, so
+the next run starts as this one was left:
 to the vif.toml it read when that is in the user root or the \-config-dir root,
 else to the user root's, created at the first change from the one read. Every
 other change lasts the run.

@@ -520,6 +520,14 @@ func ViewportFits(width, height int) bool {
 	return width > parameter.LeftMargin && height > parameter.TopMargin+parameter.BottomMargin
 }
 
+// SpectatorScope is ScopePlayer by its parameter.SpectatorScopes word.
+func (ctx *GameContext) SpectatorScope() string {
+	if ctx.ScopePlayer.Load() {
+		return parameter.SpectatorScopePlayer
+	}
+	return parameter.SpectatorScopeShared
+}
+
 // mapSizeLocal reports whether this instance may derive map bounds from its own terminal.
 // Crop rewrites shared simulation state, so it is admissible only while nobody else shares the world.
 // When more than one player is present, crop is disabled and map size is locked.

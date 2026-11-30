@@ -597,6 +597,9 @@ const (
 	SpectatorScopePlayer = "player"
 )
 
+// SpectatorScopes are the scopes' words, the shared one first.
+var SpectatorScopes = [...]string{SpectatorScopeShared, SpectatorScopePlayer}
+
 // A feed's wall cadences [wall]
 const (
 	// FeedPollInterval is how often a watched host looks at its feed: for a starting

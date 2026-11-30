@@ -89,6 +89,9 @@ type Play struct {
 	// word, and BinauralPreset the parameter.BinauralPresets row a fixed one plays
 	Binaural       string `toml:"binaural"`
 	BinauralPreset string `toml:"binaural_preset"`
+	// SpectatorScope is what the spectators of a session this run hosts are shown,
+	// a parameter.SpectatorScopes word
+	SpectatorScope string `toml:"spectator_scope"`
 }
 
 func (p Play) check() error {
@@ -111,6 +114,9 @@ func (p Play) check() error {
 	}
 	if names := parameter.BinauralPresetNames(); !slices.Contains(names, p.BinauralPreset) {
 		return fmt.Errorf("play.binaural_preset %q is not %s", p.BinauralPreset, oneOf(names))
+	}
+	if !slices.Contains(parameter.SpectatorScopes[:], p.SpectatorScope) {
+		return fmt.Errorf("play.spectator_scope %q is not %s", p.SpectatorScope, oneOf(parameter.SpectatorScopes[:]))
 	}
 	return nil
 }
