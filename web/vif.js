@@ -39,6 +39,7 @@
     const ASK_TITLE = 'Reset Identity';
     const ASK_TEXT = 'This clears your saved identity for this game and joins you under a new one. Your progress in this session will be lost.';
     const ASK_KEY = '!';   // the button's glyph is its key
+    const PLACE_WAITS_MS = 121000;   // how long a game keeps a place nobody plays, from its last write here
     const PROMPT = touch ? 'Tap to start' : 'Click or press a key to start';
     // The named keys that start the game: Escape, Tab and the F keys stay the
     // browser's and the screen's, as do chords
@@ -634,15 +635,17 @@
         return '';
     }
 
-    // keptHere says this browser keeps a player's place in the game the page joins:
-    // one whose document names that game's link (the place's link, as its run wrote
-    // it). Read from storage alone, so nothing is dialed and nothing dropped to know.
+    // keptHere is each player's place this browser keeps in the game the page joins
+    // that may still wait there: its document names that game's link (the place's
+    // link, as its run wrote it) and was written inside the time a game keeps a place.
+    // Read from storage alone, so nothing is dialed and nothing dropped to know.
     function keptHere() {
         const game = gameOf(joinLink());
-        return game !== '' && !!placeStore && placeNames().some(function(name) {
+        if (game === '' || !placeStore) return [];
+        return placeNames().filter(function(name) {
             try {
-                const place = JSON.parse(readPlace(name).doc);
-                return !place.bot && gameOf(place.link || '') === game;
+                const entry = readPlace(name), place = JSON.parse(entry.doc);
+                return !place.bot && gameOf(place.link || '') === game && Date.now() - entry.at < PLACE_WAITS_MS;
             } catch (err) {
                 return false;
             }
@@ -650,12 +653,23 @@
     }
 
     // offerIdentity shows the identity button once the program is loaded and held for
-    // the start, where it has something to reset: a place kept in the game joined.
-    // Once reset, a line in its place says what the start then does.
+    // the start, where it has something to reset: a place kept in the game joined
+    // that no open tab plays under. Once reset, a line in its place says what the
+    // start then does.
     function offerIdentity() {
-        const asks = ready && !tapped;
-        identity.hidden = !(asks && !fresh && keptHere());
-        identityNote.hidden = !(asks && fresh);
+        const asks = function() { return ready && !tapped; };
+        identityNote.hidden = !(asks() && fresh);
+        identity.hidden = true;
+        const kept = asks() && !fresh ? keptHere() : [];
+        if (kept.length === 0) return;
+        if (!locked) {   // each tab keeps its own, and holds what it keeps
+            identity.hidden = false;
+            return;
+        }
+        navigator.locks.query().then(function(state) {
+            const held = state.held.map(function(lock) { return lock.name; });
+            identity.hidden = !(asks() && !fresh && kept.some(function(name) { return !held.includes(PLACE_KEY + name); }));
+        }, function() { /* not told: nothing is offered */ });
     }
 
     // askIdentity is the window the identity button opens: what a reset does, Cancel
@@ -1314,7 +1328,7 @@
             exec: EXEC_PATH,
             argv: argv,
             kept: Object.assign({ settings: keptSettings() }, keptBots()),
-            features: ['menu', 'audio', 'fetch', 'place'],
+            features: ['menu', 'audio', 'fetch', 'place', 'identity'],
             hold: true,
             cell: CELL,
             on: {

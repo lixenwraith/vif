@@ -2647,7 +2647,17 @@ func TestARedialsLineLeavesANewGamesPromptAlone(t *testing.T) {
 		if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
 			t.Fatal("the guest's link would not drop")
 		}
-		waitUntil(t, func() bool { return guest.Context().GetStatusMessage() == playingOn }, "the loss said")
+		// The console, not the line: another alert may take the line at once
+		said := func() (n int) {
+			lines, _ := guest.Context().ConsoleLines(nil)
+			for _, l := range lines {
+				if l.Text == playingOn {
+					n++
+				}
+			}
+			return n
+		}
+		waitUntil(t, func() bool { return said() > 0 }, "the loss said")
 		t.Cleanup(func() {
 			if req := guest.restart.Load(); req != nil && req.Dialed != nil {
 				req.Dialed.Abandon(errors.New("the test is over"))
@@ -2657,15 +2667,8 @@ func TestARedialsLineLeavesANewGamesPromptAlone(t *testing.T) {
 			guest.ctx.HoldAs(engine.HoldStart)
 		}
 		time.Sleep(parameter.StatusKinds[parameter.StatusAlert].Min + time.Second) // [wall] past the redial's own line
-		lines, _ := guest.Context().ConsoleLines(nil)
-		said := 0
-		for _, l := range lines {
-			if l.Text == playingOn {
-				said++
-			}
-		}
-		if want := map[bool]int{true: 1, false: 2}[waits]; said != want {
-			t.Fatalf("with a new game waiting for its start %t, the guest said it plays on %d time(s), want %d", waits, said, want)
+		if got, want := said(), map[bool]int{true: 1, false: 2}[waits]; got != want {
+			t.Fatalf("with a new game waiting for its start %t, the guest said it plays on %d time(s), want %d", waits, got, want)
 		}
 	}
 }

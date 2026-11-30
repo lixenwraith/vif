@@ -601,9 +601,10 @@ progress in this session will be lost."), Enter resetting and Escape or a click
 outside closing it (`App.askIdentity`, `render.LayStart`). The terminal and the
 window offer it once the dial showed a place waiting under a key it proved. The
 page asks before its program runs, so it offers it where a place it keeps names the
-game joined (the place's `link`, the session id a link ends with: `keptHere`),
-dialing nothing to know, and its program asks it for the answer as it reads its join
-(`pageJoinsNew`).
+game joined (the place's `link`, the session id a link ends with: `keptHere`), was
+written inside the time a game keeps a place and is held by no open tab, dialing
+nothing to know, and its program asks it for the answer as it reads its join
+(`pageJoinsNew`, the page's `identity` feature).
 `:identity reset` does the same from the command line, and the menu's Multiplayer
 page has it as a row, which is Android's way: its start screen comes before any
 join (`SessionController.ResetIdentity`). The press then joins under a new

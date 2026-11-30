@@ -28,16 +28,18 @@ import (
 // menu's snapshot out and its ops back, the mixer's PCM out, the player leaving for
 // the start screen and returning, a scenario link's files as they arrive, the places
 // asked for and answered, and the documents the page keeps: the settings, and under
-// docBot each population, which docBots names, a line each
+// docBot each population, which docBots names, a line each. kindIdentity is a
+// feature alone: a page that has it answers the places' ask of an identity reset.
 const (
-	kindMenu    = "menu"
-	kindAudio   = "audio"
-	kindAway    = "away"
-	kindFetch   = "fetch"
-	kindPlace   = "place"
-	docSettings = "settings"
-	docBots     = "bots"
-	docBot      = "bot/"
+	kindMenu     = "menu"
+	kindAudio    = "audio"
+	kindAway     = "away"
+	kindFetch    = "fetch"
+	kindPlace    = "place"
+	kindIdentity = "identity"
+	docSettings  = "settings"
+	docBots      = "bots"
+	docBot       = "bot/"
 )
 
 // pageQueue bounds what the page's own messages queue for the run: a post never
@@ -55,7 +57,10 @@ func init() {
 		return keptSettings(terminal.PageKept(docSettings), s)
 	}
 	places := &tabPlaces{open: host.open}
-	pagePlaces, pageJoinsNew = places, places.joinsNew
+	pagePlaces = places
+	if terminal.PageHas(kindIdentity) { // an older page answers no such ask, and is not waited on
+		pageJoinsNew = places.joinsNew
+	}
 	pagePopulations = &keptPopulations{kept: map[string][]byte{}}
 	if terminal.PageHas(kindFetch) {
 		pageProgress = pageFetch{}
