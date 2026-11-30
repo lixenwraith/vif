@@ -40,6 +40,7 @@
     const ASK_TEXT = 'This clears your saved identity for this game and joins you under a new one. Your progress in this session will be lost.';
     const ASK_KEY = '!';   // the button's glyph is its key
     const PLACE_WAITS_MS = 121000;   // how long a game keeps a place nobody plays, from its last write here
+    const RESET_ARG = '-place=new';   // a reset as a launch names it
     const PROMPT = touch ? 'Tap to start' : 'Click or press a key to start';
     // The named keys that start the game: Escape, Tab and the F keys stay the
     // browser's and the screen's, as do chords
@@ -275,6 +276,15 @@
     // onPlace answers the program's ask of its places, one at a time, in order
     function onPlace(msg) {
         const answer = function(fields) { page.send(Object.assign({ type: 'place', id: msg.id }, fields)); };
+        // A program that reads its places without asking of a reset is an older build,
+        // kept by a cache: it takes one from its launch alone, so the page loads again.
+        if (fresh && msg.op !== 'choice') {
+            fresh = false;
+            const url = new URL(location.href);
+            url.searchParams.append('arg', RESET_ARG);
+            location.replace(url.href);
+            return;
+        }
         const held = heldPlaces.get(msg.name);
         if (!placeStore) {
             if (msg.op !== 'release') answer({ held: false, names: [] });
@@ -611,6 +621,17 @@
         }
         url.hash = '';
         location.replace(url.href);
+    }
+
+    // forgetReset takes a reset off the address once the launch has read it, so neither
+    // a later load nor a link shared from here resets again.
+    function forgetReset() {
+        const url = new URL(location.href);
+        const args = url.searchParams.getAll('arg');
+        if (!args.includes(RESET_ARG)) return;
+        url.searchParams.delete('arg');
+        for (const arg of args) if (arg !== RESET_ARG) url.searchParams.append('arg', arg);
+        history.replaceState(history.state, '', url.href);
     }
 
     // gameOf is what tells one game's link from another's whatever route it takes: the
@@ -1313,6 +1334,7 @@
         try {
             // Before the download, so a refused argument vector is not paid for with one
             argv = launchArguments();
+            forgetReset();
         } catch (err) {
             console.error('vif: WASM load failed', err);
             showMessage(FAILED.load(err.message), true);

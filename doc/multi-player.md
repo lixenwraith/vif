@@ -604,7 +604,9 @@ page asks before its program runs, so it offers it where a place it keeps names 
 game joined (the place's `link`, the session id a link ends with: `keptHere`), was
 written inside the time a game keeps a place and is held by no open tab, dialing
 nothing to know, and its program asks it for the answer as it reads its join
-(`pageJoinsNew`, the page's `identity` feature).
+(`pageJoinsNew`, the page's `identity` feature); a cached older program, which
+does not ask, has the page load again with `-place=new`, taken off the address
+once read (`forgetReset`).
 `:identity reset` does the same from the command line, and the menu's Multiplayer
 page has it as a row, which is Android's way: its start screen comes before any
 join (`SessionController.ResetIdentity`). The press then joins under a new

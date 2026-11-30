@@ -111,6 +111,15 @@ async function check(context, url) {
         fail('a tab that resets its identity gives up the place kept', shown(fresh));
     }
     ok('a tab that resets its identity holds a place of its own, the one kept given up on the host and here: ' + theirs);
+
+    const named = await context.newPage();
+    await named.goto(url + '&arg=' + encodeURIComponent('-place=new'));
+    await named.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
+        fail('a launch that names a new identity starts', 'the page never asked for its press');
+    });
+    if (/place/.test(named.url())) fail('a launch that names a new identity forgets it once read', 'its address stays ' + named.url());
+    await named.close();
+    ok('a launch that names a new identity keeps it off its address, so a later load does not reset again');
 }
 
 /* play opens a tab on url, starts it at the start screen's press, and waits until the
