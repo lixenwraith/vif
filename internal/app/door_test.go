@@ -25,7 +25,7 @@ import (
 // routerStandIn is a front door for doors alone, as vif-router places them: a run's
 // publication becomes a control connection, answered with its door's link at the
 // front door and at a browser route, and a dial on a door's name, to join or to
-// watch, is spliced to the connection the run opens back for it.
+// watch, is spliced to a stream opened on that connection for it.
 func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -62,12 +62,6 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 					if d, err := hub.Publish(conn, "", req); err == nil {
 						hub.Serve(d)
 					}
-				case network.MsgTunnelAccept:
-					var ticket network.TunnelTicket
-					_ = json.Unmarshal(first.Payload, &ticket)
-					if !hub.Accept(conn, ticket.Ticket) {
-						_ = conn.Close()
-					}
 				case network.MsgSessionRoute, network.MsgSessionWatch:
 					upstream, session, err := hub.Open(string(first.Payload), parameter.NetworkTunnelOpenTimeout)
 					if err != nil {
@@ -102,8 +96,8 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 // TestARelayPublishesItsDoorThroughTheRouter: a guest with -relay vif://<router>, or
 // vifs:// at a front door under TLS, publishes its door through the router rather
 // than binding one, the chain names the link the router gave it, and a person who
-// dials that link joins through the guest, the router placing the dial on the
-// connection the guest opened back.
+// dials that link joins through the guest, the router placing the dial on a stream
+// of the connection the guest holds to it.
 func TestARelayPublishesItsDoorThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { relayThroughRouter(t, scheme) })
@@ -334,7 +328,7 @@ func TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces(t *testing.T) {
 }
 
 // TestARoutedGameIsWatchedThroughItsDoor: a routed game reports the spectators its
-// router may show it to, its host's ceiling, and a connection back runs a watch
+// router may show it to, its host's ceiling, and a stream of its door runs a watch
 // dial's handshake as it runs a join's, spending no budget, so a spectator watches
 // through it; one whose door takes a passphrase the router cannot show reports none.
 func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
@@ -371,6 +365,32 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 
 	if game, _, _ := hub.Game(routed(" passphrase " + doorPhrase).Name); game.Spectators != 0 {
 		t.Fatalf("a routed game behind a passphrase reports %d spectator(s), want none", game.Spectators)
+	}
+}
+
+// TestARoutedGamesViewerIsToldItsHostClosedIt: a routed game's feed rides its door's
+// control connection, so a run ends its feed before its door: a viewer through the
+// door reads that the host closed the session, not a feed it lost and dials again.
+func TestARoutedGamesViewerIsToldItsHostClosedIt(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	router, _ := routerStandIn(t, "vif://")
+	a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	ex(a, "host vif://"+router+" public")
+	e, _ := link.ParseEndpoint(routedLink(t, a))
+	viewer, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
+		Membership: Membership{JoinAddress: e.Addr, SessionName: e.Name, Watch: true}}, socketWait)
+	if err != nil {
+		t.Fatalf("spectating the routed game through its door: %v", err)
+	}
+	t.Cleanup(viewer.Close)
+	viewer.World().RunSafe(func() { viewer.cfg.Mode = ModePlay }) // a replaced run is its loop's to serve
+	stop()
+	a.Close()
+	tickUntil(t, viewer, "the viewer's run was never replaced", func() bool { return viewer.restart.Load() != nil })
+	if req := viewer.restart.Load(); req.Rejoin || req.Notice != "The host closed the session; started a local game" {
+		t.Fatalf("a routed game its host closed replaced its viewer's run with %+v", req.RestartAsk)
 	}
 }
 

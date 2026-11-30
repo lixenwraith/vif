@@ -38,6 +38,7 @@ const (
 type (
 	Config     = config.Config
 	Membership = config.Membership
+	JoinPlace  = config.JoinPlace
 	PlaceStore = config.PlaceStore
 )
 

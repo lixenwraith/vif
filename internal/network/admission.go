@@ -608,7 +608,7 @@ func sign(domain string, key Key, body any) (*Signed, error) {
 // that is not key's, not of this domain or not a body this build reads is refused.
 func (s *Signed) open(domain string, key []byte, v any) error {
 	if s == nil || len(s.Body) == 0 || len(s.Body) > maxSignedBody || len(s.Sig) != ed25519.SignatureSize {
-		return fmt.Errorf("a %s of another form", domain)
+		return fmt.Errorf("the %s is of another form", domain)
 	}
 	if !ValidPublicKey(key) || !ed25519.Verify(ed25519.PublicKey(key), signable(domain, s.Body), s.Sig) {
 		return fmt.Errorf("the %s is not signed by the key it is checked against", domain)
@@ -821,6 +821,57 @@ func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*T
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket names a key the dial did not prove"}
 	case !g.spent.Spend(body, now):
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket was spent"}
+	}
+	return &body, nil
+}
+
+// OrderBody is what a router tells a session it made, signed with the key its
+// tickets are: Say, a line everyone in the session reads. An order is its session's
+// alone and good once, within a ticket's life.
+type OrderBody struct {
+	Session string `json:"session"`
+	Say     string `json:"say,omitempty"`
+	ID      string `json:"jti"`
+	Issued  int64  `json:"iat"`
+	Expires int64  `json:"exp"`
+}
+
+// SignOrder issues an order under the router's key, good from now for
+// TicketLifetime, with a fresh id.
+func SignOrder(router Key, body OrderBody, now time.Time) (*Signed, error) {
+	switch {
+	case body.Session == "" || len(body.Session) > MaxSessionName:
+		return nil, errors.New("an order names its session")
+	case body.Say == "" || len(body.Say) > parameter.SessionAnnounceMax:
+		return nil, fmt.Errorf("an order says one line of at most %d bytes", parameter.SessionAnnounceMax)
+	}
+	body.ID = NewNonce()
+	body.Issued = now.Unix()
+	body.Expires = now.Add(parameter.TicketLifetime).Unix()
+	return sign("order", router, body)
+}
+
+// Order is the gate's answer to an order shown it: good under one of the router's
+// keys, in its window, this session's and unspent; or why not.
+func (g *TicketGate) Order(shown *Signed) (*OrderBody, error) {
+	now := time.Now() // [wall] the order's window
+	var body OrderBody
+	err := errors.New("the session holds no key to check it against")
+	for _, key := range g.Keys {
+		if err = shown.open("order", key, &body); err == nil {
+			break
+		}
+	}
+	if err == nil {
+		err = checkToken(body.Issued, body.Expires, now)
+	}
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("the order was refused: %w", err)
+	case body.Session != g.Session:
+		return nil, errors.New("the order is another session's")
+	case body.ID == "" || !g.spent.Spend(TicketBody{ID: body.ID, Expires: body.Expires}, now):
+		return nil, errors.New("the order was spent")
 	}
 	return &body, nil
 }

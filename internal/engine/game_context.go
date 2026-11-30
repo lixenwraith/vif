@@ -1130,13 +1130,13 @@ func (ctx *GameContext) GetStatusMessage() string {
 	return ""
 }
 
-// ShownStatus is the message the bar draws at now (Unix nano) and its kind: the one
-// last posted, until its kind's Shown has passed.
-func (ctx *GameContext) ShownStatus(now int64) (string, parameter.StatusKind) {
+// ShownStatus is the message the bar draws at now (Unix nano), its kind and how long
+// it has been up: the one last posted, until its kind's Shown has passed.
+func (ctx *GameContext) ShownStatus(now int64) (string, parameter.StatusKind, time.Duration) {
 	if l := ctx.statusMessage.Load(); l != nil && now < l.since+parameter.StatusKinds[l.kind].Shown.Nanoseconds() {
-		return l.text, l.kind
+		return l.text, l.kind, time.Duration(now - l.since)
 	}
-	return "", parameter.StatusNotice
+	return "", parameter.StatusNotice, 0
 }
 
 // StatusGoal is the held line, which the bar shows under any message and the start
@@ -1148,9 +1148,18 @@ func (ctx *GameContext) StatusGoal() string {
 	return ""
 }
 
-// ClearStatusMessage removes the message, whatever its kind, and the held line
+// ClearStatusMessage removes the message and the held line, as a new game does. An
+// announcement still shown stays: it is the server's word, not the game's.
 func (ctx *GameContext) ClearStatusMessage() {
-	ctx.statusMessage.Store(nil)
+	now := ctx.TimeCtl.RealTime().UnixNano()
+	for {
+		cur := ctx.statusMessage.Load()
+		announced := cur != nil && cur.kind == parameter.StatusAnnounce &&
+			now < cur.since+parameter.StatusKinds[cur.kind].Shown.Nanoseconds()
+		if cur == nil || announced || ctx.statusMessage.CompareAndSwap(cur, nil) {
+			break
+		}
+	}
 	ctx.statusGoal.Store(nil)
 }
 

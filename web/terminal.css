@@ -440,6 +440,7 @@ html, body {
 #config-status[hidden] { display: none; }
 #config-status.progress { color: var(--accent); }
 #config-status.alert { color: var(--danger); }
+#config-status.announce { color: #ffa500; } /* the status bar's orange for a server's word */
 
 .row {
     display: flex;

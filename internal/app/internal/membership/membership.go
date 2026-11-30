@@ -84,6 +84,9 @@ type Membership struct {
 	awayOrder     []link.PeerID
 	yielding      link.PeerID
 	dismissWraith atomic.Uint32
+	// dropping is each place its player gave up to come in as a new one
+	// (network.SeatChoice.Drop), handed to the authority's ticks one at a time.
+	dropping []link.PeerID
 
 	// returning is each place a dial took back with its key until its arrival
 	// crosses, the entry as it waited, for a join that fails to give back, and the
@@ -341,7 +344,7 @@ func Joining(s config.Membership, target string) (config.Membership, error) {
 		return s, err
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
-	s.JoinAddress, s.SessionName, s.Watch = e.Dialable(), e.Name, false
+	s.JoinAddress, s.SessionName, s.Watch, s.JoinPlace = e.Dialable(), e.Name, false, config.JoinPlace{}
 	return s, nil
 }
 

@@ -718,10 +718,19 @@ keyboard covers a touch host (`StatusCovered`), the row keeps its input and
 messages to the left half the host repeats above the keyboard. A
 message has a kind (`parameter.StatusKinds`): a notice, a wait's progress, a command
 typed, a refusal, an alert, a server's announcement or a scenario's goal; a
-scenario names its own (`MetaStatusMessagePayload.Kind`), a notice unless it says.
+scenario names its own (`MetaStatusMessagePayload.Kind`), a notice unless it says,
+and an alert where it names an announcement, which is its server's alone.
 The newest replaces the one shown, except that a lower kind does not displace an
-alert or an announcement younger than its minimum, and each leaves after its
-kind's wall time. A goal is held apart (`Held`): the bar shows the message, else
+alert younger than its minimum or an announcement while it shows, and each leaves
+after its kind's wall time. An announcement, its server's word, reads in orange
+(`visual.RgbStatusAnnounce`), and for its first `StatusAnnounceSweeps` a band
+crosses it start to end in each `StatusAnnounceSweepDuration`, through yellow to
+green at its middle and back to the text's color `StatusAnnounceSweepReach` cells
+either side (`announceBand`): blended in truecolor, which an emulator in 256
+colors shows as the steps of xterm's cube, and on a text console the three entries
+in turn. Typed input takes the line, so the announcement then rides the items' row,
+and a new game's clear leaves it. A goal is
+held apart (`Held`): the bar shows the message, else
 the prompt a game waiting for its start stands with (`RenderContext.Prompt`),
 else the goal, until the next goal or a new game; under the start screen, whose
 button asks, neither. Its

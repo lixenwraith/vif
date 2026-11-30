@@ -20,7 +20,9 @@ kube() {
 
 usage() {
 	echo "usage: $0 allocate [PLAYERS] [LOG_LEVEL] [SCENARIO] [BOTS]" >&2
-	echo "                                          ask the router; prints the id" >&2
+	echo "                                          ask the router; prints the id. HOLD=true has the" >&2
+	echo "                                          session wait its whole life for a first guest" >&2
+	echo "       $0 announce TEXT [SESSION_ID]       say a line to everyone in every session, or in one" >&2
 	echo "       $0 state SESSION_ID                 one line of what the fleet reports" >&2
 	echo "       $0 delete SESSION_ID                remove one session and its log files" >&2
 	echo "       $0 create SESSION_ID [IMAGE] [PLAYERS] [MAP_SIZE]" >&2
@@ -222,8 +224,15 @@ case "$command" in
 			(if $level == "" then {} else {log_level: $level} end) +
 			(if $scenario == "" then {} else {scenario: $scenario} end) +
 			(if $bots == "" then {} else {bots: ($bots | tonumber)} end)')
+		# An operator's create, which only the node may post, takes hold: the session
+		# then holds one of the fleet's places with nobody in it.
+		path=/vif/api/sessions
+		if [ "${HOLD:-}" = true ]; then
+			path=/admin/sessions
+			request=$(printf '%s' "$request" | jq -c '. + {hold: true}')
+		fi
 		answer=$(curl -fsS -X POST -H 'Content-Type: application/json' \
-			-d "$request" "$router/vif/api/sessions") || {
+			-d "$request" "$router$path") || {
 			echo "$0: the router refused $request" >&2
 			exit 1
 		}
@@ -233,6 +242,21 @@ case "$command" in
 			jq -er '"session=\(.id) join=\(.join_target)" +
 				(if .ws_url then " ws=\(.ws_url)" else "" end)' >&2
 		printf '%s' "$answer" | jq -er '.id | strings | select(length > 0)'
+		;;
+	announce)
+		# Through the router, which signs the line for each session's pod; every
+		# player and spectator of it reads it on the status line.
+		[ "$#" -ge 2 ] && [ "$#" -le 3 ] || usage
+		request=$(jq -nc --arg text "$2" --arg session "${3:-}" \
+			'{text: $text} + (if $session == "" then {} else {session: $session} end)')
+		answer=$(curl -fsS -X POST -H 'Content-Type: application/json' \
+			-d "$request" "$router/admin/announce") || {
+			echo "$0: the router did not announce $request" >&2
+			exit 1
+		}
+		printf '%s' "$answer" | jq -r '"heard by \(.heard) session(s)" +
+			(if .failed then "; not by " + (.failed | to_entries |
+				map("\(.key): \(.value)") | join(", ")) else "" end)'
 		;;
 	state)
 		[ "$#" -eq 2 ] || usage

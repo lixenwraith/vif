@@ -185,6 +185,12 @@ Tests · Locks · Docs · Git and branches.
   `OriginDevice`, never journaled and outside the event tallies, so a replay, which
   has an operator of its own, still matches: one left on the ambient origin diverges
   every replay whose recording made it.
+- An event the session layer authors from outside a tick, a probe's handler or a
+  signal's, goes in under the world lock as `PushEventFull(..., event.OriginSession,
+  core.DomainPlayer)`, as `crossArrivalLocked` and `Membership.Announce` do:
+  `PushCrossing` stamps the ambient origin, which off the tick's goroutine is
+  whatever the tick last set. A type with no row in `crossingRules` is refused from
+  its own producer too, so the authority's copy never applies either.
 - A run's tick is `World.TickInterval`, which its host may choose (`-tick`,
   [Runtime §3](runtime.md#3-runtime-clocks-and-cadence));
   `parameter.GameUpdateInterval` is only the default. Code converting ticks to time
@@ -254,6 +260,11 @@ Tests · Locks · Docs · Git and branches.
   proves nothing: keep the name read (`false && x`). One that deadlocks hangs where
   it should fail: run it under `timeout`, whose 124 is the test holding, and give a
   run past ten minutes `-test.timeout 0`.
+- A test of what two goroutines do in some order passes one run in several while its
+  rule is broken: run it `-count=200` before trusting it, and its mutations against
+  the whole package, where a neighbor's timing shows what one run hid. An overlay
+  adds a file as it replaces one, so a scratch `_test.go` named into the package
+  runs there and leaves the tree alone.
 - The cadence tests (`internal/app/cadence_test.go`) run a shaped mesh on its
   virtual clock and are deterministic: one fails every run alone or never, so it is
   not load. A capture a few bytes larger or smaller reshapes every publication over

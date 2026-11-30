@@ -784,6 +784,27 @@ func TestAnAddressesBudgetCoversAHousehold(t *testing.T) {
 	}
 }
 
+// TestABudgetRefusalSaysHowLongItsWindowLasts: a dial past its budget reads what is
+// left of the window, where it is refused and across the frame that carries it.
+func TestABudgetRefusalSaysHowLongItsWindowLasts(t *testing.T) {
+	t.Parallel()
+	l := NewAdmissionLimiterOf(90*time.Second, 1)
+	from := admitFrom("10.0.0.1", 7000)
+	if err := l.Admit(from); err != nil {
+		t.Fatal(err)
+	}
+	err := l.Admit(from)
+	if got, want := fmt.Sprint(err), "this address has joined too often; retry in 1m30s"; got != want {
+		t.Fatalf("the refusal reads %q, want %q", got, want)
+	}
+	var carried, read refusalField
+	carried.Refuse(err)
+	body, _ := json.Marshal(carried)
+	if json.Unmarshal(body, &read) != nil || fmt.Sprint(read.Refused()) != fmt.Sprint(err) {
+		t.Fatalf("the frame carries %s, read as %v", body, read.Refused())
+	}
+}
+
 func admitFrom(host string, port int) net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP(host), Port: port}
 }
@@ -1495,4 +1516,34 @@ func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse),
 		return ln.Addr().String() + "/"
 	}
 	return "vifs://" + tlsListen(t, own, serve)
+}
+
+// TestAnOrderIsItsSessionsOnceUnderTheRoutersKey: a session takes a router's order
+// signed with the key its tickets are, for itself and once; another key's, another
+// session's, a spent one and a ticket shown in its place are each refused.
+func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
+	t.Parallel()
+	router, now := NewKey(), time.Now()
+	gate := &TicketGate{Keys: [][]byte{router.Public()}, Session: "abcdabcdabcdabcd"}
+	order := func(key Key, session string) *Signed {
+		signed, err := SignOrder(key, OrderBody{Session: session, Say: "This server closes in 5 minutes"}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
+	good := order(router, gate.Session)
+	if body, err := gate.Order(good); err != nil || body.Say != "This server closes in 5 minutes" {
+		t.Fatalf("the router's order was answered %+v, %v", body, err)
+	}
+	ticket, err := SignTicket(router, TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:10.0.0.1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for why, shown := range map[string]*Signed{"spent": good, "under another key": order(NewKey(), gate.Session),
+		"another session's": order(router, "0123012301230123"), "a ticket": ticket} {
+		if body, err := gate.Order(shown); err == nil {
+			t.Fatalf("an order %s was taken: %+v", why, body)
+		}
+	}
 }

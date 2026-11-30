@@ -125,6 +125,9 @@ type sessionRequest struct {
 	LogLevel string `json:"log_level,omitempty"`
 	Scenario string `json:"scenario,omitempty"`
 	Size     string `json:"size,omitempty"`
+	// held is an operator's alone (operatorRequest.Hold): the session waits for its
+	// first guest its whole life.
+	held bool
 }
 
 // fleetLimits is what the deployment will accept and what an omitted choice gets,
@@ -439,6 +442,9 @@ func (a *allocator) resolve(req sessionRequest) (workloadConfig, error) {
 		return workloadConfig{}, a.botsRefused(most, workload, limits.MaxPlayers[workload.Scenario])
 	}
 	workload.Bots = req.Bots
+	if req.held {
+		workload.FirstJoin = cmp.Or(workload.Lifetime, time.Hour).String()
+	}
 	if req.LogLevel != "" {
 		if !slices.Contains(a.cfg.LogLevels, req.LogLevel) {
 			return workloadConfig{}, fmt.Errorf("%w: log_level must be one of %s",

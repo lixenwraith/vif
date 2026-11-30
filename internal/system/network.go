@@ -3372,6 +3372,7 @@ var crossingRules = map[event.EventType]crossingRule{
 	event.EventGameResetRequest:     {by: byAuthority},
 	event.EventGameHold:             {by: byAuthority},
 	event.EventGameSpeed:            {by: byAuthority},
+	event.EventSessionAnnounce:      {by: byAuthority},
 	event.EventFSMTransition:        {by: byAuthority},
 	event.EventSwarmSpawnRequest:    {by: byAuthority},
 	event.EventQuasarSpawnRequest:   {by: byAuthority},

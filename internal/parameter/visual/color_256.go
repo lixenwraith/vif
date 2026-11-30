@@ -175,3 +175,11 @@ var ConsoleKind256 = [parameter.StatusKindCount]uint8{
 }
 
 const ConsoleStamp256 = ConGray
+
+// An announcement on a text console, as RgbStatusAnnounce and its band are: sixteen
+// entries blend nothing, so its band steps from one to the next
+const (
+	StatusAnnounce256      = ConYellow
+	StatusAnnounceMid256   = ConBrightYellow
+	StatusAnnounceCrest256 = ConBrightGreen
+)

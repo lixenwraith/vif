@@ -176,6 +176,32 @@ func (m *Membership) ticketHook(kind network.AdmissionKind) func(*network.Signed
 	}
 }
 
+// Order carries out what the router that made this session tells it, a signed
+// network.OrderBody checked at the gate its tickets are: a line said to everyone.
+// A host whose doors take no tickets has no router to take one from.
+func (m *Membership) Order(raw []byte) error {
+	if len(m.cfg.TicketKeys) == 0 {
+		return errors.New("this session takes no orders")
+	}
+	var shown network.Signed
+	if err := json.Unmarshal(raw, &shown); err != nil {
+		return errors.New("an order of another form")
+	}
+	m.sessionMu.Lock()
+	if m.tickets == nil {
+		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName}
+	}
+	gate := m.tickets
+	m.sessionMu.Unlock()
+	body, err := gate.Order(&shown)
+	if err != nil {
+		return err
+	}
+	m.log.Info("session", "msg", "order taken", "say", body.Say)
+	m.Announce(body.Say)
+	return nil
+}
+
 // joinBudget is what a dial spends before anything is allocated for it: the
 // dialer's address, or nothing at a door that takes tickets, which charges the
 // ticket's subject instead once the dial shows one.
@@ -295,6 +321,19 @@ func (c Control) Participants() []engine.SessionParticipant {
 		}
 	}
 	return out
+}
+
+// Announce tells everyone in this run's session one line, at one tick, its
+// spectators too, which a host with no guest still has: a router's word passed on
+// (network.OrderBody, DoorTunnel.Said), or a draining host's own that it is closing.
+// A run that is no session's authority has nobody to tell.
+func (m *Membership) Announce(text string) {
+	m.world.RunSafe(func() {
+		if m.world.IsSessionCoordinator() {
+			m.world.PushEventFull(event.EventSessionAnnounce, &event.SessionAnnouncePayload{Text: text},
+				event.OriginSession, core.DomainPlayer)
+		}
+	})
 }
 
 // The cursor entity prevents an open menu from dropping a replacement in its slot.
@@ -761,7 +800,7 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 }
 
 // publishGameLocked publishes this host's own door through router, a routed game
-// (network.DoorTunnel): each connection the router opens back runs the session's
+// (network.DoorTunnel): each stream the router opens on it runs the session's
 // handshake on its port, or the watch handshake of the router's one subscription to
 // its feed, each budgeted at the router; the game is reported for the site's listing,
 // and the link the router names is the one it is shared by. Caller MUST hold updateMutex.
@@ -776,7 +815,8 @@ func (m *Membership) publishGameLocked(router string) {
 	m.life.Start(time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: resumes,
-		Game: func() network.GameState { return m.routedGame(capacity) }}
+		Game: func() network.GameState { return m.routedGame(capacity) },
+		Said: func(text string) { core.Go(func() { m.Announce(text) }) }}
 	m.wiring.Routed = network.DoorName{}
 	m.tunnelMu.Lock()
 	m.game, m.gameStop = t, cancel
@@ -889,7 +929,7 @@ func (m *Membership) GameDoor() string {
 // identity it hands out again is somebody new. Caller holds sessionMu and MUST hold
 // updateMutex.
 func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
-	m.awayOrder, m.yielding, m.returning = m.awayOrderLocked(kept), 0, nil
+	m.awayOrder, m.yielding, m.returning, m.dropping = m.awayOrderLocked(kept), 0, nil, nil
 	m.dismissWraith.Store(0)
 }
 

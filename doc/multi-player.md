@@ -435,9 +435,10 @@ dropped more than `NetworkShedShare` of the ticks it owed in each
 (`engine.ticks_dropped`, the debt it drops past two ticks), it dismisses its newest
 bot by identity, or with none left its newest player, never itself or a Wraith.
 Played or headless, nobody is asked. A pause or a hold drops no tick, and a new run
-or a change of roster starts the count over, so one shed waits two windows for the
-next. A freeze the links survive, a joiner's capture on a slow host, drops its debt
-at once in one window, past the share as that window may be, and sheds nobody. The
+or a departure starts the count over, so one shed waits two windows for the next;
+an arrival does not, so a host joined in every window still sheds. A freeze the
+links survive, a joiner's capture on a slow host, drops its debt at once in one
+window, past the share as that window may be, and sheds nobody. The
 dismissal carries `Shed`: every participant reads which bot or player went and why,
 and the dropped one starts a local game saying so. `-shed-window 0` turns it off.
 
@@ -530,6 +531,14 @@ rate: the host chooses it, every status bar shows it, and an authority that cann
 keep it sheds load (§3.5). A guest on its host's machine at 8x held a lead of 3 to
 4 ticks, 19 to 25 ms.
 
+A session's server tells everyone in it a line the same way: the authority crosses
+`EventSessionAnnounce` (`Membership.Announce`), not bound to the barrier since it
+changes no world, and each instance shows it as an announcement, one printable line
+of `SessionAnnounceMax` bytes (`MetaSystem.handleAnnounce`); a relayed player and a
+spectator read it as they read every committed crossing. A fleet session says what
+its router orders ([router: Announcements](../tool/vif-router/README.md#announcements)),
+and any dedicated host that it is closing as its drain begins.
+
 ## 4. Correction pipeline
 
 The pipeline, the descent and the playout buffer are [Netcode design §2](netcode-design.md#2-the-correction-pipeline).
@@ -578,7 +587,15 @@ launch on the start screen's button: "Click or press a key to join *host*",
 a click off the status bar, seats it; the operator's keys work over the wait as over
 a held game, the command line, the menu, help, mute and quit, and seat nobody, Tab
 and the other function keys do nothing, and Ctrl-C leaves (`App.joinPressed`,
-`Router.Operates`). The seat binds the identity the run's port and world were
+`Router.Operates`). With places of its user's waiting in the session the ask names
+them, as its preview's roster holds them (`Membership.KeptPlaces`): one, "…to rejoin
+*host* on slot S; N joins as a new player", which any press comes back to, or
+several, "Press S, T or U to rejoin *host* on that slot, N to join as a new
+player", where a slot's digit takes that place and any other press, a touch's too,
+the first (`joinPlace`); a run that seats without a press waits for one where it
+keeps several. `-place <slot|new>` names the place at the launch, and the page's
+start screen offers a join "Join as a new player", which loads it with `-place=new`.
+The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
 any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
 its player who is ready to join and waiting for their press; a press
@@ -1030,8 +1047,9 @@ every cursor or Wraith writes that roster too (`JoinRestore`, `RestartWaits`); a
 queue event pushed in between goes with the queue.
 
 A notice dismisses only a seat, which its holder dropped; a player whose link
-closed is only ever away. A Wraith counts as a guest, so a dedicated host stays
-occupied and its clock runs while one waits, which is what lets its wait run out.
+closed is only ever away. A Wraith holds its seat and a dedicated host's clock runs
+while one waits, which is what lets its wait run out; the lifetime policy counts
+it as nobody here, so the empty grace runs beside the last one's wait (§5.4).
 A defeat is the persons left in play: a Wraith neither loses nor holds a person's
 defeat up. While a person holds a place, in play or away, a bot's defeat or crush
 ends no game. `MetaSystem` keeps the tick each latch was set at and asks for that
@@ -1085,7 +1103,13 @@ dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-k
 takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does
-not complete gives it back to the Wraith. A holder's bots come back the same way
+not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
+`MsgJoinSeat` frame's body, carried on by a relay): nothing, the first place that
+waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
+place under its first key, each place `Drop` names given up, its Wraith dismissed at
+the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new player gives up
+its user's one waiting place and the user's store forgets it (`PlaceKeeper.giveUp`);
+where several wait it gives up none, since they are not all that run's to give. A holder's bots come back the same way
 once it seats them again.
 
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the
@@ -1336,10 +1360,16 @@ blip, within `NetworkTunnelResumeWindow` of losing its control connection, a nam
 the router never issued being nobody's to take; the run declares that link as its
 door. For each dial the front door places on
 it, after the route frame, the budget and the ceiling it applies to a pod, the
-router asks the run on the control connection to open a connection back, matches
-the two by a ticket and splices them, re-encoding to the door the name the run
-answers to; a run that does not open within the route timeout refuses the dial as a
-pod out of reach does. So a door behind a NAT is reached at the site's address, with
+router opens a stream on the control connection, which the run takes, and splices
+the dial to it, re-encoding to the door the name the run answers to; a run that
+takes none within the route timeout refuses the dial as a pod out of reach does.
+The streams are multiplexed on that one connection (`mux`: a frame names its
+stream, each end grants the other credit as its reader reads, a window of
+`NetworkTunnelStreamWindow`, and a chunk of `NetworkTunnelChunk` is the most a frame
+holds), `NetworkTunnelStreams` at once, so a publishing run costs its address one
+connection whatever its roster, a stalled stream blocks its own writer alone, and
+every stream ends with the control connection: a run ends its feed and its links
+before its door (`App.Close`, `FeedHub.Settled`). So a door behind a NAT is reached at the site's address, with
 the budget, the ceiling and the refusals the pods have, its run charging no budget
 of its own (`doorHandshake`), the router never dialing an address a caller named,
 and the run never binding a port the world can reach. A browser relays nothing and
@@ -1367,7 +1397,7 @@ publication carries the game, the lifetime's phase over its guests, its seats,
 scenario, map and tick, whether it admits and the spectators the router may show it
 to (`network.GameState`), reported again on the control connection as it changes
 (`MsgTunnelState`), so the router lists it with no `/health` read through the
-tunnel. A connection back runs the session's handshake, or the watch handshake of
+tunnel. A stream runs the session's handshake, or the watch handshake of
 the router's one subscription to its feed (§5.8), with no address budget, the router
 having budgeted the dial. A game lives as long as its control connection; its host
 away, its row is listed unroutable and its name kept for the away window
@@ -1527,7 +1557,7 @@ it (§5.5), as `RefusalAudience` past the ceiling, `-spectators` (8, `FeedAudien
 lobby, which holds players alone: a refusal a person retries and a dial does not,
 since a lobby can outlast the budget a dial retrying in moments would spend. A
 port a run opens serves the watch dial at every door it answers at, a second one's
-included (`link.Config.AcceptWatch`), a routed game's on each connection back too
+included (`link.Config.AcceptWatch`), a routed game's on each stream of its door too
 (`SocketPort.ServeConn`), and `Membership.watchParticipant` decides
 whether the session is shown, so a door that must show it to nobody, as the one a
 pinned fork keeps for the players it relayed, is refused there, and a test of such

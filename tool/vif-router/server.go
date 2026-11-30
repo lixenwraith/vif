@@ -63,7 +63,8 @@ type apiServer struct {
 	unattributed atomic.Bool               // warned once that the edge sent no address
 	creates      *network.AdmissionLimiter // per address, and per account under its own burst
 	accountBurst int
-	held         *holds // the connections each session carries, both routes'; nil counts none
+	held         *holds     // the connections each session carries, both routes'; nil counts none
+	announcer    *announcer // tells the sessions an operator's word; nil where no ticket key signs an order
 	list         fleetList
 }
 
@@ -123,6 +124,8 @@ func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL 
 	server.mux.HandleFunc("/vif/api/logs", server.handleLogs)
 	server.mux.HandleFunc("/vif/api/keys", server.handleKeys)
 	server.mux.HandleFunc(wsRoutePrefix, server.handleSessionSocket)
+	server.mux.HandleFunc("/admin/announce", server.handleAnnounce)
+	server.mux.HandleFunc("/admin/sessions", server.handleOperatorSessions)
 	return server
 }
 

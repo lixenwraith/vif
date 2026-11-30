@@ -229,6 +229,12 @@ var (
 	RgbCommandInputText   = color.White
 	RgbStatusMessageText  = color.LightGray
 
+	// An announcement on the line, apart from the key cell's yellow, and the band that
+	// crosses it: from the text's color through the mid to the crest, and back
+	RgbStatusAnnounce      = color.Orange
+	RgbStatusAnnounceMid   = color.Yellow
+	RgbStatusAnnounceCrest = color.Lime
+
 	// The console's stamps, and its edge's line and title
 	RgbConsoleStamp = color.Gray
 	RgbConsoleEdge  = color.Cyan

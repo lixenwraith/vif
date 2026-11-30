@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -155,4 +156,52 @@ func validMetricName(s string) bool {
 		}
 	}
 	return true
+}
+
+// TestAnOrderIsTheRunsToTakeOrRefuse: /order hands a POSTed body to the run and
+// answers with its verdict; with no taker, or by another method, it is no path.
+func TestAnOrderIsTheRunsToTakeOrRefuse(t *testing.T) {
+	t.Parallel()
+	serve := func(take func([]byte) error) string {
+		s, err := New("127.0.0.1:0", func() Snapshot { return Snapshot{Live: true} }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if take != nil {
+			s.TakeOrders(take)
+		}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return "http://" + s.Addr() + "/order"
+	}
+	post := func(url, body string) int {
+		resp, err := http.Post(url, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	var taken string
+	url := serve(func(body []byte) error {
+		if string(body) == "refuse" {
+			return errors.New("not this session's")
+		}
+		taken = string(body)
+		return nil
+	})
+	if code := post(url, "an order"); code != http.StatusNoContent || taken != "an order" {
+		t.Fatalf("an order was answered %d, the run handed %q", code, taken)
+	}
+	if code := post(url, "refuse"); code != http.StatusForbidden {
+		t.Fatalf("an order the run refused was answered %d", code)
+	}
+	if resp, err := http.Get(url); err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a GET of /order was answered %v, %v", resp, err)
+	}
+	if code := post(serve(nil), "an order"); code != http.StatusNotFound {
+		t.Fatalf("a run that takes no orders answered %d", code)
+	}
 }

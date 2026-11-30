@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"sync"
@@ -16,14 +17,14 @@ import (
 )
 
 // A door published through a router: the run holds a control connection to the
-// router's front door, is named and handed the link it is reached at, and opens a
-// connection back for each dial placed on that name, matched by a ticket and spliced
-// to the dialer; a host's own door is a routed game, which reports its game there.
+// router's front door, is named and handed the link it is reached at, and takes a
+// stream on that connection for each dial placed on the name (mux.go), spliced to
+// the dialer; a host's own door is a routed game, which reports its game there.
 // TunnelHub is the router's half, DoorTunnel the run's; see doc/multi-player.md §5.6.
 
-// MaxTunnelFrame bounds a tunnel frame's payload: a publication's name, two tokens
-// and its game, each bounded, or a link. MaxGameScenario bounds the scenario a game
-// names, a longer one reported as none.
+// MaxTunnelFrame bounds the payload of a tunnel frame that carries no stream's
+// bytes: a publication's name, two tokens and its game, each bounded, or a link.
+// MaxGameScenario bounds the scenario a game names, a longer one reported as none.
 const (
 	MaxTunnelFrame  = 1024
 	MaxGameScenario = 64
@@ -39,6 +40,19 @@ type PublishRequest struct {
 	Resume  string     `json:"resume,omitempty"`
 	Game    *GameState `json:"game,omitempty"`
 	Public  bool       `json:"public,omitempty"`
+	// Protocol is the run's ProtocolVersion: the door's streams are frames the run
+	// and its router share, so a front door refuses a run of another (PublishedBy).
+	Protocol uint32 `json:"protocol,omitempty"`
+}
+
+// PublishedBy refuses a publication from a run of another protocol than this
+// build's, for good: its door would publish and then take no dial.
+func (req PublishRequest) PublishedBy() error {
+	if req.Protocol != ProtocolVersion {
+		return &Refusal{Code: RefusalIdentity, Reason: fmt.Sprintf(
+			"another build: the router speaks protocol %d and this run %d", ProtocolVersion, req.Protocol)}
+	}
+	return nil
 }
 
 // GameState is what a host's door reports of its game, on publishing and as it
@@ -73,13 +87,8 @@ type Published struct {
 	refusalField
 }
 
-// TunnelTicket pairs the connection a run opens back with the dial it is for.
-type TunnelTicket struct {
-	Ticket string `json:"ticket"`
-}
-
-// ErrDoorUnanswered is a dial placed on a door whose run opened no connection back
-// in time, which a dialer may retry: the run may be slow, or gone unnoticed yet.
+// ErrDoorUnanswered is a dial placed on a door whose run took no stream for it in
+// time, which a dialer may retry: the run may be slow, or gone unnoticed yet.
 var ErrDoorUnanswered = errors.New("the door did not open in time")
 
 // ErrHostAway refuses a dial on a routed game whose host is away, its name kept for it
@@ -101,13 +110,16 @@ var ErrNoDoorToResume = &Refusal{Code: RefusalIdentity, Reason: "no door of this
 // one may.
 var ErrDoorsPerAddress = &Refusal{Code: RefusalFull, Reason: "this address publishes as many doors as it may"}
 
+// ErrDoorFull refuses a dial on a door carrying as many streams as one may
+// (NetworkTunnelStreams).
+var ErrDoorFull = &Refusal{Code: RefusalFull, Reason: "this door carries as many connections as it may"}
+
 // PublishedDoor is one door a router carries: its name, the name its run answers
 // to, its token, the address it was published from and the control connection the
-// run holds.
+// run holds, which carries its dials.
 type PublishedDoor struct {
 	id, session, resume, from string
-	control                   net.Conn
-	writeMu                   sync.Mutex
+	mux                       *mux
 	// listing is the routed game a host's door is, nil for a relay's, and ended says
 	// its run ended it, so no name is kept; both guarded by the hub's mu.
 	listing *listing
@@ -144,16 +156,6 @@ type RoutedGame struct {
 // ID is the door's name, from the pods' identifier space.
 func (d *PublishedDoor) ID() string { return d.id }
 
-// send writes one frame on the control connection, one writer at a time.
-func (d *PublishedDoor) send(kind link.MessageType, payload []byte) error {
-	d.writeMu.Lock()
-	defer d.writeMu.Unlock()
-	_ = d.control.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
-	err := link.NewMessage(kind, payload).Encode(d.control)
-	_ = d.control.SetWriteDeadline(time.Time{})
-	return err
-}
-
 // TunnelHub is a router's registry of the doors published through it.
 type TunnelHub struct {
 	link, web    func(id string) string // a door's link at the front door, and on the browser route
@@ -161,9 +163,8 @@ type TunnelHub struct {
 	perAddress   int // doors one address may hold at once; 0 for no bound
 	resumeWindow time.Duration
 
-	mu      sync.Mutex
-	doors   map[string]*PublishedDoor
-	waiting map[string]chan net.Conn
+	mu    sync.Mutex
+	doors map[string]*PublishedDoor
 	// lost keeps the name and token of each door whose control connection went, for
 	// the run that held it to resume within the window; a name never issued here, a
 	// pod's or anyone's, is nobody's to take.
@@ -174,7 +175,7 @@ type TunnelHub struct {
 // reached at link(id).
 func NewTunnelHub(link func(id string) string, max, perAddress int) *TunnelHub {
 	return &TunnelHub{link: link, max: max, perAddress: perAddress, resumeWindow: parameter.NetworkTunnelResumeWindow,
-		doors: make(map[string]*PublishedDoor), waiting: make(map[string]chan net.Conn), lost: make(map[string]lostDoor)}
+		doors: make(map[string]*PublishedDoor), lost: make(map[string]lostDoor)}
 }
 
 // Max is how many doors the hub carries at most.
@@ -204,9 +205,11 @@ func (h *TunnelHub) Publish(control net.Conn, from string, req PublishRequest) (
 	_ = control.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
 	written := link.NewMessage(MsgSessionPublished, body).Encode(control)
 	_ = control.SetWriteDeadline(time.Time{})
-	if err == nil && written != nil {
-		h.remove(d)
-		err = written
+	if err == nil {
+		d.mux.write.Unlock() // held since the door was named (admit)
+		if err = written; err != nil {
+			h.remove(d)
+		}
 	}
 	if err != nil {
 		_ = control.Close()
@@ -233,7 +236,7 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 		var held *listing
 		switch old, live := h.doors[id]; {
 		case live && old.resume == resume:
-			_ = old.control.Close()
+			_ = old.mux.fail(net.ErrClosed)
 			delete(h.doors, id)
 			held = old.listing
 		case live:
@@ -267,10 +270,13 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 			return nil, err
 		}
 	}
-	d := &PublishedDoor{id: id, session: req.Session, resume: resume, from: from, control: control}
+	d := &PublishedDoor{id: id, session: req.Session, resume: resume, from: from, mux: newMux(control)}
 	if req.Game != nil {
 		d.listing = &listing{game: *req.Game, public: req.Public, since: since}
 	}
+	// The writer is held until the door's answer is written (Publish): a dial placed
+	// on a name its run resumes opens no stream ahead of it.
+	d.mux.write.Lock()
 	h.doors[id] = d
 	return d, nil
 }
@@ -286,35 +292,35 @@ func (h *TunnelHub) heldByLocked(from string) int {
 	return n
 }
 
-// Serve reads the door's control connection until it ends: keeps are answered, a
-// host's report of its game kept, and a run silent past NetworkTunnelKeepLost is
-// gone. The door is removed with it, for good where its run ended it, which it
-// reports.
+// Serve reads the door's control connection until it ends, its streams with it:
+// keeps are answered, a host's report of its game kept, and a run silent past
+// NetworkTunnelKeepLost is gone. The door is removed with it, for good where its
+// run ended it, which it reports.
 func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
-	for open := true; open; {
-		_ = d.control.SetReadDeadline(time.Now().Add(parameter.NetworkTunnelKeepLost))
-		msg, err := link.DecodeWithin(d.control, MaxTunnelFrame)
-		switch {
-		case err != nil:
-			open = false
-		case msg.Type == MsgTunnelKeep:
-			open = d.send(MsgTunnelKeep, nil) == nil
-		case msg.Type == MsgTunnelState:
+	_ = d.mux.serve(func(msg *link.Message) error {
+		switch msg.Type {
+		case MsgTunnelKeep:
+			d.mux.owe(MsgTunnelKeep, 0)
+		case MsgTunnelState:
 			var game GameState
 			if json.Unmarshal(msg.Payload, &game) == nil {
 				h.report(d, game)
 			}
-		case msg.Type == MsgTunnelEnd:
+		case MsgTunnelEnd:
 			h.mu.Lock()
 			d.ended = true
 			h.mu.Unlock()
-			open, ended = false, true
+			ended = true
+			return errDoorEnded
 		}
-	}
+		return nil
+	}, nil)
 	h.remove(d)
-	_ = d.control.Close()
 	return ended
 }
+
+// errDoorEnded ends the control connection of a door its run ended.
+var errDoorEnded = errors.New("the run ended its door")
 
 // report keeps what a host's door said of its game; a relay's door lists none.
 func (h *TunnelHub) report(d *PublishedDoor, game GameState) {
@@ -358,6 +364,25 @@ func (h *TunnelHub) Games() []RoutedGame {
 	return out
 }
 
+// Say tells each routed game's run a line for everyone in its game, or the one
+// published under only, and reports how many it told; a relay's door has no game.
+func (h *TunnelHub) Say(text, only string) (told int) {
+	h.mu.Lock()
+	var games []*PublishedDoor
+	for id, d := range h.doors {
+		if d.listing != nil && (only == "" || only == id) {
+			games = append(games, d)
+		}
+	}
+	h.mu.Unlock()
+	for _, d := range games {
+		if d.mux.send(MsgTunnelSay, nil, []byte(text)) == nil {
+			told++
+		}
+	}
+	return told
+}
+
 // Has reports a door published under id.
 func (h *TunnelHub) Has(id string) bool {
 	h.mu.Lock()
@@ -396,8 +421,9 @@ func (h *TunnelHub) Count() int {
 	return len(h.doors)
 }
 
-// Open asks the door's run for a connection back and returns it with the name the
-// run's door answers to, or ErrDoorUnanswered when none opened within timeout.
+// Open opens a stream to the door's run and returns it with the name the run's door
+// answers to: ErrDoorUnanswered where the run took none within timeout, ErrDoorFull
+// past the streams a door carries at once.
 func (h *TunnelHub) Open(id string, timeout time.Duration) (net.Conn, string, error) {
 	h.mu.Lock()
 	d := h.doors[id]
@@ -405,56 +431,11 @@ func (h *TunnelHub) Open(id string, timeout time.Duration) (net.Conn, string, er
 	if d == nil {
 		return nil, "", ErrNoDoor
 	}
-	ticket, err := randomHex(16)
+	s, err := d.mux.open(timeout)
 	if err != nil {
 		return nil, "", err
 	}
-	ch := make(chan net.Conn, 1)
-	h.mu.Lock()
-	h.waiting[ticket] = ch
-	h.mu.Unlock()
-	body, _ := json.Marshal(TunnelTicket{Ticket: ticket})
-	if d.send(MsgTunnelOpen, body) != nil {
-		h.forget(ticket, ch)
-		_ = d.control.Close() // Serve removes it
-		return nil, "", ErrDoorUnanswered
-	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case conn := <-ch:
-		return conn, d.session, nil
-	case <-timer.C:
-		h.forget(ticket, ch)
-		return nil, "", ErrDoorUnanswered
-	}
-}
-
-// forget drops a ticket nobody waits on any more, closing a connection that arrived
-// as the wait ran out; Accept hands one over under the same lock, so none is lost.
-func (h *TunnelHub) forget(ticket string, ch chan net.Conn) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.waiting, ticket)
-	select {
-	case conn := <-ch:
-		_ = conn.Close()
-	default:
-	}
-}
-
-// Accept hands a connection a run opened back to the dial its ticket names, and
-// reports whether one waited for it; the caller closes one nobody did.
-func (h *TunnelHub) Accept(conn net.Conn, ticket string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	ch := h.waiting[ticket]
-	if ch == nil {
-		return false
-	}
-	delete(h.waiting, ticket)
-	ch <- conn
-	return true
+	return s, d.session, nil
 }
 
 // RefusePublish answers a publication the router turns away before the hub sees it.
@@ -468,7 +449,7 @@ func RefusePublish(conn net.Conn, cause error) {
 
 // DoorTunnel is a run's door published through a router. Run holds the control
 // connection, publishing again with a growing wait when it drops and resuming its
-// name, and serves each connection the router asks for.
+// name, and serves each stream the router opens on it.
 type DoorTunnel struct {
 	Router  string // the router's front door: host:port, or vifs://host:port under TLS
 	Session string // the name this run's door answers to
@@ -482,11 +463,13 @@ type DoorTunnel struct {
 	Resumes DoorName
 	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://.
 	Dial func(addr string) (net.Conn, error)
+	// Said is told each line the router says to everyone in this door's game
+	// (TunnelHub.Say), on the control connection's reader: it returns at once.
+	Said func(text string)
 
 	mu                    sync.Mutex
 	id, resume, door, web string
-	control               net.Conn // the control connection held now, nil between them
-	writeMu               sync.Mutex
+	mux                   *mux // the control connection held now, nil between them
 }
 
 // Door is the link the router last named for this door, empty before one, and WebDoor
@@ -515,15 +498,15 @@ func (t *DoorTunnel) Held() DoorName {
 // then ends Run. A door between control connections has nobody to tell.
 func (t *DoorTunnel) End() {
 	t.mu.Lock()
-	conn := t.control
+	m := t.mux
 	t.mu.Unlock()
-	if conn != nil {
-		_ = t.send(conn, MsgTunnelEnd, nil)
+	if m != nil {
+		_ = m.send(MsgTunnelEnd, nil, nil)
 	}
 }
 
 // Run publishes and serves until ctx ends. published is told the door's link on
-// each publication, serve runs a door's handshake on each connection opened back,
+// each publication, serve runs a door's handshake on each stream the router opens,
 // and lost is told why a control connection ended; each may be nil. A name the
 // router no longer keeps is published anew; a refusal no retry helps ends Run, which
 // returns it, and nil once ctx ended. It publishes again at a redial's pace (Redial),
@@ -572,7 +555,8 @@ func (t *DoorTunnel) forgot(err error) bool {
 	return true
 }
 
-// hold publishes on one control connection and serves it until it ends.
+// hold publishes on one control connection and serves it until it ends, each
+// stream the router opened on it ending with it.
 func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve func(net.Conn)) error {
 	conn, err := t.dial()
 	if err != nil {
@@ -581,7 +565,7 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	t.mu.Lock()
-	req := PublishRequest{Session: t.Session, ID: t.id, Resume: t.resume, Public: t.Public}
+	req := PublishRequest{Session: t.Session, ID: t.id, Resume: t.resume, Public: t.Public, Protocol: ProtocolVersion}
 	t.mu.Unlock()
 	if t.Game != nil {
 		game := t.Game()
@@ -607,37 +591,34 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 		return errors.New("the router named no door")
 	}
 	_ = conn.SetDeadline(time.Time{})
+	m := newMux(conn)
 	t.mu.Lock()
-	t.id, t.resume, t.door, t.web, t.control = ans.ID, ans.Resume, ans.Link, ans.WebLink, conn
+	t.id, t.resume, t.door, t.web, t.mux = ans.ID, ans.Resume, ans.Link, ans.WebLink, m
 	t.mu.Unlock()
 	defer func() {
 		t.mu.Lock()
-		t.control = nil
+		t.mux = nil
 		t.mu.Unlock()
 	}()
 	if published != nil {
 		published(ans.Link)
 	}
-	done := make(chan struct{})
-	defer close(done)
-	go t.keep(conn, req.Game, done)
-	for {
-		_ = conn.SetReadDeadline(time.Now().Add(parameter.NetworkTunnelKeepLost))
-		msg, err := link.DecodeWithin(conn, MaxTunnelFrame)
-		if err != nil {
-			return err
-		}
-		var ticket TunnelTicket
-		if msg.Type != MsgTunnelOpen || json.Unmarshal(msg.Payload, &ticket) != nil || ticket.Ticket == "" {
-			continue
-		}
-		go t.answer(ticket.Ticket, serve)
+	go t.keep(m, req.Game)
+	if serve == nil {
+		serve = func(conn net.Conn) { _ = conn.Close() }
 	}
+	return m.serve(func(msg *link.Message) error {
+		if msg.Type == MsgTunnelSay && t.Said != nil && len(msg.Payload) <= parameter.SessionAnnounceMax {
+			t.Said(string(msg.Payload))
+		}
+		return nil
+	}, serve)
 }
 
-// keep says the run is there until done, and reports a host's game whenever it
-// changed from sent, the one it published with; a failed write ends the connection.
-func (t *DoorTunnel) keep(conn net.Conn, sent *GameState, done <-chan struct{}) {
+// keep says the run is there until the connection ends, and reports a host's game
+// whenever it changed from sent, the one it published with; a write that fails
+// ends the connection.
+func (t *DoorTunnel) keep(m *mux, sent *GameState) {
 	keep := time.NewTicker(parameter.NetworkTunnelKeepInterval)
 	defer keep.Stop()
 	var report <-chan time.Time
@@ -650,45 +631,19 @@ func (t *DoorTunnel) keep(conn net.Conn, sent *GameState, done <-chan struct{}) 
 		var err error
 		select {
 		case <-keep.C:
-			err = t.send(conn, MsgTunnelKeep, nil)
+			err = m.send(MsgTunnelKeep, nil, nil)
 		case <-report:
 			if game := t.Game(); game != *sent {
 				body, _ := json.Marshal(game)
-				err, sent = t.send(conn, MsgTunnelState, body), &game
+				err, sent = m.send(MsgTunnelState, nil, body), &game
 			}
-		case <-done:
+		case <-m.done:
 			return
 		}
 		if err != nil {
-			_ = conn.Close()
 			return
 		}
 	}
-}
-
-// answer opens the connection back a ticket asks for and hands it to serve.
-func (t *DoorTunnel) answer(ticket string, serve func(net.Conn)) {
-	conn, err := t.dial()
-	if err != nil {
-		return
-	}
-	body, _ := json.Marshal(TunnelTicket{Ticket: ticket})
-	_ = conn.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
-	if err := link.NewMessage(MsgTunnelAccept, body).Encode(conn); err != nil || serve == nil {
-		_ = conn.Close()
-		return
-	}
-	_ = conn.SetWriteDeadline(time.Time{})
-	serve(conn)
-}
-
-func (t *DoorTunnel) send(conn net.Conn, kind link.MessageType, payload []byte) error {
-	t.writeMu.Lock()
-	defer t.writeMu.Unlock()
-	_ = conn.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
-	err := link.NewMessage(kind, payload).Encode(conn)
-	_ = conn.SetWriteDeadline(time.Time{})
-	return err
 }
 
 func (t *DoorTunnel) dial() (net.Conn, error) {

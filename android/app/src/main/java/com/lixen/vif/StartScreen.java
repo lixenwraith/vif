@@ -45,9 +45,10 @@ final class StartScreen extends FrameLayout {
     // The site's surface, hairline, muted text, the primary button's blue and the royal
     // blue it fills while pressed, the periwinkle a ring of that blue is labeled in and
     // its red, as web/terminal.css names them; its page is R.color.page, which the
-    // window and the splash wear too. The menu (MenuDialog) wears the same.
+    // window and the splash wear too. The menu (MenuDialog) wears the same, and the
+    // status bar's orange for a server's announcement.
     static final int SURFACE = 0xFF1A1B26, LINE = 0x26FFFFFF, MUTED = 0xFF94A3B8, BUTTON = 0xFF2563EB,
-            HOVER = 0xFF5F57F5, ACCENT = 0xFF8EA2FF, DANGER = 0xFFF87171;
+            HOVER = 0xFF5F57F5, ACCENT = 0xFF8EA2FF, DANGER = 0xFFF87171, ANNOUNCE = 0xFFFFA500;
     // The buttons' fade in after the splash, which showed the logo alone while the app loaded
     private static final long FADE_MS = 150;
     // The site's Hack Nerd Font, at the share of each size the site draws its text at,

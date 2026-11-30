@@ -201,6 +201,7 @@ type RelayJoin struct {
 	Challenge string       `json:"challenge,omitempty"`
 	Report    JoinerReport `json:"report,omitzero"`
 	Door      string       `json:"door,omitempty"`
+	Seat      SeatChoice   `json:"seat,omitzero"`
 	// Path is the links a request came up on where its relay holds none to the
 	// coordinator: the asking relay, then each relay that passed it on.
 	Path []link.PeerID `json:"path,omitempty"`
@@ -416,7 +417,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 			return 0, err
 		}
 		h := hostHandshake{c: c, conn: conn, timeout: timeout}
-		if err = h.awaitSeat(adm); err != nil {
+		if err = h.awaitSeat(&adm); err != nil {
 			return 0, err
 		}
 		o, err := c.Assign(adm)
@@ -503,11 +504,11 @@ type hostHandshake struct {
 // for its seat: at once, or after it prepared and its player pressed within the
 // ready period. Preparing is a world build, bounded as the frames around it are; the
 // ready period is a person's, and running out of it drops the candidate.
-func (h *hostHandshake) awaitSeat(a Admission) error {
+func (h *hostHandshake) awaitSeat(a *Admission) error {
 	var preview SessionOffer
 	if h.c.Preview != nil {
 		var err error
-		if preview, err = h.c.Preview(a); err != nil {
+		if preview, err = h.c.Preview(*a); err != nil {
 			RefuseJoin(h.conn, err, h.timeout)
 			return err
 		}
@@ -539,6 +540,9 @@ func (h *hostHandshake) awaitSeat(a Admission) error {
 		}
 		switch {
 		case msg.Type == MsgJoinSeat:
+			if len(msg.Payload) > maxSeatChoice || len(msg.Payload) > 0 && json.Unmarshal(msg.Payload, &a.Seat) != nil {
+				return errors.New("join handshake: a seat of another form")
+			}
 			return nil
 		case msg.Type == MsgScenarioRequest && !h.asked && !prepared:
 			h.asked = true
@@ -852,6 +856,30 @@ type Admission struct {
 	Shown  *Signed
 	Pass   *PassBody
 	Ticket *TicketBody
+	// Seat is which place the dial's seat asked for, of those its keys hold.
+	Seat SeatChoice
+}
+
+// SeatChoice is which place a seat asks for, of those its dial proved the keys of:
+// Take, the key one waits under; New, none of them, a new place under its first key,
+// each place whose key Drop names given up for good. The zero choice is the first
+// that waits, else a new place.
+type SeatChoice struct {
+	Take string   `json:"take,omitempty"`
+	New  bool     `json:"new,omitempty"`
+	Drop []string `json:"drop,omitempty"`
+}
+
+// maxSeatChoice bounds a seat's frame: a key, or one for each place of a full roster.
+const maxSeatChoice = 2048
+
+// payload is the choice as its seat frame carries it, nothing for the zero one.
+func (c SeatChoice) payload() []byte {
+	if c.Take == "" && !c.New && len(c.Drop) == 0 {
+		return nil
+	}
+	body, _ := json.Marshal(c) // plain data cannot fail to encode
+	return body
 }
 
 // Keys is the roster form of the keys proved, in the dial's order.
@@ -1086,7 +1114,7 @@ var refusals = [...]struct {
 	RefusalHandoff:    {RetrySoon, "retry in a moment"},
 	RefusalEnding:     {RetryNever, ""},
 	RefusalIdentity:   {RetryNever, ""},
-	RefusalBudget:     {RetryLater, "retry in a minute"},
+	RefusalBudget:     {RetryLater, "retry in a minute"}, // its Wait, where the refuser knew it
 	RefusalBehind:     {RetrySoon, "retry in a moment"},
 	RefusalUnknown:    {RetryNever, ""},
 	RefusalYielding:   {RetrySoon, "retry in a moment"},
@@ -1104,14 +1132,21 @@ var refusals = [...]struct {
 
 // Refusal is a join turned away. Code is the kind and Reason what the player
 // reads, to which Error adds the advice for its kind; detail belongs in Reason,
-// since the advice ends the sentence. One refusal matches another of its kind.
+// since the advice ends the sentence. Wait is how long until the same dial may pass,
+// where its refuser knows, as a budget does, and then is the advice, rounded up to a
+// second. One refusal matches another of its kind.
 type Refusal struct {
 	Code   RefusalCode
 	Reason string
+	Wait   time.Duration
 }
 
 func (r *Refusal) Error() string {
-	if advice := refusals[r.Code].advice; advice != "" {
+	advice := refusals[r.Code].advice
+	if r.Wait > 0 {
+		advice = "retry in " + (r.Wait + time.Second - 1).Truncate(time.Second).String()
+	}
+	if advice != "" {
 		return r.Reason + "; " + advice
 	}
 	return r.Reason
@@ -1143,19 +1178,21 @@ func (r *Redial) Next() time.Duration {
 	return r.wait
 }
 
-// refusalField is a refusal as a frame carries it: the code, and the reason
-// without the advice, which the reader's own build adds.
+// refusalField is a refusal as a frame carries it: the code, the reason without the
+// advice, which the reader's own build adds, and its wait in seconds, rounded up.
 type refusalField struct {
 	Code  RefusalCode `json:"code,omitempty"`
 	Error string      `json:"error,omitempty"`
+	Wait  int         `json:"wait,omitempty"`
 }
 
 // Refuse makes err the refusal this frame carries.
 func (f *refusalField) Refuse(err error) {
-	f.Code, f.Error = 0, err.Error()
+	f.Code, f.Error, f.Wait = 0, err.Error(), 0
 	var r *Refusal
 	if errors.As(err, &r) {
 		f.Code, f.Error = r.Code, r.Reason
+		f.Wait = int((r.Wait + time.Second - 1) / time.Second)
 	}
 }
 
@@ -1168,7 +1205,7 @@ func (f refusalField) Refused() error {
 	case f.Code == 0 || int(f.Code) >= len(refusals):
 		return errors.New(f.Error)
 	}
-	return &Refusal{Code: f.Code, Reason: f.Error}
+	return &Refusal{Code: f.Code, Reason: f.Error, Wait: time.Duration(max(f.Wait, 0)) * time.Second}
 }
 
 // RefusalReply is a MsgJoinReply's body turning a join away for cause, which a
@@ -1551,7 +1588,10 @@ var ErrPressLapsed = &Refusal{Code: RefusalUnpressed, Reason: "the press came af
 // the offer carrying it. A dialer that prepared seats within the ready period or not
 // at all on this stream. The offer is the preview's session as it stands at the seat,
 // which the caller compares with the world it prepared.
-func (p *PendingJoin) Seat() (SessionOffer, error) {
+func (p *PendingJoin) Seat() (SessionOffer, error) { return p.SeatAs(SeatChoice{}) }
+
+// SeatAs is Seat asking for the place choice names.
+func (p *PendingJoin) SeatAs(choice SeatChoice) (SessionOffer, error) {
 	switch {
 	case p.replied || p.offer.Assigned != 0:
 		return SessionOffer{}, errors.New("join handshake already seated")
@@ -1562,7 +1602,7 @@ func (p *PendingJoin) Seat() (SessionOffer, error) {
 		_ = p.conn.SetDeadline(time.Now().Add(p.base.ConnectTimeout))
 		defer p.conn.SetDeadline(time.Time{})
 	}
-	if err := link.NewMessage(MsgJoinSeat, nil).Encode(p.conn); err != nil {
+	if err := link.NewMessage(MsgJoinSeat, choice.payload()).Encode(p.conn); err != nil {
 		return SessionOffer{}, link.PlainError{Text: "the host dropped the join before its seat", Cause: err}
 	}
 	msg, err := link.Decode(p.conn)
@@ -1880,7 +1920,8 @@ func (l *AdmissionLimiter) AdmitKeyBurst(key string, burst int) error {
 	}
 
 	if entry.count >= burst {
-		return &Refusal{Code: RefusalBudget, Reason: keyHolder(key) + " has joined too often"}
+		return &Refusal{Code: RefusalBudget, Reason: keyHolder(key) + " has joined too often",
+			Wait: l.window - now.Sub(entry.opened)}
 	}
 	entry.count++
 	return nil
