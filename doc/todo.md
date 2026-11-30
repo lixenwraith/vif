@@ -2409,6 +2409,20 @@ and wasm readings put under one percent. The identity service's own readings (RS
 Implication: the budget in §8 stands as a projection until these are in; a reading
 that misses it changes `-route-max`, `MemoryMax` or the splice before anything else.
 
+### Hold the floor's line back on a link gone silent
+
+- Priority: P3
+- Affected files: `internal/converge/correction.go` (`observeFloor`),
+  `internal/system/network.go` (`reportDisconnect`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
+
+A link that goes silent is declared lost about five seconds on, and the floor is
+counted in ticks from the last world installed, so its line ("No authoritative
+world within the convergence floor") can be said a fraction of a second before
+"Host lost", which replaces it; once the authority is lost it is not said again.
+Options: say the breach only while the authority's link still delivers frames, or
+wait out the link's own silence bound before saying it.
+
 ### Give up a place to a newcomer while the session is held
 
 - Priority: P3
