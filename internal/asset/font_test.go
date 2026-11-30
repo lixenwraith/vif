@@ -20,7 +20,7 @@ import (
 func TestTheFontAtlasCoversEveryGlyphTheCodeDraws(t *testing.T) {
 	font := atlas.Hack()
 	face := font.Strikes()[0] // every strike holds every rune
-	dirs := []string{"../parameter/visual", "../render/renderer", "../parameter", "../mode", "../app", "../help", ".", "../prof"}
+	dirs := []string{"../parameter/visual", "../render/renderer", "../parameter", "../mode", "../app", "../help", ".", "../prof", "../status"}
 	var missing []rune
 	seen := map[rune]bool{}
 	want := func(r rune) {

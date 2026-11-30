@@ -50,6 +50,9 @@ func (t *statusText) hold(key int64, a, b string, format func() string) string {
 // tenths keys a duration in seconds by the one decimal its text shows
 func tenths(seconds float64) int64 { return int64(math.Round(seconds * 10)) }
 
+// secondsText shows a duration keyed by tenths, its whole seconds grouped as a tick count's
+func secondsText(t int64) string { return fmt.Sprintf("%s.%ds", status.FormatTicker(t/10), t%10) }
+
 // announceBand is an announcement's colors on the line: its text's own, and the band
 // that crosses it, blending from the text's color through mid to crest at its middle.
 // stepped takes the nearest of the three instead, where entries do not blend.
@@ -345,8 +348,9 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 			timerVal = elapsed.Seconds()
 		}
 
-		text := r.phaseText.hold(tenths(timerVal), phaseName, "", func() string {
-			return fmt.Sprintf(" %s: %.1fs ", phaseName, timerVal)
+		t := tenths(timerVal)
+		text := r.phaseText.hold(t, phaseName, "", func() string {
+			return fmt.Sprintf(" %s: %s ", phaseName, secondsText(t))
 		})
 		items = append(items, r.pal.phase(phaseIdx, phaseTotal).with(text))
 	}
@@ -393,8 +397,9 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 		if remaining < 0 {
 			remaining = 0
 		}
-		items = append(items, r.pal.boost.with(r.boostText.hold(tenths(remaining), "", "", func() string {
-			return fmt.Sprintf(" Boost: %.1fs ", remaining)
+		t := tenths(remaining)
+		items = append(items, r.pal.boost.with(r.boostText.hold(t, "", "", func() string {
+			return fmt.Sprintf(" Boost: %s ", secondsText(t))
 		})))
 	}
 
@@ -402,7 +407,7 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 	apm, ticks, fps := r.statAPM.Load(), r.statTicks.Load(), r.statFPS.Load()
 	items = append(items,
 		r.pal.apm.with(r.apmText.hold(apm, "", "", func() string { return fmt.Sprintf(" APM: %d ", apm) })),
-		r.pal.gt.with(r.gtText.hold(ticks, "", "", func() string { return fmt.Sprintf(" GT: %d ", ticks) })),
+		r.pal.gt.with(r.gtText.hold(ticks, "", "", func() string { return fmt.Sprintf(" GT: %s ", status.FormatTicker(ticks)) })),
 		r.pal.fps.with(r.fpsText.hold(fps, "", "", func() string { return fmt.Sprintf(" FPS: %d ", fps) })),
 		r.pal.label,
 	)
