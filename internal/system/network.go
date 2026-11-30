@@ -2370,6 +2370,13 @@ func (s *NetworkSystem) dispatchMessage(from uint32, msg *link.Message) {
 		s.scheduleCrossings(from, msg.Payload)
 	case network.MsgStateSync:
 		s.scheduleCursorState(from, msg.Payload)
+	case network.MsgPlayerDomain:
+		// A feed's alone: nobody playing is sent another's player domain (D-2)
+		if r := s.world.Resources.Network; r != nil && r.OnPlayerFrame != nil && s.world.Watches() {
+			r.OnPlayerFrame(msg.Payload)
+		} else {
+			s.statDrop.Add(1)
+		}
 	case link.MsgBundle:
 		err := link.Unbundle(msg.Payload, func(kind link.MessageType, body []byte) {
 			if network.Bundles(kind) {

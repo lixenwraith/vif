@@ -382,6 +382,7 @@ func (m *Membership) BindSessionHooks(r *engine.NetworkResource) {
 	// Read as each artifact arrives, since the context is built after the world.
 	r.Relaying = func() bool { return m.ctx.Relaying.Load() }
 	r.OnOwnState = m.keepRecord
+	r.OnPlayerFrame = m.receivePlayerFrame
 }
 
 // authorityAhead marks a hold the host has run past: a held host sends no epoch, so

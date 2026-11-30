@@ -3,6 +3,8 @@ package main
 import (
 	"strconv"
 	"time"
+
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // Each bot grows the session container by a seat's measured cost at 120x40, about
@@ -50,6 +52,9 @@ type workloadConfig struct {
 	// WatchOnly is a standing session: its bots fill every seat, and it has no
 	// deadline, as what its learner learned lives no longer than its pod.
 	WatchOnly bool
+	// SpectatorScope is the pod's -spectator-scope, a parameter.SpectatorScopes
+	// word: under player its feed carries what each bot it seats sees alone.
+	SpectatorScope string
 }
 
 // labels are the session's objects' labels, a standing one's marked.
@@ -115,6 +120,11 @@ func buildJob(id string, cfg workloadConfig) map[string]any {
 	// A standing session's bots are its whole game: none is shed, so no seat opens.
 	if cfg.WatchOnly {
 		args = append(args, "-shed-window", "0")
+	}
+	// A pod is the site's own host, whose bots' domains its spectators may be
+	// shown; shared is the session's own default and passes nothing.
+	if cfg.SpectatorScope == parameter.SpectatorScopePlayer {
+		args = append(args, "-spectator-scope", cfg.SpectatorScope)
 	}
 	needs := cfg.envelope()
 	containerSecurity := map[string]any{

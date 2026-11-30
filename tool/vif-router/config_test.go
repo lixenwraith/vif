@@ -38,6 +38,9 @@ func TestParseConfigUsesFleetDefaults(t *testing.T) {
 	if cfg.Allocator.Workload.Size != sizeFirst {
 		t.Fatalf("size = %q by default, want the first person's", cfg.Allocator.Workload.Size)
 	}
+	if got := cfg.Allocator.Workload.SpectatorScope; got != parameter.SpectatorScopeShared {
+		t.Fatalf("spectator-scope = %q by default, want shared", got)
+	}
 }
 
 func TestParseConfigRequiresFixedSiteValues(t *testing.T) {
@@ -113,6 +116,7 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 		{"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
 		{"-host-target", "vifs://play.example.com:7777"},
 		{"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
+		{"-spectator-scope", "guests"},
 	} {
 		args := append(append([]string{}, base...), extra...)
 		if _, err := parseConfig(args, io.Discard); err == nil {
@@ -144,7 +148,7 @@ func TestAnUnsetUnitVariableKeepsTheDefault(t *testing.T) {
 		unset("-scenario", "", "-wad", ""),
 		unset("-scenario=", "-wad="),
 		unset("-listen", "", "-route-listen", "", "-route-max", "", "-players-max", "", "-bots-max", "",
-			"-log-level-min", "", "-scenario", "", "-wad", "", "-carry", "",
+			"-log-level-min", "", "-scenario", "", "-wad", "", "-carry", "", "-spectator-scope", "",
 			"-client-address-header", "", "-client-joins", "", "-client-creates", ""),
 	} {
 		cfg, err := parseConfig(args, io.Discard)
@@ -153,13 +157,15 @@ func TestAnUnsetUnitVariableKeepsTheDefault(t *testing.T) {
 		}
 		if cfg.Allocator.WadDir != defaultWadDir || cfg.Allocator.Workload.Scenario != "fighter" ||
 			cfg.Listen != ":9080" || cfg.Allocator.RoutePort != 7777 || cfg.Allocator.RouteMax != 8 ||
-			cfg.Allocator.Carry != 128 || cfg.Allocator.PlayersMax != cfg.Allocator.Workload.Players {
+			cfg.Allocator.Carry != 128 || cfg.Allocator.PlayersMax != cfg.Allocator.Workload.Players ||
+			cfg.Allocator.Workload.SpectatorScope != parameter.SpectatorScopeShared {
 			t.Errorf("%v: an empty variable overrode a default: %+v", args, cfg.Allocator)
 		}
 	}
 
-	cfg, err := parseConfig(unset("-wad", "/srv/wad", "-scenario", "td"), io.Discard)
-	if err != nil || cfg.Allocator.WadDir != "/srv/wad" || cfg.Allocator.Workload.Scenario != "td" {
+	cfg, err := parseConfig(unset("-wad", "/srv/wad", "-scenario", "td", "-spectator-scope", "player"), io.Discard)
+	if err != nil || cfg.Allocator.WadDir != "/srv/wad" || cfg.Allocator.Workload.Scenario != "td" ||
+		cfg.Allocator.Workload.SpectatorScope != parameter.SpectatorScopePlayer {
 		t.Fatalf("a set variable was not honored: %+v, %v", cfg.Allocator, err)
 	}
 	if _, err := parseConfig(unset("-wad", "relative"), io.Discard); err == nil {

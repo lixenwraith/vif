@@ -46,6 +46,7 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 			{names: []string{"spectate"}, arg: "<addr>", hint: "Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first"},
 			{names: []string{"spectators"}, arg: "<n>", hint: fmt.Sprintf(
 				"How many spectators a session this run hosts feeds at once, 0..%d; 0 takes none (default %d)", parameter.FeedAudienceMax, parameter.FeedAudience)},
+			{names: []string{"spectator-scope"}, arg: "shared|player", hint: "What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed's bytes. Never a player who joined, nor through a site's router; unset, [play] spectator_scope, shared by default"},
 			{names: []string{"name"}, arg: "<name>", hint: "Name this host answers to, so one address can serve several sessions"},
 			{names: []string{"players"}, arg: "<n>", hint: fmt.Sprintf(
 				"Roster ceiling including self, 2..%d (with -serve, guests only, 1..%d); unset holds the whole roster; with a -join site, the one requested",
@@ -347,6 +348,16 @@ own: glyphs, nuggets, shots and loot show on that player's screen alone. Nothing
 else it types plays; :leave starts a local game. Players are not told who
 watches. A host feeds \-spectators spectators at once, and :session counts them.
 .PP
+A host chooses what its spectators are shown, its spectator scope:
+\-spectator\-scope, :scope [shared|player] or Spectator scope on the Multiplayer
+page. Under player, a spectator looking from a player the host's own run plays,
+the host or one of its bots, also sees what that player sees alone, the text of
+the host's own content among it, and :session says so on both runs. It costs
+each spectator's copy of the feed 6 to 9 kB/s for a player shown, where the
+shared scope's is 1 to 2. A player who joined is never shown
+so, and neither is a game its spectators reach through a site's router; a
+server shows its own bots.
+.PP
 Settings holds sound effects, their volume, music and the binaural beat under
 it; auto-fire, mouse input and
 pointer following; the frame cap, the telemetry HUD and the camera edge, how near
@@ -367,9 +378,9 @@ following the music's tempo; Binaural beat and Beat preset under Sound set it, a
 the music. It needs headphones: through speakers both ears hear both tones and
 the beat is fainter, and a phone's one speaker loses it.
 .PP
-Settings, Relay for others, Take over as host and Visible on this network are
-vif.toml's [play]: a run writes each back as it changes, so the next run starts as
-this one was left:
+Settings, Relay for others, Take over as host, Visible on this network and
+Spectator scope are vif.toml's [play]: a run writes each back as it changes, so
+the next run starts as this one was left:
 to the vif.toml it read when that is in the user root or the \-config-dir root,
 else to the user root's, created at the first change from the one read. Every
 other change lasts the run.

@@ -38,6 +38,7 @@ ExecStart=/usr/local/bin/vif-router \
     -host-target ${VIF_ROUTER_HOST_TARGET} \
     -spectators ${VIF_ROUTER_SPECTATORS} \
     -spectators-per-address ${VIF_ROUTER_SPECTATORS_PER_ADDRESS} \
+    -spectator-scope ${VIF_ROUTER_SPECTATOR_SCOPE} \
     -carry ${VIF_ROUTER_CARRY} \
     -client-address-header ${VIF_ROUTER_CLIENT_ADDRESS_HEADER} \
     -client-joins ${VIF_ROUTER_CLIENT_JOINS} \

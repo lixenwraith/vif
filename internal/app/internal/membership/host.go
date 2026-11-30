@@ -806,7 +806,7 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 // and the link the router names is the one it is shared by. Caller MUST hold updateMutex.
 func (m *Membership) publishGameLocked(router string) {
 	dial, _ := config.RelayRouter(router)
-	accept, watch, public := m.sessionAcceptor(nil, true), m.watchAcceptor(nil), m.cfg.Listing == config.ListingPublic
+	accept, watch, public := m.sessionAcceptor(nil, true), m.watchAcceptor(nil, true), m.cfg.Listing == config.ListingPublic
 	capacity := m.SessionCapacity() // the session's, read here: the tunnel's goroutine holds no lock
 	store, resumes := m.cfg.DoorStore, m.wiring.Routed
 	if resumes == (network.DoorName{}) {
@@ -1396,6 +1396,9 @@ func (m *Membership) sessionSummaryLocked() string {
 		if roster.Viewed() != 0 {
 			line += fmt.Sprintf(", following slot %X", roster.ViewSlot())
 		}
+		if m.showed != nil {
+			line += " in its player scope"
+		}
 		return line + "; :spectate <slot> follows another, :leave starts a local game"
 	}
 	peers := m.world.Resources.Status.Ints.Get("network.peers").Load()
@@ -1441,6 +1444,9 @@ func (m *Membership) sessionSummaryLocked() string {
 		where, participant, cursor, peers, m.run.Position().Tick, latch, policy)
 	if viewers, _ := m.Audience(); viewers > 0 {
 		line += fmt.Sprintf(", %d spectator(s)", viewers)
+	}
+	if m.ctx.ScopePlayer.Load() {
+		line += ", spectator scope " + parameter.SpectatorScopePlayer
 	}
 	if m.authority != nil {
 		if s := m.authority.Summary(); s != "" {

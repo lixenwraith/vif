@@ -32,6 +32,11 @@ const (
 	MsgStateSync link.MessageType = 0x11 // Live: one cursor's owner-authored state (D-13)
 	MsgEvent     link.MessageType = 0x12 // Live: one closed barrier production epoch
 
+	// MsgPlayerDomain is one cursor's player domain as the run that plays it holds
+	// it, its slot and then a frame (engine.PlayerCoder). Only a feed carries it, in
+	// its extra records, from a host whose spectator scope is player to a viewer.
+	MsgPlayerDomain link.MessageType = 0x13 // Live: one played cursor's player domain, for a session's spectators
+
 	// MsgScenarioRequest and MsgScenarioBody carry the session's scenario to a joiner
 	// whose roots lack it: the request names the preview's digest, and the answer is
 	// the deflated canonical form, chunked like a capture. They sit before the joiner

@@ -668,6 +668,37 @@ func TestTakeoverSetsWhetherASessionMayMoveHere(t *testing.T) {
 	}
 }
 
+// TestScopeSetsWhatSpectatorsAreShown: a run shows its spectators the shared scope
+// until its player says otherwise; :scope with a word sets the scope [play]
+// spectator_scope keeps and alone turns to the other, a word that is no scope
+// changes nothing, and the Multiplayer page's row reads the scope and sets it.
+func TestScopeSetsWhatSpectatorsAreShown(t *testing.T) {
+	w := engine.NewWorld()
+	ctx := engine.NewGameContext(w, 80, 24)
+	ctx.SessionCtl = &menuSession{}
+	r := NewRouter(ctx, input.NewMachine())
+	r.handleConfigMenu()
+	showConfigMenu(ctx, "multiplayer")
+	const row = "multiplayer/#Session/scope"
+	if got := menuRow(ctx, row); ctx.ScopePlayer.Load() || got.Label != "Spectator scope" || got.Value != parameter.SpectatorScopeShared {
+		t.Fatalf("a run nobody asked reads %q %q, the player scope %v; want shared", got.Label, got.Value, ctx.ScopePlayer.Load())
+	}
+	for _, c := range []struct {
+		command string
+		player  bool
+	}{{"scope player", true}, {"scope all", true}, {"scope shared player", true}, {"scope shared", false}, {"scope", true}, {"scope", false}} {
+		ExecuteCommand(ctx, c.command)
+		showConfigMenu(ctx, "multiplayer")
+		if got := menuRow(ctx, row).Value; ctx.ScopePlayer.Load() != c.player || got != ctx.SpectatorScope() {
+			t.Fatalf(":%s left the player scope %v and its row %q", c.command, ctx.ScopePlayer.Load(), got)
+		}
+	}
+	r.MenuOp(MenuOp{"set", row, parameter.SpectatorScopePlayer})
+	if !ctx.ScopePlayer.Load() {
+		t.Fatal("the row set to player left the shared scope")
+	}
+}
+
 // menuRow is the menu's row keyed key, a zero row when it shows none
 func menuRow(ctx *engine.GameContext, key string) core.OverlayMenuRow {
 	m := configMenu(ctx)

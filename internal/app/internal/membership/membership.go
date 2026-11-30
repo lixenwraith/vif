@@ -22,6 +22,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/service"
 	"github.com/lixenwraith/vif/internal/vlog"
@@ -185,11 +186,19 @@ type Membership struct {
 	joinedThrough link.PeerID
 
 	// audience is who watches the session this run hosts, opened by its first
-	// viewer; unwatched is what its doors refuse a watching dial with once the run
-	// is over. Both are guarded by sessionMu. feedOver is a viewer's own feed, ended.
-	audience  *audience
+	// viewer and written under sessionMu, which guards unwatched, what its doors
+	// refuse a watching dial with once the run is over. feedOver is a viewer's own
+	// feed, ended.
+	audience  atomic.Pointer[audience]
 	unwatched error
 	feedOver  atomic.Bool
+
+	// shown is this run's player domain as the audience it is shown to holds it, and
+	// showings what a viewer's feed carries of its session's, by slot, showed the one
+	// its world holds (watch.go). All three are the world lock's.
+	shown    shownDomain
+	showings [parameter.MaxPlayers]*showing
+	showed   *showing
 
 	// nearby announces the session this run hosts to the local network and lists the
 	// ones found there (openNearby); nil in a build with no socket.
@@ -333,6 +342,10 @@ type Wiring struct {
 	// networks from the process and its Wi-Fi drops broadcasts unasked.
 	Subnets   func() []netip.Prefix
 	Listening func(bool)
+
+	// fed is the audience a seat's run shows its player domain to, its holder's
+	// (Membership.fedPlayers); nil for any other run.
+	fed func() *audience
 }
 
 // Joining is s pointed at the session a :join names, as -join would have built it.

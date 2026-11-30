@@ -136,7 +136,7 @@ func TestAWatchDialIsShownTheSessionAndHandedItsFeed(t *testing.T) {
 		Watch:    func(Admission) (SessionOffer, error) { return shown, nil },
 		Scenario: func(digest string) ([]byte, error) { return []byte("scenario " + digest), nil },
 		Ticket:   func(s *Signed, keys []string) (*TicketBody, error) { return gate.Admit(s, keys, AdmitWatch) },
-		Feed:     func(conn net.Conn, _ Admission) error { return hub.Subscribe(conn) },
+		Feed:     func(conn net.Conn, _ Admission) error { return hub.Subscribe(conn, false) },
 	}
 	hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
 	hostCfg.ParticipantID = offer.Host

@@ -186,6 +186,15 @@ while the menu is open, and for five seconds after. A browser cannot look, and
 its list says so. See
 [Multiplayer §5.7](multi-player.md#57-games-on-the-local-network).
 
+**Spectator scope** runs `:scope shared|player` and is saved in `[play]`: `shared`,
+the default, shows the spectators of a game this run hosts the world its players
+share; `player` shows them with it what each player this run's own process plays
+sees alone, the host and its bots, at several times the feed's bytes. A player
+who joined is never shown so, nor a game spectators reach through a site's
+router. A native menu draws the row as a switch, on for `player`. A browser hosts
+nothing, and the row says so. See
+[Multiplayer §5.8](multi-player.md#58-watching-a-session).
+
 Under **Players**, every other participant has a **Drop &lt;slot&gt;: player|bot**
 row that only the host can activate. Dropping a player removes its bots; dropping a
 bot leaves its holder and siblings. Commands are `:player` and

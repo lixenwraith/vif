@@ -45,7 +45,9 @@ A run that only watches a session
 ([Multi-player §5.8](multi-player.md#58-watching-a-session)) is no peer. It holds
 no identity, roster entry or cursor and lays no glyph or nugget of its own, so its
 screen is the Shared domain with the session-wide effects every instance raises
-for it (D-6); no player's domain is rebuilt there (D-2).
+for it (D-6); no player's domain is rebuilt there (D-2). A host may show it a copy
+of one its own process simulates, the spectator scope: rows for the eye, written
+whole each tick, which no Shared outcome reads.
 
 ## 2. Domain rules
 
@@ -65,7 +67,9 @@ does not exist locally.
 
 Bots use the same owner boundary: watching or replaying a bot presents that
 instance's private effects. A short lightning zap survives its first driven tick
-so the next frame can display it.
+so the next frame can display it. A spectator of the player scope is shown them as
+a copy its feed carries from that instance
+([Multi-player §5.8](multi-player.md#58-watching-a-session)); it simulates none.
 
 The same rule admits owner-authored cursor writes: grants and per-tick aging do
 not update a cursor this instance does not simulate.

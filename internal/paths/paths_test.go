@@ -202,6 +202,21 @@ func TestSettingsTakeABinauralModeAndPreset(t *testing.T) {
 	}
 }
 
+// TestSettingsTakeASpectatorScope: [play] spectator_scope is one of
+// parameter.SpectatorScopes, shared as shipped; any other word fails, so an upgrade
+// resets it.
+func TestSettingsTakeASpectatorScope(t *testing.T) {
+	if got := DefaultPlay().SpectatorScope; got != parameter.SpectatorScopeShared {
+		t.Fatalf("the shipped [play] shows spectators the %q scope, want shared", got)
+	}
+	for _, v := range append([]string{"", "on", "all"}, parameter.SpectatorScopes[:]...) {
+		s, err := ParseSettings(fmt.Appendf(nil, "[play]\nspectator_scope = %q\n", v))
+		if ok := slices.Contains(parameter.SpectatorScopes[:], v); (err == nil) != ok || ok && s.Play.SpectatorScope != v {
+			t.Errorf("play.spectator_scope = %q: read %q, error %v", v, s.Play.SpectatorScope, err)
+		}
+	}
+}
+
 // TestARunWritesBackOnlyThePlayersOwnSettings: the vif.toml a run read is written
 // back brought up to date when it is the player's own, and is up to date then; a
 // system root's is left as it is with no copy made, and the copy its first change

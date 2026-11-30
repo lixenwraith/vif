@@ -313,6 +313,8 @@ func (m *Membership) tickClosed(tick uint64) {
 	if m.corrections != nil {
 		m.corrections.TickClosed(tick)
 	}
+	m.showPlayer()
+	m.takeShown()
 }
 
 // receiveAuthorityFrame queues one succession frame, under the same rule: the

@@ -163,6 +163,11 @@ Tests · Locks · Docs · Git and branches.
   `snapshot.Schema` beside `StreamingStateVersion`. Take the next `snapshot.Schema`,
   `event.JournalSchema` or `manifest.SchemaVersion` past main's, and check again
   after merging main, where another PR may have taken it.
+- A field added to, dropped from or retyped in a component a player entity may sit
+  in changes a player frame's layout (`player_frame_gen.go`), which nothing at a
+  door compares: it takes the next `network.ProtocolVersion`, as a new such store
+  does, moving each later store's bit. A field of a kind with no leaf (a map, a
+  pointer, an interface, a type that marshals itself) stops the generator.
 
 ## Events and ticks
 
@@ -304,6 +309,19 @@ Tests · Locks · Docs · Git and branches.
   writer touches once after (`framePresentation.Flush`'s frames), or cuts its later
   reads, reports the pair every run. A goroutine parked in its select orders nothing
   for one reading its state, however long the wait.
+- A viewer's player domain is compared with its host's a tick before, and only
+  where no frame left changes waiting: a storm of particles changes hundreds of
+  rows a tick, so `TestASpectatorOfThePlayerScopeHoldsWhatItsPlayerHeld` waits
+  until a coder beside the host's said none did for three records' ticks. An
+  install into a viewer's world publishes no telemetry (`InstallPlayerWorld` does,
+  out of cadence, which breaks its parity on `spatial|indexed_shared`).
+- Tune a player frame's budget from its rows, not its bytes: count each store's
+  rows set, gone and changed a tick, and a viewer's rows off its host's by store,
+  before and after (netcode design §3.8). The bytes move ±15% between runs of one
+  seed, as real sockets order a brawl, and
+  `TestAFeedOverAFightReadsItsCost`'s host-to-guest figure from 2.4 to 20 kB/s.
+- A bot run that hosts with no seat waits in its lobby, so `driveBot` returns only
+  once `Membership.Bots` seats one or a guest joins.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's

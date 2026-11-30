@@ -25,11 +25,12 @@ func feedOrigin(t *testing.T, cfg FeedConfig) (*FeedHub, *FeedWriter) {
 	return hub, NewFeedWriter(hub)
 }
 
-// feedViewer subscribes a port to hub over an in-process link.
-func feedViewer(t *testing.T, hub *FeedHub, cfg FeedConfig) *FeedPort {
+// feedViewer subscribes a port to hub over an in-process link, to its extra
+// records too where extra says so.
+func feedViewer(t *testing.T, hub *FeedHub, cfg FeedConfig, extra ...bool) *FeedPort {
 	t.Helper()
 	client, server := net.Pipe()
-	if err := hub.Subscribe(server); err != nil {
+	if err := hub.Subscribe(server, slices.Contains(extra, true)); err != nil {
 		t.Fatal(err)
 	}
 	port := NewFeedPort(client, testConfig().Kinds, cfg)
@@ -223,12 +224,12 @@ func TestASubscriberThatFallsBehindOrSendsIsDropped(t *testing.T) {
 
 	stalled, server := net.Pipe()
 	defer stalled.Close()
-	if err := hub.Subscribe(server); err != nil {
+	if err := hub.Subscribe(server, false); err != nil {
 		t.Fatal(err)
 	}
 	talker, server := net.Pipe()
 	defer talker.Close()
-	if err := hub.Subscribe(server); err != nil {
+	if err := hub.Subscribe(server, false); err != nil {
 		t.Fatal(err)
 	}
 	go func() {
@@ -263,7 +264,7 @@ func TestAHubRepeatsAFeedForItsOwnSubscribers(t *testing.T) {
 	repeated := func() (*FeedHub, net.Conn, chan int) {
 		hub := NewFeedHub(feedConfig())
 		client, server := net.Pipe()
-		if err := origin.Subscribe(server); err != nil {
+		if err := origin.Subscribe(server, true); err != nil {
 			t.Fatal(err)
 		}
 		heads := make(chan int, 8)
@@ -329,6 +330,67 @@ func TestAHubRepeatsAFeedForItsOwnSubscribers(t *testing.T) {
 		if ended := (FeedEnded{}); !errors.As(port.Err(), &ended) || ended.Reason != "the host left" || !ended.Again {
 			t.Fatalf("the feed ended as %v, want the publisher's reason", port.Err())
 		}
+	}
+}
+
+// TestAFeedSendsItsExtraFramesOnlyToThoseThatTakeThem: a frame written beside the
+// data is released with the tick the next mark closes, after that tick's own, to a
+// subscriber that takes extra records, a newcomer and one of a hub repeating the
+// feed among them. One that takes none reads the feed as it was, and no frame is
+// made while nobody takes any.
+func TestAFeedSendsItsExtraFramesOnlyToThoseThatTakeThem(t *testing.T) {
+	origin, w := feedOrigin(t, feedConfig())
+	made := 0
+	extra := func(body string) {
+		w.Extra(testControl, func(cut uint64) []byte {
+			made++
+			return fmt.Appendf(nil, "%s@%d", body, cut)
+		})
+	}
+	w.Sync(w.Cut(0), []byte("world@0"))
+	plain := feedViewer(t, origin, feedConfig())
+	feedHead(t, plain)
+	if extra("unseen"); made != 0 {
+		t.Fatal("an extra frame was made with nobody to take it")
+	}
+	wide := feedViewer(t, origin, feedConfig(), true)
+	feedHead(t, wide)
+	repeater := NewFeedHub(feedConfig())
+	t.Cleanup(func() { repeater.End("the test is over", false) })
+	client, server := net.Pipe()
+	if err := origin.Subscribe(server, true); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = repeater.Repeat(client, nil) }()
+	far, narrow := feedViewer(t, repeater, feedConfig(), true), feedViewer(t, repeater, feedConfig())
+	feedHead(t, far)
+	feedHead(t, narrow)
+
+	w.Frame(testEpoch, []byte("t1"))
+	extra("x1")
+	w.Mark(1)
+	w.Frame(testEpoch, []byte("t2"))
+	w.Mark(2)
+	extra("x3")
+	w.Flush() // an extra record ahead of its tick's mark
+	w.Frame(testEpoch, []byte("t3"))
+	extra("y3")
+	w.Mark(3)
+	w.Mark(4)
+	late := feedViewer(t, origin, feedConfig(), true)
+	feedHead(t, late)
+	for _, port := range []*FeedPort{wide, far, late} {
+		feedWant(t, feedTickFrames(t, port, 1), "0x12:t1", "0x18:x1@1")
+		feedWant(t, feedTickFrames(t, port, 2), "0x12:t2")
+		feedWant(t, feedTickFrames(t, port, 3), "0x12:t3", "0x18:x3@1", "0x18:y3@1")
+	}
+	for _, port := range []*FeedPort{plain, narrow} {
+		for n := uint64(1); n <= 3; n++ {
+			feedWant(t, feedTickFrames(t, port, n), fmt.Sprintf("0x12:t%d", n))
+		}
+	}
+	if totals := origin.Totals(); totals.Extra == 0 || totals.ExtraPlain == 0 {
+		t.Fatalf("the feed counts %d bytes of extra records, %d before deflate", totals.Extra, totals.ExtraPlain)
 	}
 }
 

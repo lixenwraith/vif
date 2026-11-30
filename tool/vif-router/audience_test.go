@@ -65,7 +65,7 @@ func startFeedingPod(t *testing.T, router network.Key) *feedingPod {
 			defer pod.mu.Unlock()
 			return pod.shown, pod.refuse
 		},
-		Feed: func(conn net.Conn, _ network.Admission) error { return hub.Subscribe(conn) },
+		Feed: func(conn net.Conn, _ network.Admission) error { return hub.Subscribe(conn, true) },
 		Scenario: func(digest string) ([]byte, error) {
 			pod.scenarios.Add(1)
 			return []byte("scenario " + digest), nil
@@ -197,8 +197,9 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // TestEverySpectatorIsFedFromOneSubscription: however many dials watch a session,
 // over the front door and the browser route, its pod is dialed once, under a
 // ticket of the router's to watch; each dial is shown the session, sent the
-// scenario if it asks and fed the pod's records from the router's copy; a dial
-// after a new game is shown that game; and the listing counts them.
+// scenario if it asks and fed the pod's records from the router's copy, its extra
+// ones among them; a dial after a new game is shown that game; and the listing
+// counts them.
 func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 	key := network.NewKey()
 	pod := startFeedingPod(t, key)
@@ -240,12 +241,13 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 		t.Fatalf("the router's subscription showed the ticket %+v", ticket)
 	}
 	pod.writer.Frame(network.MsgEvent, []byte("t1"))
+	pod.writer.Extra(network.MsgPlayerDomain, func(uint64) []byte { return []byte("p1") })
 	pod.writer.Mark(1)
 	pod.writer.Flush()
 	for i, port := range ports {
 		eventually(t, "a spectator's tick", func() bool { return port.Ready(1) })
-		if n := port.Drain(make([]link.Inbound, 4)); n != 1 {
-			t.Fatalf("spectator %d was handed %d frame(s) for the tick, want the pod's one", i, n)
+		if n := port.Drain(make([]link.Inbound, 4)); n != 2 {
+			t.Fatalf("spectator %d was handed %d frame(s) for the tick, want the pod's one and its extra one", i, n)
 		}
 	}
 
@@ -276,8 +278,9 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 // TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor: however many
 // watch a routed game, its host is asked once for a stream of its door, on which the
 // router dials to watch the name the host's door answers to, under a ticket of its
-// own; each spectator is fed the host's records from the router's copy, and the
-// subscription is dropped once the last has left, as a pod's is.
+// own; each spectator is fed the host's records from the router's copy, less the
+// extra ones, which leave through no door, and the subscription is dropped once the
+// last has left, as a pod's is.
 func TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor(t *testing.T) {
 	key := network.NewKey()
 	pod := startFeedingPod(t, key)
@@ -300,10 +303,14 @@ func TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor(t *testin
 		t.Fatalf("the router's subscription showed the ticket %+v; want its own, to watch the name the door answers to", ticket)
 	}
 	pod.writer.Frame(network.MsgEvent, []byte("t1"))
+	pod.writer.Extra(network.MsgPlayerDomain, func(uint64) []byte { return []byte("p1") })
 	pod.writer.Mark(1)
 	pod.writer.Flush()
 	for _, port := range ports {
 		eventually(t, "a spectator's tick", func() bool { return port.Ready(1) })
+		if n := port.Drain(make([]link.Inbound, 4)); n != 1 {
+			t.Fatalf("a routed game's spectator was handed %d frame(s) for the tick, want the one that is no extra", n)
+		}
 	}
 	if n := pod.dials.Load(); n != 1 {
 		t.Fatalf("three spectators cost the host %d stream(s) of its door, want one", n)

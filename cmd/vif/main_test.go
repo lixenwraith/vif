@@ -337,7 +337,8 @@ func TestSessionFlags(t *testing.T) {
 
 // TestSpectateFlags: -spectate takes the address -join takes and, after it, the slot
 // looked from first, and combines with no flag that hosts or joins; -spectators is a
-// host's count, whose 0 takes none and whose absence is the default.
+// host's count, whose 0 takes none and whose absence is the default, and
+// -spectator-scope one of its two words, which stands over [play]'s for the run.
 func TestSpectateFlags(t *testing.T) {
 	saved := flagSession
 	t.Cleanup(func() { flagSession = saved })
@@ -357,7 +358,7 @@ func TestSpectateFlags(t *testing.T) {
 		t.Fatalf("-spectate host.example:7777/duel A built %+v", cfg)
 	}
 	for _, ok := range []sessionFlags{{spectate: "host.example:7777"}, {spectate: "wss://host.example/vif 3"},
-		{host: ":7777", spectators: "0"}, {spectators: "64"}} {
+		{host: ":7777", spectators: "0"}, {spectators: "64"}, {scope: "shared"}, {serve: ":7777", scope: "player"}} {
 		if err := ok.validateInvocation(false, false, ""); err != nil {
 			t.Errorf("%+v refused: %v", ok, err)
 		}
@@ -365,14 +366,18 @@ func TestSpectateFlags(t *testing.T) {
 	for _, bad := range []sessionFlags{{spectate: "host.example:7777 G"}, {spectate: "host.example:7777 1 2"},
 		{spectate: "https://host.example"}, {spectate: "host.example:7777", join: "host.example:7777"},
 		{spectate: "host.example:7777", host: ":7777"}, {spectate: "host.example:7777", serve: ":7777"},
-		{spectators: "-1"}, {spectators: "many"}, {spectators: "4096"}} {
+		{spectators: "-1"}, {spectators: "many"}, {spectators: "4096"}, {scope: "all"}, {scope: "Player"}} {
 		if err := bad.validateInvocation(false, false, ""); err == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
 	flagSession = sessionFlags{host: ":7777", spectators: "0"}
-	if n := buildConfig().Membership.Spectators; n >= 0 {
-		t.Fatalf("-spectators 0 feeds %d, want none", n)
+	if cfg := buildConfig(); cfg.Membership.Spectators >= 0 || cfg.Play.SpectatorScope != settings.Play.SpectatorScope {
+		t.Fatalf("-spectators 0 feeds %d in the scope %q, want none and [play]'s", cfg.Membership.Spectators, cfg.Play.SpectatorScope)
+	}
+	flagSession = sessionFlags{host: ":7777", scope: "player"}
+	if got := buildConfig().Play.SpectatorScope; got != parameter.SpectatorScopePlayer {
+		t.Fatalf("-spectator-scope player built the scope %q", got)
 	}
 }
 
