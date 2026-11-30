@@ -1,3 +1,81 @@
+# Start here
+
+Find the task below, read what its section names in the order given, and run what
+it says to run. The Working rules further down are the contract for any change
+made to this repository; explaining the code, or writing a scenario kept in a
+player's own configuration, needs none of them.
+
+## Explaining the code
+
+1. Find the subject's topic in `doc/package-map.md`:
+   `grep -n -i netcode doc/package-map.md`. The topic names the documents that
+   explain it, in reading order, and Packages at a glance lists each package that
+   carries it with what the package does.
+2. Look up a single word met in a document or the code in `doc/term-index.md`:
+   `grep -n -i '^\*\*correction' doc/term-index.md`. Its entry says what the word
+   means here, links the section that explains it, and names the package and
+   identifier. The file is long: search it, never read it whole.
+3. `doc/architecture.md` shows how the parts fit together, and `doc/README.md`
+   names every document and the question it answers.
+4. Documents are long too: list one's sections (`grep -n '^## ' doc/<name>.md`)
+   and read the section needed. Then read the code: the package's doc comment, then
+   the file the document or the entry names.
+
+The code, the generated manifest and the shipped configuration decide wherever a
+document disagrees with them.
+
+## Building a scenario
+
+A scenario is a game mode or a level written in TOML, with no Go and no build: a
+directory rooted at `scenario.toml`, holding the regions and states the game runs
+through, the actions and guards they use, and any species, loot and maps of its
+own.
+
+1. Copy the shipped scenario closest to the idea from `wad/scenario/base/` into the
+   player's own root, `~/.config/vif/scenario/<name>/` on Linux and FreeBSD
+   (`doc/filesystem-layout.md` §2 names the others), and change it there. `blank`
+   is an empty arena; `dummy`, `recall` and `shadows` are small games in one file;
+   `cave` brings its own species in `behavior/` and bots in `bot/`; `td` is split
+   into regions, a file each.
+2. Read, in this order:
+   - `doc/fsm-and-configuration.md` §3, §11 and §12: the entry's keys, how a
+     scenario is laid out, and what a load checks;
+   - `doc/fsm-reference.md`: every key, action, guard and lifecycle hook, behavior
+     programs, loot and maps, each with its arguments;
+   - as the scenario needs them: `doc/machine-design.md` §6 for species of its own
+     (data species, written as behavior programs like those in
+     `wad/scenario/base/cave/behavior/`), `doc/toml-macros.md` for macros,
+     `doc/bots.md` (Writing a graph) for bots, `doc/content-assets-and-tools.md`
+     for its typing text and wall images, and `doc/tutorial.md`, a scenario built
+     a lesson at a time.
+3. A scenario's hooks into the game are the events it waits on and sends, and the
+   actions, guards and config fields it uses. `vif -schema` prints every one as
+   JSON with its fields and arguments; the FSM bridge,
+   `internal/manifest/fsm_bridge.go`, binds them to the game. A name the schema
+   does not print does not exist.
+4. Check it with `vif -check -s <name>`, which loads every file and names each
+   fault by where it sits, then play it with `vif -s <name>`. A transition on a
+   local event seats one player, so its scenario sets `max_players = 1`.
+
+### A custom build: components, systems and renderers
+
+What no action, guard or event can say is a change to the game's Go code, a layer
+deeper, built from a checkout (`doc/development.md` §2, and §3 for the code it
+generates). `doc/ecs-and-events.md` §10 says how to add a component, system or
+event, `doc/package-map.md` §6 describes the manifest that lists them,
+`doc/rendering.md` §11 says how to add a renderer and `doc/combat.md` §8 a weapon,
+and `doc/gameplay.md` describes the systems there are. The Working rules below say
+how the code is kept, and a change sent back follows them.
+
+## Contributing
+
+`CONTRIBUTING.md` says what is welcome and how a change is sent. The work open to
+anyone is the `doc/todo.md` items whose status is `open to contribution`; the
+file's header defines each status. List them with
+`grep -n -B3 'Status: open to contribution' doc/todo.md`, then read the item whole
+and the documents it names. Another item, or a change no item names, is asked
+about in an issue first. The Working rules below bind the change.
+
 # Working rules
 
 It is the contract, not a suggestion.

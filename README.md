@@ -165,6 +165,12 @@ multiplayer, deployment and development. [Stapes](https://github.com/lixenwraith
 author sounds and wall images, and [script/](script/README.md)
 holds the end-to-end checks Go tests cannot make.
 
+## Contributing
+
+Bug reports, scenarios and fixes are welcome: [CONTRIBUTING.md](CONTRIBUTING.md)
+says how, and [AGENTS.md](AGENTS.md) points an agent to the documents its task
+needs.
+
 ## License
 
 BSD-3-Clause.

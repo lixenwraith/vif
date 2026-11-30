@@ -8,6 +8,23 @@ code-originated item names its source here.
 Priorities: P0 blocks a release or leads the feature development push, P1 is
 wanted next, P2 is convenient follow-up, and P3 is an idea.
 
+A status says who may move an item now, or what it waits on:
+
+- `ongoing`: begun and going on, on a branch or in rounds of play tests or
+  readings.
+- `planned`: wanted next (P0, P1) and ready to start; the maintainer's.
+- `open to contribution`: anyone may take it. The fix is named and nothing in it is
+  left to choose, it touches this repository alone, and a reviewer can judge it
+  from the diff and its test, with no device, deployment, play test or long run.
+- `needs decision`: waits on the maintainer's choice, which the item names.
+- `on hold`: waits on what the item names: its prerequisite, an outside event, or
+  a need not felt yet, as an option not taken waits for its reason to return.
+- `backlog`: wanted, with nobody on it and nothing scheduled.
+
+Only `open to contribution` invites an outside pull request; ask in an issue before
+taking any other. A change that starts, decides or unblocks an item sets its
+status, and one that lands it deletes it.
+
 ## Code issues to review
 
 The documentation sweep met these in the code and left the code as it is, its
@@ -18,6 +35,7 @@ refile it at its real priority under its area, or delete it.
 ### Present a replay on the platform's host, as -watch does
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `cmd/vif/main.go`, `internal/app/play.go`,
   `internal/app/presentation_headless.go`
 
@@ -32,6 +50,7 @@ presentation), and `-replay` passes `presenting()`.
 ### Name the blend tester's additive row Add
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `tool/blend-tester/main.go`, `tool/blend-tester/blend.go`
 
 `blendOps` (`main.go:117`) labels `render.BlendAdd` (formula `min(Dst + Src, 255)`)
@@ -43,6 +62,7 @@ the label to `"Add"` and the comment to `// Add`.
 ### Group `network.shed` with the authority card
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `internal/status/key.go`, `doc/services-and-networking.md`
 
 `splitKey` (`internal/status/key.go:109-112`) puts `network.evicted` in the
@@ -55,6 +75,7 @@ the label to `"Add"` and the comment to `// Add`.
 ### Group `snapshot.repair_sections` with the repair card
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `internal/status/key.go`, `doc/telemetry-reference.md`
 
 `snapshotSelectiveGroup` (`internal/status/key.go:158`) routes the repair card's
@@ -67,6 +88,7 @@ at `key.go:163` and drop "`repair_sections` in `snapshot`" from
 ### Count the quota read in a create's HTTP deadline
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `tool/vif-router/main.go`
 
 `main.go:120-122` sets `WriteTimeout` to `ReadyTimeout + 3*RequestTimeout + 10s` for
@@ -79,6 +101,7 @@ the default `-kube-timeout`; past it a ready session's 201 is lost (at 16 s: EOF
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
 - Priority: P2, to review
+- Status: needs decision
 - Affected files: `wad/scenario/base/magic/scenario.toml` (`LevelUp`),
   `doc/gameplay.md`
 
@@ -92,6 +115,7 @@ takes effect; or, if the climb is meant, say so in both.
 ### Stop a phase once its region terminates itself
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `internal/fsm/machine.go`, `doc/fsm-reference.md`
 
 `TerminateRegion` (`machine.go:987`) defers only from `on_exit`; elsewhere the phase
@@ -104,6 +128,7 @@ removes the region.
 ### Report a bad region initial state in name order
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `internal/fsm/loader.go`, `internal/system/maprange_test.go`
 
 `LoadScenarioFromMap` step 8 (`loader.go:187`) ranges over the `config.Regions` map
@@ -115,6 +140,7 @@ does, and drop `regionInitials` from the loop's reason at `maprange_test.go:55`.
 ### Delete the route weight floor that never binds
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `pkg/navigation/routegraph.go`
 
 `computeRouteWeights` (`pkg/navigation/routegraph.go:338`) floors each raw weight
@@ -126,6 +152,7 @@ and the floor named in the comments of `computeRouteWeights` and `Route.Weight`.
 ### Keep a bot's `help` and Normal-mode `escape` out of the overlays
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `internal/bot/mind.go`, `internal/mode/router.go`, `doc/bots.md`
 
 `intentFor` (`mind.go:584`) admits `help` and `escape`, which in Normal opens the
@@ -138,6 +165,7 @@ Normal the way macro playback's is spared (`router.go:302`, keyed on
 ### Color a refusal on the native menus' status line
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `android/app/src/main/java/com/lixen/vif/MenuDialog.java`,
   `web/terminal.css`
 
@@ -151,6 +179,7 @@ already has, on both hosts. Traced, not run.
 ### Lift the top diagonal exclusion slots `padding` rows clear of the exclusion
 
 - Priority: P2, to review
+- Status: open to contribution
 - Affected files: `pkg/position/search.go`
 
 `exclusionSlots` (`pkg/position/search.go:399-400`) stands the top-right and
@@ -163,6 +192,7 @@ The fix is `- padding` on both lines.
 ### Name RunBot beside RunScript in the network-session refusal
 
 - Priority: P3, to review
+- Status: open to contribution
 - Affected files: `internal/app/config.go`, `internal/app/internal/config/config.go`
 
 `runConfig.validateWiring` (`internal/app/config.go:291`) refuses a headless run
@@ -176,6 +206,7 @@ the script in `ModeHeadless`'s comment too
 ### Count a self-declared bot as no person when a dedicated host sizes its map
 
 - Priority: P3, to review
+- Status: open to contribution
 - Affected files: `internal/app/internal/membership/session.go`
 
 `noteJoinerReport` (`session.go:293-299`) counts every joiner with no holder a
@@ -189,6 +220,7 @@ standing](#settle-what-a-bots-defeat-leaves-standing).
 ### Drop the proof binding no dial passes
 
 - Priority: P3, to review
+- Status: backlog
 - Affected files: `internal/network/admission.go`, `internal/network/session.go`,
   `internal/app/internal/membership/relay.go`, `tool/vif-router/tcp_proxy.go`,
   `internal/network/admission_test.go`
@@ -203,6 +235,7 @@ drop the two bound test cases, and the binding from §3.1 and the term index's
 ### Hold the generated snapshot code's comments to five lines
 
 - Priority: P3, to review
+- Status: open to contribution
 - Affected files: `internal/gen-manifest/main.go`, `internal/engine/snapshot_world_gen.go`,
   `internal/engine/snapshot_pages_gen.go`
 
@@ -227,6 +260,7 @@ What `cave` met in the machine and is still open.
 #### Give a program's entrance an entering state
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/behavior/program.go`, `internal/system/behavior.go`
   (`enter`), `internal/component/behavior.go` (`BehaviorEntrance`)
 - Guide: [Behavior machines §4.4](machine-design.md#44-spawns-that-ride-their-materializes-and-spirits)
@@ -254,7 +288,8 @@ What remains stands on its own.
 
 #### Play a volume: the third axis's remaining foundation
 
-- Priority: P3, not now: it needs other foundation changes first
+- Priority: P3
+- Status: on hold, as it needs other foundation changes first
 - Affected files: `internal/engine/position.go`, `internal/app/internal/config`,
   `internal/snapshot`, `internal/system/navigation.go`, `pkg/navigation`,
   `internal/render/renderer`, `pkg/vmath`, `pkg/position/surface.go`
@@ -283,7 +318,9 @@ What a game in depth still needs:
 
 #### An index typed by its coordinate, `Index[E, P]`
 
-- Priority: P3, to evaluate when flat and volume games are to run on the engine together
+- Priority: P3
+- Status: on hold, to evaluate when flat and volume games are to run on the engine
+  together
 - Affected files: `pkg/position`, `internal/engine/position.go`,
   `internal/engine/world.go`, every call site of a query
 - Guide: [Position §3](position-package.md#3-the-volume)
@@ -317,7 +354,9 @@ if each then has a world of its own type, the point belongs on the index.
 
 #### Placement searches that cross a volume's layers
 
-- Priority: P3, when a game in a volume needs a place found off its origin's layer
+- Priority: P3
+- Status: on hold, until a game in a volume needs a place found off its origin's
+  layer
 - Affected files: `pkg/position/search.go`, `pkg/vmath` (`Aspect`, the diagonal scale)
 - Guide: [Position §3](position-package.md#3-the-volume)
 
@@ -335,6 +374,7 @@ has one. It goes beside the layer forms and changes no caller of them.
 #### Trim td's storm ticks
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/navigation.go`, `internal/system/storm.go`,
   `pkg/navigation/flowfield.go`
 - Guide: [Navigation §10](navigation-design.md#10-costs)
@@ -370,6 +410,7 @@ armada figures ([Bots](bots.md#the-shipped-bots)) want reading again on it.
 ### Scroll a terrain past armada
 
 - Priority: P2
+- Status: on hold
 - Affected files: `wad/scenario/base/armada/`, `internal/system/wall.go` (the cave
   step), `pkg/position/surface.go`, `internal/engine/rock.go` (`RockField`),
   `internal/system/particle.go`, `internal/render/renderer/rock.go`,
@@ -423,6 +464,7 @@ numbers are what a play test settles.
 ### Tune magic after its sixth play test
 
 - Priority: P1
+- Status: ongoing
 - Affected files: `wad/scenario/base/magic/scenario.toml`,
   `internal/parameter/square.go`, `internal/component/square.go` (`SquareKinds`)
 
@@ -452,6 +494,7 @@ The options Lixen did not take (2026-11-25), each with what would reopen it:
 ### Hold magic's length whatever the map's size
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `wad/scenario/base/magic/scenario.toml` (`Gate`, the ranks)
 
 A body's walk from a corner grows with the map, and the weapons and strikes have
@@ -462,6 +505,7 @@ Gateways a fixed walk from the square, or a pace by the map's size, closes it.
 ### Leave magic's dust to the player's key
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `internal/mode/router.go` (`ProcessInputTick`),
   `internal/system/particle.go` (`detonateDust`)
 
@@ -474,6 +518,7 @@ say over auto-fire's special, or dust the automatic special passes over, closes 
 ### Let a bot see the Devourer
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/bot/catalog.go`
 
 A bot's catalog holds no kind for the Devourer, its guts or its omens, so a bot
@@ -484,6 +529,7 @@ game. Kinds `devourer` and `gut` by their nearest covered cell, and
 ### Check a composite's members only when one went
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/engine/store.go`, `internal/system/composite.go`
 
 `CompositeSystem.syncMembers` asks the member store about every member of every
@@ -513,6 +559,7 @@ of Lixen's that bind, as they stood on 2026-11-20:
 ### Settle what the learner leaves open
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/bot` (`bot.go`, `learner.go`, `catalog.go`), the
   shipped bot documents
 - Guide: [Bots: Learning](bots.md#learning),
@@ -546,6 +593,7 @@ of Lixen's that bind, as they stood on 2026-11-20:
 ### Close what learning leaves open outside a solo run
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/script.go` (`learn`, `newGame`),
   `internal/bot/catalog.go` (`weight`)
 - Guide: [Bots: Learning](bots.md#learning)
@@ -564,6 +612,7 @@ of Lixen's that bind, as they stood on 2026-11-20:
 ### Let a scenario expose values of its own to a bot
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/bot/catalog.go`, `internal/engine/resource.go`
 
 A network reads the world, and a guard the bot's status rows, among them whether
@@ -576,6 +625,7 @@ Nor does a score pay for one.
 ### Draw a watched run's wait on its screen
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/app/presentation_terminal.go` (`showStartupStatus`),
   `internal/app/play.go` (`player.frame`)
 - Guide: [Runtime §1.1](runtime.md#11-script-pacing-and-presentation)
@@ -588,6 +638,7 @@ the viewer's. Lay the wait out as `player.frame` does.
 ### Train bot graphs offline
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/bot`, `lixenwraith/genetic`,
   `internal/system/nugget.go`
 
@@ -600,7 +651,8 @@ its row to `sources`.
 
 ### Teach a bot its player's style, for an auto-pilot
 
-- Priority: P3, an aspiration for the last stages of the bot work
+- Priority: P3
+- Status: on hold, an aspiration for the last stages of the bot work
 - Affected files: `internal/bot`, `internal/app` (`replay.go`, `loop.go`),
   `internal/engine/scheduler.go`
 
@@ -647,6 +699,7 @@ The rest wait.
 ### Settle what a bot's defeat leaves standing
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/meta.go`, `internal/system/network.go`,
   `internal/engine/world.go`, `internal/app/internal/membership/session.go`,
   `internal/status`, `wad/scenario/base/recall/scenario.toml`
@@ -668,6 +721,7 @@ second of game time later. What that leaves:
 ### Describe a scenario document in the schema
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/manifest/schema.go`, `internal/event` (the registry
   generator), `internal/fsm/config.go`, `internal/resource/scenario.go`
   (`entryKeys`), `internal/behavior/program.go`
@@ -704,6 +758,7 @@ same description in the binary, never a table of its own.
 ### Name a load fault by its file and key
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/resource/check.go`, `internal/fsm/loader.go`,
   `file_loader.go`, `internal/behavior/compile.go`, `loot.go`
 - Guide: [FSM §12](fsm-and-configuration.md#12-validation-rules-and-diagnostics)
@@ -724,6 +779,7 @@ expanding each written element alone, which asks nothing of the macro library.
 ### Lay a painted map a scenario carries
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/behavior/maps.go`, `internal/component/declared.go`
   (`MapLayout`), `internal/system/wall.go`, `internal/pattern`,
   `internal/resource/scenario.go` (the bounds)
@@ -753,6 +809,7 @@ Laying a large map costs what td's maze does at a reset, tens of milliseconds
 ### Write a scenario back as `vif.toml` is written
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/resource` (a scenario store beside `SaveDownload`),
   `internal/paths` (`OwnRoot`, `Shared`), `internal/app/internal/membership`
   (`RestartAsk`)
@@ -787,6 +844,7 @@ set. The rest is vif's:
 ### Read a block's form from its macro
 
 - Priority: P1
+- Status: on hold
 - Affected files: `internal/fsm` (beside `file_loader.go`),
   `internal/manifest/schema.go`
 - Prerequisite: [Describe a scenario document in the schema](#describe-a-scenario-document-in-the-schema)
@@ -819,6 +877,7 @@ keys of a definition (P2). A block of several states is the root `[[expand]]`
 ### Keep a block library a scenario copies from
 
 - Priority: P2
+- Status: backlog
 - Affected files: `wad/block/`, `internal/resource/resolve.go`, `internal/paths`,
   `Makefile` (`install-config`)
 - Design: [TOML macros §5](toml-macros.md#5-where-macros-live)
@@ -844,6 +903,7 @@ A copy never follows its library: a scenario plays its own bytes.
 ### Build the map and scenario editor
 
 - Priority: P2
+- Status: on hold
 - Affected files: `internal/mode`, `internal/render/renderer`, `internal/resource`,
   `internal/fsm`, `doc/multi-platform.md`
 - Prerequisite: the P1 items above
@@ -879,6 +939,7 @@ markers; the test play; library copies.
 ### Edit on Android and in a browser
 
 - Priority: P2
+- Status: on hold
 - Affected files: `internal/resource`, `cmd/vif/browser.go`, `web/vif.js`,
   lixenwraith/terminal (`web/page.js`, the gestures), `android/app`,
   `doc/multi-platform.md`
@@ -896,6 +957,7 @@ that pan.
 ### Carry an image in the scenario
 
 - Priority: P3
+- Status: on hold
 - Affected files: `internal/resource/scenario.go` (`validScenarioName`, the
   bounds), `internal/service/adapter_file.go`, `internal/system/wall.go`
 - Prerequisite: [Lay a painted map a scenario carries](#lay-a-painted-map-a-scenario-carries)
@@ -909,6 +971,7 @@ its request's, one for every cell.
 ### Give the vim keys what their second round left
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/input/machine.go`, `actionnames.go`,
   `internal/mode/operators.go`, `router.go`
 - Guide: [Input and modes §3](input-and-modes.md#3-normal-mode-grammar),
@@ -937,6 +1000,7 @@ which the vim keymap (`-k vim`) and the tutorial attach. What is left:
 ### Grow the tutorial
 
 - Priority: P3
+- Status: backlog
 - Affected files: `wad/scenario/base/tutorial/`
 - Guide: [Tutorial §3](tutorial.md#3-the-next-round)
 
@@ -951,6 +1015,7 @@ and cues a lesson cleared.
 ### Fetch a scenario by its digest
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/resource`, `internal/mode` (the Scenarios page),
   `web/vif.js`, `Makefile` (`wasm`); on the site, `make vif` and the lobby
 - Guide: [Multi-platform §7](multi-platform.md#7-external-maps-and-assets)
@@ -974,6 +1039,7 @@ and cues a lesson cleared.
 ### Manage the downloads from the menu and the command line
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/mode` (`config_menu.go`, `commands.go`),
   `internal/resource` (`SaveDownload`), `cmd/vif/browser.go`, `web/vif.js`
 - Guide: [Filesystem layout §2](filesystem-layout.md#2-installed-configuration-tree)
@@ -993,6 +1059,7 @@ clean-up.
 ### Launch the page and Android without their start screen
 
 - Priority: P3
+- Status: backlog
 - Affected files: `web/vif.js`, `cmd/vif/browser.go`,
   `android/app/src/main/java/com/lixen/vif/StartScreen.java`
 
@@ -1005,6 +1072,7 @@ runs behind its own (`Host.Away`), would let `wait = false` skip both.
 ### Join a pasted game link from the Android app
 
 - Priority: P2
+- Status: backlog
 - Affected files: `android/app/src/main/java/com/lixen/vif/StartScreen.java`,
   `MainActivity.java`, `android/game/game.go`
 
@@ -1020,6 +1088,7 @@ tapped elsewhere. Unchecked without an emulator or a phone, so not built yet.
 ### Warn in the site's lobby when a session runs another build
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/app/probe.go`, `internal/network/tunnel.go`
   (`GameState`), `Makefile` (`wasm`), the Hugo site's `vif-lobby.js`
 
@@ -1033,6 +1102,7 @@ is compared, and the site's lobby warning before a Play that would be refused.
 ### Sign in from the extension
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`Login`),
   `internal/network/session.go` (a sign-in is shown over TLS alone, and a
   page's `wss://` socket reads as none), `cmd/vif/browser.go` and `web/vif.js`
@@ -1053,6 +1123,7 @@ over `wss://`, which the router takes from any origin.
 ### List the site's games in the extension
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `deploy/package/chrome/` (a page and its script), `Makefile`
   (`extension`)
 
@@ -1067,6 +1138,7 @@ the site's lobby. Open: its own page or rows on the start screen, as
 ### Open the extension in Chrome's side panel
 
 - Priority: P3
+- Status: needs decision
 - Affected files: `deploy/package/chrome/manifest.json`, `background.js`
 
 The toolbar button opens a tab. Chrome's side panel (`side_panel` and the
@@ -1078,6 +1150,7 @@ panel serve the page beside it, which a game does not.
 ### Word a failed socket by where the page stands
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `pkg/network/websocket_wasm.go` (`connectionFailed`)
 
 In the Chrome extension the page's host is its id, so every `wss://` host is
@@ -1088,6 +1161,7 @@ which the lookup that follows a failed dial already knows.
 ### Keep the menu off the start screen after two quick Backs
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `web/vif.js` (`showAway`, `applyMenu`)
 
 The first Back's Escape opens the menu a frame after the second Back looked for
@@ -1101,6 +1175,7 @@ Distribution-specific detail lives in [Packaging](packaging.md).
 ### Promote a nightly build to the first stable release
 
 - Priority: P1
+- Status: planned
 - Affected files: `doc/packaging.md`, `README.md`
 - Prerequisite: choose a nightly commit after the complete verification gate
   passes
@@ -1112,6 +1187,7 @@ release" lines in `README.md` and [Packaging](packaging.md) §2.
 ### Rewrite the history without the third-party names and files
 
 - Priority: P1
+- Status: ongoing
 - Affected files: every commit
 - Prerequisite: the names PR merged and no other PR open
 
@@ -1143,6 +1219,7 @@ since it spells them. What it costs, and what it does not reach:
 ### Wrap and scroll the About window
 
 - Priority: P2
+- Status: open to contribution
 - Affected files: `internal/render/renderer/overlay.go`
 
 The About window neither wraps a value nor scrolls, so at 80x24 it stops above
@@ -1152,6 +1229,7 @@ links, from its build info.
 ### Sign the Android build with a release key
 
 - Priority: P2
+- Status: backlog
 - Affected files: `.github/workflows/release.yml`, `android/app/build.gradle.kts`,
   `android/README.md`
 
@@ -1169,6 +1247,7 @@ release) is a separate decision.
 ### Run the Windows window build on Windows
 
 - Priority: P1
+- Status: planned
 - Affected files: `cmd/vif/gui_windows.go`, `cmd/vif/wasapi.go`, the terminal
   module's `window/window_windows.go`
 - Guide: [Build profiles](multi-platform.md) §4 and §8
@@ -1186,6 +1265,7 @@ launch from the Steam client with its overlay.
 ### Sign the Windows binary
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `.github/workflows/release.yml`
 
 `bin\vif.exe` is unsigned, so SmartScreen asks before a downloaded zip's first
@@ -1196,6 +1276,7 @@ binary whose key the repository never holds.
 ### Build the Windows window for arm64
 
 - Priority: P3
+- Status: backlog
 - Affected files: `Makefile` (`WINDOW_PACKAGE`), `.github/workflows/release.yml`
 
 The window build cross-compiles for windows/arm64 and is neither released nor
@@ -1205,6 +1286,7 @@ one and a second zip.
 ### Bind the Steamworks SDK behind a tag of its own
 
 - Priority: P2
+- Status: needs decision
 - Affected files: a new binding package, `cmd/vif`, `Makefile` (`steam-linux`,
   `verify`), `doc/packaging.md` §9
 - Prerequisite: Lixen's go, and a design for controller glyphs in the help and
@@ -1233,6 +1315,7 @@ headers or binaries enters this repository or a GitHub archive, only a depot. No
 ### Build the Steam depot for linux/arm64
 
 - Priority: P3
+- Status: on hold, until the partner site takes a native arm64 Linux depot
 - Affected files: `Makefile` (`steam-linux`), `deploy/package/steam/`
 
 Steam Linux Runtime 4.0 publishes an arm64 platform, and the depot is amd64
@@ -1242,6 +1325,7 @@ partner site takes a native arm64 Linux depot.
 ### Keep the window's zoom on its machine under Steam Cloud
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/paths` (`SaveCell`), `doc/packaging.md` §9
 
 Auto-Cloud syncs `vif.toml` whole, so the zoom a player left on a Steam Deck
@@ -1251,6 +1335,7 @@ the state root, read over `vif.toml`'s.
 ### Have vif.nvim install and update the game
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `vif.nvim` (`lua/vif/init.lua`, `lua/vif/health.lua`,
   `README.md`, `doc/vif.txt`), `doc/packaging.md` §10
 - Guide: [Packaging §10](packaging.md#10-neovim)
@@ -1289,6 +1374,7 @@ The plugin runs the `vif` it finds and brings none, so on a machine without one
 ### Host the game in Neovim natively
 
 - Priority: P3
+- Status: on hold, until Neovim's terminal becomes the limit
 - Affected files: a presentation beside `terminal/window` and the page
   (`app.Host`), `vif.nvim`
 - Guide: [Build profiles §8](multi-platform.md#8-adding-another-renderer-or-android-host)
@@ -1304,6 +1390,7 @@ of 20.5 a second). Worth it only if Neovim's terminal becomes the limit.
 ### Tell a Neovim player their keys tap
 
 - Priority: P3
+- Status: backlog
 - Affected files: the terminal module's `keyprotocol.go`, or Neovim's
   `src/nvim/vterm/state.c`
 - Guide: [Input and modes](input-and-modes.md) §1
@@ -1320,6 +1407,7 @@ which goes by the environment where it now goes by answers.
 ### Publish a development AUR package
 
 - Priority: P3
+- Status: on hold
 - Affected files: AUR packaging metadata and `doc/packaging.md`
 - Prerequisite: establish the release-package metadata first
 
@@ -1328,6 +1416,7 @@ Publish `vif-git` alongside the release-based AUR package.
 ### Give the Windows terminal build sound
 
 - Priority: P3
+- Status: backlog
 - Affected files: `Makefile` (`windows`), `cmd/vif/wasapi.go`
 - Guide: [Build profiles](multi-platform.md) §4
 
@@ -1344,6 +1433,7 @@ each library's own backend.
 ### Report key releases in a Windows console
 
 - Priority: P3
+- Status: needs decision
 - Affected files: the terminal module's Windows backend and key protocol
 - Guide: [Input and modes](input-and-modes.md) §1
 
@@ -1363,6 +1453,7 @@ the procedure in [Fleet deploy](kube-docker-deploy.md).
 ### Hand off a deployment a stranger can install
 
 - Priority: P1
+- Status: planned
 - Affected files: `doc/kube-docker-deploy.md`, `deploy/`
 - Guide: [Fleet deploy](kube-docker-deploy.md#13-first-session) §13
 
@@ -1375,6 +1466,7 @@ number from [Measure a full roster](#measure-a-full-roster).
 ### Measure a full roster
 
 - Priority: P1
+- Status: ongoing
 - Affected files: `deploy/k3s/30-session.yaml`, `deploy/k3s/10-quota.yaml`,
   `tool/vif-router/manifest.go`, `deploy/guest/vif-router.env`, the Hugo site's
   `vif-lobby.js`
@@ -1410,6 +1502,7 @@ A session's own bots are read here before a request may ask for them
 ### Name in the listing what the lobby cannot count
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-router/allocator.go` (`fleetLimits`), `server.go`; the
   Hugo site's `vif-lobby.js`
 - Guide: [Router: the listing](../tool/vif-router/README.md)
@@ -1423,6 +1516,7 @@ lobby.
 ### Promote verified images to the node
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `deploy/guest/update-vif-image.sh`, `.github/workflows/release.yml`,
   `deploy/k3s/30-session.yaml`, `tool/vif-router`
 - Guide: [Fleet deploy](kube-docker-deploy.md#8-the-session-image) §8
@@ -1436,6 +1530,7 @@ existing ones finish on theirs.
 ### Put a cluster through its failures
 
 - Priority: P2
+- Status: backlog
 - Affected files: `doc/kube-docker-deploy.md`
 - Guide: [Session fleet](kubernetes-fleet.md#7-verification) §7
 
@@ -1448,6 +1543,7 @@ amount of log without ending a game.
 ### Provision audio to the fleet when a host needs it
 
 - Priority: P3
+- Status: on hold, until a dedicated host renders audio
 - Affected files: `deploy/guest/update-vif-wad.sh`, `tool/vif-router/manifest.go`,
   `deploy/k3s/30-session.yaml`
 
@@ -1460,6 +1556,7 @@ the volume already carries whatever the installer puts there.
 ### Keep the standing learner's population across pods
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-router/manifest.go`, `deploy/k3s/30-session.yaml`,
   `internal/resource` (`Populations`), `doc/kube-docker-deploy.md`
 
@@ -1476,6 +1573,7 @@ pods of one population would each lose the other's rounds.
 ### Hear a participant again once its link reopens
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/system/network.go` (`announceDeparture`,
   `removeParticipant`, `addParticipant`, `receiveAuthority`, `receiveDeparture`),
   `internal/converge/authority.go` (`onReport`, `takeBack`, `reconcile`),
@@ -1546,6 +1644,7 @@ What would close it:
 ### Ask a touch player which kept place
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/loop.go` (`joinPlace`, `joinPrompt`), `web/vif.js`,
   `android/app/src/main/java/com/lixen/vif/StartScreen.java`
 - Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
@@ -1558,6 +1657,7 @@ the identity.
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/converge/authority.go` (`driveSilence`),
   `internal/system/network.go` (`removeParticipant`, `receiveDeparture`,
   `announceDeparture`, `publishBarrierTelemetry`),
@@ -1620,6 +1720,7 @@ Two rules were weighed against the window and not taken:
 ### Hold a crossing's content to what its sender could mean
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/system/network.go` (`crossingRules`),
   `internal/system/death.go` (`processBatch`), `internal/system/combat.go`
   (`applyHeal`, `applyHitDirect`, `applyHitArea`)
@@ -1643,6 +1744,7 @@ as a typed member's end is (`CompositeSystem.destroyMember`).
 ### Publish a door under an account
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-router`, `internal/network` (`tunnel.go`),
   `internal/app/internal/membership` (`publishDoor`, `publishGameLocked`)
 - Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6,
@@ -1663,6 +1765,7 @@ through a published door. A page hosts after
 ### Leave an ended door for its router to close
 
 - Priority: P3
+- Status: needs decision
 - Affected files: `internal/network` (`DoorTunnel.End`, `hold`),
   `internal/app/internal/membership` (`closeGame`), `internal/app` (`App.Close`)
 - Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
@@ -1684,6 +1787,7 @@ keeps the name for a resume, and the listing reads `host away` for
 ### Host a routed game from a page
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-router`, `internal/network` (`DoorTunnel`),
   `internal/app/internal/config` (`ErrBrowserHosting`), `web/vif.js`
 - Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
@@ -1702,6 +1806,7 @@ authority belongs in a Worker of its own.
 ### Project a correction outside the live lock
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/app/internal/corrector/snapshot_stage.go`, `internal/system/network.go`
 - Guide: [Netcode design](netcode-design.md#less-work-under-the-live-lock)
 
@@ -1720,6 +1825,7 @@ parallel CPU.
 ### Split combat telemetry by domain
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/combat.go`, `internal/status/key.go`
 - Guide: [Domain model §7](domain-design.md#7-current-limits)
 
@@ -1730,6 +1836,7 @@ redesign rather than a domain-boundary fix.
 ### Offer lixen.com games on the start screen
 
 - Priority: P1
+- Status: needs decision
 - Affected files: `android/app/src/main/java/com/lixen/vif/StartScreen.java`,
   `android/app/src/main/java/com/lixen/vif/MainActivity.java`, `android/game/game.go`
 
@@ -1750,6 +1857,7 @@ returns to.
 ### Run nearby games on a phone
 
 - Priority: P1
+- Status: planned
 - Affected files: `android/app/src/main/java/com/lixen/vif/MainActivity.java`,
   `android/game/game.go`, `pkg/network/discovery.go`
 - Guide: [Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)
@@ -1770,6 +1878,7 @@ its row joins it; then the roles swap. What only a device shows:
 ### Ask for the local network on Android at target SDK 37
 
 - Priority: P3
+- Status: on hold, until the app targets SDK 37
 - Affected files: `android/app/build.gradle.kts`,
   `android/app/src/main/AndroidManifest.xml`,
   `android/app/src/main/java/com/lixen/vif/MainActivity.java`, `android/game/game.go`
@@ -1790,6 +1899,7 @@ permission, but it finds mDNS services, which vif does not announce.
 ### Watch a session as a spectator
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/app/internal/membership/watch.go`, `host.go`,
   `internal/mode/commands.go` (`handleSpectateCommand`), `config_form.go`,
   `cmd/vif`, `tool/vif-router/audience.go`, `server.go`,
@@ -1877,7 +1987,8 @@ correction brings the cursor, which wants a test.
 
 ### Serve a session's feed as cacheable segments
 
-- Priority: P3, to evaluate when a cache fronts the site or an audience outgrows
+- Priority: P3
+- Status: on hold, to evaluate when a cache fronts the site or an audience outgrows
   the sockets one router holds
 - Affected files: `pkg/network/feed.go`, `tool/vif-router/audience.go`,
   `internal/app/internal/membership/watch.go`, `web/vif.js`
@@ -1916,7 +2027,8 @@ which the site has; the repository cannot say.
 
 ### Seat a spectator as a guest with no cursor
 
-- Priority: P3, to evaluate if a spectator must stand on its host's tick
+- Priority: P3
+- Status: on hold, to evaluate if a spectator must stand on its host's tick
 - Affected files: `internal/network/session.go` (`RosterEntry`, `SessionOffer`),
   `internal/app/internal/membership/join.go`, `internal/converge`,
   `internal/engine/world.go`
@@ -1955,6 +2067,7 @@ the cheaper answer to try first.
 ### Price the log's and journal's 50 ms sync
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/vlog/vlog.go`
 
 With `-log DEBUG` and a journal open, the same session's terminal ran 14% system CPU
@@ -1966,6 +2079,7 @@ or only on WARN and above.
 ### Read a touch client's uplink
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/mode/router.go`, `android/game/view.go`,
   `internal/system/network.go`
 
@@ -1982,6 +2096,7 @@ over one window, and `network.pace_late_ticks` for a client the OS throttles.
 ### Land a joining seat inside its pace band
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/app/internal/membership/host.go`
   (`ResumeJoinedSession`), `internal/app/script.go` (`drive`),
   `internal/converge/correction.go` (`ProvedWorld`)
@@ -2003,6 +2118,7 @@ read over the divergence harness's four shapes and a socket seat's
 ### Settle a replay's placements as its run's install did
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/network.go` (`AdoptSnapshot`),
   `internal/app/replay.go` (`replayTarget.Install`), `internal/engine/resource.go`
   (`PlayerResource.Reconcile`)
@@ -2023,6 +2139,7 @@ reconciles as many.
 ### Let the selective-apply test see an adopted owner-authored cell
 
 - Priority: P2
+- Status: open to contribution
 - Affected files: `internal/app/migration_test.go`
 
 `TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay` lowers the
@@ -2037,6 +2154,7 @@ test then fails with the guards off.
 ### Move the netcode out of the network system, then split what stays
 
 - Priority: P3
+- Status: on hold, until a pause between waves of netcode work
 - Affected files: `internal/system/network.go`, `pkg/network`, `internal/event`
   (the wire batch), `internal/system/domain_test.go`
 
@@ -2063,6 +2181,7 @@ the file, so they wait for a pause between waves of netcode work.
 ### Tell a host that stalls from one that is gone
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/converge/authority.go` (`peerLost`),
   `internal/converge/correction.go` (`observeFloor`), `internal/converge/reach.go`
   (`Reach.cutOff`), `internal/render/renderer/status_bar.go`
@@ -2082,6 +2201,7 @@ cadence.
 ### Carry what no capture holds to a guest that lost its frame
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/network.go` (`leaveRun`, `snapshotContainsLocked`),
   `internal/snapshot/capture.go` (`CaptureHeader`), `internal/converge/correction.go`
   (`resolve`)
@@ -2104,6 +2224,7 @@ taken as a join's is.
 ### Correct a guest that joined while its link read as silent
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/converge/selective.go` (`publishManifest`, `silenceLimit`,
   `serveOne`), `internal/converge/correction.go` (`publishRound`, `takeKeyframe`)
 - Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline)
@@ -2126,6 +2247,7 @@ took.
 ### Re-measure the largest world's capture under the columnar codec
 
 - Priority: P2
+- Status: backlog
 - Affected files: `pkg/network/snapshot.go`, `doc/services-and-networking.md`
 
 `MaxSnapshotBytes`, `MaxSnapshotPlainBytes` and services §8 rest on a walled
@@ -2136,6 +2258,7 @@ plain and on the wire, and the two ceilings and their comments grounded on it.
 ### Lay services-and-networking's tables out for a terminal
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `doc/services-and-networking.md`
 
 Twelve Markdown tables remain (§1, §3 twice, §6, §7, §7.2, §8 three times, §8's
@@ -2155,6 +2278,7 @@ removing one; `:merge`/`:split` for whole sessions.
 ### A passphrase prompt in the TUI and the launcher
 
 - Priority: P3, in a session of its own
+- Status: backlog
 - Affected files: `internal/mode`, `internal/app/loop.go`, `web/vif.js`,
   `web/index.html`
 - Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors),
@@ -2174,6 +2298,7 @@ until it restarts.
 ### Tighten what a relay and a successor are trusted with
 
 - Priority: P2, in a session of its own; every mechanism it audits is in place
+- Status: backlog
 - Affected files: `internal/network`, `internal/app/internal/membership`,
   `internal/converge`, `tool/vif-router`
 - Guide: [Auth and session design §3.4](auth-session-design.md#34-session-passes),
@@ -2197,6 +2322,7 @@ link to: a relay can ask as any participant behind another.
 ### Review what a relay hosts once its host is gone
 
 - Priority: P2, an audit (2026-11-14)
+- Status: needs decision
 - Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
   `leaveSessionLocked`, `relayedLocked`, `sessionRoleLocked`),
   `internal/app/internal/membership/relay.go` (`reopenRelayDoor`, `returnAcceptor`,
@@ -2260,6 +2386,7 @@ What to look at:
 ### Derive a door's passphrase off the world lock
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`beginHostingLocked`,
   `changeScenarioLocked`), `internal/network/admission.go` (`NewPassphraseDoor`)
 - Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)
@@ -2274,6 +2401,7 @@ the lock and serve the listeners under it again.
 ### Widen how a guest offers to take a session over
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/internal/membership/converge.go` (`TakesOver`),
   `join.go`, `internal/converge/reach.go`, `internal/network` (`ChainEntry`),
   `internal/mode` (`handleJoinCommand`, the join form)
@@ -2308,6 +2436,7 @@ turned Take over as host on: a saved switch, off by default, read as the run joi
 ### Keep a site's certificate pin for the session it joined
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`joinSessionLocked`),
   `membership.go` (`RestartAsk`), `internal/app/config.go` (`restarted`),
   `internal/app/internal/config/membership.go`
@@ -2325,7 +2454,8 @@ field of its own, which the session's dials read ahead of `Trust` and the next
 
 ### Decide what going away ahead of a loss costs
 
-- Priority: P2, a rule of play to choose before anything is built
+- Priority: P2
+- Status: needs decision, a rule of play to choose before anything is built
 - Affected files: `internal/system/cursor.go` (`restore`, `wraith`),
   `internal/system/meta.go` (`publishDefeatState`),
   `internal/app/internal/membership/session.go`
@@ -2350,6 +2480,7 @@ while those who stayed took the damage. The choices, none of them the netcode's:
 ### Drop a participant and drain from the router
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-router` (a loopback listener, `allocator.go`),
   `internal/app/internal/membership/host.go`, the pod's `/health` neighbor,
   `deploy/guest/vif-router.env`, `deploy/update.sh`
@@ -2373,6 +2504,7 @@ listener binds loopback and takes no credential; its routes are not under
 ### Name a fleet session's creator to its pod
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-router/server.go`, `tcp_proxy.go`,
   `internal/network/admission.go` (`AdmitCreate`), `internal/app/internal/membership`
 - Guide: [Auth and session design D12, D16](auth-session-design.md#0-decisions),
@@ -2392,6 +2524,7 @@ session.
 ### Take the auth readings
 
 - Priority: P2
+- Status: backlog
 - Affected files: `tool/vif-router/tcp_proxy.go` (`splice`, `stallBounded`),
   `script/`, `doc/auth-session-design.md` §8
 - Guide: [Auth and session design §8](auth-session-design.md#8-ten-thousand-routed-players-on-one-machine),
@@ -2412,6 +2545,7 @@ that misses it changes `-route-max`, `MemoryMax` or the splice before anything e
 ### Give up a place to a newcomer while the session is held
 
 - Priority: P3
+- Status: needs decision
 - Affected files: `internal/app/internal/membership/session.go` (`yieldLocked`,
   `assignFor`), `internal/system/network.go` (`expireWraiths`, `addParticipant`)
 - Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
@@ -2432,6 +2566,7 @@ answer. Decide first whether a paused session should turn anyone out for a newco
 ### Take a returned run into its successor's session
 
 - Priority: P3
+- Status: on hold, to go with Hear a participant again once its link reopens
 - Affected files: `internal/converge/authority.go` (`adopt`, `driveWalk`,
   `takeBack`), `internal/app/internal/membership/converge.go` (`takeOwnPlaceLocked`)
 - Guide: [Multi-player §5.1](multi-player.md#51-succession),
@@ -2452,6 +2587,7 @@ reopened link (`CrossReturns`); do it with that item.
 ### Keep a Wraith's stats in the session
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `internal/app/internal/membership/place.go`, `identity.go`,
   `host.go`, `internal/system/cursor.go`, `internal/system/network.go`
 - Guide: [Multi-player](multi-player.md#54-wraiths) §5.4
@@ -2486,6 +2622,7 @@ the joiner's report, and drop the record from the keeper and the report.
 ### Merge two sessions
 
 - Priority: P3
+- Status: on hold
 - Prerequisite: a redirect message, "rejoin at this link", which the split shares
 
 Two sessions, each under its own authority, become one by keeping one world: B's
@@ -2497,6 +2634,7 @@ is why a higher term from a fork is refused today.
 ### Split a session under a second authority
 
 - Priority: P3
+- Status: on hold
 - Prerequisite: the redirect message, and an authority seeded from a live world
 
 For a session that outgrows its authority — a large roster or a heavy scenario
@@ -2510,6 +2648,7 @@ transferred world instead of a scenario.
 ### Run a scenario with no players
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/internal/membership/session.go`,
   `internal/app/serve.go`, `wad/scenario/base/td`
 - Guide: [FSM and configuration](fsm-and-configuration.md#3-root-schema) §3
@@ -2523,6 +2662,7 @@ spawns that do not anchor on a cursor: the gold cycle fails and retries with non
 ### Publish a new session's link once its port runs
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/app/internal/membership/host.go` (`openSessionLocked`),
   `internal/system/network.go` (`publishConnectionTelemetry`)
 - Guide: [Multi-player §7](multi-player.md#7-diagnostics-and-operations)
@@ -2539,6 +2679,7 @@ start it before the session activates.
 ### Say what a run alone after a loss is
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`sessionSummaryLocked`),
   `internal/system/network.go` (`reportDisconnect`, `publishConnectionTelemetry`),
   `internal/app/loop.go` (`setAway`), `internal/engine/world.go` (`LatchSession`)
@@ -2570,7 +2711,8 @@ still off:
 
 ### Keep the other guests' places in a host-policy fork
 
-- Priority: P3, an option not taken (2026-11-14)
+- Priority: P3
+- Status: on hold, an option not taken (2026-11-14)
 - Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
   `leaveSessionLocked`), `internal/app/host_test.go`
   (`TestAPinnedForkKeepsNobodyItDidNotBring`)
@@ -2610,6 +2752,7 @@ enough that losing their progress there is felt.
 ### Let mounted weapons strike more than cursors
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/mount.go`, `internal/profile/combat.go`
 
 A mounted ray destroying walls and glyphs, mounted weapons striking other species, and each instance's own drains; Shared outcomes must resolve from Shared geometry, not a Player-domain shot.
@@ -2617,6 +2760,7 @@ A mounted ray destroying walls and glyphs, mounted weapons striking other specie
 ### Let cursor weapons strike other cursors
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/weapon.go`, `internal/system/bullet.go`, `internal/system/pulse.go`, `internal/system/interaction.go`, `internal/profile/combat.go`
 
 PvP: a hit on a remote cursor crosses as its impact and the victim's owner applies it, as `strikeCursor` does for mounts.
@@ -2630,6 +2774,7 @@ A cursor then takes what an attack family does rather than a fixed `CursorDamage
 ### Place a pulse on a map cell
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/mount.go`, `internal/event/payload.go`
 
 `EventMountRequest` naming a cell and no host places a bare Shared anchor carrying the mount, so a scenario can lay a sustained, hidden pulse over part of the map, such as one that pushes cursors back once they take pushes; a map setup's clear and a request remove it.
@@ -2637,6 +2782,7 @@ A cursor then takes what an attack family does rather than a fixed `CursorDamage
 ### Let a scenario shape the cursor's pulse
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/weapon.go`, `internal/event/payload.go`
 
 A request overriding the disruptor's `PulseSpec` for every cursor field by field, as a mount's is, carried in the weapon system's local save as the gun's aim is (`EventGunAimRequest`).
@@ -2644,6 +2790,7 @@ A request overriding the disruptor's `PulseSpec` for every cursor field by field
 ### Let a scenario mount and shape a shield
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/shield.go`, `internal/system/interaction.go`,
   `internal/event/payload.go`
 
@@ -2658,6 +2805,7 @@ drains energy, so a mounted shield guards nothing yet.
 ### Lower the shields a scenario's switch-off leaves up
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/system/shield.go` (`HandleEvent`)
 - Guide: [Gameplay §5](gameplay.md#5-energy-heat-boost-and-shield)
 
@@ -2674,6 +2822,7 @@ lowers each shield its owner simulates as the command turns the system off, as
 ### Let a target group anchor more than eight
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/parameter/navigation.go` (`MaxTargetsPerGroup`)
 
 A group holds eight anchors, so past eight players the cursor group leaves cursors
@@ -2682,6 +2831,7 @@ out. A cap of 16 closes it.
 ### Let a player mechanic or a program fuse composites
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/fuse.go`, `internal/event/type.go`,
   `internal/system/behavior.go` (`EmitEvent`)
 - Design: [D-3](domain-design.md#d-3--cross-the-smallest-shared-outcome)
@@ -2700,6 +2850,7 @@ does.
 ### Carry the cursor with the text it is on
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/system/environment.go`, `internal/system/cursor.go`
 
 Glyph drift moves the line under a cursor but not the cursor, so a player chases
@@ -2710,6 +2861,7 @@ through its owner's move, never through the drift.
 ### Decide what a delete removes under a drift stack
 
 - Priority: P2
+- Status: needs decision
 - Affected files: `internal/system/typing.go`
 
 `handleDeleteRequest` removes every player glyph in its range, including farther
@@ -2720,6 +2872,7 @@ delete remove exactly what is shown.
 ### Refresh motion markers as glyphs drift
 
 - Priority: P2
+- Status: open to contribution
 - Affected files: `internal/system/motion_marker.go`
 
 The colored markers `g` and a direction show before a color jump are placed once
@@ -2730,6 +2883,7 @@ keep them on the text.
 ### Widen what drifts
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/environment.go`, `internal/parameter/environment.go`
 
 Composite members (gold), particles, nuggets and species stay put; a side-scroller
@@ -2743,6 +2897,7 @@ reads as farther; a distinct attribute for bright would separate the three.
 ### Console follow-ups
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/mode/console.go`, `internal/engine/overlay_geometry.go`,
   `internal/render/renderer/overlay_console.go`, `internal/mode/overlay.go`
 
@@ -2780,6 +2935,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Configuration menu follow-up
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/mode/config_menu.go`, `internal/paths/settings.go`
 - `[play]` persists the audio channels, sfx volume, auto-fire, mouse, pointer
   following and the HUD, and a scenario change carries them over. What `:new`
@@ -2796,6 +2952,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Camera edge follow-ups
 
 - Priority: P3
+- Status: on hold, options not taken (2026-11-14)
 - Affected files: `internal/engine/resource.go` (`EdgeCells`, `FollowCamera`),
   `internal/engine/world.go` (`PushPointerMove`)
 
@@ -2820,6 +2977,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Give each shipped `[play]` key a comment of its own
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `internal/asset/vif.toml`
 - The `[play]` keys before `camera_edge` share one block above the table's header,
   which an upgrade never brings to a player's copy that has the table, so a key
@@ -2831,6 +2989,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Drop a settings file's keys in one read
 
 - Priority: P3
+- Status: backlog
 - Affected files: `lixenwraith/toml` (`Document.Delete`, `Document.Set`),
   `internal/paths/settings.go` (`UpgradeSettings`), `internal/input/keyconfig.go`
   (`UpgradeKeymap`)
@@ -2844,6 +3003,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Write a hard-linked settings file in place
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/paths/settings.go` (`FileStore.Store`)
 - A store replaces `vif.toml` or a keymap by rename, which leaves a hard link's
   other names on the old file. Writing in place keeps every name but tears the
@@ -2854,6 +3014,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Keep what a system root's vif.toml names shared in the player's copy
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/paths/settings.go` (`FileStore.Load`),
   `internal/resource/resolve.go` (`Options.ApplySettings`)
 - A system root's `vif.toml` naming a `[paths] root` or `keymap` outside the
@@ -2866,6 +3027,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Let a run on a shared config root keep its changes
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/paths/settings.go` (`SettingsFor`, `LoadSettings`)
 - A `-config-dir` naming the checkout's `wad/` or a system root reads that root's
   `vif.toml` before the user root's, while the copy the first change makes in the
@@ -2877,6 +3039,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Review the settings store's write path
 
 - Priority: P1
+- Status: planned
 - Affected files: `internal/paths/settings.go` (`FileStore.Store`, `storeTarget`),
   `internal/paths/owner_unix.go` (`keepOwner`), `tool/vif-settings`
 - A start rewrites the player's own `vif.toml` and keymap, and `make install` the
@@ -2896,6 +3059,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Review when a start writes the settings and what it shows
 
 - Priority: P2
+- Status: backlog
 - Affected files: `cmd/vif/main.go` (`upgradeOwn`, `sayNotice`),
   `internal/app/play.go` (`player.begin`), `internal/paths/settings.go` (`Shared`,
   `resolved`), `internal/parameter/audio.go`
@@ -2909,6 +3073,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Check in CI that a headless build links no audio
 
 - Priority: P2
+- Status: open to contribution
 - Affected files: `.github/workflows/test.yml`, `Makefile` (`verify`)
 - `make verify` fails when a `vif_headless` build of `cmd/vif` imports
   `internal/render` or the `lixenwraith/audio` package. CI builds the profile but
@@ -2918,6 +3083,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 ### Use sixteen console backgrounds on Linux
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/render/console.go`
 
 The framebuffer console shows a bright background under SGR 5, which vgacon blinks instead; telling them apart would give Linux FreeBSD's sixteen backgrounds.
@@ -2925,6 +3091,7 @@ The framebuffer console shows a bright background under SGR 5, which vgacon blin
 ### Paint a whole frame faster on Android
 
 - Priority: P2
+- Status: backlog
 - Affected files: `android/app/src/main/java/com/lixen/vif/CellDrawer.java`
 
 A zoom, a rotation and a resume repaint every cell, a rectangle and a glyph each
@@ -2939,6 +3106,7 @@ frames.
 ### Post nothing to Android's render thread once it has quit
 
 - Priority: P3
+- Status: open to contribution
 - Affected files: `android/app/src/main/java/com/lixen/vif/GameView.java`
 
 `surfaceDestroyed` quits the render thread and keeps its `Handler`, so a resume
@@ -2961,6 +3129,7 @@ app bundles it long after ([below](#bundle-stapes-in-the-android-app)).
 ### Measure the Windows sound on Windows
 
 - Priority: P1
+- Status: planned
 - Affected files: `cmd/vif/wasapi.go`, `doc/multi-platform.md` §8
 - Guide: [Build profiles](multi-platform.md) §8
 
@@ -2979,6 +3148,7 @@ repository; `sandbox/` is where it would live, built with the sink laid in by
 ### Feed the Windows speakers a shorter period by default
 
 - Priority: P2
+- Status: on hold
 - Affected files: `cmd/vif/gui.go`, `cmd/vif/main.go` (`buildConfig`),
   `internal/asset/vif.toml`
 - Prerequisite: the measurement above
@@ -2994,6 +3164,7 @@ none, which needs the shipped file to stop naming one, or 50 ms kept.
 ### Follow the default output device on Windows
 
 - Priority: P2
+- Status: backlog
 - Affected files: `cmd/vif/wasapi.go`
 
 A stream opened on the default endpoint stays on its device when Windows'
@@ -3005,6 +3176,7 @@ reopen when it is no longer the one it opened.
 ### Keep the mixer on the device's clock
 
 - Priority: P2
+- Status: backlog
 - Affected files: `lixenwraith/audio` `mixer.go`, `cmd/vif/wasapi.go`,
   `cmd/vif/pulse.go`, `cmd/vif/alsa.go`
 
@@ -3018,6 +3190,7 @@ mixer always waits on the device.
 ### Render nearer the device's call on Windows
 
 - Priority: P3
+- Status: backlog
 - Affected files: `cmd/vif/wasapi.go`
 
 A write returns as the device takes its last frames, so the mixer renders a
@@ -3029,6 +3202,7 @@ device keeps one, and measure it on Windows.
 ### Hear the build's own speakers on real devices
 
 - Priority: P1
+- Status: planned
 - Affected files: `cmd/vif/pulse.go`, `cmd/vif/alsa.go`, `doc/multi-platform.md`
 
 The stream was measured on null sinks in a container, the card in a VM on
@@ -3046,6 +3220,7 @@ sleep mid-run.
 ### Render a conductor timeline offline
 
 - Priority: P3
+- Status: backlog
 - Affected files: `tool/vif-log`, `internal/system/music.go`
 
 The conductor's timeline, patterns by tier from an APM trace, lacks a path to
@@ -3057,6 +3232,7 @@ conductor's tier and tempo policy over it and write the WAV.
 ### Play a song in the game
 
 - Priority: P3
+- Status: backlog
 - Affected files: `internal/system/music.go`
 
 The conductor plays tiers, not bars. A scenario that wants a fixed piece would play
@@ -3066,6 +3242,7 @@ scheduled while the bar before plays.
 ### Bundle stapes in the Android app
 
 - Priority: P3
+- Status: on hold
 - Affected files: `android/game`, `android/app`, `android/go.mod`,
   `doc/audio.md`, `doc/package-map.md`
 - Prerequisite: stapes mobile fully working on its own ([stapes'
@@ -3080,6 +3257,7 @@ start screen offers stapes beside the game, as stapes mobile runs it.
 ### Tune the binaural beat by ear
 
 - Priority: P3
+- Status: needs decision
 - Affected files: `internal/parameter/audio.go`, `internal/parameter/music.go`
 - Guide: [Audio §2](audio.md#2-adaptive-game-conductor)
 
@@ -3105,6 +3283,7 @@ not taken, each a few lines there:
 ### Trim what a tick spends outside the position index
 
 - Priority: P2
+- Status: backlog
 - Affected files: `internal/system/interaction.go`, `internal/engine/store.go`,
   `internal/engine/world.go`, `internal/event/queue.go`
 - Guide: [Position §5](position-package.md#5-costs)
