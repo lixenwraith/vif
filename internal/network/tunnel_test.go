@@ -618,6 +618,9 @@ func TestADroppedDoorIsGoneAndItsRunRefusedForGood(t *testing.T) {
 			t.Fatalf("the run of dropped door %s ended with %v, the router carrying %d door(s); want it refused for good, none anew",
 				id, err, r.hub.Count())
 		}
+		if tunnel.Door() != "" || tunnel.WebDoor() != "" {
+			t.Fatalf("the run of dropped door %s still names its link %q", id, tunnel.Door())
+		}
 	}
 	close(said) // both runs have returned, so nothing more is said
 	var told []string
@@ -706,5 +709,39 @@ func TestARebuiltRunResumesItsDoorsName(t *testing.T) {
 		}
 		cancel()
 		eventually(t, "the door lost", func() bool { return !r.hub.Has(got) })
+	}
+}
+
+// TestADroppedGameKeepsItsDoorWhileItsHostSaysWhy: a game dropped with a line keeps
+// its control connection, and so its guests' streams, for the grace after its host
+// was told, the name gone at once; one dropped with no line closes at once.
+func TestADroppedGameKeepsItsDoorWhileItsHostSaysWhy(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 1)
+	const grace = 400 * time.Millisecond
+	r.hub.dropGrace = grace
+	for _, text := range []string{"Closed for the night", ""} {
+		told := make(chan time.Time, 1)
+		host := &DoorTunnel{Router: r.addr, Public: true, Game: func() GameState { return GameState{Phase: "occupied"} },
+			Said: func(string) { told <- time.Now() }}
+		lost := make(chan time.Time, 4)
+		ended := pending(func() error {
+			return host.Run(t.Context(), nil, nil, func(error) { lost <- time.Now() })
+		})
+		eventually(t, "the door published", func() bool { return r.hub.Has(host.Held().ID) })
+		began := time.Now()
+		if !r.hub.Drop(host.Held().ID, text) {
+			t.Fatal("the game was not dropped")
+		}
+		_ = within(t, "the dropped run's refusal", ended)
+		closed := (<-lost).Sub(began)
+		switch {
+		case text != "":
+			if said := (<-told).Sub(began); said > grace/2 || closed < grace {
+				t.Fatalf("told %v after its drop, the game's door closed %v after it; want it told at once and open for %v", said, closed, grace)
+			}
+		case closed >= grace:
+			t.Fatalf("a game dropped with no line kept its door for %v", closed)
+		}
 	}
 }

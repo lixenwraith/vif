@@ -205,6 +205,9 @@ const (
 	// after its control connection went, for the run that held it to resume it, a
 	// public routed game listed as its host away meanwhile.
 	NetworkTunnelResumeWindow = SessionAwayWindow
+	// NetworkTunnelDropGrace is how long a game its router's operator drops keeps its
+	// door after its host was told why, for the host to say so to everyone in it.
+	NetworkTunnelDropGrace = time.Second
 
 	// NetworkLanPort is the UDP port a run announces its game and looks for games
 	// on, the default game port's twin. NetworkLanInterval is a visible host's

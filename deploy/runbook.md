@@ -103,9 +103,9 @@ left. `drop` closes one of either kind for good. A fleet session goes to
 `session.sh delete`, above. A routed game is the router's (`POST /admin/drop`): its
 host is told the text, the router's own line when none is given, its door closes
 and its name is refused for the away window; a private one, on no list, goes by
-its name, which the router logs as `door published`. Its guests lose their host
-with the door and read only that, so `announce` to them first. A name that is
-neither answers `no game <id>` and exits 1.
+its name, which the router logs as `door published`. Its players read the text
+too, the door kept a second for the host to say it, and then lose their host. A
+name that is neither answers `no game <id>` and exits 1.
 
 ## Ask for a session
 

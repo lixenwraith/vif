@@ -434,10 +434,10 @@ life for a first guest, so it holds one of the fleet's places with nobody in it
 `POST /admin/drop` with `{"session": ..., "text": ...}` ends a routed game, or a
 relay's door, for good (`TunnelHub.Drop`; `./deploy/game.sh drop <id> ['<text>']`),
 a private one by its name. The game's host is told the text, `This game was closed
-by the site` when none is given and nothing when it is empty; the door's control
-connection then closes, every stream with it, so its guests read only that their
-host was lost, and an announcement tells them why beforehand. The row leaves the
-list at once, with no host away, and the name is kept for the away window only to
+by the site` when none is given and nothing when it is empty, and says it to
+everyone in its game as it says an announcement, the door kept `NetworkTunnelDropGrace`
+(1 s) for that; the control connection then closes, every stream with it, and its
+guests play on alone. The row leaves the list at once, with no host away, and the name is kept for the away window only to
 refuse its run's return for good (`ErrDoorDropped`, a `RefusalDropped`), where a
 name lost is resumed and one unknown published anew: the run stops publishing and
 posts `Hosting through <router> refused: the site closed this game`, which its

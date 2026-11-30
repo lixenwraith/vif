@@ -167,6 +167,7 @@ type TunnelHub struct {
 	max          int
 	perAddress   int // doors one address may hold at once; 0 for no bound
 	resumeWindow time.Duration
+	dropGrace    time.Duration // NetworkTunnelDropGrace, a test's to shorten
 
 	mu    sync.Mutex
 	doors map[string]*PublishedDoor
@@ -180,7 +181,8 @@ type TunnelHub struct {
 // reached at link(id).
 func NewTunnelHub(link func(id string) string, max, perAddress int) *TunnelHub {
 	return &TunnelHub{link: link, max: max, perAddress: perAddress, resumeWindow: parameter.NetworkTunnelResumeWindow,
-		doors: make(map[string]*PublishedDoor), lost: make(map[string]lostDoor)}
+		dropGrace: parameter.NetworkTunnelDropGrace,
+		doors:     make(map[string]*PublishedDoor), lost: make(map[string]lostDoor)}
 }
 
 // Max is how many doors the hub carries at most.
@@ -412,8 +414,10 @@ func (h *TunnelHub) Drop(id, text string) bool {
 	if d == nil {
 		return held
 	}
-	if game && text != "" {
-		_ = d.mux.send(MsgTunnelSay, nil, []byte(text))
+	// Told, the host says the line to its game on the streams this door carries: they
+	// stay up for the grace, the name already gone, so the players read it too.
+	if game && text != "" && d.mux.send(MsgTunnelSay, nil, []byte(text)) == nil {
+		time.Sleep(h.dropGrace) // [wall] a link wait
 	}
 	_ = d.mux.fail(net.ErrClosed)
 	return true
@@ -568,6 +572,10 @@ func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve
 			lost(err)
 		}
 		if !t.forgot(err) && RetryOf(err) == RetryNever {
+			// Refused for good, the door is no longer this run's to name
+			t.mu.Lock()
+			t.door, t.web = "", ""
+			t.mu.Unlock()
 			return err
 		}
 		select {
