@@ -210,6 +210,7 @@ type StatusBarRenderer struct {
 	statRTT         *atomic.Int64
 	statLoss        *atomic.Int64
 	statHostLost    *atomic.Bool
+	statHostLosses  *atomic.Int64
 	statMigrating   *atomic.Bool
 	statCadence     *atomic.Int64
 	statConstrained *atomic.Bool
@@ -231,6 +232,9 @@ type StatusBarRenderer struct {
 	netHeld   statusItem
 	netHeldAt time.Time
 	downSince time.Time
+	// The host losses counted when last drawn, and when one more was first seen
+	lossesSeen int64
+	lostSince  time.Time
 
 	// Scratch the bar reuses frame to frame, and each item's text as last formatted
 	items  []statusItem
@@ -256,16 +260,17 @@ func NewStatusBarRenderer(gameCtx *engine.GameContext) *StatusBarRenderer {
 		statAPM:   statusReg.Ints.Get("engine.music_apm"), // the rate music follows, not the minute's sum
 		statTicks: statusReg.Ints.Get("engine.ticks"),
 
-		statSpeed:     statusReg.Strings.Get("engine.speed"),
-		statStep:      statusReg.Ints.Get("engine.step"),
-		statBreak:     statusReg.Strings.Get("engine.breakpoint"),
-		statNet:       statusReg.Strings.Get("network.state"),
-		statStale:     statusReg.Bools.Get("network.stale"),
-		statPaceLate:  statusReg.Ints.Get("network.pace_late_ticks"),
-		statRTT:       statusReg.Ints.Get("network.link_rtt_ms"),
-		statLoss:      statusReg.Ints.Get("network.link_loss_pct"),
-		statHostLost:  statusReg.Bools.Get("network.host_lost"),
-		statMigrating: statusReg.Bools.Get("network.migrating"),
+		statSpeed:      statusReg.Strings.Get("engine.speed"),
+		statStep:       statusReg.Ints.Get("engine.step"),
+		statBreak:      statusReg.Strings.Get("engine.breakpoint"),
+		statNet:        statusReg.Strings.Get("network.state"),
+		statStale:      statusReg.Bools.Get("network.stale"),
+		statPaceLate:   statusReg.Ints.Get("network.pace_late_ticks"),
+		statRTT:        statusReg.Ints.Get("network.link_rtt_ms"),
+		statLoss:       statusReg.Ints.Get("network.link_loss_pct"),
+		statHostLost:   statusReg.Bools.Get("network.host_lost"),
+		statHostLosses: statusReg.Ints.Get("network.host_losses"),
+		statMigrating:  statusReg.Bools.Get("network.migrating"),
 
 		statCadence:     statusReg.Ints.Get("snapshot.cadence_ticks"),
 		statConstrained: statusReg.Bools.Get("snapshot.cadence_constrained"),
@@ -280,6 +285,7 @@ func NewStatusBarRenderer(gameCtx *engine.GameContext) *StatusBarRenderer {
 
 		statDamageMultiplier: statusReg.Ints.Get("energy.damage_multiplier"),
 	}
+	r.lossesSeen = r.statHostLosses.Load() // a loss before this bar is none of its news
 	switch cfg := gameCtx.World.Resources.Config; {
 	case cfg.ColorMode != terminal.ColorMode256:
 	case cfg.TextConsole:
@@ -525,11 +531,11 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 
 // announceInk colors an announcement of n cells age after its posting: its text's
 // color, under a band that crosses it start to end in each StatusAnnounceSweepDuration,
-// from a reach before its first cell to a reach past its last, StatusAnnounceSweeps
-// times; then its text's color alone
+// from a reach before its first cell to a reach past its last, for StatusFlashDuration;
+// then its text's color alone
 func (r *StatusBarRenderer) announceInk(age time.Duration, n int) messageInk {
 	ink := messageInk{fg: r.pal.announce.text}
-	if age < parameter.StatusAnnounceSweeps*parameter.StatusAnnounceSweepDuration {
+	if age < parameter.StatusFlashDuration {
 		crossed := float64(age%parameter.StatusAnnounceSweepDuration) / float64(parameter.StatusAnnounceSweepDuration)
 		ink.band = &r.pal.announce
 		ink.middle = crossed*float64(n+2*parameter.StatusAnnounceSweepReach) - parameter.StatusAnnounceSweepReach
@@ -637,10 +643,18 @@ func (r *StatusBarRenderer) renderItems(buf *render.RenderBuffer, y, width int, 
 // networkItem is the badge as drawn, held for StatusNetworkHoldDuration. Its
 // inputs move on the correction cadence and its width reflows every item beside
 // it, so an unheld cell repaints faster than it can be read, and it is formatted
-// only when the hold lapses.
+// only when the hold lapses. A host lost or a link gone down flashes first, for
+// StatusFlashDuration, whatever the session became meanwhile: a run its server ended
+// plays on alone at once, and would otherwise show nothing of the loss.
 func (r *StatusBarRenderer) networkItem() (statusItem, bool) {
 	now := r.gameCtx.TimeCtl.RealTime() // [wall] readability, not simulation
 	state, ok := r.networkShown()
+	// One more loss than was counted; a count a new game set back is none
+	if n := r.statHostLosses.Load(); n > r.lossesSeen {
+		r.lossesSeen, r.lostSince = n, now
+	} else {
+		r.lossesSeen = n
+	}
 	// A link that went down is news for a while, then noise beside a solo game; a
 	// lost host or a succession stays news for as long as it lasts, the link's own
 	// time running beneath it
@@ -651,6 +665,17 @@ func (r *StatusBarRenderer) networkItem() (statusItem, bool) {
 	} else if now.Sub(r.downSince) >= parameter.StatusNetworkDownDuration {
 		ok = r.statMigrating.Load() || r.statHostLost.Load()
 	}
+	// A succession's own badge outranks the loss that opened it, flash and all
+	if !r.statMigrating.Load() {
+		text, since := " Host lost ", r.lostSince
+		if !r.statHostLost.Load() && !r.downSince.IsZero() && r.downSince.After(since) {
+			text, since = " Net: down ", r.downSince
+		}
+		if age := now.Sub(since); !since.IsZero() && age < parameter.StatusFlashDuration {
+			r.netHeld = statusItem{}
+			return r.pal.net[flashSeverity(age)].with(text), true
+		}
+	}
 	switch {
 	case !ok:
 		r.netHeld = statusItem{}
@@ -660,6 +685,15 @@ func (r *StatusBarRenderer) networkItem() (statusItem, bool) {
 		r.netHeldAt = now
 	}
 	return r.netHeld, true
+}
+
+// flashSeverity is the badge's colors age into a flash: failing and degrading turn
+// about, each on its own background with the text that reads on it
+func flashSeverity(age time.Duration) int {
+	if age/parameter.StatusFlashHalf%2 == 0 {
+		return severityFailing
+	}
+	return severityDegrading
 }
 
 // networkShown reports whether the session shows a badge, and the link state it

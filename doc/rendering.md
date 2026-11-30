@@ -723,7 +723,7 @@ and an alert where it names an announcement, which is its server's alone.
 The newest replaces the one shown, except that a lower kind does not displace an
 alert younger than its minimum or an announcement while it shows, and each leaves
 after its kind's wall time. An announcement, its server's word, reads in orange
-(`visual.RgbStatusAnnounce`), and for its first `StatusAnnounceSweeps` a band
+(`visual.RgbStatusAnnounce`), and for its first `StatusFlashDuration` a band
 crosses it start to end in each `StatusAnnounceSweepDuration`, through yellow to
 green at its middle and back to the text's color `StatusAnnounceSweepReach` cells
 either side (`announceBand`): blended in truecolor, which an emulator in 256
@@ -746,7 +746,12 @@ under it on a button, the site's colors in truecolor and console entries in 256
 colors. An emulator's mark and button keep the site's colors through xterm's cube;
 a console's fonts lack the half blocks that round it, so there it is the label in
 bright white framed in bright blue double lines, which fonts without them draw single. The status bar keeps its line under it and leaves its items' row clear;
-`RenderStatus` draws it too, for a join waiting for its press.
+`RenderStatus` draws it too, for a join waiting for its press. Where that join's
+game keeps a place for the run (`StartIdentity`), a small round button stands
+under the prompt's, a red `!` in a yellow ring as the page's is, and its window
+over the middle while it asks (`StartAsk`): the title, what a reset does and its
+two buttons. One function lays every part out, `render.LayStart`, which the
+renderer draws by and a click is read by.
 
 The relative row and column gutters number only the rows and columns the
 playfield covers and mark the rest with the void color, so the chrome agrees
@@ -767,7 +772,8 @@ status bar, `ConsoleShare` of the rows above it with `ConsoleMinRows` at least,
 under a rule with its title and the widest key hint that fits. A row starts with
 its message's local time (`ConsoleStamp`) and wraps under its text, colored by
 kind (`visual.RgbConsoleKind`, `visual.ConsoleKind256` on a text console): input
-teal, refusals salmon, alerts orange, announcements orchid, the rest as the bar.
+teal, refusals salmon, alerts yellow, announcements the orange the bar showed
+them in, the rest as the bar.
 `GameContext` keeps the last `ConsoleHistory` messages, a repeat of the newest
 counted on it (`(x3)`), and the renderer wraps them, and splits a count from its
 text, only when one comes or the width changes: a frame of 24 rows allocated

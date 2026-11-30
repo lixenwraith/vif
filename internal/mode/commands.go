@@ -39,7 +39,7 @@ var commandNames = []string{
 	"boost", "god", "demon", "w", "weapon", "blossom", "decay", "dust",
 	"sp", "speed", "st", "step",
 	"r", "region", "replay",
-	"host", "join", "spectate", "leave", "relay", "takeover", "lan", "session", "bot", "player", "menu", "g", "config", "journal", "wait", "fps", "edge", "binaural",
+	"host", "join", "spectate", "leave", "identity", "relay", "takeover", "lan", "session", "bot", "player", "menu", "g", "config", "journal", "wait", "fps", "edge", "binaural",
 	"register", "login", "logout", "console",
 }
 
@@ -159,6 +159,8 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 		return handleSpectateCommand(ctx, args)
 	case "leave":
 		return handleLeaveCommand(ctx, args)
+	case "identity":
+		return handleIdentityCommand(ctx, args)
 	case "relay":
 		return handleRelayCommand(ctx, args)
 	case "takeover":
@@ -215,7 +217,7 @@ func commandUnavailable(ctx *engine.GameContext, cmd string) string {
 	// its own settings, and leaves; nothing it types plays
 	if ctx.World.Watches() && !inspects(cmd) {
 		switch cmd {
-		case "m", "mouse", "session", "player", "spectate", "join", "leave", "lan", "relay", "takeover", "register", "login", "logout":
+		case "m", "mouse", "session", "player", "spectate", "join", "leave", "identity", "lan", "relay", "takeover", "register", "login", "logout":
 		default:
 			return spectatingUnavailable
 		}
@@ -227,7 +229,7 @@ func commandUnavailable(ctx *engine.GameContext, cmd string) string {
 	if ctx.World.DrivenByBot() && (cmd == "edge" || !inspects(cmd)) {
 		switch cmd {
 		case "p", "pause", "sp", "speed", "st", "step", "n", "new", "n!", "new!", "journal", "bot", "player", "session",
-			"host", "join", "spectate", "leave", "lan", "relay", "takeover", "register", "login", "logout":
+			"host", "join", "spectate", "leave", "identity", "lan", "relay", "takeover", "register", "login", "logout":
 		default:
 			return "Unavailable while a bot plays"
 		}
@@ -1459,6 +1461,25 @@ func handleLeaveCommand(ctx *engine.GameContext, args []string) CommandResult {
 	}
 	if err := ctx.SessionCtl.Leave(); err != nil {
 		setCommandError(ctx, "Leave: "+err.Error())
+	}
+	return CommandResult{Continue: true}
+}
+
+// handleIdentityCommand has the join waiting for its press give up the place its game
+// kept for this run, as the start screen's button asks to: the press then joins under
+// a new identity. Usage: :identity reset
+func handleIdentityCommand(ctx *engine.GameContext, args []string) CommandResult {
+	switch {
+	case ctx.SessionCtl == nil:
+		setCommandError(ctx, sessionsUnavailable)
+	case len(args) != 1 || args[0] != "reset":
+		setCommandError(ctx, "Usage: :identity reset")
+	default:
+		if err := ctx.SessionCtl.ResetIdentity(); err != nil {
+			setCommandError(ctx, "Identity: "+err.Error())
+		} else {
+			ctx.SetStatusMessage("Identity reset: the press joins under a new one", parameter.StatusNotice)
+		}
 	}
 	return CommandResult{Continue: true}
 }

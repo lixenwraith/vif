@@ -324,9 +324,12 @@ type Wiring struct {
 	// :join, whose seat waits for their press (joinWaits). A run dialed on
 	// its own, or whose player already pressed, takes its seat once its world is built.
 	// ReadyPeriod is how long this run's doors keep a prepared join for its press, a
-	// harness's to shorten; zero is parameter.NetworkJoinPressWindow.
+	// harness's to shorten; zero is parameter.NetworkJoinPressWindow. RedialGrace is
+	// how long it plays on while it redials its pinned host before it stands still,
+	// zero parameter.SessionRedialGrace.
 	JoinPress   bool
 	ReadyPeriod time.Duration
+	RedialGrace time.Duration
 
 	// Subnets and Listening are the platform's part in finding games on the local
 	// network (link.DiscoveryConfig): Android's, where the system keeps the device's

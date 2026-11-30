@@ -150,6 +150,11 @@ const (
 	// to whoever else is behind it. Wall time: a link wait.
 	SessionRedialBackoff = time.Second
 	SessionRedialMost    = 16 * time.Second
+	// SessionRedialGrace is how long a run plays on while the first dial back to the
+	// host it is pinned to is out, before it stands still to wait: a host that is over
+	// says so in one dial, and the run it ended plays on alone without a hitch. Wall
+	// time: a link wait.
+	SessionRedialGrace = time.Second
 
 	// SessionAnnounceMax bounds a line a session's server tells everyone in it, in
 	// bytes: one status line, which nobody's terminal wraps.
@@ -200,6 +205,9 @@ const (
 	// after its control connection went, for the run that held it to resume it, a
 	// public routed game listed as its host away meanwhile.
 	NetworkTunnelResumeWindow = SessionAwayWindow
+	// NetworkTunnelDropGrace is how long a game its router's operator drops keeps its
+	// door after its host was told why, for the host to say so to everyone in it.
+	NetworkTunnelDropGrace = time.Second
 
 	// NetworkLanPort is the UDP port a run announces its game and looks for games
 	// on, the default game port's twin. NetworkLanInterval is a visible host's

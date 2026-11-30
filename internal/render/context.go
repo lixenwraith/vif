@@ -1,6 +1,7 @@
 package render
 
 import (
+	"math"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +65,12 @@ type RenderContext struct {
 	// wait has not.
 	StartScreen bool
 	StartHelp   string
+
+	// StartIdentity: the start screen is a join's and its game keeps a place for
+	// this run, so the button that asks to reset its identity stands under the
+	// prompt; StartAsk: the window that button opens is up.
+	StartIdentity bool
+	StartAsk      bool
 
 	// NativeMenu: the host draws the configuration menu with its own widgets, so the
 	// overlay leaves the menu layout undrawn
@@ -143,6 +150,73 @@ func (rc *RenderContext) GameAreaRect() Rect {
 func (rc *RenderContext) FrameRect() Rect {
 	a := rc.GameAreaRect()
 	return Rect{X0: 0, Y0: a.Y0, X1: a.X1, Y1: a.Y1 + 1}
+}
+
+// StartLayout is where the start screen's parts stand: the mark, the button its
+// prompt reads on, under it the round one that asks to reset an identity, and the
+// window that one opens with its two buttons. A part with no room, or not shown, is
+// empty. The renderer draws by it and a click is read by it.
+type StartLayout struct {
+	Mark, Button, Identity Rect
+	Ask, AskYes, AskNo     Rect
+	AskLines               int // the rows the window's text wraps to
+}
+
+// LayStart lays the start screen out on the w by h cells above the status bar, a
+// cell aspect tall for one wide: the mark centered at StartLogoShare of the shorter
+// side, moved up or shrunk for what stands under it, the prompt of label cells on
+// its button, and the identity button and its window where each is shown; lines is
+// the rows the window's text takes at its width.
+func LayStart(w, h int, aspect vmath.Aspect, label int, identity, ask bool, lines func(width int) int) StartLayout {
+	var l StartLayout
+	label = min(label, w-2*parameter.StartButtonPadX)
+	bw, bh := label+2*parameter.StartButtonPadX, 3
+	if label <= 0 {
+		bw, bh = 0, 0
+	}
+	under := 0 // the rows the identity button takes under the prompt's
+	if identity && bh > 0 {
+		under = 3
+	}
+	lh := int(math.Round(parameter.StartLogoShare * min(float64(h), float64(w)*float64(aspect))))
+	lh = min(lh, h-bh-under-parameter.StartPromptGap)
+	if lh < parameter.StartLogoMinRows || aspect <= 0 {
+		lh = 0
+	}
+	top, gap := (h-lh)/2, 0
+	if lh > 0 {
+		gap = parameter.StartPromptGap
+		top = min(top, h-lh-gap-bh-under)
+		lw := int(math.Round(float64(lh) / float64(aspect)))
+		l.Mark = RectWH((w-lw)/2, top, lw, lh)
+	} else {
+		top = (h - bh - under) / 2
+	}
+	if bh > 0 {
+		l.Button = RectWH((w-bw)/2, top+lh+gap, bw, bh)
+	}
+	if under > 0 && l.Button.Y1+under <= h && w >= parameter.StartIdentityWidth {
+		l.Identity = RectWH((w-parameter.StartIdentityWidth)/2, l.Button.Y1, parameter.StartIdentityWidth, under)
+	}
+	if !ask {
+		return l
+	}
+	// The window: a frame, its title, a gap, the text, a gap, the buttons' row
+	aw := min(parameter.StartAskWidth, w-2)
+	if aw < len(parameter.StartAskYes)+len(parameter.StartAskNo)+10 {
+		return l
+	}
+	l.AskLines = lines(aw - 4)
+	ah := l.AskLines + 6
+	if ah > h {
+		return l
+	}
+	l.Ask = RectWH((w-aw)/2, (h-ah)/2, aw, ah)
+	yes, no := len(parameter.StartAskYes)+4, len(parameter.StartAskNo)+4
+	at := l.Ask.X0 + (aw-yes-no-2)/2
+	l.AskYes = RectWH(at, l.Ask.Y1-2, yes, 1)
+	l.AskNo = RectWH(at+yes+2, l.Ask.Y1-2, no, 1)
+	return l
 }
 
 // StartHelpRect is the start screen's help button with its label, in the top right

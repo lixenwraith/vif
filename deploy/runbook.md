@@ -76,15 +76,36 @@ first if a gate still needs it:
 sudo cp -a /var/log/vif-fleet/. "$(mktemp -d /tmp/vif-logs.XXXXXX)/"
 ```
 
-A single session goes without touching the rest. `delete` waits for the
-background-cascaded pod, removes only that session's log files, and prints its own
-verdict — so read the session's JSONL before running it, not after. It refuses a
+A single session goes without touching the rest. `delete` deletes its Job in the
+foreground, so the Job outlives its pod's drain and the lobby lists the session as
+`draining`, with what the drain has left, while its players read that it closes;
+it waits for the pod, removes only that session's log files, and prints its own
+verdict, what it removed or, exiting 1, that the fleet held nothing of that name —
+so read the session's JSONL before running it, not after. It refuses a
 standing session, which the running router would make again; restarting the router
 makes every standing session anew:
 
 ```sh
 ./deploy/k3s/session.sh delete '<session-id>'
 ```
+
+## Close one game
+
+```sh
+./deploy/game.sh list
+./deploy/game.sh announce 'This game closes in a minute' '<id>'
+./deploy/game.sh drop '<id>' ['<text>']
+```
+
+`list` is the router's own listing: fleet sessions and the public games players
+host through it (`routed`), each with its scenario, phase, players and what it has
+left. `drop` closes one of either kind for good. A fleet session goes to
+`session.sh delete`, above. A routed game is the router's (`POST /admin/drop`): its
+host is told the text, the router's own line when none is given, its door closes
+and its name is refused for the away window; a private one, on no list, goes by
+its name, which the router logs as `door published`. Its players read the text
+too, the door kept a second for the host to say it, and then lose their host. A
+name that is neither answers `no game <id>` and exits 1.
 
 ## Ask for a session
 
@@ -138,6 +159,7 @@ before it starts. A session's own bots stay closed (`VIF_ROUTER_BOTS_MAX`).
 | `a fleet object remained after allocation stopped` | A session was created between the first check and the stop. | Re-run `drain`; it waits for the cascade. |
 | `the fleet did not drain` | A pod outlived the background cascade by more than 60 seconds. | `./deploy/k3s/session.sh drain --force` |
 | `… is a standing session, which the router makes again under its name` | `delete` named a session the running router keeps for the lobby. | Leave it to the router; restarting the router makes every standing session anew. |
+| `no session <id>: the fleet held no object and no log file of it` | `delete` named what the fleet does not hold: a session already gone, or a routed game, which is no Kubernetes object. | `./deploy/game.sh list`, then `./deploy/game.sh drop '<id>'` for a routed game. |
 | `the worktree differs from HEAD` | Uncommitted changes. Updates build from HEAD, so they refuse to install something the tree does not describe; `--diff` still runs. | Commit, stash, or check out the revision you mean to deploy. |
 | `empty the fleet first … or update only: …` | `k3s`, `image`, `router`, `logwisp`, or the log tmpfs's mount or drop-in, differs while a fleet object exists. | `./deploy/k3s/session.sh drain`, or run only the components it names. |
 | `<component>: could not tell what is installed`, `… names no VIF_ROUTER_IMAGE; run update-vif-image.sh first` | `update.sh` checks every selected component before it changes any, and could not read this one; the line above says why. For `router` it is an installed env without `VIF_ROUTER_IMAGE`; for `logwisp`, upstream `main` unreachable. | `./deploy/update.sh image` first, or retry once upstream answers. |

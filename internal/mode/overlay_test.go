@@ -56,14 +56,21 @@ type menuSession struct {
 	calls  []string
 	err    error
 	botErr error // why it refuses any bot, as a scenario seating one player does
+	// identityErr is why no identity is this run's to reset, as with no join waiting
+	identityErr error
 }
 
 func (s *menuSession) Nearby() []engine.NearbySession { return s.near }
 func (s *menuSession) Announce()                      { s.calls = append(s.calls, "announce") }
 
-func (s *menuSession) HostError() error                          { return nil }
-func (s *menuSession) JoinError() error                          { return nil }
-func (s *menuSession) LeaveError() error                         { return nil }
+func (s *menuSession) HostError() error  { return nil }
+func (s *menuSession) JoinError() error  { return nil }
+func (s *menuSession) LeaveError() error { return nil }
+func (s *menuSession) ResetIdentity() error {
+	s.calls = append(s.calls, "identity")
+	return s.identityErr
+}
+func (s *menuSession) ResetIdentityError() error                 { return s.identityErr }
 func (s *menuSession) BotError() error                           { return s.botErr }
 func (s *menuSession) SessionSummary() string                    { return "Test session" }
 func (s *menuSession) Bots() []engine.BotSeat                    { return s.bots }
@@ -1047,5 +1054,51 @@ func TestThePauseFlagsGateTheMenuAndCommandLinePauses(t *testing.T) {
 	r.handleOverlayActivate()
 	if row := menuRow(ctx, "game/pause"); row.Label != "Pause" || !strings.Contains(row.Disabled, "first press") {
 		t.Fatalf("the Pause row while the game waits to start: %+v", row)
+	}
+}
+
+// TestTheIdentityCommandResetsWhatAWaitingJoinTakes: :identity reset asks the session
+// to give up the place a waiting join's game kept, says so, and says why not where
+// the session refuses; any other form reads its usage and asks nothing. The menu's
+// row runs the same command behind a confirmation, in the start screen's words, and
+// is refused with the session's reason.
+func TestTheIdentityCommandResetsWhatAWaitingJoinTakes(t *testing.T) {
+	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
+	session := &menuSession{}
+	ctx.SessionCtl = session
+
+	ExecuteCommand(ctx, "identity reset")
+	if !slices.Equal(session.calls, []string{"identity"}) || !strings.HasPrefix(ctx.GetStatusMessage(), "Identity reset") {
+		t.Fatalf(":identity reset made the calls %v and said %q", session.calls, ctx.GetStatusMessage())
+	}
+	for _, bad := range []string{"identity", "identity new", "identity reset now"} {
+		ExecuteCommand(ctx, bad)
+		if len(session.calls) != 1 || !strings.Contains(ctx.GetStatusMessage(), "Usage: :identity reset") {
+			t.Fatalf(":%s made the calls %v and said %q", bad, session.calls, ctx.GetStatusMessage())
+		}
+	}
+	session.identityErr = errors.New("no join is waiting for its press")
+	ExecuteCommand(ctx, "identity reset")
+	if got := ctx.GetStatusMessage(); !strings.Contains(got, "no join is waiting for its press") {
+		t.Fatalf("a reset the session refuses says %q", got)
+	}
+
+	var row *configNode
+	for _, section := range multiplayerConfigOptions(ctx) {
+		for i, n := range section.nodes {
+			if n.key == "identity" {
+				row = &section.nodes[i]
+			}
+		}
+	}
+	if row == nil || row.command != "identity reset" || !row.confirm || row.description != parameter.StartAskText {
+		t.Fatalf("the menu's identity row is %+v", row)
+	}
+	if why := row.disabled(ctx); !strings.Contains(why, "o join is waiting for its press") {
+		t.Fatalf("with no join waiting the row is refused as %q", why)
+	}
+	session.identityErr = nil
+	if why := row.disabled(ctx); why != "" {
+		t.Fatalf("with a join waiting the row is refused as %q", why)
 	}
 }

@@ -1131,6 +1131,27 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   100 s of game time, where its own bots last minutes. A `-serve` run takes no
   `-speed`.
 
+### The router without a cluster
+
+- `vif-router` reads Kubernetes as five lists (`jobs`, `services`, `pods`,
+  `endpointslices`, `resourcequotas`), each `{"items": [...]}`: any HTTPS server
+  that answers them and honors `labelSelector` starts it, its certificate in
+  `-kube-ca` beside any `-kube-token` (`-kube-api`, with `-listen` and
+  `-route-listen` on ports of its own). With no object it still carries doors: a
+  `-host vif://127.0.0.1:<port>` run in tmux is a routed game where `-host-target`
+  is set.
+- A pod is a local run: a pod object whose `podIP` is 127.0.0.1, beside its Job, the
+  Service that Job owns and a ready EndpointSlice, is `vif -serve 127.0.0.1:7777
+  -probe 127.0.0.1:7778 -name <id>`, which a router with no `-ticket-key` probes,
+  lists and places a real `-join vif://127.0.0.1:<port>/<id>` on. Objects edited
+  between two requests play a deletion: a `deletionTimestamp` on the Job and the pod,
+  then the signal.
+- The node's scripts take the router in `VIF_ROUTER_URL`, and `session.sh` a
+  stand-in for kubectl in `KUBECTL`.
+- `pkill -f` matches the tmux command a run was started by as well, and the pane's
+  end is that run's second signal, which ends its drain at once: signal the pid
+  `pgrep -x vif` names.
+
 ### Headless probes
 
 - A scenario whose keys are its only input plays headless from a `-script` of

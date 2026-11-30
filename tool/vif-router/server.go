@@ -125,6 +125,7 @@ func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL 
 	server.mux.HandleFunc("/vif/api/keys", server.handleKeys)
 	server.mux.HandleFunc(wsRoutePrefix, server.handleSessionSocket)
 	server.mux.HandleFunc("/admin/announce", server.handleAnnounce)
+	server.mux.HandleFunc("/admin/drop", server.handleDrop)
 	server.mux.HandleFunc("/admin/sessions", server.handleOperatorSessions)
 	return server
 }
@@ -389,8 +390,9 @@ func (s *apiServer) routedGames(now time.Time) []session {
 	return rows
 }
 
-// forgetFleet drops a reading a create made stale, and keeps any under way from
-// being kept, so the next list a page reads carries the session it was handed.
+// forgetFleet drops a reading a create or a drop made stale, and keeps any under way
+// from being kept, so the next list a page reads carries the session it was handed
+// and no game the operator dropped.
 func (s *apiServer) forgetFleet() {
 	s.list.mu.Lock()
 	s.list.gen++

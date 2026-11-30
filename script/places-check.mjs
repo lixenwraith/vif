@@ -95,11 +95,11 @@ async function check(context, url) {
     await third.tab.close();
     const waiting = await settle(first.tab, function(state) { return state.roster.away === 1 && state.held.length === 1; });
     if (!waiting.done) fail('the closed tab\'s place waits again', shown(waiting));
-    const fresh = await play(context, url, 2, 'a tab joining as a new player', true);
+    const fresh = await play(context, url, 2, 'a tab joining under a new identity', true);
     if (fresh.roster.away !== 0 || fresh.kept.includes(theirs)) {
-        fail('a tab that joins as a new player gives up the place kept', shown(fresh));
+        fail('a tab that resets its identity gives up the place kept', shown(fresh));
     }
-    ok('a tab that joins as a new player holds a place of its own, the one kept given up on the host and here: ' + theirs);
+    ok('a tab that resets its identity holds a place of its own, the one kept given up on the host and here: ' + theirs);
 }
 
 /* play opens a tab on url, starts it at the start screen's press, and waits until the
@@ -111,11 +111,22 @@ async function play(context, url, want, what, asNew) {
     await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
         fail(what + ' starts', 'the page never asked for its press');
     });
-    if (asNew) {   // the start screen's own button, which loads the page again
-        await Promise.all([tab.waitForNavigation(), tab.click('#start-new')]);
-        await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
-            fail(what + ' starts', 'the page never asked for its press as a new player');
+    if (asNew) {   // the start screen's identity button, by its key, then its window's Reset: the page loads again
+        await tab.waitForSelector('#identity:not([hidden])', { timeout: 10000 }).catch(function() {
+            fail(what + ' starts', 'the start screen of a browser that keeps a place offers no identity button');
         });
+        await tab.keyboard.press('!');
+        const asked = await tab.waitForSelector('dialog.sheet[open]', { timeout: 5000 }).catch(function() { return null; });
+        if (!asked) fail(what + ' starts', 'the identity button\'s key opened no window');
+        const text = await asked.innerText();
+        if (!/Reset Identity/.test(text) || !/under a new identity/.test(text)) fail(what + ' starts', 'the window reads "' + text + '"');
+        await Promise.all([tab.waitForNavigation(), tab.keyboard.press('Enter')]);
+        await tab.waitForSelector('#loading.ask', { timeout: 60000 }).catch(function() {
+            fail(what + ' starts', 'the page never asked for its press under a new identity');
+        });
+        if (await tab.isVisible('#identity')) fail(what + ' starts', 'a join that named a new identity still offers to reset it');
+    } else if (want === 1 && await tab.isVisible('#identity')) {
+        fail(what + ' starts', 'a browser that keeps no place is offered an identity to reset');
     }
     const view = tab.viewportSize();
     await tab.mouse.click(view.width / 2, view.height / 2);

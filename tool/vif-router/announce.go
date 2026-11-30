@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,6 +264,60 @@ func (s *apiServer) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 }
 
 func isNotPrint(r rune) bool { return !unicode.IsPrint(r) }
+
+// dropSaid is what a dropped game's host is told where the operator gives no line.
+const dropSaid = "This game was closed by the site"
+
+type dropRequest struct {
+	Session string `json:"session"`
+	Text    string `json:"text"`
+}
+
+type dropResponse struct {
+	Dropped bool   `json:"dropped"`
+	Kind    string `json:"kind"`
+}
+
+// handleDrop ends the routed game, or the relay's door, an operator names, for good
+// (TunnelHub.Drop): POST {"session": ..., "text": ...} from the node, as
+// deploy/game.sh does. A fleet session is its Job, which the router deletes for
+// nobody: deploy/k3s/session.sh delete does.
+func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
+	if !s.operator(r) {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	req := dropRequest{Text: dropSaid} // an empty text drops the game unsaid
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody)).Decode(&req); err != nil ||
+		!sessionIDPattern.MatchString(req.Session) || len(req.Text) > parameter.SessionAnnounceMax ||
+		strings.ContainsFunc(req.Text, isNotPrint) {
+		writeAPIError(w, http.StatusBadRequest, "invalid_request",
+			fmt.Sprintf("Request body names session, 16 hex characters, and may name text, one printable line of at most %d bytes",
+				parameter.SessionAnnounceMax))
+		return
+	}
+	if s.tunnels != nil && s.tunnels.Drop(req.Session, req.Text) {
+		s.forgetFleet()
+		s.log.Info("door dropped", "session", req.Session, "text", req.Text)
+		writeJSON(w, http.StatusOK, dropResponse{Dropped: true, Kind: kindRouted})
+		return
+	}
+	sessions, _, err := s.fleet(r.Context())
+	switch {
+	case err != nil:
+		s.log.Error("drop", "session", req.Session, "error", err)
+		writeAPIError(w, http.StatusBadGateway, "kubernetes_error", "Could not read sessions")
+	case slices.ContainsFunc(sessions, func(row session) bool { return row.ID == req.Session && row.Kind != kindRouted }):
+		writeAPIError(w, http.StatusConflict, "fleet_session",
+			"This is a fleet session, which deploy/k3s/session.sh delete removes")
+	default:
+		writeAPIError(w, http.StatusNotFound, "unknown_session", "No door is published under this name")
+	}
+}
 
 // operatorRequest is a create an operator makes from the node: a session request,
 // and Hold, which has the session wait for its first guest its whole life, so it

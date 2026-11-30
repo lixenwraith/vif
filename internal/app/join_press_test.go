@@ -232,7 +232,7 @@ func TestAPressAtTheGateChoosesAmongTheKeptPlaces(t *testing.T) {
 	user := &keptPlaces{}
 	left := leavePlaces(t, host, seed, user, 2)
 	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
-	want := fmt.Sprintf("Press %X or %X to rejoin %s on that slot, N to join as a new player",
+	want := fmt.Sprintf("Press %X or %X to rejoin %s on that slot",
 		left[0].slot, left[1].slot, link.Shown(waiting.cfg.Membership.JoinAddress))
 	if got := waiting.joinPrompt(); got != want {
 		t.Fatalf("the gate asks %q, want %q", got, want)
@@ -246,28 +246,96 @@ func TestAPressAtTheGateChoosesAmongTheKeptPlaces(t *testing.T) {
 	}
 }
 
-// TestAPressOfNAtTheGateJoinsAsANewPlayer: with one place of its user's waiting the
-// gate offers it and a new player's; N seats the run in a place of its own, the one
-// left loses its Wraith instead of waiting, and the user keeps it no longer.
-func TestAPressOfNAtTheGateJoinsAsANewPlayer(t *testing.T) {
-	// Not parallel: this drives a real socket against wall-clock deadlines.
-	const seed = 0x3042
-	host := hostingRun(t, seed, 3)
-	user := &keptPlaces{}
-	left := leavePlaces(t, host, seed, user, 1)[0]
-	old := user.key(t)
-	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
-	want := fmt.Sprintf("Click or press a key to rejoin %s on slot %X; N joins as a new player",
-		link.Shown(waiting.cfg.Membership.JoinAddress), left.slot)
+// identityGate is a join of host's session waiting behind the start screen, its user
+// having left one place there, with the gate running and nothing pressed yet.
+func identityGate(t *testing.T, seed uint64) (host, waiting *App, screen *pressPresentation, gate *gateRun, left leftPlace, user *keptPlaces) {
+	t.Helper()
+	host = hostingRun(t, seed, 3)
+	user = &keptPlaces{}
+	left = leavePlaces(t, host, seed, user, 1)[0]
+	cfg := joinerConfig(host.HostAddr(), true)
+	cfg.Membership.PlaceStore = user.process()
+	cfg.wiring.startScreen = true
+	waiting, err := newSessionApp(cfg)
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	t.Cleanup(waiting.Close)
+	want := fmt.Sprintf("Click or press a key to rejoin %s on slot %X", link.Shown(waiting.cfg.Membership.JoinAddress), left.slot)
 	if got := waiting.joinPrompt(); got != want {
 		t.Fatalf("the gate asks %q, want %q", got, want)
 	}
-	gate := pressGate(waiting, screen, 'n')
+	gate = &gateRun{run: waiting, signals: make(chan os.Signal, 1), ended: make(chan gateEnd, 1)}
+	go func() {
+		next, err := waiting.awaitJoinPress(gate.signals)
+		gate.ended <- gateEnd{next, err}
+	}()
+	waitUntil(t, waiting.gate.Load, "the gate standing")
+	return host, waiting, cfg.host.Presentation.(*pressPresentation), gate, left, user
+}
+
+// stands sends the gate an event and fails if that seats or ends the join.
+func (g *gateRun) stands(t *testing.T, screen *pressPresentation, ev terminal.Event, what string) {
+	t.Helper()
+	screen.events <- ev
+	select {
+	case e := <-g.ended:
+		t.Fatalf("%s ended the gate, answered %v, %v; want it standing", what, e.next, e.err)
+	case <-time.After(300 * time.Millisecond): // [wall] long enough for a seat to have been taken
+	}
+}
+
+func keyOf(k terminal.Key, r rune) terminal.Event {
+	return terminal.Event{Type: terminal.EventKey, Key: k, Rune: r}
+}
+
+// TestTheIdentityButtonAsksBeforeItResets: with a place of its user's waiting, a join's
+// start screen offers to reset its identity, by the button's key; the window that
+// opens takes Escape as no, nothing changed, and the press after it comes back to the
+// place, N being a press like any other.
+func TestTheIdentityButtonAsksBeforeItResets(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	_, waiting, screen, gate, left, _ := identityGate(t, 0x3042)
+	gate.stands(t, screen, keyOf(terminal.KeyRune, parameter.StartIdentityKey), "the identity button's key")
+	gate.stands(t, screen, keyOf(terminal.KeyRune, 'j'), "a key under the window")
+	gate.stands(t, screen, keyOf(terminal.KeyEscape, 0), "Escape in the window")
+	screen.events <- keyOf(terminal.KeyRune, 'n')
 	if next, err := gate.answer(t); next != nil || err != nil {
 		t.Fatalf("the press of N was answered %v, %v", next, err)
 	}
+	if got := link.PeerID(waiting.membership.LocalParticipant()); got != left.id {
+		t.Fatalf("the press after a reset declined seated participant %d, want %d back in its place", got, left.id)
+	}
+}
+
+// TestAResetIdentityJoinsInAPlaceOfItsOwn: the identity button's click opens its
+// window and Enter there gives the kept place up; the gate then asks for a join under
+// a new identity and offers no reset, and its press seats the run in a place of its
+// own, the one left losing its Wraith and the user keeping it no longer.
+func TestAResetIdentityJoinsInAPlaceOfItsOwn(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	host, waiting, screen, gate, left, user := identityGate(t, 0x3043)
+	old := user.key(t)
+	button := waiting.startLayout().Identity
+	if button.Empty() {
+		t.Fatal("the start screen of a join with a place kept has no identity button")
+	}
+	click := terminal.Event{Type: terminal.EventMouse, MouseAction: terminal.MouseActionPress, MouseBtn: terminal.MouseBtnLeft,
+		MouseX: button.X0 + button.Width()/2, MouseY: button.Y0 + 1}
+	gate.stands(t, screen, click, "a click on the identity button")
+	gate.stands(t, screen, keyOf(terminal.KeyEnter, 0), "Enter in the window")
+	// The gate stands idle, so its state is this goroutine's to read
+	if got, want := waiting.joinPrompt(), "under a new identity"; !strings.Contains(got, want) || !waiting.startLayout().Identity.Empty() {
+		t.Fatalf("after its reset the gate asks %q, its button still there %t; want %q and no button",
+			got, !waiting.startLayout().Identity.Empty(), want)
+	}
+	// With nothing left to reset the button's key is a press like any other
+	screen.events <- keyOf(terminal.KeyRune, parameter.StartIdentityKey)
+	if next, err := gate.answer(t); next != nil || err != nil {
+		t.Fatalf("the press after a reset was answered %v, %v", next, err)
+	}
 	if got := link.PeerID(waiting.membership.LocalParticipant()); got == 0 || got == left.id {
-		t.Fatalf("a new player was seated as participant %d; the place given up was %d's", got, left.id)
+		t.Fatalf("a new identity was seated as participant %d; the place given up was %d's", got, left.id)
 	}
 	waitUntil(t, func() bool { return !wraithIn(host, left.slot) }, "the place given up losing its Wraith")
 	u := user.users()

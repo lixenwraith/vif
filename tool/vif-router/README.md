@@ -109,7 +109,9 @@ whatever its seats. A pod that is not ready, or whose probe fails, reports
 `live=false` with its pod phase or `starting`, and `routable` is false until its
 address is a ready endpoint. A pod being deleted is read all the same and listed
 `draining` until it exits, `ready` and `routable` false, its `expires_in` the sooner
-of its own and the deadline its deletion set. `scenario` and `size` are what the
+of its own and the deadline its deletion set; so is the session of a Job being
+deleted in the foreground, as `deploy/k3s/session.sh delete` deletes one, its
+Service gone ahead of it, until no pod of it is left. `scenario` and `size` are what the
 session was created with, kept as annotations on its Job; `map` is the map it has,
 from the first tick on. `watch_only`, present and true alone, marks a standing
 session, its seats all its own bots': its pod seats no dial, being full, and a page
@@ -240,7 +242,8 @@ Kubernetes, not an address supplied. The decision record is in
 The router deliberately exposes no public delete endpoint: this API is
 anonymous behind the site, and one player must not be able to terminate another
 player's match. Sessions expire themselves; operators retain `kubectl` and
-`deploy/k3s/session.sh delete` for exceptional cleanup.
+`deploy/k3s/session.sh delete` for exceptional cleanup, and the node alone drops a
+routed game (`/admin/drop`, Announcements below).
 
 `-log-stream-url` is required and accepts only an absolute `http` URL with a
 loopback IP, explicit port, exact `/stream` path, and no credentials, query, or
@@ -259,6 +262,9 @@ open with a route frame is closed unanswered. Every other refusal precedes the d
 in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
 address past `-client-joins` (the game's own budget of 20 joins a minute, shared
 with the browser route), the router at its ceiling (below), a session unknown,
+one that is over (`this game has ended`, for good: every pod of it being deleted or
+exited, or its Job finished, being deleted or gone, where a pod still starting is
+out of reach, for a retry, and a standing session's spectators wait for the next),
 unready or full, in its pod's own kind (ending, starting while its lobby closes on
 its roster, else full), and one carrying all the connections it is routed over both
 routes: `-route-max` for a pod's session or a relay's door, and for a routed game as
@@ -336,7 +342,7 @@ for good, relay doors unchanged. A new one spends its address's create budget, t
 API's `-client-creates` per `-first-join` window, and is refused past it to retry,
 given back when the door is refused; its resume spends a join. A public one is
 listed beside the pods (HTTP API, above) for its control connection's life and, its
-host away, a minute more; a private one is routed all the same and listed nowhere,
+host away, the away window after; a private one is routed all the same and listed nowhere,
 its name the only way in. Its publication is answered with the link a page joins it
 by (`ws_url`) beside the front door's, which its host shows. The design is
 [Multiplayer §5.6](../../doc/multi-player.md#56-relay-doors-and-the-router).
@@ -399,7 +405,7 @@ limits by them.
 The router tells a session a line, which everyone in it reads on the status line,
 each player, one behind a relay and each spectator: the session's authority crosses
 it as `EventSessionAnnounce`. It reads in orange, a band of yellow and green
-crossing it twice a second for its first five, and holds the line for twelve
+crossing it twice a second for its first three, and holds the line for twelve
 whatever the game posts meanwhile, the console keeping each
 ([Rendering §9](../../doc/rendering.md#9-ui-and-debug-projections)). The line goes
 to the session's pod as an order, `network.OrderBody` signed with the key the
@@ -424,6 +430,22 @@ answered as a path nobody serves. `POST /admin/sessions` is a create charged to
 nobody, taking a create's body and `hold`, which has the session wait its whole
 life for a first guest, so it holds one of the fleet's places with nobody in it
 (`HOLD=true ./deploy/k3s/session.sh allocate`).
+
+`POST /admin/drop` with `{"session": ..., "text": ...}` ends a routed game, or a
+relay's door, for good (`TunnelHub.Drop`; `./deploy/game.sh drop <id> ['<text>']`),
+a private one by its name. The game's host is told the text, `This game was closed
+by the site` when none is given and nothing when it is empty, and says it to
+everyone in its game as it says an announcement, the door kept `NetworkTunnelDropGrace`
+(1 s) for that; the control connection then closes, every stream with it, and its
+guests play on alone. The row leaves the list at once, with no host away, and the name is kept for the away window only to
+refuse its run's return for good (`ErrDoorDropped`, a `RefusalDropped`), where a
+name lost is resumed and one unknown published anew: the run stops publishing and
+posts `Hosting through <router> refused: the site closed this game`, which its
+console keeps while the text holds the status line. It answers
+`{"dropped":true,"kind":"routed"}`, `404 unknown_session` where no door is
+published under the name, and `409 fleet_session` for a fleet session, whose Job
+the router deletes for nobody (`./deploy/k3s/session.sh delete`, which `game.sh
+drop` runs for one).
 
 ## Settings
 

@@ -100,6 +100,74 @@ func TestOnlyTheNodeItselfAnnounces(t *testing.T) {
 	}
 }
 
+// TestOnlyTheNodeItselfDropsARoutedGame: /admin/drop ends the routed game named, its
+// host told why and the next list read without its row, for a request from loopback
+// that names no player; any other is answered as a path nobody serves. A name no door
+// is published under is a 404, and a fleet session's a 409 naming what deletes it.
+func TestOnlyTheNodeItselfDropsARoutedGame(t *testing.T) {
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames)
+	server := newAPIServer(&fakeSessionAllocator{sessions: []session{{ID: routedID}}}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
+	server.routeDoors(hub)
+	said := make(chan string, 1)
+	tunnel := &network.DoorTunnel{Router: addr, Public: true, Said: func(text string) { said <- text },
+		Game: func() network.GameState { return network.GameState{Phase: "occupied", Capacity: 3} }}
+	echoDoor(t, tunnel, nil)
+	id := tunnel.Held().ID
+	ask := func(method, path, from, player, body string) (int, string) {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.RemoteAddr = from
+		if player != "" {
+			request.Header.Set("X-Real-IP", player)
+		}
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		return response.Code, response.Body.String()
+	}
+	rows := func() int {
+		_, body := ask(http.MethodGet, "/vif/api/sessions", "127.0.0.1:4000", "", "")
+		var list sessionsResponse
+		if err := json.Unmarshal([]byte(body), &list); err != nil {
+			t.Fatal(err)
+		}
+		return len(list.Sessions)
+	}
+	drop := func(from, player, session string) (int, string) {
+		return ask(http.MethodPost, "/admin/drop", from, player, `{"session":"`+session+`"}`)
+	}
+	nobodys, nothing := ask(http.MethodPost, "/admin/nothing", "127.0.0.1:4000", "", "{}")
+	for _, from := range [][2]string{{"203.0.113.5:4000", ""}, {"127.0.0.1:4000", "203.0.113.5"}} {
+		if code, body := drop(from[0], from[1], id); code != nobodys || body != nothing || !hub.Has(id) {
+			t.Fatalf("a drop from %s naming player %q was answered %d %q, the game kept %t; want a path nobody serves",
+				from[0], from[1], code, body, hub.Has(id))
+		}
+	}
+	if code, body := drop("127.0.0.1:4000", "", "00000000000000aa"); code != http.StatusNotFound || !strings.Contains(body, `"code":"unknown_session"`) {
+		t.Fatalf("a drop of a name nobody publishes under was answered %d %s", code, body)
+	}
+	if code, body := drop("127.0.0.1:4000", "", routedID); code != http.StatusConflict ||
+		!strings.Contains(body, `"code":"fleet_session"`) || !strings.Contains(body, "deploy/k3s/session.sh delete") {
+		t.Fatalf("a drop of a fleet session was answered %d %s; want what deletes one named", code, body)
+	}
+	if n := rows(); n != 2 {
+		t.Fatalf("listed %d row(s), want the fleet session and the routed game", n)
+	}
+	if code, body := drop("127.0.0.1:4000", "", id); code != http.StatusOK || strings.TrimSpace(body) != `{"dropped":true,"kind":"routed"}` {
+		t.Fatalf("the node's drop was answered %d %s", code, body)
+	}
+	if n := rows(); n != 1 || hub.Has(id) {
+		t.Fatalf("after the drop the list holds %d row(s) and the hub the door %t; want the fleet session alone", n, hub.Has(id))
+	}
+	select {
+	case text := <-said:
+		if text != dropSaid {
+			t.Fatalf("the dropped game's host was told %q, want %q", text, dropSaid)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the dropped game's host was told nothing")
+	}
+}
+
 // TestAnOperatorsHeldSessionWaitsItsLifeForAGuest: a create the node itself posts
 // to /admin/sessions with hold is charged to nobody and waits for its first guest
 // as long as it lives, so it holds a place of the fleet with nobody in it.

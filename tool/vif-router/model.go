@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -187,6 +188,16 @@ func podLeaving(item pod) time.Time {
 		return time.Now()
 	}
 	return at
+}
+
+// podGone reports a pod no dial reaches again: being deleted, or exited.
+func podGone(item pod) bool {
+	return item.Metadata.DeletionTimestamp != nil || item.Status.Phase == "Succeeded" || item.Status.Phase == "Failed"
+}
+
+// draining reports a session with a running pod being deleted.
+func draining(pods []pod) bool {
+	return slices.ContainsFunc(pods, func(p pod) bool { return !podLeaving(p).IsZero() })
 }
 
 func ownedByJob(meta objectMeta, owner job) bool {

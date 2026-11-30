@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/terminal/tui"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/core"
@@ -530,6 +531,9 @@ func (a *App) takeStart(ev terminal.Event, intent *input.Intent) bool {
 // session started another game seats the run that joins it anew, and one that seats
 // nobody leaves the gate standing with why, for the next or a quit.
 func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) {
+	a.gate.Store(true)
+	defer a.gate.Store(false)
+	defer func() { a.asking = false }()
 	a.showJoinAsk()
 	for {
 		select {
@@ -538,8 +542,12 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 		case ev := <-a.lobbyEvents():
 			pressed, place := false, a.cfg.Membership.JoinPlace
 			if !a.takeEventWith(ev, func(ev terminal.Event, intent *input.Intent) bool {
+				// The start screen's identity button and its window come first
+				if a.askIdentity(ev) {
+					return true
+				}
 				if pressed = a.joinPressed(ev, intent); pressed {
-					place = joinPlace(ev, place, a.membership.KeptPlaces())
+					place = joinPlace(ev, a.cfg.Membership.JoinPlace, a.membership.KeptPlaces())
 				}
 				return pressed
 			}) {
@@ -606,17 +614,14 @@ func joinPress(ev terminal.Event, mouseOff bool) bool {
 }
 
 // joinPlace is the place a press at the gate asks for, with places of this run's
-// waiting in the session: N a new player's, the digit a waiting slot is labeled with
-// that slot's, and any other press the one the launch named, the first that waits
-// where it named none.
+// waiting in the session: the digit a waiting slot is labeled with that slot's, and
+// any other press the one the join names, a new identity's once it was reset
+// (ResetIdentity), the first that waits where it names none.
 func joinPlace(ev terminal.Event, named config.JoinPlace, kept []membership.KeptPlace) config.JoinPlace {
-	if ev.Type != terminal.EventKey || ev.Key != terminal.KeyRune || len(kept) == 0 {
+	if ev.Type != terminal.EventKey || ev.Key != terminal.KeyRune || len(kept) == 0 || named.New {
 		return named
 	}
 	key := unicode.ToUpper(ev.Rune)
-	if key == 'N' {
-		return config.JoinPlace{New: true}
-	}
 	for _, k := range kept {
 		if key == rune(fmt.Sprintf("%X", k.Slot)[0]) {
 			return config.JoinPlace{Named: true, Slot: k.Slot}
@@ -643,22 +648,82 @@ func (a *App) joinPrompt() string {
 	case len(kept) == 0:
 		return press + " to join " + host
 	case named.New:
-		return press + " to join " + host + " as a new player"
+		return press + " to join " + host + " under a new identity"
 	case named.Named:
 		return fmt.Sprintf("%s to rejoin %s on slot %X", press, host, named.Slot)
 	case len(kept) == 1 || a.touched:
-		ask := fmt.Sprintf("%s to rejoin %s on slot %X", press, host, kept[0].Slot)
-		if a.touched {
-			return ask
-		}
-		return ask + "; N joins as a new player"
+		return fmt.Sprintf("%s to rejoin %s on slot %X", press, host, kept[0].Slot)
 	}
 	slots := make([]string, len(kept))
 	for i, k := range kept {
 		slots[i] = fmt.Sprintf("%X", k.Slot)
 	}
 	return "Press " + strings.Join(slots[:len(slots)-1], ", ") + " or " + slots[len(slots)-1] +
-		" to rejoin " + host + " on that slot, N to join as a new player"
+		" to rejoin " + host + " on that slot"
+}
+
+// identityOffered says the start screen shows the button that asks to reset this
+// run's identity: a join waits behind it for its press, in a game that keeps a
+// place for this run, which the join has not given up.
+func (a *App) identityOffered() bool {
+	return a.cfg.wiring.startScreen && a.gate.Load() && !a.cfg.Membership.JoinPlace.New &&
+		len(a.membership.KeptPlaces()) > 0
+}
+
+// askIdentity takes the events that are the identity button's and its window's, and
+// reports whether ev was one: the button's click or its key (StartIdentityKey)
+// opens the window; there Enter, Y or its first button resets the identity
+// (ResetIdentity), Escape, N, its second button or a click outside closes it, and
+// every other key and click is the window's to ignore. The command line and an
+// overlay keep their own keys.
+func (a *App) askIdentity(ev terminal.Event) bool {
+	if a.ctx.IsCommandMode() || a.ctx.IsOverlayMode() || a.orchestrator == nil {
+		return false
+	}
+	key := ev.Type == terminal.EventKey && ev.Action == terminal.KeyPress
+	click := ev.Type == terminal.EventMouse && ev.MouseAction == terminal.MouseActionPress &&
+		ev.MouseBtn == terminal.MouseBtnLeft && !a.ctx.MouseDisabled.Load()
+	if !a.identityOffered() {
+		a.asking = false
+		return false
+	}
+	if !key && !click {
+		return a.asking && ev.Type == terminal.EventKey // a release under the window is its own too
+	}
+	lay := a.startLayout()
+	if !a.asking {
+		opens := key && ev.Key == terminal.KeyRune && ev.Rune == parameter.StartIdentityKey &&
+			ev.Modifiers&(terminal.ModCtrl|terminal.ModAlt) == 0 || click && lay.Identity.Contains(ev.MouseX, ev.MouseY)
+		a.asking = opens
+		return opens
+	}
+	yes := key && (ev.Key == terminal.KeyEnter || ev.Key == terminal.KeyRune && unicode.ToUpper(ev.Rune) == 'Y') ||
+		click && lay.AskYes.Contains(ev.MouseX, ev.MouseY)
+	no := key && (ev.Key == terminal.KeyEscape || ev.Key == terminal.KeyRune && unicode.ToUpper(ev.Rune) == 'N') ||
+		click && !lay.Ask.Contains(ev.MouseX, ev.MouseY) || click && lay.AskNo.Contains(ev.MouseX, ev.MouseY)
+	switch {
+	case yes:
+		a.asking = false
+		a.world.RunSafe(func() {
+			if err := a.ctx.SessionCtl.ResetIdentity(); err != nil {
+				a.ctx.SetStatusMessage("Identity: "+err.Error(), parameter.StatusError)
+			}
+		})
+	case no:
+		a.asking = false
+	}
+	return true
+}
+
+// startLayout is the start screen's parts as the frame a join's wait draws lays them
+// out (showJoinAsk), for a click to be read by.
+func (a *App) startLayout() render.StartLayout {
+	w, h := a.orchestrator.Size()
+	ctx := a.renderContext()
+	h = min(ctx.GameYOffset+ctx.ViewportHeight+1, h)
+	label := tui.Truncate(a.joinPrompt(), w-2*parameter.StartButtonPadX)
+	return render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), a.identityOffered(), a.asking,
+		func(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) })
 }
 
 // startPrompt is the status line a waiting game stands with: a guest waits for its
