@@ -840,6 +840,21 @@ func (m *Membership) publishGameLocked(router string) {
 			m.log.Warn("session", "msg", "router door lost", "router", router, "error", err.Error())
 		})
 		if err != nil {
+			// Refused for good: the game is routed no longer, and a run at no other
+			// door hosts where nobody can dial, its kept name nothing to resume.
+			m.tunnelMu.Lock()
+			kept := ""
+			if m.game == t {
+				m.game, m.gameStop, kept, m.doorKept = nil, nil, m.doorKept, ""
+			}
+			m.tunnelMu.Unlock()
+			cancel()
+			if kept != "" {
+				_ = m.cfg.DoorStore.Remove(kept)
+			}
+			if port := m.joinPort(); port != nil {
+				port.Unroute()
+			}
 			m.ctx.SetStatusMessage("Hosting through "+router+" refused: "+err.Error(), parameter.StatusAlert)
 		}
 	})

@@ -125,6 +125,10 @@ func (p *SocketPort) Route() {
 	p.routed.Store(true)
 }
 
+// Unroute says the door a router published for this port is gone for good, so a host
+// at no other door waits for nobody again (unreachable).
+func (p *SocketPort) Unroute() { p.routed.Store(false) }
+
 // opening starts the link's history over for a door opened where nobody could dial.
 func (p *SocketPort) opening() {
 	if p.IsRunning() && p.unreachable() {
