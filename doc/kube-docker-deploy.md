@@ -312,9 +312,11 @@ match keeps the tree it mounted.
 
 ## 10. LogWisp, the node log reader
 
-One node service reads `/var/log/vif-fleet/*.jsonl` and serves SSE on loopback. It
-holds no Kubernetes credential and is built from upstream LogWisp `main`, whose head
-`./deploy/update.sh` compares with the installed binary:
+One node service reads `/var/log/vif-fleet/*.jsonl` and serves SSE on loopback, as a
+member of the files' group: a session writes its log 0640 (`vlog`), and a file it
+cannot read is a `Cannot read file` warning in its journal. It holds no Kubernetes
+credential and is built from upstream LogWisp `main`, whose head `./deploy/update.sh`
+compares with the installed binary:
 
 ```sh
 ./deploy/guest/install-logwisp.sh            # once; later: ./deploy/update.sh logwisp
