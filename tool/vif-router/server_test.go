@@ -139,7 +139,7 @@ func TestGetSessionsAlwaysReturnsArray(t *testing.T) {
 	want := `{"sessions":[],"limits":{"players_max":4,"players_default":4,"bots_max":0,` +
 		`"log_levels":["info"],"log_level_default":"info","size_default":"first","scenarios":["fighter"],` +
 		`"sessions_max":0,"sessions_room":0,"doors":0,"doors_max":0,"spectators_max":0,` +
-		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0}}`
+		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0},"create_wait_s":0}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
@@ -269,6 +269,44 @@ func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 		if after, _ := strconv.Atoi(response.Header().Get("Retry-After")); tc.want == http.StatusTooManyRequests && (after < 1 || after > 90) {
 			t.Errorf("request %d was told to wait %q, want the window's seconds left", i+1, response.Header().Get("Retry-After"))
 		}
+	}
+}
+
+// A list names its caller's address's wait for a create, private to it: the seconds
+// the window has left once the address spent its budget, nothing for another.
+func TestAListNamesTheWaitItsAddressHasForACreate(t *testing.T) {
+	backend := &fakeSessionAllocator{created: session{ID: "abc"}}
+	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
+		Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: "X-Real-IP", ClientCreates: 1,
+	}, nil, nil)
+	call := func(method, player string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, "/vif/api/sessions", nil)
+		request.Header.Set("X-Real-IP", player)
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	wait := func(player string) (int, string) {
+		response := call(http.MethodGet, player)
+		var body struct {
+			CreateWait *int `json:"create_wait_s"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.CreateWait == nil {
+			t.Fatalf("the list names no create_wait_s (%v): %s", err, response.Body.String())
+		}
+		return *body.CreateWait, response.Header().Get("Cache-Control")
+	}
+	if got, _ := wait("192.0.2.1"); got != 0 {
+		t.Fatalf("before a create the list names a wait of %d", got)
+	}
+	if response := call(http.MethodPost, "192.0.2.1"); response.Code != http.StatusCreated {
+		t.Fatalf("the create answered %d", response.Code)
+	}
+	if got, cache := wait("192.0.2.1"); got < 1 || got > 90 || cache != "private, no-store" {
+		t.Fatalf("after a create the list names a wait of %d, cached %q; want the window's seconds left, uncached", got, cache)
+	}
+	if got, _ := wait("192.0.2.2"); got != 0 {
+		t.Fatalf("another address is named a wait of %d", got)
 	}
 }
 
