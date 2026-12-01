@@ -1036,6 +1036,22 @@ and cues a lesson cleared.
   link to another origin, and a publisher's signature for it; the extension, whose
   page reaches the site's files only through the site's CORS or a host permission.
 
+A link leaves the player's own copies alone: its bytes run and nothing is written,
+so a `td` in a root, edited or not, is never read, overwritten or merged, and a
+joiner is given the host's bytes by digest whatever its own copy holds. What stays
+open, none of it needing a longer link:
+- The site's link already carries 16 hex (`/vif/scenario/<hash>/td/`), its own hash
+  of the files, which vif ignores. Were it the digest's first 16 hex, taken from
+  vif by the site's build, vif could hold the fetched files to it and keep them in
+  the downloads store by digest; today each run fetches every file again.
+- The run is named `td` alone where vif keys by name: the menu's current row and
+  `:n td` switch to the local `td` without a word, bot populations share
+  `bot/<graph>.td.<network>.json`, a journal's `ScenarioID` sends its replay to the
+  local copy, refused on its digest since replay looks for no download, and routed
+  rows and beacons carry no digest. Name and short digest would key them, as
+  downloads are keyed.
+- A joiner whose own copy differs plays the host's with no notice; say so once.
+
 ### Manage the downloads from the menu and the command line
 
 - Priority: P2
@@ -1069,21 +1085,32 @@ also the gesture a browser needs before it plays sound; Android's could close at
 once, but would flash. Running the page's program behind its screen, as Android's
 runs behind its own (`Host.Away`), would let `wait = false` skip both.
 
-### Join a pasted game link from the Android app
+### Open a game's vifs link in the apps
 
 - Priority: P2
 - Status: backlog
-- Affected files: `android/app/src/main/java/com/lixen/vif/StartScreen.java`,
-  `MainActivity.java`, `android/game/game.go`
+- Affected files: `android/app/src/main/AndroidManifest.xml`,
+  `android/app/src/main/java/com/lixen/vif/StartScreen.java`, `MainActivity.java`,
+  `android/game/game.go`, `deploy/package/vif.desktop`, `cmd/vif`
 
 The site hands out a game's link in three shapes: the terminal command (`vif -join
 vifs://lixen.com:7777/<game>`), the bare `vifs://` link, and the browser's
-`https://lixen.com/vif/wasm/?arg=-join=wss://…`. The app takes none of them short
-of typing `:join` and the link on the soft keyboard. A Join button on its start
-screen could read the clipboard (or a field to paste into), strip a leading `vif
--join` and the browser link's `?arg=-join=` wrapper, keep the `vifs://` or `wss://`
-link and join it as `:join` does; a `vifs://` intent filter would open links
-tapped elsewhere. Unchecked without an emulator or a phone, so not built yet.
+`https://lixen.com/vif/wasm/?arg=-join=wss://…`; its lobby shows the bare link as a
+QR code beside each running game. The app takes none of them short of typing
+`:join` and the link on the soft keyboard. What closes it:
+- The apps open a `vifs://` link where the player lets them: Android by an intent
+  filter for the scheme, the desktop build by `x-scheme-handler/vifs` in its entry.
+  A Join button on Android's start screen reads the clipboard or a field, strips a
+  leading `vif -join` and the browser link's `?arg=-join=` wrapper, keeps the link.
+- A link, and so a QR code, carries the address alone, never a command or a flag: a
+  code that carried `-host`, `-listen` or `-relay` would expose whoever scans one
+  passed around. The app asks what the link is for, joining as a player, with bots
+  alone or a mix, or spectating the shared world or a player's view where the host
+  shows one, and builds the options itself.
+- The flow it serves: a game on a desktop shows its QR code, and a friend's phone
+  camera opens it in vif, on those choices.
+
+Unchecked without an emulator or a phone, so not built yet.
 
 ### Warn in the site's lobby when a session runs another build
 
@@ -2456,6 +2483,29 @@ turned Take over as host on: a saved switch, off by default, read as the run joi
   its `-relay` door. A chain entry naming a door and no address, as a leaf's
   `-relay` door has (`SuccessionChain.WithDoor`), would publish the port for
   rejoins without making the run a candidate.
+
+### Migrate a session's authority through the router
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/converge`, `internal/app/internal/membership`
+  (`converge.go`, `host.go`), `internal/network` (`ChainEntry`), `tool/vif-router`,
+  `cmd/vif` (`-authority`), `internal/mode` (the Authority field)
+- Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate),
+  [§5.6](multi-player.md#56-relay-doors-and-the-router)
+
+`-authority` is `host`, the session ends with its host, or `migrate`, a guest that
+allowed taking over succeeds it and the session shares that guest's address. A third,
+`route`, would succeed as `migrate` does, to a guest whose player accepted taking
+over, and share no address: each candidate declares a door the router publishes in
+place of a port (a chain entry with a door and no address), the successor publishes
+the session through the router as a routed game's host does, and the others redial
+the router by the session's name, so no player's IP reaches another. To decide:
+whether the router keeps the session's name and listing across the term, so its links
+outlive the host; how a successor holds its door before it is needed; and what a
+successor is trusted with (Tighten what a relay and a successor are trusted with),
+which no address backs here. A host that took over through a router-published door
+cannot publish through the router again today, which this lifts.
 
 ### Keep a site's certificate pin for the session it joined
 

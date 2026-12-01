@@ -65,3 +65,6 @@ buffer_size = 4096
 max_connections = 32
 client_buffer_size = 1024
 write_timeout_ms = 5000
+# A stream opened between records starts with the latest ones: a quiet fleet writes
+# a PROC heartbeat a minute, and the lobby's log tab would read as empty until then.
+replay_lines = 300
