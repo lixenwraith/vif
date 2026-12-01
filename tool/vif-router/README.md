@@ -53,7 +53,7 @@ atomically without restarting the router. See
 | Request | Result |
 |---|---|
 | `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one is a `400`. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. |
-| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. |
+| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. `create_wait_s`, beside them, is the seconds until the caller's address may create again, absent while it may now; an account's own budget is said by the create it refuses. The response is `private, no-store`. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
 | `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. |

@@ -272,6 +272,44 @@ func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 	}
 }
 
+// A list names its caller's address's wait for a create, private to it: the seconds
+// the window has left once the address spent its budget, nothing for another.
+func TestAListNamesTheWaitItsAddressHasForACreate(t *testing.T) {
+	backend := &fakeSessionAllocator{created: session{ID: "abc"}}
+	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
+		Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: "X-Real-IP", ClientCreates: 1,
+	}, nil, nil)
+	call := func(method, player string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, "/vif/api/sessions", nil)
+		request.Header.Set("X-Real-IP", player)
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	wait := func(player string) (int, string) {
+		response := call(http.MethodGet, player)
+		var body struct {
+			CreateWait int `json:"create_wait_s"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.CreateWait, response.Header().Get("Cache-Control")
+	}
+	if got, _ := wait("192.0.2.1"); got != 0 {
+		t.Fatalf("before a create the list names a wait of %d", got)
+	}
+	if response := call(http.MethodPost, "192.0.2.1"); response.Code != http.StatusCreated {
+		t.Fatalf("the create answered %d", response.Code)
+	}
+	if got, cache := wait("192.0.2.1"); got < 1 || got > 90 || cache != "private, no-store" {
+		t.Fatalf("after a create the list names a wait of %d, cached %q; want the window's seconds left, uncached", got, cache)
+	}
+	if got, _ := wait("192.0.2.2"); got != 0 {
+		t.Fatalf("another address is named a wait of %d", got)
+	}
+}
+
 // A sign-in, a bearer or the page's cookie, has a create charged to its account
 // under -account-creates, in place of the address it shares; an unknown token is
 // the address's. A refusal names what it budgeted.

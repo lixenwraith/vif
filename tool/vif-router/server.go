@@ -86,9 +86,12 @@ type fleetRead struct {
 	err      error
 }
 
+// CreateWait is the seconds until the caller's address may create again, absent
+// while it may now: its own, so a lobby says so before a refused create would.
 type sessionsResponse struct {
-	Sessions []session   `json:"sessions"`
-	Limits   fleetLimits `json:"limits"`
+	Sessions   []session   `json:"sessions"`
+	Limits     fleetLimits `json:"limits"`
+	CreateWait int         `json:"create_wait_s,omitempty"`
 }
 
 type errorResponse struct {
@@ -233,7 +236,12 @@ func (s *apiServer) handleSessions(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusBadGateway, "kubernetes_error", "Could not read sessions")
 			return
 		}
-		writeJSON(w, http.StatusOK, sessionsResponse{Sessions: sessions, Limits: limits})
+		// The address's budget alone: a list is read every few seconds, too often to
+		// ask the identity service whose a sign-in is, so an account's own budget is
+		// said by the create it refuses.
+		wait := s.creates.WaitKey(network.AdmissionKey(s.clientAddr(r)))
+		w.Header().Set("Cache-Control", "private, no-store")
+		writeJSON(w, http.StatusOK, sessionsResponse{Sessions: sessions, Limits: limits, CreateWait: seconds(wait)})
 	case http.MethodPost:
 		request, err := parseCreateRequest(r)
 		if err != nil {
@@ -248,8 +256,7 @@ func (s *apiServer) handleSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		key, holder := s.creator(r)
 		if err := s.admitCreate(key); err != nil {
-			wait := s.creates.WaitKey(key)
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int((wait+time.Second-1)/time.Second))))
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, seconds(s.creates.WaitKey(key)))))
 			writeAPIError(w, http.StatusTooManyRequests, "create_budget",
 				"This "+holder+" has created as many sessions as it may for now; join one or try again later")
 			return
@@ -567,6 +574,11 @@ func methodNotAllowed(w http.ResponseWriter, allow string) {
 
 func writeAPIError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorResponse{Error: apiErrorResponse{Code: code, Message: message}})
+}
+
+// seconds is a wait in whole seconds, rounded up.
+func seconds(wait time.Duration) int {
+	return int((max(wait, 0) + time.Second - 1) / time.Second)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
