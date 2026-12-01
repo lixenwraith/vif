@@ -139,7 +139,7 @@ func TestGetSessionsAlwaysReturnsArray(t *testing.T) {
 	want := `{"sessions":[],"limits":{"players_max":4,"players_default":4,"bots_max":0,` +
 		`"log_levels":["info"],"log_level_default":"info","size_default":"first","scenarios":["fighter"],` +
 		`"sessions_max":0,"sessions_room":0,"doors":0,"doors_max":0,"spectators_max":0,` +
-		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0}}`
+		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0},"create_wait_s":0}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
