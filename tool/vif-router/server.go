@@ -86,12 +86,12 @@ type fleetRead struct {
 	err      error
 }
 
-// CreateWait is the seconds until the caller's address may create again, absent
-// while it may now: its own, so a lobby says so before a refused create would.
+// CreateWait is the seconds until the caller's address may create again, 0 while
+// it may now: its own, so a lobby says so before a refused create would.
 type sessionsResponse struct {
 	Sessions   []session   `json:"sessions"`
 	Limits     fleetLimits `json:"limits"`
-	CreateWait int         `json:"create_wait_s,omitempty"`
+	CreateWait int         `json:"create_wait_s"`
 }
 
 type errorResponse struct {

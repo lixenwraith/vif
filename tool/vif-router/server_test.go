@@ -289,12 +289,12 @@ func TestAListNamesTheWaitItsAddressHasForACreate(t *testing.T) {
 	wait := func(player string) (int, string) {
 		response := call(http.MethodGet, player)
 		var body struct {
-			CreateWait int `json:"create_wait_s"`
+			CreateWait *int `json:"create_wait_s"`
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.CreateWait == nil {
+			t.Fatalf("the list names no create_wait_s (%v): %s", err, response.Body.String())
 		}
-		return body.CreateWait, response.Header().Get("Cache-Control")
+		return *body.CreateWait, response.Header().Get("Cache-Control")
 	}
 	if got, _ := wait("192.0.2.1"); got != 0 {
 		t.Fatalf("before a create the list names a wait of %d", got)
