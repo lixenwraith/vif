@@ -106,6 +106,11 @@ const (
 	retentionHrs          = 24.0
 	heartbeatS            = 60
 
+	// A player's log is theirs alone; a commissioned session's is read by the node's
+	// log stream through the files' group (deploy/guest/logwisp.service).
+	fileMode             = 0o600
+	commissionedFileMode = 0o640
+
 	crashFlushTimeout = 200 * time.Millisecond
 )
 
@@ -193,10 +198,10 @@ func Configure(c Config) {
 // wants its log on stdout is one whose filesystem is not where anybody will look.
 func buildLogger(dir, name, levelName string, console bool) (*log.Logger, string, error) {
 	fileLimit, directoryLimit := int64(maxSizeMB), int64(maxTotalSizeMB)
-	minFree, retention := int64(minDiskFreeMB), retentionHrs
+	minFree, retention, mode := int64(minDiskFreeMB), retentionHrs, int64(fileMode)
 	if sessionID.Load() != nil {
 		fileLimit, directoryLimit = commissionedMaxSizeMB, 0
-		minFree, retention = 0, 0
+		minFree, retention, mode = 0, 0, commissionedFileMode
 	}
 
 	l, err := log.NewBuilder().
@@ -211,6 +216,7 @@ func buildLogger(dir, name, levelName string, console bool) (*log.Logger, string
 		EnableConsole(console). // a file run keeps it off: console writes corrupt the alternate screen
 		InternalErrorsToStderr(false).
 		BufferSize(bufferSize).
+		FileMode(mode).
 		MaxSizeMB(fileLimit).
 		MaxTotalSizeMB(directoryLimit).
 		MinDiskFreeMB(minFree).
