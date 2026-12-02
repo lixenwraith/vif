@@ -310,11 +310,14 @@ Tests · Locks · Docs · Git and branches.
   reads, reports the pair every run. A goroutine parked in its select orders nothing
   for one reading its state, however long the wait.
 - A viewer's player domain is compared with its host's a tick before, and only
-  where no frame left changes waiting: a storm of particles changes hundreds of
-  rows a tick, so `TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld` waits
-  until a coder beside the host's said none did for three records' ticks. An
-  install into a viewer's world publishes no telemetry (`InstallPlayerWorld` does,
-  out of cadence, which breaks its parity on `spatial|indexed_shared`).
+  where no frame left changes waiting. A fight leaves some in nine frames of ten
+  and a storm of particles in every one for hundreds of ticks, so a calm awaited
+  while the players fight comes by chance: one loaded run in twelve found none in
+  1,200 ticks. `TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld` has them
+  stand still, then waits until a coder beside the host's said none did for three
+  records' ticks. An install into a viewer's world publishes no telemetry
+  (`InstallPlayerWorld` does, out of cadence, which breaks its parity on
+  `spatial|indexed_shared`).
 - Tune a player frame's budget from its rows, not its bytes: count each store's
   rows set, gone and changed a tick, and a viewer's rows off its host's by store,
   before and after (netcode design §3.8). The bytes move ±15% between runs of one
