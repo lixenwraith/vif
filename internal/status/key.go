@@ -80,6 +80,11 @@ func splitKey(key string) (group, name, playerSlot string) {
 		if metric, ok := strings.CutPrefix(name, "settle_"); ok {
 			return "event.settle", metric, ""
 		}
+		// A tally a type is a line that grows with every type seen, and moves each
+		// period: apart, it leaves the event group a session logs at INFO a few counts.
+		if metric, ok := strings.CutSuffix(name, "_by_type"); ok {
+			return "event.by_type", metric, ""
+		}
 
 	case "prof":
 		if metric, ok := strings.CutPrefix(name, "top."); ok {

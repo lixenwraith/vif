@@ -2024,10 +2024,10 @@ that leaves:
 
 A spectator sees the Shared domain, what any remote participant sees, from the
 cursor of the player it follows, whose owner-synced values the status bar reads;
-its own run lays no glyph or nugget. Showing a player's own domain is not pursued
-(Lixen, 2026-11-14): Player-domain state is never rebuilt on another instance
-(D-2) and the authority holds none of it, so that player's glyphs, drains,
-nuggets, projectiles and loot stay on its run.
+its own run lays no glyph or nugget. A player's own domain reaches it only from a
+host showing the cursors its own process plays (the spectate domain, §5.8): a
+guest's is rebuilt on no other instance (D-2) and the authority holds none of it,
+so that player's glyphs, drains, nuggets, projectiles and loot stay on its run.
 
 Beside it, from the same review of the journal's slot handling: a journal records
 its slot from `LocalSlot` at the opening (`JournalCapture.Slot`,

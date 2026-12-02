@@ -158,15 +158,24 @@ func (c runConfig) ValidateWith(s Membership) error {
 	return c.Validate()
 }
 
+// dialLog is the handle a dial for the run this configures writes through before
+// that run exists: its wiring's, a seat's among them, else the process's.
+func (c runConfig) dialLog() *vlog.Log {
+	if c.wiring.log != nil {
+		return c.wiring.log
+	}
+	return vlog.Default()
+}
+
 // Prepare is the resources a dial of s's session builds its world on, settled on
 // its preview: this configuration as the session makes it, checked, with the
 // session's scenario resolved, and what resolving it said for the status line.
-func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview network.SessionOffer) (resource.Options, string, error) {
+func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview network.SessionOffer, log *vlog.Log) (resource.Options, string, error) {
 	c.Membership = s
 	var err error
 	notice := ""
 	if c, err = configForJoin(c, preview); err == nil {
-		notice, err = membership.ResolveJoinScenario(&c.Config, pending, preview)
+		notice, err = membership.ResolveJoinScenario(log, &c.Config, pending, preview)
 	}
 	return c.Resources, notice, err
 }

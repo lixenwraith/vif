@@ -278,10 +278,11 @@ type RestartAsk struct {
 
 // JoinBase is the run's Config and wiring as a join dialed from it builds on, copied
 // where the dial starts so the dial reads nothing of the run's own: a session half is
-// checked against it (ValidateWith) and a session's scenario prepared on it (Prepare).
+// checked against it (ValidateWith) and a session's scenario prepared on it (Prepare),
+// which records what it resolved through log, the handle of the run that dials.
 type JoinBase interface {
 	ValidateWith(s config.Membership) error
-	Prepare(s config.Membership, pending *network.PendingJoin, preview network.SessionOffer) (resource.Options, string, error)
+	Prepare(s config.Membership, pending *network.PendingJoin, preview network.SessionOffer, log *vlog.Log) (resource.Options, string, error)
 }
 
 // Wiring is the session half of a run's wiring, which the membership holds

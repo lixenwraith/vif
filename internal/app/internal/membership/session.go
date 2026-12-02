@@ -64,7 +64,7 @@ func (m *Membership) HostNetworkConfig() *link.Config {
 	netCfg := hostNetwork(*m.cfg, m.cfg.HostAddress)
 	netCfg.ParticipantID = engine.CoordinatorParticipant
 	netCfg.MaxPeers = m.SessionCapacity()
-	netCfg.OnError = logSessionError
+	netCfg.OnError = logSessionError(m.log)
 	netCfg.AcceptSession = m.sessionAcceptor(m.joinBudget(), true)
 	netCfg.AcceptWatch = m.watchAcceptor(m.joinBudget(), false)
 	// Every host outlives its guests, so every host admits a dial after its lobby
@@ -408,9 +408,9 @@ type JoinDial struct {
 // built a world, and nothing is held for it: its place is assigned at its seat. It
 // proves every place of its kind it keeps, so a place one of them waits under is the
 // one its seat is offered.
-func DialJoin(cfg config.Membership, wire Wiring, base JoinBase) (*JoinDial, error) {
+func DialJoin(cfg config.Membership, wire Wiring, base JoinBase, log *vlog.Log) (*JoinDial, error) {
 	dial := network.PreviewSession
-	netCfg, proving := joinNetConfig(cfg, wire)
+	netCfg, proving := joinNetConfig(cfg, wire, log)
 	if cfg.Watch {
 		// Under a key of its own and showing no sign-in: either would tell who watches.
 		dial, netCfg.SignIn = network.WatchSession, ""
@@ -428,7 +428,7 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase) (*JoinDial, err
 		return nil, fmt.Errorf("join %s: %w", link.Shown(cfg.JoinAddress), err)
 	}
 	d := &JoinDial{pending: pending, offer: preview, places: wire.Places, proving: proving}
-	resources, notice, err := base.Prepare(cfg, pending, preview)
+	resources, notice, err := base.Prepare(cfg, pending, preview, log)
 	if err != nil {
 		d.Abandon(err)
 		return nil, err
@@ -440,9 +440,9 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase) (*JoinDial, err
 // joinNetConfig is the transport a dial of cfg's session runs on, and what the dial
 // holds to prove: a viewer's proves no place this process keeps, since it comes back
 // to none. Its caller lets that go (done) once the join is taken or dropped.
-func joinNetConfig(cfg config.Membership, wire Wiring) (*network.Config, *proving) {
+func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.Config, *proving) {
 	netCfg := network.DebugConfig(link.RolePeer, cfg.JoinAddress)
-	netCfg.OnError = logSessionError
+	netCfg.OnError = logSessionError(log)
 	netCfg.Identity = buildIdentity()
 	netCfg.SessionName = cfg.SessionName
 	netCfg.Dial = wire.Relay
@@ -659,7 +659,7 @@ func (m *Membership) awaitRedial(wait time.Duration, signals <-chan os.Signal) e
 // is the one this run's world was built on. What it dialed is closed unless it
 // seated.
 func (m *Membership) redialSeat(choice network.SeatChoice) (*network.PendingJoin, network.SessionOffer, error) {
-	netCfg, proving := joinNetConfig(*m.cfg, *m.wiring)
+	netCfg, proving := joinNetConfig(*m.cfg, *m.wiring, m.log)
 	pending, preview, err := network.PreviewSession(m.cfg.JoinAddress, netCfg)
 	if err == nil && !m.preparedFor(preview) {
 		err = ErrSessionMoved
@@ -728,7 +728,7 @@ func (m *Membership) bindSeat(pending *network.PendingJoin, offer network.Sessio
 // the downloads hold with those bytes, whatever it is called, else the coordinator's,
 // held in memory for the run and saved in the downloads when the player asked. It
 // returns what the run's status line says of that save.
-func ResolveJoinScenario(cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (string, error) {
+func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (string, error) {
 	want, name := o.Anchor.Anchor.ScenarioDigest, o.Anchor.Anchor.ScenarioID
 	if want == "" {
 		return "", nil // nothing to match against; the identity check is the verdict
@@ -738,7 +738,7 @@ func ResolveJoinScenario(cfg *config.Config, pending *network.PendingJoin, o net
 	}
 	if sc, ok := resource.FindDownload(cfg.Resources.Downloads, want); ok {
 		sc.Name, cfg.Resources.Provided = name, &sc
-		vlog.Info("app", "msg", "scenario found in downloads", "scenario", name, "digest", sc.Short())
+		log.Info("app", "msg", "scenario found in downloads", "scenario", name, "digest", sc.Short())
 		return "", nil
 	}
 	body, err := pending.RequestScenario(want)
@@ -754,17 +754,17 @@ func ResolveJoinScenario(cfg *config.Config, pending *network.PendingJoin, o net
 			sc.Short(), shortDigest(want))
 	}
 	cfg.Resources.Provided = &sc
-	vlog.Info("app", "msg", "scenario received",
+	log.Info("app", "msg", "scenario received",
 		"scenario", sc.Name, "digest", sc.Short(), "files", sc.Files(), "bytes", len(body))
 	if !cfg.Resources.SaveDownloads {
 		return "", nil
 	}
-	return saveDownload(cfg.Resources.Downloads, sc), nil
+	return saveDownload(log, cfg.Resources.Downloads, sc), nil
 }
 
 // saveDownload saves sc in dir, saying where or why not; a run that cannot still
 // plays it, as one that was never asked to
-func saveDownload(dir string, sc resource.Scenario) string {
+func saveDownload(log *vlog.Log, dir string, sc resource.Scenario) string {
 	switch {
 	case !paths.ExternalFiles():
 		return "Saving downloads unavailable in a browser"
@@ -773,10 +773,10 @@ func saveDownload(dir string, sc resource.Scenario) string {
 	}
 	at, err := resource.SaveDownload(dir, sc)
 	if err != nil {
-		vlog.Warn("app", "msg", "scenario not saved", "scenario", sc.Name, "digest", sc.Short(), "error", err.Error())
+		log.Warn("app", "msg", "scenario not saved", "scenario", sc.Name, "digest", sc.Short(), "error", err.Error())
 		return "Scenario " + sc.Shown() + " not saved: " + err.Error()
 	}
-	vlog.Info("app", "msg", "scenario saved", "scenario", sc.Name, "digest", sc.Short(), "path", at)
+	log.Info("app", "msg", "scenario saved", "scenario", sc.Name, "digest", sc.Short(), "path", at)
 	return "Scenario " + sc.Shown() + " saved to " + at
 }
 
@@ -1911,7 +1911,6 @@ func (m *Membership) waitForStartup(port *link.SocketPort, signals <-chan os.Sig
 				return ErrSessionCanceled
 			}
 		case err := <-port.Errors():
-			logSessionError(err)
 			m.run.ShowStartupStatus("Join rejected: " + err.Error() + "; still waiting")
 		case <-port.Changes():
 		}
@@ -1987,10 +1986,13 @@ func (m *Membership) BarrierLocked() bool {
 	return false
 }
 
-// logSessionError records a dial this run's doors refused or lost, or a door that
-// failed, under admit: the error names the address the dial came from.
-func logSessionError(err error) {
-	if err != nil {
-		vlog.Warn("admit", "msg", "dial not admitted", "error", err.Error())
+// logSessionError is where a port reports a dial its run's doors refused or lost, or
+// a door that failed: that run's record, under admit, since the error names the
+// address the dial came from. The port hands each to Errors too, which only shows it.
+func logSessionError(log *vlog.Log) func(error) {
+	return func(err error) {
+		if err != nil {
+			log.Warn("admit", "msg", "dial not admitted", "error", err.Error())
+		}
 	}
 }

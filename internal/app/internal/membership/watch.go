@@ -621,7 +621,7 @@ func (m *Membership) watchAgain(cfg config.Membership, wire Wiring, base JoinBas
 	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
 	var pace network.Redial
 	for !m.run.Replacing() && !closed() {
-		d, err := DialJoin(cfg, wire, base)
+		d, err := DialJoin(cfg, wire, base, m.log)
 		switch {
 		case err == nil:
 			if !m.run.ReplaceWith(&RestartAsk{Rejoin: true, Follow: slot, Dialed: d}) {

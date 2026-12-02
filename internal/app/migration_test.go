@@ -17,6 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -493,7 +494,7 @@ func TestARunBuiltOnAnotherRunsDialOpensItsPeerLinks(t *testing.T) {
 		wiring: wiring{scriptedSession: true}}
 	before := membership.Wiring{Places: membership.NewPlaceKeeper(nil), SignIns: membership.NewSignInKeeper(nil),
 		Links: &converge.PeerLinkGate{}} // the wiring of the run the dial is made on
-	d, err := membership.DialJoin(cfg.Membership, before, cfg)
+	d, err := membership.DialJoin(cfg.Membership, before, cfg, vlog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}

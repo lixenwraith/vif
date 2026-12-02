@@ -785,9 +785,10 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 		t.Fatalf("a viewer of the shared domain holds %d player glyphs, its host %d", n, playerGlyphs(host))
 	}
 
-	// A frame past its budget leaves changes waiting, so the domains are compared once
-	// a coder beside the host's left none for a feed record's ticks and every store's
-	// turn before them.
+	// A frame past its budget leaves changes waiting, as a fight's do in most frames, so
+	// the players fight under the feed and then stand still: the domains are compared
+	// once a coder beside the host's left none for a feed record's ticks and every
+	// store's turn before them.
 	held := func(viewers ...*App) {
 		t.Helper()
 		const calm = 3 * parameter.FeedRecordTicks
@@ -796,14 +797,16 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 			probe, read engine.PlayerCoder
 			before      link.FeedTotals
 		)
+		brawl(t, rng, calm, players)
 		for n, quiet := 0, 0; quiet < calm; n++ {
 			if n > 40*calm {
-				t.Fatalf("the host's player domain changed past a frame's budget for %d ticks", n)
+				t.Fatalf("the host's player domain changed past a frame's budget for %d ticks its players stood still", n)
 			}
 			if want = playerDomainOf(host); quiet == 0 {
 				_, before = host.membership.Audience()
 			}
-			brawl(t, rng, 1, players)
+			play(1, players...)
+			_ = host.corrections.PublishDue()
 			host.World().RunSafe(func() {
 				frame = probe.Encode(frame[:0], host.World(), false, parameter.FeedPlayerFrameBytes)
 			})

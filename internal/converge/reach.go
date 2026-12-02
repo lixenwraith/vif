@@ -66,8 +66,9 @@ func newReach(inst Instance, reg *status.Registry) *Reach {
 
 // BindAdvertised binds the port this participant is dialed on and returns the
 // address to declare. want is -listen, empty for the coordinator's own port. An
-// address with no host is completed by the coordinator from the connection.
-func BindAdvertised(want, hostAddr string) (net.Listener, string) {
+// address with no host is completed by the coordinator from the connection. A port
+// it could not take is log's record, the handle of the run the port is for.
+func BindAdvertised(log *vlog.Log, want, hostAddr string) (net.Listener, string) {
 	if want == "" {
 		_, port, err := net.SplitHostPort(hostAddr)
 		if err != nil || port == "" {
@@ -82,7 +83,7 @@ func BindAdvertised(want, hostAddr string) (net.Listener, string) {
 	ln, err := link.BindPeer(want)
 	if err != nil {
 		// A port a participant could not take makes it a leaf, never an error.
-		vlog.Warn("net", "msg", "no listening port; this participant is a leaf",
+		log.Warn("net", "msg", "no listening port; this participant is a leaf",
 			"address", want, "error", err.Error())
 		return nil, ""
 	}

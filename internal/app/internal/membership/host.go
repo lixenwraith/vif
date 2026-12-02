@@ -662,7 +662,7 @@ func (m *Membership) joinSessionLocked(target string, players, bots int, scenari
 		}
 		var d *JoinDial
 		if err == nil {
-			d, err = DialJoin(next, wire, base)
+			d, err = DialJoin(next, wire, base, m.log)
 		}
 		ask.Join, ask.Dialed = door, d
 		switch {

@@ -20,6 +20,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -711,4 +712,46 @@ func TestBotsAreSeatedInAGatedSession(t *testing.T) {
 		Passphrase: doorPhrase}}, "default", nil)
 	waitForCursors(t, host, 4)
 	waitForCursors(t, guest, 4)
+}
+
+// TestARunsDoorRecordsADialItRefusedOnceAsItsOwn: a dial a run's door turns away is
+// one record under admit, written through that run's own handle and so tagged as
+// its, in a lobby too, whose wait shows the refusal and writes nothing more.
+func TestARunsDoorRecordsADialItRefusedOnceAsItsOwn(t *testing.T) {
+	// Not parallel: it runs the process's one log sink.
+	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "info"})
+	path, err := vlog.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	a, addr, _ := lobbyRun(t, runConfig{Config: Config{Mode: ModeHeadless, Membership: Membership{Participants: 2},
+		Width: 120, Height: 40, Resources: resource.Options{Embedded: true}, Seed: fixtureSeed},
+		wiring: wiring{log: vlog.NewLog("door")}})
+
+	stranger, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stranger.Close()
+	if _, err := stranger.Write([]byte{0xff}); err != nil { // no dial a door takes opens with it
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return strings.Contains(a.Context().GetStatusMessage(), "Join rejected") },
+		"the lobby showing the dial its door refused")
+	vlog.Shutdown(time.Second)
+
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []string
+	for _, line := range strings.Split(string(text), "\n") {
+		if strings.Contains(line, stranger.LocalAddr().String()) {
+			records = append(records, line)
+		}
+	}
+	if len(records) != 1 || !strings.Contains(records[0], `"sub":"admit"`) || !strings.Contains(records[0], `"instance":"door"`) {
+		t.Fatalf("the refused dial was recorded as %q, want one admit record of the run's own", records)
+	}
 }

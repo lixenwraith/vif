@@ -661,7 +661,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 	}
 	var pace network.Redial
 	for m.authority.Redialing(lost) {
-		d, err := DialJoin(dial, wire, base)
+		d, err := DialJoin(dial, wire, base, m.log)
 		if err == nil {
 			// Seated at once: which place the host offers is what the redial asks.
 			err = d.seat(wire.Holder != 0)
@@ -733,7 +733,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 				continue
 			}
 			dial.JoinAddress = addr
-			d, err := DialJoin(dial, wire, base)
+			d, err := DialJoin(dial, wire, base, m.log)
 			if err == nil {
 				err = d.seat(wire.Holder != 0)
 			}

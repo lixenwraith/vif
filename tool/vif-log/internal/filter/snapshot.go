@@ -10,7 +10,7 @@ func init() {
 	Register(Desc{Kind: "snap", Help: "collapse stat snapshots to one line (arg: off)", New: newCollapse})
 }
 
-// Collapse hides stat-snapshot members, turning a ~40-record snapshot into one
+// Collapse hides stat-snapshot members, turning a snapshot's records into one
 // navigable line. On is the global state; exc holds the per-group exceptions
 // toggled with Enter. Index-only, so it costs nothing to evaluate.
 type Collapse struct {

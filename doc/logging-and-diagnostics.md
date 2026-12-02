@@ -291,7 +291,7 @@ greps for rather than enumerating every refusal.
 | `msg` | Level | Fields | Source |
 |---|---|---|---|
 | `peer admitted` | INFO | `peer`, `holder`, `remote`, `declared` | `Membership.noteJoinerReport`, on the coordinator |
-| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, as the transport reports it (`logSessionError`) |
+| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, once, as the transport reports it (`logSessionError`), through the handle of the run whose door or dial it was |
 | `watch dial not served` | INFO | `remote`, `error` | a dial that only watches, refused at this run's door |
 | `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
 | `peer link opened` / `peer dial failed` | INFO / DEBUG | `peer`, `address`, plus `error` on a failure | `Reach.dial`, a link to the port a participant declared |
@@ -655,13 +655,17 @@ wrote that group, compared by typed loads, so a group that did not move costs no
 allocation, and every group it shows on each `parameter.StatFullEvery`-th snapshot,
 a minute at the default period, so a reader that came in late sees them all within
 one. A group whose members all read zero says nothing happened: it is written only
-as news, when it falls to zero from what it last wrote. `engine`, `event`, `network`,
-`network.link` and `snapshot.cadence`, a session's tick health, event drops, traffic
-and links, are written at INFO (`infoGroups`), and every other group at DEBUG. Each
-level's records go through `Log.EmitSet` under one explicit stamp, so all records of
-one snapshot name the instant they describe. These rules are the periodic snapshot's
-alone: the telemetry cards, the on-demand snapshot (§7), the flight recorder and
-the replay and cross-instance comparisons keep every group their gates show.
+as news, when it falls to zero from what it last wrote, a group its gate hides at
+zero too. `engine`, `event`, `network`, `network.link` and `snapshot.cadence`, a
+session's tick health, event drops, traffic and links, are written at INFO
+(`infoGroups`), and every other group at DEBUG, the tallies by event type among
+them (`event.by_type`): a line that grows with every type seen, 1.6 kB of the
+2.5 kB the INFO groups' fields came to in a two-player session 600 ticks old, which
+are 0.9 kB without it. Each level's records go through `Log.EmitSet` under one
+explicit stamp, so all records of one snapshot name the instant they describe.
+These rules are the periodic snapshot's alone: the telemetry cards, the on-demand
+snapshot (§7), the flight recorder and the replay and cross-instance comparisons
+keep every group their gates show.
 
 A snapshot is stamped with tick *n*, but it is not a barrier. The world lock is
 released before `Registry.Tick` runs, so the event loop, the input path and the
@@ -796,17 +800,20 @@ its native type**; a metric that varied is emitted as a compact string:
 | int | comma-separated decimals |
 | float | comma-separated shortest round-trip |
 | bool | a run of `0`/`1` digits, one per sample |
-| string | comma-separated |
+| string | comma-separated runs, each `<samples>:<value>` |
 
 `,` is the series separator and is reserved: an embedded comma becomes `;` in
 **both** forms, so a constant string that happens to carry one is not
-indistinguishable from a two-sample series. A decoder separates constant from
-series by JSON type for int, float and bool; for string both forms are JSON
-strings, so it splits on `,` and compares the element count against `n` — one
-element means the column was constant.
+indistinguishable from a series. A decoder separates constant from series by JSON
+type for int, float and bool; for string both forms are JSON strings, so it splits
+on `,`: one element means the column was constant, and each of several is a run,
+its sample count before its first `:`. A string holds for many samples, which is
+why it is written as runs: one copy a sample, the tallies by event type, refreshed
+once in a window, were 278 kB of the 454 kB a two-player session's flush wrote,
+which is 172 kB with them as two runs.
 
 `t0` names the first tick and `n` the sample count, so position *k* in a series
-belongs to tick `t0+k`.
+belongs to tick `t0+k`, a string's runs counted out.
 
 `msg`, `t0` and `n` are reserved field names in a group record, as are `reason`,
 `t1` and `groups` in the `window` header. A metric key of the form `<group>.t0`
@@ -1273,6 +1280,9 @@ through `World.Log()`, `GameContext.Log` or its App's handle. The package functi
 write the process's own handle, so a seat, a staging world or a replay copy using
 them would carry another runtime's stamp and escape its own mute; they are for
 records with no runtime: flags, process lifecycle before an App exists, the crash.
+A dial for a run not built yet is handed the handle that run will write through
+(`membership.DialJoin`), a seat's among them, as is the port it binds
+(`converge.BindAdvertised`).
 
 **Gate every record below INFO.** The variadic slice is built before the call and
 escapes to the heap: at INFO an unguarded DEBUG record still costs about 60 ns and

@@ -356,7 +356,7 @@ func newJoiningApp(cfg runConfig) (*App, error) {
 	d := cfg.wiring.dialed
 	if d == nil {
 		var err error
-		if d, err = membership.DialJoin(cfg.Membership, cfg.wiring.membership, cfg); err != nil {
+		if d, err = membership.DialJoin(cfg.Membership, cfg.wiring.membership, cfg, cfg.dialLog()); err != nil {
 			return nil, err
 		}
 	}
@@ -398,7 +398,7 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 		cfg.wiring.networkConfig.ConnectPeer = network.PeerDialer(membership.IdentityFromAnchor(offer.Anchor),
 			gate, cfg.wiring.networkConfig.ConnectTimeout)
 		if !offer.FixedAuthority && (cfg.Play.Takeover || pinned) && config.SocketNetwork && (offer.Relay == 0 || pinned) {
-			listener, declared = converge.BindAdvertised(cfg.Membership.ListenAddress, cfg.Membership.JoinAddress)
+			listener, declared = converge.BindAdvertised(cfg.dialLog(), cfg.Membership.ListenAddress, cfg.Membership.JoinAddress)
 		}
 	}
 	if listener != nil {

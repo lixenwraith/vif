@@ -1597,7 +1597,7 @@ func TestAJournalMissingAWrittenWorldCloses(t *testing.T) {
 func guestSurface(a *App) []string {
 	var out []string
 	for _, l := range a.SnapshotSimulation() {
-		if !strings.Contains(l, "|msg=network") && !strings.Contains(l, "|msg=event|") && !strings.Contains(l, "|msg=event.settle|") {
+		if !strings.Contains(l, "|msg=network") && !strings.Contains(l, "|msg=event") {
 			out = append(out, l)
 		}
 	}

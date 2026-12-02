@@ -19,6 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -635,7 +636,7 @@ func TestARetriedOpenDialsAfresh(t *testing.T) {
 	host := awayGuest(t).host
 	cfg := joinerConfig(host.HostAddr(), false)
 	cfg.Normalize()
-	d, err := membership.DialJoin(cfg.Membership, cfg.wiring.membership, cfg)
+	d, err := membership.DialJoin(cfg.Membership, cfg.wiring.membership, cfg, vlog.Default())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
