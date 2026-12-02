@@ -77,11 +77,30 @@ func CursorContactAt(w *engine.World, x, y int) core.Entity {
 	return 0
 }
 
+// boostEffects is what a cursor's lit boosts do to it, on the instance that
+// simulates it: a peer's copy is as old as its last sync
+func boostEffects(w *engine.World, cursor core.Entity) component.BoostEffect {
+	if b, ok := w.Components.Boost.GetPtr(cursor); ok {
+		return b.Effects()
+	}
+	return 0
+}
+
+// damageScale is what a lit boost multiplies the damage of a cursor's hits of an
+// attack family by, 1 for any other owner; the hit's artifact carries it (D-3)
+func damageScale(w *engine.World, owner core.Entity, attack component.CombatAttackType) uint8 {
+	if b, ok := w.Components.Boost.GetPtr(owner); ok {
+		return b.DamageScale(attack)
+	}
+	return 1
+}
+
 // strikeCursor applies a hit or a species contact to one cursor: energy through an
-// active shield, heat without one. Only the cursor's owner applies it; every other
-// instance saw the same shot and leaves the hit to that owner (D-2).
+// active shield, heat without one, nothing while a boost wards it. Only the cursor's
+// owner applies it; every other instance saw the same shot and leaves the hit to
+// that owner (D-2).
 func strikeCursor(w *engine.World, cursor core.Entity, damage component.CursorDamage) {
-	if !w.SimulatesLocally(cursor) {
+	if !w.SimulatesLocally(cursor) || boostEffects(w, cursor)&component.BoostWards != 0 {
 		return
 	}
 	if shield, ok := w.Components.Shield.GetPtr(cursor); ok && shield.Active {

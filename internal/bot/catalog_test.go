@@ -59,7 +59,9 @@ func TestTheSensorsReadWhatTheViewShows(t *testing.T) {
 	w.Components.Energy.SetComponent(own, component.EnergyComponent{Current: -energyHalf})
 	w.Components.Heat.SetComponent(own, component.HeatComponent{Current: heatHalf, Overheat: parameter.HeatMaxOverheat / 4, EmberActive: true})
 	w.Components.Shield.SetComponent(own, component.ShieldComponent{Active: true})
-	w.Components.Boost.SetComponent(own, component.BoostComponent{Active: true, Remaining: time.Second, TotalDuration: 4 * time.Second})
+	var boost component.BoostComponent
+	boost.Remaining[component.BoostSurge], boost.Total[component.BoostSurge] = time.Second, 4*time.Second
+	w.Components.Boost.SetComponent(own, boost)
 	// A gun on a path of four levels holds a charge a level
 	loadout := component.WeaponComponent{GunLevels: 4}
 	loadout.Charges[component.WeaponRod], loadout.Charges[component.WeaponGun] = parameter.WeaponMaxChargeRod/2, 3
@@ -289,8 +291,10 @@ func TestEveryInputReadsWithinItsScale(t *testing.T) {
 			w.Components.Kinetic.SetComponent(e, component.KineticComponent{Kinetic: physics.Kinetic{VelX: rng.NormFloat64() * 100, VelY: rng.NormFloat64() * 100}})
 		}
 		w.Components.Shield.SetComponent(own, component.ShieldComponent{Active: rng.IntN(2) == 0})
-		w.Components.Boost.SetComponent(own, component.BoostComponent{Active: rng.IntN(2) == 0,
-			Remaining: time.Duration(rng.IntN(9)) * time.Second, TotalDuration: time.Duration(rng.IntN(5)) * time.Second})
+		var boost component.BoostComponent
+		boost.Remaining[component.BoostSurge] = time.Duration(rng.IntN(2)*rng.IntN(9)) * time.Second
+		boost.Total[component.BoostSurge] = time.Duration(rng.IntN(5)) * time.Second
+		w.Components.Boost.SetComponent(own, boost)
 		loadout := component.WeaponComponent{GunLevels: rng.IntN(5)}
 		for t := range loadout.Charges {
 			loadout.Charges[t] = rng.IntN(20)

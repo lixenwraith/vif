@@ -54,6 +54,7 @@ const (
 	// === Field Effects ===
 	PriorityShield
 	PriorityEmber
+	PriorityBoost // a quad's bands cover the ember they stand round
 	PriorityOrb
 	PriorityLightning
 	PriorityMissile

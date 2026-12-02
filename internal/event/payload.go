@@ -623,26 +623,40 @@ type HeatBurstPayload struct {
 
 // --- Boost ---
 
-// BoostActivatePayload contains boost activation parameters
+// BoostActivatePayload lights one boost kind on a cursor for Duration, the kind's
+// own when zero. A surge is set to it; any other kind starts over.
 type BoostActivatePayload struct {
-	Entity   core.Entity   `toml:"entity"`
-	Duration time.Duration `toml:"duration"`
+	Entity   core.Entity         `toml:"entity"`
+	Kind     component.BoostKind `toml:"kind"`
+	Duration time.Duration       `toml:"duration"`
 }
 
-// BoostDeactivatePayload names the cursor whose boost ends
+// BoostDeactivatePayload names the cursor one of whose boosts ends
 type BoostDeactivatePayload struct {
-	Entity core.Entity `toml:"entity"`
+	Entity core.Entity         `toml:"entity"`
+	Kind   component.BoostKind `toml:"kind"`
 }
 
-// BoostExtendPayload contains boost extension parameters
+// BoostExtendPayload adds Duration to a kind a cursor has lit
 type BoostExtendPayload struct {
-	Entity   core.Entity   `toml:"entity"`
-	Duration time.Duration `toml:"duration"`
+	Entity   core.Entity         `toml:"entity"`
+	Kind     component.BoostKind `toml:"kind"`
+	Duration time.Duration       `toml:"duration"`
 }
 
-// BoostRewardPayload names the cursor earning a boost
+// BoostRewardPayload names the cursor earning a surge
 type BoostRewardPayload struct {
 	Entity core.Entity `toml:"entity"`
+}
+
+// BoostTunePayload retunes one boost kind for the cursors this instance simulates,
+// from its next grant on: what a grant lights it for, the multiple a scaling kind
+// gives and the families it gives it to. A zero field keeps the kind's own.
+type BoostTunePayload struct {
+	Kind       component.BoostKind        `toml:"kind"`
+	DurationMs int64                      `toml:"duration_ms"`
+	Scale      int                        `toml:"scale"`
+	Attacks    component.CombatAttackMask `toml:"attacks"`
 }
 
 // --- Typing ---
@@ -822,6 +836,8 @@ type ExplosionRequestPayload struct {
 	Attack component.CombatAttackType `toml:"attack"`
 	// Charged says the weapon was at its charge cap, so a profile's Charged chain fires
 	Charged bool `toml:"charged,omitempty"`
+	// Scale multiplies the damage of every hit the explosion lands; zero is one
+	Scale uint8 `toml:"scale,omitempty"`
 }
 
 // ExplosionBatchRequestPayload describes one combat artifact made of several
@@ -834,6 +850,7 @@ type ExplosionBatchRequestPayload struct {
 	Entity  core.Entity
 	Radius  float64
 	Attack  component.CombatAttackType
+	Scale   uint8 // Damage multiplier; zero is one
 }
 
 // ExplosionVisualRequestPayload is player-domain presentation for one center.
@@ -925,6 +942,8 @@ type CompositeDestroyRequestPayload struct {
 type CursorStatePayload struct {
 	WeaponCharges  []int   `toml:"weapon_charges,omitempty"`
 	WeaponCooldown []int64 `toml:"weapon_cooldown,omitempty"`
+	BoostRemaining []int64 `toml:"boost_remaining,omitempty"` // by component.BoostKind
+	BoostTotal     []int64 `toml:"boost_total,omitempty"`
 
 	Entity core.Entity `toml:"entity,omitempty"` // shared, so both instances name the same one
 	Seq    uint64      `toml:"seq,omitempty"`    // owner's sync counter; a reordered packet is dropped
@@ -936,19 +955,19 @@ type CursorStatePayload struct {
 
 	ShieldRadius float64 `toml:"shield_radius,omitempty"`
 
-	BoostRemaining   int64 `toml:"boost_remaining,omitempty"`
-	BoostTotal       int64 `toml:"boost_total,omitempty"`
 	MainFireCooldown int64 `toml:"main_fire_cooldown,omitempty"`
 
 	HitPoints           int                                     `toml:"hit_points,omitempty"`
 	DamageImmunity      int64                                   `toml:"damage_immunity,omitempty"`
 	DamageImmunitySpent [component.CombatAttackTypeCount]uint32 `toml:"damage_immunity_spent,omitempty"` // by component.CombatAttackType
 
+	BoostScaled component.CombatAttackMask `toml:"boost_scaled,omitempty"`
+
 	ShieldColor  color.RGB `toml:"shield_color,omitempty"`
 	Slot         uint8     `toml:"slot,omitempty"`
+	BoostScale   uint8     `toml:"boost_scale,omitempty"`
 	EmberActive  bool      `toml:"ember_active,omitempty"`
 	ShieldActive bool      `toml:"shield_active,omitempty"`
-	BoostActive  bool      `toml:"boost_active,omitempty"`
 }
 
 // Record is the part of an owner's sync its player brings back to its Wraith, made
@@ -1411,6 +1430,7 @@ type CombatAttackDirectRequestPayload struct {
 	HasVelocity    bool                       `toml:"has_velocity"`
 	ChainDepth     uint8                      `toml:"chain_depth"`
 	RootAttackType component.CombatAttackType `toml:"root_attack_type"` // Chains share their originating weapon's immunity.
+	Scale          uint8                      `toml:"scale"`            // Damage multiplier, which a chain keeps; zero is one
 }
 
 // IsDerived reports a chain follow-up, which the receiver produces from the root

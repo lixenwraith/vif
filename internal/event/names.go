@@ -123,6 +123,8 @@ var codeNames = sync.OnceValue(func() *dialect.Names {
 		Enum[component.BoxDrawStyle](component.BoxDrawStyleNames[:]...).
 		Enum[component.Behavior](component.BehaviorNames[:]...).
 		Enum[component.CombatAttackType](component.CombatAttackNames[:]...).
+		Mask[component.CombatAttackMask](component.CombatAttackMaskNames).
+		Enum[component.BoostKind](namesOf(component.BoostSpecs[:], func(s component.BoostSpec) string { return s.Name })...).
 		Enum[core.GameMode](core.ModeNames[:]...).
 		Enum[parameter.StatusKind](parameter.StatusKindNames[:]...).
 		Enum[parameter.BinauralMode](parameter.BinauralModeNames[:]...).

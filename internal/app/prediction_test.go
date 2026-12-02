@@ -79,12 +79,12 @@ func zeroHitPoints(a *App, e, killer core.Entity) {
 	})
 }
 
-// boostGranted is the reward a kill pays its cursor. TotalDuration only grows while
-// a boost is held, so it counts the rewards: one activation, or one and an extension.
+// boostGranted is the reward a kill pays its cursor. A surge's total only grows
+// while it is held, so it counts the rewards: one activation, or one and an extension.
 func boostGranted(a *App, cursor core.Entity) (total time.Duration) {
 	a.World().RunSafe(func() {
 		if b, ok := a.World().Components.Boost.GetPtr(cursor); ok {
-			total = b.TotalDuration
+			total = b.Total[component.BoostSurge]
 		}
 	})
 	return total

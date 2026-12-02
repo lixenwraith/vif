@@ -74,6 +74,10 @@ const (
 	CombatAttackStrike    // a magic square's strike, all a body's hit points
 	CombatAttackDeathWave // a death wave, all a body's hit points as its edge passes
 	CombatAttackConfuse   // a magic square's tempest spell: no damage, a confuse
+	CombatAttackGale      // a gale boost's stone: no damage, a throw
+	CombatAttackBlade     // a blade boost's edge, all a touched body's hit points
+	CombatAttackSweep     // a sweep boost's ray, as much
+	CombatAttackChain     // a chain boost's chain: no damage, a haul
 	CombatAttackTypeCount
 )
 
@@ -93,7 +97,36 @@ var CombatAttackNames = [CombatAttackTypeCount]string{
 	CombatAttackStrike:       "strike",
 	CombatAttackDeathWave:    "death_wave",
 	CombatAttackConfuse:      "confuse",
+	CombatAttackGale:         "gale",
+	CombatAttackBlade:        "blade",
+	CombatAttackSweep:        "sweep",
+	CombatAttackChain:        "chain",
 }
+
+// CombatAttackMask is a set of attack families, a bit each
+type CombatAttackMask uint32
+
+// Has reports whether the set holds a family
+func (m CombatAttackMask) Has(a CombatAttackType) bool {
+	return uint(a) < uint(CombatAttackTypeCount) && m&(1<<a) != 0
+}
+
+// AttackMaskOf is the set of the families named
+func AttackMaskOf(attacks ...CombatAttackType) (m CombatAttackMask) {
+	for _, a := range attacks {
+		m |= 1 << a
+	}
+	return m
+}
+
+// CombatAttackMaskNames names each family's bit as a document lists a set
+var CombatAttackMaskNames = func() map[string]CombatAttackMask {
+	names := make(map[string]CombatAttackMask, CombatAttackTypeCount)
+	for a, name := range CombatAttackNames {
+		names[name] = 1 << a
+	}
+	return names
+}()
 
 // Effect Types
 type CombatEffectMask uint64
@@ -114,6 +147,7 @@ const (
 	StatusBurn
 	StatusWard
 	StatusConfuse
+	StatusHaul
 	StatusCount
 )
 
@@ -124,6 +158,7 @@ const (
 	StatusTickNone   StatusTick = iota
 	StatusTickDamage            // its magnitude in hit points, credited to its source
 	StatusTickKick              // its body thrown a way drawn anew, at parameter.ConfuseKick
+	StatusTickHaul              // its body drawn toward the ring its magnitude in columns round its source
 )
 
 // StatusSpec is what a status does to the body it runs on, which every species reads
@@ -145,6 +180,7 @@ var StatusSpecs = [StatusCount]StatusSpec{
 	StatusBurn:    {Name: "burn", Refresh: true, Member: true, Tick: StatusTickDamage},
 	StatusWard:    {Name: "ward"},
 	StatusConfuse: {Name: "confuse", Duration: parameter.ConfuseDuration, Period: parameter.ConfusePeriod, Moves: true, Refresh: true, Tick: StatusTickKick},
+	StatusHaul:    {Name: "haul", Duration: parameter.BoostChainHaul, Period: parameter.GameUpdateInterval, Holds: true, Moves: true, Tick: StatusTickHaul},
 }
 
 // Status is one effect a hit or the entity's own species left on a combat entity,

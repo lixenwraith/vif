@@ -87,6 +87,7 @@ func strikePlayerTargets(w *engine.World, owner core.Entity, area *blastArea, at
 			OriginX:      cx,
 			OriginY:      cy,
 			Charged:      charged,
+			Scale:        damageScale(w, cursor, attack),
 		})
 	}
 }

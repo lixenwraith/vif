@@ -137,7 +137,7 @@ var systemProfiles = map[string]engine.SystemProfile{
 	"energy":         {Domain: engine.SystemPlayer, Requires: engine.Require("cursor")},
 	"shield":         {Domain: engine.SystemPlayer, Requires: append(engine.Require("cursor"), engine.Optional("energy")...)},
 	"heat":           {Domain: engine.SystemPlayer, Requires: engine.Require("cursor")},
-	"boost":          {Domain: engine.SystemPlayer, Requires: append(engine.Require("cursor"), engine.Optional("energy")...)},
+	"boost":          {Domain: engine.SystemPlayer, Requires: append(engine.Require("cursor", "timer"), engine.Optional("energy", "combat", "particle", "spirit")...)},
 	"weapon":         {Domain: engine.SystemPlayer, Requires: append(engine.Require("cursor", "energy"), engine.Optional("combat", "glyph", "particle", "pulse")...)},
 	"typing":         {Domain: engine.SystemPlayer, Requires: append(engine.Require("cursor"), engine.Optional("glyph", "energy", "boost", "heat", "composite")...)},
 	"composite":      {Domain: engine.SystemShared, Requires: nil},

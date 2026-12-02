@@ -34,6 +34,17 @@ func accumulate(impactor, target Mass, angleVar, offset float64) physics.Collisi
 	return kinetic(impactor, target, physics.ImpulseAdditive, angleVar, offset)
 }
 
+// throw sends the target off as a gale's stone throws it, by its own mass alone
+func throw(target Mass, angleVar float64) physics.CollisionProfile {
+	return physics.CollisionProfile{
+		MassRatio:     throwRatio(target),
+		ImpulseMin:    parameter.BoostGaleImpulseMin,
+		ImpulseMax:    parameter.BoostGaleImpulseMax,
+		AngleVariance: angleVar,
+		Mode:          physics.ImpulseOverride,
+	}
+}
+
 // Soft builds an inter-species repulsion profile (scatter, not combat)
 func Soft(impactor, target Mass) physics.CollisionProfile {
 	return physics.CollisionProfile{
@@ -88,6 +99,18 @@ var (
 	ExplosionToSnakeHead = accumulate(MassExplosion, MassSnakeHead, parameter.DrainDeflectAngleVar, OffsetBody)
 	ExplosionToSnakeBody = accumulate(MassExplosion, MassSnakeBody, parameter.DrainDeflectAngleVar, OffsetNone)
 	ExplosionToEye       = accumulate(MassExplosion, MassEye, parameter.DrainDeflectAngleVar, OffsetBody)
+)
+
+// --- Gale ---
+var (
+	GaleToDrain     = throw(MassDrain, parameter.DrainDeflectAngleVar)
+	GaleToSwarm     = throw(MassSwarm, parameter.SwarmDeflectAngleVar)
+	GaleToQuasar    = throw(MassQuasar, parameter.DrainDeflectAngleVar)
+	GaleToStorm     = throw(MassStorm, parameter.DrainDeflectAngleVar)
+	GaleToSnakeHead = throw(MassSnakeHead, parameter.DrainDeflectAngleVar)
+	GaleToSnakeBody = throw(MassSnakeBody, parameter.DrainDeflectAngleVar)
+	GaleToEye       = throw(MassEye, parameter.DrainDeflectAngleVar)
+	GaleToKraken    = throw(MassKraken, parameter.DrainDeflectAngleVar)
 )
 
 // --- Dust ---

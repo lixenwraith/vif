@@ -68,6 +68,7 @@ type SharedWorldState struct {
 	Ray          []StoreEntry[component.RayComponent]          `json:"ray,omitempty"`
 	Pulse        []StoreEntry[component.PulseComponent]        `json:"pulse,omitempty"`
 	Spirit       []StoreEntry[component.SpiritComponent]       `json:"spirit,omitempty"`
+	Chain        []StoreEntry[component.ChainComponent]        `json:"chain,omitempty"`
 	Materialize  []StoreEntry[component.MaterializeComponent]  `json:"materialize,omitempty"`
 	Target       []StoreEntry[component.TargetComponent]       `json:"target,omitempty"`
 	TargetAnchor []StoreEntry[component.TargetAnchorComponent] `json:"targetanchor,omitempty"`
@@ -142,6 +143,7 @@ func (w *World) CaptureSharedWorld() SharedWorldState {
 	s.Ray = captureRows(w.Components.Ray.dense, w.Components.Ray.entities, core.DomainShared)
 	s.Pulse = captureRows(w.Components.Pulse.dense, w.Components.Pulse.entities, core.DomainShared)
 	s.Spirit = captureRows(w.Components.Spirit.dense, w.Components.Spirit.entities, core.DomainShared)
+	s.Chain = captureRows(w.Components.Chain.dense, w.Components.Chain.entities, core.DomainShared)
 	s.Materialize = captureRows(w.Components.Materialize.dense, w.Components.Materialize.entities, core.DomainShared)
 	s.Target = captureRows(w.Components.Target.dense, w.Components.Target.entities, core.DomainShared)
 	s.TargetAnchor = captureRows(w.Components.TargetAnchor.dense, w.Components.TargetAnchor.entities, core.DomainShared)
@@ -273,6 +275,9 @@ func (w *World) InstallSharedWorld(s SharedWorldState) {
 	for _, en := range s.Spirit {
 		w.Components.Spirit.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
 	}
+	for _, en := range s.Chain {
+		w.Components.Chain.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
+	}
 	for _, en := range s.Materialize {
 		w.Components.Materialize.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
 	}
@@ -401,6 +406,7 @@ type PlayerWorldState struct {
 	Ray         []StoreEntry[component.RayComponent]         `json:"ray,omitempty"`
 	Pulse       []StoreEntry[component.PulseComponent]       `json:"pulse,omitempty"`
 	Spirit      []StoreEntry[component.SpiritComponent]      `json:"spirit,omitempty"`
+	Chain       []StoreEntry[component.ChainComponent]       `json:"chain,omitempty"`
 	Materialize []StoreEntry[component.MaterializeComponent] `json:"materialize,omitempty"`
 	Drain       []StoreEntry[component.DrainComponent]       `json:"drain,omitempty"`
 	Bullet      []StoreEntry[component.BulletComponent]      `json:"bullet,omitempty"`
@@ -439,6 +445,7 @@ func (w *World) CapturePlayerWorld() PlayerWorldState {
 	s.Ray = captureRows(w.Components.Ray.dense, w.Components.Ray.entities, core.DomainPlayer)
 	s.Pulse = captureRows(w.Components.Pulse.dense, w.Components.Pulse.entities, core.DomainPlayer)
 	s.Spirit = captureRows(w.Components.Spirit.dense, w.Components.Spirit.entities, core.DomainPlayer)
+	s.Chain = captureRows(w.Components.Chain.dense, w.Components.Chain.entities, core.DomainPlayer)
 	s.Materialize = captureRows(w.Components.Materialize.dense, w.Components.Materialize.entities, core.DomainPlayer)
 	s.Drain = captureRows(w.Components.Drain.dense, w.Components.Drain.entities, core.DomainPlayer)
 	s.Bullet = captureRows(w.Components.Bullet.dense, w.Components.Bullet.entities, core.DomainPlayer)
@@ -476,6 +483,7 @@ func (w *World) InstallPlayerWorld(s PlayerWorldState) {
 	installPlayerRows(w.Components.Ray, s.Ray)
 	installPlayerRows(w.Components.Pulse, s.Pulse)
 	installPlayerRows(w.Components.Spirit, s.Spirit)
+	installPlayerRows(w.Components.Chain, s.Chain)
 	installPlayerRows(w.Components.Materialize, s.Materialize)
 	installPlayerRows(w.Components.Drain, s.Drain)
 	installPlayerRows(w.Components.Bullet, s.Bullet)
@@ -528,6 +536,7 @@ type WorldOrder struct {
 	Ray          []core.Entity                     `json:"ray,omitempty"`
 	Pulse        []core.Entity                     `json:"pulse,omitempty"`
 	Spirit       []core.Entity                     `json:"spirit,omitempty"`
+	Chain        []core.Entity                     `json:"chain,omitempty"`
 	Materialize  []core.Entity                     `json:"materialize,omitempty"`
 	Target       []core.Entity                     `json:"target,omitempty"`
 	TargetAnchor []core.Entity                     `json:"targetanchor,omitempty"`
@@ -594,6 +603,7 @@ func (w *World) CaptureOrder() WorldOrder {
 	o.Ray = orderOf(w.Components.Ray.entities)
 	o.Pulse = orderOf(w.Components.Pulse.entities)
 	o.Spirit = orderOf(w.Components.Spirit.entities)
+	o.Chain = orderOf(w.Components.Chain.entities)
 	o.Materialize = orderOf(w.Components.Materialize.entities)
 	o.Target = orderOf(w.Components.Target.entities)
 	o.TargetAnchor = orderOf(w.Components.TargetAnchor.entities)
@@ -722,6 +732,9 @@ func (w *World) InstallOrder(o WorldOrder) error {
 	}
 	if err := reorderStore(w.Components.Spirit, o.Spirit); err != nil {
 		return fmt.Errorf("spirit: %w", err)
+	}
+	if err := reorderStore(w.Components.Chain, o.Chain); err != nil {
+		return fmt.Errorf("chain: %w", err)
 	}
 	if err := reorderStore(w.Components.Materialize, o.Materialize); err != nil {
 		return fmt.Errorf("materialize: %w", err)
@@ -859,6 +872,7 @@ type SharedWorldDelta struct {
 	Ray          StoreDelta[component.RayComponent]          `json:"ray,omitzero"`
 	Pulse        StoreDelta[component.PulseComponent]        `json:"pulse,omitzero"`
 	Spirit       StoreDelta[component.SpiritComponent]       `json:"spirit,omitzero"`
+	Chain        StoreDelta[component.ChainComponent]        `json:"chain,omitzero"`
 	Materialize  StoreDelta[component.MaterializeComponent]  `json:"materialize,omitzero"`
 	Target       StoreDelta[component.TargetComponent]       `json:"target,omitzero"`
 	TargetAnchor StoreDelta[component.TargetAnchorComponent] `json:"targetanchor,omitzero"`
@@ -930,6 +944,7 @@ func DiffSharedWorld(base, next SharedWorldState) SharedWorldDelta {
 	d.Ray = diffStore(base.Ray, next.Ray, equalRay)
 	d.Pulse = diffStore(base.Pulse, next.Pulse, equalPulse)
 	d.Spirit = diffStore(base.Spirit, next.Spirit, equalSpirit)
+	d.Chain = diffStore(base.Chain, next.Chain, equalChain)
 	d.Materialize = diffStore(base.Materialize, next.Materialize, equalMaterialize)
 	d.Target = diffStore(base.Target, next.Target, equalTarget)
 	d.TargetAnchor = diffStore(base.TargetAnchor, next.TargetAnchor, equalTargetAnchor)
@@ -997,6 +1012,7 @@ func ApplySharedWorldDelta(base SharedWorldState, d SharedWorldDelta) SharedWorl
 	s.Ray = applyStore(base.Ray, d.Ray)
 	s.Pulse = applyStore(base.Pulse, d.Pulse)
 	s.Spirit = applyStore(base.Spirit, d.Spirit)
+	s.Chain = applyStore(base.Chain, d.Chain)
 	s.Materialize = applyStore(base.Materialize, d.Materialize)
 	s.Target = applyStore(base.Target, d.Target)
 	s.TargetAnchor = applyStore(base.TargetAnchor, d.TargetAnchor)
@@ -1063,6 +1079,7 @@ func (d SharedWorldDelta) DeltaEntries() int {
 	n += d.Ray.Entries()
 	n += d.Pulse.Entries()
 	n += d.Spirit.Entries()
+	n += d.Chain.Entries()
 	n += d.Materialize.Entries()
 	n += d.Target.Entries()
 	n += d.TargetAnchor.Entries()
@@ -1132,6 +1149,7 @@ func SharedWorldDifference(a, b SharedWorldState) WorldDifference {
 	w.Entries += countStoreDifference(a.Ray, b.Ray, touched, equalRay)
 	w.Entries += countStoreDifference(a.Pulse, b.Pulse, touched, equalPulse)
 	w.Entries += countStoreDifference(a.Spirit, b.Spirit, touched, equalSpirit)
+	w.Entries += countStoreDifference(a.Chain, b.Chain, touched, equalChain)
 	w.Entries += countStoreDifference(a.Materialize, b.Materialize, touched, equalMaterialize)
 	w.Entries += countStoreDifference(a.Target, b.Target, touched, equalTarget)
 	w.Entries += countStoreDifference(a.TargetAnchor, b.TargetAnchor, touched, equalTargetAnchor)
@@ -1282,6 +1300,9 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	for _, en := range s.Spirit {
 		target[en.Entity] = struct{}{}
 	}
+	for _, en := range s.Chain {
+		target[en.Entity] = struct{}{}
+	}
 	for _, en := range s.Materialize {
 		target[en.Entity] = struct{}{}
 	}
@@ -1419,6 +1440,7 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	reconcileStore(w.Components.Ray, s.Ray)
 	reconcileStore(w.Components.Pulse, s.Pulse)
 	reconcileStore(w.Components.Spirit, s.Spirit)
+	reconcileStore(w.Components.Chain, s.Chain)
 	reconcileStore(w.Components.Materialize, s.Materialize)
 	reconcileStore(w.Components.Target, s.Target)
 	reconcileStore(w.Components.TargetAnchor, s.TargetAnchor)
@@ -1494,6 +1516,7 @@ func (w *World) ReconcileSharedFrom(src *World, record bool) *WorldReconcile {
 	d.Ray = compareStoreFrom(r, w.Components.Ray, src.Components.Ray, equalRay)
 	d.Pulse = compareStoreFrom(r, w.Components.Pulse, src.Components.Pulse, equalPulse)
 	d.Spirit = compareStoreFrom(r, w.Components.Spirit, src.Components.Spirit, equalSpirit)
+	d.Chain = compareStoreFrom(r, w.Components.Chain, src.Components.Chain, equalChain)
 	d.Materialize = compareStoreFrom(r, w.Components.Materialize, src.Components.Materialize, equalMaterialize)
 	d.Target = compareStoreFrom(r, w.Components.Target, src.Components.Target, equalTarget)
 	d.TargetAnchor = compareStoreFrom(r, w.Components.TargetAnchor, src.Components.TargetAnchor, equalTargetAnchor)
@@ -1693,6 +1716,10 @@ func equalSpirit(a, b *component.SpiritComponent) bool {
 		}
 		return true
 	}() && a.Species == b.Species && a.LandX == b.LandX && a.LandY == b.LandY
+}
+
+func equalChain(a, b *component.ChainComponent) bool {
+	return *a == *b
 }
 
 func equalMaterialize(a, b *component.MaterializeComponent) bool {

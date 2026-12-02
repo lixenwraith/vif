@@ -178,7 +178,7 @@ func (s *TypingSystem) applyUniversalRewards(cursor core.Entity) {
 
 	// Heat: +2 with active boost, +1 without
 	heatGain := 1
-	if boost, ok := s.world.Components.Boost.GetPtr(cursor); ok && boost.Active {
+	if boost, ok := s.world.Components.Boost.GetPtr(cursor); ok && boost.Lit(component.BoostSurge) {
 		heatGain = 2
 	}
 	s.world.PushLocal(event.EventHeatAddRequest, &event.HeatAddRequestPayload{

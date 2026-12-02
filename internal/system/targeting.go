@@ -289,17 +289,9 @@ func FindNearestTargets(w *engine.World, fromX, fromY float64, count int, scope 
 // traceRay is how many steps a ray runs before the first wall that blocks kinetics
 // or the map edge
 func traceRay(w *engine.World, r vmath.Ray) int {
-	if r.DX == 0 && r.DY == 0 {
-		return 0
-	}
-	limit := w.Resources.Config.MapWidth + w.Resources.Config.MapHeight
-	for i := 1; i <= limit; i++ {
-		x, y := r.Center(i)
-		if w.Positions.IsBlocked(vmath.Point{X: x, Y: y}, component.WallBlockKinetic) {
-			return i - 1
-		}
-	}
-	return limit
+	return r.Run(w.Resources.Config.MapWidth+w.Resources.Config.MapHeight, func(x, y int) bool {
+		return w.Positions.IsBlocked(vmath.Point{X: x, Y: y}, component.WallBlockKinetic)
+	})
 }
 
 // bodyHasLineOfSight is whether a body flies clear from one header cell to another
@@ -434,4 +426,31 @@ func ResolveMovementTarget(w *engine.World, entity core.Entity, kineticComp *com
 	}
 
 	return baseCenterX, baseCenterY, true
+}
+
+// unmovable reports a body its species shields from being moved: a shielded quasar,
+// a data species in a state flagged Shielded, a storm circle in its concave phase,
+// a shielded snake's head and every snake body, which its springs keep in line
+func unmovable(w *engine.World, e core.Entity) bool {
+	if quasar, ok := w.Components.Quasar.GetPtr(e); ok && quasar.IsShielded {
+		return true
+	}
+	if b, ok := w.Components.Behavior.GetComponent(e); ok && b.Shielded {
+		return true
+	}
+	if circle, ok := w.Components.StormCircle.GetPtr(e); ok && circle.IsInvulnerable {
+		return true
+	}
+	if w.Components.SnakeBody.HasEntity(e) {
+		return true
+	}
+	if !w.Components.SnakeHead.HasEntity(e) {
+		return false
+	}
+	member, ok := w.Components.Member.GetPtr(e)
+	if !ok {
+		return false
+	}
+	snake, ok := w.Components.Snake.GetPtr(member.HeaderEntity)
+	return ok && snake.IsShielded
 }

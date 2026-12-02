@@ -97,8 +97,11 @@ func NewCombatSystem(world *engine.World) engine.System {
 	s.statChainFollowups = reg.Ints.Get("combat.chain_followups")
 	s.statChainDepthTotal = reg.Ints.Get("combat.chain_depth_total")
 	s.statChainDepthMax = reg.Ints.Get("combat.chain_depth_max")
+	// A family no profile deals damage with, a throw or a haul, has no damage to count
 	for i, name := range component.CombatAttackNames {
-		s.statDamageFamily[i] = reg.Ints.Get("combat.damage_family_" + name)
+		if profile.Deals(component.CombatAttackType(i)) {
+			s.statDamageFamily[i] = reg.Ints.Get("combat.damage_family_" + name)
+		}
 	}
 	for i, name := range component.CombatEntityNames {
 		s.statLive[i] = reg.Ints.Get("combat.live_" + name)
@@ -142,7 +145,9 @@ func (s *CombatSystem) Init() {
 		stat.Store(0)
 	}
 	for _, stat := range s.statDamageFamily {
-		stat.Store(0)
+		if stat != nil {
+			stat.Store(0)
+		}
 	}
 	for kind := range component.StatusCount {
 		s.statStatus[kind].Store(0)
@@ -463,6 +468,7 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 	if payload.ChainDepth > 0 {
 		weapon = payload.RootAttackType
 	}
+	damage := attack.DamageValue * max(int(payload.Scale), 1)
 
 	// Damage routing based on CompositeType
 	var damageTargetDead bool
@@ -470,12 +476,12 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 	if isComposite && headerComp.Type == component.CompositeTypeAblative {
 		// Ablative: damage the HitEntity (member)
 		if memberCombat, ok := s.world.Components.Combat.GetPtr(hitEntity); ok && hitEntity != targetEntity {
-			if attack.DamageValue != 0 {
+			if damage != 0 {
 				if damageImmuneTo(memberCombat, attacker, weapon) {
 					s.statImmune.Add(1)
-					s.recordDamage(attack.AttackType, attackerType, memberCombat.CombatEntityType, 0, attack.DamageValue)
+					s.recordDamage(attack.AttackType, attackerType, memberCombat.CombatEntityType, 0, damage)
 				} else {
-					dealt := min(memberCombat.HitPoints, attack.DamageValue)
+					dealt := min(memberCombat.HitPoints, damage)
 					memberCombat.HitPoints -= dealt
 					s.recordDamage(attack.AttackType, attackerType, memberCombat.CombatEntityType, dealt, 0)
 					resolved = true
@@ -492,12 +498,12 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 		}
 	} else {
 		// Unit or Simple: damage the TargetEntity
-		if attack.DamageValue != 0 {
+		if damage != 0 {
 			if damageImmuneTo(targetCombatComp, attacker, weapon) {
 				s.statImmune.Add(1)
-				s.recordDamage(attack.AttackType, attackerType, targetCombatComp.CombatEntityType, 0, attack.DamageValue)
+				s.recordDamage(attack.AttackType, attackerType, targetCombatComp.CombatEntityType, 0, damage)
 			} else {
-				dealt := min(targetCombatComp.HitPoints, attack.DamageValue)
+				dealt := min(targetCombatComp.HitPoints, damage)
 				targetCombatComp.HitPoints -= dealt
 				s.recordDamage(attack.AttackType, attackerType, targetCombatComp.CombatEntityType, dealt, 0)
 				resolved = true
@@ -530,6 +536,7 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 			OriginY:        chainY,
 			ChainDepth:     depth,
 			RootAttackType: weapon,
+			Scale:          payload.Scale,
 		}, payload.TargetEntity.Domain())
 		s.recordChain(depth, 1)
 		resolved = true
@@ -760,6 +767,7 @@ func (s *CombatSystem) chainArea(payload *event.CombatAttackAreaRequestPayload, 
 			OriginY:        chainY,
 			ChainDepth:     depth,
 			RootAttackType: weapon,
+			Scale:          payload.Scale,
 		}, targetEntity.Domain())
 	}
 	s.recordChain(depth, len(hits))
@@ -783,14 +791,14 @@ func (s *CombatSystem) applyStatus(target, hit core.Entity, victim *component.Co
 	}
 	source := s.world.ResolveCursor(owner)
 	slot := &victim.Status[kind]
-	if victim.HitPoints <= 0 || slot.Remaining > 0 && !spec.Refresh || spec.Moves && s.unmovable(target) ||
+	if victim.HitPoints <= 0 || slot.Remaining > 0 && !spec.Refresh || spec.Moves && unmovable(s.world, target) ||
 		spec.Tick == component.StatusTickDamage && damageImmuneTo(victim, s.attackerBit(source), attack.AttackType) {
 		s.statRefused[kind].Add(1)
 		return false
 	}
 	d, period := cmp.Or(attack.Duration, spec.Duration), cmp.Or(attack.Period, spec.Period)
 	slot.Remaining = max(slot.Remaining, d)
-	if spec.Tick == component.StatusTickDamage {
+	if spec.Tick == component.StatusTickDamage || spec.Tick == component.StatusTickHaul {
 		slot.Magnitude = max(slot.Magnitude, attack.DamageValue)
 	}
 	if slot.Period <= 0 {
@@ -814,6 +822,10 @@ func (s *CombatSystem) tickStatus(e core.Entity, c *component.CombatComponent, k
 	switch component.StatusSpecs[kind].Tick {
 	case component.StatusTickKick:
 		s.kick(e)
+		s.statTicks[kind].Add(1)
+		return
+	case component.StatusTickHaul:
+		s.haul(e, slot)
 		s.statTicks[kind].Add(1)
 		return
 	case component.StatusTickDamage:
@@ -852,6 +864,53 @@ func (s *CombatSystem) kick(e core.Entity) {
 	angle := float64(draw>>11) / (1 << 53) * vmath.TwoPi
 	k.VelX += vmath.Cos(angle) * parameter.ConfuseKick
 	k.VelY += vmath.Sin(angle) * parameter.ConfuseKick
+}
+
+// haul draws a body a step toward the ring its status's magnitude in columns round
+// the cursor hauling it, the same on every instance, to stand on the ring as the
+// status ends; the map's edge bounds the ring and a wall in the body's way stops it
+func (s *CombatSystem) haul(e core.Entity, slot *component.Status) {
+	k, ok := s.world.Components.Kinetic.GetPtr(e)
+	center, placed := s.world.Positions.GetPosition(slot.Source)
+	if !ok || !placed || slot.Period <= 0 {
+		return
+	}
+	cfg := s.world.Resources.Config
+	cx, cy := vmath.Point{X: center.X, Y: center.Y}.Center()
+	outX, outY := vmath.Normalize2D(k.PreciseX-cx, cfg.CellAspect.Circular(k.PreciseY-cy))
+	if outX == 0 && outY == 0 {
+		outX = 1
+	}
+	ring := float64(slot.Magnitude)
+	steps := float64(max(slot.Remaining, 0)/slot.Period) + 1
+	x := k.PreciseX + (cx+outX*ring-k.PreciseX)/steps
+	y := k.PreciseY + (cy+cfg.CellAspect.FromCircular(outY*ring)-k.PreciseY)/steps
+
+	// The body's cells about its header, which the step keeps on the map and off walls
+	body := vmath.Area{Width: 1, Height: 1}
+	if header, ok := s.world.Components.Header.GetPtr(e); ok {
+		left, top, right, bottom := 0, 0, 0, 0
+		for _, m := range header.MemberEntries {
+			if m.Entity != 0 {
+				left, right = min(left, m.OffsetX), max(right, m.OffsetX)
+				top, bottom = min(top, m.OffsetY), max(bottom, m.OffsetY)
+			}
+		}
+		body = vmath.Area{X: left, Y: top, Width: right - left + 1, Height: bottom - top + 1}
+	}
+	cell := vmath.PointAt(x, y)
+	if bx := max(-body.X, min(cell.X, cfg.MapWidth-body.X-body.Width)); bx != cell.X {
+		cell.X, x = bx, float64(bx)+vmath.CellCenter
+	}
+	if by := max(-body.Y, min(cell.Y, cfg.MapHeight-body.Y-body.Height)); by != cell.Y {
+		cell.Y, y = by, float64(by)+vmath.CellCenter
+	}
+	body.X, body.Y = body.X+cell.X, body.Y+cell.Y
+	if s.world.Positions.BlocksArea(body, component.WallBlockKinetic) {
+		return
+	}
+	k.PreciseX, k.PreciseY, k.VelX, k.VelY = x, y, 0, 0
+	s.world.Positions.SetPosition(e, component.PositionComponent{X: cell.X, Y: cell.Y})
 }
 
 // struckOf is the member an area's hits name for a status that lands on one: the
@@ -1005,7 +1064,9 @@ func (s *CombatSystem) recordDamage(family component.CombatAttackType, attackerT
 	}
 	if dealt > 0 {
 		s.statDamage.Add(int64(dealt))
-		s.statDamageFamily[family].Add(int64(dealt))
+		if stat := s.statDamageFamily[family]; stat != nil {
+			stat.Add(int64(dealt))
+		}
 		s.statDamageAttacker[attackerType].Add(int64(dealt))
 		s.statDamageDefender[defenderType].Add(int64(dealt))
 	}
@@ -1023,31 +1084,4 @@ func (s *CombatSystem) recordChain(depth uint8, count int) {
 	s.statChainFollowups.Add(int64(count))
 	s.statChainDepthTotal.Add(int64(depth) * int64(count))
 	storeMax(s.statChainDepthMax, int64(depth))
-}
-
-// unmovable reports a body its species shields from being moved: a shielded quasar,
-// a data species in a state flagged Shielded, a storm circle in its concave phase,
-// a shielded snake's head and every snake body, which its springs keep in line
-func (s *CombatSystem) unmovable(e core.Entity) bool {
-	if quasar, ok := s.world.Components.Quasar.GetPtr(e); ok && quasar.IsShielded {
-		return true
-	}
-	if b, ok := s.world.Components.Behavior.GetComponent(e); ok && b.Shielded {
-		return true
-	}
-	if circle, ok := s.world.Components.StormCircle.GetPtr(e); ok && circle.IsInvulnerable {
-		return true
-	}
-	if s.world.Components.SnakeBody.HasEntity(e) {
-		return true
-	}
-	if !s.world.Components.SnakeHead.HasEntity(e) {
-		return false
-	}
-	member, ok := s.world.Components.Member.GetPtr(e)
-	if !ok {
-		return false
-	}
-	snake, ok := s.world.Components.Snake.GetPtr(member.HeaderEntity)
-	return ok && snake.IsShielded
 }

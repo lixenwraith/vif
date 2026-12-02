@@ -1,23 +1,63 @@
 package system
 
 import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
 	"sync/atomic"
 	"time"
 
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/internal/status"
+	"github.com/lixenwraith/vif/pkg/position"
+	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
-// BoostSystem owns BoostComponent; every cursor carries its own boost
+// boostTune is what a tune may set of one kind: what a grant lights it for, and
+// the damage multiple it gives which attack families
+type boostTune struct {
+	Duration time.Duration              `json:"duration"`
+	Scale    int                        `json:"scale"`
+	Scaled   component.CombatAttackMask `json:"scaled"`
+}
+
+// chainReach is a body a chain boost reaches and how far it stands, in columns
+type chainReach struct {
+	entity core.Entity
+	x, y   int
+	dist   float64
+}
+
+// BoostSystem owns BoostComponent; every cursor carries its own boosts. On the
+// cursors this instance simulates it ages each kind, lands what a lit kind's
+// bodies and rays cover as their cursor's hits and throws a chain boost's chains;
+// for every cursor it leaves what a kind's end leaves on this screen.
 type BoostSystem struct {
 	world *engine.World
 
+	// tuned is each kind as the scenario or the operator last tuned it
+	tuned [component.BoostKindCount]boostTune
+	// was is the kinds each roster slot had lit as the last tick ended
+	was [parameter.MaxPlayers][component.BoostKindCount]bool
+
+	rays    []vmath.Ray
+	reached []chainReach
+	done    []core.Entity
+
 	statActive    *status.PlayerBool
 	statRemaining *status.PlayerInt
+	statLit       *status.PlayerInt                       // a bit a lit kind
+	statStruck    [component.BoostKindCount]*atomic.Int64 // nil for a kind that lands nothing
+	statChains    *atomic.Int64
 	statTruncated *atomic.Int64
 	rejects       rejectionTelemetry
 
@@ -31,18 +71,34 @@ func NewBoostSystem(world *engine.World) engine.System {
 	reg := world.Resources.Status
 	s.statActive = status.NewPlayerBool(reg, parameter.MaxPlayers, "boost.active", "boost.active")
 	s.statRemaining = status.NewPlayerInt(reg, parameter.MaxPlayers, "boost.remaining", "boost.remaining")
+	s.statLit = status.NewPlayerInt(reg, parameter.MaxPlayers, "boost.lit", "boost.lit")
+	for kind, spec := range component.BoostSpecs {
+		if spec.Attack != component.CombatAttackNone {
+			s.statStruck[kind] = reg.Ints.Get("boost." + spec.Name + "_struck")
+		}
+	}
+	s.statChains = reg.Ints.Get("boost.chains")
 	s.statTruncated = reg.Ints.Get("boost.truncated")
 	s.rejects = newRejectionTelemetry(reg, "boost")
 
 	return s
 }
 
-// Init resets session state for a new game
+// Init resets session state for a new game, each kind back on its own tuning
 func (s *BoostSystem) Init() {
 	s.statActive.Reset()
 	s.statRemaining.Reset()
+	s.statLit.Reset()
+	for kind, spec := range component.BoostSpecs {
+		if s.statStruck[kind] != nil {
+			s.statStruck[kind].Store(0)
+		}
+		s.tuned[kind] = boostTune{Duration: spec.Duration, Scale: spec.Scale, Scaled: spec.Scaled}
+	}
+	s.statChains.Store(0)
 	s.statTruncated.Store(0)
 	s.rejects.Reset()
+	s.was = [parameter.MaxPlayers][component.BoostKindCount]bool{}
 	s.enabled = true
 }
 
@@ -59,8 +115,10 @@ func (s *BoostSystem) EventTypes() []event.EventType {
 		event.EventBoostDeactivate,
 		event.EventBoostExtend,
 		event.EventBoostReward,
+		event.EventBoostTuneRequest,
 		event.EventSpeciesKilled,
 		event.EventSpeciesKillConfirmed,
+		event.EventCursorSpawned,
 		event.EventCursorDespawned,
 		event.EventMetaSystemCommandRequest,
 	}
@@ -83,54 +141,56 @@ func (s *BoostSystem) HandleEvent(ev event.GameEvent) {
 		return
 	}
 
-	if ev.Type == event.EventCursorDespawned {
-		if p, ok := ev.Payload.(*event.CursorDespawnedPayload); ok {
-			s.statActive.Store(p.Slot, false)
-			s.statRemaining.Store(p.Slot, 0)
-		}
-		return
-	}
-
 	switch ev.Type {
+	case event.EventCursorSpawned:
+		// A cursor is placed in its guard: its owner lights it, as it lights every boost
+		if p, ok := ev.Payload.(*event.CursorSpawnedPayload); ok {
+			if cursor := s.world.ResolveOwnedCursor(p.Entity); cursor != 0 {
+				s.light(cursor, component.BoostGuard, 0)
+			}
+		}
+
+	case event.EventCursorDespawned:
+		if p, ok := ev.Payload.(*event.CursorDespawnedPayload); ok && int(p.Slot) < parameter.MaxPlayers {
+			s.clearSlot(p.Slot)
+		}
+
+	case event.EventBoostTuneRequest:
+		if p, ok := ev.Payload.(*event.BoostTunePayload); ok && p.Kind < component.BoostKindCount {
+			s.tune(p)
+		}
+
 	case event.EventBoostActivate:
-		if payload, ok := ev.Payload.(*event.BoostActivatePayload); ok {
-			cursor := s.world.ResolveOwnedCursor(payload.Entity)
-			if cursor == 0 {
-				s.rejects.cursor.Add(1)
-				return
+		if p, ok := ev.Payload.(*event.BoostActivatePayload); ok && p.Kind < component.BoostKindCount {
+			if cursor := s.owned(p.Entity); cursor != 0 {
+				s.light(cursor, p.Kind, p.Duration)
 			}
-			s.activate(cursor, payload.Duration)
 		}
+
 	case event.EventBoostDeactivate:
-		if payload, ok := ev.Payload.(*event.BoostDeactivatePayload); ok {
-			if cursor := s.world.ResolveOwnedCursor(payload.Entity); cursor != 0 {
-				s.deactivate(cursor)
-			} else {
-				s.rejects.cursor.Add(1)
+		if p, ok := ev.Payload.(*event.BoostDeactivatePayload); ok && p.Kind < component.BoostKindCount {
+			if cursor := s.owned(p.Entity); cursor != 0 {
+				s.quench(cursor, p.Kind)
 			}
 		}
+
 	case event.EventBoostExtend:
-		if payload, ok := ev.Payload.(*event.BoostExtendPayload); ok {
-			cursor := s.world.ResolveOwnedCursor(payload.Entity)
-			if cursor == 0 {
-				s.rejects.cursor.Add(1)
-				return
+		if p, ok := ev.Payload.(*event.BoostExtendPayload); ok && p.Kind < component.BoostKindCount {
+			if cursor := s.owned(p.Entity); cursor != 0 {
+				s.extend(cursor, p.Kind, p.Duration)
 			}
-			s.extend(cursor, payload.Duration)
 		}
 
 	case event.EventBoostReward:
-		if payload, ok := ev.Payload.(*event.BoostRewardPayload); ok {
-			if cursor := s.world.ResolveOwnedCursor(payload.Entity); cursor != 0 {
+		if p, ok := ev.Payload.(*event.BoostRewardPayload); ok {
+			if cursor := s.owned(p.Entity); cursor != 0 {
 				s.reward(cursor)
-			} else {
-				s.rejects.cursor.Add(1)
 			}
 		}
 
 	case event.EventSpeciesKilled, event.EventSpeciesKillConfirmed:
 		// The grant is owner-authored and survives an install, so a predicted death
-		// would extend the boost once per re-derivation. It waits for the ledger's
+		// would extend the surge once per re-derivation. It waits for the ledger's
 		// confirmed form, as the drop does.
 		if ev.Phase == event.PhasePredicted {
 			return
@@ -141,9 +201,8 @@ func (s *BoostSystem) HandleEvent(ev event.GameEvent) {
 			if payload.Species == component.SpeciesTower {
 				return
 			}
-			cursor := s.world.ResolveOwnedCursor(payload.KillerEntity)
+			cursor := s.owned(payload.KillerEntity)
 			if cursor == 0 {
-				s.rejects.cursor.Add(1)
 				return
 			}
 			// Under a stepped shield every touch counts: its cursor's kills earn none
@@ -154,121 +213,451 @@ func (s *BoostSystem) HandleEvent(ev event.GameEvent) {
 	}
 }
 
-// reward applies the activation/extension contract at handling time, so no producer
-// decides between them from a read that a later dispatch invalidates.
+// owned is the cursor an event names when this instance simulates it, counted
+// as a reject otherwise
+func (s *BoostSystem) owned(e core.Entity) core.Entity {
+	cursor := s.world.ResolveOwnedCursor(e)
+	if cursor == 0 {
+		s.rejects.cursor.Add(1)
+	}
+	return cursor
+}
+
+// tune sets what a kind's next grants light, a zero field keeping what it holds
+func (s *BoostSystem) tune(p *event.BoostTunePayload) {
+	t := &s.tuned[p.Kind]
+	if p.DurationMs > 0 && p.DurationMs <= int64(math.MaxInt64/time.Millisecond) {
+		t.Duration = time.Duration(p.DurationMs) * time.Millisecond
+	}
+	if p.Scale > 0 {
+		t.Scale = min(p.Scale, parameter.BoostScaleMax)
+	}
+	if p.Attacks != 0 {
+		t.Scaled = p.Attacks
+	}
+}
+
+// reward is a surge earned: it lights for BoostBaseDuration, or burns
+// BoostExtensionDuration longer. The contract is applied at handling time, so no
+// producer decides between them from a read that a later dispatch invalidates.
 func (s *BoostSystem) reward(cursor core.Entity) {
-	boostComp, ok := s.world.Components.Boost.GetPtr(cursor)
+	if b, ok := s.world.Components.Boost.GetPtr(cursor); ok && b.Lit(component.BoostSurge) {
+		s.extend(cursor, component.BoostSurge, parameter.BoostExtensionDuration)
+		return
+	}
+	s.light(cursor, component.BoostSurge, 0)
+}
+
+// light starts a kind over on one cursor for d, its tuned duration when d is zero,
+// with what it scales as it is tuned now; a chain kind throws its chains
+func (s *BoostSystem) light(cursor core.Entity, kind component.BoostKind, d time.Duration) {
+	b, ok := s.world.Components.Boost.GetPtr(cursor)
+	if !ok {
+		return // CursorSystem attaches BoostComponent, so a miss is not a cursor
+	}
+	if d <= 0 {
+		d = s.tuned[kind].Duration
+	}
+	// A grant shortening a live surge is a producer bug, not a reward
+	if kind == component.BoostSurge && b.Remaining[kind] > d {
+		s.statTruncated.Add(1)
+	}
+	b.Remaining[kind], b.Total[kind] = d, d
+	if t := &s.tuned[kind]; t.Scale > 1 {
+		b.Scale, b.Scaled = uint8(t.Scale), t.Scaled
+	}
+	if spec := &component.BoostSpecs[kind]; spec.Bodies == 0 && spec.Attack != component.CombatAttackNone {
+		s.throw(cursor, kind, spec)
+	}
+	s.publish(cursor, b)
+}
+
+// quench puts one kind out on one cursor
+func (s *BoostSystem) quench(cursor core.Entity, kind component.BoostKind) {
+	b, ok := s.world.Components.Boost.GetPtr(cursor)
 	if !ok {
 		return
 	}
-	if boostComp.Active {
-		boostComp.Remaining += parameter.BoostExtensionDuration
-		if boostComp.Remaining > boostComp.TotalDuration {
-			boostComp.TotalDuration = boostComp.Remaining
-		}
-	} else {
-		boostComp.Active = true
-		boostComp.Remaining = parameter.BoostBaseDuration
-		boostComp.TotalDuration = boostComp.Remaining
-	}
-	s.publish(cursor, boostComp)
+	s.end(b, kind)
+	s.publish(cursor, b)
 }
 
-// Update decrements each cursor's boost by delta time
+// end leaves a kind out, and what it scaled at one
+func (s *BoostSystem) end(b *component.BoostComponent, kind component.BoostKind) {
+	b.Remaining[kind] = 0
+	if component.BoostSpecs[kind].Scale > 1 {
+		b.Scale, b.Scaled = 0, 0
+	}
+}
+
+// extend adds duration to a lit kind, growing the total it is measured against
+func (s *BoostSystem) extend(cursor core.Entity, kind component.BoostKind, duration time.Duration) {
+	b, ok := s.world.Components.Boost.GetPtr(cursor)
+	if !ok || !b.Lit(kind) || duration <= 0 {
+		return
+	}
+	b.Remaining[kind] += duration
+	b.Total[kind] = max(b.Total[kind], b.Remaining[kind])
+	s.publish(cursor, b)
+}
+
+// Update ages each cursor's boosts and lands their hits, then leaves what the
+// kinds that ended leave and ends the chains whose time has run
 func (s *BoostSystem) Update() {
 	if !s.enabled {
 		return
 	}
 
-	s.publishSlots()
-
 	dt := s.world.Resources.Time.DeltaTime
-
 	s.world.Components.Cursor.Each(func(e core.Entity, _ *component.CursorComponent) bool {
-		// D-2: a remote cursor's boost timer runs on its owner, not here
+		// D-2: a remote cursor's boosts run on its owner, not here
 		if !s.world.SimulatesLocally(e) {
 			return true
 		}
-
-		boostComp, ok := s.world.Components.Boost.GetPtr(e)
-		if !ok || !boostComp.Active {
+		b, ok := s.world.Components.Boost.GetPtr(e)
+		if !ok {
 			return true
 		}
-
-		boostComp.Remaining -= dt
-		if boostComp.Remaining <= 0 {
-			boostComp.Remaining = 0
-			boostComp.Active = false
+		for kind := range component.BoostKindCount {
+			if !b.Lit(kind) {
+				continue
+			}
+			if b.Remaining[kind] -= dt; b.Remaining[kind] <= 0 {
+				s.end(b, kind)
+				continue
+			}
+			if spec := &component.BoostSpecs[kind]; spec.Bodies > 0 && spec.Attack != component.CombatAttackNone {
+				s.turn(e, kind, spec, dt)
+			}
 		}
-		s.publish(e, boostComp)
 		return true
 	})
+
+	s.haulChains()
+	s.publishSlots()
 }
 
-// activate starts a fresh boost on one cursor; it is a hard set, rewards go through reward
-func (s *BoostSystem) activate(cursor core.Entity, duration time.Duration) {
-	boostComp, ok := s.world.Components.Boost.GetPtr(cursor)
-	if !ok {
-		return // CursorSystem attaches BoostComponent, so a miss is not a cursor
-	}
-
-	// An explicit activate shortening a live boost is a producer bug, not a reward
-	if boostComp.Active && boostComp.Remaining > duration {
-		s.statTruncated.Add(1)
-	}
-
-	boostComp.Active = true
-	boostComp.Remaining = duration
-	boostComp.TotalDuration = duration // Reset total for the UI progress bar
-	s.publish(cursor, boostComp)
-}
-
-// deactivate clears boost on one cursor
-func (s *BoostSystem) deactivate(cursor core.Entity) {
-	boostComp, ok := s.world.Components.Boost.GetPtr(cursor)
+// turn lands a kind's bodies on what they cover this tick: every combat target
+// with a cell in the arcs the bodies swept about their circle, or under its rays
+func (s *BoostSystem) turn(cursor core.Entity, kind component.BoostKind, spec *component.BoostSpec, dt time.Duration) {
+	at, ok := s.world.CursorCell(cursor)
 	if !ok {
 		return
 	}
-	boostComp.Active = false
-	boostComp.Remaining = 0
-	s.publish(cursor, boostComp)
+	radius := parameter.PlayerShieldRadius
+	if shield, ok := s.world.Components.Shield.GetComponent(cursor); ok && shield.Radius > 0 {
+		radius = shield.Radius
+	}
+	aspect := s.world.Resources.Config.CellAspect
+	elapsed := s.world.Resources.Time.GameElapsed()
+	spacing := vmath.TwoPi / float64(spec.Bodies)
+
+	var covers func(x, y int) bool
+	if spec.Orbit > 0 {
+		orbit := spec.Orbit * radius
+		from, turned := spec.Turn(elapsed-dt), float64(dt)/float64(spec.Period)*vmath.TwoPi
+		covers = func(x, y int) bool {
+			dx, dy := float64(x-at.X), aspect.Circular(float64(y-at.Y))
+			off := math.Hypot(dx, dy) - orbit
+			if math.Abs(off) > spec.Width {
+				return false
+			}
+			// A body's arc at this distance, as far back as its curl and its turn carry it
+			half := spec.Half(off, orbit)
+			return math.Mod(vmath.NormalizeAngle(math.Atan2(dy, dx)+spec.Curl*off-from+half), spacing) <= turned+2*half
+		}
+	} else {
+		s.rays = s.rays[:0]
+		for i := range spec.Bodies {
+			ray := spec.Ray(at.X, at.Y, spec.Turn(elapsed)+float64(i)*spacing, radius, aspect)
+			ray.Length = traceRay(s.world, ray)
+			s.rays = append(s.rays, ray)
+		}
+		covers = func(x, y int) bool {
+			for i := range s.rays {
+				if s.rays[i].Contains(x, y) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+
+	profiled := profile.Defending(spec.Attack, component.CombatEntityDrain)
+	for _, g := range FindTargetsIn(s.world, covers, position.ScopeAll, cursor) {
+		if profiled != nil && profiled.DamageType == component.CombatDamageDirect {
+			s.knock(cursor, at, g, spec, aspect)
+		} else {
+			s.strike(cursor, at, g, spec.Attack)
+		}
+		s.statStruck[kind].Add(1)
+	}
 }
 
-// extend adds duration to an active boost, growing the total for the progress bar
-func (s *BoostSystem) extend(cursor core.Entity, duration time.Duration) {
-	boostComp, ok := s.world.Components.Boost.GetPtr(cursor)
-	if !ok || !boostComp.Active {
+// strike lands an area family on one target group: a player target's locally, a
+// Shared one's as one crossing naming its members and the owner (D-3)
+func (s *BoostSystem) strike(cursor core.Entity, at component.PositionComponent, g TargetGroup, attack component.CombatAttackType) {
+	hit := &event.CombatAttackAreaRequestPayload{
+		AttackType:   attack,
+		OwnerEntity:  cursor,
+		OriginEntity: cursor,
+		TargetEntity: g.Target,
+		HitEntities:  g.Members,
+		HasOrigin:    true,
+		OriginX:      at.X,
+		OriginY:      at.Y,
+	}
+	if g.Target.Domain() == core.DomainShared {
+		s.world.PushCrossing(event.EventCombatAttackAreaCrossingRequest, hit)
+	} else {
+		s.world.PushLocal(event.EventCombatAttackAreaRequest, hit)
+	}
+}
+
+// knock throws one target group the way the body that touched it was going: part
+// along the circle, part straight out from the cursor. A body still flying from a
+// throw is left to fly, which combat's window would refuse anyway.
+func (s *BoostSystem) knock(cursor core.Entity, at component.PositionComponent, g TargetGroup, spec *component.BoostSpec, aspect vmath.Aspect) {
+	if c, ok := s.world.Components.Combat.GetComponent(g.Target); !ok || c.RemainingKineticImmunity > 0 {
 		return
 	}
-
-	boostComp.Remaining += duration
-	if boostComp.Remaining > boostComp.TotalDuration {
-		boostComp.TotalDuration = boostComp.Remaining
+	hit := g.Target
+	if len(g.Members) > 0 {
+		hit = g.Members[0]
 	}
-	s.publish(cursor, boostComp)
+	pos, ok := s.world.Positions.GetPosition(hit)
+	if !ok {
+		return
+	}
+	outX, outY := vmath.Normalize2D(float64(pos.X-at.X), aspect.Circular(float64(pos.Y-at.Y)))
+	if outX == 0 && outY == 0 {
+		outX = 1
+	}
+	along := parameter.BoostGaleTangent
+	dirX, dirY := outX*(1-along)-outY*along, outY*(1-along)+outX*along
+	// Resolved by the target: a throw of a Shared body crosses, a drain's does not (D-3, D-10)
+	s.world.PushEventDomain(event.EventCombatAttackDirectRequest, &event.CombatAttackDirectRequestPayload{
+		AttackType:   spec.Attack,
+		OwnerEntity:  cursor,
+		OriginEntity: cursor,
+		TargetEntity: g.Target,
+		HitEntity:    hit,
+		HasOrigin:    true,
+		OriginX:      pos.X,
+		OriginY:      pos.Y,
+		HasVelocity:  true,
+		OriginVelX:   dirX,
+		OriginVelY:   aspect.FromCircular(dirY),
+	}, g.Target.Domain())
 }
 
-// publishSlots mirrors every rostered cursor's boost, a peer's included. See
-// eachRosterSlot.
+// throw sends a chain at every body the kind's family hauls within reach of the
+// cursor, the nearest first: a chain entity to draw each, which hauls once it is out
+func (s *BoostSystem) throw(cursor core.Entity, kind component.BoostKind, spec *component.BoostSpec) {
+	at, ok := s.world.CursorCell(cursor)
+	if !ok {
+		return
+	}
+	aspect := s.world.Resources.Config.CellAspect
+	s.reached = s.reached[:0]
+	s.world.Components.Header.Each(func(e core.Entity, h *component.HeaderComponent) bool {
+		c, ok := s.world.Components.Combat.GetComponent(e)
+		if !ok || c.HitPoints <= 0 || h.Type == component.CompositeTypeContainer ||
+			profile.Defending(spec.Attack, c.CombatEntityType) == nil ||
+			!s.world.Components.Kinetic.HasEntity(e) || isPlayerSide(s.world, e, cursor) || unmovable(s.world, e) {
+			return true
+		}
+		x, y, ok := targetCell(s.world, e)
+		if !ok {
+			return true
+		}
+		if d := math.Hypot(float64(x-at.X), aspect.Circular(float64(y-at.Y))); d <= parameter.BoostChainReach {
+			s.reached = append(s.reached, chainReach{entity: e, x: x, y: y, dist: d})
+		}
+		return true
+	})
+	// Store order differs between instances after a correction; the nearest are the same
+	slices.SortFunc(s.reached, func(a, b chainReach) int {
+		return cmp.Or(cmp.Compare(a.dist, b.dist), cmp.Compare(a.entity, b.entity))
+	})
+	for _, r := range s.reached[:min(len(s.reached), parameter.BoostChainsMax)] {
+		e := s.world.CreateEntity(core.DomainPlayer)
+		s.world.Components.Chain.SetComponent(e, component.ChainComponent{
+			Owner: cursor, Target: r.entity, Attack: spec.Attack, ToX: r.x, ToY: r.y,
+		})
+		armTimer(s.world, e, component.TimerDeadline, parameter.BoostChainDuration)
+		s.statChains.Add(1)
+		s.statStruck[kind].Add(1)
+	}
+}
+
+// haulChains has each chain that is out haul its body, as its cursor's hit, and
+// ends each whose time has run in the dust it leaves
+func (s *BoostSystem) haulChains() {
+	chains := s.world.Components.Chain
+	if chains.CountEntities() == 0 {
+		return
+	}
+	s.done = s.done[:0]
+	for _, e := range chains.Entities() {
+		chain, ok := chains.GetPtr(e)
+		if !ok {
+			continue
+		}
+		timer, timed := s.world.Components.Timer.GetPtr(e)
+		if !timed || !timer.Running(component.TimerDeadline) {
+			s.done = append(s.done, e)
+			continue
+		}
+		if pos, ok := s.world.Positions.GetPosition(chain.Target); ok {
+			chain.ToX, chain.ToY = pos.X, pos.Y
+		}
+		out := timer.Slots[component.TimerDeadline].Duration - timer.Slots[component.TimerDeadline].Remaining
+		if chain.Hauled || out < parameter.BoostChainThrow {
+			continue
+		}
+		chain.Hauled = true
+		cursor := s.world.ResolveOwnedCursor(chain.Owner)
+		if at, ok := s.world.CursorCell(cursor); ok && s.world.Components.Combat.HasEntity(chain.Target) {
+			s.world.PushEventDomain(event.EventCombatAttackDirectRequest, &event.CombatAttackDirectRequestPayload{
+				AttackType:   chain.Attack,
+				OwnerEntity:  cursor,
+				OriginEntity: cursor,
+				TargetEntity: chain.Target,
+				HitEntity:    chain.Target,
+				HasOrigin:    true,
+				OriginX:      at.X,
+				OriginY:      at.Y,
+			}, chain.Target.Domain())
+		}
+	}
+	if len(s.done) == 0 {
+		return
+	}
+	// Store order may differ after a copy; the dust draws from the player stream in entity order
+	slices.Sort(s.done)
+	motes := event.ParticleBatchPool.Acquire()
+	for _, e := range s.done {
+		if chain, ok := chains.GetPtr(e); ok {
+			motes.Entries = s.dust(motes.Entries, chain)
+		}
+	}
+	s.world.DestroyEntitiesBatch(s.done)
+	if len(motes.Entries) == 0 {
+		event.ParticleBatchPool.Release(motes)
+		return
+	}
+	s.world.PushLocal(event.EventParticleSpawnBatch, motes)
+}
+
+// dust adds the motes a chain leaves along its length, a link's glyph every
+// BoostChainDustStep cells from the cursor out, in dust's darkest shade
+func (s *BoostSystem) dust(motes []event.ParticleSpawnEntry, chain *component.ChainComponent) []event.ParticleSpawnEntry {
+	from, ok := s.world.CursorCell(chain.Owner)
+	if !ok {
+		return motes
+	}
+	cfg := s.world.Resources.Config
+	fromX, fromY := vmath.Point{X: from.X, Y: from.Y}.Center()
+	toX, toY := vmath.Point{X: chain.ToX, Y: chain.ToY}.Center()
+	line := vmath.NewGridTraverser(fromX, fromY, toX, toY)
+	for i := 0; line.Next(); i++ {
+		x, y := line.Pos()
+		if i == 0 || i%parameter.BoostChainDustStep != 0 || x < 0 || y < 0 || x >= cfg.MapWidth || y >= cfg.MapHeight ||
+			s.world.Positions.IsBlocked(vmath.Point{X: x, Y: y}, component.WallBlockParticle) {
+			continue
+		}
+		motes = append(motes, event.ParticleSpawnEntry{
+			Behavior: component.ParticleDust, X: x, Y: y, Char: visual.BoostChainLinks[i/parameter.BoostChainDustStep%len(visual.BoostChainLinks)],
+			Level: component.GlyphDark, Mote: true,
+		})
+	}
+	return motes
+}
+
+// shatter bursts shards out from the outline a kind stood on round a cursor, in
+// the kind's color, on this screen alone
+func (s *BoostSystem) shatter(cursor core.Entity, kind component.BoostKind) {
+	look := &visual.BoostLooks[kind]
+	center, ok := s.world.CursorCell(cursor)
+	if !ok || look.Outline <= 0 {
+		return
+	}
+	radius := parameter.PlayerShieldRadius
+	if shield, ok := s.world.Components.Shield.GetComponent(cursor); ok && shield.Radius > 0 {
+		radius = shield.Radius
+	}
+	cfg := s.world.Resources.Config
+	glyphs, c := visual.DensityChars[:], look.Shard
+	if cfg.ColorMode == terminal.ColorMode256 {
+		glyphs, c = visual.Density256Chars[:], visual.Palette256RGB(look.Shard256)
+	}
+	rx := radius + look.Outline
+	ry := cfg.CellAspect.FromCircular(rx)
+	count := int(vmath.TwoPi * rx / visual.ShellShardSpacing)
+	centerX, centerY := (vmath.Point{X: center.X, Y: center.Y}).Center()
+
+	shards := event.EffectBatchPool.Acquire()
+	for i := range count {
+		angle := vmath.TwoPi * float64(i) / float64(count)
+		at := vmath.PointAt(centerX+rx*vmath.Cos(angle), centerY+ry*vmath.Sin(angle))
+		shards.Entries = append(shards.Entries, component.EffectCell{X: at.X, Y: at.Y, Rune: glyphs[i%len(glyphs)], Fg: c})
+	}
+	s.world.PushLocal(event.EventSpiritScatterRequest, shards)
+}
+
+// publishSlots mirrors every rostered cursor's boosts, a peer's included (see
+// eachRosterSlot), and bursts the shards of each kind a slot's cursor just lost
 func (s *BoostSystem) publishSlots() {
 	eachRosterSlot(s.world, func(slot uint8, cursor core.Entity) {
-		boost, ok := s.world.Components.Boost.GetPtr(cursor)
+		b, ok := s.world.Components.Boost.GetPtr(cursor)
 		if !ok {
-			s.statActive.Store(slot, false)
-			s.statRemaining.Store(slot, 0)
+			s.clearSlot(slot)
 			return
 		}
-		s.statActive.Store(slot, boost.Active)
-		s.statRemaining.Store(slot, int64(boost.Remaining))
+		s.publish(cursor, b)
+		for kind := range component.BoostKindCount {
+			lit := b.Lit(kind)
+			if s.was[slot][kind] && !lit && component.BoostSpecs[kind].Effects&component.BoostShatters != 0 {
+				s.shatter(cursor, kind)
+			}
+			s.was[slot][kind] = lit
+		}
 	})
 }
 
-// publish mirrors one cursor's boost into its roster slot
-func (s *BoostSystem) publish(cursor core.Entity, boostComp *component.BoostComponent) {
+// clearSlot zeroes a retired slot's cells, and what it had lit with them
+func (s *BoostSystem) clearSlot(slot uint8) {
+	s.statActive.Store(slot, false)
+	s.statRemaining.Store(slot, 0)
+	s.statLit.Store(slot, 0)
+	s.was[slot] = [component.BoostKindCount]bool{}
+}
+
+// publish mirrors one cursor's boosts into its roster slot, the surge under the
+// keys the boost had before it had kinds
+func (s *BoostSystem) publish(cursor core.Entity, b *component.BoostComponent) {
 	slot, ok := s.world.CursorSlot(cursor)
 	if !ok {
 		return
 	}
-	s.statActive.Store(slot, boostComp.Active)
-	s.statRemaining.Store(slot, int64(boostComp.Remaining))
+	s.statActive.Store(slot, b.Lit(component.BoostSurge))
+	s.statRemaining.Store(slot, int64(b.Remaining[component.BoostSurge]))
+	lit := int64(0)
+	for kind := range b.Remaining {
+		if b.Remaining[kind] > 0 {
+			lit |= 1 << kind
+		}
+	}
+	s.statLit.Store(slot, lit)
+}
+
+// SaveLocal carries the tuning, which a copy's grants go on lighting by
+func (s *BoostSystem) SaveLocal() ([]byte, error) { return json.Marshal(s.tuned) }
+
+func (s *BoostSystem) LoadLocal(data []byte) error {
+	if err := json.Unmarshal(data, &s.tuned); err != nil {
+		return fmt.Errorf("boost: %w", err)
+	}
+	return nil
 }

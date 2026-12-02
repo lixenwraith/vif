@@ -74,64 +74,66 @@ func SharedWorldEncodeStoreColumns(dst []byte, s *SharedWorldState, i int) []byt
 	case 29:
 		return encodeColumnsSpirit(dst, s.Spirit)
 	case 30:
-		return encodeColumnsMaterialize(dst, s.Materialize)
+		return encodeColumnsChain(dst, s.Chain)
 	case 31:
-		return encodeColumnsTarget(dst, s.Target)
+		return encodeColumnsMaterialize(dst, s.Materialize)
 	case 32:
-		return encodeColumnsTargetAnchor(dst, s.TargetAnchor)
+		return encodeColumnsTarget(dst, s.Target)
 	case 33:
-		return encodeColumnsDrain(dst, s.Drain)
+		return encodeColumnsTargetAnchor(dst, s.TargetAnchor)
 	case 34:
-		return encodeColumnsQuasar(dst, s.Quasar)
+		return encodeColumnsDrain(dst, s.Drain)
 	case 35:
-		return encodeColumnsSwarm(dst, s.Swarm)
+		return encodeColumnsQuasar(dst, s.Quasar)
 	case 36:
-		return encodeColumnsStorm(dst, s.Storm)
+		return encodeColumnsSwarm(dst, s.Swarm)
 	case 37:
-		return encodeColumnsStormCircle(dst, s.StormCircle)
+		return encodeColumnsStorm(dst, s.Storm)
 	case 38:
-		return encodeColumnsBullet(dst, s.Bullet)
+		return encodeColumnsStormCircle(dst, s.StormCircle)
 	case 39:
-		return encodeColumnsPylon(dst, s.Pylon)
+		return encodeColumnsBullet(dst, s.Bullet)
 	case 40:
-		return encodeColumnsSnake(dst, s.Snake)
+		return encodeColumnsPylon(dst, s.Pylon)
 	case 41:
-		return encodeColumnsSnakeHead(dst, s.SnakeHead)
+		return encodeColumnsSnake(dst, s.Snake)
 	case 42:
-		return encodeColumnsSnakeBody(dst, s.SnakeBody)
+		return encodeColumnsSnakeHead(dst, s.SnakeHead)
 	case 43:
-		return encodeColumnsSnakeMember(dst, s.SnakeMember)
+		return encodeColumnsSnakeBody(dst, s.SnakeBody)
 	case 44:
-		return encodeColumnsEye(dst, s.Eye)
+		return encodeColumnsSnakeMember(dst, s.SnakeMember)
 	case 45:
-		return encodeColumnsTower(dst, s.Tower)
+		return encodeColumnsEye(dst, s.Eye)
 	case 46:
-		return encodeColumnsSquare(dst, s.Square)
+		return encodeColumnsTower(dst, s.Tower)
 	case 47:
-		return encodeColumnsKraken(dst, s.Kraken)
+		return encodeColumnsSquare(dst, s.Square)
 	case 48:
-		return encodeColumnsDevourer(dst, s.Devourer)
+		return encodeColumnsKraken(dst, s.Kraken)
 	case 49:
-		return encodeColumnsDevourerGut(dst, s.DevourerGut)
+		return encodeColumnsDevourer(dst, s.Devourer)
 	case 50:
-		return encodeColumnsBehavior(dst, s.Behavior)
+		return encodeColumnsDevourerGut(dst, s.DevourerGut)
 	case 51:
-		return encodeColumnsHeader(dst, s.Header)
+		return encodeColumnsBehavior(dst, s.Behavior)
 	case 52:
-		return encodeColumnsMember(dst, s.Member)
+		return encodeColumnsHeader(dst, s.Header)
 	case 53:
-		return encodeColumnsFlash(dst, s.Flash)
+		return encodeColumnsMember(dst, s.Member)
 	case 54:
-		return encodeColumnsFadeout(dst, s.Fadeout)
+		return encodeColumnsFlash(dst, s.Flash)
 	case 55:
-		return encodeColumnsSplash(dst, s.Splash)
+		return encodeColumnsFadeout(dst, s.Fadeout)
 	case 56:
-		return encodeColumnsMarker(dst, s.Marker)
+		return encodeColumnsSplash(dst, s.Splash)
 	case 57:
-		return encodeColumnsButton(dst, s.Button)
+		return encodeColumnsMarker(dst, s.Marker)
 	case 58:
-		return encodeColumnsDeath(dst, s.Death)
+		return encodeColumnsButton(dst, s.Button)
 	case 59:
+		return encodeColumnsDeath(dst, s.Death)
+	case 60:
 		return encodeColumnsTimer(dst, s.Timer)
 	}
 	return dst
@@ -203,64 +205,66 @@ func SharedWorldDecodeStoreColumns(s *SharedWorldState, i int, data []byte) erro
 	case 29:
 		s.Spirit = decodeColumnsSpirit(r)
 	case 30:
-		s.Materialize = decodeColumnsMaterialize(r)
+		s.Chain = decodeColumnsChain(r)
 	case 31:
-		s.Target = decodeColumnsTarget(r)
+		s.Materialize = decodeColumnsMaterialize(r)
 	case 32:
-		s.TargetAnchor = decodeColumnsTargetAnchor(r)
+		s.Target = decodeColumnsTarget(r)
 	case 33:
-		s.Drain = decodeColumnsDrain(r)
+		s.TargetAnchor = decodeColumnsTargetAnchor(r)
 	case 34:
-		s.Quasar = decodeColumnsQuasar(r)
+		s.Drain = decodeColumnsDrain(r)
 	case 35:
-		s.Swarm = decodeColumnsSwarm(r)
+		s.Quasar = decodeColumnsQuasar(r)
 	case 36:
-		s.Storm = decodeColumnsStorm(r)
+		s.Swarm = decodeColumnsSwarm(r)
 	case 37:
-		s.StormCircle = decodeColumnsStormCircle(r)
+		s.Storm = decodeColumnsStorm(r)
 	case 38:
-		s.Bullet = decodeColumnsBullet(r)
+		s.StormCircle = decodeColumnsStormCircle(r)
 	case 39:
-		s.Pylon = decodeColumnsPylon(r)
+		s.Bullet = decodeColumnsBullet(r)
 	case 40:
-		s.Snake = decodeColumnsSnake(r)
+		s.Pylon = decodeColumnsPylon(r)
 	case 41:
-		s.SnakeHead = decodeColumnsSnakeHead(r)
+		s.Snake = decodeColumnsSnake(r)
 	case 42:
-		s.SnakeBody = decodeColumnsSnakeBody(r)
+		s.SnakeHead = decodeColumnsSnakeHead(r)
 	case 43:
-		s.SnakeMember = decodeColumnsSnakeMember(r)
+		s.SnakeBody = decodeColumnsSnakeBody(r)
 	case 44:
-		s.Eye = decodeColumnsEye(r)
+		s.SnakeMember = decodeColumnsSnakeMember(r)
 	case 45:
-		s.Tower = decodeColumnsTower(r)
+		s.Eye = decodeColumnsEye(r)
 	case 46:
-		s.Square = decodeColumnsSquare(r)
+		s.Tower = decodeColumnsTower(r)
 	case 47:
-		s.Kraken = decodeColumnsKraken(r)
+		s.Square = decodeColumnsSquare(r)
 	case 48:
-		s.Devourer = decodeColumnsDevourer(r)
+		s.Kraken = decodeColumnsKraken(r)
 	case 49:
-		s.DevourerGut = decodeColumnsDevourerGut(r)
+		s.Devourer = decodeColumnsDevourer(r)
 	case 50:
-		s.Behavior = decodeColumnsBehavior(r)
+		s.DevourerGut = decodeColumnsDevourerGut(r)
 	case 51:
-		s.Header = decodeColumnsHeader(r)
+		s.Behavior = decodeColumnsBehavior(r)
 	case 52:
-		s.Member = decodeColumnsMember(r)
+		s.Header = decodeColumnsHeader(r)
 	case 53:
-		s.Flash = decodeColumnsFlash(r)
+		s.Member = decodeColumnsMember(r)
 	case 54:
-		s.Fadeout = decodeColumnsFadeout(r)
+		s.Flash = decodeColumnsFlash(r)
 	case 55:
-		s.Splash = decodeColumnsSplash(r)
+		s.Fadeout = decodeColumnsFadeout(r)
 	case 56:
-		s.Marker = decodeColumnsMarker(r)
+		s.Splash = decodeColumnsSplash(r)
 	case 57:
-		s.Button = decodeColumnsButton(r)
+		s.Marker = decodeColumnsMarker(r)
 	case 58:
-		s.Death = decodeColumnsDeath(r)
+		s.Button = decodeColumnsButton(r)
 	case 59:
+		s.Death = decodeColumnsDeath(r)
+	case 60:
 		s.Timer = decodeColumnsTimer(r)
 	default:
 		return fmt.Errorf("store %d is not a shared store", i)
@@ -364,6 +368,9 @@ func SharedWorldEncodeDelta(dst []byte, d *SharedWorldDelta) []byte {
 	dst = encodeColumnsSpirit(dst, d.Spirit.Changed)
 	dst = appendEntities(dst, d.Spirit.Removed)
 	dst = appendEntities(dst, d.Spirit.Order)
+	dst = encodeColumnsChain(dst, d.Chain.Changed)
+	dst = appendEntities(dst, d.Chain.Removed)
+	dst = appendEntities(dst, d.Chain.Order)
 	dst = encodeColumnsMaterialize(dst, d.Materialize.Changed)
 	dst = appendEntities(dst, d.Materialize.Removed)
 	dst = appendEntities(dst, d.Materialize.Order)
@@ -554,6 +561,9 @@ func SharedWorldDecodeDelta(data []byte) (SharedWorldDelta, error) {
 	d.Spirit.Changed = decodeColumnsSpirit(r)
 	d.Spirit.Removed = readEntities(r)
 	d.Spirit.Order = readEntities(r)
+	d.Chain.Changed = decodeColumnsChain(r)
+	d.Chain.Removed = readEntities(r)
+	d.Chain.Order = readEntities(r)
 	d.Materialize.Changed = decodeColumnsMaterialize(r)
 	d.Materialize.Removed = readEntities(r)
 	d.Materialize.Order = readEntities(r)
@@ -1406,13 +1416,20 @@ func decodeColumnsShield(r *columnReader) []StoreEntry[component.ShieldComponent
 func encodeColumnsBoost(dst []byte, rows []StoreEntry[component.BoostComponent]) []byte {
 	dst = appendEntityColumn(dst, rows)
 	for i := range rows {
-		dst = appendBool(dst, rows[i].Value.Active)
+		for j := range rows[i].Value.Remaining {
+			dst = appendInt(dst, rows[i].Value.Remaining[j])
+		}
 	}
 	for i := range rows {
-		dst = appendInt(dst, rows[i].Value.Remaining)
+		for j := range rows[i].Value.Total {
+			dst = appendInt(dst, rows[i].Value.Total[j])
+		}
 	}
 	for i := range rows {
-		dst = appendInt(dst, rows[i].Value.TotalDuration)
+		dst = appendUint(dst, rows[i].Value.Scale)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Scaled)
 	}
 	return dst
 }
@@ -1425,13 +1442,20 @@ func decodeColumnsBoost(r *columnReader) []StoreEntry[component.BoostComponent] 
 	rows := make([]StoreEntry[component.BoostComponent], n)
 	readEntityColumn(rows, r)
 	for i := range rows {
-		readBool(&rows[i].Value.Active, r)
+		for j := range rows[i].Value.Remaining {
+			readInt(&rows[i].Value.Remaining[j], r)
+		}
 	}
 	for i := range rows {
-		readInt(&rows[i].Value.Remaining, r)
+		for j := range rows[i].Value.Total {
+			readInt(&rows[i].Value.Total[j], r)
+		}
 	}
 	for i := range rows {
-		readInt(&rows[i].Value.TotalDuration, r)
+		readUint(&rows[i].Value.Scale, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Scaled, r)
 	}
 	return rows
 }
@@ -2879,6 +2903,57 @@ func decodeColumnsSpirit(r *columnReader) []StoreEntry[component.SpiritComponent
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.LandY, r)
+	}
+	return rows
+}
+
+func encodeColumnsChain(dst []byte, rows []StoreEntry[component.ChainComponent]) []byte {
+	dst = appendEntityColumn(dst, rows)
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Owner)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Target)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Attack)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.ToX)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.ToY)
+	}
+	for i := range rows {
+		dst = appendBool(dst, rows[i].Value.Hauled)
+	}
+	return dst
+}
+
+func decodeColumnsChain(r *columnReader) []StoreEntry[component.ChainComponent] {
+	n := r.rows()
+	if n == 0 {
+		return nil
+	}
+	rows := make([]StoreEntry[component.ChainComponent], n)
+	readEntityColumn(rows, r)
+	for i := range rows {
+		readUint(&rows[i].Value.Owner, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Target, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.Attack, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.ToX, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.ToY, r)
+	}
+	for i := range rows {
+		readBool(&rows[i].Value.Hauled, r)
 	}
 	return rows
 }

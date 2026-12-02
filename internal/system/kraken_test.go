@@ -74,7 +74,7 @@ func TestKrakenWaitsThenAttacksOrSpinsBeforeAimedCharge(t *testing.T) {
 		if k.StateRemaining < parameter.KrakenWaitMin || k.StateRemaining > parameter.KrakenWaitMax {
 			t.Fatalf("idle duration %v outside wait bounds", k.StateRemaining)
 		}
-		s.animate(k, motion, 0.05)
+		s.animate(k, motion, 0.05, false)
 		if motion.PreciseX != 90.5 || motion.PreciseY != 45.5 {
 			t.Fatal("idle moved the body")
 		}
@@ -228,7 +228,7 @@ func TestKrakenChargeTargetsThroughWallsAndSkipsCoveredCursors(t *testing.T) {
 	}
 	k.State, k.StateRemaining = component.KrakenMove, parameter.KrakenMoveDuration
 	for range 20 {
-		s.animate(k, motion, parameter.GameUpdateInterval.Seconds())
+		s.animate(k, motion, parameter.GameUpdateInterval.Seconds(), false)
 	}
 	if motion.PreciseX != k.TargetX || motion.PreciseY != k.TargetY {
 		t.Fatal("charge stopped before reaching the cursor across the wall")
