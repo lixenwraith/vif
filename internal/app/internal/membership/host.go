@@ -824,7 +824,7 @@ func (m *Membership) publishGameLocked(router string) {
 	m.ctx.SetStatusMessage("Publishing this game through "+router+"...", parameter.StatusProgress)
 	core.Go(func() {
 		err := t.Run(ctx, func(door string) {
-			m.keepDoor(store, dial, t.Held())
+			m.keepDoor(store, dial, t)
 			m.log.Info("session", "msg", "hosting through a router", "router", router, "door", door, "public", public)
 			listed := "; share the link: the game is listed nowhere"
 			if public {
@@ -907,14 +907,19 @@ type storedDoor struct {
 	Resume string `json:"resume"`
 }
 
-// keepDoor stores the name the routed game's door holds, in place of one it held under
-// another name, which the router no longer keeps.
-func (m *Membership) keepDoor(store config.PlaceStore, router string, held network.DoorName) {
+// keepDoor stores the name t, the routed game's door, holds, in place of one it held
+// under another name, which the router no longer keeps. A door this run closed since
+// stores none: closeGame has removed its document by then.
+func (m *Membership) keepDoor(store config.PlaceStore, router string, t *network.DoorTunnel) {
+	held := t.Held()
 	if store == nil || held.ID == "" {
 		return
 	}
 	m.tunnelMu.Lock()
 	defer m.tunnelMu.Unlock()
+	if m.game != t {
+		return
+	}
 	if m.doorKept != held.ID {
 		if m.doorKept != "" {
 			_ = store.Remove(m.doorKept)

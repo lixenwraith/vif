@@ -281,8 +281,10 @@ func TestARestartedHostResumesItsRoutedGamesLink(t *testing.T) {
 	ex(first, "host vif://"+router+" public")
 	door := routedLink(t, first)
 	e, _ := link.ParseEndpoint(door)
+	var names []string // the link is named a moment before its door is kept
+	waitUntil(t, func() bool { names, _ = doors.Names(); return len(names) != 0 }, "the routed game's door kept")
 	info, err := os.Stat(filepath.Join(doors.Path, e.Name+".json"))
-	if names, _ := doors.Names(); err != nil || info.Mode().Perm() != 0o600 || !slices.Equal(names, []string{e.Name}) {
+	if err != nil || info.Mode().Perm() != 0o600 || !slices.Equal(names, []string{e.Name}) {
 		t.Fatalf("the routed game's door is kept as %v (%v); want %s alone, for its user alone", names, err, e.Name)
 	}
 	first.membership.CloseDoor(true) // the run's door goes without its goodbye, as a crash takes it
@@ -295,9 +297,11 @@ func TestARestartedHostResumesItsRoutedGamesLink(t *testing.T) {
 		t.Fatalf("the restarted host's game is at %q; want the link it was shared by, %q", again, door)
 	}
 	ended()
-	if names, _ := doors.Names(); len(names) != 0 || hub.Has(e.Name) {
-		t.Fatalf("a game ended for good left its door kept as %v, carried %t", names, hub.Has(e.Name))
+	if names, _ := doors.Names(); len(names) != 0 {
+		t.Fatalf("a game ended for good left its door kept as %v", names)
 	}
+	// The router reads the goodbye on a goroutine of its own, after the run has closed
+	waitUntil(t, func() bool { return hub.Number(e.Name) == 0 }, "the router forgetting the ended game's name")
 }
 
 // TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router

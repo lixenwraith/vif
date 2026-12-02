@@ -774,6 +774,7 @@ func playerGlyphs(a *App) (n int) {
 func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 	t.Parallel()
 	host, guest, viewer := watchedSession(t)
+	began := host.Position().Tick // the feed's first starting point, cut where its host stood
 	players := []*App{host, guest}
 	for _, a := range players {
 		injectExCommand(t, a, "god")
@@ -784,39 +785,8 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 	if n := playerGlyphs(viewer); n != 0 || playerGlyphs(host) == 0 {
 		t.Fatalf("a viewer of the shared domain holds %d player glyphs, its host %d", n, playerGlyphs(host))
 	}
-
-	// A frame past its budget leaves changes waiting, as a fight's do in most frames, so
-	// the players fight under the feed and then stand still: the domains are compared
-	// once a coder beside the host's left none for a feed record's ticks and every
-	// store's turn before them.
-	held := func(viewers ...*App) {
+	holds := func(want []byte, viewers ...*App) {
 		t.Helper()
-		const calm = 3 * parameter.FeedRecordTicks
-		var (
-			want, frame []byte
-			probe, read engine.PlayerCoder
-			before      link.FeedTotals
-		)
-		brawl(t, rng, calm, players)
-		for n, quiet := 0, 0; quiet < calm; n++ {
-			if n > 40*calm {
-				t.Fatalf("the host's player domain changed past a frame's budget for %d ticks its players stood still", n)
-			}
-			if want = playerDomainOf(host); quiet == 0 {
-				_, before = host.membership.Audience()
-			}
-			play(1, players...)
-			_ = host.corrections.PublishDue()
-			host.World().RunSafe(func() {
-				frame = probe.Encode(frame[:0], host.World(), false, parameter.FeedPlayerFrameBytes)
-			})
-			if err := read.Decode(frame); err != nil {
-				t.Fatal(err)
-			}
-			if quiet++; read.Partial() {
-				quiet = 0
-			}
-		}
 		for _, v := range viewers {
 			followTo(t, host, v)
 			if got := playerDomainOf(v); !bytes.Equal(got, want) {
@@ -824,13 +794,44 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 			}
 			assertSharedParity(t, host, v, 0)
 		}
-		// A tick's differences are a tenth of its domain here, and a whole one all of it
-		if _, after := host.membership.Audience(); int(after.ExtraPlain-before.ExtraPlain) >= calm*len(want)/3 {
-			t.Fatalf("%d ticks of a domain of %d bytes took the feed %d: each went whole", calm, len(want), after.ExtraPlain-before.ExtraPlain)
+	}
+
+	// A frame past its budget leaves changes waiting, as a fight's do in most frames, so
+	// the players fight under the feed and then stand still: the domains are compared
+	// once a coder beside the host's left none for a feed record's ticks and every
+	// store's turn before them. A game's opening comes to that calm; its bosses do not.
+	const calm = 3 * parameter.FeedRecordTicks
+	var (
+		want, frame []byte
+		probe, read engine.PlayerCoder
+		before      link.FeedTotals
+	)
+	host.Context().SpectatePlayer.Store(true)
+	brawl(t, rng, calm, players)
+	for n, quiet := 0, 0; quiet < calm; n++ {
+		if host.Position().Tick+1 >= began+parameter.FeedSyncTicks {
+			t.Fatalf("the host's player domain changed past a frame's budget for %d ticks its players stood still", n)
+		}
+		if want = playerDomainOf(host); quiet == 0 {
+			_, before = host.membership.Audience()
+		}
+		play(1, players...)
+		_ = host.corrections.PublishDue()
+		host.World().RunSafe(func() {
+			frame = probe.Encode(frame[:0], host.World(), false, parameter.FeedPlayerFrameBytes)
+		})
+		if err := read.Decode(frame); err != nil {
+			t.Fatal(err)
+		}
+		if quiet++; read.Partial() {
+			quiet = 0
 		}
 	}
-	host.Context().SpectatePlayer.Store(true)
-	held(viewer)
+	holds(want, viewer)
+	// A tick's differences are a tenth of its domain here, and a whole one all of it
+	if _, after := host.membership.Audience(); int(after.ExtraPlain-before.ExtraPlain) >= calm*len(want)/3 {
+		t.Fatalf("%d ticks of a domain of %d bytes took the feed %d: each went whole", calm, len(want), after.ExtraPlain-before.ExtraPlain)
+	}
 	if s := viewer.SessionSummary(); !strings.Contains(s, "following slot 0 in its player domain") {
 		t.Fatalf("a viewer shown its player's domain reads %q", s)
 	}
@@ -843,14 +844,21 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 	}
 	viewer.World().RunSafe(func() { viewer.World().Follow(0, 0) })
 
-	tel := viewer.glue.Telemetry()
-	for applied, fought := tel.Applied.Load(), 0; tel.Applied.Load() == applied; fought += parameter.FeedRecordTicks {
-		if fought > 2*parameter.FeedSyncTicks {
-			t.Fatalf("the feed carried no later starting point by tick %d", host.Position().Tick)
-		}
-		brawl(t, rng, parameter.FeedRecordTicks, players, viewer)
+	// The next starting point is due FeedSyncTicks past the first, among the bosses. The
+	// host stands on that tick for its cut, so the frame its next tick writes is the
+	// cut's first, whole whatever waited, and the tick after closes it.
+	for host.Position().Tick+1 < began+parameter.FeedSyncTicks {
+		brawl(t, rng, 1, players, viewer)
 	}
-	held(viewer, mustWatching(t, host.HostAddr()))
+	_, before = host.membership.Audience()
+	brawl(t, rng, 1, players, viewer)
+	waitUntil(t, func() bool { _, now := host.membership.Audience(); return now.Heads > before.Heads },
+		"the feed carrying a later starting point")
+	play(1, players...)
+	want = playerDomainOf(host)
+	play(1, players...)
+	holds(want, viewer)
+	holds(want, mustWatching(t, host.HostAddr())) // from that point and the frames since
 }
 
 // TestABotsPlayerDomainReachesItsHoldersSpectators: a bot is a run of its own in its
