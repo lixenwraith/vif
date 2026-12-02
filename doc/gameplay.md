@@ -271,11 +271,11 @@ every instance with the rest of its state.
 - **guard**: 3 s of glass a cursor stands in as it is placed. No hit lands on the
   cursor, through its shield or bare, and it fires neither main nor special; the
   glass cracks toward its end and bursts in shards.
-- **gale**: 10 s of four bent blades joined at the cursor, a shuriken two shield
-  radii across each way, turning once in 2 s. A body a blade sweeps is thrown out
-  and along the blade's way, unhurt, at 45 to 60 cells a second over the cube root
-  of its mass, so a drain flies where a Kraken is shoved, and takes its next throw
-  250 ms on.
+- **gale**: 10 s of a star of four bent blades turning about the cursor once in
+  2 s: one body out to 0.9 of a shield radius, then four blades bent back to their
+  points two radii out. A body a blade sweeps is thrown out and along the blade's
+  way, unhurt, at 45 to 60 cells a second over the cube root of its mass, so a
+  drain flies where a Kraken is shoved, and takes its next throw 250 ms on.
 - **blade**: 3 s of three crescents turning once in 0.6 s, two radii out. A blade
   takes every hit point of what it touches, a boss's too, and of an ablative body
   only the cells it touches; a warded body stands.

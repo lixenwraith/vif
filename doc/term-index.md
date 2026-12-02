@@ -863,7 +863,7 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 
 ## G
 
-**gale** (also: `BoostGale`, `CombatAttackGale`, `profile.throw`) — The **boost** kind of four bent blades joined at the cursor and two shield radii long, a shuriken turning once in 2 s for 10 s, and its direct attack family of no damage: a body a blade sweeps is thrown out and along the blade's way by its own mass alone, a Kraken included, and left to fly while the window its throw opened runs. [Gameplay: Boost](gameplay.md#boost) · [Combat §5](combat.md#5-resolution-statuses-and-what-crosses) · `internal/system` `BoostSystem.knock` · `internal/profile` `throw`
+**gale** (also: `BoostGale`, `CombatAttackGale`, `profile.throw`) — The **boost** kind of a star of four bent blades about the cursor, one body near it and four points two shield radii out, turning once in 2 s for 10 s, and its direct attack family of no damage: a body a blade sweeps is thrown out and along the blade's way by its own mass alone, a Kraken included, and left to fly while the window its throw opened runs. [Gameplay: Boost](gameplay.md#boost) · [Combat §5](combat.md#5-resolution-statuses-and-what-crosses) · `internal/system` `BoostSystem.knock` · `internal/profile` `throw`
 
 **game area** (also: GameAreaRect) — The whole viewport in screen space; the part a smaller map does not cover is the margin, and the frame (`FrameRect`) adds the row gutter beside it and the column gutter below it. See also **gutter**, **playfield**. [Rendering §2.1](rendering.md#21-the-playfield-clip) · `internal/render` `RenderContext.GameAreaRect`
 

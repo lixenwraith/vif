@@ -14,7 +14,7 @@ type BoostKind uint8
 const (
 	BoostSurge BoostKind = iota // a correct character's and a credited kill's reward
 	BoostGuard                  // the glass a cursor stands in as it is placed
-	BoostGale                   // curved vanes turning about the cursor, throwing what they touch
+	BoostGale                   // a bent-bladed star turning about the cursor, throwing what it touches
 	BoostBlade                  // blades turning about it, killing what they touch
 	BoostQuad                   // its weapons' damage multiplied
 	BoostChain                  // chains hauling every composite in reach to a ring
@@ -34,9 +34,9 @@ const (
 
 // BoostSpec is one boost kind's static profile. A kind with Bodies turns them about
 // its cursor once a Period, evenly spaced: on a circle Orbit shield radii out, each
-// reaching Width radii either side of it and Span along it, or with no Orbit as
-// rays from the cursor. Each lands Attack on what it covers. A kind with an Orbit
-// and no Bodies hauls to that ring.
+// reaching Width radii either side of it and Span radii along it at any distance,
+// or with no Orbit as rays from the cursor. Each lands Attack on what it covers. A
+// kind with an Orbit and no Bodies hauls to that ring.
 type BoostSpec struct {
 	Name     string        // status key, command and loot name
 	Duration time.Duration // what a grant lights it for
@@ -90,9 +90,10 @@ func (s *BoostSpec) Turn(elapsed time.Duration) float64 {
 
 // Half is the angle a body reaches either side of its middle, off columns out from
 // its circle, about a shield of radius columns: its span there, as its taper has
-// narrowed it
+// narrowed it, the wider an angle the nearer the cursor, where bodies meet as one
 func (s *BoostSpec) Half(off, radius float64) float64 {
-	return s.Span / s.Orbit * (1 - s.Taper*(off/radius+s.Width)/(2*s.Width))
+	out := off / radius
+	return s.Span / (s.Orbit + out) * (1 - s.Taper*(out+s.Width)/(2*s.Width))
 }
 
 // Lag is the angle a body trails back off columns out from its circle

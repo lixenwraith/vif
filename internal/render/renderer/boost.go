@@ -455,82 +455,110 @@ func (r *BoostRenderer) paintGuard(f *boostFrame) {
 
 // orbitShape is the samples a turning kind's bodies can cover: each one's distance
 // out from their circle in columns, the angle a body's trailing edge stands at when
-// it reaches the sample, the angle a body covers there, and of that the share its
-// leading edge takes
+// it reaches the sample, the angle a body covers there, of that the share its
+// leading edge takes, and the first of the tones the sample is painted in
 type orbitShape struct {
 	idx   []int32
 	off   []float32
 	rel   []uint16
 	width []uint16
 	edge  []uint16
+	tone  []uint8
 }
 
 // newOrbitShape reads a kind's bodies off its spec about a field's shield, between
 // from and to columns of the cursor, their leading edges lit edge columns deep
 func newOrbitShape(f *boostField, spec *component.BoostSpec, from, to, edge float64) *orbitShape {
 	o := &orbitShape{}
-	orbit := spec.Orbit * f.radius
+	orbit, most := spec.Orbit*f.radius, math.Pi/float64(spec.Bodies)
 	for at := range f.rad {
 		rad := float64(f.rad[at])
 		if rad < from || rad > to {
 			continue
 		}
 		off := rad - orbit
-		half := max(spec.Half(off, f.radius), 0)
+		// Bodies that meet fill the circle between them
+		half := vmath.Clamp(spec.Half(off, f.radius), 0, most)
 		o.idx = append(o.idx, int32(at))
 		o.off = append(o.off, float32(off))
 		o.rel = append(o.rel, f.ang[at]+turnUnits(spec.Lag(off, f.radius)+half))
-		o.width = append(o.width, turnUnits(2*half))
+		o.width = append(o.width, uint16(min(math.Round(2*half/vmath.TwoPi*boostTurn), boostTurn-1)))
 		o.edge = append(o.edge, turnUnits(min(edge/max(rad, 1), 2*half)))
+		o.tone = append(o.tone, 0)
 	}
 	return o
 }
 
-// A gale's tones: its blades' leading edge, body and trailing shade, and its hub
-var galeTones = [...]boostTone{
-	{c: visual.RgbBoostGaleEdge, a: 1, entry: visual.Boost256Gale},
-	{c: visual.RgbBoostGale, a: 1, entry: visual.Boost256Gale},
-	{c: visual.RgbBoostGaleRoot, a: 1, entry: visual.Boost256Gale},
-	{c: visual.RgbBoostGaleHub, a: 1, entry: visual.Boost256Gale},
-}
+// A gale's tones: its blades' leading edge, body and trailing shade, by how far
+// they have faded toward the cursor, the last whole
+const (
+	galeEdge = iota
+	galeBody
+	galeShade
+	galeParts
+)
 
-// paintGale paints the four bent blades turning about their hub: sand, pale along
-// the edge that leads and in shade toward the one that trails
+var galeTones = func() (tones [(visual.BoostGaleFades + 1) * galeParts]boostTone) {
+	colors := [galeParts]color.RGB{galeEdge: visual.RgbBoostGaleEdge, galeBody: visual.RgbBoostGale, galeShade: visual.RgbBoostGaleShade}
+	for fade := range visual.BoostGaleFades + 1 {
+		a := float64(fade+1) / (visual.BoostGaleFades + 1)
+		for part, c := range colors {
+			t := &tones[fade*galeParts+part]
+			t.c, t.a = c, float32(a)
+			if fade == visual.BoostGaleFades {
+				t.entry = visual.Boost256Gale
+			}
+		}
+	}
+	return tones
+}()
+
+// paintGale paints the star of four bent blades turning about the cursor: pale air,
+// white along the edge that leads and in shade toward the one that trails, fading
+// toward the cursor so the shield shows through
 func (r *BoostRenderer) paintGale(f *boostFrame) {
 	spec := &component.BoostSpecs[component.BoostGale]
 	fld := f.field
 	o := fld.orbits[component.BoostGale]
 	if o == nil {
-		o = newOrbitShape(fld, spec, visual.BoostGaleHubIn*fld.radius, (spec.Orbit+spec.Width)*fld.radius, visual.BoostGaleEdge)
+		clear, whole := visual.BoostGaleClear*fld.radius, visual.BoostGaleWhole*fld.radius
+		o = newOrbitShape(fld, spec, clear, (spec.Orbit+spec.Width)*fld.radius, visual.BoostGaleEdge)
+		for k, at := range o.idx {
+			fade := (float64(fld.rad[at]) - clear) / (whole - clear) * visual.BoostGaleFades
+			o.tone[k] = uint8(min(int(fade), visual.BoostGaleFades) * galeParts)
+		}
 		fld.orbits[component.BoostGale] = o
 	}
 	turn, spacing := turnUnits(spec.Turn(f.elapsed)), uint32(boostTurn/spec.Bodies)
-	hub := float32(visual.BoostGaleHubOut*fld.radius - spec.Orbit*fld.radius)
 	for k, at := range o.idx {
-		if o.off[k] < hub {
-			r.put(f, at, &galeTones[3])
-			continue
-		}
 		width := uint32(o.width[k])
 		v := uint32(o.rel[k]-turn) % spacing
+		part := galeBody
 		switch {
 		case v > width:
+			continue
 		case v >= width-uint32(o.edge[k]):
-			r.put(f, at, &galeTones[0])
+			part = galeEdge
 		case float64(v) < visual.BoostGaleShade*float64(width):
-			r.put(f, at, &galeTones[2])
-		default:
-			r.put(f, at, &galeTones[1])
+			part = galeShade
 		}
+		r.put(f, at, &galeTones[int(o.tone[k])+part])
 	}
 }
 
-// A blade's tones: its bright outer edge, its steel and the tail behind it
+// A blade's tones: its white middle, the steel about it and its soft rim, then the
+// light it trails by thirds of the way back
 var bladeTones = [...]boostTone{
 	{c: visual.RgbBoostBladeEdge, a: 1, entry: visual.Boost256Blade},
-	{c: visual.RgbBoostBladeSteel, a: 1, entry: visual.Boost256Blade},
-	{c: visual.RgbBoostBladeTrail, a: 0.55},
+	{c: visual.RgbBoostBladeSteel.Lerp(visual.RgbBoostBladeEdge, 0.5), a: 1, entry: visual.Boost256Blade},
+	{c: visual.RgbBoostBladeSteel, a: 0.5},
+	{c: visual.RgbBoostBladeTrail.Lerp(visual.RgbBoostBladeSteel, 0.8), a: 0.42},
+	{c: visual.RgbBoostBladeTrail.Lerp(visual.RgbBoostBladeSteel, 0.5), a: 0.22},
+	{c: visual.RgbBoostBladeTrail.Lerp(visual.RgbBoostBladeSteel, 0.2), a: 0.09},
 }
+
+// bladeTail is the first of a blade's tail tones and how many there are
+const bladeTail, bladeTails = 3, 3
 
 // bladeThick is a crescent's reach either side of its circle by sixteenths of the
 // way from its middle to a tip, as a share of its thickest
@@ -542,8 +570,8 @@ var bladeThick = func() (thick [17]float32) {
 	return thick
 }()
 
-// paintBlade paints each blade as a crescent on the circle, bright along its outer
-// edge and steel within, shaking in and out, a short tail behind it
+// paintBlade paints each blade as a crescent on the circle, white along its middle
+// and steel toward a soft rim, shaking in and out, its light thinning out behind it
 func (r *BoostRenderer) paintBlade(f *boostFrame) {
 	spec := &component.BoostSpecs[component.BoostBlade]
 	fld := f.field
@@ -565,10 +593,15 @@ func (r *BoostRenderer) paintBlade(f *boostFrame) {
 		turned := uint32(o.rel[k] - turn)
 		v := turned % spacing
 		off := o.off[k] - shake[(turned/spacing)&7]
+		if off < 0 {
+			off = -off
+		}
 		if v > width {
 			// Behind its trailing edge, which the angle wraps to the far side of the gap
-			if spacing-v <= tail && off < thick/3 && off > -thick/3 {
-				r.put(f, at, &bladeTones[2])
+			if back := spacing - v; back <= tail {
+				if third := back * bladeTails / (tail + 1); off < thick*float32(4-third)/6 {
+					r.put(f, at, &bladeTones[bladeTail+third])
+				}
 			}
 			continue
 		}
@@ -579,11 +612,13 @@ func (r *BoostRenderer) paintBlade(f *boostFrame) {
 		}
 		reach := thick * bladeThick[min(along*16/max(half, 1), 16)]
 		switch {
-		case off > reach || off < -reach:
-		case off > reach/3:
+		case off > reach:
+		case off <= reach*visual.BoostBladeCore:
 			r.put(f, at, &bladeTones[0])
-		default:
+		case off <= reach*visual.BoostBladeBody:
 			r.put(f, at, &bladeTones[1])
+		default:
+			r.put(f, at, &bladeTones[2])
 		}
 	}
 }

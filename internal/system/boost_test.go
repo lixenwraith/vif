@@ -174,18 +174,30 @@ func TestABoostTakenAgainStartsOver(t *testing.T) {
 
 // TestAGalesVaneThrowsWhatItTouchesByItsMass: a body a vane sweeps is thrown out from
 // the cursor unhurt, the lighter the faster and a Kraken still shoved, and is left
-// to fly while the window its throw opened runs
+// to fly while the window its throw opened runs. The vanes are one near the cursor,
+// where a body between two is thrown, and apart at their tips, where it stands.
 func TestAGalesVaneThrowsWhatItTouchesByItsMass(t *testing.T) {
 	f := newBoostField(t)
 	spec := &component.BoostSpecs[component.BoostGale]
-	orbit := spec.Orbit * parameter.PlayerShieldRadius
+	orbit, spacing := spec.Orbit*parameter.PlayerShieldRadius, vmath.TwoPi/float64(spec.Bodies)
 	rows := []component.CombatEntityType{component.CombatEntityDrain, component.CombatEntityQuasar, component.CombatEntityKraken}
 	var bodies []core.Entity
 	for i, row := range rows {
-		bodies = append(bodies, f.stand(row, float64(i)*vmath.TwoPi/float64(spec.Bodies), orbit))
+		bodies = append(bodies, f.stand(row, float64(i)*spacing, orbit))
 	}
+	near := f.stand(component.CombatEntityDrain, 3.5*spacing, 0.5*parameter.PlayerShieldRadius)
+	tip := f.stand(component.CombatEntityDrain, 3.5*spacing, 1.8*parameter.PlayerShieldRadius)
 	f.light(component.BoostGale, 0)
 	f.step()
+	for _, at := range []struct {
+		body   core.Entity
+		thrown bool
+	}{{near, true}, {tip, false}} {
+		if k, _ := f.w.Components.Kinetic.GetPtr(at.body); (k.VelX != 0 || k.VelY != 0) != at.thrown {
+			t.Fatalf("between two vanes %.0f columns out a body was thrown (%.1f, %.1f), want thrown %t",
+				f.far(at.body), k.VelX, k.VelY, at.thrown)
+		}
+	}
 
 	speeds := make([]float64, len(bodies))
 	for i, e := range bodies {

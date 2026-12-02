@@ -695,11 +695,12 @@ entry as a whole cell.
 
 - **guard**: a glass dome a column past the shield, thin at its middle and thick
   at a bright rim, a glint crossing it, cracks running out over its last quarter.
-- **gale**: four blades bent back from a hub ring round the cursor out to two
-  radii, sand, pale along the edge that leads and in shade toward the one that
-  trails.
-- **blade**: three crescents shaking on their circle two radii out, bright along
-  the outer edge, a short tail behind each.
+- **gale**: a star of four blades bent back to points two radii out, pale air,
+  white along the edge that leads and in shade toward the one that trails. It
+  fades toward the cursor in `BoostGaleFades` steps and is clear at the middle,
+  where the shield shows.
+- **blade**: three crescents shaking on their circle two radii out, white along
+  the middle and steel toward a soft rim, their light thinning out behind them.
 - **quad**: two metal bands across the face of a sphere just past the shield, an
   X whose arms run from a ring round the cursor to the rim, lit from up and to the
   left so they darken as the sphere turns away, warming from near white to deep
@@ -720,21 +721,21 @@ stand `RayWidth` or their own, three rows along the columns for five columns alo
 the rows.
 
 What a frame of one lit kind costs, a frame every 40 ms through its burn on a
-cleared 200 by 60 truecolor buffer: the time to paint it, and the bytes a diffing
-encoder sends for it (a move a run, an SGR a color change, the cell). Before are
-the painters this replaced, which worked each sample's geometry out every frame,
-shaded it smoothly and took two allocations; after take none
-(`BenchmarkBoostRender`, `TestABoostFramePaintsWithoutAllocating`), with the gale
-twice as far across and turning twice as fast, the blade a third farther out and
-the sweep turning a third as fast.
+cleared 200 by 60 truecolor buffer: the time to paint it, the least of thirty
+passes, and the bytes a diffing encoder sends for it (a move a run, an SGR a color
+change, the cell). Before are the painters this replaced, which worked each
+sample's geometry out every frame, shaded it smoothly and took two allocations;
+after take none (`BenchmarkBoostRender`, `TestABoostFramePaintsWithoutAllocating`),
+with the gale twice as far across and turning twice as fast, the blade a third
+farther out and the sweep turning a third as fast.
 
 ```
 kind    before           after
-guard    48 us   0.9 KB   17 us  0.4 KB
-gale    152 us   8.2 KB   17 us  4.3 KB
-blade   118 us   3.4 KB   15 us  2.3 KB
-quad     89 us   3.7 KB    8 us  0.3 KB
-sweep    95 us  16.3 KB   63 us  9.6 KB
+guard    39 us   0.9 KB   13 us  0.4 KB
+gale    131 us   8.2 KB   16 us  4.5 KB
+blade   133 us   3.4 KB   14 us  3.2 KB
+quad     64 us   3.7 KB    7 us  0.3 KB
+sweep    85 us  16.3 KB   38 us  9.6 KB
 ```
 
 ## 8. Renderer responsibilities

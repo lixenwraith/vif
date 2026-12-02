@@ -49,26 +49,29 @@ const (
 	BoostGuardCracks      = 7
 )
 
-// A gale's blades are sand, pale along the edge that leads BoostGaleEdge columns
-// deep and in shade over the BoostGaleShade of their width that trails, about a
-// hub ring from BoostGaleHubIn to BoostGaleHubOut shield radii out; the air they
-// turn in takes BoostGaleAir of their glow
+// A gale's blades are pale air, white along the edge that leads BoostGaleEdge columns
+// deep and in shade over the BoostGaleShade of their width that trails. They are
+// clear within BoostGaleClear shield radii of the cursor and whole past
+// BoostGaleWhole, in BoostGaleFades steps between, so its shield shows through them.
 const (
-	BoostGaleEdge   = 1.3
-	BoostGaleShade  = 0.3
-	BoostGaleHubIn  = 0.12
-	BoostGaleHubOut = 0.27
-	BoostGaleAir    = 0.07
+	BoostGaleEdge  = 1.3
+	BoostGaleShade = 0.3
+	BoostGaleClear = 0.45
+	BoostGaleWhole = 1.0
+	BoostGaleFades = 5
 )
 
 // A blade is a crescent on its circle, BoostBladeThick of its width thick at its
 // middle, shaking BoostBladeShake columns in and out BoostBladeShakeHz times a
-// second, a tail BoostBladeTail radians long behind it
+// second. Its middle is white out to BoostBladeCore of its thickness and it is
+// whole out to BoostBladeBody; its light trails BoostBladeTail radians back.
 const (
-	BoostBladeThick   = 1.5
+	BoostBladeThick   = 1.7
 	BoostBladeShake   = 0.35
 	BoostBladeShakeHz = 31.0
-	BoostBladeTail    = 0.3
+	BoostBladeCore    = 0.4
+	BoostBladeBody    = 0.72
+	BoostBladeTail    = 0.6
 )
 
 // A quad's two bands lie across the front of a sphere BoostQuadMargin columns past

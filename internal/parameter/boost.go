@@ -18,23 +18,23 @@ const (
 
 // Bodies a boost turns about its cursor: how many, a turn's time and, in shield
 // radii, the circle they ride, what each reaches either side of it (width) and
-// along it (span). A gale's blades join at the cursor and end two radii out: each
-// bends back BoostGaleCurl radians a radius out and narrows by BoostGaleTaper of
-// its span from root to tip.
+// along it (span). A gale's blades are one star out to where BoostGaleSpan stops
+// filling the circle, 0.9 of a radius, and end as points two radii out, each bent
+// back BoostGaleCurl radians a radius.
 const (
 	BoostGaleVanes  = 4
 	BoostGaleOrbit  = 1.05
 	BoostGalePeriod = 2 * time.Second
 	BoostGaleWidth  = 0.95
-	BoostGaleSpan   = 0.75
-	BoostGaleCurl   = 0.35
-	BoostGaleTaper  = 0.92
+	BoostGaleSpan   = 1.3
+	BoostGaleCurl   = 0.5
+	BoostGaleTaper  = 1.0
 
 	BoostBladeCount  = 3
 	BoostBladeOrbit  = 2.0
 	BoostBladePeriod = 600 * time.Millisecond
-	BoostBladeWidth  = 0.15
-	BoostBladeSpan   = 0.7
+	BoostBladeWidth  = 0.12
+	BoostBladeSpan   = 0.6
 
 	// BoostSweepRays turn once in the sweep's time, each thin through its cursor's
 	// shield and BoostSweepWidth columns across on screen past it
