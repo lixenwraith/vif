@@ -372,7 +372,7 @@ order, for every region.
 |---|---|---|
 | `transition` | DEBUG | `region`, `from`, `to`, `via`, `index`, `max_ms` |
 | `internal` | DEBUG | `region`, `state`, `via` |
-| `region` | INFO | `region`, `op`, `state` |
+| `region` | INFO | `region`, `op`, `state`; a pause of a paused region or a resume of a running one changes nothing and writes none |
 | `region requested` / `region request failed` | INFO / ERROR | `op`, `region`, `state`, plus `error` on a failure |
 | `committed transition refused` / `asked transition refused` | WARN / DEBUG | `region`, `owner`, `index`, `error`; a transition the authority's machine took that this one could not apply, and one a guest asked for that the authority declined |
 | `session reset` | INFO | — |
