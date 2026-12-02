@@ -34,7 +34,7 @@ func accumulate(impactor, target Mass, angleVar, offset float64) physics.Collisi
 	return kinetic(impactor, target, physics.ImpulseAdditive, angleVar, offset)
 }
 
-// throw sends the target off as a gale's stone throws it, by its own mass alone
+// throw sends the target off as a gale's vane throws it, by its own mass alone
 func throw(target Mass, angleVar float64) physics.CollisionProfile {
 	return physics.CollisionProfile{
 		MassRatio:     throwRatio(target),

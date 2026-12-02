@@ -382,7 +382,7 @@ func init() {
 		})
 	}
 
-	// A gale boost's stone: no damage, a throw by the target's mass
+	// A gale boost's vane: no damage, a throw by the target's mass
 	for _, d := range cursorDefenders {
 		p := &galeProfiles[d]
 		*p = AttackProfile{

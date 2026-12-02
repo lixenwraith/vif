@@ -59,6 +59,29 @@ func TestAKrakenRisesWithTheHitPointsItsRequestNames(t *testing.T) {
 	}
 }
 
+// TestAThrownKrakenIsShovedWhileItsWindowRuns: a throw's velocity carries the body
+// until its window closes; a push source otherwise, it then stands and keeps none
+func TestAThrownKrakenIsShovedWhileItsWindowRuns(t *testing.T) {
+	w, s, e, _ := krakenFixture(t)
+	w.Resources.Time.DeltaTime = parameter.GameUpdateInterval
+	k, _ := w.Components.Kraken.GetPtr(e)
+	k.State, k.StateRemaining = component.KrakenIdle, time.Minute
+	motion, _ := w.Components.Kinetic.GetPtr(e)
+	combat, _ := w.Components.Combat.GetPtr(e)
+
+	motion.VelX, combat.RemainingKineticImmunity = 4, parameter.BoostGaleImmunity
+	s.Update()
+	shoved := motion.PreciseX
+	if want := 90.5 + 4*parameter.GameUpdateInterval.Seconds(); math.Abs(shoved-want) > 1e-9 {
+		t.Fatalf("thrown at 4 columns a second the body stands at %v after a tick, want %v", shoved, want)
+	}
+	combat.RemainingKineticImmunity = 0
+	s.Update()
+	if motion.PreciseX != shoved || motion.VelX != 0 {
+		t.Fatalf("its window closed, the body moved to %v at %v a second, want it standing at %v", motion.PreciseX, motion.VelX, shoved)
+	}
+}
+
 func TestKrakenWaitsThenAttacksOrSpinsBeforeAimedCharge(t *testing.T) {
 	w, s, e, _ := krakenFixture(t)
 	k, _ := w.Components.Kraken.GetPtr(e)

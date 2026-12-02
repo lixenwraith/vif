@@ -74,7 +74,7 @@ const (
 	CombatAttackStrike    // a magic square's strike, all a body's hit points
 	CombatAttackDeathWave // a death wave, all a body's hit points as its edge passes
 	CombatAttackConfuse   // a magic square's tempest spell: no damage, a confuse
-	CombatAttackGale      // a gale boost's stone: no damage, a throw
+	CombatAttackGale      // a gale boost's vane: no damage, a throw
 	CombatAttackBlade     // a blade boost's edge, all a touched body's hit points
 	CombatAttackSweep     // a sweep boost's ray, as much
 	CombatAttackChain     // a chain boost's chain: no damage, a haul
