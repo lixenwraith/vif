@@ -335,6 +335,11 @@ Tests · Locks · Docs · Git and branches.
   above all: another test's goroutines write to the same file. What the fleet
   publishes of it is `streamed` (`internal/app/serve_test.go`), by the aggregator's
   filters as `deploy/logwisp/aggregator.toml` sets them.
+- A metric moved to another status group (`splitKey`) moves on every surface that
+  reads groups by name, which `internal/status`'s own tests do not show: a session's
+  replay tests compare `guestSurface` (`internal/app/replay_test.go`), which leaves
+  out the groups the link wrote by their prefix, `network` and `event`, so a group
+  split off under another prefix is compared there, and diverges.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's

@@ -27,6 +27,7 @@ func TestAKeySplitsIntoABoundedSemanticGroup(t *testing.T) {
 		{"death.batch_entities_total", "death.batch", "entities_total"},
 		{"death.missing_entities", "death.rejects", "missing_entities"},
 		{"event.settle_pre", "event.settle", "pre"},
+		{"event.dispatch_by_type", "event.by_type", "dispatch"},
 		{"eye.ga.generation", "eye.ga", "generation"},
 		{"fsm.main.state", "fsm.main", "state"},
 		{"fsm.state", "fsm", "state"},
@@ -205,10 +206,38 @@ func TestRecorderDropsSilentActivityGroupFromWindow(t *testing.T) {
 	}
 }
 
+// TestARecorderWritesAStringThatVariedAsItsRuns: a string holds for many samples, so
+// a window writes one that varied as its runs, each its sample count and value, a
+// comma in one as the separator's stand-in, and one that held as itself.
+func TestARecorderWritesAStringThatVariedAsItsRuns(t *testing.T) {
+	reg := NewRegistry()
+	reg.Strings.Get("fsm.state")
+	reg.Freeze()
+	rc := &Recorder{depth: 5}
+	rc.bind(reg.groups())
+	rc.slots = append(rc.slots[:0], 0, 1, 2, 3, 4)
+	state := &rc.groups[slices.IndexFunc(rc.groups, func(g recGroup) bool { return g.name == "fsm" })].cols[0]
+	for _, tc := range []struct {
+		samples [5]string
+		want    string
+	}{
+		{[5]string{"gold", "gold", "gold", "storm,1", "gold"}, "3:gold,1:storm;1,1:gold"},
+		{[5]string{"gold", "gold", "gold", "gold", "gold"}, "gold"},
+	} {
+		for k, v := range tc.samples {
+			rc.bufS[rc.slots[k]*len(rc.srcS)+state.idx] = v
+		}
+		if got := rc.series(state, 5); got != tc.want {
+			t.Errorf("samples %q were written %q, want %q", tc.samples, got, tc.want)
+		}
+	}
+}
+
 // TestAPeriodicSnapshotWritesWhatMoved: a periodic snapshot writes a group whose
 // readings moved since it last wrote it, engine at INFO and the rest at DEBUG, and
 // every group it shows on each StatFullEvery-th, so a reader that came in late sees
-// them all within one; a group of zeros only when it fell to them.
+// them all within one; a group of zeros only when it fell to them, which a group
+// its gate hides at zero is written at too.
 func TestAPeriodicSnapshotWritesWhatMoved(t *testing.T) {
 	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "debug"})
 	path, err := vlog.Start()
@@ -217,7 +246,7 @@ func TestAPeriodicSnapshotWritesWhatMoved(t *testing.T) {
 	}
 	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
 	reg := NewRegistry()
-	ticks, drains := reg.Ints.Get("engine.ticks"), reg.Ints.Get("drain.count")
+	ticks, windows := reg.Ints.Get("engine.ticks"), reg.Ints.Get("prof.windows")
 	reg.Ints.Get("spatial.indexed_shared").Store(5)
 	reg.Ints.Get("wall.count")
 	reg.Freeze()
@@ -227,9 +256,9 @@ func TestAPeriodicSnapshotWritesWhatMoved(t *testing.T) {
 		ticks.Store(int64(n))
 		switch n {
 		case 2:
-			drains.Store(3)
+			windows.Store(3)
 		case 4:
-			drains.Store(0)
+			windows.Store(0)
 		}
 		reg.Log().SetTick(n)
 		reg.Tick(n)
@@ -258,7 +287,7 @@ func TestAPeriodicSnapshotWritesWhatMoved(t *testing.T) {
 		case 1, last:
 			want = append(want, "DEBUG spatial")
 		case 2, 4:
-			want = append(want, "DEBUG drain")
+			want = append(want, "DEBUG prof")
 		}
 		if got := written[n]; !slices.Equal(got, want) {
 			t.Errorf("snapshot at tick %d wrote %v, want %v", n, got, want)
