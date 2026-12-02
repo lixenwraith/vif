@@ -652,12 +652,22 @@ func (s *BoostSystem) publish(cursor core.Entity, b *component.BoostComponent) {
 	s.statLit.Store(slot, lit)
 }
 
-// SaveLocal carries the tuning, which a copy's grants go on lighting by
-func (s *BoostSystem) SaveLocal() ([]byte, error) { return json.Marshal(s.tuned) }
+// boostLocal is the system whole: the tuning a copy's grants go on lighting by, and
+// what each slot had lit, so a copy bursts the shards its source still owed alone
+type boostLocal struct {
+	Tuned [component.BoostKindCount]boostTune                  `json:"tuned"`
+	Was   [parameter.MaxPlayers][component.BoostKindCount]bool `json:"was"`
+}
+
+func (s *BoostSystem) SaveLocal() ([]byte, error) {
+	return json.Marshal(boostLocal{Tuned: s.tuned, Was: s.was})
+}
 
 func (s *BoostSystem) LoadLocal(data []byte) error {
-	if err := json.Unmarshal(data, &s.tuned); err != nil {
+	var l boostLocal
+	if err := json.Unmarshal(data, &l); err != nil {
 		return fmt.Errorf("boost: %w", err)
 	}
+	s.tuned, s.was = l.Tuned, l.Was
 	return nil
 }

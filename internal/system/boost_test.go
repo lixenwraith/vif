@@ -380,3 +380,48 @@ func TestABoostThatShattersBurstsItsShardsWhereItEnded(t *testing.T) {
 		t.Fatalf("a peer's guard ending burst %d shards about column %.1f, want some about its cursor's %d", n, x, f.at.X+50)
 	}
 }
+
+// TestACopyOfTheBoostSystemBurstsOnlyTheShardsItsSourceOwed: a system loaded from
+// another's record, as a journal's opening loads one, holds what each slot had lit
+// there: a kind still burning on its source bursts as it ends on the copy, and one
+// that ended there is no end to a copy whose own boot had lit it
+func TestACopyOfTheBoostSystemBurstsOnlyTheShardsItsSourceOwed(t *testing.T) {
+	f := newBoostField(t)
+	b, _ := f.w.Components.Boost.GetPtr(f.cursor)
+	bursts := func() (n int) {
+		for _, ev := range f.step() {
+			if ev.Type == event.EventSpiritScatterRequest {
+				n++
+			}
+		}
+		return n
+	}
+	load := func(into, from *BoostSystem) {
+		t.Helper()
+		record, err := from.SaveLocal()
+		if err == nil {
+			err = into.LoadLocal(record)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.light(component.BoostGuard, 2*parameter.GameUpdateInterval)
+	bursts()
+	source := f.boost
+	f.boost = ready(NewBoostSystem(f.w)).(*BoostSystem)
+	load(f.boost, source)
+	if n := bursts(); n != 1 {
+		t.Fatalf("a guard burning on its source ended on the copy in %d bursts, want one", n)
+	}
+
+	source, f.boost = f.boost, ready(NewBoostSystem(f.w)).(*BoostSystem)
+	f.light(component.BoostGuard, 0)
+	bursts()
+	b.Remaining[component.BoostGuard] = 0
+	load(f.boost, source)
+	if n := bursts(); n != 0 {
+		t.Fatalf("a guard that ended on its source burst %d times on a copy that had lit its own, want none", n)
+	}
+}
