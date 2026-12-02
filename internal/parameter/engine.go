@@ -79,6 +79,11 @@ const (
 	// A coarse heartbeat beside the flight recorder: 0.1 Hz at a 50ms tick.
 	StatSnapshotTicks = 200
 
+	// StatFullEvery is how often a periodic snapshot writes every group it shows,
+	// a minute at the default period, so a reader that came in late sees them all;
+	// the snapshots between write only the groups whose readings moved.
+	StatFullEvery = 6
+
 	// RecorderDepthTicks is the flight-recorder ring depth in game ticks; 0 disables
 	RecorderDepthTicks = 200
 

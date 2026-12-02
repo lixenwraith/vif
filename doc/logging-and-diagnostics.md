@@ -137,8 +137,8 @@ Emitters describing one instant — snapshots and recorder flushes — use
 | Level | Constant | Used for |
 |---|---|---|
 | `TRACE` | `vlog.LevelTrace` | per-item taps: individual event dispatch, event push |
-| `DEBUG` | `vlog.LevelDebug` | per-pass and per-item detail: dispatch summaries, input intents, FSM transitions, published corrections |
-| `INFO` | `vlog.LevelInfo` | lifecycle and state change: startup, services, FSM region ops, status snapshots, recorder flushes, long lock holds |
+| `DEBUG` | `vlog.LevelDebug` | per-pass and per-item detail: dispatch summaries, input intents, FSM transitions, published corrections, the status snapshot's other groups |
+| `INFO` | `vlog.LevelInfo` | lifecycle and state change: startup, services, FSM region ops, the status snapshot's session groups, recorder flushes, long lock holds |
 | `WARN` | `vlog.LevelWarn` | recoverable anomalies: event queue overflow, a lost link, a refused or unapplied artifact |
 | `ERROR` | `vlog.LevelError` | failures and runtime reports: service init/start failure, panic records, race and fatal reports |
 
@@ -468,11 +468,12 @@ which no capture takes.
 
 | `msg` | Level | Fields |
 |---|---|---|
-| `<group>` | INFO | one key per metric in the group |
+| `<group>` | INFO / DEBUG | one key per metric in the group; INFO for `engine`, `event`, `network`, `network.link` and `snapshot.cadence`, DEBUG for every other |
 | `context` / `view` / `player` / `world` / `session` | INFO | on-demand snapshot only (§7) |
 
-One record per metric group per snapshot. All records of one snapshot share
-`run`/`tick` by construction. See §6.
+One record per metric group that moved since the snapshot last wrote it, and per
+group shown on each sixth, none for a group that reads zero throughout. All records
+of one snapshot share `run`/`tick` by construction. See §6.
 
 ### `sub="rec"`
 
@@ -645,12 +646,22 @@ committed. It:
 
 1. samples the flight recorder;
 2. mirrors `stat.late`;
-3. emits the periodic snapshot when `n` is a multiple of the configured period
+3. writes the periodic snapshot when `n` is a multiple of the configured period
    and the `stat` scope is enabled at info level;
 4. drains a pending recorder flush request.
 
-The snapshot emits through `Log.EmitSet` with one explicit stamp, so all
-records of one snapshot name the instant they describe.
+The periodic snapshot writes each group it shows whose readings moved since it last
+wrote that group, compared by typed loads, so a group that did not move costs no
+allocation, and every group it shows on each `parameter.StatFullEvery`-th snapshot,
+a minute at the default period, so a reader that came in late sees them all within
+one. A group whose members all read zero says nothing happened: it is written only
+as news, when it falls to zero from what it last wrote. `engine`, `event`, `network`,
+`network.link` and `snapshot.cadence`, a session's tick health, event drops, traffic
+and links, are written at INFO (`infoGroups`), and every other group at DEBUG. Each
+level's records go through `Log.EmitSet` under one explicit stamp, so all records of
+one snapshot name the instant they describe. These rules are the periodic snapshot's
+alone: the telemetry cards, the on-demand snapshot (§7), the flight recorder and
+the replay and cross-instance comparisons keep every group their gates show.
 
 A snapshot is stamped with tick *n*, but it is not a barrier. The world lock is
 released before `Registry.Tick` runs, so the event loop, the input path and the
@@ -1163,9 +1174,9 @@ Which one a deployed session uses is decided by who has to read it. `-log-stdout
 is `kubectl logs` and nothing else. `-l=DIR` onto a shared volume is what lets an
 independent [LogWisp](https://github.com/lixenwraith/logwisp) service read the
 directory and serve those exact lines as Server-Sent Events — which also makes the
-log a metric stream, because §6's periodic snapshot emits the whole status registry
-into it. The deployed fleet uses the second form; see
-[deployment](kube-docker-deploy.md) §7.
+log a metric stream: §6's periodic snapshot writes the status registry into it, the
+session groups at INFO and every group at DEBUG. The deployed fleet uses the second
+form; see [deployment](kube-docker-deploy.md) §7.
 
 At the `app.Config` boundary, zero means "use the parameter default" (for
 `RecTicks`, only with a session log running, §8) while a negative
@@ -1295,7 +1306,7 @@ and `slot`; an address, a door or a link goes under `admit` or in no record (§2
 | `Debug`, `Info`, `Warn`, `Error` | ordinary records |
 | `Detail` | trace level without a stack trace; per-item taps |
 | `Trace(sub, level, depth, ...)` | records that need a call chain; depth is raised to skip the wrapper |
-| `EmitSet(sub, run, tick, fill)` | a correlated set that must share one stamp |
+| `EmitSet(sub, level, run, tick, fill)` | a correlated set at one level that must share one stamp |
 | `vlog.Dump(run, tick, fill)` | a standalone `vif-snap` file, blocking; call it off the world lock |
 
 **Never log inside the world lock at volume.** A guarded call is a channel send
