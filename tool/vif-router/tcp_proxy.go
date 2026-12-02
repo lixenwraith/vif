@@ -119,19 +119,26 @@ func (c *ceiling) room(kind carryKind) int {
 type placement struct {
 	id    string
 	name  string // the name sent upstream: the pod's, or the one a door answers to
-	door  uint64 // the door's number (TunnelHub.Number), zero on a pod
+	door  bool
+	n     uint64 // the door's number (TunnelHub.Number), which records name it by
 	watch bool
 	most  int
 }
 
 // named is how a record names what a dial reached: a pod by its session id, which the
-// lobby lists, and a door by its number, never by its name, which joins a private
+// lobby lists, and a door by its number n, never by its name, which joins a private
 // game or reaches a player's run.
-func named(id string, door uint64) []any {
-	if door != 0 {
-		return []any{"door", door}
+func named(id string, door bool, n uint64) []any {
+	if door {
+		return []any{"door", n}
 	}
 	return []any{"session", id}
+}
+
+// namedByHub is named for a name the hub may hold a door under, live, away or dropped.
+func namedByHub(h *network.TunnelHub, id string) []any {
+	n := h.Number(id)
+	return named(id, n != 0, n)
 }
 
 // plain is err's text without the two ends a connection error names: a record names
@@ -252,7 +259,7 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 	started := time.Now()
 	if r.ticket.Valid() {
 		if err := r.exchange(client, upstream, at, from, signIn); err != nil {
-			r.log.Info("session route admission ended", append(named(at.id, at.door), "error", plain(err))...)
+			r.log.Info("session route admission ended", append(named(at.id, at.door, at.n), "error", plain(err))...)
 			_ = client.Close()
 			_ = upstream.Close()
 			return
@@ -335,7 +342,7 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 // closed accounts for one placed connection as it ends: what passed through it and
 // for how long, by what it reached (named) and never the dialer's address.
 func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
-	r.log.Info("session route closed", append(named(at.id, at.door),
+	r.log.Info("session route closed", append(named(at.id, at.door, at.n),
 		"bytes_in", in, "bytes_out", out, "seconds", int64(time.Since(started)/time.Second))...)
 }
 
@@ -405,7 +412,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	}
 	charged = release
 	if kind == carrySpectator {
-		return nil, charged, placement{id: id, name: id, door: number, watch: true, most: most}
+		return nil, charged, placement{id: id, name: id, door: door, n: number, watch: true, most: most}
 	}
 	if door {
 		upstream, held, at := r.placeDoor(client, id, number, r.holds.most(routed, game.Capacity), refuse)
@@ -453,10 +460,10 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 	case err == nil || errors.As(err, &refused):
 	case errors.Is(err, errSessionUnroutable):
 		// Which check found the pod out of reach is for the log.
-		r.log.Warn("session unroutable", append(named(id, r.tunnels.Number(id)), "error", err)...)
+		r.log.Warn("session unroutable", append(namedByHub(r.tunnels, id), "error", err)...)
 		err = errSessionUnroutable
 	default:
-		r.log.Error("route session", append(named(id, r.tunnels.Number(id)), "error", err)...)
+		r.log.Error("route session", append(namedByHub(r.tunnels, id), "error", err)...)
 		err = errors.New("could not resolve the session")
 	}
 	return podIP, err
@@ -486,7 +493,7 @@ func (r *tcpRouter) placeDoor(client net.Conn, id string, number uint64, most in
 	}
 	_ = client.SetDeadline(time.Time{})
 	r.log.Info("door route opened", "door", number)
-	return upstream, release, placement{id: id, name: session, door: number}
+	return upstream, release, placement{id: id, name: session, door: true, n: number}
 }
 
 // tunnel takes a run's frame on the front door: a publication, whose stream the run

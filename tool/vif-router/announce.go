@@ -259,7 +259,7 @@ func (s *apiServer) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 		}
 		heard, failed = heard+pods, refused
 	}
-	s.log.Info("announced", append(named(req.Session, s.tunnels.Number(req.Session)),
+	s.log.Info("announced", append(namedByHub(s.tunnels, req.Session),
 		"text", req.Text, "heard", heard, "failed", len(failed))...)
 	writeJSON(w, http.StatusOK, announceResponse{Heard: heard, Failed: failed})
 }
@@ -310,7 +310,7 @@ func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 	sessions, _, err := s.fleet(r.Context())
 	switch {
 	case err != nil:
-		s.log.Error("drop", append(named(req.Session, s.tunnels.Number(req.Session)), "error", err)...)
+		s.log.Error("drop", append(namedByHub(s.tunnels, req.Session), "error", err)...)
 		writeAPIError(w, http.StatusBadGateway, "kubernetes_error", "Could not read sessions")
 	case slices.ContainsFunc(sessions, func(row session) bool { return row.ID == req.Session && row.Kind != kindRouted }):
 		writeAPIError(w, http.StatusConflict, "hosted_session",
