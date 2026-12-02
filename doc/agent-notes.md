@@ -137,7 +137,9 @@ Tests · Locks · Docs · Git and branches.
   generated files included, so removing a payload struct, a field of one or an
   event stops the generator on the stale use of it ("type-check ...: has no field",
   "undefined"): delete those lines from `payload_gen.go` and `registry_gen.go`
-  first, and the run writes them anew.
+  first, and the run writes them anew. A new event stops it too, moving the last
+  constant past the count the run before wrote ("index N out of bounds"): raise
+  `EventTypeCount` in `registry_gen.go` by hand first.
 - A registered struct payload decodes from TOML, so every enum it holds at any depth
   must take names (`TestEveryEnumAPayloadHoldsTakesNames`), and a payload that is a
   component fails on that component's enums. Annotate the event with the qualified
@@ -265,7 +267,11 @@ Tests · Locks · Docs · Git and branches.
   gap rather than a lost pin. One that only fails to build, a name left unused,
   proves nothing: keep the name read (`false && x`). One that deadlocks hangs where
   it should fail: run it under `timeout`, whose 124 is the test holding, and give a
-  run past ten minutes `-test.timeout 0`.
+  run past ten minutes `-test.timeout 0`. Two edits to one file go into one scratch
+  copy: an overlay maps a path once, so a copy an edit keeps the last alone and the
+  mutation survives for want of its other half. A check of an order among values a
+  rule sets apart, as a throw by mass, survives its rule undone one seed in several:
+  assert the margin the rule gives, not the order.
 - A test of what two goroutines do in some order passes one run in several while its
   rule is broken: run it `-count=200` before trusting it, and its mutations against
   the whole package, where a neighbor's timing shows what one run hid. An overlay
@@ -342,7 +348,12 @@ Tests · Locks · Docs · Git and branches.
   reads groups by name, which `internal/status`'s own tests do not show: a session's
   replay tests compare `guestSurface` (`internal/app/replay_test.go`), which leaves
   out the groups the link wrote by their prefix, `network` and `event`, so a group
-  split off under another prefix is compared there, and diverges.
+  split off under another prefix is compared there, and diverges. A new key is held
+  by `internal/app`'s telemetry tests alone, which a system's own package never
+  runs: a card takes 15 keys (`TestTelemetryGroupsFitOverlayCards`), so a key a kind
+  a slot overflows `player.<slot>` and goes into one bitmask key or a card of its
+  own, and one a fresh game sets at once, as `boost.lit` by a spawn's guard, is named
+  among the bootstrap keys of `TestTelemetrySessionCountersReset`.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's
@@ -388,7 +399,10 @@ Tests · Locks · Docs · Git and branches.
   or removed identifier outlives a sweep that reads prose: list every backticked
   name and path in the docs and look each up in the sources (a `go/parser` pass
   over this module and those it requires, and the words of every file but Markdown
-  for flags, keys and tags); a name found nowhere is stale.
+  for flags, keys and tags); a name found nowhere is stale. A row added to a code
+  table (`LootSpecs`, `StatusSpecs`, `CombatAttackNames`) leaves the docs that spell
+  its members or their count stale, the FSM and telemetry references and the term
+  index above all: search them for two old members side by side.
 - Code, docs and scenarios spell American; `codespell --builtin en-GB_to_en-US`
   finds what slips in. Its hits that stay are Actions' `cancelled()` and the tests
   proving a `colour` key and a `programme` field refused, as `Materialise` is; it

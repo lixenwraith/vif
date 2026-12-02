@@ -56,7 +56,7 @@ template applied to every admitted cursor, not only slot zero.
 | Position | Text cursor, player collision point, weapon origin, and camera subject. |
 | Energy | Signed resource whose nonzero polarity activates the shield and colors attacks. |
 | Heat | Bounded typing momentum; excess becomes overheat and can trigger a burst. |
-| Boost | Timed reward from correct typing or credited kills that protects ordinary energy penalties and accelerates heat gain. |
+| Boost | Seven timed kinds, any lit together: the surge typing and kills earn, the guard a cursor is placed in, and five its loot lights; see [Boost](#boost). |
 | Shield | Elliptical defensive/collection area active whenever energy is nonzero. |
 | Weapon | Charge counts, orbiting indicators, and independent cooldowns per weapon kind; see [Combat and weapons](combat.md). |
 | Ping | Crosshair, and the bounds Visual mode moves within and edits while the shield is active. |
@@ -90,21 +90,21 @@ flowchart TD
 
 A correct character:
 
-- activates boost for 0.5 s, or extends an active boost by 0.5 s;
-- adds one heat, or two if boost was already active before the key;
+- lights the surge for 0.5 s, or adds 0.5 s to one that burns ([Boost](#boost));
+- adds one heat, or two if the surge burned before the key;
 - changes energy according to the glyph color and current heat;
 - increments correct-input and streak metrics;
 - blinks the energy meter in the glyph's color, removes the glyph, and moves the
   cursor one cell right when the map edge permits.
 
 A typing error, including a key on a cell with no glyph or only scenery, flashes the
-cursor, removes 10 heat, deactivates boost, plays the error sound, increments the
+cursor, removes 10 heat, puts the surge out, plays the error sound, increments the
 error metric, and resets the streak.
 
 For composite text, the next valid member is the living member with the lowest
 X, then Y, then entity ID. This enforces visible left-to-right typing even if
 members were internally created in a different order. Gold members use the
-universal heat/boost reward but omit normal color energy conversion; the FSM
+universal heat and surge reward but omit normal color energy conversion; the FSM
 owns the completion reward.
 
 Delete operators are spatial actions, not simulated keystrokes. Characterwise
@@ -253,17 +253,49 @@ emptying it with `EventBurstSpendRequest`, as `magic` does for a death wave.
 
 ### Boost
 
-Boost is a per-cursor timed reward. A correct character or a species kill
-credited to that cursor activates it for 0.5 s when inactive or extends it by
-0.5 s when already active. Combat systems retain the last damaging cursor on the
-target, and fatal species lifecycle paths publish `EventSpeciesKilled` carrying
-that credit; the kill reward waits for the confirmed kill, never a predicted
-one, and lifecycle deaths or unowned attacks carry no cursor and grant no boost.
-A typing error deactivates the typing cursor's boost.
+A cursor carries seven boosts, each lit or out on its own time and any of them
+together (`component.BoostSpecs`, `BoostSystem`). A grant lights a kind for the
+kind's time, and one taken while it burns starts that time over; the surge alone
+burns longer instead. A cursor's owner lights and ages its boosts, and they reach
+every instance with the rest of its state.
 
-While active, boost doubles the per-character heat gain and prevents ordinary
-energy penalties. Passive drain and explicit spends remain effective. Under a
-stepped shield ([Shield](#shield)) a kill earns none.
+- **surge**: the reward of typing and of kills. A correct character or a species
+  kill credited to the cursor lights it for 0.5 s, or adds 0.5 s while it burns.
+  Combat systems retain the last damaging cursor on the target, and fatal species
+  lifecycle paths publish `EventSpeciesKilled` carrying that credit; the kill
+  reward waits for the confirmed kill, never a predicted one, and lifecycle deaths
+  or unowned attacks carry no cursor and grant none. A typing error puts the
+  typing cursor's out. While it burns, the per-character heat gain doubles and
+  ordinary energy penalties are blocked; passive drain and explicit spends remain.
+  Under a stepped shield ([Shield](#shield)) a kill earns none.
+- **guard**: 3 s of glass a cursor stands in as it is placed. No hit lands on the
+  cursor, through its shield or bare, and it fires neither main nor special; the
+  glass cracks toward its end and bursts in shards.
+- **gale**: 10 s of four curved vanes turning once in 4 s on a circle 1.65 shield
+  radii out. A body a vane sweeps is thrown out and along the vane's way, unhurt,
+  at 45 to 60 cells a second over the cube root of its mass, so a drain flies where
+  a Kraken is shoved, and takes its next throw 250 ms on.
+- **blade**: 3 s of three blades turning once in 0.6 s, 1.5 radii out. A blade
+  takes every hit point of what it touches, a boss's too, and of an ablative body
+  only the cells it touches; a warded body stands.
+- **quad**: 10 s of the cursor's weapon damage four times over. Each hit of the
+  families it scales (tracer, lightning, explosion, missile, pulse, bullet, ray)
+  carries the scale it was fired under, and its bands burst in shards as it ends.
+- **chain**: a chain thrown at each unshielded quasar, swarm, storm circle, snake
+  head and eye within 80 columns, the nearest 32. Out in 200 ms, it holds its body
+  and draws it over 450 ms to a ring two shield radii out, a nearer body out to it
+  and a farther one in, then falls as dark dust, which special fire detonates as
+  it does any dust.
+- **sweep**: 3 s of six rays turning once a second from the cursor to the first
+  wall, three cells across past the shield. A ray kills as a blade does.
+
+A kind lights from its loot ([Species loot](#species-loot)), from
+`EventBoostActivate` naming its `kind`, for a `duration` of its own when one is
+given, and from `:boost <kind> [seconds]`. `EventBoostTuneRequest` sets what a
+kind's next grants light, its `duration_ms` and, for the quad, its `scale`, up to
+64, and the `attacks` it multiplies, until a reset returns each kind to its own:
+`:emit BoostTuneRequest { kind = "quad", scale = 2, attacks = ["tracer"] }` tries
+a balance in play.
 
 ### Shield
 
@@ -361,14 +393,17 @@ where it is.
 | Gun | `T` | Adds a gun lane per direction, up to three, or on a scenario's path its next level. |
 | Heat | `H` | Adds the configured heat reward (currently 10). |
 | Energy | `E` | Adds the configured energy reward (currently 10,000). |
+| Gale, blade, quad, chain, sweep | `G` `K` `Q` `C` `S` | Lights that [boost](#boost), over again while it burns. |
 
 Weapon loot is lettered for its attack: lightning, missile, pulse, bullet, ray,
-tracer. A scenario adds kinds of its own, each a rune with its color and its
-shield's and a reward, one charge of a weapon or an amount of heat or energy, and
-tables naming them ([FSM reference: Loot](fsm-reference.md#loot)). The exact tier
-rates are gameplay balance data in `internal/profile/loot.go`; documentation does
-not duplicate every rate because those values are expected to change during
-tuning.
+tracer; boost loot for its kind, the blade a knife's `K`. A scenario adds kinds of
+its own, each a rune with its color and its shield's and a reward, one charge of a
+weapon, an amount of heat or energy or a boost lit, and tables naming them
+([FSM reference: Loot](fsm-reference.md#loot)). Each code species' table ends in a
+tier of one or two boosts, rare from a swarm or an eye and likely from a boss. The
+exact tier rates are gameplay balance data in `internal/profile/loot.go`;
+documentation does not duplicate every rate because those values are expected to
+change during tuning.
 
 A scenario rewards an encounter with an event drop instead: `EventLootSpawnRequest`
 places one kind at a cell for every cursor the instance simulates, with no roll,
@@ -1015,6 +1050,7 @@ Each entry declares a domain profile and its dependencies in
 | Player and collectible constants | `internal/parameter/gameplay.go`, `player.go`, `collectible.go` |
 | Species tuning | `internal/parameter/{drain,quasar,swarm,storm,kraken,devourer,pylon,snake,eye,tower}.go` |
 | Magic square kinds and their effects | `component.SquareKinds`, `internal/parameter/square.go` |
+| Boost kinds, their reach and their looks | `component.BoostSpecs`, `internal/parameter/boost.go`, `internal/parameter/visual/boost.go` |
 | Weapons, combat matrix and profiles | `internal/component/weapon.go` (`WeaponSpecs`), `internal/profile/combat.go`, `internal/parameter/combat.go`, `player.go`, `tracer.go`, `internal/system/combat.go` |
 | Drop tables and rewards | `internal/profile/loot.go`, `internal/component/loot.go`, `internal/parameter/loot.go`, a scenario's `[loot]` and `[drops]` (`internal/behavior/loot.go`) |
 | Drop routing and homing | `internal/system/loot.go`, `internal/profile/homing.go` |
