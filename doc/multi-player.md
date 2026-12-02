@@ -2076,6 +2076,11 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     already under `tickInBackground`, which `gatedHost` returns, is waited on with
     `waitForCursors` or `waitUntil`, which only read. A second ticker passes `go test`
     and fails CI's race run, so a new socket test runs once under `-race`.
+  - A router's hub (`routerStandIn`) reads each door's control connection on a
+    goroutine of its own, and a door's tunnel names its link before it keeps its
+    document: what a run's `Close` or `CloseDoor` told the router shows in
+    `TunnelHub.Has`, `Number` and `Games` after the call returned, and `routedLink`
+    returns before `DoorStore` holds the door. Wait for each (`waitUntil`).
   - Code that traces a refusal inside `admissibleFromSource` takes no lock of the
     network system's: `eachRosterScheduled` calls it with `mu` held, and a tracer that
     read `participantID` there hung a test for its whole timeout.
