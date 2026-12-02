@@ -359,7 +359,7 @@ func (s *MountSystem) cycleRay(host, cursor core.Entity, m *component.MountCompo
 }
 
 // layLane lays a mount's ray from its host: along its fixed lane, or straight at the
-// cursor it aims at, Width cells across
+// cursor it aims at, Width columns across on screen
 func layLane(w *engine.World, m *component.MountComponent, pos component.PositionComponent, cursor core.Entity) (vmath.Ray, bool) {
 	var dx, dy float64
 	switch {
@@ -371,8 +371,8 @@ func layLane(w *engine.World, m *component.MountComponent, pos component.Positio
 	if dx == 0 && dy == 0 {
 		return vmath.Ray{}, false
 	}
-	half := max(m.Width-1, 0) / 2
-	ray := vmath.Ray{X: pos.X, Y: pos.Y, DX: dx, DY: dy, Near: half, Far: half}
+	ray := vmath.Ray{X: pos.X, Y: pos.Y, DX: dx, DY: dy}
+	ray.Widen(float64(m.Width), float64(m.Width), w.Resources.Config.CellAspect)
 	ray.Length = traceRay(w, ray)
 	return ray, true
 }

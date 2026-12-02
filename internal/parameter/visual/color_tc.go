@@ -89,6 +89,7 @@ var (
 	RgbBoostGale     = color.RGB{R: 214, G: 180, B: 118}
 	RgbBoostGaleEdge = color.RGB{R: 240, G: 244, B: 236}
 	RgbBoostGaleRoot = color.RGB{R: 138, G: 106, B: 68}
+	RgbBoostGaleHub  = color.RGB{R: 92, G: 70, B: 46}
 	RgbBoostGaleGlow = color.RGB{R: 200, G: 214, B: 220}
 
 	// A blade's edge, its steel and the light it trails

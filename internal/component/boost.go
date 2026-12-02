@@ -34,7 +34,7 @@ const (
 
 // BoostSpec is one boost kind's static profile. A kind with Bodies turns them about
 // its cursor once a Period, evenly spaced: on a circle Orbit shield radii out, each
-// reaching Width columns either side of it and Span along it, or with no Orbit as
+// reaching Width radii either side of it and Span along it, or with no Orbit as
 // rays from the cursor. Each lands Attack on what it covers. A kind with an Orbit
 // and no Bodies hauls to that ring.
 type BoostSpec struct {
@@ -47,8 +47,8 @@ type BoostSpec struct {
 	Orbit       float64
 	Period      time.Duration
 	Width, Span float64
-	// A body trails Curl radians back for each column out from its circle, which
-	// curves it, and loses Taper of its span from its inner edge to its outer
+	// A body trails Curl radians back for each radius out from its circle, which
+	// bends it, and loses Taper of its span from its inner edge to its outer
 	Curl, Taper float64
 
 	// Scale multiplies the damage of its cursor's hits of the families in Scaled
@@ -89,20 +89,23 @@ func (s *BoostSpec) Turn(elapsed time.Duration) float64 {
 }
 
 // Half is the angle a body reaches either side of its middle, off columns out from
-// its circle of orbit columns: its span there, as its taper has narrowed it
-func (s *BoostSpec) Half(off, orbit float64) float64 {
-	return s.Span / orbit * (1 - s.Taper*(off+s.Width)/(2*s.Width))
+// its circle, about a shield of radius columns: its span there, as its taper has
+// narrowed it
+func (s *BoostSpec) Half(off, radius float64) float64 {
+	return s.Span / s.Orbit * (1 - s.Taper*(off/radius+s.Width)/(2*s.Width))
 }
+
+// Lag is the angle a body trails back off columns out from its circle
+func (s *BoostSpec) Lag(off, radius float64) float64 { return s.Curl * off / radius }
 
 // Ray is the ray a kind with no Orbit throws from cell (x, y) at an angle on screen:
 // thin through the stem columns about the cell, then parameter.BoostSweepWidth
-// across, its length the caller's to set
+// columns across, its length the caller's to set
 func (s *BoostSpec) Ray(x, y int, angle, stem float64, aspect vmath.Aspect) vmath.Ray {
 	dx, dy := vmath.Cos(angle), aspect.FromCircular(vmath.Sin(angle))
-	return vmath.Ray{
-		X: x, Y: y, DX: dx, DY: dy,
-		Knee: int(stem * max(vmath.Abs(dx), vmath.Abs(dy))), Far: (parameter.BoostSweepWidth - 1) / 2,
-	}
+	ray := vmath.Ray{X: x, Y: y, DX: dx, DY: dy, Knee: int(stem * max(vmath.Abs(dx), vmath.Abs(dy)))}
+	ray.Widen(1, parameter.BoostSweepWidth, aspect)
+	return ray
 }
 
 // BoostComponent is a cursor's boosts by kind: what is left of each, a kind with

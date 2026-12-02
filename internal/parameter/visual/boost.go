@@ -49,47 +49,53 @@ const (
 	BoostGuardCracks      = 7
 )
 
-// A gale's vanes are sand, pale along the edge that leads; between them a light
-// pulses every BoostGalePulse, from BoostGaleGlowMin to BoostGaleGlowMax of its
-// color, nearly clear
+// A gale's blades are sand, pale along the edge that leads BoostGaleEdge columns
+// deep and in shade over the BoostGaleShade of their width that trails, about a
+// hub ring from BoostGaleHubIn to BoostGaleHubOut shield radii out; the air they
+// turn in takes BoostGaleAir of their glow
 const (
-	BoostGalePulse   = 1300 * time.Millisecond
-	BoostGaleGlowMin = 0.05
-	BoostGaleGlowMax = 0.15
+	BoostGaleEdge   = 1.3
+	BoostGaleShade  = 0.3
+	BoostGaleHubIn  = 0.12
+	BoostGaleHubOut = 0.27
+	BoostGaleAir    = 0.07
 )
 
-// A blade is a crescent on its circle, shaking BoostBladeShake columns in and out
-// BoostBladeShakeHz times a second, its light trailing BoostBladeTail radians back
+// A blade is a crescent on its circle, BoostBladeThick of its width thick at its
+// middle, shaking BoostBladeShake columns in and out BoostBladeShakeHz times a
+// second, a tail BoostBladeTail radians long behind it
 const (
+	BoostBladeThick   = 1.5
 	BoostBladeShake   = 0.35
 	BoostBladeShakeHz = 31.0
-	BoostBladeTail    = 0.8
+	BoostBladeTail    = 0.3
 )
 
-// A quad's two bands ride a sphere BoostQuadMargin columns past the shield, each
-// BoostQuadWidth of its radius either side of a great circle, tilted
-// BoostQuadTilt toward the eye so the pair cross above the middle in front and
-// below it behind. A cyan piece BoostQuadPiece radians long runs round each, from
-// BoostQuadTurnsFrom turns a second as the quad lights to BoostQuadTurnsTo as it ends.
+// A quad's two bands lie across the front of a sphere BoostQuadMargin columns past
+// the shield and cross where it is nearest the eye, each BoostQuadWidth of its
+// radius either side of its line, a ring from BoostQuadRingIn to BoostQuadRingOut
+// of the radius round the crossing. A cyan piece BoostQuadPiece radians long runs
+// each band, BoostQuadTurnsFrom turns a second as the quad lights to BoostQuadTurnsTo.
 const (
 	BoostQuadMargin    = 0.5
-	BoostQuadWidth     = 0.24
-	BoostQuadTilt      = 0.30
+	BoostQuadWidth     = 0.16
+	BoostQuadRingIn    = 0.20
+	BoostQuadRingOut   = 0.38
 	BoostQuadPiece     = 0.42
 	BoostQuadTurnsFrom = 0.35
 	BoostQuadTurnsTo   = 2.4
-	// BoostQuadBack is the light the bands' far halves keep, seen through the sphere
-	BoostQuadBack = 0.42
+	// BoostQuadSteps is the steps the bands' color takes from fresh to spent
+	BoostQuadSteps = 32
 )
 
 // A sweep's ray is its core at full light and its sides at BoostSweepSides of it.
-// Cyan pulses BoostSweepPiece cells long run out along it from its cursor,
-// BoostSweepPieceGap cells apart, BoostSweepPieceSpeed cells a second.
+// Cyan beads BoostSweepPiece columns long run out along it from its cursor,
+// BoostSweepPieceGap columns apart, BoostSweepPieceSpeed columns a second.
 const (
 	BoostSweepSides      = 0.5
-	BoostSweepPiece      = 3.0
-	BoostSweepPieceGap   = 26.0
-	BoostSweepPieceSpeed = 170.0
+	BoostSweepPiece      = 4.0
+	BoostSweepPieceGap   = 24.0
+	BoostSweepPieceSpeed = 60.0
 )
 
 // BoostImbue is the share of a quad's cyan a tracer it scales takes, pulsing along

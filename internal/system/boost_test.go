@@ -243,13 +243,15 @@ func TestABladeKillsWhatItTouchesButAWardedBody(t *testing.T) {
 	}
 }
 
-// TestASweepsRayEndsAtTheFirstWall: a body a ray crosses dies, however far, and one
-// behind a wall on its ray stands
+// TestASweepsRayEndsAtTheFirstWall: a body a ray crosses dies, however far, one it
+// passed over between two ticks too, and one behind a wall on its ray stands
 func TestASweepsRayEndsAtTheFirstWall(t *testing.T) {
 	f := newBoostField(t)
 	spec := &component.BoostSpecs[component.BoostSweep]
-	angle := spec.Turn(parameter.GameUpdateInterval)
+	tick := parameter.GameUpdateInterval
+	angle := spec.Turn(tick)
 	open := f.stand(component.CombatEntitySwarm, angle, 60)
+	passed := f.stand(component.CombatEntitySwarm, spec.Turn(tick-tick/parameter.BoostSweepSteps), 60)
 	hidden := f.stand(component.CombatEntitySwarm, angle+math.Pi, 60)
 	x, y := f.cell(angle+math.Pi, 40)
 	for dy := -6; dy <= 6; dy++ {
@@ -258,8 +260,9 @@ func TestASweepsRayEndsAtTheFirstWall(t *testing.T) {
 	f.light(component.BoostSweep, 0)
 	f.step()
 
-	if f.hp(open) != 0 || f.hp(hidden) != 100 {
-		t.Fatalf("on a ray a body holds %d hit points and one behind a wall %d, want 0 and 100", f.hp(open), f.hp(hidden))
+	if f.hp(open) != 0 || f.hp(passed) != 0 || f.hp(hidden) != 100 {
+		t.Fatalf("on a ray a body holds %d hit points, one it passed over %d and one behind a wall %d, want 0, 0 and 100",
+			f.hp(open), f.hp(passed), f.hp(hidden))
 	}
 }
 
