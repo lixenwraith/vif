@@ -32,6 +32,11 @@ type Registry struct {
 	statLate *atomic.Int64
 	log      *vlog.Log
 
+	// The periodic snapshot's own state, touched on Tick's goroutine alone: how
+	// many it has taken, and the record it last wrote of each group.
+	periodic uint64
+	written  map[string][]any
+
 	// The roster slot the bare per-player keys mirror, and the metrics that hold
 	// one. Registration happens before Freeze like every other metric; the slot
 	// moves whenever the roster rebinds, which is a tick-path write of one int.
@@ -53,6 +58,7 @@ func NewRegistry() *Registry {
 		Floats:  NewMetricMap[AtomicFloat](),
 		Strings: NewMetricMap[AtomicString](),
 		log:     vlog.Default(),
+		written: make(map[string][]any),
 	}
 	r.statLate = r.Ints.Get("stat.late")
 	r.slot.Store(0)

@@ -15,6 +15,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -64,7 +65,7 @@ func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func
 	}, network.DefaultConfig().ConnectTimeout)
 	return func(conn net.Conn) error {
 		if err := serve(conn); err != nil {
-			m.log.Info("session", "msg", "watch dial not served", "from", conn.RemoteAddr().String(), "error", err.Error())
+			m.log.Info("admit", "msg", "watch dial not served", "remote", conn.RemoteAddr().String(), "error", err.Error())
 			_ = conn.Close()
 		}
 		return nil
@@ -248,9 +249,11 @@ func (m *Membership) syncAudience(a *audience) (at event.Stamp, hosting, publish
 		return at, true, false
 	}
 	published = a.writer.Sync(cut, body)
-	m.log.Debug("session", "msg", "feed starting point", "tick", at.Tick, "run", at.Run, "bytes", len(body),
-		"capture_us", captured.Microseconds(), "encode_us", (time.Since(began) - captured).Microseconds(),
-		"viewers", a.hub.Subscribers(), "published", published)
+	if m.log.On("session", vlog.LevelDebug) {
+		m.log.Debug("session", "msg", "feed starting point", "tick", at.Tick, "run", at.Run, "bytes", len(body),
+			"capture_us", captured.Microseconds(), "encode_us", (time.Since(began) - captured).Microseconds(),
+			"viewers", a.hub.Subscribers(), "published", published)
+	}
 	return at, true, published
 }
 

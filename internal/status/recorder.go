@@ -338,7 +338,7 @@ func (rc *Recorder) Flush(reason string) {
 	records := 0
 	run, tick := rc.reg.Log().Stamp()
 
-	path, err := rc.reg.Log().EmitSet(SubRec, run, tick, func(emit func(args ...any)) {
+	path, err := rc.reg.Log().EmitSet(SubRec, vlog.LevelInfo, run, tick, func(emit func(args ...any)) {
 		emit("msg", "window", "reason", reason,
 			"t0", t0, "t1", t1, "n", n, "groups", visibleGroups)
 		records++

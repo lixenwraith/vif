@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -119,8 +120,35 @@ type placement struct {
 	id    string
 	name  string // the name sent upstream: the pod's, or the one a door answers to
 	door  bool
+	n     uint64 // the door's number (TunnelHub.Number), which records name it by
 	watch bool
 	most  int
+}
+
+// named is how a record names what a dial reached: a pod by its session id, which the
+// lobby lists, and a door by its number n, never by its name, which joins a private
+// game or reaches a player's run.
+func named(id string, door bool, n uint64) []any {
+	if door {
+		return []any{"door", n}
+	}
+	return []any{"session", id}
+}
+
+// namedByHub is named for a name the hub may hold a door under, live, away or dropped.
+func namedByHub(h *network.TunnelHub, id string) []any {
+	n := h.Number(id)
+	return named(id, n != 0, n)
+}
+
+// plain is err's text without the two ends a connection error names: a record names
+// an address only where the router refuses a connection.
+func plain(err error) string {
+	var op *net.OpError
+	if !errors.As(err, &op) || op.Err == nil {
+		return err.Error()
+	}
+	return strings.Replace(err.Error(), op.Error(), op.Op+": "+op.Err.Error(), 1)
 }
 
 // tcpRouter is the native front door: one port for every session, which places a
@@ -231,7 +259,7 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 	started := time.Now()
 	if r.ticket.Valid() {
 		if err := r.exchange(client, upstream, at, from, signIn); err != nil {
-			r.log.Info("session route admission ended", "session", at.id, "error", err)
+			r.log.Info("session route admission ended", append(named(at.id, at.door, at.n), "error", plain(err))...)
 			_ = client.Close()
 			_ = upstream.Close()
 			return
@@ -312,10 +340,10 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 }
 
 // closed accounts for one placed connection as it ends: what passed through it and
-// for how long, by the session's name and never the dialer's address.
+// for how long, by what it reached (named) and never the dialer's address.
 func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
-	r.log.Info("session route closed", "session", at.id, "door", at.door,
-		"bytes_in", in, "bytes_out", out, "seconds", int64(time.Since(started)/time.Second))
+	r.log.Info("session route closed", append(named(at.id, at.door, at.n),
+		"bytes_in", in, "bytes_out", out, "seconds", int64(time.Since(started)/time.Second))...)
 }
 
 // place answers the route frame with the session's pod or door, the frame replayed
@@ -364,9 +392,11 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	if err := r.admit.Admit(from); err != nil {
 		return refuse(err)
 	}
-	kind, game, door, routed, most := carryPlayer, network.GameState{}, false, false, 0
+	kind, game, door, routed, most, number := carryPlayer, network.GameState{}, false, false, 0, uint64(0)
 	if r.tunnels != nil {
-		game, door, routed = r.tunnels.Game(id)
+		if game, door, routed = r.tunnels.Game(id); door {
+			number = r.tunnels.Number(id)
+		}
 	}
 	if first.Type == network.MsgSessionWatch {
 		if most = r.audiences.most(game, door); most == 0 {
@@ -382,10 +412,10 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	}
 	charged = release
 	if kind == carrySpectator {
-		return nil, charged, placement{id: id, name: id, watch: true, most: most}
+		return nil, charged, placement{id: id, name: id, door: door, n: number, watch: true, most: most}
 	}
 	if door {
-		upstream, held, at := r.placeDoor(client, id, r.holds.most(routed, game.Capacity), refuse)
+		upstream, held, at := r.placeDoor(client, id, number, r.holds.most(routed, game.Capacity), refuse)
 		if upstream == nil {
 			return nil, nil, at
 		}
@@ -411,7 +441,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	}
 	if err != nil {
 		held()
-		r.log.Warn("session route dial failed", "session", id, "error", err)
+		r.log.Warn("session route dial failed", "session", id, "error", plain(err))
 		return refuse(errSessionUnroutable)
 	}
 	_ = client.SetDeadline(time.Time{})
@@ -430,19 +460,20 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 	case err == nil || errors.As(err, &refused):
 	case errors.Is(err, errSessionUnroutable):
 		// Which check found the pod out of reach is for the log.
-		r.log.Warn("session unroutable", "session", id, "error", err)
+		r.log.Warn("session unroutable", append(namedByHub(r.tunnels, id), "error", err)...)
 		err = errSessionUnroutable
 	default:
-		r.log.Error("route session", "session", id, "error", err)
+		r.log.Error("route session", append(namedByHub(r.tunnels, id), "error", err)...)
 		err = errors.New("could not resolve the session")
 	}
 	return podIP, err
 }
 
-// placeDoor places a dial on a door a run published: a stream on the door's control
-// connection, which takes the dialer's bytes after the name the run's door answers
-// to, as a pod takes them after its own; the door carries most at once (holds).
-func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(error) (net.Conn, func(), placement)) (net.Conn, func(), placement) {
+// placeDoor places a dial on door number, a door a run published under id: a stream on
+// its control connection, which takes the dialer's bytes after the name the run's door
+// answers to, as a pod takes them after its own; the door carries most at once (holds).
+func (r *tcpRouter) placeDoor(client net.Conn, id string, number uint64, most int,
+	refuse func(error) (net.Conn, func(), placement)) (net.Conn, func(), placement) {
 	release, ok := r.holds.hold(id, most)
 	if !ok {
 		return refuse(errRouteBusy)
@@ -457,12 +488,12 @@ func (r *tcpRouter) placeDoor(client net.Conn, id string, most int, refuse func(
 	}
 	if err != nil {
 		release()
-		r.log.Warn("door route failed", "session", id, "error", err)
+		r.log.Warn("door route failed", "door", number, "error", plain(err))
 		return refuse(network.ErrDoorUnanswered)
 	}
 	_ = client.SetDeadline(time.Time{})
-	r.log.Info("door route opened", "session", id)
-	return upstream, release, placement{id: id, name: session, door: true}
+	r.log.Info("door route opened", "door", number)
+	return upstream, release, placement{id: id, name: session, door: true, n: number}
 }
 
 // tunnel takes a run's frame on the front door: a publication, whose stream the run
@@ -499,13 +530,13 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			r.log.Info("door refused", "game", req.Game != nil, "error", err)
 			return
 		}
-		r.log.Info("door published", "session", door.ID(), "doors", r.tunnels.Count(),
+		r.log.Info("door published", "door", door.Number(), "doors", r.tunnels.Count(),
 			"game", req.Game != nil, "public", req.Public)
 		go func() {
 			// ended tells a run that ended its door, and leaves no name to resume,
 			// from one lost, which is kept within the resume window.
 			ended := r.tunnels.Serve(door)
-			r.log.Info("door closed", "session", door.ID(), "doors", r.tunnels.Count(), "ended", ended)
+			r.log.Info("door closed", "door", door.Number(), "doors", r.tunnels.Count(), "ended", ended)
 			// A host away has no feed; one that ended its door ends the feed in its own words.
 			if !ended && !r.tunnels.Has(door.ID()) {
 				r.audiences.lose(door.ID())

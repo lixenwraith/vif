@@ -120,9 +120,11 @@ var ErrDoorFull = &Refusal{Code: RefusalFull, Reason: "this door carries as many
 
 // PublishedDoor is one door a router carries: its name, the name its run answers
 // to, its token, the address it was published from and the control connection the
-// run holds, which carries its dials.
+// run holds, which carries its dials. n is the number a router's records name it by,
+// kept through a resume: its name joins a private game or reaches a player's run.
 type PublishedDoor struct {
 	id, session, resume, from string
+	n                         uint64
 	mux                       *mux
 	// listing is the routed game a host's door is, nil for a relay's, and ended says
 	// its run ended it, so no name is kept; both guarded by the hub's mu.
@@ -143,6 +145,7 @@ type listing struct {
 // host away meanwhile. Dropped, it lists none and its name is kept to refuse that run.
 type lostDoor struct {
 	resume  string
+	n       uint64
 	until   time.Time
 	listing *listing
 	dropped bool
@@ -161,6 +164,9 @@ type RoutedGame struct {
 // ID is the door's name, from the pods' identifier space.
 func (d *PublishedDoor) ID() string { return d.id }
 
+// Number is what a router's records name the door by in place of its name.
+func (d *PublishedDoor) Number() uint64 { return d.n }
+
 // TunnelHub is a router's registry of the doors published through it.
 type TunnelHub struct {
 	link, web    func(id string) string // a door's link at the front door, and on the browser route
@@ -169,8 +175,9 @@ type TunnelHub struct {
 	resumeWindow time.Duration
 	dropGrace    time.Duration // NetworkTunnelDropGrace, a test's to shorten
 
-	mu    sync.Mutex
-	doors map[string]*PublishedDoor
+	mu       sync.Mutex
+	numbered uint64 // the last door's number
+	doors    map[string]*PublishedDoor
 	// lost keeps the name and token of each door whose control connection went, for
 	// the run that held it to resume within the window; a name never issued here, a
 	// pod's or anyone's, is nobody's to take.
@@ -235,7 +242,7 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 	defer h.mu.Unlock()
 	now := time.Now()
 	maps.DeleteFunc(h.lost, func(_ string, l lostDoor) bool { return now.After(l.until) })
-	id, resume, since := req.ID, req.Resume, now
+	id, resume, since, n := req.ID, req.Resume, now, uint64(0)
 	if id != "" || resume != "" {
 		if !validTunnelID(id) {
 			return nil, &Refusal{Code: RefusalIdentity, Reason: "a door's name is 16 hex characters"}
@@ -245,7 +252,7 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 		case live && old.resume == resume:
 			_ = old.mux.fail(net.ErrClosed)
 			delete(h.doors, id)
-			held = old.listing
+			held, n = old.listing, old.n
 		case live:
 			return nil, ErrDoorTaken
 		default:
@@ -257,7 +264,7 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 				return nil, ErrDoorDropped
 			}
 			delete(h.lost, id)
-			held = l.listing
+			held, n = l.listing, l.n
 		}
 		if held != nil {
 			since = held.since
@@ -280,7 +287,11 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 			return nil, err
 		}
 	}
-	d := &PublishedDoor{id: id, session: req.Session, resume: resume, from: from, mux: newMux(control)}
+	if n == 0 {
+		h.numbered++
+		n = h.numbered
+	}
+	d := &PublishedDoor{id: id, session: req.Session, resume: resume, from: from, n: n, mux: newMux(control)}
 	if req.Game != nil {
 		d.listing = &listing{game: *req.Game, public: req.Public, since: since}
 	}
@@ -349,7 +360,7 @@ func (h *TunnelHub) remove(d *PublishedDoor) {
 	if h.doors[d.id] == d {
 		delete(h.doors, d.id)
 		if !d.ended {
-			h.lost[d.id] = lostDoor{resume: d.resume, until: time.Now().Add(h.resumeWindow), listing: d.listing}
+			h.lost[d.id] = lostDoor{resume: d.resume, n: d.n, until: time.Now().Add(h.resumeWindow), listing: d.listing}
 		}
 	}
 }
@@ -401,13 +412,13 @@ func (h *TunnelHub) Drop(id, text string) bool {
 	h.mu.Lock()
 	now := time.Now()
 	d, lost := h.doors[id], h.lost[id]
-	held, resume := lost.resume != "" && !lost.dropped && now.Before(lost.until), lost.resume
+	held, resume, n := lost.resume != "" && !lost.dropped && now.Before(lost.until), lost.resume, lost.n
 	if d != nil {
-		held, resume = true, d.resume
+		held, resume, n = true, d.resume, d.n
 		delete(h.doors, id)
 	}
 	if held {
-		h.lost[id] = lostDoor{resume: resume, until: now.Add(h.resumeWindow), dropped: true}
+		h.lost[id] = lostDoor{resume: resume, n: n, until: now.Add(h.resumeWindow), dropped: true}
 	}
 	game := d != nil && d.listing != nil
 	h.mu.Unlock()
@@ -421,6 +432,20 @@ func (h *TunnelHub) Drop(id, text string) bool {
 	}
 	_ = d.mux.fail(net.ErrClosed)
 	return true
+}
+
+// Number is the number of the door published under id, its host there, away or
+// dropped, zero for a name the hub holds no door under; a nil hub holds none.
+func (h *TunnelHub) Number(id string) uint64 {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if d := h.doors[id]; d != nil {
+		return d.n
+	}
+	return h.lost[id].n
 }
 
 // Has reports a door published under id.

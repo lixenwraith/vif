@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
+	"github.com/lixenwraith/vif/internal/vlog"
 	"github.com/lixenwraith/vif/pkg/linkpace"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -1594,10 +1595,12 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 		s.statSuperseded.Add(int64(superseded))
 	}
 	if dropped > 0 || pendingDropped > 0 {
-		s.world.Log().Debug("converge", "msg", "snapshot pruned crossings",
-			"captured", captured, "tick", at, "authority", authority, "local_fence", localFence,
-			"fences", len(fences), "scheduled", dropped, "sequence_superseded", superseded,
-			"pending_local", pendingDropped)
+		if s.world.Log().On("converge", vlog.LevelDebug) {
+			s.world.Log().Debug("converge", "msg", "snapshot pruned crossings",
+				"captured", captured, "tick", at, "authority", authority, "local_fence", localFence,
+				"fences", len(fences), "scheduled", dropped, "sequence_superseded", superseded,
+				"pending_local", pendingDropped)
+		}
 	}
 }
 
@@ -2762,9 +2765,11 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if superseded > 0 {
 		s.statSuperseded.Add(int64(superseded))
-		s.world.Log().Debug("converge", "msg", "snapshot refused crossings the installed world holds",
-			"source", batch.Source, "produced_tick", batch.ProducedTick,
-			"source_fence", sourceFence, "superseded", superseded)
+		if s.world.Log().On("converge", vlog.LevelDebug) {
+			s.world.Log().Debug("converge", "msg", "snapshot refused crossings the installed world holds",
+				"source", batch.Source, "produced_tick", batch.ProducedTick,
+				"source_fence", sourceFence, "superseded", superseded)
+		}
 	}
 
 	if !admitted {

@@ -329,6 +329,12 @@ Tests · Locks · Docs · Git and branches.
   (`BeyondWindow` and `TCPWinProbe` in `/proc/net/netstat`, `snd_wnd` 0 in its
   `TCP_INFO`). A test's peer that reads nothing is a `net.Pipe`, which holds nothing
   (`TestAPeerThatReadsNothingDoesNotHoldTheReader`).
+- A test reading what a run logs starts the process's one sink in a temporary
+  directory (`vlog.Configure`, `Start`), `Shutdown`s it before reading and configures
+  it back empty, and checks only strings its own flows made, a dial's own local port
+  above all: another test's goroutines write to the same file. What the fleet
+  publishes of it is `streamed` (`internal/app/serve_test.go`), by the aggregator's
+  filters as `deploy/logwisp/aggregator.toml` sets them.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,16 +11,16 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"bytes"
 	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vif/pkg/websocket"
-	"sync"
 )
 
 const routedID = "0123456789abcdef"
@@ -428,8 +431,8 @@ func (l *accountingLog) String() string {
 }
 
 // TestAPlacedConnectionIsAccountedForAsItCloses: a connection the front door placed
-// is logged as it ends with the session, whether a door, the bytes each way and the
-// seconds, and never the dialer's address.
+// is logged as it ends with the session, the bytes each way and the seconds, and
+// never the dialer's address.
 func TestAPlacedConnectionIsAccountedForAsItCloses(t *testing.T) {
 	pod := startPod(t)
 	logs := &accountingLog{}
@@ -471,7 +474,7 @@ func TestAPlacedConnectionIsAccountedForAsItCloses(t *testing.T) {
 			t.Fatalf("no accounting line in:\n%s", logs.String())
 		}
 	}
-	for _, want := range []string{"session=" + routedID, "door=false", "bytes_in=4", "bytes_out=4", "seconds="} {
+	for _, want := range []string{"session=" + routedID, "bytes_in=4", "bytes_out=4", "seconds="} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("the accounting line %q lacks %s", line, want)
 		}
@@ -856,6 +859,167 @@ func TestTheSignInCookieCountsFromTheSitesOriginAlone(t *testing.T) {
 		<-pod.keys
 		if ticket.Subject != tc.subject {
 			t.Errorf("the ticket for %s names %q, want %q", tc.origin, ticket.Subject, tc.subject)
+		}
+	}
+}
+
+// TestTheRoutersRecordsNameNobody: a front door under TLS and a browser route carry a
+// join, a signed-in join and its rejoin, one cut off mid-exchange, a browser's, and a
+// private routed game's join and spectator before an operator drops it; their records
+// name no account, sign-in, origin, user agent or private game's name, and an address
+// only where a stranger is refused.
+func TestTheRoutersRecordsNameNobody(t *testing.T) {
+	const (
+		token, cookie, agent  = "tok-5e1f", "cookie-7a2d", "privacyprobe-agent/1.0"
+		account, edgeNamed    = "privacyprobe", "198.51.100.23"
+		refusedWithoutAHeader = "front door connection without a PROXY header"
+	)
+	logs := &accountingLog{}
+	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	router := network.NewKey()
+	pod := startAskingPod(t, router)
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Token string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_, _ = w.Write([]byte(`{"account":{"id":"9c1e","name":"` + account + `"}}`))
+	}))
+	t.Cleanup(identity.Close)
+	accounts, err := newIdentityClient(identity.URL+"/vif/api/auth/", identity.URL+"/introspect", logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secure, err := link.SelfSignedTLS([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	watched := newAudiences(8, 8)
+	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames, func(r *tcpRouter) {
+		r.log, r.sessions, r.ticket, r.accounts, r.tls, r.audiences = logger, &fakeSessionAllocator{podIP: "127.0.0.1"},
+			router, accounts, secure, watched
+		_, r.game, _ = net.SplitHostPort(pod.addr)
+	})
+	overTLS := func(at string) (net.Conn, error) {
+		raw, err := net.Dial("tcp", at)
+		if err != nil {
+			return nil, err
+		}
+		conn := tls.Client(raw, &tls.Config{InsecureSkipVerify: true})
+		return conn, conn.Handshake()
+	}
+	join := func(id, signIn string, keys ...network.Key) {
+		t.Helper()
+		cfg := network.DebugConfig(link.RolePeer, "")
+		cfg.SessionName, cfg.SignIn, cfg.Keys = id, signIn, keys
+		cfg.Dial = func() (net.Conn, error) { return overTLS(addr) }
+		if pending, _, err := network.DialSession("vifs://"+addr, cfg); err == nil {
+			_ = pending.Close()
+		}
+	}
+	key := network.NewKey()
+	join(routedID, "")
+	join(routedID, token, key)
+	join(routedID, token, key)
+	if conn, err := overTLS(addr); err == nil {
+		_ = link.NewMessage(network.MsgSessionRoute, []byte(routedID)).Encode(conn)
+		_, _ = link.DecodeWithin(conn, network.MaxAuthFrame) // the pod's question, never answered
+		raw := conn.(*tls.Conn).NetConn()
+		_ = raw.(*net.TCPConn).SetLinger(0)
+		_ = raw.Close()
+	}
+
+	// A private routed game, whose door serves the feed of a host showing it.
+	feeding := startFeedingPod(t, network.Key{})
+	feeding.start(t, game(1), 1)
+	private := &network.DoorTunnel{Router: "vifs://" + addr, Session: routedID, Dial: func(string) (net.Conn, error) { return overTLS(addr) },
+		Game: func() network.GameState {
+			return network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true, Spectators: 4}
+		}}
+	ctx, away := context.WithCancel(context.Background())
+	hosted := make(chan struct{})
+	go func() {
+		defer close(hosted)
+		_ = private.Run(ctx, nil, feeding.answer, nil)
+	}()
+	t.Cleanup(func() { away(); <-hosted })
+	eventually(t, "the private game published", func() bool { return private.Door() != "" })
+	name := private.Held().ID
+	join(name, "")
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Dial = name, func() (net.Conn, error) { return overTLS(addr) }
+	if watching, _, err := network.WatchSession("vifs://"+addr, cfg); err != nil {
+		t.Fatalf("the private game's spectator: %v", err)
+	} else {
+		fed(t, watching, nil)
+	}
+
+	// The browser route, behind an edge naming the player and passing its headers on.
+	server := httptest.NewUnstartedServer(nil)
+	site := "http://" + server.Listener.Addr().String()
+	api := newAPIServer(&fakeSessionAllocator{podIP: "127.0.0.1"}, logger, nil,
+		allocatorConfig{WebOrigin: site, ClientAddressHeader: "X-Real-IP"}, newHolds(2), nil)
+	_, api.ws.route.game, _ = net.SplitHostPort(pod.addr)
+	api.admitWith(router)
+	api.serveAccounts(accounts)
+	api.routeDoors(hub)
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, wsRoutePrefix) {
+			r.Header.Set("Origin", site)
+			r.Header.Set("User-Agent", agent)
+			r.Header.Set("X-Real-IP", edgeNamed)
+			r.AddCookie(&http.Cookie{Name: signInCookie, Value: cookie})
+		}
+		api.ServeHTTP(w, r)
+	})
+	server.Start()
+	t.Cleanup(server.Close)
+	browser := network.DebugConfig(link.RolePeer, "")
+	browser.SessionName = routedID
+	browser.Dial = func() (net.Conn, error) {
+		return websocket.Dial(t.Context(), "ws://"+server.Listener.Addr().String()+wsRoutePrefix+routedID, nil)
+	}
+	if pending, _, err := network.DialSession("ws://unused/", browser); err == nil {
+		_ = pending.Close()
+	}
+	drop, err := http.Post(site+"/admin/drop", "application/json", strings.NewReader(`{"session":"`+name+`"}`))
+	if err != nil || drop.StatusCode != http.StatusOK {
+		t.Fatalf("the operator's drop of the private game: %v, %v", drop, err)
+	}
+	_ = drop.Body.Close()
+
+	// A stranger reaching a front door that takes the edge's header, without one.
+	stranger, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stranger.Close() })
+	edge := newTCPRouter(&fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(1), network.NewAdmissionLimiter(), logger)
+	edge.proxyProtocol = true
+	go edge.serve(stranger)
+	if conn, err := net.Dial("tcp", stranger.Addr().String()); err == nil {
+		_, _ = conn.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
+		_, _ = io.Copy(io.Discard, conn)
+		_ = conn.Close()
+	}
+
+	eventually(t, "the private game's door closed, its feed with it", func() bool {
+		return strings.Contains(logs.String(), `"msg":"door closed"`) && strings.Contains(logs.String(), `"msg":"session feed closed"`)
+	})
+	named := []string{token, cookie, agent, account, "9c1e", edgeNamed, site, name}
+	address := regexp.MustCompile(`\d+\.\d+\.\d+\.\d+:\d+`)
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		for _, secret := range named {
+			if strings.Contains(line, secret) {
+				t.Errorf("the router's record names %q: %s", secret, line)
+			}
+		}
+		if address.MatchString(line) && !strings.Contains(line, refusedWithoutAHeader) {
+			t.Errorf("the router's record names an address: %s", line)
+		}
+	}
+	for _, want := range []string{"door published", "door route opened", "session feed opened", "session watched",
+		"door dropped", "session route closed", "session route admission ended", refusedWithoutAHeader} {
+		if !strings.Contains(logs.String(), `"msg":"`+want+`"`) {
+			t.Errorf("no %q record among the router's:\n%s", want, logs.String())
 		}
 	}
 }

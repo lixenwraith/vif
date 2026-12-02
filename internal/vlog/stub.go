@@ -85,6 +85,6 @@ func (*Log) Warn(string, ...any)              {}
 func (*Log) Error(string, ...any)             {}
 func (*Log) Detail(string, ...any)            {}
 func (*Log) Trace(string, int64, int, ...any) {}
-func (*Log) EmitSet(string, uint64, uint64, func(func(...any))) (string, error) {
+func (*Log) EmitSet(string, int64, uint64, uint64, func(func(...any))) (string, error) {
 	return "", ErrDisabled
 }

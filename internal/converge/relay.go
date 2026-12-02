@@ -8,6 +8,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -53,7 +54,9 @@ func (c *Corrections) forwardManifest(body []byte, from uint32, tick uint64) {
 		return
 	}
 	c.tel.RelayBytesSent.Add(int64(len(body) * sent))
-	c.log.Debug("converge", "msg", "manifest relayed", "tick", tick, "from", from, "to", sent)
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "manifest relayed", "tick", tick, "from", from, "to", sent)
+	}
 }
 
 // behindLinks is the participants behind this instance other than the link an
@@ -187,9 +190,11 @@ func (c *Corrections) serveRelayed(port engine.NetworkPort, pending pendingReque
 	c.publishMu.Lock()
 	c.recordSelectiveSizeLocked(len(body))
 	c.publishMu.Unlock()
-	c.log.Debug("converge", "msg", "relayed repair served",
-		"peer", pending.from, "tick", req.Tick, "pages", pages, "bytes", len(body),
-		"sections", requestedSections(req))
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "relayed repair served",
+			"peer", pending.from, "tick", req.Tick, "pages", pages, "bytes", len(body),
+			"sections", requestedSections(req))
+	}
 	return true
 }
 
@@ -210,8 +215,10 @@ func (c *Corrections) sendUnserved(port engine.NetworkPort, to uint32, req snaps
 		return
 	}
 	port.Send(to, uint8(network.MsgStateUnserved), body)
-	c.log.Debug("converge", "msg", "request cannot be served from retention",
-		"peer", to, "tick", req.Tick, "reason", why)
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "request cannot be served from retention",
+			"peer", to, "tick", req.Tick, "reason", why)
+	}
 }
 
 // applyUnserved is the receiver's half: stop waiting for a repair that is not
@@ -231,6 +238,8 @@ func (c *Corrections) applyUnserved(body []byte) {
 	c.selective.wantKeyframe = true
 	c.selectiveMu.Unlock()
 	m.KeyframeFallback.Add(1)
-	c.log.Debug("converge", "msg", "repair unavailable from the relaying neighbor",
-		"peer", u.From, "tick", u.Tick, "reason", u.Reason)
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "repair unavailable from the relaying neighbor",
+			"peer", u.From, "tick", u.Tick, "reason", u.Reason)
+	}
 }

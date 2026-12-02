@@ -14,23 +14,23 @@ git pull
 ```
 
 Components are `filter` (the node's `inet vif` table), `logs` (the log tmpfs's
-mount, K3s's drop-in on it, the cleanup and its timer), `k3s` (the kubelet's
-reservation, a K3s drop-in), `objects` (namespace, quota, policy, Role), `wad`,
-`image`, `router` and `logwisp`. A current one is skipped. Installed lines print
-green and incoming ones red; a file the update removes prints as `deleted <path>`.
-`k3s`, `image`, `router` and `logwisp` need an empty fleet: `k3s` restarts K3s, and
-the router with it. So does `logs` when K3s's drop-in on the mount changed; the
-cleanup and the mount's options, reloaded in place with its files kept, update
-under a match. An update that needs the fleet empty says `Servers are restarting
-for an update` to every session, a standing one's spectators too, and where a
-match may be in play waits `--notice` seconds, 60, then drains the fleet; Ctrl-C in
-that wait keeps it, and the line names the components that update without it.
-`filter` and `wad` never interrupt a match, since established connections and
-running pods keep what they started with.
-`router` and `logwisp` keep one `.previous` set, which
-[`guest/README.md`](guest/README.md) restores, as it removes the reservation; every
-other component comes back by running `update.sh` for it at the earlier revision,
-which rebuilds the session image that `image` removed. Settings for the router are
+mount, K3s's drop-in on it, the cleanup and its timer, the journal's retention),
+`k3s` (the kubelet's reservation, a K3s drop-in), `objects` (namespace, quota,
+policy, Role), `wad`, `image`, `router` and `logwisp`. A current one is skipped.
+Installed lines print green and incoming ones red; a file the update removes prints
+as `deleted <path>`. `k3s`, `image`, `router` and `logwisp` need an empty fleet:
+`k3s` restarts K3s, and the router with it. So does `logs` when K3s's drop-in on the
+mount changed; the cleanup, the journal's retention and the mount's options,
+reloaded in place with its files kept, update under a match. An update that needs
+the fleet empty says `Servers are restarting for an update` to every session, a
+standing one's spectators too, and where a match may be in play waits `--notice`
+seconds, 60, then drains the fleet; Ctrl-C in that wait keeps it, and the line names
+the components that update without it. `filter` and `wad` never interrupt a match,
+since established connections and running pods keep what they started with. `router`
+and `logwisp` keep one `.previous` set, which [`guest/README.md`](guest/README.md)
+restores, as it removes the reservation; every other component comes back by running
+`update.sh` for it at the earlier revision, which rebuilds the session image that
+`image` removed. Settings for the router are
 [`guest/vif-router.env`](guest/vif-router.env), committed here and never edited on
 the node.
 
@@ -106,8 +106,9 @@ then goes to `session.sh delete`, above, its server saying it is closing; with n
 text it goes at once. A routed one is the router's (`POST /admin/drop`): its host
 says the text to its game, the router's own line when none is given, its door
 closes a second later and its name is refused for the away window; a private one,
-on no list, goes by its session id, which the router logs as `door published`. Its
-players then lose their host. An id that is neither answers `no game <session-id>`
+on no list, goes by the session id its link ends with, which a player reporting it
+gives: the router logs a door by its number, never its name. Its players then lose
+their host. An id that is neither answers `no game <session-id>`
 and exits 1.
 
 ## Ask for a session
@@ -217,11 +218,14 @@ sudo journalctl \
 
 ## Who dialed a session
 
-The accepted socket's address is recorded on the node and dropped from the
-published stream. Every player reaches a pod through the router, which dials it
-from the node, so the record names the node's address, and the router's own log
-names the session and never the dialer: a player's address is the site's edge's
-to know, which ends TLS for the front door as for the browser route.
+The accepted socket's address is recorded on the node, under `admit` with the
+doors players declare, and dropped from the published stream. Every player reaches a
+pod through the router, which dials it from the node, so the record names the node's
+address, and the router's own log names a pod's session and a door's number and
+never the dialer, unless it refused the connection for lacking the edge's PROXY
+header: a player's address is the site's edge's to know, which ends TLS for the
+front door as for the browser route. The journal keeps the router's records two
+weeks.
 
 ```sh
 sudo jq -c 'select(.sub == "admit")' '/var/log/vif-fleet/<session-id>.jsonl'
