@@ -753,13 +753,14 @@ decay falls away. The level stops rising at 100 and the energy cell reads it.
 Glyphs drift behind the buttons as a moving backdrop, and music stays off.
 
 `dummy`, the Target Dummy, is a range for trying weapons and boosts alone or
-together, for one player on a map of at least 120 by 44. The cursor starts 8 columns
+together, for one player on a map of at least 100 by 36. The cursor starts 2 columns
 right of the center with no weapon, so nothing fires before a pickup, auto-fire or
 not, and every loot kind lies still to its left, `H L M P` over `E B R T` over the
-boosts' `G Q C S K`, 14 columns and 14 rows apart, the blade's `K` nearest the
-targets: reached, each gives its charge, heat, energy or boost and lies back on its
-cell three seconds later under a countdown, so the cursor has time to step off, and
-one stood on gives again. Each is taken alone from a lane, the nine rows between two
+boosts' `G Q C S K`, 10 columns and 11 rows apart, the blade's `K` nearest the
+targets: reached by the cursor itself, never its shield, each gives its charge,
+heat, energy or boost and lies back on its cell three seconds later under a
+countdown that ends above the row below, so the cursor has time to step off, and
+one stood on gives again. Each is taken alone from a lane, the six rows between two
 rows that are out of every drop's reach: the cursor starts in the lower lane, and
 its own column leads up to the other. The `T` gives the gun a charge, and `:w` sets
 any weapon's charges, the gun's 0 included. Twenty columns right of the cursor's

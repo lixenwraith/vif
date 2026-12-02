@@ -429,7 +429,8 @@ Tests · Locks · Docs · Git and branches.
 - A session pushes only its own branch. A rebase its owner asked for, or a merged
   PR's branch started again from main, goes up with
   `git push --force-with-lease=<branch>:<its remote head>`; a force push with no
-  lease was refused.
+  lease was refused. A merged branch gone from the remote takes a plain push, so
+  that is tried first.
 - An agent's `git rm` stages its deletions in the checkout it shares, and the
   parent's next `git commit` takes them with another agent's work: a commit that
   does not build alone. An agent deletes with `rm`; the parent commits by path

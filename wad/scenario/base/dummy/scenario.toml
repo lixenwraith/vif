@@ -15,8 +15,8 @@ max_players = 1
 # below its drop or pad with room to stand clear of the others, and those pads
 # clear of the dummy by the reach of the shield (10 cells by 5) of a cursor on them
 [map]
-min_width = 120
-min_height = 44
+min_width = 100
+min_height = 36
 
 [drops.pylon]
 tiers = []
@@ -148,20 +148,20 @@ transitions = [
     { trigger = "EventCursorSpawned", target = "Range", capture_vars = { x = "cx", y = "cy" } },
 ]
 
-# Offsets from the cell the cursor starts on. Drops lie 14 columns and 14 rows
-# apart and are taken from 2 cells off, so a lane 9 rows deep runs between two
-# rows, the cursor starting in the lower one, and each drop is walked to alone,
-# its countdown, 8 cells by 9, under it. The blade's three seconds lie nearest
-# the targets, which rise 20 columns right, 9 rows apart.
+# Offsets from the cell the cursor starts on. The cursor alone takes a drop, from
+# 2 cells off, so drops lie 10 columns and 11 rows apart: a lane 6 rows deep runs
+# between two rows, the cursor starting in the lower one, and each drop is walked
+# to alone, its countdown, 8 cells by 9, ending above the row below. The blade's
+# three seconds lie nearest the targets, which rise 20 columns right, 9 rows apart.
 [states.Range]
 parent = "Root"
 on_enter = [
     { action = "CopyVar", payload = { name = "dummy_y", source_var = "cy" } },
-    { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "col_4"], from = "cx", delta = [-62, -48, -34, -20, -6] } },
-    { macro = "Offset", each = { name = ["row_0", "row_1", "row_2"], from = "cy", delta = [-20, -6, 8] } },
+    { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "col_4"], from = "cx", delta = [-46, -36, -26, -16, -6] } },
+    { macro = "Offset", each = { name = ["row_0", "row_1", "row_2"], from = "cy", delta = [-16, -5, 6] } },
     { macro = "Offset", each = { name = ["dummy_x", "target_left", "target_right", "mark_x", "clear_left", "clear_right"], from = "cx", delta = [20, 18, 22, 14, 4, 36] } },
     { macro = "Offset", each = { name = ["swarm_y", "swarm_top", "swarm_bottom", "pylon_top", "pylon_bottom", "snake_y", "snake_top", "snake_bottom"], from = "cy", delta = [-9, -10, -8, -1, 1, 9, 8, 10] } },
-    { macro = "Offset", each = { name = ["pad_x", "pad_left", "pad_right"], from = "cx", delta = [44, 42, 46] } },
+    { macro = "Offset", each = { name = ["pad_x", "pad_left", "pad_right"], from = "cx", delta = [40, 38, 42] } },
     { macro = "Offset", each = { name = ["plus_y", "plus_top", "plus_bottom", "minus_y", "minus_top", "minus_bottom"], from = "cy", delta = [-7, -8, -6, 7, 6, 8] } },
     { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["row_0", "row_0", "row_0", "row_0", "row_1", "row_1", "row_1", "row_1"] } },
     { macro = "RangeDrop", each = { kind = ["gale", "quad", "chain", "sweep", "blade"], x = ["col_0", "col_1", "col_2", "col_3", "col_4"], y = "row_2" } },
@@ -340,13 +340,13 @@ transitions = [
 
 # --- Player ---
 
-# The cursor starts 8 columns right of the center, the middle of the row the range
+# The cursor starts 2 columns right of the center, the middle of the row the range
 # and the pads end, with an energy drop's worth, 10000, so its shield holds through
 # a long session at the range
 [states.PlayerBoot]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventCursorSpawnRequest", origin = "center", payload = { x = 8, heat = 10, energy = 10000 } },
+    { action = "EmitEvent", event = "EventCursorSpawnRequest", origin = "center", payload = { x = 2, heat = 10, energy = 10000 } },
 ]
 transitions = [
     { trigger = "EventCursorSpawned", target = "PlayerStart", capture_vars = { entity = "player_entity" } },
