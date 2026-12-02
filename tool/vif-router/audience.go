@@ -55,7 +55,7 @@ type audience struct {
 
 	feed     net.Conn
 	hub      *link.FeedHub
-	door     bool // a routed game's, whose spectators are sent no extra record
+	door     uint64 // a routed game's door's number, whose spectators are sent no extra record
 	digest   string
 	scenario []byte
 
@@ -283,13 +283,13 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 	conn := &spectator{Conn: client, leave: func() { leave(); charged() }}
 	// A pod's player domain is the site's own to show; a host's leaves through no door.
 	door := network.Coordinator{Name: id, Watch: a.session, Scenario: a.scenarioBody,
-		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, !a.door) }}
+		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, a.door == 0) }}
 	if err := network.ServeWatch(conn, door, routeTimeout); err != nil {
-		r.log.Info("watch dial not served", "session", id, "error", err)
+		r.log.Info("watch dial not served", append(named(id, at.door), "error", plain(err))...)
 		_ = conn.Close()
 		return
 	}
-	r.log.Info("session watched", "session", id, "spectators", r.audiences.watching(id))
+	r.log.Info("session watched", append(named(id, at.door), "spectators", r.audiences.watching(id))...)
 }
 
 // subscribe opens a's subscription and repeats it to a's spectators until the session
@@ -302,7 +302,7 @@ func (r *tcpRouter) subscribe(a *audience) {
 		close(a.done)
 		return
 	}
-	r.log.Info("session feed opened", "session", a.id)
+	r.log.Info("session feed opened", named(a.id, a.door)...)
 	started := time.Now()
 	err := a.hub.Repeat(a.feed, a.show)
 	_ = a.feed.Close()
@@ -316,8 +316,8 @@ func (r *tcpRouter) subscribe(a *audience) {
 	a.hub.End(ended.Reason, ended.Again)
 	close(a.done)
 	totals := a.hub.Totals()
-	r.log.Info("session feed closed", "session", a.id, "reason", err.Error(),
-		"bytes", totals.Stream+totals.Heads, "seconds", int64(time.Since(started)/time.Second))
+	r.log.Info("session feed closed", append(named(a.id, a.door), "reason", plain(err),
+		"bytes", totals.Stream+totals.Heads, "seconds", int64(time.Since(started)/time.Second))...)
 }
 
 // open dials a's session as a dial that only watches, its pod or through its door,
@@ -326,14 +326,17 @@ func (r *tcpRouter) subscribe(a *audience) {
 // session's refusal, or no more than that its pod is out of reach or its host away,
 // a door watched being a routed game's.
 func (r *tcpRouter) open(a *audience) error {
-	door := r.tunnels != nil && r.tunnels.Has(a.id)
+	var door uint64
+	if r.tunnels != nil && r.tunnels.Has(a.id) {
+		door = r.tunnels.Number(a.id)
+	}
 	a.door = door
 	fail := func(step string, err error) error {
 		if refused := new(*network.Refusal); errors.As(err, refused) {
 			return *refused
 		}
-		r.log.Warn("session feed not opened", "session", a.id, "door", door, "step", step, "error", err)
-		if door {
+		r.log.Warn("session feed not opened", append(named(a.id, door), "step", step, "error", plain(err))...)
+		if door != 0 {
 			return network.ErrHostAway
 		}
 		return errSessionUnroutable
@@ -344,7 +347,7 @@ func (r *tcpRouter) open(a *audience) error {
 		err   error
 	)
 	name := a.id
-	if door {
+	if door != 0 {
 		conn, name, err = r.tunnels.Open(a.id, r.opens)
 	} else {
 		podIP, err = r.lookup(a.id, network.AdmitWatch)
