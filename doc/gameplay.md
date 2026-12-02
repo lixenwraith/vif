@@ -271,23 +271,26 @@ every instance with the rest of its state.
 - **guard**: 3 s of glass a cursor stands in as it is placed. No hit lands on the
   cursor, through its shield or bare, and it fires neither main nor special; the
   glass cracks toward its end and bursts in shards.
-- **gale**: 10 s of four curved vanes turning once in 4 s on a circle 1.65 shield
-  radii out. A body a vane sweeps is thrown out and along the vane's way, unhurt,
-  at 45 to 60 cells a second over the cube root of its mass, so a drain flies where
-  a Kraken is shoved, and takes its next throw 250 ms on.
-- **blade**: 3 s of three blades turning once in 0.6 s, 1.5 radii out. A blade
+- **gale**: 10 s of four bent blades joined at the cursor, a shuriken two shield
+  radii across each way, turning once in 2 s. A body a blade sweeps is thrown out
+  and along the blade's way, unhurt, at 45 to 60 cells a second over the cube root
+  of its mass, so a drain flies where a Kraken is shoved, and takes its next throw
+  250 ms on.
+- **blade**: 3 s of three crescents turning once in 0.6 s, two radii out. A blade
   takes every hit point of what it touches, a boss's too, and of an ablative body
   only the cells it touches; a warded body stands.
 - **quad**: 10 s of the cursor's weapon damage four times over. Each hit of the
   families it scales (tracer, lightning, explosion, missile, pulse, bullet, ray)
-  carries the scale it was fired under, and its bands burst in shards as it ends.
+  carries the scale it was fired under; its bands cross the shield in an X about a
+  ring round the cursor, and burst in shards as it ends.
 - **chain**: a chain thrown at each unshielded quasar, swarm, storm circle, snake
   head and eye within 80 columns, the nearest 32. Out in 200 ms, it holds its body
   and draws it over 450 ms to a ring two shield radii out, a nearer body out to it
   and a farther one in, then falls as dark dust, which special fire detonates as
   it does any dust.
-- **sweep**: 3 s of six rays turning once a second from the cursor to the first
-  wall, three cells across past the shield. A ray kills as a blade does.
+- **sweep**: 3 s of six rays turning once in that time from the cursor to the
+  first wall, three columns across on screen past the shield whichever way they
+  run. A ray kills as a blade does, what it passed over between two ticks too.
 
 A kind lights from its loot ([Species loot](#species-loot)), from
 `EventBoostActivate` naming its `kind`, for a `duration` of its own when one is
@@ -754,22 +757,25 @@ together, for one player on a map of at least 120 by 44. The cursor starts 8 col
 right of the center with no weapon, so nothing fires before a pickup, auto-fire or
 not, and every loot kind lies still to its left, `H L M P` over `E B R T` over the
 boosts' `G Q C S K`, 14 columns and 14 rows apart, the blade's `K` nearest the
-dummy: reached, each gives its charge, heat, energy or boost and lies back on its
+targets: reached, each gives its charge, heat, energy or boost and lies back on its
 cell three seconds later under a countdown, so the cursor has time to step off, and
 one stood on gives again. Each is taken alone from a lane, the nine rows between two
 rows that are out of every drop's reach: the cursor starts in the lower lane, and
 its own column leads up to the other. The `T` gives the gun a charge, and `:w` sets
-any weapon's charges, the gun's 0 included. The dummy, a pylon of one hit point a
-member that drops nothing, stands 20 columns right of the cursor's start, out of
-reach of its shield there. Behind it a green `+` and a red `-` pad, each a framed
-sign, add or take a hit point, from 1 to 999, while the cursor stands on one, and again
-every three seconds under a countdown below the pad; the status bar reads the count,
-and a standing dummy takes it at once, whole again. A dummy shot down, the status
-bar saying so, rises on its spot once the cursor has stood there and walked back out
-of its shield's reach of the dummy, beyond 16 columns or 8 rows, since one risen
-around the cursor would burn its heat or drain its shield. Whenever the cursor's
-energy is 0, an energy drop homes on it from the dummy's center. Text, drains,
-nuggets, gold, the fuse and music are off, and `:n` lays the range again.
+any weapon's charges, the gun's 0 included. Twenty columns right of the cursor's
+start three framed pads pulse, nine rows apart, each offering the target that rises
+where it stands: `W` a swarm, `P` the dummy, a pylon of one hit point a member, and
+`S` a snake, none of which drops anything. A touch takes the three away and lights
+the spot, and the target rises once the cursor has walked back out of its shield's
+reach of it, beyond 16 columns or 8 rows, since one risen around the cursor would
+burn its heat or drain its shield; the pads return when the target is gone, shot
+down or run out, the status bar saying each step. Behind them a green `+` and a red
+`-` pad, each a framed sign, add or take a hit point of the dummy's, from 1 to 999,
+while the cursor stands on one, and again every three seconds under a countdown
+below the pad; the status bar reads the count, and a standing dummy takes it at
+once, whole again. Whenever the cursor's energy is 0, an energy drop homes on it
+from the dummy's spot. Text, drains, nuggets, gold, the fuse and music are off, and
+`:n` lays the range again.
 
 The `cave` scenario's cave (§9) scrolls left past the cursor at twenty columns a
 second at first, a column every tick: only a whole-tick period steps evenly, and

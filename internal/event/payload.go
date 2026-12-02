@@ -562,9 +562,9 @@ type GunAimRequestPayload struct {
 
 // MountRequestPayload puts one weapon on a Shared host, replacing any it carried.
 // Zero interval, range and width take the weapon's hosted defaults; zero muzzle fires
-// from the host cell. A ray's Lane (1-8, vmath.Octants) fixes its direction; 0 aims.
-// Energy and Heat are what a hit costs a cursor, and Pulse shapes a pulse kind's
-// pulse, each zero field taking the kind's.
+// from the host cell. A ray's Lane (1-8, vmath.Octants) fixes its direction, 0 aims,
+// and its Width is columns across on screen. Energy and Heat are what a hit costs a
+// cursor, and Pulse shapes a pulse kind's pulse, each zero field taking the kind's.
 type MountRequestPayload struct {
 	Host       core.Entity          `toml:"host"`
 	Weapon     component.WeaponType `toml:"weapon"`

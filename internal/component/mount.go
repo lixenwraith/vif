@@ -36,7 +36,7 @@ type MountComponent struct {
 	HasAim     bool
 
 	// A ray's Lane fixes its direction (1-8 index vmath.Octants, 0 aims) and Width
-	// its cells across; its cycle runs on the host's RayComponent
+	// its columns across on screen; its cycle runs on the host's RayComponent
 	Lane  uint8
 	Width int
 }

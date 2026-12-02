@@ -680,31 +680,62 @@ for cell.
 
 The boost renderer draws every rostered cursor's lit kinds from its
 `BoostComponent`, a peer's at the peer blend, then the chains this instance holds;
-the surge is the shield's own turning glow. A kind is its row of `boostPaints`: the
-columns its field reaches, its painting, the whole cells a console draws instead,
-and what it draws straight over both. In truecolor a cursor's fields share one
-canvas of two samples a cell (`halfCanvas`), each kind painted by its opacity over
-the last, and the canvas lands as `▀` cells over the backgrounds already drawn; a
-cell whose samples are alike (`BoostHalfStep`) or faint (`BoostHalfMin`) keeps the
-glyph it shows on their mean, and the local cursor's cell is left alone.
+the surge is the shield's own turning glow. A guard, a gale, a blade and a quad are
+painted into a field about their cursor, each over the one before: the half-cell
+samples out to the farthest any reaches, built once for a shield radius and an
+aspect (`boostField`) with each sample's distance and its angle in 1/65536 of a
+turn, and beside it the shape each kind reads (`guardShape`, `orbitShape`,
+`quadShape`). A frame is then integer arithmetic on those tables, in a few flat
+tones a kind (`boostTone`): a shape in flat tones changes a cell only as a tone's
+edge crosses it, which is what a terminal is sent. In truecolor the samples land
+as `▀` cells over the backgrounds already drawn; a cell whose samples are alike
+(`BoostHalfStep`) or faint (`BoostHalfMin`) keeps the glyph it shows on their
+mean, and the local cursor's cell is left alone. A console draws a tone's own
+entry as a whole cell.
 
 - **guard**: a glass dome a column past the shield, thin at its middle and thick
   at a bright rim, a glint crossing it, cracks running out over its last quarter.
-- **gale**: four vanes curling back as they reach out, pale along the edge that
-  leads, a faint light pulsing between them.
-- **blade**: three crescents shaking on their circle, their light trailing.
-- **quad**: two bands on a sphere tilted to the eye so they cross in front above
-  the middle, the far halves dim, warming from near white to deep red, a cyan
-  piece running round each, faster as it ends. Its cursor's tracers take the cyan
-  (`BoostImbue`).
-- **sweep**: the ray renderer's `drawRay` with a look of its own, cyan pulses
-  running out along every ray.
+- **gale**: four blades bent back from a hub ring round the cursor out to two
+  radii, sand, pale along the edge that leads and in shade toward the one that
+  trails.
+- **blade**: three crescents shaking on their circle two radii out, bright along
+  the outer edge, a short tail behind each.
+- **quad**: two metal bands across the face of a sphere just past the shield, an
+  X whose arms run from a ring round the cursor to the rim, lit from up and to the
+  left so they darken as the sphere turns away, warming from near white to deep
+  red in `BoostQuadSteps` steps. A cyan piece runs each band, faster as the quad
+  ends: the two reach the ring together, light it as one, run on, and pass behind
+  the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
+- **sweep**: the ray renderer's `drawRay` with a look of its own, cyan beads
+  running out along every ray, their length and pace in columns on screen
+  (`vmath.Ray.Pace`) so they read alike whichever way a ray runs.
 - **chain**: links from the cursor as far as the chain is thrown, bright under a
   glint running out, darkening to dust's color as its body comes to rest.
 
 A kind's field takes the frame's moment (`sinceTick`), so it turns between ticks.
 The guard's and the quad's shards are `BoostSystem`'s, a spirit scatter in the
-kind's `visual.BoostLooks` color.
+kind's `visual.BoostLooks` color. A ray is as many columns across on screen
+whichever way it runs (`vmath.Ray.Widen`): a cursor's emitter's and a mount's
+stand `RayWidth` or their own, three rows along the columns for five columns along
+the rows.
+
+What a frame of one lit kind costs, a frame every 40 ms through its burn on a
+cleared 200 by 60 truecolor buffer: the time to paint it, and the bytes a diffing
+encoder sends for it (a move a run, an SGR a color change, the cell). Before are
+the painters this replaced, which worked each sample's geometry out every frame,
+shaded it smoothly and took two allocations; after take none
+(`BenchmarkBoostRender`, `TestABoostFramePaintsWithoutAllocating`), with the gale
+twice as far across and turning twice as fast, the blade a third farther out and
+the sweep turning a third as fast.
+
+```
+kind    before           after
+guard    48 us   0.9 KB   17 us  0.4 KB
+gale    152 us   8.2 KB   17 us  4.3 KB
+blade   118 us   3.4 KB   15 us  2.3 KB
+quad     89 us   3.7 KB    8 us  0.3 KB
+sweep    95 us  16.3 KB   63 us  9.6 KB
+```
 
 ## 8. Renderer responsibilities
 
@@ -851,7 +882,9 @@ game-specific asset interpretation and layering.
    renderer retains store pointers across frames.
 
 A bench that reuses one `RenderBuffer` calls its `Clear` each iteration, as a frame
-does, or `KeepExact`'s rects pile up as bytes with no allocation behind them. A bare
+does, or `KeepExact`'s rects pile up as bytes with no allocation behind them. A
+painter reached through a table of funcs takes the frame it is handed to the heap
+every call: call it by name, and hold the count with `testing.AllocsPerRun`. A bare
 `engine.NewWorld` draws in 256 colors, as an emulator, `ColorMode`'s zero value.
 Measuring a renderer is [Development §14](development.md#14-measuring).
 
