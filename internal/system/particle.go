@@ -400,13 +400,13 @@ func (s *ParticleSystem) Update() {
 }
 
 // spawnRequested spawns a requested particle. Dust orbits the local cursor, so it
-// needs one, and a dark glyph carries no dust.
+// needs one, and a dark glyph carries no dust; a mote is dust at any level.
 func (s *ParticleSystem) spawnRequested(e event.ParticleSpawnEntry) {
 	if e.Behavior != component.ParticleDust {
 		s.spawnOne(e, 0, 0)
 		return
 	}
-	if e.Level == component.GlyphDark {
+	if e.Level == component.GlyphDark && !e.Mote {
 		return
 	}
 	cursor, ok := s.world.LocalCursor()
@@ -1020,9 +1020,11 @@ func (s *ParticleSystem) applyBlossomToCharacter(state *particleBehaviorState, e
 
 // Conversion commits before center collection; no queued spawn can miss this blast.
 func (s *ParticleSystem) detonateDust(cursor core.Entity) {
-	// An unaffordable blast converts nothing, so the gate precedes the conversion.
+	// An unaffordable blast converts nothing, so the gate precedes the conversion;
+	// a cursor a boost pacifies fires none
 	heat, ok := s.world.Components.Heat.GetPtr(cursor)
-	if !ok || heat.Current+heat.Overheat < parameter.SpecialAttackHeatCost {
+	if !ok || heat.Current+heat.Overheat < parameter.SpecialAttackHeatCost ||
+		boostEffects(s.world, cursor)&component.BoostPacifies != 0 {
 		return
 	}
 	cursorPos, ok := s.world.Positions.GetPosition(cursor)
@@ -1098,6 +1100,7 @@ func (s *ParticleSystem) detonateDust(cursor core.Entity) {
 	p.Entity = cursor
 	p.Radius = parameter.ExplosionFieldRadius
 	p.Attack = component.CombatAttackExplosion
+	p.Scale = damageScale(s.world, cursor, component.CombatAttackExplosion)
 	p.Centers = append(p.Centers, s.centerBuf...)
 	s.world.PushCrossing(event.EventExplosionBatchRequest, p)
 }

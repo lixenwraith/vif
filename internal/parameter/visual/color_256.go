@@ -93,6 +93,19 @@ const (
 	Storm256GreenPulse = ConBrightGreen
 	Storm256Muzzle     = ConBrightYellow
 	Storm256BlueGlow   = ConYellow
+	// The boosts on a console: a guard's rim, a gale's vanes, a blade's edge, a
+	// quad's bands from fresh to spent with the piece running round them, a
+	// chain's links and a sweep's rays with the piece running out along them
+	Boost256Glass      = ConBrightWhite
+	Boost256Gale       = ConYellow
+	Boost256Blade      = ConBrightCyan
+	Boost256Quad       = ConWhite
+	Boost256QuadWarm   = ConBrightYellow
+	Boost256QuadSpent  = ConRed
+	Boost256QuadPiece  = ConBrightCyan
+	Boost256Chain      = ConWhite
+	Boost256Sweep      = ConBrightRed
+	Boost256SweepPiece = ConBrightCyan
 	// Effect256Threshold is the least blend alpha a solid 256-color effect cell stands for
 	Effect256Threshold = 0.25
 )

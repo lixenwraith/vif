@@ -290,8 +290,8 @@ func (s *EnergySystem) addEnergy(cursor core.Entity, delta int64, percentage boo
 		}
 
 	case component.EnergyDeltaPenalty:
-		// Boost protects from penalties
-		if boostComp, ok := s.world.Components.Boost.GetPtr(cursor); ok && boostComp.Active {
+		// A sheltering boost protects from penalties
+		if boostEffects(s.world, cursor)&component.BoostShelters != 0 {
 			s.statPenaltyRejects.Add(1)
 			return
 		}

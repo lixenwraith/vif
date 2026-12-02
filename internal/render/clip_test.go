@@ -240,7 +240,7 @@ func TestEveryLayerDeclaresItsClip(t *testing.T) {
 		PriorityEye: true, PrioritySnake: true, PriorityDrain: true,
 		PriorityQuasar: true, PrioritySwarm: true, PriorityBehavior: true, PriorityTracer: true,
 		PriorityMaterialize: true, PriorityTeleportLine: true,
-		PriorityShield: true, PriorityEmber: true, PriorityOrb: true,
+		PriorityShield: true, PriorityEmber: true, PriorityBoost: true, PriorityOrb: true,
 		PriorityLightning: true, PriorityMissile: true, PriorityPulse: true, PriorityRay: true,
 		PriorityBullet: true, PriorityFlash: true, PriorityFadeout: true,
 		PriorityExplosion: true, PrioritySpirit: true, PriorityPulseGlow: true, PriorityLanding: true, PriorityButton: true, PrioritySplash: true,

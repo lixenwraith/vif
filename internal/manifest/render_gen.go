@@ -41,6 +41,7 @@ func BuildRenderers(ctx *engine.GameContext) []render.Registration {
 		{Name: "teleportline", Renderer: renderer.NewTeleportLineRenderer(ctx), Priority: render.PriorityTeleportLine},
 		{Name: "shield", Renderer: renderer.NewShieldRenderer(ctx), Priority: render.PriorityShield},
 		{Name: "ember", Renderer: renderer.NewEmberRenderer(ctx), Priority: render.PriorityEmber},
+		{Name: "boost", Renderer: renderer.NewBoostRenderer(ctx), Priority: render.PriorityBoost},
 		{Name: "orb", Renderer: renderer.NewOrbRenderer(ctx), Priority: render.PriorityOrb},
 		{Name: "lightning", Renderer: renderer.NewLightningRenderer(ctx), Priority: render.PriorityLightning},
 		{Name: "missile", Renderer: renderer.NewMissileRenderer(ctx), Priority: render.PriorityMissile},

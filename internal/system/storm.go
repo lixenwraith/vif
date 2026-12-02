@@ -717,8 +717,12 @@ func (s *StormSystem) updateCirclePhysics(stormComp *component.StormComponent, d
 	boundMaxY := maxY - parameter.StormBoundaryInsetY
 
 	for i := range circles {
-		// 1. Stunned circles: skip physics, velocity already zeroed by combat system
+		// 1. Stunned circles: skip physics, velocity already zeroed by combat system;
+		// one a haul holds stands where the haul has drawn it
 		if circles[i].stunned {
+			if kinetic, ok := s.world.Components.Kinetic.GetPtr(circles[i].entity); ok {
+				circles[i].circle.Pos3D.X, circles[i].circle.Pos3D.Y = kinetic.PreciseX, kinetic.PreciseY
+			}
 			continue
 		}
 		motion := physics.BounceStats{Steps: 1}

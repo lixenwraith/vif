@@ -70,6 +70,7 @@ var Components = []ComponentDef{
 	// Pulse is its firer's: a cursor's player, a mount's shared
 	{"Pulse", "PulseComponent", ""},
 	{"Spirit", "SpiritComponent", ""},
+	{"Chain", "ChainComponent", "player"},
 	{"Materialize", "MaterializeComponent", ""},
 
 	// --- Species ---
@@ -127,7 +128,8 @@ var Systems = []SystemDef{
 	{Name: "energy", Constructor: "NewEnergySystem", Domain: "player", Requires: []string{"cursor"}},                               // owns cursor energy
 	{Name: "shield", Constructor: "NewShieldSystem", Domain: "player", Requires: []string{"cursor"}, Optional: []string{"energy"}}, // owns cursor shield state; energy funds it
 	{Name: "heat", Constructor: "NewHeatSystem", Domain: "player", Requires: []string{"cursor"}},                                   // owns cursor heat
-	{Name: "boost", Constructor: "NewBoostSystem", Domain: "player", Requires: []string{"cursor"}, Optional: []string{"energy"}},   // owns cursor boost state; energy funds it
+	{Name: "boost", Constructor: "NewBoostSystem", Domain: "player", Requires: []string{"cursor", "timer"},
+		Optional: []string{"energy", "combat", "particle", "spirit"}}, // owns cursor boost state and its chains; a kind's hits cross as its cursor's (D-3), its shards and dust are each instance's own
 	{Name: "weapon", Constructor: "NewWeaponSystem", Domain: "player",
 		Requires: []string{"cursor", "energy"}, Optional: []string{"combat", "glyph", "particle", "pulse"}}, // only the owner simulates a cursor's weapons and tracers (D-2, D-13)
 
@@ -278,6 +280,7 @@ var Renderers = []RendererDef{
 	// --- Field Effects ---
 	{"shield", "NewShieldRenderer", "PriorityShield"},
 	{"ember", "NewEmberRenderer", "PriorityEmber"},
+	{"boost", "NewBoostRenderer", "PriorityBoost"},
 	{"orb", "NewOrbRenderer", "PriorityOrb"},
 	{"lightning", "NewLightningRenderer", "PriorityLightning"},
 	{"missile", "NewMissileRenderer", "PriorityMissile"},

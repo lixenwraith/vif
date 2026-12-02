@@ -117,5 +117,6 @@ func (s *PulseSystem) strike(p *component.PulseComponent) {
 		Radius:  radius,
 		Attack:  p.Attack,
 		Charged: p.Charged,
+		Scale:   damageScale(s.world, p.Owner, p.Attack),
 	})
 }

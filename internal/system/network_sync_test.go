@@ -77,7 +77,8 @@ func TestASyncHoldingAValueItsOwnerCannotIsDroppedWhole(t *testing.T) {
 		p := &event.CursorStatePayload{Entity: remote, Slot: 2, Seq: 1,
 			Energy: -parameter.GodEnergyAmount, Heat: parameter.HeatMax, Overheat: parameter.HeatMaxOverheat, Burst: parameter.BurstFull,
 			ShieldActive: true, ShieldRadius: span, ShieldColor: color.RGB{R: 10, G: 20, B: 30},
-			BoostActive: true, BoostRemaining: int64(time.Hour), BoostTotal: int64(time.Hour),
+			BoostRemaining: make([]int64, component.BoostKindCount), BoostTotal: make([]int64, component.BoostKindCount),
+			BoostScale: parameter.BoostScaleMax, BoostScaled: 1<<component.CombatAttackTypeCount - 1,
 			MainFireCooldown: int64(parameter.WeaponCooldownMain), HitPoints: parameter.CombatInitialHPCursor,
 			DamageImmunity: int64(parameter.CombatDamageImmunityDuration),
 			WeaponCharges:  make([]int, component.WeaponCount), WeaponCooldown: make([]int64, component.WeaponCount)}
@@ -85,6 +86,9 @@ func TestASyncHoldingAValueItsOwnerCannotIsDroppedWhole(t *testing.T) {
 			p.WeaponCharges[wt], p.WeaponCooldown[wt] = spec.MaxCharges, int64(max(spec.Cooldown, spec.MaxedCooldown))
 		}
 		p.WeaponCharges[component.WeaponGun] = parameter.GunPathMax
+		for kind := range p.BoostRemaining {
+			p.BoostRemaining[kind], p.BoostTotal[kind] = int64(time.Hour), int64(time.Hour)
+		}
 		for atk := range p.DamageImmunitySpent {
 			p.DamageImmunitySpent[atk] = unownedAttacker<<1 - 1
 		}
@@ -103,8 +107,11 @@ func TestASyncHoldingAValueItsOwnerCannotIsDroppedWhole(t *testing.T) {
 		}},
 		{"shield radius NaN", func(p *event.CursorStatePayload) { p.ShieldRadius = math.NaN() }},
 		{"shield radius below zero", func(p *event.CursorStatePayload) { p.ShieldRadius = math.Nextafter(0, -1) }},
-		{"boost remaining below zero", func(p *event.CursorStatePayload) { p.BoostRemaining = -1 }},
-		{"boost total below zero", func(p *event.CursorStatePayload) { p.BoostTotal = -1 }},
+		{"boost remaining below zero", func(p *event.CursorStatePayload) { p.BoostRemaining[component.BoostQuad] = -1 }},
+		{"boost total below zero", func(p *event.CursorStatePayload) { p.BoostTotal[component.BoostQuad] = -1 }},
+		{"a boost kind past the last", func(p *event.CursorStatePayload) { p.BoostRemaining = append(p.BoostRemaining, 0) }},
+		{"boost scale past a tune's most", func(p *event.CursorStatePayload) { p.BoostScale = parameter.BoostScaleMax + 1 }},
+		{"a scaled family past the last", func(p *event.CursorStatePayload) { p.BoostScaled = 1 << component.CombatAttackTypeCount }},
 		{"charges past the kind's cap", func(p *event.CursorStatePayload) { p.WeaponCharges[component.WeaponRod]++ }},
 		{"gun charges past the longest path", func(p *event.CursorStatePayload) { p.WeaponCharges[component.WeaponGun]++ }},
 		{"cooldown past the kind's longest", func(p *event.CursorStatePayload) { p.WeaponCooldown[component.WeaponLauncher]++ }},

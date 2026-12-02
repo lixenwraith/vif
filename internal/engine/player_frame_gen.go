@@ -9,7 +9,7 @@ import (
 
 // playerStoreCount is how many stores a player frame carries: the placements, then
 // every store a player entity may sit in, in the manifest's order.
-const playerStoreCount = 27
+const playerStoreCount = 28
 
 // capturePlayerLeaves reads this world's player domain into f, each store's rows by
 // entity. Caller MUST hold updateMutex.
@@ -32,15 +32,16 @@ func (w *World) capturePlayerLeaves(f *playerFrame, order *[]int32) {
 	captureLeaves(&f[15], w.Components.Ray.dense, w.Components.Ray.entities, order, leavesRay)
 	captureLeaves(&f[16], w.Components.Pulse.dense, w.Components.Pulse.entities, order, leavesPulse)
 	captureLeaves(&f[17], w.Components.Spirit.dense, w.Components.Spirit.entities, order, leavesSpirit)
-	captureLeaves(&f[18], w.Components.Materialize.dense, w.Components.Materialize.entities, order, leavesMaterialize)
-	captureLeaves(&f[19], w.Components.Drain.dense, w.Components.Drain.entities, order, leavesDrain)
-	captureLeaves(&f[20], w.Components.Bullet.dense, w.Components.Bullet.entities, order, leavesBullet)
-	captureLeaves(&f[21], w.Components.Flash.dense, w.Components.Flash.entities, order, leavesFlash)
-	captureLeaves(&f[22], w.Components.Fadeout.dense, w.Components.Fadeout.entities, order, leavesFadeout)
-	captureLeaves(&f[23], w.Components.Splash.dense, w.Components.Splash.entities, order, leavesSplash)
-	captureLeaves(&f[24], w.Components.Marker.dense, w.Components.Marker.entities, order, leavesMarker)
-	captureLeaves(&f[25], w.Components.Death.dense, w.Components.Death.entities, order, leavesDeath)
-	captureLeaves(&f[26], w.Components.Timer.dense, w.Components.Timer.entities, order, leavesTimer)
+	captureLeaves(&f[18], w.Components.Chain.dense, w.Components.Chain.entities, order, leavesChain)
+	captureLeaves(&f[19], w.Components.Materialize.dense, w.Components.Materialize.entities, order, leavesMaterialize)
+	captureLeaves(&f[20], w.Components.Drain.dense, w.Components.Drain.entities, order, leavesDrain)
+	captureLeaves(&f[21], w.Components.Bullet.dense, w.Components.Bullet.entities, order, leavesBullet)
+	captureLeaves(&f[22], w.Components.Flash.dense, w.Components.Flash.entities, order, leavesFlash)
+	captureLeaves(&f[23], w.Components.Fadeout.dense, w.Components.Fadeout.entities, order, leavesFadeout)
+	captureLeaves(&f[24], w.Components.Splash.dense, w.Components.Splash.entities, order, leavesSplash)
+	captureLeaves(&f[25], w.Components.Marker.dense, w.Components.Marker.entities, order, leavesMarker)
+	captureLeaves(&f[26], w.Components.Death.dense, w.Components.Death.entities, order, leavesDeath)
+	captureLeaves(&f[27], w.Components.Timer.dense, w.Components.Timer.entities, order, leavesTimer)
 }
 
 // restorePlayerRows reads f's rows into s over its storage, false where a row's
@@ -65,15 +66,16 @@ func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 	s.Ray, ok = restoreRows(s.Ray[:0], &f[15], setLeavesRay, ok)
 	s.Pulse, ok = restoreRows(s.Pulse[:0], &f[16], setLeavesPulse, ok)
 	s.Spirit, ok = restoreRows(s.Spirit[:0], &f[17], setLeavesSpirit, ok)
-	s.Materialize, ok = restoreRows(s.Materialize[:0], &f[18], setLeavesMaterialize, ok)
-	s.Drain, ok = restoreRows(s.Drain[:0], &f[19], setLeavesDrain, ok)
-	s.Bullet, ok = restoreRows(s.Bullet[:0], &f[20], setLeavesBullet, ok)
-	s.Flash, ok = restoreRows(s.Flash[:0], &f[21], setLeavesFlash, ok)
-	s.Fadeout, ok = restoreRows(s.Fadeout[:0], &f[22], setLeavesFadeout, ok)
-	s.Splash, ok = restoreRows(s.Splash[:0], &f[23], setLeavesSplash, ok)
-	s.Marker, ok = restoreRows(s.Marker[:0], &f[24], setLeavesMarker, ok)
-	s.Death, ok = restoreRows(s.Death[:0], &f[25], setLeavesDeath, ok)
-	s.Timer, ok = restoreRows(s.Timer[:0], &f[26], setLeavesTimer, ok)
+	s.Chain, ok = restoreRows(s.Chain[:0], &f[18], setLeavesChain, ok)
+	s.Materialize, ok = restoreRows(s.Materialize[:0], &f[19], setLeavesMaterialize, ok)
+	s.Drain, ok = restoreRows(s.Drain[:0], &f[20], setLeavesDrain, ok)
+	s.Bullet, ok = restoreRows(s.Bullet[:0], &f[21], setLeavesBullet, ok)
+	s.Flash, ok = restoreRows(s.Flash[:0], &f[22], setLeavesFlash, ok)
+	s.Fadeout, ok = restoreRows(s.Fadeout[:0], &f[23], setLeavesFadeout, ok)
+	s.Splash, ok = restoreRows(s.Splash[:0], &f[24], setLeavesSplash, ok)
+	s.Marker, ok = restoreRows(s.Marker[:0], &f[25], setLeavesMarker, ok)
+	s.Death, ok = restoreRows(s.Death[:0], &f[26], setLeavesDeath, ok)
+	s.Timer, ok = restoreRows(s.Timer[:0], &f[27], setLeavesTimer, ok)
 	return ok
 }
 
@@ -100,15 +102,16 @@ func (w *World) reconcilePlayerWorld(s *PlayerWorldState, f *playerFrame, since 
 	reconcilePlayerStore(w.Components.Ray, s.Ray, f[15].stamps, since, emptied)
 	reconcilePlayerStore(w.Components.Pulse, s.Pulse, f[16].stamps, since, emptied)
 	reconcilePlayerStore(w.Components.Spirit, s.Spirit, f[17].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Materialize, s.Materialize, f[18].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Drain, s.Drain, f[19].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Bullet, s.Bullet, f[20].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Flash, s.Flash, f[21].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, f[22].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Splash, s.Splash, f[23].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Marker, s.Marker, f[24].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Death, s.Death, f[25].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Timer, s.Timer, f[26].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Chain, s.Chain, f[18].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Materialize, s.Materialize, f[19].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Drain, s.Drain, f[20].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Bullet, s.Bullet, f[21].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Flash, s.Flash, f[22].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, f[23].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Splash, s.Splash, f[24].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Marker, s.Marker, f[25].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Death, s.Death, f[26].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Timer, s.Timer, f[27].stamps, since, emptied)
 }
 
 func leavesPositions(dst []int64, v *component.PositionComponent) []int64 {
@@ -617,6 +620,25 @@ func setLeavesSpirit(v *component.SpiritComponent, r *leafReader) {
 	takeUint(&v.Species, r)
 	takeInt(&v.LandX, r)
 	takeInt(&v.LandY, r)
+}
+
+func leavesChain(dst []int64, v *component.ChainComponent) []int64 {
+	dst = putUint(dst, v.Owner)
+	dst = putUint(dst, v.Target)
+	dst = putInt(dst, v.Attack)
+	dst = putInt(dst, v.ToX)
+	dst = putInt(dst, v.ToY)
+	dst = putBool(dst, v.Hauled)
+	return dst
+}
+
+func setLeavesChain(v *component.ChainComponent, r *leafReader) {
+	takeUint(&v.Owner, r)
+	takeUint(&v.Target, r)
+	takeInt(&v.Attack, r)
+	takeInt(&v.ToX, r)
+	takeInt(&v.ToY, r)
+	takeBool(&v.Hauled, r)
 }
 
 func leavesMaterialize(dst []int64, v *component.MaterializeComponent) []int64 {

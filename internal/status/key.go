@@ -50,11 +50,19 @@ func splitKey(key string) (group, name, playerSlot string) {
 		if metric, ok := strings.CutPrefix(name, "effect_"); ok {
 			return "combat.effects", metric, ""
 		}
+		if strings.HasPrefix(name, "refused_") || strings.HasPrefix(name, "ticks_") {
+			return "combat.status", name, ""
+		}
 		if metric, ok := strings.CutSuffix(name, "_rejects"); ok {
 			return "combat.rejects", metric, ""
 		}
 		if name == "unprofiled" {
 			return "combat.rejects", name, ""
+		}
+
+	case "boost":
+		if metric, ok := strings.CutSuffix(name, "_struck"); ok {
+			return "boost.struck", metric, ""
 		}
 
 	case "weapon":

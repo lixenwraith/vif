@@ -3,6 +3,7 @@ package system
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -46,6 +47,25 @@ func redTick(w *engine.World, storm *StormSystem, mounts, timers engine.System, 
 	storm.updateCircleAttacks(stormComp, parameter.GameUpdateInterval)
 	mounts.Update()
 	return w.Resources.Event.Queue.Consume()
+}
+
+// TestAHeldStormCircleStandsWhereItWasDrawn: a circle a status holds flies no
+// orbit, and takes the place a haul drew its body to as its own
+func TestAHeldStormCircleStandsWhereItWasDrawn(t *testing.T) {
+	w, _, _ := testCursorWorld(t)
+	storm := ready(NewStormSystem(w)).(*StormSystem)
+	stormComp, circleComp := openingCircle(storm, component.StormCircleRed, parameter.StormZMid)
+	circle := stormComp.Circles[component.StormCircleRed]
+	combat, _ := w.Components.Combat.GetPtr(circle)
+	kinetic, _ := w.Components.Kinetic.GetPtr(circle)
+
+	combat.Status[component.StatusHaul].Remaining = time.Second
+	kinetic.PreciseX, kinetic.PreciseY = 20.5, 9.5
+	storm.updateCirclePhysics(stormComp, parameter.GameUpdateInterval.Seconds())
+	if circleComp.Pos3D.X != 20.5 || circleComp.Pos3D.Y != 9.5 || kinetic.PreciseX != 20.5 || kinetic.PreciseY != 9.5 {
+		t.Fatalf("a held circle drawn to (20.5, 9.5) stands at (%v, %v), its body at (%v, %v)",
+			circleComp.Pos3D.X, circleComp.Pos3D.Y, kinetic.PreciseX, kinetic.PreciseY)
+	}
 }
 
 // TestStormRedTurretTracksTheNearestCursor: the storm arms its red circle's turret

@@ -39,6 +39,7 @@ const (
 	RayBit
 	PulseBit
 	SpiritBit
+	ChainBit
 	MaterializeBit
 	TargetBit
 	TargetAnchorBit
@@ -104,6 +105,7 @@ type Component struct {
 	Ray          *Store[component.RayComponent]
 	Pulse        *Store[component.PulseComponent]
 	Spirit       *Store[component.SpiritComponent]
+	Chain        *Store[component.ChainComponent]
 	Materialize  *Store[component.MaterializeComponent]
 	Target       *Store[component.TargetComponent]
 	TargetAnchor *Store[component.TargetAnchorComponent]
@@ -168,6 +170,7 @@ func initComponents(w *World) {
 	w.Components.Ray = NewStore[component.RayComponent](w, RayBit)
 	w.Components.Pulse = NewStore[component.PulseComponent](w, PulseBit)
 	w.Components.Spirit = NewStore[component.SpiritComponent](w, SpiritBit)
+	w.Components.Chain = NewStore[component.ChainComponent](w, ChainBit)
 	w.Components.Materialize = NewStore[component.MaterializeComponent](w, MaterializeBit)
 	w.Components.Target = NewStore[component.TargetComponent](w, TargetBit)
 	w.Components.TargetAnchor = NewStore[component.TargetAnchorComponent](w, TargetAnchorBit)
@@ -304,6 +307,9 @@ func (w *World) removeEntity(e core.Entity) {
 	}
 	if mask&SpiritBit != 0 {
 		w.Components.Spirit.RemoveEntity(e, true)
+	}
+	if mask&ChainBit != 0 {
+		w.Components.Chain.RemoveEntity(e, true)
 	}
 	if mask&MaterializeBit != 0 {
 		w.Components.Materialize.RemoveEntity(e, true)
@@ -504,6 +510,9 @@ func (w *World) removeEntitiesBatch(entities []core.Entity) {
 	if union&SpiritBit != 0 {
 		w.Components.Spirit.RemoveBatch(entities, true)
 	}
+	if union&ChainBit != 0 {
+		w.Components.Chain.RemoveBatch(entities, true)
+	}
 	if union&MaterializeBit != 0 {
 		w.Components.Materialize.RemoveBatch(entities, true)
 	}
@@ -635,6 +644,7 @@ func (w *World) wipeAll() {
 	w.Components.Ray.ClearAllComponents()
 	w.Components.Pulse.ClearAllComponents()
 	w.Components.Spirit.ClearAllComponents()
+	w.Components.Chain.ClearAllComponents()
 	w.Components.Materialize.ClearAllComponents()
 	w.Components.Target.ClearAllComponents()
 	w.Components.TargetAnchor.ClearAllComponents()
@@ -702,6 +712,7 @@ type componentCopies struct {
 	Ray          storeCopy[component.RayComponent]
 	Pulse        storeCopy[component.PulseComponent]
 	Spirit       storeCopy[component.SpiritComponent]
+	Chain        storeCopy[component.ChainComponent]
 	Materialize  storeCopy[component.MaterializeComponent]
 	Target       storeCopy[component.TargetComponent]
 	TargetAnchor storeCopy[component.TargetAnchorComponent]
@@ -766,6 +777,7 @@ func (w *World) copyComponentsOut(reuse *componentCopies) (c componentCopies) {
 	c.Ray = w.Components.Ray.copyOut(reuse.Ray)
 	c.Pulse = w.Components.Pulse.copyOut(reuse.Pulse)
 	c.Spirit = w.Components.Spirit.copyOut(reuse.Spirit)
+	c.Chain = w.Components.Chain.copyOut(reuse.Chain)
 	c.Materialize = w.Components.Materialize.copyOut(reuse.Materialize)
 	c.Target = w.Components.Target.copyOut(reuse.Target)
 	c.TargetAnchor = w.Components.TargetAnchor.copyOut(reuse.TargetAnchor)
@@ -831,6 +843,7 @@ func (w *World) copyComponentsIn(c componentCopies) {
 	w.Components.Ray.copyIn(c.Ray)
 	w.Components.Pulse.copyIn(c.Pulse)
 	w.Components.Spirit.copyIn(c.Spirit)
+	w.Components.Chain.copyIn(c.Chain)
 	w.Components.Materialize.copyIn(c.Materialize)
 	w.Components.Target.copyIn(c.Target)
 	w.Components.TargetAnchor.copyIn(c.TargetAnchor)

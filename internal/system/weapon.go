@@ -790,10 +790,11 @@ func (s *WeaponSystem) destroyAllOrbs() {
 	}
 }
 
-// fire discharges one cursor's loadout on a main-fire request, under main fire's cooldown
+// fire discharges one cursor's loadout on a main-fire request, under main fire's
+// cooldown; a cursor a boost pacifies fires nothing
 func (s *WeaponSystem) fire(cursor core.Entity) {
 	weaponComp, ok := s.world.Components.Weapon.GetPtr(cursor)
-	if !ok {
+	if !ok || boostEffects(s.world, cursor)&component.BoostPacifies != 0 {
 		return
 	}
 	orbs := s.orbsOf(cursor)
@@ -920,6 +921,7 @@ func (s *WeaponSystem) fireLightning(cursor, emitter core.Entity, x, y int, atta
 			HasOrigin:    true,
 			OriginX:      x,
 			OriginY:      y,
+			Scale:        damageScale(s.world, cursor, attack),
 		}, a.Target.Domain())
 		pushDrainBolt(s.world, cursor, emitter, x, y, a.Hit)
 		if arcRange > 0 {
@@ -965,6 +967,7 @@ func (s *WeaponSystem) arcLightning(cursor core.Entity, from TargetAssignment, a
 			HasOrigin:    true,
 			OriginX:      pos.X,
 			OriginY:      pos.Y,
+			Scale:        damageScale(s.world, cursor, attack),
 		}, best.Target.Domain())
 		pushDrainBolt(s.world, cursor, from.Hit, pos.X, pos.Y, best.Hit)
 		return append(arced, best.Target)
@@ -1132,7 +1135,7 @@ func (s *WeaponSystem) strikeRay(cursor core.Entity, ray *component.RayComponent
 			HasOrigin:    true,
 			OriginX:      ray.Ray.X,
 			OriginY:      ray.Ray.Y,
-			Scale:        uint8(ray.Scale),
+			Scale:        uint8(ray.Scale) * damageScale(s.world, cursor, attack),
 		}
 		if g.Target.Domain() == core.DomainShared {
 			s.world.PushCrossing(event.EventCombatAttackAreaCrossingRequest, hit)
@@ -1533,6 +1536,7 @@ func (s *WeaponSystem) tracerStrike(x, y int, selfEntity, owner core.Entity, vel
 			HasVelocity:  true,
 			OriginVelX:   velX,
 			OriginVelY:   velY,
+			Scale:        damageScale(s.world, owner, component.CombatAttackTracer),
 		}, target.Domain())
 		blocked = true
 	}

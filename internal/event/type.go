@@ -257,14 +257,16 @@ const (
 
 	// --- Boost ---
 
-	// EventBoostActivate (BoostActivatePayload) [local] signals boost activation request
+	// EventBoostActivate (BoostActivatePayload) [local] lights one boost kind on a cursor
 	EventBoostActivate
-	// EventBoostDeactivate (BoostDeactivatePayload) [local] signals boost deactivation
+	// EventBoostDeactivate (BoostDeactivatePayload) [local] puts one boost kind out on a cursor
 	EventBoostDeactivate
-	// EventBoostExtend (BoostExtendPayload) [local] signals boost duration extension
+	// EventBoostExtend (BoostExtendPayload) [local] adds to a boost kind a cursor has lit
 	EventBoostExtend
-	// EventBoostReward (BoostRewardPayload) [local] signals an earned boost; BoostSystem chooses activation or extension
+	// EventBoostReward (BoostRewardPayload) [local] signals an earned surge; BoostSystem chooses activation or extension
 	EventBoostReward
+	// EventBoostTuneRequest (BoostTunePayload) [local] retunes one boost kind's duration, damage multiple and families for the cursors this instance simulates
+	EventBoostTuneRequest
 
 	// --- Typing ---
 

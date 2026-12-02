@@ -1264,7 +1264,7 @@ it shows blocks:
 - `overheat`, share: its overheat, of what lights its ember.
 - `ember`, flag: 1 while its ember burns.
 - `shield`, flag: 1 while its shield is up.
-- `boost`, share: its boost, by the time it has left of what it was lit for.
+- `boost`, share: its surge, by the time it has left of what it was lit for.
 - `weapon_rod`, share: its rod, by the charges it holds of those it may.
 - `weapon_launcher`, share: its launcher, by the charges it holds of those it
   may.

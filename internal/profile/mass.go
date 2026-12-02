@@ -4,7 +4,11 @@
 // structs and tables built from them.
 package profile
 
-import "github.com/lixenwraith/vif/internal/component"
+import (
+	"math"
+
+	"github.com/lixenwraith/vif/internal/component"
+)
 
 // Mass is an entity's collision mass in relative units
 // Baseline: a single-cell entity is 1.0
@@ -64,6 +68,10 @@ func massRatio(impactor, target Mass) float64 {
 func Reweigh(ratio float64, row component.CombatEntityType, mass Mass) float64 {
 	return clampRatio(ratio * RowMass[row] / mass)
 }
+
+// throwRatio is the share of a gale vane's throw a target of mass takes: the cube
+// root of its lightness, so the heaviest body is still shoved
+func throwRatio(target Mass) float64 { return 1 / math.Cbrt(target) }
 
 func clampRatio(r float64) float64 {
 	return min(max(r, MassRatioMin), MassRatioMax)

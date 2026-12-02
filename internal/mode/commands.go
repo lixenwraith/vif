@@ -138,7 +138,7 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 	case "heat":
 		return handleHeatCommand(ctx, args)
 	case "boost":
-		return handleBoostCommand(ctx)
+		return handleBoostCommand(ctx, args)
 	case "god":
 		return handleGodCommand(ctx, 1)
 	case "demon":
@@ -1779,18 +1779,36 @@ func handleHeatCommand(ctx *engine.GameContext, args []string) CommandResult {
 	return CommandResult{Continue: true}
 }
 
-// handleBoostCommand triggers boost request event
-func handleBoostCommand(ctx *engine.GameContext) CommandResult {
-	ctx.PushLocal(event.EventHeatSetRequest, &event.HeatSetRequestPayload{
-		Entity: ctx.World.Resources.Player.Entity,
-		Value:  parameter.HeatMax,
-	})
+// handleBoostCommand maxes the heat and lights the surge, or lights the boost kind
+// named, for the seconds given or its own time
+func handleBoostCommand(ctx *engine.GameContext, args []string) CommandResult {
+	player := ctx.World.Resources.Player.Entity
+	if len(args) == 0 {
+		ctx.PushLocal(event.EventHeatSetRequest, &event.HeatSetRequestPayload{Entity: player, Value: parameter.HeatMax})
+		ctx.PushLocal(event.EventBoostActivate, &event.BoostActivatePayload{Entity: player, Duration: parameter.BoostBaseDuration})
+		return CommandResult{Continue: true}
+	}
 
+	names := make([]string, len(component.BoostSpecs))
+	for kind, spec := range component.BoostSpecs {
+		names[kind] = spec.Name
+	}
+	usage := "Usage: :boost [" + strings.Join(names, "|") + " [seconds]]"
+	kind := slices.IndexFunc(names, func(name string) bool { return strings.EqualFold(args[0], name) })
+	seconds := 0.0
+	if len(args) == 2 {
+		var err error
+		if seconds, err = strconv.ParseFloat(args[1], 64); err != nil || seconds <= 0 || seconds > 3600 {
+			kind = -1
+		}
+	}
+	if kind < 0 || len(args) > 2 {
+		setCommandError(ctx, usage)
+		return CommandResult{Continue: true}
+	}
 	ctx.PushLocal(event.EventBoostActivate, &event.BoostActivatePayload{
-		Entity:   ctx.World.Resources.Player.Entity,
-		Duration: parameter.BoostBaseDuration,
+		Entity: player, Kind: component.BoostKind(kind), Duration: time.Duration(seconds * float64(time.Second)),
 	})
-
 	return CommandResult{Continue: true}
 }
 

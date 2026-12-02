@@ -23,6 +23,8 @@ func TestAKeySplitsIntoABoundedSemanticGroup(t *testing.T) {
 		{"combat.damage_family_ray", "combat.damage.family", "ray"},
 		{"combat.chain_depth_max", "combat.chain", "depth_max"},
 		{"combat.effect_stun", "combat.effects", "stun"},
+		{"combat.ticks_burn", "combat.status", "ticks_burn"},
+		{"boost.sweep_struck", "boost.struck", "sweep"},
 		{"combat.immune_rejects", "combat.rejects", "immune"},
 		{"death.batch_entities_total", "death.batch", "entities_total"},
 		{"death.missing_entities", "death.rejects", "missing_entities"},

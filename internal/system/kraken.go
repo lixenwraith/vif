@@ -150,7 +150,7 @@ func (s *KrakenSystem) Update() {
 		if k.StateRemaining <= 0 {
 			s.chooseState(k, motion.PreciseX, motion.PreciseY)
 		}
-		s.animate(k, motion, seconds)
+		s.animate(k, motion, seconds, combat.RemainingKineticImmunity > 0)
 		cell := vmath.PointAt(motion.PreciseX, motion.PreciseY)
 		s.world.Positions.SetPosition(e, component.PositionComponent{X: cell.X, Y: cell.Y})
 		s.syncMembers(e, k, motion.PreciseX, motion.PreciseY)
@@ -247,7 +247,9 @@ func (s *KrakenSystem) aimCharge(k *component.KrakenComponent, x, y float64) boo
 	return true
 }
 
-func (s *KrakenSystem) animate(k *component.KrakenComponent, motion *component.KineticComponent, dt float64) {
+// animate moves and turns the body a tick; thrown, it is shoved by what the throw
+// left of velocity until the throw's window closes
+func (s *KrakenSystem) animate(k *component.KrakenComponent, motion *component.KineticComponent, dt float64, thrown bool) {
 	x, y := motion.PreciseX, motion.PreciseY
 	rot, moving := parameter.KrakenRotSpeed, 0.0
 	switch k.State {
@@ -274,12 +276,14 @@ func (s *KrakenSystem) animate(k *component.KrakenComponent, motion *component.K
 		rot = k.TurnDir * parameter.KrakenSpinRotSpeed
 	}
 	oldX, oldY := motion.PreciseX, motion.PreciseY
-	s.moveBody(motion, x, y)
+	if !thrown {
+		// A push source, as a pylon is: only a throw's window lets a velocity stand
+		motion.VelX, motion.VelY = 0, 0
+	}
+	s.moveBody(motion, x+motion.VelX*dt, y+motion.VelY*dt)
 	if k.State == component.KrakenMove && dt > 0 && math.Hypot(motion.PreciseX-oldX, motion.PreciseY-oldY) < 1e-6 {
 		k.StateRemaining = 0 // A map resize must not leave a charge stalled at the new boundary.
 	}
-	// Like a pylon, Kraken is a push source, never an external impulse recipient.
-	motion.VelX, motion.VelY = 0, 0
 	k.RotSpeed += (rot - k.RotSpeed) * min(dt*parameter.KrakenRotResponse, 1)
 	k.Angle = math.Mod(k.Angle+k.RotSpeed*dt, 2*math.Pi)
 	k.MoveBlend += (moving - k.MoveBlend) * min(dt*4, 1)
