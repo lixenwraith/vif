@@ -456,7 +456,7 @@ func (r *BoostRenderer) paintGuard(f *boostFrame) {
 // orbitShape is the samples a turning kind's bodies can cover: each one's distance
 // out from their circle in columns, the angle a body's trailing edge stands at when
 // it reaches the sample, the angle a body covers there, of that the share its
-// leading edge takes, and the first of the tones the sample is painted in
+// leading edge takes and, for a kind that fades, the first of the sample's tones
 type orbitShape struct {
 	idx   []int32
 	off   []float32
@@ -484,7 +484,6 @@ func newOrbitShape(f *boostField, spec *component.BoostSpec, from, to, edge floa
 		o.rel = append(o.rel, f.ang[at]+turnUnits(spec.Lag(off, f.radius)+half))
 		o.width = append(o.width, uint16(min(math.Round(2*half/vmath.TwoPi*boostTurn), boostTurn-1)))
 		o.edge = append(o.edge, turnUnits(min(edge/max(rad, 1), 2*half)))
-		o.tone = append(o.tone, 0)
 	}
 	return o
 }
@@ -523,6 +522,7 @@ func (r *BoostRenderer) paintGale(f *boostFrame) {
 	if o == nil {
 		clear, whole := visual.BoostGaleClear*fld.radius, visual.BoostGaleWhole*fld.radius
 		o = newOrbitShape(fld, spec, clear, (spec.Orbit+spec.Width)*fld.radius, visual.BoostGaleEdge)
+		o.tone = make([]uint8, len(o.idx))
 		for k, at := range o.idx {
 			fade := (float64(fld.rad[at]) - clear) / (whole - clear) * visual.BoostGaleFades
 			o.tone[k] = uint8(min(int(fade), visual.BoostGaleFades) * galeParts)
