@@ -1213,8 +1213,8 @@ every value as a gauge, because the counters among them are monotone only within
 run and a reset re-bases them. String cells are omitted: they are states whose
 natural exposition is a label set this does not model. Nothing is instrumented for
 it; it is a rendering of `internal/status`, unchanged — and the same registry is
-already emitted into the log on a tick cadence, which is what makes a log stream a
-metric stream. See [Runtime](runtime.md) §1.2 for the flags and the phases.
+written into the log on a tick cadence, a group as it moves, which is what makes a
+log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Runtime](runtime.md) §1.2 for the flags and the phases.
 
 ## 13. Adding a service
 

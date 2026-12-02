@@ -228,6 +228,10 @@ func groupGate(group, slot string) GroupGate {
 	return GateAlways
 }
 
+// infoGroups are the groups a periodic snapshot writes at INFO: a session's tick
+// health, its event drops, its traffic and its links. Every other group is DEBUG's.
+var infoGroups = [...]string{"engine", "event", "network", "network.link", "snapshot.cadence"}
+
 // PlayerKey builds a per-slot metric key: PlayerKey(2, "energy.current") = "player.2.energy.current"
 // Called at construction only; the resulting cell pointer is cached by the caller.
 func PlayerKey(slot int, suffix string) string {

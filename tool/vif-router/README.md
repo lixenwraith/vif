@@ -269,10 +269,10 @@ unready or full, in its pod's own kind (ending, starting while its lobby closes 
 its roster, else full), and one carrying all the connections it is routed over both
 routes: `-route-max` for a pod's session or a relay's door, and for a routed game as
 many as its roster has places, its guests' seats and its host's own, which no guest
-takes, so a guest's redial is placed while its last connection still closes. Logs
-name the session, never the dialer;
-each connection placed, on a pod or a door, is accounted for as it closes
-(`session route closed`: the session, whether a door, the bytes each way, the seconds).
+takes, so a guest's redial is placed while its last connection still closes. Each
+connection placed, on a pod or a door, is accounted for as it closes (`session route
+closed`: what it reached, the bytes each way, the seconds), and its record names
+neither the dialer nor a door's name ([Logs](#logs)).
 
 ## Admission
 
@@ -450,6 +450,17 @@ console keeps while the text holds the status line. It answers
 published under the name, and `409 hosted_session` for a fleet session, whose Job
 the router deletes for nobody (`./deploy/k3s/session.sh delete`, which `game.sh
 drop` runs for one, after announcing it the text).
+
+## Logs
+
+The router writes JSON records to standard output, which its unit hands to the
+node's journal, kept two weeks at most (`deploy/guest/journald-retention.conf`). A
+record names a pod's session by its id, which the lobby lists, and a door by the
+number the router gave it as it was published (`TunnelHub.Number`), never by its
+name, which joins a private game or reaches a player's run. It names no account,
+sign-in, origin or user agent, and an address only for a front-door connection
+refused for lacking the edge's PROXY header. `/vif/api/logs` is the games' stream,
+which the router carries byte for byte and never writes to.
 
 ## Settings
 

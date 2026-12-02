@@ -23,7 +23,7 @@ in [`script/`](../script/README.md).
 | Scenario | Chosen per session from the router's advertised list, served from a read-only node directory (`/var/db/vif/wad`) mounted `scenario/` and `image/` only. The corpus and keymap are the image's embedded ones, player domain that is never compared with a guest's; a guest is served the session's scenario at the join, so it needs none of the node's files. |
 | Transport | Framed TCP, not HTTP, for every participant, the front door's under TLS to the site's edge (`vifs://`). A WebSocket route carries the same bytes for a browser, or for a terminal whose network blocks 7777: the router terminates it with the repository's standard-library `pkg/websocket` and splices it to the pod (§9). Admitted by the router's ticket (§4). |
 | Reached by | Its name, through the router alone, on two routes (§9): `vif://<site>:7777/<session-id>` at the front door, `vifs://` where the edge ends TLS for it, and `wss://<site>/vif/ws/<session-id>` through the site's edge; both reach the pod from the node, the only source its game port admits. |
-| Logs and metrics | Each Job writes `<session-id>.jsonl` through a Bound local PVC onto a 256 MiB node tmpfs. One standalone LogWisp node service, built from upstream LogWisp `main`, has a read-only view and a loopback-only listener; the router reverse-proxies its SSE bytes at `/vif/api/logs` without parsing a record. |
+| Logs and metrics | Each Job writes `<session-id>.jsonl` through a Bound local PVC onto a 256 MiB node tmpfs, which holds it in memory until the cleanup removes it 75 minutes after its last record, or a reboot. One standalone LogWisp node service, built from upstream LogWisp `main`, has a read-only view and a loopback-only listener; the router reverse-proxies its SSE bytes at `/vif/api/logs` without parsing a record. A record names players by peer and slot; where a dial came from and the doors players declare are the `admit` sub's, which the stream leaves out with `TRACE` ([Logging §2](logging-and-diagnostics.md#naming-a-peer-counting-participants)). The router's own records, in the node's journal for at most two weeks (`deploy/guest/journald-retention.conf`), name a pod's session, a door by its number and an address only where a connection is refused. |
 | Public API | Exactly `/vif/api/sessions`, `/vif/api/logs`, `/vif/api/keys`, `/vif/api/auth/*` (the identity service's, forwarded) and `/vif/ws/<session-id>`, over TLS through the site's edge. `/healthz`, `/readyz` and every node port but the front door's stay unreachable from outside. |
 
 ```mermaid
@@ -407,8 +407,10 @@ What a cluster has not yet been put through is
 - **The vif JSON line is the log contract.** The workload writes it to the
   node-local PVC, and LogWisp and the router carry those same bytes without
   parsing or reshaping them.
-- **The public stream is session output only.** K3s, kernel, host journal and the
-  `admit` sub that names a player's address remain operator-only.
+- **The public stream is session output only, and names nobody.** K3s, kernel, the
+  node's journal and the `admit` sub, which names where a dial came from and the
+  doors players declare, remain operator-only; a record names a player by peer and
+  slot, and an address by `admit` alone.
 - **The host is the authority over identity.** A joiner reports; the coordinator
   decides.
 - **Anonymous play, and hardening first.** A pod takes the router's ticket, and an

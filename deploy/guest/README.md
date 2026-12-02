@@ -20,6 +20,7 @@ back one out.
 | `k3s-kubelet.yaml` | `/etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml` | root 0644 | K3s; the kubelet's reservation and hard eviction thresholds, which `update.sh k3s` installs and restarts K3s for behind the empty-fleet gate |
 | `vif-fleet-log-cleanup.py` | `/usr/local/libexec/` | root 0644 | `python3`; refuses a non-tmpfs path |
 | `vif-fleet-log-cleanup.service` / `.timer` | `/etc/systemd/system/` | root 0644 | runs the cleanup as `vif-fleet` once per minute; `update.sh logs` installs the three and restarts the timer |
+| `journald-retention.conf` | `/etc/systemd/journald.conf.d/10-vif-retention.conf` | root 0644 | journald; no entry of the node's journal, the router's records among them, outlives two weeks; `update.sh logs` installs it and restarts journald |
 | `nftables.conf` | `/etc/nftables.conf` | root 0644 | the include below; owns one `inet vif` table, admits the front door's 7777, never flushes the ruleset; `update.sh filter` installs and loads it |
 | `vif-operator.nft.example` | `/etc/nftables.d/vif-operator.nft` | root 0644 | site values: the one address allowed to reach the node, and its ports |
 | `logwisp.sysusers` | `/etc/sysusers.d/logwisp.conf` | root 0644 | creates the locked `logwisp` identity; tmpfs read access comes from the `vif-fleet` supplementary group alone |

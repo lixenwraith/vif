@@ -58,19 +58,19 @@ const recPrefix = "vif-rec-"
 // files, sidecars are trigger-paced and two can land in the same second
 const recTimeFormat = "060102-150405.000"
 
-// EmitSet writes a correlated set of records under one explicit stamp, so the
-// whole set describes one instant rather than whichever tick each record reached
+// EmitSet writes a correlated set of records at level under one explicit stamp, so
+// the whole set describes one instant rather than whichever tick each record reached
 // the sink at. It targets the session log when one is running, otherwise a
 // standalone file. Returns the standalone path, empty otherwise.
-func (l *Log) EmitSet(sub string, run, tick uint64, fill func(emit func(args ...any))) (string, error) {
-	if !l.audible(LevelInfo) {
+func (l *Log) EmitSet(sub string, level int64, run, tick uint64, fill func(emit func(args ...any))) (string, error) {
+	if !l.audible(level) {
 		return "", nil
 	}
 	if s := sink.Load(); s != nil {
-		if !s.Enabled(LevelInfo) || !scopeEnabled(sub) {
+		if !s.Enabled(level) || !scopeEnabled(sub) {
 			return "", nil
 		}
-		emitSet(s, sub, run, tick, l.args, fill)
+		emitSet(s, sub, level, run, tick, l.args, fill)
 		return "", nil
 	}
 
@@ -95,7 +95,7 @@ func (l *Log) EmitSet(sub string, run, tick uint64, fill func(emit func(args ...
 		return "", err
 	}
 
-	emitSet(f, sub, run, tick, l.args, fill)
+	emitSet(f, sub, level, run, tick, l.args, fill)
 
 	if err := f.Shutdown(dumpTimeout); err != nil {
 		return p, fmt.Errorf("record drain: %w", err)
@@ -103,11 +103,11 @@ func (l *Log) EmitSet(sub string, run, tick uint64, fill func(emit func(args ...
 	return p, nil
 }
 
-// emitSet feeds fill an emitter bound to one context stamp
-func emitSet(l *log.Logger, sub string, run, tick uint64, tag func([]any) []any, fill func(emit func(args ...any))) {
+// emitSet feeds fill an emitter bound to one level and context stamp
+func emitSet(l *log.Logger, sub string, level int64, run, tick uint64, tag func([]any) []any, fill func(emit func(args ...any))) {
 	ctx := log.Context{Tag: sub, Vals: [log.ContextSlots]uint64{run, tick}}
 	flags := l.Flags() | log.FlagKV
 	fill(func(args ...any) {
-		l.LogContext(ctx, flags, LevelInfo, 0, tag(args)...)
+		l.LogContext(ctx, flags, level, 0, tag(args)...)
 	})
 }

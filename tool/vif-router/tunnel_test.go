@@ -361,6 +361,7 @@ func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	away, lost := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
 	ended, gone := publishDoor(t, addr, network.PublishRequest{Game: &game, Public: true})
 	t.Cleanup(func() { _, _ = away.Close(), ended.Close() })
+	numbers := map[string]uint64{lost.ID: hub.Number(lost.ID), gone.ID: hub.Number(gone.ID)}
 	if err := link.NewMessage(network.MsgTunnelEnd, nil).Encode(ended); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,8 @@ func TestARoutedGameIsListedUnroutableWhileItsHostIsAway(t *testing.T) {
 	for id, want := range map[string]string{lost.ID: "ended=false", gone.ID: "ended=true"} {
 		eventually(t, "the door closed logged "+want, func() bool {
 			for _, l := range strings.Split(logs.String(), "\n") {
-				if strings.Contains(l, `msg="door closed"`) && strings.Contains(l, "session="+id+" ") && strings.Contains(l, want) {
+				if strings.Contains(l, `msg="door closed"`) && strings.Contains(l, fmt.Sprintf("door=%d ", numbers[id])) &&
+					strings.Contains(l, want) {
 					return true
 				}
 			}

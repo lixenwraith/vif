@@ -99,6 +99,14 @@ drives none, which is why its first guest is peer 2 and the session's only curso
 `peers` counts live transport links; `roster` counts admitted peers, the
 cursorless coordinator included.
 
+A record names another participant by `peer` and `slot` and nothing else: never
+its account or the name the roster shows it by. Where it came from or is reached, an
+address, a door or a link, and a dial's error that can carry one, are `admit`'s
+alone (§5), and no record holds a passphrase: the `session summary` a served run
+logs counts the doors and links `:session` shows. A run's own listener and the link
+it dialed are its own, a pod's port on the fleet. So the fleet's published stream,
+which leaves `admit` and `TRACE` out, names no player.
+
 ### Correlation stamps
 
 `run` and `tick` are the writing runtime's. Each runtime writes through its own
@@ -129,8 +137,8 @@ Emitters describing one instant — snapshots and recorder flushes — use
 | Level | Constant | Used for |
 |---|---|---|
 | `TRACE` | `vlog.LevelTrace` | per-item taps: individual event dispatch, event push |
-| `DEBUG` | `vlog.LevelDebug` | per-pass and per-item detail: dispatch summaries, input intents, FSM transitions, published corrections |
-| `INFO` | `vlog.LevelInfo` | lifecycle and state change: startup, services, FSM region ops, status snapshots, recorder flushes, long lock holds |
+| `DEBUG` | `vlog.LevelDebug` | per-pass and per-item detail: dispatch summaries, input intents, FSM transitions, published corrections, the status snapshot's other groups |
+| `INFO` | `vlog.LevelInfo` | lifecycle and state change: startup, services, FSM region ops, the status snapshot's session groups, recorder flushes, long lock holds |
 | `WARN` | `vlog.LevelWarn` | recoverable anomalies: event queue overflow, a lost link, a refused or unapplied artifact |
 | `ERROR` | `vlog.LevelError` | failures and runtime reports: service init/start failure, panic records, race and fatal reports |
 
@@ -245,9 +253,8 @@ greps for rather than enumerating every refusal.
 
 | `msg` | Level | Fields | Emitted by |
 |---|---|---|---|
-| `peer link opened` / `peer link lost` / `departed link closed` | INFO / WARN / INFO | `peer`, plus `address` on the dial and `authority_lost`, `remaining_peers` on the loss; a seat this run dropped, or a participant whose departure applied, closes rather than is lost, with no alert | `Reach.dial`, `NetworkSystem.reportDisconnect` |
+| `peer link lost` / `departed link closed` | WARN / INFO | `peer`, plus `authority_lost`, `remaining_peers` on the loss; a seat this run dropped, or a participant whose departure applied, closes rather than is lost, with no alert | `NetworkSystem.reportDisconnect` |
 | `peer listener bound` / `no listening port; this participant is a leaf` | INFO / WARN | `bound`, `declared` / `address`, `error` | `Reach.AdoptListener`, `BindAdvertised` |
-| `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
 | `playout lead adopted` | INFO | `ticks`, `tick` | a change of this instance's own lead, at the tick its journaled event dispatched |
 | `transport loss` | WARN | `inbound_dropped`, `outbound_refused` | `NetworkSystem`, when either count moves |
 | `barrier schedule full` | WARN | `source`, `produced_tick`, `dropped`, `held`, `bytes` | the playout barrier |
@@ -258,7 +265,7 @@ greps for rather than enumerating every refusal.
 |---|---|---|---|
 | `network session active` | INFO | `local`, `slot`, `coordinator`, `barrier_delay_ticks`, `peers` | this instance's one statement of who it is |
 | `server running` | INFO | `address`, `capacity` | the `-serve` loop, once its session is open |
-| `session summary` | INFO | `summary` | the `-serve` loop, every 30 s when the line changed; the same line `:session` prints. With peer links it names the slowest link and the correction plan's totals over all of them; with none it names neither |
+| `session summary` | INFO | `summary` | the `-serve` loop, every 30 s when the line changed: the line `:session` prints, its doors and links counted and its passphrase left out (`Membership.LoggedSummary`). With peer links it names the slowest link and the correction plan's totals over all of them; with none it names neither |
 | `participant evicted as too slow` / `participant evicted for what its link sends` | WARN | `peer`, `late_per_s`, `bytes_per_s`, `speed`, `window` / `peer`, `bytes_per_s`, `carried`, `speed`, `window`; each a second a second of game time at `speed` | the authority's slow and ingress policies (multi-player.md §3.5) |
 | `participant shed to keep the tick` | WARN | `peer`, `ticks_dropped`, `ticks_owed`, `window` | the authority's shedding (multi-player.md §3.5) |
 | `authority handed off` / `authority lost; walking the succession list` | WARN | `term`, `authority`, `predecessor`, `roster`, `evidence_tick`, `local`, `via` / `peer`, `term`, `local`, `redial`, `following` | `Authority`; `via` is the candidate a survivor follows its host through, zero for its own link; `following` a person a relay carries in a host-policy session, which waits on that relay or redials it once it has gone (multi-player.md §5.1) |
@@ -284,14 +291,22 @@ greps for rather than enumerating every refusal.
 | `msg` | Level | Fields | Source |
 |---|---|---|---|
 | `peer admitted` | INFO | `peer`, `holder`, `remote`, `declared` | `Membership.noteJoinerReport`, on the coordinator |
+| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, as the transport reports it (`logSessionError`) |
+| `watch dial not served` | INFO | `remote`, `error` | a dial that only watches, refused at this run's door |
+| `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
+| `peer link opened` / `peer dial failed` | INFO / DEBUG | `peer`, `address`, plus `error` on a failure | `Reach.dial`, a link to the port a participant declared |
 
-`remote` is the accepted socket's address and `declared` what the peer said it
-listens on. They are here and nowhere else: it is the one value that proves a
-deployment reached the pod with the player's address rather than its gateway's,
-and the per-address admission budget is keyed on it. The sub sits in the `session`
-scope and exists so the fleet's published stream can drop the whole category —
+Each names where a participant came from or is reached: `remote` the accepted
+socket's address, `declared` and `address` the port it said it listens on, `door`
+where it relays. On a fleet pod every connection comes from the router, so those
+addresses are the node's own, a guest under `-authority host` declares none, and a
+door is a link a player's relay published through the router; on a host reached
+directly they are the players', the per-address budget's key and the one trace an
+operator has of abuse. The sub sits in the `session` scope and exists so the
+fleet's published stream can drop the whole category —
 [`deploy/logwisp/aggregator.toml`](../deploy/logwisp/aggregator.toml) excludes it
-beside `TRACE` — while the node-local file keeps it for an operator.
+beside `TRACE` — while the node-local file keeps it for an operator until the
+file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 
 ### `sub="converge"`
 
@@ -357,7 +372,7 @@ order, for every region.
 |---|---|---|
 | `transition` | DEBUG | `region`, `from`, `to`, `via`, `index`, `max_ms` |
 | `internal` | DEBUG | `region`, `state`, `via` |
-| `region` | INFO | `region`, `op`, `state` |
+| `region` | INFO | `region`, `op`, `state`; a pause of a paused region or a resume of a running one changes nothing and writes none |
 | `region requested` / `region request failed` | INFO / ERROR | `op`, `region`, `state`, plus `error` on a failure |
 | `committed transition refused` / `asked transition refused` | WARN / DEBUG | `region`, `owner`, `index`, `error`; a transition the authority's machine took that this one could not apply, and one a guest asked for that the authority declined |
 | `session reset` | INFO | — |
@@ -453,11 +468,12 @@ which no capture takes.
 
 | `msg` | Level | Fields |
 |---|---|---|
-| `<group>` | INFO | one key per metric in the group |
+| `<group>` | INFO / DEBUG | one key per metric in the group; INFO for `engine`, `event`, `network`, `network.link` and `snapshot.cadence`, DEBUG for every other |
 | `context` / `view` / `player` / `world` / `session` | INFO | on-demand snapshot only (§7) |
 
-One record per metric group per snapshot. All records of one snapshot share
-`run`/`tick` by construction. See §6.
+One record per metric group that moved since the snapshot last wrote it, and per
+group shown on each sixth, none for a group that reads zero throughout. All records
+of one snapshot share `run`/`tick` by construction. See §6.
 
 ### `sub="rec"`
 
@@ -630,12 +646,22 @@ committed. It:
 
 1. samples the flight recorder;
 2. mirrors `stat.late`;
-3. emits the periodic snapshot when `n` is a multiple of the configured period
+3. writes the periodic snapshot when `n` is a multiple of the configured period
    and the `stat` scope is enabled at info level;
 4. drains a pending recorder flush request.
 
-The snapshot emits through `Log.EmitSet` with one explicit stamp, so all
-records of one snapshot name the instant they describe.
+The periodic snapshot writes each group it shows whose readings moved since it last
+wrote that group, compared by typed loads, so a group that did not move costs no
+allocation, and every group it shows on each `parameter.StatFullEvery`-th snapshot,
+a minute at the default period, so a reader that came in late sees them all within
+one. A group whose members all read zero says nothing happened: it is written only
+as news, when it falls to zero from what it last wrote. `engine`, `event`, `network`,
+`network.link` and `snapshot.cadence`, a session's tick health, event drops, traffic
+and links, are written at INFO (`infoGroups`), and every other group at DEBUG. Each
+level's records go through `Log.EmitSet` under one explicit stamp, so all records of
+one snapshot name the instant they describe. These rules are the periodic snapshot's
+alone: the telemetry cards, the on-demand snapshot (§7), the flight recorder and
+the replay and cross-instance comparisons keep every group their gates show.
 
 A snapshot is stamped with tick *n*, but it is not a barrier. The world lock is
 released before `Registry.Tick` runs, so the event loop, the input path and the
@@ -1148,9 +1174,9 @@ Which one a deployed session uses is decided by who has to read it. `-log-stdout
 is `kubectl logs` and nothing else. `-l=DIR` onto a shared volume is what lets an
 independent [LogWisp](https://github.com/lixenwraith/logwisp) service read the
 directory and serve those exact lines as Server-Sent Events — which also makes the
-log a metric stream, because §6's periodic snapshot emits the whole status registry
-into it. The deployed fleet uses the second form; see
-[deployment](kube-docker-deploy.md) §7.
+log a metric stream: §6's periodic snapshot writes the status registry into it, the
+session groups at INFO and every group at DEBUG. The deployed fleet uses the second
+form; see [deployment](kube-docker-deploy.md) §7.
 
 At the `app.Config` boundary, zero means "use the parameter default" (for
 `RecTicks`, only with a session log running, §8) while a negative
@@ -1248,9 +1274,10 @@ write the process's own handle, so a seat, a staging world or a replay copy usin
 them would carry another runtime's stamp and escape its own mute; they are for
 records with no runtime: flags, process lifecycle before an App exists, the crash.
 
-**Gate hot call sites.** The variadic slice is built before the call and
-escapes to the heap. Guard with `On(sub, level)` and hoist the handle and the gate
-out of loops:
+**Gate every record below INFO.** The variadic slice is built before the call and
+escapes to the heap: at INFO an unguarded DEBUG record still costs about 60 ns and
+three allocations a call, against 3 ns and none behind its guard. Guard each DEBUG
+and TRACE call with `On(sub, level)` and hoist the handle and the gate out of loops:
 
 ```go
 log := s.world.Log()
@@ -1269,7 +1296,8 @@ failed, a periodic report is a noun phrase (`session summary`), and a per-item t
 names its item (`ev`, `intent`, `push`). A measured span is an integer with its
 unit as suffix (`stage_us`); bare `us` is the record's own duration, and `_ms` is
 for game-time bounds (`max_ms`). The sub is its scope's name unless a narrower view
-needs a tag of its own (`system`, `admit`).
+needs a tag of its own (`system`, `admit`). A record names a participant by `peer`
+and `slot`; an address, a door or a link goes under `admit` or in no record (§2).
 
 **Choose the right entry point.** All but `vlog.Dump` are `vlog.Log` methods.
 
@@ -1278,7 +1306,7 @@ needs a tag of its own (`system`, `admit`).
 | `Debug`, `Info`, `Warn`, `Error` | ordinary records |
 | `Detail` | trace level without a stack trace; per-item taps |
 | `Trace(sub, level, depth, ...)` | records that need a call chain; depth is raised to skip the wrapper |
-| `EmitSet(sub, run, tick, fill)` | a correlated set that must share one stamp |
+| `EmitSet(sub, level, run, tick, fill)` | a correlated set at one level that must share one stamp |
 | `vlog.Dump(run, tick, fill)` | a standalone `vif-snap` file, blocking; call it off the world lock |
 
 **Never log inside the world lock at volume.** A guarded call is a channel send

@@ -17,6 +17,7 @@ k3s_config=/etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml
 cleanup=/usr/local/libexec/vif-fleet-log-cleanup.py
 mount_unit='var-log-vif\x2dfleet.mount'
 mount_drop_in=k3s.service.d/10-vif-fleet-logs.conf
+journal_drop_in=/etc/systemd/journald.conf.d/10-vif-retention.conf
 
 diff_only=false
 notice=60
@@ -89,12 +90,15 @@ check_filter() {
 	show nftables.conf "$work/nftables.conf" "$guest/nftables.conf"
 }
 
-# The cleanup takes a timer restart, and the mount a reload: a remount in place that
-# keeps the tmpfs's files. K3s's drop-in on it restarts K3s, so it waits for an empty
-# fleet. What the mount is (What=, Where=, Type=) is never changed live.
+# The cleanup takes a timer restart, the journal's retention a journald restart, and
+# the mount a reload: a remount in place that keeps the tmpfs's files. K3s's drop-in
+# on it restarts K3s, so it waits for an empty fleet. What the mount is (What=,
+# Where=, Type=) is never changed live.
 check_logs() {
 	status=0
 	show vif-fleet-log-cleanup.py "$cleanup" "$guest/vif-fleet-log-cleanup.py" || status=1
+	show journald-retention.conf "$journal_drop_in" "$guest/journald-retention.conf" ||
+		status=1 restart_journald=true
 	for unit in vif-fleet-log-cleanup.service vif-fleet-log-cleanup.timer; do
 		show "$unit" "/etc/systemd/system/$unit" "$guest/$unit" || status=1
 	done
@@ -253,6 +257,8 @@ apply_filter() {
 apply_logs() {
 	router=$(systemctl is-active vif-router.service || :)
 	sudo install -D -m 0644 "$guest/vif-fleet-log-cleanup.py" "$cleanup"
+	sudo install -D -m 0644 "$guest/journald-retention.conf" "$journal_drop_in"
+	[ "$restart_journald" != true ] || sudo systemctl restart systemd-journald.service
 	for unit in vif-fleet-log-cleanup.service vif-fleet-log-cleanup.timer \
 		"$mount_unit" "$mount_drop_in"; do
 		sudo install -D -m 0644 "$guest/$unit" "/etc/systemd/system/$unit"
@@ -302,6 +308,7 @@ apply_logwisp() {
 
 pending=
 reload_mount=false
+restart_journald=false
 restart_k3s=false
 for component in $all; do
 	case " $selected " in *" $component "*) ;; *) continue ;; esac

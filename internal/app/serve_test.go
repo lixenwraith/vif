@@ -1,10 +1,17 @@
 package app
 
 import (
+	"encoding/base64"
 	"errors"
+	"net"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -13,6 +20,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -551,4 +559,187 @@ func TestServerModeIsWiredWithoutATerminal(t *testing.T) {
 			t.Errorf("a dedicated host accepted %s", tc.name)
 		}
 	}
+}
+
+// TestAFleetHostsPublishedLogNamesNobody: a dedicated host taking the router's
+// tickets, at debug as a pod logs, is joined under an address's ticket and an
+// account's, rejoined by a pass, watched, told a relay's door, cut off mid-handshake
+// and refused; what the fleet stream's filter passes of its log names no address,
+// account, pass, ticket or door, and what it drops keeps the admissions.
+func TestAFleetHostsPublishedLogNamesNobody(t *testing.T) {
+	// Not parallel: it runs the process's one log sink.
+	const name, declared, door = "0123456789abcdef", "198.51.100.23:4242", "vif://203.0.113.9:7777/0011223344556677"
+	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "debug", SessionID: name})
+	path, err := vlog.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	router := network.NewKey()
+	a, addr, gate := lobbyHost(t, Config{Mode: ModeServer, Membership: Membership{Participants: 4,
+		SessionName: name, TicketKeys: [][]byte{router.Public()}},
+		Width: 120, Height: 40, Resources: resource.Options{Embedded: true}, Seed: 0x11FE})
+
+	secrets := []string{"198.51.100.23", "198.51.100.24", "qa7f3c", "privacyprobe", door}
+	shown := func(s *network.Signed) { secrets = append(secrets, base64.StdEncoding.EncodeToString(s.Sig)) }
+	// dial is a player's dial as the router hands it on: under a ticket naming subject
+	// and the account name where one signed in, or none, seen from the address it took.
+	dial := func(kind network.AdmissionKind, subject, account string, keys ...network.Key) *network.Config {
+		cfg := network.DebugConfig(link.RolePeer, "")
+		cfg.SessionName, cfg.Keys = name, append([]network.Key{network.NewKey()}, keys...)
+		cfg.Dial = func() (net.Conn, error) {
+			conn, err := net.Dial("tcp", addr)
+			if err == nil {
+				secrets = append(secrets, conn.LocalAddr().String())
+			}
+			return conn, err
+		}
+		if subject != "" {
+			body := network.TicketBody{Session: name, Kind: kind, Subject: subject, Name: account, Key: cfg.Keys[0].Public()}
+			if cfg.Ticket, err = network.SignTicket(router, body, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			shown(cfg.Ticket)
+		}
+		return cfg
+	}
+
+	first, offered, err := network.DialSession(addr, dial(network.AdmitPlay, "addr:198.51.100.23", ""))
+	if err != nil {
+		t.Fatalf("the address's dial: %v", err)
+	}
+	port := takePlace(t, first, offered, network.JoinerReport{Width: 120, Height: 40, Listen: declared})
+	if err := <-gate; err != nil {
+		t.Fatal(err)
+	}
+	a.membership.ActivateNetworkSession()
+	a.ctx.TimeCtl.SetPaused(false)
+	a.scheduler.Prepare()
+	a.membership.OpenMidRunJoins()
+	stop := tickInBackground(a)
+	defer stop()
+
+	// A dial that names the session and resets as the door asks for its admission.
+	cut, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets = append(secrets, cut.LocalAddr().String())
+	if err := link.NewMessage(network.MsgSessionRoute, []byte(name)).Encode(cut); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.Decode(cut); err != nil {
+		t.Fatalf("the door's question: %v", err)
+	}
+	_ = cut.(*net.TCPConn).SetLinger(0)
+	_ = cut.Close()
+
+	signedIn, offeredIn, err := network.DialSession(addr, dial(network.AdmitPlay, "acct:qa7f3c", "privacyprobe"))
+	if err != nil {
+		t.Fatalf("the signed-in dial: %v", err)
+	}
+	takePlace(t, signedIn, offeredIn, network.JoinerReport{Width: 120, Height: 40})
+	relayStep(a, offeredIn.Assigned, network.RelayJoin{Step: network.RelayDoor, Door: door})
+	waitUntil(t, func() bool { _, ok := a.authority.Chain().Door(offeredIn.Assigned); return ok }, "the relay's door in the chain")
+	a.reportSession("")
+
+	// The first player drops and comes back by the pass its place was given.
+	_ = port.Close()
+	waitUntil(t, func() bool { return a.membership.SessionTransport().PeerCount() == 1 }, "the first player's link to go")
+	shown(offered.Pass)
+	back := dial(network.AdmitPlay, "", "", first.Key())
+	back.Passes = []*network.Signed{offered.Pass}
+	again, offeredAgain, err := network.DialSession(addr, back)
+	for deadline := time.Now().Add(socketWait); errors.As(err, new(*network.Refusal)) && time.Now().Before(deadline); {
+		time.Sleep(refusedPause) // the place is still linked until its departure applies
+		again, offeredAgain, err = network.DialSession(addr, back)
+	}
+	if err != nil || offeredAgain.Assigned != offered.Assigned {
+		t.Fatalf("the pass's redial took %d, %v; want participant %d's place", offeredAgain.Assigned, err, offered.Assigned)
+	}
+	takePlace(t, again, offeredAgain, network.JoinerReport{Width: 120, Height: 40})
+
+	watching, _, err := network.WatchSession(addr, dial(network.AdmitWatch, "addr:198.51.100.24", ""))
+	if err != nil {
+		t.Fatalf("the spectator's dial: %v", err)
+	}
+	if _, err := watching.Watch(); err != nil {
+		t.Fatalf("the spectator's feed: %v", err)
+	}
+	_ = watching.Close()
+	if _, _, err := network.DialSession(addr, dial(network.AdmitPlay, "", "")); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a dial with no ticket was answered %v; want a refusal", err)
+	}
+	stranger := dial(network.AdmitWatch, "addr:198.51.100.24", "")
+	stranger.SessionName = "fedcba9876543210"
+	if _, _, err := network.WatchSession(addr, stranger); err == nil {
+		t.Fatal("a watch dial naming another session was served")
+	}
+	stop()
+	vlog.Shutdown(time.Second)
+
+	passed, dropped := streamed(t, path)
+	for _, line := range passed {
+		for _, secret := range secrets {
+			if strings.Contains(line, secret) {
+				t.Errorf("the published stream names %q: %s", secret, line)
+			}
+		}
+	}
+	for _, want := range []string{`"msg":"peer admitted"`, `"msg":"dial not admitted"`, `"msg":"watch dial not served"`} {
+		if !slices.ContainsFunc(dropped, func(line string) bool { return strings.Contains(line, want) }) {
+			t.Errorf("no %s record kept from the stream; it ran %d lines past it", want, len(passed))
+		}
+	}
+}
+
+// streamed splits the log at path as the fleet's LogWisp pipeline does, by its
+// filters as deploy/logwisp/aggregator.toml configures them: the lines it publishes,
+// and the lines it keeps to the node.
+func streamed(t *testing.T, path string) (passed, dropped []string) {
+	t.Helper()
+	text, err := os.ReadFile("../../deploy/logwisp/aggregator.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conf struct {
+		Pipelines []struct {
+			Flow struct {
+				Filters []struct {
+					Type     string   `toml:"type"`
+					Logic    string   `toml:"logic"`
+					Patterns []string `toml:"patterns"`
+				} `toml:"filters"`
+			} `toml:"flow"`
+		} `toml:"pipelines"`
+	}
+	if err := toml.Unmarshal(text, &conf); err != nil || len(conf.Pipelines) != 1 {
+		t.Fatalf("the aggregator's configuration: %v", err)
+	}
+	log, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+		pass := true
+		for _, f := range conf.Pipelines[0].Flow.Filters {
+			matched := f.Logic == "and"
+			for _, p := range f.Patterns {
+				if hit := regexp.MustCompile(p).MatchString(line); f.Logic == "and" {
+					matched = matched && hit
+				} else {
+					matched = matched || hit
+				}
+			}
+			if pass = matched == (f.Type == "include"); !pass {
+				break
+			}
+		}
+		if pass {
+			passed = append(passed, line)
+		} else {
+			dropped = append(dropped, line)
+		}
+	}
+	return passed, dropped
 }

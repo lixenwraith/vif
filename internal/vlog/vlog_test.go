@@ -46,7 +46,7 @@ func TestSessionIDTagsEveryApplicationRecord(t *testing.T) {
 		t.Fatalf("log filename = %q, want abc123.jsonl", got)
 	}
 	Info("app", "msg", "session test", "answer", 42)
-	if _, err := Default().EmitSet("stat", 7, 8, func(emit func(args ...any)) {
+	if _, err := Default().EmitSet("stat", LevelInfo, 7, 8, func(emit func(args ...any)) {
 		emit("msg", "status test", "value", true)
 	}); err != nil {
 		t.Fatal(err)

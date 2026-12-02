@@ -1,8 +1,16 @@
 package status
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 func TestAKeySplitsIntoABoundedSemanticGroup(t *testing.T) {
@@ -194,5 +202,66 @@ func TestRecorderDropsSilentActivityGroupFromWindow(t *testing.T) {
 	rc.bufI[rc.slots[1]*stride+damage.cols[0].idx] = 3
 	if !rc.groupVisible(damage, 2) {
 		t.Fatal("group active in the second sample was suppressed")
+	}
+}
+
+// TestAPeriodicSnapshotWritesWhatMoved: a periodic snapshot writes a group whose
+// readings moved since it last wrote it, engine at INFO and the rest at DEBUG, and
+// every group it shows on each StatFullEvery-th, so a reader that came in late sees
+// them all within one; a group of zeros only when it fell to them.
+func TestAPeriodicSnapshotWritesWhatMoved(t *testing.T) {
+	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "debug"})
+	path, err := vlog.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	reg := NewRegistry()
+	ticks, drains := reg.Ints.Get("engine.ticks"), reg.Ints.Get("drain.count")
+	reg.Ints.Get("spatial.indexed_shared").Store(5)
+	reg.Ints.Get("wall.count")
+	reg.Freeze()
+	reg.SetSnapshotInterval(1)
+	last := uint64(parameter.StatFullEvery + 1)
+	for n := uint64(1); n <= last; n++ {
+		ticks.Store(int64(n))
+		switch n {
+		case 2:
+			drains.Store(3)
+		case 4:
+			drains.Store(0)
+		}
+		reg.Log().SetTick(n)
+		reg.Tick(n)
+	}
+	vlog.Shutdown(time.Second)
+
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := map[uint64][]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(text)), "\n") {
+		var r struct {
+			Level  string         `json:"level"`
+			Sub    string         `json:"sub"`
+			Tick   uint64         `json:"tick"`
+			Fields map[string]any `json:"fields"`
+		}
+		if json.Unmarshal([]byte(line), &r) == nil && r.Sub == SubStat && r.Fields["msg"] != "stat" {
+			written[r.Tick] = append(written[r.Tick], fmt.Sprint(r.Level, " ", r.Fields["msg"]))
+		}
+	}
+	for n := uint64(1); n <= last; n++ {
+		want := []string{"INFO engine"}
+		switch n {
+		case 1, last:
+			want = append(want, "DEBUG spatial")
+		case 2, 4:
+			want = append(want, "DEBUG drain")
+		}
+		if got := written[n]; !slices.Equal(got, want) {
+			t.Errorf("snapshot at tick %d wrote %v, want %v", n, got, want)
+		}
 	}
 }

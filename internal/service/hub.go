@@ -147,7 +147,9 @@ func (h *Hub) StopAll() {
 			h.log.Error("service", "msg", "service stop failed", "service", name, "error", err.Error())
 			continue
 		}
-		h.log.Debug("service", "msg", "service stopped", "service", name, "us", time.Since(start).Microseconds())
+		if h.log.On("service", vlog.LevelDebug) {
+			h.log.Debug("service", "msg", "service stopped", "service", name, "us", time.Since(start).Microseconds())
+		}
 		stopped = append(stopped, name)
 	}
 	if len(stopped) > 0 {

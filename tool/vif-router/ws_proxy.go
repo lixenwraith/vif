@@ -122,7 +122,7 @@ func (s *apiServer) handleSessionSocket(w http.ResponseWriter, r *http.Request) 
 	}
 	client, err := handshake.Upgrade(w)
 	if err != nil {
-		s.log.Warn("session socket upgrade failed", "session", id, "error", err)
+		s.log.Warn("session socket upgrade failed", append(namedByHub(s.ws.route.tunnels, id), "error", plain(err))...)
 		return
 	}
 	// The site's page signs in by the cookie the identity service set on the site's

@@ -148,6 +148,28 @@ disabled_systems = ["typing"]
 		map[string]bool{"particle": false, "typing": false})
 }
 
+// TestARegionReportsAPauseOrResumeThatChangesIt: a pause of a paused region and a
+// resume of a running one change nothing, so the observer hears neither.
+func TestARegionReportsAPauseOrResumeThatChangesIt(t *testing.T) {
+	m, trace, err := loadMachine(t, "[regions.r]\ninitial = \"A\"\n[states.A]\n")
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if err := m.Init(trace); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	var heard []string
+	m.OnRegion = func(op, _ string, _ fsm.StateID) { heard = append(heard, op) }
+	m.ResumeRegion("r")
+	m.PauseRegion("r")
+	m.PauseRegion("r")
+	m.ResumeRegion("r")
+	m.ResumeRegion("r")
+	if strings.Join(heard, " ") != "pause resume" {
+		t.Fatalf("the observer heard %q, want one pause and one resume", heard)
+	}
+}
+
 const proposedDoc = `
 [regions.r]
 initial = "A"

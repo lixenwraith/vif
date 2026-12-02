@@ -322,8 +322,10 @@ func (s *Scheduler) grantTransition(p *event.FSMTransitionRequestPayload) {
 		return
 	}
 	if err := s.fsm.Grant(s.world, p); err != nil {
-		s.world.Log().Debug("fsm", "msg", "asked transition refused",
-			"region", p.Region, "owner", p.Owner, "index", p.Index, "error", err.Error())
+		if s.world.Log().On("fsm", vlog.LevelDebug) {
+			s.world.Log().Debug("fsm", "msg", "asked transition refused",
+				"region", p.Region, "owner", p.Owner, "index", p.Index, "error", err.Error())
+		}
 	}
 }
 
@@ -458,7 +460,9 @@ func (s *Scheduler) ImportFSM(state fsm.MachineState, reconcileLocal bool) error
 		var actions int
 		actions, err = s.fsm.ImportReconciled(s.world, state)
 		if err == nil && actions > 0 {
-			s.world.Log().Debug("fsm", "msg", "import reconciled local lifecycle", "actions", actions)
+			if s.world.Log().On("fsm", vlog.LevelDebug) {
+				s.world.Log().Debug("fsm", "msg", "import reconciled local lifecycle", "actions", actions)
+			}
 		}
 	} else {
 		err = s.fsm.Import(s.world, state)

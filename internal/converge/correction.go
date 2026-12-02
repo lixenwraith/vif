@@ -486,11 +486,13 @@ func (c *Corrections) publishRound(force bool) error {
 		}
 	}
 	c.publishPlanTelemetryLocked(ids)
-	c.log.Debug("converge", "msg", "correction published",
-		"tick", cap.Header.Tick, "keyframe", keyframe, "bytes", len(body),
-		"chunks", len(chunks), "whole_bodies", sent, "peers", len(due), "of", len(ids),
-		"cadence_ticks", c.base, "keyframe_period_ticks", c.keyPeriod,
-		"encode_us", encodeDur.Microseconds())
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "correction published",
+			"tick", cap.Header.Tick, "keyframe", keyframe, "bytes", len(body),
+			"chunks", len(chunks), "whole_bodies", sent, "peers", len(due), "of", len(ids),
+			"cadence_ticks", c.base, "keyframe_period_ticks", c.keyPeriod,
+			"encode_us", encodeDur.Microseconds())
+	}
 	return nil
 }
 
@@ -1150,7 +1152,9 @@ func (c *Corrections) Apply() {
 		}
 		if err != nil {
 			c.tel.Refused.Add(1)
-			c.log.Debug("converge", "msg", "correction refused", "error", err.Error())
+			if c.log.On("converge", vlog.LevelDebug) {
+				c.log.Debug("converge", "msg", "correction refused", "error", err.Error())
+			}
 			continue
 		}
 		if found && cap.Header.Tick <= newest.Header.Tick {
@@ -1655,9 +1659,11 @@ func (c *Corrections) AdmitLink(port *link.SocketPort, id link.PeerID, bytes int
 	if err := linkpace.Admit(c.bounds, rate, sizes); err != nil {
 		return fmt.Errorf("participant %d: %w", id, err)
 	}
-	c.log.Debug("converge", "msg", "join link measured",
-		"peer", id, "bytes", bytes, "us", elapsed.Microseconds(),
-		"bytes_per_second", int64(rate))
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "join link measured",
+			"peer", id, "bytes", bytes, "us", elapsed.Microseconds(),
+			"bytes_per_second", int64(rate))
+	}
 	return nil
 }
 

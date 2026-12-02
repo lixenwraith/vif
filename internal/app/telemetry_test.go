@@ -1,11 +1,14 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -13,7 +16,9 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/status"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 func telemetryKeySet(reg *status.Registry) []string {
@@ -528,4 +533,47 @@ func TestABreakpointPausesOnTheCommandLineEveryRun(t *testing.T) {
 	a.Reset(false)
 	hit("region")
 	hit("stat")
+}
+
+// TestASteadyRunWritesNoRecordATickAtInfo: a run logging at INFO, its status
+// snapshot at the default period, writes what changed and its periodic groups alone:
+// over twenty periods of play a record a tick, or every snapshot group at INFO, would
+// write thousands, where the run's own records stay a few each period.
+func TestASteadyRunWritesNoRecordATickAtInfo(t *testing.T) {
+	// Not parallel: it runs the process's one log sink.
+	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "info", Scope: "all"})
+	path, err := vlog.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	a, err := newDriven(runConfig{Config: Config{Mode: ModeHeadless, Seed: 42, Width: 160, Height: 50,
+		Resources: resource.Options{Embedded: true}}, wiring: wiring{log: vlog.NewLog("steady")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	const periods = 20
+	a.Tick(periods * parameter.StatSnapshotTicks)
+	vlog.Shutdown(time.Second)
+
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, total := map[string]int{}, 0
+	for _, line := range strings.Split(string(text), "\n") {
+		if strings.Contains(line, `"level":"INFO"`) && strings.Contains(line, `"instance":"steady"`) {
+			var r struct {
+				Sub    string         `json:"sub"`
+				Fields map[string]any `json:"fields"`
+			}
+			_ = json.Unmarshal([]byte(line), &r)
+			written[fmt.Sprint(r.Sub, " ", r.Fields["msg"])]++
+			total++
+		}
+	}
+	if total > periods*10 {
+		t.Fatalf("%d INFO records over %d snapshot periods, past %d: %v", total, periods, periods*10, written)
+	}
 }

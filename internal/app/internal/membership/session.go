@@ -1987,8 +1987,10 @@ func (m *Membership) BarrierLocked() bool {
 	return false
 }
 
+// logSessionError records a dial this run's doors refused or lost, or a door that
+// failed, under admit: the error names the address the dial came from.
 func logSessionError(err error) {
 	if err != nil {
-		vlog.Warn("session", "msg", "session not run", "error", err.Error())
+		vlog.Warn("admit", "msg", "dial not admitted", "error", err.Error())
 	}
 }

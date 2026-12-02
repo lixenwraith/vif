@@ -37,7 +37,7 @@ func (c Control) Join(target string) error { return c.m.joinLocked(target) }
 func (c Control) Spectate(target string, slot uint8) error {
 	return c.m.spectateLocked(target, slot)
 }
-func (c Control) SessionSummary() string { return c.m.sessionSummaryLocked() }
+func (c Control) SessionSummary() string { return c.m.sessionSummaryLocked(true) }
 func (c Control) DropBot(slot int) error {
 	if err := c.m.dropSeat(slot); err == nil {
 		return nil
@@ -1377,13 +1377,22 @@ func (m *Membership) sessionTransportLocked() engine.NetworkPort {
 // SessionSummary is a one-line description of what this run is part of.
 func (m *Membership) SessionSummary() string {
 	var out string
-	m.world.RunSafe(func() { out = m.sessionSummaryLocked() })
+	m.world.RunSafe(func() { out = m.sessionSummaryLocked(true) })
 	return out
 }
 
-// sessionSummaryLocked is the same for the operator command path.
-// Caller MUST hold updateMutex.
-func (m *Membership) sessionSummaryLocked() string {
+// LoggedSummary is SessionSummary as a served run logs it: the passphrase, the links
+// and the doors `:session` shows its own player are counted or left out, since a
+// fleet's log is published, and a door or a private game's link reaches a player.
+func (m *Membership) LoggedSummary() string {
+	var out string
+	m.world.RunSafe(func() { out = m.sessionSummaryLocked(false) })
+	return out
+}
+
+// sessionSummaryLocked is the line for the operator command path, shown, or for the
+// log. Caller MUST hold updateMutex.
+func (m *Membership) sessionSummaryLocked(shown bool) string {
 	if m.sessionTransportLocked() == nil {
 		if !config.SocketNetwork {
 			return "Solo run; :join <link> joins a session"
@@ -1391,8 +1400,11 @@ func (m *Membership) sessionSummaryLocked() string {
 		return "Solo run; :host <addr> opens it to participants, :join <target> joins one"
 	}
 	if roster := m.world.Resources.Player; m.world.Watches() {
-		line := fmt.Sprintf("Spectating %s, tick %d: %d player(s)", joinedLink(link.Shown(m.cfg.JoinAddress), m.cfg.SessionName),
-			m.run.Position().Tick, roster.Count())
+		watched := "the session"
+		if shown {
+			watched = joinedLink(link.Shown(m.cfg.JoinAddress), m.cfg.SessionName)
+		}
+		line := fmt.Sprintf("Spectating %s, tick %d: %d player(s)", watched, m.run.Position().Tick, roster.Count())
 		if roster.Viewed() != 0 {
 			line += fmt.Sprintf(", following slot %X", roster.ViewSlot())
 		}
@@ -1408,21 +1420,32 @@ func (m *Membership) sessionSummaryLocked() string {
 	// stands alone rather than trailing a blank.
 	where, addr := "hosting", cmp.Or(m.cfg.HostAddress, m.reach.DeclaredAddr())
 	if m.sessionRoleLocked().joined() {
-		where, addr = "joined", joinedLink(m.cfg.JoinAddress, m.cfg.SessionName)
+		where, addr = "joined", ""
+		if shown {
+			addr = joinedLink(m.cfg.JoinAddress, m.cfg.SessionName)
+		}
 	}
 	if addr != "" {
 		where += " " + addr
 	}
 	m.tunnelMu.Lock()
 	if m.game != nil && m.game.Door() != "" {
-		where += ", routed at " + gameLinks(m.game.Door(), m.game.WebDoor()) + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
+		routed := ""
+		if shown {
+			routed = " at " + gameLinks(m.game.Door(), m.game.WebDoor())
+		}
+		where += ", routed" + routed + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
 	}
 	m.tunnelMu.Unlock()
 	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !m.sessionRoleLocked().joined() {
 		where += " (certificate " + fp + ")"
 	}
 	if m.cfg.Passphrase != "" && !m.sessionRoleLocked().joined() {
-		where += " (passphrase " + m.cfg.Passphrase + ")"
+		phrase := "set"
+		if shown {
+			phrase = m.cfg.Passphrase
+		}
+		where += " (passphrase " + phrase + ")"
 	}
 	slot := m.world.Resources.Player.LocalSlot()
 	cursor := fmt.Sprintf("slot %d", slot)
@@ -1459,8 +1482,11 @@ func (m *Membership) sessionSummaryLocked() string {
 	if n := reg.Ints.Get("network.chain").Load(); n > 0 {
 		line += fmt.Sprintf(", %d confirmed reachable", n)
 	}
-	if doors := m.sessionChain().Doors(); len(doors) > 0 {
+	switch doors := m.sessionChain().Doors(); {
+	case len(doors) > 0 && shown:
 		line += ", relaying at " + strings.Join(doors, " ")
+	case len(doors) > 0:
+		line += fmt.Sprintf(", relaying at %d door(s)", len(doors))
 	}
 	if reg.Bools.Get("network.listening").Load() {
 		line += ", listening"

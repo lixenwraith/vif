@@ -1025,21 +1025,27 @@ func (m *Machine[T]) removeRegion(regionName string) {
 	m.refreshActive()
 }
 
-// PauseRegion suspends a region's evaluation
+// PauseRegion suspends a region's evaluation; one already paused is not reported.
 func (m *Machine[T]) PauseRegion(regionName string) {
 	if region, ok := m.regions[regionName]; ok {
+		changed := !region.Paused
 		region.Paused = true
 		m.refreshActive()
-		m.notifyRegion("pause", regionName, region.ActiveStateID)
+		if changed {
+			m.notifyRegion("pause", regionName, region.ActiveStateID)
+		}
 	}
 }
 
-// ResumeRegion resumes a region's evaluation
+// ResumeRegion resumes a region's evaluation; one not paused is not reported.
 func (m *Machine[T]) ResumeRegion(regionName string) {
 	if region, ok := m.regions[regionName]; ok {
+		changed := region.Paused
 		region.Paused = false
 		m.refreshActive()
-		m.notifyRegion("resume", regionName, region.ActiveStateID)
+		if changed {
+			m.notifyRegion("resume", regionName, region.ActiveStateID)
+		}
 	}
 }
 

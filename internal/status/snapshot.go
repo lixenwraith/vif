@@ -2,12 +2,14 @@ package status
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/vlog"
 )
 
@@ -63,6 +65,26 @@ func (m *metricRef) value() any {
 	return nil
 }
 
+// reads reports whether m holds v, the reading a record wrote of it: typed loads,
+// so a group that did not move costs the periodic snapshot no allocation.
+func (m *metricRef) reads(v any) bool {
+	switch m.kind {
+	case kindBool:
+		b, ok := v.(bool)
+		return ok && b == m.b.Load()
+	case kindInt:
+		i, ok := v.(int64)
+		return ok && i == m.i.Load()
+	case kindFloat:
+		f, ok := v.(float64)
+		return ok && f == m.f.Get()
+	case kindString:
+		s, ok := v.(string)
+		return ok && s == m.s.Load()
+	}
+	return false
+}
+
 // isZero reports whether the metric holds its type's empty reading
 func (m *metricRef) isZero() bool {
 	switch m.kind {
@@ -88,6 +110,49 @@ type statGroup struct {
 
 // isVisible applies the group's gate to the current readings.
 func (g *statGroup) isVisible() bool { return gateVisible(g.gate, g.visible, g.members) }
+
+// record is g's snapshot record, its name and then each member keep admits with its
+// reading, in a fresh slice, since vlog formats asynchronously; nil where keep
+// admits none.
+func (g *statGroup) record(keep func(key string) bool) []any {
+	args := make([]any, 0, 2+2*len(g.members))
+	args = append(args, "msg", g.name)
+	for i := range g.members {
+		m := &g.members[i]
+		if keep != nil && !keep(m.key) {
+			continue
+		}
+		args = append(args, m.name, m.value())
+	}
+	if len(args) == 2 {
+		return nil
+	}
+	return args
+}
+
+// zero reports whether every member holds its type's empty reading
+func (g *statGroup) zero() bool {
+	for i := range g.members {
+		if !g.members[i].isZero() {
+			return false
+		}
+	}
+	return true
+}
+
+// moved reports whether a member reads otherwise than in last, the whole record
+// the periodic snapshot last wrote of g; none written yet has moved.
+func (g *statGroup) moved(last []any) bool {
+	if len(last) != 2+2*len(g.members) {
+		return true
+	}
+	for i := range g.members {
+		if !g.members[i].reads(last[3+2*i]) {
+			return true
+		}
+	}
+	return false
+}
 
 // gateVisible resolves one group's visibility; shared by the index and bound views.
 // A GateSentinel group with no sentinel stays visible, so a mis-declared gate
@@ -128,10 +193,7 @@ func (r *Registry) Tick(n uint64) {
 
 	if every := r.snapEvery.Load(); every != 0 && n%every == 0 &&
 		r.Log().On(SubStat, vlog.LevelInfo) {
-		// One explicit stamp for the whole snapshot, so every group in it names
-		// the instant it describes
-		run, tick := r.Log().Stamp()
-		_, _ = r.Log().EmitSet(SubStat, run, tick, r.emitGroups)
+		r.snapshotPeriodic()
 	}
 
 	if rc != nil {
@@ -151,9 +213,50 @@ func (r *Registry) SnapshotFiltered(keep func(key string) bool, emit func(sub st
 	r.emitGroupsFiltered(keep, func(args ...any) { emit(SubStat, args...) })
 }
 
-// emitGroups writes every grouped record through a stamp-bound emitter
-func (r *Registry) emitGroups(emit func(args ...any)) {
-	r.emitGroupsFiltered(nil, emit)
+// snapshotPeriodic writes each group it shows whose readings moved since it last
+// wrote them, and every one on each StatFullEvery-th snapshot: infoGroups at INFO,
+// the rest at DEBUG, all under one stamp, the instant they describe. A group that
+// reads zero throughout says nothing happened and is written only as news, a fall
+// to zero from what it last wrote. Tick's goroutine alone calls it.
+func (r *Registry) snapshotPeriodic() {
+	full := r.periodic%parameter.StatFullEvery == 0
+	r.periodic++
+	debug := r.Log().On(SubStat, vlog.LevelDebug)
+	var info, rest [][]any
+	groups := r.groups()
+	for i := range groups {
+		g := &groups[i]
+		atInfo := slices.Contains(infoGroups[:], g.name)
+		if !atInfo && !debug || !g.isVisible() {
+			continue
+		}
+		last := r.written[g.name]
+		moved := g.moved(last)
+		if !full && !moved || g.zero() && (last == nil || !moved) {
+			continue
+		}
+		args := g.record(nil)
+		r.written[g.name] = args
+		if atInfo {
+			info = append(info, args)
+		} else {
+			rest = append(rest, args)
+		}
+	}
+	run, tick := r.Log().Stamp()
+	for _, set := range []struct {
+		level   int64
+		records [][]any
+	}{{vlog.LevelInfo, info}, {vlog.LevelDebug, rest}} {
+		if len(set.records) == 0 {
+			continue
+		}
+		_, _ = r.Log().EmitSet(SubStat, set.level, run, tick, func(emit func(args ...any)) {
+			for _, args := range set.records {
+				emit(args...)
+			}
+		})
+	}
 }
 
 // emitGroupsFiltered writes grouped records, omitting metrics keep rejects
@@ -162,20 +265,9 @@ func (r *Registry) emitGroupsFiltered(keep func(key string) bool, emit func(args
 		if !g.isVisible() {
 			continue
 		}
-		// Fresh slice per record: vlog formats asynchronously
-		args := make([]any, 0, 2+2*len(g.members))
-		args = append(args, "msg", g.name)
-		for i := range g.members {
-			m := &g.members[i]
-			if keep != nil && !keep(m.key) {
-				continue
-			}
-			args = append(args, m.name, m.value())
+		if args := g.record(keep); args != nil {
+			emit(args...)
 		}
-		if len(args) == 2 {
-			continue // every member filtered out
-		}
-		emit(args...)
 	}
 }
 

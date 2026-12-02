@@ -125,13 +125,19 @@ func (a *App) Serve() error {
 			a.holdVacant(st)
 
 		case <-report.C:
-			// A parked session reads the same line until somebody arrives.
-			if summary := a.SessionSummary(); summary != lastSummary {
-				lastSummary = summary
-				a.log.Info("session", "msg", "session summary", "summary", summary)
-			}
+			lastSummary = a.reportSession(lastSummary)
 		}
 	}
+}
+
+// reportSession logs the session's summary where it differs from last, and returns
+// it: a parked session reads the same line until somebody arrives.
+func (a *App) reportSession(last string) string {
+	if summary := a.membership.LoggedSummary(); summary != last {
+		a.log.Info("session", "msg", "session summary", "summary", summary)
+		return summary
+	}
+	return last
 }
 
 // observeLife folds the guests here into the lifetime policy: a place that waits for
