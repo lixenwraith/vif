@@ -597,6 +597,16 @@ from that cursor ([Gameplay §7](gameplay.md#7-weapons-and-attacks)) and
 `EventBurstSpendRequest { entity }` empties the meter, as
 `wad/scenario/base/magic` wires it.
 
+A boost ([Gameplay §5](gameplay.md#boost)) lights with `EventBoostActivate { entity,
+kind = "gale" }`, for the kind's own time or a `duration` in nanoseconds; with no
+`kind` it is the `surge`. `EventBoostDeactivate { entity, kind }` puts one out,
+`EventBoostExtend { entity, kind, duration }` lengthens one that burns, and
+`EventBoostReward { entity }` is a surge earned, lit or lengthened.
+`EventBoostTuneRequest { kind, duration_ms, scale, attacks }`, a `[local]` event,
+sets what a kind's next grants light, until a reset: its time, and for `quad` the
+damage `scale`, up to 64, and the attack families it multiplies, by name
+(`attacks = ["tracer", "lightning"]`); a field left out keeps what the kind holds.
+
 ---
 
 ## Player Metrics
@@ -617,7 +627,8 @@ Per-cursor state is published under `player.<slot>.<metric>`:
 | `player.<n>.heat.at_max`         | Heat at cap                |
 | `player.<n>.heat.ember`          | Ember decay active         |
 | `player.<n>.shield.active`       | Shield up                  |
-| `player.<n>.boost.active`, `player.<n>.boost.remaining` | Boost up, its time left in ns |
+| `player.<n>.boost.active`, `player.<n>.boost.remaining` | The surge up, its time left in ns |
+| `player.<n>.boost.lit`           | A bit each lit boost: surge 1, guard 2, gale 4, blade 8, quad 16, chain 32, sweep 64 |
 | `player.<n>.weapon.<kind>`       | Holds `rod`, `launcher`, `disruptor`, `turret`, `emitter` or `gun` |
 | `player.<n>.weapon.orbs`         | Orbs                       |
 | `player.<n>.typing.max_streak`   | Longest correct run        |
@@ -635,7 +646,7 @@ previous attempt. A transition on the defeat's own event runs before the keys
 move: guard it with `PayloadCursorDecides`.
 
 The bare keys `energy.current`, `heat.current`, `heat.overheat`, `heat.burst`,
-`heat.at_max`, `heat.ember`, `shield.active`, `boost.active`, `boost.remaining`,
+`heat.at_max`, `heat.ember`, `shield.active`, `boost.active`, `boost.remaining`, `boost.lit`,
 `weapon.rod`, `weapon.launcher`, `weapon.disruptor`, `weapon.turret`,
 `weapon.emitter`, `weapon.gun`, `weapon.orbs`, `typing.max_streak`, `player.x`,
 `player.y`, `player.entity`, `player.peer` mirror **the slot this instance
@@ -1163,7 +1174,8 @@ restitution = 0.5                   # Speed kept off a wall or the map's edge, 0
 [prototype.attacks]                 # Its own attack row: each family named replaces its combat row's keys (optional)
 pulse = { damage = 0, status = false }  # damage, status (where the family leaves one) and knockback (where the row takes it)
 missile = { damage = 9, death = "flash" }  # death: what a kill by the family leaves, in place of the prototype's own
-                                    # Families: tracer, shield, lightning, explosion, missile, pulse, self_destruct, bullet, ray, burn, strike, death_wave, confuse
+                                    # Families: tracer, shield, lightning, explosion, missile, pulse, self_destruct, bullet, ray, burn, strike, death_wave, confuse,
+                                    # and a boost's gale, blade, sweep and chain
 
 [prototype.materialize]             # Its own style, named by the program: the swarm's, each key replacing one (optional)
 color = { r = 255, g = 120, b = 0 }  # The beams' color
@@ -1323,9 +1335,10 @@ state it is in.
 
 A confirmed kill rolls its species' drop table for each cursor the instance
 simulates ([Gameplay: Species loot](gameplay.md#species-loot)). The code's kinds
-(`rod`, `launcher`, `disruptor`, `heat`, `energy`, `turret`, `emitter`, `gun`) and a
-table for each code species, in `internal/profile/loot.go`, are the fallback. The
-entry's `[loot]` declares at most 32 kinds of its own, taking loot types 8 onward in
+(`rod`, `launcher`, `disruptor`, `heat`, `energy`, `turret`, `emitter`, `gun` and
+the boosts' `gale`, `blade`, `quad`, `chain`, `sweep`) and a table for each code
+species, in `internal/profile/loot.go`, are the fallback. The entry's `[loot]`
+declares at most 32 kinds of its own, taking the loot types past the code's in
 sorted-name order, so a payload names one as it names a code kind
 (`EventLootSpawnRequest { type = "upgrade", x, y }`), and its `[drops]` declares
 tables: one named for a code species replaces that species' table, `tiers = []`
@@ -1346,9 +1359,10 @@ one a scenario lays before `EventCursorSpawned` goes to nobody: lay it on that e
 rune = "*"                          # The glyph it draws: one rune, not a space
 color = { r = 255, g = 255, b = 255 }  # The rune's
 glow = { r = 60, g = 60, b = 200 }  # Its shield's
-reward = "energy"                   # weapon, heat or energy; left out, collecting grants nothing
+reward = "energy"                   # weapon, heat, energy or boost; left out, collecting grants nothing
 delta = 500                         # Heat or energy it adds, above 0; a weapon reward
-                                    # names its weapon instead (weapon = "gun"), one charge
+                                    # names its weapon instead (weapon = "gun"), one charge,
+                                    # and a boost reward its kind (boost = "gale")
 sound = "tone_a4"                   # Sounded from where a drop flies, a period apart (optional)
 hidden = true                       # Wears no shield, seen only in its flash as collected (optional)
 

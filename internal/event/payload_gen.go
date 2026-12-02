@@ -93,6 +93,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventBoostDeactivate:                 func() any { return new(BoostDeactivatePayload) },
 	EventBoostExtend:                     func() any { return new(BoostExtendPayload) },
 	EventBoostReward:                     func() any { return new(BoostRewardPayload) },
+	EventBoostTuneRequest:                func() any { return new(BoostTunePayload) },
 	EventCharacterTyped:                  func() any { return new(CharacterTypedPayload) },
 	EventDeleteRequest:                   func() any { return new(DeleteRequestPayload) },
 	EventGlyphReplaceRequest:             func() any { return new(GlyphReplaceRequestPayload) },
@@ -287,6 +288,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventBoostDeactivate:                 &codecBoostDeactivatePayload,
 	EventBoostExtend:                     &codecBoostExtendPayload,
 	EventBoostReward:                     &codecBoostRewardPayload,
+	EventBoostTuneRequest:                &codecBoostTunePayload,
 	EventCharacterTyped:                  &codecCharacterTypedPayload,
 	EventDeleteRequest:                   &codecDeleteRequestPayload,
 	EventGlyphReplaceRequest:             &codecGlyphReplaceRequestPayload,
@@ -610,6 +612,8 @@ func (p *CursorStatePayload) codec() (*structCodec, unsafe.Pointer) {
 var codecCursorStatePayload = structCodec{size: unsafe.Sizeof(CursorStatePayload{}), fields: []field{
 	{off: unsafe.Offsetof(CursorStatePayload{}.WeaponCharges), kind: kindSlice, elem: &field{kind: kindInt, size: unsafe.Sizeof(int(0))}, stride: unsafe.Sizeof(int(0)), make: func(p unsafe.Pointer, n int) { *(*[]int)(p) = make([]int, n) }},
 	{off: unsafe.Offsetof(CursorStatePayload{}.WeaponCooldown), kind: kindSlice, elem: &field{kind: kindInt, size: unsafe.Sizeof(int64(0))}, stride: unsafe.Sizeof(int64(0)), make: func(p unsafe.Pointer, n int) { *(*[]int64)(p) = make([]int64, n) }},
+	{off: unsafe.Offsetof(CursorStatePayload{}.BoostRemaining), kind: kindSlice, elem: &field{kind: kindInt, size: unsafe.Sizeof(int64(0))}, stride: unsafe.Sizeof(int64(0)), make: func(p unsafe.Pointer, n int) { *(*[]int64)(p) = make([]int64, n) }},
+	{off: unsafe.Offsetof(CursorStatePayload{}.BoostTotal), kind: kindSlice, elem: &field{kind: kindInt, size: unsafe.Sizeof(int64(0))}, stride: unsafe.Sizeof(int64(0)), make: func(p unsafe.Pointer, n int) { *(*[]int64)(p) = make([]int64, n) }},
 	{off: unsafe.Offsetof(CursorStatePayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.Seq), kind: kindUint, size: unsafe.Sizeof(uint64(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.Energy), kind: kindInt, size: unsafe.Sizeof(int64(0))},
@@ -617,17 +621,16 @@ var codecCursorStatePayload = structCodec{size: unsafe.Sizeof(CursorStatePayload
 	{off: unsafe.Offsetof(CursorStatePayload{}.Overheat), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.Burst), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.ShieldRadius), kind: kindFloat},
-	{off: unsafe.Offsetof(CursorStatePayload{}.BoostRemaining), kind: kindInt, size: unsafe.Sizeof(int64(0))},
-	{off: unsafe.Offsetof(CursorStatePayload{}.BoostTotal), kind: kindInt, size: unsafe.Sizeof(int64(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.MainFireCooldown), kind: kindInt, size: unsafe.Sizeof(int64(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.HitPoints), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.DamageImmunity), kind: kindInt, size: unsafe.Sizeof(int64(0))},
-	{off: unsafe.Offsetof(CursorStatePayload{}.DamageImmunitySpent), kind: kindArray, n: 13, elem: &field{kind: kindUint, size: unsafe.Sizeof(uint32(0))}, stride: unsafe.Sizeof(uint32(0))},
+	{off: unsafe.Offsetof(CursorStatePayload{}.DamageImmunitySpent), kind: kindArray, n: 17, elem: &field{kind: kindUint, size: unsafe.Sizeof(uint32(0))}, stride: unsafe.Sizeof(uint32(0))},
+	{off: unsafe.Offsetof(CursorStatePayload{}.BoostScaled), kind: kindUint, size: unsafe.Sizeof(component.CombatAttackMask(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.ShieldColor), kind: kindStruct, sub: &codecColorRGB},
 	{off: unsafe.Offsetof(CursorStatePayload{}.Slot), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
+	{off: unsafe.Offsetof(CursorStatePayload{}.BoostScale), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 	{off: unsafe.Offsetof(CursorStatePayload{}.EmberActive), kind: kindBool},
 	{off: unsafe.Offsetof(CursorStatePayload{}.ShieldActive), kind: kindBool},
-	{off: unsafe.Offsetof(CursorStatePayload{}.BoostActive), kind: kindBool},
 }}
 
 func (p *SessionStatePayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1127,6 +1130,7 @@ func (p *BoostActivatePayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecBoostActivatePayload = structCodec{size: unsafe.Sizeof(BoostActivatePayload{}), fields: []field{
 	{off: unsafe.Offsetof(BoostActivatePayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(BoostActivatePayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.BoostKind(0))},
 	{off: unsafe.Offsetof(BoostActivatePayload{}.Duration), kind: kindInt, size: unsafe.Sizeof(time.Duration(0))},
 }}
 
@@ -1136,6 +1140,7 @@ func (p *BoostDeactivatePayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecBoostDeactivatePayload = structCodec{size: unsafe.Sizeof(BoostDeactivatePayload{}), fields: []field{
 	{off: unsafe.Offsetof(BoostDeactivatePayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(BoostDeactivatePayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.BoostKind(0))},
 }}
 
 func (p *BoostExtendPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1144,6 +1149,7 @@ func (p *BoostExtendPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecBoostExtendPayload = structCodec{size: unsafe.Sizeof(BoostExtendPayload{}), fields: []field{
 	{off: unsafe.Offsetof(BoostExtendPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(BoostExtendPayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.BoostKind(0))},
 	{off: unsafe.Offsetof(BoostExtendPayload{}.Duration), kind: kindInt, size: unsafe.Sizeof(time.Duration(0))},
 }}
 
@@ -1153,6 +1159,17 @@ func (p *BoostRewardPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecBoostRewardPayload = structCodec{size: unsafe.Sizeof(BoostRewardPayload{}), fields: []field{
 	{off: unsafe.Offsetof(BoostRewardPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+}}
+
+func (p *BoostTunePayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecBoostTunePayload, unsafe.Pointer(p)
+}
+
+var codecBoostTunePayload = structCodec{size: unsafe.Sizeof(BoostTunePayload{}), fields: []field{
+	{off: unsafe.Offsetof(BoostTunePayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.BoostKind(0))},
+	{off: unsafe.Offsetof(BoostTunePayload{}.DurationMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(BoostTunePayload{}.Scale), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(BoostTunePayload{}.Attacks), kind: kindUint, size: unsafe.Sizeof(component.CombatAttackMask(0))},
 }}
 
 func (p *CharacterTypedPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1278,6 +1295,7 @@ var codecExplosionRequestPayload = structCodec{size: unsafe.Sizeof(ExplosionRequ
 	{off: unsafe.Offsetof(ExplosionRequestPayload{}.Radius), kind: kindFloat},
 	{off: unsafe.Offsetof(ExplosionRequestPayload{}.Attack), kind: kindInt, size: unsafe.Sizeof(component.CombatAttackType(0))},
 	{off: unsafe.Offsetof(ExplosionRequestPayload{}.Charged), kind: kindBool},
+	{off: unsafe.Offsetof(ExplosionRequestPayload{}.Scale), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 }}
 
 var codecExplosionCenterEntry = structCodec{size: unsafe.Sizeof(ExplosionCenterEntry{}), fields: []field{
@@ -1295,6 +1313,7 @@ var codecExplosionBatchRequestPayload = structCodec{size: unsafe.Sizeof(Explosio
 	{off: unsafe.Offsetof(ExplosionBatchRequestPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(ExplosionBatchRequestPayload{}.Radius), kind: kindFloat},
 	{off: unsafe.Offsetof(ExplosionBatchRequestPayload{}.Attack), kind: kindInt, size: unsafe.Sizeof(component.CombatAttackType(0))},
+	{off: unsafe.Offsetof(ExplosionBatchRequestPayload{}.Scale), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 }}
 
 func (p *ExplosionVisualRequestPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1796,6 +1815,7 @@ var codecCombatAttackDirectRequestPayload = structCodec{size: unsafe.Sizeof(Comb
 	{off: unsafe.Offsetof(CombatAttackDirectRequestPayload{}.HasVelocity), kind: kindBool},
 	{off: unsafe.Offsetof(CombatAttackDirectRequestPayload{}.ChainDepth), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 	{off: unsafe.Offsetof(CombatAttackDirectRequestPayload{}.RootAttackType), kind: kindInt, size: unsafe.Sizeof(component.CombatAttackType(0))},
+	{off: unsafe.Offsetof(CombatAttackDirectRequestPayload{}.Scale), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 }}
 
 func (p *CombatAttackAreaRequestPayload) codec() (*structCodec, unsafe.Pointer) {

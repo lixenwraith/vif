@@ -3580,8 +3580,12 @@ func (s *NetworkSystem) readCursorState(cursor core.Entity, slot uint8) *event.C
 		p.ShieldActive, p.ShieldRadius, p.ShieldColor = c.Active, c.Radius, c.Color
 	}
 	if c, ok := s.world.Components.Boost.GetComponent(cursor); ok {
-		p.BoostActive = c.Active
-		p.BoostRemaining, p.BoostTotal = int64(c.Remaining), int64(c.TotalDuration)
+		p.BoostRemaining = make([]int64, component.BoostKindCount)
+		p.BoostTotal = make([]int64, component.BoostKindCount)
+		for kind := range component.BoostKindCount {
+			p.BoostRemaining[kind], p.BoostTotal[kind] = int64(c.Remaining[kind]), int64(c.Total[kind])
+		}
+		p.BoostScale, p.BoostScaled = c.Scale, c.Scaled
 	}
 	if c, ok := s.world.Components.Weapon.GetComponent(cursor); ok {
 		p.WeaponCharges = make([]int, component.WeaponCount)
@@ -3751,8 +3755,13 @@ func (s *NetworkSystem) writeCursorState(p *event.CursorStatePayload) bool {
 		c.Active, c.Radius, c.Color = p.ShieldActive, p.ShieldRadius, p.ShieldColor
 	}
 	if c, ok := s.world.Components.Boost.GetPtr(cursor); ok {
-		c.Active = p.BoostActive
-		c.Remaining, c.TotalDuration = time.Duration(p.BoostRemaining), time.Duration(p.BoostTotal)
+		*c = component.BoostComponent{Scale: p.BoostScale, Scaled: p.BoostScaled}
+		for kind := range min(component.BoostKindCount, component.BoostKind(len(p.BoostRemaining))) {
+			c.Remaining[kind] = time.Duration(p.BoostRemaining[kind])
+		}
+		for kind := range min(component.BoostKindCount, component.BoostKind(len(p.BoostTotal))) {
+			c.Total[kind] = time.Duration(p.BoostTotal[kind])
+		}
 	}
 	if c, ok := s.world.Components.Weapon.GetPtr(cursor); ok {
 		for wt := range min(component.WeaponCount, component.WeaponType(len(p.WeaponCharges))) {
@@ -3774,17 +3783,24 @@ func (s *NetworkSystem) writeCursorState(p *event.CursorStatePayload) bool {
 
 // stateInRange reports whether a sync holds only values its owner's systems produce,
 // read off the tables and parameters they write with. Energy has no bound there, nor
-// a shield's color, nor the boost's durations above zero, which each kill extends;
-// a game sizes a shield, up to the map's diagonal, which reaches corner to corner.
+// a shield's color, nor a boost's durations above zero, which each kill extends and
+// a tune sets; a game sizes a shield, up to the map's diagonal, which reaches corner
+// to corner.
 func (s *NetworkSystem) stateInRange(p *event.CursorStatePayload) bool {
 	cfg := s.world.Resources.Config
 	span := math.Hypot(float64(cfg.MapWidth), cfg.CellAspect.Circular(float64(cfg.MapHeight)))
 	if !heldInRange(p.Heat, p.HitPoints, p.WeaponCharges) || !upTo(p.Overheat, parameter.HeatMaxOverheat) ||
 		!upTo(p.Burst, parameter.BurstFull) ||
-		!upTo(p.ShieldRadius, span) || p.BoostRemaining < 0 || p.BoostTotal < 0 ||
+		!upTo(p.ShieldRadius, span) ||
+		p.BoostScale > parameter.BoostScaleMax || p.BoostScaled >= 1<<component.CombatAttackTypeCount ||
 		!upTo(time.Duration(p.MainFireCooldown), parameter.WeaponCooldownMain) ||
 		!upTo(time.Duration(p.DamageImmunity), parameter.CombatDamageImmunityDuration) {
 		return false
+	}
+	for _, left := range [...][]int64{p.BoostRemaining, p.BoostTotal} {
+		if len(left) > int(component.BoostKindCount) || slices.ContainsFunc(left, func(d int64) bool { return d < 0 }) {
+			return false
+		}
 	}
 	for wt := range min(component.WeaponCount, component.WeaponType(len(p.WeaponCooldown))) {
 		spec := &component.WeaponSpecs[wt]

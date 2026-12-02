@@ -560,13 +560,13 @@ var self = func() []own {
 				s, _ := m.ctx.World.Components.Shield.GetComponent(m.ctx.World.Resources.Player.Entity)
 				return flag(s.Active)
 			}},
-		{"boost", scaleShare, 0, "its boost, by the time it has left of what it was lit for",
+		{"boost", scaleShare, 0, "its surge, by the time it has left of what it was lit for",
 			func(m *mind, _ *network) float64 {
 				b, _ := m.ctx.World.Components.Boost.GetComponent(m.ctx.World.Resources.Player.Entity)
-				if !b.Active {
+				if !b.Lit(component.BoostSurge) {
 					return 0
 				}
-				return share(b.Remaining.Seconds(), b.TotalDuration.Seconds())
+				return share(b.Remaining[component.BoostSurge].Seconds(), b.Total[component.BoostSurge].Seconds())
 			}},
 	}
 	for t, spec := range component.WeaponSpecs {

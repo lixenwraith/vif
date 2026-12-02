@@ -416,10 +416,10 @@ func TestRemoteCursorRejectsOwnerAuthoredWrites(t *testing.T) {
 	remoteBoost, _ := w.Components.Boost.GetComponent(remote)
 	remoteWeapon, _ := w.Components.Weapon.GetComponent(remote)
 	if remoteEnergy.Current != 0 || remoteHeat.Current != 0 || remoteShield.Active ||
-		remoteBoost.Active || remoteWeapon.Charges[component.WeaponRod] != 0 {
+		remoteBoost.Lit(component.BoostSurge) || remoteWeapon.Charges[component.WeaponRod] != 0 {
 		t.Fatalf("remote cursor was written locally: energy %d heat %d shield %t boost %t rod %d",
 			remoteEnergy.Current, remoteHeat.Current, remoteShield.Active,
-			remoteBoost.Active, remoteWeapon.Charges[component.WeaponRod])
+			remoteBoost.Lit(component.BoostSurge), remoteWeapon.Charges[component.WeaponRod])
 	}
 
 	// Non-vacuous: the same commands land on a cursor this instance owns
@@ -435,9 +435,9 @@ func TestRemoteCursorRejectsOwnerAuthoredWrites(t *testing.T) {
 	localEnergy, _ := w.Components.Energy.GetComponent(local)
 	localHeat, _ := w.Components.Heat.GetComponent(local)
 	localBoost, _ := w.Components.Boost.GetComponent(local)
-	if localEnergy.Current != 42 || localHeat.Current != 37 || !localBoost.Active {
+	if localEnergy.Current != 42 || localHeat.Current != 37 || !localBoost.Lit(component.BoostSurge) {
 		t.Fatalf("owned cursor state = (energy %d, heat %d, boost %t), want (42, 37, true)",
-			localEnergy.Current, localHeat.Current, localBoost.Active)
+			localEnergy.Current, localHeat.Current, localBoost.Lit(component.BoostSurge))
 	}
 }
 
@@ -454,7 +454,7 @@ func TestRemoteCursorStateDoesNotAgeLocally(t *testing.T) {
 	// A transported snapshot: both cursors arrive at the same values
 	for _, e := range []core.Entity{local, remote} {
 		b, _ := w.Components.Boost.GetPtr(e)
-		b.Active, b.Remaining, b.TotalDuration = true, time.Second, time.Second
+		b.Remaining[component.BoostSurge], b.Total[component.BoostSurge] = time.Second, time.Second
 		wp, _ := w.Components.Weapon.GetPtr(e)
 		wp.MainFireCooldown = time.Second
 		sh, _ := w.Components.Shield.GetPtr(e)
@@ -469,16 +469,16 @@ func TestRemoteCursorStateDoesNotAgeLocally(t *testing.T) {
 
 	remoteBoost, _ := w.Components.Boost.GetComponent(remote)
 	remoteWeapon, _ := w.Components.Weapon.GetComponent(remote)
-	if remoteBoost.Remaining != time.Second || remoteWeapon.MainFireCooldown != time.Second {
+	if remoteBoost.Remaining[component.BoostSurge] != time.Second || remoteWeapon.MainFireCooldown != time.Second {
 		t.Fatalf("remote cursor aged locally: boost %v cooldown %v",
-			remoteBoost.Remaining, remoteWeapon.MainFireCooldown)
+			remoteBoost.Remaining[component.BoostSurge], remoteWeapon.MainFireCooldown)
 	}
 
 	localBoost, _ := w.Components.Boost.GetComponent(local)
 	localWeapon, _ := w.Components.Weapon.GetComponent(local)
-	if localBoost.Remaining != 900*time.Millisecond || localWeapon.MainFireCooldown != 900*time.Millisecond {
+	if localBoost.Remaining[component.BoostSurge] != 900*time.Millisecond || localWeapon.MainFireCooldown != 900*time.Millisecond {
 		t.Fatalf("owned cursor did not age: boost %v cooldown %v",
-			localBoost.Remaining, localWeapon.MainFireCooldown)
+			localBoost.Remaining[component.BoostSurge], localWeapon.MainFireCooldown)
 	}
 
 	// The shield drain is an energy command; exactly one cursor may produce it
@@ -674,7 +674,7 @@ func TestPlayerCommandsMutateOnlyAddressedCursor(t *testing.T) {
 
 	firstBoost, _ := w.Components.Boost.GetComponent(first)
 	secondBoost, _ := w.Components.Boost.GetComponent(second)
-	if firstBoost.Active || !secondBoost.Active || secondBoost.Remaining != time.Second {
+	if firstBoost.Lit(component.BoostSurge) || secondBoost.Remaining[component.BoostSurge] != time.Second {
 		t.Fatalf("boost = (%#v, %#v), want only slot one active", firstBoost, secondBoost)
 	}
 
@@ -699,7 +699,7 @@ func TestSpeciesKillBoostRewardsOnlyCreditedCursor(t *testing.T) {
 
 	firstBoost, _ := w.Components.Boost.GetComponent(first)
 	secondBoost, _ := w.Components.Boost.GetComponent(second)
-	if firstBoost.Active || !secondBoost.Active || secondBoost.Remaining != parameter.BoostBaseDuration {
+	if firstBoost.Lit(component.BoostSurge) || secondBoost.Remaining[component.BoostSurge] != parameter.BoostBaseDuration {
 		t.Fatalf("boost after first kill = (%#v, %#v), want only credited cursor activated", firstBoost, secondBoost)
 	}
 
@@ -717,7 +717,7 @@ func TestSpeciesKillBoostRewardsOnlyCreditedCursor(t *testing.T) {
 
 	secondBoost, _ = w.Components.Boost.GetComponent(second)
 	wantRemaining := parameter.BoostBaseDuration + parameter.BoostExtensionDuration
-	if secondBoost.Remaining != wantRemaining || secondBoost.TotalDuration != wantRemaining {
+	if secondBoost.Remaining[component.BoostSurge] != wantRemaining || secondBoost.Total[component.BoostSurge] != wantRemaining {
 		t.Fatalf("boost after second kill = %#v, want remaining and total %v", secondBoost, wantRemaining)
 	}
 }
@@ -939,9 +939,9 @@ func TestATowersDeathIsNobodysKill(t *testing.T) {
 	kills := w.Resources.Status.Ints.Get("kills.tower").Load()
 	total := w.Resources.Status.Ints.Get("kills.total").Load()
 	active, _ := w.Components.Boost.GetComponent(cursor)
-	if kills != 0 || total != 0 || active.Active {
+	if kills != 0 || total != 0 || active.Lit(component.BoostSurge) {
 		t.Fatalf("tower death counted %d (total %d), boost %v; want nothing for the players' own loss",
-			kills, total, active.Active)
+			kills, total, active.Lit(component.BoostSurge))
 	}
 }
 
@@ -961,8 +961,8 @@ func TestBoostRewardSurvivesStaleTypingDecision(t *testing.T) {
 
 	want := parameter.BoostBaseDuration + 2*parameter.BoostExtensionDuration
 	got, _ := w.Components.Boost.GetComponent(cursor)
-	if got.Remaining != want {
-		t.Fatalf("boost after three kills = %v, want %v", got.Remaining, want)
+	if got.Remaining[component.BoostSurge] != want {
+		t.Fatalf("boost after three kills = %v, want %v", got.Remaining[component.BoostSurge], want)
 	}
 
 	// Pass two: the typing reward must extend the live boost, never truncate it.
@@ -971,8 +971,8 @@ func TestBoostRewardSurvivesStaleTypingDecision(t *testing.T) {
 	}
 	want += parameter.BoostExtensionDuration
 	got, _ = w.Components.Boost.GetComponent(cursor)
-	if got.Remaining != want {
-		t.Fatalf("boost after typing reward = %v, want %v", got.Remaining, want)
+	if got.Remaining[component.BoostSurge] != want {
+		t.Fatalf("boost after typing reward = %v, want %v", got.Remaining[component.BoostSurge], want)
 	}
 }
 

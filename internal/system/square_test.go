@@ -246,8 +246,8 @@ func TestASquareSizesItsCursorsShieldToCoverIt(t *testing.T) {
 	for range 10 {
 		boosts.HandleEvent(event.GameEvent{Type: event.EventSpeciesKilled, Payload: &event.SpeciesKilledPayload{KillerEntity: cursor}})
 	}
-	if boost, _ := w.Components.Boost.GetComponent(cursor); boost.Active {
-		t.Fatalf("ten kills boost a square's cursor for %v, want none under its stepped shield", boost.Remaining)
+	if boost, _ := w.Components.Boost.GetComponent(cursor); boost.Lit(component.BoostSurge) {
+		t.Fatalf("ten kills boost a square's cursor for %v, want none under its stepped shield", boost.Remaining[component.BoostSurge])
 	}
 	shield, _ := w.Components.Shield.GetPtr(cursor)
 	aspect := w.Resources.Config.CellAspect

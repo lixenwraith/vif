@@ -32,6 +32,7 @@ var componentDomains = map[uint64]componentRule{
 	LightningBit:    {"Lightning", core.DomainPlayer},
 	MissileBit:      {"Missile", core.DomainPlayer},
 	MountBit:        {"Mount", core.DomainShared},
+	ChainBit:        {"Chain", core.DomainPlayer},
 	TargetBit:       {"Target", core.DomainShared},
 	TargetAnchorBit: {"TargetAnchor", core.DomainShared},
 	DrainBit:        {"Drain", core.DomainPlayer},

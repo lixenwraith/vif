@@ -10,6 +10,7 @@ type ParticleSpawnEntry struct {
 	Char          rune
 	Level         component.GlyphLevel
 	SkipStartCell bool
+	Mote          bool // dust of any level: a dark glyph's death leaves none, a chain's end does
 }
 
 // ExplosionCenterEntry is one explosion center position

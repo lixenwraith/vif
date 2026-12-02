@@ -188,6 +188,7 @@ func (s *MissileSystem) detonate(m *component.MissileComponent, k *component.Kin
 			Y:      y,
 			Radius: parameter.MissileExplosionRadius,
 			Attack: component.CombatAttackMissile,
+			Scale:  damageScale(s.world, m.Owner, component.CombatAttackMissile),
 		})
 	}
 	s.statImpacts.Add(1)

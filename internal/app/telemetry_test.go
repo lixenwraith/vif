@@ -122,7 +122,7 @@ func persistentTelemetryKey(kind, key string) bool {
 
 func resetBootstrapInt(key string) bool {
 	switch key {
-	case "audio.mask",
+	case "audio.mask", "boost.lit",
 		"energy.current", "energy.damage_multiplier", "heat.current",
 		"event.dispatches", "event.settle_reset",
 		"nav.buf_groups_hwm",
@@ -134,7 +134,7 @@ func resetBootstrapInt(key string) bool {
 	if !strings.HasPrefix(key, "player.") {
 		return false
 	}
-	return strings.HasSuffix(key, ".control") || strings.HasSuffix(key, ".entity") ||
+	return strings.HasSuffix(key, ".control") || strings.HasSuffix(key, ".entity") || strings.HasSuffix(key, ".boost.lit") ||
 		strings.HasSuffix(key, ".energy.current") || strings.HasSuffix(key, ".heat.current")
 }
 

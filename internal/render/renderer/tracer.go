@@ -14,7 +14,8 @@ import (
 )
 
 // TracerRenderer draws the gun's streaks as background-only moving trails, in
-// the polarity each was fired with
+// the polarity each was fired with, pulsing toward a quad's cyan while a boost
+// scales their damage
 type TracerRenderer struct {
 	gameCtx  *engine.GameContext
 	gradient [component.PaletteCount][]color.RGB
@@ -60,6 +61,11 @@ func (r *TracerRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 			return true
 		}
 		gradient := r.gradient[tracer.Palette]
+		imbued := false
+		if boost, ok := r.gameCtx.World.Components.Boost.GetPtr(tracer.OwnerEntity); ok {
+			imbued = boost.DamageScale(component.CombatAttackTracer) > 1
+		}
+		phase := float64(ctx.GameTime.UnixNano()%int64(visual.BoostImbuePeriod)) / float64(visual.BoostImbuePeriod)
 		for i := range tracerVisibleTrailLen(tracer) {
 			idx := (tracer.TrailHead - i + parameter.TracerTrailLength) % parameter.TracerTrailLength
 			point := tracer.TrailRing[idx]
@@ -69,10 +75,15 @@ func (r *TracerRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 				continue
 			}
 
+			c := gradient[min(i, len(gradient)-1)]
+			if imbued {
+				// Nodes of cyan run down the trail, the polarity's color between them
+				pulse := 0.5 + 0.5*math.Sin(2*math.Pi*(phase-float64(i)/5))
+				c = c.Lerp(visual.RgbBoostQuadPiece, visual.BoostImbue*pulse)
+			}
 			// Max background blending keeps overlapping auto-fire bounded and steady,
 			// while rune/foreground channels remain untouched and readable.
-			buf.Set(screenX, screenY, 0, visual.RgbBlack, gradient[min(i, len(gradient)-1)],
-				render.BlendMaxBg, 1.0, terminal.AttrNone)
+			buf.Set(screenX, screenY, 0, visual.RgbBlack, c, render.BlendMaxBg, 1.0, terminal.AttrNone)
 		}
 		return true
 	})

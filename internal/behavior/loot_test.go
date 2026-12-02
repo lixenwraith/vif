@@ -68,6 +68,17 @@ func TestDeclaredKindsFollowTheCodesInSortedNameOrder(t *testing.T) {
 	}
 }
 
+// TestADeclaredKindLightsTheBoostItNames: a kind whose reward is a boost names which
+func TestADeclaredKindLightsTheBoostItNames(t *testing.T) {
+	set, err := Compile(testVocabulary(), nil, parse(t, strings.Replace(raidLoot, "reward = \"energy\"\ndelta = 500", "reward = \"boost\"\nboost = \"sweep\"", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.Loot().Kinds[0].LootSpec; got != (component.LootSpec{Name: "beacon", Reward: component.RewardBoost, Boost: component.BoostSweep}) {
+		t.Fatalf("the beacon grants %+v, want a sweep lit", got)
+	}
+}
+
 func TestALootCompileErrorNamesItsKindOrTableAndPlace(t *testing.T) {
 	for _, tc := range []struct {
 		name, from, to, want string
@@ -80,6 +91,9 @@ func TestALootCompileErrorNamesItsKindOrTableAndPlace(t *testing.T) {
 		{"weapon delta", `weapon = "gun"`, "weapon = \"gun\"\ndelta = 3", `loot 'upgrade': delta 3: a weapon reward is one charge`},
 		{"delta", `delta = 500`, `delta = 0`, `loot 'beacon': delta 0: energy adds a positive amount`},
 		{"energy weapon", `delta = 500`, "delta = 500\nweapon = \"gun\"", `loot 'beacon': weapon "gun": energy charges no weapon`},
+		{"boost", "reward = \"energy\"\ndelta = 500", "reward = \"boost\"\nboost = \"wind\"", `loot 'beacon': boost "wind" is not one of surge, guard, gale`},
+		{"boost delta", "reward = \"energy\"", "reward = \"boost\"\nboost = \"gale\"", `loot 'beacon': weapon "" and delta 500: a boost reward lights its boost alone`},
+		{"stray boost", `delta = 500`, "delta = 500\nboost = \"gale\"", `loot 'beacon': boost "gale": only a boost reward lights one`},
 		{"killer", `killer = "player"`, `killer = "anyone"`, `drops 'raider': killer "anyone" is not one of any, player`},
 		{"no entry", `{ entries = [{ loot = "upgrade", rate = 1.0, count = 2 }] }`, `{ entries = [] }`, `drops 'raider': tiers[1]: no entry`},
 		{"kind", `loot = "upgrade"`, `loot = "upgrde"`, `drops 'raider': tiers[1]: entries[0]: loot "upgrde" names no kind`},

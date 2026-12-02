@@ -29,11 +29,10 @@ var stampingPush = map[string]bool{
 }
 
 // crossingHelpers are World methods that wrap exactly one D-3 crossing, so their
-// call sites name no event constant. A helper exists where the crossing must not
-// leave without its local answer, a D-18 prediction or an input echo. Both walks
-// resolve a helper to the type and method it stands for, and
-// TestCrossingHelpersPushWhatTheyDeclare pins each mapping against the helper body,
-// or the helper it stands on.
+// call sites name no event constant: one exists where the crossing must not leave
+// without its local answer, a D-18 prediction or an input echo. Both walks resolve
+// a helper to the type and method it stands for, which
+// TestCrossingHelpersPushWhatTheyDeclare pins against its body or the helper under it.
 var crossingHelpers = map[string]string{
 	"PushCursorMove":   "EventCursorMoveRequest",
 	"PushCursorWalk":   "EventCursorMoveRequest",
@@ -55,6 +54,7 @@ var crossingPushes = map[string]string{
 
 	// A ray band's hit on a Shared target: its member set and owner cross, as a shield impact's do.
 	"weapon:EventCombatAttackAreaCrossingRequest": "ray band; each Shared target's member set and the owner cross",
+	"boost:EventCombatAttackAreaCrossingRequest":  "a blade's edge or a sweep's ray; each Shared target's member set and the owner cross",
 
 	// D-3 table, fusion: a player carrier's landing names the species and header cell only.
 	"materialize:EventSpeciesLandRequest": "a fusion's personal materialize ending; the species and its header cell cross",

@@ -197,8 +197,24 @@ header. Nothing spends the burn family's immunity, so only a ward refuses a burn
 its tick; a tick spends no window, so a player's own burn never blocks their direct
 hits. Confuse, the area family `CombatAttackConfuse`, kicks its body `ConfuseKick`
 cells a second a way its tick and entity draw each `ConfusePeriod` for
-`ConfuseDuration`, beside whatever steers it. The digest names every slot field, so
-a status is compared state.
+`ConfuseDuration`, beside whatever steers it. Haul, a chain boost's, holds its body
+and steps it each tick toward the ring its magnitude in columns round the cursor
+that left it, arriving as it runs out, kept on the map and off walls; a body
+shielded from being moved refuses it. The digest names every slot field, so a
+status is compared state.
+
+A boost's hits are its cursor's ([Gameplay §5](gameplay.md#boost)), landed by
+`BoostSystem` on the cursors its instance simulates. `gale` is a direct family of
+no damage whose knockback is a throw by the target's mass alone
+(`profile.throw`), a Kraken's too, which `KrakenSystem` lets carry the body while
+the window the throw opened runs. `blade` and `sweep` are area families of
+`CombatDamageBlade`, more than any body holds, on each target a blade's arc or a
+ray covers, naming the members covered. `chain` is an over-time family that leaves
+haul on the composites that move by a header of their own. A quad multiplies
+damage in the hit, since only its owner holds the boost (D-13): every direct, area
+and explosion request carries a `Scale`, 1 unless its owner's quad scales its
+family as it fires, which the resolver multiplies the profile's damage by and a
+chain's follow-ups inherit.
 
 A magic square's attack is that of the cursor standing on it, which owns and
 originates it, so a kill is that cursor's: `strike` takes whatever hit points a
@@ -232,6 +248,8 @@ cursor once a tick however much of its body and guts touch it.
 | Missile blast, disruptor pulse | explosion geometry: center, radius, attack, owner, and whether the weapon was at its cap |
 | Special-fire detonation | one batch of explosion centers sharing radius, attack and owner |
 | Ray on a Shared target, each tick it covers it | area crossing: target, member set, owner, scale |
+| Blade or sweep on a Shared target, each tick it covers it | area crossing: target, member set, owner |
+| Gale throw, chain haul on a Shared target | one direct request stamped Shared |
 | Any hit on a drain | local; drains are Player-domain |
 
 Follow-ups are derived, never transported (D-5). A chain starts at the cell its hit
@@ -265,7 +283,7 @@ prediction, and a spawn's cells only once the entity is gone. Each has a
 `weapon` runs early with the player state and advances tracers last in its tick.
 Host species run next, then `mount` after every host so a host arms before its
 mount fires, then `pulse`, so a pulse strikes from the tick it is fired, then
-`combat`, which also ages statuses and lands burn ticks. Lightning, missile and
+`combat`, which also ages statuses and lands burn ticks and haul steps. Lightning, missile and
 bullet integrate after combat; `transient` ages explosion centers late.
 
 ## 8. Adding a weapon

@@ -41,10 +41,13 @@ func TestDropTableYieldsCappedWeaponsThenFallsBack(t *testing.T) {
 		weapons, _ := w.Components.Weapon.GetPtr(cursor)
 		weapons.Charges[wt] = component.WeaponSpecs[wt].MaxCharges
 	}
+	// A boost tier drops by chance, which the tiers under test do not
 	roll := func(species component.SpeciesType) map[component.LootType]int {
 		got := map[component.LootType]int{}
 		for _, r := range loot.rollDropTable(species, cursor, 0) {
-			got[r.Loot] += r.Count
+			if component.LootSpecs[r.Loot].Reward != component.RewardBoost {
+				got[r.Loot] += r.Count
+			}
 		}
 		return got
 	}
@@ -74,10 +77,13 @@ func TestADataSpeciesRollsTheDropsItsPrototypeNames(t *testing.T) {
 		{Name: "wisp", Species: component.SpeciesDataFirst + 1},
 	}
 	loot := ready(NewLootSystem(w)).(*LootSystem)
+	// A boost tier drops by chance, which the tiers under test do not
 	roll := func(species component.SpeciesType) map[component.LootType]int {
 		got := map[component.LootType]int{}
 		for _, r := range loot.rollDropTable(species, cursor, 0) {
-			got[r.Loot] += r.Count
+			if component.LootSpecs[r.Loot].Reward != component.RewardBoost {
+				got[r.Loot] += r.Count
+			}
 		}
 		return got
 	}

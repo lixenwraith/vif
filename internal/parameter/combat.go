@@ -50,6 +50,9 @@ const (
 
 	// CombatDamageDeathWave is a death wave's, as much
 	CombatDamageDeathWave = CombatDamageSquareStrike
+
+	// CombatDamageBlade is a blade boost's edge and a sweep boost's ray, as much
+	CombatDamageBlade = CombatDamageSquareStrike
 )
 
 // Timers

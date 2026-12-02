@@ -21,6 +21,11 @@ const (
 	LootTurret
 	LootEmitter
 	LootGun
+	LootGale
+	LootBlade
+	LootQuad
+	LootChain
+	LootSweep
 	LootCount // the code's kinds; a scenario's follow
 )
 
@@ -35,17 +40,19 @@ const (
 	RewardWeapon
 	RewardHeat
 	RewardEnergy
+	RewardBoost
 )
 
 // RewardNames are the rewards a scenario's kind may grant, none naming RewardNone
-var RewardNames = [...]string{RewardNone: "", RewardWeapon: "weapon", RewardHeat: "heat", RewardEnergy: "energy"}
+var RewardNames = [...]string{RewardNone: "", RewardWeapon: "weapon", RewardHeat: "heat", RewardEnergy: "energy", RewardBoost: "boost"}
 
 // LootSpec is one loot kind: the name a document calls it by, and its reward, a
-// charge of Weapon, or Delta heat or energy
+// charge of Weapon, Delta heat or energy, or Boost lit
 type LootSpec struct {
 	Name   string
 	Reward RewardType
 	Weapon WeaponType
+	Boost  BoostKind
 	Delta  int
 }
 
@@ -59,6 +66,11 @@ var LootSpecs = [LootCount]LootSpec{
 	LootTurret:    {Name: "turret", Reward: RewardWeapon, Weapon: WeaponTurret},
 	LootEmitter:   {Name: "emitter", Reward: RewardWeapon, Weapon: WeaponEmitter},
 	LootGun:       {Name: "gun", Reward: RewardWeapon, Weapon: WeaponGun},
+	LootGale:      {Name: "gale", Reward: RewardBoost, Boost: BoostGale},
+	LootBlade:     {Name: "blade", Reward: RewardBoost, Boost: BoostBlade},
+	LootQuad:      {Name: "quad", Reward: RewardBoost, Boost: BoostQuad},
+	LootChain:     {Name: "chain", Reward: RewardBoost, Boost: BoostChain},
+	LootSweep:     {Name: "sweep", Reward: RewardBoost, Boost: BoostSweep},
 }
 
 // LootLook is how a drop shows: its rune in Color within a shield glowing Glow

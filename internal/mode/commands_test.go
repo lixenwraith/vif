@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
@@ -103,6 +104,47 @@ func TestAutoFireCycleRoutesOnlySelectedWeapons(t *testing.T) {
 	machine.SetMode(input.ModeInsert)
 	if intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'a'}); intent == nil || intent.Type != input.IntentTextChar || intent.Char != 'a' {
 		t.Fatalf("insert-mode a = %+v, want text", intent)
+	}
+}
+
+// TestBoostNamesAKindAndItsSeconds: :boost alone lights the surge at full heat; a
+// kind named lights for its own time, or the seconds after it, and one unknown or a
+// time out of range is refused; a tune's families are spelled by name
+func TestBoostNamesAKindAndItsSeconds(t *testing.T) {
+	event.EnsureRegistry()
+	w := engine.NewWorld()
+	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+	lit := func(command string) (grants []event.BoostActivatePayload, others int) {
+		mode.ExecuteCommand(ctx, command)
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.BoostActivatePayload); ok {
+				grants = append(grants, *p)
+			} else {
+				others++
+			}
+		}
+		return grants, others
+	}
+	for command, want := range map[string]event.BoostActivatePayload{
+		"boost":          {Kind: component.BoostSurge, Duration: parameter.BoostBaseDuration},
+		"boost gale":     {Kind: component.BoostGale},
+		"boost Quad 2.5": {Kind: component.BoostQuad, Duration: 2500 * time.Millisecond},
+	} {
+		if grants, others := lit(command); len(grants) != 1 || grants[0] != want || (others == 1) != (command == "boost") {
+			t.Fatalf(":%s granted %+v beside %d other events, want %+v, and full heat with the surge alone", command, grants, others, want)
+		}
+	}
+	for _, command := range []string{"boost wind", "boost gale 0", "boost gale 2 3"} {
+		if grants, others := lit(command); len(grants)+others != 0 || !strings.Contains(ctx.GetStatusMessage(), "Usage: :boost") {
+			t.Fatalf(":%s granted %+v and answered %q, want its usage alone", command, grants, ctx.GetStatusMessage())
+		}
+	}
+
+	mode.ExecuteCommand(ctx, `emit BoostTuneRequest { kind = "quad", scale = 2, attacks = ["tracer", "lightning"] }`)
+	want := event.BoostTunePayload{Kind: component.BoostQuad, Scale: 2,
+		Attacks: component.AttackMaskOf(component.CombatAttackTracer, component.CombatAttackLightning)}
+	if events := w.Resources.Event.Queue.Consume(); len(events) != 1 || *events[0].Payload.(*event.BoostTunePayload) != want {
+		t.Fatalf("the tune pushed %+v, want %+v: %q", events, want, ctx.GetStatusMessage())
 	}
 }
 

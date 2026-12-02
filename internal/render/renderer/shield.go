@@ -449,7 +449,7 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 			style.Color = look.ColorAlt
 			style.Palette256 = look.Palette256Alt
 		}
-		if boost, ok := r.gameCtx.World.Components.Boost.GetPtr(shieldEntity); ok && boost.Active {
+		if boost, ok := r.gameCtx.World.Components.Boost.GetPtr(shieldEntity); ok && boost.Lit(component.BoostSurge) {
 			style.GlowPeriod = parameter.ShieldBoostRotationDuration
 		}
 		if !local {

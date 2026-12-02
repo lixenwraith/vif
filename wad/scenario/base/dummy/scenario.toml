@@ -1,20 +1,13 @@
-description = "Target Dummy: take any weapon at any charge from the range on the left and try it on the dummy on the right."
+description = "Target Dummy: take any weapon at any charge, or a boost, from the range on the left and try it on the dummy on the right."
 min_players = 1
 max_players = 1
 
-# A weapon range for one player. The cursor starts at the center with no weapon,
-# so nothing fires before a pickup, and every loot kind lies still to its left, H L
-# M P over E B R T, each giving one charge or its heat or energy and lying back on
-# its cell three seconds after the pickup under a countdown, so the cursor has time
-# to step off; T gives the gun a charge, and :w sets any charge directly, the gun's
-# 0 included. The dummy, a pylon of one hit point a member, stands to the right and
-# drops nothing. Behind it a green + and a red - pad each add or take a hit point
-# while the cursor stands on one, again every three seconds under a countdown, and
-# a standing dummy takes its new hit points at once. A dummy shot down rises again
-# on its spot once the cursor has walked onto it and back out of its shield's
-# reach, and an energy drop homes on the cursor from the dummy's center whenever
-# its energy is 0. :n lays the range again.
-#
+# A range for one player (Gameplay §10). The cursor starts with no weapon, so
+# nothing fires before a pickup; every weapon, heat, energy and boost drop lies
+# still to its left and lies back three seconds after its pickup, so the cursor
+# has time to step off. The dummy, a pylon that drops nothing, stands to the right
+# before the pads that set its hit points, and :n lays the range again.
+
 # Only player 0's cursor steps on the pads and the dummy's spot, so the range is
 # solo: a session's guests would stand on them unseen.
 
@@ -23,7 +16,7 @@ max_players = 1
 # dummy by the reach of the shield (10 cells by 5) of a cursor on them
 [map]
 min_width = 120
-min_height = 40
+min_height = 44
 
 [drops.pylon]
 tiers = []
@@ -110,31 +103,26 @@ body = [
 [states.RangeWait]
 parent = "Root"
 transitions = [
-    { trigger = "EventCursorSpawned", target = "Range" },
+    { trigger = "EventCursorSpawned", target = "Range", capture_vars = { x = "cx", y = "cy" } },
 ]
 
-# Everything stands about the map's center, where the cursor starts: the drops in
-# two rows of four, 18 to 54 columns left, 12 columns and 13 rows apart, so a
-# countdown under one, 8 cells by 9, stands clear of its neighbors' and of the
-# row below; the dummy 20 columns right, three columns clear of the starting
-# cursor's shield; the pads 44 columns right, seven rows above and below it, each
-# countdown under its pad. The dummy's spot is its footprint's box, and a cursor is
-# out of its shield's reach of the dummy beyond 16 columns or 8 rows from the
-# dummy's center, so the pads, 42 to 46 columns right, stand clear of it.
+# Offsets from the cell the cursor starts on. Drops lie 14 columns and 14 rows
+# apart and are taken from 2 cells off, so a lane 9 rows deep runs between two
+# rows, the cursor starting in the lower one, and each drop is walked to alone,
+# its countdown, 8 cells by 9, under it. The blade's three seconds lie nearest
+# the dummy, whose reach of a cursor's shield ends at clear_*.
 [states.Range]
 parent = "Root"
 on_enter = [
-    { action = "ConfigToVar", payload = { field = "map_width", name = "cx" } },
-    { action = "DivideVar", payload = { name = "cx", delta = 2 } },
-    { action = "ConfigToVar", payload = { field = "map_height", name = "cy" } },
-    { action = "DivideVar", payload = { name = "cy", delta = 2 } },
     { action = "CopyVar", payload = { name = "dummy_y", source_var = "cy" } },
-    { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "row_top", "row_bottom"], from = ["cx", "cx", "cx", "cx", "cy", "cy"], delta = [-54, -42, -30, -18, -6, 7] } },
+    { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "col_4"], from = "cx", delta = [-62, -48, -34, -20, -6] } },
+    { macro = "Offset", each = { name = ["row_0", "row_1", "row_2"], from = "cy", delta = [-20, -6, 8] } },
     { macro = "Offset", each = { name = ["dummy_x", "dummy_left", "dummy_right", "dummy_top", "dummy_bottom"], from = ["cx", "cx", "cx", "cy", "cy"], delta = [20, 14, 26, -3, 3] } },
     { macro = "Offset", each = { name = ["clear_left", "clear_right", "clear_top", "clear_bottom"], from = ["cx", "cx", "cy", "cy"], delta = [4, 36, -8, 8] } },
     { macro = "Offset", each = { name = ["pad_x", "pad_left", "pad_right"], from = "cx", delta = [44, 42, 46] } },
     { macro = "Offset", each = { name = ["plus_y", "plus_top", "plus_bottom", "minus_y", "minus_top", "minus_bottom"], from = "cy", delta = [-7, -8, -6, 7, 6, 8] } },
-    { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["row_top", "row_top", "row_top", "row_top", "row_bottom", "row_bottom", "row_bottom", "row_bottom"] } },
+    { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["row_0", "row_0", "row_0", "row_0", "row_1", "row_1", "row_1", "row_1"] } },
+    { macro = "RangeDrop", each = { kind = ["gale", "quad", "chain", "sweep", "blade"], x = ["col_0", "col_1", "col_2", "col_3", "col_4"], y = "row_2" } },
     { macro = "Pad", x = "pad_x", y = "plus_y", sign = 43, color = { r = 0, g = 220, b = 0 } },    # +
     { macro = "Pad", x = "pad_x", y = "minus_y", sign = 45, color = { r = 230, g = 40, b = 40 } }, # -
     { action = "SetVar", payload = { name = "dummy_hp", value = 1 } },
@@ -237,12 +225,13 @@ transitions = [
 
 # --- Player ---
 
-# The cursor starts with an energy drop's worth, 10000, so its shield holds
-# through a long session at the range
+# The cursor starts 8 columns right of the center, the middle of the row the range
+# and the pads end, with an energy drop's worth, 10000, so its shield holds through
+# a long session at the range
 [states.PlayerBoot]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventCursorSpawnRequest", origin = "center", payload = { heat = 10, energy = 10000 } },
+    { action = "EmitEvent", event = "EventCursorSpawnRequest", origin = "center", payload = { x = 8, heat = 10, energy = 10000 } },
 ]
 transitions = [
     { trigger = "EventCursorSpawned", target = "PlayerStart", capture_vars = { entity = "player_entity" } },

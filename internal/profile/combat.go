@@ -62,6 +62,23 @@ func Defending(atk component.CombatAttackType, defender component.CombatEntityTy
 	return nil
 }
 
+// Deals reports whether any profile of an attack family takes hit points, at once
+// or by its status's ticks
+func Deals(atk component.CombatAttackType) bool {
+	for attacker := range component.CombatEntityCount {
+		for defender := range component.CombatEntityCount {
+			p := Attack(atk, attacker, defender)
+			if p == nil || p.DamageValue <= 0 {
+				continue
+			}
+			if p.DamageType != component.CombatDamageOverTime || component.StatusSpecs[p.Status].Tick == component.StatusTickDamage {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // DataRow is a data species' own profiles by family and attacker: its combat row's,
 // each family dealing the damage and leaving the effects its prototype's row names
 func DataRow(p *component.BehaviorPrototype) (row [component.CombatAttackTypeCount][component.CombatEntityCount]*AttackProfile) {
@@ -154,6 +171,27 @@ var explosionCollision = collisionSet{
 	component.CombatEntityEye:       &ExplosionToEye,
 }
 
+var galeCollision = collisionSet{
+	component.CombatEntityDrain:     &GaleToDrain,
+	component.CombatEntityQuasar:    &GaleToQuasar,
+	component.CombatEntitySwarm:     &GaleToSwarm,
+	component.CombatEntityStorm:     &GaleToStorm,
+	component.CombatEntitySnakeHead: &GaleToSnakeHead,
+	component.CombatEntitySnakeBody: &GaleToSnakeBody,
+	component.CombatEntityEye:       &GaleToEye,
+	component.CombatEntityKraken:    &GaleToKraken,
+}
+
+// hauled lists the bodies a chain hauls: the composites that move by a header of
+// their own and are not too massive to
+var hauled = [...]component.CombatEntityType{
+	component.CombatEntityQuasar,
+	component.CombatEntitySwarm,
+	component.CombatEntityStorm,
+	component.CombatEntitySnakeHead,
+	component.CombatEntityEye,
+}
+
 // Backing storage: fixed arrays keep profile addresses stable for Chain
 // pointers and for the matrix
 var (
@@ -168,6 +206,7 @@ var (
 	burnProfiles         [component.CombatEntityCount]AttackProfile
 	confuseProfiles      [component.CombatEntityCount]AttackProfile
 	selfDestructProfiles [component.CombatEntityCount]AttackProfile
+	galeProfiles         [component.CombatEntityCount]AttackProfile
 )
 
 // withKinetic attaches knockback when the family defines one for this defender
@@ -340,6 +379,49 @@ func init() {
 			Defender:    d,
 			DamageType:  component.CombatDamageArea,
 			DamageValue: parameter.CombatDamageDeathWave,
+		})
+	}
+
+	// A gale boost's vane: no damage, a throw by the target's mass
+	for _, d := range cursorDefenders {
+		p := &galeProfiles[d]
+		*p = AttackProfile{
+			AttackType: component.CombatAttackGale,
+			Attacker:   component.CombatEntityCursor,
+			Defender:   d,
+			DamageType: component.CombatDamageDirect,
+		}
+		if withKinetic(p, &galeCollision); p.Collision != nil {
+			p.KineticImmunity = parameter.BoostGaleImmunity
+		}
+		register(p)
+	}
+
+	// A blade boost's edge and a sweep boost's ray take every hit point of what
+	// they cover, a boss's too; only a ward stands through them
+	for _, atk := range [...]component.CombatAttackType{component.CombatAttackBlade, component.CombatAttackSweep} {
+		for _, d := range cursorDefenders {
+			register(&AttackProfile{
+				AttackType:  atk,
+				Attacker:    component.CombatEntityCursor,
+				Defender:    d,
+				DamageType:  component.CombatDamageArea,
+				DamageValue: parameter.CombatDamageBlade,
+			})
+		}
+	}
+
+	// A chain boost's chain: no damage, its body held and drawn to the ring round
+	// its cursor, DamageValue columns out
+	for _, d := range hauled {
+		register(&AttackProfile{
+			AttackType:  component.CombatAttackChain,
+			Attacker:    component.CombatEntityCursor,
+			Defender:    d,
+			DamageType:  component.CombatDamageOverTime,
+			DamageValue: int(parameter.BoostChainRing * parameter.PlayerShieldRadius),
+			EffectMask:  component.CombatEffectStatus,
+			Status:      component.StatusHaul,
 		})
 	}
 

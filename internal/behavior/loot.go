@@ -22,14 +22,15 @@ type lootDoc struct {
 	Drops map[string]*tableDoc `toml:"drops"`
 }
 
-// kindDoc is one kind: its look and sound, and its reward, none, a weapon's charge
-// or delta heat or energy
+// kindDoc is one kind: its look and sound, and its reward, none, a weapon's charge,
+// delta heat or energy, or a boost lit
 type kindDoc struct {
 	Rune   string     `toml:"rune"`
 	Color  *color.RGB `toml:"color"`
 	Glow   *color.RGB `toml:"glow"`
 	Reward string     `toml:"reward"`
 	Weapon string     `toml:"weapon"`
+	Boost  string     `toml:"boost"`
 	Delta  int        `toml:"delta"`
 	Sound  string     `toml:"sound"`
 	Hidden bool       `toml:"hidden"`
@@ -159,6 +160,22 @@ func (d *kindDoc) kind(name string) (component.LootKind, error) {
 	}
 	k.Reward = component.RewardType(i)
 	switch {
+	case k.Reward != component.RewardBoost && d.Boost != "":
+		fail("boost %q: only a boost reward lights one", d.Boost)
+	case k.Reward == component.RewardBoost:
+		b := slices.IndexFunc(component.BoostSpecs[:], func(s component.BoostSpec) bool { return s.Name == d.Boost })
+		switch {
+		case b < 0:
+			names := make([]string, len(component.BoostSpecs))
+			for i, s := range component.BoostSpecs {
+				names[i] = s.Name
+			}
+			fail("boost %q is not one of %s", d.Boost, strings.Join(names, ", "))
+		case d.Weapon != "" || d.Delta != 0:
+			fail("weapon %q and delta %d: a boost reward lights its boost alone", d.Weapon, d.Delta)
+		default:
+			k.Boost = component.BoostKind(b)
+		}
 	case k.Reward == component.RewardNone && (d.Weapon != "" || d.Delta != 0):
 		fail("weapon %q and delta %d: a kind with no reward grants nothing", d.Weapon, d.Delta)
 	case k.Reward == component.RewardNone:

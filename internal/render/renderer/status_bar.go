@@ -11,6 +11,7 @@ import (
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
@@ -46,6 +47,16 @@ func (t *statusText) hold(key int64, a, b string, format func() string) string {
 	}
 	return t.text
 }
+
+// boostLabels is what the bar calls each lit boost, the surge by the name the boost
+// had before it had kinds
+var boostLabels = func() (labels [component.BoostKindCount]string) {
+	for kind, spec := range component.BoostSpecs {
+		labels[kind] = strings.ToUpper(spec.Name[:1]) + spec.Name[1:]
+	}
+	labels[component.BoostSurge] = "Boost"
+	return labels
+}()
 
 // tenths keys a duration in seconds by the one decimal its text shows
 func tenths(seconds float64) int64 { return int64(math.Round(seconds * 10)) }
@@ -245,7 +256,8 @@ type StatusBarRenderer struct {
 	slots  []int
 	runes  []rune
 
-	phaseText, energyText, damageText, boostText   statusText
+	phaseText, energyText, damageText              statusText
+	boostText                                      [component.BoostKindCount]statusText
 	apmText, gtText, fpsText, recordText, timeText statusText
 }
 
@@ -390,17 +402,17 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 		})))
 	}
 
-	// Priority 4: Boost (conditional)
-	boost, boostOk := r.gameCtx.World.Components.Boost.GetPtr(playerEntity)
-	if boostOk && boost.Active {
-		remaining := boost.Remaining.Seconds()
-		if remaining < 0 {
-			remaining = 0
+	// Priority 4: Boosts (conditional), each lit kind by the time it has left
+	if boost, ok := r.gameCtx.World.Components.Boost.GetPtr(playerEntity); ok {
+		for kind := range component.BoostKindCount {
+			if !boost.Lit(kind) {
+				continue
+			}
+			t := tenths(boost.Remaining[kind].Seconds())
+			items = append(items, r.pal.boost.with(r.boostText[kind].hold(t, "", "", func() string {
+				return fmt.Sprintf(" %s: %s ", boostLabels[kind], secondsText(t))
+			})))
 		}
-		t := tenths(remaining)
-		items = append(items, r.pal.boost.with(r.boostText.hold(t, "", "", func() string {
-			return fmt.Sprintf(" Boost: %s ", secondsText(t))
-		})))
 	}
 
 	// Priority 5-8: Metrics (lowest priority, dropped first)
@@ -645,12 +657,11 @@ func (r *StatusBarRenderer) renderItems(buf *render.RenderBuffer, y, width int, 
 	}
 }
 
-// networkItem is the badge as drawn, held for StatusNetworkHoldDuration. Its
-// inputs move on the correction cadence and its width reflows every item beside
-// it, so an unheld cell repaints faster than it can be read, and it is formatted
-// only when the hold lapses. A host lost or a link gone down flashes first, for
-// StatusFlashDuration, whatever the session became meanwhile: a run its server ended
-// plays on alone at once, and would otherwise show nothing of the loss.
+// networkItem is the badge as drawn, held for StatusNetworkHoldDuration: its inputs
+// move on the correction cadence and its width reflows every item beside it, so
+// unheld it repaints faster than it can be read. A host lost or a link gone down
+// flashes first, for StatusFlashDuration, whatever the session became meanwhile: a
+// run its server ended plays on alone at once, and would show nothing of the loss.
 func (r *StatusBarRenderer) networkItem() (statusItem, bool) {
 	now := r.gameCtx.TimeCtl.RealTime() // [wall] readability, not simulation
 	state, ok := r.networkShown()

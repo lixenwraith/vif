@@ -682,6 +682,12 @@ func (s *LootSystem) collectLoot(cursor, entity core.Entity, lootComp *component
 			Entity: cursor,
 			Delta:  spec.Delta,
 		})
+
+	case component.RewardBoost:
+		s.world.PushLocal(event.EventBoostActivate, &event.BoostActivatePayload{
+			Entity: cursor,
+			Kind:   spec.Boost,
+		})
 	}
 
 	pos, placed := s.world.Positions.GetPosition(entity)

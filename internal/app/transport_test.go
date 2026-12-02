@@ -645,7 +645,7 @@ func testCursorStateRoundTrip(t *testing.T) {
 		Entity: core.MakeEntity(core.DomainShared, 5), Slot: 1, Seq: 3,
 		Energy: -12, Heat: 55, Overheat: 2, EmberActive: true,
 		ShieldActive: true, ShieldRadius: 9, ShieldColor: color.RGB{R: 1, G: 2, B: 3},
-		BoostActive: true, BoostRemaining: 1234, BoostTotal: 5678,
+		BoostRemaining: []int64{1234, 0, 9}, BoostTotal: []int64{5678, 0, 9}, BoostScale: 4, BoostScaled: 3,
 		WeaponCharges: []int{1, 0, 2}, WeaponCooldown: []int64{7, 0, 9},
 		HitPoints: 88,
 	}
@@ -664,7 +664,8 @@ func testCursorStateRoundTrip(t *testing.T) {
 		t.Fatalf("decoded payload = %T, want *event.CursorStatePayload", payload)
 	}
 	if got.Energy != want.Energy || got.Heat != want.Heat || !got.EmberActive ||
-		got.ShieldRadius != want.ShieldRadius || got.ShieldColor != want.ShieldColor || got.BoostRemaining != want.BoostRemaining ||
+		got.ShieldRadius != want.ShieldRadius || got.ShieldColor != want.ShieldColor || !slices.Equal(got.BoostRemaining, want.BoostRemaining) ||
+		!slices.Equal(got.BoostTotal, want.BoostTotal) || got.BoostScale != want.BoostScale || got.BoostScaled != want.BoostScaled ||
 		len(got.WeaponCharges) != 3 || got.WeaponCharges[2] != 2 ||
 		len(got.WeaponCooldown) != 3 || got.WeaponCooldown[2] != 9 {
 		t.Fatalf("cursor state round trip = %#v, want %#v", got, want)

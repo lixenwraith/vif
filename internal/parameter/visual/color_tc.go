@@ -79,6 +79,44 @@ var (
 	// Boost glow effect
 	RgbBoostGlow = color.HotPink
 
+	// A guard's glass: its body's tint, its rim and glint, and a crack's shade
+	RgbBoostGlass      = color.RGB{R: 196, G: 228, B: 248}
+	RgbBoostGlassRim   = color.IceCyan
+	RgbBoostGlassCrack = color.DeepNavy
+
+	// A gale's vanes: the sand of their body, the wind along their leading edge,
+	// their root's shade and the light pulsing between them
+	RgbBoostGale     = color.RGB{R: 214, G: 180, B: 118}
+	RgbBoostGaleEdge = color.RGB{R: 240, G: 244, B: 236}
+	RgbBoostGaleRoot = color.RGB{R: 138, G: 106, B: 68}
+	RgbBoostGaleGlow = color.RGB{R: 200, G: 214, B: 220}
+
+	// A blade's edge, its steel and the light it trails
+	RgbBoostBladeEdge  = color.NearWhite
+	RgbBoostBladeSteel = color.RGB{R: 120, G: 170, B: 210}
+	RgbBoostBladeTrail = color.CobaltBlue
+
+	// A quad's bands: their dark edges, their middle from as it lights to as it
+	// ends, the piece running round each, the light they catch and their shards
+	RgbBoostQuadEdge  = color.RGB{R: 14, G: 12, B: 16}
+	RgbBoostQuadFresh = color.RGB{R: 250, G: 246, B: 236}
+	RgbBoostQuadWarm  = color.RGB{R: 250, G: 150, B: 60}
+	RgbBoostQuadSpent = color.DarkCrimson
+	RgbBoostQuadPiece = color.Cyan
+	RgbBoostQuadGlint = color.White
+	RgbBoostQuadShard = color.Silver
+
+	// A chain's links: bright, a glint running out along them, and the shade
+	// they darken to as their body comes to rest, the dust's they then are
+	RgbBoostChain      = color.LightGray
+	RgbBoostChainGlint = color.White
+	RgbBoostChainDark  = RgbDustDark
+
+	// A sweep's rays: vermilion, deeper at the sides, cyan pulses running out along each
+	RgbBoostSweepCore  = color.RGB{R: 240, G: 78, B: 52}
+	RgbBoostSweepSides = color.RGB{R: 190, G: 44, B: 36}
+	RgbBoostSweepPiece = color.Cyan
+
 	// A Wraith's field and its glow, pale and cool; on a console the glow lights
 	// Wraith256Rim's green white, where a paler green would fall to the rim's own
 	RgbWraithField = color.RGB{R: 196, G: 210, B: 226}

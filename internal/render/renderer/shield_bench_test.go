@@ -57,7 +57,9 @@ func buildShieldScene(tb testing.TB, s shieldScene) (*ShieldRenderer, render.Ren
 		w.Components.Shield.SetComponent(e, component.ShieldComponent{Type: component.ShieldTypePlayer, Active: true,
 			Radius: parameter.PlayerShieldRadius})
 		if s.boost {
-			w.Components.Boost.SetComponent(e, component.BoostComponent{Active: true})
+			var boost component.BoostComponent
+			boost.Remaining[component.BoostSurge] = time.Second
+			w.Components.Boost.SetComponent(e, boost)
 		}
 	}
 	w.Resources.Player.SetLocal(0)

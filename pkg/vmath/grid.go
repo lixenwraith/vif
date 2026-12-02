@@ -233,6 +233,20 @@ func (r Ray) Contains(x, y int) bool {
 	return i >= 1 && i <= r.Length && IntAbs(off-r.minorAt(i)) <= r.Half(i)
 }
 
+// Run is how many steps the ray runs before the first cell blocked reports, limit
+// at most; a ray with no direction runs none
+func (r Ray) Run(limit int, blocked func(x, y int) bool) int {
+	if r.DX == 0 && r.DY == 0 {
+		return 0
+	}
+	for i := 1; i <= limit; i++ {
+		if x, y := r.Center(i); blocked(x, y) {
+			return i - 1
+		}
+	}
+	return limit
+}
+
 // Octants are the eight grid directions clockwise from east, y growing down
 var Octants = [8][2]int{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
 

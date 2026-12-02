@@ -182,6 +182,7 @@ func (s *BulletSystem) traverseAndCollide(
 				HasOrigin:    true,
 				OriginX:      cx,
 				OriginY:      cy,
+				Scale:        damageScale(s.world, bullet.Owner, bullet.Attack),
 			}, target.Domain())
 			s.statHits.Add(1)
 			return true

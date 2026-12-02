@@ -48,15 +48,6 @@ const (
 	EnergyBaseRed   = -2
 )
 
-// Boost Mechanics
-const (
-	// BoostBaseDuration is the initial duration when boost is activated
-	BoostBaseDuration = 500 * time.Millisecond
-
-	// BoostExtensionDuration is how long each correct character or credited kill extends an active boost
-	BoostExtensionDuration = 500 * time.Millisecond
-)
-
 // God Mode
 const (
 	GodEnergyAmount = 1_000_000_000 // within int32, so a 32-bit fork needs no change here

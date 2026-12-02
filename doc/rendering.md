@@ -413,7 +413,7 @@ also the visual stacking order; exact integer priorities are in
 | Particles | `flash`, `fadeout`, `explosion`, `spirit`: what a species left, under the species that leaves it; then `pulse_glow`, a glowing pulse under the species that carries it |
 | Species/structures | `devourer` under every body that crosses it, then `pylon`, `tower`, `storm`, `kraken`, `eye`, `snake`, `drain`, `quasar`, `swarm`, `behavior` (every data species), then `healthbar` over them |
 | Tracer/materialize | `tracer`, `materialize`, `teleportline` |
-| Fields/projectiles | `shield`, `ember`, `orb`, `lightning`, `missile`, `pulse`, `ray`, `bullet` |
+| Fields/projectiles | `shield`, `ember`, `boost`, `orb`, `lightning`, `missile`, `pulse`, `ray`, `bullet` |
 | Overlay effects | `square`, opaque over the shield and every field, then `landing`, `button`, `splash`, `marker` |
 | Post-process | `sight`, `grayout`, `strobe`, `dim` |
 | UI | `heat`, `indicator`, `statusbar`, `peer_cursor`, `cursor`, `start_screen` |
@@ -676,6 +676,36 @@ ellipse; a radius changing every frame paints in 3.1. At the cursor's radius a
 peer's field, a Wraith's and a cursor's in 256 colors draw what the tables drew, cell
 for cell.
 
+### Boosts
+
+The boost renderer draws every rostered cursor's lit kinds from its
+`BoostComponent`, a peer's at the peer blend, then the chains this instance holds;
+the surge is the shield's own turning glow. A kind is its row of `boostPaints`: the
+columns its field reaches, its painting, the whole cells a console draws instead,
+and what it draws straight over both. In truecolor a cursor's fields share one
+canvas of two samples a cell (`halfCanvas`), each kind painted by its opacity over
+the last, and the canvas lands as `▀` cells over the backgrounds already drawn; a
+cell whose samples are alike (`BoostHalfStep`) or faint (`BoostHalfMin`) keeps the
+glyph it shows on their mean, and the local cursor's cell is left alone.
+
+- **guard**: a glass dome a column past the shield, thin at its middle and thick
+  at a bright rim, a glint crossing it, cracks running out over its last quarter.
+- **gale**: four vanes curling back as they reach out, pale along the edge that
+  leads, a faint light pulsing between them.
+- **blade**: three crescents shaking on their circle, their light trailing.
+- **quad**: two bands on a sphere tilted to the eye so they cross in front above
+  the middle, the far halves dim, warming from near white to deep red, a cyan
+  piece running round each, faster as it ends. Its cursor's tracers take the cyan
+  (`BoostImbue`).
+- **sweep**: the ray renderer's `drawRay` with a look of its own, cyan pulses
+  running out along every ray.
+- **chain**: links from the cursor as far as the chain is thrown, bright under a
+  glint running out, darkening to dust's color as its body comes to rest.
+
+A kind's field takes the frame's moment (`sinceTick`), so it turns between ticks.
+The guard's and the quad's shards are `BoostSystem`'s, a spirit scatter in the
+kind's `visual.BoostLooks` color.
+
 ## 8. Renderer responsibilities
 
 Concrete renderers should:
@@ -704,9 +734,10 @@ their notches derive from the same division, so a level of 10k ends exactly on
 the k-th notch at any width. The status bar
 is two rows (`StatusRows`) on every host. The upper one holds the status items in
 a fixed priority: session badge, time control, FSM phase, energy, damage
-multiplier, boost, and the metrics, dropped first when space is tight. Energy and
+multiplier, each lit boost by name with the time it has left, the surge as `Boost`,
+and the metrics, dropped first when space is tight. Energy and
 the multiplier take a thousandfold suffix (`status.FormatCount`); the tick and the
-whole seconds of the phase timer and boost, which move as they are read, group their
+whole seconds of the phase timer and a boost, which move as they are read, group their
 thousands, and from a billion show three figures of their magnitude beside their
 last three digits, `1.23B…890` (`status.FormatTicker`).
 Those that fit span the row edge to edge, each in a slot at least its width and
