@@ -411,9 +411,9 @@ change during tuning.
 A scenario rewards an encounter with an event drop instead: `EventLootSpawnRequest`
 places one kind at a cell for every cursor the instance simulates, with no roll,
 and each drop homes on its owner as above unless `still` keeps it at its cell;
-`return_ms` brings one collected back to its cell that long after, a countdown in
-its color standing by the cell meanwhile, so a cursor still on it collects it
-again. No species drops the gun; the campaign's tower victory drops one at the
+`return_ms` brings one collected back to its cell that long after, a small
+countdown in its color standing by the cell meanwhile, so a cursor still on it
+collects it again. No species drops the gun; the campaign's tower victory drops one at the
 tower. Like any FSM entry action, the drop does not replay on an instance a
 correction moves past the state raising it.
 
@@ -753,16 +753,16 @@ decay falls away. The level stops rising at 100 and the energy cell reads it.
 Glyphs drift behind the buttons as a moving backdrop, and music stays off.
 
 `dummy`, the Target Dummy, is a range for trying weapons and boosts alone or
-together, for one player on a map of at least 100 by 36. The cursor starts 2 columns
+together, for one player on a map of at least 100 by 28. The cursor starts 2 columns
 right of the center with no weapon, so nothing fires before a pickup, auto-fire or
-not, and every loot kind lies still to its left, `H L M P` over `E B R T` over the
-boosts' `G Q C S K`, 10 columns and 11 rows apart, the blade's `K` nearest the
-targets: reached by the cursor itself, never its shield, each gives its charge,
-heat, energy or boost and lies back on its cell three seconds later under a
-countdown that ends above the row below, so the cursor has time to step off, and
-one stood on gives again. Each is taken alone from a lane, the six rows between two
-rows that are out of every drop's reach: the cursor starts in the lower lane, and
-its own column leads up to the other. The `T` gives the gun a charge, and `:w` sets
+not, and every loot kind lies still to its left on the three rows the targets rise
+on, `H L M P` over `E B R T` over the boosts' `G Q C S K`, 10 columns and 9 rows
+apart, the blade's `K` nearest the targets: reached by the cursor itself, never
+its shield, each gives its charge, heat, energy or boost and lies back on its cell
+three seconds later under a small countdown that ends above the row below, so the
+cursor has time to step off, and one stood on gives again. Each is taken alone
+from a lane, the four rows between two rows that are out of every drop's reach:
+the cursor starts on the middle row, and its own column leads to both lanes. The `T` gives the gun a charge, and `:w` sets
 any weapon's charges, the gun's 0 included. Twenty columns right of the cursor's
 start three framed pads pulse, nine rows apart, each offering the target that rises
 where it stands: `W` a swarm, `P` the dummy, a pylon of one hit point a member, and

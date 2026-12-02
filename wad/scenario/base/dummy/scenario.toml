@@ -11,12 +11,13 @@ max_players = 1
 # Only player 0's cursor steps on the pads, so the range is solo: a session's
 # guests would stand on them unseen.
 
-# The range, the cursor, the targets and the dummy's pads in a row, each countdown
-# below its drop or pad with room to stand clear of the others, and those pads
-# clear of the dummy by the reach of the shield (10 cells by 5) of a cursor on them
+# The range, the cursor, the targets and the dummy's pads in a row, each small
+# countdown below its drop or pad with room to stand clear of the others, and
+# those pads clear of the dummy by the reach of the shield (10 cells by 5) of a
+# cursor on them
 [map]
 min_width = 100
-min_height = 36
+min_height = 28
 
 [drops.pylon]
 tiers = []
@@ -133,7 +134,7 @@ body = [
     { action = "${step}", payload = { name = "dummy_hp", min = 1, max = 999 } },
     { action = "EmitEvent", event = "EventSoundRequest", payload = { sound = "${sound}" } },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Dummy {} HP" }, payload_vars = { message = "dummy_hp" } },
-    { action = "EmitEvent", event = "EventSplashTimerRequest", payload = { color = "${color}", margin_left = 2, margin_right = 2, margin_top = 1, margin_bottom = 1, duration = 3000000000 }, payload_vars = { origin_x = "${x}", origin_y = "${y}" } },
+    { action = "EmitEvent", event = "EventSplashTimerRequest", payload = { font = "small", color = "${color}", margin_left = 2, margin_right = 2, margin_top = 1, margin_bottom = 1, duration = 3000000000 }, payload_vars = { origin_x = "${x}", origin_y = "${y}" } },
 ]
 
 # --- Range ---
@@ -149,22 +150,21 @@ transitions = [
 ]
 
 # Offsets from the cell the cursor starts on. The cursor alone takes a drop, from
-# 2 cells off, so drops lie 10 columns and 11 rows apart: a lane 6 rows deep runs
-# between two rows, the cursor starting in the lower one, and each drop is walked
-# to alone, its countdown, 8 cells by 9, ending above the row below. The blade's
-# three seconds lie nearest the targets, which rise 20 columns right, 9 rows apart.
+# 2 cells off, so drops lie 10 columns apart on the three rows the targets rise
+# on, 9 apart: a lane 4 rows deep runs between two rows, each drop is walked to
+# alone, and its countdown, 5 cells by 4, ends above the row below. The blade's
+# three seconds lie nearest the targets, which rise 20 columns right.
 [states.Range]
 parent = "Root"
 on_enter = [
     { action = "CopyVar", payload = { name = "dummy_y", source_var = "cy" } },
     { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "col_4"], from = "cx", delta = [-46, -36, -26, -16, -6] } },
-    { macro = "Offset", each = { name = ["row_0", "row_1", "row_2"], from = "cy", delta = [-16, -5, 6] } },
     { macro = "Offset", each = { name = ["dummy_x", "target_left", "target_right", "mark_x", "clear_left", "clear_right"], from = "cx", delta = [20, 18, 22, 14, 4, 36] } },
     { macro = "Offset", each = { name = ["swarm_y", "swarm_top", "swarm_bottom", "pylon_top", "pylon_bottom", "snake_y", "snake_top", "snake_bottom"], from = "cy", delta = [-9, -10, -8, -1, 1, 9, 8, 10] } },
     { macro = "Offset", each = { name = ["pad_x", "pad_left", "pad_right"], from = "cx", delta = [40, 38, 42] } },
     { macro = "Offset", each = { name = ["plus_y", "plus_top", "plus_bottom", "minus_y", "minus_top", "minus_bottom"], from = "cy", delta = [-7, -8, -6, 7, 6, 8] } },
-    { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["row_0", "row_0", "row_0", "row_0", "row_1", "row_1", "row_1", "row_1"] } },
-    { macro = "RangeDrop", each = { kind = ["gale", "quad", "chain", "sweep", "blade"], x = ["col_0", "col_1", "col_2", "col_3", "col_4"], y = "row_2" } },
+    { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["swarm_y", "swarm_y", "swarm_y", "swarm_y", "dummy_y", "dummy_y", "dummy_y", "dummy_y"] } },
+    { macro = "RangeDrop", each = { kind = ["gale", "quad", "chain", "sweep", "blade"], x = ["col_0", "col_1", "col_2", "col_3", "col_4"], y = "snake_y" } },
     { macro = "Pad", x = "pad_x", y = "plus_y", sign = 43, color = { r = 0, g = 220, b = 0 } },    # +
     { macro = "Pad", x = "pad_x", y = "minus_y", sign = 45, color = { r = 230, g = 40, b = 40 } }, # -
     { action = "SetVar", payload = { name = "dummy_hp", value = 1 } },

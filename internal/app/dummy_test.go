@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -13,9 +14,9 @@ import (
 )
 
 // TestTheTargetDummyTakesItsHitPointsFromThePads plays the shipped dummy on its
-// smallest map: the range lies still, comes back after a pickup and gives each drop
-// alone to a cursor walking its lanes; a touched pad's target, a swarm, the dummy
-// or a snake, rises once the cursor has left its reach, and the pads return when it
+// smallest map: the range lies still, comes back after a pickup, its countdown clear
+// of the next row, and gives each drop alone to a cursor walking its lanes; a touched
+// pad's target rises once the cursor has left its reach, and the pads return when it
 // is gone; a press moves the standing dummy's hit points; energy at 0 brings a drop.
 func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 	t.Parallel()
@@ -24,8 +25,8 @@ func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 		t.Skip("dummy scenario not present")
 	}
 	// The cursor starts on (cx, cy), 2 columns right of the smallest map's center
-	const cx, cy = 52, 18
-	a, err := NewHeadless(Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: 100, Height: 36, Resources: opts})
+	const cx, cy = 52, 14
+	a, err := NewHeadless(Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: 100, Height: 28, Resources: opts})
 	if err != nil {
 		t.Fatalf("headless: %v", err)
 	}
@@ -115,18 +116,33 @@ func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 		await("dummy", up)
 	}
 
-	// The range lies left of the cursor, its rod at (cx-36, cy-16); the target pads
-	// stand 20 columns right, 9 rows apart, the dummy's own 20 beyond, 7 rows off
+	// The range lies left of the cursor on the rows of the target pads, which stand 20
+	// columns right and 9 rows apart, its rod at (cx-36, cy-9); the dummy's own pads
+	// stand 20 beyond, 7 rows off
 	offered()
 	cursor = w.Resources.Player.Slot(0)
 	if still, homing := drops(); len(still) != 13 || len(homing) != 0 || len(dummies()) != 0 {
 		t.Fatalf("the range laid %d still drops and %d homing about %d dummies, want 13, 0 and none", len(still), len(homing), len(dummies()))
 	}
 
-	// A rod charge from the range, its drop back three seconds on
-	move(cx-36, cy-16)
+	// A rod charge from the range, its countdown ending above the row below, its drop
+	// back three seconds on
+	move(cx-36, cy-9)
 	if wc, _ := w.Components.Weapon.GetComponent(cursor); wc.Charges[component.WeaponRod] != 1 {
 		t.Fatalf("the rod drop gave %d charges", wc.Charges[component.WeaponRod])
+	}
+	ends := -1
+	w.RunSafe(func() {
+		w.Components.Splash.Each(func(_ core.Entity, sp *component.SplashComponent) bool {
+			if face := &asset.SplashFaces[sp.Font]; sp.Slot == component.SlotTimer && sp.AnchorX == cx-36 && sp.AnchorY == cy-9 {
+				_, rows := face.Cells(face.Packed(false))
+				ends = sp.AnchorY + sp.OffsetY + rows - 1
+			}
+			return true
+		})
+	})
+	if ends < cy-9 || ends >= cy-2 {
+		t.Fatalf("the taken rod's countdown ends on row %d, want below its cell and above the row below's reach from %d", ends, cy-2)
 	}
 	move(cx, cy)
 	a.Tick(60)
@@ -185,15 +201,15 @@ func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 		t.Fatalf("the energy drop left the cursor at %d energy", e.Current)
 	}
 
-	// Rows of drops stand a lane apart, the cursor's own row in the lower: up its column
-	// to a lane, along it and in at a drop's column, a walk takes that drop alone
+	// Rows of drops stand a lane apart, the cursor's own row the middle one: along its
+	// column to a lane, along that and in at a drop's column, a walk takes that drop alone
 	rows := []struct {
 		y, lane int
 		kinds   []component.LootType
 	}{
-		{cy - 16, cy - 11, []component.LootType{component.LootHeat, component.LootRod, component.LootLauncher, component.LootDisruptor}},
-		{cy - 5, cy, []component.LootType{component.LootEnergy, component.LootTurret, component.LootEmitter, component.LootGun}},
-		{cy + 6, cy, []component.LootType{component.LootGale, component.LootQuad, component.LootChain, component.LootSweep, component.LootBlade}},
+		{cy - 9, cy - 5, []component.LootType{component.LootHeat, component.LootRod, component.LootLauncher, component.LootDisruptor}},
+		{cy, cy - 5, []component.LootType{component.LootEnergy, component.LootTurret, component.LootEmitter, component.LootGun}},
+		{cy + 9, cy + 5, []component.LootType{component.LootGale, component.LootQuad, component.LootChain, component.LootSweep, component.LootBlade}},
 	}
 	for _, row := range rows {
 		for i, kind := range row.kinds {
