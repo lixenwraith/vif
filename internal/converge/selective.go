@@ -285,8 +285,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending pendingRequest) 
 	req, err := snapshot.DecodeCorrectionRequest(pending.body)
 	if err != nil {
 		m.ShardsRefused.Add(1)
-		c.log.Debug("converge", "msg", "correction request refused",
-			"peer", pending.from, "error", err.Error())
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "correction request refused",
+				"peer", pending.from, "error", err.Error())
+		}
 		return
 	}
 
@@ -313,8 +315,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending pendingRequest) 
 	if req.Version != snapshot.ManifestVersion || req.Schema != snapshot.Schema {
 		c.publishMu.Unlock()
 		m.ShardsRefused.Add(1)
-		c.log.Debug("converge", "msg", "correction request refused",
-			"peer", pending.from, "version", req.Version, "schema", req.Schema)
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "correction request refused",
+				"peer", pending.from, "version", req.Version, "schema", req.Schema)
+		}
 		return
 	}
 	if req.Converged() {
@@ -341,8 +345,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending pendingRequest) 
 	}
 	if ok && req.Tick < proved && !req.Keyframe {
 		m.ShardsRefused.Add(1)
-		c.log.Debug("converge", "msg", "correction request outgrown",
-			"peer", pending.from, "tick", req.Tick, "proved", proved)
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "correction request outgrown",
+				"peer", pending.from, "tick", req.Tick, "proved", proved)
+		}
 		return
 	}
 	// A request this instance did not author the answer to is a relayed one: served
@@ -380,8 +386,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending pendingRequest) 
 	}
 	if err != nil {
 		m.ShardsRefused.Add(1)
-		c.log.Debug("converge", "msg", "repair not built",
-			"peer", pending.from, "tick", req.Tick, "error", err.Error())
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "repair not built",
+				"peer", pending.from, "tick", req.Tick, "error", err.Error())
+		}
 		c.sendKeyframeTo(port, pending.from, req.Tick)
 		return
 	}
@@ -407,9 +415,11 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending pendingRequest) 
 	c.publishMu.Lock()
 	c.recordSelectiveSizeLocked(len(body))
 	c.publishMu.Unlock()
-	c.log.Debug("converge", "msg", "repair sent",
-		"peer", pending.from, "tick", req.Tick, "pages", pages, "bytes", len(body),
-		"sections", requestedSections(req))
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "repair sent",
+			"peer", pending.from, "tick", req.Tick, "pages", pages, "bytes", len(body),
+			"sections", requestedSections(req))
+	}
 }
 
 // widen drops one peer out of the selective exchange for the next few
@@ -510,8 +520,10 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 	// wire total that omitted it would flatter the protocol that provoked it.
 	c.tel.SentBytes.Add(int64(len(body)))
 	c.tel.KeyframeFallback.Add(1)
-	c.log.Debug("converge", "msg", "keyframe fallback sent",
-		"peer", id, "tick", cap.Header.Tick, "bytes", len(body))
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "keyframe fallback sent",
+			"peer", id, "tick", cap.Header.Tick, "bytes", len(body))
+	}
 }
 
 // === guest: answering the index ===
@@ -720,7 +732,9 @@ func (c *Corrections) answerManifest(body []byte, arrived int64) uint64 {
 	want, err := snapshot.DecodeManifest(body)
 	if err != nil {
 		m.BaselineRefusals.Add(1)
-		c.log.Debug("converge", "msg", "manifest refused", "error", err.Error())
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "manifest refused", "error", err.Error())
+		}
 		return 0
 	}
 	from := c.selectiveSource()
@@ -735,15 +749,19 @@ func (c *Corrections) answerManifest(body []byte, arrived int64) uint64 {
 	}
 	if err := c.inst.VerifyCaptureIdentity(want.Header); err != nil {
 		m.BaselineRefusals.Add(1)
-		c.log.Debug("converge", "msg", "manifest describes another session", "error", err.Error())
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "manifest describes another session", "error", err.Error())
+		}
 		return 0
 	}
 	// A manifest or index no newer than the world this instance has proved buys
 	// nothing: compared off its tick, it would ask for a repair refused on arrival.
 	if proved := c.provedTick(); want.Header.Tick <= proved {
 		m.BaselineRefusals.Add(1)
-		c.log.Debug("converge", "msg", "manifest names a tick this instance has proved past",
-			"tick", want.Header.Tick, "proved", proved)
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "manifest names a tick this instance has proved past",
+				"tick", want.Header.Tick, "proved", proved)
+		}
 		return 0
 	}
 
@@ -858,7 +876,9 @@ func (c *Corrections) applyRepair(body []byte) {
 	set, err := snapshot.DecodeShardSet(body)
 	if err != nil {
 		m.ShardsRefused.Add(1)
-		c.log.Debug("converge", "msg", "repair refused", "error", err.Error())
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "repair refused", "error", err.Error())
+		}
 		return
 	}
 	m.ShardsRecv.Add(int64(len(set.Shards)))
@@ -871,8 +891,10 @@ func (c *Corrections) applyRepair(body []byte) {
 	if awaiting == nil || c.superseded(awaiting.tick) {
 		m.BaselineRefusals.Add(1)
 		m.ShardsRefused.Add(1)
-		c.log.Debug("converge", "msg", "repair names a baseline this instance has moved past",
-			"repair_tick", set.Header.Tick)
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "repair names a baseline this instance has moved past",
+				"repair_tick", set.Header.Tick)
+		}
 		return
 	}
 	if err := snapshot.ValidateShardSet(set, awaiting.tick, awaiting.manifest.Authority, awaiting.manifest.Root, awaiting.manifest.Header); err != nil {
@@ -914,9 +936,11 @@ func (c *Corrections) applyRepair(body []byte) {
 	m.RepairSections.Store(strings.Join(rep.Sections, ","))
 	m.EntitiesRepaired.Add(int64(rep.Entities))
 	m.CellsRepaired.Add(int64(rep.Rows))
-	c.log.Debug("converge", "msg", "repair applied",
-		"tick", repaired.Header.Tick, "pages", rep.Pages,
-		"sections", strings.Join(rep.Sections, ","), "cells", rep.Rows)
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "repair applied",
+			"tick", repaired.Header.Tick, "pages", rep.Pages,
+			"sections", strings.Join(rep.Sections, ","), "cells", rep.Rows)
+	}
 	if c.log.On("converge", vlog.LevelDebug) {
 		c.log.Debug("converge", "msg", "repair rows", "tick", repaired.Header.Tick,
 			"rows", strings.Join(snapshot.RepairRows(awaiting.capture, repaired, 12), " | "))

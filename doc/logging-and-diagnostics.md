@@ -1263,9 +1263,10 @@ write the process's own handle, so a seat, a staging world or a replay copy usin
 them would carry another runtime's stamp and escape its own mute; they are for
 records with no runtime: flags, process lifecycle before an App exists, the crash.
 
-**Gate hot call sites.** The variadic slice is built before the call and
-escapes to the heap. Guard with `On(sub, level)` and hoist the handle and the gate
-out of loops:
+**Gate every record below INFO.** The variadic slice is built before the call and
+escapes to the heap: at INFO an unguarded DEBUG record still costs about 60 ns and
+three allocations a call, against 3 ns and none behind its guard. Guard each DEBUG
+and TRACE call with `On(sub, level)` and hoist the handle and the gate out of loops:
 
 ```go
 log := s.world.Log()

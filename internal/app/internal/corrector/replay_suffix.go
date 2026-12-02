@@ -3,6 +3,7 @@ package corrector
 import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -64,8 +65,10 @@ func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.Cap
 		append(origins, agreedOrigins...))
 	m.ReplayReplayed.Add(int64(len(frames)))
 	if len(frames)+len(agreed) > 0 {
-		c.log.Debug("converge", "msg", "local crossings projected",
-			"tick", tick, "records", len(frames), "agreed", len(agreed), "retained", retained)
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", "local crossings projected",
+				"tick", tick, "records", len(frames), "agreed", len(agreed), "retained", retained)
+		}
 	}
 }
 

@@ -385,8 +385,10 @@ func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string)
 			r.mu.Unlock()
 		}()
 		if err := dialer.DialPeer(addr); err != nil {
-			r.log.Debug("admit", "msg", "peer dial failed",
-				"peer", uint64(id), "address", addr, "error", err.Error())
+			if r.log.On("admit", vlog.LevelDebug) {
+				r.log.Debug("admit", "msg", "peer dial failed",
+					"peer", uint64(id), "address", addr, "error", err.Error())
+			}
 			return
 		}
 		r.log.Info("admit", "msg", "peer link opened",
