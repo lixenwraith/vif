@@ -48,8 +48,8 @@ var LootVisuals = [component.LootCount]component.LootLook{
 		Color: RgbLootEnergySigil,
 		Glow:  RgbLootEnergyGlow,
 	},
-	// Boost loot is lettered for its kind, but the blade, which the launcher's M
-	// leaves the K of a knife
+	// Boost loot is lettered for its kind, but the blade: the turret's bullets hold
+	// B, which leaves it a knife's K
 	component.LootGale: {
 		Rune:  'G',
 		Color: RgbBoostGale,

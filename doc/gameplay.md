@@ -714,17 +714,20 @@ the one due, while the due note lights and sounds; the next game starts as the
 decay falls away. The level stops rising at 100 and the energy cell reads it.
 Glyphs drift behind the buttons as a moving backdrop, and music stays off.
 
-`dummy`, the Target Dummy, is a range for trying weapons alone or together at any
-charge, for one player on a map of at least 120 by 40. The cursor starts at the
-center with no weapon, so nothing fires before a pickup, auto-fire or not, and every
-loot kind lies still to its left, `H L M P` over `E B R T`, 12 columns and 13 rows
-apart: walked over, each gives its charge, heat or energy and lies back on its cell
-three seconds later under a countdown, so the cursor has time to step off, and one
-stood on gives again. The `T` gives the gun a charge, and `:w` sets any weapon's
-charges, the gun's 0 included. The dummy, a pylon of one hit point a member that
-drops nothing, stands 20 columns right of the center, out of reach of the cursor's
-shield at the start. Behind it a green `+` and a red `-` pad, each a framed sign,
-add or take a hit point, from 1 to 999, while the cursor stands on one, and again
+`dummy`, the Target Dummy, is a range for trying weapons and boosts alone or
+together, for one player on a map of at least 120 by 44. The cursor starts 8 columns
+right of the center with no weapon, so nothing fires before a pickup, auto-fire or
+not, and every loot kind lies still to its left, `H L M P` over `E B R T` over the
+boosts' `G Q C S K`, 14 columns and 14 rows apart, the blade's `K` nearest the
+dummy: reached, each gives its charge, heat, energy or boost and lies back on its
+cell three seconds later under a countdown, so the cursor has time to step off, and
+one stood on gives again. Each is taken alone from a lane, the nine rows between two
+rows that are out of every drop's reach: the cursor starts in the lower lane, and
+its own column leads up to the other. The `T` gives the gun a charge, and `:w` sets
+any weapon's charges, the gun's 0 included. The dummy, a pylon of one hit point a
+member that drops nothing, stands 20 columns right of the cursor's start, out of
+reach of its shield there. Behind it a green `+` and a red `-` pad, each a framed
+sign, add or take a hit point, from 1 to 999, while the cursor stands on one, and again
 every three seconds under a countdown below the pad; the status bar reads the count,
 and a standing dummy takes it at once, whole again. A dummy shot down, the status
 bar saying so, rises on its spot once the cursor has stood there and walked back out
