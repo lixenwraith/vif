@@ -170,7 +170,7 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 		addr = door
 	}
 	r.authority.noteDoor(id, addr)
-	r.log.Info("net", "msg", "relay door noted", "peer", uint64(id), "door", addr)
+	r.log.Info("admit", "msg", "relay door noted", "peer", uint64(id), "door", addr)
 }
 
 // resolveDeclared completes a declared address from the connection it arrived on.
@@ -385,11 +385,11 @@ func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string)
 			r.mu.Unlock()
 		}()
 		if err := dialer.DialPeer(addr); err != nil {
-			r.log.Debug("net", "msg", "peer dial failed",
+			r.log.Debug("admit", "msg", "peer dial failed",
 				"peer", uint64(id), "address", addr, "error", err.Error())
 			return
 		}
-		r.log.Info("net", "msg", "peer link opened",
+		r.log.Info("admit", "msg", "peer link opened",
 			"peer", uint64(id), "address", addr)
 		r.authority.sendReport()
 	}()

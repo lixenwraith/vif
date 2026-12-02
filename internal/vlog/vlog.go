@@ -46,7 +46,8 @@ const journalDrainTimeout = 3 * time.Second
 
 // subScope binds a record's sub tag to its scope. A scope holds more than one sub
 // only where one is a narrower view of another: a system toggle is an FSM effect,
-// and an admission is a session's record kept apart for the fleet stream.
+// and admit is the session's records naming where a participant came from or is
+// reached, kept apart for the fleet stream.
 var subScope = map[string]Scope{
 	"race":     ScopeApp,
 	"crash":    ScopeApp,

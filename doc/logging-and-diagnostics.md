@@ -99,6 +99,14 @@ drives none, which is why its first guest is peer 2 and the session's only curso
 `peers` counts live transport links; `roster` counts admitted peers, the
 cursorless coordinator included.
 
+A record names another participant by `peer` and `slot` and nothing else: never
+its account or the name the roster shows it by. Where it came from or is reached, an
+address, a door or a link, and a dial's error that can carry one, are `admit`'s
+alone (§5), and no record holds a passphrase: the `session summary` a served run
+logs counts the doors and links `:session` shows. A run's own listener and the link
+it dialed are its own, a pod's port on the fleet. So the fleet's published stream,
+which leaves `admit` and `TRACE` out, names no player.
+
 ### Correlation stamps
 
 `run` and `tick` are the writing runtime's. Each runtime writes through its own
@@ -245,9 +253,8 @@ greps for rather than enumerating every refusal.
 
 | `msg` | Level | Fields | Emitted by |
 |---|---|---|---|
-| `peer link opened` / `peer link lost` / `departed link closed` | INFO / WARN / INFO | `peer`, plus `address` on the dial and `authority_lost`, `remaining_peers` on the loss; a seat this run dropped, or a participant whose departure applied, closes rather than is lost, with no alert | `Reach.dial`, `NetworkSystem.reportDisconnect` |
+| `peer link lost` / `departed link closed` | WARN / INFO | `peer`, plus `authority_lost`, `remaining_peers` on the loss; a seat this run dropped, or a participant whose departure applied, closes rather than is lost, with no alert | `NetworkSystem.reportDisconnect` |
 | `peer listener bound` / `no listening port; this participant is a leaf` | INFO / WARN | `bound`, `declared` / `address`, `error` | `Reach.AdoptListener`, `BindAdvertised` |
-| `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
 | `playout lead adopted` | INFO | `ticks`, `tick` | a change of this instance's own lead, at the tick its journaled event dispatched |
 | `transport loss` | WARN | `inbound_dropped`, `outbound_refused` | `NetworkSystem`, when either count moves |
 | `barrier schedule full` | WARN | `source`, `produced_tick`, `dropped`, `held`, `bytes` | the playout barrier |
@@ -258,7 +265,7 @@ greps for rather than enumerating every refusal.
 |---|---|---|---|
 | `network session active` | INFO | `local`, `slot`, `coordinator`, `barrier_delay_ticks`, `peers` | this instance's one statement of who it is |
 | `server running` | INFO | `address`, `capacity` | the `-serve` loop, once its session is open |
-| `session summary` | INFO | `summary` | the `-serve` loop, every 30 s when the line changed; the same line `:session` prints. With peer links it names the slowest link and the correction plan's totals over all of them; with none it names neither |
+| `session summary` | INFO | `summary` | the `-serve` loop, every 30 s when the line changed: the line `:session` prints, its doors and links counted and its passphrase left out (`Membership.LoggedSummary`). With peer links it names the slowest link and the correction plan's totals over all of them; with none it names neither |
 | `participant evicted as too slow` / `participant evicted for what its link sends` | WARN | `peer`, `late_per_s`, `bytes_per_s`, `speed`, `window` / `peer`, `bytes_per_s`, `carried`, `speed`, `window`; each a second a second of game time at `speed` | the authority's slow and ingress policies (multi-player.md §3.5) |
 | `participant shed to keep the tick` | WARN | `peer`, `ticks_dropped`, `ticks_owed`, `window` | the authority's shedding (multi-player.md §3.5) |
 | `authority handed off` / `authority lost; walking the succession list` | WARN | `term`, `authority`, `predecessor`, `roster`, `evidence_tick`, `local`, `via` / `peer`, `term`, `local`, `redial`, `following` | `Authority`; `via` is the candidate a survivor follows its host through, zero for its own link; `following` a person a relay carries in a host-policy session, which waits on that relay or redials it once it has gone (multi-player.md §5.1) |
@@ -284,14 +291,22 @@ greps for rather than enumerating every refusal.
 | `msg` | Level | Fields | Source |
 |---|---|---|---|
 | `peer admitted` | INFO | `peer`, `holder`, `remote`, `declared` | `Membership.noteJoinerReport`, on the coordinator |
+| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, as the transport reports it (`logSessionError`) |
+| `watch dial not served` | INFO | `remote`, `error` | a dial that only watches, refused at this run's door |
+| `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
+| `peer link opened` / `peer dial failed` | INFO / DEBUG | `peer`, `address`, plus `error` on a failure | `Reach.dial`, a link to the port a participant declared |
 
-`remote` is the accepted socket's address and `declared` what the peer said it
-listens on. They are here and nowhere else: it is the one value that proves a
-deployment reached the pod with the player's address rather than its gateway's,
-and the per-address admission budget is keyed on it. The sub sits in the `session`
-scope and exists so the fleet's published stream can drop the whole category —
+Each names where a participant came from or is reached: `remote` the accepted
+socket's address, `declared` and `address` the port it said it listens on, `door`
+where it relays. On a fleet pod every connection comes from the router, so those
+addresses are the node's own, a guest under `-authority host` declares none, and a
+door is a link a player's relay published through the router; on a host reached
+directly they are the players', the per-address budget's key and the one trace an
+operator has of abuse. The sub sits in the `session` scope and exists so the
+fleet's published stream can drop the whole category —
 [`deploy/logwisp/aggregator.toml`](../deploy/logwisp/aggregator.toml) excludes it
-beside `TRACE` — while the node-local file keeps it for an operator.
+beside `TRACE` — while the node-local file keeps it for an operator until the
+file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 
 ### `sub="converge"`
 
@@ -1269,7 +1284,8 @@ failed, a periodic report is a noun phrase (`session summary`), and a per-item t
 names its item (`ev`, `intent`, `push`). A measured span is an integer with its
 unit as suffix (`stage_us`); bare `us` is the record's own duration, and `_ms` is
 for game-time bounds (`max_ms`). The sub is its scope's name unless a narrower view
-needs a tag of its own (`system`, `admit`).
+needs a tag of its own (`system`, `admit`). A record names a participant by `peer`
+and `slot`; an address, a door or a link goes under `admit` or in no record (§2).
 
 **Choose the right entry point.** All but `vlog.Dump` are `vlog.Log` methods.
 
