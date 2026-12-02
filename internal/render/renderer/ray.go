@@ -1,6 +1,8 @@
 package renderer
 
 import (
+	"math"
+
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
@@ -24,6 +26,19 @@ type RayRenderer struct {
 type rayLook struct {
 	core, sides, piece          color.RGB
 	core256, sides256, piece256 uint8
+}
+
+// rayBeads are the pieces running out along a ray: each half columns either side of
+// its middle and gap columns from the next, the first ran columns out, a step along
+// the ray covering pace columns; with no gap none runs
+type rayBeads struct{ gap, half, ran, pace float64 }
+
+func (b *rayBeads) at(step int) bool {
+	if b.gap <= 0 {
+		return false
+	}
+	away := math.Mod(float64(step)*b.pace-b.ran+b.gap, b.gap)
+	return away < b.half || away > b.gap-b.half
 }
 
 // rayCellRenderer draws one ray cell in the color mode chosen at construction: c at
@@ -77,37 +92,37 @@ func (r *RayRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer)
 		look := &rayLooks[b.Palette]
 		if b.Phase == component.RayWarning {
 			// Brightens toward the strike so the lane reads as a countdown
-			drawRay(ctx, buf, r.gameCtx.World, r.drawCell, &b.Ray, b.Stemless, look, nil, (0.7-0.4*left)*flicker, 0, true)
+			drawRay(ctx, buf, r.gameCtx.World, r.drawCell, &b.Ray, b.Stemless, look, rayBeads{}, (0.7-0.4*left)*flicker, 0, true)
 			return true
 		}
 		sides := min(0.55+0.15*float64(b.Scale-1), 1)
-		drawRay(ctx, buf, r.gameCtx.World, r.drawCell, &b.Ray, b.Stemless, look, nil, min(4*left, 1)*flicker, sides, false)
+		drawRay(ctx, buf, r.gameCtx.World, r.drawCell, &b.Ray, b.Stemless, look, rayBeads{}, min(4*left, 1)*flicker, sides, false)
 		return true
 	})
 }
 
 // drawRay draws a ray's cells in a look, from its knee out when stemless: a warning's
-// core only, its sides at sides of the core's alpha. Where piece is given, each step
-// along the ray takes that share of the look's piece color.
+// core only, its sides at sides of the core's alpha, and each step a bead stands on
+// in the look's piece color
 func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.World, cell rayCellRenderer,
-	ray *vmath.Ray, stemless bool, look *rayLook, piece func(step int) float64, alpha, sides float64, warning bool) {
+	ray *vmath.Ray, stemless bool, look *rayLook, beads rayBeads, alpha, sides float64, warning bool) {
 	positions, carry := world.Positions, rockCarry(ctx, world)
 	first := 1
 	if stemless {
 		first = max(ray.Knee, 1)
 	}
+	sideX, sideY := ray.Across()
 	for i := first; i <= ray.Length; i++ {
 		half := ray.Half(i)
 		if warning {
 			half = 0
 		}
-		run := 0.0
-		if piece != nil {
-			run = piece(i)
-		}
+		bead := beads.at(i)
+		lineX, lineY := ray.Center(i)
 		for across := -half; across <= half; across++ {
-			x, y := ray.Cell(i, across)
-			if x < 0 || y < 0 || x >= ctx.MapWidth || y >= ctx.MapHeight ||
+			// The ray's own line was traced clear to its length, but for rock carried since
+			x, y := lineX+across*sideX, lineY+across*sideY
+			if x < 0 || y < 0 || x >= ctx.MapWidth || y >= ctx.MapHeight || (across != 0 || carry != 0) &&
 				positions.BlocksCarried(vmath.Point{X: x, Y: y}, carry, component.WallBlockKinetic) {
 				continue
 			}
@@ -122,10 +137,8 @@ func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.W
 			case across != 0:
 				a, c, entry = a*sides, look.sides, look.sides256
 			}
-			if run > 0 {
-				if c = c.Lerp(look.piece, run); run > 0.5 {
-					entry = look.piece256
-				}
+			if bead {
+				c, entry = look.piece, look.piece256
 			}
 			cell(buf, screenX, screenY, a, c, entry)
 		}

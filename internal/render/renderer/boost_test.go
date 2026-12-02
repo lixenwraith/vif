@@ -8,13 +8,15 @@ import (
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
 )
 
 // TestEveryLitBoostDrawsAboutItsCursorInBothColorModes: with none lit nothing is
 // drawn, and a kind lit draws in truecolor and on a console alike: one with a field
-// inside its reach of the cursor, a sweep's rays past the shield, a chain its length
+// inside its field's reach, a sweep's rays past the shield, a chain its length
 func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
@@ -46,8 +48,8 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 		}
 
 		for kind := range component.BoostKindCount {
-			paint, name := &boostPaints[kind], component.BoostSpecs[kind].Name
-			if paint.reach == nil && paint.over == nil {
+			name, fielded := component.BoostSpecs[kind].Name, boostFielded[kind]
+			if !fielded && kind != component.BoostSweep {
 				continue
 			}
 			b.Remaining[kind], b.Total[kind] = time.Second, 2*time.Second
@@ -56,7 +58,7 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 			if n == 0 {
 				t.Fatalf("mode %d: a lit %s drew nothing", mode, name)
 			}
-			if reach := parameter.PlayerShieldRadius; paint.reach != nil && far > paint.reach(reach)+1 || paint.reach == nil && far <= reach {
+			if reach := parameter.PlayerShieldRadius; fielded && far > 2*reach+4 || !fielded && far <= reach {
 				t.Fatalf("mode %d: a lit %s drew %d cells as far as %.1f columns out, off its reach", mode, name, n, far)
 			}
 		}
@@ -68,6 +70,119 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 		w.Components.Timer.SetComponent(chain, timer)
 		if n, far := drawn(); n != 20 || far != 20 {
 			t.Fatalf("mode %d: a chain thrown 20 columns drew %d links as far as %.1f, want 20 to its end", mode, n, far)
+		}
+	}
+}
+
+// TestAQuadsPiecesReachItsRingAsOne: the cyan pieces run their bands outside the
+// ring, light the ring alone as they reach the crossing, and show nowhere while
+// they pass behind the sphere
+func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
+	t.Parallel()
+	gameCtx, cursors := peerWorld(t, 1)
+	w := gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	at := component.PositionComponent{X: 40, Y: 10}
+	w.Positions.SetPosition(cursors[0], at)
+	total := component.BoostSpecs[component.BoostQuad].Duration
+	w.Components.Boost.SetComponent(cursors[0], component.BoostComponent{})
+	b, _ := w.Components.Boost.GetPtr(cursors[0])
+	b.Total[component.BoostQuad] = total
+	rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+	ring := visual.BoostQuadRingOut * (parameter.PlayerShieldRadius + visual.BoostQuadMargin)
+	// lit is the cells in the piece's color where the pieces stand at an angle, and
+	// the nearest and the farthest of them from the cursor in columns
+	lit := func(angle float64) (n int, near, far float64) {
+		progress := 0.0
+		for ; math.Abs(quadPiece(progress, total)-angle) > 0.02; progress += 1e-5 {
+			if progress > 1 {
+				t.Fatalf("the pieces never stand at %.2f", angle)
+			}
+		}
+		b.Remaining[component.BoostQuad] = total - time.Duration(progress*float64(total))
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		r.Render(rc, buf)
+		sx, sy, _ := rc.MapToScreen(at.X, at.Y)
+		near = math.Inf(1)
+		for y := range 24 {
+			for x := range 80 {
+				if c := buf.CellAt(x, y); c.Bg == visual.RgbBoostQuadPiece || c.Rune != 0 && c.Fg == visual.RgbBoostQuadPiece {
+					d := math.Hypot(float64(x-sx), rc.CellAspect.Circular(float64(y-sy)))
+					n, near, far = n+1, min(near, d), max(far, d)
+				}
+			}
+		}
+		return n, near, far
+	}
+	if n, _, far := lit(0); n == 0 || far > ring+1 {
+		t.Fatalf("at the crossing the pieces light %d cells as far as %.1f columns out, want the ring's alone within %.1f", n, far, ring)
+	}
+	if n, near, _ := lit(1); n == 0 || near < ring-1 {
+		t.Fatalf("out on their bands the pieces light %d cells as near as %.1f columns, want some and none within the ring's %.1f", n, near, ring)
+	}
+	if n, _, _ := lit(2.6); n != 0 {
+		t.Fatalf("behind the sphere the pieces light %d cells, want none", n)
+	}
+}
+
+// TestABoostFramePaintsWithoutAllocating: once a cursor's field is built, a frame of
+// every kind lit together takes nothing from the heap
+func TestABoostFramePaintsWithoutAllocating(t *testing.T) {
+	gameCtx, cursors := peerWorld(t, 1)
+	w := gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	w.Positions.SetPosition(cursors[0], component.PositionComponent{X: 40, Y: 10})
+	var lit component.BoostComponent
+	for kind := range lit.Remaining {
+		lit.Remaining[kind], lit.Total[kind] = time.Second, 2*time.Second
+	}
+	w.Components.Boost.SetComponent(cursors[0], lit)
+	rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+	r.Render(rc, buf)
+	if n := testing.AllocsPerRun(50, func() {
+		buf.Clear()
+		r.Render(rc, buf)
+	}); n != 0 {
+		t.Fatalf("a frame of every boost allocated %v times, want none", n)
+	}
+}
+
+// BenchmarkBoostRender paints a frame of one lit boost about a cursor on a cleared
+// buffer, in true color and on a console, a frame's time further into its burn each
+// iteration so the turning kinds turn
+func BenchmarkBoostRender(b *testing.B) {
+	for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
+		for kind := range component.BoostKindCount {
+			if !boostFielded[kind] && kind != component.BoostSweep {
+				continue
+			}
+			name := component.BoostSpecs[kind].Name
+			if mode == terminal.ColorMode256 {
+				name += "-256"
+			}
+			b.Run(name, func(b *testing.B) {
+				gameCtx, cursors := peerWorld(b, 1)
+				w := gameCtx.World
+				w.Resources.Config.ColorMode = mode
+				w.Positions.SetPosition(cursors[0], component.PositionComponent{X: 40, Y: 10})
+				total := component.BoostSpecs[kind].Duration
+				var lit component.BoostComponent
+				lit.Total[kind] = total
+				w.Components.Boost.SetComponent(cursors[0], lit)
+				boost, _ := w.Components.Boost.GetPtr(cursors[0])
+				rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+				buf := render.NewRenderBuffer(mode, 80, 24)
+				b.ReportAllocs()
+				for i := 0; b.Loop(); i++ {
+					at := time.Duration(i) * 40 * time.Millisecond % total
+					now := engine.SimEpoch.Add(at)
+					w.Resources.Time.Update(now, now, parameter.GameUpdateInterval)
+					boost.Remaining[kind] = total - at
+					buf.Clear()
+					r.Render(rc, buf)
+				}
+			})
 		}
 	}
 }

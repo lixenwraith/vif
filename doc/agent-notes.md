@@ -354,6 +354,16 @@ Tests · Locks · Docs · Git and branches.
   a slot overflows `player.<slot>` and goes into one bitmask key or a card of its
   own, and one a fresh game sets at once, as `boost.lit` by a spawn's guard, is named
   among the bootstrap keys of `TestTelemetrySessionCountersReset`.
+- A system's `SaveLocal` is the whole of it, an edge it remembers included: a
+  journal opened mid-run replays on a boot of its own, which had the system see its
+  own edges, then loads the record over that. One left out, as the kinds a boost
+  system had seen lit, replays an end twice, and only where the journal opens past
+  it: `TestARunAndItsBotsJournalMidSession` passed every plain run and failed CI's
+  race run, whose slower clock opened the journal after a spawn's guard had ended.
+  A copy made from the record after its source's edge is the unit test of it.
+- A scenario guard on `player.<n>.x` reads the cell a tick late, the status being
+  written as the tick ends: a test that moves a cursor and asserts the state the
+  same tick proves nothing, so tick on before reading it.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's
@@ -419,7 +429,8 @@ Tests · Locks · Docs · Git and branches.
 - A session pushes only its own branch. A rebase its owner asked for, or a merged
   PR's branch started again from main, goes up with
   `git push --force-with-lease=<branch>:<its remote head>`; a force push with no
-  lease was refused.
+  lease was refused. A merged branch gone from the remote takes a plain push, so
+  that is tried first.
 - An agent's `git rm` stages its deletions in the checkout it shares, and the
   parent's next `git commit` takes them with another agent's work: a commit that
   does not build alone. An agent deletes with `rm`; the parent commits by path

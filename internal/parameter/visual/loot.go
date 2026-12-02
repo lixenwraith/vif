@@ -53,7 +53,7 @@ var LootVisuals = [component.LootCount]component.LootLook{
 	component.LootGale: {
 		Rune:  'G',
 		Color: RgbBoostGale,
-		Glow:  RgbBoostGaleGlow,
+		Glow:  RgbBoostGaleShade,
 	},
 	component.LootBlade: {
 		Rune:  'K',

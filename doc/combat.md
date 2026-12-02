@@ -93,9 +93,11 @@ every instance alike. Each tick it:
   and a correction's replay cannot reorder draws (D-8).
 
 A ray is a `vmath.Ray` in a `RayComponent`: any angle, run to the first wall or
-the map edge, one width up to its knee and another past it. A cursor's ray sits on
-its orb: laid every tick from the cursor through the orb, one cell wide to the orb
-and three past it, so it sweeps as the orb orbits. It strikes every tick, and
+the map edge, one width up to its knee and another past it, each a count of columns
+across on screen that `Widen` turns into cells for the way the ray runs, three rows
+along the columns for five columns along the rows. A cursor's ray sits on its orb:
+laid every tick from the cursor through the orb, one cell wide to the orb and
+`RayWidth` past it, so it sweeps as the orb orbits. It strikes every tick, and
 combat's per-player, per-weapon immunity rates each target, because a sweep crosses
 a far target in about one tick. More charges fire longer and multiply its area hits'
 damage through `Scale`; its cooldown runs from firing, so they also fire more of it.

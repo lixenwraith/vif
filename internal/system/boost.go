@@ -354,24 +354,28 @@ func (s *BoostSystem) turn(cursor core.Entity, kind component.BoostKind, spec *c
 
 	var covers func(x, y int) bool
 	if spec.Orbit > 0 {
-		orbit := spec.Orbit * radius
+		orbit, width := spec.Orbit*radius, spec.Width*radius
 		from, turned := spec.Turn(elapsed-dt), float64(dt)/float64(spec.Period)*vmath.TwoPi
 		covers = func(x, y int) bool {
 			dx, dy := float64(x-at.X), aspect.Circular(float64(y-at.Y))
 			off := math.Hypot(dx, dy) - orbit
-			if math.Abs(off) > spec.Width {
+			if math.Abs(off) > width {
 				return false
 			}
-			// A body's arc at this distance, as far back as its curl and its turn carry it
-			half := spec.Half(off, orbit)
-			return math.Mod(vmath.NormalizeAngle(math.Atan2(dy, dx)+spec.Curl*off-from+half), spacing) <= turned+2*half
+			// A body's arc at this distance, as far back as its bend and its turn carry it
+			half := spec.Half(off, radius)
+			return math.Mod(vmath.NormalizeAngle(math.Atan2(dy, dx)+spec.Lag(off, radius)-from+half), spacing) <= turned+2*half
 		}
 	} else {
+		// Where each ray stood through the tick, so one sweeping fast skips nothing
 		s.rays = s.rays[:0]
-		for i := range spec.Bodies {
-			ray := spec.Ray(at.X, at.Y, spec.Turn(elapsed)+float64(i)*spacing, radius, aspect)
-			ray.Length = traceRay(s.world, ray)
-			s.rays = append(s.rays, ray)
+		for step := range parameter.BoostSweepSteps {
+			back := dt * time.Duration(step) / parameter.BoostSweepSteps
+			for i := range spec.Bodies {
+				ray := spec.Ray(at.X, at.Y, spec.Turn(elapsed-back)+float64(i)*spacing, radius, aspect)
+				ray.Length = traceRay(s.world, ray)
+				s.rays = append(s.rays, ray)
+			}
 		}
 		covers = func(x, y int) bool {
 			for i := range s.rays {
@@ -652,12 +656,22 @@ func (s *BoostSystem) publish(cursor core.Entity, b *component.BoostComponent) {
 	s.statLit.Store(slot, lit)
 }
 
-// SaveLocal carries the tuning, which a copy's grants go on lighting by
-func (s *BoostSystem) SaveLocal() ([]byte, error) { return json.Marshal(s.tuned) }
+// boostLocal is the system whole: the tuning a copy's grants go on lighting by, and
+// what each slot had lit, so a copy bursts the shards its source still owed alone
+type boostLocal struct {
+	Tuned [component.BoostKindCount]boostTune                  `json:"tuned"`
+	Was   [parameter.MaxPlayers][component.BoostKindCount]bool `json:"was"`
+}
+
+func (s *BoostSystem) SaveLocal() ([]byte, error) {
+	return json.Marshal(boostLocal{Tuned: s.tuned, Was: s.was})
+}
 
 func (s *BoostSystem) LoadLocal(data []byte) error {
-	if err := json.Unmarshal(data, &s.tuned); err != nil {
+	var l boostLocal
+	if err := json.Unmarshal(data, &l); err != nil {
 		return fmt.Errorf("boost: %w", err)
 	}
+	s.tuned, s.was = l.Tuned, l.Was
 	return nil
 }

@@ -706,10 +706,12 @@ func (s *LootSystem) collectLoot(cursor, entity core.Entity, lootComp *component
 	if lootComp.Return > 0 {
 		lootComp.Away = lootComp.Return
 		s.world.Positions.RemoveEntity(entity)
-		// A countdown in the drop's color stands by its cell until it is back
+		// A countdown in the drop's color stands by its cell until it is back, small
+		// so that drops laid in rows keep theirs clear of each other
 		if placed {
 			s.world.PushLocal(event.EventSplashTimerRequest, &event.SplashTimerRequestPayload{
-				Color: lootComp.Look.Color, OriginX: pos.X, OriginY: pos.Y, Duration: lootComp.Return,
+				Color: lootComp.Look.Color, Font: component.SplashSmall,
+				OriginX: pos.X, OriginY: pos.Y, Duration: lootComp.Return,
 			})
 		}
 		return

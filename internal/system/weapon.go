@@ -1114,8 +1114,9 @@ func (s *WeaponSystem) layRay(cursor, orb core.Entity, ray *component.RayCompone
 	}
 	ray.Ray = vmath.Ray{
 		X: from.X, Y: from.Y, DX: float64(dx), DY: float64(dy),
-		Knee: max(vmath.IntAbs(dx), vmath.IntAbs(dy)), Far: (parameter.RayWidth - 1) / 2,
+		Knee: max(vmath.IntAbs(dx), vmath.IntAbs(dy)),
 	}
+	ray.Ray.Widen(1, parameter.RayWidth, s.world.Resources.Config.CellAspect)
 	ray.Ray.Length = traceRay(s.world, ray.Ray)
 	if shield, ok := s.world.Components.Shield.GetPtr(cursor); ok {
 		ray.Stemless = shield.Stemless

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -13,17 +14,19 @@ import (
 )
 
 // TestTheTargetDummyTakesItsHitPointsFromThePads plays the shipped dummy on its
-// smallest map: the range lies still, comes back after a pickup and gives each drop
-// alone to a cursor walking its lanes; a pad press moves the standing dummy's hit
-// points at once and again after its countdown; a dummy shot down rises on its spot
-// once the cursor has stood there and left its shield's reach; energy at 0 brings a drop.
+// smallest map: the range lies still, comes back after a pickup, its countdown clear
+// of the next row, and gives each drop alone to a cursor walking its lanes; a touched
+// pad's target rises once the cursor has left its reach, and the pads return when it
+// is gone; a press moves the standing dummy's hit points; energy at 0 brings a drop.
 func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "dummy"}
 	if _, err := resource.ScenarioPath(opts); err != nil {
 		t.Skip("dummy scenario not present")
 	}
-	a, err := NewHeadless(Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: 120, Height: 44, Resources: opts})
+	// The cursor starts on (cx, cy), 2 columns right of the smallest map's center
+	const cx, cy = 52, 14
+	a, err := NewHeadless(Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: 100, Height: 28, Resources: opts})
 	if err != nil {
 		t.Fatalf("headless: %v", err)
 	}
@@ -88,37 +91,76 @@ func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 		return still, homing
 	}
 
-	// The cursor starts on (68, 22), 8 columns right of the map's center: the range
-	// left, its rod at (20, 2), the dummy at (88, 22), the pads at (112, 15) and (112, 29)
-	await("dummy", "DummyUp")
-	awaitDummy(1)
-	cursor = w.Resources.Player.Slot(0)
-	if still, homing := drops(); len(still) != 13 || len(homing) != 0 {
-		t.Fatalf("the range laid %d still drops and %d homing, want 13 and 0", len(still), len(homing))
+	// offered waits for the three target pads: 39 wall cells beside the 26 of + and -
+	offered := func() {
+		t.Helper()
+		for range 400 {
+			if s := state("dummy"); (s == "OfferLit" || s == "OfferLitAgain") && w.Components.Wall.CountEntities() == 65 {
+				return
+			}
+			a.Tick(1)
+		}
+		t.Fatalf("the target pads never stood: the dummy region in %s over %d wall cells", state("dummy"), w.Components.Wall.CountEntities())
 	}
-	if n := w.Components.Wall.CountEntities(); n != 26 {
-		t.Fatalf("the pads stand on %d wall cells, want two frames of 12 and their signs", n)
+	// raise touches the pad on a row, which arms its target, steps back inside its reach,
+	// where nothing may rise, then out of it
+	raise := func(y int, up string) {
+		t.Helper()
+		move(cx+20, y)
+		move(cx+6, y)
+		a.Tick(5)
+		if s := state("dummy"); s != "ArmedLit" && s != "ArmedLitAgain" {
+			t.Fatalf("the pad on row %d touched and the cursor still in reach, the dummy region is in %s, want it armed", y, s)
+		}
+		move(cx, cy)
+		await("dummy", up)
 	}
 
-	// A rod charge from the range, its drop back three seconds on
-	move(20, 2)
+	// The range lies left of the cursor on the rows of the target pads, which stand 20
+	// columns right and 9 rows apart, its rod at (cx-36, cy-9); the dummy's own pads
+	// stand 20 beyond, 7 rows off
+	offered()
+	cursor = w.Resources.Player.Slot(0)
+	if still, homing := drops(); len(still) != 13 || len(homing) != 0 || len(dummies()) != 0 {
+		t.Fatalf("the range laid %d still drops and %d homing about %d dummies, want 13, 0 and none", len(still), len(homing), len(dummies()))
+	}
+
+	// A rod charge from the range, its countdown ending above the row below, its drop
+	// back three seconds on
+	move(cx-36, cy-9)
 	if wc, _ := w.Components.Weapon.GetComponent(cursor); wc.Charges[component.WeaponRod] != 1 {
 		t.Fatalf("the rod drop gave %d charges", wc.Charges[component.WeaponRod])
 	}
-	move(68, 22)
+	ends := -1
+	w.RunSafe(func() {
+		w.Components.Splash.Each(func(_ core.Entity, sp *component.SplashComponent) bool {
+			if face := &asset.SplashFaces[sp.Font]; sp.Slot == component.SlotTimer && sp.AnchorX == cx-36 && sp.AnchorY == cy-9 {
+				_, rows := face.Cells(face.Packed(false))
+				ends = sp.AnchorY + sp.OffsetY + rows - 1
+			}
+			return true
+		})
+	})
+	if ends < cy-9 || ends >= cy-2 {
+		t.Fatalf("the taken rod's countdown ends on row %d, want below its cell and above the row below's reach from %d", ends, cy-2)
+	}
+	move(cx, cy)
 	a.Tick(60)
 	if still, _ := drops(); len(still) != 13 || slices.ContainsFunc(still, func(l component.LootComponent) bool { return l.Away > 0 }) {
 		t.Fatal("the rod drop did not lie back on the range")
 	}
 
-	// + presses as the cursor arrives and again after its countdown, - once
-	move(112, 15)
+	// The dummy rises with its one hit point; + presses as the cursor arrives and
+	// again after its countdown, - once
+	raise(cy, "DummyUp")
+	awaitDummy(1)
+	move(cx+40, cy-7)
 	awaitDummy(2)
 	awaitDummy(3)
-	move(112, 29)
+	move(cx+40, cy+7)
 	awaitDummy(2)
 
-	// Shot down, the dummy waits for the cursor on its spot and rises as it leaves
+	// Shot down, the dummy gives way to the pads; a swarm and a snake rise and go alike
 	w.RunSafe(func() {
 		for _, header := range w.Components.Pylon.Entities() {
 			for _, m := range pylonMembers(w, header) {
@@ -128,16 +170,24 @@ func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 			}
 		}
 	})
-	await("dummy", "DummyDown")
-	move(88, 22)
-	await("dummy", "DummyArmed")
-	move(80, 22)
-	if state("dummy") != "DummyArmed" || len(dummies()) != 0 {
-		t.Fatal("the dummy rose with the cursor's shield still over its spot")
+	offered()
+	for _, target := range []struct {
+		y      int
+		up     string
+		count  func() int
+		cancel event.EventType
+	}{
+		{cy - 9, "SwarmUp", w.Components.Swarm.CountEntities, event.EventSwarmCancelRequest},
+		{cy + 9, "SnakeUp", w.Components.Snake.CountEntities, event.EventSnakeCancelRequest},
+	} {
+		raise(target.y, target.up)
+		if n := target.count(); n != 1 {
+			t.Fatalf("%s holds %d targets, want one", target.up, n)
+		}
+		a.Context().PushEventOrigin(target.cancel, nil, event.OriginDebug)
+		a.Settle()
+		offered()
 	}
-	move(68, 22)
-	await("dummy", "DummyUp")
-	awaitDummy(2)
 
 	// Energy at 0 brings one drop from the dummy's center, homing on the cursor
 	a.Context().PushEventOrigin(event.EventEnergySetRequest, &event.EnergySetPayload{Entity: cursor}, event.OriginDebug)
@@ -151,22 +201,22 @@ func TestTheTargetDummyTakesItsHitPointsFromThePads(t *testing.T) {
 		t.Fatalf("the energy drop left the cursor at %d energy", e.Current)
 	}
 
-	// Rows of drops stand a lane apart, the cursor's own row in the lower: up its column
-	// to a lane, along it and in at a drop's column, a walk takes that drop alone
+	// Rows of drops stand a lane apart, the cursor's own row the middle one: along its
+	// column to a lane, along that and in at a drop's column, a walk takes that drop alone
 	rows := []struct {
 		y, lane int
 		kinds   []component.LootType
 	}{
-		{2, 9, []component.LootType{component.LootHeat, component.LootRod, component.LootLauncher, component.LootDisruptor}},
-		{16, 22, []component.LootType{component.LootEnergy, component.LootTurret, component.LootEmitter, component.LootGun}},
-		{30, 22, []component.LootType{component.LootGale, component.LootQuad, component.LootChain, component.LootSweep, component.LootBlade}},
+		{cy - 9, cy - 5, []component.LootType{component.LootHeat, component.LootRod, component.LootLauncher, component.LootDisruptor}},
+		{cy, cy - 5, []component.LootType{component.LootEnergy, component.LootTurret, component.LootEmitter, component.LootGun}},
+		{cy + 9, cy + 5, []component.LootType{component.LootGale, component.LootQuad, component.LootChain, component.LootSweep, component.LootBlade}},
 	}
 	for _, row := range rows {
 		for i, kind := range row.kinds {
-			x, y := 68, 22
+			x, y := cx, cy
 			move(x, y)
 			a.Tick(60)
-			for _, to := range [][2]int{{x, row.lane}, {6 + 14*i, row.lane}, {6 + 14*i, row.y}} {
+			for _, to := range [][2]int{{x, row.lane}, {cx - 46 + 10*i, row.lane}, {cx - 46 + 10*i, row.y}} {
 				for x != to[0] || y != to[1] {
 					x, y = x+cmp.Compare(to[0], x), y+cmp.Compare(to[1], y)
 					move(x, y)

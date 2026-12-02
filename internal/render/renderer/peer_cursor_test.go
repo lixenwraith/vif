@@ -15,7 +15,7 @@ import (
 )
 
 // peerWorld builds a world holding one cursor per slot, with slot 0 local.
-func peerWorld(t *testing.T, slots int) (*engine.GameContext, []core.Entity) {
+func peerWorld(t testing.TB, slots int) (*engine.GameContext, []core.Entity) {
 	t.Helper()
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())

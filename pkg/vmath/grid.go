@@ -204,12 +204,47 @@ func (r Ray) Center(i int) (int, int) {
 	return r.X + r.minorAt(i), r.Y + i*int(Sign(r.DY))
 }
 
+// Widen sets the cells the ray spans either side of its line so that it stands
+// near and far columns across on screen whichever way it runs, a row being as tall
+// as 1/aspect columns are wide
+func (r *Ray) Widen(near, far float64, aspect Aspect) {
+	run := math.Hypot(r.DX, aspect.Circular(r.DY))
+	// Cells across the minor axis for each column across the ray
+	per := 0.0
+	switch {
+	case run == 0:
+	case r.xMajor():
+		per = float64(aspect) * run / Abs(r.DX)
+	default:
+		per = run / Abs(aspect.Circular(r.DY))
+	}
+	r.Near = max(int(math.Round((near*per-1)/2)), 0)
+	r.Far = max(int(math.Round((far*per-1)/2)), 0)
+}
+
+// Pace is the columns on screen a step along the ray covers
+func (r Ray) Pace(aspect Aspect) float64 {
+	major := max(Abs(r.DX), Abs(r.DY))
+	if major == 0 {
+		return 0
+	}
+	return math.Hypot(r.DX, aspect.Circular(r.DY)) / major
+}
+
 // Half is the cells either side of the line at step i
 func (r Ray) Half(i int) int {
 	if i <= r.Knee {
 		return r.Near
 	}
 	return r.Far
+}
+
+// Across is the step from one cell of the ray to the next across its line
+func (r Ray) Across() (dx, dy int) {
+	if r.xMajor() {
+		return 0, 1
+	}
+	return 1, 0
 }
 
 // Cell returns the cell `across` cells to the side of the line at step i

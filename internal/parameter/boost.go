@@ -16,30 +16,33 @@ const (
 	BoostSweepDuration = 3 * time.Second
 )
 
-// Bodies a boost turns about its cursor: how many, the circle they ride in shield
-// radii, a turn's time, and the columns each reaches either side of the circle
-// (width) and along it (span). A gale's vanes curl back BoostGaleCurl radians a
-// column out and narrow by BoostGaleTaper of their span from root to tip.
+// Bodies a boost turns about its cursor: how many, a turn's time and, in shield
+// radii, the circle they ride, what each reaches either side of it (width) and
+// along it (span). A gale's blades are one star out to where BoostGaleSpan stops
+// filling the circle, 0.9 of a radius, and end as points two radii out, each bent
+// back BoostGaleCurl radians a radius.
 const (
 	BoostGaleVanes  = 4
-	BoostGaleOrbit  = 1.65
-	BoostGalePeriod = 4 * time.Second
-	BoostGaleWidth  = 3.5
-	BoostGaleSpan   = 6.0
-	BoostGaleCurl   = 0.13
-	BoostGaleTaper  = 0.85
+	BoostGaleOrbit  = 1.05
+	BoostGalePeriod = 2 * time.Second
+	BoostGaleWidth  = 0.95
+	BoostGaleSpan   = 1.3
+	BoostGaleCurl   = 0.5
+	BoostGaleTaper  = 1.0
 
 	BoostBladeCount  = 3
-	BoostBladeOrbit  = 1.5
+	BoostBladeOrbit  = 2.0
 	BoostBladePeriod = 600 * time.Millisecond
-	BoostBladeWidth  = 1.0
-	BoostBladeSpan   = 5.0
+	BoostBladeWidth  = 0.12
+	BoostBladeSpan   = 0.6
 
-	// BoostSweepRays turn once a BoostSweepPeriod, a third of the sweep, each thin
-	// through its cursor's shield and BoostSweepWidth cells across past it
+	// BoostSweepRays turn once in the sweep's time, each thin through its cursor's
+	// shield and BoostSweepWidth columns across on screen past it
 	BoostSweepRays   = 6
-	BoostSweepPeriod = time.Second
-	BoostSweepWidth  = 3
+	BoostSweepPeriod = BoostSweepDuration
+	BoostSweepWidth  = 3.0
+	// BoostSweepSteps is the places a ray lands between a tick's start and its end
+	BoostSweepSteps = 3
 )
 
 // A gale's vane throws what it touches BoostGaleImpulseMin to BoostGaleImpulseMax
