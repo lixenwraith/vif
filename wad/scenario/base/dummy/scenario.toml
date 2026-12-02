@@ -1,24 +1,31 @@
-description = "Target Dummy: take any weapon at any charge, or a boost, from the range on the left and try it on the dummy on the right."
+description = "Target Dummy: take any weapon at any charge, or a boost, from the range on the left and try it on a target raised on the right."
 min_players = 1
 max_players = 1
 
 # A range for one player (Gameplay §10). The cursor starts with no weapon, so
 # nothing fires before a pickup; every weapon, heat, energy and boost drop lies
 # still to its left and lies back three seconds after its pickup, so the cursor
-# has time to step off. The dummy, a pylon that drops nothing, stands to the right
-# before the pads that set its hit points, and :n lays the range again.
+# has time to step off. To its right three pads raise a target each, a swarm, the
+# dummy or a snake, before the pads that set the dummy's hit points.
 
-# Only player 0's cursor steps on the pads and the dummy's spot, so the range is
-# solo: a session's guests would stand on them unseen.
+# Only player 0's cursor steps on the pads, so the range is solo: a session's
+# guests would stand on them unseen.
 
-# The range, the cursor, the dummy and its pads in a row, each countdown below its
-# drop or pad with room to stand clear of the others, and the pads clear of the
-# dummy by the reach of the shield (10 cells by 5) of a cursor on them
+# The range, the cursor, the targets and the dummy's pads in a row, each small
+# countdown below its drop or pad with room to stand clear of the others, and
+# those pads clear of the dummy by the reach of the shield (10 cells by 5) of a
+# cursor on them
 [map]
-min_width = 120
-min_height = 44
+min_width = 100
+min_height = 28
 
 [drops.pylon]
+tiers = []
+
+[drops.swarm]
+tiers = []
+
+[drops.snake]
 tiers = []
 
 [regions.main]
@@ -70,6 +77,42 @@ body = [
     { action = "EmitEvent", event = "EventWallSpawnRequest", payload = { char = "${sign}", fg_color = "${color}", render_fg = true, block_mask = "none" }, payload_vars = { x = "${x}", y = "${y}" } },
 ]
 
+[macros.Unpad]
+doc = "Take away the pad whose frame's top row variable `top` holds."
+params = { top = "string" }
+body = { action = "EmitEvent", event = "EventWallDespawnRequest", payload = { width = 5, height = 3 }, payload_vars = { x = "target_left", y = "${top}" } }
+
+[macros.Lit]
+doc = "A marker `width` by `height` pulsing for a second from the corner variables `x` and `y` hold."
+params = { x = "string", y = "string", width = "int", height = "int" }
+body = { action = "EmitEvent", event = "EventMarkerSpawnRequest", payload = { width = "${width}", height = "${height}", shape = "rectangle", pulse_rate = 1.0, duration = 1000000000, color = { r = 255, g = 220, b = 120 } }, payload_vars = { x = "${x}", y = "${y}" } }
+
+[macros.Touch]
+doc = "A pad's touch: target `kind` is armed to rise on the row variable `y`, its pad's rows `top` to `bottom`."
+params = { kind = "int", y = "string", top = "string", bottom = "string" }
+body = { trigger = "Tick", target = "ArmedLit", guard = "And", guard_args = { macro = "CursorIn", left = "target_left", right = "target_right", top = "${top}", bottom = "${bottom}" }, actions = [
+    { action = "SetVar", payload = { name = "target", value = "${kind}" } },
+    { macro = "Offset", each = { name = ["rise_y", "rise_top", "rise_bottom", "mark_y"], from = "${y}", delta = [0, -8, 8, -3] } },
+] }
+
+[macros.Rise]
+doc = "The armed target `kind` rises as state `state`, the status bar saying `said`, once the cursor has left its spot's reach."
+params = { kind = "int", state = "string", said = "string" }
+body = { trigger = "Tick", target = "${state}", guard = "And", guard_args = { guards = [
+    { name = "VarEquals", args = { var = "target", value = "${kind}" } },
+    { name = "Not", args = { guard = { name = "And", args = { macro = "CursorIn", left = "clear_left", right = "clear_right", top = "rise_top", bottom = "rise_bottom" } } } },
+] }, actions = [
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "${said}" } },
+] }
+
+[macros.Gone]
+doc = "Back to the pads once the status count `key` has read none a second after the target rose."
+params = { key = "string" }
+body = { trigger = "Tick", target = "OfferLit", guard = "And", guard_args = { guards = [
+    { name = "StateTimeExceeds", args = { ms = 1000 } },
+    { name = "StatusIntCompare", args = { key = "${key}", op = "eq", value = 0 } },
+] } }
+
 # Player 0's cursor stands in the box four variables bound, edges included; an
 # empty slot or a cursor off the map stands at -1 and in no box
 [macros.CursorIn]
@@ -91,7 +134,7 @@ body = [
     { action = "${step}", payload = { name = "dummy_hp", min = 1, max = 999 } },
     { action = "EmitEvent", event = "EventSoundRequest", payload = { sound = "${sound}" } },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Dummy {} HP" }, payload_vars = { message = "dummy_hp" } },
-    { action = "EmitEvent", event = "EventSplashTimerRequest", payload = { color = "${color}", margin_left = 2, margin_right = 2, margin_top = 1, margin_bottom = 1, duration = 3000000000 }, payload_vars = { origin_x = "${x}", origin_y = "${y}" } },
+    { action = "EmitEvent", event = "EventSplashTimerRequest", payload = { font = "small", color = "${color}", margin_left = 2, margin_right = 2, margin_top = 1, margin_bottom = 1, duration = 3000000000 }, payload_vars = { origin_x = "${x}", origin_y = "${y}" } },
 ]
 
 # --- Range ---
@@ -106,36 +149,131 @@ transitions = [
     { trigger = "EventCursorSpawned", target = "Range", capture_vars = { x = "cx", y = "cy" } },
 ]
 
-# Offsets from the cell the cursor starts on. Drops lie 14 columns and 14 rows
-# apart and are taken from 2 cells off, so a lane 9 rows deep runs between two
-# rows, the cursor starting in the lower one, and each drop is walked to alone,
-# its countdown, 8 cells by 9, under it. The blade's three seconds lie nearest
-# the dummy, whose reach of a cursor's shield ends at clear_*.
+# Offsets from the cell the cursor starts on. The cursor alone takes a drop, from
+# 2 cells off, so drops lie 10 columns apart on the three rows the targets rise
+# on, 9 apart: a lane 4 rows deep runs between two rows, each drop is walked to
+# alone, and its countdown, 5 cells by 4, ends above the row below. The blade's
+# three seconds lie nearest the targets, which rise 20 columns right.
 [states.Range]
 parent = "Root"
 on_enter = [
     { action = "CopyVar", payload = { name = "dummy_y", source_var = "cy" } },
-    { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "col_4"], from = "cx", delta = [-62, -48, -34, -20, -6] } },
-    { macro = "Offset", each = { name = ["row_0", "row_1", "row_2"], from = "cy", delta = [-20, -6, 8] } },
-    { macro = "Offset", each = { name = ["dummy_x", "dummy_left", "dummy_right", "dummy_top", "dummy_bottom"], from = ["cx", "cx", "cx", "cy", "cy"], delta = [20, 14, 26, -3, 3] } },
-    { macro = "Offset", each = { name = ["clear_left", "clear_right", "clear_top", "clear_bottom"], from = ["cx", "cx", "cy", "cy"], delta = [4, 36, -8, 8] } },
-    { macro = "Offset", each = { name = ["pad_x", "pad_left", "pad_right"], from = "cx", delta = [44, 42, 46] } },
+    { macro = "Offset", each = { name = ["col_0", "col_1", "col_2", "col_3", "col_4"], from = "cx", delta = [-46, -36, -26, -16, -6] } },
+    { macro = "Offset", each = { name = ["dummy_x", "target_left", "target_right", "mark_x", "clear_left", "clear_right"], from = "cx", delta = [20, 18, 22, 14, 4, 36] } },
+    { macro = "Offset", each = { name = ["swarm_y", "swarm_top", "swarm_bottom", "pylon_top", "pylon_bottom", "snake_y", "snake_top", "snake_bottom"], from = "cy", delta = [-9, -10, -8, -1, 1, 9, 8, 10] } },
+    { macro = "Offset", each = { name = ["pad_x", "pad_left", "pad_right"], from = "cx", delta = [40, 38, 42] } },
     { macro = "Offset", each = { name = ["plus_y", "plus_top", "plus_bottom", "minus_y", "minus_top", "minus_bottom"], from = "cy", delta = [-7, -8, -6, 7, 6, 8] } },
-    { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["row_0", "row_0", "row_0", "row_0", "row_1", "row_1", "row_1", "row_1"] } },
-    { macro = "RangeDrop", each = { kind = ["gale", "quad", "chain", "sweep", "blade"], x = ["col_0", "col_1", "col_2", "col_3", "col_4"], y = "row_2" } },
+    { macro = "RangeDrop", each = { kind = ["heat", "rod", "launcher", "disruptor", "energy", "turret", "emitter", "gun"], x = ["col_0", "col_1", "col_2", "col_3", "col_0", "col_1", "col_2", "col_3"], y = ["swarm_y", "swarm_y", "swarm_y", "swarm_y", "dummy_y", "dummy_y", "dummy_y", "dummy_y"] } },
+    { macro = "RangeDrop", each = { kind = ["gale", "quad", "chain", "sweep", "blade"], x = ["col_0", "col_1", "col_2", "col_3", "col_4"], y = "snake_y" } },
     { macro = "Pad", x = "pad_x", y = "plus_y", sign = 43, color = { r = 0, g = 220, b = 0 } },    # +
     { macro = "Pad", x = "pad_x", y = "minus_y", sign = 45, color = { r = 230, g = 40, b = 40 } }, # -
     { action = "SetVar", payload = { name = "dummy_hp", value = 1 } },
-    { action = "SpawnRegion", region = "dummy", initial_state = "DummySpawn" },
+    { action = "SpawnRegion", region = "dummy", initial_state = "OfferDark" },
     { action = "SpawnRegion", region = "plus", initial_state = "PlusIdle" },
     { action = "SpawnRegion", region = "minus", initial_state = "MinusIdle" },
 ]
 
-# --- Dummy ---
+# --- Targets ---
 
-# A pylon of dummy_hp a member, recorded as it is asked for, so a pad press while
-# it stands is a change it has not taken. Its radii are named, so its footprint is
-# the spot's box whatever the cells' aspect.
+# No target stands: a pad offers each where it would rise, W a swarm, P the dummy
+# and S a snake, and a touch takes the three away
+[states.Offer]
+parent = "Root"
+on_enter = [
+    { macro = "Pad", x = "dummy_x", y = "swarm_y", sign = 87, color = { r = 255, g = 160, b = 40 } }, # W
+    { macro = "Pad", x = "dummy_x", y = "dummy_y", sign = 80, color = { r = 80, g = 150, b = 255 } }, # P
+    { macro = "Pad", x = "dummy_x", y = "snake_y", sign = 83, color = { r = 60, g = 220, b = 120 } }, # S
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Touch W, P Or S To Raise A Swarm, The Dummy Or A Snake" } },
+]
+on_exit = [
+    { macro = "Unpad", each = { top = ["swarm_top", "pylon_top", "snake_top"] } },
+]
+transitions = [
+    { macro = "Touch", kind = 1, y = "swarm_y", top = "swarm_top", bottom = "swarm_bottom" },
+    { macro = "Touch", kind = 2, y = "dummy_y", top = "pylon_top", bottom = "pylon_bottom" },
+    { macro = "Touch", kind = 3, y = "snake_y", top = "snake_top", bottom = "snake_bottom" },
+]
+
+# The boot lays the pads; their markers, which a clock ages, wait for the first tick
+[states.OfferDark]
+parent = "Offer"
+transitions = [
+    { trigger = "Tick", target = "OfferLit" },
+]
+
+# A marker lives a second, so two states take turns to keep the pads pulsing
+[states.OfferLit]
+parent = "Offer"
+on_enter = [
+    { macro = "Lit", x = "target_left", width = 5, height = 3, each = { y = ["swarm_top", "pylon_top", "snake_top"] } },
+]
+transitions = [
+    { trigger = "Tick", target = "OfferLitAgain", guard = "StateTimeExceeds", guard_args = { ms = 1000 } },
+]
+
+[states.OfferLitAgain]
+parent = "Offer"
+on_enter = [
+    { macro = "Lit", x = "target_left", width = 5, height = 3, each = { y = ["swarm_top", "pylon_top", "snake_top"] } },
+]
+transitions = [
+    { trigger = "Tick", target = "OfferLit", guard = "StateTimeExceeds", guard_args = { ms = 1000 } },
+]
+
+# A touched target rises on its pad's spot, which pulses meanwhile, once the cursor
+# has stepped out of its shield's reach of it, 16 columns or 8 rows: one risen
+# round the cursor would burn its heat or drain its shield
+[states.Armed]
+parent = "Root"
+on_enter = [
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Step Back To Raise The Target" } },
+]
+transitions = [
+    { macro = "Rise", kind = 1, state = "SwarmUp", said = "A Swarm Is Up" },
+    { macro = "Rise", kind = 2, state = "DummySpawn", said = "The Dummy Is Up" },
+    { macro = "Rise", kind = 3, state = "SnakeUp", said = "A Snake Is Up" },
+]
+
+[states.ArmedLit]
+parent = "Armed"
+on_enter = [
+    { macro = "Lit", x = "mark_x", y = "mark_y", width = 13, height = 7 },
+]
+transitions = [
+    { trigger = "Tick", target = "ArmedLitAgain", guard = "StateTimeExceeds", guard_args = { ms = 1000 } },
+]
+
+[states.ArmedLitAgain]
+parent = "Armed"
+on_enter = [
+    { macro = "Lit", x = "mark_x", y = "mark_y", width = 13, height = 7 },
+]
+transitions = [
+    { trigger = "Tick", target = "ArmedLit", guard = "StateTimeExceeds", guard_args = { ms = 1000 } },
+]
+
+# A swarm or a snake is gone when its count reads none: shot down, or run out
+[states.SwarmUp]
+parent = "Root"
+on_enter = [
+    { action = "EmitEvent", event = "EventSwarmSpawnRequest", payload = { x = 0, y = 0 }, payload_vars = { x = "dummy_x", y = "rise_y" } },
+]
+transitions = [
+    { macro = "Gone", key = "swarm.count" },
+]
+
+[states.SnakeUp]
+parent = "Root"
+on_enter = [
+    { action = "EmitEvent", event = "EventSnakeSpawnRequest", payload = { x = 0, y = 0 }, payload_vars = { x = "dummy_x", y = "rise_y" } },
+]
+transitions = [
+    { macro = "Gone", key = "snake.count" },
+]
+
+# The dummy is a pylon of dummy_hp a member, recorded as it is asked for, so a pad
+# press while it stands is a change it has not taken. Its radii are named, so its
+# footprint is the spot the marker lit whatever the cells' aspect.
 [states.DummySpawn]
 parent = "Root"
 on_enter = [
@@ -144,8 +282,8 @@ on_enter = [
 ]
 transitions = [
     { trigger = "EventSpeciesCreated", target = "DummyUp", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["pylon"] } },
-    { trigger = "EventPylonSpawnFailed", target = "DummyDown" },
-    { trigger = "Tick", target = "DummyDown", guard = "StateTimeExceeds", guard_args = { ms = 1000 } },
+    { trigger = "EventPylonSpawnFailed", target = "OfferLit" },
+    { trigger = "Tick", target = "OfferLit", guard = "StateTimeExceeds", guard_args = { ms = 1000 } },
 ]
 
 # A standing dummy takes new hit points by giving way to a fresh one; a canceled
@@ -153,7 +291,7 @@ transitions = [
 [states.DummyUp]
 parent = "Root"
 transitions = [
-    { trigger = "EventSpeciesKilled", target = "DummyDown", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["pylon"] } },
+    { trigger = "EventSpeciesKilled", target = "OfferLit", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["pylon"] } },
     { trigger = "Tick", target = "DummyReplace", guard = "VarCompareVar", guard_args = { var_a = "dummy_hp", op = "neq", var_b = "dummy_hp_up" } },
 ]
 
@@ -164,29 +302,6 @@ on_enter = [
 ]
 transitions = [
     { trigger = "Tick", target = "DummySpawn" },
-]
-
-# Shot down, or not risen at all, the dummy waits for the cursor to walk onto its
-# spot, as the status bar says, while the one at the start rose without it. It
-# rises once the cursor is out of its shield's reach again: risen around a bare
-# cursor its members would burn the cursor's heat, and inside a shield drain its
-# energy.
-[states.DummyDown]
-parent = "Root"
-on_enter = [
-    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Walk Onto The Dummy's Spot" } },
-]
-transitions = [
-    { trigger = "Tick", target = "DummyArmed", guard = "And", guard_args = { macro = "CursorIn", left = "dummy_left", right = "dummy_right", top = "dummy_top", bottom = "dummy_bottom" } },
-]
-
-[states.DummyArmed]
-parent = "Root"
-on_enter = [
-    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Step Back To Raise The Dummy" } },
-]
-transitions = [
-    { trigger = "Tick", target = "DummySpawn", guard = "Not", guard_args = { guard = { name = "And", args = { macro = "CursorIn", left = "clear_left", right = "clear_right", top = "clear_top", bottom = "clear_bottom" } } } },
 ]
 
 # --- Pads ---
@@ -225,13 +340,13 @@ transitions = [
 
 # --- Player ---
 
-# The cursor starts 8 columns right of the center, the middle of the row the range
+# The cursor starts 2 columns right of the center, the middle of the row the range
 # and the pads end, with an energy drop's worth, 10000, so its shield holds through
 # a long session at the range
 [states.PlayerBoot]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventCursorSpawnRequest", origin = "center", payload = { x = 8, heat = 10, energy = 10000 } },
+    { action = "EmitEvent", event = "EventCursorSpawnRequest", origin = "center", payload = { x = 2, heat = 10, energy = 10000 } },
 ]
 transitions = [
     { trigger = "EventCursorSpawned", target = "PlayerStart", capture_vars = { entity = "player_entity" } },

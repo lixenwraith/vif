@@ -174,18 +174,30 @@ func TestABoostTakenAgainStartsOver(t *testing.T) {
 
 // TestAGalesVaneThrowsWhatItTouchesByItsMass: a body a vane sweeps is thrown out from
 // the cursor unhurt, the lighter the faster and a Kraken still shoved, and is left
-// to fly while the window its throw opened runs
+// to fly while the window its throw opened runs. The vanes are one near the cursor,
+// where a body between two is thrown, and apart at their tips, where it stands.
 func TestAGalesVaneThrowsWhatItTouchesByItsMass(t *testing.T) {
 	f := newBoostField(t)
 	spec := &component.BoostSpecs[component.BoostGale]
-	orbit := spec.Orbit * parameter.PlayerShieldRadius
+	orbit, spacing := spec.Orbit*parameter.PlayerShieldRadius, vmath.TwoPi/float64(spec.Bodies)
 	rows := []component.CombatEntityType{component.CombatEntityDrain, component.CombatEntityQuasar, component.CombatEntityKraken}
 	var bodies []core.Entity
 	for i, row := range rows {
-		bodies = append(bodies, f.stand(row, float64(i)*vmath.TwoPi/float64(spec.Bodies), orbit))
+		bodies = append(bodies, f.stand(row, float64(i)*spacing, orbit))
 	}
+	near := f.stand(component.CombatEntityDrain, 3.5*spacing, 0.5*parameter.PlayerShieldRadius)
+	tip := f.stand(component.CombatEntityDrain, 3.5*spacing, 1.8*parameter.PlayerShieldRadius)
 	f.light(component.BoostGale, 0)
 	f.step()
+	for _, at := range []struct {
+		body   core.Entity
+		thrown bool
+	}{{near, true}, {tip, false}} {
+		if k, _ := f.w.Components.Kinetic.GetPtr(at.body); (k.VelX != 0 || k.VelY != 0) != at.thrown {
+			t.Fatalf("between two vanes %.0f columns out a body was thrown (%.1f, %.1f), want thrown %t",
+				f.far(at.body), k.VelX, k.VelY, at.thrown)
+		}
+	}
 
 	speeds := make([]float64, len(bodies))
 	for i, e := range bodies {
@@ -243,13 +255,15 @@ func TestABladeKillsWhatItTouchesButAWardedBody(t *testing.T) {
 	}
 }
 
-// TestASweepsRayEndsAtTheFirstWall: a body a ray crosses dies, however far, and one
-// behind a wall on its ray stands
+// TestASweepsRayEndsAtTheFirstWall: a body a ray crosses dies, however far, one it
+// passed over between two ticks too, and one behind a wall on its ray stands
 func TestASweepsRayEndsAtTheFirstWall(t *testing.T) {
 	f := newBoostField(t)
 	spec := &component.BoostSpecs[component.BoostSweep]
-	angle := spec.Turn(parameter.GameUpdateInterval)
+	tick := parameter.GameUpdateInterval
+	angle := spec.Turn(tick)
 	open := f.stand(component.CombatEntitySwarm, angle, 60)
+	passed := f.stand(component.CombatEntitySwarm, spec.Turn(tick-tick/parameter.BoostSweepSteps), 60)
 	hidden := f.stand(component.CombatEntitySwarm, angle+math.Pi, 60)
 	x, y := f.cell(angle+math.Pi, 40)
 	for dy := -6; dy <= 6; dy++ {
@@ -258,8 +272,9 @@ func TestASweepsRayEndsAtTheFirstWall(t *testing.T) {
 	f.light(component.BoostSweep, 0)
 	f.step()
 
-	if f.hp(open) != 0 || f.hp(hidden) != 100 {
-		t.Fatalf("on a ray a body holds %d hit points and one behind a wall %d, want 0 and 100", f.hp(open), f.hp(hidden))
+	if f.hp(open) != 0 || f.hp(passed) != 0 || f.hp(hidden) != 100 {
+		t.Fatalf("on a ray a body holds %d hit points, one it passed over %d and one behind a wall %d, want 0, 0 and 100",
+			f.hp(open), f.hp(passed), f.hp(hidden))
 	}
 }
 
@@ -378,5 +393,50 @@ func TestABoostThatShattersBurstsItsShardsWhereItEnded(t *testing.T) {
 	peer.Remaining[component.BoostGuard] = 0
 	if n, x := bursts(); n == 0 || math.Abs(x-float64(f.at.X+50)) > 1 {
 		t.Fatalf("a peer's guard ending burst %d shards about column %.1f, want some about its cursor's %d", n, x, f.at.X+50)
+	}
+}
+
+// TestACopyOfTheBoostSystemBurstsOnlyTheShardsItsSourceOwed: a system loaded from
+// another's record, as a journal's opening loads one, holds what each slot had lit
+// there: a kind still burning on its source bursts as it ends on the copy, and one
+// that ended there is no end to a copy whose own boot had lit it
+func TestACopyOfTheBoostSystemBurstsOnlyTheShardsItsSourceOwed(t *testing.T) {
+	f := newBoostField(t)
+	b, _ := f.w.Components.Boost.GetPtr(f.cursor)
+	bursts := func() (n int) {
+		for _, ev := range f.step() {
+			if ev.Type == event.EventSpiritScatterRequest {
+				n++
+			}
+		}
+		return n
+	}
+	load := func(into, from *BoostSystem) {
+		t.Helper()
+		record, err := from.SaveLocal()
+		if err == nil {
+			err = into.LoadLocal(record)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.light(component.BoostGuard, 2*parameter.GameUpdateInterval)
+	bursts()
+	source := f.boost
+	f.boost = ready(NewBoostSystem(f.w)).(*BoostSystem)
+	load(f.boost, source)
+	if n := bursts(); n != 1 {
+		t.Fatalf("a guard burning on its source ended on the copy in %d bursts, want one", n)
+	}
+
+	source, f.boost = f.boost, ready(NewBoostSystem(f.w)).(*BoostSystem)
+	f.light(component.BoostGuard, 0)
+	bursts()
+	b.Remaining[component.BoostGuard] = 0
+	load(f.boost, source)
+	if n := bursts(); n != 0 {
+		t.Fatalf("a guard that ended on its source burst %d times on a copy that had lit its own, want none", n)
 	}
 }

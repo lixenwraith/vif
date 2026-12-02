@@ -184,6 +184,34 @@ func TestCalculateCentroid(t *testing.T) {
 	}
 }
 
+// TestARayIsAsWideOnScreenWhicheverWayItRuns: widened to a count of columns, a ray
+// spans the odd count of cells across its line that stands nearest that on screen,
+// three rows along the columns and five columns along the rows for five, at any
+// angle within a cell of it; and a step along it covers the columns its run does
+func TestARayIsAsWideOnScreenWhicheverWayItRuns(t *testing.T) {
+	const aspect, width = RefAspect, 5.0
+	for deg := 0; deg < 360; deg += 5 {
+		angle := float64(deg) * math.Pi / 180
+		r := Ray{DX: math.Cos(angle), DY: aspect.FromCircular(math.Sin(angle))}
+		r.Widen(1, width, aspect)
+		// A cell across the line is a row's height where the ray runs along the columns
+		cell, lean, pace := 1.0, math.Abs(math.Sin(angle)), 1/math.Abs(math.Cos(angle))
+		if r.xMajor() {
+			cell, lean = aspect.Circular(1), math.Abs(math.Cos(angle))
+		} else {
+			pace = aspect.Circular(1) / math.Abs(math.Sin(angle))
+		}
+		across := float64(2*r.Far+1) * cell * lean
+		if r.Near != 0 || math.Abs(across-width) > cell*lean+1e-9 || math.Abs(r.Pace(aspect)-pace) > 1e-9 {
+			t.Fatalf("a ray at %d degrees stands %d and %d cells either side, %.2f columns across at %.3f a step; want 0, about %v and %.3f",
+				deg, r.Near, r.Far, across, r.Pace(aspect), width, pace)
+		}
+		if want := map[int]int{0: 1, 90: 2, 180: 1, 270: 2}[deg]; deg%90 == 0 && r.Far != want {
+			t.Fatalf("a ray at %d degrees reaches %d cells either side, want %d", deg, r.Far, want)
+		}
+	}
+}
+
 // TestRayCellsAreExactlyItsContents: the cells a ray enumerates are the cells it
 // contains, solid at any angle, so what draws a ray and what it hits agree; and a
 // ray aimed at a cell passes through it at its knee.
