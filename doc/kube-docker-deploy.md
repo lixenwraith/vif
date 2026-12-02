@@ -217,7 +217,8 @@ hostile. The table admits the front door's 7777 from anywhere; §11 adds 9080 to
 Sessions write `<session-id>.jsonl` to a 256 MiB tmpfs through a node-affine local
 PV, and K3s is made to *require* the mount, so a failed mount cannot fall through
 to root storage. After the identity, `update.sh logs` installs the mount, K3s's
-drop-in on it, the cleanup and its timer, and mounts the tmpfs, restarting K3s:
+drop-in on it, the cleanup and its timer and the journal's retention, and mounts the
+tmpfs, restarting K3s:
 
 ```sh
 sudo install -D -m 0644 deploy/guest/vif-fleet.sysusers /etc/sysusers.d/vif-fleet.conf
@@ -233,9 +234,11 @@ The cleanup timer owns retention: each session's two newest rotations (an older
 one goes once it is five minutes old), and no file untouched for 75 minutes, past
 any session's lifetime, so the tmpfs holds live sessions and the ones
 that just ended rather than hours of finished ones. A standing session's file is
-never that quiet, so its live file and those two rotations bound it. From then on
-`update.sh logs` keeps the five files current: a change to the cleanup restarts its
-timer, which runs it at once; one to the mount's options reloads it, a remount in
+never that quiet, so its live file and those two rotations bound it. The node's
+journal, which holds the router's records, keeps none past two weeks
+(`journald-retention.conf`). From then on `update.sh logs` keeps the six files
+current: a change to the cleanup restarts its timer, which runs it at once; one to
+the retention restarts journald; one to the mount's options reloads it, a remount in
 place that keeps its files and restarts nothing; one to the drop-in restarts K3s,
 so it waits for an empty fleet. A mount that is new or changes what it is (`What=`,
 `Where=`, `Type=`) is refused: it is installed as above and the node rebooted, which
@@ -324,8 +327,8 @@ systemctl is-active logwisp.service
 test "$(sudo ss -ltnH 'sport = :8081' | awk 'NR == 1 {print $4}')" = 127.0.0.1:8081
 ```
 
-The stream leaves out TRACE records and the `admit` sub's, which name a socket's
-address and stay in the node's files. Beyond that, what it may lose is the
+The stream leaves out TRACE records and the `admit` sub's, which name where a dial
+came from or a player is reached and stay in the node's files. Beyond that, what it may lose is the
 `rate_limit` in [`aggregator.toml`](../deploy/logwisp/aggregator.toml) and nothing
 else; §16 names the symptoms of a queue below the burst.
 
