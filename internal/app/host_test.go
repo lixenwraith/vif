@@ -1173,8 +1173,13 @@ func lobbySession(t *testing.T, host Config, players int, guest Config) []*App {
 // arrives on the channel returned, and guests dial the address its door bound.
 func lobbyHost(t *testing.T, cfg Config) (*App, string, <-chan error) {
 	t.Helper()
-	cfg.Membership.HostAddress = "127.0.0.1:0"
-	rc := runConfig{Config: cfg}
+	return lobbyRun(t, runConfig{Config: cfg})
+}
+
+// lobbyRun is lobbyHost for a run built on its own wiring, as a script's game is.
+func lobbyRun(t *testing.T, rc runConfig) (*App, string, <-chan error) {
+	t.Helper()
+	rc.Membership.HostAddress = "127.0.0.1:0"
 	rc.wiring.scriptedSession = true // a headless host is a script's
 	a, err := newSessionApp(rc)
 	if err != nil {

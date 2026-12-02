@@ -291,7 +291,7 @@ greps for rather than enumerating every refusal.
 | `msg` | Level | Fields | Source |
 |---|---|---|---|
 | `peer admitted` | INFO | `peer`, `holder`, `remote`, `declared` | `Membership.noteJoinerReport`, on the coordinator |
-| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, as the transport reports it (`logSessionError`) |
+| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, once, as the transport reports it (`logSessionError`), through the handle of the run whose door or dial it was |
 | `watch dial not served` | INFO | `remote`, `error` | a dial that only watches, refused at this run's door |
 | `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
 | `peer link opened` / `peer dial failed` | INFO / DEBUG | `peer`, `address`, plus `error` on a failure | `Reach.dial`, a link to the port a participant declared |
@@ -1280,6 +1280,9 @@ through `World.Log()`, `GameContext.Log` or its App's handle. The package functi
 write the process's own handle, so a seat, a staging world or a replay copy using
 them would carry another runtime's stamp and escape its own mute; they are for
 records with no runtime: flags, process lifecycle before an App exists, the crash.
+A dial for a run not built yet is handed the handle that run will write through
+(`membership.DialJoin`), a seat's among them, as is the port it binds
+(`converge.BindAdvertised`).
 
 **Gate every record below INFO.** The variadic slice is built before the call and
 escapes to the heap: at INFO an unguarded DEBUG record still costs about 60 ns and
