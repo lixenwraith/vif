@@ -11,9 +11,9 @@ import (
 
 // SubRec is the vlog subsystem tag on every flight-recorder record. A flush writes
 // one record per metric group per window: an unchanged metric as a scalar of its
-// native type, a varied one as a string, comma-separated for ints, floats and
-// strings and a run of 0/1 digits for bools. t0 names the first tick and n the
-// sample count, so position k in a series belongs to tick t0+k.
+// native type, a varied one as a string, comma-separated for ints and floats, a
+// run of 0/1 digits for bools and a string's runs, each its count and value. t0
+// names the first tick and n the sample count: position k belongs to tick t0+k.
 const SubRec = "rec"
 
 // Trigger reasons
@@ -459,14 +459,20 @@ func (rc *Recorder) series(c *recCol, n int) any {
 			// indistinguishable from a series
 			return strings.ReplaceAll(first, ",", ";")
 		}
+		// A string holds for many samples, so one that varied is written as its
+		// runs, each its sample count and value: a tally refreshed once in the window
+		// is two runs, not a copy a sample. The separator is reserved; no status
+		// string carries a comma today
 		rc.scratch = rc.scratch[:0]
-		for k := range n {
+		for k, run := 0, 0; k < n; k += run {
+			v := rc.bufS[rc.slots[k]*stride+c.idx]
+			for run = 1; k+run < n && rc.bufS[rc.slots[k+run]*stride+c.idx] == v; run++ {
+			}
 			if k > 0 {
 				rc.scratch = append(rc.scratch, ',')
 			}
-			// The separator is reserved; no status string carries a comma today
-			rc.scratch = append(rc.scratch,
-				strings.ReplaceAll(rc.bufS[rc.slots[k]*stride+c.idx], ",", ";")...)
+			rc.scratch = append(strconv.AppendInt(rc.scratch, int64(run), 10), ':')
+			rc.scratch = append(rc.scratch, strings.ReplaceAll(v, ",", ";")...)
 		}
 		return string(rc.scratch)
 	}

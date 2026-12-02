@@ -10,6 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // TestASeatTakesOnlyTheGameItsWorldWasBuiltOn: a press seats its run in the game its
@@ -62,7 +63,7 @@ func TestAJoinTakesItsScenarioFromTheDownloadsBeforeAskingTheHost(t *testing.T) 
 	cfg := config.Config{Resources: resource.Options{Dir: t.TempDir(), Scenario: "duel", Downloads: downloads}}
 	offer := network.SessionOffer{Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{
 		ScenarioID: "duel", ScenarioDigest: sc.Digest()}}}
-	if notice, err := ResolveJoinScenario(&cfg, nil, offer); err != nil || notice != "" {
+	if notice, err := ResolveJoinScenario(vlog.Default(), &cfg, nil, offer); err != nil || notice != "" {
 		t.Fatalf("resolve = %q, %v", notice, err)
 	}
 	if got := cfg.Resources.Provided; got == nil || got.Digest() != sc.Digest() || got.Name != "duel" {

@@ -14,8 +14,8 @@ import (
 )
 
 // SubStat is the vlog subsystem tag on every snapshot record.
-// Record shape: sub="stat", msg=<group>, one record per group per snapshot.
-// Records of one snapshot share the run/tick/frame stamp.
+// Record shape: sub="stat", msg=<group>, one record per group a snapshot writes.
+// Records of one snapshot share the run/tick stamp.
 const SubStat = "stat"
 
 // Metric kinds in the snapshot index
@@ -216,8 +216,8 @@ func (r *Registry) SnapshotFiltered(keep func(key string) bool, emit func(sub st
 // snapshotPeriodic writes each group it shows whose readings moved since it last
 // wrote them, and every one on each StatFullEvery-th snapshot: infoGroups at INFO,
 // the rest at DEBUG, all under one stamp, the instant they describe. A group that
-// reads zero throughout says nothing happened and is written only as news, a fall
-// to zero from what it last wrote. Tick's goroutine alone calls it.
+// reads zero says nothing happened and is written only as news, a fall to zero from
+// what it last wrote, though its gate hides it then. Tick's goroutine alone calls it.
 func (r *Registry) snapshotPeriodic() {
 	full := r.periodic%parameter.StatFullEvery == 0
 	r.periodic++
@@ -227,12 +227,12 @@ func (r *Registry) snapshotPeriodic() {
 	for i := range groups {
 		g := &groups[i]
 		atInfo := slices.Contains(infoGroups[:], g.name)
-		if !atInfo && !debug || !g.isVisible() {
+		if !atInfo && !debug {
 			continue
 		}
 		last := r.written[g.name]
-		moved := g.moved(last)
-		if !full && !moved || g.zero() && (last == nil || !moved) {
+		moved, zero := g.moved(last), g.zero()
+		if zero && (last == nil || !moved) || !zero && (!g.isVisible() || !full && !moved) {
 			continue
 		}
 		args := g.record(nil)

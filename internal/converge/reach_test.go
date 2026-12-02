@@ -5,6 +5,8 @@ package converge
 import (
 	"net"
 	"testing"
+
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // TestADeclaredAddressIsCompletedFromTheConnection is why a guest declares a port
@@ -43,7 +45,7 @@ func TestBindAdvertisedDeclaresWhatItBound(t *testing.T) {
 	defer held.Close()
 	_, heldPort, _ := net.SplitHostPort(held.Addr().String())
 
-	ln, declared := BindAdvertised("", "127.0.0.1:"+heldPort)
+	ln, declared := BindAdvertised(vlog.Default(), "", "127.0.0.1:"+heldPort)
 	if ln == nil {
 		t.Fatal("the default bind gave up instead of falling back")
 	}
@@ -58,13 +60,13 @@ func TestBindAdvertisedDeclaresWhatItBound(t *testing.T) {
 
 	// A host address with no port is the failure case, and it is a leaf rather than
 	// an error: the participant plays and declares nothing.
-	if ln, declared := BindAdvertised("", "not-an-address"); ln != nil || declared != "" {
+	if ln, declared := BindAdvertised(vlog.Default(), "", "not-an-address"); ln != nil || declared != "" {
 		t.Fatalf("a host address with no port bound %v and declared %q", ln, declared)
 	}
 
 	// An explicit -listen is declared whole, because the operator named a host the
 	// coordinator must not overwrite from the connection.
-	pinned, pinnedDeclared := BindAdvertised("127.0.0.1:0", "127.0.0.1:"+heldPort)
+	pinned, pinnedDeclared := BindAdvertised(vlog.Default(), "127.0.0.1:0", "127.0.0.1:"+heldPort)
 	if pinned == nil {
 		t.Fatal("an explicit -listen did not bind")
 	}
