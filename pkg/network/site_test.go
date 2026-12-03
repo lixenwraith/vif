@@ -12,14 +12,14 @@ func TestASessionRequestShowsTheSignInOverHTTPSAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := req.Header.Get("Authorization"); got != want {
+		if got := req.Header["Authorization"]; got != want {
 			t.Errorf("%s: Authorization %q, want %q", site, got, want)
 		}
-		if req.URL.Path != "/vif/api/sessions" || req.Header.Get("Content-Type") != "application/json" {
-			t.Errorf("%s: %s %s", site, req.URL, req.Header.Get("Content-Type"))
+		if req.URL != site+"/vif/api/sessions" || req.Header["Content-Type"] != "application/json" {
+			t.Errorf("%s: %s %s", site, req.URL, req.Header["Content-Type"])
 		}
 	}
-	if req, _ := siteRequest("https://example.test", 0, 0, "", ""); req.Header.Get("Authorization") != "" {
+	if req, _ := siteRequest("https://example.test", 0, 0, "", ""); req.Header["Authorization"] != "" {
 		t.Error("no sign-in sent a header")
 	}
 }
