@@ -266,9 +266,9 @@ func TestABotsRunStartsOnTheAutoFireItsGraphNames(t *testing.T) {
 }
 
 // TestASoloBotKeepsWhatItsRoundsScoredInTheUserRoot: a learning graph alone in the
-// shipped cave is scored a round at each game its defeat ends, and a network's
-// population is saved under the graph's, the scenario's and its own names beside
-// the user root's graphs.
+// shipped cave is scored each round it plays out, and a network's population is
+// saved under the graph's, the scenario's and its own names beside the user root's
+// graphs.
 func TestASoloBotKeepsWhatItsRoundsScoredInTheUserRoot(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "AppData", "home"} {
@@ -286,6 +286,8 @@ func TestASoloBotKeepsWhatItsRoundsScoredInTheUserRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The shipped model outlives its half hour, 36,000 ticks to a first round's end
+	graph.Settings.RoundSeconds = 2
 	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: 120, Height: 40, Play: botPlay(paths.Play{}, graph), Resources: opts})
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +307,7 @@ func TestASoloBotKeepsWhatItsRoundsScoredInTheUserRoot(t *testing.T) {
 		return st[slices.IndexFunc(st, func(l bot.LearnStats) bool { return l.Network == "raid" })]
 	}
 	for tick := 0; raid().Scored == 0; tick++ {
-		if more, err := d.Step(); !more || err != nil || tick > 200000 {
+		if more, err := d.Step(); !more || err != nil || tick > 400 {
 			t.Fatalf("tick %d: more %v, err %v, %d rounds", tick, more, err, d.Stats().Rounds)
 		}
 	}

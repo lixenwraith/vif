@@ -450,10 +450,15 @@ func TestAViewersClockKeepsStepWithItsFeed(t *testing.T) {
 		done <- ended{next, err}
 	}()
 
-	const settle, watched = 20, 40 // ticks: the catch-up's wobble, then the pace measured
+	const watched = 60 // ticks the pace is measured over: one kept at its slowest leaves the window in them
 	behind := func() int64 { return int64(host.Position().Tick) - int64(viewer.Position().Tick) }
 	interval := host.World().TickInterval()
-	time.Sleep(settle * interval) // [wall]
+	// Its loop's start and the catch-up behind it take what the machine gives them:
+	// the pace is read once the viewer runs past the tick its world was installed at
+	var installed uint64
+	waitUntil(t, func() bool { installed = viewer.Position().Tick; return installed != 0 }, "the viewer's world installed")
+	waitUntil(t, func() bool { return viewer.Position().Tick > installed && behind() <= parameter.FeedPaceWindow },
+		"the viewer keeping step with its host")
 	from := viewer.Position().Tick
 	for range watched {
 		if lag := behind(); lag < 0 || lag > parameter.FeedPaceWindow {
