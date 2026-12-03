@@ -960,7 +960,7 @@ build through it.
 - The Java app type-checks without an SDK: `javac --release 17 -cp android-all.jar`
   over `android/app/src/main/java`, a stub for `R` and the binding, where the jar is
   Robolectric's `org.robolectric:android-all` from Maven Central at the release
-  `compileSdkVersion` names (`17-robolectric-16653203` for `android-37.2`), and the
+  `compileSdk` names (`17-robolectric-16653203` for `android-37.2`), and the
   binding is what gobind writes without an SDK:
 
   ```sh

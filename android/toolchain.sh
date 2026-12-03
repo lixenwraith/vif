@@ -12,10 +12,11 @@ die() {
 	exit 1
 }
 
-platform=$(sed -n 's/^ *compileSdkVersion("\(.*\)")$/\1/p' app/build.gradle.kts)
+# The platform is the SDK's directory for API N.M, as the plugin names it
+platform=$(sed -n 's/^ *version = release(\([0-9]*\)) { minorApiLevel = \([0-9]*\) }$/android-\1.\2/p' app/build.gradle.kts)
 ndk=$(sed -n 's/^ *ndkVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)
 if [ -z "$platform" ] || [ -z "$ndk" ]; then
-	die "android/toolchain.sh: no compileSdkVersion or ndkVersion in app/build.gradle.kts"
+	die "android/toolchain.sh: app/build.gradle.kts names no compileSdk release(N) { minorApiLevel = M } or ndkVersion"
 fi
 
 # The SDK the Android Gradle plugin reads: sdk.dir, then ANDROID_HOME; with
@@ -273,9 +274,10 @@ update() {
 	gradle_was=$(sed -n 's,^distributionUrl=.*/gradle-\(.*\)-[a-z]*\.zip$,\1,p' "$props")
 	mobile_was=$(requires go.mod | awk '$1 == "golang.org/x/mobile" { print $2 }')
 	platform_was=$platform ndk_was=$ndk
-	platform=android-$api ndk=$ndk_new
+	case $api in *.*) minor=${api#*.} ;; *) minor=0 ;; esac
+	platform=android-${api%%.*}.$minor ndk=$ndk_new
 	pin build.gradle.kts "s/^\( *id(\"com.android.application\") version \"\)[^\"]*/\1$agp/"
-	pin app/build.gradle.kts "s/^\( *compileSdkVersion(\"\)[^\"]*/\1$platform/; s/^\( *ndkVersion = \"\)[^\"]*/\1$ndk/"
+	pin app/build.gradle.kts "s/^\( *version = release(\)[0-9]*) { minorApiLevel = [0-9]* }/\1${api%%.*}) { minorApiLevel = $minor }/; s/^\( *ndkVersion = \"\)[^\"]*/\1$ndk/"
 	# The wrapper runs the Gradle its properties name, which writes its own jar and scripts.
 	pin "$props" "/^distributionUrl=/s,/gradle-.*\.zip$,/gradle-$gradle-$kind.zip,; /^distributionSha256Sum=/d"
 	echo "distributionSha256Sum=$sum" >>"$props"

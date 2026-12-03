@@ -12,7 +12,9 @@ val boundAar = layout.buildDirectory.file("gomobile/vif.aar")
 
 android {
     namespace = "com.lixen.vif"
-    compileSdkVersion("android-37.2")
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
@@ -66,8 +68,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wad").get().asFile)
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license").get().asFile)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/wad").get().asFile.path)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/license").get().asFile.path)
 }
 
 val gomobileTools = tasks.register<Exec>("gomobileTools") {
