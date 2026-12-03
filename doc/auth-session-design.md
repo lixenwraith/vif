@@ -395,7 +395,8 @@ bytes an entry.
 printed once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The
 host derives one SCRAM credential from it when its first door opens
 (`PassphraseDoor`, `auth.NewCredential` under the fixed name `door`, Argon2id at
-`parameter.DoorArgon*`) and serves its `ScramServer` at every door of its own,
+`parameter.DoorArgon*`) and serves its `ScramServer` at every door of its own
+until the run ends (`Membership.ClosePassphraseDoor`),
 each reading the credential as a dial arrives (`Coordinator.Passphrase`), so a
 phrase typed once the port stands gates the door it was typed for; the
 question names `scram` alone, with `pass`. A dial given the passphrase

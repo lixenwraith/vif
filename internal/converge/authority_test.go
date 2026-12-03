@@ -643,6 +643,29 @@ func TestAWalkingSurvivorIsTakenBackThroughACandidate(t *testing.T) {
 	}
 }
 
+// TestAClosedRunWaitsOnNoRedialAndNoWalk: nothing drives a run whose correction
+// loop closed, so its redial of the host it lost and its walk both end there, and
+// the run's dials on either with them.
+func TestAClosedRunWaitsOnNoRedialAndNoWalk(t *testing.T) {
+	t.Parallel()
+	lose := func() *run {
+		r := session(t, 3, nil)[2]
+		r.world.redial = true
+		r.u.beginSuccession(1)
+		return r
+	}
+	redialing, walking := lose(), lose()
+	walking.u.RedialRefused(1)
+	if _, open := walking.u.Rejoins(1); !redialing.u.Redialing(1) || !open {
+		t.Fatal("neither a redial nor a walk is open to close")
+	}
+	redialing.c.Close()
+	walking.c.Close()
+	if _, open := walking.u.Rejoins(1); redialing.u.Redialing(1) || open || walking.u.RedialAdmitted(1) {
+		t.Fatalf("closed, a run redials %t, walks %t; want neither, and no admission taken", redialing.u.Redialing(1), open)
+	}
+}
+
 // TestTheWalkGoesDownTheList: when the first candidate went with the host, the
 // second takes the term two past the lost one's once a window has passed, the
 // survivors follow it, and at the floor it keeps the first candidate's place as a

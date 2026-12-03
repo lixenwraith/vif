@@ -1615,7 +1615,7 @@ func (c *Corrections) baselineCapture() (snapshot.SharedCapture, bool) {
 // Close stops whichever half was started and waits for it. Closing a session that
 // started neither — a harness that attached a transport and published nothing — is
 // the ordinary case rather than an error, so the wait is skipped when the Once
-// fires here.
+// fires here. The succession is driven no more, so what it held open ends with it.
 func (c *Corrections) Close() {
 	c.closeOnce.Do(func() {
 		pumped, corrected := true, true
@@ -1628,6 +1628,7 @@ func (c *Corrections) Close() {
 		if corrected {
 			<-c.correctDone
 		}
+		c.authority.close()
 	})
 }
 
