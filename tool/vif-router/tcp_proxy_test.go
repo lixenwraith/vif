@@ -897,6 +897,7 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		r.log, r.sessions, r.ticket, r.accounts, r.tls, r.audiences = logger, &fakeSessionAllocator{podIP: "127.0.0.1"},
 			router, accounts, secure, watched
 		_, r.game, _ = net.SplitHostPort(pod.addr)
+		r.holds = newHolds(4) // a place a dial: none is refused while the last one's still closes
 	})
 	overTLS := func(at string) (net.Conn, error) {
 		raw, err := net.Dial("tcp", at)

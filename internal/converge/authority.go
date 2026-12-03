@@ -689,6 +689,14 @@ func (u *Authority) followGone(lost link.PeerID) {
 	u.drive()
 }
 
+// close ends this instance's redial and its walk, which only the loop that drove
+// it would have ended: the run's dials on either (Instance.Redial) stop.
+func (u *Authority) close() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.contested, u.redialing, u.cutRedialing = 0, false, false
+}
+
 // Redialing reports that this instance still waits on its redial of lost: nothing
 // ended the wait and its window has not run out.
 func (u *Authority) Redialing(lost link.PeerID) bool {

@@ -661,6 +661,7 @@ func (a *App) Close() {
 	// Last of the links: a door's guests and its feed ride its control connection,
 	// so what the run told them on its way out goes before the door ends.
 	a.membership.CloseDoor(req != nil && req.Host != "")
+	a.membership.ClosePassphraseDoor()
 	a.scribe.CloseAtExit()
 
 	a.log.Info("app", "msg", "shutdown completed", "us", time.Since(begin).Microseconds())

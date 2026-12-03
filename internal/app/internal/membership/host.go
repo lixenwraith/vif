@@ -138,6 +138,15 @@ func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 	return d
 }
 
+// ClosePassphraseDoor stops the credential this run's doors took a passphrase
+// against, as the run ends. It stays the run's, so a dial still in its exchange is
+// refused by it, not served by one derived anew.
+func (m *Membership) ClosePassphraseDoor() {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	m.door.Close()
+}
+
 // gated reports a session whose doors take no bare key: this run's passphrase, or
 // its host's, which the offer says (Coordinator.Gated).
 func (m *Membership) gated() bool {
