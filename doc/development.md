@@ -655,8 +655,8 @@ Go's `wasm_exec.js` refuses a run under Node whose arguments and environment pas
 about 8 KB ("total length of command line and environment variables exceeds
 limit"), as a cloud container's environment does: run it under `env -i` with `PATH`
 and `HOME`, and `GOCACHE` and `GOMODCACHE` for a `go test`. The browser tests
-(`-run Browser ./cmd/vif ./pkg/network`, and the page host's by import path,
-`-run Page github.com/lixenwraith/terminal`) run that way, with
+(`-run Browser ./cmd/vif ./pkg/network ./pkg/fetch`, and the page host's by import
+path, `-run Page github.com/lixenwraith/terminal`) run that way, with
 `GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"`.
 An `internal/app` test file calling what `js/wasm` lacks takes `//go:build !js`, as
 `readings_test.go` does, or the package's wasm test binary stops building.
@@ -719,7 +719,7 @@ manual smoke test because unit tests do not reproduce every emulator.
 on the Go `go.mod` names, runs `go vet ./...`, `go build ./...`, the other profiles
 and targets, the window and Android module tests, the browser build's tests under
 Node (the terminal module's `Page` tests, by import path, and the `Browser` tests
-of `pkg/network` and `cmd/vif`, through `go_js_wasm_exec`), and
+of `pkg/network`, `pkg/fetch` and `cmd/vif`, through `go_js_wasm_exec`), and
 `go test -race ./...` with `GORACE` halting on the first
 race. The test steps print failures alone, a race's report beside its package.
 
