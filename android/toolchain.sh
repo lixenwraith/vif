@@ -2,8 +2,8 @@
 # What make android needs: Go, a JDK, and an Android SDK holding the platform and
 # NDK app/build.gradle.kts names. "gradlew ARGS" names every missing piece and
 # every module go.mod lists below its build, else runs the wrapper; "adb ARGS"
-# runs adb from PATH or the SDK; "install" sets the missing pieces up with the
-# Android CLI: the only command here that downloads (README.md).
+# runs adb from PATH or the SDK. Only "install", which sets the missing pieces up
+# with the Android CLI, and "update", which moves them to the newest, download.
 set -eu
 cd "$(dirname "$0")"
 
@@ -12,10 +12,11 @@ die() {
 	exit 1
 }
 
-platform=$(sed -n 's/^ *compileSdkVersion("\(.*\)")$/\1/p' app/build.gradle.kts)
+# The platform is the SDK's directory for API N.M, as the plugin names it
+platform=$(sed -n 's/^ *version = release(\([0-9]*\)) { minorApiLevel = \([0-9]*\) }$/android-\1.\2/p' app/build.gradle.kts)
 ndk=$(sed -n 's/^ *ndkVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)
 if [ -z "$platform" ] || [ -z "$ndk" ]; then
-	die "android/toolchain.sh: no compileSdkVersion or ndkVersion in app/build.gradle.kts"
+	die "android/toolchain.sh: app/build.gradle.kts names no compileSdk release(N) { minorApiLevel = M } or ndkVersion"
 fi
 
 # The SDK the Android Gradle plugin reads: sdk.dir, then ANDROID_HOME; with
@@ -213,7 +214,103 @@ setup() {
 		echo "Recorded sdk.dir=$sdk in android/local.properties."
 	fi
 	preflight || exit 1
-	echo "Ready: make android builds the APK; its first run downloads Gradle, a JDK 21 and the SDK build tools."
+}
+
+# newest prints the highest version on stdin of those with no -rc or -beta suffix.
+newest() {
+	grep -E '^[0-9]+(\.[0-9]+)*$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+}
+
+# pin rewrites file $1 by sed script $2: sed -i differs between GNU and BSD.
+pin() {
+	sed "$2" "$1" >"$work/pin"
+	cat "$work/pin" >"$1"
+}
+
+# requires lists what go.mod $1 requires, a module and its version a line, but
+# the modules it replaces.
+requires() {
+	awk '$1 == ")" { blk = ""; next }
+		$2 == "(" { blk = $1; next }
+		blk == "replace" || $1 == "replace" { gone[blk == "" ? $2 : $1] = 1; next }
+		blk == "require" { mod[++n] = $1; ver[n] = $2; next }
+		$1 == "require" { mod[++n] = $2; ver[n] = $3 }
+		END { for (i = 1; i <= n; i++) if (!(mod[i] in gone)) print mod[i], ver[i] }' "$1"
+}
+
+moved() {
+	if [ "$2" = "$3" ]; then
+		printf '  %s %s, the newest\n' "$1" "$2"
+	else
+		printf '  %s %s -> %s\n' "$1" "$2" "$3"
+	fi
+}
+
+# update brings the Android CLI and every SDK package installed to its newest
+# release, then the build's pins to the newest stable ones, and installs what they
+# name. targetSdk and minSdk stay: moving them changes what the app does on a phone.
+update() {
+	sdk_host
+	[ -n "$android" ] || bootstrap
+	"$android" --no-metrics update
+	"$android" --no-metrics --sdk="$sdk" sdk update --no-downgrade
+	work=$(mktemp -d)
+	trap 'rm -rf "$work"' EXIT
+	"$android" --no-metrics --sdk="$sdk" sdk list --all >"$work/sdk"
+	api=$(sed -n 's,^ *platforms/android-\([0-9.]*\) .*,\1,p' "$work/sdk" | newest)
+	ndk_new=$(awk '$1 ~ /^ndk\/[0-9.]+$/ { print $2 }' "$work/sdk" | newest)
+	fetch https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/maven-metadata.xml "$work/agp"
+	agp=$(tr '<' '\n' <"$work/agp" | sed -n 's/^version>//p' | newest)
+	fetch https://services.gradle.org/versions/current "$work/gradle"
+	gradle=$(tr ',' '\n' <"$work/gradle" | sed -n 's/^[{ ]*"version" *: *"\(.*\)"$/\1/p')
+	props=gradle/wrapper/gradle-wrapper.properties
+	kind=$(sed -n 's,^distributionUrl=.*-\([a-z]*\)\.zip$,\1,p' "$props")
+	fetch "https://services.gradle.org/distributions/gradle-$gradle-$kind.zip.sha256" "$work/sum"
+	sum=$(tr -d '[:space:]' <"$work/sum")
+	if [ -z "$api" ] || [ -z "$ndk_new" ] || [ -z "$agp" ] || [ -z "$gradle" ] || [ ${#sum} != 64 ]; then
+		die "No newest platform ($api), NDK ($ndk_new), Android Gradle plugin ($agp) or Gradle ($gradle, $sum) in what Google and Gradle list."
+	fi
+	agp_was=$(sed -n 's/^ *id("com.android.application") version "\([^"]*\)".*/\1/p' build.gradle.kts)
+	gradle_was=$(sed -n 's,^distributionUrl=.*/gradle-\(.*\)-[a-z]*\.zip$,\1,p' "$props")
+	mobile_was=$(requires go.mod | awk '$1 == "golang.org/x/mobile" { print $2 }')
+	platform_was=$platform ndk_was=$ndk
+	case $api in *.*) minor=${api#*.} ;; *) minor=0 ;; esac
+	platform=android-${api%%.*}.$minor ndk=$ndk_new
+	pin build.gradle.kts "s/^\( *id(\"com.android.application\") version \"\)[^\"]*/\1$agp/"
+	pin app/build.gradle.kts "s/^\( *version = release(\)[0-9]*) { minorApiLevel = [0-9]* }/\1${api%%.*}) { minorApiLevel = $minor }/; s/^\( *ndkVersion = \"\)[^\"]*/\1$ndk/"
+	# The wrapper runs the Gradle its properties name, which writes its own jar and scripts.
+	pin "$props" "/^distributionUrl=/s,/gradle-.*\.zip$,/gradle-$gradle-$kind.zip,; /^distributionSha256Sum=/d"
+	echo "distributionSha256Sum=$sum" >>"$props"
+	# go.mod here takes the root's version of each module both require, and the newest
+	# of those only it requires: gomobile's, and what gomobile is built from
+	requires ../go.mod >"$work/root"
+	set --
+	while read -r mod was; do
+		v=$(awk -v m="$mod" '$1 == m { print $2 }' "$work/root")
+		if [ -z "$v" ]; then
+			set -- "$@" "$mod@latest"
+		elif [ "$v" != "$was" ]; then
+			go mod edit -require="$mod@$v"
+		fi
+	done <<EOF
+$(requires go.mod)
+EOF
+	[ $# = 0 ] || go get "$@"
+	go mod tidy
+	setup
+	jvm=$(sed -n 's/^toolchainVersion=//p' gradle/gradle-daemon-jvm.properties)
+	vendor=$(sed -n 's/^toolchainVendor=//p' gradle/gradle-daemon-jvm.properties)
+	ANDROID_HOME="${ANDROID_HOME:-$sdk}" ./gradlew wrapper --gradle-version "$gradle" --gradle-distribution-sha256-sum "$sum" \
+		updateDaemonJvm --jvm-version "$jvm" ${vendor:+--jvm-vendor "$vendor"}
+	# Every host runs the build from sh, Windows' Git Bash too
+	rm -f gradlew.bat
+	echo "The Android CLI and the SDK's packages are up to date, and the build's pins:"
+	moved "Android Gradle plugin" "$agp_was" "$agp"
+	moved Gradle "$gradle_was" "$gradle"
+	moved platform "$platform_was" "$platform"
+	moved NDK "$ndk_was" "$ndk"
+	moved gomobile "$mobile_was" "$(requires go.mod | awk '$1 == "golang.org/x/mobile" { print $2 }')"
+	echo "make android builds with them; git diff android/ shows what to commit."
 }
 
 verb=${1:-}
@@ -230,6 +327,10 @@ adb)
 	[ -x "$adb" ] || die "No adb on PATH or in $sdk/platform-tools: make android-toolchain installs it, as does the system's adb or android-tools package."
 	exec "$adb" "$@"
 	;;
-install) setup ;;
-*) die "usage: android/toolchain.sh gradlew ARGS | adb ARGS | install" ;;
+install)
+	setup
+	echo "Ready: make android builds the APK; its first run downloads Gradle, a JDK 21 and the SDK build tools."
+	;;
+update) update ;;
+*) die "usage: android/toolchain.sh gradlew ARGS | adb ARGS | install | update" ;;
 esac
