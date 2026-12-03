@@ -57,7 +57,11 @@ the APK on one of those.
 
 `bindGo` builds gomobile and gobind at the versions `go.mod` pins, binds `./game`
 for arm64 and x86_64 into `app/build/gomobile/vif.aar`, and an APK for each lands
-in `app/build/outputs/apk/debug/`: a phone takes arm64, an emulator x86_64. Its
+in `app/build/outputs/apk/debug/`: a phone takes arm64, an emulator x86_64. It
+binds again when a source of the library, Go's version or `app/build.gradle.kts`
+(which pins the NDK) changes, never for a test: a test edited under `internal/`
+once rebound it, and `assembleDebug` took 27.5 s on two workers under a 200% CPU
+quota; it takes 4.1 s since, and a build with nothing to do 3.4 s. Its
 library is stored uncompressed and loaded from the APK in place. Gradle packages a
 debug APK whole on every build, as it does a release (`gradle.properties`), so
 rebuilding never grows it. This module requires at least

@@ -84,6 +84,15 @@ Tests · Locks · Docs · Git and branches.
   runs nothing); run a purge only on a root made for it. GNU make's `-n` still
   runs a line that holds `$(MAKE)`, as `WINDOW_PACKAGE`'s does (`steam-linux`,
   `steam-windows`, `windows-package`), which `bmake -n` only prints.
+- `make android-toolchain update` takes about 15 minutes, most of it downloading the
+  NDK, the emulator and Gradle. The build after it binds cold: on two cores
+  `bindGo` takes about five minutes and `gomobileTools` over a minute, where a
+  rebind on Go's warm build cache takes about 23 s. Any edit to
+  `android/app/build.gradle.kts` rebinds, as `bindGo`'s `doFirst` is that script's.
+- `javac`'s note that input files use a deprecated API is `MainActivity`'s
+  `setDecorFitsSystemWindows` and `MenuDialog`'s `SOFT_INPUT_ADJUST_RESIZE` and
+  `onBackPressed`, deprecated and not removed at API 37.2: each sets how the window
+  takes the keyboard or Back, so replacing one wants a device.
 
 ## Dependencies
 
