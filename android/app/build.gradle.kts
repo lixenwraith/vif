@@ -12,8 +12,8 @@ val boundAar = layout.buildDirectory.file("gomobile/vif.aar")
 
 android {
     namespace = "com.lixen.vif"
-    compileSdkVersion("android-36.1")
-    ndkVersion = "29.0.14206865"
+    compileSdkVersion("android-37.2")
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.lixen.vif"
