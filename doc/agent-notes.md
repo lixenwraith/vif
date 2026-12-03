@@ -379,6 +379,25 @@ Tests · Locks · Docs · Git and branches.
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's
   `TestEitherRouteRefusesBeforeDialing`).
+- A package timed out names the test it stopped in, seldom the one that spent the
+  time. Its serial tests run first, in file order, so the minutes a test parked in
+  `t.Parallel` has waited in the dump date the serial run reaching it, and a jump
+  between two of them is what ran between. `go test ./...` prints in package order:
+  nothing after the slow package shows until it ends.
+- A test playing a shipped bot model to its round's end pays for what the model
+  learned: one outliving the cave's half hour ran 36,000 ticks, 99 s of
+  `internal/app`'s 439 s under `-race` and twice that under load. Set the parsed
+  graph's `Settings.RoundSeconds`. The package's other serial tests are a tail of
+  240 at a median 0.4 s, their waits wall-clock; an App builds in 40 ms.
+- A sleep for a run's loop to start holds only idle: a viewer's first tick came 9
+  host ticks after its join, 19 under `-race`, 45 to 60 under load. Wait for the
+  run to pass the tick its world was installed at, its tick being 0 until then,
+  and prove the span read after it by mutation: over 40 ticks a pace held at its
+  slowest passed, over 60 it fails (`TestAViewersClockKeepsStepWithItsFeed`).
+- What a test leaves running is named by an overlaid `TestMain` that runs it,
+  sleeps past its timers and writes `pprof.Lookup("goroutine")` at debug 1, which
+  counts by stack. A redial's dials back off to 16 s, so its loop outlives the run
+  that closed by that long and no more.
 
 ## Locks
 
