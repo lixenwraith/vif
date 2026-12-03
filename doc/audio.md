@@ -32,7 +32,8 @@ flowchart TD
 ```
 
 - `internal/service.AudioService` configures, constructs, starts and stops the
-  engine and contributes it as a capability.
+  engine and contributes it as a capability. It parses the shipped bank once a
+  process, and each engine takes copies.
 - `internal/system.AudioSystem` plays requested sfx, applies mute and pause, and
   publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,
@@ -75,7 +76,10 @@ What vif sets of the engine:
   (`-music-wav`, `paths.music`) records the music bus (`RecordMusic`) to
   `vif-mus-<stamp>.wav` in the state root's `music/` directory, a sibling of
   `log/` ([layout §5](filesystem-layout.md#5-logs-journals-and-runtime-output));
-  `-ab null -mw` records on a machine with no device. If no backend survives,
+  `-ab null -mw` records on a machine with no device. Every run that presents
+  records, and says where a malformed document fell back to the bank
+  (`App.audioStarted`): a played run, a replay, a watched script or bot. A run
+  with no audio service refuses `-mw` as it does `-ab`. If no backend survives,
   at the start or after a failover, the log says why and the service keeps the
   silent engine: gameplay continues, sound requests become no-ops with rejection
   telemetry, and absence of a device is not an application-start failure.

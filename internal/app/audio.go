@@ -46,6 +46,13 @@ func (a *App) audioPlay(p *paths.Play) {
 	p.Binaural, p.BinauralPreset = parameter.BinauralModeNames[mode], parameter.BinauralPresets[preset].Name
 }
 
+// audioStarted follows the services' start in every run that presents: what a
+// played run is told and records, a replay and a watched script or bot are too.
+func (a *App) audioStarted() {
+	a.reportAudioSpec()
+	a.recordMusic()
+}
+
 // reportAudioSpec says in play that a malformed sounds.toml or music.toml fell back to
 // the shipped bank, which otherwise only -check reports. Fallback stays non-fatal.
 func (a *App) reportAudioSpec() {

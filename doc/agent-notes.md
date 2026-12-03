@@ -375,6 +375,26 @@ Tests · Locks · Docs · Git and branches.
 - A scenario guard on `player.<n>.x` reads the cell a tick late, the status being
   written as the tick ends: a test that moves a cursor and asserts the state the
   same tick proves nothing, so tick on before reading it.
+- A run of `internal/app` builds some 1,800 Apps, 1,200 of them on the built-in
+  scenario, so a millisecond in `newApp` is 1.8 s of its CPU. Most of its time is
+  waits on clocks and sockets: App construction halved, 15.4 s of CPU to 7.7 s,
+  took 2 s off its 166 s and 23 s off its 353 s under `-race`. Time a cost in the
+  run by its cause before cutting it; a profile's share of the CPU is not it.
+- A step a test takes a fixed count of ticks after starting a run on another
+  goroutine holds only while that run builds slower than the ticks. A faster
+  `newApp` linked a bot's seat inside `a.Tick(60)` under `-race`, and the menu then
+  met a stranger's link and paused nothing: wait on the state the step needs
+  (`Session().SeatsOnly`), and rerun the package under `-race` after any change to
+  what an App costs.
+- A presenting run (`ModeScript`, `ModePlay`, `ModeReplay`) builds an audio
+  engine, and one whose services start opens the player the machine has.
+  `AudioBackend: "null"` runs the mixer on no device, which a test of a recording
+  needs; a test whose build may have no audio skips on `ModeScript.Audio()`.
+- An overlay refuses a file under `GOMODCACHE`: a probe in a dependency goes in a
+  copy of its module, named by a `go.work` outside the tree (`use` the checkout,
+  `replace <module> vX => <the copy>`, `GOWORK=`). A probe names the test behind a
+  call from its stack, the first function holding `.Test`, and a passing package's
+  prints show only under `-v` or from its built binary.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's

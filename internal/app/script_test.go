@@ -239,6 +239,29 @@ func TestPresentedScriptModeIsWiredForATerminal(t *testing.T) {
 	}
 }
 
+// TestAWatchedRunRecordsTheMusicItWasAskedFor: a watched bot's run starts the
+// recording -mw asks for as a played run does, its engine running on no device, and
+// a run with no audio service refuses the asking where it would record nothing.
+func TestAWatchedRunRecordsTheMusicItWasAskedFor(t *testing.T) {
+	// Not parallel: a presented run is built on a presentation of its own.
+	if !ModeScript.Audio() {
+		t.Skip("this build has no audio")
+	}
+	dir, built := t.TempDir(), errors.New("built")
+	run := runConfig{Config: Config{Mode: ModeScript, AudioBackend: "null", MusicWAV: dir, Seed: fixtureSeed,
+		Resources: resource.Options{Embedded: true}}, host: Host{Presentation: &framePresentation{w: 120, h: 40}}}
+	if _, err := drive(run, "bot", "watched", nil, nil, func(*App) (pacedSource, error) { return nil, built }); !errors.Is(err, built) {
+		t.Fatal(err)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(dir, "vif-mus-*.wav")); len(kept) != 1 {
+		t.Fatalf("a watched run asked to record its music kept %v, want one recording", kept)
+	}
+	run.Mode, run.AudioBackend = ModeHeadless, ""
+	if err := run.Validate(); err == nil || !strings.Contains(err.Error(), "music recording") {
+		t.Fatalf("a headless run asked to record its music was answered %v, want the recording refused", err)
+	}
+}
+
 func TestRunScriptPairsHeadlessNetworkInstances(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	writeScript := func(name, motion string) string {

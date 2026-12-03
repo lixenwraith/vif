@@ -318,7 +318,7 @@ and the audio buffer; a flag on the command line wins
 | `-log-session-id <id>` | Stamp every record with a deployment session ID and name the file after it (§8); implies `-l`. |
 | `-log-stdout` | Write the log to stdout as JSON instead of to a file; implies `-l`. |
 | `-j`, `-journal[=DIR]` | Record every journaled-origin event (all but system and device) and every own crossing to a replay journal (§8); `DIR` overrides the user-state journal directory. |
-| `-mw`, `-music-wav[=DIR]` | Record the music alone to a WAV file; `DIR` overrides the user-state music directory ([Audio](audio.md)). |
+| `-mw`, `-music-wav[=DIR]` | Record the music alone to a WAV file; `DIR` overrides the user-state music directory ([Audio](audio.md)). Refused by a run with no audio service: a headless script or bot, `-serve`. |
 | `-dev[=false]` | Capture runtime stderr to a file; on by default for `-race` builds. |
 
 ### Help

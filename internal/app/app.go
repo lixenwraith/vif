@@ -619,7 +619,11 @@ func (a *App) initScheduler() error {
 	a.scheduler.SetJournalDigest(a.scribe.JournalDigestLocked)
 
 	register := func(m *fsm.Machine[*engine.World]) { manifest.RegisterFSMComponents(m, a.behaviors.Declared()) }
-	if err := a.scheduler.LoadScenarioFromFS(a.scenario.FS(), a.scenario.Entry(), register); err != nil {
+	doc, err := a.scenario.Document()
+	if err == nil {
+		err = a.scheduler.LoadScenario(doc, register)
+	}
+	if err != nil {
 		return fmt.Errorf("load scenario %s: %w", a.scenario.Name, err)
 	}
 	if err := resource.CheckLocalTriggers(a.scenario, a.scheduler.LocalTriggers()); err != nil {
