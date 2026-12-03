@@ -379,6 +379,11 @@ Tests · Locks · Docs · Git and branches.
   package's listener can be given it and answer. Dial the near end of a held
   connection instead, which stays bound with nothing listening (vif-router's
   `TestEitherRouteRefusesBeforeDialing`).
+- `startDoorFrontDoor`'s router holds one connection a session, released after
+  its closing record is written: a test dialing one session again as its last dial
+  closes is refused "carrying as many connections" under load, 7 runs of 96, and
+  silently where its helper drops the dial's error. Give the router a place a dial
+  (`TestTheRoutersRecordsNameNobody`).
 - A package timed out names the test it stopped in, seldom the one that spent the
   time. Its serial tests run first, in file order, so the minutes a test parked in
   `t.Parallel` has waited in the dump date the serial run reaching it, and a jump
