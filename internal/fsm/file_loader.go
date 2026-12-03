@@ -52,15 +52,17 @@ func ResolveScenario(fsys fs.FS, entry string) (map[string]any, error) {
 
 // ScenarioFiles names every file a scenario is made of — its entry, its macro
 // files, the region files and behavior programs it includes, its corpus and its
-// bots — sorted and deduplicated. A portable copy is read through this, so it
-// carries exactly the files the loader would have read and nothing beside them.
-func ScenarioFiles(fsys fs.FS, entry string) ([]string, error) {
+// bots — sorted and deduplicated, beside the document reading them resolved. A
+// portable copy is read through this, so it carries exactly the files the loader
+// would have read and nothing beside them.
+func ScenarioFiles(fsys fs.FS, entry string) ([]string, map[string]any, error) {
 	var visited []string
-	if _, err := loadAndResolve(fsys, entry, make(map[string]bool), &visited, nil); err != nil {
-		return nil, fmt.Errorf("failed to load scenario '%s': %w", entry, err)
+	merged, err := loadAndResolve(fsys, entry, make(map[string]bool), &visited, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to load scenario '%s': %w", entry, err)
 	}
 	slices.Sort(visited)
-	return slices.Compact(visited), nil
+	return slices.Compact(visited), merged, nil
 }
 
 // loadAndResolve loads a TOML file, expands its macros and resolves region file

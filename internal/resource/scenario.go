@@ -77,6 +77,9 @@ type Scenario struct {
 	content []string // the corpus files [content] names, each one of files
 	bots    []string // the bot documents bots names, each one of files, in its order
 	digest  string
+	// resolve is the entry merged with its includes, read once for every copy of
+	// the scenario; nil on the zero value
+	resolve func() (map[string]any, error)
 }
 
 type scenarioFile struct {
@@ -104,13 +107,18 @@ func LoadScenario(o Options) (Scenario, error) {
 	}
 	switch {
 	case entry == "":
-		return ReadScenario(EmbeddedLabel, asset.FighterScenario, asset.FighterScenarioEntry)
+		return embedded()
 	case paths.IsScenarioLink(entry):
 		return readLinked(entry, o.Progress)
 	}
 	dir := filepath.Dir(entry)
 	return ReadScenario(filepath.Base(dir), os.DirFS(dir), filepath.Base(entry))
 }
+
+// embedded is the built-in scenario, read once a process: its bytes are the build's
+var embedded = sync.OnceValues(func() (Scenario, error) {
+	return ReadScenario(EmbeddedLabel, asset.FighterScenario, asset.FighterScenarioEntry)
+})
 
 // linked holds each scenario read from a link, once a process, so the run a restart
 // or a door this one opens builds plays the same bytes without the network.
@@ -292,11 +300,12 @@ func readDownload(dir string) (Scenario, error) {
 // ReadScenario reads a scenario from any filesystem. The file set is the loader's
 // own, so a copy holds what the loader would read and nothing that sits beside it.
 func ReadScenario(name string, fsys fs.FS, entry string) (Scenario, error) {
-	names, err := fsm.ScenarioFiles(fsys, entry)
+	names, doc, err := fsm.ScenarioFiles(fsys, entry)
 	if err != nil {
 		return Scenario{}, err
 	}
-	s := Scenario{Name: name, entry: path.Clean(entry), files: make([]scenarioFile, 0, len(names))}
+	s := Scenario{Name: name, entry: path.Clean(entry), files: make([]scenarioFile, 0, len(names)),
+		resolve: func() (map[string]any, error) { return doc, nil }}
 	for _, n := range names {
 		data, err := fs.ReadFile(fsys, n)
 		if err != nil {
@@ -329,35 +338,73 @@ func (s Scenario) Short() string {
 	return s.digest[:shortDigest]
 }
 
-// Behaviors resolves the entry and returns its behavior programs by name, each
-// file a program names read in place of its table
+// resolved is the entry merged with its region includes, behavior programs and
+// maps, as the loader reads it. Every reader shares it, so each takes a copy of
+// what it keeps (copyTree).
+func (s Scenario) resolved() (map[string]any, error) {
+	if s.resolve == nil {
+		return fsm.ResolveScenario(s.FS(), s.entry)
+	}
+	return s.resolve()
+}
+
+// Document is the scenario as the machine loads it (fsm.LoadScenarioFromMap)
+func (s Scenario) Document() (map[string]any, error) {
+	doc, err := s.resolved()
+	if err != nil {
+		return nil, err
+	}
+	return copyTree(doc).(map[string]any), nil
+}
+
+// Behaviors returns the entry's behavior programs by name, each file a program
+// names read in place of its table
 func (s Scenario) Behaviors() (map[string]map[string]any, error) {
-	doc, err := fsm.ResolveScenario(s.FS(), s.entry)
+	doc, err := s.resolved()
 	if err != nil {
 		return nil, err
 	}
 	programs, _ := doc["behaviors"].(map[string]any) // the resolve holds it to a table of tables
 	out := make(map[string]map[string]any, len(programs))
 	for name, program := range programs {
-		out[name] = program.(map[string]any)
+		out[name] = copyTree(program).(map[string]any)
 	}
 	return out, nil
 }
 
-// Loot resolves the entry and returns its [loot] kinds, [drops] tables and [maps],
-// which its programs' compile reads beside them
+// Loot returns the entry's [loot] kinds, [drops] tables and [maps], which its
+// programs' compile reads beside them
 func (s Scenario) Loot() (map[string]any, error) {
-	doc, err := fsm.ResolveScenario(s.FS(), s.entry)
+	doc, err := s.resolved()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{}
 	for _, key := range []string{"loot", "drops", "maps"} {
 		if v, ok := doc[key]; ok {
-			out[key] = v
+			out[key] = copyTree(v)
 		}
 	}
 	return out, nil
+}
+
+// copyTree copies a parsed document's tables and arrays, down to its values
+func copyTree(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, value := range v {
+			out[key] = copyTree(value)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, value := range v {
+			out[i] = copyTree(value)
+		}
+		return out
+	}
+	return v
 }
 
 // Loaded reports whether this is a scenario rather than the zero value.
@@ -503,6 +550,8 @@ func UnmarshalScenario(name string, body []byte) (Scenario, error) {
 		return Scenario{}, fmt.Errorf("scenario %s: %w", name, err)
 	}
 	s.digest = digestOf(s.Marshal())
+	fsys, entry := s.FS(), s.entry
+	s.resolve = sync.OnceValues(func() (map[string]any, error) { return fsm.ResolveScenario(fsys, entry) })
 	return s, nil
 }
 
