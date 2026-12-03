@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/lixenwraith/audio"
@@ -42,6 +43,19 @@ func NewAudioService(sfx, music bool, sfxVolume float64, bed uint32, forceBacken
 	}
 }
 
+// shipped holds the bank's sounds, voices and patterns, parsed once a process
+var shipped = sync.OnceValues(func() (*audio.AudioConfig, error) {
+	sounds, err := bank.Sounds()
+	if err != nil {
+		return nil, fmt.Errorf("built-in sounds: %w", err)
+	}
+	patterns, err := bank.Patterns()
+	if err != nil {
+		return nil, fmt.Errorf("built-in patterns: %w", err)
+	}
+	return &audio.AudioConfig{BaseSounds: sounds.Sound, BaseVoices: sounds.Voice, BasePatterns: patterns}, nil
+})
+
 func (s *AudioService) Name() string           { return "audio" }
 func (s *AudioService) Dependencies() []string { return nil }
 
@@ -57,14 +71,20 @@ func (s *AudioService) Init() error {
 	config.SfxLevels = parameter.SfxLevels
 	config.SoundShapes = parameter.SfxShapes
 
-	// The engine ships no specs, voices or authored patterns; its bank holds the ones vif ships.
-	shipped, err := bank.Sounds()
+	// The engine ships no specs, voices or authored patterns; its bank holds the ones
+	// vif ships. An engine keeps and rewrites what it registers, so each takes copies.
+	base, err := shipped()
 	if err != nil {
-		return fmt.Errorf("built-in sounds: %w", err)
+		return err
 	}
-	config.BaseSounds, config.BaseVoices = shipped.Sound, shipped.Voice
-	if config.BasePatterns, err = bank.Patterns(); err != nil {
-		return fmt.Errorf("built-in patterns: %w", err)
+	for _, d := range base.BaseSounds {
+		config.BaseSounds = append(config.BaseSounds, d.Clone())
+	}
+	for _, d := range base.BaseVoices {
+		config.BaseVoices = append(config.BaseVoices, d.Clone())
+	}
+	for _, p := range base.BasePatterns {
+		config.BasePatterns = append(config.BasePatterns, p.Clone())
 	}
 
 	if s.src.MusicPath != "" {

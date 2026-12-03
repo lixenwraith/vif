@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"fmt"
-	"io/fs"
 	"strconv"
 	"strings"
 	"sync"
@@ -490,11 +489,10 @@ func (s *Scheduler) ImportFSM(state fsm.MachineState, reconcileLocal bool) error
 	return nil
 }
 
-// LoadScenarioFromFS initializes the HFSM from a scenario on any filesystem
-// (embed.FS, os.DirFS, or a scenario held in memory)
-func (s *Scheduler) LoadScenarioFromFS(fsys fs.FS, entry string, registerComponents func(*fsm.Machine[*World])) error {
+// LoadScenario initializes the HFSM from a scenario's resolved document
+func (s *Scheduler) LoadScenario(doc map[string]any, registerComponents func(*fsm.Machine[*World])) error {
 	registerComponents(s.fsm)
-	if err := fsm.LoadScenarioFromFS(s.fsm, fsys, entry); err != nil {
+	if err := s.fsm.LoadScenarioFromMap(doc); err != nil {
 		return fmt.Errorf("failed to load scenario: %w", err)
 	}
 	return s.initLoadedScenario()

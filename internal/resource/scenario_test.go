@@ -132,6 +132,43 @@ func TestMacroFilesAreScenarioFiles(t *testing.T) {
 	}
 }
 
+// TestAScenariosReadersShareNoDocument: a scenario resolves its document once, and a
+// reader of its programs, its loot or the whole takes a copy, so one that rewrites
+// what it was handed leaves the next reader's as its files resolve, for a scenario
+// read from a root and one read back from its canonical form.
+func TestAScenariosReadersShareNoDocument(t *testing.T) {
+	dir := writeScenario(t, filepath.Join(t.TempDir(), "scenario", "arena"), scenarioRegion)
+	entry := "[regions.main]\nfile = \"main.toml\"\n[loot]\ngem = { glyph = \"g\" }\n" +
+		"[behaviors.warden]\ninitial = \"Idle\"\n[behaviors.warden.states.Idle]\n"
+	if err := os.WriteFile(filepath.Join(dir, "scenario.toml"), []byte(entry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held := read(t, dir)
+	back, err := UnmarshalScenario(held.Name, held.Marshal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := fsm.ResolveScenario(held.FS(), held.Entry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	warden := want["behaviors"].(map[string]any)["warden"]
+	for name, sc := range map[string]Scenario{"read": held, "read back": back} {
+		for range 2 {
+			programs, _ := sc.Behaviors()
+			loot, _ := sc.Loot()
+			doc, err := sc.Document()
+			if err != nil || !reflect.DeepEqual(doc, want) || !reflect.DeepEqual(programs["warden"], warden) ||
+				!reflect.DeepEqual(loot["loot"], want["loot"]) {
+				t.Fatalf("%s: a reader was handed %v, %v and %v, err %v; want what its files resolve to", name, doc, programs, loot, err)
+			}
+			programs["warden"]["initial"] = "Gone"
+			loot["loot"].(map[string]any)["gem"] = nil
+			delete(doc["regions"].(map[string]any), "main")
+		}
+	}
+}
+
 // TestABehaviorProgramIsAScenarioFile: a program file is carried and digested as a
 // region file is, expands against the entry's macros, and reads as the same
 // program written inline; the machine leaves the table to its embedder

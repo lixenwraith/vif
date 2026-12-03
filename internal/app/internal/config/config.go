@@ -386,6 +386,9 @@ func (c Config) validateDriven() error {
 	if (c.Resources.Music != "" || c.Resources.Sounds != "") && !c.Mode.Audio() {
 		return fmt.Errorf("%s: audio config is unused, no audio service is created", c.Mode)
 	}
+	if c.MusicWAV != "" && !c.Mode.Audio() {
+		return fmt.Errorf("%s: music recording is unused, no audio service is created", c.Mode)
+	}
 	// Matches what MetaSystem admits, so a live journal always rebuilds a valid config
 	if !engine.ViewportFits(c.Width, c.Height) {
 		return fmt.Errorf("%s: %dx%d leaves no game area", c.Mode, c.Width, c.Height)

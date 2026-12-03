@@ -175,8 +175,7 @@ func (a *App) Loop() (*restartRequest, error) {
 	if err := a.hub.StartAll(); err != nil {
 		return nil, err
 	}
-	a.reportAudioSpec()
-	a.recordMusic()
+	a.audioStarted()
 	if a.cfg.Notice != "" {
 		a.ctx.SetStatusMessage(a.cfg.Notice, parameter.StatusAlert)
 	}

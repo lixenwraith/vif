@@ -131,9 +131,13 @@ func machineOf(sc Scenario) (*fsm.Machine[*engine.World], error) {
 	if err != nil {
 		return nil, err
 	}
+	doc, err := sc.Document()
+	if err != nil {
+		return nil, err
+	}
 	m := fsm.NewMachine[*engine.World]()
 	manifest.RegisterFSMComponents(m, set.Declared())
-	return m, fsm.LoadScenarioFromFS(m, sc.FS(), sc.Entry())
+	return m, m.LoadScenarioFromMap(doc)
 }
 
 // checkScenario reports what a peer would compare: the name, the digest, and

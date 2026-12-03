@@ -1341,6 +1341,9 @@ func TestAReplayShowsNoInputTheRunPausedFor(t *testing.T) {
 	tickUntilCursor(t, a)
 	a.Tick(30)
 	injectExCommand(t, a, "bot add")
+	// A bot's link is a stranger's to the pause until a tick latches its seat: the
+	// menu waits for that, so nothing hangs on how soon the seat's run was built
+	waitUntil(t, func() bool { a.Tick(1); return a.world.Session().SeatsOnly }, "the bot's seat latched")
 	a.Tick(60)
 	inject(t, a, &input.Intent{Type: input.IntentConfigMenu, Count: 1})
 	a.ctx.SetOverlaySelection("developer")

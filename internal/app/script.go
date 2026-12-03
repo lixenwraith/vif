@@ -586,6 +586,7 @@ func newScriptApp(cfg runConfig, signals <-chan os.Signal) (*App, error) {
 	if err := a.hub.StartAll(); err != nil {
 		return fail(err)
 	}
+	a.audioStarted()
 	if a.cfg.Membership.HostAddress != "" {
 		// Before the lobby, which the host's own bots may be all of.
 		if err := a.membership.SeatBots(); err != nil {
