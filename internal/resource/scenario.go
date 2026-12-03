@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"maps"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -28,6 +27,7 @@ import (
 	"github.com/lixenwraith/vif/internal/fsm"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/paths"
+	"github.com/lixenwraith/vif/pkg/fetch"
 	"github.com/lixenwraith/vif/pkg/position"
 )
 
@@ -151,8 +151,6 @@ func readLinked(link string, progress Progress) (Scenario, error) {
 	return sc, nil
 }
 
-var webClient = &http.Client{Timeout: parameter.NetworkScenarioFileTimeout}
-
 // webScenario is a scenario's directory on the web, which the loader reads file by
 // file as it reads one on disk: each file is fetched once and held to the bounds a
 // scenario is, and one the server has not got is fs.ErrNotExist. progress, where
@@ -177,22 +175,18 @@ func (w *webScenario) ReadFile(name string) ([]byte, error) {
 	}
 	at := w.dir
 	at.Path += name
-	resp, err := webClient.Get(at.String())
+	answer, err := fetch.Do(fetch.Request{URL: at.String()}, parameter.ScenarioMaxFileBytes+1, parameter.NetworkScenarioFileTimeout)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound, http.StatusGone:
+	switch answer.Code {
+	case fetch.StatusOK:
+	case fetch.StatusNotFound, fetch.StatusGone:
 		return nil, &fs.PathError{Op: "fetch", Path: at.Redacted(), Err: fs.ErrNotExist}
 	default:
-		return nil, fmt.Errorf("fetch %s: %s", at.Redacted(), resp.Status)
+		return nil, fmt.Errorf("fetch %s: %s", at.Redacted(), answer.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, parameter.ScenarioMaxFileBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("fetch %s: %w", at.Redacted(), err)
-	}
+	data := answer.Body
 	switch w.total += len(data); {
 	case len(data) > parameter.ScenarioMaxFileBytes:
 		return nil, fmt.Errorf("file %q is over the %d-byte ceiling", name, parameter.ScenarioMaxFileBytes)

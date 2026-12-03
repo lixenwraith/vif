@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"sync"
@@ -24,7 +25,6 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
-	"github.com/lixenwraith/vif/internal/probe"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/service"
 	"github.com/lixenwraith/vif/internal/system"
@@ -120,7 +120,7 @@ type App struct {
 	// probe is the supervised run's endpoint, nil when none was configured.
 	// probeTick and probeAt are its stall detector: the last tick a probe read and
 	// when it read it, so a stall is measured across reads rather than inside one.
-	probe     *probe.Server
+	probe     io.Closer
 	probeMu   sync.Mutex
 	probeTick uint64
 	probeAt   time.Time

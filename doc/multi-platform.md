@@ -110,18 +110,45 @@ gameplay code by platform.
 
 ## 3. Reference artifact measurements
 
-Measured with Go 1.27.4 and the release workflow's flags: `CGO_ENABLED=0`,
-`-trimpath`, `-ldflags='-s -w'`, `linux/amd64` for the native profiles. They are
-not release budgets; toolchain and source changes move them.
+Measured on 2026-12-03 with Go 1.27.4 and the release workflow's flags:
+`CGO_ENABLED=0`, `-trimpath`, `-ldflags='-s -w'`, `linux/amd64` for the native
+profiles, and compressed with `gzip -9` and `brotli -q 11`. They are not release
+budgets; toolchain and source changes move them.
 
-| Artifact | Bytes | MiB | Comparison |
-|---|---:|---:|---:|
-| Full native, and `vif_gui` | 23,986,439 | 22.88 | baseline for native profiles |
-| `vif_nogui` native | 23,666,848 | 22.57 | 1.33% smaller than full |
-| `vif_noaudio` native | 23,384,327 | 22.30 | 2.51% smaller than full |
-| `vif_headless` native | 21,758,112 | 20.75 | 9.29% smaller than full |
-| Windows window (`vif_gui novlog`, windows/amd64) | 24,056,832 | 22.94 | — |
-| Browser (`js/wasm`) | 40,831,891 | 38.94 | — |
+```text
+Artifact                                       Bytes     MiB  Against full
+Full native, and vif_gui                  24,912,135   23.76  baseline
+vif_nogui native                          24,592,544   23.45  1.28% smaller
+vif_noaudio native                        24,264,967   23.14  2.60% smaller
+vif_headless native                       22,548,640   21.50  9.49% smaller
+Windows window (vif_gui novlog, amd64)    24,953,856   23.80
+Browser (js/wasm)                         36,167,576   34.49
+Browser under gzip -9                      7,659,464    7.30
+Browser under brotli 11                    5,232,869    4.99
+```
+
+The browser build is the largest: Go's Wasm code is about 2.4 times its `amd64`
+code for the same function, and the linker's function lookup table
+(`runtime.findfunctab`) costs 320 bytes a function on Wasm, 4.71 MB of this file
+against 58 KB of the native one. It leaves out what no page can use: the probe's
+HTTP endpoint, a door's certificate and dial pinning, the profilers' timed
+captures, the local network's discovery, and Go's HTTP client, a site's requests
+going through the page's `fetch` (§5). That took it from 42,475,665 bytes,
+9,034,991 under gzip and 6,209,331 under brotli. It keeps the host side, `Listen`
+and admission among it, for a page that hosts through the router
+([todo](todo.md#host-a-routed-game-from-a-page)); cutting `Listen` saved nothing.
+A build tag leaves out what an import would link (`net/http` behind `pkg/fetch`,
+`internal/probe`), and a constant tested before the call leaves out the rest
+(`buildDialsTCP`, `paths.ExternalFiles`); a function held in a package-level map
+is linked whatever guards its call, so `:debug`'s timed captures start through a
+switch.
+
+Measured and not taken: building without inlining (`-gcflags=all=-l`) is 15%
+smaller under brotli and ticks 1.55 times slower; `wasm-opt -Oz` saves nothing
+once compressed; the `GOWASM` options change nothing. A toolchain that drops the
+lookup table builds 31,453,174 bytes, 7,495,918 under gzip and 5,143,361 under
+brotli ([todo](todo.md#drop-gos-function-lookup-table-from-wasm-builds)), and
+TinyGo 15.9 MB ([todo](todo.md#build-the-page-with-tinygo)).
 
 Size is the visible result, not the primary invariant. The stronger checks are
 that this command prints no renderer or audio-engine package:
@@ -244,6 +271,12 @@ bind nothing, and a `-join` or `:join` naming a `host:port`, because it can dial
 socket. A browser guest never declares a port, even in a migrate session, and
 `:takeover` is refused there as `:relay` is, and `:domain`, which names what a
 host shows.
+
+A site's requests go the page's way too: the router's session request, the listing
+a failed join reads its links from, an account's calls and a scenario named by URL
+are each one `pkg/fetch` exchange, bounded in bytes and time, through the page's
+own `fetch` in a browser and `net/http` natively, so the browser build links no
+HTTP client of Go's (§3).
 
 ### What the browser adds to a link
 

@@ -1,3 +1,5 @@
+//go:build !js
+
 package app
 
 import (
@@ -13,23 +15,6 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// supervisedServer is a dedicated host with a probe and, optionally, the lifetime
-// bounds an allocated session carries. The zero policy is the host an operator
-// starts by hand: supervised, but ended by the person who started it.
-func supervisedServer(t *testing.T, players int, p lifecycle.Policy) *App {
-	t.Helper()
-	a, err := newApp(runConfig{Config: Config{
-		Mode: ModeServer, Membership: Membership{HostAddress: "127.0.0.1:0", Participants: players},
-		Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Seed: 0x11FE, Lifetime: p,
-	}})
-	if err != nil {
-		t.Fatalf("server: %v", err)
-	}
-	t.Cleanup(a.Close)
-	return a
-}
-
 // supervisedLobby is supervisedServer serving its lobby, as Serve does once its
 // probe is up: guests dial the address returned.
 func supervisedLobby(t *testing.T, players int, p lifecycle.Policy) (*App, string) {
@@ -40,16 +25,6 @@ func supervisedLobby(t *testing.T, players int, p lifecycle.Policy) (*App, strin
 		Seed: 0x11FE, Lifetime: p,
 	})
 	return a, addr
-}
-
-// seatedDial is a dial its host has seated and that has not answered its offer, as
-// a joiner building its world has not: its place is in the roster until it answers,
-// goes, or the handshake's bound runs out, and no lobby closes on it meanwhile.
-func seatedDial(t *testing.T, addr string) (*network.PendingJoin, network.SessionOffer) {
-	t.Helper()
-	pending, offered := dialSession(t, addr)
-	t.Cleanup(func() { _ = pending.Close() })
-	return pending, offered
 }
 
 // leaveLobby closes the dials named and waits for their host to have released their
@@ -454,5 +429,58 @@ func TestAPausedClockIsNotAStall(t *testing.T) {
 	// window rather than inheriting the one the pause spanned.
 	if live, _ := a.observeTick(5, now.Add(6*parameter.ProbeStallInterval), true, false); !live {
 		t.Fatal("the run was condemned for time it spent paused")
+	}
+}
+
+// TestAFullSessionGivesTheLongestWaitingWraithsPlaceToANewcomer: a dial a full
+// session cannot otherwise admit is told to retry in a moment while the participant
+// away longest is dismissed, and then takes that place; the other Wraith keeps its.
+func TestAFullSessionGivesTheLongestWaitingWraithsPlaceToANewcomer(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := mustHosting(t, Membership{Participants: 3})
+	stop := tickInBackground(host)
+	defer stop()
+	type place struct {
+		id   link.PeerID
+		slot uint8
+	}
+	var left []place
+	var leave []func()
+	for range 2 {
+		guest, port := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40)
+		var g place
+		g.id, g.slot = arrival(t, host, guest)
+		left = append(left, g)
+		leave = append(leave, func() { _ = port.Close(); guest.Close() })
+	}
+	for i, g := range left {
+		leave[i]()
+		waitUntil(t, func() bool { return wraithIn(host, g.slot) }, "the guest's cursor waiting as a Wraith")
+	}
+	// Its probe answers as its door does, so a router sends the dial on
+	if snap := host.probeSnapshot(); !snap.Ready {
+		t.Fatalf("a full session with Wraiths reads not ready (%s); its door seats a newcomer on a Wraith's place", snap.Reason)
+	}
+
+	// The place on its way is given up as the host ticks, so a host standing still
+	// answers every newcomer the same.
+	stop()
+	for range 2 {
+		if _, _, err := dialOnce(host.HostAddr()); !errors.Is(err, &network.Refusal{Code: network.RefusalYielding}) ||
+			network.RetryOf(err) != network.RetrySoon {
+			t.Fatalf("a full session with Wraiths answered a newcomer with %v; want a refusal to retry soon", err)
+		}
+	}
+	resume := tickInBackground(host)
+	defer resume()
+	waitUntil(t, func() bool { return !cursorIn(host, left[0].slot) }, "the longest waiting Wraith dismissed")
+	pending, offered := dialSession(t, host.HostAddr())
+	defer pending.Close()
+	if offered.Assigned != left[0].id || assignedSlot(offered) != left[0].slot {
+		t.Fatalf("after the yield the newcomer was given %d on slot %d; want participant %d's place on slot %d",
+			offered.Assigned, assignedSlot(offered), left[0].id, left[0].slot)
+	}
+	if !wraithIn(host, left[1].slot) {
+		t.Fatal("the Wraith that waited less gave up its place too")
 	}
 }
