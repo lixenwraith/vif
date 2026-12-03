@@ -65,7 +65,7 @@ func PlayJournal(viewer Config, paths ...string) error {
 	if err := a.VerifyAnchor(an); err != nil {
 		return err
 	}
-	a.recordMusic()
+	a.audioStarted()
 	stream := set.Stream() // every copy replays this one
 	d, err := newReplayDriver(a, stream)
 	if err != nil {
