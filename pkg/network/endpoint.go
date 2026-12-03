@@ -208,6 +208,9 @@ func (e Endpoint) Listenable() error {
 // LoadTLS reads the certificate chain a wss:// host serves and its key, PEM files;
 // an empty keyFile reads the key from the certificate's file.
 func LoadTLS(certFile, keyFile string) (*tls.Config, error) {
+	if !buildDialsTCP {
+		return nil, errBrowserTLS
+	}
 	cert, err := tls.LoadX509KeyPair(certFile, cmp.Or(keyFile, certFile))
 	if err != nil {
 		return nil, fmt.Errorf("certificate %s: %w", certFile, err)
@@ -221,6 +224,9 @@ func LoadTLS(certFile, keyFile string) (*tls.Config, error) {
 // told to; what authenticates the host without either is a later handshake bound to
 // this certificate.
 func SelfSignedTLS(hosts []string) (*tls.Config, error) {
+	if !buildDialsTCP {
+		return nil, errBrowserTLS
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -258,6 +264,10 @@ func SelfSignedTLS(hosts []string) (*tls.Config, error) {
 // selfSignedValidity outlasts any run; a browser accepts a private certificate of
 // any length.
 const selfSignedValidity = 365 * 24 * time.Hour
+
+// errBrowserTLS refuses a door's certificate in a browser, whose page cannot accept
+// a connection to serve one on.
+var errBrowserTLS = errors.New("TLS unavailable in a browser")
 
 // serverTLS is what a wss:// door speaks: TLS 1.2 or later, and HTTP/1.1 alone, the
 // only protocol the upgrade is made over.
@@ -339,8 +349,11 @@ func selfSigned(c *x509.Certificate) bool {
 // TrustTLS is what a wss:// dial trusts a host's certificate by when -ca names it,
 // in place of the system's roots and the self-signed door dialTLS takes as it is:
 // sha256:<hex> pins the certificate itself, and anything else is a PEM file of the
-// issuers to trust.
+// issuers to trust. A browser trusts by its own rules, so there it is none.
 func TrustTLS(spec string) (*tls.Config, error) {
+	if !buildDialsTCP {
+		return nil, nil
+	}
 	if digest, ok := strings.CutPrefix(spec, "sha256:"); ok {
 		want, err := hex.DecodeString(digest)
 		if err != nil || len(want) != sha256.Size {

@@ -24,8 +24,9 @@ import (
 func writeLinger(configured time.Duration) time.Duration { return configured }
 
 // dialWebSocket opens a session route natively, for a network that blocks the TCP
-// port. A refusal before the upgrade carries the router's JSON error, and its
-// message is reported as a join reply's reason is.
+// port, trusting a wss route by tlsCfg, or with none by what dialTLS trusts. A
+// refusal before the upgrade carries the router's JSON error, and its message is
+// reported as a join reply's reason is.
 func dialWebSocket(target string, timeout time.Duration, tlsCfg *tls.Config) (net.Conn, error) {
 	ctx := context.Background()
 	if timeout > 0 {
@@ -33,7 +34,7 @@ func dialWebSocket(target string, timeout time.Duration, tlsCfg *tls.Config) (ne
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	conn, err := websocket.Dial(ctx, target, tlsCfg)
+	conn, err := websocket.Dial(ctx, target, cmp.Or(tlsCfg, dialTLS()))
 	if err == nil {
 		return conn, nil
 	}
