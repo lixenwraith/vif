@@ -782,7 +782,8 @@ The procedure on each survivor is:
    (`Authority.redialWindowLocked`), each dial after a wait that grows
    (`network.Redial`), saying "Host lost; playing on while reconnecting; :leave gives the session up", and
    `:leave` forks it sooner (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
-   listening, a refusal no retry helps, or no place for this run. A run pinned to
+   listening, a refusal no retry helps, or no place for this run; so does this run's own end
+   (`Corrections.Close`). A run pinned to
    its host does not stand still for its redial: it plays on, predicting alone,
    and says so (`Membership.freeze`), so a game whose server ended goes on without
    a hitch and one whose link is gone a while is not stopped for it; the run
