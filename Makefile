@@ -116,7 +116,7 @@ WINDOW_CHECK = if $(GO) list -e -deps -tags "$(TAGS)" $(SRC) 2>/dev/null | grep 
 # packager's build never rewrites the source it was given (doc/packaging.md §1).
 .NOTPARALLEL:
 
-.PHONY: help generate dev release headless cli gui android android-install android-toolchain nolog wasm page windows run test verify arch-check clean check-go tools router serve install uninstall install-config purge wad-archive release-readme notices image image-check
+.PHONY: help generate dev release headless cli gui android android-install android-toolchain update nolog wasm page windows run test verify arch-check clean check-go tools router serve install uninstall install-config purge wad-archive release-readme notices image image-check
 
 help:
 	@echo "Usage: make [target]"
@@ -130,7 +130,10 @@ help:
 	@echo "  android  Build the Android debug APKs as bin/vif-debug-arm64.apk and bin/vif-debug-x86_64.apk; first names any JDK or SDK piece missing"
 	@echo "  android-install Install the debug APK of the ABI of the device adb sees"
 	@echo "  android-toolchain Install what android needs: Go and a JDK (asking first), the Android CLI"
-	@echo "           and with it the SDK's platform, NDK and platform-tools (android/README.md)"
+	@echo "           and with it the SDK's platform, NDK and platform-tools (android/README.md)."
+	@echo "           make android-toolchain update: update the CLI and the SDK's packages, move the build to"
+	@echo "           the newest platform, NDK, Gradle and its plugin, and android/go.mod to the root's, its"
+	@echo "           own modules (gomobile) to the newest; make android-toolchain install: the default"
 	@echo "  nolog    Release build without logger"
 	@echo "  wasm     Build WebAssembly binary for the browser page in web/ (logging omitted), with the page's scripts"
 	@echo "  page     Write the page's terminal.js and worker.js into $(PAGE_DIR), from the terminal module and web/vif.js"
@@ -226,8 +229,16 @@ android-install:
 	abi=$$(android/toolchain.sh adb shell getprop ro.product.cpu.abi | tr -d '\r') && \
 	android/toolchain.sh adb install -r $(CHECKOUT)/$(BIN_DIR)/$(BINARY)-debug-$${abi%-v8a}.apk
 
+# android-toolchain installs what android needs, or beside update, as in make
+# android-toolchain update, moves all of it to the newest; install beside it is
+# the default, and leaves install below alone
 android-toolchain: check-go
-	@android/toolchain.sh install
+	@case ' $(GOALS) ' in *' update '*) android/toolchain.sh update ;; *) android/toolchain.sh install ;; esac
+
+# update itself does nothing: android-toolchain reads it among the goals
+update:
+	@case ' $(GOALS) ' in *' android-toolchain '*) ;; \
+	*) echo "update: name android-toolchain beside it, as in make android-toolchain update" >&2; exit 1 ;; esac
 
 # nolog strips logging: internal/vlog builds as a no-op stub and lixenwraith/log is not linked
 nolog: check-go $(BIN_DIR)
@@ -517,6 +528,7 @@ notices: check-go
 # installs is compiled here, so a packager controls the build flags.
 install:
 	@set -eu; \
+	case ' $(GOALS) ' in *' android-toolchain '*) exit 0 ;; esac; \
 	[ -x $(BIN_DIR)/$(BINARY) ] || { echo "$(BIN_DIR)/$(BINARY) is not built: make release first, as in make release install" >&2; exit 1; }; \
 	[ -f '$(NOTICES)' ] || { echo "$(NOTICES) is not made: make notices first, as make release does" >&2; exit 1; }; \
 	[ -f $(BIN_DIR)/LICENSE.font ] || { echo "$(BIN_DIR)/LICENSE.font is not made: make release first" >&2; exit 1; }; \

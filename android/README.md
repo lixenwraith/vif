@@ -11,13 +11,13 @@ the game runs in-process through a `gomobile bind` library, presents on a
 | `../wad/` | Packaged as the APK's `assets/wad/` and copied to the app's files directory once per install, where the game reads it as its system root. |
 | `../LICENSE`, `NOTICES` | Packaged as assets beside it, with the license of Hack, the font cells are drawn in (MIT and Bitstream Vera), as `LICENSE.font`, the terminal module's `atlas/LICENSE`: Gradle copies it, and has `make notices NOTICES_OF=android` write `NOTICES`, the licenses of Go and of the modules the library links, on every build, so `./gradlew` alone needs `make` on `PATH`. |
 | `files/config/vif/vif.toml` | The user root's settings, read and written back as a terminal run does: each `[play]` value as it changes, and the zoom a pinch leaves in `[presentation] cell`, the file created at the first change. No permission: the app's own directory. |
-| `toolchain.sh` | What the build needs: `make android` checks it, and `go.mod` here against the root's, before Gradle runs; `make android-toolchain` installs it. |
+| `toolchain.sh` | What the build needs: `make android` checks it, and `go.mod` here against the root's, before Gradle runs; `make android-toolchain` installs it and `make android-toolchain update` moves it to the newest. |
 
 ## Build
 
 Needs Go (the version in `go.mod`), a JDK (Gradle's wrapper starts on its `java`,
 and gomobile compiles the binding with the `javac` on `PATH`), and an Android SDK
-holding platform `android-36.1` and NDK `29.0.14206865`, its license accepted.
+holding the platform and NDK `app/build.gradle.kts` names, its license accepted.
 The SDK is `sdk.dir=<path>` in `android/local.properties` (ignored by git), else
 `ANDROID_HOME`, else Android Studio's default, `~/Android/Sdk`
 (`~/Library/Android/sdk` on macOS). The first build downloads Gradle, the JDK 21
@@ -25,9 +25,10 @@ it builds on and the SDK build tools; later builds reuse them, and Gradle's buil
 configuration caches (`gradle.properties`) rerun only what changed.
 
 ```bash
-make android             # names every missing piece and its fix, else bin/vif-debug-arm64.apk and -x86_64.apk
-make android-toolchain   # installs the missing pieces
-make android-install     # adb install -r the APK of the device's ABI, adb from PATH or the SDK
+make android                   # names every missing piece and its fix, else bin/vif-debug-arm64.apk and -x86_64.apk
+make android-toolchain         # installs the missing pieces, as make android-toolchain install does
+make android-toolchain update  # moves the Android CLI, the SDK's packages and the build's pins to the newest
+make android-install           # adb install -r the APK of the device's ABI, adb from PATH or the SDK
 ```
 
 `make android` reports the JDK and SDK pieces it lacks and installs none of them.
@@ -38,8 +39,19 @@ system's JDK package, installing it on a yes; then the Android CLI, run with
 first run. With no `android` on `PATH`, in `~/.local/bin` or in the SDK's
 command-line tools (22.0 and newer ship it), it first installs the CLI's launcher
 into `~/.local/bin`, as Google's installer does; the launcher keeps the CLI in
-`~/.android`, and `android update` updates it. It records `sdk.dir` when nothing
-named the SDK.
+`~/.android`. It records `sdk.dir` when nothing named the SDK.
+
+`make android-toolchain update` has the CLI update itself (`android update`) and
+every package the SDK holds, the emulator and system images included (`android sdk
+update --no-downgrade`). It then moves the build's pins to the newest stable
+release: the platform and NDK in `app/build.gradle.kts` (`android sdk list --all`),
+the Android Gradle plugin in `build.gradle.kts` (Google's Maven), and Gradle (its
+wrapper, checked against the distribution's SHA-256, and the daemon's JDK 21 by
+`updateDaemonJvm`). `go.mod` here takes the root's version of each module both
+require and the newest of the ones only it requires, gomobile's and what gomobile
+is built from. It installs what the new pins name as `make android-toolchain` does
+and lists what moved, to build and commit. `targetSdk` and `minSdk` stay, since
+they change what the app does on a phone.
 Google ships the SDK's tools for Linux, macOS and Windows only; on FreeBSD, build
 the APK on one of those.
 
