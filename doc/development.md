@@ -45,7 +45,8 @@ compiles shows Go's install by hand and offers the system's package (Arch,
 Debian's snap, FreeBSD, Homebrew) or Go's latest release, checked against the
 SHA-256 go.dev lists and unpacked as `.go/` (`GO_DIST`), last on `make`'s `PATH`
 for this checkout alone (`script/toolchain.sh`). Beyond Go, `make android` names each JDK or Android SDK piece it
-lacks, which `make android-toolchain` installs ([android/README.md](../android/README.md#build)).
+lacks, which `make android-toolchain` installs and `make android-toolchain update`
+moves to the newest ([android/README.md](../android/README.md#build)).
 
 ## 2. Common build workflow
 
@@ -133,8 +134,11 @@ make dev       # generated code + race-enabled debug build
 - `android`: build the debug APKs, one per ABI, as `bin/vif-debug-arm64.apk` and
   `bin/vif-debug-x86_64.apk`, first naming any JDK or Android SDK piece missing.
 - `android-install`: install the debug APK of the ABI of the device `adb` sees.
-- `android-toolchain`: install what `android` needs, asking first
-  ([android/README.md](../android/README.md#build)).
+- `android-toolchain`: install what `android` needs, asking first; beside `update`,
+  as in `make android-toolchain update`, update the Android CLI and the SDK's
+  packages, move the build's platform, NDK, Gradle and its plugin to the newest
+  stable release, `android/go.mod` to the root's versions and its own modules to
+  the newest, and install them ([android/README.md](../android/README.md#build)).
 - `clean`: remove `bin/` and the Android build directories.
 
 `TAGS` appends build tags to each `cmd/vif` build and `PORT` changes the WASM
@@ -956,7 +960,7 @@ build through it.
 - The Java app type-checks without an SDK: `javac --release 17 -cp android-all.jar`
   over `android/app/src/main/java`, a stub for `R` and the binding, where the jar is
   Robolectric's `org.robolectric:android-all` from Maven Central at the release
-  `compileSdkVersion` names (`16-robolectric-13921718` for `android-36.1`), and the
+  `compileSdk` names (`17-robolectric-16653203` for `android-37.2`), and the
   binding is what gobind writes without an SDK:
 
   ```sh

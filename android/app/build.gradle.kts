@@ -12,8 +12,10 @@ val boundAar = layout.buildDirectory.file("gomobile/vif.aar")
 
 android {
     namespace = "com.lixen.vif"
-    compileSdkVersion("android-36.1")
-    ndkVersion = "29.0.14206865"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.lixen.vif"
@@ -66,12 +68,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wad").get().asFile)
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license").get().asFile)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/wad").get().asFile.path)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/license").get().asFile.path)
 }
 
+// go.mod pins gomobile: a task with outputs alone stays up to date past a bump
 val gomobileTools = tasks.register<Exec>("gomobileTools") {
     workingDir = goModule
+    inputs.files(goModule.resolve("go.mod"), goModule.resolve("go.sum"))
     outputs.dir(goBin)
     commandLine("go", "build", "-o", goBin.get().asFile.path + "/",
         "golang.org/x/mobile/cmd/gomobile", "golang.org/x/mobile/cmd/gobind")
@@ -81,8 +85,20 @@ val sdk = androidComponents.sdkComponents
 val bindGo = tasks.register<Exec>("bindGo") {
     dependsOn(gomobileTools)
     workingDir = goModule
-    inputs.files(fileTree(repoRoot) { include("go.mod", "go.sum", "internal/**", "pkg/**") })
-    inputs.files(fileTree(goModule) { include("go.mod", "go.sum", "game/**") })
+    // What the library is built from, never a test, and the Go that builds it; the
+    // NDK's pin is in this script, any change to which reruns the task
+    inputs.files(fileTree(repoRoot) {
+        include("go.mod", "go.sum", "internal/**", "pkg/**")
+        exclude("**/*_test.go", "**/testdata/**")
+    })
+    inputs.files(fileTree(goModule) {
+        include("go.mod", "go.sum", "game/**")
+        exclude("**/*_test.go", "**/testdata/**")
+    })
+    inputs.property("go", providers.exec {
+        workingDir = goModule
+        commandLine("go", "env", "GOVERSION")
+    }.standardOutput.asText)
     outputs.file(boundAar)
     // make android's SIMD sets the experiment, which changes the library built
     inputs.property("goexperiment", providers.environmentVariable("GOEXPERIMENT").orElse(""))
