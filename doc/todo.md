@@ -3288,6 +3288,28 @@ whole device period before the device asks again. Returning 6 ms later took
 10 ms, where the device holds no spare period: hold a write only while the
 device keeps one, and measure it on Windows.
 
+### Take the engine's stop that waits on no late failover
+
+- Priority: P2
+- Status: on hold, until the library's v0.53.1 is tagged
+- Affected files: `go.mod`, `android/go.mod`
+
+A backend that died as a run closed had the engine attach its next player after
+the teardown, and `Stop`, the run's close, wait on it for good. The library's
+v0.53.1 ends that in `failover`; the next bump of `lixenwraith/audio` takes it.
+
+### Keep a test's engine off the machine's speakers
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/geometry_test.go`, `internal/app/watch_test.go`
+
+Seven of the 45 engines a run of `internal/app` builds start, and open the
+player the machine has: `ffplay` in a container, the sound server on a desktop,
+0.2 s to start and 0.3 s fading as each closes. What closes it: those runs on a
+backend that plays nothing, and an engine that fades nothing while both of its
+channels are muted (the library's `FadeOut`).
+
 ### Hear the build's own speakers on real devices
 
 - Priority: P1
