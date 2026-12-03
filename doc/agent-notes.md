@@ -378,7 +378,7 @@ Tests · Locks · Docs · Git and branches.
 - A run of `internal/app` builds some 1,800 Apps, 1,200 of them on the built-in
   scenario, so a millisecond in `newApp` is 1.8 s of its CPU. Most of its time is
   waits on clocks and sockets: App construction halved, 15.4 s of CPU to 7.7 s,
-  took 2 s off its 166 s and 38 s off its 368 s under `-race`. Time a cost in the
+  took 2 s off its 166 s and 23 s off its 353 s under `-race`. Time a cost in the
   run by its cause before cutting it; a profile's share of the CPU is not it.
 - A step a test takes a fixed count of ticks after starting a run on another
   goroutine holds only while that run builds slower than the ticks. A faster
