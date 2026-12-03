@@ -1,18 +1,16 @@
 package network
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"regexp"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/vif/pkg/fetch"
 )
 
 // A site's account service, reached at its /vif/api/auth/ routes through the
@@ -56,7 +54,7 @@ func Register(site, name, password string, timeout time.Duration) error {
 		Name string `json:"name"`
 	}
 	body := map[string]any{"name": name, "credential": cred.Export()}
-	return post(site+authRoute+"register", body, "", http.StatusCreated, &reply, timeout)
+	return post(site+authRoute+"register", body, "", fetch.StatusCreated, &reply, timeout)
 }
 
 // SignIn runs the site's two-step login as name and returns the sign-in token for
@@ -81,7 +79,7 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 	var challenge struct {
 		Challenge *auth.ServerFirstMessage `json:"challenge"`
 	}
-	if err := post(site+authRoute+"login", map[string]any{"client_first": first}, "", http.StatusOK, &challenge, timeout); err != nil {
+	if err := post(site+authRoute+"login", map[string]any{"client_first": first}, "", fetch.StatusOK, &challenge, timeout); err != nil {
 		return "", err
 	}
 	if challenge.Challenge == nil {
@@ -100,7 +98,7 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 		Final *auth.ServerFinalMessage `json:"final"`
 		Token string                   `json:"token"`
 	}
-	if err := post(site+authRoute+"login", step, "", http.StatusOK, &final, timeout); err != nil {
+	if err := post(site+authRoute+"login", step, "", fetch.StatusOK, &final, timeout); err != nil {
 		return "", err
 	}
 	if final.Final == nil || client.VerifyServerFinalMessage(*final.Final) != nil {
@@ -114,7 +112,7 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 
 // SignOut revokes token at site; one the site no longer knows is no error.
 func SignOut(site, token string, timeout time.Duration) error {
-	err := post(site+authRoute+"logout", nil, token, http.StatusNoContent, nil, timeout)
+	err := post(site+authRoute+"logout", nil, token, fetch.StatusNoContent, nil, timeout)
 	if err != nil && errors.Is(err, errUnauthorized) {
 		return nil
 	}
@@ -126,44 +124,35 @@ var errUnauthorized = errors.New("the site does not know this sign-in")
 // post sends one JSON request and reads the answer into reply, or the site's
 // refusal into an error; token rides as the bearer where given.
 func post(url string, body any, token string, want int, reply any, timeout time.Duration) error {
-	var payload io.Reader
+	req := fetch.Request{Method: "POST", URL: url, Header: map[string]string{}}
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return err
 		}
-		payload = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(http.MethodPost, url, payload)
-	if err != nil {
-		return err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Body, req.Header["Content-Type"] = raw, "application/json"
 	}
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header["Authorization"] = "Bearer " + token
 	}
-	resp, err := (&http.Client{Timeout: timeout}).Do(req)
+	answer, err := fetch.Do(req, accountReply, timeout)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, accountReply))
-	if resp.StatusCode != want {
+	if answer.Code != want {
 		var refusal struct {
 			Error struct{ Message string } `json:"error"`
 		}
-		if resp.StatusCode == http.StatusUnauthorized {
+		if answer.Code == fetch.StatusUnauthorized {
 			return errUnauthorized
 		}
-		if json.Unmarshal(raw, &refusal) == nil && refusal.Error.Message != "" {
+		if json.Unmarshal(answer.Body, &refusal) == nil && refusal.Error.Message != "" {
 			return errors.New(refusal.Error.Message)
 		}
-		return fmt.Errorf("the site answered %s", resp.Status)
+		return fmt.Errorf("the site answered %s", answer.Status)
 	}
-	if reply != nil && len(raw) > 0 {
-		return json.Unmarshal(raw, reply)
+	if reply != nil && len(answer.Body) > 0 {
+		return json.Unmarshal(answer.Body, reply)
 	}
 	return nil
 }

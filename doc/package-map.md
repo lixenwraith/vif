@@ -157,6 +157,8 @@ and §9 give each one's responsibility and boundaries in full.
   line of sight and searches for free space.
 - `pkg/network` (netcode, multiplayer): messages over TCP or WebSocket, connections,
   the spectators' feed and finding games on the local network.
+- `pkg/fetch` (platforms, fleet): one request to a website, through the page's own
+  `fetch` in a browser and Go's HTTP client elsewhere.
 - `pkg/linkpace` (netcode): measures each link, and sets how often its guest is
   corrected.
 - `pkg/machine` (species): the state machine each entity of a species runs.
@@ -318,12 +320,13 @@ flowchart TD
     Game --> Machine["pkg/machine"]
     Game --> Network["pkg/network"]
     Game --> Socket["pkg/websocket"]
+    Game --> Fetch["pkg/fetch"]
 ```
 
 | Package | Public purpose | Important coupling |
 |---|---|---|
 | `pkg/position` | A map's spatial index and the geometry over it: the dense grid of cells, two classes to a cell, the blocks (cells an occupant blocks for a mask, a plane of bits a mask) and the surfaces (a height a column with a solid side) a query answers from, the log of the cells whose answer changed, and the free-area, line-of-sight and ray searches ([Position package](position-package.md)). | `pkg/vmath` only; the entity is a type parameter, and the cell aspect and which occupant is a block come from the caller (`engine.Position`, whose walls and rock they are). |
-| `pkg/network` | Framed messages over TCP or WebSocket (the browser's own socket on `js/wasm`), deflated per link once a handshake opens the stream; the accept and dial transport with its handshake budget and the hooks a session's handshakes plug into; the port's tick-drained inbound queue, bundled sends and the link probe it answers itself; an in-process mesh with shaped links; chunked bodies; crossing fences; session addresses and TLS; the feed, one stream of records written once, with the hub that copies it to every subscriber from its newest starting point, the repeat of a feed read from elsewhere and the port a viewer drains it through; and the local network's `Discovery`, the beacon a host announces its session with and the probe that finds one. | Standard library, `pkg/linkpace` and `pkg/websocket`, and `golang.org/x/sys` for Windows' error codes. It knows no kinds and no game: `Kinds` is the session layer's table over the kind byte, and the handshakes, the timing and the kinds come from its caller's `Config`. |
+| `pkg/network` | Framed messages over TCP or WebSocket (the browser's own socket on `js/wasm`), deflated per link once a handshake opens the stream; the accept and dial transport with its handshake budget and the hooks a session's handshakes plug into; the port's tick-drained inbound queue, bundled sends and the link probe it answers itself; an in-process mesh with shaped links; chunked bodies; crossing fences; session addresses and TLS; the feed, one stream of records written once, with the hub that copies it to every subscriber from its newest starting point, the repeat of a feed read from elsewhere and the port a viewer drains it through; and the local network's `Discovery`, the beacon a host announces its session with and the probe that finds one. | Standard library, `pkg/fetch`, `pkg/linkpace` and `pkg/websocket`, and `golang.org/x/sys` for Windows' error codes. It knows no kinds and no game: `Kinds` is the session layer's table over the kind byte, and the handshakes, the timing and the kinds come from its caller's `Config`. |
 | `pkg/linkpace` | Per-peer link estimation (round trip, jitter, delivery rate, saturation) and the bounded controller that turns it into a correction cadence and keyframe interval inside a convergence floor. | Standard library only, deliberately: the package cannot see a world, an event or a component, which is what makes "network timing may not enter the simulation" (D-24) structural rather than remembered. |
 | `pkg/machine` | Per-entity state machines: an `Instance` a component carries (a state, its elapsed time, its entry's duration), and an immutable `Graph` built and validated once from typed hooks and stepped in fixed phases. | Standard library only: hooks reach the world through their host, by the context it passes or as its methods, and the host writes the state's flags to its components; `SwarmSystem`, `QuasarSystem`, `StormSystem` and `BehaviorSystem` are its hosts ([Behavior machines §2](machine-design.md#2-runtime)). |
 | `pkg/maze` | Recursive-backtracker maze generation, rooms, braiding, and solution data. | Standard library only, with its own `Point` and a default seed restating `vmath.Golden64`; surfaced through wall/maze events. |
@@ -332,6 +335,7 @@ flowchart TD
 | `pkg/vmath/physics` | `float64` kinetic state, integration, bounce, homing/arrival, collisions and orbits, flat (`Kinetic`) and through a volume (`Kinetic3D`), and n-body operations on `Vec3`. | Owns `physics.Kinetic` and `physics.Kinetic3D`; depends only on the standard library and `pkg/vmath`. |
 | `pkg/vmath` | `float64` scalar/vector math, LUTs, shapes, arcs, grid traversal, cell topology, a flat form's twin through a volume beside it (`Vec3`, `Point3`, `Box`, `Footprint3`, `Line3`, `GridTraverser3`, the ellipsoid tests) bar the arcs and the cell strip (`Ray`), seeded randomness, integer rate ramps (`Ramp`), and the shared math constants. | Standard-library-only foundation; integer `Point`/`Area` values and their volume forms are grid indices, not fixed-point numbers. |
 | `pkg/websocket` | RFC 6455 as a byte stream: the version-13 upgrade as client and server, binary frames, ping, pong and close. | Standard library only. `pkg/network` dials and serves sessions with it and `tool/vif-router` terminates the browser route with it. |
+| `pkg/fetch` | One HTTP exchange with a site, `Do`, bounded in bytes and time: the page's `fetch` through `syscall/js` on `js/wasm`, so the browser build links no `net/http`, and `net/http`'s client natively; the status codes its callers check. | Standard library only. `pkg/network` asks a site's router for a session and reads its listing with it, `internal/network` an account's calls, and `internal/resource` a scenario named by URL. |
 
 No package under `pkg` imports anything under `internal`; `make arch-check`
 enforces it. That is what lets a leaf take game data — wall callbacks, a

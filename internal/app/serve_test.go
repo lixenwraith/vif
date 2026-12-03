@@ -41,6 +41,23 @@ func cursorlessOffer(an event.JoinAnchor, guests int) network.SessionOffer {
 	return o
 }
 
+// supervisedServer is a dedicated host with a probe and, optionally, the lifetime
+// bounds an allocated session carries. The zero policy is the host an operator
+// starts by hand: supervised, but ended by the person who started it.
+func supervisedServer(t *testing.T, players int, p lifecycle.Policy) *App {
+	t.Helper()
+	a, err := newApp(runConfig{Config: Config{
+		Mode: ModeServer, Membership: Membership{HostAddress: "127.0.0.1:0", Participants: players},
+		Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
+		Seed: 0x11FE, Lifetime: p,
+	}})
+	if err != nil {
+		t.Fatalf("server: %v", err)
+	}
+	t.Cleanup(a.Close)
+	return a
+}
+
 // TestADedicatedHostDrivesNoCursor is what "zero players" has to mean: the
 // coordinator keeps its identity and its authority, the roster is exactly the guests,
 // and nothing on the map is this instance's to simulate. The boot cursor is not

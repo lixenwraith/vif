@@ -749,7 +749,7 @@ func Dial(target string, cfg *Config) (net.Conn, error) {
 	var conn net.Conn
 	switch {
 	case e.Scheme == SchemeWebSocket:
-		conn, err = dialWebSocket(withHost(e.Addr), cfg.ConnectTimeout, cmp.Or(cfg.TLS, dialTLS()))
+		conn, err = dialWebSocket(withHost(e.Addr), cfg.ConnectTimeout, cfg.TLS)
 	case !buildDialsTCP:
 		err = errors.New("TCP unavailable in a browser")
 	default:

@@ -271,7 +271,9 @@ field on a dial is what a native `wss://` join trusts when `-ca` names it
 the certificate itself. With none, the dial trusts what the system's roots vouch for
 and takes a self-signed door as it is (`dialTLS`): encrypted, naming nobody, open to
 a man in the middle until a later handshake binds to the certificate. A browser's
-dial consults neither: its own trust decides. TCP and `ws` stay plaintext whatever
+dial consults neither: its own trust decides, and its build holds neither, so
+`TrustTLS` returns no trust there and `LoadTLS` and `SelfSignedTLS`, which only a
+door uses, are unavailable in a browser. TCP and `ws` stay plaintext whatever
 either holds. A bind or dial that fails is reported as
 what the player can do (`plainNetError`): a port below 1024, a port in use, an
 address not of this machine, a name not found, nothing listening, an unreachable

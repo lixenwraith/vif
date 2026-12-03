@@ -1205,14 +1205,25 @@ func boolCompare(a, b bool) int {
 	return -1
 }
 
-// timedCaptures are the :d captures that run for a duration, by subcommand
-var timedCaptures = map[string]struct {
-	start func(dir string, d time.Duration, done func(string, error)) (string, error)
-	label string
-}{
-	"cpu":   {prof.StartCPU, "CPU profile"},
-	"trace": {prof.StartTrace, "Execution trace"},
-	"mutex": {prof.StartMutex, "Mutex profile"},
+// timedCaptures names the :d captures that run for a duration, by subcommand
+var timedCaptures = map[string]string{
+	"cpu":   "CPU profile",
+	"trace": "Execution trace",
+	"mutex": "Mutex profile",
+}
+
+// startCapture starts the timed capture kind names. A switch rather than functions
+// held in timedCaptures, which would link the profilers into a browser's build
+// that refuses them.
+func startCapture(kind, dir string, d time.Duration, done func(string, error)) (string, error) {
+	switch kind {
+	case "cpu":
+		return prof.StartCPU(dir, d, done)
+	case "trace":
+		return prof.StartTrace(dir, d, done)
+	default:
+		return prof.StartMutex(dir, d, done)
+	}
 }
 
 // handleCaptureCommand starts a timed capture
@@ -1227,13 +1238,12 @@ func handleCaptureCommand(ctx *engine.GameContext, kind string, args []string) {
 		d = time.Duration(secs) * time.Second
 	}
 
-	capture := timedCaptures[kind]
-	label := capture.label
+	label := timedCaptures[kind]
 	if !paths.ExternalFiles() {
 		setCommandError(ctx, unavailable(label))
 		return
 	}
-	path, err := capture.start(diagnosticsDir(), d, func(path string, err error) { reportCapture(ctx, label, path, err) })
+	path, err := startCapture(kind, diagnosticsDir(), d, func(path string, err error) { reportCapture(ctx, label, path, err) })
 	if err != nil {
 		setCommandError(ctx, label+" failed: "+err.Error())
 		return

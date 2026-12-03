@@ -15,15 +15,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lixenwraith/vif/pkg/fetch"
 )
 
 // Scheme is how a session's bytes travel. TCP carries native play at both ends; a
@@ -208,6 +208,9 @@ func (e Endpoint) Listenable() error {
 // LoadTLS reads the certificate chain a wss:// host serves and its key, PEM files;
 // an empty keyFile reads the key from the certificate's file.
 func LoadTLS(certFile, keyFile string) (*tls.Config, error) {
+	if !buildDialsTCP {
+		return nil, errBrowserTLS
+	}
 	cert, err := tls.LoadX509KeyPair(certFile, cmp.Or(keyFile, certFile))
 	if err != nil {
 		return nil, fmt.Errorf("certificate %s: %w", certFile, err)
@@ -221,6 +224,9 @@ func LoadTLS(certFile, keyFile string) (*tls.Config, error) {
 // told to; what authenticates the host without either is a later handshake bound to
 // this certificate.
 func SelfSignedTLS(hosts []string) (*tls.Config, error) {
+	if !buildDialsTCP {
+		return nil, errBrowserTLS
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -258,6 +264,10 @@ func SelfSignedTLS(hosts []string) (*tls.Config, error) {
 // selfSignedValidity outlasts any run; a browser accepts a private certificate of
 // any length.
 const selfSignedValidity = 365 * 24 * time.Hour
+
+// errBrowserTLS refuses a door's certificate in a browser, whose page cannot accept
+// a connection to serve one on.
+var errBrowserTLS = errors.New("TLS unavailable in a browser")
 
 // serverTLS is what a wss:// door speaks: TLS 1.2 or later, and HTTP/1.1 alone, the
 // only protocol the upgrade is made over.
@@ -339,8 +349,11 @@ func selfSigned(c *x509.Certificate) bool {
 // TrustTLS is what a wss:// dial trusts a host's certificate by when -ca names it,
 // in place of the system's roots and the self-signed door dialTLS takes as it is:
 // sha256:<hex> pins the certificate itself, and anything else is a PEM file of the
-// issuers to trust.
+// issuers to trust. A browser trusts by its own rules, so there it is none.
 func TrustTLS(spec string) (*tls.Config, error) {
+	if !buildDialsTCP {
+		return nil, nil
+	}
 	if digest, ok := strings.CutPrefix(spec, "sha256:"); ok {
 		want, err := hex.DecodeString(digest)
 		if err != nil || len(want) != sha256.Size {
@@ -443,22 +456,20 @@ func RequestSession(site string, players, bots int, scenario, signIn string, tim
 	if err != nil {
 		return "", "", err
 	}
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Do(req)
+	answer, err := fetch.Do(req, siteReplyBytes, timeout)
 	if err != nil {
 		return "", "", err
 	}
-	defer resp.Body.Close()
 	var reply struct {
 		siteSession
 		Error struct{ Message string }
 	}
-	decoded := json.NewDecoder(io.LimitReader(resp.Body, siteReplyBytes)).Decode(&reply) == nil
+	decoded := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply) == nil
 	switch {
-	case resp.StatusCode != http.StatusCreated && decoded && reply.Error.Message != "":
+	case answer.Code != fetch.StatusCreated && decoded && reply.Error.Message != "":
 		return "", "", errors.New(reply.Error.Message)
-	case resp.StatusCode != http.StatusCreated:
-		return "", "", fmt.Errorf("%s answered %s", site, resp.Status)
+	case answer.Code != fetch.StatusCreated:
+		return "", "", fmt.Errorf("%s answered %s", site, answer.Status)
 	}
 	if links := sessionLinks(reply.JoinTarget, reply.WSURL); len(links) > 0 {
 		return links[0], reply.DoorFingerprint, nil
@@ -469,22 +480,21 @@ func RequestSession(site string, players, bots int, scenario, signIn string, tim
 // siteRequest is the create a site's router reads, the sign-in as a bearer when the
 // site is reached over TLS: over plain http it would cross in the clear, and a page
 // sends its cookie instead.
-func siteRequest(site string, players, bots int, scenario, signIn string) (*http.Request, error) {
+func siteRequest(site string, players, bots int, scenario, signIn string) (fetch.Request, error) {
 	body, err := json.Marshal(struct {
 		Players  int    `json:"players,omitempty"`
 		Bots     int    `json:"bots,omitempty"`
 		Scenario string `json:"scenario,omitempty"`
 	}{players, bots, scenario})
 	if err != nil {
-		return nil, err
+		return fetch.Request{}, err
 	}
-	req, err := http.NewRequest(http.MethodPost, site+"/vif/api/sessions", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+	req := fetch.Request{
+		Method: "POST", URL: site + "/vif/api/sessions", Body: body,
+		Header: map[string]string{"Content-Type": "application/json"},
 	}
-	req.Header.Set("Content-Type", "application/json")
 	if signIn != "" && strings.HasPrefix(strings.ToLower(site), "https://") {
-		req.Header.Set("Authorization", "Bearer "+signIn)
+		req.Header["Authorization"] = "Bearer " + signIn
 	}
 	return req, nil
 }
@@ -517,9 +527,8 @@ const siteReplyBytes = 64 << 10
 // it lists not, a private routed game's, the name at each route's prefix its limits
 // name. The first site that lists its sessions answers; with none, no links, no error.
 func ListedLinks(addr, name string, timeout time.Duration) ([]string, error) {
-	client := &http.Client{Timeout: timeout}
 	for _, site := range linkSites(addr) {
-		resp, err := client.Get(site + "/vif/api/sessions")
+		answer, err := fetch.Do(fetch.Request{URL: site + "/vif/api/sessions"}, siteReplyBytes, timeout)
 		if err != nil {
 			continue
 		}
@@ -530,10 +539,7 @@ func ListedLinks(addr, name string, timeout time.Duration) ([]string, error) {
 				WSPrefix   string `json:"ws_prefix"`
 			}
 		}
-		listed := resp.StatusCode == http.StatusOK &&
-			json.NewDecoder(io.LimitReader(resp.Body, siteReplyBytes)).Decode(&reply) == nil
-		_ = resp.Body.Close()
-		if !listed {
+		if answer.Code != fetch.StatusOK || json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply) != nil {
 			continue
 		}
 		for _, s := range reply.Sessions {

@@ -1195,6 +1195,19 @@ The first Back's Escape opens the menu a frame after the second Back looked for
 one to close, so the menu's window stands over the start screen. Closes with
 `applyMenu` closing a menu that arrives while the page is away.
 
+### Serve the page's files compressed
+
+- Priority: P1
+- Status: planned
+- Affected files: none here: the site serves the page's files
+- Guide: [Multi-platform](multi-platform.md) §3
+
+The site sent `vif.wasm`, `terminal.js` and the page with no `Content-Encoding`
+(2026-12-03), so a player downloads the whole 36.2 MB build where gzip would send
+7.7 MB and brotli 5.2 MB; every browser that runs WebAssembly takes either over
+https. Files compressed once, beside the originals, cost the server nothing a
+request. The site is configured outside this repository.
+
 ## Packaging
 
 Distribution-specific detail lives in [Packaging](packaging.md).
@@ -1471,6 +1484,76 @@ VT input, which carries presses alone. A console host with win32-input-mode
 Windows key source would ask for it as the protocol source asks for the key
 protocol, answer presses where the host lacks it, and pair releases through
 `KeyHolds`. Decide first whether holds in a console are worth it.
+
+### Drop Go's function lookup table from Wasm builds
+
+- Priority: P2
+- Status: backlog
+- Affected files: none here: Go's `cmd/link/internal/ld/pcln.go` (`findfunctab`)
+  and `runtime/symtab.go` (`findfunc`)
+- Guide: [Multi-platform](multi-platform.md) §3
+
+Go's linker writes `runtime.findfunctab`, buckets that map a code address to its
+function, for every target. A Wasm address is its function's index shifted left
+16 bits, so the table costs 320 bytes a function whatever the function's size:
+6.33 MB of the browser build, against 58 KB of the `linux/amd64` one. Two hunks
+in the toolchain drop it: the linker writes the table empty for Wasm, and
+`findfunc` reads a function's `ftab` entry at its index, since `ftab` holds one
+entry a function, with a binary search over `ftab` as the fallback. The browser
+build loses 5.75 MB raw, 0.17 MB under gzip and 0.09 MB under brotli, with the
+same tracebacks and the same `runtime.Callers` and garbage collection times. A
+development machine builds with the patch applied to its toolchain meanwhile,
+which the Makefile needs no change for; the release workflow builds with stock
+Go. Closes once a Go release carries the change: an issue with these figures
+first, then the change.
+
+### Build the page with TinyGo
+
+- Priority: P3
+- Status: on hold
+- Affected files: `Makefile` (`wasm`), `internal/network`, `internal/paths` and
+  `internal/resource` (stubs), the terminal module's `web/worker.js`
+- Prerequisite: a TinyGo release that compiles vif's Go version unpatched, and a
+  32-bit `int` checked (below)
+
+TinyGo 0.45.0 (2026-12-01, for Go 1.26 and 1.27) built the trimmed browser build
+as a 15.9 MB `vif.wasm`, 3.32 MB under brotli, that boots and plays in Chromium,
+its world digest identical to a native run's over 18,100 ticks, its ticks about
+15% slower, in a 6.6-minute build. On that release it took:
+
+- A compiler fix: a generic method of a plain type does not compile
+  ("multiconvert", "unknown type: E"): `createPackage` in `compiler/compiler.go`
+  compiles it from the type's method set uninstantiated. Skipping there each
+  method whose `TypeParams().Len() > 0`, which is built per instantiation, fixes
+  it.
+- Three `!tinygo` stubs for what its standard library lacks:
+  `crypto/tls.CertificateVerificationError`, `os.SameFile` and `os.OpenRoot`.
+- Worker glue: its `wasm_exec.js` never calls `go.exit`, so the worker reads the
+  exit from `go.run`'s promise, and it writes standard output and error through
+  WASI's `fd_write`, dropping descriptor 2.
+- The page's arguments passed another way: `os.Args` is empty on `js`.
+
+It compiles an interface call to a switch over every type that implements the
+interface, 1.0 MB of that file. Wait for TinyGo to compile vif's Go version, its
+generic methods and its interface calls as Go does, rather than patch its
+compiler.
+
+### Check vif with a 32-bit int
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/core/arch32.go`
+- Guide: [Multi-platform](multi-platform.md) §4
+
+`internal/core/arch32.go` stops the build on `386`, `arm`, `mips` and `mipsle`,
+since the code assumes a 64-bit `int`, and a compiler whose `int` is 32 bits on
+another architecture passes it: TinyGo's Wasm, above. That build matched a native
+run's world digest over 18,100 ticks, so most of the code holds; what is left are
+the few values an `int` holds past 2^31: nanoseconds, products of ticks, sizes
+multiplied before a bound is checked, hashes folded into an `int`. Closes with
+`go vet` and the tests passing under `GOARCH=386`, and `arm` under qemu-user, with
+that file dropped and each overflow fixed, and the guard keyed on the size of
+`int` (`strconv.IntSize`) rather than on architectures, or gone.
 
 ## Fleet
 

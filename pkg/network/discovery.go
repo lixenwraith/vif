@@ -358,6 +358,9 @@ func (d *Discovery) Close() {
 // lists what the socket hears. It ends once the run neither announces nor looks.
 func (d *Discovery) run() {
 	defer d.wg.Done()
+	if !buildDialsTCP {
+		return // a page has no socket to hear its network on, and links none of this
+	}
 	var (
 		conn   *net.UDPConn
 		answer []byte         // the beacon a probe is answered with, nil while none is announced
