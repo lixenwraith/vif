@@ -3906,8 +3906,12 @@ func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 		if !errors.Is(err, &network.Refusal{Code: network.RefusalReturning}) || network.RetryOf(err) != network.RetrySoon {
 			t.Fatalf("a key on a place %s was answered %v; want a refusal to retry soon", place, err)
 		}
-		if portOf(t, host).Connected(uint32(id)) {
-			t.Fatal("the link the returning player left is still open")
+		// The refusal leaves ahead of the link's monitor taking its close in; a link
+		// nothing closed stands seconds longer, until its host gives it up
+		for closing := time.Now().Add(parameter.NetworkProbeLostAfter); portOf(t, host).Connected(uint32(id)); time.Sleep(time.Millisecond) { // [wall]
+			if time.Now().After(closing) {
+				t.Fatal("the link the returning player left is still open")
+			}
 		}
 	}
 	refused("whose link went quiet")

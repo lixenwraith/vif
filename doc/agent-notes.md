@@ -384,6 +384,11 @@ Tests · Locks · Docs · Git and branches.
   closes is refused "carrying as many connections" under load, 7 runs of 96, and
   silently where its helper drops the dial's error. Give the router a place a dial
   (`TestTheRoutersRecordsNameNobody`).
+- A link a host drops (`Disconnect`) leaves its port's `Connected` once its monitor
+  takes the close in, after the refusal that dropped it is read: a test reading it
+  gone at once failed 2 loaded runs of 128. A wait of `socketWait` proves nothing,
+  the host giving a quiet link up itself seconds later: bound it under that
+  (`TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet`, a second).
 - A package timed out names the test it stopped in, seldom the one that spent the
   time. Its serial tests run first, in file order, so the minutes a test parked in
   `t.Parallel` has waited in the dump date the serial run reaching it, and a jump
