@@ -3288,16 +3288,6 @@ whole device period before the device asks again. Returning 6 ms later took
 10 ms, where the device holds no spare period: hold a write only while the
 device keeps one, and measure it on Windows.
 
-### Take the engine's stop that waits on no late failover
-
-- Priority: P2
-- Status: on hold, until the library's v0.53.1 is tagged
-- Affected files: `go.mod`, `android/go.mod`
-
-A backend that died as a run closed had the engine attach its next player after
-the teardown, and `Stop`, the run's close, wait on it for good. The library's
-v0.53.1 ends that in `failover`; the next bump of `lixenwraith/audio` takes it.
-
 ### Keep a test's engine off the machine's speakers
 
 - Priority: P3
