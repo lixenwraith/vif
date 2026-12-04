@@ -1149,6 +1149,7 @@ combat = "swarm"                    # Attack-matrix row its own starts from: swa
 mass = 2.0                          # Soft collision, flocking, knockback, wind; 0: the row's knockback only (optional)
 drops = "raider"                    # Drop table its kills roll, the scenario's or a code species' (optional)
 contact = { energy = 1000, heat = 10 }  # A touched shield's energy, a bare cursor's heat
+spares_gold = true                  # Its body passes over gold, which every other breaks (optional)
 lifetime_ms = 35000                 # 0 lives until killed or canceled (optional)
 entrance = "materialize"            # Lands as a materialize over its footprint ends; none stands at once (optional)
 entrance_ms = 250                   # How long that materialize plays; 0 plays its style's whole (optional)
@@ -1334,7 +1335,8 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
 The target is the cursor nearest the header, read from the Shared positions with
 the lower roster slot taking a tie, so every instance of a session aims alike. Hit
 points, lifetime, contact strikes, gold breaking and the composite's integrity
-work as for every composite species; a program does not script them. An instance
+work as for every composite species; a program does not script them, though its
+prototype may spare gold (`spares_gold`), its body passing over it. An instance
 ends by a kill, its `lifetime_ms`, a cancel or its own `Leave`. A region reads how
 many stand in each state from `behavior.<name>.state.<State>`, as it reads
 `behavior.<name>.count`, and `:machine` labels each instance on the map with the

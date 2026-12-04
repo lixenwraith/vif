@@ -247,20 +247,6 @@ five lines and run `go generate ./internal/manifest`.
 
 ## Fighter
 
-### Let a runner pass over gold
-
-- Priority: P2
-- Status: needs decision: whether a runner breaks the gold it crosses
-- Affected files: `internal/system/behavior.go` (`breakGoldUnder`),
-  `internal/behavior/program.go`, `internal/asset/scenario/macros.toml` (`Runner`)
-- Guide: [Gameplay §10](gameplay.md#10-embedded-campaign-progression)
-
-Every composite species breaks the gold sequence it runs into, a program's
-included, and in `main` a broken sequence dusts every glyph. A runner runs from
-the cursors across the whole map, so it crosses gold where no chaser would. A
-prototype key that leaves the gold under a program's body standing would let it
-pass; the runner is the one body that would set it.
-
 ### Bring a runner in at a drawn open spot
 
 - Priority: P3

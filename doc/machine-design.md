@@ -248,7 +248,8 @@ A host is the species system that steps a graph. Its contract:
   leaves `DeathFlash`, each dead glyph's rune drawn for
   `DestructionFlashDuration` in the particle layer under the species, so the body
   covers it: the quasar's and the storm circles' moves, a program's `Teleport`,
-  and the gold every composite breaks (`breakGoldUnder`). A spawn clears its
+  and the gold every composite breaks (`breakGoldUnder`), but a program whose
+  prototype spares it (`SparesGold`). A spawn clears its
   footprint with no effect, and the swarm and a data species move without
   sweeping.
 
@@ -686,10 +687,10 @@ smaller part of it.
   `[prototype.physics]` replacing its value), its mass in soft collision,
   knockback and the wind, the drop table
   its kills roll (the scenario's or a code species',
-  [FSM reference: Loot](fsm-reference.md#loot)), contact damage, lifetime, its
-  entrance (§4.4), its look and the pattern period. A mount of its own
-  (`[prototype.mount]`) is no part of the prototype's data: its spawn asks the mount
-  system for it (§6.2).
+  [FSM reference: Loot](fsm-reference.md#loot)), contact damage, whether its body
+  spares gold, lifetime, its entrance (§4.4), its look and the pattern period. A
+  mount of its own (`[prototype.mount]`) is no part of the prototype's data: its
+  spawn asks the mount system for it (§6.2).
   The look (`component.Look`) is the frames cell by cell, each cell a glyph and
   entries of the prototype's fg and bg palettes with its attributes, plus the
   color of a glyph without an entry and an optional console pair;

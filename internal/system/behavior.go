@@ -301,7 +301,9 @@ func (s *BehaviorSystem) Update() {
 		}
 
 		if !suspended {
-			breakGoldUnder(s.world, &s.sweep, header)
+			if !c.proto.SparesGold {
+				breakGoldUnder(s.world, &s.sweep, header)
+			}
 			strikeContacts(s.world, header, c.proto.Contact, true)
 		}
 		counts[b.Program]++

@@ -39,9 +39,10 @@ body = { parent = "TowerCycle", on_enter = [
 # or at random, and slows to a third at random, each for half a second. A stun
 # holds it where it is. Its 100 hit points and drain's mass, which knockback throws
 # about, ride a swarm's footprint, 4 by 2, which the Kraken's maze passes; it
-# touches as a drain does. Every runner is this body in its boost's colors, the
-# boost's letter at its middle: fg is its body, the letter and its legs, fg256 its
-# console color.
+# touches as a drain does, and as a bonus rather than a threat it passes over the
+# gold every other species breaks. Every runner is this body in its boost's colors,
+# the boost's letter at its middle: fg is its body, the letter and its legs, fg256
+# its console color.
 [macros.Runner]
 doc = "A runner carrying `boost`, its letter and colors; its kill drops the bonus_<boost> table."
 params = { boost = "string", letter = "string", fg = "array", fg256 = "int" }
@@ -60,6 +61,7 @@ combat = "swarm"
 mass = 1.0
 drops = "bonus_${boost}"
 contact = { energy = 100, heat = 10 }
+spares_gold = true
 lifetime_ms = 30000
 pattern_ms = 140
 frames = [

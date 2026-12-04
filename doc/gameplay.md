@@ -700,12 +700,12 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
    toward the middle, then runs from the cursors along the way navigation finds
    ([Navigation §12](navigation-design.md#12-the-flee)), bursting at twice its pace
    when a cursor comes within 12 cells or at random and slowing to a third at
-   random; as every species does, it breaks a gold sequence it runs into. A
-   player's kill drops each player its boost where it fell, still, which
-   later encounters keep as they keep other loot; uncaught, it fades out 30 s after
-   it came, dropping nothing. The minute starts over once none is left. The code
-   species' tables drop no boosts here (`withheld_loot`), so the runners are where
-   they come from.
+   random; a bonus rather than a threat, it passes over the gold every other
+   species breaks (`spares_gold`). A player's kill drops each player its boost
+   where it fell, still, which later encounters keep as they keep other loot;
+   uncaught, it fades out 30 s after it came, dropping nothing. The minute starts
+   over once none is left. The code species' tables drop no boosts here
+   (`withheld_loot`), so the runners are where they come from.
 7. Any person reaching zero heat **and** zero energy ends the run. A bot doing so,
    or crushed, ends it only where no person holds a place; beside a person, one
    who is away included, it is equipped again a second of game time later, at its
