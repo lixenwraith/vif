@@ -245,6 +245,111 @@ code (`ReconcileSharedWorld`, `gen-manifest/main.go:1272`; `SharedWorldDelta`, :
 `applyStoreRows`, :1470), past AGENTS.md's five. Condense each template comment to
 five lines and run `go generate ./internal/manifest`.
 
+## Fighter
+
+### Let a runner pass over gold
+
+- Priority: P2
+- Status: needs decision: whether a runner breaks the gold it crosses
+- Affected files: `internal/system/behavior.go` (`breakGoldUnder`),
+  `internal/behavior/program.go`, `internal/asset/scenario/macros.toml` (`Runner`)
+- Guide: [Gameplay §10](gameplay.md#10-embedded-campaign-progression)
+
+Every composite species breaks the gold sequence it runs into, a program's
+included, and in `main` a broken sequence dusts every glyph. A runner runs from
+the cursors across the whole map, so it crosses gold where no chaser would. A
+prototype key that leaves the gold under a program's body standing would let it
+pass; the runner is the one body that would set it.
+
+### Bring a runner in at a drawn open spot
+
+- Priority: P3
+- Status: on hold, an option not taken (2026-12-04)
+- Affected files: `internal/asset/scenario/bonus.toml` (`BonusSpawn`),
+  `internal/asset/scenario/macros.toml` (`Runner`, `RunnerSpawn`)
+- Guide: [Gameplay §10](gameplay.md#10-embedded-campaign-progression)
+
+The choice made: a runner stands on a drawn edge at a drawn place along it, where
+the spawn's search over the whole map finds it room, and runs in toward the middle
+before it flees.
+
+What the other options do: it stands at once on an open spot drawn anywhere on
+the map, the spawn searching out from a drawn cell; or it flies in from past the
+edge to such a spot, a light fly-in with no materialize.
+
+What they entail: the first can stand a runner beside a cursor with no warning;
+the second needs a flight from off the map, which no program verb makes.
+
+Why it was not chosen: coming in from an edge reads as arriving and shows where,
+and the edge request (`EventBehaviorSpawnRequest`'s `edge`) already finds room.
+
+Reopen it if players miss runners that came in far from where they look.
+
+### Draw each runner its own body
+
+- Priority: P3
+- Status: on hold, an option not taken (2026-12-04)
+- Affected files: `internal/asset/scenario/macros.toml` (`Runner`),
+  `internal/asset/scenario/scenario.toml` (`[behaviors]`)
+
+The choice made: one body in each boost's colors, the boost's letter at its middle.
+
+What the other option does: five designs, each shaped to hint at its boost.
+
+What it entails: five looks to draw within the console fonts and to tune; the
+programs stay five.
+
+Why it was not chosen: one body reads as one kind of target and its colors and
+letter as what it carries.
+
+Reopen it if players cannot tell the runners apart at speed.
+
+### Keep an uncaught runner until it is caught
+
+- Priority: P3
+- Status: on hold, an option not taken (2026-12-04)
+- Affected files: `internal/asset/scenario/macros.toml` (`Runner`'s
+  `lifetime_ms`), `internal/asset/scenario/bonus.toml` (`BonusRun`)
+
+The choice made: a runner fades out 30 s after it came, and the next minute starts
+once none is left, so one runs at a time.
+
+What the other options do: a runner stays until it is caught, the minute waiting on
+it; or the minute runs on regardless and runners gather.
+
+What they entail: the first holds the boosts back while nobody catches it; the
+second fills the map with runners, each with its own flee search a tick.
+
+Why it was not chosen: one at a time keeps a boost a chase rather than a backlog,
+and keeps the searches to one.
+
+Reopen it if 30 s proves too short to catch a runner with what a game has by then.
+
+### Flee by one field every fleeing body shares
+
+- Priority: P3
+- Status: on hold, an option not taken (2026-12-04)
+- Affected files: `pkg/navigation/flee.go`, `internal/system/navigation.go`
+  (`NavigationSystem.flee`)
+- Guide: [Navigation §12](navigation-design.md#12-the-flee)
+
+The choice made: each fleeing body searches out from itself each fresh tick, as
+far as `NavFleeReach`, scores each cell it reaches by the cursors' way to it, and
+heads for a cell drawn among the best (Navigation §12).
+
+What the other options do: one field over the whole map, the cursors' field turned
+around and relaxed again, which every fleeing body walks downhill; or a route graph
+searched back from the cursors for where to head.
+
+What they entail: the field is one search a tick for every fleeing body, which pays
+past a few of them, but pulls them all to the same far corners, where a draw among
+nearby good cells spreads them; a route graph reaches only where routes were built.
+
+Why it was not chosen: one runner flees at a time, and its search, about 2,500
+cells, costs less than a field over the map.
+
+Reopen it if a scenario sets many bodies fleeing at once.
+
 ## Cave
 
 The side-scroller's refinements after its first play test (2026-10-27) lead,

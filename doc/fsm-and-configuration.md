@@ -599,9 +599,11 @@ flowchart TD
   typed event.
 
 The embedded campaign uses `main`, `quasar`, `storm`, `kraken`, `devourer`,
-`tower`, the `handover` from a defended tower back to `main`, and a background
+`tower`, the `handover` from a defended tower back to `main`, a background
 `monitor` that owns cursor boot/retry, pays gold completions wherever the
-sequence ends, and resets on `session.any_defeated`. This guard aggregates
+sequence ends, and resets on `session.any_defeated`, and a background `bonus`,
+which the monitor opens with `main`, sending in a runner that carries a boost
+within each minute whatever region holds the map. This guard aggregates
 replicated owner defeat reports; it does not read instance-local energy or heat
 mirrors. It counts the persons' cursors in play, or every bot's in play where no
 person holds a place, so a bot's defeat resets nothing beside a person. Encounter
