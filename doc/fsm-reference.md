@@ -98,6 +98,8 @@ route_rebuild_ticks = 20            # Fewest ticks between stale route graph reb
 [behaviors]
 scarab = { file = "behavior/strata/scarab.toml" }  # A species of the scenario's own (Behavior Programs)
 
+withheld_loot = ["gale"]            # Code kinds the code species' tables leave out (Loot; optional)
+
 [loot.upgrade]                      # A loot kind of the scenario's own, its keys in Loot
 [drops.raider]                      # A drop table kills roll, its keys in Loot
 
@@ -1343,8 +1345,11 @@ sorted-name order, so a payload names one as it names a code kind
 (`EventLootSpawnRequest { type = "upgrade", x, y }`), and its `[drops]` declares
 tables: one named for a code species replaces that species' table, `tiers = []`
 leaving it dropping nothing, and any other is a table a program's `drops` names
-([Behavior Programs](#behavior-programs)). A program naming none drops nothing, and
-one naming a table without tiers fails. A name is `[a-z][a-z0-9_]*` of at most 24
+([Behavior Programs](#behavior-programs)). The entry's `withheld_loot` lists code
+kinds the code species' own tables leave out, with any tier that leaves empty, so
+only the scenario's tables and its event drops give them. A program naming none
+drops nothing, and one naming a table without tiers fails. A name is
+`[a-z][a-z0-9_]*` of at most 24
 bytes, a kind's not a code kind's and a table's not a program's. A drop draws its
 kind's look and, collected, grants its kind's reward. `-check` prints
 `loot ok: <n> (<names>)` and `drops ok: <n> (<names>)`; each fault names its kind
@@ -1368,6 +1373,7 @@ hidden = true                       # Wears no shield, seen only in its flash as
 
 [drops.raider]
 killer = "player"                   # Rolls only for a kill a cursor dealt; "any", the default, for every kill
+still = true                        # Its drops stay where they fall, neither bursting nor homing (optional)
 tiers = [                           # Rolled in order, at most 8, each dropping at most one entry
     { unique = true, entries = [    # Passes over loot its cursor has on the map or, a weapon, holds full
         { loot = "rod", rate = 0.5, fallback = 1 },

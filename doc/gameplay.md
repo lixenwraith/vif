@@ -377,14 +377,16 @@ drop is below certain shoots until the table's pity makes it certain (`cave`'s U
 within two kills), and counts a kill's drops as the loot new since it, since
 earlier drops may still be flying (`internal/app/cave_test.go`). Drops burst away
 from the death point, then home using direct line of sight or a flow field and
-collect near the player.
+collect near the player; a table marked `still` drops loot that stays where it
+falls, neither bursting nor homing.
 
 A drop belongs to the cursor it was rolled for and only that cursor can collect
 it, so both halves of the route are the owner's: the line of sight is tested
 against the owner, and the fallback flow field is a private one seeded from the
 owner's cell, not the shared field over every cursor. A drop that lands beside
 another participant still goes home; one walled off from its owner comes to rest
-where it is.
+where it is. A wall that lands on a drop pushes it to the nearest free cell, and a
+drop with none left on the map is lost.
 
 | Loot | Rune | Collection effect |
 |---|---|---|
@@ -403,8 +405,9 @@ tracer; boost loot for its kind, the blade a knife's `K`. A scenario adds kinds 
 its own, each a rune with its color and its shield's and a reward, one charge of a
 weapon, an amount of heat or energy or a boost lit, and tables naming them
 ([FSM reference: Loot](fsm-reference.md#loot)). Each code species' table ends in a
-tier of one or two boosts, rare from a swarm or an eye and likely from a boss. The
-exact tier rates are gameplay balance data in `internal/profile/loot.go`;
+tier of one or two boosts, rare from a swarm or an eye and likely from a boss; a
+scenario's `withheld_loot` leaves kinds out of the code species' tables, so its own
+tables alone drop them. The exact tier rates are gameplay balance data in `internal/profile/loot.go`;
 documentation does not duplicate every rate because those values are expected to
 change during tuning.
 
