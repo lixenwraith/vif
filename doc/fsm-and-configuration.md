@@ -403,7 +403,7 @@ Comparison operators are `eq`, `neq`, `gt`, `gte`, `lt`, and `lte`; an omitted
 
 | Guard | Arguments | Meaning |
 |---|---|---|
-| `StateTimeExceeds` | `ms` | Active leaf time has reached the duration. |
+| `StateTimeExceeds` | `ms` or `ms_var` | Active leaf time has reached the duration, or the milliseconds a variable holds as it is read. |
 | `RegionExists` | `region` | Named region is spawned, paused or not. |
 | `VarEquals` | `var`, `value` | FSM variable equality. |
 | `VarCompare` | `var`, `op`, `value` | Variable/literal comparison. |
@@ -540,7 +540,8 @@ declared region:
 `fsm.<region>.state`, `.index`, `.elapsed`, `.max_duration`, and `.paused`.
 
 `.index` is the state's position in name order and `.max_duration` the `ms` of the
-state's own `StateTimeExceeds` transition guard, zero when it has none. Inactive
+state's own `StateTimeExceeds` transition guard, zero when it has none or reads
+its bound from a variable (`ms_var`). Inactive
 regions publish `-`, `-1`, zero durations, and `false`. The foreground summary the
 status bar shows (`fsm.state`, `fsm.elapsed`, `fsm.max_duration`,
 `fsm.state_index`, `fsm.state_count`) follows the first unpaused region that is

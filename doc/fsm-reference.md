@@ -676,7 +676,7 @@ Occurrence counters stay roster-wide totals: `typing.correct`, `typing.errors`,
 
 | Guard               | Args                   | Description                          |
 |---------------------|------------------------|--------------------------------------|
-| `StateTimeExceeds`  | `ms`                   | Time in current state ≥ ms; `ms` must be positive |
+| `StateTimeExceeds`  | `ms` or `ms_var`       | Time in current state ≥ ms; `ms` must be positive. `ms_var` names a variable read as the guard is, so a moment drawn on entry is waited out with one transition; 0 or less passes at once |
 | `StatusBoolEquals`  | `key`, `value`         | Status registry bool equals value (default `true`) |
 | `StatusIntCompare`  | `key`, `op`, `value`, `since` | Status registry int comparison; `since` subtracts a variable |
 | `RegionExists`      | `region`               | Region is spawned, paused or not     |

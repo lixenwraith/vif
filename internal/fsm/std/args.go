@@ -82,7 +82,8 @@ type configToVarPayload struct {
 // means true
 type (
 	msArgs struct {
-		Ms int64 `toml:"ms"`
+		Ms    int64  `toml:"ms"`
+		MsVar string `toml:"ms_var"`
 	}
 	regionArgs struct {
 		Region string `toml:"region"`

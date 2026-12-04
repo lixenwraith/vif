@@ -3,6 +3,7 @@ package std
 import (
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/fsm"
@@ -11,8 +12,19 @@ import (
 // === Core Guards ===
 
 func registerCoreGuards[T any](m *fsm.Machine[T]) {
-	// StateTimeExceeds passes once the region has been in its state for 'ms'
+	// StateTimeExceeds passes once the region has been in its state for 'ms', or for
+	// what 'ms_var' holds as it is read: a moment drawn once rather than rolled for
+	// at every step toward it
 	m.RegisterGuard("StateTimeExceeds", func(a *msArgs) (fsm.GuardFunc[T], error) {
+		if a.MsVar != "" {
+			if a.Ms != 0 {
+				return nil, errors.New("takes 'ms' or 'ms_var', not both")
+			}
+			name := a.MsVar
+			return func(_ T, region *fsm.RegionState, _ any) bool {
+				return region.TimeInState >= varMs(m.GetVar(name))
+			}, nil
+		}
 		if a.Ms <= 0 {
 			return nil, fmt.Errorf("'ms' must be positive, got %d", a.Ms)
 		}
@@ -140,4 +152,10 @@ func registerConfigGuards[T any](m *fsm.Machine[T], h Host[T]) {
 		expected := a.Value == nil || *a.Value
 		return func(ctx T, _ *fsm.RegionState, _ any) bool { return accessor(ctx) == expected }, nil
 	})
+}
+
+// varMs is a variable's milliseconds as a duration, held at the longest one: a value
+// past it would wrap negative and pass at once
+func varMs(ms int64) time.Duration {
+	return time.Duration(min(ms, int64(math.MaxInt64/time.Millisecond))) * time.Millisecond
 }
