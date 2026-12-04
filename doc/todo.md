@@ -2203,6 +2203,15 @@ that leaves:
   (netcode design §3.8). Read 256 spectators of a four-player session through the
   edge: the router's CPU and egress beside the pod's, and what the edge's own
   connection limits pass.
+- **A host that plays alone.** A host with an audience and no player linked is
+  not live (`World.LatchSession` counts link peers, and a viewer is none), so its
+  machine takes each transition in place and crosses none, while a viewer's
+  machine moves by crossings alone. Read on main, 2026-12-04, a host idling alone
+  in the campaign: its viewer held `MainGoldActive` through the host's decay wait
+  and wave, and after the host's defeat started a new game the viewer stood on the
+  old run for the whole 15 s a test waits. Options: a host proposes its
+  transitions while anyone watches, the feed carrying them as every crossing; or
+  a starting point written at each transition it takes in place, a world each.
 - **Waves and a scenario's lines.** The decay and blossom waves a shared state
   machine raises fall on a spectator's screen as on every run's
   (`ParticleSystem.spawnWave`), over no text, while the lines a scenario lays, a
