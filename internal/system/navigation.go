@@ -83,6 +83,7 @@ type NavigationSystem struct {
 	routeRebuildTicks, refreshTicks int
 
 	reach      navigation.Reach
+	fleeing    navigation.Flee   // flee's scratch
 	recomputes int64             // fields that fell due this tick
 	need       []vmath.Footprint // syncTiers' scratch
 
@@ -567,10 +568,12 @@ func (s *NavigationSystem) Update() {
 	}
 
 	// Resolve movement from the selected cache; between reads a navigator out of sight
-	// holds its flow, and one that went out of sight since homes on its target
+	// holds its flow, and one that went out of sight since homes on its target. A
+	// fleeing body reads no flow toward its target, so its tier's field is not
+	// computed for it.
 	for _, entity := range entities {
 		navComp, ok := navigations.GetPtr(entity)
-		if !ok || navComp.HasDirectPath || !fresh {
+		if !ok || navComp.HasDirectPath || !fresh || navComp.Flee {
 			continue
 		}
 
@@ -626,6 +629,7 @@ func (s *NavigationSystem) Update() {
 		}
 
 	}
+	s.flee(entities, fresh)
 	s.statRecomputes.Store(s.recomputes)
 
 	if dbg := s.world.Resources.NavigationDebug; dbg != nil {
@@ -736,6 +740,66 @@ func (s *NavigationSystem) flow(g *targetGroupNav, tier int) *navigation.FlowFie
 	c := g.fields[tier].cache
 	c.Materialize(&s.tiers[tier].grid)
 	return c
+}
+
+// fleeTerms weigh every fleeing body's search
+var fleeTerms = navigation.FleeTerms{
+	Reach:     parameter.NavFleeReach,
+	Weight:    parameter.NavFleeWeight,
+	Unreached: parameter.NavFleeUnreached,
+}
+
+// flee answers the navigators whose behavior asked to flee since the last tick, and
+// drops the goal of one that stopped asking. On a tick a reader reads, a search out
+// from each body over its tier, scored by the cursors' field on the point tier,
+// keeps its goal or draws another and sets the point it steers at, which the body
+// holds between reads. It draws again on reaching the goal, when the goal falls out
+// of the search or the cursors close on it, and when its dwell runs out.
+func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
+	var threat *navigation.FlowField
+	var root, tick uint64
+	looked := false
+	for _, entity := range entities {
+		nav, ok := s.world.Components.Navigation.GetPtr(entity)
+		if !ok {
+			continue
+		}
+		if !nav.Flee {
+			nav.FleeUntil = 0
+			continue
+		}
+		nav.Flee = false
+		kinetic, ok := s.world.Components.Kinetic.GetPtr(entity)
+		if !ok || !fresh {
+			continue
+		}
+		if !looked {
+			looked = true
+			if g := s.groups[0]; g != nil && s.targets[0].Valid && s.targets[0].Count > 0 {
+				threat = s.flow(g, 0).Field
+			}
+			root = s.world.Resources.Rand.DomainRoot(core.DomainShared)
+			tick = s.world.Resources.Game.State.GetGameTicks()
+		}
+		at := vmath.PointAt(kinetic.PreciseX, kinetic.PreciseY)
+		tier := s.keepTier(bodyOf(nav))
+		if !s.fleeing.Search(&s.tiers[tier].grid, &s.costs, at.X, at.Y, threat, fleeTerms) {
+			nav.FleeUntil = 0
+			continue
+		}
+		goal := vmath.Point{X: nav.FleeGoalX, Y: nav.FleeGoalY}
+		score, way, kept := s.fleeing.Score(goal)
+		best, _, _ := s.fleeing.Best()
+		if nav.FleeUntil == 0 || tick >= nav.FleeUntil || !kept || way <= parameter.NavFleeArrive ||
+			score < best-parameter.NavFleeSwitch {
+			draw := vmath.MixChain(root, tick, uint64(entity))
+			goal, _ = s.fleeing.Pick(parameter.NavFleeBand, draw)
+			nav.FleeGoalX, nav.FleeGoalY = goal.X, goal.Y
+			nav.FleeUntil = tick + parameter.NavFleeDwellMin + vmath.Mix64(draw)%(parameter.NavFleeDwellMax-parameter.NavFleeDwellMin+1)
+		}
+		steer, _ := s.fleeing.Toward(goal, parameter.NavFleeAhead)
+		nav.FleeX, nav.FleeY = steer.Center()
+	}
 }
 
 func (s *NavigationSystem) getEntityGroup(entity core.Entity) uint8 {

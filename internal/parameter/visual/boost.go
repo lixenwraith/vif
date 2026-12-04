@@ -36,17 +36,46 @@ const (
 
 // A guard is a glass dome BoostGuardMargin columns past the shield it stands over:
 // a body thin at its middle and thick at its rim, a bright rim, a highlight where
-// the light falls and a glint crossing it every BoostGuardGlintPeriod. Over the
-// last share of its time past BoostGuardCrackFrom, BoostGuardCracks cracks run out
-// from where it will give.
+// the light falls and a glint crossing it every BoostGuardGlintPeriod.
 const (
 	BoostGuardMargin      = 1.0
 	BoostGuardBody        = 0.40
 	BoostGuardThick       = 0.30
 	BoostGuardRim         = 0.95
 	BoostGuardGlintPeriod = 1400 * time.Millisecond
-	BoostGuardCrackFrom   = 0.72
-	BoostGuardCracks      = 7
+)
+
+// A guard cracks from BoostGuardCrackDelay after it lights, or BoostGuardCrackLatest
+// of its time at the latest, to its end, when its cracks reach BoostGuardCrackRim of
+// its radius. Each time it lights, BoostGuardCracksMin to Max cracks run out from a
+// spot within BoostGuardCrackSpot of its radius from the middle, BoostGuardCrackSpread
+// of their even spacing off it; a peer's falling back BoostGuardRelit is no relight.
+const (
+	BoostGuardCrackDelay  = 500 * time.Millisecond
+	BoostGuardCrackLatest = 0.8
+	BoostGuardCrackRim    = 0.93
+	BoostGuardCracksMin   = 5
+	BoostGuardCracksMax   = 7
+	BoostGuardCrackSpot   = 0.45
+	BoostGuardCrackSpread = 0.6
+	BoostGuardRelit       = 0.1
+)
+
+// A crack runs in BoostGuardCrackStep column steps, each turned off its heading by
+// up to BoostGuardCrackTurn radians more, keeping BoostGuardCrackCalm of the last
+// turn. Up to BoostGuardCrackBranches branches leave it between BoostGuardBranchFrom
+// and To of its way, Narrow to Wide radians off it, running BoostGuardBranchShort to
+// all of what the crack has left to run.
+const (
+	BoostGuardCrackStep     = 0.8
+	BoostGuardCrackTurn     = 0.45
+	BoostGuardCrackCalm     = 0.5
+	BoostGuardCrackBranches = 2
+	BoostGuardBranchFrom    = 0.2
+	BoostGuardBranchTo      = 0.75
+	BoostGuardBranchNarrow  = 0.35
+	BoostGuardBranchWide    = 0.9
+	BoostGuardBranchShort   = 0.35
 )
 
 // A gale's blades are pale air, white along the edge that leads BoostGaleEdge columns

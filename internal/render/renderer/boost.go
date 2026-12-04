@@ -2,6 +2,7 @@ package renderer
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/lixenwraith/color"
@@ -166,6 +167,13 @@ type BoostRenderer struct {
 
 	quadTones [quadToneCount]boostTone
 	quadStep  int
+
+	// The lit guards' cracks, a frame's count to tell the guards gone, how many have
+	// lit to seed each new pattern, and a crack's way while it is laid
+	guards    []guardCracks
+	frame     uint32
+	guardsLit uint64
+	crackWay  []crackPoint
 }
 
 // NewBoostRenderer creates the boost renderer
@@ -181,6 +189,7 @@ func (r *BoostRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffe
 	since, _ := sinceTick(ctx, world.Resources.Time)
 	elapsed := world.Resources.Time.GameElapsed() + since
 
+	r.frame++
 	local := roster.Viewed()
 	for slot := range parameter.MaxPlayers {
 		if e := roster.Slot(uint8(slot)); e != 0 && e != local {
@@ -190,6 +199,7 @@ func (r *BoostRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffe
 	if local != 0 {
 		r.renderCursor(&ctx, buf, local, elapsed, since, true)
 	}
+	r.guards = slices.DeleteFunc(r.guards, func(c guardCracks) bool { return c.seen != r.frame })
 	if world.Components.Chain.CountEntities() != 0 {
 		r.renderChains(&ctx, buf)
 	}
@@ -243,7 +253,7 @@ func (r *BoostRenderer) renderCursor(ctx *render.RenderContext, buf *render.Rend
 		buf.SetWriteMask(visual.MaskField)
 		// Called by name: through a table the frame would be the heap's every frame
 		if b.Lit(component.BoostGuard) {
-			r.paintGuard(&f)
+			r.paintGuard(&f, e)
 		}
 		if b.Lit(component.BoostGale) {
 			r.paintGale(&f)
@@ -332,14 +342,13 @@ func (r *BoostRenderer) flush(buf *render.RenderBuffer, f *boostFrame, skip bool
 
 // guardShape is the glass dome's samples: each one's tone as the light it stands in
 // leaves it, the light that falls on it, where it lies along the glint's way and
-// how much of the glint it takes, and how far the cracks must run to reach it
+// how much of the glint it takes
 type guardShape struct {
 	idx    []int32
 	base   []uint8
 	light  []float32
 	streak []float32
 	inner  []float32
-	crack  []uint8
 }
 
 // A guard's tones: guardBases of glass from its thin middle to its rim, each at
@@ -394,54 +403,194 @@ func newGuardShape(f *boostField) *guardShape {
 		}
 		nx, ny := float64(f.dx[at])/rg, float64(f.dy[at])/rg
 		hx, hy := nx+0.40, ny+0.46
-		crack := 0.0
-		if d < 1 {
-			crack = guardCrackAt(float64(f.dx[at]), float64(f.dy[at]), rg)
-		}
 		g.idx = append(g.idx, int32(at))
 		g.base = append(g.base, uint8(base))
 		g.light = append(g.light, float32(0.8*math.Exp(-(hx*hx+hy*hy)/0.06)))
 		g.streak = append(g.streak, float32((nx+ny)/1.4))
 		g.inner = append(g.inner, float32(max(1-d*d, 0)))
-		g.crack = append(g.crack, uint8(math.Ceil(crack*255)))
 	}
 	return g
 }
 
-// guardCrackAt is how far the cracks must have run, 0 to 1 of their length, to
-// reach an offset from the dome's middle, 0 where none passes: they run out from
-// one point, each its own crooked way
-func guardCrackAt(dx, dy, rg float64) float64 {
-	vx, vy := dx-0.28*rg, dy+0.22*rg
-	soonest := 0.0
-	for k := range visual.BoostGuardCracks {
-		angle := vmath.TwoPi*float64(k)/visual.BoostGuardCracks + 0.4
-		ux, uy := vmath.Cos(angle), vmath.Sin(angle)
-		along := vx*ux + vy*uy
-		reach := rg * (1.2 + 0.5*vmath.Sin(float64(k)*2.3))
-		if along < 0 || along > reach || math.Abs(vy*ux-vx*uy-0.7*vmath.Sin(1.1*along+1.7*float64(k))) > 0.3 {
-			continue
-		}
-		if at := max(along/reach, 1.0/255); soonest == 0 || at < soonest {
-			soonest = at
+// guardCracks is one cursor's lit guard's cracks over a field, drawn afresh from a
+// new seed each time it lights and kept while it burns: for each of the field's
+// samples how far the cracks must have run, 1 to 255 of their way, to reach it,
+// 0 where none passes
+type guardCracks struct {
+	cursor   core.Entity
+	field    *boostField
+	seed     uint64
+	progress float64
+	seen     uint32
+	reach    []uint8
+}
+
+// crackPoint is a point on a crack's way, in columns from the dome's middle with
+// heights circular, and how far along the way it lies
+type crackPoint struct{ x, y, s float64 }
+
+// A crack's way is walked at most crackSteps steps, and stamped onto the samples
+// every crackDot columns so no sample it crosses is skipped
+const (
+	crackSteps = 96
+	crackDot   = 0.35
+)
+
+// cracksFor is the cracks of a cursor's lit guard over a field. One that lights, or
+// lights again over itself, draws a new pattern; peers' guards step back a little
+// as corrections land, which BoostGuardRelit leaves alone.
+func (r *BoostRenderer) cracksFor(cursor core.Entity, f *boostField, progress float64) []uint8 {
+	var c *guardCracks
+	for i := range r.guards {
+		if r.guards[i].cursor == cursor {
+			c = &r.guards[i]
+			break
 		}
 	}
-	return soonest
+	if c == nil {
+		r.guards = append(r.guards, guardCracks{cursor: cursor})
+		c = &r.guards[len(r.guards)-1]
+	}
+	if c.field == nil || progress < c.progress-visual.BoostGuardRelit {
+		r.guardsLit++
+		c.seed, c.field = vmath.MixChain(uint64(cursor), r.guardsLit), nil
+	}
+	if c.field != f {
+		r.layCracks(c, f)
+	}
+	c.progress, c.seen = progress, r.frame
+	return c.reach
+}
+
+// layCracks draws a guard's cracks over a field from its seed: crooked cracks out
+// from one spot near the middle, each reaching the rim as the guard ends, and
+// branches off them that start as their crack passes and end with it
+func (r *BoostRenderer) layCracks(c *guardCracks, f *boostField) {
+	c.field = f
+	c.reach = resized(c.reach, len(f.rad))
+	clear(c.reach)
+	var rng vmath.FastRand
+	rng.Reseed(c.seed)
+	rg := f.radius + visual.BoostGuardMargin
+	rim := rg * visual.BoostGuardCrackRim
+	spot, off := rng.Float64()*vmath.TwoPi, math.Sqrt(rng.Float64())*visual.BoostGuardCrackSpot*rg
+	ox, oy := off*vmath.Cos(spot), off*vmath.Sin(spot)
+	n := visual.BoostGuardCracksMin + rng.Intn(visual.BoostGuardCracksMax-visual.BoostGuardCracksMin+1)
+	turn := rng.Float64() * vmath.TwoPi
+	for k := range n {
+		heading := turn + vmath.TwoPi*(float64(k)+(rng.Float64()-0.5)*visual.BoostGuardCrackSpread)/float64(n)
+		r.crackWay = crackWalk(r.crackWay[:0], &rng, ox, oy, heading, rim, math.Inf(1))
+		stampCrack(c.reach, f, r.crackWay, 0, rg)
+		m := len(r.crackWay)
+		total := r.crackWay[m-1].s
+		for range rng.Intn(visual.BoostGuardCrackBranches + 1) {
+			share := vmath.Lerp(visual.BoostGuardBranchFrom, visual.BoostGuardBranchTo, rng.Float64())
+			x, y, along := wayAt(r.crackWay[:m], share*total)
+			off := vmath.Lerp(visual.BoostGuardBranchNarrow, visual.BoostGuardBranchWide, rng.Float64())
+			if rng.Float64() < 0.5 {
+				off = -off
+			}
+			length := (1 - share) * total * vmath.Lerp(visual.BoostGuardBranchShort, 1, rng.Float64())
+			r.crackWay = crackWalk(r.crackWay[:m], &rng, x, y, along+off, rim, length)
+			stampCrack(c.reach, f, r.crackWay[m:], share, rg)
+		}
+	}
+}
+
+// crackWalk appends a crooked way from (x, y) along heading to the rim, or for
+// length columns: steps of BoostGuardCrackStep, each turned off heading by a bend
+// that keeps BoostGuardCrackCalm of the last and takes a new draw
+func crackWalk(way []crackPoint, rng *vmath.FastRand, x, y, heading, rim, length float64) []crackPoint {
+	way = append(way, crackPoint{x: x, y: y})
+	s, bend := 0.0, 0.0
+	for range crackSteps {
+		if s >= length {
+			break
+		}
+		bend = bend*visual.BoostGuardCrackCalm + (2*rng.Float64()-1)*visual.BoostGuardCrackTurn
+		step := min(visual.BoostGuardCrackStep, length-s)
+		dx, dy := step*vmath.Cos(heading+bend), step*vmath.Sin(heading+bend)
+		if (x+dx)*(x+dx)+(y+dy)*(y+dy) >= rim*rim {
+			t := rimCrossing(x, y, dx, dy, rim)
+			return append(way, crackPoint{x + dx*t, y + dy*t, s + step*t})
+		}
+		x, y, s = x+dx, y+dy, s+step
+		way = append(way, crackPoint{x, y, s})
+	}
+	return way
+}
+
+// rimCrossing is the share of a step from (x, y) by (dx, dy) at which it reaches
+// the rim, for a step that ends on or past it
+func rimCrossing(x, y, dx, dy, rim float64) float64 {
+	a, b, c := dx*dx+dy*dy, 2*(x*dx+y*dy), x*x+y*y-rim*rim
+	return min(max((-b+math.Sqrt(max(b*b-4*a*c, 0)))/(2*a), 0), 1)
+}
+
+// wayAt is the point a way reaches s columns along it and the heading it runs there
+func wayAt(way []crackPoint, s float64) (x, y, heading float64) {
+	for i := 1; i < len(way); i++ {
+		if a, b := way[i-1], way[i]; s <= b.s || i == len(way)-1 {
+			t := 0.0
+			if b.s > a.s {
+				t = min(max((s-a.s)/(b.s-a.s), 0), 1)
+			}
+			return a.x + (b.x-a.x)*t, a.y + (b.y-a.y)*t, math.Atan2(b.y-a.y, b.x-a.x)
+		}
+	}
+	return way[0].x, way[0].y, 0
+}
+
+// stampCrack marks the samples inside the dome that a way crosses with how far the
+// cracks must have run to reach them, from at its start to 1 at its end, keeping
+// the soonest where ways cross
+func stampCrack(reach []uint8, f *boostField, way []crackPoint, from, rg float64) {
+	total := way[len(way)-1].s
+	if total <= 0 {
+		return
+	}
+	for i := 1; i < len(way); i++ {
+		a, b := way[i-1], way[i]
+		dots := max(int(math.Ceil((b.s-a.s)/crackDot)), 1)
+		for j := range dots + 1 {
+			t := float64(j) / float64(dots)
+			col := int(math.Floor(a.x+(b.x-a.x)*t+0.5)) + f.spanX
+			row := int(math.Floor(2 * (f.aspect.FromCircular(a.y+(b.y-a.y)*t) + float64(f.spanY) + vmath.CellCenter)))
+			if col < 0 || col >= f.w || row < 0 || row >= f.h {
+				continue
+			}
+			at := row*f.w + col
+			if float64(f.rad[at]) >= rg {
+				continue
+			}
+			if c, ran := reach[at], uint8(max(math.Ceil((from+(1-from)*(a.s+(b.s-a.s)*t)/total)*255), 1)); c == 0 || ran < c {
+				reach[at] = ran
+			}
+		}
+	}
+}
+
+// guardCracked is how far a guard's cracks have run, 0 to 255 of their way, a share
+// of its burn in: none until BoostGuardCrackDelay after it lit, or its
+// BoostGuardCrackLatest share at the latest, then evenly to all of it as it ends
+func guardCracked(progress float64, total time.Duration) uint8 {
+	from := min(float64(visual.BoostGuardCrackDelay)/float64(total), visual.BoostGuardCrackLatest)
+	return uint8(math.Round(255 * max(progress-from, 0) / (1 - from)))
 }
 
 // paintGuard paints the glass dome: thin at its middle and thick toward a bright
-// rim, a highlight up and to the left, a glint crossing it, and near its end the
-// cracks running out from where it will give
-func (r *BoostRenderer) paintGuard(f *boostFrame) {
+// rim, a highlight up and to the left, a glint crossing it, and from soon after it
+// lights the cracks running out from where it will give, reaching the rim as it does
+func (r *BoostRenderer) paintGuard(f *boostFrame, cursor core.Entity) {
 	if f.field.guard == nil {
 		f.field.guard = newGuardShape(f.field)
 	}
 	g := f.field.guard
 	progress := f.b.Progress(component.BoostGuard, f.since)
-	cracked := uint8(255 * max(progress-visual.BoostGuardCrackFrom, 0) / (1 - visual.BoostGuardCrackFrom))
+	cracks, cracked := r.cracksFor(cursor, f.field, progress), guardCracked(progress, f.b.Total[component.BoostGuard])
 	glint := float32(math.Mod(f.elapsed.Seconds()/visual.BoostGuardGlintPeriod.Seconds(), 1)*3.4 - 1.7)
 	for k, at := range g.idx {
-		if c := g.crack[k]; c != 0 && c <= cracked {
+		if c := cracks[at]; c != 0 && c <= cracked {
 			r.put(f, at, &guardTones[guardCrack])
 			continue
 		}

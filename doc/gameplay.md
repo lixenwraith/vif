@@ -377,14 +377,16 @@ drop is below certain shoots until the table's pity makes it certain (`cave`'s U
 within two kills), and counts a kill's drops as the loot new since it, since
 earlier drops may still be flying (`internal/app/cave_test.go`). Drops burst away
 from the death point, then home using direct line of sight or a flow field and
-collect near the player.
+collect near the player; a table marked `still` drops loot that stays where it
+falls, neither bursting nor homing.
 
 A drop belongs to the cursor it was rolled for and only that cursor can collect
 it, so both halves of the route are the owner's: the line of sight is tested
 against the owner, and the fallback flow field is a private one seeded from the
 owner's cell, not the shared field over every cursor. A drop that lands beside
 another participant still goes home; one walled off from its owner comes to rest
-where it is.
+where it is. A wall that lands on a drop pushes it to the nearest free cell, and a
+drop with none left on the map is lost.
 
 | Loot | Rune | Collection effect |
 |---|---|---|
@@ -403,7 +405,9 @@ tracer; boost loot for its kind, the blade a knife's `K`. A scenario adds kinds 
 its own, each a rune with its color and its shield's and a reward, one charge of a
 weapon, an amount of heat or energy or a boost lit, and tables naming them
 ([FSM reference: Loot](fsm-reference.md#loot)). Each code species' table ends in a
-tier of one or two boosts, rare from a swarm or an eye and likely from a boss. The
+tier of one or two boosts, rare from a swarm or an eye and likely from a boss; a
+scenario's `withheld_loot` leaves kinds out of the code species' tables, so its own
+tables alone drop them, as `fighter`'s runners alone drop the boosts (§10). The
 exact tier rates are gameplay balance data in `internal/profile/loot.go`;
 documentation does not duplicate every rate because those values are expected to
 change during tuning.
@@ -662,8 +666,8 @@ drift, or under a drift without `scenery`, is typeable as before.
 The campaign has one source, `internal/asset/scenario/`, compiled into native,
 headless, and browser builds. `-s fighter` uses it unless a configuration root supplies
 an explicit `scenario/fighter` override. Only the background monitor starts at boot;
-it spawns and arms the cursor there and opens its `main` region at the first tick, the
-game's start ([FSM §5](fsm-and-configuration.md#5-tick-processing)).
+it spawns and arms the cursor there and opens its `main` and `bonus` regions at the
+first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processing)).
 
 1. `main` cycles gold sequences and decay waves. Ten drain kills elect the causal
    cursor, pause `main`, and begin a quasar encounter.
@@ -687,7 +691,22 @@ game's start ([FSM §5](fsm-and-configuration.md#5-tick-processing)).
    clears the map; for four seconds text drifts down into it, easing to a rest,
    and `main` resumes with that text. Losing the tower fails the run.
    Encounter transitions preserve uncollected loot.
-6. Any person reaching zero heat **and** zero energy ends the run. A bot doing so,
+6. Beside all of these, the background `bonus` region sends in a runner within
+   each minute with none on the map, at a moment drawn evenly over the minute as
+   it starts, so the chance it has come grows with the minute and is certain at
+   its end. A runner carries one of the five boosts, drawn, and wears its colors with
+   its letter at its middle, one body of a swarm's footprint with 100 hit points
+   and drain's mass (`Runner` in `macros.toml`). It stands on a drawn edge, runs in
+   toward the middle, then runs from the cursors along the way navigation finds
+   ([Navigation §12](navigation-design.md#12-the-flee)), bursting at twice its pace
+   when a cursor comes within 12 cells or at random and slowing to a third at
+   random; as every species does, it breaks a gold sequence it runs into. A
+   player's kill drops each player its boost where it fell, still, which
+   later encounters keep as they keep other loot; uncaught, it fades out 30 s after
+   it came, dropping nothing. The minute starts over once none is left. The code
+   species' tables drop no boosts here (`withheld_loot`), so the runners are where
+   they come from.
+7. Any person reaching zero heat **and** zero energy ends the run. A bot doing so,
    or crushed, ends it only where no person holds a place; beside a person, one
    who is away included, it is equipped again a second of game time later, at its
    starting cell with a new game's heat, energy and loadout. The shared monitor

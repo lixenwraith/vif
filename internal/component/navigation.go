@@ -38,4 +38,15 @@ type NavigationComponent struct {
 
 	// RouteID selects which route's flow field to follow within the graph (-1 = unassigned, use shared field)
 	RouteID int
+
+	// Flee asks for a way from the cursors: a behavior's Flee raises it each tick it
+	// runs, and the next tick's navigation answers it and lowers it, dropping the
+	// goal of a body no longer asking
+	Flee bool
+	// FleeGoalX, FleeGoalY are the cell a fleeing body heads for, kept until the
+	// game tick FleeUntil, 0 while it has none
+	FleeGoalX, FleeGoalY int
+	FleeUntil            uint64
+	// FleeX, FleeY are the point a fleeing body steers at, on its way to the goal
+	FleeX, FleeY float64
 }

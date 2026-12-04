@@ -620,6 +620,9 @@ as the game's `mount` pushes its `EventMountRequest`), with the host's
   move a region's origin makes (`std.MoveCell`).
 - Sustained verbs run in a tick: `Home`, `ChargeToStored`, `Orbit` (the velocity
   round a cell, read off where the body stands each tick, so it keeps no phase),
+  `Flee` (asks navigation for a way from the cursors each tick it runs and steers
+  at the point navigation answered the tick before,
+  [Navigation §12](navigation-design.md#12-the-flee)),
   `Drag` (linear drag per second, so it holds at any tick rate) and `Freeze` (no
   move this tick), each
   over the in-place helpers of `pkg/vmath/physics` the code species use

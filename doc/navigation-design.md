@@ -3,9 +3,10 @@
 How species find their way: flow fields and the grids they run on, passability
 tiers and what a wall change does to them, the throttle whose phase is shared
 state, target groups and the private group each cursor has, the snake lock,
-loot's seam, route graphs and their corridors, and what each costs. Route
-*learning* and genetics are in [AI, physics, and evolution](ai-physics-and-evolution.md);
-the domain rules that bound a shared derivation are D-17 and D-19 in
+loot's seam, route graphs and their corridors, what each costs, and the search a
+fleeing body runs. Route *learning* and genetics are in
+[AI, physics, and evolution](ai-physics-and-evolution.md); the domain rules that
+bound a shared derivation are D-17 and D-19 in
 [Domain design](domain-design.md#d-17--throttle-phase-is-state).
 
 ## 1. Structures
@@ -22,6 +23,7 @@ into motion; loot reads one resource; `AdaptationSystem` reads route graphs.
 | `FlowField`, `FlowFieldCache` | A field toward a target group's cells, in a cache that throttles its recompute | species through `NavigationComponent` |
 | `vmath.Footprint`, `CompositePassability` | A body's cells around its header, its species' own, and the header cells at which they fit | each composite tier's grid |
 | `Reach` | One search from a cell measuring its distance to several goals | the snake lock |
+| `Flee` | One search out from a body, scoring every cell it reaches against the cursors' field | fleeing bodies |
 | `RouteGraph`, `CorridorField` | A gateway's distinct corridors to its target, each with a field over its corridor alone | routed eyes, adaptation |
 | `TargetResource`, `RouteGraphResource`, `PursuitResource` | The resolved groups, the graphs by gateway, the field toward each cursor | species, gateways, loot |
 | `NavigationComponent` | Footprint, lock, route and this tick's output | species systems |
@@ -353,7 +355,27 @@ steers alike by a field a few ticks old.
 - Eight targets a group, sixteen groups, sixteen private groups; a map's size
   scales every field, and every instance computes the same ones.
 
-## 12. Decisions
+## 12. The flee
+
+A behavior's `Flee` raises `NavigationComponent.Flee` each tick it runs; the next
+tick navigation answers and lowers it, and drops the goal of a body that stopped
+asking. On a tick a reader reads (§4), one `Flee` search goes out from the body's
+cell over its tier's grid, a blocked cell starting from its open neighbors, as far
+as `NavFleeReach` of way (40 columns or 20 rows), and scores each cell it settles
+as `NavFleeWeight` thousandths of its distance in group 0's point field, the
+cursors' way to it (`NavFleeUnreached` where none reaches), less the way there.
+The goal holds until `FleeUntil`, a dwell drawn per goal between
+`NavFleeDwellMin` and `NavFleeDwellMax` ticks, and is drawn sooner on arriving
+within `NavFleeArrive`, on leaving the search, or once the cursors push its score
+`NavFleeSwitch` below the best. A draw, from the run's seed, the tick and the
+entity, picks evenly among the cells within `NavFleeBand` of the best that move
+the body, which keeps its runs from repeating; it steers at the cell `NavFleeAhead`
+along the way (`FleeX`, `FleeY`), so it rounds corners. Scores are integers and the
+draw a pure function, so every instance reads the same way. The search settles
+about 2,500 cells on an open map; a fleeing body reads no field of its tier, and
+the point field it reads is the one every point chaser shares.
+
+## 13. Decisions
 
 - Fields and route graphs stay separate: a field is the way to the nearest goal
   from everywhere, a graph several corridors from one source kept apart for the
@@ -361,6 +383,10 @@ steers alike by a field a few ticks old.
   seeding one tier from the other saves nothing, since a Dijkstra costs what it
   settles.
 - The snake lock is sticky and sight stays out of it (§6).
+- A fleeing body searches out from itself (§12) rather than reading one field
+  away from the cursors: an inverted field sends every runner to the same far
+  corner and is recomputed whole as a cursor moves, where a bounded search per
+  body scores what that body can reach and draws among the best.
 - An opened cell repairs a field rather than dirtying it (§3), and a graph's
   freshness is its tier's generation rather than a corridor mask, for the same
   reason: a joiner computes on the grid it has. A reader between refreshes holds
@@ -382,7 +408,7 @@ steers alike by a field a few ticks old.
   navigation's cost is the wall upkeep and sight, and a longer hold saves under
   10 µs a tick.
 
-## 13. Extension guidance and source map
+## 14. Extension guidance and source map
 
 - Use a shared field for many actors with the same footprint and targets; never
   one per entity. An actor whose goal is one participant's cursor reads that
@@ -398,6 +424,7 @@ steers alike by a field a few ticks old.
 | Fields, grid, repair | `pkg/navigation/flowfield.go` |
 | Cache and throttle | `pkg/navigation/cache.go` |
 | Reach | `pkg/navigation/reach.go` |
+| Flee | `pkg/navigation/flee.go` |
 | Steering reads | `pkg/navigation/steering.go` |
 | Composite passability | `pkg/navigation/composite.go` |
 | Route graphs and corridor fields | `pkg/navigation/routegraph.go` |

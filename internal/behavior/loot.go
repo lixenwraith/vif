@@ -15,11 +15,12 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
-// lootDoc is the loot a scenario's entry declares: kinds a drop may be, and the
-// drop tables kills roll
+// lootDoc is the loot a scenario's entry declares: kinds a drop may be, the drop
+// tables kills roll, and the code kinds the code species' tables leave out
 type lootDoc struct {
-	Loot  map[string]*kindDoc  `toml:"loot"`
-	Drops map[string]*tableDoc `toml:"drops"`
+	Loot     map[string]*kindDoc  `toml:"loot"`
+	Drops    map[string]*tableDoc `toml:"drops"`
+	Withheld []string             `toml:"withheld_loot"`
 }
 
 // kindDoc is one kind: its look and sound, and its reward, none, a weapon's charge,
@@ -36,10 +37,12 @@ type kindDoc struct {
 	Hidden bool       `toml:"hidden"`
 }
 
-// tableDoc is one table: whose kill rolls it, and its tiers in roll order
+// tableDoc is one table: whose kill rolls it, its tiers in roll order, and whether
+// its drops stay where they fall
 type tableDoc struct {
 	Killer string    `toml:"killer"`
 	Tiers  []tierDoc `toml:"tiers"`
+	Still  bool      `toml:"still"`
 }
 
 type tierDoc struct {
@@ -55,14 +58,15 @@ type entryDoc struct {
 	Fallback int     `toml:"fallback"`
 }
 
-// compileLoot builds the loot an entry's [loot] and [drops] declare, each fault
-// naming its kind or table and place: the kinds LootCount onward in sorted-name
-// order, and the tables by name, none taking the name of one of programs, which
-// name their tables by drops. No other key of entry is read.
+// compileLoot builds the loot an entry's [loot], [drops] and withheld_loot
+// declare, each fault naming its kind or table and place: the kinds LootCount
+// onward in sorted-name order, the tables by name, none taking the name of one of
+// programs, which name their tables by drops, and the code kinds withheld. No
+// other key of entry is read.
 func compileLoot(entry map[string]any, programs []string) (component.LootSet, []error) {
 	var set component.LootSet
 	raw := map[string]any{}
-	for _, key := range []string{"loot", "drops"} {
+	for _, key := range []string{"loot", "drops", "withheld_loot"} {
 		if v, ok := entry[key]; ok {
 			raw[key] = v
 		}
@@ -85,6 +89,13 @@ func compileLoot(entry map[string]any, programs []string) (component.LootSet, []
 	kinds := make(map[string]component.LootType, len(component.LootSpecs)+len(names))
 	for i, s := range component.LootSpecs {
 		kinds[s.Name] = component.LootType(i)
+	}
+	for _, name := range doc.Withheld {
+		if t, code := kinds[name]; code {
+			set.Withheld[t] = true
+		} else {
+			errs = append(errs, fmt.Errorf("withheld_loot %.32q is not a code kind", name))
+		}
 	}
 	for _, name := range names {
 		if err := checkLootName("loot", name); err != nil {
@@ -206,7 +217,7 @@ func (d *kindDoc) kind(name string) (component.LootKind, error) {
 
 // table validates d against the kinds by name and makes it the table's plain data
 func (d *tableDoc) table(kinds map[string]component.LootType) (component.DropTable, []error) {
-	var t component.DropTable
+	t := component.DropTable{Still: d.Still}
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 

@@ -235,11 +235,15 @@ func (s *LootSystem) Update() {
 			s.world.Positions.SetPosition(lootEntity, component.PositionComponent{X: curX, Y: curY})
 		}
 		// A wall that arrived without displacing the drop — a correction installs
-		// shared walls under player-domain loot — claims the cell as a spawn would.
+		// shared walls under player-domain loot — claims the cell as a spawn would;
+		// a drop with no free cell to go to is lost rather than left in the wall
 		if s.world.Positions.IsBlocked(vmath.Point{X: curX, Y: curY}, component.WallBlockKinetic) {
-			if x, y, moved := s.world.PushEntityFromBlocked(lootEntity, component.WallBlockKinetic); moved {
-				curX, curY = x, y
+			x, y, moved := s.world.PushEntityFromBlocked(lootEntity, component.WallBlockKinetic)
+			if !moved {
+				s.world.DestroyEntity(lootEntity)
+				continue
 			}
+			curX, curY = x, y
 		}
 		owner := lootComp.Owner
 		ownerPos, hasOwner := s.world.Positions.GetPosition(owner)
@@ -416,7 +420,7 @@ func (s *LootSystem) onSpeciesKilled(payload *event.SpeciesKilledPayload) {
 			continue
 		}
 
-		s.spawnLootMulti(spawns, payload.X, payload.Y, cursor, component.LootComponent{})
+		s.spawnLootMulti(spawns, payload.X, payload.Y, cursor, component.LootComponent{Still: s.tables[payload.Species].Still})
 	}
 }
 

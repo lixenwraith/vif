@@ -98,6 +98,8 @@ route_rebuild_ticks = 20            # Fewest ticks between stale route graph reb
 [behaviors]
 scarab = { file = "behavior/strata/scarab.toml" }  # A species of the scenario's own (Behavior Programs)
 
+withheld_loot = ["gale"]            # Code kinds the code species' tables leave out (Loot; optional)
+
 [loot.upgrade]                      # A loot kind of the scenario's own, its keys in Loot
 [drops.raider]                      # A drop table kills roll, its keys in Loot
 
@@ -674,7 +676,7 @@ Occurrence counters stay roster-wide totals: `typing.correct`, `typing.errors`,
 
 | Guard               | Args                   | Description                          |
 |---------------------|------------------------|--------------------------------------|
-| `StateTimeExceeds`  | `ms`                   | Time in current state ≥ ms; `ms` must be positive |
+| `StateTimeExceeds`  | `ms` or `ms_var`       | Time in current state ≥ ms; `ms` must be positive. `ms_var` names a variable read as the guard is, so a moment drawn on entry is waited out with one transition; 0 or less passes at once |
 | `StatusBoolEquals`  | `key`, `value`         | Status registry bool equals value (default `true`) |
 | `StatusIntCompare`  | `key`, `op`, `value`, `since` | Status registry int comparison; `since` subtracts a variable |
 | `RegionExists`      | `region`               | Region is spawned, paused or not     |
@@ -1307,8 +1309,15 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
   `Orbit { to, radius, lap_ms, clockwise, mirror }` (circles the cell `to` reads,
   `radius` cells out with rows scaled by the cell aspect, a lap each `lap_ms`,
   clockwise on screen when set, closing on the circle from off it; `mirror` turns
-  it the other way for a body posted left of the middle), `Drag { rate }` (linear
-  drag per second) and `Freeze` (no move this tick).
+  it the other way for a body posted left of the middle), `Flee { pace }` (runs
+  from the cursors along the way navigation reads it,
+  [Navigation §12](navigation-design.md#12-the-flee): a search out from the body
+  scores each cell it reaches by the cursors' way to it, and the body heads for a
+  cell drawn among the best, drawing again on arrival, when the cursors close on
+  it or after a second or two; `pace`, 1 when left out, multiplies the
+  prototype's speed and acceleration; until navigation has read it a way, it runs
+  straight from the nearest cursor), `Drag { rate }` (linear drag per second) and
+  `Freeze` (no move this tick).
 - Flags: `Enraged` (combat's enrage: no knockback, the enraged color),
   `Shielded` (no damage, no stun), `ChargeLine` (the charge line: two pulses from
   the body's center to the center of the footprint on the stored cell, the landing
@@ -1343,8 +1352,11 @@ sorted-name order, so a payload names one as it names a code kind
 (`EventLootSpawnRequest { type = "upgrade", x, y }`), and its `[drops]` declares
 tables: one named for a code species replaces that species' table, `tiers = []`
 leaving it dropping nothing, and any other is a table a program's `drops` names
-([Behavior Programs](#behavior-programs)). A program naming none drops nothing, and
-one naming a table without tiers fails. A name is `[a-z][a-z0-9_]*` of at most 24
+([Behavior Programs](#behavior-programs)). The entry's `withheld_loot` lists code
+kinds the code species' own tables leave out, with any tier that leaves empty, so
+only the scenario's tables and its event drops give them. A program naming none
+drops nothing, and one naming a table without tiers fails. A name is
+`[a-z][a-z0-9_]*` of at most 24
 bytes, a kind's not a code kind's and a table's not a program's. A drop draws its
 kind's look and, collected, grants its kind's reward. `-check` prints
 `loot ok: <n> (<names>)` and `drops ok: <n> (<names>)`; each fault names its kind
@@ -1368,6 +1380,7 @@ hidden = true                       # Wears no shield, seen only in its flash as
 
 [drops.raider]
 killer = "player"                   # Rolls only for a kill a cursor dealt; "any", the default, for every kill
+still = true                        # Its drops stay where they fall, neither bursting nor homing (optional)
 tiers = [                           # Rolled in order, at most 8, each dropping at most one entry
     { unique = true, entries = [    # Passes over loot its cursor has on the map or, a weapon, holds full
         { loot = "rod", rate = 0.5, fallback = 1 },

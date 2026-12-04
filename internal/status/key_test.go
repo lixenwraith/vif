@@ -18,6 +18,13 @@ func TestAKeySplitsIntoABoundedSemanticGroup(t *testing.T) {
 		key, group, name string
 	}{
 		{"adapt.buf_pending_deaths_hwm", "adapt.buffers", "pending_deaths_hwm"},
+		{"behavior.count", "behavior", "count"},
+		{"behavior.wall_collisions", "behavior", "wall_collisions"},
+		{"behavior.runner_gale.spawned", "behavior.runner_gale", "spawned"},
+		{"behavior.runner_gale.state.Dash", "behavior.runner_gale.state", "Dash"},
+		{"kills.drain", "kills", "drain"},
+		{"kills.uncredited", "kills", "uncredited"},
+		{"kills.runner_gale", "behavior.runner_gale", "kills"},
 		{"combat.absorbed_attacker_cursor", "combat.absorbed.attacker", "cursor"},
 		{"combat.damage_defender_drain", "combat.damage.defender", "drain"},
 		{"combat.damage_family_ray", "combat.damage.family", "ray"},
