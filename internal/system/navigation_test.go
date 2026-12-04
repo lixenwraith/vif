@@ -11,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
@@ -192,5 +193,55 @@ func TestABodyTheEyeDoesNotHoldRoutesByATierOfItsOwn(t *testing.T) {
 	again, _ := joiner.SaveShared()
 	if !bytes.Equal(phase, again) || joiner.tierOf(big) != tier || !slices.Equal(joiner.tiers[tier].pass.Bits().Words, nav.tiers[tier].pass.Bits().Words) {
 		t.Fatal("an install did not derive the tier its capture names")
+	}
+}
+
+// A body asking to flee is read a way from the cursors: a goal further from them
+// than it stands, round a wall the way they would come, and the point on its way it
+// steers at; the goal holds while it keeps asking and drops the tick it stops. No
+// field toward the cursors is computed on its tier for it, only theirs it flees.
+func TestAFleeingBodyIsReadAWayFromTheCursors(t *testing.T) {
+	world := engine.NewWorld()
+	engine.NewGameContextWithClock(world, 80, 30, engine.NewManualClock())
+	ready(NewCursorSystem(world)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 10, Y: 15, Control: uint8(component.ControlLocal)}})
+	world.Resources.Event.Queue.Consume()
+	for y := 5; y < 30; y++ {
+		wall := world.CreateEntity(core.DomainShared)
+		world.Positions.SetPosition(wall, component.PositionComponent{X: 25, Y: y})
+		world.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockKinetic})
+	}
+	foot := vmath.Footprint{Width: 4, Height: 2}
+	body := newBody(world, 35, 15, 4, 2)
+	world.Components.Navigation.SetComponent(body, component.NavigationComponent{Footprint: foot, Flee: true})
+	nav := ready(NewNavigationSystem(world)).(*NavigationSystem)
+	nav.Update()
+
+	n, _ := world.Components.Navigation.GetPtr(body)
+	if n.Flee || n.FleeUntil == 0 {
+		t.Fatalf("the ask stands %v with no goal read (until %d)", n.Flee, n.FleeUntil)
+	}
+	threat := nav.flow(nav.groups[0], 0)
+	goal := vmath.Point{X: n.FleeGoalX, Y: n.FleeGoalY}
+	if from, to := threat.GetDistance(35, 15), threat.GetDistance(goal.X, goal.Y); goal.X <= 25 || to <= from {
+		t.Fatalf("the goal %v lies %d from the cursor, the body %d", goal, to, from)
+	}
+	steer := vmath.PointAt(n.FleeX, n.FleeY)
+	_, goalWay, _ := nav.fleeing.Score(goal)
+	if _, way, ok := nav.fleeing.Score(steer); !ok || way < min(parameter.NavFleeAhead, goalWay) || way > goalWay {
+		t.Fatalf("the body steers at %v, %d along a way of %d", steer, way, goalWay)
+	}
+	if tier := nav.tierOf(foot); nav.groups[0].fields[tier].cache.IsValid() || !threat.IsValid() {
+		t.Fatal("a field toward the cursors was computed on the fleeing body's tier, or the cursors' own was not")
+	}
+
+	n.Flee = true
+	nav.Update()
+	if n.FleeGoalX != goal.X || n.FleeGoalY != goal.Y {
+		t.Fatalf("asking again moved the goal from %v to (%d,%d)", goal, n.FleeGoalX, n.FleeGoalY)
+	}
+	nav.Update()
+	if n.FleeUntil != 0 {
+		t.Fatal("a body no longer asking kept its goal")
 	}
 }

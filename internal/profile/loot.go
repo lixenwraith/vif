@@ -60,13 +60,31 @@ var Drops = [component.SpeciesCount][]component.DropTier{
 }
 
 // DropTableNamed is the table name names where set is declared: the scenario's
-// own, else a code species' row, which any kill rolls
+// own, else a code species' row, which any kill rolls, less the kinds set withholds
 func DropTableNamed(set *component.LootSet, name string) (component.DropTable, bool) {
 	if t, ok := set.Tables[name]; ok {
 		return t, true
 	}
 	if i := slices.Index(component.SpeciesNames[:], name); i > int(component.SpeciesNone) {
-		return component.DropTable{Tiers: Drops[i]}, true
+		return component.DropTable{Tiers: withholding(Drops[i], &set.Withheld)}, true
 	}
 	return component.DropTable{}, false
+}
+
+// withholding is tiers less the withheld kinds' entries and the tiers that leaves
+// empty, in new storage: tiers itself where nothing is withheld
+func withholding(tiers []component.DropTier, withheld *[component.LootCount]bool) []component.DropTier {
+	if !slices.Contains(withheld[:], true) {
+		return tiers
+	}
+	out := make([]component.DropTier, 0, len(tiers))
+	for _, tier := range tiers {
+		tier.Entries = slices.DeleteFunc(slices.Clone(tier.Entries), func(e component.DropEntry) bool {
+			return e.Loot < component.LootCount && withheld[e.Loot]
+		})
+		if len(tier.Entries) > 0 {
+			out = append(out, tier)
+		}
+	}
+	return out
 }

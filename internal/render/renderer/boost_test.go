@@ -2,6 +2,7 @@ package renderer
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
+	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
 // TestEveryLitBoostDrawsAboutItsCursorInBothColorModes: with none lit nothing is
@@ -122,6 +124,56 @@ func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
 	}
 	if n, _, _ := lit(2.6); n != 0 {
 		t.Fatalf("behind the sphere the pieces light %d cells, want none", n)
+	}
+}
+
+// TestAGuardsCracksAreDrawnAfreshEachTimeItLightsAndRunToItsRim: a guard shows no
+// crack until soon after it lights and all of them as it ends; its cracks keep to
+// the dome and reach its rim, stay one pattern while it burns, and differ for
+// another cursor and once it lights again
+func TestAGuardsCracksAreDrawnAfreshEachTimeItLightsAndRunToItsRim(t *testing.T) {
+	t.Parallel()
+	total := component.BoostSpecs[component.BoostGuard].Duration
+	delay := float64(visual.BoostGuardCrackDelay) / float64(total)
+	if c := guardCracked(delay-0.01, total); c != 0 {
+		t.Fatalf("just before its delay a guard's cracks have run %d of 255, want none", c)
+	}
+	if c := guardCracked(delay+0.05, total); c == 0 {
+		t.Fatal("soon after its delay a guard's cracks have not started")
+	}
+	if c := guardCracked(1, total); c != 255 {
+		t.Fatalf("as a guard ends its cracks have run %d of 255, want all", c)
+	}
+
+	f := newBoostField(parameter.PlayerShieldRadius, vmath.RefAspect)
+	rg := f.radius + visual.BoostGuardMargin
+	var r BoostRenderer
+	r.frame++
+	first := slices.Clone(r.cracksFor(1, f, 0.2))
+	crossed, rim := 0, false
+	for at, c := range first {
+		if c == 0 {
+			continue
+		}
+		d := float64(f.rad[at]) / rg
+		if d >= 1 {
+			t.Fatalf("a crack left the dome at %.2f of its radius", d)
+		}
+		crossed, rim = crossed+1, rim || c >= 230 && d >= visual.BoostGuardCrackRim-0.08
+	}
+	if want := visual.BoostGuardCracksMin * int(rg/2); crossed < want || !rim {
+		t.Fatalf("a guard's cracks cross %d samples, reaching the rim %v; want %d or more, reaching it", crossed, rim, want)
+	}
+	r.frame++
+	if later := r.cracksFor(1, f, 0.6); !slices.Equal(later, first) {
+		t.Fatal("a burning guard's cracks changed between frames")
+	}
+	if other := r.cracksFor(2, f, 0.6); slices.Equal(other, first) {
+		t.Fatal("two cursors' guards cracked alike")
+	}
+	r.frame++
+	if relit := r.cracksFor(1, f, 0.05); slices.Equal(relit, first) {
+		t.Fatal("a guard lit again cracked as it did before")
 	}
 }
 

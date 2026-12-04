@@ -42,11 +42,13 @@ transitions = [
     ] },
 ]
 
-# The game: gold spawned in the boot would stand on the held map with a frozen timer
+# The game: gold spawned in the boot would stand on the held map with a frozen timer,
+# and the bonus clock counts from the game's start
 [states.MonitorActive]
 parent = "MonitorCycle"
 on_enter = [
     { action = "SpawnRegion", region = "main", initial_state = "MainSpawnGold" },
+    { action = "SpawnRegion", region = "bonus", initial_state = "BonusWait" },
 ]
 transitions = [
     { trigger = "Tick", target = "MonitorGlobalReset", guard = "StatusBoolEquals", guard_args = { key = "session.any_defeated", value = true } },

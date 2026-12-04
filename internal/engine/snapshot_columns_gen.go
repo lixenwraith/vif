@@ -1933,6 +1933,24 @@ func encodeColumnsNavigation(dst []byte, rows []StoreEntry[component.NavigationC
 	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.RouteID)
 	}
+	for i := range rows {
+		dst = appendBool(dst, rows[i].Value.Flee)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.FleeGoalX)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.FleeGoalY)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.FleeUntil)
+	}
+	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.FleeX)
+	}
+	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.FleeY)
+	}
 	return dst
 }
 
@@ -1981,6 +1999,24 @@ func decodeColumnsNavigation(r *columnReader) []StoreEntry[component.NavigationC
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.RouteID, r)
+	}
+	for i := range rows {
+		readBool(&rows[i].Value.Flee, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.FleeGoalX, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.FleeGoalY, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.FleeUntil, r)
+	}
+	for i := range rows {
+		readF64(&rows[i].Value.FleeX, r)
+	}
+	for i := range rows {
+		readF64(&rows[i].Value.FleeY, r)
 	}
 	return rows
 }

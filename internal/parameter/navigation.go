@@ -38,3 +38,41 @@ const (
 	// MaxTargetsPerGroup is the hard limit on concurrent anchors in one target group
 	MaxTargetsPerGroup = 8
 )
+
+// Navigation - Flee. Distances are a field's, weighted by the cell aspect: a column
+// is 10 and, at the reference 2:1 cell, a row 20.
+const (
+	// NavFleeReach is how far a fleeing body's search looks for a cell to head
+	// for: 40 columns or 20 rows, the way round walls counted
+	NavFleeReach = 400
+
+	// NavFleeWeight is how many thousandths of a unit of the way there one unit of
+	// a cell's distance from the cursors is worth: at 2000 a cell a column further
+	// from them is worth two columns more of running
+	NavFleeWeight = 2000
+
+	// NavFleeUnreached is the distance from the cursors a cell their field does not
+	// reach counts at: the reach's, as far as a search sees
+	NavFleeUnreached = NavFleeReach
+
+	// NavFleeBand is how far below the best a cell may score and still be drawn as
+	// the next goal, the pull that keeps a fleeing body's runs from repeating
+	NavFleeBand = 120
+
+	// NavFleeSwitch is how far below the best its goal may fall, the cursors closing
+	// on it, before a fleeing body draws another
+	NavFleeSwitch = 150
+
+	// NavFleeAhead is how far along its way a fleeing body steers at, so it rounds a
+	// corner on the way instead of cutting it
+	NavFleeAhead = 40
+
+	// NavFleeArrive is how near its goal a fleeing body draws the next
+	NavFleeArrive = 30
+
+	// NavFleeDwellMin and NavFleeDwellMax bound the ticks a fleeing body keeps a goal
+	// before it draws another however the cursors move, drawn per goal: a run
+	// turning every second or two is what reads as erratic
+	NavFleeDwellMin = 16
+	NavFleeDwellMax = 40
+)

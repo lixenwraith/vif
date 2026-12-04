@@ -164,8 +164,8 @@ and §9 give each one's responsibility and boundaries in full.
 - `pkg/machine` (species): the state machine each entity of a species runs.
 - `pkg/maze` (maps): maze generation.
 - `pkg/cave` (maps): the side-scroller's cave walls.
-- `pkg/navigation` (species, maps): how species find their way: flow fields and
-  route graphs.
+- `pkg/navigation` (species, maps): how species find their way: flow fields,
+  route graphs and a runaway's search out from itself.
 - `pkg/vmath/physics` (math): motion, bounces, homing and collisions.
 - `pkg/vmath` (math): vectors, shapes, grid traversal and seeded randomness.
 - `pkg/websocket` (netcode, platforms): the WebSocket protocol, as client and
@@ -331,7 +331,7 @@ flowchart TD
 | `pkg/machine` | Per-entity state machines: an `Instance` a component carries (a state, its elapsed time, its entry's duration), and an immutable `Graph` built and validated once from typed hooks and stepped in fixed phases. | Standard library only: hooks reach the world through their host, by the context it passes or as its methods, and the host writes the state's flags to its components; `SwarmSystem`, `QuasarSystem`, `StormSystem` and `BehaviorSystem` are its hosts ([Behavior machines §2](machine-design.md#2-runtime)). |
 | `pkg/maze` | Recursive-backtracker maze generation, rooms, braiding, and solution data. | Standard library only, with its own `Point` and a default seed restating `vmath.Golden64`; surfaced through wall/maze events. |
 | `pkg/cave` | Side-scrolling cave profiles: each column's ceiling and floor rows as a pure integer function of its index and seed, from smoothed value noise, a snaking channel or jagged fractal walls, rough-rock detail, a ramp from a centered mouth or open map and an opening that widens it from a column on. | Standard library and `pkg/vmath`'s seed mix; surfaced through `EventCaveStart` and `EventCaveOpen`, which `WallSystem` lays and scrolls. |
-| `pkg/navigation` | Flow fields, recompute caches, flow steering, composite passability, multi-route graphs. | Owns its route-graph tuning; wall access is callback-based. |
+| `pkg/navigation` | Flow fields, recompute caches, flow steering, composite passability, multi-route graphs, the flee search. | Owns its route-graph tuning; wall access is callback-based. |
 | `pkg/vmath/physics` | `float64` kinetic state, integration, bounce, homing/arrival, collisions and orbits, flat (`Kinetic`) and through a volume (`Kinetic3D`), and n-body operations on `Vec3`. | Owns `physics.Kinetic` and `physics.Kinetic3D`; depends only on the standard library and `pkg/vmath`. |
 | `pkg/vmath` | `float64` scalar/vector math, LUTs, shapes, arcs, grid traversal, cell topology, a flat form's twin through a volume beside it (`Vec3`, `Point3`, `Box`, `Footprint3`, `Line3`, `GridTraverser3`, the ellipsoid tests) bar the arcs and the cell strip (`Ray`), seeded randomness, integer rate ramps (`Ramp`), and the shared math constants. | Standard-library-only foundation; integer `Point`/`Area` values and their volume forms are grid indices, not fixed-point numbers. |
 | `pkg/websocket` | RFC 6455 as a byte stream: the version-13 upgrade as client and server, binary frames, ping, pong and close. | Standard library only. `pkg/network` dials and serves sessions with it and `tool/vif-router` terminates the browser route with it. |

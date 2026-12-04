@@ -1,0 +1,64 @@
+# Bonus region: beside the game from its first tick, whatever region holds the
+# map, it sends in a runner carrying one boost within each minute of none. The
+# code species drop no boosts here (withheld_loot), so runners are where they come
+# from. The monitor opens it with main.
+
+# The minute's clock: the runner's moment is drawn as the clock starts, evenly over
+# the minute, so the chance it has come grows with the minute and is certain at its
+# end, as a roll each second with one chance in the seconds left would have it. One
+# draw rather than a roll a second: a session crosses every transition the
+# authority takes, so a roll a second would cost a crossing each second and stretch
+# each by the link's lead. The draws are a sequence of the run's seed under a seed
+# of the region's own, so every instance of a session draws alike.
+[states.BonusWait]
+parent = "Root"
+on_enter = [
+    { action = "SetVar", payload = { name = "bonus_seed", value = 1 } },
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_due", min = 1000, max = 60000, seed_var = "bonus_seed", index_var = "bonus_index" } },
+]
+transitions = [
+    { trigger = "Tick", target = "BonusSpawn", guard = "StateTimeExceeds", guard_args = { ms_var = "bonus_due" } },
+]
+
+# A runner: its boost, the edge it stands on and its place along it, drawn. It
+# stands at once where it fits nearest that cell, searched over the whole map, and
+# dashes in; with no room anywhere the request raises nothing, and the spawn is
+# asked again a second later. One standing without its event reaching here runs
+# as any other, so no second one comes.
+[states.BonusSpawn]
+parent = "Root"
+on_enter = [
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_boost", min = 0, max = 1048575, seed_var = "bonus_seed", index_var = "bonus_index" } },
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_edge", min = 0, max = 3, seed_var = "bonus_seed", index_var = "bonus_index" } },
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_along", min = 0, max = 1048575, seed_var = "bonus_seed", index_var = "bonus_index" } },
+    { macro = "RunnerSpawn", each = { edge = ["left", "right", "top", "bottom"], index = [0, 1, 2, 3] } },
+]
+transitions = [
+    { trigger = "EventSpeciesCreated", target = "BonusRun", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = [
+        "runner_blade", "runner_chain", "runner_gale", "runner_quad", "runner_sweep",
+    ] } },
+    { trigger = "Tick", target = "BonusSpawnRetry", guard = "And", guard_args = { guards = [
+        { name = "StateTimeExceeds", args = { ms = 500 } },
+        { name = "StatusIntCompare", args = { key = "behavior.count", op = "eq", value = 0 } },
+    ] } },
+    { trigger = "Tick", target = "BonusRun", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
+]
+
+[states.BonusSpawnRetry]
+parent = "Root"
+transitions = [
+    { trigger = "Tick", target = "BonusSpawn", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
+]
+
+# One at a time: the clock starts over once no runner is left, caught, escaped or
+# cleared with the map by an encounter. Every program fighter declares is a runner,
+# so behavior.count counts them.
+[states.BonusRun]
+parent = "Root"
+transitions = [
+    { trigger = "Tick", target = "BonusWait", guard = "StatusIntCompare", guard_args = { key = "behavior.count", op = "eq", value = 0 } },
+]

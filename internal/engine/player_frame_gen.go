@@ -363,6 +363,12 @@ func leavesNavigation(dst []int64, v *component.NavigationComponent) []int64 {
 	dst = putBool(dst, v.UseRouteGraph)
 	dst = putUint(dst, v.RouteGraphID)
 	dst = putInt(dst, v.RouteID)
+	dst = putBool(dst, v.Flee)
+	dst = putInt(dst, v.FleeGoalX)
+	dst = putInt(dst, v.FleeGoalY)
+	dst = putUint(dst, v.FleeUntil)
+	dst = putFloat(dst, v.FleeX)
+	dst = putFloat(dst, v.FleeY)
 	return dst
 }
 
@@ -380,6 +386,12 @@ func setLeavesNavigation(v *component.NavigationComponent, r *leafReader) {
 	takeBool(&v.UseRouteGraph, r)
 	takeUint(&v.RouteGraphID, r)
 	takeInt(&v.RouteID, r)
+	takeBool(&v.Flee, r)
+	takeInt(&v.FleeGoalX, r)
+	takeInt(&v.FleeGoalY, r)
+	takeUint(&v.FleeUntil, r)
+	takeFloat(&v.FleeX, r)
+	takeFloat(&v.FleeY, r)
 }
 
 func leavesCombat(dst []int64, v *component.CombatComponent) []int64 {

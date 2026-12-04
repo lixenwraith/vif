@@ -1,6 +1,7 @@
 package std_test
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -189,6 +190,68 @@ transitions = [{ trigger = "Tick", target = "Draw" }]
 	}
 	if len(seen) != 6 {
 		t.Fatalf("64 draws covered %d of 6 values", len(seen))
+	}
+}
+
+// TestATimeoutReadsItsVariableAsItWaits: StateTimeExceeds with ms_var waits what its
+// variable holds when read, one an entry set among them; a value of 0 or less passes
+// at once, one past the longest duration never wraps to pass, and ms beside it fails
+// the load.
+func TestATimeoutReadsItsVariableAsItWaits(t *testing.T) {
+	const doc = `
+[regions.r]
+initial = "Wait"
+
+[states.Wait]
+parent = "Root"
+on_enter = [{ action = "IncrementVar", payload = { name = "due", delta = 30 } }]
+transitions = [{ trigger = "Tick", target = "Done", guard = "StateTimeExceeds", guard_args = { ms_var = "due" } }]
+
+[states.Done]
+parent = "Root"
+on_enter = [{ action = "IncrementVar", payload = { name = "done" } }]
+transitions = [{ trigger = "Tick", target = "Wait" }]
+`
+	m := fsm.NewMachine[struct{}]()
+	std.Register(m, std.Host[struct{}]{})
+	if err := m.LoadScenario([]byte(doc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Init(struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	// steps n milliseconds and wants done passes in all
+	step := func(n int, done int64) {
+		t.Helper()
+		for range n {
+			m.Update(struct{}{}, time.Millisecond)
+		}
+		if got := m.GetVar("done"); got != done {
+			t.Fatalf("due %d ms: %d passes, want %d", m.GetVar("due"), got, done)
+		}
+	}
+	step(29, 0)
+	step(1, 1) // 30 ms
+	step(1, 1) // back in Wait, now due 60
+	step(59, 1)
+	step(1, 2)
+
+	step(1, 2) // due 90, read as it waits
+	step(10, 2)
+	m.SetVar("due", 10)
+	step(1, 3)
+	step(1, 3) // due 40
+	m.SetVar("due", -5)
+	step(1, 4)
+	step(1, 4) // due 25
+	m.SetVar("due", math.MaxInt64)
+	step(1000, 4)
+
+	both := fsm.NewMachine[struct{}]()
+	std.Register(both, std.Host[struct{}]{})
+	err := both.LoadScenario([]byte(strings.Replace(doc, `{ ms_var = "due" }`, `{ ms = 5, ms_var = "due" }`, 1)))
+	if err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Fatalf("a timeout naming ms and ms_var loaded: %v", err)
 	}
 }
 

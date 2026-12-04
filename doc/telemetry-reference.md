@@ -30,6 +30,7 @@ This reference covers the status-registry telemetry of every system `manifest.Bu
 
 - A slot's cards (`player.<slot>`, `player.<slot>.roster`, `player.<slot>.weapon`) are kept only while `player.<slot>.entity` is non-zero. The roster card holds the slot's `entity`, `control`, `peer`, `holder` and `wraith`.
 - The `combat.absorbed.*`, `combat.damage.*`, `prof*` and `proc` cards are kept only while a member is non-zero.
+- A behavior program's keys are its own two cards, however many programs a scenario declares: `behavior.<program>` holds its counters and its `kills.<program>` tally, `behavior.<program>.state` its states. `kills` keeps the code species' tallies and `total` and `uncredited` (`status.builtinKills`).
 
 ## Registration and reset rules
 

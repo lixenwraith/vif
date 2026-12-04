@@ -9,6 +9,7 @@ import (
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/profile"
 )
 
 // raidLoot declares two kinds, a table a player's kill rolls naming code and
@@ -76,6 +77,38 @@ func TestADeclaredKindLightsTheBoostItNames(t *testing.T) {
 	}
 	if got := set.Loot().Kinds[0].LootSpec; got != (component.LootSpec{Name: "beacon", Reward: component.RewardBoost, Boost: component.BoostSweep}) {
 		t.Fatalf("the beacon grants %+v, want a sweep lit", got)
+	}
+}
+
+// TestWithheldLootLeavesTheCodeSpeciesTablesAlone: withheld_loot leaves the code
+// kinds it names out of every code species' table, the tiers that empties with
+// them, while the scenario's own tables keep theirs; a table marked still says so,
+// and a withheld name no code kind takes fails
+func TestWithheldLootLeavesTheCodeSpeciesTablesAlone(t *testing.T) {
+	still := strings.Replace(raidLoot, `killer = "player"`, "killer = \"player\"\nstill = true", 1)
+	set, err := Compile(testVocabulary(), nil, parse(t, "withheld_loot = [\"quad\", \"blade\", \"rod\"]\n"+still))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loot := set.Loot()
+	if !loot.Withheld[component.LootQuad] || !loot.Withheld[component.LootBlade] || loot.Withheld[component.LootGale] {
+		t.Fatalf("withheld %v, want quad, blade and rod alone", loot.Withheld)
+	}
+	if raider := loot.Tables["raider"]; !raider.Still || raider.Tiers[0].Entries[0].Loot != component.LootRod {
+		t.Fatalf("the scenario's raider table %+v, want it still and keeping its rod", raider)
+	}
+	for species, want := range map[string][]component.DropTier{
+		"quasar": profile.Drops[component.SpeciesQuasar][1:2],
+		"pylon":  profile.Drops[component.SpeciesPylon][:2],
+		"storm":  profile.Drops[component.SpeciesStorm],
+	} {
+		if got, _ := profile.DropTableNamed(loot, species); !reflect.DeepEqual(got.Tiers, want) {
+			t.Errorf("%s rolls %+v\nwant %+v", species, got.Tiers, want)
+		}
+	}
+	if _, err := Compile(testVocabulary(), nil, parse(t, "withheld_loot = [\"beacon\"]\n"+raidLoot)); err == nil ||
+		!strings.Contains(err.Error(), `withheld_loot "beacon" is not a code kind`) {
+		t.Fatalf("error %v, want the scenario's own kind refused", err)
 	}
 }
 

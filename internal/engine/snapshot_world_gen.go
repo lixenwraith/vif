@@ -1662,7 +1662,7 @@ func equalTracer(a, b *component.TracerComponent) bool {
 }
 
 func equalNavigation(a, b *component.NavigationComponent) bool {
-	return a.LockedTarget == b.LockedTarget && a.LockTicks == b.LockTicks && a.HasDirectPath == b.HasDirectPath && math.Float64bits(float64(a.FlowX)) == math.Float64bits(float64(b.FlowX)) && math.Float64bits(float64(a.FlowY)) == math.Float64bits(float64(b.FlowY)) && a.Footprint == b.Footprint && math.Float64bits(float64(a.FlowLookahead)) == math.Float64bits(float64(b.FlowLookahead)) && a.UseRouteGraph == b.UseRouteGraph && a.RouteGraphID == b.RouteGraphID && a.RouteID == b.RouteID
+	return a.LockedTarget == b.LockedTarget && a.LockTicks == b.LockTicks && a.HasDirectPath == b.HasDirectPath && math.Float64bits(float64(a.FlowX)) == math.Float64bits(float64(b.FlowX)) && math.Float64bits(float64(a.FlowY)) == math.Float64bits(float64(b.FlowY)) && a.Footprint == b.Footprint && math.Float64bits(float64(a.FlowLookahead)) == math.Float64bits(float64(b.FlowLookahead)) && a.UseRouteGraph == b.UseRouteGraph && a.RouteGraphID == b.RouteGraphID && a.RouteID == b.RouteID && a.Flee == b.Flee && a.FleeGoalX == b.FleeGoalX && a.FleeGoalY == b.FleeGoalY && a.FleeUntil == b.FleeUntil && math.Float64bits(float64(a.FleeX)) == math.Float64bits(float64(b.FleeX)) && math.Float64bits(float64(a.FleeY)) == math.Float64bits(float64(b.FleeY))
 }
 
 func equalCombat(a, b *component.CombatComponent) bool {

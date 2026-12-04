@@ -159,9 +159,33 @@ func splitKey(key string) (group, name, playerSlot string) {
 		if strings.HasPrefix(name, "protected_") {
 			return domain + ".protection", name, ""
 		}
+
+	// A behavior program's counters are a card of their own and its states another,
+	// its kill tally among the counters, so however many programs a scenario
+	// declares, none crowds the system's card, the kills card or another's
+	case "behavior":
+		if program, metric, ok := strings.Cut(name, "."); ok {
+			if state, ok := strings.CutPrefix(metric, "state."); ok {
+				return "behavior." + program + ".state", state, ""
+			}
+			return "behavior." + program, metric, ""
+		}
+
+	case "kills":
+		if !builtinKills[name] {
+			return "behavior." + name, "kills", ""
+		}
 	}
 
 	return domain, name, ""
+}
+
+// builtinKills are the kill tallies every scenario keeps: each code species'
+// (component.SpeciesNames) and the two sums. Any other names a behavior program,
+// which a program may not be named after any of these.
+var builtinKills = map[string]bool{
+	"devourer": true, "drain": true, "eye": true, "kraken": true, "pylon": true, "quasar": true,
+	"snake": true, "storm": true, "swarm": true, "tower": true, "total": true, "uncredited": true,
 }
 
 // snapshotSelectiveGroup sorts the selective-correction counters into the index,

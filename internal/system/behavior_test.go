@@ -358,6 +358,47 @@ on_update = [{ action = "Orbit", payload = { to = "stored", radius = 10.0, lap_m
 	}
 }
 
+// TestAFleeAsksItsWayEachTickAndRunsItAtItsPace: before navigation has read it a
+// way the body runs straight from its target, then at the point navigation set,
+// asking every tick; its pace multiplies how hard it pulls, and a pace no
+// multiple of the speed does not compile
+func TestAFleeAsksItsWayEachTickAndRunsItAtItsPace(t *testing.T) {
+	var pull [2]float64
+	for i, pace := range []string{"1.0", "2.0"} {
+		program := wardenHead("Run") + `
+[states.Run]
+on_update = [{ action = "Flee", payload = { pace = ` + pace + ` } }]
+`
+		ctx, s, header := newProgramWorld(t, program, wardenX-10, wardenY)
+		w := ctx.World
+		nav, _ := w.Components.Navigation.GetPtr(header)
+		k, _ := w.Components.Kinetic.GetPtr(header)
+		if stepBehaviors(w, s); !nav.Flee || k.VelX <= 0 || k.VelY != 0 {
+			t.Fatalf("pace %s: asked %v, running (%.2f,%.2f), want straight from the target on its right", pace, nav.Flee, k.VelX, k.VelY)
+		}
+		pull[i] = k.VelX
+		nav.Flee, nav.FleeUntil, nav.FleeX, nav.FleeY = false, 1, k.PreciseX, k.PreciseY+10
+		k.VelX = 0
+		if stepBehaviors(w, s); !nav.Flee || k.VelX != 0 || k.VelY <= 0 {
+			t.Fatalf("pace %s: asked %v, running (%.2f,%.2f), want down at the point navigation set", pace, nav.Flee, k.VelX, k.VelY)
+		}
+	}
+	if math.Abs(pull[1]-2*pull[0]) > 1e-12 {
+		t.Fatalf("twice the pace pulled %.4f, once %.4f", pull[1], pull[0])
+	}
+
+	doc, err := toml.NewParser([]byte(wardenHead("Run") + `
+[states.Run]
+on_update = [{ action = "Flee", payload = { pace = -1.0 } }]
+`)).Parse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CompileBehaviors(map[string]map[string]any{"warden": doc}, nil); err == nil || !strings.Contains(err.Error(), "pace") {
+		t.Fatalf("a negative pace compiled: %v", err)
+	}
+}
+
 // TestAnArmedProgramFiresItsMountOnlyInItsArmedStates: a program flagging a state
 // Armed holds its mount's fire in every other, and one naming none fires throughout
 func TestAnArmedProgramFiresItsMountOnlyInItsArmedStates(t *testing.T) {

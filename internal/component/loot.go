@@ -116,18 +116,22 @@ const (
 // DropKillerNames are a table's killer keys, DropKillerAny's also the default
 var DropKillerNames = [...]string{DropKillerAny: "any", DropKillerPlayer: "player"}
 
-// DropTable is what a kill rolls: its tiers in order, when its killer qualifies
+// DropTable is what a kill rolls: its tiers in order, when its killer qualifies,
+// and whether its drops stay where they fall, neither bursting nor homing
 type DropTable struct {
 	Tiers  []DropTier
 	Killer DropKiller
+	Still  bool
 }
 
 // LootSet is the loot a scenario declares: its kinds, LootCount onward in
-// sorted-name order, and its drop tables by name, one named for a code species
-// replacing that species' table
+// sorted-name order, its drop tables by name, one named for a code species
+// replacing that species' table, and the code kinds the code species' own tables
+// leave out
 type LootSet struct {
-	Kinds  []LootKind
-	Tables map[string]DropTable
+	Kinds    []LootKind
+	Tables   map[string]DropTable
+	Withheld [LootCount]bool
 }
 
 // Names lists the set's kinds in LootType order

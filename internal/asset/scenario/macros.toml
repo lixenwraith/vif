@@ -28,3 +28,94 @@ body = { parent = "TowerCycle", on_enter = [
     { action = "EmitEvent", event = "EventGatewaySpawnRequest", payload = { anchor_entity = 0, species = "eye", sub_type = "void", group_id = 1, base_interval_ms = 3000, rate_multiplier = 0.92, rate_accel_interval_ms = 15000, min_interval_ms = 800, use_route_graph = true }, payload_vars = { anchor_entity = "gw_anchor" } },
     { action = "IncrementVar", payload = { name = "pylons_spawned" } },
 ], transitions = [{ trigger = "Tick", target = "${next}" }] }
+
+# --- Bonus: the runners that carry the boosts (bonus.toml) ---
+
+# A runner: a data species carrying one boost, which a player's kill drops for
+# every player where it fell, still, and which fades out uncaught after 30 s. It
+# stands on an edge and runs in toward the middle, then runs from the cursors along
+# the way navigation finds it (Flee), never at one speed for long: it bursts at
+# twice its pace when a cursor comes within 12 cells, just past a shield's reach,
+# or at random, and slows to a third at random, each for half a second. A stun
+# holds it where it is. Its 100 hit points and drain's mass, which knockback throws
+# about, ride a swarm's footprint, 4 by 2, which the Kraken's maze passes; it
+# touches as a drain does. Every runner is this body in its boost's colors, the
+# boost's letter at its middle: fg is its body, the letter and its legs, fg256 its
+# console color.
+[macros.Runner]
+doc = "A runner carrying `boost`, its letter and colors; its kill drops the bonus_<boost> table."
+params = { boost = "string", letter = "string", fg = "array", fg256 = "int" }
+
+[macros.Runner.body]
+initial = "Enter"
+suspend = { guard = "Stunned" }
+
+# The legs scurry, splayed out then tucked in
+[macros.Runner.body.prototype]
+width = 4
+height = 2
+header = { x = 1, y = 0 }
+hp = 100
+combat = "swarm"
+mass = 1.0
+drops = "bonus_${boost}"
+contact = { energy = 100, heat = 10 }
+lifetime_ms = 30000
+pattern_ms = 140
+frames = [
+    { glyphs = ["┌${letter}─┐", "┘└┘└"], fg = ["0100", "2222"], attr = [" B  ", "    "] },
+    { glyphs = ["┌${letter}─┐", "└┘└┘"], fg = ["0100", "2222"], attr = [" B  ", "    "] },
+]
+fg = "${fg}"
+fg256 = "${fg256}"
+bg256 = 0
+physics = { speed = 8.0, accel = 24.0, drag = 4.0, restitution = 0.6 }
+
+# Off its edge toward the middle, a dozen cells in, running at once from a cursor
+# already near
+[macros.Runner.body.states.Enter]
+duration_ms = 1200
+on_enter = [{ action = "Waypoint", payload = { x = 0.5, y = 0.5 } }]
+on_update = [{ action = "Home", payload = { to = "stored" } }]
+transitions = [
+    { trigger = "Tick", target = "Run", guard = "TargetDistance", guard_args = { op = "lt", cells = 14.0 } },
+    { trigger = "Timeout", target = "Run" },
+]
+
+[macros.Runner.body.states.Run]
+on_update = [{ action = "Flee" }]
+transitions = [
+    { trigger = "Tick", target = "Dash", guard = "TargetDistance", guard_args = { op = "lt", cells = 12.0 } },
+    { trigger = "Tick", target = "Dash", guard = "Chance", guard_args = { mean_ms = 1500 } },
+    { trigger = "Tick", target = "Coast", guard = "Chance", guard_args = { mean_ms = 2000 } },
+]
+
+[macros.Runner.body.states.Dash]
+duration_ms = 500
+on_update = [{ action = "Flee", payload = { pace = 2.0 } }]
+transitions = [{ trigger = "Timeout", target = "Run" }]
+
+# A cursor closing on it ends the lull in a burst
+[macros.Runner.body.states.Coast]
+duration_ms = 500
+on_update = [{ action = "Flee", payload = { pace = 0.35 } }]
+transitions = [
+    { trigger = "Tick", target = "Dash", guard = "TargetDistance", guard_args = { op = "lt", cells = 16.0 } },
+    { trigger = "Timeout", target = "Run" },
+]
+
+# The table a runner's kill rolls: only a player's kill drops, and it drops the
+# boost for every player, where the runner fell, neither bursting nor homing
+[macros.RunnerDrop]
+doc = "A runner's drop table: `boost` for every player on a player's kill, still where it fell."
+params = { boost = "string" }
+body = { killer = "player", still = true, tiers = [{ entries = [{ loot = "${boost}", rate = 1.0 }] }] }
+
+# The runner bonus_boost picks, standing on edge `edge` when bonus_edge is `index`,
+# bonus_along cells along it from two in from its ends
+[macros.RunnerSpawn]
+doc = "Request the runner bonus_boost picks on `edge`, when bonus_edge is `index`."
+params = { edge = "string", index = "int" }
+body = { action = "EmitEvent", event = "EventBehaviorSpawnRequest", guard = "VarEquals", guard_args = { var = "bonus_edge", value = "${index}" }, payload = { edge = "${edge}", inset = 2 }, payload_vars = { x = "bonus_along", y = "bonus_along" }, pick = { field = "program", var = "bonus_boost", from = [
+    "runner_blade", "runner_chain", "runner_gale", "runner_quad", "runner_sweep",
+] } }

@@ -478,6 +478,48 @@ func TestADropAWallLandedOnIsDisplacedAndCollected(t *testing.T) {
 	}
 }
 
+// TestADropWalledInWithNoFreeCellIsLost: a wall over a drop that leaves no free
+// cell on the map to push it to loses the drop rather than leaving it in the wall
+func TestADropWalledInWithNoFreeCellIsLost(t *testing.T) {
+	w, owner := soloCursorWorld(t)
+	loot := ready(NewLootSystem(w)).(*LootSystem)
+	drop := dropLoot(w, loot, 20, 10, owner)
+	for y := range w.Resources.Config.MapHeight {
+		for x := range w.Resources.Config.MapWidth {
+			spawnWall(w, x, y)
+		}
+	}
+	loot.Update()
+	if w.Components.Loot.HasEntity(drop) {
+		t.Fatal("a drop with no free cell left stayed in the wall")
+	}
+}
+
+// TestAStillTablesDropsStayWhereTheyFall: a kill rolling a table marked still drops
+// loot that neither bursts nor homes, however long its owner stays away
+func TestAStillTablesDropsStayWhereTheyFall(t *testing.T) {
+	w, owner := soloCursorWorld(t)
+	w.Resources.Behaviors = []component.BehaviorPrototype{{Name: "runner", Species: component.SpeciesDataFirst, Drops: "runner"}}
+	w.Resources.Loot.Tables = map[string]component.DropTable{"runner": {Still: true, Tiers: []component.DropTier{
+		{Entries: []component.DropEntry{{Loot: component.LootGale, BaseRate: 1, Count: 1}}},
+	}}}
+	w.Positions.SetPosition(owner, component.PositionComponent{X: 3, Y: 3})
+	loot := ready(NewLootSystem(w)).(*LootSystem)
+	loot.HandleEvent(event.GameEvent{Type: event.EventSpeciesKilled, Payload: &event.SpeciesKilledPayload{
+		Species: component.SpeciesDataFirst, X: 20, Y: 10, KillerEntity: owner,
+	}})
+	drops := w.Components.Loot.GetAllEntities()
+	if len(drops) != 1 {
+		t.Fatalf("%d drops, want one", len(drops))
+	}
+	for range 100 {
+		loot.Update()
+	}
+	if pos, ok := w.Positions.GetPosition(drops[0]); !ok || pos.X != 20 || pos.Y != 10 {
+		t.Fatalf("the still drop is at %+v (%t), want where it fell", pos, ok)
+	}
+}
+
 // A reader out of sight reads its field every field_refresh_ticks and holds the way
 // it read between, a navigator its flow and a drop its owner's field's, so the field
 // is computed on the reading ticks alone; one that went out of sight since the last
