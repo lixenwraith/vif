@@ -152,44 +152,6 @@ func stepWhile(t *testing.T, w *engine.World, s *BehaviorSystem, b *component.Be
 	return nil
 }
 
-// TestABodySparingGoldPassesOverIt: a program's body breaks the gold it covers, as
-// every composite's does, unless its prototype spares gold
-func TestABodySparingGoldPassesOverIt(t *testing.T) {
-	for _, spares := range []bool{false, true} {
-		program := wardenProgram
-		if spares {
-			program = strings.Replace(wardenProgram, "[prototype]\n", "[prototype]\nspares_gold = true\n", 1)
-		}
-		ctx, s, _ := newProgramWorld(t, program, wardenX+4, wardenY)
-		w := ctx.World
-		// Gold over the warden's reach this tick, every cell a member of one sequence
-		sequence := w.CreateEntity(core.DomainShared)
-		golds := map[core.Entity]bool{}
-		for y := wardenY - 3; y <= wardenY+4; y++ {
-			for x := wardenX - 4; x <= wardenX+6; x++ {
-				m := w.CreateEntity(core.DomainShared)
-				w.Components.Glyph.SetComponent(m, component.GlyphComponent{Rune: 'A', Type: component.GlyphGold})
-				w.Components.Member.SetComponent(m, component.MemberComponent{HeaderEntity: sequence})
-				w.Positions.SetPosition(m, component.PositionComponent{X: x, Y: y})
-				golds[m] = true
-			}
-		}
-		broken := 0
-		for _, ev := range stepBehaviors(w, s) {
-			if p, ok := ev.Payload.(*event.DeathRequestPayload); ok {
-				for _, e := range p.Entities {
-					if golds[e] {
-						broken++
-					}
-				}
-			}
-		}
-		if spares && broken != 0 || !spares && broken == 0 {
-			t.Errorf("spares_gold %t: %d gold members broken, want none only where it spares them", spares, broken)
-		}
-	}
-}
-
 // TestAWardenWindsUpPastItsRangeThenChargesTheCellItStored: the flags of the state
 // it stands in become the combat outputs on every step, the telegraph counts down
 // the wind-up's own duration, and the cue fires once

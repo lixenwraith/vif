@@ -106,7 +106,6 @@ type prototypeDoc struct {
 	Mass       float64    `toml:"mass"`
 	Drops      string     `toml:"drops"`
 	Contact    contactDoc `toml:"contact"`
-	SparesGold bool       `toml:"spares_gold"`
 	Physics    physicsDoc `toml:"physics"`
 	LifetimeMs int        `toml:"lifetime_ms"`
 	PatternMs  int        `toml:"pattern_ms"`
@@ -209,7 +208,6 @@ func (d *prototypeDoc) prototype(name string, species component.SpeciesType, loo
 		Footprint: vmath.Footprint{Width: d.Width, Height: d.Height, HeaderX: d.Header.X, HeaderY: d.Header.Y},
 		HitPoints: d.HP, Mass: d.Mass,
 		Contact:          component.CursorDamage{EnergyDrain: d.Contact.Energy, HeatDelta: -d.Contact.Heat},
-		SparesGold:       d.SparesGold,
 		Lifetime:         time.Duration(d.LifetimeMs) * time.Millisecond,
 		Pattern:          time.Duration(d.PatternMs) * time.Millisecond,
 		EntranceDuration: time.Duration(d.EntranceMs) * time.Millisecond,

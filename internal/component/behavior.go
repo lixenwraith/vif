@@ -60,7 +60,6 @@ type BehaviorPrototype struct {
 	Mass             float64                          // in soft collision, knockback and wind; 0 takes no soft collision, flocking or wind
 	Drops            string                           // the drop table its kills roll, by name; "" drops nothing
 	Contact          CursorDamage                     // what touching it costs a cursor
-	SparesGold       bool                             // its body passes over gold, which every other body breaks
 	Lifetime         time.Duration                    // 0 = lives until killed or canceled
 	Death            DeathEffect                      // what a kill leaves of its body
 	Entrance         BehaviorEntrance                 // how it comes onto the map
