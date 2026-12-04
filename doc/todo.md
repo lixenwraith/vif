@@ -389,7 +389,7 @@ What the slowest hundredth of the storm's ticks holds, each measured there:
   snake heads lock and the drops follow, recomputed at the cooldown as each
   cursor walks; two fifths the eyes' composite fields. Settling a field only out
   to its farthest reader reopens a decision taken on the `cave` scenario's numbers
-  (Navigation §12).
+  (Navigation §13).
 - The eyes' own update, 24%, and the reaches, 21%.
 - A storm circle's X and Y checks each ask for the walls they meet, so a wall in
   both footprints is asked for twice: twice the requests where 235 go, whose wall

@@ -745,6 +745,25 @@ func (c *behaviorCtx) orbit(x, y int, radius, speed float64, clockwise bool) {
 	k.VelY = aspect.FromCircular(ty*speed + uy*radial)
 }
 
+// away is the point reach cells from the body straight away from its target, rows
+// read by the cell aspect, which a fleeing body steers at until navigation has read
+// it a way; false with no target, or the body on it
+func (c *behaviorCtx) away(reach float64) (float64, float64, bool) {
+	tx, ty, ok := c.target()
+	if !ok {
+		return 0, 0, false
+	}
+	aspect := c.sys.world.Resources.Config.CellAspect
+	cx, cy := vmath.Point{X: tx, Y: ty}.Center()
+	k := &c.kinetic.Kinetic
+	dx, dy := k.PreciseX-cx, aspect.Circular(k.PreciseY-cy)
+	d := vmath.Magnitude(dx, dy)
+	if d == 0 {
+		return 0, 0, false
+	}
+	return k.PreciseX + dx/d*reach, k.PreciseY + aspect.FromCircular(dy/d*reach), true
+}
+
 // aim reads the cell a verb's to names: the target by default, with "stored" the
 // cell StoreTarget kept, which holds still however the cursors move after it, or
 // with "post" the cell the instance spawned on
@@ -869,6 +888,9 @@ type (
 	}
 	dragArgs struct {
 		Rate float64 `toml:"rate"`
+	}
+	fleeArgs struct {
+		Pace float64 `toml:"pace"`
 	}
 	waypointArgs struct {
 		X      float64 `toml:"x"`
@@ -1275,6 +1297,40 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 				return
 			}
 			c.orbit(x, y, a.Radius, speed, a.Clockwise != (a.Mirror && c.mirrored()))
+		}, nil
+	})
+	v.Sustained("Flee", func(a *fleeArgs) (func(*behaviorCtx), error) {
+		pace := a.Pace
+		switch {
+		case pace == 0:
+			pace = 1
+		case !(pace > 0) || math.IsInf(pace, 1):
+			return nil, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed", a.Pace)
+		}
+		return func(c *behaviorCtx) {
+			nav, ok := c.sys.world.Components.Navigation.GetPtr(c.entity)
+			if !ok {
+				return
+			}
+			// Asked every tick, so navigation answers the next and keeps the goal
+			nav.Flee = true
+			// A knocked-back body flies before it steers again, as under Home
+			if c.combat.RemainingKineticImmunity > 0 {
+				return
+			}
+			x, y, ok := nav.FleeX, nav.FleeY, nav.FleeUntil != 0
+			if !ok {
+				x, y, ok = c.away(nav.FlowLookahead)
+			}
+			if !ok {
+				return
+			}
+			k := &c.kinetic.Kinetic
+			turn := physics.TurnSeverity(k, x, y, parameter.NavCorneringBase, 1.0)
+			physics.ApplyHomingScaled(k, x, y, &c.proto.Homing, pace, c.dtSec, true)
+			if turn > 0 {
+				physics.ApplyLinearDrag(k, turn*parameter.NavCorneringBrake, c.dtSec)
+			}
 		}, nil
 	})
 	v.Sustained("Drag", func(a *dragArgs) (func(*behaviorCtx), error) {

@@ -1309,8 +1309,15 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
   `Orbit { to, radius, lap_ms, clockwise, mirror }` (circles the cell `to` reads,
   `radius` cells out with rows scaled by the cell aspect, a lap each `lap_ms`,
   clockwise on screen when set, closing on the circle from off it; `mirror` turns
-  it the other way for a body posted left of the middle), `Drag { rate }` (linear
-  drag per second) and `Freeze` (no move this tick).
+  it the other way for a body posted left of the middle), `Flee { pace }` (runs
+  from the cursors along the way navigation reads it,
+  [Navigation §12](navigation-design.md#12-the-flee): a search out from the body
+  scores each cell it reaches by the cursors' way to it, and the body heads for a
+  cell drawn among the best, drawing again on arrival, when the cursors close on
+  it or after a second or two; `pace`, 1 when left out, multiplies the
+  prototype's speed and acceleration; until navigation has read it a way, it runs
+  straight from the nearest cursor), `Drag { rate }` (linear drag per second) and
+  `Freeze` (no move this tick).
 - Flags: `Enraged` (combat's enrage: no knockback, the enraged color),
   `Shielded` (no damage, no stun), `ChargeLine` (the charge line: two pulses from
   the body's center to the center of the footprint on the stored cell, the landing
