@@ -61,6 +61,10 @@ Tests · Locks · Docs · Git and branches.
 - `internal/app`'s tests do not build with `-tags vif_headless`: `config_test.go`,
   `geometry_test.go`, `join_press_test.go` and `watch_test.go` drive the presentation
   that profile leaves out, so its gate is `go build -tags vif_headless ./...` alone.
+- `make verify` tests `./internal/...` under `-tags vif_noaudio`, so a test file
+  with no audio build tag cannot name an audio-only identifier
+  (`engine.AudioResource`, `parameter.BinauralCarrier`): it drives what both builds have,
+  a menu row's `change` or a command, or sits in an audio-tagged file.
 - A `vif_headless` or `vif_noaudio` build links no `lixenwraith/audio` but its
   `model` package: `make verify` checks the headless one with `go list -deps`
   ([Build profiles §3](multi-platform.md#3-reference-artifact-measurements));

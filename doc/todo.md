@@ -3441,21 +3441,22 @@ start screen offers stapes beside the game, as stapes mobile runs it.
 ### Tune the binaural beat by ear
 
 - Priority: P3
-- Status: needs decision
-- Affected files: `internal/parameter/audio.go`, `internal/parameter/music.go`
+- Status: waits on a headphone play test
+- Affected files: `internal/asset/vif.toml`, `internal/parameter/audio.go`, `internal/parameter/music.go`
 - Guide: [Audio §2](audio.md#2-adaptive-game-conductor)
 
-The binaural beat's figures were set without hearing it. Each is a constant to
-move after a session on headphones, which stapes' `binaural <carrier> <beat>
-<level>` gives over any pattern: the level (`BinauralLevel`, 0.03 of full
-scale), the carrier's octave (`BinauralCarrierFloor`: 150 Hz gives E3 under the
-conductor's E, 175 E4), the dynamic beat's lock to the tempo
-(`BinauralTempoLock`: 8 runs 13.3 to 26.7 Hz, 4 runs 6.7 to 13.3) and its glide
-(`BinauralGlide`).
+The shipped figures are owed a hearing in play on headphones. The Sound rows
+move the pitch (E3), the volume (50%, a level of 0.10) and a dynamic beat's
+range (7 to 27 Hz); the figures that settle go into `vif.toml`
+(`binaural_pitch`, `binaural_volume`, `binaural_slowest`, `binaural_fastest`),
+beside the constants for the level at full volume (`BinauralLevelMost`, 0.2)
+and the dynamic beat's glide (`BinauralGlide`, 0.5 Hz a second).
 
-The dynamic mapping is one function, `parameter.BinauralBeat`. The candidates
-not taken, each a few lines there:
+The dynamic mapping is one function, `parameter.BinauralBeat`, a straight line
+over the tempo. The candidates not taken, each a few lines there:
 
+- **lock**: the line's beat rounded to a whole count of the music's beat, as the
+  eight to one before it was, if the drift between the two is heard;
 - **follow**: the beat rises with the APM on the tempo's square root, from
   `relax` at rest to `hyper` at the ceiling;
 - **by tier**: one beat a tier, a row each in the preset table, through

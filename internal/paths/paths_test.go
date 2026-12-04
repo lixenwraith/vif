@@ -150,9 +150,11 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 
 // TestSettingsTakeNumbersInRange: [play] max_fps is 0 for the presentation's own
 // rate or a rate between parameter.FrameRateMin and FrameRateMax, camera_edge a
-// percent from 0 to parameter.CameraEdgeMost, and [audio] buffer_ms 0 for the mixer's
-// own period or one it takes (parameter.AudioBufferMsMin to Max in Step); any other
-// fails, so an upgrade resets it rather than a run failing to start audio.
+// percent from 0 to parameter.CameraEdgeMost, binaural_slowest and binaural_fastest
+// beats from 1 to parameter.BinauralBeatMost, the slowest first, and [audio]
+// buffer_ms 0 for the mixer's own period or one it takes (parameter.AudioBufferMsMin
+// to Max in Step); any other fails, so an upgrade resets it rather than a run
+// failing to start audio.
 func TestSettingsTakeNumbersInRange(t *testing.T) {
 	n := strconv.Itoa
 	least, most, step := parameter.AudioBufferMsMin, parameter.AudioBufferMsMax, parameter.AudioBufferMsStep
@@ -167,6 +169,13 @@ func TestSettingsTakeNumbersInRange(t *testing.T) {
 		}},
 		{"play.camera_edge", func(s Settings) int { return s.Play.CameraEdge }, map[string]bool{
 			"0": true, "15": true, n(parameter.CameraEdgeMost): true, "-1": false, n(parameter.CameraEdgeMost + 1): false,
+		}},
+		// each end of the dynamic beat's range read over the other's as shipped, 7 to 27
+		{"play.binaural_slowest", func(s Settings) int { return s.Play.BinauralSlowest }, map[string]bool{
+			"1": true, "7": true, "27": true, "0": false, "28": false, "-7": false,
+		}},
+		{"play.binaural_fastest", func(s Settings) int { return s.Play.BinauralFastest }, map[string]bool{
+			"7": true, "27": true, n(parameter.BinauralBeatMost): true, "6": false, n(parameter.BinauralBeatMost + 1): false,
 		}},
 		{"audio.buffer_ms", func(s Settings) int { return s.Audio.BufferMs }, map[string]bool{
 			"0": true, n(least): true, n(least + step): true, n(most): true,
@@ -184,18 +193,24 @@ func TestSettingsTakeNumbersInRange(t *testing.T) {
 	}
 }
 
-// TestSettingsTakeABinauralModeAndPreset: [play] binaural is one of the bed's modes
-// and binaural_preset a row of parameter.BinauralPresets by name, off and the first
-// row as shipped; any other word fails, so an upgrade resets it.
-func TestSettingsTakeABinauralModeAndPreset(t *testing.T) {
-	if p := DefaultPlay(); p.Binaural != parameter.BinauralModeNames[parameter.BinauralOff] || p.BinauralPreset != parameter.BinauralPresets[0].Name {
-		t.Fatalf("the shipped [play] starts a bed %q on %q, want off on the first preset", p.Binaural, p.BinauralPreset)
+// TestSettingsTakeABinauralBed: [play] binaural is one of the bed's modes,
+// binaural_preset a row of parameter.BinauralPresets by name and binaural_pitch a
+// note the bed plays, as shipped off on the first row at E3, a dynamic bed spanning
+// 7 to 27 Hz; any other word fails, so an upgrade resets it.
+func TestSettingsTakeABinauralBed(t *testing.T) {
+	if p := DefaultPlay(); p.Binaural != parameter.BinauralModeNames[parameter.BinauralOff] || p.BinauralPreset != parameter.BinauralPresets[0].Name ||
+		p.BinauralPitch != "E3" || p.BinauralSlowest != 7 || p.BinauralFastest != 27 {
+		t.Fatalf("the shipped [play] starts a bed %q on %q at %q spanning %d to %d Hz, want off on the first preset at E3 spanning 7 to 27",
+			p.Binaural, p.BinauralPreset, p.BinauralPitch, p.BinauralSlowest, p.BinauralFastest)
 	}
-	words := map[string][]string{"binaural": parameter.BinauralModeNames[:], "binaural_preset": parameter.BinauralPresetNames()}
+	low, high := parameter.BinauralPitchLowest, parameter.BinauralPitchHighest
+	words := map[string][]string{"binaural": parameter.BinauralModeNames[:], "binaural_preset": parameter.BinauralPresetNames(),
+		"binaural_pitch": {parameter.NoteName(low), "c#4", "Bb2", parameter.NoteName(high)}}
 	for key, ok := range words {
-		for _, v := range append([]string{"", "on", "alpha"}, ok...) {
+		for _, v := range append([]string{"", "on", "alpha", "h3", parameter.NoteName(low - 1), parameter.NoteName(high + 1)}, ok...) {
 			s, err := ParseSettings(fmt.Appendf(nil, "[play]\n%s = %q\n", key, v))
-			if read := map[string]string{"binaural": s.Play.Binaural, "binaural_preset": s.Play.BinauralPreset}[key]; (err == nil) != slices.Contains(ok, v) || err == nil && read != v {
+			read := map[string]string{"binaural": s.Play.Binaural, "binaural_preset": s.Play.BinauralPreset, "binaural_pitch": s.Play.BinauralPitch}[key]
+			if (err == nil) != slices.Contains(ok, v) || err == nil && read != v {
 				t.Errorf("play.%s = %q: read %q, error %v", key, v, read, err)
 			}
 		}

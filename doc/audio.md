@@ -119,17 +119,26 @@ What vif sets of the engine:
   as a beat. `off`, the default, is the stream as it is without one, byte for
   byte; `fixed` plays the beat of `binaural_preset`, a row of
   `parameter.BinauralPresets` (`relax` 10 Hz, `focus` 15, `hyper` 25);
-  `dynamic` follows the conductor's tempo (§2). The Sound rows Binaural beat
-  and Beat preset and `:binaural [off|fixed|dynamic] [preset]` set it through
+  `dynamic` follows the conductor's tempo (§2). Its loudness is
+  `binaural_volume`, a share of `parameter.BinauralLevelMost` (0.2 of full
+  scale, about the music's own loudness): at the default 0.5 the bed stands
+  above the music in its auditory band in nine 100 ms frames of ten in every
+  tier, and a level of 0.03 in half of them. Its tone sits on
+  `binaural_pitch`, a note from B1 to B5 (`parameter.BinauralPitchLowest` and
+  `Highest`, the notes within the engine's 60 Hz to 1 kHz), E3 by default, and a
+  dynamic beat spans `binaural_slowest` to `binaural_fastest`, 7 to 27 Hz by
+  default, each from 1 to 40 (§2). The Sound rows Binaural beat, Beat preset,
+  Beat volume (5% a step), Beat pitch (a semitone a step), Slowest beat and
+  Fastest beat (1 Hz a step) and `:binaural [off|fixed|dynamic] [preset]
+  [volume%] [note] [slowest-fastest]` set it through
   `EventMusicBinauralRequest`, pushed as the mute is, this machine's own: the
   journal carries none, so a replay plays its viewer's setting, a dynamic one
   following the replayed pace, and each change is written back for the next
   run. The bed has no channel of its own: it sounds while the music does,
-  under the music's bit of the mask and the `music` system's gate, at one
-  level whatever its mode (`parameter.BinauralLevel`, 0.03 of full scale, some
-  10 dB under the calm tier's music), and an sfx does not duck it; `-mw`
-  records it with the music, in stereo. Through speakers both ears hear both
-  tones and the beat is fainter, and a phone's one speaker loses it.
+  under the music's bit of the mask and the `music` system's gate, so a
+  scenario that plays no music plays no bed, and an sfx does not duck it;
+  `-mw` records it with the music, in stereo. Through speakers both ears hear
+  both tones and the beat is fainter, and a phone's one speaker loses it.
 - **Pause.** The game's pause is the engine's (library
   [§6](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#6-mixer-buses-mute-and-pause)), applied even if
   `AudioSystem` is disabled, and a run that ends fades the same way before the
@@ -172,13 +181,16 @@ music is muted, stopped or disabled.
 
 The conductor also keeps the binaural bed (§1) at what the player's setting
 asks, sending the engine its target whenever that moves. The carrier is the
-key's root in the octave from 150 Hz up (`parameter.BinauralCarrier`: E3, 165
-Hz, under the conductor's E), so it is consonant with the harmony and glides on
-a key change. A fixed bed beats at its preset's rate. A dynamic one is locked to
-the tempo, eight beats to one of the music's (`parameter.BinauralBeat`, a 32nd
-note: 13.3 Hz at 100 BPM, 26.7 at 200), and moves at most 0.5 Hz a second
-(`BinauralGlide`), so it trails a burst's tempo rather than jumping with it; a
-bed that starts dynamic starts on the tempo's beat. `music.binaural` on the
+player's note as set under the conductor's own E, moved by the nearest interval
+to the key the music is in (`parameter.BinauralCarrier`: E3, 165 Hz, under E,
+A3 under A), so it stays consonant with the harmony and glides on a key change.
+A fixed bed beats at its preset's rate. A dynamic one rises straight with the
+tempo from the player's slowest beat at 100 BPM to their fastest at 200
+(`parameter.BinauralBeat`: 7 to 27 Hz as shipped, 14 at the normal tier's 135),
+and moves at most 0.5 Hz a second (`BinauralGlide`), so it trails a burst's
+tempo rather than jumping with it; a bed that starts dynamic starts on the
+tempo's beat. It counts no whole beats to one of the music's, as the eight to
+one it replaced did: no one count spans 7 to 27 Hz over 100 to 200 BPM. `music.binaural` on the
 music card names the mode and the beat, as `fixed 15.0 Hz`.
 
 Explicit music events can start/stop, set patterns, play a melody note, change
@@ -268,7 +280,7 @@ events and keep the sequencer unaware of gameplay concepts.
 - Mode and build selection, replay default: `internal/app/internal/config`,
   `internal/app/audio.go`, `audio_none.go`, `play.go`
 - Game policy: `internal/parameter/audio.go` (the channel mask, the binaural
-  bed's modes, presets and level), `music.go` (the conductor's curves, the
+  bed's setting, modes, presets, pitches and top level), `music.go` (the conductor's curves, the
   bed's carrier and dynamic beat), `sfx.go`, `sfx_audio.go`
 - Authoring tool: the `lixenwraith/stapes` module (§4), with its command
   `cmd/stapes`, the rip's trainer `tool/rip-train` and its documents in `doc/`

@@ -235,7 +235,7 @@ func TestAHeldPressOnTheStatusBarSummonsTheMenu(t *testing.T) {
 // a form field, and outside the window goes back as Escape does.
 func TestAPressDrivesTheMenu(t *testing.T) {
 	w := engine.NewWorld()
-	ctx := engine.NewGameContext(w, 80, 24)
+	ctx := engine.NewGameContext(w, 80, 32)
 	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
 	r := NewRouter(ctx, machine)
@@ -259,25 +259,28 @@ func TestAPressDrivesTheMenu(t *testing.T) {
 	if m := configMenu(ctx); m.Page != "settings" || ctx.GetOverlaySelection() != "settings/#Sound/sfx" {
 		t.Fatalf("a press on the selected page: page %q, selection %q", m.Page, ctx.GetOverlaySelection())
 	}
-	// Back, Sound's title and five rows, then Controls' title: auto-fire is row 8
-	press(left, row(7))
+	// Back, Sound's title and its rows, then Controls' title and auto-fire, which a
+	// screen of 32 rows shows unscrolled
+	sound, _ := configNodeFor(ctx, "settings/#Sound")
+	controls := 2 + len(sound.children(ctx))
+	press(left, row(controls))
 	if got := ctx.GetOverlaySelection(); got != "settings/#Sound/sfx" {
 		t.Fatalf("a press on a section title selected %q", got)
 	}
 	auto := ctx.AutoFire.Load()
-	press(right, row(8))
+	press(right, row(controls+1))
 	if got := ctx.AutoFire.Load(); got != auto || ctx.GetOverlaySelection() != "settings/#Controls/auto" {
 		t.Fatalf("a press on an unselected setting: auto-fire %d to %d, selection %q", auto, got, ctx.GetOverlaySelection())
 	}
-	press(right, row(8))
+	press(right, row(controls+1))
 	if got := ctx.AutoFire.Load(); got != (auto+1)%3 {
 		t.Fatalf("the right half of a setting stepped auto-fire %d to %d", auto, got)
 	}
-	press(left, row(8))
+	press(left, row(controls+1))
 	if got := ctx.AutoFire.Load(); got != auto {
 		t.Fatalf("the left half of a setting stepped auto-fire back to %d, want %d", got, auto)
 	}
-	press(g.X-1, row(8))
+	press(g.X-1, row(controls+1))
 	if m := configMenu(ctx); m.Page != "" || ctx.GetOverlaySelection() != "settings" {
 		t.Fatalf("a press outside the window: page %q, selection %q", m.Page, ctx.GetOverlaySelection())
 	}
