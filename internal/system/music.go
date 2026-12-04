@@ -157,8 +157,8 @@ func (s *MusicSystem) HandleEvent(ev event.GameEvent) {
 		}
 		return
 	case event.EventMusicBinauralRequest:
-		if p, ok := ev.Payload.(*event.MusicBinauralPayload); ok && int(p.Mode) < len(parameter.BinauralModeNames) && int(p.Preset) < len(parameter.BinauralPresets) {
-			s.world.Resources.Audio.Bed.Store(engine.PackBinaural(p.Mode, p.Preset))
+		if p, ok := ev.Payload.(*event.MusicBinauralPayload); ok && int(p.Mode) < len(parameter.BinauralModeNames) && int(p.Preset) < len(parameter.BinauralPresets) && p.Volume <= 100 {
+			s.world.Resources.Audio.Bed.Store(engine.PackBinaural(p.Mode, p.Preset, p.Volume))
 			s.syncBinaural()
 			s.publish() // a pause stops Update, not the menu
 		}
@@ -324,7 +324,8 @@ func (s *MusicSystem) syncBinaural() {
 	mode, preset := s.world.Resources.Binaural()
 	var want audio.Binaural
 	if mode != parameter.BinauralOff {
-		want = audio.Binaural{Carrier: parameter.BinauralCarrier(s.root), Beat: parameter.BinauralPresets[preset].Beat, Level: parameter.BinauralLevel}
+		want = audio.Binaural{Carrier: parameter.BinauralCarrier(s.root), Beat: parameter.BinauralPresets[preset].Beat,
+			Level: parameter.BinauralLevel(s.world.Resources.BinauralVolume())}
 	}
 	if mode == parameter.BinauralDynamic {
 		want.Beat = parameter.BinauralBeat(s.bpmF)

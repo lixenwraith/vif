@@ -56,9 +56,9 @@ func TestADynamicBeatIsLockedToTheTempo(t *testing.T) {
 	}
 }
 
-// TestABedIsWhatTheEnginePlays: every preset's beat and every key's carrier, the
-// root's octave from BinauralCarrierFloor up, E3 for the conductor's E, lie within
-// the beats and carriers the engine's bed takes, so none is clamped.
+// TestABedIsWhatTheEnginePlays: every preset's beat, every key's carrier, the root's
+// octave from BinauralCarrierFloor up, E3 for the conductor's E, and the level at
+// full volume lie within what the engine's bed takes, so none is clamped.
 func TestABedIsWhatTheEnginePlays(t *testing.T) {
 	for _, p := range BinauralPresets {
 		if p.Beat <= 0 || p.Beat > audio.MaxBinauralBeat {
@@ -72,7 +72,7 @@ func TestABedIsWhatTheEnginePlays(t *testing.T) {
 			t.Errorf("root %d carries the bed at %g Hz, %g octaves from it: want an octave of it from %g Hz up", root, hz, octaves, BinauralCarrierFloor)
 		}
 	}
-	if hz := BinauralCarrier(DefaultRootNote); math.Abs(hz-164.814) > 0.001 || BinauralLevel <= 0 || BinauralLevel > 1 {
-		t.Errorf("E2 carries the bed at %g Hz at a level of %g, want E3's 164.814 at a level within full scale", hz, BinauralLevel)
+	if hz, most := BinauralCarrier(DefaultRootNote), BinauralLevel(100); math.Abs(hz-164.814) > 0.001 || most <= 0 || most > 1 {
+		t.Errorf("E2 carries the bed at %g Hz at a level of %g at full volume, want E3's 164.814 at a level within full scale", hz, most)
 	}
 }

@@ -79,7 +79,7 @@ const (
 	EventMusicSeedRequest
 	// EventMusicSwingRequest (MusicSwingPayload) [local] sets sequencer shuffle
 	EventMusicSwingRequest
-	// EventMusicBinauralRequest (MusicBinauralPayload) [local] sets the binaural bed's mode and preset, this machine's own
+	// EventMusicBinauralRequest (MusicBinauralPayload) [local] sets the binaural bed's mode, preset and volume, this machine's own
 	EventMusicBinauralRequest
 
 	// --- Network ---

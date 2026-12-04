@@ -373,10 +373,12 @@ options explains the file or flag that sets what a running game cannot change.
 The binaural beat is a sound: a soft tone under the music, a little apart in each
 ear, which headphones give as one tone beating. Off by default, it is fixed at a
 preset's beat (relax 10 Hz, focus 15 Hz, hyper 25 Hz) or dynamic, its beat
-following the music's tempo; Binaural beat and Beat preset under Sound set it, as
-:binaural [off|fixed|dynamic] [preset] does, and it sounds and falls silent with
-the music. It needs headphones: through speakers both ears hear both tones and
-the beat is fainter, and a phone's one speaker loses it.
+following the music's tempo, at Beat volume: 50%, the default, is heard clearly
+under the music and 100% about as loud as it. Binaural beat, Beat preset and Beat
+volume under Sound set it, as :binaural [off|fixed|dynamic] [preset] [volume%]
+does, and it sounds and falls silent with the music. It needs headphones: through
+speakers both ears hear both tones and the beat is fainter, and a phone's one
+speaker loses it.
 .PP
 Settings, Relay for others, Take over as host, Visible on this network and
 Spectate domain are vif.toml's [play]: a run writes each back as it changes, so

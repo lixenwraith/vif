@@ -45,9 +45,18 @@ var BinauralPresets = [...]struct {
 	{"hyper", 25},
 }
 
-// BinauralLevel is the bed's level in each ear, of full scale, whatever its mode
-// and preset: some 10 dB under the calm tier's music and 15 under the peak's
-const BinauralLevel = 0.03
+// BinauralLevelMost is the bed's level in each ear, of full scale, at a binaural
+// volume of 100%, whatever its mode and preset: about the music's own loudness, so
+// the default 50% stands clear of the music in its band and under it overall
+const BinauralLevelMost = 0.2
+
+// VolumeStep is the percent one step of a volume row moves
+const VolumeStep = 5
+
+// BinauralLevel is the bed's level in each ear at a binaural volume, in percent
+func BinauralLevel(volume int) float64 {
+	return BinauralLevelMost * float64(volume) / 100
+}
 
 // BinauralPresetNames lists the presets' names in the table's order
 func BinauralPresetNames() []string {

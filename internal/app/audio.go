@@ -3,6 +3,7 @@
 package app
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,7 @@ func (a *App) initAudioService() error {
 	// a [play] no settings file checked, as a test's, starts with no bed
 	mode := max(slices.Index(parameter.BinauralModeNames[:], p.Binaural), 0)
 	preset := max(slices.Index(parameter.BinauralPresetNames(), p.BinauralPreset), 0)
-	bed := engine.PackBinaural(parameter.BinauralMode(mode), parameter.BinauralPreset(preset))
+	bed := engine.PackBinaural(parameter.BinauralMode(mode), parameter.BinauralPreset(preset), volumePercent(p.BinauralVolume))
 	return a.hub.Register(service.NewAudioService(p.Sfx, p.Music, p.SfxVolume, bed, a.cfg.AudioBackend, a.cfg.AudioBuffer, src, a.cfg.host.Audio))
 }
 
@@ -44,6 +45,15 @@ func (a *App) audioPlay(p *paths.Play) {
 	p.SfxVolume = r.Engine.SfxVolume()
 	mode, preset := a.world.Resources.Binaural()
 	p.Binaural, p.BinauralPreset = parameter.BinauralModeNames[mode], parameter.BinauralPresets[preset].Name
+	// a volume written finer than a percent stays as written until the player moves it
+	if volume := a.world.Resources.BinauralVolume(); int(volumePercent(p.BinauralVolume)) != volume {
+		p.BinauralVolume = float64(volume) / 100
+	}
+}
+
+// volumePercent is a volume from 0 to 1 as the binaural bed holds it
+func volumePercent(volume float64) uint8 {
+	return uint8(math.Round(volume * 100))
 }
 
 // audioStarted follows the services' start in every run that presents: what a

@@ -116,8 +116,9 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 
 // TestTheBinauralBeatIsAskedAsTheMuteIs: :binaural and the Sound rows ask the music
 // system for the beat by an event of this machine's own, which no journal takes;
-// the command's words set the mode, the preset or both and any other is refused,
-// and the preset's row waits for a fixed beat.
+// the command's words set the mode, the preset and the volume, any other or a second
+// of one is refused, the preset's row waits for a fixed beat and the volume's, a
+// step of VolumeStep, for one that sounds.
 func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 	ctx, r, _ := nativeMenu(t)
 	asked := func() *event.MusicBinauralPayload {
@@ -134,9 +135,11 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 	}
 	asked()
 	for line, want := range map[string]event.MusicBinauralPayload{
-		"binaural fixed focus": {Mode: parameter.BinauralFixed, Preset: 1},
-		"binaural hyper":       {Preset: 2},
-		"binaural dynamic":     {Mode: parameter.BinauralDynamic},
+		"binaural fixed focus":      {Mode: parameter.BinauralFixed, Preset: 1},
+		"binaural hyper":            {Preset: 2},
+		"binaural dynamic":          {Mode: parameter.BinauralDynamic},
+		"binaural 40%":              {Volume: 40},
+		"binaural dynamic 75 hyper": {Mode: parameter.BinauralDynamic, Preset: 2, Volume: 75},
 	} {
 		if ExecuteCommand(ctx, line); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
 			t.Errorf(":%s did not ask for %+v", line, want)
@@ -146,16 +149,20 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 	if p := asked(); p == nil || p.Mode != parameter.BinauralFixed {
 		t.Errorf("a set on the Binaural beat row asked for %+v, want fixed", p)
 	}
-	for _, line := range []string{"binaural", "binaural loud", "binaural fixed focus dynamic"} {
+	for _, line := range []string{"binaural", "binaural loud", "binaural fixed focus dynamic", "binaural 101%", "binaural 40% 50%"} {
 		if ExecuteCommand(ctx, line); asked() != nil {
 			t.Errorf(":%s changed the beat", line)
 		}
 	}
 	s := snapshot(t, r)
-	mode, preset := s.node("settings/#Sound/binaural"), s.node("settings/#Sound/binaural_preset")
+	mode, preset, volume := s.node("settings/#Sound/binaural"), s.node("settings/#Sound/binaural_preset"), s.node("settings/#Sound/binaural_volume")
 	if mode.Value != "off" || !slices.Equal(mode.Choices, parameter.BinauralModeNames[:]) || mode.Disabled != "" ||
-		!slices.Equal(preset.Choices, parameter.BinauralPresetNames()) || preset.Disabled == "" {
-		t.Errorf("with no beat: the mode row %+v, the preset row %+v, want it waiting for a fixed beat", mode, preset)
+		!slices.Equal(preset.Choices, parameter.BinauralPresetNames()) || preset.Disabled == "" || volume.Disabled == "" {
+		t.Errorf("with no beat: the mode row %+v, the preset row %+v, the volume row %+v, want those two waiting", mode, preset, volume)
+	}
+	row, _ := configNodeFor(ctx, "settings/#Sound/binaural_volume")
+	if row.change(ctx, 1); volume.Value != "0%" || *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != (event.MusicBinauralPayload{Volume: parameter.VolumeStep}) {
+		t.Errorf("the volume row reads %q, and a step up from it did not ask for %d%%", volume.Value, parameter.VolumeStep)
 	}
 }
 
@@ -320,7 +327,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" {
 		t.Errorf("the request form is %+v", request)
 	}
-	if sound := s.node("settings/#Sound"); sound.Kind != "group" || sound.Label != "Sound" || len(sound.Nodes) != 5 {
+	if sound := s.node("settings/#Sound"); sound.Kind != "group" || sound.Label != "Sound" || len(sound.Nodes) != 6 {
 		t.Errorf("the Sound section is %+v", sound)
 	}
 	if len(s.Nodes) != len(configPages) || s.Nodes[0].ID != "game" || s.Title != "Menu · game running" {

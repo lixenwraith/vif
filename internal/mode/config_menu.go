@@ -82,7 +82,7 @@ var configPages = []configNode{
 				},
 				change: func(ctx *engine.GameContext, d int) {
 					r := ctx.World.Resources
-					r.SetSfxVolume((math.Round(r.SfxVolume()*100) + float64(d*5)) / 100)
+					r.SetSfxVolume((math.Round(r.SfxVolume()*100) + float64(d*parameter.VolumeStep)) / 100)
 				}, disabled: audioUnavailable},
 			{kind: kindToggle, key: "music", label: "Music", description: "Procedural music; independent of sound effects.",
 				read: audioChannelValue(parameter.AudioChanMusic), change: toggleAudioChannel(parameter.AudioChanMusic), disabled: audioUnavailable},
@@ -98,6 +98,11 @@ var configPages = []configNode{
 					_, preset := ctx.World.Resources.Binaural()
 					return parameter.BinauralPresets[preset].Name
 				}, disabled: binauralPresetUnavailable},
+			{kind: kindStep, key: "binaural_volume", label: "Beat volume", description: "The binaural beat's loudness, in steps of 5%: at 50% it is heard clearly under the music, at 100% about as loud as the music.",
+				command: "binaural", read: func(ctx *engine.GameContext) string { return strconv.Itoa(ctx.World.Resources.BinauralVolume()) + "%" },
+				change: func(ctx *engine.GameContext, d int) {
+					handleBinauralCommand(ctx, []string{strconv.Itoa(percentStep(ctx.World.Resources.BinauralVolume(), d, parameter.VolumeStep, 100)) + "%"})
+				}, disabled: binauralVolumeUnavailable},
 		}),
 		section("Controls", []configNode{
 			{kind: kindChoice, key: "auto", label: "Auto-fire", description: "off: manual fire; main: main weapon only; on: both weapons.",
@@ -127,7 +132,7 @@ var configPages = []configNode{
 			{kind: kindStep, key: "edge", label: "Camera edge", description: "How near the view's sides the cursor comes before the view follows it, whether keys, a mouse or a finger moved it: a share of the screen's size, as far from every side, in steps of 5%. 0 follows once the cursor is on the edge row or column, 50 on every move.",
 				command: "edge", read: func(ctx *engine.GameContext) string { return strconv.Itoa(ctx.World.CameraEdge()) + "%" },
 				change: func(ctx *engine.GameContext, d int) {
-					handleEdgeCommand(ctx, []string{strconv.Itoa(edgeStep(ctx.World.CameraEdge(), d))})
+					handleEdgeCommand(ctx, []string{strconv.Itoa(percentStep(ctx.World.CameraEdge(), d, parameter.CameraEdgeStep, parameter.CameraEdgeMost))})
 				}},
 		}),
 		section("Pause", []configNode{
@@ -266,14 +271,14 @@ func fpsStep(fps, d int) int {
 	return steps[(i%len(steps)+len(steps))%len(steps)]
 }
 
-// edgeStep moves a camera edge d multiples of CameraEdgeStep, the first down from
-// between two being the one below, and keeps it in range
-func edgeStep(pct, d int) int {
-	base := pct / parameter.CameraEdgeStep * parameter.CameraEdgeStep
+// percentStep moves a percent d multiples of step, the first down from between two
+// being the one below, and keeps it from 0 to most
+func percentStep(pct, d, step, most int) int {
+	base := pct / step * step
 	if d < 0 && base < pct {
 		d++
 	}
-	return min(max(base+d*parameter.CameraEdgeStep, 0), parameter.CameraEdgeMost)
+	return min(max(base+d*step, 0), most)
 }
 
 func withDisabled(n configNode, disabled func(*engine.GameContext) string) configNode {
@@ -404,6 +409,17 @@ func binauralPresetUnavailable(ctx *engine.GameContext) string {
 	}
 	if mode, _ := ctx.World.Resources.Binaural(); mode != parameter.BinauralFixed {
 		return "Set Binaural beat to fixed first"
+	}
+	return ""
+}
+
+// The volume is a sounding beat's: off plays none
+func binauralVolumeUnavailable(ctx *engine.GameContext) string {
+	if why := audioUnavailable(ctx); why != "" {
+		return why
+	}
+	if mode, _ := ctx.World.Resources.Binaural(); mode == parameter.BinauralOff {
+		return "Set Binaural beat to fixed or dynamic first"
 	}
 	return ""
 }

@@ -13,3 +13,5 @@ func (*Resource) SetSfxVolume(float64) {}
 func (*Resource) Binaural() (parameter.BinauralMode, parameter.BinauralPreset) {
 	return parameter.BinauralOff, 0
 }
+
+func (*Resource) BinauralVolume() int { return 0 }

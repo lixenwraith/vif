@@ -119,17 +119,21 @@ What vif sets of the engine:
   as a beat. `off`, the default, is the stream as it is without one, byte for
   byte; `fixed` plays the beat of `binaural_preset`, a row of
   `parameter.BinauralPresets` (`relax` 10 Hz, `focus` 15, `hyper` 25);
-  `dynamic` follows the conductor's tempo (§2). The Sound rows Binaural beat
-  and Beat preset and `:binaural [off|fixed|dynamic] [preset]` set it through
+  `dynamic` follows the conductor's tempo (§2). Its loudness is
+  `binaural_volume`, a share of `parameter.BinauralLevelMost` (0.2 of full
+  scale, about the music's own loudness): at the default 0.5 the bed stands
+  above the music in its auditory band in nine 100 ms frames of ten in every
+  tier, and a level of 0.03 in half of them. The Sound rows Binaural
+  beat, Beat preset and Beat volume (5% a step) and `:binaural
+  [off|fixed|dynamic] [preset] [volume%]` set it through
   `EventMusicBinauralRequest`, pushed as the mute is, this machine's own: the
   journal carries none, so a replay plays its viewer's setting, a dynamic one
   following the replayed pace, and each change is written back for the next
   run. The bed has no channel of its own: it sounds while the music does,
-  under the music's bit of the mask and the `music` system's gate, at one
-  level whatever its mode (`parameter.BinauralLevel`, 0.03 of full scale, some
-  10 dB under the calm tier's music), and an sfx does not duck it; `-mw`
-  records it with the music, in stereo. Through speakers both ears hear both
-  tones and the beat is fainter, and a phone's one speaker loses it.
+  under the music's bit of the mask and the `music` system's gate, so a
+  scenario that plays no music plays no bed, and an sfx does not duck it;
+  `-mw` records it with the music, in stereo. Through speakers both ears hear
+  both tones and the beat is fainter, and a phone's one speaker loses it.
 - **Pause.** The game's pause is the engine's (library
   [§6](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#6-mixer-buses-mute-and-pause)), applied even if
   `AudioSystem` is disabled, and a run that ends fades the same way before the
@@ -268,7 +272,7 @@ events and keep the sequencer unaware of gameplay concepts.
 - Mode and build selection, replay default: `internal/app/internal/config`,
   `internal/app/audio.go`, `audio_none.go`, `play.go`
 - Game policy: `internal/parameter/audio.go` (the channel mask, the binaural
-  bed's modes, presets and level), `music.go` (the conductor's curves, the
+  bed's modes, presets and top level), `music.go` (the conductor's curves, the
   bed's carrier and dynamic beat), `sfx.go`, `sfx_audio.go`
 - Authoring tool: the `lixenwraith/stapes` module (§4), with its command
   `cmd/stapes`, the rip's trainer `tool/rip-train` and its documents in `doc/`

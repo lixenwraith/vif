@@ -128,11 +128,12 @@ type MusicSwingPayload struct {
 	Amount float64 `toml:"amount"`
 }
 
-// MusicBinauralPayload is the binaural bed asked for: its mode, and the preset a
-// fixed one plays
+// MusicBinauralPayload is the binaural bed asked for: its mode, the preset a fixed
+// one plays and its volume in percent
 type MusicBinauralPayload struct {
 	Mode   parameter.BinauralMode   `toml:"mode"`
 	Preset parameter.BinauralPreset `toml:"preset"`
+	Volume uint8                    `toml:"volume"`
 }
 
 // --- Network ---
