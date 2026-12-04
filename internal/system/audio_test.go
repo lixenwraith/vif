@@ -160,7 +160,7 @@ func TestARebuiltCopyTakesOverTheSpeakers(t *testing.T) {
 	to, music, dispatch := world(nil)
 	play(event.GameEvent{Type: event.EventAudioMuteToggle, Payload: &event.AudioMuteTogglePayload{Mode: event.MuteSet, Mask: parameter.AudioChanAll}})
 	play(event.GameEvent{Type: event.EventMusicStart})
-	play(event.GameEvent{Type: event.EventMusicBinauralRequest, Payload: &event.MusicBinauralPayload{Mode: parameter.BinauralFixed, Preset: 1}})
+	play(event.GameEvent{Type: event.EventMusicBinauralRequest, Payload: &event.MusicBinauralPayload{Mode: parameter.BinauralFixed, Preset: 1, Pitch: parameter.BinauralPitchLowest}})
 	settle("presented world's music did not start", player.IsMusicPlaying)
 	dispatch(gate(false)) // the copy stands before a region opened the music gate
 
@@ -169,8 +169,8 @@ func TestARebuiltCopyTakesOverTheSpeakers(t *testing.T) {
 		t.Fatalf("handed over: copy mask %d, music muted %v", mask(to), player.IsMusicMuted())
 	}
 	// the viewer's binaural beat goes with the speakers, already sent
-	if mode, preset := to.Resources.Binaural(); mode != parameter.BinauralFixed || preset != 1 || music.bed.Beat != parameter.BinauralPresets[1].Beat {
-		t.Fatalf("handed over: the copy's bed is mode %d preset %d, sent as %+v", mode, preset, music.bed)
+	if bed := to.Resources.Binaural(); bed.Mode != parameter.BinauralFixed || bed.Preset != 1 || music.bed.Beat != parameter.BinauralPresets[1].Beat {
+		t.Fatalf("handed over: the copy's bed is %+v, sent as %+v", bed, music.bed)
 	}
 	dispatch(gate(true))
 	settle("the copy's gate did not resume the music", func() bool {
@@ -180,9 +180,10 @@ func TestARebuiltCopyTakesOverTheSpeakers(t *testing.T) {
 }
 
 // TestTheConductorSendsTheBedThePlayersSettingAsks: the music system keeps the
-// engine's bed at what the setting asks, none while off, a preset's beat on the
-// key's root while fixed, and while dynamic the tempo's, which a bed already
-// sounding glides to, each at its volume's level; the card says the mode and beat.
+// engine's bed at what the setting asks, none while off, a preset's beat while
+// fixed, and while dynamic the tempo's, which a bed already sounding glides to,
+// each at its volume's level on its note moved with the key; the card says the
+// mode and beat, and a note the bed does not play is refused.
 func TestTheConductorSendsTheBedThePlayersSettingAsks(t *testing.T) {
 	audio.ResetRegistries()
 	t.Cleanup(audio.ResetRegistries)
@@ -202,9 +203,11 @@ func TestTheConductorSendsTheBedThePlayersSettingAsks(t *testing.T) {
 	ready(NewAudioSystem(w))
 	m := ready(NewMusicSystem(w)).(*MusicSystem)
 	card := w.Resources.Status.Strings.Get("music.binaural")
-	set := func(mode parameter.BinauralMode, volume uint8) {
-		m.HandleEvent(event.GameEvent{Type: event.EventMusicBinauralRequest, Payload: &event.MusicBinauralPayload{Mode: mode, Preset: 1, Volume: volume}})
+	e3, e4 := uint8(parameter.DefaultRootNote+12), uint8(parameter.DefaultRootNote+24)
+	send := func(mode parameter.BinauralMode, volume, pitch uint8) {
+		m.HandleEvent(event.GameEvent{Type: event.EventMusicBinauralRequest, Payload: &event.MusicBinauralPayload{Mode: mode, Preset: 1, Volume: volume, Pitch: pitch}})
 	}
+	set := func(mode parameter.BinauralMode, volume uint8) { send(mode, volume, e3) }
 	m.HandleEvent(event.GameEvent{Type: event.EventMusicStart})
 	for deadline := time.Now().Add(5 * time.Second); !player.IsMusicPlaying(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -218,15 +221,21 @@ func TestTheConductorSendsTheBedThePlayersSettingAsks(t *testing.T) {
 
 	focus := parameter.BinauralPresets[1].Beat
 	set(parameter.BinauralFixed, 50)
-	if want := (audio.Binaural{Carrier: parameter.BinauralCarrier(parameter.DefaultRootNote), Beat: focus, Level: parameter.BinauralLevel(50)}); m.bed != want || card.Load() != "fixed 15.0 Hz" {
+	if want := (audio.Binaural{Carrier: audio.NoteFreq(int(e3)), Beat: focus, Level: parameter.BinauralLevel(50)}); m.bed != want || card.Load() != "fixed 15.0 Hz" {
 		t.Fatalf("fixed on the second preset at 50%%: sent %+v, want %+v; the card reads %q", m.bed, want, card.Load())
 	}
 	if set(parameter.BinauralFixed, 100); m.bed.Level != parameter.BinauralLevelMost || m.bed.Beat != focus {
 		t.Fatalf("at full volume the bed is sent as %+v, want the same beat at level %g", m.bed, parameter.BinauralLevelMost)
 	}
+	if send(parameter.BinauralFixed, 100, e4); m.bed.Carrier != audio.NoteFreq(int(e4)) {
+		t.Fatalf("on E4 the bed is carried at %g Hz, want %g", m.bed.Carrier, audio.NoteFreq(int(e4)))
+	}
+	if send(parameter.BinauralFixed, 100, parameter.BinauralPitchHighest+1); m.bed.Carrier != audio.NoteFreq(int(e4)) {
+		t.Fatalf("a note above the bed's moved it to %g Hz", m.bed.Carrier)
+	}
 	m.HandleEvent(event.GameEvent{Type: event.EventMelodyPatternRequest, Payload: &event.MelodyPatternRequestPayload{RootNote: 45}})
-	if m.Update(); m.bed.Carrier != parameter.BinauralCarrier(45) || m.bed.Carrier != 220 {
-		t.Fatalf("under a key of A the bed is carried at %g Hz, want 220", m.bed.Carrier)
+	if m.Update(); m.bed.Carrier != 440 {
+		t.Fatalf("E4 under a key of A is carried at %g Hz, want A4's 440", m.bed.Carrier)
 	}
 
 	// from a bed sounding at 15 Hz the tempo's beat is glided to, a step an update

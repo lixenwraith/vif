@@ -93,12 +93,10 @@ func (t *TierTracker) Observe(apm uint64, dt time.Duration) bool {
 
 // The binaural bed's policy. A dynamic bed's beat is locked to the tempo,
 // BinauralTempoLock beats to one of the music's (a 32nd note: 13.3 Hz at RestBPM,
-// 26.7 at audio.MaxBPM), and moves BinauralGlide Hz a second at most; the carrier
-// is the key's root in the octave from BinauralCarrierFloor Hz up.
+// 26.7 at audio.MaxBPM), and moves BinauralGlide Hz a second at most.
 const (
-	BinauralTempoLock    = 8.0
-	BinauralGlide        = 0.5
-	BinauralCarrierFloor = 150.0
+	BinauralTempoLock = 8.0
+	BinauralGlide     = 0.5
 )
 
 // BinauralBeat is the beat a dynamic bed plays at a tempo, in Hz: the one mapping
@@ -107,17 +105,12 @@ func BinauralBeat(bpm float64) float64 {
 	return BinauralTempoLock * bpm / 60
 }
 
-// BinauralCarrier is the bed's carrier under a key, in Hz: an octave of its root,
-// so the bed is consonant with the harmony and glides with a key change
-func BinauralCarrier(root int) float64 {
-	hz := audio.NoteFreq(root)
-	for hz < BinauralCarrierFloor {
-		hz *= 2
-	}
-	for hz >= 2*BinauralCarrierFloor {
-		hz /= 2
-	}
-	return hz
+// BinauralCarrier is the bed's carrier in Hz: the note the player set, heard as set
+// under the conductor's own key and moved by the nearest interval to the key the
+// music is in, so the bed stays consonant with the harmony and glides with it
+func BinauralCarrier(pitch, root int) float64 {
+	shift := ((root-DefaultRootNote)%12+18)%12 - 6
+	return audio.NoteFreq(pitch + shift)
 }
 
 // Arrangement transition presets

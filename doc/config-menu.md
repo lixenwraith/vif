@@ -232,7 +232,8 @@ opens, typed on its row; see [Bots](bots.md#a-players-bot-files).
   beat under it (`[play] binaural`, `:binaural`): `off`, `fixed` or `dynamic`,
   with the Beat preset a fixed one plays (`binaural_preset`), a row live under
   `fixed` alone, and the Beat volume (`binaural_volume`, 50% by default, 5% a
-  step), live while the beat sounds. The beat needs headphones, as its row says
+  step) and Beat pitch (`binaural_pitch`, E3 by default, a semitone a step),
+  live while the beat sounds. The beat needs headphones, as its row says
   on every host ([Audio §1](audio.md#1-layered-design)).
 - **Controls**: auto-fire (`off`, `main`, `on`), mouse input, pointer following.
 - **Display**: Max FPS, the telemetry HUD, Camera edge (`[play] camera_edge`,

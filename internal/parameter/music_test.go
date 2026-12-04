@@ -56,23 +56,27 @@ func TestADynamicBeatIsLockedToTheTempo(t *testing.T) {
 	}
 }
 
-// TestABedIsWhatTheEnginePlays: every preset's beat, every key's carrier, the root's
-// octave from BinauralCarrierFloor up, E3 for the conductor's E, and the level at
-// full volume lie within what the engine's bed takes, so none is clamped.
+// TestABedIsWhatTheEnginePlays: every preset's beat and the level at full volume
+// lie within what the engine's bed takes, so none is clamped, and the carrier is
+// the player's note moved with the music's key by the nearest interval to it:
+// E3's 164.814 Hz for E3 under the conductor's own E, A3's 220 under A.
 func TestABedIsWhatTheEnginePlays(t *testing.T) {
 	for _, p := range BinauralPresets {
 		if p.Beat <= 0 || p.Beat > audio.MaxBinauralBeat {
 			t.Errorf("preset %s beats at %g Hz, outside the engine's %g", p.Name, p.Beat, audio.MaxBinauralBeat)
 		}
 	}
-	for root := range 128 {
-		hz := BinauralCarrier(root)
-		if octaves := math.Log2(hz / audio.NoteFreq(root)); hz < BinauralCarrierFloor || hz >= 2*BinauralCarrierFloor ||
-			octaves != math.Round(octaves) || hz < audio.MinBinauralCarrier || hz > audio.MaxBinauralCarrier {
-			t.Errorf("root %d carries the bed at %g Hz, %g octaves from it: want an octave of it from %g Hz up", root, hz, octaves, BinauralCarrierFloor)
+	for pitch := BinauralPitchLowest; pitch <= BinauralPitchHighest; pitch++ {
+		for root := range 128 {
+			moved := 12 * math.Log2(BinauralCarrier(pitch, root)/audio.NoteFreq(pitch))
+			if k := math.Round(moved); math.Abs(moved-k) > 1e-9 || k < -6 || k > 5 || (int(k)-(root-DefaultRootNote))%12 != 0 {
+				t.Fatalf("under root %d the note %s is carried %g semitones from it, want the key's nearest move", root, NoteName(pitch), moved)
+			}
 		}
 	}
-	if hz, most := BinauralCarrier(DefaultRootNote), BinauralLevel(100); math.Abs(hz-164.814) > 0.001 || most <= 0 || most > 1 {
-		t.Errorf("E2 carries the bed at %g Hz at a level of %g at full volume, want E3's 164.814 at a level within full scale", hz, most)
+	e3 := DefaultRootNote + 12
+	if hz, a, most := BinauralCarrier(e3, DefaultRootNote), BinauralCarrier(e3, DefaultRootNote+5), BinauralLevel(100); math.Abs(hz-164.814) > 0.001 ||
+		math.Abs(a-220) > 1e-9 || most <= 0 || most > 1 {
+		t.Errorf("E3 is carried at %g Hz under E and %g under A, at a level of %g at full volume: want 164.814, 220 and a level within full scale", hz, a, most)
 	}
 }

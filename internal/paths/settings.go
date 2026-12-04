@@ -86,11 +86,13 @@ type Play struct {
 	// each side (engine ConfigResource.EdgeCells)
 	CameraEdge int `toml:"camera_edge"`
 	// Binaural is the binaural bed under the music, a parameter.BinauralModeNames
-	// word, BinauralPreset the parameter.BinauralPresets row a fixed one plays, and
-	// BinauralVolume its loudness, 1 being parameter.BinauralLevelMost
+	// word, BinauralPreset the parameter.BinauralPresets row a fixed one plays,
+	// BinauralVolume its loudness, 1 being parameter.BinauralLevelMost, and
+	// BinauralPitch the note it sits on, as parameter.NoteName spells it
 	Binaural       string  `toml:"binaural"`
 	BinauralPreset string  `toml:"binaural_preset"`
 	BinauralVolume float64 `toml:"binaural_volume"`
+	BinauralPitch  string  `toml:"binaural_pitch"`
 	// SpectateDomain is what the spectators of a session this run hosts are shown,
 	// a parameter.SpectateDomains word
 	SpectateDomain string `toml:"spectate_domain"`
@@ -119,6 +121,10 @@ func (p Play) check() error {
 	}
 	if p.BinauralVolume < 0 || p.BinauralVolume > 1 {
 		return fmt.Errorf("play.binaural_volume %g is not between 0 and 1", p.BinauralVolume)
+	}
+	if n, ok := parameter.ParseNote(p.BinauralPitch); !ok || n < parameter.BinauralPitchLowest || n > parameter.BinauralPitchHighest {
+		return fmt.Errorf("play.binaural_pitch %q is not a note from %s to %s", p.BinauralPitch,
+			parameter.NoteName(parameter.BinauralPitchLowest), parameter.NoteName(parameter.BinauralPitchHighest))
 	}
 	if !slices.Contains(parameter.SpectateDomains[:], p.SpectateDomain) {
 		return fmt.Errorf("play.spectate_domain %q is not %s", p.SpectateDomain, oneOf(parameter.SpectateDomains[:]))

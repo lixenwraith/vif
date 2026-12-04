@@ -157,8 +157,10 @@ func (s *MusicSystem) HandleEvent(ev event.GameEvent) {
 		}
 		return
 	case event.EventMusicBinauralRequest:
-		if p, ok := ev.Payload.(*event.MusicBinauralPayload); ok && int(p.Mode) < len(parameter.BinauralModeNames) && int(p.Preset) < len(parameter.BinauralPresets) && p.Volume <= 100 {
-			s.world.Resources.Audio.Bed.Store(engine.PackBinaural(p.Mode, p.Preset, p.Volume))
+		if p, ok := ev.Payload.(*event.MusicBinauralPayload); ok && int(p.Mode) < len(parameter.BinauralModeNames) && int(p.Preset) < len(parameter.BinauralPresets) &&
+			p.Volume <= 100 && p.Pitch >= parameter.BinauralPitchLowest && p.Pitch <= parameter.BinauralPitchHighest {
+			bed := parameter.BinauralSetting(*p)
+			s.world.Resources.Audio.Bed.Store(&bed)
 			s.syncBinaural()
 			s.publish() // a pause stops Update, not the menu
 		}
@@ -321,13 +323,13 @@ func (s *MusicSystem) Update() {
 // none, a preset's beat, or the tempo's, which a dynamic bed already sounding
 // glides to. The engine sounds it with the music, so a mute needs no word here.
 func (s *MusicSystem) syncBinaural() {
-	mode, preset := s.world.Resources.Binaural()
+	bed := s.world.Resources.Binaural()
 	var want audio.Binaural
-	if mode != parameter.BinauralOff {
-		want = audio.Binaural{Carrier: parameter.BinauralCarrier(s.root), Beat: parameter.BinauralPresets[preset].Beat,
-			Level: parameter.BinauralLevel(s.world.Resources.BinauralVolume())}
+	if bed.Mode != parameter.BinauralOff {
+		want = audio.Binaural{Carrier: parameter.BinauralCarrier(int(bed.Pitch), s.root), Beat: parameter.BinauralPresets[bed.Preset].Beat,
+			Level: parameter.BinauralLevel(int(bed.Volume))}
 	}
-	if mode == parameter.BinauralDynamic {
+	if bed.Mode == parameter.BinauralDynamic {
 		want.Beat = parameter.BinauralBeat(s.bpmF)
 		if step := parameter.BinauralGlide * s.world.Resources.Time.DeltaTime.Seconds(); s.bed.Level > 0 {
 			want.Beat = min(max(want.Beat, s.bed.Beat-step), s.bed.Beat+step)
@@ -362,7 +364,7 @@ func (s *MusicSystem) publish() {
 	s.statGroup.StoreIfChanged(cmp.Or(s.player.MusicGroup(), "-"))
 	s.statTier.StoreIfChanged(s.tier.Tier.String())
 	// written only as its mode or its beat's tenth moves, not a tick
-	mode, _ := s.world.Resources.Binaural()
+	mode := s.world.Resources.Binaural().Mode
 	if key := int(mode)<<16 | int(s.bed.Beat*10+0.5); key != s.lastBed {
 		s.lastBed = key
 		word := parameter.BinauralModeNames[mode]

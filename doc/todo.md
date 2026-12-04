@@ -3448,10 +3448,10 @@ start screen offers stapes beside the game, as stapes mobile runs it.
 The binaural beat's figures were set without hearing it. Each is a constant to
 move after a session on headphones, which stapes' `binaural <carrier> <beat>
 <level>` gives over any pattern: the level at full volume
-(`BinauralLevelMost`, 0.2 of full scale), the carrier's octave
-(`BinauralCarrierFloor`: 150 Hz gives E3 under the conductor's E, 175 E4), the
-dynamic beat's lock to the tempo (`BinauralTempoLock`: 8 runs 13.3 to 26.7 Hz, 4
-runs 6.7 to 13.3) and its glide (`BinauralGlide`).
+(`BinauralLevelMost`, 0.2 of full scale), the shipped pitch (`binaural_pitch`,
+E3, which the Beat pitch row moves), the dynamic beat's lock to the tempo
+(`BinauralTempoLock`: 8 runs 13.3 to 26.7 Hz, 4 runs 6.7 to 13.3) and its glide
+(`BinauralGlide`).
 
 The dynamic mapping is one function, `parameter.BinauralBeat`. The candidates
 not taken, each a few lines there:

@@ -57,9 +57,9 @@ tmux_frame_cap = true
 # what a terminal sends them faster), and whether a game that may pause (solo, or
 # hosting only your own bots) pauses while the menu or another window is open
 # (pause_menu) and while the command line is open (pause_command), the camera's
-# edge (camera_edge, below), the binaural beat under the music (binaural,
-# binaural_preset and binaural_volume, below) and what the spectators of a session
-# this run hosts are shown (spectate_domain, below).
+# edge (camera_edge, below), the binaural beat under the music (binaural and the
+# binaural_ keys, below) and what the spectators of a session this run hosts are
+# shown (spectate_domain, below).
 # A run writes this file when it is in the user root or the
 # -config-dir root, and otherwise the user root's, made from this one at the first
 # change. A flag naming one of these, -mute for both channels, -nw for the wait or
@@ -94,6 +94,10 @@ binaural_preset = "relax"
 # The binaural beat's loudness, 0 to 1: at 0.5 it is heard clearly under the
 # music, at 1 about as loud as the music.
 binaural_volume = 0.5
+# The note the binaural beat's tone sits on, "B1" to "B5", a sharp as in "C#4" and
+# a flat as in "Db4": a low note blends in with the music, a high one stands out
+# and beats more clearly. It moves with the music's key.
+binaural_pitch = "E3"
 # What the spectators of a session this run hosts are shown: "shared", the world
 # its players share, or "player", with it what each player this run's own process
 # plays sees alone, you and your bots: glyphs, nuggets, shots and loot, the text of

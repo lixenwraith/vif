@@ -15,35 +15,22 @@ type audioResources struct {
 
 // AudioResource exposes the audio engine contributed by AudioService. Pref is the
 // player's channel mask as the audio system keeps it, before the scenario's gates,
-// and Bed their binaural bed: its mode, preset and volume a byte each (PackBinaural).
+// and Bed their binaural bed, none until it is first set.
 type AudioResource struct {
 	Engine *audio.AudioEngine
 	Pref   atomic.Int32
-	Bed    atomic.Uint32
+	Bed    atomic.Pointer[parameter.BinauralSetting]
 }
 
-// PackBinaural is a bed's mode, preset and volume in percent as AudioResource.Bed
-// holds them
-func PackBinaural(mode parameter.BinauralMode, preset parameter.BinauralPreset, volume uint8) uint32 {
-	return uint32(mode) | uint32(preset)<<8 | uint32(volume)<<16
-}
-
-// Binaural is the player's binaural bed, its mode and the preset a fixed one
-// plays: this machine's own setting, which no world's capture holds
-func (r *Resource) Binaural() (parameter.BinauralMode, parameter.BinauralPreset) {
-	if r.Audio == nil {
-		return parameter.BinauralOff, 0
+// Binaural is the player's binaural bed: this machine's own setting, which no
+// world's capture holds
+func (r *Resource) Binaural() parameter.BinauralSetting {
+	if r.Audio != nil {
+		if b := r.Audio.Bed.Load(); b != nil {
+			return *b
+		}
 	}
-	bed := r.Audio.Bed.Load()
-	return parameter.BinauralMode(bed & 0xff), parameter.BinauralPreset(bed >> 8 & 0xff)
-}
-
-// BinauralVolume is the player's binaural bed's volume, in percent
-func (r *Resource) BinauralVolume() int {
-	if r.Audio == nil {
-		return 0
-	}
-	return int(r.Audio.Bed.Load() >> 16 & 0xff)
+	return parameter.BinauralSetting{}
 }
 
 func (r *Resource) SfxVolume() float64 {

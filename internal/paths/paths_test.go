@@ -184,18 +184,22 @@ func TestSettingsTakeNumbersInRange(t *testing.T) {
 	}
 }
 
-// TestSettingsTakeABinauralModeAndPreset: [play] binaural is one of the bed's modes
-// and binaural_preset a row of parameter.BinauralPresets by name, off and the first
-// row as shipped; any other word fails, so an upgrade resets it.
-func TestSettingsTakeABinauralModeAndPreset(t *testing.T) {
-	if p := DefaultPlay(); p.Binaural != parameter.BinauralModeNames[parameter.BinauralOff] || p.BinauralPreset != parameter.BinauralPresets[0].Name {
-		t.Fatalf("the shipped [play] starts a bed %q on %q, want off on the first preset", p.Binaural, p.BinauralPreset)
+// TestSettingsTakeABinauralBed: [play] binaural is one of the bed's modes,
+// binaural_preset a row of parameter.BinauralPresets by name and binaural_pitch a
+// note the bed plays, as shipped off on the first row and E3; any other word fails,
+// so an upgrade resets it.
+func TestSettingsTakeABinauralBed(t *testing.T) {
+	if p := DefaultPlay(); p.Binaural != parameter.BinauralModeNames[parameter.BinauralOff] || p.BinauralPreset != parameter.BinauralPresets[0].Name || p.BinauralPitch != "E3" {
+		t.Fatalf("the shipped [play] starts a bed %q on %q at %q, want off on the first preset at E3", p.Binaural, p.BinauralPreset, p.BinauralPitch)
 	}
-	words := map[string][]string{"binaural": parameter.BinauralModeNames[:], "binaural_preset": parameter.BinauralPresetNames()}
+	low, high := parameter.BinauralPitchLowest, parameter.BinauralPitchHighest
+	words := map[string][]string{"binaural": parameter.BinauralModeNames[:], "binaural_preset": parameter.BinauralPresetNames(),
+		"binaural_pitch": {parameter.NoteName(low), "c#4", "Bb2", parameter.NoteName(high)}}
 	for key, ok := range words {
-		for _, v := range append([]string{"", "on", "alpha"}, ok...) {
+		for _, v := range append([]string{"", "on", "alpha", "h3", parameter.NoteName(low - 1), parameter.NoteName(high + 1)}, ok...) {
 			s, err := ParseSettings(fmt.Appendf(nil, "[play]\n%s = %q\n", key, v))
-			if read := map[string]string{"binaural": s.Play.Binaural, "binaural_preset": s.Play.BinauralPreset}[key]; (err == nil) != slices.Contains(ok, v) || err == nil && read != v {
+			read := map[string]string{"binaural": s.Play.Binaural, "binaural_preset": s.Play.BinauralPreset, "binaural_pitch": s.Play.BinauralPitch}[key]
+			if (err == nil) != slices.Contains(ok, v) || err == nil && read != v {
 				t.Errorf("play.%s = %q: read %q, error %v", key, v, read, err)
 			}
 		}

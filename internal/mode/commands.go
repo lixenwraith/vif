@@ -688,46 +688,51 @@ func handleEdgeCommand(ctx *engine.GameContext, args []string) CommandResult {
 }
 
 // handleBinauralCommand reports the binaural beat under the music, or sets its
-// mode, the preset a fixed one plays, its volume, or any of them together: this
-// machine's own, as the mute is, so no journal holds it and a replay plays its viewer's
-// Usage: :binaural [off|fixed|dynamic] [<preset>] [<volume>%]
+// mode, the preset a fixed one plays, its volume, the note it sits on, or any of
+// them together: this machine's own, as the mute is, so no journal holds it and a
+// replay plays its viewer's
+// Usage: :binaural [off|fixed|dynamic] [<preset>] [<volume>%] [<note>]
 func handleBinauralCommand(ctx *engine.GameContext, args []string) CommandResult {
 	if why := audioUnavailable(ctx); why != "" {
 		setCommandError(ctx, why)
 		return CommandResult{Continue: true}
 	}
-	mode, preset := ctx.World.Resources.Binaural()
-	volume := ctx.World.Resources.BinauralVolume()
+	bed := ctx.World.Resources.Binaural()
 	presets := parameter.BinauralPresetNames()
-	var given [3]bool // a mode, a preset, a volume
+	var given [4]bool // a mode, a preset, a volume, a note
 	for _, word := range args {
 		kind := 0
 		m, p := slices.Index(parameter.BinauralModeNames[:], word), slices.Index(presets, word)
 		v, err := strconv.Atoi(strings.TrimSuffix(word, "%"))
+		n, note := parameter.ParseNote(word)
 		switch {
 		case m >= 0:
-			mode = parameter.BinauralMode(m)
+			bed.Mode = parameter.BinauralMode(m)
 		case p >= 0:
-			kind, preset = 1, parameter.BinauralPreset(p)
+			kind, bed.Preset = 1, parameter.BinauralPreset(p)
 		case err == nil && v >= 0 && v <= 100:
-			kind, volume = 2, v
+			kind, bed.Volume = 2, uint8(v)
+		case note && n >= parameter.BinauralPitchLowest && n <= parameter.BinauralPitchHighest:
+			kind, bed.Pitch = 3, uint8(n)
 		default:
 			kind = -1
 		}
 		if kind < 0 || given[kind] {
-			setCommandError(ctx, fmt.Sprintf("Usage: :binaural [%s] [%s] [0-100%%]", strings.Join(parameter.BinauralModeNames[:], "|"), strings.Join(presets, "|")))
+			setCommandError(ctx, fmt.Sprintf("Usage: :binaural [%s] [%s] [0-100%%] [%s-%s]", strings.Join(parameter.BinauralModeNames[:], "|"),
+				strings.Join(presets, "|"), parameter.NoteName(parameter.BinauralPitchLowest), parameter.NoteName(parameter.BinauralPitchHighest)))
 			return CommandResult{Continue: true}
 		}
 		given[kind] = true
 	}
 	if len(args) > 0 {
-		ctx.PushLocalOrigin(event.EventMusicBinauralRequest, &event.MusicBinauralPayload{Mode: mode, Preset: preset, Volume: uint8(volume)}, event.OriginDevice)
+		asked := event.MusicBinauralPayload(bed)
+		ctx.PushLocalOrigin(event.EventMusicBinauralRequest, &asked, event.OriginDevice)
 	}
-	message := "Binaural beat " + parameter.BinauralModeNames[mode]
-	if mode != parameter.BinauralOff {
-		message += fmt.Sprintf(" at %d%%", volume)
+	message := "Binaural beat " + parameter.BinauralModeNames[bed.Mode]
+	if bed.Mode != parameter.BinauralOff {
+		message += fmt.Sprintf(" on %s at %d%%", parameter.NoteName(int(bed.Pitch)), bed.Volume)
 	}
-	if row := parameter.BinauralPresets[preset]; mode == parameter.BinauralFixed {
+	if row := parameter.BinauralPresets[bed.Preset]; bed.Mode == parameter.BinauralFixed {
 		message += fmt.Sprintf(": %s, %g Hz", row.Name, row.Beat)
 	}
 	ctx.SetStatusMessage(message, parameter.StatusNotice)

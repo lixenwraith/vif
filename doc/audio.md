@@ -123,9 +123,12 @@ What vif sets of the engine:
   `binaural_volume`, a share of `parameter.BinauralLevelMost` (0.2 of full
   scale, about the music's own loudness): at the default 0.5 the bed stands
   above the music in its auditory band in nine 100 ms frames of ten in every
-  tier, and a level of 0.03 in half of them. The Sound rows Binaural
-  beat, Beat preset and Beat volume (5% a step) and `:binaural
-  [off|fixed|dynamic] [preset] [volume%]` set it through
+  tier, and a level of 0.03 in half of them. Its tone sits on
+  `binaural_pitch`, a note from B1 to B5 (`parameter.BinauralPitchLowest` and
+  `Highest`, the notes within the engine's 60 Hz to 1 kHz), E3 by default. The
+  Sound rows Binaural beat, Beat preset, Beat volume (5% a step) and Beat pitch
+  (a semitone a step) and `:binaural [off|fixed|dynamic] [preset] [volume%]
+  [note]` set it through
   `EventMusicBinauralRequest`, pushed as the mute is, this machine's own: the
   journal carries none, so a replay plays its viewer's setting, a dynamic one
   following the replayed pace, and each change is written back for the next
@@ -176,9 +179,10 @@ music is muted, stopped or disabled.
 
 The conductor also keeps the binaural bed (§1) at what the player's setting
 asks, sending the engine its target whenever that moves. The carrier is the
-key's root in the octave from 150 Hz up (`parameter.BinauralCarrier`: E3, 165
-Hz, under the conductor's E), so it is consonant with the harmony and glides on
-a key change. A fixed bed beats at its preset's rate. A dynamic one is locked to
+player's note as set under the conductor's own E, moved by the nearest interval
+to the key the music is in (`parameter.BinauralCarrier`: E3, 165 Hz, under E,
+A3 under A), so it stays consonant with the harmony and glides on a key change.
+A fixed bed beats at its preset's rate. A dynamic one is locked to
 the tempo, eight beats to one of the music's (`parameter.BinauralBeat`, a 32nd
 note: 13.3 Hz at 100 BPM, 26.7 at 200), and moves at most 0.5 Hz a second
 (`BinauralGlide`), so it trails a burst's tempo rather than jumping with it; a
@@ -272,7 +276,7 @@ events and keep the sequencer unaware of gameplay concepts.
 - Mode and build selection, replay default: `internal/app/internal/config`,
   `internal/app/audio.go`, `audio_none.go`, `play.go`
 - Game policy: `internal/parameter/audio.go` (the channel mask, the binaural
-  bed's modes, presets and top level), `music.go` (the conductor's curves, the
+  bed's setting, modes, presets, pitches and top level), `music.go` (the conductor's curves, the
   bed's carrier and dynamic beat), `sfx.go`, `sfx_audio.go`
 - Authoring tool: the `lixenwraith/stapes` module (§4), with its command
   `cmd/stapes`, the rip's trainer `tool/rip-train` and its documents in `doc/`
