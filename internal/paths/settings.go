@@ -93,6 +93,10 @@ type Play struct {
 	BinauralPreset string  `toml:"binaural_preset"`
 	BinauralVolume float64 `toml:"binaural_volume"`
 	BinauralPitch  string  `toml:"binaural_pitch"`
+	// BinauralSlowest and Fastest are the beats a dynamic bed spans, in Hz, from the
+	// music at rest to its fastest
+	BinauralSlowest int `toml:"binaural_slowest"`
+	BinauralFastest int `toml:"binaural_fastest"`
 	// SpectateDomain is what the spectators of a session this run hosts are shown,
 	// a parameter.SpectateDomains word
 	SpectateDomain string `toml:"spectate_domain"`
@@ -125,6 +129,10 @@ func (p Play) check() error {
 	if n, ok := parameter.ParseNote(p.BinauralPitch); !ok || n < parameter.BinauralPitchLowest || n > parameter.BinauralPitchHighest {
 		return fmt.Errorf("play.binaural_pitch %q is not a note from %s to %s", p.BinauralPitch,
 			parameter.NoteName(parameter.BinauralPitchLowest), parameter.NoteName(parameter.BinauralPitchHighest))
+	}
+	if p.BinauralSlowest < 1 || p.BinauralSlowest > p.BinauralFastest || p.BinauralFastest > parameter.BinauralBeatMost {
+		return fmt.Errorf("play.binaural_slowest %d and binaural_fastest %d are not 1 or more, the slowest first, and at most %d",
+			p.BinauralSlowest, p.BinauralFastest, parameter.BinauralBeatMost)
 	}
 	if !slices.Contains(parameter.SpectateDomains[:], p.SpectateDomain) {
 		return fmt.Errorf("play.spectate_domain %q is not %s", p.SpectateDomain, oneOf(parameter.SpectateDomains[:]))

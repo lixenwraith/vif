@@ -95,9 +95,14 @@ binaural_preset = "relax"
 # music, at 1 about as loud as the music.
 binaural_volume = 0.5
 # The note the binaural beat's tone sits on, "B1" to "B5", a sharp as in "C#4" and
-# a flat as in "Db4": a low note blends in with the music, a high one stands out
-# and beats more clearly. It moves with the music's key.
+# a flat as in "Db4": a low note blends in with the music and a high one stands
+# out, the beat clearest from about G4 to D5. It moves with the music's key.
 binaural_pitch = "E3"
+# The beats a "dynamic" binaural beat spans, in Hz, 1 to 40: binaural_slowest with
+# the music at rest, rising with its tempo to binaural_fastest. Over about 15 Hz a
+# beat turns to a faint roughness.
+binaural_slowest = 7
+binaural_fastest = 27
 # What the spectators of a session this run hosts are shown: "shared", the world
 # its players share, or "player", with it what each player this run's own process
 # plays sees alone, you and your bots: glyphs, nuggets, shots and loot, the text of

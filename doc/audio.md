@@ -125,10 +125,12 @@ What vif sets of the engine:
   above the music in its auditory band in nine 100 ms frames of ten in every
   tier, and a level of 0.03 in half of them. Its tone sits on
   `binaural_pitch`, a note from B1 to B5 (`parameter.BinauralPitchLowest` and
-  `Highest`, the notes within the engine's 60 Hz to 1 kHz), E3 by default. The
-  Sound rows Binaural beat, Beat preset, Beat volume (5% a step) and Beat pitch
-  (a semitone a step) and `:binaural [off|fixed|dynamic] [preset] [volume%]
-  [note]` set it through
+  `Highest`, the notes within the engine's 60 Hz to 1 kHz), E3 by default, and a
+  dynamic beat spans `binaural_slowest` to `binaural_fastest`, 7 to 27 Hz by
+  default, each from 1 to 40 (§2). The Sound rows Binaural beat, Beat preset,
+  Beat volume (5% a step), Beat pitch (a semitone a step), Slowest beat and
+  Fastest beat (1 Hz a step) and `:binaural [off|fixed|dynamic] [preset]
+  [volume%] [note] [slowest-fastest]` set it through
   `EventMusicBinauralRequest`, pushed as the mute is, this machine's own: the
   journal carries none, so a replay plays its viewer's setting, a dynamic one
   following the replayed pace, and each change is written back for the next
@@ -182,11 +184,13 @@ asks, sending the engine its target whenever that moves. The carrier is the
 player's note as set under the conductor's own E, moved by the nearest interval
 to the key the music is in (`parameter.BinauralCarrier`: E3, 165 Hz, under E,
 A3 under A), so it stays consonant with the harmony and glides on a key change.
-A fixed bed beats at its preset's rate. A dynamic one is locked to
-the tempo, eight beats to one of the music's (`parameter.BinauralBeat`, a 32nd
-note: 13.3 Hz at 100 BPM, 26.7 at 200), and moves at most 0.5 Hz a second
-(`BinauralGlide`), so it trails a burst's tempo rather than jumping with it; a
-bed that starts dynamic starts on the tempo's beat. `music.binaural` on the
+A fixed bed beats at its preset's rate. A dynamic one rises straight with the
+tempo from the player's slowest beat at 100 BPM to their fastest at 200
+(`parameter.BinauralBeat`: 7 to 27 Hz as shipped, 14 at the normal tier's 135),
+and moves at most 0.5 Hz a second (`BinauralGlide`), so it trails a burst's
+tempo rather than jumping with it; a bed that starts dynamic starts on the
+tempo's beat. It counts no whole beats to one of the music's, as the eight to
+one it replaced did: no one count spans 7 to 27 Hz over 100 to 200 BPM. `music.binaural` on the
 music card names the mode and the beat, as `fixed 15.0 Hz`.
 
 Explicit music events can start/stop, set patterns, play a melody note, change

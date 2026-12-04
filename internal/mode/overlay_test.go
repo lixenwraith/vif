@@ -235,7 +235,7 @@ func TestAHeldPressOnTheStatusBarSummonsTheMenu(t *testing.T) {
 // a form field, and outside the window goes back as Escape does.
 func TestAPressDrivesTheMenu(t *testing.T) {
 	w := engine.NewWorld()
-	ctx := engine.NewGameContext(w, 80, 24)
+	ctx := engine.NewGameContext(w, 80, 32)
 	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
 	r := NewRouter(ctx, machine)
@@ -259,7 +259,8 @@ func TestAPressDrivesTheMenu(t *testing.T) {
 	if m := configMenu(ctx); m.Page != "settings" || ctx.GetOverlaySelection() != "settings/#Sound/sfx" {
 		t.Fatalf("a press on the selected page: page %q, selection %q", m.Page, ctx.GetOverlaySelection())
 	}
-	// Back, Sound's title and its rows, then Controls' title and auto-fire
+	// Back, Sound's title and its rows, then Controls' title and auto-fire, which a
+	// screen of 32 rows shows unscrolled
 	sound, _ := configNodeFor(ctx, "settings/#Sound")
 	controls := 2 + len(sound.children(ctx))
 	press(left, row(controls))

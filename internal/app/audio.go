@@ -30,7 +30,7 @@ func (a *App) initAudioService() error {
 	preset := max(slices.Index(parameter.BinauralPresetNames(), p.BinauralPreset), 0)
 	pitch, _ := parameter.ParseNote(p.BinauralPitch)
 	bed := parameter.BinauralSetting{Mode: parameter.BinauralMode(mode), Preset: parameter.BinauralPreset(preset),
-		Volume: volumePercent(p.BinauralVolume), Pitch: uint8(pitch)}
+		Volume: volumePercent(p.BinauralVolume), Pitch: uint8(pitch), Slowest: uint8(p.BinauralSlowest), Fastest: uint8(p.BinauralFastest)}
 	return a.hub.Register(service.NewAudioService(p.Sfx, p.Music, p.SfxVolume, bed, a.cfg.AudioBackend, a.cfg.AudioBuffer, src, a.cfg.host.Audio))
 }
 
@@ -54,6 +54,7 @@ func (a *App) audioPlay(p *paths.Play) {
 	if pitch, _ := parameter.ParseNote(p.BinauralPitch); pitch != int(bed.Pitch) {
 		p.BinauralPitch = parameter.NoteName(int(bed.Pitch))
 	}
+	p.BinauralSlowest, p.BinauralFastest = int(bed.Slowest), int(bed.Fastest)
 }
 
 // volumePercent is a volume from 0 to 1 as the binaural bed holds it

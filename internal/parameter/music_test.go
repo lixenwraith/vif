@@ -41,18 +41,14 @@ func TestTierTrackerHoldsAndSteps(t *testing.T) {
 	}
 }
 
-// TestADynamicBeatIsLockedToTheTempo is the dynamic mapping: eight beats of the bed
-// to one of the music, so it rises with the conductor's tempo from 13.3 Hz at rest
-// to 26.7 at the tempo's ceiling, inside what the engine's bed plays.
-func TestADynamicBeatIsLockedToTheTempo(t *testing.T) {
-	rest, top := BinauralBeat(RestBPM), BinauralBeat(audio.MaxBPM)
-	if math.Abs(rest-13.333) > 0.001 || math.Abs(top-26.667) > 0.001 || top > audio.MaxBinauralBeat {
-		t.Fatalf("a dynamic bed beats at %.3f Hz at rest and %.3f at the ceiling, want 13.333 and 26.667 within the engine's %g", rest, top, audio.MaxBinauralBeat)
-	}
-	for bpm := float64(RestBPM); bpm < audio.MaxBPM; bpm++ {
-		if got := BinauralBeat(bpm+1) / BinauralBeat(bpm); math.Abs(got-(bpm+1)/bpm) > 1e-12 {
-			t.Fatalf("from %g to %g BPM the beat grows by %g, the tempo by %g", bpm, bpm+1, got, (bpm+1)/bpm)
-		}
+// TestADynamicBeatSpansItsRangeWithTheTempo is the dynamic mapping: the slowest
+// beat at rest and below, the fastest at the tempo's ceiling, and straight between.
+func TestADynamicBeatSpansItsRangeWithTheTempo(t *testing.T) {
+	const slowest, fastest = 7, 27
+	beat := func(bpm float64) float64 { return BinauralBeat(bpm, slowest, fastest) }
+	if below, rest, half, top := beat(audio.MinBPM), beat(RestBPM), beat((RestBPM+audio.MaxBPM)/2), beat(audio.MaxBPM); below != slowest ||
+		rest != slowest || math.Abs(half-(slowest+fastest)/2.0) > 1e-9 || top != fastest {
+		t.Fatalf("a dynamic bed of %d to %d Hz beats at %g Hz under the rest, %g at it, %g halfway and %g at the ceiling", slowest, fastest, below, rest, half, top)
 	}
 }
 

@@ -51,20 +51,23 @@ var BinauralPresets = [...]struct {
 }
 
 // BinauralSetting is a player's binaural bed, this machine's own: its mode, the
-// preset a fixed bed plays, its volume in percent and the MIDI note its tone sits
-// on under the conductor's own key
+// preset a fixed bed plays, its volume in percent, the MIDI note its tone sits on
+// under the conductor's own key, and the beats in Hz a dynamic bed spans
 type BinauralSetting struct {
-	Mode          BinauralMode
-	Preset        BinauralPreset
-	Volume, Pitch uint8
+	Mode             BinauralMode
+	Preset           BinauralPreset
+	Volume, Pitch    uint8
+	Slowest, Fastest uint8
 }
 
-// BinauralPitchLowest and Highest bound the note the bed sits on, B1 and B5: the
-// notes within audio.MinBinauralCarrier and MaxBinauralCarrier, which a build
-// without audio does not link, so these hold them and a test keeps them equal
+// BinauralPitchLowest and Highest bound the note the bed sits on, B1 and B5, and
+// BinauralBeatMost its beat in Hz: what audio.MinBinauralCarrier,
+// MaxBinauralCarrier and MaxBinauralBeat allow, which a build without audio does
+// not link, so these hold them and a test keeps them equal
 const (
 	BinauralPitchLowest  = 35
 	BinauralPitchHighest = 83
+	BinauralBeatMost     = 40
 )
 
 // BinauralLevelMost is the bed's level in each ear, of full scale, at a binaural

@@ -158,7 +158,8 @@ func (s *MusicSystem) HandleEvent(ev event.GameEvent) {
 		return
 	case event.EventMusicBinauralRequest:
 		if p, ok := ev.Payload.(*event.MusicBinauralPayload); ok && int(p.Mode) < len(parameter.BinauralModeNames) && int(p.Preset) < len(parameter.BinauralPresets) &&
-			p.Volume <= 100 && p.Pitch >= parameter.BinauralPitchLowest && p.Pitch <= parameter.BinauralPitchHighest {
+			p.Volume <= 100 && p.Pitch >= parameter.BinauralPitchLowest && p.Pitch <= parameter.BinauralPitchHighest &&
+			p.Slowest >= 1 && p.Slowest <= p.Fastest && p.Fastest <= parameter.BinauralBeatMost {
 			bed := parameter.BinauralSetting(*p)
 			s.world.Resources.Audio.Bed.Store(&bed)
 			s.syncBinaural()
@@ -330,7 +331,7 @@ func (s *MusicSystem) syncBinaural() {
 			Level: parameter.BinauralLevel(int(bed.Volume))}
 	}
 	if bed.Mode == parameter.BinauralDynamic {
-		want.Beat = parameter.BinauralBeat(s.bpmF)
+		want.Beat = parameter.BinauralBeat(s.bpmF, int(bed.Slowest), int(bed.Fastest))
 		if step := parameter.BinauralGlide * s.world.Resources.Time.DeltaTime.Seconds(); s.bed.Level > 0 {
 			want.Beat = min(max(want.Beat, s.bed.Beat-step), s.bed.Beat+step)
 		}

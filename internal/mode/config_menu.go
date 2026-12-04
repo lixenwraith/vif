@@ -86,7 +86,7 @@ var configPages = []configNode{
 				}, disabled: audioUnavailable},
 			{kind: kindToggle, key: "music", label: "Music", description: "Procedural music; independent of sound effects.",
 				read: audioChannelValue(parameter.AudioChanMusic), change: toggleAudioChannel(parameter.AudioChanMusic), disabled: audioUnavailable},
-			{kind: kindChoice, key: "binaural", label: "Binaural beat", description: "A soft tone under the music, a little apart in each ear, which headphones give as a beat. off: none; fixed: the beat of the preset below; dynamic: the beat follows the music's tempo. It needs headphones: speakers leave a fainter beat, and a phone's one speaker none.",
+			{kind: kindChoice, key: "binaural", label: "Binaural beat", description: "A soft tone under the music, a little apart in each ear, which headphones give as a beat. off: none; fixed: the beat of the preset below; dynamic: the beat follows the music's tempo, from Slowest to Fastest beat. It needs headphones: speakers leave a fainter beat, and a phone's one speaker none.",
 				command: "binaural", choices: parameter.BinauralModeNames[:],
 				read: func(ctx *engine.GameContext) string {
 					return parameter.BinauralModeNames[ctx.World.Resources.Binaural().Mode]
@@ -95,7 +95,7 @@ var configPages = []configNode{
 				command: "binaural", choices: parameter.BinauralPresetNames(),
 				read: func(ctx *engine.GameContext) string {
 					return parameter.BinauralPresets[ctx.World.Resources.Binaural().Preset].Name
-				}, disabled: binauralPresetUnavailable},
+				}, disabled: binauralNeeds(parameter.BinauralFixed)},
 			{kind: kindStep, key: "binaural_volume", label: "Beat volume", description: "The binaural beat's loudness, in steps of 5%: at 50% it is heard clearly under the music, at 100% about as loud as the music.",
 				command: "binaural", read: func(ctx *engine.GameContext) string {
 					return strconv.Itoa(int(ctx.World.Resources.Binaural().Volume)) + "%"
@@ -105,7 +105,7 @@ var configPages = []configNode{
 				}, disabled: binauralUnavailable},
 			{kind: kindStep, key: "binaural_pitch", label: "Beat pitch", description: "The note the binaural beat's tone sits on, a semitone a step from " +
 				parameter.NoteName(parameter.BinauralPitchLowest) + " to " + parameter.NoteName(parameter.BinauralPitchHighest) +
-				": a low note blends in with the music, a high one stands out and beats more clearly. It moves with the music's key.",
+				": a low note blends in with the music and a high one stands out, the beat clearest from about G4 to D5. It moves with the music's key.",
 				command: "binaural", read: func(ctx *engine.GameContext) string {
 					return parameter.NoteName(int(ctx.World.Resources.Binaural().Pitch))
 				},
@@ -113,6 +113,25 @@ var configPages = []configNode{
 					pitch := min(max(int(ctx.World.Resources.Binaural().Pitch)+d, parameter.BinauralPitchLowest), parameter.BinauralPitchHighest)
 					handleBinauralCommand(ctx, []string{parameter.NoteName(pitch)})
 				}, disabled: binauralUnavailable},
+			{kind: kindStep, key: "binaural_slowest", label: "Slowest beat", description: "The dynamic binaural beat with the music at rest, in Hz: it rises with the music's tempo to Fastest beat, which a step past it moves too.",
+				command: "binaural", read: func(ctx *engine.GameContext) string {
+					return strconv.Itoa(int(ctx.World.Resources.Binaural().Slowest)) + " Hz"
+				},
+				change: func(ctx *engine.GameContext, d int) {
+					bed := ctx.World.Resources.Binaural()
+					slowest := min(max(int(bed.Slowest)+d, 1), parameter.BinauralBeatMost)
+					handleBinauralCommand(ctx, []string{beatRangeWord(slowest, max(int(bed.Fastest), slowest))})
+				}, disabled: binauralNeeds(parameter.BinauralDynamic)},
+			{kind: kindStep, key: "binaural_fastest", label: "Fastest beat", description: "The dynamic binaural beat with the music at its fastest, in Hz, up to " +
+				strconv.Itoa(parameter.BinauralBeatMost) + ": over about 15 Hz a beat turns to a faint roughness. A step under Slowest beat moves it too.",
+				command: "binaural", read: func(ctx *engine.GameContext) string {
+					return strconv.Itoa(int(ctx.World.Resources.Binaural().Fastest)) + " Hz"
+				},
+				change: func(ctx *engine.GameContext, d int) {
+					bed := ctx.World.Resources.Binaural()
+					fastest := min(max(int(bed.Fastest)+d, 1), parameter.BinauralBeatMost)
+					handleBinauralCommand(ctx, []string{beatRangeWord(min(max(int(bed.Slowest), 1), fastest), fastest)})
+				}, disabled: binauralNeeds(parameter.BinauralDynamic)},
 		}),
 		section("Controls", []configNode{
 			{kind: kindChoice, key: "auto", label: "Auto-fire", description: "off: manual fire; main: main weapon only; on: both weapons.",
@@ -412,15 +431,18 @@ func binauralPresetList() string {
 	return strings.Join(rows, ", ")
 }
 
-// The preset is a fixed beat's: any other mode plays none of it
-func binauralPresetUnavailable(ctx *engine.GameContext) string {
-	if why := audioUnavailable(ctx); why != "" {
-		return why
+// binauralNeeds disables a row a beat in mode alone plays: the preset a fixed
+// one's, the range a dynamic one's
+func binauralNeeds(mode parameter.BinauralMode) func(*engine.GameContext) string {
+	return func(ctx *engine.GameContext) string {
+		if why := audioUnavailable(ctx); why != "" {
+			return why
+		}
+		if ctx.World.Resources.Binaural().Mode != mode {
+			return "Set Binaural beat to " + parameter.BinauralModeNames[mode] + " first"
+		}
+		return ""
 	}
-	if ctx.World.Resources.Binaural().Mode != parameter.BinauralFixed {
-		return "Set Binaural beat to fixed first"
-	}
-	return ""
 }
 
 // The volume and the pitch are a sounding beat's: off plays none

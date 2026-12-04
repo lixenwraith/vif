@@ -28,15 +28,19 @@ func TestAudioBufferBoundsAreTheMixers(t *testing.T) {
 	}
 }
 
-// TestTheBedsPitchesAreTheNotesItPlays: [play] binaural_pitch takes the notes
-// within the carriers the engine's bed plays, which a build without audio cannot
-// ask it, so the bounds kept here hold every such note and no other.
-func TestTheBedsPitchesAreTheNotesItPlays(t *testing.T) {
+// TestTheBedsBoundsAreTheEngines: [play] binaural_pitch takes the notes within the
+// carriers the engine's bed plays and the dynamic beat its beats, which a build
+// without audio cannot ask it, so the bounds kept here hold every such note and
+// beat and no other.
+func TestTheBedsBoundsAreTheEngines(t *testing.T) {
 	low, high := BinauralPitchLowest, BinauralPitchHighest
 	if audio.NoteFreq(low) < audio.MinBinauralCarrier || audio.NoteFreq(low-1) >= audio.MinBinauralCarrier ||
 		audio.NoteFreq(high) > audio.MaxBinauralCarrier || audio.NoteFreq(high+1) <= audio.MaxBinauralCarrier {
 		t.Errorf("the bed takes %s to %s, %g to %g Hz, against the engine's %g to %g", NoteName(low), NoteName(high),
 			audio.NoteFreq(low), audio.NoteFreq(high), audio.MinBinauralCarrier, audio.MaxBinauralCarrier)
+	}
+	if BinauralBeatMost != audio.MaxBinauralBeat {
+		t.Errorf("the bed beats up to %d Hz, the engine's up to %g", BinauralBeatMost, audio.MaxBinauralBeat)
 	}
 }
 

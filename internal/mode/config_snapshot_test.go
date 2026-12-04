@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -142,6 +143,8 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		"binaural dynamic 75 hyper": {Mode: parameter.BinauralDynamic, Preset: 2, Volume: 75},
 		"binaural e4":               {Pitch: 64},
 		"binaural fixed Bb3 60%":    {Mode: parameter.BinauralFixed, Volume: 60, Pitch: 58},
+		"binaural 7-27":             {Slowest: 7, Fastest: 27},
+		"binaural dynamic 10-10Hz":  {Mode: parameter.BinauralDynamic, Slowest: 10, Fastest: 10},
 	} {
 		if ExecuteCommand(ctx, line); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
 			t.Errorf(":%s did not ask for %+v", line, want)
@@ -152,26 +155,39 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		t.Errorf("a set on the Binaural beat row asked for %+v, want fixed", p)
 	}
 	for _, line := range []string{"binaural", "binaural loud", "binaural fixed focus dynamic", "binaural 101%", "binaural 40% 50%", "binaural e3 e4",
-		"binaural " + parameter.NoteName(parameter.BinauralPitchHighest+1), "binaural h3"} {
+		"binaural " + parameter.NoteName(parameter.BinauralPitchHighest+1), "binaural h3", "binaural 27-7", "binaural 0-27", "binaural 7-27 8-20",
+		"binaural 7-" + strconv.Itoa(parameter.BinauralBeatMost+1)} {
 		if ExecuteCommand(ctx, line); asked() != nil {
 			t.Errorf(":%s changed the beat", line)
 		}
 	}
 	s := snapshot(t, r)
-	mode, preset, volume, pitch := s.node("settings/#Sound/binaural"), s.node("settings/#Sound/binaural_preset"), s.node("settings/#Sound/binaural_volume"),
-		s.node("settings/#Sound/binaural_pitch")
+	mode, preset := s.node("settings/#Sound/binaural"), s.node("settings/#Sound/binaural_preset")
 	if mode.Value != "off" || !slices.Equal(mode.Choices, parameter.BinauralModeNames[:]) || mode.Disabled != "" ||
-		!slices.Equal(preset.Choices, parameter.BinauralPresetNames()) || preset.Disabled == "" || volume.Disabled == "" || pitch.Disabled == "" {
-		t.Errorf("with no beat: the mode row %+v, the preset row %+v, the volume row %+v, the pitch row %+v, want those three waiting", mode, preset, volume, pitch)
+		!slices.Equal(preset.Choices, parameter.BinauralPresetNames()) {
+		t.Errorf("with no beat: the mode row %+v, the preset row %+v", mode, preset)
+	}
+	volume := s.node("settings/#Sound/binaural_volume")
+	for _, key := range []string{"binaural_preset", "binaural_volume", "binaural_pitch", "binaural_slowest", "binaural_fastest"} {
+		if row := s.node("settings/#Sound/" + key); row.Disabled == "" {
+			t.Errorf("with no beat the %s row is live: %+v", key, row)
+		}
 	}
 	row, _ := configNodeFor(ctx, "settings/#Sound/binaural_volume")
 	if row.change(ctx, 1); volume.Value != "0%" || *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != (event.MusicBinauralPayload{Volume: parameter.VolumeStep}) {
 		t.Errorf("the volume row reads %q, and a step up from it did not ask for %d%%", volume.Value, parameter.VolumeStep)
 	}
-	// with no note yet, a step up asks for the lowest the bed plays
-	row, _ = configNodeFor(ctx, "settings/#Sound/binaural_pitch")
-	if row.change(ctx, 1); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != (event.MusicBinauralPayload{Pitch: parameter.BinauralPitchLowest}) {
-		t.Errorf("a step up the pitch row did not ask for %s", parameter.NoteName(parameter.BinauralPitchLowest))
+	// with no note or range yet, a step up asks for the lowest the bed plays, and
+	// either end of the range moves the other with it
+	for key, want := range map[string]event.MusicBinauralPayload{
+		"binaural_pitch":   {Pitch: parameter.BinauralPitchLowest},
+		"binaural_slowest": {Slowest: 1, Fastest: 1},
+		"binaural_fastest": {Slowest: 1, Fastest: 1},
+	} {
+		row, _ = configNodeFor(ctx, "settings/#Sound/"+key)
+		if row.change(ctx, 1); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
+			t.Errorf("a step up the %s row did not ask for %+v", key, want)
+		}
 	}
 }
 
@@ -336,7 +352,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" {
 		t.Errorf("the request form is %+v", request)
 	}
-	if sound := s.node("settings/#Sound"); sound.Kind != "group" || sound.Label != "Sound" || len(sound.Nodes) != 7 {
+	if sound := s.node("settings/#Sound"); sound.Kind != "group" || sound.Label != "Sound" || len(sound.Nodes) != 9 {
 		t.Errorf("the Sound section is %+v", sound)
 	}
 	if len(s.Nodes) != len(configPages) || s.Nodes[0].ID != "game" || s.Title != "Menu · game running" {

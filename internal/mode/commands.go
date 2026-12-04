@@ -688,10 +688,10 @@ func handleEdgeCommand(ctx *engine.GameContext, args []string) CommandResult {
 }
 
 // handleBinauralCommand reports the binaural beat under the music, or sets its
-// mode, the preset a fixed one plays, its volume, the note it sits on, or any of
-// them together: this machine's own, as the mute is, so no journal holds it and a
-// replay plays its viewer's
-// Usage: :binaural [off|fixed|dynamic] [<preset>] [<volume>%] [<note>]
+// mode, the preset a fixed one plays, its volume, the note it sits on, the beats a
+// dynamic one spans, or any of them together: this machine's own, as the mute is,
+// so no journal holds it and a replay plays its viewer's
+// Usage: :binaural [off|fixed|dynamic] [<preset>] [<volume>%] [<note>] [<slowest>-<fastest>]
 func handleBinauralCommand(ctx *engine.GameContext, args []string) CommandResult {
 	if why := audioUnavailable(ctx); why != "" {
 		setCommandError(ctx, why)
@@ -699,12 +699,13 @@ func handleBinauralCommand(ctx *engine.GameContext, args []string) CommandResult
 	}
 	bed := ctx.World.Resources.Binaural()
 	presets := parameter.BinauralPresetNames()
-	var given [4]bool // a mode, a preset, a volume, a note
+	var given [5]bool // a mode, a preset, a volume, a note, a range
 	for _, word := range args {
 		kind := 0
 		m, p := slices.Index(parameter.BinauralModeNames[:], word), slices.Index(presets, word)
 		v, err := strconv.Atoi(strings.TrimSuffix(word, "%"))
 		n, note := parameter.ParseNote(word)
+		slowest, fastest, span := beatRange(word)
 		switch {
 		case m >= 0:
 			bed.Mode = parameter.BinauralMode(m)
@@ -714,12 +715,14 @@ func handleBinauralCommand(ctx *engine.GameContext, args []string) CommandResult
 			kind, bed.Volume = 2, uint8(v)
 		case note && n >= parameter.BinauralPitchLowest && n <= parameter.BinauralPitchHighest:
 			kind, bed.Pitch = 3, uint8(n)
+		case span && slowest >= 1 && slowest <= fastest && fastest <= parameter.BinauralBeatMost:
+			kind, bed.Slowest, bed.Fastest = 4, uint8(slowest), uint8(fastest)
 		default:
 			kind = -1
 		}
 		if kind < 0 || given[kind] {
-			setCommandError(ctx, fmt.Sprintf("Usage: :binaural [%s] [%s] [0-100%%] [%s-%s]", strings.Join(parameter.BinauralModeNames[:], "|"),
-				strings.Join(presets, "|"), parameter.NoteName(parameter.BinauralPitchLowest), parameter.NoteName(parameter.BinauralPitchHighest)))
+			setCommandError(ctx, fmt.Sprintf("Usage: :binaural [%s] [%s] [0-100%%] [%s-%s] [<slowest>-<fastest> Hz, 1-%d]", strings.Join(parameter.BinauralModeNames[:], "|"),
+				strings.Join(presets, "|"), parameter.NoteName(parameter.BinauralPitchLowest), parameter.NoteName(parameter.BinauralPitchHighest), parameter.BinauralBeatMost))
 			return CommandResult{Continue: true}
 		}
 		given[kind] = true
@@ -732,11 +735,28 @@ func handleBinauralCommand(ctx *engine.GameContext, args []string) CommandResult
 	if bed.Mode != parameter.BinauralOff {
 		message += fmt.Sprintf(" on %s at %d%%", parameter.NoteName(int(bed.Pitch)), bed.Volume)
 	}
-	if row := parameter.BinauralPresets[bed.Preset]; bed.Mode == parameter.BinauralFixed {
+	switch row := parameter.BinauralPresets[bed.Preset]; bed.Mode {
+	case parameter.BinauralFixed:
 		message += fmt.Sprintf(": %s, %g Hz", row.Name, row.Beat)
+	case parameter.BinauralDynamic:
+		message += ": " + beatRangeWord(int(bed.Slowest), int(bed.Fastest))
 	}
 	ctx.SetStatusMessage(message, parameter.StatusNotice)
 	return CommandResult{Continue: true}
+}
+
+// beatRange reads the beats a dynamic binaural beat spans as :binaural takes them,
+// 7-27 or 7-27hz, and reports whether the word was one
+func beatRange(word string) (slowest, fastest int, ok bool) {
+	low, high, found := strings.Cut(strings.TrimSuffix(strings.ToLower(word), "hz"), "-")
+	slowest, err := strconv.Atoi(low)
+	fastest, err2 := strconv.Atoi(high)
+	return slowest, fastest, found && err == nil && err2 == nil
+}
+
+// beatRangeWord writes the beats a dynamic binaural beat spans as beatRange reads them
+func beatRangeWord(slowest, fastest int) string {
+	return fmt.Sprintf("%d-%dHz", slowest, fastest)
 }
 
 // fpsWord names a max_fps: auto for the presentation's own rate, else the cap

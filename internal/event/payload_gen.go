@@ -541,6 +541,8 @@ var codecMusicBinauralPayload = structCodec{size: unsafe.Sizeof(MusicBinauralPay
 	{off: unsafe.Offsetof(MusicBinauralPayload{}.Preset), kind: kindUint, size: unsafe.Sizeof(parameter.BinauralPreset(0))},
 	{off: unsafe.Offsetof(MusicBinauralPayload{}.Volume), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 	{off: unsafe.Offsetof(MusicBinauralPayload{}.Pitch), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
+	{off: unsafe.Offsetof(MusicBinauralPayload{}.Slowest), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
+	{off: unsafe.Offsetof(MusicBinauralPayload{}.Fastest), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 }}
 
 func (p *NetworkConnectPayload) codec() (*structCodec, unsafe.Pointer) {
