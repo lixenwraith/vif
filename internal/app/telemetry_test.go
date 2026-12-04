@@ -305,21 +305,37 @@ func TestTelemetryGroupsFitOverlayCards(t *testing.T) {
 	a.Settle()
 
 	seen := make(map[string]bool)
+	var kills []string
 	for _, view := range a.World().Resources.Status.Views() {
 		seen[view.Name()] = true
 		if view.Len() > parameter.OverlayCardMaxEntries {
 			t.Errorf("telemetry group %q has %d entries, max %d",
 				view.Name(), view.Len(), parameter.OverlayCardMaxEntries)
 		}
+		for i := range view.Len() {
+			if view.Name() == "kills" {
+				kills = append(kills, view.MetricName(i))
+			}
+		}
 	}
 	for _, want := range []string{
 		"adapt.buffers", "combat.absorbed.attacker", "combat.damage.defender",
 		"combat.rejects", "death.batch", "event.settle", "eye.ga", "fsm.main",
 		"network.session", "player.0", "player.0.roster", "player.0.weapon", "storm.protection",
+		"behavior", "behavior.runner_gale", "behavior.runner_gale.state", "kills",
 	} {
 		if !seen[want] {
 			t.Errorf("semantic telemetry group %q is missing", want)
 		}
+	}
+	// The kills card is the code species' and the sums, a program's tally its own card's
+	want := []string{"total", "uncredited"}
+	for _, name := range component.SpeciesNames[component.SpeciesNone+1:] {
+		want = append(want, name)
+	}
+	slices.Sort(want)
+	if !slices.Equal(kills, want) {
+		t.Errorf("the kills card holds %v, want %v", kills, want)
 	}
 	visiblePlayers := make(map[string]bool)
 	for _, view := range a.World().Resources.Status.VisibleViews() {

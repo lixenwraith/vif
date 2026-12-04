@@ -541,8 +541,11 @@ adapt.buf_cdf_hwm → msg="adapt.buffers"  cdf_hwm=<v>
 The projection gives per-region FSM state and each domain's `buf_*` marks
 (`<domain>.buffers`) their own groups, splits the wide combat, weapon, death,
 event, eye, network, snapshot and profiler domains into sub-groups and each
-species' protection counters into `<species>.protection`, and gives each player
-slot a card with its weapon inventory split out (`player.<N>.weapon`). Every
+species' protection counters into `<species>.protection`, gives each behavior
+program a card of its counters with its kill tally (`behavior.<program>`) and one
+of its states (`behavior.<program>.state`), so `kills` keeps the code species and
+the two sums, and gives each player slot a card with its weapon inventory split
+out (`player.<N>.weapon`). Every
 resulting group stays within `parameter.OverlayCardMaxEntries` (15) metrics, a
 bound `TestTelemetryGroupsFitOverlayCards` holds rather than a runtime truncation,
 so the same index remains navigable as overlay cards and readable as log records.
