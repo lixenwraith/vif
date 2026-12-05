@@ -10,14 +10,29 @@ macro_files = ["macros.toml"]
 # leave them out, and each runner's kill drops its own (Runner in macros.toml)
 withheld_loot = ["blade", "chain", "gale", "quad", "sweep"]
 
-# One program for each boost a runner carries: the one body in that boost's colors,
-# its letter at the middle, a fg entry each for the body, the letter and the legs
+# One program for each boost a runner carries: its shell in that boost's colors, the
+# boost's letter in its window and an exterior of its own (Runner in macros.toml)
 [behaviors]
-runner_blade = { macro = "Runner", boost = "blade", letter = "K", fg256 = 14, fg = [{ r = 120, g = 170, b = 210 }, { r = 250, g = 250, b = 250 }, { r = 50, g = 80, b = 200 }] }
-runner_chain = { macro = "Runner", boost = "chain", letter = "C", fg256 = 7, fg = [{ r = 200, g = 200, b = 200 }, { r = 255, g = 255, b = 255 }, { r = 120, g = 120, b = 120 }] }
-runner_gale = { macro = "Runner", boost = "gale", letter = "G", fg256 = 12, fg = [{ r = 156, g = 214, b = 244 }, { r = 255, g = 255, b = 255 }, { r = 90, g = 150, b = 200 }] }
-runner_quad = { macro = "Runner", boost = "quad", letter = "Q", fg256 = 11, fg = [{ r = 250, g = 150, b = 60 }, { r = 0, g = 255, b = 255 }, { r = 170, g = 80, b = 30 }] }
-runner_sweep = { macro = "Runner", boost = "sweep", letter = "S", fg256 = 9, fg = [{ r = 240, g = 78, b = 52 }, { r = 0, g = 255, b = 255 }, { r = 190, g = 44, b = 36 }] }
+runner_blade = { macro = "Runner", boost = "blade", fg256 = 14, bg256 = 4,
+    pose = ["▲•═•▲", "◀║K║▶", "/═══\\"], stride = ["▲•═•▲", "<║K║>", "\\═══/"],
+    fg = [{ r = 150, g = 200, b = 240 }, { r = 255, g = 255, b = 255 }, { r = 110, g = 160, b = 255 }, { r = 255, g = 255, b = 200 }, { r = 12, g = 18, b = 30 }, { r = 66, g = 94, b = 116 }],
+    bg = [{ r = 66, g = 94, b = 116 }, { r = 12, g = 18, b = 30 }] }
+runner_chain = { macro = "Runner", boost = "chain", fg256 = 8, bg256 = 7,
+    pose = ["o•═•o", "°║C║°", "/═══\\"], stride = ["°•═•°", "o║C║o", "\\═══/"],
+    fg = [{ r = 225, g = 225, b = 225 }, { r = 255, g = 255, b = 255 }, { r = 190, g = 190, b = 190 }, { r = 255, g = 220, b = 120 }, { r = 18, g = 18, b = 18 }, { r = 110, g = 110, b = 110 }],
+    bg = [{ r = 110, g = 110, b = 110 }, { r = 18, g = 18, b = 18 }] }
+runner_gale = { macro = "Runner", boost = "gale", fg256 = 15, bg256 = 6,
+    pose = ["≈•═•≈", "~║G║~", "/═══\\"], stride = ["~•═•~", "≈║G║≈", "\\═══/"],
+    fg = [{ r = 190, g = 235, b = 255 }, { r = 255, g = 255, b = 255 }, { r = 150, g = 210, b = 250 }, { r = 255, g = 255, b = 255 }, { r = 10, g = 22, b = 32 }, { r = 86, g = 118, b = 134 }],
+    bg = [{ r = 86, g = 118, b = 134 }, { r = 10, g = 22, b = 32 }] }
+runner_quad = { macro = "Runner", boost = "quad", fg256 = 14, bg256 = 3,
+    pose = ["••═••", "╡║Q║╞", "/═══\\"], stride = ["••═••", "╛║Q║╘", "\\═══/"],
+    fg = [{ r = 255, g = 190, b = 110 }, { r = 0, g = 255, b = 255 }, { r = 255, g = 150, b = 70 }, { r = 0, g = 255, b = 255 }, { r = 30, g = 14, b = 4 }, { r = 138, g = 82, b = 33 }],
+    bg = [{ r = 138, g = 82, b = 33 }, { r = 30, g = 14, b = 4 }] }
+runner_sweep = { macro = "Runner", boost = "sweep", fg256 = 11, bg256 = 1,
+    pose = ["\\•═•/", "←║S║→", "/═══\\"], stride = ["/•═•\\", "─║S║─", "\\═══/"],
+    fg = [{ r = 255, g = 130, b = 100 }, { r = 0, g = 255, b = 255 }, { r = 255, g = 100, b = 70 }, { r = 255, g = 230, b = 120 }, { r = 30, g = 8, b = 6 }, { r = 132, g = 43, b = 29 }],
+    bg = [{ r = 132, g = 43, b = 29 }, { r = 30, g = 8, b = 6 }] }
 
 [drops]
 bonus_blade = { macro = "RunnerDrop", boost = "blade" }

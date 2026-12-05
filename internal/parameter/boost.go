@@ -60,7 +60,8 @@ const (
 // A chain is thrown at every unshielded composite within BoostChainReach columns,
 // rows by the cell aspect, and hauls it to BoostChainRing shield radii: a
 // BoostChainThrow out and a BoostChainHaul in or back, darkening over the haul's
-// last BoostChainDim, then dust
+// last BoostChainDim, then dust. A chain boost throws as it lights and every
+// BoostChainEvery while it burns, BoostChainThrows times, until the last is dust.
 const (
 	BoostChainReach = 80.0
 	BoostChainRing  = 2.0
@@ -68,7 +69,10 @@ const (
 	BoostChainHaul  = 450 * time.Millisecond
 	BoostChainDim   = 300 * time.Millisecond
 
-	BoostChainDuration = BoostChainThrow + BoostChainHaul
+	BoostChainLife     = BoostChainThrow + BoostChainHaul
+	BoostChainEvery    = 5 * time.Second
+	BoostChainThrows   = 6
+	BoostChainDuration = (BoostChainThrows-1)*BoostChainEvery + BoostChainLife
 	// BoostChainsMax bounds the chains one throw makes, the nearest bodies first
 	BoostChainsMax = 32
 	// BoostChainDustStep is the cells between the motes a faded chain leaves

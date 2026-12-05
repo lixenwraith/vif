@@ -326,8 +326,15 @@ func (s *BoostSystem) Update() {
 				s.end(b, kind)
 				continue
 			}
-			if spec := &component.BoostSpecs[kind]; spec.Bodies > 0 && spec.Attack != component.CombatAttackNone {
+			switch spec := &component.BoostSpecs[kind]; {
+			case spec.Attack == component.CombatAttackNone:
+			case spec.Bodies > 0:
 				s.turn(e, kind, spec, dt)
+			case spec.Every > 0:
+				// Read off its burn, so a copy of the boost throws when its source would
+				if run := b.Total[kind] - b.Remaining[kind]; run/spec.Every > (run-dt)/spec.Every {
+					s.throw(e, kind, spec)
+				}
 			}
 		}
 		return true
@@ -489,7 +496,7 @@ func (s *BoostSystem) throw(cursor core.Entity, kind component.BoostKind, spec *
 		s.world.Components.Chain.SetComponent(e, component.ChainComponent{
 			Owner: cursor, Target: r.entity, Attack: spec.Attack, ToX: r.x, ToY: r.y,
 		})
-		armTimer(s.world, e, component.TimerDeadline, parameter.BoostChainDuration)
+		armTimer(s.world, e, component.TimerDeadline, parameter.BoostChainLife)
 		s.statChains.Add(1)
 		s.statStruck[kind].Add(1)
 	}

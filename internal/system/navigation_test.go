@@ -245,3 +245,35 @@ func TestAFleeingBodyIsReadAWayFromTheCursors(t *testing.T) {
 		t.Fatal("a body no longer asking kept its goal")
 	}
 }
+
+// A fleeing body's search settles no cell a pylon pushes its header out of, so no
+// way it is read runs through one, however open the cells round it
+func TestAFleeingBodysWayKeepsOutOfThePylons(t *testing.T) {
+	world := engine.NewWorld()
+	engine.NewGameContextWithClock(world, 80, 30, engine.NewManualClock())
+	ready(NewCursorSystem(world)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 10, Y: 15, Control: uint8(component.ControlLocal)}})
+	world.Resources.Event.Queue.Consume()
+	pylon := world.CreateEntity(core.DomainShared)
+	world.Components.Pylon.SetComponent(pylon, component.PylonComponent{SpawnX: 32, SpawnY: 15})
+	body := newBody(world, 25, 15, 4, 2)
+	world.Components.Navigation.SetComponent(body, component.NavigationComponent{Footprint: vmath.Footprint{Width: 4, Height: 2}, Flee: true})
+	nav := ready(NewNavigationSystem(world)).(*NavigationSystem)
+	nav.Update()
+
+	invRx, invRy := pylonPush(world.Resources.Config.CellAspect)
+	pushed := 0
+	for y := range 30 {
+		for x := range 80 {
+			if vmath.EllipseContainsPoint(x, y, 32, 15, invRx, invRy) {
+				pushed++
+				if _, _, ok := nav.fleeing.Score(vmath.Point{X: x, Y: y}); ok {
+					t.Fatalf("the search settled (%d,%d), a cell the pylon pushes out of", x, y)
+				}
+			}
+		}
+	}
+	if n, _ := world.Components.Navigation.GetPtr(body); pushed == 0 || n.FleeUntil == 0 {
+		t.Fatalf("%d cells pushed, the goal read until %d", pushed, n.FleeUntil)
+	}
+}

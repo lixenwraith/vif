@@ -339,7 +339,7 @@ func TestAChainHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 		t.Fatalf("%d chains thrown, want one at each of the two bodies in reach", n)
 	}
 	var motes []event.ParticleSpawnEntry
-	for range int(parameter.BoostChainDuration/parameter.GameUpdateInterval) + 1 {
+	for range int(parameter.BoostChainLife/parameter.GameUpdateInterval) + 1 {
 		for _, ev := range f.step() {
 			if p, ok := ev.Payload.(*event.BatchPayload[event.ParticleSpawnEntry]); ok {
 				motes = append(motes, p.Entries...)
@@ -357,6 +357,37 @@ func TestAChainHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 	if dust := f.w.Components.Particle.CountEntities(); f.w.Components.Chain.CountEntities() != 0 || dust == 0 || dust != len(motes) ||
 		slices.ContainsFunc(motes, func(m event.ParticleSpawnEntry) bool { return m.Level != component.GlyphDark }) {
 		t.Fatalf("%d chains stand over %d dust of %d motes, want no chain and each mote dark dust", f.w.Components.Chain.CountEntities(), dust, len(motes))
+	}
+}
+
+// TestAChainThrowsSixTimesFiveSecondsApart: a chain boost throws as it lights and
+// again each BoostChainEvery it burns, BoostChainThrows times in all, and burns
+// until the last throw's chains are dust
+func TestAChainThrowsSixTimesFiveSecondsApart(t *testing.T) {
+	f := newBoostField(t)
+	f.stand(component.CombatEntitySwarm, 2.5, 60, component.CompositeTypeUnit)
+	f.light(component.BoostChain, 0)
+	thrown, at := f.boost.statChains.Load(), []time.Duration{0}
+	ticks := int(parameter.BoostChainDuration / parameter.GameUpdateInterval)
+	for tick := 1; tick <= ticks+1; tick++ {
+		f.step()
+		now := time.Duration(tick) * parameter.GameUpdateInterval
+		if n := f.boost.statChains.Load(); n != thrown {
+			thrown, at = n, append(at, now)
+		}
+		if b, _ := f.w.Components.Boost.GetComponent(f.cursor); b.Lit(component.BoostChain) != (tick < ticks) {
+			t.Fatalf("%v after it lit a chain boost is lit %v, want it out from %v", now, !(tick < ticks), parameter.BoostChainDuration)
+		}
+	}
+	var want []time.Duration
+	for k := range parameter.BoostChainThrows {
+		want = append(want, time.Duration(k)*parameter.BoostChainEvery)
+	}
+	if !slices.Equal(at, want) || thrown != parameter.BoostChainThrows {
+		t.Fatalf("a chain boost threw %d chains, at %v, want one at each of %v", thrown, at, want)
+	}
+	if n := f.w.Components.Chain.CountEntities(); n != 0 {
+		t.Fatalf("%d chains outlived the boost that threw them", n)
 	}
 }
 

@@ -109,9 +109,7 @@ func (s *DevourerSystem) spawn(hp int) {
 		Behavior: component.BehaviorDevourer, Type: component.CompositeTypeContainer, SkipPositionSync: true,
 	})
 	s.seed(e)
-	s.world.Components.Devourer.SetComponent(e, component.DevourerComponent{
-		MaxHitPoints: hp, Seed: s.rng.Next(), NextOmen: s.omenInterval(),
-	})
+	s.world.Components.Devourer.SetComponent(e, component.DevourerComponent{MaxHitPoints: hp, Seed: s.rng.Next()})
 	d, _ := s.world.Components.Devourer.GetPtr(e)
 	s.build(e, d)
 	s.world.PushEvent(event.EventSpeciesCreated, &event.SpeciesCreatedPayload{
@@ -163,10 +161,6 @@ func (s *DevourerSystem) seed(e core.Entity) {
 	s.rng.Reseed(vmath.MixChain(seed, uint64(e), s.world.Resources.Game.State.GetGameTicks()))
 }
 
-func (s *DevourerSystem) omenInterval() time.Duration {
-	return parameter.DevourerOmenMin + time.Duration(s.rng.Float64()*float64(parameter.DevourerOmenMax-parameter.DevourerOmenMin))
-}
-
 // reap ends each gut shot through, fading it where it hung, and empties the slot of
 // any gone; a gut leaves nothing, and is no kill
 func (s *DevourerSystem) reap(d *component.DevourerComponent) {
@@ -187,27 +181,22 @@ func (s *DevourerSystem) reap(d *component.DevourerComponent) {
 	}
 }
 
-// foretell runs the omen, forming its gut as it ends, and lights the next while a
-// slot stands empty, its ends half a turn apart round the open space
+// foretell runs the omen, forming its gut as it ends, and lights the next at once
+// while a slot stands empty, its ends half a turn apart round the open space
 func (s *DevourerSystem) foretell(e core.Entity, d *component.DevourerComponent, dt time.Duration) {
 	if d.Omen.Remaining > 0 {
-		if d.Omen.Remaining -= dt; d.Omen.Remaining <= 0 {
-			d.Omen.Remaining = 0
-			s.form(e, d)
+		if d.Omen.Remaining -= dt; d.Omen.Remaining > 0 {
+			return
 		}
-		return
+		d.Omen.Remaining = 0
+		s.form(e, d)
 	}
-	slot := emptyGut(d)
-	if d.Grown() < 1 || slot < 0 {
-		return
-	}
-	if d.NextOmen -= dt; d.NextOmen > 0 {
+	if emptyGut(d) < 0 {
 		return
 	}
 	from := s.rng.Float64() * 2 * math.Pi
 	to := math.Mod(from+math.Pi+(s.rng.Float64()-0.5)*parameter.DevourerOmenSpread, 2*math.Pi)
 	d.Omen = component.DevourerOmen{Remaining: parameter.DevourerOmen, From: from, To: to}
-	d.NextOmen = s.omenInterval()
 }
 
 func emptyGut(d *component.DevourerComponent) int {

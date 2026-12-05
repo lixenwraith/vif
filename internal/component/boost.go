@@ -36,7 +36,8 @@ const (
 // its cursor once a Period, evenly spaced: on a circle Orbit shield radii out, each
 // reaching Width radii either side of it and Span radii along it at any distance,
 // or with no Orbit as rays from the cursor. Each lands Attack on what it covers. A
-// kind with an Orbit and no Bodies hauls to that ring.
+// kind with an Orbit and no Bodies hauls to that ring as it lights and again each
+// Every it burns.
 type BoostSpec struct {
 	Name     string        // status key, command and loot name
 	Duration time.Duration // what a grant lights it for
@@ -46,6 +47,7 @@ type BoostSpec struct {
 	Bodies      int
 	Orbit       float64
 	Period      time.Duration
+	Every       time.Duration
 	Width, Span float64
 	// A body trails Curl radians back for each radius out from its circle, which
 	// bends it, and loses Taper of its span from its inner edge to its outer
@@ -74,7 +76,7 @@ var BoostSpecs = [BoostKindCount]BoostSpec{
 		Scaled: AttackMaskOf(CombatAttackTracer, CombatAttackLightning, CombatAttackExplosion, CombatAttackMissile,
 			CombatAttackPulse, CombatAttackBullet, CombatAttackRay)},
 	BoostChain: {Name: "chain", Duration: parameter.BoostChainDuration, Attack: CombatAttackChain,
-		Orbit: parameter.BoostChainRing},
+		Orbit: parameter.BoostChainRing, Every: parameter.BoostChainEvery},
 	BoostSweep: {Name: "sweep", Duration: parameter.BoostSweepDuration, Attack: CombatAttackSweep,
 		Bodies: parameter.BoostSweepRays, Period: parameter.BoostSweepPeriod},
 }

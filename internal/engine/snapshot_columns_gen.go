@@ -4118,9 +4118,6 @@ func encodeColumnsDevourer(dst []byte, rows []StoreEntry[component.DevourerCompo
 		dst = appendUint(dst, rows[i].Value.Seed)
 	}
 	for i := range rows {
-		dst = appendInt(dst, rows[i].Value.NextOmen)
-	}
-	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.Omen.Remaining)
 	}
 	for i := range rows {
@@ -4157,9 +4154,6 @@ func decodeColumnsDevourer(r *columnReader) []StoreEntry[component.DevourerCompo
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.Seed, r)
-	}
-	for i := range rows {
-		readInt(&rows[i].Value.NextOmen, r)
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.Omen.Remaining, r)

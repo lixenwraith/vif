@@ -694,7 +694,11 @@ mean, and the local cursor's cell is left alone. A console draws a tone's own
 entry as a whole cell.
 
 - **guard**: a glass dome a column past the shield, thin at its middle and thick
-  at a bright rim, a glint crossing it, cracks running out over its last quarter.
+  at a bright rim, a glint crossing it. From half a second after it lights, cracks
+  run out from the cursor evenly all round, branching and branching again, and
+  reach the rim as it ends, in a new pattern each time it lights. Nine to thirteen
+  cracks straight out clot into a dark disc round the cursor by half its burn, so
+  eight to ten run out and their branches double the lines.
 - **gale**: a star of four blades bent back to points two radii out, pale air,
   white along the edge that leads and in shade toward the one that trails. It
   fades toward the cursor in `BoostGaleFades` steps and is clear at the middle,

@@ -47,17 +47,16 @@ const (
 
 // A guard cracks from BoostGuardCrackDelay after it lights, or BoostGuardCrackLatest
 // of its time at the latest, to its end, when its cracks reach BoostGuardCrackRim of
-// its radius. Each time it lights, BoostGuardCracksMin to Max cracks run out from a
-// spot within BoostGuardCrackSpot of its radius from the middle, BoostGuardCrackSpread
-// of their even spacing off it; a peer's falling back BoostGuardRelit is no relight.
+// its radius. Each time it lights, BoostGuardCracksMin to Max cracks run out from its
+// middle, BoostGuardCrackSpread of their even spacing off it; a peer's falling back
+// BoostGuardRelit is no relight.
 const (
 	BoostGuardCrackDelay  = 500 * time.Millisecond
 	BoostGuardCrackLatest = 0.8
 	BoostGuardCrackRim    = 0.93
-	BoostGuardCracksMin   = 5
-	BoostGuardCracksMax   = 7
-	BoostGuardCrackSpot   = 0.45
-	BoostGuardCrackSpread = 0.6
+	BoostGuardCracksMin   = 8
+	BoostGuardCracksMax   = 10
+	BoostGuardCrackSpread = 0.35
 	BoostGuardRelit       = 0.1
 )
 
@@ -65,17 +64,18 @@ const (
 // up to BoostGuardCrackTurn radians more, keeping BoostGuardCrackCalm of the last
 // turn. Up to BoostGuardCrackBranches branches leave it between BoostGuardBranchFrom
 // and To of its way, Narrow to Wide radians off it, running BoostGuardBranchShort to
-// all of what the crack has left to run.
+// all of what it has left to run, and branch again, BoostGuardCrackDepth deep.
 const (
 	BoostGuardCrackStep     = 0.8
 	BoostGuardCrackTurn     = 0.45
 	BoostGuardCrackCalm     = 0.5
 	BoostGuardCrackBranches = 2
-	BoostGuardBranchFrom    = 0.2
-	BoostGuardBranchTo      = 0.75
-	BoostGuardBranchNarrow  = 0.35
+	BoostGuardCrackDepth    = 2
+	BoostGuardBranchFrom    = 0.3
+	BoostGuardBranchTo      = 0.7
+	BoostGuardBranchNarrow  = 0.45
 	BoostGuardBranchWide    = 0.9
-	BoostGuardBranchShort   = 0.35
+	BoostGuardBranchShort   = 0.5
 )
 
 // A gale's blades are pale air, white along the edge that leads BoostGaleEdge columns
