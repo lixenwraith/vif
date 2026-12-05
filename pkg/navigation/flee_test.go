@@ -30,8 +30,7 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 		}
 		threat := NewFlowField(w, h)
 		threat.Compute(threats, blocked)
-		terms := FleeTerms{Reach: int32(reach % 700), Weight: int32(rng.IntN(4000)), Unreached: int32(rng.IntN(1000)),
-			Danger: int32(rng.IntN(300)), Closing: int32(rng.IntN(3000))}
+		terms := FleeTerms{Reach: int32(reach % 700), Weight: int32(rng.IntN(4000)), Unreached: int32(rng.IntN(1000))}
 		away := func(idx int32) int64 {
 			if d := threat.GetDistance(int(idx)%w, int(idx)/w); d >= 0 {
 				return int64(d)
@@ -56,23 +55,23 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 				t.Fatalf("an open start %v settled nothing", from)
 			}
 			start := int32(from.Y*w + from.X)
-			cost := fleeCosts(g, start, away, isShut, terms)
+			cost := fleeCosts(g, start, isShut)
 			var best int64
 			var bestAt vmath.Point
 			settled := 0
 			for idx, c := range cost {
 				p := fl.point(int32(idx))
-				score, _, ok := fl.Score(p)
-				if want := c >= 0 && c <= int64(terms.Reach); ok != want {
-					t.Fatalf("from %v: %v settled %v, its cost %d within reach %d", from, p, ok, c, terms.Reach)
+				score, way, ok := fl.Score(p)
+				if want := c >= 0 && c <= terms.Reach; ok != want {
+					t.Fatalf("from %v: %v settled %v, %d away within reach %d", from, p, ok, c, terms.Reach)
 				}
 				if !ok {
 					continue
 				}
-				if int64(fl.dist[idx]) != c {
-					t.Fatalf("from %v: %v costs %d, want %d", from, p, fl.dist[idx], c)
+				if way != c {
+					t.Fatalf("from %v: %v is %d away, want %d", from, p, way, c)
 				}
-				if want := away(int32(idx))*int64(terms.Weight)/1000 - c; score != want {
+				if want := away(int32(idx))*int64(terms.Weight)/1000 - int64(c); score != want {
 					t.Fatalf("from %v: %v scored %d, want %d", from, p, score, want)
 				}
 				if settled == 0 || score > best {
@@ -97,7 +96,6 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 				}
 			}
 
-			wary := min(away(start), int64(terms.Danger))
 			for _, idx := range fl.settled {
 				p := fl.point(idx)
 				parent := fl.from[idx]
@@ -116,14 +114,13 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 						step = k
 					}
 				}
-				closing := max(wary-away(idx), 0) * int64(terms.Closing) / 1000
-				if step < 0 || int64(fl.dist[parent]+refCosts.dir[step])+closing != int64(fl.dist[idx]) || fl.way[parent]+refCosts.dir[step] != fl.way[idx] {
-					t.Fatalf("from %v: %v is no open step from %v at its cost and length", from, p, fl.point(parent))
+				if step < 0 || fl.dist[parent]+refCosts.dir[step] != fl.dist[idx] {
+					t.Fatalf("from %v: %v is no open step from %v at its cost", from, p, fl.point(parent))
 				}
-				ahead := int32(rng.IntN(int(fl.way[idx]) + 1))
+				ahead := int32(rng.IntN(int(fl.dist[idx]) + 1))
 				q, ok := fl.Toward(p, ahead)
 				_, qWay, _ := fl.Score(q)
-				if !ok || qWay < ahead || qWay > fl.way[idx] {
+				if !ok || qWay < ahead || qWay > fl.dist[idx] {
 					t.Fatalf("from %v: %d ahead toward %v is %v at %d", from, ahead, p, q, qWay)
 				}
 				if again, _ := fl.Toward(p, qWay); again != q {
@@ -147,16 +144,14 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 	})
 }
 
-// fleeCosts is the cheapest way's cost from start to each cell, -1 for none,
-// entering no shut cell, a step ending nearer the threats than the danger and the
-// start dearer by the closing: a Dijkstra selecting the nearest cell by a scan
-func fleeCosts(g *SearchGrid, start int32, away func(int32) int64, shut []bool, t FleeTerms) []int64 {
-	cost, done := make([]int64, g.w*g.h), make([]bool, g.w*g.h)
+// fleeCosts is the shortest way from start to each cell, -1 for none, entering no
+// shut cell: a Dijkstra selecting the nearest cell by a scan
+func fleeCosts(g *SearchGrid, start int32, shut []bool) []int32 {
+	cost, done := make([]int32, g.w*g.h), make([]bool, g.w*g.h)
 	for i := range cost {
 		cost[i] = -1
 	}
 	cost[start] = 0
-	wary := min(away(start), int64(t.Danger))
 	for {
 		at := int32(-1)
 		for i, c := range cost {
@@ -170,11 +165,8 @@ func fleeCosts(g *SearchGrid, start int32, away func(int32) int64, shut []bool, 
 		done[at] = true
 		for m := g.open[at]; m != 0; m &= m - 1 {
 			k := bits.TrailingZeros8(m)
-			if n := at + g.step[k]; !shut[n] {
-				c := cost[at] + int64(refCosts.dir[k]) + max(wary-away(n), 0)*int64(t.Closing)/1000
-				if cost[n] < 0 || c < cost[n] {
-					cost[n] = c
-				}
+			if n := at + g.step[k]; !shut[n] && (cost[n] < 0 || cost[at]+refCosts.dir[k] < cost[n]) {
+				cost[n] = cost[at] + refCosts.dir[k]
 			}
 		}
 	}

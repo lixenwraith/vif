@@ -749,8 +749,6 @@ var fleeTerms = navigation.FleeTerms{
 	Reach:     parameter.NavFleeReach,
 	Weight:    parameter.NavFleeWeight,
 	Unreached: parameter.NavFleeUnreached,
-	Danger:    parameter.NavFleeDanger,
-	Closing:   parameter.NavFleeClosing,
 }
 
 // pylonCells lists the header cells every pylon pushes a body out of: the walls

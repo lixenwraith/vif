@@ -55,15 +55,6 @@ const (
 	// reach counts at: the reach's, as far as a search sees
 	NavFleeUnreached = NavFleeReach
 
-	// NavFleeDanger is how near the cursors a fleeing body's way costs more: 12
-	// columns or 6 rows, just past a shield's reach
-	NavFleeDanger = 120
-
-	// NavFleeClosing is how many thousandths of a unit of the way a step costs over
-	// its length for each unit nearer the cursors than NavFleeDanger, and than the
-	// body stands, it ends: a way past a cursor, into its shield, is dear
-	NavFleeClosing = 1000
-
 	// NavFleeBand is how far below the best a cell may score and still be drawn as
 	// the next goal, the pull that keeps a fleeing body's runs from repeating
 	NavFleeBand = 120
