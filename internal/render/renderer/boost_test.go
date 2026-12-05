@@ -127,11 +127,12 @@ func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
 	}
 }
 
-// TestAGuardsCracksAreDrawnAfreshEachTimeItLightsAndRunToItsRim: a guard shows no
-// crack until soon after it lights and all of them as it ends; its cracks keep to
-// the dome and reach its rim, stay one pattern while it burns, and differ for
-// another cursor and once it lights again
-func TestAGuardsCracksAreDrawnAfreshEachTimeItLightsAndRunToItsRim(t *testing.T) {
+// TestAGuardsCracksRunFromItsMiddleToItsRimAllRound: a guard shows no crack until
+// soon after it lights and all of them as it ends; each time it lights its cracks
+// start at its middle, keep to the dome and reach its rim, leaving no third of it
+// whole, and branch, a branch reaching samples well after a crack straight out
+// would; they stay one pattern while it burns and differ for another cursor
+func TestAGuardsCracksRunFromItsMiddleToItsRimAllRound(t *testing.T) {
 	t.Parallel()
 	total := component.BoostSpecs[component.BoostGuard].Duration
 	delay := float64(visual.BoostGuardCrackDelay) / float64(total)
@@ -147,33 +148,56 @@ func TestAGuardsCracksAreDrawnAfreshEachTimeItLightsAndRunToItsRim(t *testing.T)
 
 	f := newBoostField(parameter.PlayerShieldRadius, vmath.RefAspect)
 	rg := f.radius + visual.BoostGuardMargin
+	edge := rg * visual.BoostGuardCrackRim
 	var r BoostRenderer
-	r.frame++
-	first := slices.Clone(r.cracksFor(1, f, 0.2))
-	crossed, rim := 0, false
-	for at, c := range first {
-		if c == 0 {
-			continue
+	var first []uint8
+	late := 0.0
+	for lit := range 20 {
+		r.frame++
+		cracks := r.cracksFor(1, f, 0.05)
+		if lit == 0 {
+			first = slices.Clone(cracks)
+		} else if slices.Equal(cracks, first) {
+			t.Fatalf("lit again %d times, a guard cracked as it first did", lit)
 		}
-		d := float64(f.rad[at]) / rg
-		if d >= 1 {
-			t.Fatalf("a crack left the dome at %.2f of its radius", d)
+		crossed, rim, started := 0, false, false
+		var out []float64
+		for at, c := range cracks {
+			if c == 0 {
+				continue
+			}
+			d := float64(f.rad[at]) / rg
+			if d >= 1 {
+				t.Fatalf("a crack left the dome at %.2f of its radius", d)
+			}
+			if c == 1 && f.rad[at] > 1 {
+				t.Fatalf("a crack started %.1f columns from the dome's middle", f.rad[at])
+			}
+			if d >= visual.BoostGuardCrackRim-0.1 {
+				out = append(out, math.Atan2(float64(f.dy[at]), float64(f.dx[at])))
+			}
+			late = max(late, float64(c)-255*float64(f.rad[at])/edge)
+			crossed, rim, started = crossed+1, rim || c >= 230 && d >= visual.BoostGuardCrackRim-0.08, started || c == 1
 		}
-		crossed, rim = crossed+1, rim || c >= 230 && d >= visual.BoostGuardCrackRim-0.08
+		if want := visual.BoostGuardCracksMin * int(rg/2); crossed < want || !rim || !started {
+			t.Fatalf("a guard's cracks cross %d samples, starting at its middle %v and reaching the rim %v; want %d or more, both", crossed, started, rim, want)
+		}
+		slices.Sort(out)
+		for i, a := range out {
+			if gap := out[(i+1)%len(out)] - a + vmath.TwoPi*float64((i+1)/len(out)); gap > vmath.TwoPi/3 {
+				t.Fatalf("a guard's cracks reach its rim with %.0f degrees between them", gap*180/math.Pi)
+			}
+		}
+		r.frame++
+		if later := r.cracksFor(1, f, 0.6); !slices.Equal(later, cracks) {
+			t.Fatal("a burning guard's cracks changed between frames")
+		}
 	}
-	if want := visual.BoostGuardCracksMin * int(rg/2); crossed < want || !rim {
-		t.Fatalf("a guard's cracks cross %d samples, reaching the rim %v; want %d or more, reaching it", crossed, rim, want)
+	if late < 60 {
+		t.Fatalf("no crack branched: none reached a sample over %.0f of 255 after a straight crack would", late)
 	}
-	r.frame++
-	if later := r.cracksFor(1, f, 0.6); !slices.Equal(later, first) {
-		t.Fatal("a burning guard's cracks changed between frames")
-	}
-	if other := r.cracksFor(2, f, 0.6); slices.Equal(other, first) {
+	if other := r.cracksFor(2, f, 0.6); slices.Equal(other, r.cracksFor(1, f, 0.6)) {
 		t.Fatal("two cursors' guards cracked alike")
-	}
-	r.frame++
-	if relit := r.cracksFor(1, f, 0.05); slices.Equal(relit, first) {
-		t.Fatal("a guard lit again cracked as it did before")
 	}
 }
 
