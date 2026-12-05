@@ -33,12 +33,10 @@ const (
 	DevourerBreath     = 0.05
 	DevourerBreathRate = 0.8 // radians a second
 
-	// An omen lights DevourerOmen before its gut forms, DevourerOmenMin to
-	// DevourerOmenMax after the last formed while a slot stands empty; its ends
-	// stand half a turn apart round the open space, give or take DevourerOmenSpread
+	// An omen lights DevourerOmen before its gut forms: as the Devourer rises, as
+	// the last gut forms and as one dies, while a slot stands empty. Its ends stand
+	// half a turn apart round the open space, give or take DevourerOmenSpread.
 	DevourerOmen       = 2 * time.Second
-	DevourerOmenMin    = 4 * time.Second
-	DevourerOmenMax    = 6 * time.Second
 	DevourerOmenSpread = 1.4 // radians
 
 	// A gut strikes within DevourerGutRadius column units of its centerline, which
