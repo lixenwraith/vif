@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"github.com/lixenwraith/vif/pkg/position"
+	"math"
 	"slices"
 	"sync/atomic"
 
@@ -14,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/navigation"
+	"github.com/lixenwraith/vif/pkg/position"
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
@@ -84,6 +85,7 @@ type NavigationSystem struct {
 
 	reach      navigation.Reach
 	fleeing    navigation.Flee   // flee's scratch
+	pushed     []vmath.Point     // the cells pylons push a body out of, flee's scratch
 	recomputes int64             // fields that fell due this tick
 	need       []vmath.Footprint // syncTiers' scratch
 
@@ -747,16 +749,43 @@ var fleeTerms = navigation.FleeTerms{
 	Reach:     parameter.NavFleeReach,
 	Weight:    parameter.NavFleeWeight,
 	Unreached: parameter.NavFleeUnreached,
+	Danger:    parameter.NavFleeDanger,
+	Closing:   parameter.NavFleeClosing,
+}
+
+// pylonCells lists the header cells every pylon pushes a body out of: the walls
+// alone are the tiers', so a way through a pylon would be pushed back off forever
+func (s *NavigationSystem) pylonCells() []vmath.Point {
+	cells := s.pushed[:0]
+	invRx, invRy := pylonPush(s.world.Resources.Config.CellAspect)
+	rx, ry := int(math.Sqrt(1/invRx)), int(math.Sqrt(1/invRy))
+	for _, e := range s.world.Components.Pylon.Entities() {
+		p, ok := s.world.Components.Pylon.GetComponent(e)
+		if !ok {
+			continue
+		}
+		for y := p.SpawnY - ry; y <= p.SpawnY+ry; y++ {
+			for x := p.SpawnX - rx; x <= p.SpawnX+rx; x++ {
+				if vmath.EllipseContainsPoint(x, y, p.SpawnX, p.SpawnY, invRx, invRy) {
+					cells = append(cells, vmath.Point{X: x, Y: y})
+				}
+			}
+		}
+	}
+	s.pushed = cells
+	return cells
 }
 
 // flee answers the navigators whose behavior asked to flee since the last tick, and
 // drops the goal of one that stopped asking. On a tick a reader reads, a search out
-// from each body over its tier, scored by the cursors' field on the point tier,
-// keeps its goal or draws another and sets the point it steers at, which the body
-// holds between reads. It draws again on reaching the goal, when the goal falls out
-// of the search or the cursors close on it, and when its dwell runs out.
+// from each body over its tier, scored by the cursors' field on the point tier and
+// kept out of the pylons, keeps its goal or draws another and sets the point it
+// steers at, which the body holds between reads. It draws again on reaching the
+// goal, when the goal falls out of the search or the cursors close on it, and when
+// its dwell runs out.
 func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
 	var threat *navigation.FlowField
+	var shut []vmath.Point
 	var root, tick uint64
 	looked := false
 	for _, entity := range entities {
@@ -778,12 +807,13 @@ func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
 			if g := s.groups[0]; g != nil && s.targets[0].Valid && s.targets[0].Count > 0 {
 				threat = s.flow(g, 0).Field
 			}
+			shut = s.pylonCells()
 			root = s.world.Resources.Rand.DomainRoot(core.DomainShared)
 			tick = s.world.Resources.Game.State.GetGameTicks()
 		}
 		at := vmath.PointAt(kinetic.PreciseX, kinetic.PreciseY)
 		tier := s.keepTier(bodyOf(nav))
-		if !s.fleeing.Search(&s.tiers[tier].grid, &s.costs, at.X, at.Y, threat, fleeTerms) {
+		if !s.fleeing.Search(&s.tiers[tier].grid, &s.costs, at.X, at.Y, threat, shut, fleeTerms) {
 			nav.FleeUntil = 0
 			continue
 		}

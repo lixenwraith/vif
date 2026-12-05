@@ -8,13 +8,11 @@ import (
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
-// FuzzFleeScoresEveryCellWithinReach: from any open cell, on any walls, a flee
-// search settles exactly the cells a field seeded there puts within its reach, at
-// that field's distance, scoring each by the threats' field against that way; the
-// best is the first of the highest, every way runs back to the start one open step
-// at a time, a cell ahead on a way lies on it, and a pick lands within the band,
-// moving whenever any cell within it does. The scratch one search leaves does not
-// reach the next.
+// FuzzFleeScoresEveryCellWithinReach: from any open cell a flee search settles the
+// cells a plain Dijkstra entering no shut cell finds within reach, at its cost, and
+// scores each by the threats' field against it; the first of the best leads, every
+// way runs back one open step at a time, a cell ahead lies on it, and a pick lands
+// within the band, moving if any cell there does. No search's scratch reaches the next.
 func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 	for seed := range uint64(16) {
 		f.Add(seed, uint8(seed*5), uint16(seed*41))
@@ -32,7 +30,14 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 		}
 		threat := NewFlowField(w, h)
 		threat.Compute(threats, blocked)
-		terms := FleeTerms{Reach: int32(reach % 700), Weight: int32(rng.IntN(4000)), Unreached: int32(rng.IntN(1000))}
+		terms := FleeTerms{Reach: int32(reach % 700), Weight: int32(rng.IntN(4000)), Unreached: int32(rng.IntN(1000)),
+			Danger: int32(rng.IntN(300)), Closing: int32(rng.IntN(3000))}
+		away := func(idx int32) int64 {
+			if d := threat.GetDistance(int(idx)%w, int(idx)/w); d >= 0 {
+				return int64(d)
+			}
+			return int64(terms.Unreached)
+		}
 
 		var fl Flee
 		for range 3 {
@@ -40,40 +45,40 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 			if isBlocked(from.X, from.Y) {
 				continue
 			}
-			if !fl.Search(g, &refCosts, from.X, from.Y, threat, terms) {
+			// The start shut at times, and a cell off the grid
+			shut, isShut, rate := []vmath.Point{{X: w, Y: -1}}, make([]bool, w*h), rng.IntN(40)
+			for i := range isShut {
+				if isShut[i] = rng.IntN(100) < rate; isShut[i] {
+					shut = append(shut, vmath.Point{X: i % w, Y: i / w})
+				}
+			}
+			if !fl.Search(g, &refCosts, from.X, from.Y, threat, shut, terms) {
 				t.Fatalf("an open start %v settled nothing", from)
 			}
-			ref := NewFlowField(w, h)
-			ref.Compute([]vmath.Point{from}, blocked)
+			start := int32(from.Y*w + from.X)
+			cost := fleeCosts(g, start, away, isShut, terms)
 			var best int64
 			var bestAt vmath.Point
 			settled := 0
-			for y := range h {
-				for x := range w {
-					p := vmath.Point{X: x, Y: y}
-					d := ref.GetDistance(x, y)
-					score, way, ok := fl.Score(p)
-					if want := d >= 0 && d <= int(terms.Reach); ok != want {
-						t.Fatalf("from %v: %v settled %v, field reads %d within reach %d", from, p, ok, d, terms.Reach)
-					}
-					if !ok {
-						continue
-					}
-					if int(way) != d {
-						t.Fatalf("from %v: %v way %d, field reads %d", from, p, way, d)
-					}
-					away := int64(terms.Unreached)
-					if td := threat.GetDistance(x, y); td >= 0 {
-						away = int64(td)
-					}
-					if want := away*int64(terms.Weight)/1000 - int64(way); score != want {
-						t.Fatalf("from %v: %v scored %d, want %d", from, p, score, want)
-					}
-					if settled == 0 || score > best {
-						best, bestAt = score, p
-					}
-					settled++
+			for idx, c := range cost {
+				p := fl.point(int32(idx))
+				score, _, ok := fl.Score(p)
+				if want := c >= 0 && c <= int64(terms.Reach); ok != want {
+					t.Fatalf("from %v: %v settled %v, its cost %d within reach %d", from, p, ok, c, terms.Reach)
 				}
+				if !ok {
+					continue
+				}
+				if int64(fl.dist[idx]) != c {
+					t.Fatalf("from %v: %v costs %d, want %d", from, p, fl.dist[idx], c)
+				}
+				if want := away(int32(idx))*int64(terms.Weight)/1000 - c; score != want {
+					t.Fatalf("from %v: %v scored %d, want %d", from, p, score, want)
+				}
+				if settled == 0 || score > best {
+					best, bestAt = score, p
+				}
+				settled++
 			}
 			if settled != len(fl.settled) {
 				t.Fatalf("from %v: %d cells settle, the search lists %d", from, settled, len(fl.settled))
@@ -92,6 +97,7 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 				}
 			}
 
+			wary := min(away(start), int64(terms.Danger))
 			for _, idx := range fl.settled {
 				p := fl.point(idx)
 				parent := fl.from[idx]
@@ -110,13 +116,14 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 						step = k
 					}
 				}
-				if step < 0 || fl.dist[parent]+refCosts.dir[step] != fl.dist[idx] {
-					t.Fatalf("from %v: %v is no open step from %v at its cost", from, p, fl.point(parent))
+				closing := max(wary-away(idx), 0) * int64(terms.Closing) / 1000
+				if step < 0 || int64(fl.dist[parent]+refCosts.dir[step])+closing != int64(fl.dist[idx]) || fl.way[parent]+refCosts.dir[step] != fl.way[idx] {
+					t.Fatalf("from %v: %v is no open step from %v at its cost and length", from, p, fl.point(parent))
 				}
-				ahead := int32(rng.IntN(int(fl.dist[idx]) + 1))
+				ahead := int32(rng.IntN(int(fl.way[idx]) + 1))
 				q, ok := fl.Toward(p, ahead)
 				_, qWay, _ := fl.Score(q)
-				if !ok || qWay < ahead || qWay > fl.dist[idx] {
+				if !ok || qWay < ahead || qWay > fl.way[idx] {
 					t.Fatalf("from %v: %d ahead toward %v is %v at %d", from, ahead, p, q, qWay)
 				}
 				if again, _ := fl.Toward(p, qWay); again != q {
@@ -140,6 +147,39 @@ func FuzzFleeScoresEveryCellWithinReach(f *testing.F) {
 	})
 }
 
+// fleeCosts is the cheapest way's cost from start to each cell, -1 for none,
+// entering no shut cell, a step ending nearer the threats than the danger and the
+// start dearer by the closing: a Dijkstra selecting the nearest cell by a scan
+func fleeCosts(g *SearchGrid, start int32, away func(int32) int64, shut []bool, t FleeTerms) []int64 {
+	cost, done := make([]int64, g.w*g.h), make([]bool, g.w*g.h)
+	for i := range cost {
+		cost[i] = -1
+	}
+	cost[start] = 0
+	wary := min(away(start), int64(t.Danger))
+	for {
+		at := int32(-1)
+		for i, c := range cost {
+			if !done[i] && c >= 0 && (at < 0 || c < cost[at]) {
+				at = int32(i)
+			}
+		}
+		if at < 0 {
+			return cost
+		}
+		done[at] = true
+		for m := g.open[at]; m != 0; m &= m - 1 {
+			k := bits.TrailingZeros8(m)
+			if n := at + g.step[k]; !shut[n] {
+				c := cost[at] + int64(refCosts.dir[k]) + max(wary-away(n), 0)*int64(t.Closing)/1000
+				if cost[n] < 0 || c < cost[n] {
+					cost[n] = c
+				}
+			}
+		}
+	}
+}
+
 // TestAFleeRunsDownACorridorAwayFromItsThreat: in a corridor a threat holds one end
 // of, the far end of the reach scores best, a pick with no band takes it, and the
 // cell ahead on the way is as far along as asked; a start in the wall beside the
@@ -154,7 +194,7 @@ func TestAFleeRunsDownACorridorAwayFromItsThreat(t *testing.T) {
 	terms := FleeTerms{Reach: 100, Weight: 2000, Unreached: 100}
 
 	var fl Flee
-	if !fl.Search(g, &refCosts, 10, 1, threat, terms) {
+	if !fl.Search(g, &refCosts, 10, 1, threat, nil, terms) {
 		t.Fatal("the corridor settled nothing")
 	}
 	if score, at, _ := fl.Best(); at != (vmath.Point{X: 20, Y: 1}) || score != 2*200-100 {
@@ -174,7 +214,7 @@ func TestAFleeRunsDownACorridorAwayFromItsThreat(t *testing.T) {
 	}
 
 	// Walled in on the row above the corridor
-	fl.Search(g, &refCosts, 10, 0, threat, terms)
+	fl.Search(g, &refCosts, 10, 0, threat, nil, terms)
 	for _, c := range []struct {
 		p   vmath.Point
 		way int32
@@ -188,7 +228,7 @@ func TestAFleeRunsDownACorridorAwayFromItsThreat(t *testing.T) {
 	}
 
 	// With no threat every cell counts as unreached, so the nearest scores best
-	fl.Search(g, &refCosts, 10, 1, nil, terms)
+	fl.Search(g, &refCosts, 10, 1, nil, nil, terms)
 	if _, at, _ := fl.Best(); at != (vmath.Point{X: 10, Y: 1}) {
 		t.Fatalf("with no threat the best is %v, want the start", at)
 	}
