@@ -694,9 +694,10 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
 6. Beside all of these, the background `bonus` region sends in a runner within
    each minute with none on the map, at a moment drawn evenly over the minute as
    it starts, so the chance it has come grows with the minute and is certain at
-   its end. A runner carries one of the five boosts, drawn, and wears its colors with
-   its letter at its middle, one body of a swarm's footprint with 100 hit points
-   and drain's mass (`Runner` in `macros.toml`). It stands on a drawn edge, runs in
+   its end. A runner carries one of the five boosts, drawn: a shell in its colors, 5 by 3
+   as an eye is, holding its letter in a window at the middle, with eyes, limbs and
+   legs of that boost's own, 100 hit points and drain's mass (`Runner` in
+   `macros.toml`). It stands on a drawn edge, runs in
    toward the middle, then runs from the cursors along the way navigation finds
    ([Navigation §12](navigation-design.md#12-the-flee)), bursting at twice its pace
    when a cursor comes within 12 cells or at random and slowing to a third at
