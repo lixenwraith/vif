@@ -120,6 +120,16 @@ const (
 	BoostQuadSteps = 32
 )
 
+// A lit chain rings its shield from BoostChainRingIn to BoostChainRingOut columns
+// past it with a link for each throw it has left, each BoostChainLink of its sixth
+// of the ring, the ring turning once each BoostChainRingTurn
+const (
+	BoostChainRingIn   = 1.0
+	BoostChainRingOut  = 2.2
+	BoostChainLink     = 0.5
+	BoostChainRingTurn = 4 * time.Second
+)
+
 // A sweep's ray is its core at full light and its sides at BoostSweepSides of it.
 // Dark beads run out along it from its cursor, BoostSweepPiece columns long at half
 // their darkness, BoostSweepPieceGap columns apart, BoostSweepPieceSpeed a second.
