@@ -7,6 +7,8 @@ import (
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/pkg/vmath"
@@ -111,5 +113,41 @@ func TestAQuasarsJetsReachAsFarAsItsDisk(t *testing.T) {
 		if got := aspect.Circular(float64(rows)); math.Abs(got-float64(cols)) >= aspect.Circular(1) {
 			t.Errorf("aspect %v: jets %d rows (%.1f columns) against a disk %d columns", aspect, rows, got, cols)
 		}
+	}
+}
+
+// TestAQuasarsGlowStandsRoundItsBody: the glow centers on the cells the members
+// stand on, which trail the header a tick while the quasar moves
+func TestAQuasarsGlowStandsRoundItsBody(t *testing.T) {
+	w := engine.NewWorld()
+	gameCtx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	const bodyX, bodyY = 40, 12
+	header := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(header, component.PositionComponent{X: bodyX + 1, Y: bodyY})
+	w.Components.Quasar.SetComponent(header, component.QuasarComponent{})
+	w.Components.Combat.SetComponent(header, component.CombatComponent{})
+	var h component.HeaderComponent
+	for dy := -parameter.QuasarHeaderOffsetY; dy <= parameter.QuasarHeaderOffsetY; dy++ {
+		for dx := -parameter.QuasarHeaderOffsetX; dx <= parameter.QuasarHeaderOffsetX; dx++ {
+			m := w.CreateEntity(core.DomainShared)
+			w.Positions.SetPosition(m, component.PositionComponent{X: bodyX + dx, Y: bodyY + dy})
+			h.MemberEntries = append(h.MemberEntries, component.MemberEntry{Entity: m, OffsetX: dx, OffsetY: dy})
+		}
+	}
+	w.Components.Header.SetComponent(header, h)
+	ctx := peerContext(gameCtx)
+	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, ctx.ScreenWidth, ctx.ScreenHeight)
+	NewQuasarRenderer(gameCtx).Render(ctx, buf)
+	sx, sy, _ := ctx.MapToScreen(bodyX, bodyY)
+	left, right := 0, 0
+	for buf.CellAt(sx-left-1, sy).Bg != (color.RGB{}) {
+		left++
+	}
+	for buf.CellAt(sx+right+1, sy).Bg != (color.RGB{}) {
+		right++
+	}
+	if left == 0 || left != right {
+		t.Fatalf("the glow reaches %d columns left of the body's core and %d right, want as far each way", left, right)
 	}
 }
