@@ -105,6 +105,7 @@ type boostField struct {
 
 	guard  *guardShape
 	quad   *quadShape
+	chain  *chainShape
 	orbits [component.BoostKindCount]*orbitShape
 }
 
@@ -143,10 +144,11 @@ type boostFrame struct {
 }
 
 // boostFielded are the kinds painted into their cursor's field, each over the one
-// before it. A sweep draws its rays straight over them, a surge is the shield's own
-// turning glow and a chain its entities.
+// before it. A sweep draws its rays straight over them and a surge is the shield's
+// own turning glow; a chain rings the shield here, its chains being entities.
 var boostFielded = [component.BoostKindCount]bool{
 	component.BoostGuard: true, component.BoostGale: true, component.BoostBlade: true, component.BoostQuad: true,
+	component.BoostChain: true,
 }
 
 // BoostRenderer draws every rostered cursor's lit boosts from its BoostComponent,
@@ -265,6 +267,9 @@ func (r *BoostRenderer) renderCursor(ctx *render.RenderContext, buf *render.Rend
 		}
 		if b.Lit(component.BoostQuad) {
 			r.paintQuad(&f)
+		}
+		if b.Lit(component.BoostChain) {
+			r.paintChain(&f)
 		}
 		if !r.console {
 			r.flush(buf, &f, local)
@@ -873,7 +878,7 @@ func quadMiddle(progress float64) color.RGB {
 	return visual.RgbBoostQuadWarm.Lerp(visual.RgbBoostQuadSpent, progress*2-1)
 }
 
-// quadPiece is the angle the pieces stand at along their bands a share of the
+// quadPiece is the angle the cyan pieces stand at along their bands a share of the
 // way through a burn of total, 0 at the crossing and past a quarter turn behind the
 // sphere: they turn faster as the burn runs out
 func quadPiece(progress float64, total time.Duration) float64 {
@@ -885,13 +890,9 @@ func quadPiece(progress float64, total time.Duration) float64 {
 func (r *BoostRenderer) quadPalette(step int) {
 	progress := float64(step) / (visual.BoostQuadSteps - 1)
 	middle := quadMiddle(progress)
-	third := min(int(progress*3), 2)
-	entry := [...]uint8{visual.Boost256Quad, visual.Boost256QuadWarm, visual.Boost256QuadSpent}[third]
-	pieceEntry := [...]uint8{visual.Boost256QuadPiece, visual.Boost256QuadPiece, visual.Boost256QuadPieceSpent}[third]
-	// The piece darkens against the light bands and brightens as they burn dark
-	pieceColor := visual.RgbBoostQuadPieceDeep.Lerp(visual.RgbBoostQuadPiece, progress)
+	entry := [...]uint8{visual.Boost256Quad, visual.Boost256QuadWarm, visual.Boost256QuadSpent}[min(int(progress*3), 2)]
 	for mid, share := range quadMidShare {
-		metal, piece := visual.RgbBoostQuadEdge.Lerp(middle, share), visual.RgbBoostQuadEdge.Lerp(pieceColor, share)
+		metal, piece := visual.RgbBoostQuadEdge.Lerp(middle, share), visual.RgbBoostQuadEdge.Lerp(visual.RgbBoostQuadPiece, share)
 		for shade := range quadShades {
 			t := &r.quadTones[shade*quadMids+mid]
 			*t = boostTone{c: color.Scale(metal, float64(shade+1)/quadShades), a: 1}
@@ -901,7 +902,7 @@ func (r *BoostRenderer) quadPalette(step int) {
 		}
 		r.quadTones[quadPieceTone+mid] = boostTone{c: piece, a: 1}
 		if mid >= quadMids/2 {
-			r.quadTones[quadPieceTone+mid].entry = pieceEntry
+			r.quadTones[quadPieceTone+mid].entry = visual.Boost256QuadPiece
 		}
 	}
 	r.quadTones[quadGlint] = boostTone{c: visual.RgbBoostQuadGlint, a: 1, entry: entry}
@@ -909,8 +910,8 @@ func (r *BoostRenderer) quadPalette(step int) {
 }
 
 // paintQuad paints the two bands across the sphere's face and the ring round their
-// crossing as shaded metal, dark at its edges, its middle the burn's color. A piece
-// runs each band; the two reach the ring as one, light it, and run on.
+// crossing as shaded metal, dark at its edges, its middle the burn's color. A cyan
+// piece runs each band; the two reach the ring as one, light it, and run on.
 func (r *BoostRenderer) paintQuad(f *boostFrame) {
 	if f.field.quad == nil {
 		f.field.quad = newQuadShape(f.field)
@@ -933,6 +934,58 @@ func (r *BoostRenderer) paintQuad(f *boostFrame) {
 			tone = quadPieceTone + tone%quadMids
 		}
 		r.put(f, at, &r.quadTones[tone])
+	}
+}
+
+// chainShape is a chain's ring about a field's shield: each sample's index in the
+// field and whether it lies in the ring's outer halves, where its links fade
+type chainShape struct {
+	idx  []int32
+	edge []bool
+}
+
+func newChainShape(f *boostField) *chainShape {
+	c := &chainShape{}
+	mid := f.radius + (visual.BoostChainRingIn+visual.BoostChainRingOut)/2
+	half := (visual.BoostChainRingOut - visual.BoostChainRingIn) / 2
+	for at, rad := range f.rad {
+		if d := math.Abs(float64(rad) - mid); d <= half {
+			c.idx = append(c.idx, int32(at))
+			c.edge = append(c.edge, d > half/2)
+		}
+	}
+	return c
+}
+
+// A chain's ring: its links' middle and their faded edges, which a console leaves
+var chainTones = [2]boostTone{
+	{c: visual.RgbBoostChainRing, a: 1, entry: visual.Boost256ChainRing},
+	{c: visual.RgbBoostChainRing, a: 0.45},
+}
+
+// paintChain rings the shield with a link for each throw a lit chain has left,
+// turning once each visual.BoostChainRingTurn: a sign it burns between its throws
+func (r *BoostRenderer) paintChain(f *boostFrame) {
+	fld := f.field
+	if fld.chain == nil {
+		fld.chain = newChainShape(fld)
+	}
+	run := f.b.Total[component.BoostChain] - f.b.Remaining[component.BoostChain] + f.since
+	left := parameter.BoostChainThrows - min(int(run/parameter.BoostChainEvery)+1, parameter.BoostChainThrows)
+	if left <= 0 {
+		return
+	}
+	slot := uint32(boostTurn / parameter.BoostChainThrows)
+	link := uint32(float64(slot) * visual.BoostChainLink)
+	turn := turnUnits(vmath.TwoPi * float64(f.elapsed%visual.BoostChainRingTurn) / float64(visual.BoostChainRingTurn))
+	for k, at := range fld.chain.idx {
+		if rel := uint32(fld.ang[at] - turn); int(rel/slot) < left && rel%slot <= link {
+			tone := &chainTones[0]
+			if fld.chain.edge[k] {
+				tone = &chainTones[1]
+			}
+			r.put(f, at, tone)
+		}
 	}
 }
 

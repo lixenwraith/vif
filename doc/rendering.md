@@ -720,10 +720,9 @@ entry as a whole cell.
 - **quad**: two metal bands across the face of a sphere just past the shield, an
   X whose arms run from a ring round the cursor to the rim, lit from up and to the
   left so they darken as the sphere turns away, warming from near white to deep
-  red in `BoostQuadSteps` steps. A piece runs each band, deep blue against the
-  light bands and cyan as they burn dark, a console's blue and then cyan, faster as
-  the quad ends: the two reach the ring together, light it as one, run on, and pass
-  behind the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
+  red in `BoostQuadSteps` steps. A cyan piece runs each band, faster as the quad
+  ends: the two reach the ring together, light it as one, run on, and pass behind
+  the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
 - **sweep**: the ray renderer's `drawRay` with a look of its own, dark beads
   blended in soft-edged running out along every ray, their length and pace in
   columns on screen (`vmath.Ray.Pace`) so they read alike whichever way a ray
@@ -733,7 +732,10 @@ entry as a whole cell.
   45.8 µs in true color and 39.7 to 35.5 in 256 colors (least of 12), the beads
   about 1 µs.
 - **chain**: links from the cursor as far as the chain is thrown, bright under a
-  glint running out, darkening to dust's color as its body comes to rest.
+  glint running out, darkening to dust's color as its body comes to rest. While it
+  burns a violet ring of links stands just past the shield, a link for each throw
+  left, turning once each `BoostChainRingTurn`, in a background no dust glyph has;
+  a console draws the links' middles in `Boost256ChainRing`.
 
 A kind's field takes the frame's moment (`sinceTick`), so it turns between ticks.
 The guard's and the quad's shards are `BoostSystem`'s, a spirit scatter in the
