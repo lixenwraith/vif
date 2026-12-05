@@ -16,7 +16,6 @@ type DevourerComponent struct {
 	MaxHitPoints int           // the hit points it rose with, its health bar's full length
 	Elapsed      time.Duration // since it rose
 	Seed         uint64        // the field its walls swell by, its own
-	NextOmen     time.Duration // until the next omen, counted while a gut's slot stands empty
 	Omen         DevourerOmen
 	Guts         [parameter.DevourerGutCap]core.Entity // each standing gut, zero for an empty slot
 	Felt         [parameter.DevourerGutCap]int         // each gut's hit points as the body last felt them

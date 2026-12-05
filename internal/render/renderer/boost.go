@@ -169,11 +169,13 @@ type BoostRenderer struct {
 	quadStep  int
 
 	// The lit guards' cracks, a frame's count to tell the guards gone, how many have
-	// lit to seed each new pattern, and a crack's way while it is laid
-	guards    []guardCracks
-	frame     uint32
-	guardsLit uint64
-	crackWay  []crackPoint
+	// lit to seed each new pattern, and while a pattern is laid the cracks yet to run
+	// and a crack's way
+	guards     []guardCracks
+	frame      uint32
+	guardsLit  uint64
+	crackQueue []crack
+	crackWay   []crackPoint
 }
 
 // NewBoostRenderer creates the boost renderer
@@ -429,6 +431,13 @@ type guardCracks struct {
 // heights circular, and how far along the way it lies
 type crackPoint struct{ x, y, s float64 }
 
+// crack is one yet to run: from (x, y) on heading to the rim or for length columns,
+// starting at share from of the guard's cracking, branching depth times more
+type crack struct {
+	x, y, heading, length, from float64
+	depth                       int
+}
+
 // A crack's way is walked at most crackSteps steps, and stamped onto the samples
 // every crackDot columns so no sample it crosses is skipped
 const (
@@ -463,8 +472,8 @@ func (r *BoostRenderer) cracksFor(cursor core.Entity, f *boostField, progress fl
 }
 
 // layCracks draws a guard's cracks over a field from its seed: crooked cracks out
-// from one spot near the middle, each reaching the rim as the guard ends, and
-// branches off them that start as their crack passes and end with it
+// from its middle, evenly all round, each reaching the rim as the guard ends, and
+// branches off them, and off those, that start as their crack passes and end with it
 func (r *BoostRenderer) layCracks(c *guardCracks, f *boostField) {
 	c.field = f
 	c.reach = resized(c.reach, len(f.rad))
@@ -473,28 +482,32 @@ func (r *BoostRenderer) layCracks(c *guardCracks, f *boostField) {
 	rng.Reseed(c.seed)
 	rg := f.radius + visual.BoostGuardMargin
 	rim := rg * visual.BoostGuardCrackRim
-	spot, off := rng.Float64()*vmath.TwoPi, math.Sqrt(rng.Float64())*visual.BoostGuardCrackSpot*rg
-	ox, oy := off*vmath.Cos(spot), off*vmath.Sin(spot)
 	n := visual.BoostGuardCracksMin + rng.Intn(visual.BoostGuardCracksMax-visual.BoostGuardCracksMin+1)
-	turn := rng.Float64() * vmath.TwoPi
+	turn, queue := rng.Float64()*vmath.TwoPi, r.crackQueue[:0]
 	for k := range n {
 		heading := turn + vmath.TwoPi*(float64(k)+(rng.Float64()-0.5)*visual.BoostGuardCrackSpread)/float64(n)
-		r.crackWay = crackWalk(r.crackWay[:0], &rng, ox, oy, heading, rim, math.Inf(1))
-		stampCrack(c.reach, f, r.crackWay, 0, rg)
-		m := len(r.crackWay)
-		total := r.crackWay[m-1].s
+		queue = append(queue, crack{heading: heading, length: math.Inf(1), depth: visual.BoostGuardCrackDepth})
+	}
+	for i := 0; i < len(queue); i++ {
+		k := queue[i]
+		r.crackWay = crackWalk(r.crackWay[:0], &rng, k.x, k.y, k.heading, rim, k.length)
+		stampCrack(c.reach, f, r.crackWay, k.from, rg)
+		if k.depth == 0 {
+			continue
+		}
+		total := r.crackWay[len(r.crackWay)-1].s
 		for range rng.Intn(visual.BoostGuardCrackBranches + 1) {
 			share := vmath.Lerp(visual.BoostGuardBranchFrom, visual.BoostGuardBranchTo, rng.Float64())
-			x, y, along := wayAt(r.crackWay[:m], share*total)
+			x, y, along := wayAt(r.crackWay, share*total)
 			off := vmath.Lerp(visual.BoostGuardBranchNarrow, visual.BoostGuardBranchWide, rng.Float64())
 			if rng.Float64() < 0.5 {
 				off = -off
 			}
 			length := (1 - share) * total * vmath.Lerp(visual.BoostGuardBranchShort, 1, rng.Float64())
-			r.crackWay = crackWalk(r.crackWay[:m], &rng, x, y, along+off, rim, length)
-			stampCrack(c.reach, f, r.crackWay[m:], share, rg)
+			queue = append(queue, crack{x, y, along + off, length, k.from + (1-k.from)*share, k.depth - 1})
 		}
 	}
+	r.crackQueue = queue
 }
 
 // crackWalk appends a crooked way from (x, y) along heading to the rim, or for
@@ -985,8 +998,8 @@ func (r *BoostRenderer) renderChains(ctx *render.RenderContext, buf *render.Rend
 		if pos, ok := world.Positions.GetPosition(chain.Target); ok {
 			toX, toY = pos.X, pos.Y
 		}
-		run := time.Duration(progress * float64(parameter.BoostChainDuration))
-		dark := 1 - float64(parameter.BoostChainDuration-run)/float64(parameter.BoostChainDim)
+		run := time.Duration(progress * float64(parameter.BoostChainLife))
+		dark := 1 - float64(parameter.BoostChainLife-run)/float64(parameter.BoostChainDim)
 		dx, dy := toX-from.X, toY-from.Y
 		thrown := int(float64(vmath.IntAbs(dx)+vmath.IntAbs(dy)) * min(float64(run)/float64(parameter.BoostChainThrow), 1))
 

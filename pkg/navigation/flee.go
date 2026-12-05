@@ -26,6 +26,7 @@ type Flee struct {
 	from    []int32 // the cell each one was reached from, -1 at a start
 	score   []int64
 	seen    []uint32 // the search a cell was settled in
+	shut    []uint32 // the search a cell was shut to
 	gen     uint32
 	settled []int32 // in the order the search settled them
 	best    int32   // the cell scoring highest, the first of equals; -1 for none
@@ -33,18 +34,26 @@ type Flee struct {
 
 // Search runs from (x, y) over g, a blocked cell searching from its passable
 // neighbors a step away, against threat, a field on g's size; a field of another
-// size, or none valid, reaches no cell. It reports whether it settled any cell.
-func (f *Flee) Search(g *SearchGrid, c *Costs, x, y int, threat *FlowField, t FleeTerms) bool {
+// size, or none valid, reaches no cell. It enters none of the cells shut lists but
+// a start. It reports whether it settled any cell.
+func (f *Flee) Search(g *SearchGrid, c *Costs, x, y int, threat *FlowField, shut []vmath.Point, t FleeTerms) bool {
 	n := g.w * g.h
 	f.w = g.w
-	f.dist, f.from, f.score, f.seen = grow(f.dist, n), grow(f.from, n), grow(f.score, n), grow(f.seen, n)
+	f.dist, f.from, f.score = grow(f.dist, n), grow(f.from, n), grow(f.score, n)
+	f.seen, f.shut = grow(f.seen, n), grow(f.shut, n)
 	if f.gen++; f.gen == 0 {
 		clear(f.seen[:cap(f.seen)])
+		clear(f.shut[:cap(f.shut)])
 		f.gen = 1
 	}
 	f.settled, f.best = f.settled[:0], -1
 	if x < 0 || y < 0 || x >= g.w || y >= g.h {
 		return false
+	}
+	for _, p := range shut {
+		if g.inside(p) {
+			f.shut[p.Y*g.w+p.X] = f.gen
+		}
 	}
 	known := threat != nil && threat.Valid && threat.Width == g.w && threat.Height == g.h
 
@@ -80,7 +89,7 @@ func (f *Flee) Search(g *SearchGrid, c *Costs, x, y int, threat *FlowField, t Fl
 		for m := g.open[idx]; m != 0; m &= m - 1 {
 			k := bits.TrailingZeros8(m)
 			nIdx := idx + g.step[k]
-			if nd := d + c.dir[k]; nd <= t.Reach && (f.seen[nIdx] != f.gen || nd < f.dist[nIdx]) {
+			if nd := d + c.dir[k]; nd <= t.Reach && f.shut[nIdx] != f.gen && (f.seen[nIdx] != f.gen || nd < f.dist[nIdx]) {
 				f.dist[nIdx], f.from[nIdx], f.seen[nIdx] = nd, idx, f.gen
 				g.push(nIdx, nd)
 			}

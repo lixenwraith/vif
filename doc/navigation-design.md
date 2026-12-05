@@ -361,19 +361,21 @@ A behavior's `Flee` raises `NavigationComponent.Flee` each tick it runs; the nex
 tick navigation answers and lowers it, and drops the goal of a body that stopped
 asking. On a tick a reader reads (§4), one `Flee` search goes out from the body's
 cell over its tier's grid, a blocked cell starting from its open neighbors, as far
-as `NavFleeReach` of way (40 columns or 20 rows), and scores each cell it settles
-as `NavFleeWeight` thousandths of its distance in group 0's point field, the
-cursors' way to it (`NavFleeUnreached` where none reaches), less the way there.
-The goal holds until `FleeUntil`, a dwell drawn per goal between
+as `NavFleeReach` of way (40 columns or 20 rows), entering no cell a pylon pushes a
+header out of (`pylonPush`, soft collision's ellipse), which no tier holds: a way
+through one is pushed back off it and read again, the body bouncing in place. It
+scores each cell it settles as `NavFleeWeight` thousandths of its distance in group
+0's point field, the cursors' way to it (`NavFleeUnreached` where none reaches),
+less the way there. The goal holds until `FleeUntil`, a dwell drawn per goal between
 `NavFleeDwellMin` and `NavFleeDwellMax` ticks, and is drawn sooner on arriving
 within `NavFleeArrive`, on leaving the search, or once the cursors push its score
 `NavFleeSwitch` below the best. A draw, from the run's seed, the tick and the
-entity, picks evenly among the cells within `NavFleeBand` of the best that move
-the body, which keeps its runs from repeating; it steers at the cell `NavFleeAhead`
+entity, picks evenly among the cells within `NavFleeBand` of the best that move the
+body, which keeps its runs from repeating; it steers at the cell `NavFleeAhead`
 along the way (`FleeX`, `FleeY`), so it rounds corners. Scores are integers and the
-draw a pure function, so every instance reads the same way. The search settles
-about 2,500 cells on an open map; a fleeing body reads no field of its tier, and
-the point field it reads is the one every point chaser shares.
+draw a pure function, so every instance reads the same way. The search settles about
+2,500 cells on an open map; a fleeing body reads no field of its tier, and the point
+field it reads is the one every point chaser shares.
 
 ## 13. Decisions
 
@@ -386,7 +388,12 @@ the point field it reads is the one every point chaser shares.
 - A fleeing body searches out from itself (§12) rather than reading one field
   away from the cursors: an inverted field sends every runner to the same far
   corner and is recomputed whole as a cursor moves, where a bounded search per
-  body scores what that body can reach and draws among the best.
+  body scores what that body can reach and draws among the best. Pylons are shut
+  to that search, not walls of a tier, which every field shares: chased runners in
+  the tower stalled at pylons in 5 runs of 480 before, none after. A cost on a way
+  passing nearer the cursors than the body stands cut a runner's time in a shield's
+  reach by a quarter but held it in corners it breaks out of past the cursor, in 9
+  runs of 480 against 2, so a way costs its length alone.
 - An opened cell repairs a field rather than dirtying it (§3), and a graph's
   freshness is its tier's generation rather than a corridor mask, for the same
   reason: a joiner computes on the grid it has. A reader between refreshes holds

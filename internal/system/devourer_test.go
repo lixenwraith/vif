@@ -142,20 +142,21 @@ func TestADevourersHitboxStepsWithItsFrame(t *testing.T) {
 	}
 }
 
-// TestAnOmenFormsAGutAlongItsRayAndFourAtMost: an omen ends in a gut of its own hit
-// points hanging between the walls it named, over the open space alone, and no omen
-// lights while four guts stand
+// TestAnOmenFormsAGutAlongItsRayAndFourAtMost: an omen lights on the Devourer's
+// first tick, before it has crept in, and the next as each gut forms; each ends in
+// a gut of its own hit points hanging between the walls it named, over the open
+// space alone, and none lights while four guts stand
 func TestAnOmenFormsAGutAlongItsRayAndFourAtMost(t *testing.T) {
 	w, s, e := devourerFixture(t)
-	grown(w, s)
 	d, _ := w.Components.Devourer.GetPtr(e)
 	omen := int(parameter.DevourerOmen / parameter.GameUpdateInterval)
+	if stepDevourer(w, s, 1); d.Grown() >= 1 {
+		t.Fatal("the Devourer rose already crept in")
+	}
 	for slot := range parameter.DevourerGutCap {
-		d.NextOmen = 0
-		stepDevourer(w, s, 1)
 		lit := d.Omen
-		if lit.Remaining <= 0 {
-			t.Fatalf("slot %d: no omen lit", slot)
+		if lit.Remaining != parameter.DevourerOmen {
+			t.Fatalf("slot %d: the omen has %v to run, want it lit this tick", slot, lit.Remaining)
 		}
 		stepDevourer(w, s, omen)
 		gut := d.Guts[slot]
@@ -178,31 +179,37 @@ func TestAnOmenFormsAGutAlongItsRayAndFourAtMost(t *testing.T) {
 			t.Fatalf("slot %d: the gut stands on no cell", slot)
 		}
 	}
-	d.NextOmen = 0
-	stepDevourer(w, s, 1)
-	if d.Omen.Remaining > 0 {
+	if stepDevourer(w, s, 1); d.Omen.Remaining > 0 {
 		t.Fatal("an omen lit with four guts standing")
 	}
 }
 
-// formGut runs a grown fixture's omen to its gut
+// formGut runs a fixture until its next gut forms, which it returns
 func formGut(t *testing.T, w *engine.World, s *DevourerSystem, d *component.DevourerComponent) core.Entity {
 	t.Helper()
-	d.NextOmen = 0
-	stepDevourer(w, s, 1+int(parameter.DevourerOmen/parameter.GameUpdateInterval))
-	if d.Guts[0] == 0 {
-		t.Fatal("no gut formed")
+	stood := d.Guts
+	for range 1 + int(parameter.DevourerOmen/parameter.GameUpdateInterval) {
+		stepDevourer(w, s, 1)
+		for slot, gut := range d.Guts {
+			if gut != 0 && gut != stood[slot] {
+				return gut
+			}
+		}
 	}
-	return d.Guts[0]
+	t.Fatal("no gut formed")
+	return 0
 }
 
 // TestACutGutFadesAndFreesItsSlotUncounted: a gut shot through fades where it hung
-// and leaves its slot to the next omen, and is no kill
+// and is no kill, and with four standing the omen of the one to take its slot
+// lights that tick
 func TestACutGutFadesAndFreesItsSlotUncounted(t *testing.T) {
 	w, s, e := devourerFixture(t)
-	grown(w, s)
 	d, _ := w.Components.Devourer.GetPtr(e)
-	gut := formGut(t, w, s, d)
+	for range parameter.DevourerGutCap {
+		formGut(t, w, s, d)
+	}
+	gut := d.Guts[2]
 	combat, _ := w.Components.Combat.GetPtr(gut)
 	combat.HitPoints = 0
 	faded := false
@@ -214,8 +221,8 @@ func TestACutGutFadesAndFreesItsSlotUncounted(t *testing.T) {
 			t.Fatal("a cut gut counted as a kill")
 		}
 	}
-	if !faded || d.Guts[0] != 0 {
-		t.Fatalf("a cut gut faded %v, its slot holds %d", faded, d.Guts[0])
+	if !faded || d.Guts[2] != 0 || d.Omen.Remaining != parameter.DevourerOmen {
+		t.Fatalf("a cut gut faded %v, its slot holds %d, and the next omen has %v to run", faded, d.Guts[2], d.Omen.Remaining)
 	}
 }
 
@@ -226,7 +233,6 @@ func TestACutGutFadesAndFreesItsSlotUncounted(t *testing.T) {
 // is nicked in that tick
 func TestOnlyItsGutsWoundADevourer(t *testing.T) {
 	w, s, e := devourerFixture(t)
-	grown(w, s)
 	d, _ := w.Components.Devourer.GetPtr(e)
 	gut := formGut(t, w, s, d)
 	cursor := w.Resources.Player.Slot(0)

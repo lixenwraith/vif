@@ -139,6 +139,12 @@ func widerReach(reach [2]int, invRxSq, invRySq float64) [2]int {
 	return reach
 }
 
+// pylonPush is the ellipse about a pylon's center that it pushes a body's header
+// out of, as inverse squared radii, which a fleeing body's way keeps out of too
+func pylonPush(aspect vmath.Aspect) (invRx, invRy float64) {
+	return vmath.EllipseInvRadiiSq(parameter.PylonCollisionRadiusX, aspect.Y(parameter.PylonCollisionRadiusY))
+}
+
 // initMatrix populates the collision rule matrix
 func (s *SoftCollisionSystem) initMatrix() {
 	aspect := s.world.Resources.Config.CellAspect
@@ -146,7 +152,7 @@ func (s *SoftCollisionSystem) initMatrix() {
 		s.feet[species] = component.Footprints[species]
 	}
 	stormInvRx, stormInvRy := vmath.EllipseInvRadiiSq(parameter.StormCircleRadiusX, aspect.Y(parameter.StormCircleRadiusY))
-	pylonInvRx, pylonInvRy := vmath.EllipseInvRadiiSq(parameter.PylonCollisionRadiusX, aspect.Y(parameter.PylonCollisionRadiusY))
+	pylonInvRx, pylonInvRy := pylonPush(aspect)
 
 	// Swarm pushes Swarm (bidirectional via separate entries)
 	s.matrix[component.SpeciesSwarm][component.SpeciesSwarm] = &SoftCollisionRule{

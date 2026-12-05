@@ -33,28 +33,24 @@ body = { parent = "TowerCycle", on_enter = [
 
 # A runner: a data species carrying one boost, which a player's kill drops for
 # every player where it fell, still, and which fades out uncaught after 30 s. It
-# stands on an edge and runs in toward the middle, then runs from the cursors along
-# the way navigation finds it (Flee), never at one speed for long: it bursts at
-# twice its pace when a cursor comes within 12 cells, just past a shield's reach,
-# or at random, and slows to a third at random, each for half a second. A stun
-# holds it where it is. Its 100 hit points and drain's mass, which knockback throws
-# about, ride a swarm's footprint, 4 by 2, which the Kraken's maze passes; it
-# touches as a drain does. Every runner is this body in its boost's colors, the
-# boost's letter at its middle: fg is its body, the letter and its legs, fg256 its
-# console color.
+# runs in from an edge, then from the cursors (Flee), bursting and slowing as they
+# close and at random. Its 5 by 3 body passes the mazes' corridors as an eye does;
+# it has drain's mass and touch, and 100 hit points.
 [macros.Runner]
-doc = "A runner carrying `boost`, its letter and colors; its kill drops the bonus_<boost> table."
-params = { boost = "string", letter = "string", fg = "array", fg256 = "int" }
+doc = "A runner carrying `boost` in a shell, scurrying between rows `pose` and `stride` in its `fg`, `bg` and console pair."
+params = { boost = "string", pose = "array", stride = "array", fg = "array", bg = "array", fg256 = "int", bg256 = "int" }
 
 [macros.Runner.body]
 initial = "Enter"
 suspend = { guard = "Stunned" }
 
-# The legs scurry, splayed out then tucked in
+# A shell holding its boost's letter in a window, eyes on its lid, limbs at its
+# sides and legs under it, scurrying between two frames: fg is the lid's light, the
+# letter, the limbs, the eyes, the window and the shell, bg the shell and the window
 [macros.Runner.body.prototype]
-width = 4
-height = 2
-header = { x = 1, y = 0 }
+width = 5
+height = 3
+header = { x = 2, y = 1 }
 hp = 100
 combat = "swarm"
 mass = 1.0
@@ -63,12 +59,13 @@ contact = { energy = 100, heat = 10 }
 lifetime_ms = 30000
 pattern_ms = 140
 frames = [
-    { glyphs = ["┌${letter}─┐", "┘└┘└"], fg = ["0100", "2222"], attr = [" B  ", "    "] },
-    { glyphs = ["┌${letter}─┐", "└┘└┘"], fg = ["0100", "2222"], attr = [" B  ", "    "] },
+    { glyphs = "${pose}", fg = ["23032", "24142", "25552"], bg = [" 000 ", "00100", "     "], attr = ["     ", "  B  ", "     "] },
+    { glyphs = "${stride}", fg = ["23032", "24142", "25552"], bg = [" 000 ", "00100", "     "], attr = ["     ", "  B  ", "     "] },
 ]
 fg = "${fg}"
+bg = "${bg}"
 fg256 = "${fg256}"
-bg256 = 0
+bg256 = "${bg256}"
 physics = { speed = 8.0, accel = 24.0, drag = 4.0, restitution = 0.6 }
 
 # Off its edge toward the middle, a dozen cells in, running at once from a cursor
