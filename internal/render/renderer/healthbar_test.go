@@ -177,3 +177,40 @@ func TestABarItsBodyCannotShowWholeSlidesIntoTheView(t *testing.T) {
 		}
 	}
 }
+
+// TestACompositesBarStandsOverItsMembers: a composite's bar stands over the cells its
+// members stand on, which trail the header a tick while it moves
+func TestACompositesBarStandsOverItsMembers(t *testing.T) {
+	w := engine.NewWorld()
+	game := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+	const bodyX, bodyY = 20, 12
+	e := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(e, component.PositionComponent{X: bodyX + 1, Y: bodyY})
+	w.Components.Combat.SetComponent(e, component.CombatComponent{CombatEntityType: component.CombatEntityQuasar, HitPoints: parameter.CombatInitialHPQuasar})
+	foot := component.Footprints[component.SpeciesQuasar]
+	var h component.HeaderComponent
+	for row := range foot.Height {
+		for col := range foot.Width {
+			m := w.CreateEntity(core.DomainShared)
+			offX, offY := col-foot.HeaderX, row-foot.HeaderY
+			w.Positions.SetPosition(m, component.PositionComponent{X: bodyX + offX, Y: bodyY + offY})
+			h.MemberEntries = append(h.MemberEntries, component.MemberEntry{Entity: m, OffsetX: offX, OffsetY: offY})
+		}
+	}
+	w.Components.Header.SetComponent(e, h)
+
+	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 40, 24)
+	NewHealthBarRenderer(game).Render(render.RenderContext{MapWidth: 40, MapHeight: 24, ViewportWidth: 40, ViewportHeight: 24}, buf)
+	var cells [][2]int
+	for y := range 24 {
+		for x := range 40 {
+			if buf.CellAt(x, y).Rune == visual.HealthBarChar {
+				cells = append(cells, [2]int{x, y})
+			}
+		}
+	}
+	left, top := bodyX-foot.HeaderX, bodyY-foot.HeaderY
+	if len(cells) != foot.Width || cells[0] != [2]int{left, top - 1} {
+		t.Fatalf("bar cells %v, want %d from (%d,%d), over the members", cells, foot.Width, left, top-1)
+	}
+}

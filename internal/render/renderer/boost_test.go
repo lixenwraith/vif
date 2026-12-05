@@ -76,7 +76,7 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 	}
 }
 
-// TestAQuadsPiecesReachItsRingAsOne: the pieces run their bands outside the
+// TestAQuadsPiecesReachItsRingAsOne: the cyan pieces run their bands outside the
 // ring, light the ring alone as they reach the crossing, and show nowhere while
 // they pass behind the sphere
 func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
@@ -105,12 +105,10 @@ func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
 		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
 		r.Render(rc, buf)
 		sx, sy, _ := rc.MapToScreen(at.X, at.Y)
-		steps := float64(visual.BoostQuadSteps - 1)
-		piece := visual.RgbBoostQuadPieceDeep.Lerp(visual.RgbBoostQuadPiece, float64(int(progress*steps))/steps)
 		near = math.Inf(1)
 		for y := range 24 {
 			for x := range 80 {
-				if c := buf.CellAt(x, y); c.Bg == piece || c.Rune != 0 && c.Fg == piece {
+				if c := buf.CellAt(x, y); c.Bg == visual.RgbBoostQuadPiece || c.Rune != 0 && c.Fg == visual.RgbBoostQuadPiece {
 					d := math.Hypot(float64(x-sx), rc.CellAspect.Circular(float64(y-sy)))
 					n, near, far = n+1, min(near, d), max(far, d)
 				}

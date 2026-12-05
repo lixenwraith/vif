@@ -15,12 +15,14 @@ var QuasarChars = [3][5]rune{
 }
 
 const (
-	// A clump runs round the disk each QuasarDiskPeriod, the jets beat outward each
-	// QuasarJetPeriod in waves QuasarJetWave column units long, and the core breathes
-	// each QuasarCoreBeat; a charge runs all three up to QuasarArmedRate times as fast
+	// Beats run out from the core along the disk each QuasarDiskPeriod and along the
+	// jets each QuasarJetPeriod, in waves QuasarDiskWave and QuasarJetWave column
+	// units long, and the core breathes each QuasarCoreBeat; a charge runs all three
+	// up to QuasarArmedRate times as fast
 	QuasarDiskPeriod = 1600 * time.Millisecond
 	QuasarJetPeriod  = 500 * time.Millisecond
 	QuasarCoreBeat   = 800 * time.Millisecond
+	QuasarDiskWave   = 3.0
 	QuasarJetWave    = 4.0
 	QuasarArmedRate  = 3.0
 
@@ -41,10 +43,9 @@ var (
 	RgbQuasarHot  = [5]color.RGB{{R: 32, G: 0, B: 12}, {R: 120, G: 0, B: 48}, {R: 236, G: 52, B: 40}, {R: 255, G: 176, B: 64}, {R: 255, G: 246, B: 226}}
 )
 
-// Quasar256 is the quasar's body on a console, homing then armed: its corners'
-// ground, the cross's ground and its lines, lit at the core and where the disk's
-// clump or a jet's beat passes
-var Quasar256 = [2]struct{ Corner, Arm, Line, Lit uint8 }{
-	{ConBlack, ConBlue, ConBrightCyan, ConBrightWhite},
-	{ConBlack, ConRed, ConBrightYellow, ConBrightWhite},
+// Quasar256 is the quasar's body on a console, homing then armed: its ground and
+// its cross's lines, lit at the core and where a beat passes
+var Quasar256 = [2]struct{ Ground, Line, Lit uint8 }{
+	{ConBlue, ConBrightCyan, ConBrightWhite},
+	{ConRed, ConBrightYellow, ConBrightWhite},
 }

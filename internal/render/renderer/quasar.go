@@ -80,7 +80,7 @@ func (r *QuasarRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 
 		r.renderZapRange(ctx, buf, headerPos.X, headerPos.Y, quasarComp)
 		look := lookAt(ctx, since, quasarComp, combatComp)
-		if x, y, ok := r.bodyAt(headerComp); ok && !r.console {
+		if x, y, ok := bodyAt(r.gameCtx.World, headerComp); ok && !r.console {
 			look.renderGlow(ctx, buf, x, y)
 		}
 		r.renderMembers(ctx, buf, headerComp, &look)
@@ -236,20 +236,10 @@ func quasarRamp(v, heat float64) color.RGB {
 	return cool.Lerp(visual.RgbQuasarHot[i].Lerp(visual.RgbQuasarHot[i+1], f), heat)
 }
 
-// beat is how lit a jet's beat leaves it d column units out, 0 to 1
-func (l *quasarLook) beat(d float64) float64 {
-	return 0.5 + 0.5*math.Sin(vmath.TwoPi*(l.jet-d/visual.QuasarJetWave))
-}
-
-// clump is how lit the clump running round the disk leaves a disk cell dx columns
-// off the core: it crosses the near side left to right, the side turning toward the
-// eye and brighter, and passes behind the core
-func (l *quasarLook) clump(dx int) float64 {
-	sin, cos := math.Sincos(vmath.TwoPi * l.disk)
-	if sin >= 0 {
-		return 0
-	}
-	return max(1-math.Abs(float64(dx)-(parameter.QuasarHeaderOffsetX+0.4)*cos)/1.2, 0)
+// beat is how lit a beat running out at turns in waves length column units long
+// leaves a cell d column units from the core, 0 to 1, alike either side of it
+func beat(turns, d, length float64) float64 {
+	return 0.5 + 0.5*math.Sin(vmath.TwoPi*(turns-d/length))
 }
 
 // renderGlow screens the disk's and the jets' glow past the body along its middle
@@ -270,7 +260,7 @@ func (l *quasarLook) renderGlow(ctx render.RenderContext, buf *render.RenderBuff
 			case dy == 0:
 				alpha = visual.QuasarGlowAlpha * fade(d, visual.QuasarGlowReach)
 			case dx == 0:
-				c, alpha = quasarRamp(0.75, h), visual.QuasarGlowAlpha*fade(d, visual.QuasarGlowReach)*(0.6+0.4*l.beat(d))
+				c, alpha = quasarRamp(0.75, h), visual.QuasarGlowAlpha*fade(d, visual.QuasarGlowReach)*(0.6+0.4*beat(l.jet, d, visual.QuasarJetWave))
 			}
 			if alpha <= 0 {
 				continue
@@ -282,14 +272,14 @@ func (l *quasarLook) renderGlow(ctx render.RenderContext, buf *render.RenderBuff
 	}
 }
 
-// bodyAt is the core's cell as the members stand: the composite system moves them
-// before the quasar system moves the header, so while it moves they trail it a tick
-func (r *QuasarRenderer) bodyAt(header *component.HeaderComponent) (x, y int, ok bool) {
+// bodyAt is a composite's header cell as its members stand: the composite system
+// moves them before a species system moves the header, so they trail it a tick
+func bodyAt(w *engine.World, header *component.HeaderComponent) (x, y int, ok bool) {
 	for _, m := range header.MemberEntries {
 		if m.Entity == 0 {
 			continue
 		}
-		if pos, found := r.gameCtx.World.Positions.GetPosition(m.Entity); found {
+		if pos, found := w.Positions.GetPosition(m.Entity); found {
 			return pos.X - int(m.OffsetX), pos.Y - int(m.OffsetY), true
 		}
 	}
@@ -333,11 +323,11 @@ func (l *quasarLook) cellTrueColor(dx, dy int) (fg, bg color.RGB) {
 	case dx == 0 && dy == 0:
 		fg, bg = visual.RgbWhite, quasarRamp(0.86*(0.9+0.1*math.Sin(vmath.TwoPi*l.core)), h)
 	case dy == 0:
-		lit := l.clump(dx)
-		bg = quasarRamp(0.66-0.1*float64(vmath.IntAbs(dx))-0.08*float64(dx), h).Lerp(core, 0.55*lit)
-		fg = core.Lerp(quasarRamp(0.75, h), 0.3+0.1*float64(dx)).Lerp(visual.RgbWhite, lit)
+		lit := max(2*beat(l.disk, d, visual.QuasarDiskWave)-1, 0)
+		bg = quasarRamp(0.66-0.1*float64(vmath.IntAbs(dx)), h).Lerp(core, 0.55*lit)
+		fg = core.Lerp(quasarRamp(0.75, h), 0.3).Lerp(visual.RgbWhite, lit)
 	case dx == 0:
-		w := l.beat(d)
+		w := beat(l.jet, d, visual.QuasarJetWave)
 		fg, bg = core.Lerp(visual.RgbWhite, w), quasarRamp(0.42+0.22*w, h)
 	default:
 		bg = quasarRamp(0.2-0.04*float64(vmath.IntAbs(dx)), h)
@@ -350,24 +340,23 @@ func (l *quasarLook) cellTrueColor(dx, dy int) (fg, bg color.RGB) {
 }
 
 // cell256 draws the body's cell dx, dy off the core in a console pair: the cross's
-// lines lit where the clump or a beat passes, and reversed by a hit
+// lines lit at the core and where a beat passes, every cell reversed alike by a hit
 func (l *quasarLook) cell256(buf *render.RenderBuffer, x, y, dx, dy int, ch rune) {
 	d := math.Hypot(float64(dx), l.aspect.Circular(float64(dy)))
 	pair := &visual.Quasar256[0]
 	if l.heat(d) >= 0.5 {
 		pair = &visual.Quasar256[1]
 	}
-	ground, line := pair.Arm, pair.Line
+	line, attr := pair.Line, terminal.AttrFg256
 	switch {
-	case dx == 0 && dy == 0, dy == 0 && l.clump(dx) > 0.5, dx == 0 && l.beat(d) > 0.6:
-		line = pair.Lit
-	case ch == 0:
-		ground, ch = pair.Corner, ' '
-	}
-	attr := terminal.AttrFg256
-	if l.hit > 0 {
+	case l.hit > 0:
 		attr |= terminal.AttrReverse
+	case dx == 0 && dy == 0, dy == 0 && beat(l.disk, d, visual.QuasarDiskWave) > 0.75, dx == 0 && beat(l.jet, d, visual.QuasarJetWave) > 0.6:
+		line = pair.Lit
 	}
-	buf.SetBg256(x, y, ground)
+	if ch == 0 {
+		ch = ' '
+	}
+	buf.SetBg256(x, y, pair.Ground)
 	buf.SetFgOnly(x, y, ch, color.RGB{R: line}, attr)
 }

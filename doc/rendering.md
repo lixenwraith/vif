@@ -483,17 +483,19 @@ distance from the ray once, over the open space alone, so no halo doubles where
 two of the ray's cells meet; 256-color draws the core in `Devourer256Omen`.
 
 A quasar is a disk across its middle row and jets up and down its middle column,
-crossing at its core (`visual.QuasarChars`) over a plasma ground. A clump runs round
-the disk, the jets beat outward and the core breathes; a charge heats the plasma
-from the core out (`RgbQuasarCool` to `RgbQuasarHot`), its front reaching the
-corners as the charge ends, and runs the motion up to `QuasarArmedRate` times as
-fast, which a zap holds hot through. Truecolor screens the disk's and the jets'
-glow past the body to `QuasarGlowReach` column units each way, so the jets' rows
-follow the cell aspect (§2.2), with a halo round it; 256-color draws the body alone
-in its `Quasar256` pairs, a hit reversing them.
+crossing at its core (`visual.QuasarChars`) over a plasma ground. Beats run out
+from the core along the disk and the jets, alike either side, and the core
+breathes; a charge heats the plasma from the core out (`RgbQuasarCool` to
+`RgbQuasarHot`), its front reaching the corners as the charge ends, and runs the
+motion up to `QuasarArmedRate` times as fast, which a zap holds hot through.
+Truecolor screens the disk's and the jets' glow past the body to
+`QuasarGlowReach` column units each way, so the jets' rows follow the cell aspect
+(§2.2), with a halo round it; 256-color draws the body alone in its `Quasar256`
+pairs, a hit reversing every cell alike. The glow, as a composite's health bar,
+stands on the cells the members do, which trail the header a tick while it moves.
 
-Health bars stand above a body's footprint, below it where that leaves the view,
-centered on a Kraken's header, or pinned to the view's top row for a Devourer,
+Health bars stand above a body's footprint, a composite's as its members stand,
+below it where that leaves the view, centered on a Kraken's header, or pinned to the view's top row for a Devourer,
 across `HealthBarPinnedShare` of its width on a darkened backing with the hit
 points lost dotted. A bar its body leaves neither side for, a body as tall as the
 view or wider, slides into the view, cut to its width, while the body shows.
@@ -718,10 +720,9 @@ entry as a whole cell.
 - **quad**: two metal bands across the face of a sphere just past the shield, an
   X whose arms run from a ring round the cursor to the rim, lit from up and to the
   left so they darken as the sphere turns away, warming from near white to deep
-  red in `BoostQuadSteps` steps. A piece runs each band, deep blue against the
-  light bands and cyan as they burn dark, a console's blue and then cyan, faster as
-  the quad ends: the two reach the ring together, light it as one, run on, and pass
-  behind the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
+  red in `BoostQuadSteps` steps. A cyan piece runs each band, faster as the quad
+  ends: the two reach the ring together, light it as one, run on, and pass behind
+  the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
 - **sweep**: the ray renderer's `drawRay` with a look of its own, dark beads
   blended in soft-edged running out along every ray, their length and pace in
   columns on screen (`vmath.Ray.Pace`) so they read alike whichever way a ray
@@ -731,7 +732,10 @@ entry as a whole cell.
   45.8 µs in true color and 39.7 to 35.5 in 256 colors (least of 12), the beads
   about 1 µs.
 - **chain**: links from the cursor as far as the chain is thrown, bright under a
-  glint running out, darkening to dust's color as its body comes to rest.
+  glint running out, darkening to dust's color as its body comes to rest. While it
+  burns a violet ring of links stands just past the shield, a link for each throw
+  left, turning once each `BoostChainRingTurn`, in a background no dust glyph has;
+  a console draws the links' middles in `Boost256ChainRing`.
 
 A kind's field takes the frame's moment (`sinceTick`), so it turns between ticks.
 The guard's and the quad's shards are `BoostSystem`'s, a spirit scatter in the
