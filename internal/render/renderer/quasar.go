@@ -80,8 +80,8 @@ func (r *QuasarRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 
 		r.renderZapRange(ctx, buf, headerPos.X, headerPos.Y, quasarComp)
 		look := lookAt(ctx, since, quasarComp, combatComp)
-		if !r.console {
-			look.renderGlow(ctx, buf, headerPos.X, headerPos.Y)
+		if x, y, ok := r.bodyAt(headerComp); ok && !r.console {
+			look.renderGlow(ctx, buf, x, y)
 		}
 		r.renderMembers(ctx, buf, headerComp, &look)
 		return true
@@ -280,6 +280,20 @@ func (l *quasarLook) renderGlow(ctx render.RenderContext, buf *render.RenderBuff
 			}
 		}
 	}
+}
+
+// bodyAt is the core's cell as the members stand: the composite system moves them
+// before the quasar system moves the header, so while it moves they trail it a tick
+func (r *QuasarRenderer) bodyAt(header *component.HeaderComponent) (x, y int, ok bool) {
+	for _, m := range header.MemberEntries {
+		if m.Entity == 0 {
+			continue
+		}
+		if pos, found := r.gameCtx.World.Positions.GetPosition(m.Entity); found {
+			return pos.X - int(m.OffsetX), pos.Y - int(m.OffsetY), true
+		}
+	}
+	return 0, 0, false
 }
 
 // renderMembers draws the body over its members' cells

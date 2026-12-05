@@ -873,7 +873,7 @@ func quadMiddle(progress float64) color.RGB {
 	return visual.RgbBoostQuadWarm.Lerp(visual.RgbBoostQuadSpent, progress*2-1)
 }
 
-// quadPiece is the angle the cyan pieces stand at along their bands a share of the
+// quadPiece is the angle the pieces stand at along their bands a share of the
 // way through a burn of total, 0 at the crossing and past a quarter turn behind the
 // sphere: they turn faster as the burn runs out
 func quadPiece(progress float64, total time.Duration) float64 {
@@ -885,9 +885,13 @@ func quadPiece(progress float64, total time.Duration) float64 {
 func (r *BoostRenderer) quadPalette(step int) {
 	progress := float64(step) / (visual.BoostQuadSteps - 1)
 	middle := quadMiddle(progress)
-	entry := [...]uint8{visual.Boost256Quad, visual.Boost256QuadWarm, visual.Boost256QuadSpent}[min(int(progress*3), 2)]
+	third := min(int(progress*3), 2)
+	entry := [...]uint8{visual.Boost256Quad, visual.Boost256QuadWarm, visual.Boost256QuadSpent}[third]
+	pieceEntry := [...]uint8{visual.Boost256QuadPiece, visual.Boost256QuadPiece, visual.Boost256QuadPieceSpent}[third]
+	// The piece darkens against the light bands and brightens as they burn dark
+	pieceColor := visual.RgbBoostQuadPieceDeep.Lerp(visual.RgbBoostQuadPiece, progress)
 	for mid, share := range quadMidShare {
-		metal, piece := visual.RgbBoostQuadEdge.Lerp(middle, share), visual.RgbBoostQuadEdge.Lerp(visual.RgbBoostQuadPiece, share)
+		metal, piece := visual.RgbBoostQuadEdge.Lerp(middle, share), visual.RgbBoostQuadEdge.Lerp(pieceColor, share)
 		for shade := range quadShades {
 			t := &r.quadTones[shade*quadMids+mid]
 			*t = boostTone{c: color.Scale(metal, float64(shade+1)/quadShades), a: 1}
@@ -897,7 +901,7 @@ func (r *BoostRenderer) quadPalette(step int) {
 		}
 		r.quadTones[quadPieceTone+mid] = boostTone{c: piece, a: 1}
 		if mid >= quadMids/2 {
-			r.quadTones[quadPieceTone+mid].entry = visual.Boost256QuadPiece
+			r.quadTones[quadPieceTone+mid].entry = pieceEntry
 		}
 	}
 	r.quadTones[quadGlint] = boostTone{c: visual.RgbBoostQuadGlint, a: 1, entry: entry}
@@ -905,8 +909,8 @@ func (r *BoostRenderer) quadPalette(step int) {
 }
 
 // paintQuad paints the two bands across the sphere's face and the ring round their
-// crossing as shaded metal, dark at its edges, its middle the burn's color. A cyan
-// piece runs each band; the two reach the ring as one, light it, and run on.
+// crossing as shaded metal, dark at its edges, its middle the burn's color. A piece
+// runs each band; the two reach the ring as one, light it, and run on.
 func (r *BoostRenderer) paintQuad(f *boostFrame) {
 	if f.field.quad == nil {
 		f.field.quad = newQuadShape(f.field)
@@ -936,7 +940,7 @@ func (r *BoostRenderer) paintQuad(f *boostFrame) {
 // out along it
 var sweepLook = rayLook{
 	core: visual.RgbBoostSweepCore, sides: visual.RgbBoostSweepSides, piece: visual.RgbBoostSweepPiece,
-	core256: visual.Boost256Sweep, sides256: visual.Boost256Sweep, piece256: visual.Boost256SweepPiece,
+	core256: visual.Boost256Sweep, sides256: visual.Boost256Sweep,
 }
 
 // drawSweep draws the rays where they stand at the frame's moment, each to the

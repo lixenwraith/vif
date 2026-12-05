@@ -45,6 +45,6 @@ var (
 // ground, the cross's ground and its lines, lit at the core and where the disk's
 // clump or a jet's beat passes
 var Quasar256 = [2]struct{ Corner, Arm, Line, Lit uint8 }{
-	{ConBlue, ConCyan, ConBrightCyan, ConBrightWhite},
-	{ConRed, ConYellow, ConBrightYellow, ConBrightWhite},
+	{ConBlack, ConBlue, ConBrightCyan, ConBrightWhite},
+	{ConBlack, ConRed, ConBrightYellow, ConBrightWhite},
 }

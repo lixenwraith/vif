@@ -89,12 +89,13 @@ const (
 // EntranceNames are a prototype's entrance keys, none naming EntranceNone
 var EntranceNames = [...]string{EntranceNone: "", EntranceMaterialize: "materialize"}
 
-// LookCell is one cell of a frame: its glyph, none where 0, and its foreground and
-// background palette entries, -1 for the look's color and for no background
+// LookCell is one cell of a frame: its glyph and the one a console draws, none
+// where 0, and its foreground and background palette entries, -1 for the look's
+// color and for no background
 type LookCell struct {
-	Rune   rune
-	Fg, Bg int8
-	Attr   terminal.Attr
+	Rune, Rune256 rune
+	Fg, Bg        int8
+	Attr          terminal.Attr
 }
 
 // Look is a composite's frames cell by cell, row-major, with the palettes they

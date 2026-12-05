@@ -22,10 +22,11 @@ type RayRenderer struct {
 }
 
 // rayLook is the colors a ray draws in: its core, and its sides where it widens,
-// which a warning's line takes too, and the piece that runs along it, if any
+// which a warning's line takes too, and the piece that runs along it, if any. A
+// console draws no piece: on its few reds one read as a hole in the ray.
 type rayLook struct {
-	core, sides, piece          color.RGB
-	core256, sides256, piece256 uint8
+	core, sides, piece color.RGB
+	core256, sides256  uint8
 }
 
 // rayBeads are the pieces running out along a ray: each lit full at its middle and
@@ -125,7 +126,7 @@ func (r *RayRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer)
 
 // drawRay draws a ray's cells in a look, from its knee out when stemless: a warning's
 // core only, its sides at sides of the core's alpha, and the beads blended into it
-// in the look's piece color, a console's where a bead is lit half or more
+// in the look's piece color
 func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.World, cell rayCellRenderer,
 	ray *vmath.Ray, stemless bool, look *rayLook, beads rayBeads, alpha, sides float64, warning bool) {
 	positions, carry := world.Positions, rockCarry(ctx, world)
@@ -162,9 +163,6 @@ func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.W
 			}
 			if bead > 0 {
 				c = c.Lerp(look.piece, bead)
-				if bead >= 0.5 {
-					entry = look.piece256
-				}
 			}
 			cell(buf, screenX, screenY, a, c, entry)
 		}

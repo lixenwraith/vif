@@ -1154,8 +1154,8 @@ entrance = "materialize"            # Lands as a materialize over its footprint 
 entrance_ms = 250                   # How long that materialize plays; 0 plays its style's whole (optional)
 death = "scatter"                   # What a kill leaves of its body: none, flash, fadeout or scatter, the default (optional)
 frames = [                          # Each frame a string per row, height rows of width cells
-    { glyphs = ["╔oo╗", "╚══╝"], fg = ["0110", "1001"], attr = [" BB ", "    "] },
-    { glyphs = ["┌--┐", "└──┘"] },  # fg, bg and attr are each optional
+    { glyphs = ["╔oo╗", "╚══╝"], glyphs256 = ["+oo+", "+--+"], fg = ["0110", "1001"], attr = [" BB ", "    "] },
+    { glyphs = ["┌--┐", "└──┘"] },  # glyphs256, fg, bg and attr are each optional
 ]
 pattern_ms = 500                    # Frame period; required with two frames or more
 color = { r = 200, g = 120, b = 40 }  # A glyph's without an fg entry
@@ -1212,14 +1212,15 @@ target = "Roam"
   frame's `glyphs` row draws a cell's glyph, a space drawing none, each glyph ASCII
   or one every text console font carries (box drawing, `░▒█`, arrows and a few
   symbols; not half blocks such as `▀▄`), which the console font test checks in
-  every shipped scenario; `fg` and `bg` rows give each cell an entry of the
-  prototype's palette as a hex digit (`0`-`f`), a space for the prototype's `color`
-  and for no background; an `attr` row gives `B` (bold), `D` (dim) or a space. A
-  256-color host draws a look with `fg256` and `bg256` in that pair alone, every
-  glyph in the one and every background in the other, which reads on every console
-  palette, and shows a hit by reversing the glyph; without the pair it draws the
-  palettes' nearest colors. The hit flash, then `Enraged`, tints every glyph. The
-  eye's types are drawn from the same look.
+  every shipped scenario; a `glyphs256` row is what a 256-color host draws in its
+  place, ASCII for a console with no UTF-8; `fg` and `bg` rows give each cell an
+  entry of the prototype's palette as a hex digit (`0`-`f`), a space for the
+  prototype's `color` and for no background; an `attr` row gives `B` (bold), `D`
+  (dim) or a space. A 256-color host draws a look with `fg256` and `bg256` in that
+  pair alone, every glyph in the one and every background in the other, which reads
+  on every console palette, and shows a hit by reversing the glyph; without the pair
+  it draws the palettes' nearest colors. The hit flash, then `Enraged`, tints every
+  glyph. The eye's types are drawn from the same look.
 - The death: a kill leaves `death` of the body where it stood, a scatter of its
   glyphs unless the prototype names `none`, `flash` or `fadeout`; a lifetime's end
   fades the body out and a cancel leaves nothing

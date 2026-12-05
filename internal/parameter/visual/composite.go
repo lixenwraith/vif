@@ -40,14 +40,15 @@ var SwarmPatternChars256 = [2][2][4]rune{
 }
 
 // LookFrame is a frame as authored, a string per row: its glyphs, a space for none,
-// and per cell its foreground and background palette entries (hex, a space for the
-// look's color and for no background) and attribute (B bold, D dim). Fg, Bg and
-// Attr are each optional.
+// the glyphs a console draws where they differ, and per cell its foreground and
+// background palette entries (hex, a space for the look's color and for no
+// background) and attribute (B bold, D dim). Glyphs256, Fg, Bg and Attr are optional.
 type LookFrame struct {
-	Glyphs []string `toml:"glyphs"`
-	Fg     []string `toml:"fg"`
-	Bg     []string `toml:"bg"`
-	Attr   []string `toml:"attr"`
+	Glyphs    []string `toml:"glyphs"`
+	Glyphs256 []string `toml:"glyphs256"`
+	Fg        []string `toml:"fg"`
+	Bg        []string `toml:"bg"`
+	Attr      []string `toml:"attr"`
 }
 
 // LookArt is a look as authored: the palettes its frames index, the color of a
@@ -103,7 +104,14 @@ func CompileLook(width, height int, art LookArt) (component.Look, error) {
 		}
 		grid("glyphs", f.Glyphs, "", func(c *component.LookCell, r rune) bool {
 			if r != ' ' {
-				c.Rune = r
+				c.Rune, c.Rune256 = r, r
+			}
+			return true
+		})
+		grid("glyphs256", f.Glyphs256, "", func(c *component.LookCell, r rune) bool {
+			c.Rune256 = 0
+			if r != ' ' {
+				c.Rune256 = r
 			}
 			return true
 		})
