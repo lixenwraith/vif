@@ -190,11 +190,13 @@ check_image() {
 }
 
 # router_sources names the directories of the router's packages in this module, its
-# own and each it imports at HEAD. Offline: what a build would fetch first comes with
-# a go.mod or go.sum change, which check_router counts anyway.
+# own and each it imports at HEAD. Offline: a module the cache lacks comes with a
+# go.mod or go.sum change, which check_router counts anyway, so -e lists this
+# module's packages past it, and the download lines go prints for it are dropped.
 router_sources() {
 	module=$(GOPROXY=off go -C "$repo_root" list -m) &&
-		packages=$(GOPROXY=off go -C "$repo_root" list -deps -f '{{.ImportPath}}' ./tool/vif-router) &&
+		packages=$(GOPROXY=off go -C "$repo_root" list -e -deps -f '{{.ImportPath}}' \
+			./tool/vif-router 2>/dev/null) &&
 		printf '%s\n' "$packages" | sed -n "s|^$module/||p"
 }
 
