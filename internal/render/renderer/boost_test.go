@@ -68,7 +68,7 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 		chain := w.CreateEntity(core.DomainPlayer)
 		w.Components.Chain.SetComponent(chain, component.ChainComponent{Owner: cursors[0], ToX: at.X + 20, ToY: at.Y})
 		var timer component.TimerComponent
-		timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: parameter.BoostChainHaul / 2, Duration: parameter.BoostChainDuration}
+		timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: parameter.BoostChainHaul / 2, Duration: parameter.BoostChainLife}
 		w.Components.Timer.SetComponent(chain, timer)
 		if n, far := drawn(); n != 20 || far != 20 {
 			t.Fatalf("mode %d: a chain thrown 20 columns drew %d links as far as %.1f, want 20 to its end", mode, n, far)

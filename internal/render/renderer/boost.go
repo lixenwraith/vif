@@ -998,8 +998,8 @@ func (r *BoostRenderer) renderChains(ctx *render.RenderContext, buf *render.Rend
 		if pos, ok := world.Positions.GetPosition(chain.Target); ok {
 			toX, toY = pos.X, pos.Y
 		}
-		run := time.Duration(progress * float64(parameter.BoostChainDuration))
-		dark := 1 - float64(parameter.BoostChainDuration-run)/float64(parameter.BoostChainDim)
+		run := time.Duration(progress * float64(parameter.BoostChainLife))
+		dark := 1 - float64(parameter.BoostChainLife-run)/float64(parameter.BoostChainDim)
 		dx, dy := toX-from.X, toY-from.Y
 		thrown := int(float64(vmath.IntAbs(dx)+vmath.IntAbs(dy)) * min(float64(run)/float64(parameter.BoostChainThrow), 1))
 

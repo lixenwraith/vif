@@ -283,11 +283,12 @@ every instance with the rest of its state.
   families it scales (tracer, lightning, explosion, missile, pulse, bullet, ray)
   carries the scale it was fired under; its bands cross the shield in an X about a
   ring round the cursor, and burst in shards as it ends.
-- **chain**: a chain thrown at each unshielded quasar, swarm, storm circle, snake
-  head and eye within 80 columns, the nearest 32. Out in 200 ms, it holds its body
-  and draws it over 450 ms to a ring two shield radii out, a nearer body out to it
-  and a farther one in, then falls as dark dust, which special fire detonates as
-  it does any dust.
+- **chain**: six throws 5 s apart, the first as it lights, burning 25.65 s until
+  the last throw's chains fall. A throw is a chain at each unshielded quasar,
+  swarm, storm circle, snake head and eye within 80 columns, the nearest 32. Out in
+  200 ms, it holds its body and draws it over 450 ms to a ring two shield radii
+  out, a nearer body out to it and a farther one in, then falls as dark dust,
+  which special fire detonates as it does any dust.
 - **sweep**: 3 s of six rays turning once in that time from the cursor to the
   first wall, three columns across on screen past the shield whichever way they
   run. A ray kills as a blade does, what it passed over between two ticks too.
