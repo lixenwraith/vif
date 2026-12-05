@@ -483,17 +483,19 @@ distance from the ray once, over the open space alone, so no halo doubles where
 two of the ray's cells meet; 256-color draws the core in `Devourer256Omen`.
 
 A quasar is a disk across its middle row and jets up and down its middle column,
-crossing at its core (`visual.QuasarChars`) over a plasma ground. A clump runs round
-the disk, the jets beat outward and the core breathes; a charge heats the plasma
-from the core out (`RgbQuasarCool` to `RgbQuasarHot`), its front reaching the
-corners as the charge ends, and runs the motion up to `QuasarArmedRate` times as
-fast, which a zap holds hot through. Truecolor screens the disk's and the jets'
-glow past the body to `QuasarGlowReach` column units each way, so the jets' rows
-follow the cell aspect (§2.2), with a halo round it; 256-color draws the body alone
-in its `Quasar256` pairs, a hit reversing them.
+crossing at its core (`visual.QuasarChars`) over a plasma ground. Beats run out
+from the core along the disk and the jets, alike either side, and the core
+breathes; a charge heats the plasma from the core out (`RgbQuasarCool` to
+`RgbQuasarHot`), its front reaching the corners as the charge ends, and runs the
+motion up to `QuasarArmedRate` times as fast, which a zap holds hot through.
+Truecolor screens the disk's and the jets' glow past the body to
+`QuasarGlowReach` column units each way, so the jets' rows follow the cell aspect
+(§2.2), with a halo round it; 256-color draws the body alone in its `Quasar256`
+pairs, a hit reversing every cell alike. The glow, as a composite's health bar,
+stands on the cells the members do, which trail the header a tick while it moves.
 
-Health bars stand above a body's footprint, below it where that leaves the view,
-centered on a Kraken's header, or pinned to the view's top row for a Devourer,
+Health bars stand above a body's footprint, a composite's as its members stand,
+below it where that leaves the view, centered on a Kraken's header, or pinned to the view's top row for a Devourer,
 across `HealthBarPinnedShare` of its width on a darkened backing with the hit
 points lost dotted. A bar its body leaves neither side for, a body as tall as the
 view or wider, slides into the view, cut to its width, while the body shows.

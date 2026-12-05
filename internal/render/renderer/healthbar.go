@@ -144,6 +144,12 @@ func (r *HealthBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 			return true
 		}
 
+		// A composite's bar stands over its members, which trail the header a tick
+		if h, ok := r.gameCtx.World.Components.Header.GetPtr(entity); ok {
+			if x, y, ok := bodyAt(r.gameCtx.World, h); ok {
+				pos.X, pos.Y = x, y
+			}
+		}
 		// Try primary position, fallback to opposite if OOB; a body that shows but
 		// leaves neither side whole, as tall as the view or as wide, slides its bar in
 		body := spec.foot.At(pos.X, pos.Y)
