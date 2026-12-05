@@ -105,7 +105,7 @@ const (
 	Boost256QuadPiece  = ConBrightCyan
 	Boost256Chain      = ConWhite
 	Boost256Sweep      = ConBrightRed
-	Boost256SweepPiece = ConBrightCyan
+	Boost256SweepPiece = ConRed
 	// Effect256Threshold is the least blend alpha a solid 256-color effect cell stands for
 	Effect256Threshold = 0.25
 )

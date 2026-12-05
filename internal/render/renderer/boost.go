@@ -932,7 +932,7 @@ func (r *BoostRenderer) paintQuad(f *boostFrame) {
 	}
 }
 
-// sweepLook is a sweep's ray: vermilion, deeper at its sides, cyan beads running
+// sweepLook is a sweep's ray: vermilion, deeper at its sides, dark beads running
 // out along it
 var sweepLook = rayLook{
 	core: visual.RgbBoostSweepCore, sides: visual.RgbBoostSweepSides, piece: visual.RgbBoostSweepPiece,
@@ -940,7 +940,7 @@ var sweepLook = rayLook{
 }
 
 // drawSweep draws the rays where they stand at the frame's moment, each to the
-// first wall, the cyan beads running out from the cursor along them all alike.
+// first wall, the dark beads running out from the cursor along them all alike.
 // They rise fast and die with the sweep.
 func (r *BoostRenderer) drawSweep(ctx *render.RenderContext, buf *render.RenderBuffer, f *boostFrame) {
 	spec := &component.BoostSpecs[component.BoostSweep]

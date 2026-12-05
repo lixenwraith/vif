@@ -114,7 +114,7 @@ var (
 	// A sweep's rays: vermilion, deeper at the sides, cyan pulses running out along each
 	RgbBoostSweepCore  = color.RGB{R: 240, G: 78, B: 52}
 	RgbBoostSweepSides = color.RGB{R: 190, G: 44, B: 36}
-	RgbBoostSweepPiece = color.Cyan
+	RgbBoostSweepPiece = color.RGB{R: 110, G: 14, B: 18}
 
 	// A Wraith's field and its glow, pale and cool; on a console the glow lights
 	// Wraith256Rim's green white, where a paler green would fall to the rim's own

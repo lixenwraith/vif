@@ -137,6 +137,13 @@ func TestConsoleGlyphsAreInEveryConsoleFont(t *testing.T) {
 			glyphs = append(glyphs, row[:]...)
 		}
 	}
+	for _, row := range visual.QuasarChars {
+		for _, r := range row {
+			if r != 0 {
+				glyphs = append(glyphs, r)
+			}
+		}
+	}
 	for _, text := range parameter.AudioText {
 		glyphs = append(glyphs, []rune(text)...)
 	}
