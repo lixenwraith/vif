@@ -721,9 +721,13 @@ entry as a whole cell.
   red in `BoostQuadSteps` steps. A cyan piece runs each band, faster as the quad
   ends: the two reach the ring together, light it as one, run on, and pass behind
   the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
-- **sweep**: the ray renderer's `drawRay` with a look of its own, cyan beads
-  running out along every ray, their length and pace in columns on screen
-  (`vmath.Ray.Pace`) so they read alike whichever way a ray runs.
+- **sweep**: the ray renderer's `drawRay` with a look of its own, dark beads
+  blended in soft-edged running out along every ray, their length and pace in
+  columns on screen (`vmath.Ray.Pace`) so they read alike whichever way a ray
+  runs; a console draws a bead lit half or more in its piece entry. A bead's place
+  steps a pace on from the last step's rather than by a modulo each step: a sweep's
+  frame on a 240 by 70 map, its rays reaching the edges, went from 49.3 to 45.8 µs
+  in true color and 39.7 to 35.5 in 256 colors (least of 12), the beads about 1 µs.
 - **chain**: links from the cursor as far as the chain is thrown, bright under a
   glint running out, darkening to dust's color as its body comes to rest.
 
