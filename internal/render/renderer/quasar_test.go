@@ -1,11 +1,13 @@
 package renderer
 
 import (
+	"math"
 	"testing"
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
@@ -86,5 +88,28 @@ func TestQuasarZapRangeRespectsCameraViewport(t *testing.T) {
 	}
 	if !drawnInside {
 		t.Fatal("zap range did not draw its visible camera-cropped arc")
+	}
+}
+
+// TestAQuasarsJetsReachAsFarAsItsDisk: the jets' glow up and down the middle column
+// reaches as far in column units as the disk's along the middle row, so square cells
+// draw them as many rows long as the disk is columns
+func TestAQuasarsJetsReachAsFarAsItsDisk(t *testing.T) {
+	for _, aspect := range []vmath.Aspect{vmath.RefAspect, 1} {
+		ctx := render.RenderContext{ViewportWidth: 40, ViewportHeight: 30, MapWidth: 40, MapHeight: 30, CellAspect: aspect}
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 40, 30)
+		look := quasarLook{aspect: aspect}
+		look.renderGlow(ctx, buf, 20, 15)
+		lit := func(x, y int) bool { return buf.CellAt(x, y).Bg != color.RGB{} }
+		cols, rows := parameter.QuasarHeaderOffsetX, parameter.QuasarHeaderOffsetY
+		for lit(20+cols+1, 15) {
+			cols++
+		}
+		for lit(20, 15+rows+1) {
+			rows++
+		}
+		if got := aspect.Circular(float64(rows)); math.Abs(got-float64(cols)) >= aspect.Circular(1) {
+			t.Errorf("aspect %v: jets %d rows (%.1f columns) against a disk %d columns", aspect, rows, got, cols)
+		}
 	}
 }
