@@ -73,6 +73,6 @@ var LootVisuals = [component.LootCount]component.LootLook{
 	component.LootSweep: {
 		Rune:  'S',
 		Color: RgbBoostSweepCore,
-		Glow:  RgbBoostSweepPiece,
+		Glow:  RgbBoostSweepCore,
 	},
 }

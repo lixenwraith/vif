@@ -482,6 +482,16 @@ out to `DevourerOmenHalo` that rises as a charge's glow does. Each cell takes it
 distance from the ray once, over the open space alone, so no halo doubles where
 two of the ray's cells meet; 256-color draws the core in `Devourer256Omen`.
 
+A quasar is a disk across its middle row and jets up and down its middle column,
+crossing at its core (`visual.QuasarChars`) over a plasma ground. A clump runs round
+the disk, the jets beat outward and the core breathes; a charge heats the plasma
+from the core out (`RgbQuasarCool` to `RgbQuasarHot`), its front reaching the
+corners as the charge ends, and runs the motion up to `QuasarArmedRate` times as
+fast, which a zap holds hot through. Truecolor screens the disk's and the jets'
+glow past the body to `QuasarGlowReach` column units each way, so the jets' rows
+follow the cell aspect (§2.2), with a halo round it; 256-color draws the body alone
+in its `Quasar256` pairs, a hit reversing them.
+
 Health bars stand above a body's footprint, below it where that leaves the view,
 centered on a Kraken's header, or pinned to the view's top row for a Devourer,
 across `HealthBarPinnedShare` of its width on a darkened backing with the hit
@@ -711,9 +721,13 @@ entry as a whole cell.
   red in `BoostQuadSteps` steps. A cyan piece runs each band, faster as the quad
   ends: the two reach the ring together, light it as one, run on, and pass behind
   the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
-- **sweep**: the ray renderer's `drawRay` with a look of its own, cyan beads
-  running out along every ray, their length and pace in columns on screen
-  (`vmath.Ray.Pace`) so they read alike whichever way a ray runs.
+- **sweep**: the ray renderer's `drawRay` with a look of its own, dark beads
+  blended in soft-edged running out along every ray, their length and pace in
+  columns on screen (`vmath.Ray.Pace`) so they read alike whichever way a ray
+  runs; a console draws a bead lit half or more in its piece entry. A bead's place
+  steps a pace on from the last step's rather than by a modulo each step: a sweep's
+  frame on a 240 by 70 map, its rays reaching the edges, went from 49.3 to 45.8 µs
+  in true color and 39.7 to 35.5 in 256 colors (least of 12), the beads about 1 µs.
 - **chain**: links from the cursor as far as the chain is thrown, bright under a
   glint running out, darkening to dust's color as its body comes to rest.
 

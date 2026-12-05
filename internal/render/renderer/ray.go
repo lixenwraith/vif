@@ -28,17 +28,39 @@ type rayLook struct {
 	core256, sides256, piece256 uint8
 }
 
-// rayBeads are the pieces running out along a ray: each half columns either side of
-// its middle and gap columns from the next, the first ran columns out, a step along
-// the ray covering pace columns; with no gap none runs
+// rayBeads are the pieces running out along a ray: each lit full at its middle and
+// half at half columns either side, fading out at twice that, gap columns from the
+// next, the first ran columns out, a step along the ray covering pace columns; with
+// no gap none runs
 type rayBeads struct{ gap, half, ran, pace float64 }
 
-func (b *rayBeads) at(step int) bool {
+// from is how far a step stands past the middle of the bead behind it
+func (b *rayBeads) from(step int) float64 {
 	if b.gap <= 0 {
-		return false
+		return 0
 	}
-	away := math.Mod(float64(step)*b.pace-b.ran+b.gap, b.gap)
-	return away < b.half || away > b.gap-b.half
+	return math.Mod(float64(step)*b.pace-b.ran+b.gap, b.gap)
+}
+
+// next is from for the step after one standing away past its bead: a pace on, as a
+// modulo each step would cost the sweep a tenth of its frame
+func (b *rayBeads) next(away float64) float64 {
+	if away += b.pace; away >= b.gap {
+		away -= b.gap
+	}
+	return away
+}
+
+// lit is how lit a step standing away past a bead's middle is, 0 to 1
+func (b *rayBeads) lit(away float64) float64 {
+	if b.gap <= 0 {
+		return 0
+	}
+	t := min(away, b.gap-away) / (2 * b.half)
+	if t >= 1 {
+		return 0
+	}
+	return 1 - t*t*(3-2*t)
 }
 
 // rayCellRenderer draws one ray cell in the color mode chosen at construction: c at
@@ -102,8 +124,8 @@ func (r *RayRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer)
 }
 
 // drawRay draws a ray's cells in a look, from its knee out when stemless: a warning's
-// core only, its sides at sides of the core's alpha, and each step a bead stands on
-// in the look's piece color
+// core only, its sides at sides of the core's alpha, and the beads blended into it
+// in the look's piece color, a console's where a bead is lit half or more
 func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.World, cell rayCellRenderer,
 	ray *vmath.Ray, stemless bool, look *rayLook, beads rayBeads, alpha, sides float64, warning bool) {
 	positions, carry := world.Positions, rockCarry(ctx, world)
@@ -112,12 +134,13 @@ func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.W
 		first = max(ray.Knee, 1)
 	}
 	sideX, sideY := ray.Across()
-	for i := first; i <= ray.Length; i++ {
+	away := beads.from(first)
+	for i := first; i <= ray.Length; i, away = i+1, beads.next(away) {
 		half := ray.Half(i)
 		if warning {
 			half = 0
 		}
-		bead := beads.at(i)
+		bead := beads.lit(away)
 		lineX, lineY := ray.Center(i)
 		for across := -half; across <= half; across++ {
 			// The ray's own line was traced clear to its length, but for rock carried since
@@ -137,8 +160,11 @@ func drawRay(ctx render.RenderContext, buf *render.RenderBuffer, world *engine.W
 			case across != 0:
 				a, c, entry = a*sides, look.sides, look.sides256
 			}
-			if bead {
-				c, entry = look.piece, look.piece256
+			if bead > 0 {
+				c = c.Lerp(look.piece, bead)
+				if bead >= 0.5 {
+					entry = look.piece256
+				}
 			}
 			cell(buf, screenX, screenY, a, c, entry)
 		}

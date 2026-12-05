@@ -121,8 +121,8 @@ const (
 )
 
 // A sweep's ray is its core at full light and its sides at BoostSweepSides of it.
-// Cyan beads BoostSweepPiece columns long run out along it from its cursor,
-// BoostSweepPieceGap columns apart, BoostSweepPieceSpeed columns a second.
+// Dark beads run out along it from its cursor, BoostSweepPiece columns long at half
+// their darkness, BoostSweepPieceGap columns apart, BoostSweepPieceSpeed a second.
 const (
 	BoostSweepSides      = 0.5
 	BoostSweepPiece      = 4.0
