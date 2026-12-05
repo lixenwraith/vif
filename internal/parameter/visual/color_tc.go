@@ -96,14 +96,16 @@ var (
 	RgbBoostBladeTrail = color.CobaltBlue
 
 	// A quad's bands: their dark edges, their middle from as it lights to as it
-	// ends, the piece running round each, the light they catch and their shards
-	RgbBoostQuadEdge  = color.RGB{R: 14, G: 12, B: 16}
-	RgbBoostQuadFresh = color.RGB{R: 250, G: 246, B: 236}
-	RgbBoostQuadWarm  = color.RGB{R: 250, G: 150, B: 60}
-	RgbBoostQuadSpent = color.DarkCrimson
-	RgbBoostQuadPiece = color.Cyan
-	RgbBoostQuadGlint = color.White
-	RgbBoostQuadShard = color.Silver
+	// ends, the piece running round each, deep as it lights and cyan as it ends,
+	// the light they catch and their shards
+	RgbBoostQuadEdge      = color.RGB{R: 14, G: 12, B: 16}
+	RgbBoostQuadFresh     = color.RGB{R: 250, G: 246, B: 236}
+	RgbBoostQuadWarm      = color.RGB{R: 250, G: 150, B: 60}
+	RgbBoostQuadSpent     = color.DarkCrimson
+	RgbBoostQuadPieceDeep = color.RGB{R: 30, G: 70, B: 200}
+	RgbBoostQuadPiece     = color.Cyan
+	RgbBoostQuadGlint     = color.White
+	RgbBoostQuadShard     = color.Silver
 
 	// A chain's links: bright, a glint running out along them, and the shade
 	// they darken to as their body comes to rest, the dust's they then are

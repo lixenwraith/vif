@@ -360,6 +360,9 @@ func (b *bodyLook) cellOf(m *component.MemberEntry) (cell component.EffectCell, 
 
 	at, console := &b.look.Frames[b.frame][row*b.foot.Width+col], b.console && b.look.Console
 	cell.Rune, cell.Fg, cell.Solid = at.Rune, b.look.Color, at.Bg >= 0
+	if b.console {
+		cell.Rune = at.Rune256
+	}
 	switch {
 	case b.tinted:
 		cell.Fg = b.color

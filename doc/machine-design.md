@@ -790,17 +790,17 @@ its look under its tier's macro. To define one:
   of `width` cells; a space draws nothing and the map shows through. Two frames or
   more cycle every `pattern_ms`, held while a stun holds. Draw the silhouette in
   glyphs, not in color: a host that has few colors still shows the shape.
-- **Glyphs.** Each is ASCII or one every text console font carries
-  (`consoleGlyphs` in `renderer/color256_test.go`): the single, double and mixed
-  box drawing, `█░▒`, `■▲▶▼◀♦`, the arrows `←↑→↓` and `·×÷°±•‼≈≡≤≥`. A console
-  draws any other as `#` or a replacement mark, and a look has no console frames
-  to fall back on, so half and quadrant blocks (`▀▄▌▐▘`) are out. The desktop
-  window and Android draw from the terminal module's font atlas (`atlas.Hack()`),
-  which must hold every glyph too.
-  `TestConsoleGlyphsAreInEveryConsoleFont` and
-  `TestTheFontAtlasCoversEveryGlyphTheCodeDraws` read every shipped scenario's
-  TOML, so a glyph outside either set fails CI; `-check` does not test the glyph
-  sets, so a scenario kept outside the repository is its author's to check.
+- **Glyphs.** Each is ASCII or one every text console font carries (`consoleGlyphs`
+  in `renderer/color256_test.go`): the single, double and mixed box drawing, `█░▒`,
+  `■▲▶▼◀♦`, the arrows `←↑→↓` and `·×÷°±•‼≈≡≤≥`. A console draws any other as `#` or
+  a replacement mark, so half and quadrant blocks (`▀▄▌▐▘`) are out. A frame's
+  `glyphs256` rows are what a 256-color host draws in place of its `glyphs`, ASCII
+  for a console with no UTF-8, as the runners'. The desktop window and Android draw
+  from the terminal module's font atlas (`atlas.Hack()`), which must hold every
+  glyph too. `TestConsoleGlyphsAreInEveryConsoleFont` and
+  `TestTheFontAtlasCoversEveryGlyphTheCodeDraws` read every shipped scenario's TOML,
+  so a glyph outside either set fails CI; `-check` does not test the glyph sets, so
+  a scenario kept outside the repository is its author's to check.
 - **Color.** `fg` and `bg` are palettes of up to 16 colors. A frame's `fg` and
   `bg` rows give each cell a palette entry as a hex digit, a space meaning the
   look's `color` or no background, and `attr` gives a cell bold or dim. Color the

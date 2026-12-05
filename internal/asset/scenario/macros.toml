@@ -37,16 +37,17 @@ body = { parent = "TowerCycle", on_enter = [
 # close and at random. Its 5 by 3 body passes the mazes' corridors as an eye does;
 # it has drain's mass and touch, and 100 hit points.
 [macros.Runner]
-doc = "A runner carrying `boost` in a shell, scurrying between rows `pose` and `stride` in its `fg`, `bg` and console pair."
-params = { boost = "string", pose = "array", stride = "array", fg = "array", bg = "array", fg256 = "int", bg256 = "int" }
+doc = "A runner carrying `boost` in a shell, its middle row `pose` and `stride` by turns, `pose256` and `stride256` on a console, in its `fg`, `bg` and console pair."
+params = { boost = "string", pose = "string", stride = "string", pose256 = "string", stride256 = "string", fg = "array", bg = "array", fg256 = "int", bg256 = "int" }
 
 [macros.Runner.body]
 initial = "Enter"
 suspend = { guard = "Stunned" }
 
-# A shell holding its boost's letter in a window, eyes on its lid, limbs at its
-# sides and legs under it, scurrying between two frames: fg is the lid's light, the
-# letter, the limbs, the eyes, the window and the shell, bg the shell and the window
+# A shell holding its boost's letter in a window between its sides, eyes on its lid
+# and a plate like it under it, arms and legs at its corners swinging between two
+# frames, which a console draws in ASCII: fg is the plates' light, the letter, the
+# limbs and sides, the eyes and the window, bg the shell and the window
 [macros.Runner.body.prototype]
 width = 5
 height = 3
@@ -59,8 +60,10 @@ contact = { energy = 100, heat = 10 }
 lifetime_ms = 30000
 pattern_ms = 140
 frames = [
-    { glyphs = "${pose}", fg = ["23032", "24142", "25552"], bg = [" 000 ", "00100", "     "], attr = ["     ", "  B  ", "     "] },
-    { glyphs = "${stride}", fg = ["23032", "24142", "25552"], bg = [" 000 ", "00100", "     "], attr = ["     ", "  B  ", "     "] },
+    { glyphs = ["\\•═•/", "${pose}", "/═══\\"], glyphs256 = ["\\.=./", "${pose256}", "/===\\"],
+      fg = ["23032", "24142", "20002"], bg = [" 000 ", "00100", " 000 "], attr = ["     ", "  B  ", "     "] },
+    { glyphs = ["/•═•\\", "${stride}", "\\═══/"], glyphs256 = ["/.=.\\", "${stride256}", "\\===/"],
+      fg = ["23032", "24142", "20002"], bg = [" 000 ", "00100", " 000 "], attr = ["     ", "  B  ", "     "] },
 ]
 fg = "${fg}"
 bg = "${bg}"

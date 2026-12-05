@@ -157,11 +157,12 @@ func TestProgramsTakeIDsInSortedNameOrder(t *testing.T) {
 	}
 }
 
-// A prototype's frames compile to cells: a glyph per cell, none for a space, with
-// the palette entries and attributes its other grids give, and the console pair
+// A prototype's frames compile to cells: a glyph per cell, none for a space, and a
+// console's where the frame gives them, else the same, with the palette entries and
+// attributes its other grids give, and the console pair
 func TestAPrototypeLooksAsItsFramesSay(t *testing.T) {
 	src := strings.Replace(warden, `{ glyphs = ["▀▄▄▀", "▄▀▀▄"] }`,
-		`{ glyphs = ["▀ ▄▀", "▄▀▀▄"], fg = ["0  0", "    "], bg = ["    ", "0  0"], attr = ["B  D", "    "] }`, 1)
+		`{ glyphs = ["▀ ▄▀", "▄▀▀▄"], glyphs256 = ["# -#", "-## "], fg = ["0  0", "    "], bg = ["    ", "0  0"], attr = ["B  D", "    "] }`, 1)
 	src = strings.Replace(src, "pattern_ms = 500", "pattern_ms = 500\nbg = [{ r = 20, g = 10, b = 0 }]\nfg256 = 214\nbg256 = 52", 1)
 	set, err := Compile(testVocabulary(), map[string]map[string]any{"warden": parse(t, src)}, nil)
 	if err != nil {
@@ -175,14 +176,16 @@ func TestAPrototypeLooksAsItsFramesSay(t *testing.T) {
 		t.Fatalf("look %+v, want the console pair 214/52 and the prototype's color", look)
 	}
 	want := []component.LookCell{
-		{Rune: '▀', Fg: 0, Bg: -1, Attr: terminal.AttrBold}, {Rune: 0, Fg: -1, Bg: -1}, {Rune: '▄', Fg: -1, Bg: -1}, {Rune: '▀', Fg: 0, Bg: -1, Attr: terminal.AttrDim},
-		{Rune: '▄', Fg: -1, Bg: 0}, {Rune: '▀', Fg: -1, Bg: -1}, {Rune: '▀', Fg: -1, Bg: -1}, {Rune: '▄', Fg: -1, Bg: 0},
+		{Rune: '▀', Rune256: '#', Fg: 0, Bg: -1, Attr: terminal.AttrBold}, {Rune: 0, Fg: -1, Bg: -1},
+		{Rune: '▄', Rune256: '-', Fg: -1, Bg: -1}, {Rune: '▀', Rune256: '#', Fg: 0, Bg: -1, Attr: terminal.AttrDim},
+		{Rune: '▄', Rune256: '-', Fg: -1, Bg: 0}, {Rune: '▀', Rune256: '#', Fg: -1, Bg: -1},
+		{Rune: '▀', Rune256: '#', Fg: -1, Bg: -1}, {Rune: '▄', Fg: -1, Bg: 0},
 	}
 	if !slices.Equal(look.Frames[1], want) {
 		t.Fatalf("frame 1 %+v\nwant %+v", look.Frames[1], want)
 	}
-	if first := look.Frames[0][0]; first.Fg != -1 || first.Bg != -1 || first.Rune != '▄' {
-		t.Fatalf("a frame without grids compiled %+v, want its glyph alone", first)
+	if first := look.Frames[0][0]; first.Fg != -1 || first.Bg != -1 || first.Rune != '▄' || first.Rune256 != '▄' {
+		t.Fatalf("a frame without grids compiled %+v, want its glyph alone, a console's too", first)
 	}
 }
 

@@ -73,8 +73,8 @@ func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBu
 
 // lookPainter draws a look's cells, a data species' and an eye's alike: a cell's
 // background, then its glyph in its palette color or in tint where tinted. A
-// 256-color host draws a look's console pair where it has one, which reads on
-// every console palette, and shows a hit by reversing the glyph.
+// 256-color host draws a look's console glyphs, in its console pair where it has
+// one, which reads on every console palette, and shows a hit by reversing a glyph.
 type lookPainter struct{ console bool }
 
 func newLookPainter(mode terminal.ColorMode) lookPainter {
@@ -82,11 +82,15 @@ func newLookPainter(mode terminal.ColorMode) lookPainter {
 }
 
 func (p lookPainter) cell(buf *render.RenderBuffer, x, y int, look *component.Look, cell *component.LookCell, tint color.RGB, tinted, hit bool) {
+	glyph := cell.Rune
+	if p.console {
+		glyph = cell.Rune256
+	}
 	if p.console && look.Console {
 		if cell.Bg >= 0 {
 			buf.SetBg256(x, y, look.Bg256)
 		}
-		if cell.Rune == 0 {
+		if glyph == 0 {
 			return
 		}
 		fg, attr := color.RGB{R: look.Fg256}, terminal.AttrFg256|cell.Attr
@@ -96,13 +100,13 @@ func (p lookPainter) cell(buf *render.RenderBuffer, x, y int, look *component.Lo
 		case tinted:
 			fg, attr = tint, cell.Attr
 		}
-		buf.SetFgOnly(x, y, cell.Rune, fg, attr)
+		buf.SetFgOnly(x, y, glyph, fg, attr)
 		return
 	}
 	if cell.Bg >= 0 {
 		buf.SetBgOnly(x, y, look.Bg[cell.Bg])
 	}
-	if cell.Rune == 0 {
+	if glyph == 0 {
 		return
 	}
 	fg := look.Color
@@ -112,5 +116,5 @@ func (p lookPainter) cell(buf *render.RenderBuffer, x, y int, look *component.Lo
 	case cell.Fg >= 0:
 		fg = look.Fg[cell.Fg]
 	}
-	buf.SetFgOnly(x, y, cell.Rune, fg, cell.Attr)
+	buf.SetFgOnly(x, y, glyph, fg, cell.Attr)
 }

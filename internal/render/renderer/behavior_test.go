@@ -59,16 +59,16 @@ func TestADataSpeciesDrawsTheFrameItShowsInItsStateColor(t *testing.T) {
 	}
 }
 
-// TestADataSpeciesOnAConsoleDrawsItsConsolePair: a 256-color host draws a look with
-// a console pair in it, every glyph in its foreground and every background in its
-// background, and shows a hit by reversing the glyph
-func TestADataSpeciesOnAConsoleDrawsItsConsolePair(t *testing.T) {
+// TestADataSpeciesOnAConsoleDrawsItsConsoleGlyphsInItsPair: a 256-color host draws a
+// look's console glyphs, where a frame gives them, in its console pair, every glyph in
+// its foreground and every background in its background, a hit reversing the glyph
+func TestADataSpeciesOnAConsoleDrawsItsConsoleGlyphsInItsPair(t *testing.T) {
 	w := engine.NewWorld()
 	game := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	w.Resources.Config.ColorMode = terminal.ColorMode256
 	look, err := visual.CompileLook(2, 1, visual.LookArt{
 		Fg: []color.RGB{{G: 160, B: 160}}, Bg: []color.RGB{{B: 80}}, Fg256: 14, Bg256: 4, Console: true,
-		Frames: []visual.LookFrame{{Glyphs: []string{"c "}, Fg: []string{"0 "}, Bg: []string{"00"}, Attr: []string{"B "}}},
+		Frames: []visual.LookFrame{{Glyphs: []string{"• "}, Glyphs256: []string{"c "}, Fg: []string{"0 "}, Bg: []string{"00"}, Attr: []string{"B "}}},
 	})
 	if err != nil {
 		t.Fatal(err)
