@@ -162,9 +162,9 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 }
 
 // scopedHere reports whether a scoped screen effect is this instance's: one naming
-// the cursor its player looks through (Resources.Player.Entity), or none, which is
-// session-wide, as a region belonging to nobody emits. Another participant's is
-// that participant's to see.
+// the cursor it looks through (Resources.Player.Viewed, a viewer's the one it
+// follows), or none, which is session-wide, as a region belonging to nobody emits.
+// Another participant's is that participant's to see.
 func (s *TransientSystem) scopedHere(ev event.GameEvent) bool {
 	p, ok := ev.Payload.(*event.CursorScopePayload)
 	if !ok {
@@ -176,7 +176,7 @@ func (s *TransientSystem) scopedHere(ev event.GameEvent) bool {
 // ownedHere is the same admission against a cursor named directly, which is what
 // a payload carrying a scope beside its own fields offers — the strobe.
 func (s *TransientSystem) ownedHere(cursor core.Entity) bool {
-	return cursor == 0 || cursor == s.world.Resources.Player.Entity
+	return cursor == 0 || cursor == s.world.Resources.Player.Viewed()
 }
 
 func (s *TransientSystem) Update() {
