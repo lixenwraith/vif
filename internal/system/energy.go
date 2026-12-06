@@ -17,6 +17,7 @@ type EnergySystem struct {
 
 	// Per-cursor state
 	statCurrent *status.PlayerInt
+	statOwed    *status.PlayerInt
 
 	// Cycle difficulty scaling is world state MetaSystem owns and carries (D-19);
 	// this reads it to scale penalties
@@ -43,6 +44,7 @@ func NewEnergySystem(world *engine.World) engine.System {
 
 	reg := world.Resources.Status
 	s.statCurrent = status.NewPlayerInt(reg, parameter.MaxPlayers, "energy.current", "energy.current")
+	s.statOwed = status.NewPlayerInt(reg, parameter.MaxPlayers, "energy.owed", "energy.owed")
 	s.statDamageMultiplier = reg.Ints.Get("energy.damage_multiplier")
 	s.statPenaltyCount = reg.Ints.Get("energy.penalty_count")
 	s.statRewardCount = reg.Ints.Get("energy.reward_count")
@@ -61,6 +63,7 @@ func NewEnergySystem(world *engine.World) engine.System {
 // Init resets session state for a new game
 func (s *EnergySystem) Init() {
 	s.statCurrent.Reset()
+	s.statOwed.Reset()
 	s.statPenaltyCount.Store(0)
 	s.statRewardCount.Store(0)
 	s.statSpendCount.Store(0)
@@ -119,6 +122,7 @@ func (s *EnergySystem) HandleEvent(ev event.GameEvent) {
 	case event.EventCursorDespawned:
 		if p, ok := ev.Payload.(*event.CursorDespawnedPayload); ok {
 			s.statCurrent.Store(p.Slot, 0)
+			s.statOwed.Store(p.Slot, 0)
 		}
 		return
 	}
@@ -229,6 +233,12 @@ func (s *EnergySystem) Update() {
 		var energy int64
 		if energyComp, ok := s.world.Components.Energy.GetPtr(e); ok {
 			energy = energyComp.Current
+			// A cursor its heat still stands for leaves what it owed with its tick;
+			// a defeated one keeps it for the gains its defeat waits on
+			if energyComp.Owed != 0 && !cursorDefeated(s.world, e) {
+				energyComp.Owed = 0
+				s.publishOwed(e, 0)
+			}
 		}
 
 		// Evaluate shield activation state for this cursor alone
@@ -255,6 +265,11 @@ func (s *EnergySystem) addEnergy(cursor core.Entity, delta int64, percentage boo
 	currentEnergy := energyComp.Current
 
 	if percentage {
+		// A share of no energy is none, not the one a share of a little rounds up to,
+		// which would move energy off zero
+		if currentEnergy == 0 {
+			return
+		}
 		delta = (delta * currentEnergy) / 100
 		if delta == 0 {
 			delta = 1 // Min value clamp
@@ -282,6 +297,11 @@ func (s *EnergySystem) addEnergy(cursor core.Entity, delta int64, percentage boo
 			return
 		}
 		s.statRewardCount.Add(1)
+		// What damage left owed is paid first: a gain lifts no defeat a larger hit
+		// in the same settle stands behind
+		if absDelta = s.payOwed(cursor, energyComp, absDelta); absDelta == 0 {
+			return
+		}
 		// Absolute value increase, can't cross zero
 		if currentEnergy < 0 {
 			newEnergy = currentEnergy - absDelta
@@ -307,6 +327,11 @@ func (s *EnergySystem) addEnergy(cursor core.Entity, delta int64, percentage boo
 		}
 		s.statPenaltyCount.Add(1)
 		newEnergy, crossedZero = convergeToZero(currentEnergy, absDelta, true)
+		// What the energy could not pay is owed, not dropped at the clamp
+		if over := absDelta - absI64(currentEnergy); over > 0 {
+			energyComp.Owed += over
+			s.publishOwed(cursor, energyComp.Owed)
+		}
 
 	case component.EnergyDeltaPassive:
 		// Bypasses ember/boost, convergent clamp to zero. Counted because it is the
@@ -318,6 +343,10 @@ func (s *EnergySystem) addEnergy(cursor core.Entity, delta int64, percentage boo
 		newEnergy, crossedZero = convergeToZero(currentEnergy, absDelta, true)
 
 	case component.EnergyDeltaSpend:
+		// A spend takes from the energy there is; at zero there is none to take
+		if currentEnergy == 0 {
+			return
+		}
 		s.statSpendCount.Add(1)
 		// Convergent to zero, can cross zero
 		newEnergy, crossedZero = convergeToZero(currentEnergy, absDelta, false)
@@ -327,12 +356,19 @@ func (s *EnergySystem) addEnergy(cursor core.Entity, delta int64, percentage boo
 	s.publish(cursor, newEnergy)
 	s.pushDefeatTransition(cursor, wasDefeated)
 
-	// Preventing one frame flickering of shield at zero energy
+	// The shield follows energy within the settle, so a later system's hit next
+	// tick reads what the last change left, not a zero a gain since undid
 	if newEnergy == 0 {
-		s.world.PushLocal(event.EventShieldDeactivate, &event.ShieldDeactivatePayload{Entity: cursor})
-		s.world.PushLocal(event.EventEnergyCrossedZero, &event.EnergyCrossedZeroPayload{Entity: cursor})
-		s.statCrossedZeroCount.Add(1)
+		// A hit at zero changed nothing to signal; one taking energy to zero did
+		if currentEnergy != 0 {
+			s.world.PushLocal(event.EventShieldDeactivate, &event.ShieldDeactivatePayload{Entity: cursor})
+			s.world.PushLocal(event.EventEnergyCrossedZero, &event.EnergyCrossedZeroPayload{Entity: cursor})
+			s.statCrossedZeroCount.Add(1)
+		}
 		return
+	}
+	if currentEnergy == 0 {
+		s.world.PushLocal(event.EventShieldActivate, &event.ShieldActivatePayload{Entity: cursor})
 	}
 
 	// Signal to remove buffs
@@ -364,6 +400,18 @@ func convergeToZero(value, mag int64, clamp bool) (result int64, crossed bool) {
 	return result, crossed
 }
 
+// payOwed pays what one cursor owes out of a gain of mag, returning what is left of
+// the gain to raise its energy with
+func (s *EnergySystem) payOwed(cursor core.Entity, energyComp *component.EnergyComponent, mag int64) int64 {
+	paid := min(energyComp.Owed, mag)
+	if paid <= 0 {
+		return mag
+	}
+	energyComp.Owed -= paid
+	s.publishOwed(cursor, energyComp.Owed)
+	return mag - paid
+}
+
 // setEnergy writes an absolute value to one cursor
 func (s *EnergySystem) setEnergy(cursor core.Entity, value int64) {
 	energyComp, ok := s.world.Components.Energy.GetPtr(cursor)
@@ -382,8 +430,10 @@ func (s *EnergySystem) setEnergy(cursor core.Entity, value int64) {
 		s.world.PushLocal(event.EventEnergyCrossedZero, &event.EnergyCrossedZeroPayload{Entity: cursor})
 	}
 
-	energyComp.Current = value
+	// A set, an arm's or a reset's, starts the cursor over owing nothing
+	energyComp.Current, energyComp.Owed = value, 0
 	s.publish(cursor, value)
+	s.publishOwed(cursor, 0)
 	s.pushDefeatTransition(cursor, wasDefeated)
 }
 
@@ -414,16 +464,31 @@ func (s *EnergySystem) handleGlyphConsumed(cursor core.Entity, glyphType compone
 	}
 
 	currentEnergy := energyComp.Current
-	newEnergy := currentEnergy + int64(delta)
+	change := int64(delta)
+	// Off zero a glyph is a gain of either sign, which pays what is owed first
+	if currentEnergy == 0 && change != 0 {
+		paid := absI64(change) - s.payOwed(cursor, energyComp, absI64(change))
+		if change > 0 {
+			change -= paid
+		} else {
+			change += paid
+		}
+	}
+	newEnergy := currentEnergy + change
 
 	energyComp.Current = newEnergy
 	s.publish(cursor, newEnergy)
 	s.pushDefeatTransition(cursor, wasDefeated)
 
 	if newEnergy == 0 {
-		s.world.PushLocal(event.EventShieldDeactivate, &event.ShieldDeactivatePayload{Entity: cursor})
-		s.world.PushLocal(event.EventEnergyCrossedZero, &event.EnergyCrossedZeroPayload{Entity: cursor})
+		if currentEnergy != 0 {
+			s.world.PushLocal(event.EventShieldDeactivate, &event.ShieldDeactivatePayload{Entity: cursor})
+			s.world.PushLocal(event.EventEnergyCrossedZero, &event.EnergyCrossedZeroPayload{Entity: cursor})
+		}
 		return
+	}
+	if currentEnergy == 0 {
+		s.world.PushLocal(event.EventShieldActivate, &event.ShieldActivatePayload{Entity: cursor})
 	}
 
 	if (newEnergy > 0 && currentEnergy < 0) || (newEnergy < 0 && currentEnergy > 0) {
@@ -460,15 +525,23 @@ func (s *EnergySystem) publish(cursor core.Entity, value int64) {
 	}
 }
 
+// publishOwed mirrors what one cursor owes into its roster slot
+func (s *EnergySystem) publishOwed(cursor core.Entity, owed int64) {
+	if slot, ok := s.world.CursorSlot(cursor); ok {
+		s.statOwed.Store(slot, owed)
+	}
+}
+
 // publishSlots mirrors every rostered cursor's energy, a peer's included. See
 // eachRosterSlot for why reporting is not gated by D-2 the way writing is.
 func (s *EnergySystem) publishSlots() {
 	eachRosterSlot(s.world, func(slot uint8, cursor core.Entity) {
-		var v int64
+		var v, owed int64
 		if c, ok := s.world.Components.Energy.GetPtr(cursor); ok {
-			v = c.Current
+			v, owed = c.Current, c.Owed
 		}
 		s.statCurrent.Store(slot, v)
+		s.statOwed.Store(slot, owed)
 	})
 }
 

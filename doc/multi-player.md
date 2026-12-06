@@ -168,7 +168,9 @@ applied there, and drops it if its undoing comes first. A cursor standing on a p
 can reach zero heat and energy in the tick its own hits pay energy back: solo both
 land in that tick, hosted the hits land up to a lead later, so a defeat they undo
 never crosses, and one that stands crosses once they have landed, at once when none
-was on its way.
+was on its way. A gain undoes it only by paying more than it owes, the hits it took
+past zero at its tick and while it waits ([Gameplay: Energy](gameplay.md#energy)),
+so a volley worth less than the storm's strikes leaves it to cross.
 
 Wind start/cancel are the opposite case: they are `ClassShared` outputs suitable
 for a Shared FSM transition. They appear identically in every journal but never
