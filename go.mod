@@ -6,7 +6,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/lixenwraith/ascimage v0.1.4
 	github.com/lixenwraith/audio v0.54.0
-	github.com/lixenwraith/auth v0.5.3
+	github.com/lixenwraith/auth v0.6.0
 	github.com/lixenwraith/color v0.1.7
 	github.com/lixenwraith/genetic v0.4.0
 	github.com/lixenwraith/log v0.2.2
@@ -18,7 +18,6 @@ require (
 )
 
 require (
-	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 )

@@ -660,8 +660,7 @@ The threats, and the part that meets each:
 
 ## 6. `lixenwraith/auth`, and logwisp as its consumer
 
-v0.5.3: one package over `golang-jwt/jwt/v5` and `golang.org/x/crypto`. What vif
-takes:
+v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
 
 - **Argon2-SCRAM**: the package's own JSON challenge and response over Argon2id, not
   SASL's SCRAM-SHA-256. `NewCredential` provisions in one KDF pass on the client;
@@ -684,8 +683,8 @@ takes:
   Nothing in vif stores a password hash (D10); the operator's CLI derives a SCRAM
   credential instead.
 
-What vif does not take: the JWT managers (D7) and `SimpleTokenValidator` (a sign-in
-has an expiry and a store).
+What vif does not take: `SimpleTokenValidator` (a sign-in has an expiry and a
+store).
 
 logwisp v0.39 is the consumer vif copied, not chess: `internal/authz/scram.go` runs
 the whole exchange on TCP (a hello carrying the client first, one JSON line a step)

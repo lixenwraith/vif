@@ -27,15 +27,14 @@ The modules it requires:
 - `github.com/lixenwraith/ascimage`: dual-mode cell images: a wall pattern's
   `.aimg`, the logo's quadrant fit, and `bin/ascimage` from `make tools`.
 - `github.com/lixenwraith/auth`: Argon2id-SCRAM for a passphrase door and an
-  account sign-in: the credential a player derives, the exchange both ends run. Its
-  JWT half is unused ([Auth and session design D7](auth-session-design.md#0-decisions)).
+  account sign-in: the credential a player derives, the exchange both ends run.
 - `golang.org/x/sys`: Windows' system calls: `pkg/network`'s error codes, and the
   window build's console, message box and WASAPI stream (`cmd/vif`).
 - `github.com/ebitengine/purego`: the build's own stream loads the sound server's
   client library through it with cgo off (`cmd/vif/pulse.go`), as the window
   (`terminal/window`) loads Xlib, EGL and GLES 2 or desktop OpenGL.
-- Indirect: `x/term`, which the terminal module uses; and `x/crypto` and
-  `golang-jwt/jwt/v5`, Argon2 and the JWT half `auth` carries.
+- Indirect: `x/term`, which the terminal module uses; and `x/crypto`, the Argon2
+  `auth` carries.
 
 Audio sends PCM to optional host commands; see the audio library's
 [§3](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#3-backend-detection-and-failover) for runtime

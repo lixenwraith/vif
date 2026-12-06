@@ -425,11 +425,11 @@ These boundaries belong to separately maintained modules:
   and, in `terminal/window`, Xlib, EGL and GLES 2 or desktop OpenGL.
 
 `golang.org/x/sys` serves Windows: `pkg/network`'s error codes, and in `cmd/vif`
-the WASAPI stream and the window build's console; `golang.org/x/term`,
-`golang.org/x/crypto` and `github.com/golang-jwt/jwt/v5`, the last two through
-`auth`, are indirect dependencies. vif has no application CGO requirement; the
-sound server's client library it loads, an installed player or an OSS device is a
-runtime dependency only where sound plays through it (§9).
+the WASAPI stream and the window build's console; `golang.org/x/term` and
+`golang.org/x/crypto`, the last through `auth`, are indirect dependencies. vif has
+no application CGO requirement; the sound server's client library it loads, an
+installed player or an OSS device is a runtime dependency only where sound plays
+through it (§9).
 
 ## 12. Deployment shapes and current limitations
 
