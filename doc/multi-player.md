@@ -1741,6 +1741,9 @@ The useful runtime signals are:
 - `snapshot.cadence_*` and `network.link_*`: the selected operating point and the
   measurements behind it; a holder's `snapshot.relay_*`, `shard_bytes_sent` and
   `manifest_bytes_sent` include the in-process links of its own seats;
+- `network.feed_*`: the feed (§5.8), no link: the viewers a host serves, its
+  records once and every copy written, and the subscribers it dropped or refused;
+  on a viewer, what it read and the ticks it holds in hand;
 - `network.term_stale`, `network.term_refused`, `network.fork`, and
   `network.migrations`: authority continuity.
 
