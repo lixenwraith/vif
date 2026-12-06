@@ -7,6 +7,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/vmath/physics"
 )
 
@@ -269,4 +270,64 @@ func FuzzAPlayerFrameIsTakenWholeOrRefused(f *testing.F) {
 			t.Fatalf("a whole frame did not start a decoder again: %v", err)
 		}
 	})
+}
+
+// TestAFrameBringsTheBlastsAndViewItsPlayerSees: the explosion centers, which no
+// store holds, go whole as they change and never as they age, and the view of the
+// cursor its player drives lands on the one a viewer looks from. A coder installed
+// whole frames after its centers came ages them by those frames, dropping the done.
+func TestAFrameBringsTheBlastsAndViewItsPlayerSees(t *testing.T) {
+	src := NewGameContextWithClock(NewWorld(), 80, 24, NewManualClock()).World
+	cursor := src.CreateEntity(core.DomainShared)
+	src.Resources.Player.Bind(0, cursor)
+	flash := component.CursorViewComponent{ErrorFlashRemaining: time.Second, BlinkActive: true, BlinkType: 3, BlinkRemaining: 90 * time.Millisecond}
+	src.Components.CursorView.SetComponent(cursor, flash)
+	blasts := src.Resources.Transient
+	blasts.ExplosionBacking[0] = ExplosionCenter{X: 3, Y: 4, Radius: 6, Intensity: 1.5, DurNano: int64(300 * time.Millisecond)}
+	blasts.ExplosionBacking[1] = ExplosionCenter{X: 9, Y: 1, Radius: 12, Intensity: 1, Age: int64(250 * time.Millisecond), DurNano: int64(300 * time.Millisecond)}
+	blasts.ExplosionCount, blasts.ExplosionSeq = 2, 1
+
+	dst := NewGameContextWithClock(NewWorld(), 80, 24, NewManualClock()).World
+	dst.Resources.Player.SetLocal(parameter.NoPlayerSlot)
+	dst.Watch()
+	followed := dst.CreateEntity(core.DomainShared)
+	dst.Resources.Player.Bind(0, followed)
+	dst.Components.CursorView.SetComponent(followed, component.CursorViewComponent{})
+	dst.Follow(0, 0)
+	dst.Resources.Time.DeltaTime = 50 * time.Millisecond
+
+	var enc, dec PlayerCoder
+	take := func(whole bool) {
+		t.Helper()
+		if err := dec.Decode(enc.Encode(nil, src, false, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if err := dec.Install(dst, whole); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take(false)
+	if view, _ := dst.Components.CursorView.GetComponent(followed); view != flash {
+		t.Fatalf("the followed cursor's view is %+v, want its player's %+v", view, flash)
+	}
+	if got := dst.Resources.Transient.ExplosionCenters(); !slices.Equal(got, blasts.ExplosionCenters()) {
+		t.Fatalf("the viewer holds centers %+v, want %+v", got, blasts.ExplosionCenters())
+	}
+	blasts.ExplosionBacking[0].Age += int64(50 * time.Millisecond)
+	frame := enc.Encode(nil, src, false, 0)
+	if len(frame) != 2 {
+		t.Fatalf("centers that only aged encode to %d bytes, want none sent", len(frame))
+	}
+	if err := dec.Decode(frame); err != nil {
+		t.Fatal(err)
+	}
+	dst.Resources.Transient.ExplosionBacking[0].Age = int64(100 * time.Millisecond) // the viewer's own aging
+	take(false)
+	if got := dst.Resources.Transient.ExplosionCenters(); got[0].Age != int64(100*time.Millisecond) {
+		t.Fatalf("an install with no centers new set them back to %+v", got)
+	}
+	take(true)
+	if got := dst.Resources.Transient.ExplosionCenters(); len(got) != 1 || got[0].Age != int64(150*time.Millisecond) {
+		t.Fatalf("three frames on, a whole install holds %+v, want the first center aged 150ms alone", got)
+	}
 }

@@ -132,6 +132,9 @@ func splitKey(key string) (group, name, playerSlot string) {
 			return "network.link", name, ""
 		case strings.HasPrefix(name, "sent_"), strings.HasPrefix(name, "wire_"):
 			return "network.wire", name, ""
+		// A feed is no link: what this run serves its audience, or follows as a viewer
+		case strings.HasPrefix(name, "feed_"):
+			return "network.feed", strings.TrimPrefix(name, "feed_"), ""
 		case strings.HasPrefix(name, "pace_"), strings.HasPrefix(name, "commit_"):
 			return "network.pace", name, ""
 		}
@@ -266,8 +269,8 @@ func groupGate(group, slot string) GroupGate {
 }
 
 // infoGroups are the groups a periodic snapshot writes at INFO: a session's tick
-// health, its event drops, its traffic and its links. Every other group is DEBUG's.
-var infoGroups = [...]string{"engine", "event", "network", "network.link", "snapshot.cadence"}
+// health, its event drops, its traffic, its links and its feed. Every other group is DEBUG's.
+var infoGroups = [...]string{"engine", "event", "network", "network.link", "network.feed", "snapshot.cadence"}
 
 // PlayerKey builds a per-slot metric key: PlayerKey(2, "energy.current") = "player.2.energy.current"
 // Called at construction only; the resulting cell pointer is cached by the caller.

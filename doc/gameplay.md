@@ -205,19 +205,30 @@ activates the shield, while attack color/polarity derives from the sign.
 | Delta class | Rule |
 |---|---|
 | Reward | Increases absolute magnitude without crossing through zero. |
-| Penalty | Converges toward zero, clamps there, and is multiplied by the cycle damage multiplier (`energy.damage_multiplier`). Boost or ember can block it. |
+| Penalty | Converges toward zero, stops there owing the rest (below), and is multiplied by the cycle damage multiplier (`energy.damage_multiplier`). Boost or ember can block it. |
 | Passive | Converges toward zero and clamps, but bypasses boost/ember protection. |
-| Spend | Converges toward zero and may cross it; used by explicit player actions such as jumps. |
+| Spend | Converges toward zero and may cross it, taking nothing at zero; used by explicit player actions such as jumps. |
 
 Energy loot and lightning energy drain are rewards, so both grow the current
 magnitude: positive energy rises and negative energy becomes more negative.
 At exactly zero no polarity remains, so the next reward establishes positive
-polarity; a shield drain that first clamps negative energy to zero can therefore
+polarity; a shield drain that first stops negative energy at zero can therefore
 look like a reversal when a later reward arrives, but the reward did not cross zero.
 Nugget and gold jumps spend 1% and 10% of the current magnitude, respectively;
-from either polarity they converge toward zero, while only an oversized fixed
-spend crosses zero in one change.
+from either polarity they converge toward zero, a share of no energy is none, and
+only an oversized fixed spend crosses zero in one change.
 Glyph changes remain signed by color and can move energy across zero.
+
+No damage is dropped at zero. A drain's energy past zero is owed, and so is a bare
+hit's heat past zero, as heat and as energy at the hit's drain to its heat
+(`EnergyComponent.Owed`, `HeatComponent.Owed`, `player.<n>.{energy,heat}.owed`). A
+gain, a glyph's included, pays what its own kind owes before it raises energy or
+heat, so a tick's hits and gains settle as their sum whichever applies first, and a
+defeat lifts only for a gain larger than what stands behind it. Owed is never
+negative and stands only at zero; a set clears it, and a cursor its heat or energy
+still stands for owes nothing at its next tick, so a shield's drain never reaches
+heat. A defeated cursor keeps it for the gains its defeat waits on
+([Multiplayer §3.1](multi-player.md#31-ordinary-and-barrier-bound-crossings)).
 
 Blue, green, and red glyphs start with different signed base values. The energy
 system adjusts the actual change with current heat, so the relationship is part
@@ -226,8 +237,8 @@ multiplier rises by one, a penalty's whole base again, on each
 `EventCycleDamageMultiplierIncrease` (every storm kill in the campaign: x2, x3 and
 on) up to `parameter.DamageMultiplierMax` (`x1.0M`), where it holds, and survives
 encounter changes; a game reset or `EventCycleDamageMultiplierReset` returns it to
-one. Shield drains are the only penalties the game produces, so an unshielded hit's
-heat loss is not multiplied.
+one. Shield drains and what a bare hit owes in energy are the only penalties the
+game produces, so an unshielded hit's heat loss is not multiplied.
 
 ### Heat and ember
 
@@ -304,8 +315,9 @@ a balance in play.
 
 ### Shield
 
-The shield activates whenever energy is nonzero and deactivates at zero. It is
-round on screen about the cursor, its radius in columns and the rows the cell
+The shield activates whenever energy is nonzero and deactivates at zero. A hit or
+gain moving energy across zero raises or drops it in its tick's settle, so the next
+tick's hits find it as the settle left energy. It is round on screen about the cursor, its radius in columns and the rows the cell
 aspect makes of it (ten and five on a terminal), not a rectangular grid range. It:
 
 - turns hostile hits and contacts into energy drain instead of heat loss;

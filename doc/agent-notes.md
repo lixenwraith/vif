@@ -235,6 +235,10 @@ Tests · Locks · Docs · Git and branches.
   anchor (`journal.NewCapture().Anchors()`). A run that shows nothing reads its
   terminal off any standard stream still on it (`startedIn`): under `go test` there
   is none, and a test names one by swapping it.
+- A bare `engine.NewWorld()` holds no resource its `GameContext` makes
+  (`Resources.Player`, `Transient`, `Time` among them): engine code its tests run on
+  one, as `PlayerCoder`'s do, guards nil, and a test of what such a resource holds
+  builds the context.
 - `engine.NewGameContextWithClock(w, 80, 40, ...)` takes the terminal's size; the
   map is what the status bar and rulers leave of it (79x36 there), so a test of a
   cell at an edge reads `Positions.Width` and `Height`.

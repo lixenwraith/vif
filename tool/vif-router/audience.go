@@ -318,7 +318,8 @@ func (r *tcpRouter) subscribe(a *audience) {
 	close(a.done)
 	totals := a.hub.Totals()
 	r.log.Info("session feed closed", append(named(a.id, a.door, a.n), "reason", plain(err),
-		"bytes", totals.Stream+totals.Heads, "seconds", int64(time.Since(started)/time.Second))...)
+		"bytes", totals.Stream+totals.Heads+totals.Extra, "sent", totals.Out, "dropped", totals.Dropped,
+		"seconds", int64(time.Since(started)/time.Second))...)
 }
 
 // open dials a's session as a dial that only watches, its pod or through its door,

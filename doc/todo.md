@@ -2175,11 +2175,12 @@ that leaves:
   figure, so the site's lobby offers a Watch the router refuses the fifth of one
   address ([above](#name-in-the-listing-what-the-lobby-cannot-count)).
 - **The rest of a player's domain.** Under `-spectate-domain player` a viewer holds
-  its player's entities, and still reads that player's screen effects (strobe,
-  grayout), the cursor's own presentation (`CursorViewComponent`, `PingComponent`)
-  and its cell as a guest reads another's: the shared ones, the cell a lead behind
-  what its player predicts (D-18). Smallest: those rows and the cell beside the
-  stores in a player frame, installed with them.
+  its player's entities, explosion centers and cursor view, and still reads the
+  cursor's Visual-mode bounds (`PingComponent`) and its cell as a guest reads
+  another's: none, and the cell a lead behind what its player predicts (D-18). It
+  hears none of the sounds that player's own systems request: a shot, a keystroke,
+  a pickup. Smallest: the bounds, the cell and the tick's sound requests beside the
+  view in a player frame.
 - **A storm's births.** A player frame's changed rows wait their turn past its
   budget and its rows set never do, so a wave of particles born in one tick is a
   frame of its own size, 53 kB the largest of the brawl netcode design §3.8 reads.

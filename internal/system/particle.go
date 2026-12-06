@@ -728,8 +728,10 @@ func (s *ParticleSystem) anchors(behavior component.ParticleBehavior) (centers [
 		}
 		switch anchor {
 		case anchorCursor:
-			// The visible cursor: the D-18 prediction while this instance's placements are outstanding
-			cursorPos, ok := s.world.LocalCursor()
+			// The visible cursor, a viewer's the one it follows: the D-18 prediction while
+			// this instance's placements are outstanding
+			viewed := s.world.Resources.Player.Viewed()
+			cursorPos, ok := s.world.CursorCell(viewed)
 			if !ok {
 				continue
 			}
@@ -741,7 +743,7 @@ func (s *ParticleSystem) anchors(behavior component.ParticleBehavior) (centers [
 			}
 			// Energy of either sign pulls, as it raises the shield; a fixed cursor pulls
 			// none, so its dust drifts where it was thrown
-			if energy, ok := s.world.Components.Energy.GetComponent(s.world.Resources.Player.Entity); ok && energy.Current != 0 &&
+			if energy, ok := s.world.Components.Energy.GetComponent(viewed); ok && energy.Current != 0 &&
 				!s.world.Resources.Config.CursorsFixed {
 				x, y := vmath.Point{X: cursorPos.X, Y: cursorPos.Y}.Center()
 				s.centers = append(s.centers, orbitCenter{x: x, y: y, aspect: aspect, anchor: anchor})

@@ -607,6 +607,9 @@ type FireSpecialRequestPayload struct {
 type HeatAddRequestPayload struct {
 	Entity core.Entity `toml:"entity"`
 	Delta  int         `toml:"delta"`
+	// Drain is what the hit drains through a shield: a hit's heat past zero is owed
+	// as energy at this rate to its Delta (gameplay.md §5). Zero for heat no hit takes.
+	Drain int `toml:"drain,omitempty"`
 }
 
 // HeatSetRequestPayload contains absolute heat value

@@ -255,6 +255,10 @@ type NetworkSystem struct {
 	statPaceTrim  *atomic.Int64
 	statPaceSteps *atomic.Int64
 
+	// The feed this run serves its audience, or follows as a viewer (publishFeed)
+	statFeedViewers, statFeedPlayers, statFeedData, statFeedExtra, statFeedStart, statFeedPlain *atomic.Int64
+	statFeedOut, statFeedDropped, statFeedRefused, statFeedIn, statFeedBacklog                  *atomic.Int64
+
 	// Last reported transport loss, so a new one is logged once rather than per tick.
 	lastLostIn  uint64
 	lastLostOut uint64
@@ -496,6 +500,17 @@ func NewNetworkSystem(world *engine.World) engine.System {
 	s.statPaceLate = s.intStat(reg, "network.pace_late_ticks")
 	s.statPaceTrim = s.intStat(reg, "network.pace_trim_permille")
 	s.statPaceSteps = s.intStat(reg, "network.pace_steps")
+	s.statFeedViewers = s.intStat(reg, "network.feed_viewers")
+	s.statFeedPlayers = s.intStat(reg, "network.feed_players")
+	s.statFeedData = s.intStat(reg, "network.feed_data_bytes")
+	s.statFeedExtra = s.intStat(reg, "network.feed_extra_bytes")
+	s.statFeedStart = s.intStat(reg, "network.feed_start_bytes")
+	s.statFeedPlain = s.intStat(reg, "network.feed_plain_bytes")
+	s.statFeedOut = s.intStat(reg, "network.feed_out_bytes")
+	s.statFeedDropped = s.intStat(reg, "network.feed_dropped")
+	s.statFeedRefused = s.intStat(reg, "network.feed_refused")
+	s.statFeedIn = s.intStat(reg, "network.feed_in_bytes")
+	s.statFeedBacklog = s.intStat(reg, "network.feed_backlog")
 
 	return s
 }
@@ -1847,6 +1862,7 @@ func (s *NetworkSystem) Flush(completedTick uint64) {
 	s.release(p)
 	s.publishTransportLoss(p)
 	s.publishLinkBytes(p)
+	s.publishFeed(p)
 	s.publishLinkMeasurement(p, completedTick)
 	if r := s.world.Resources.Network; r != nil && r.OnTickClosed != nil && s.enabled {
 		r.OnTickClosed(completedTick)
@@ -2541,6 +2557,35 @@ func (s *NetworkSystem) publishLinkBytes(p engine.NetworkPort) {
 	}
 	s.statWireOut.Store(int64(t.WireOut))
 	s.statWireIn.Store(int64(t.WireIn))
+}
+
+// publishFeed exposes the feed this run serves its audience, its records counted once
+// beside every copy its subscribers were written, and the feed a viewer follows. A
+// feed nobody watches is detached: its viewers are none and its bytes stand.
+func (s *NetworkSystem) publishFeed(p engine.NetworkPort) {
+	if w, ok := s.feed().(interface{ Hub() *link.FeedHub }); ok {
+		h := w.Hub()
+		t := h.Totals()
+		s.statFeedViewers.Store(int64(h.Subscribers()))
+		s.statFeedPlayers.Store(int64(h.Extras()))
+		s.statFeedData.Store(int64(t.Stream))
+		s.statFeedExtra.Store(int64(t.Extra))
+		s.statFeedStart.Store(int64(t.Heads))
+		s.statFeedPlain.Store(int64(t.Plain + t.ExtraPlain))
+		s.statFeedOut.Store(int64(t.Out))
+		s.statFeedDropped.Store(int64(t.Dropped))
+		s.statFeedRefused.Store(int64(t.Refused))
+	} else {
+		s.statFeedViewers.Store(0)
+		s.statFeedPlayers.Store(0)
+	}
+	if f, ok := p.(interface {
+		Received() uint64
+		Backlog() int
+	}); ok {
+		s.statFeedIn.Store(int64(f.Received()))
+		s.statFeedBacklog.Store(int64(f.Backlog()))
+	}
 }
 
 // flushCrossings freezes the epoch under the producer lock, so concurrent crossings

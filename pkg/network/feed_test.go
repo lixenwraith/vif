@@ -213,7 +213,8 @@ func TestANewGameRestartsAFeedsTicks(t *testing.T) {
 }
 
 // TestASubscriberThatFallsBehindOrSendsIsDropped: the publisher never waits on a
-// subscriber, and a feed runs one way. The others read on.
+// subscriber, and a feed runs one way. The others read on, written every copy their
+// ports count, and the hub counts the one dropped a queue behind.
 func TestASubscriberThatFallsBehindOrSendsIsDropped(t *testing.T) {
 	cfg := feedConfig()
 	cfg.Queue, cfg.Marks = 8, 1
@@ -252,6 +253,10 @@ func TestASubscriberThatFallsBehindOrSendsIsDropped(t *testing.T) {
 	}
 	if n := hub.Subscribers(); n != 1 {
 		t.Fatalf("%d subscribers remain, want only the one that reads", n)
+	}
+	feedEventually(t, "the hub's count of what the reader read", func() bool { return hub.Totals().Out >= port.Received() })
+	if got := hub.Totals(); got.Dropped != 1 || port.Received() == 0 {
+		t.Fatalf("the hub dropped %d a queue behind and the reader read %d bytes, want 1 and some", got.Dropped, port.Received())
 	}
 }
 
