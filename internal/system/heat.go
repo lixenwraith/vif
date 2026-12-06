@@ -16,6 +16,7 @@ type HeatSystem struct {
 	statCurrent  *status.PlayerInt
 	statOverheat *status.PlayerInt
 	statBurst    *status.PlayerInt
+	statOwed     *status.PlayerInt
 	statAtMax    *status.PlayerBool
 	statEmber    *status.PlayerBool
 	rejects      rejectionTelemetry
@@ -30,6 +31,7 @@ func NewHeatSystem(world *engine.World) engine.System {
 	s.statCurrent = status.NewPlayerInt(reg, parameter.MaxPlayers, "heat.current", "heat.current")
 	s.statOverheat = status.NewPlayerInt(reg, parameter.MaxPlayers, "heat.overheat", "heat.overheat")
 	s.statBurst = status.NewPlayerInt(reg, parameter.MaxPlayers, "heat.burst", "heat.burst")
+	s.statOwed = status.NewPlayerInt(reg, parameter.MaxPlayers, "heat.owed", "heat.owed")
 	s.statAtMax = status.NewPlayerBool(reg, parameter.MaxPlayers, "heat.at_max", "heat.at_max")
 	s.statEmber = status.NewPlayerBool(reg, parameter.MaxPlayers, "heat.ember", "heat.ember")
 	s.rejects = newRejectionTelemetry(reg, "heat")
@@ -42,6 +44,7 @@ func (s *HeatSystem) Init() {
 	s.statCurrent.Reset()
 	s.statOverheat.Reset()
 	s.statBurst.Reset()
+	s.statOwed.Reset()
 	s.statAtMax.Reset()
 	s.statEmber.Reset()
 	s.rejects.Reset()
@@ -74,7 +77,15 @@ func (s *HeatSystem) Update() {
 		}
 
 		heatComp, ok := s.world.Components.Heat.GetPtr(e)
-		if !ok || !heatComp.EmberActive {
+		if !ok {
+			return true
+		}
+		// A cursor still standing leaves what it owed with its tick, as its energy does
+		if heatComp.Owed != 0 && !cursorDefeated(s.world, e) {
+			heatComp.Owed = 0
+			s.publish(e, heatComp)
+		}
+		if !heatComp.EmberActive {
 			return true
 		}
 
@@ -147,7 +158,7 @@ func (s *HeatSystem) HandleEvent(ev event.GameEvent) {
 				s.rejects.cursor.Add(1)
 				return
 			}
-			s.addHeat(cursor, payload.Delta)
+			s.addHeat(cursor, payload.Delta, payload.Drain)
 		}
 	case event.EventHeatSetRequest:
 		if payload, ok := ev.Payload.(*event.HeatSetRequestPayload); ok {
@@ -212,13 +223,32 @@ func (s *HeatSystem) HandleEvent(ev event.GameEvent) {
 	}
 }
 
-// addHeat applies a delta to one cursor with clamping and overheat rollover
-func (s *HeatSystem) addHeat(cursor core.Entity, delta int) {
+// addHeat applies a delta to one cursor with clamping and overheat rollover. A hit's
+// heat past zero is owed rather than dropped at the clamp, as heat and as energy at
+// the hit's drain to its heat, rounded up; a gain of either pays its own first, so
+// one in the same settle, or one a held defeat waits on, sums with the hit.
+func (s *HeatSystem) addHeat(cursor core.Entity, delta, drain int) {
 	heatComp, ok := s.world.Components.Heat.GetPtr(cursor)
 	if !ok {
 		return
 	}
 	wasDefeated := cursorDefeated(s.world, cursor)
+
+	if past := -(heatComp.Current + delta); past > 0 && drain > 0 {
+		heatComp.Owed += past
+		s.world.PushLocal(event.EventEnergyAddRequest, &event.EnergyAddPayload{
+			Entity: cursor,
+			Delta:  (past*drain - delta - 1) / -delta,
+			Type:   component.EnergyDeltaPenalty,
+		})
+	}
+	if paid := min(heatComp.Owed, max(delta, 0)); paid > 0 {
+		heatComp.Owed -= paid
+		if delta -= paid; delta == 0 {
+			s.publish(cursor, heatComp)
+			return
+		}
+	}
 
 	// A penalty resets overheat; a gain fills the burst meter
 	if delta < 0 {
@@ -271,6 +301,7 @@ func (s *HeatSystem) setHeat(cursor core.Entity, value int) {
 	value = max(0, min(value, parameter.HeatMax+parameter.HeatMaxOverheat))
 	heatComp.Current = min(value, parameter.HeatMax)
 	heatComp.Overheat = value - heatComp.Current
+	heatComp.Owed = 0
 
 	s.publish(cursor, heatComp)
 	s.pushDefeatTransition(cursor, wasDefeated)
@@ -285,6 +316,7 @@ func (s *HeatSystem) publish(cursor core.Entity, heatComp *component.HeatCompone
 	s.statCurrent.Store(slot, int64(heatComp.Current))
 	s.statOverheat.Store(slot, int64(heatComp.Overheat))
 	s.statBurst.Store(slot, int64(heatComp.Burst))
+	s.statOwed.Store(slot, int64(heatComp.Owed))
 	s.statAtMax.Store(slot, heatComp.Current >= parameter.HeatMax)
 	s.statEmber.Store(slot, heatComp.EmberActive)
 }
@@ -307,6 +339,7 @@ func (s *HeatSystem) clearSlot(slot uint8) {
 	s.statCurrent.Store(slot, 0)
 	s.statOverheat.Store(slot, 0)
 	s.statBurst.Store(slot, 0)
+	s.statOwed.Store(slot, 0)
 	s.statAtMax.Store(slot, false)
 	s.statEmber.Store(slot, false)
 }

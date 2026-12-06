@@ -35,18 +35,19 @@ func NewHeatRenderer(ctx *engine.GameContext) *HeatRenderer {
 	return r
 }
 
-// Render implements SystemRenderer. The unlit track is black, and with no local
-// cursor the whole bar is that empty track rather than the theme background.
+// Render implements SystemRenderer. The bar is the viewed cursor's, a spectator's
+// the one it follows. The unlit track is black, and with no cursor to look from the
+// whole bar is that empty track rather than the theme background.
 func (r *HeatRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
 	buf.SetWriteMask(visual.MaskUI)
 
 	var heat, overheat int
 	r.burstBlink = false
-	if player := r.gameCtx.World.Resources.Player; player.Valid() {
-		if heatComp, ok := r.gameCtx.World.Components.Heat.GetPtr(player.Entity); ok {
+	if viewed := r.gameCtx.World.Resources.Player.Viewed(); viewed != 0 {
+		if heatComp, ok := r.gameCtx.World.Components.Heat.GetPtr(viewed); ok {
 			heat, overheat = heatComp.Current, heatComp.Overheat
 		}
-		if view, ok := r.gameCtx.World.Components.CursorView.GetPtr(player.Entity); ok {
+		if view, ok := r.gameCtx.World.Components.CursorView.GetPtr(viewed); ok {
 			r.burstBlink = view.BurstFlashRemaining > 0
 		}
 	}

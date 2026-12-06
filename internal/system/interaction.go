@@ -96,9 +96,10 @@ func damageScale(w *engine.World, owner core.Entity, attack component.CombatAtta
 }
 
 // strikeCursor applies a hit or a species contact to one cursor: energy through an
-// active shield, heat without one, nothing while a boost wards it. Only the cursor's
-// owner applies it; every other instance saw the same shot and leaves the hit to
-// that owner (D-2).
+// active shield, heat without one, nothing while a boost wards it. What neither pays
+// is owed, the heat at the hit's drain (HeatSystem.addHeat). Only the cursor's owner
+// applies it; every other instance saw the same shot and leaves the hit to that
+// owner (D-2).
 func strikeCursor(w *engine.World, cursor core.Entity, damage component.CursorDamage) {
 	if !w.SimulatesLocally(cursor) || boostEffects(w, cursor)&component.BoostWards != 0 {
 		return
@@ -113,6 +114,7 @@ func strikeCursor(w *engine.World, cursor core.Entity, damage component.CursorDa
 	w.PushLocal(event.EventHeatAddRequest, &event.HeatAddRequestPayload{
 		Entity: cursor,
 		Delta:  damage.HeatDelta,
+		Drain:  damage.EnergyDrain,
 	})
 }
 

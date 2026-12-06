@@ -168,7 +168,9 @@ applied there, and drops it if its undoing comes first. A cursor standing on a p
 can reach zero heat and energy in the tick its own hits pay energy back: solo both
 land in that tick, hosted the hits land up to a lead later, so a defeat they undo
 never crosses, and one that stands crosses once they have landed, at once when none
-was on its way.
+was on its way. A gain undoes it only by paying more than it owes, the hits it took
+past zero at its tick and while it waits ([Gameplay: Energy](gameplay.md#energy)),
+so a volley worth less than the storm's strikes leaves it to cross.
 
 Wind start/cancel are the opposite case: they are `ClassShared` outputs suitable
 for a Shared FSM transition. They appear identically in every journal but never
@@ -1633,7 +1635,12 @@ content among it.
   entity as its step from the one before, a leaf a column. A coder's first frame,
   and the first under each cut of the feed, is whole, so a viewer that begins at any
   starting point holds it; any other carries each store's rows gone, rows set and,
-  of a row that changed, every leaf's difference.
+  of a row that changed, every leaf's difference. After the stores comes what its
+  player sees that no store holds: the explosion centers, whole, as they change and
+  never as they age (`TransientResource.ExplosionSeq`), so a blast only its player's
+  instance drew, a special fire's, is drawn too, and the view of the cursor it drives
+  (`CursorViewComponent`: error flash, burst, energy blink) as that changes; a whole
+  frame carries both.
 - **A frame's budget** is `FeedPlayerFrameBytes` (512) of changed rows: the stores
   that fit go smallest first, so a shot's or a drain's few rows never wait, then of
   those left the one whose turn it is, whatever its size, and the rest wait for a
@@ -1654,12 +1661,14 @@ content among it.
   closes a tick, brings its own player domain to that of the player it looks from
   (`takeShown`, `PlayerCoder.Install`): the rows the frame lacks leave, its own
   session-wide effects among them, which that player's instance raised too, and
-  the rest are written. Between ticks it holds what its player held a tick before,
-  a float to its quantum. While frames are partial only the rows changed since its
-  last install are written, and its own systems move what waits. Nothing Shared
-  reads the player domain (D-1, D-12) and a viewer crosses nothing, so its shared
-  world stays its host's. A domain its feed sent no frame of for
-  `FeedPlayerStaleTicks` (20) is emptied, its run gone or its host's domain
+  the rest are written, the centers as a frame brings them, or whole as it turns to
+  that player, aged by the frames since, and the view on the cursor it looks from.
+  Between ticks it holds what its player held a tick before, a float to its
+  quantum. While frames are partial only the rows changed since its last install
+  are written, and its own systems move what waits. Nothing Shared reads the
+  player domain (D-1, D-12) and a viewer crosses nothing, so its shared world stays
+  its host's. A domain its feed sent no frame of for `FeedPlayerStaleTicks` (20) is
+  emptied with the views (`engine.Uninstall`), its run gone or its host's domain
   changed, and looking from another player it takes that one's whole, or none.
 
 Its cost is [Netcode design §3.8](netcode-design.md#38-the-feed).
@@ -1734,6 +1743,9 @@ The useful runtime signals are:
 - `snapshot.cadence_*` and `network.link_*`: the selected operating point and the
   measurements behind it; a holder's `snapshot.relay_*`, `shard_bytes_sent` and
   `manifest_bytes_sent` include the in-process links of its own seats;
+- `network.feed_*`: the feed (§5.8), no link: the viewers a host serves, its
+  records once and every copy written, and the subscribers it dropped or refused;
+  on a viewer, what it read and the ticks it holds in hand;
 - `network.term_stale`, `network.term_refused`, `network.fork`, and
   `network.migrations`: authority continuity.
 

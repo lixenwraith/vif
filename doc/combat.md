@@ -237,7 +237,8 @@ itself, once a touch (`SquareSystem.breach`): the body's contact through
 `strikeCursor`, which is heat, and the shield family's knockback.
 
 Hits on cursors are `CursorDamage`: energy through an active shield, heat without
-one. Projectiles find the cursor they touch with `CursorContactAt`, shields
+one, and what neither pays is owed ([Gameplay: Energy](gameplay.md#energy)).
+Projectiles find the cursor they touch with `CursorContactAt`, shields
 first. Species contact costs `profile.Contact` through `strikeCursor`, a data
 species' its prototype's contact: `strikeContacts` for composites, with the
 shield's impact crossing, and a footprint test (`footprint.touches`) for the

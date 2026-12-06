@@ -11,7 +11,7 @@ import (
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
-// PingRenderer draws the local cursor's crosshair: the rows and columns its ping
+// PingRenderer draws the viewed cursor's crosshair: the rows and columns its ping
 // bounds cover, across the map
 type PingRenderer struct {
 	gameCtx *engine.GameContext
@@ -32,7 +32,8 @@ func NewPingRenderer(gameCtx *engine.GameContext) *PingRenderer {
 
 // Render draws the crosshair, sparing the cells a shield covers
 func (r *PingRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
-	pingComp, ok := r.gameCtx.World.Components.Ping.GetPtr(r.gameCtx.World.Resources.Player.Entity)
+	viewed := r.gameCtx.World.Resources.Player.Viewed()
+	pingComp, ok := r.gameCtx.World.Components.Ping.GetPtr(viewed)
 	if !ok || !pingComp.ShowCrosshair {
 		return
 	}
@@ -44,7 +45,7 @@ func (r *PingRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer
 	if r.gameCtx.IsInsertMode() {
 		lineColor = visual.RgbPingHighlight
 	}
-	r.drawCrosshair(ctx, buf, lineColor)
+	r.drawCrosshair(ctx, buf, r.gameCtx.World.PingAbsoluteBoundsOf(viewed), lineColor)
 }
 
 // computeExclusionMask builds a 1-bit mask of all active shields in viewport space
@@ -140,12 +141,11 @@ func (r *PingRenderer) isExcluded(vx, vy int) bool {
 // drawCrosshair draws the crosshair lines in viewport space, spanning the map
 // rather than the viewport: on a terminal wider than the map the two differ, and
 // a line crossing the centering margin is a line drawn outside the world
-func (r *PingRenderer) drawCrosshair(ctx render.RenderContext, buf *render.RenderBuffer, c color.RGB) {
+func (r *PingRenderer) drawCrosshair(ctx render.RenderContext, buf *render.RenderBuffer, pingBounds engine.PingAbsoluteBounds, c color.RGB) {
 	pf := ctx.PlayfieldViewportRect()
 	if pf.Empty() {
 		return
 	}
-	pingBounds := r.gameCtx.World.GetPingAbsoluteBounds()
 
 	// Convert ping bounds from map coords to viewport coords
 	minVX, minVY, _ := ctx.MapToViewport(pingBounds.MinX, pingBounds.MinY)

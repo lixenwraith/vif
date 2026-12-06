@@ -418,7 +418,7 @@ func (m *Membership) takeShown() {
 		return
 	}
 	if m.showed != nil {
-		m.world.DestroyDomainEntities(core.DomainPlayer)
+		engine.Uninstall(m.world)
 		m.showed = nil
 	}
 }

@@ -187,6 +187,7 @@ func (w *World) InstallPlayerSide(s PlayerSide) []string {
 	r.Config.CameraX, r.Config.CameraY = s.CameraX, s.CameraY
 	r.Game.State.SetAPM(s.APM)
 	r.Transient.ExplosionCount = copy(r.Transient.ExplosionBacking[:], s.Explosions)
+	r.Transient.ExplosionSeq++
 	r.Transient.BurnCount = copy(r.Transient.BurnBacking[:], s.Burns)
 	r.Transient.RecedeCount = copy(r.Transient.RecedeBacking[:], s.Recedes)
 	*r.View = s.View

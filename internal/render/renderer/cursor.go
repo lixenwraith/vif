@@ -101,7 +101,7 @@ func (r *CursorRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 	}
 
 	// 4. Error Flash Overlay
-	cursorViewComp, ok := r.gameCtx.World.Components.CursorView.GetPtr(r.gameCtx.World.Resources.Player.Entity)
+	cursorViewComp, ok := r.gameCtx.World.Components.CursorView.GetPtr(r.gameCtx.World.Resources.Player.Viewed())
 	if ok && cursorViewComp.ErrorFlashRemaining > 0 {
 		cursorBgColor = visual.RgbCursorError
 		charFgColor = visual.RgbBlack

@@ -171,12 +171,12 @@ func (s *AudioSystem) HandleEvent(ev event.GameEvent) {
 	}
 }
 
-// placement is where a sound sounds from the cursor this instance drives, its cell
-// read against half the view each way; a sound placed with no cursor to hear it,
-// or not placed, sounds in the middle
+// placement is where a sound sounds from the cursor this instance looks from, its
+// cell read against half the view each way; a sound placed with no cursor to hear
+// it, or not placed, sounds in the middle
 func (s *AudioSystem) placement(p *event.SoundRequestPayload) audio.Placement {
 	at := audio.Placement{Pitch: p.Pitch}
-	cursor, ok := s.world.LocalCursor()
+	cursor, ok := s.world.CursorCell(s.world.Resources.Player.Viewed())
 	if !p.Placed || !ok {
 		return at
 	}

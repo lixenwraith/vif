@@ -1277,6 +1277,9 @@ func encodeColumnsEnergy(dst []byte, rows []StoreEntry[component.EnergyComponent
 	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.Current)
 	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Owed)
+	}
 	return dst
 }
 
@@ -1289,6 +1292,9 @@ func decodeColumnsEnergy(r *columnReader) []StoreEntry[component.EnergyComponent
 	readEntityColumn(rows, r)
 	for i := range rows {
 		readInt(&rows[i].Value.Current, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.Owed, r)
 	}
 	return rows
 }
@@ -1303,6 +1309,9 @@ func encodeColumnsHeat(dst []byte, rows []StoreEntry[component.HeatComponent]) [
 	}
 	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.Burst)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Owed)
 	}
 	for i := range rows {
 		dst = appendBool(dst, rows[i].Value.EmberActive)
@@ -1328,6 +1337,9 @@ func decodeColumnsHeat(r *columnReader) []StoreEntry[component.HeatComponent] {
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.Burst, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.Owed, r)
 	}
 	for i := range rows {
 		readBool(&rows[i].Value.EmberActive, r)

@@ -82,8 +82,9 @@ func DefaultFeedConfig() FeedConfig {
 
 // FeedTotals are a feed's bytes, each counted once however many subscribers it has:
 // its frames and marks before deflate, the records they became, its starting points,
-// and its extra records, deflated and before.
-type FeedTotals struct{ Plain, Stream, Heads, Extra, ExtraPlain uint64 }
+// and its extra records, deflated and before. Out is every copy written to its
+// subscribers, Dropped the subscribers let go a queue behind, Refused those turned away.
+type FeedTotals struct{ Plain, Stream, Heads, Extra, ExtraPlain, Out, Dropped, Refused uint64 }
 
 // feedRecord frames one record.
 func feedRecord(kind byte, body ...[]byte) []byte {
@@ -137,6 +138,8 @@ func NewFeedWriter(hub *FeedHub) *FeedWriter {
 	w.z = z
 	return w
 }
+
+func (w *FeedWriter) Hub() *FeedHub { return w.hub }
 
 // Frame adds one frame to the tick the next mark closes.
 func (w *FeedWriter) Frame(kind MessageType, payload []byte) {
@@ -301,7 +304,7 @@ type FeedHub struct {
 	// writers is the subscribers' writers still running, which Settled waits out.
 	writers sync.WaitGroup
 
-	plain, stream, heads, extra, xplain atomic.Uint64
+	plain, stream, heads, extra, xplain, out, dropped, refused atomic.Uint64
 	// extras is how many subscribers take extra records, which none makes them for.
 	extras atomic.Int32
 }
@@ -420,6 +423,7 @@ func (h *FeedHub) send(s *feedSub, rec []byte) bool {
 	case s.ch <- rec:
 		return true
 	default:
+		h.dropped.Add(1)
 		h.dropLocked(s)
 		return false
 	}
@@ -437,6 +441,7 @@ func (h *FeedHub) Subscribe(conn net.Conn, extra bool) error {
 		return ErrFeedEnded
 	case len(h.subs) >= h.cfg.Subscribers:
 		h.mu.Unlock()
+		h.refused.Add(1)
 		return ErrFeedFull
 	}
 	h.subs[s] = false
@@ -512,7 +517,8 @@ func (h *FeedHub) Extras() int { return int(h.extras.Load()) }
 
 func (h *FeedHub) Totals() FeedTotals {
 	return FeedTotals{Plain: h.plain.Load(), Stream: h.stream.Load(), Heads: h.heads.Load(),
-		Extra: h.extra.Load(), ExtraPlain: h.xplain.Load()}
+		Extra: h.extra.Load(), ExtraPlain: h.xplain.Load(),
+		Out: h.out.Load(), Dropped: h.dropped.Load(), Refused: h.refused.Load()}
 }
 
 // Repeat publishes the feed conn carries as this hub's own, each record as it came
@@ -639,6 +645,7 @@ func (s *feedSub) write(h *FeedHub) {
 		if err := writeFull(s.conn, out); err != nil {
 			return
 		}
+		h.out.Add(uint64(len(out)))
 		if cap(buf) > feedKeep {
 			buf = nil // a catch-up or a starting point grew it
 		}
@@ -857,9 +864,10 @@ type FeedPort struct {
 	granted uint64     // the tick Ready last released
 	err     error
 
-	heads  chan struct{}
-	done   chan struct{}
-	closed atomic.Bool
+	heads    chan struct{}
+	done     chan struct{}
+	closed   atomic.Bool
+	received atomic.Uint64 // the records' bytes, as the wire carried them
 }
 
 type feedTick struct {
@@ -886,6 +894,7 @@ func (p *FeedPort) read(r *FeedReader, silence time.Duration) {
 		}
 		rec, err := r.Next()
 		if err == nil {
+			p.received.Add(uint64(len(rec)))
 			err = p.take(r, rec)
 		}
 		if err != nil {
@@ -1011,6 +1020,9 @@ func (p *FeedPort) Ready(tick uint64) bool {
 	}
 	return false
 }
+
+// Received is the bytes of every record the feed carried, as they came.
+func (p *FeedPort) Received() uint64 { return p.received.Load() }
 
 // Backlog is how many whole ticks wait past the last one released.
 func (p *FeedPort) Backlog() int {

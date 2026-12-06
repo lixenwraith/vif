@@ -138,10 +138,10 @@ func (s *ShieldSystem) setActive(cursor core.Entity, active bool) {
 		return
 	}
 
-	if active {
+	if active && !shield.Active {
 		// The drain interval starts when the shield does. Inheriting whatever age the
 		// component was carrying makes the first period of every activation either
-		// instant or arbitrary.
+		// instant or arbitrary; a shield already up keeps its interval.
 		shield.DrainElapsed = 0
 	}
 	shield.Active = active

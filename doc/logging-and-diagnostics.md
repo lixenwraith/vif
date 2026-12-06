@@ -468,7 +468,7 @@ which no capture takes.
 
 | `msg` | Level | Fields |
 |---|---|---|
-| `<group>` | INFO / DEBUG | one key per metric in the group; INFO for `engine`, `event`, `network`, `network.link` and `snapshot.cadence`, DEBUG for every other |
+| `<group>` | INFO / DEBUG | one key per metric in the group; INFO for `engine`, `event`, `network`, `network.link`, `network.feed` and `snapshot.cadence`, DEBUG for every other |
 | `context` / `view` / `player` / `world` / `session` | INFO | on-demand snapshot only (§7) |
 
 One record per metric group that moved since the snapshot last wrote it, and per
@@ -659,8 +659,9 @@ allocation, and every group it shows on each `parameter.StatFullEvery`-th snapsh
 a minute at the default period, so a reader that came in late sees them all within
 one. A group whose members all read zero says nothing happened: it is written only
 as news, when it falls to zero from what it last wrote, a group its gate hides at
-zero too. `engine`, `event`, `network`, `network.link` and `snapshot.cadence`, a
-session's tick health, event drops, traffic and links, are written at INFO
+zero too. `engine`, `event`, `network`, `network.link`, `network.feed` and
+`snapshot.cadence`, a session's tick health, event drops, traffic, links and the
+feed its spectators read, are written at INFO
 (`infoGroups`), and every other group at DEBUG, the tallies by event type among
 them (`event.by_type`): a line that grows with every type seen, 1.6 kB of the
 2.5 kB the INFO groups' fields came to in a two-player session 600 ticks old, which

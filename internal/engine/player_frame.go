@@ -121,10 +121,14 @@ func holdsRow[T any](rows []StoreEntry[T], e core.Entity) bool {
 }
 
 // A frame's flags: key stands alone, its decoder dropping what it held, and partial
-// left some stores' changed rows for a later frame, past its budget.
+// left some stores' changed rows for a later frame, past its budget. blasts and view
+// follow the stores with the explosion centers, whole, and the cursor's view: what
+// its player sees that no store holds, sent as it changes and with every key.
 const (
 	playerFrameKey     = 1
 	playerFramePartial = 2
+	playerFrameBlasts  = 4
+	playerFrameView    = 8
 )
 
 // ErrPlayerFrameUnkeyed refuses a frame of differences with no frame to apply it to.
@@ -151,6 +155,12 @@ type PlayerCoder struct {
 	sized      []int32 // the stores with changed rows, smallest first
 	rows       PlayerWorldState
 	emptied    []core.Entity
+
+	blasts, view []int64 // the centers and the view as the frame carrying each last had them
+	blastSeq     uint64  // to an encoder, the TransientResource.ExplosionSeq it sent last
+	blasted      uint32  // to a decoder, the frame that carried the centers held
+	scratch      []int64
+	centers      []ExplosionCenter
 }
 
 // storePart is one store's share of a frame being encoded, as ranges: its gone and
@@ -176,6 +186,25 @@ func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte 
 		for i := range c.last {
 			c.last[i].reset()
 		}
+	}
+	seq, centers := uint64(0), []ExplosionCenter(nil)
+	if t := w.Resources.Transient; t != nil {
+		seq, centers = t.ExplosionSeq, t.ExplosionCenters()
+	}
+	if flags&playerFrameKey != 0 || seq != c.blastSeq {
+		flags |= playerFrameBlasts
+		c.blasts, c.blastSeq = c.blasts[:0], seq
+		for i := range centers {
+			c.blasts = blastLeaves(c.blasts, &centers[i])
+		}
+	}
+	var view component.CursorViewComponent
+	if p := w.Resources.Player; p != nil {
+		view, _ = w.Components.CursorView.GetComponent(p.Entity)
+	}
+	if c.scratch = viewLeaves(c.scratch[:0], &view); flags&playerFrameKey != 0 || !slices.Equal(c.scratch, c.view) {
+		flags |= playerFrameView
+		c.view, c.scratch = c.scratch, c.view
 	}
 	body, pairs := c.body[:0], c.pairs[:0]
 	for i := range c.next {
@@ -221,8 +250,61 @@ func (c *PlayerCoder) Encode(dst []byte, w *World, key bool, budget int) []byte 
 			dst = append(dst, 0)
 		}
 	}
+	if flags&playerFrameBlasts != 0 {
+		dst = appendLeaves(dst, c.blasts)
+	}
+	if flags&playerFrameView != 0 {
+		dst = appendLeaves(dst, c.view)
+	}
 	c.body, c.pairs, c.last, c.next, c.held = body, pairs, c.next, c.last, true
 	return dst
+}
+
+// appendLeaves appends a section of leaves: their count, then each.
+func appendLeaves(dst []byte, leaves []int64) []byte {
+	dst = binary.AppendUvarint(dst, uint64(len(leaves)))
+	for _, v := range leaves {
+		dst = binary.AppendVarint(dst, v)
+	}
+	return dst
+}
+
+// readLeaves reads a section appendLeaves wrote over dst.
+func readLeaves(r *columnReader, dst []int64) []int64 {
+	dst = dst[:0]
+	for n := r.rows(); n > 0; n-- {
+		dst = append(dst, r.varint())
+	}
+	return dst
+}
+
+func blastLeaves(dst []int64, b *ExplosionCenter) []int64 {
+	dst = putFloat(putFloat(putInt(putInt(dst, b.X), b.Y), b.Radius), b.Intensity)
+	return putUint(putInt(putInt(dst, b.Age), b.DurNano), b.Type)
+}
+
+func takeBlast(b *ExplosionCenter, r *leafReader) {
+	takeInt(&b.X, r)
+	takeInt(&b.Y, r)
+	takeFloat(&b.Radius, r)
+	takeFloat(&b.Intensity, r)
+	takeInt(&b.Age, r)
+	takeInt(&b.DurNano, r)
+	takeUint(&b.Type, r)
+}
+
+func viewLeaves(dst []int64, v *component.CursorViewComponent) []int64 {
+	dst = putBool(putInt(putInt(dst, v.ErrorFlashRemaining), v.BurstFlashRemaining), v.BlinkActive)
+	return putInt(putInt(putInt(dst, v.BlinkType), v.BlinkLevel), v.BlinkRemaining)
+}
+
+func takeView(v *component.CursorViewComponent, r *leafReader) {
+	takeInt(&v.ErrorFlashRemaining, r)
+	takeInt(&v.BurstFlashRemaining, r)
+	takeBool(&v.BlinkActive, r)
+	takeInt(&v.BlinkType, r)
+	takeInt(&v.BlinkLevel, r)
+	takeInt(&v.BlinkRemaining, r)
 }
 
 // choose names the stores whose changed rows a frame of budget bytes of them
@@ -335,7 +417,7 @@ func appendChanges(dst []byte, moved []int32, last, next *storeLeaves) []byte {
 // Decode takes one frame Encode wrote and holds what it makes of the frame held. A
 // frame it cannot apply drops that: the next whole one starts it again.
 func (c *PlayerCoder) Decode(frame []byte) error {
-	if len(frame) == 0 || frame[0]&^(playerFrameKey|playerFramePartial) != 0 {
+	if len(frame) == 0 || frame[0]&^(playerFrameKey|playerFramePartial|playerFrameBlasts|playerFrameView) != 0 {
 		c.held = false
 		return errors.New("player frame: no flags it knows")
 	}
@@ -357,6 +439,12 @@ func (c *PlayerCoder) Decode(frame []byte) error {
 		if stores&(1<<i) != 0 {
 			c.decodeStore(r, &c.last[i], &c.next[i])
 		}
+	}
+	if frame[0]&playerFrameBlasts != 0 {
+		c.blasts, c.blasted = readLeaves(r, c.blasts), c.frames
+	}
+	if frame[0]&playerFrameView != 0 {
+		c.view = readLeaves(r, c.view)
 	}
 	if err := r.done(); err != nil {
 		c.held = false
@@ -474,17 +562,35 @@ func (c *PlayerCoder) decodeStore(r *columnReader, last, next *storeLeaves) {
 	}
 }
 
-// Install brings w's player domain to the frame decoded last: what w held of its
-// own leaves, and its allocator stands past the frame's. While that frame is
-// partial, and unless whole says otherwise, only the rows changed since the last
-// install are written: w's own systems move what waits. Caller MUST hold updateMutex.
+// Install brings w's player domain to the frame decoded last, its allocator past the
+// frame's, and the view to the cursor w looks from. While that frame is partial, and
+// unless whole says otherwise, only the rows changed since the last install are
+// written: w's own systems move what waits. The centers are written as a frame brings
+// them, or whole, aged by the frames since. Caller MUST hold updateMutex.
 func (c *PlayerCoder) Install(w *World, whole bool) error {
 	if !c.held {
 		return ErrPlayerFrameUnkeyed
 	}
-	if !restorePlayerRows(&c.rows, &c.last) {
+	var view component.CursorViewComponent
+	if !restorePlayerRows(&c.rows, &c.last) || !c.restoreScene(&view) {
 		c.held = false
-		return errors.New("player frame: a row's leaves do not make its component")
+		return errors.New("player frame: leaves that make no component")
+	}
+	if t := w.Resources.Transient; t != nil && (whole || c.blasted > c.installed) {
+		late := int64(c.frames-c.blasted) * w.Resources.Time.DeltaTimeNano()
+		t.ExplosionCount = 0
+		for _, b := range c.centers {
+			if b.Age += late; b.Age < b.DurNano {
+				t.ExplosionBacking[t.ExplosionCount] = b
+				t.ExplosionCount++
+			}
+		}
+		t.ExplosionSeq++
+	}
+	if p := w.Resources.Player; p != nil {
+		if v, ok := w.Components.CursorView.GetPtr(p.Viewed()); ok {
+			*v = view
+		}
 	}
 	since := c.installed
 	if whole || !c.partial {
@@ -506,6 +612,32 @@ func (c *PlayerCoder) Install(w *World, whole bool) error {
 	}
 	w.nextEntityID[core.DomainPlayer] = max(w.nextEntityID[core.DomainPlayer], top+1)
 	return nil
+}
+
+// restoreScene reads the centers and the view back, reporting whether their leaves
+// make them.
+func (c *PlayerCoder) restoreScene(view *component.CursorViewComponent) bool {
+	r := leafReader{src: c.blasts}
+	c.centers = c.centers[:0]
+	for r.pos < len(r.src) && len(c.centers) < parameter.ExplosionCenterCap {
+		c.centers = append(c.centers, ExplosionCenter{})
+		takeBlast(&c.centers[len(c.centers)-1], &r)
+	}
+	v := leafReader{src: c.view}
+	if len(c.view) > 0 {
+		takeView(view, &v)
+	}
+	return !r.bad && r.pos == len(r.src) && !v.bad && v.pos == len(v.src)
+}
+
+// Uninstall empties w's player domain and the cursor views Install wrote: what a
+// viewer holds of a player its feed no longer shows. Caller MUST hold updateMutex.
+func Uninstall(w *World) {
+	w.DestroyDomainEntities(core.DomainPlayer)
+	w.Components.CursorView.Each(func(_ core.Entity, v *component.CursorViewComponent) bool {
+		*v = component.CursorViewComponent{}
+		return true
+	})
 }
 
 // leafLimit bounds a float's count of quanta, so a leaf never wraps.

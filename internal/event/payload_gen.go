@@ -1083,6 +1083,7 @@ func (p *HeatAddRequestPayload) codec() (*structCodec, unsafe.Pointer) {
 var codecHeatAddRequestPayload = structCodec{size: unsafe.Sizeof(HeatAddRequestPayload{}), fields: []field{
 	{off: unsafe.Offsetof(HeatAddRequestPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(HeatAddRequestPayload{}.Delta), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(HeatAddRequestPayload{}.Drain), kind: kindInt, size: unsafe.Sizeof(int(0))},
 }}
 
 func (p *HeatSetRequestPayload) codec() (*structCodec, unsafe.Pointer) {

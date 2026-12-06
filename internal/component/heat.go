@@ -11,6 +11,11 @@ type HeatComponent struct {
 	Overheat int
 	Burst    int
 
+	// Owed is a hit's heat past zero, which a heat gain pays before it raises heat:
+	// never negative, nonzero only at zero heat, and kept past its tick only by a
+	// defeated cursor, as EnergyComponent.Owed is
+	Owed int
+
 	// Ember state; EmberElapsed is the time since it lit or last burned heat
 	EmberActive  bool
 	EmberElapsed time.Duration
