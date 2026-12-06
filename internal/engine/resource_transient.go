@@ -16,6 +16,7 @@ type TransientResource struct {
 	// Fixed backing, zero alloc
 	ExplosionBacking [parameter.ExplosionCenterCap]ExplosionCenter
 	ExplosionCount   int
+	ExplosionSeq     uint64 // counts the changes to the centers aging does not make
 	BurnBacking      [parameter.KrakenBurnCap]component.KrakenBurn
 	BurnCount        int
 	RecedeBacking    [parameter.DevourerRecedeCap]component.DevourerRecede
@@ -106,5 +107,6 @@ func (r *TransientResource) DevourerRecedes() []component.DevourerRecede {
 // Clear drops every explosion center, every burn and recede and the walls' fade-in
 func (r *TransientResource) Clear() {
 	r.ExplosionCount, r.BurnCount, r.RecedeCount = 0, 0, 0
+	r.ExplosionSeq++
 	r.WallFadeIn = component.WallFadeIn{}
 }

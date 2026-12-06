@@ -7,6 +7,7 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
 )
@@ -43,6 +44,7 @@ func TestASpectatorsHeatBarIsTheFollowedCursors(t *testing.T) {
 	w := engine.NewWorld()
 	game := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	w.Resources.Player.SetLocal(parameter.NoPlayerSlot)
 	w.Watch()
 	for slot, heat := range []int{0, 50} {
 		e := w.CreateEntity(core.DomainShared)

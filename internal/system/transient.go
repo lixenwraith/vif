@@ -280,6 +280,7 @@ func (s *TransientSystem) addExplosionCenter(x, y int, radius float64, duration 
 	}
 
 	transient := s.world.Resources.Transient
+	transient.ExplosionSeq++
 	for i := range transient.ExplosionCount {
 		c := &transient.ExplosionBacking[i]
 		if c.Type != kind {
