@@ -69,6 +69,7 @@ KEYMAP_SRC := internal/asset/input/keymap.toml
 VIM_KEYMAP_SRC := internal/asset/input/vim.toml
 SETTINGS_SRC := internal/asset/vif.toml
 BOT_DIR := internal/asset/bot
+BANK_DIR := internal/asset/audio/bank
 DESTDIR ?=
 # Unstaged, a user who cannot write /usr/local/bin installs for itself: under
 # ~/.local, with the user root as the config root. sudo make install is system-wide.
@@ -153,10 +154,10 @@ help:
 	@echo "           wad as $(SYSCONFDIR)/vif; build first, as in make release install. A user who"
 	@echo "           cannot write /usr/local/bin gets ~/.local and the user root"
 	@echo "  uninstall Remove what install put under $(PREFIX), keeping $(SYSCONFDIR)/vif"
-	@echo "  install-config Install the wad, keymaps, bot graphs and vif.toml under $(VIF_CONFIG_DIR)"
+	@echo "  install-config Install the wad, keymaps, bot graphs, audio bank and vif.toml under $(VIF_CONFIG_DIR)"
 	@echo "           (both: a keymap.toml or vif.toml already there is brought up to date, its lines kept)"
 	@echo "  purge    Beside an install goal, as make install-config purge: first remove what an earlier"
-	@echo "           install put in its root, a player's bot files, keymap.toml and vif.toml with it"
+	@echo "           install put in its root, a player's bot files, bank, keymap.toml and vif.toml with it"
 	@echo "  wad-archive Pack the wad as vif/, the config root a player extracts ($(WAD_ARCHIVE))"
 	@echo "  steam-linux Assemble the Linux Steam depot in $(STEAM_DIR)/linux: bin/vif opening its window by"
 	@echo "           default, the wad beside its bin/, the licenses and a README"
@@ -378,21 +379,21 @@ GOALS = $(MAKECMDGOALS)$(.TARGETS)
 # The wad mirrors the installed layout, so a copy is the install: shipped files are
 # replaced, a player's kept, and the keymap.toml and vif.toml already there brought up
 # to this build's (tool/vif-settings). The goal purge, wherever it stands, has it
-# first remove the shipped categories, bot/ whole among them, and those two files:
-# here, so an install's own checks pass before anything goes.
+# first remove the shipped categories, bot/ and audio/bank/ whole among them, and
+# those two files: here, so an install's own checks pass before anything goes.
 INSTALL_ROOT = case "$$root" in ''|/) echo "refusing to install into '$$root'" >&2; exit 1 ;; esac; \
 	case ' $(GOALS) ' in *' purge '*) \
-		for old in $(WAD_DIR)/*/ $(WAD_DIR)/scenario/*/ bot/ input/keymap.toml vif.toml; do \
+		for old in $(WAD_DIR)/*/ $(WAD_DIR)/scenario/*/ bot/ audio/bank/ input/keymap.toml vif.toml; do \
 			old=$${old%/}; old=$${old\#$(WAD_DIR)/}; \
 			[ "$$old" = scenario ] || [ ! -e "$$root/$$old" ] || { rm -rf "$$root/$$old"; echo "remove  $$root/$$old"; }; \
 		done ;; \
 	esac; \
 	for src in $$(find $(WAD_DIR) -type f); do put 0644 "$$src" "$$root/$${src\#$(WAD_DIR)/}"; done; \
 	for src in $(BOT_DIR)/*.toml; do put 0644 "$$src" "$$root/bot/$${src\#\#*/}"; done; \
+	for src in $(BANK_DIR)/*.toml; do put 0644 "$$src" "$$root/audio/bank/$${src\#\#*/}"; done; \
 	settings $(KEYMAP_SRC) "$$root/input/keymap.toml"; \
 	put 0644 $(VIM_KEYMAP_SRC) "$$root/input/vim.toml"; \
 	settings $(SETTINGS_SRC) "$$root/vif.toml"; \
-	[ -d "$$root/audio" ] || install -d -m 0755 "$$root/audio"; \
 	[ -d "$$root/scenario/downloads" ] || install -d -m 0755 "$$root/scenario/downloads"
 
 install-config:

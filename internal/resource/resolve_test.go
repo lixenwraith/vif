@@ -244,9 +244,11 @@ func TestCategorizedRootResolvesEveryResource(t *testing.T) {
 	keymap := filepath.Join(root, paths.InputDirName, paths.KeymapConfigFile)
 	music := filepath.Join(root, paths.AudioDirName, paths.MusicConfigFile)
 	sounds := filepath.Join(root, paths.AudioDirName, paths.SoundConfigFile)
+	bank := filepath.Join(root, paths.AudioDirName, paths.BankDirName)
+	bankMusic, bankSounds := filepath.Join(bank, asset.BankMusic), filepath.Join(bank, asset.BankSounds)
 	content := filepath.Join(root, paths.ContentDirName)
 	graph := filepath.Join(root, paths.BotDirName, "mine.toml")
-	for _, path := range []string{scenario, keymap, music, sounds, graph} {
+	for _, path := range []string{scenario, keymap, music, sounds, bankMusic, bankSounds, graph} {
 		writeFixture(t, path)
 	}
 	if err := os.MkdirAll(content, 0o755); err != nil {
@@ -263,8 +265,12 @@ func TestCategorizedRootResolvesEveryResource(t *testing.T) {
 	if got, err := Corpus(o, Scenario{}); err != nil || got.Dir != content {
 		t.Fatalf("content = %+v, %v; want %q", got, err, content)
 	}
-	if got, err := Audio(o); err != nil || got.MusicPath != music || got.SoundPath != sounds {
+	got, err := Audio(o)
+	if err != nil || got.MusicPath != music || got.SoundPath != sounds {
 		t.Fatalf("audio = %+v, %v; want %q and %q", got, err, music, sounds)
+	}
+	if got.BankSounds != bankSounds || got.BankMusic != bankMusic {
+		t.Fatalf("bank = %q and %q, want the root's %q and %q", got.BankSounds, got.BankMusic, bankSounds, bankMusic)
 	}
 	if roots := Files(o).Roots; len(roots) == 0 || roots[0] != root {
 		t.Fatalf("file roots = %v, want operator root %q first", roots, root)

@@ -32,8 +32,9 @@ flowchart TD
 ```
 
 - `internal/service.AudioService` configures, constructs, starts and stops the
-  engine and contributes it as a capability. It parses the shipped bank once a
-  process, and each engine takes copies.
+  engine and contributes it as a capability. It parses the embedded bank once a
+  process, each engine taking copies, and reads a root's bank documents over it
+  (§3).
 - `internal/system.AudioSystem` plays requested sfx, applies mute and pause, and
   publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,
@@ -77,7 +78,7 @@ What vif sets of the engine:
   `vif-mus-<stamp>.wav` in the state root's `music/` directory, a sibling of
   `log/` ([layout §5](filesystem-layout.md#5-logs-journals-and-runtime-output));
   `-ab null -mw` records on a machine with no device. Every run that presents
-  records, and says where a malformed document fell back to the bank
+  records, and says where a malformed document fell back to the embedded bank
   (`App.audioStarted`): a played run, a replay, a watched script or bot. A run
   with no audio service refuses `-mw` as it does `-ab`. If no backend survives,
   at the start or after a failover, the log says why and the service keeps the
@@ -198,10 +199,32 @@ intensity, tempo, seed, swing, or harmony. A manually held intensity can later
 be released so APM control resumes. APM policy stays under `internal/parameter`
 and `internal/system`, leaving the engine reusable.
 
-## 3. Authored music and sound overrides
+## 3. The bank, and authored music and sound overrides
 
-The service receives optional files resolved through the common config-root
-hierarchy:
+The bank is what vif ships to play: its sound effects and its music, `sfx.toml`
+and `music.toml` in `internal/asset/audio/bank`, embedded (`asset.AudioBank`).
+They play on the audio module's instruments, the drum kit and the five tonal
+voices (its `bank` package, `bank.Sounds`), which register after the sound
+effects; the three are handed to the engine as `BaseSounds`, `BaseVoices` and
+`BasePatterns`. No other module embeds or imports vif's bank. It is shaped by
+hand: nothing trained or fitted is written into it.
+
+An install copies the two documents to a root's `audio/bank/`
+([layout §4](filesystem-layout.md#4-installation)), and a run reads each one it
+finds, in the first root holding it, over the binary's by name: an entry takes
+the place of the binary's of its name and keeps its place in the registry, a new
+name joins, and what the file lacks is still the binary's, so every sound the
+game names resolves whatever a file holds. A bank edited in a root plays the next
+run. A root's copy left by an older install sounds over a newer binary until the
+next install replaces it, and an edit to the checkout's bank is heard once it is
+installed, or where no root holds a copy. A bank document's patterns name the
+library's own instruments, the kit and the five tonal ones, since they are read
+before a voice registers; a pattern on a voice of another name is
+`audio/music.toml`'s. An instrument is no bank document's to retune: it
+registers again after a root's bank, and `audio/sounds.toml` retunes it by name.
+
+Over the bank, the service receives optional files resolved through the common
+config-root hierarchy:
 
 - `sounds.toml` supplies sound and voice definitions and name-based overrides;
 - `music.toml` supplies pattern definitions.
@@ -210,34 +233,61 @@ The categorized locations are `audio/sounds.toml` and `audio/music.toml`.
 `-config-sounds` and `-config-music` are strict individual overrides. See
 [External filesystem layout](filesystem-layout.md).
 
-An invalid user definition leaves the shipped one in place; a document that does
-not parse or names an unknown key is ignored whole. A user `sounds.toml` may
-`include` files inside its own directory, which the game, `-check` and stapes
-(formerly soundlab) resolve alike, so a file stapes saves with its includes is
-what play loads.
-Play reports the first line of the engine's combined specification error on the
-status bar; `vif -check` checks music, then sounds, before startup and stops at
+An invalid definition on disk, a bank document's or a player's, leaves the
+binary's in place; a document that does not parse or names an unknown key is
+ignored whole. A `sounds.toml` or a bank's sound document may `include` files
+inside its own directory, which the game, `-check` and stapes (formerly soundlab)
+resolve alike, so a file stapes saves with its includes is what play loads.
+Play reports the first line of what did not load on the status bar; `vif -check`
+checks the bank's documents, then music, then sounds, before startup and stops at
 the first document that fails, listing every invalid definition in it.
 
-The shipped banks are the audio module's `bank` package, its `sfx.toml`,
-`drums.toml`, `voices.toml` and `music.toml` embedded there and handed to the
-engine as `BaseSounds`, `BaseVoices` and `BasePatterns` (`bank.Sounds`,
-`bank.Patterns`); the engine itself ships no authored content. Both documents may
-define `[macros]` and invoke them ([TOML macros](toml-macros.md)); the shipped
-bank writes each drum lane and note line through one. `melody_gen` reserves its
-fixed ID in code and takes its placement from the bank; the generator rewrites
-its last track. Group pools are fixed at `Start`. Later same-name registrations
-replace a definition while preserving its runtime ID, which allows live tooling
-to update a playing registry.
+Every audio document may define `[macros]` and invoke them ([TOML
+macros](toml-macros.md)); the bank writes each drum lane and note line through
+one. Its `music.toml` and `sfx.toml` are kept as a save writes them, so that a
+save of one, stapes' included, moves only what was edited: `go test
+./internal/asset -resave` writes them so after a hand edit. `melody_gen` reserves
+its fixed ID in code and takes its placement from the bank; the generator
+rewrites its last track. Group pools are fixed at `Start`. Later same-name
+registrations replace a definition while preserving its runtime ID, which allows
+live tooling to update a playing registry.
+
+The bank's music is written to the draw the conductor makes of it (library
+[§7](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#7-music-sequencer)):
+
+- a pattern is a phrase of two or four bars whose last bar turns it round, a
+  ghost, a run or a glide into the one; only `beat_basic`, the generated
+  lead's bed, the scripted drop and the fills are a bar;
+- a melody pattern holds one line, its first track, and a higher rung of its
+  ladder adds under it, in the order a reveal brings them in, a pad and at most
+  one figure, quiet and an octave below the line, or a second voice on the
+  line's own notes: nothing else moves in the line's register, where it would
+  read as a second melody over the first (`melody_gen`'s line is its last
+  track, the one the generator writes);
+- a fill is drums alone: the melody rests under a fill only when the downbeat
+  moves it, so a pitched fill would sound over it the rest of the time;
+- a chord's root lifts a chord-following line a sixth on the VI, so a line
+  above the bass writes its third and fourth bars an octave down and the pads
+  invert there, the bass alone taking the roots: right while a four-bar
+  pattern and the progression count bars together, as they do from a start;
+- a snare, clap or kick fill plays between the steps the beat's own kick and
+  backbeat land on, or ghosts them, and a hat ghosts the step its pattern's
+  backbeat takes;
+- the drums' norms and the voices' levels leave the mix its headroom: every
+  rhythm, melody and bass a group's pools hold at a tier, played together and
+  under each of the tier's fills at seed 1, peaks under the limiter's ceiling
+  (-0.9 dBFS), the loudest at -1.4, and a group held at each tier in turn is
+  louder at every step from calm to peak.
 
 ## 4. Stapes
 
-Stapes is the authoring environment over the same engine and banks: a module of
-its own, `lixenwraith/stapes`, which vif does not import and which imports
-nothing of vif. It registers the banks the game plays and opens the user root's
-`audio/` overrides (§3) as its documents, so what it saves there the game plays
-next run; its settings and the rip's parameters and model live in a root of its
-own. [Its design](https://github.com/lixenwraith/stapes/blob/main/doc/stapes.md) covers its verbs and files, [its
+Stapes is the authoring environment over the same engine: a module of its own,
+`lixenwraith/stapes`, which vif does not import and which imports nothing of vif.
+It takes the instruments from the audio module, as vif does, reads the bank as
+files, the ones an install put in the user root's `audio/bank/` (§3), and opens
+that root's `audio/` overrides as its documents, so what it saves there the game
+plays next run; its settings and the rip's parameters
+and model live in a root of its own. [Its design](https://github.com/lixenwraith/stapes/blob/main/doc/stapes.md) covers its verbs and files, [its
 README](https://github.com/lixenwraith/stapes) its commands and keys, and [Rip
 design](https://github.com/lixenwraith/stapes/blob/main/doc/rip-design.md) where the rip is going.
 
@@ -251,7 +301,8 @@ For a new sound effect:
 
 1. author and validate it as the [library's
    checklist](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#10-extension-checklist) says, in the
-   audio module's `bank` or a tested override document;
+   bank (`internal/asset/audio/bank/sfx.toml`, which `internal/asset`'s tests
+   render) or a tested override document;
 2. for an sfx Go emits, add its sound's name to the game's sfx table
    (`parameter.SfxSet`, `sfxTable`) with its level and shape, and run startup
    resolution so a missing mapping fails early; an sfx only configuration names
@@ -259,18 +310,21 @@ For a new sound effect:
 3. emit `EventSoundRequest` from the mechanic rather than calling the engine
    from arbitrary systems.
 
-For a new instrument, author a `[[voice]]` in the bank's `voices.toml` or in a
-user `sounds.toml` and name it in a pattern's track; stapes auditions it with
-`note` and its keys.
+For a new instrument, author a `[[voice]]` in the audio module's
+`bank/voices.toml` or in a user `sounds.toml` and name it in a pattern's track;
+stapes auditions it with `note` and its keys.
 
 For music, keep new APM/campaign decisions in `MusicSystem` or configuration
 events and keep the sequencer unaware of gameplay concepts.
 
 ## 6. Source map
 
-- The engine and its banks: the `lixenwraith/audio` module, its
-  README and its own source map (library
+- The engine and its instruments: the `lixenwraith/audio` module, its README and
+  its own source map (library
   [§11](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#11-source-map))
+- The bank: `internal/asset/audio/bank`, embedded by `internal/asset/asset.go`
+  and held by `bank_test.go`; found on disk by `internal/resource/resolve.go`
+  (`Audio`)
 - Game service: `internal/service/adapter_audio.go`
 - The build's own speakers: `cmd/vif/speakers.go`, which tries `pulse.go`, then
   `alsa.go`, and on Windows `wasapi.go` with its stand-in device in

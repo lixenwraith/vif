@@ -333,7 +333,9 @@ See [Rendering](rendering.md).
 
 The audio library, `lixenwraith/audio` ([its design](https://github.com/lixenwraith/audio/blob/main/doc/audio.md)),
 owns synthesis, pre-rendered sound caches, mixing, voices, harmony, patterns, a
-four-slot sequencer and the shipped banks. It has no gameplay or APM concept.
+four-slot sequencer and the instruments; the sound effects and music it plays
+are vif's own bank (`internal/asset/audio/bank`). It has no gameplay or APM
+concept.
 `internal/system.MusicSystem` maps the game's five-second APM signal to tempo
 and arrangement intensity; `AudioSystem` translates effect and mute/pause
 events.
@@ -415,7 +417,7 @@ These boundaries belong to separately maintained modules:
   carries.
 - `github.com/lixenwraith/audio`: synthesis, sound caches, the PCM mixer and its
   backends, voices, patterns and the sequencer, MIDI files, the rip and its
-  learned front end, and the shipped sound and music banks.
+  learned front end, and the instruments, a drum kit and tonal voices.
 - `github.com/lixenwraith/auth`: the Argon2-SCRAM credential and exchange a
   passphrase door and an account sign-in prove with.
 - `github.com/lixenwraith/ascimage`: the dual-mode cell images a wall pattern

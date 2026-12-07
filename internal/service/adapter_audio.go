@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/lixenwraith/audio"
 	"github.com/lixenwraith/audio/bank"
+	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/vlog"
@@ -27,6 +29,7 @@ type AudioService struct {
 	initBackend string
 	initBuffer  time.Duration
 	src         AudioSource
+	bankErr     error          // what a bank document on disk held that did not load
 	sink        io.WriteCloser // the host's speakers; nil finds a backend by name
 }
 
@@ -43,18 +46,73 @@ func NewAudioService(sfx, music bool, sfxVolume float64, bed parameter.BinauralS
 	}
 }
 
-// shipped holds the bank's sounds, voices and patterns, parsed once a process
+// instruments holds the audio module's drum kit and tonal voices, parsed once a
+// process
+var instruments = sync.OnceValues(bank.Sounds)
+
+// shipped holds what the binary plays, parsed once a process: the embedded bank's
+// sound effects, the instruments after them, and the bank's patterns; a pattern it
+// drops is a broken build
 var shipped = sync.OnceValues(func() (*audio.AudioConfig, error) {
-	sounds, err := bank.Sounds()
+	files := asset.AudioBank()
+	sounds, err := audio.LoadSoundsFS(files, asset.BankSounds)
 	if err != nil {
 		return nil, fmt.Errorf("built-in sounds: %w", err)
 	}
-	patterns, err := bank.Patterns()
+	played, err := instruments()
+	if err != nil {
+		return nil, fmt.Errorf("built-in instruments: %w", err)
+	}
+	patterns, err := loadPatterns(files, asset.BankMusic)
 	if err != nil {
 		return nil, fmt.Errorf("built-in patterns: %w", err)
 	}
-	return &audio.AudioConfig{BaseSounds: sounds.Sound, BaseVoices: sounds.Voice, BasePatterns: patterns}, nil
+	return &audio.AudioConfig{
+		BaseSounds:   append(sounds.Sound, played.Sound...),
+		BaseVoices:   append(sounds.Voice, played.Voice...),
+		BasePatterns: patterns,
+	}, nil
 })
+
+func loadPatterns(files fs.FS, name string) ([]*audio.Pattern, error) {
+	data, err := fs.ReadFile(files, name)
+	if err != nil {
+		return nil, err
+	}
+	return audio.LoadPatternsTOML(data)
+}
+
+// layBank appends the bank documents found on disk to the binary's: the engine
+// registers by name, so an entry takes the place of the binary's of its name and a
+// new name joins. The instruments follow once more, in place, so none is a bank
+// document's to retune. What does not load is returned, the binary's standing.
+func (src AudioSource) layBank(config *audio.AudioConfig) error {
+	var errs []error
+	if p := src.BankSounds; p != "" {
+		f, err := audio.LoadSoundsFS(os.DirFS(filepath.Dir(p)), filepath.Base(p))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("bank %s: %w", p, err))
+		}
+		if played, _ := instruments(); f != nil && played != nil {
+			config.BaseSounds = append(config.BaseSounds, f.Sound...)
+			config.BaseVoices = append(config.BaseVoices, f.Voice...)
+			for _, d := range played.Sound {
+				config.BaseSounds = append(config.BaseSounds, d.Clone())
+			}
+			for _, v := range played.Voice {
+				config.BaseVoices = append(config.BaseVoices, v.Clone())
+			}
+		}
+	}
+	if p := src.BankMusic; p != "" {
+		patterns, err := loadPatterns(os.DirFS(filepath.Dir(p)), filepath.Base(p))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("bank %s: %w", p, err))
+		}
+		config.BasePatterns = append(config.BasePatterns, patterns...)
+	}
+	return errors.Join(errs...)
+}
 
 func (s *AudioService) Name() string           { return "audio" }
 func (s *AudioService) Dependencies() []string { return nil }
@@ -71,8 +129,9 @@ func (s *AudioService) Init() error {
 	config.SfxLevels = parameter.SfxLevels
 	config.SoundShapes = parameter.SfxShapes
 
-	// The engine ships no specs, voices or authored patterns; its bank holds the ones
-	// vif ships. An engine keeps and rewrites what it registers, so each takes copies.
+	// The engine ships no specs, voices or authored patterns: its bank package holds the
+	// instruments and vif's the rest. An engine keeps and rewrites what it registers, so
+	// each takes copies.
 	base, err := shipped()
 	if err != nil {
 		return err
@@ -86,6 +145,7 @@ func (s *AudioService) Init() error {
 	for _, p := range base.BasePatterns {
 		config.BasePatterns = append(config.BasePatterns, p.Clone())
 	}
+	s.bankErr = s.src.layBank(config)
 
 	if s.src.MusicPath != "" {
 		data, err := os.ReadFile(s.src.MusicPath)
@@ -147,7 +207,7 @@ func (s *AudioService) Contribute(r *engine.Resource) {
 	if s.audioEngine == nil {
 		return
 	}
-	r.Audio = &engine.AudioResource{Engine: s.audioEngine}
+	r.Audio = &engine.AudioResource{Engine: s.audioEngine, BankError: s.bankErr}
 	bed := s.bed
 	r.Audio.Bed.Store(&bed)
 }
