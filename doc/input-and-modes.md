@@ -174,6 +174,10 @@ only the host's press starts it ([Multi-player §3.6](multi-player.md#36-holding
 At launch the wait stands behind the host's start screen, which asks for that
 press on a button; a click on a terminal's "F1 help" opens help as F1 does
 ([Multi-platform §8](multi-platform.md#8-adding-another-renderer-or-android-host)).
+A press made before the run's sounds are in is kept (`App.startKept`): the
+button says "Starting…", and the game starts at the first frame after they are
+in, as the press would have started it (`Router.Starts`). Android's tap is kept
+the same way.
 
 A join the player started waits the same way, before any game is shown, for the
 press that seats it in the session: a key that types or moves (a character, Enter,

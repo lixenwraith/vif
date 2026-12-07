@@ -60,3 +60,20 @@ layer = [{ source = { kind = "osc", wave = "sine", freq = 440.0 } }]
 		t.Error("the entry that does not load was not reported")
 	}
 }
+
+// The sounds PrepareAudio begins render into the process's keep, none before it, and
+// once they all have none still render.
+func TestPreparedSoundsRenderToTheirEnd(t *testing.T) {
+	if _, rendering := SoundsRendered(); rendering {
+		t.Fatal("sounds render before any were prepared")
+	}
+	PrepareAudio(AudioSource{})
+	g := prepared.Load()
+	if g == nil {
+		t.Fatal("the shipped sounds were not prepared")
+	}
+	<-g.Done()
+	if share, rendering := SoundsRendered(); rendering || share != 1 {
+		t.Fatalf("rendered %v, still rendering %v once done", share, rendering)
+	}
+}

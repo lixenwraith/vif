@@ -72,6 +72,12 @@ type RenderContext struct {
 	StartIdentity bool
 	StartAsk      bool
 
+	// StartSteps are the launch's steps still running, a row each under the start
+	// screen's button. StartBoot: the screen is the launch's while its run is built,
+	// laid out as the run's will be but without the button, which no press reaches yet.
+	StartSteps []StartStep
+	StartBoot  bool
+
 	// NativeMenu: the host draws the configuration menu with its own widgets, so the
 	// overlay leaves the menu layout undrawn
 	NativeMenu bool
@@ -152,12 +158,22 @@ func (rc *RenderContext) FrameRect() Rect {
 	return Rect{X0: 0, Y0: a.Y0, X1: a.X1, Y1: a.Y1 + 1}
 }
 
+// StartStep is a step of the launch on the start screen: what it does and, for one
+// that counts its way, how far it is, from 0 to 1, drawn as a bar; a negative Share
+// counts nothing
+type StartStep struct {
+	Text  string
+	Share float64
+}
+
 // StartLayout is where the start screen's parts stand: the mark, the button its
-// prompt reads on, under it the round one that asks to reset an identity, and the
-// window that one opens with its two buttons. A part with no room, or not shown, is
-// empty. The renderer draws by it and a click is read by it.
+// prompt reads on, under it the round one that asks to reset an identity, the rows
+// of the launch's steps, and the window that button opens with its two buttons. A
+// part with no room, or not shown, is empty. The renderer draws by it and a click
+// is read by it.
 type StartLayout struct {
 	Mark, Button, Identity Rect
+	Steps                  Rect // a row a step, the width of the screen
 	Ask, AskYes, AskNo     Rect
 	AskLines               int // the rows the window's text wraps to
 }
@@ -165,19 +181,23 @@ type StartLayout struct {
 // LayStart lays the start screen out on the w by h cells above the status bar, a
 // cell aspect tall for one wide: the mark centered at StartLogoShare of the shorter
 // side, moved up or shrunk for what stands under it, the prompt of label cells on
-// its button, and the identity button and its window where each is shown; lines is
-// the rows the window's text takes at its width.
-func LayStart(w, h int, aspect vmath.Aspect, label int, identity, ask bool, lines func(width int) int) StartLayout {
+// its button, the identity button and its window where each is shown, and steps
+// rows after a gap; lines is the rows the window's text takes at its width.
+func LayStart(w, h int, aspect vmath.Aspect, label int, identity, ask bool, lines func(width int) int, steps int) StartLayout {
 	var l StartLayout
 	label = min(label, w-2*parameter.StartButtonPadX)
 	bw, bh := label+2*parameter.StartButtonPadX, 3
 	if label <= 0 {
 		bw, bh = 0, 0
 	}
-	under := 0 // the rows the identity button takes under the prompt's
+	id, st := 0, 0 // the rows the identity button and the steps take under the prompt's
 	if identity && bh > 0 {
-		under = 3
+		id = 3
 	}
+	if steps > 0 {
+		st = 1 + steps
+	}
+	under := id + st
 	lh := int(math.Round(parameter.StartLogoShare * min(float64(h), float64(w)*float64(aspect))))
 	lh = min(lh, h-bh-under-parameter.StartPromptGap)
 	if lh < parameter.StartLogoMinRows || aspect <= 0 {
@@ -195,8 +215,11 @@ func LayStart(w, h int, aspect vmath.Aspect, label int, identity, ask bool, line
 	if bh > 0 {
 		l.Button = RectWH((w-bw)/2, top+lh+gap, bw, bh)
 	}
-	if under > 0 && l.Button.Y1+under <= h && w >= parameter.StartIdentityWidth {
-		l.Identity = RectWH((w-parameter.StartIdentityWidth)/2, l.Button.Y1, parameter.StartIdentityWidth, under)
+	if id > 0 && l.Button.Y1+id <= h && w >= parameter.StartIdentityWidth {
+		l.Identity = RectWH((w-parameter.StartIdentityWidth)/2, l.Button.Y1, parameter.StartIdentityWidth, id)
+	}
+	if at := top + lh + gap + bh + id + 1; st > 0 && at+steps <= h {
+		l.Steps = RectWH(0, at, w, steps)
 	}
 	if !ask {
 		return l

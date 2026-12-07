@@ -1714,6 +1714,12 @@ func (r *Router) Operates(intent *input.Intent) bool {
 	return false
 }
 
+// Starts reports whether a press of intent would start the waiting game (TakeStart)
+func (r *Router) Starts(intent *input.Intent) bool {
+	return r.ctx.TimeCtl.Holds(engine.HoldStart) && r.heldInPlay() && holdRefused(r.ctx, false) == "" &&
+		(intent == nil || !r.Operates(intent))
+}
+
 // heldAdmits reports whether an intent acts during a hold, which takes no play: the
 // command line and the overlays take everything, and play only the operator's, a
 // pause, or the status bar press the pointer gate kept.
@@ -1732,10 +1738,7 @@ func (r *Router) heldAdmits(intent *input.Intent) bool {
 // or a pointer press off the status bar, whose press opens the menu. The operator's
 // keeps its meaning; false leaves the press to Handle.
 func (r *Router) TakeStart(intent *input.Intent) bool {
-	if !r.ctx.TimeCtl.Holds(engine.HoldStart) || !r.heldInPlay() || holdRefused(r.ctx, false) != "" {
-		return false
-	}
-	if intent != nil && r.Operates(intent) {
+	if !r.Starts(intent) {
 		return false
 	}
 	r.machine.Reset()
