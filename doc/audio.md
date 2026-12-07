@@ -34,7 +34,11 @@ flowchart TD
 - `internal/service.AudioService` configures, constructs, starts and stops the
   engine and contributes it as a capability. It parses the embedded bank once a
   process, each engine taking copies, and reads a root's bank documents over it
-  (§3).
+  (§3). Its start renders every sound's takes over the machine's processors
+  (library [§5](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#5-sounds-and-sound-effects)),
+  and the first frame waits on it: in a 256-color terminal on four cores, the
+  start screen shows 0.70 s after exec, from 1.13 s before audio v0.59.1, and
+  1.10 s from 1.48 s beside eight busy loops (medians of seven).
 - `internal/system.AudioSystem` plays requested sfx, applies mute and pause, and
   publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,
