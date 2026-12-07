@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/audio"
+	"github.com/lixenwraith/audio/bank"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -45,19 +46,32 @@ func NewAudioService(sfx, music bool, sfxVolume float64, bed parameter.BinauralS
 	}
 }
 
-// shipped holds the embedded bank's sounds, voices and patterns, parsed once a
-// process; a pattern it drops is a broken build
+// instruments holds the audio module's drum kit and tonal voices, parsed once a
+// process
+var instruments = sync.OnceValues(bank.Sounds)
+
+// shipped holds what the binary plays, parsed once a process: the embedded bank's
+// sound effects, the instruments after them, and the bank's patterns; a pattern it
+// drops is a broken build
 var shipped = sync.OnceValues(func() (*audio.AudioConfig, error) {
-	bank := asset.AudioBank()
-	sounds, err := audio.LoadSoundsFS(bank, asset.BankSounds...)
+	files := asset.AudioBank()
+	sounds, err := audio.LoadSoundsFS(files, asset.BankSounds)
 	if err != nil {
 		return nil, fmt.Errorf("built-in sounds: %w", err)
 	}
-	patterns, err := loadPatterns(bank, asset.BankMusic)
+	played, err := instruments()
+	if err != nil {
+		return nil, fmt.Errorf("built-in instruments: %w", err)
+	}
+	patterns, err := loadPatterns(files, asset.BankMusic)
 	if err != nil {
 		return nil, fmt.Errorf("built-in patterns: %w", err)
 	}
-	return &audio.AudioConfig{BaseSounds: sounds.Sound, BaseVoices: sounds.Voice, BasePatterns: patterns}, nil
+	return &audio.AudioConfig{
+		BaseSounds:   append(sounds.Sound, played.Sound...),
+		BaseVoices:   append(sounds.Voice, played.Voice...),
+		BasePatterns: patterns,
+	}, nil
 })
 
 func loadPatterns(files fs.FS, name string) ([]*audio.Pattern, error) {
@@ -70,17 +84,24 @@ func loadPatterns(files fs.FS, name string) ([]*audio.Pattern, error) {
 
 // layBank appends the bank documents found on disk to the binary's: the engine
 // registers by name, so an entry takes the place of the binary's of its name and a
-// new name joins. What does not load is returned, and leaves the binary's standing.
+// new name joins. The instruments follow once more, in place, so none is a bank
+// document's to retune. What does not load is returned, the binary's standing.
 func (src AudioSource) layBank(config *audio.AudioConfig) error {
 	var errs []error
-	for _, p := range src.BankSounds {
+	if p := src.BankSounds; p != "" {
 		f, err := audio.LoadSoundsFS(os.DirFS(filepath.Dir(p)), filepath.Base(p))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("bank %s: %w", p, err))
 		}
-		if f != nil {
+		if played, _ := instruments(); f != nil && played != nil {
 			config.BaseSounds = append(config.BaseSounds, f.Sound...)
 			config.BaseVoices = append(config.BaseVoices, f.Voice...)
+			for _, d := range played.Sound {
+				config.BaseSounds = append(config.BaseSounds, d.Clone())
+			}
+			for _, v := range played.Voice {
+				config.BaseVoices = append(config.BaseVoices, v.Clone())
+			}
 		}
 	}
 	if p := src.BankMusic; p != "" {
@@ -108,8 +129,9 @@ func (s *AudioService) Init() error {
 	config.SfxLevels = parameter.SfxLevels
 	config.SoundShapes = parameter.SfxShapes
 
-	// The engine ships no specs, voices or authored patterns: the bank holds the ones
-	// vif ships. An engine keeps and rewrites what it registers, so each takes copies.
+	// The engine ships no specs, voices or authored patterns: its bank package holds the
+	// instruments and vif's the rest. An engine keeps and rewrites what it registers, so
+	// each takes copies.
 	base, err := shipped()
 	if err != nil {
 		return err

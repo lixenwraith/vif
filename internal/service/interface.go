@@ -28,7 +28,7 @@ type ResourceContributor interface {
 // read over the binary's by name, and the player's music and sounds, read over both.
 // An empty path leaves what the binary embeds.
 type AudioSource struct {
-	BankSounds []string // in the bank's load order
+	BankSounds string
 	BankMusic  string
 	MusicPath  string
 	SoundPath  string

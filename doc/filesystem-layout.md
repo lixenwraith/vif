@@ -57,7 +57,7 @@ vif/
 │   └── test/puzzle/tic-tac-toe/  a player's own, filed as they like
 ├── input/       keymap.toml, and keymaps -k names: vim.toml
 ├── audio/       music.toml, sounds.toml (optional overrides)
-│   └── bank/    the bank as installed: sfx.toml, drums.toml, voices.toml, music.toml
+│   └── bank/    the bank as installed: sfx.toml, music.toml
 ├── content/     .txt and .toml typing corpus
 ├── image/       .aimg wall assets
 └── bot/         a player's bot graphs, one <name>.toml each, and in the user root
@@ -123,9 +123,9 @@ the checkout first. A resource absent from every root uses the embedded fallback
 |---|---|---|
 | Scenario | `scenario/**/fighter/scenario.toml`, as `-s fighter` finds it | embedded scenario |
 | Keymap | `input/keymap.toml`, or `input/<name>.toml` for a name `-k` gives | the built-in keymap alone, or the embedded keymap of that name over it |
-| Bank | `audio/bank/sfx.toml`, `drums.toml`, `voices.toml`, `music.toml`, each alone | the embedded document, which one found is read over by name |
+| Bank | `audio/bank/sfx.toml`, `music.toml`, each alone | the embedded document, which one found is read over by name |
 | Music | `audio/music.toml` | the bank's patterns |
-| Sounds | `audio/sounds.toml` | the bank's sounds and voices |
+| Sounds | `audio/sounds.toml` | the bank's sounds and the instruments |
 | Content | `content/` | embedded tutorial corpus |
 | Wall image | `image/<name>.aimg`, or `.aimgz` | none; failure is reported in the game status |
 | Bot graph | `bot/<name>.toml`, or the path `-bot` names | the run's scenario's bot of that name, then the embedded `default` ([Bots](bots.md#writing-a-graph)) |
@@ -336,10 +336,12 @@ roots and nothing else; systems do not open host paths directly.
 
 `internal/asset` owns every embedded group of this module and is its only
 package with an `embed` directive for shipped data, the audio bank among them.
-The audio module carries no specs or patterns of its own: in an audio-capable
-build the audio service parses the bank (`asset.AudioBank`) and hands it to the
-engine as `AudioConfig.BaseSounds`, `BaseVoices` and `BasePatterns`. Audio-free
-builds omit that loader, the bank and the audio engine. The cell font a graphical host draws with is
+The instruments it plays are the audio module's `bank` package, whose root
+package carries no specs or patterns of its own: in an audio-capable build the
+audio service parses the bank (`asset.AudioBank`) and the instruments
+(`bank.Sounds`) and hands them to the engine as `AudioConfig.BaseSounds`,
+`BaseVoices` and `BasePatterns`. Audio-free builds omit those loaders, the bank
+and the audio engine. The cell font a graphical host draws with is
 the terminal module's `atlas`
 ([Content §7](content-assets-and-tools.md#7-embedded-assets)).
 

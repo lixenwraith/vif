@@ -361,11 +361,7 @@ func Audio(o Options) (service.AudioSource, error) {
 	}
 	src := service.AudioSource{MusicPath: music, SoundPath: sounds}
 	bank := filepath.Join(paths.AudioDirName, paths.BankDirName)
-	for _, name := range asset.BankSounds {
-		if p := paths.FindFile(roots, bank, name); p != "" {
-			src.BankSounds = append(src.BankSounds, p)
-		}
-	}
+	src.BankSounds = paths.FindFile(roots, bank, asset.BankSounds)
 	src.BankMusic = paths.FindFile(roots, bank, asset.BankMusic)
 	return src, nil
 }

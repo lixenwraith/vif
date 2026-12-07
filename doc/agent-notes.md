@@ -124,7 +124,10 @@ Tests · Locks · Docs · Git and branches.
   main's `go.sum` holds, which proves the zip before the new line is trusted, and
   `GOFLAGS=-modcacherw` lets the scratch cache be removed. The real cache's
   `cache/download` as a second `file://` entry of `GOPROXY` fills the scratch one
-  with what is already on the machine.
+  with what is already on the machine. When the dependency's branch moves, zip
+  the version again and remove its two copies from the scratch cache; the go
+  command still reads its index of the old tree, by the directory's path, and
+  says a package the new one adds has no module: `GODEBUG=goindex=0`.
 - `gomobile bind` builds `./gobind` in a temporary module of its own, which no
   `go.work` lists ("directory gobind is contained in a module that is not one of the
   workspace modules listed in go.work"), so a workspace cannot stand in for a

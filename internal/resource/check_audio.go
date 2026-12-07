@@ -33,12 +33,8 @@ func checkAudio(o Options, w io.Writer) error {
 		what, path string
 		load       func(string) error
 	}
-	var found []document
-	for _, p := range src.BankSounds {
-		found = append(found, document{"bank", p, sounds})
-	}
-	found = append(found, document{"bank", src.BankMusic, music},
-		document{"music", src.MusicPath, music}, document{"sounds", src.SoundPath, sounds})
+	found := []document{{"bank", src.BankSounds, sounds}, {"bank", src.BankMusic, music},
+		{"music", src.MusicPath, music}, {"sounds", src.SoundPath, sounds}}
 	embedded := true
 	for _, d := range found {
 		if d.path == "" {

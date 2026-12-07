@@ -13,8 +13,9 @@ import (
 )
 
 // A bank document on disk takes the place of the binary's entry of its name and adds
-// the name it alone holds; the rest of the bank, and the entry of a name whose own
-// does not load, stay the binary's, so every sound the game names still resolves.
+// the name it alone holds; the rest of the bank, the entry of a name whose own does
+// not load and an instrument stay the binary's, so every sound the game names still
+// resolves.
 func TestABankDocumentOnDiskIsLaidOverTheBinarysByName(t *testing.T) {
 	audio.ResetRegistries()
 	t.Cleanup(audio.ResetRegistries)
@@ -25,12 +26,13 @@ duration = %s
 layer = [{ source = { kind = "osc", wave = "sine", freq = 440.0 } }]
 `
 	doc := filepath.Join(t.TempDir(), "sfx.toml")
-	text := fmt.Sprintf(tone, "chime", "0.05") + fmt.Sprintf(tone, "mine", "0.05") + fmt.Sprintf(tone, "error", "-1.0")
+	text := fmt.Sprintf(tone, "chime", "0.05") + fmt.Sprintf(tone, "mine", "0.05") + fmt.Sprintf(tone, "error", "-1.0") +
+		fmt.Sprintf(tone, "kick", "0.05")
 	if err := os.WriteFile(doc, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s := NewAudioService(true, true, 1, parameter.BinauralSetting{}, audio.BackendNameNull, 0,
-		AudioSource{BankSounds: []string{doc}}, nil)
+		AudioSource{BankSounds: doc}, nil)
 	if err := s.Init(); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +52,9 @@ layer = [{ source = { kind = "osc", wave = "sine", freq = 440.0 } }]
 	}
 	if audio.SoundDefByName("whoosh") == nil {
 		t.Error("a sound the document lacks did not come from the binary")
+	}
+	if d := audio.SoundDefByName("kick"); d == nil || d.Duration == 0.05 {
+		t.Errorf("kick = %+v, want the instrument's under a bank entry of its name", d)
 	}
 	if s.bankErr == nil {
 		t.Error("the entry that does not load was not reported")

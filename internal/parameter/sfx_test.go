@@ -39,7 +39,7 @@ func TestSfxTableCoversSfxSet(t *testing.T) {
 // The game's names must exist in the embedded bank, which stands under every
 // document on disk: a name absent here fails ResolveSfx and aborts startup.
 func TestSfxTableNamesAreBuiltin(t *testing.T) {
-	shipped, err := audio.LoadSoundsFS(asset.AudioBank(), asset.BankSounds...)
+	shipped, err := audio.LoadSoundsFS(asset.AudioBank(), asset.BankSounds)
 	if err != nil {
 		t.Fatalf("bank sounds: %v", err)
 	}

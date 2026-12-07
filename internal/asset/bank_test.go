@@ -13,20 +13,35 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/audio"
+	"github.com/lixenwraith/audio/bank"
 )
 
 var resave = flag.Bool("resave", false, "write the bank's music.toml and sfx.toml as a save writes them")
 
 func bankSounds(t *testing.T) []*audio.SoundDef {
 	t.Helper()
-	bank, err := audio.LoadSoundsFS(AudioBank(), BankSounds...)
+	effects, err := audio.LoadSoundsFS(AudioBank(), BankSounds)
 	if err != nil {
 		t.Fatalf("sounds: %v", err)
 	}
-	if len(bank.Sound) == 0 || len(bank.Voice) == 0 {
-		t.Fatal("the bank is missing its sounds or voices")
+	if len(effects.Sound) == 0 {
+		t.Fatal("the bank is missing its sounds")
 	}
-	return bank.Sound
+	return effects.Sound
+}
+
+// The instruments register after the bank's sound effects, so an effect of an
+// instrument's name would never play.
+func TestBankNamesNoInstrument(t *testing.T) {
+	played, err := bank.Sounds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range bankSounds(t) {
+		if slices.ContainsFunc(played.Sound, func(p *audio.SoundDef) bool { return p.Name == d.Name }) {
+			t.Errorf("%s is the name of an instrument's sound", d.Name)
+		}
+	}
 }
 
 // A group draws both slots at every tier, with a second member each to vary to, so a
@@ -96,11 +111,11 @@ func TestBankSoundsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	bank, err := audio.LoadSoundsTOML(data)
+	reloaded, err := audio.LoadSoundsTOML(data)
 	if err != nil {
 		t.Fatalf("reload: %v\n%s", err, data)
 	}
-	back := bank.Sound
+	back := reloaded.Sound
 	if len(back) != len(defs) {
 		t.Fatalf("round trip produced %d sounds, want %d", len(back), len(defs))
 	}
@@ -131,7 +146,7 @@ func TestBankIsAsASaveWritesIt(t *testing.T) {
 			}
 			return audio.SavePatternFile(src, f)
 		},
-		"sfx.toml": func(src []byte) ([]byte, error) {
+		BankSounds: func(src []byte) ([]byte, error) {
 			f, err := audio.LoadSoundsTOML(src)
 			if err != nil {
 				return nil, err

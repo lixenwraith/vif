@@ -201,13 +201,15 @@ and `internal/system`, leaving the engine reusable.
 
 ## 3. The bank, and authored music and sound overrides
 
-The bank is what vif ships to play: `sfx.toml`, `drums.toml`, `voices.toml` and
-`music.toml` in `internal/asset/audio/bank`, embedded (`asset.AudioBank`) and
-handed to the engine as `BaseSounds`, `BaseVoices` and `BasePatterns`. The audio
-module ships no content of its own, and no other module embeds or imports the
-bank. It is shaped by hand: nothing trained or fitted is written into it.
+The bank is what vif ships to play: its sound effects and its music, `sfx.toml`
+and `music.toml` in `internal/asset/audio/bank`, embedded (`asset.AudioBank`).
+They play on the audio module's instruments, the drum kit and the five tonal
+voices (its `bank` package, `bank.Sounds`), which register after the sound
+effects; the three are handed to the engine as `BaseSounds`, `BaseVoices` and
+`BasePatterns`. No other module embeds or imports vif's bank. It is shaped by
+hand: nothing trained or fitted is written into it.
 
-An install copies the four documents to a root's `audio/bank/`
+An install copies the two documents to a root's `audio/bank/`
 ([layout §4](filesystem-layout.md#4-installation)), and a run reads each one it
 finds, in the first root holding it, over the binary's by name: an entry takes
 the place of the binary's of its name and keeps its place in the registry, a new
@@ -218,7 +220,8 @@ next install replaces it, and an edit to the checkout's bank is heard once it is
 installed, or where no root holds a copy. A bank document's patterns name the
 library's own instruments, the kit and the five tonal ones, since they are read
 before a voice registers; a pattern on a voice of another name is
-`audio/music.toml`'s.
+`audio/music.toml`'s. An instrument is no bank document's to retune: it
+registers again after a root's bank, and `audio/sounds.toml` retunes it by name.
 
 Over the bank, the service receives optional files resolved through the common
 config-root hierarchy:
@@ -280,9 +283,10 @@ The bank's music is written to the draw the conductor makes of it (library
 
 Stapes is the authoring environment over the same engine: a module of its own,
 `lixenwraith/stapes`, which vif does not import and which imports nothing of vif.
-It reads the bank as files, the ones an install put in the user root's
-`audio/bank/` (§3), and opens that root's `audio/` overrides as its documents, so
-what it saves there the game plays next run; its settings and the rip's parameters
+It takes the instruments from the audio module, as vif does, reads the bank as
+files, the ones an install put in the user root's `audio/bank/` (§3), and opens
+that root's `audio/` overrides as its documents, so what it saves there the game
+plays next run; its settings and the rip's parameters
 and model live in a root of its own. [Its design](https://github.com/lixenwraith/stapes/blob/main/doc/stapes.md) covers its verbs and files, [its
 README](https://github.com/lixenwraith/stapes) its commands and keys, and [Rip
 design](https://github.com/lixenwraith/stapes/blob/main/doc/rip-design.md) where the rip is going.
@@ -306,17 +310,17 @@ For a new sound effect:
 3. emit `EventSoundRequest` from the mechanic rather than calling the engine
    from arbitrary systems.
 
-For a new instrument, author a `[[voice]]` in the bank's `voices.toml` or in a
-user `sounds.toml` and name it in a pattern's track; stapes auditions it with
-`note` and its keys.
+For a new instrument, author a `[[voice]]` in the audio module's
+`bank/voices.toml` or in a user `sounds.toml` and name it in a pattern's track;
+stapes auditions it with `note` and its keys.
 
 For music, keep new APM/campaign decisions in `MusicSystem` or configuration
 events and keep the sequencer unaware of gameplay concepts.
 
 ## 6. Source map
 
-- The engine: the `lixenwraith/audio` module, its README and its own source map
-  (library
+- The engine and its instruments: the `lixenwraith/audio` module, its README and
+  its own source map (library
   [§11](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#11-source-map))
 - The bank: `internal/asset/audio/bank`, embedded by `internal/asset/asset.go`
   and held by `bank_test.go`; found on disk by `internal/resource/resolve.go`

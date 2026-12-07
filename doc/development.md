@@ -20,8 +20,8 @@ The modules it requires:
   `vif.toml`, script and journal-payload parsing.
 - `github.com/lixenwraith/log`: asynchronous structured file logger behind
   `internal/vlog`.
-- `github.com/lixenwraith/audio`: synthesis, mixing, the sequencer, MIDI and the
-  rip.
+- `github.com/lixenwraith/audio`: synthesis, mixing, the sequencer, MIDI, the rip
+  and the instruments.
 - `github.com/lixenwraith/genetic`: the streaming engines and the registry that
   evolve species parameters.
 - `github.com/lixenwraith/ascimage`: dual-mode cell images: a wall pattern's

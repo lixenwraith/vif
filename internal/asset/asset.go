@@ -20,11 +20,12 @@ var assetFS embed.FS
 //go:embed audio/bank/*.toml
 var bankFS embed.FS
 
-// BankSounds names the audio bank's sound documents in load order, a later one's
-// entry over an earlier one's of its name; BankMusic is its patterns.
-var BankSounds = []string{"sfx.toml", "drums.toml", "voices.toml"}
-
-const BankMusic = "music.toml"
+// The audio bank's two documents: its sound effects and its patterns. The
+// instruments they play are the audio module's.
+const (
+	BankSounds = "sfx.toml"
+	BankMusic  = "music.toml"
+)
 
 // AudioBank holds the bank the binary plays where no root holds a document of it.
 func AudioBank() fs.FS { return sub(bankFS, "audio/bank") }

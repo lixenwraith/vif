@@ -69,7 +69,7 @@ Focused references:
 - [Genetic library](https://github.com/lixenwraith/genetic) documents the
   reusable optimization library, a module of its own.
 - [Audio library](https://github.com/lixenwraith/audio) documents the synthesis, mixing,
-  sequencing and rip engine, a module of its own, and
+  sequencing and rip engine with its instruments, a module of its own, and
   [its design](https://github.com/lixenwraith/audio/blob/main/doc/audio.md): the stream contract, backends,
   sounds, the mixer, the sequencer, MIDI and the rip.
 - [Stapes](https://github.com/lixenwraith/stapes), the audio authoring tool, a module of its
@@ -104,7 +104,8 @@ changing a subsystem, update the source that actually owns its shape.
 | Alternate scenarios | `wad/scenario/base/*` | selected by name or path with `-s` |
 | Gameplay tuning | `internal/parameter` and `internal/parameter/visual` | systems and renderers |
 | Embedded fallback corpus | `internal/asset/content/*.toml` | content service |
-| The audio bank | `internal/asset/audio/bank/*.toml` | `asset.AudioBank`, `AudioConfig.BaseSounds`/`BaseVoices`/`BasePatterns` |
+| The audio bank: sound effects and music | `internal/asset/audio/bank/*.toml` | `asset.AudioBank`, `AudioConfig.BaseSounds`/`BasePatterns` |
+| The instruments: drum kit and tonal voices | the audio module's `bank/*.toml` ([`lixenwraith/audio/bank`](https://github.com/lixenwraith/audio/tree/main/bank)) | `bank.Sounds`, `AudioConfig.BaseSounds`/`BaseVoices` |
 | Bot targets, a network's inputs and outputs, a score's sources | the tables in `internal/bot/catalog.go` | `bot.Catalog` for `-schema`, the Catalog section of `doc/bots.md` |
 | CLI flags, manual page, shell completions | `helpSections` in `cmd/vif/usage.go`, and the manual's prose in its `writeManual` | `-help`, `doc/vif.6`, `deploy/package/vif.bash`, `_vif`, `vif.fish` |
 | Release archive READMEs | `deploy/package/release-readme.md` | `make release-readme`, the `README.md` in each release archive |
