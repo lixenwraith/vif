@@ -13,13 +13,15 @@ type audioResources struct {
 	Audio *AudioResource
 }
 
-// AudioResource exposes the audio engine contributed by AudioService. Pref is the
-// player's channel mask as the audio system keeps it, before the scenario's gates,
-// and Bed their binaural bed, none until it is first set.
+// AudioResource exposes the audio engine contributed by AudioService. BankError is
+// what a bank document on disk held that did not load, Pref the player's channel
+// mask as the audio system keeps it, before the scenario's gates, and Bed their
+// binaural bed, none until it is first set.
 type AudioResource struct {
-	Engine *audio.AudioEngine
-	Pref   atomic.Int32
-	Bed    atomic.Pointer[parameter.BinauralSetting]
+	Engine    *audio.AudioEngine
+	BankError error
+	Pref      atomic.Int32
+	Bed       atomic.Pointer[parameter.BinauralSetting]
 }
 
 // Binaural is the player's binaural bed: this machine's own setting, which no

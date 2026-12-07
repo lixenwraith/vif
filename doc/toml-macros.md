@@ -2,7 +2,7 @@
 
 Decision record and authoring reference for macros in vif's TOML documents.
 `lixenwraith/toml/macro` is the one expander; scenarios with their behavior
-programs and maps, bot graphs, and the audio banks with a player's `sounds.toml`
+programs and maps, bot graphs, and the audio bank with a player's `sounds.toml`
 and `music.toml` use it today, and the map editor is meant to.
 
 ## 1. Decision

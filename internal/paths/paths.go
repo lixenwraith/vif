@@ -29,6 +29,7 @@ const (
 	DownloadsDirName    = "downloads"
 	InputDirName        = "input"
 	AudioDirName        = "audio"
+	BankDirName         = "bank"
 	ContentDirName      = "content"
 	ImageDirName        = "image"
 	BotDirName          = "bot"

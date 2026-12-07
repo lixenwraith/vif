@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -69,14 +70,19 @@ func (a *App) audioStarted() {
 	a.recordMusic()
 }
 
-// reportAudioSpec says in play that a malformed sounds.toml or music.toml fell back to
-// the shipped bank, which otherwise only -check reports. Fallback stays non-fatal.
+// reportAudioSpec says in play that a malformed document on disk, the bank's or the
+// player's sounds.toml or music.toml, fell back to the embedded bank, which otherwise
+// only -check reports. Fallback stays non-fatal.
 func (a *App) reportAudioSpec() {
 	r := a.world.Resources.Audio
-	if r == nil || r.Engine == nil || r.Engine.SpecError() == nil {
+	if r == nil || r.Engine == nil {
 		return
 	}
-	first, _, _ := strings.Cut(r.Engine.SpecError().Error(), "\n")
+	err := errors.Join(r.BankError, r.Engine.SpecError())
+	if err == nil {
+		return
+	}
+	first, _, _ := strings.Cut(err.Error(), "\n")
 	a.ctx.SetStatusMessage("Audio config: "+first+" (built-in used; -check lists all)", parameter.StatusAlert)
 }
 

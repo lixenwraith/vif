@@ -57,6 +57,7 @@ vif/
 │   └── test/puzzle/tic-tac-toe/  a player's own, filed as they like
 ├── input/       keymap.toml, and keymaps -k names: vim.toml
 ├── audio/       music.toml, sounds.toml (optional overrides)
+│   └── bank/    the bank as installed: sfx.toml, music.toml
 ├── content/     .txt and .toml typing corpus
 ├── image/       .aimg wall assets
 └── bot/         a player's bot graphs, one <name>.toml each, and in the user root
@@ -83,9 +84,12 @@ player edits answers no join and is never written over. Saving is off by default
 since the host, not the player, chose what it holds, and a run that cannot write
 there plays on and says why on its status line. `make install-config` creates the
 directory empty and `purge` (§4) leaves it.
-`audio/` is empty until a user or stapes (formerly soundlab), the audio authoring
-tool, writes an override: stapes reads and writes the user root's `audio/`
-documents and keeps its own files in a root of its own ([Audio §4](audio.md#4-stapes)).
+`audio/bank/` holds the bank an install copied, which a run reads over the
+binary's by name ([Audio §3](audio.md#3-the-bank-and-authored-music-and-sound-overrides)) and stapes
+(formerly soundlab), the audio authoring tool, reads from the user root as its
+bank. Beside it `audio/` is empty until a user or stapes writes an override:
+stapes reads and writes the user root's `audio/` documents and keeps its own files
+in a root of its own ([Audio §4](audio.md#4-stapes)).
 `image/` is the discovery category for `.aimg` and `.aimgz` assets named by a
 `WallPatternSpawnRequest`.
 
@@ -119,8 +123,9 @@ the checkout first. A resource absent from every root uses the embedded fallback
 |---|---|---|
 | Scenario | `scenario/**/fighter/scenario.toml`, as `-s fighter` finds it | embedded scenario |
 | Keymap | `input/keymap.toml`, or `input/<name>.toml` for a name `-k` gives | the built-in keymap alone, or the embedded keymap of that name over it |
-| Music | `audio/music.toml` | built-in patterns |
-| Sounds | `audio/sounds.toml` | built-in sound bank and voices |
+| Bank | `audio/bank/sfx.toml`, `music.toml`, each alone | the embedded document, which one found is read over by name |
+| Music | `audio/music.toml` | the bank's patterns |
+| Sounds | `audio/sounds.toml` | the bank's sounds and the instruments |
 | Content | `content/` | embedded tutorial corpus |
 | Wall image | `image/<name>.aimg`, or `.aimgz` | none; failure is reported in the game status |
 | Bot graph | `bot/<name>.toml`, or the path `-bot` names | the run's scenario's bot of that name, then the embedded `default` ([Bots](bots.md#writing-a-graph)) |
@@ -262,7 +267,7 @@ make uninstall                                       # what install put under PR
 make install-config purge                            # either install, its root purged first
 ```
 
-Both copy `wad/`, the bot graphs, the keymaps and `vif.toml`. A reinstall replaces
+Both copy `wad/`, the bot graphs, the audio bank, the keymaps and `vif.toml`. A reinstall replaces
 every shipped file, `input/vim.toml` among them, and keeps files a player added.
 `input/keymap.toml` and `vif.toml` are the player's settings: one already there is
 brought up to this build's as a run brings it and written as §3 writes
@@ -281,10 +286,11 @@ removes from its root, naming each as it goes:
 - `bot/`, whole: the shipped `default`, and in the user root a player's own
   graphs and every population their bots learned
   ([Bots](bots.md#the-population-file)), to copy out first;
+- `audio/bank/`, whole: the bank as shipped, with any edit a player made to it;
 - `input/keymap.toml` and `vif.toml`: the player's bindings and settings, which
   the install then writes as shipped.
 
-It keeps `audio/`, a player's other keymaps, their own scenarios,
+It keeps the rest of `audio/`, a player's other keymaps, their own scenarios,
 `scenario/downloads/` and anything else in the root.
 
 `install` adds the binary, licenses, manual, desktop entry
@@ -329,12 +335,13 @@ contributed to the world, which serves regular files under a category in the
 roots and nothing else; systems do not open host paths directly.
 
 `internal/asset` owns every embedded group of this module and is its only
-package with an `embed` directive for shipped data. The sound and music banks are
-the audio module's `bank` package, and its root package carries no specs or
-patterns of its own: in an audio-capable build the audio service parses them with
-`bank.Sounds` and `bank.Patterns` and hands them to the engine as
-`AudioConfig.BaseSounds`, `BaseVoices` and `BasePatterns`. Audio-free builds omit
-those loaders and the audio engine. The cell font a graphical host draws with is
+package with an `embed` directive for shipped data, the audio bank among them.
+The instruments it plays are the audio module's `bank` package, whose root
+package carries no specs or patterns of its own: in an audio-capable build the
+audio service parses the bank (`asset.AudioBank`) and the instruments
+(`bank.Sounds`) and hands them to the engine as `AudioConfig.BaseSounds`,
+`BaseVoices` and `BasePatterns`. Audio-free builds omit those loaders, the bank
+and the audio engine. The cell font a graphical host draws with is
 the terminal module's `atlas`
 ([Content §7](content-assets-and-tools.md#7-embedded-assets)).
 

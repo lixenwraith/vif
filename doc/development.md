@@ -21,7 +21,7 @@ The modules it requires:
 - `github.com/lixenwraith/log`: asynchronous structured file logger behind
   `internal/vlog`.
 - `github.com/lixenwraith/audio`: synthesis, mixing, the sequencer, MIDI, the rip
-  and the shipped banks.
+  and the instruments.
 - `github.com/lixenwraith/genetic`: the streaming engines and the registry that
   evolve species parameters.
 - `github.com/lixenwraith/ascimage`: dual-mode cell images: a wall pattern's
@@ -102,7 +102,7 @@ make dev       # generated code + race-enabled debug build
   `lixenwraith/ascimage` version `go.mod` requires.
 - `router`: build the website-to-K3s session router as `bin/vif-router`.
 - `serve`: build WASM and the small HTTP server, then serve `web/`.
-- `install-config`: copy `wad/`, bot graphs, keymaps and `vif.toml` into the user
+- `install-config`: copy `wad/`, bot graphs, the audio bank, keymaps and `vif.toml` into the user
   config root, an `input/keymap.toml` or `vif.toml` already there brought up to
   date with its lines kept ([Filesystem §4](filesystem-layout.md#4-installation)).
 - `purge`: beside `install-config` or `install`, in either order, has that install

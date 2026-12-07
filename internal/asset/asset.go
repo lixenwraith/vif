@@ -1,8 +1,8 @@
 // Package asset holds every shipped file the binary must be able to play without a
 // host filesystem: the fallback scenario and typing corpus, the keymaps and default
-// settings, the shipped bot graphs, the version a source archive carries, and the
-// splash font. The directories served as fs.FS are narrowed with fs.Sub, so each
-// runtime root is its category; the audio banks are the audio module's bank package.
+// settings, the shipped bot graphs, the audio bank, the version a source archive
+// carries, and the splash font. The directories served as fs.FS are narrowed with
+// fs.Sub, so each runtime root is its category.
 package asset
 
 import (
@@ -14,6 +14,21 @@ import (
 
 //go:embed scenario/*.toml content/*.toml input/*.toml vif.toml bot/*.toml
 var assetFS embed.FS
+
+// A set of its own, so a build with no audio, which never asks for it, links none
+//
+//go:embed audio/bank/*.toml
+var bankFS embed.FS
+
+// The audio bank's two documents: its sound effects and its patterns. The
+// instruments they play are the audio module's.
+const (
+	BankSounds = "sfx.toml"
+	BankMusic  = "music.toml"
+)
+
+// AudioBank holds the bank the binary plays where no root holds a document of it.
+func AudioBank() fs.FS { return sub(bankFS, "audio/bank") }
 
 var (
 	// FighterScenario is the fighter campaign, the scenario a run falls back to;
@@ -38,10 +53,10 @@ var DefaultSettings []byte
 
 // A missing group is a broken build artifact, not a recoverable user error.
 func init() {
-	FighterScenario = sub("scenario")
-	DefaultContent = sub("content")
-	DefaultBots = sub("bot")
-	Keymaps = sub("input")
+	FighterScenario = sub(assetFS, "scenario")
+	DefaultContent = sub(assetFS, "content")
+	DefaultBots = sub(assetFS, "bot")
+	Keymaps = sub(assetFS, "input")
 	DefaultKeymap = read("input/keymap.toml")
 	DefaultSettings = read("vif.toml")
 }
@@ -100,8 +115,8 @@ func read(name string) []byte {
 	return data
 }
 
-func sub(dir string) fs.FS {
-	f, err := fs.Sub(assetFS, dir)
+func sub(files embed.FS, dir string) fs.FS {
+	f, err := fs.Sub(files, dir)
 	if err != nil {
 		panic("asset: embedded " + dir + " missing")
 	}
