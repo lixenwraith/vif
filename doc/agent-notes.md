@@ -71,6 +71,9 @@ Tests · Locks · Docs · Git and branches.
   nothing checks the `vif_noaudio` one, CI checks neither, and a build passes either
   way. A package those builds import takes an audio bound from `internal/parameter`
   (`AudioBufferMsMin`), which an audio-tagged test holds equal to the library's.
+  The bank's documents are an embedded set of their own that only a call to
+  `asset.AudioBank` links: one from an untagged file puts them in every build,
+  which no check reads (search the binary for a pattern's name).
 - A change to a package's API is compiled against every test file by
   `go test -count=1 -run '^$' ./...`, which builds each test binary and runs
   nothing; `go build ./...` and `go vet` on the touched packages miss a test in a
@@ -119,7 +122,9 @@ Tests · Locks · Docs · Git and branches.
   them, and they verify against the tag once a squash merge keeps that tree. The
   last tag's commit zipped the same way must hash (`dirhash.HashZip`) to the `h1`
   main's `go.sum` holds, which proves the zip before the new line is trusted, and
-  `GOFLAGS=-modcacherw` lets the scratch cache be removed.
+  `GOFLAGS=-modcacherw` lets the scratch cache be removed. The real cache's
+  `cache/download` as a second `file://` entry of `GOPROXY` fills the scratch one
+  with what is already on the machine.
 - `gomobile bind` builds `./gobind` in a temporary module of its own, which no
   `go.work` lists ("directory gobind is contained in a module that is not one of the
   workspace modules listed in go.work"), so a workspace cannot stand in for a
@@ -178,6 +183,9 @@ Tests · Locks · Docs · Git and branches.
   `snapshot.Schema` beside `StreamingStateVersion`. Take the next `snapshot.Schema`,
   `event.JournalSchema` or `manifest.SchemaVersion` past main's, and check again
   after merging main, where another PR may have taken it.
+- An audio version that adds an instrument before another renumbers
+  `model.InstrumentType`, which a journal records as a number
+  (`MelodyNoteRequestPayload`): the bump takes the next `event.JournalSchema`.
 - A field added to, dropped from or retyped in a component a player entity may sit
   in changes a player frame's layout (`player_frame_gen.go`), which nothing at a
   door compares: it takes the next `network.ProtocolVersion`, as a new such store

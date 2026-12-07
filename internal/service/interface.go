@@ -24,9 +24,12 @@ type ResourceContributor interface {
 	Contribute(r *engine.Resource)
 }
 
-// AudioSource names optional external overrides; empty paths retain the shipped
-// sound bank and patterns.
+// AudioSource names the audio documents a run found on disk: the bank's own, each
+// read over the binary's by name, and the player's music and sounds, read over both.
+// An empty path leaves what the binary embeds.
 type AudioSource struct {
-	MusicPath string
-	SoundPath string
+	BankSounds []string // in the bank's load order
+	BankMusic  string
+	MusicPath  string
+	SoundPath  string
 }

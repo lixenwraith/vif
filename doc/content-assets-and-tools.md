@@ -184,9 +184,8 @@ so a copy restored from it serves the blocks the original run would have.
 ## 7. Embedded assets
 
 `internal/asset` is this module's only package that embeds shipped data, and it
-embeds everything a build must be able to play without a filesystem, the audio
-banks and the cell font aside, which the audio module's `bank` package and the
-terminal module's `atlas` embed:
+embeds everything a build must be able to play without a filesystem, the cell
+font aside, which the terminal module's `atlas` embeds:
 
 - **FSM bundle** (`internal/asset/scenario/*.toml`): fallback campaign and region
   files.
@@ -200,11 +199,11 @@ terminal module's `atlas` embed:
 - **Bot graphs** (`internal/asset/bot/*.toml`): `default`, the generic graph, bound
   to no scenario; also installed. A scenario's own bots are its files
   (`wad/scenario/base/cave/bot/`).
-- **Sound bank** (the audio module's `bank/sfx.toml`, `drums.toml`, `voices.toml`):
-  built-in specs the engine renders and the tonal voices it plays, a later file
-  overriding an earlier one by name.
-- **Music bank** (the audio module's `bank/music.toml`): built-in patterns the
-  conductor arranges.
+- **Audio bank** (`internal/asset/audio/bank/*.toml`): `sfx.toml`, `drums.toml`
+  and `voices.toml`, the specs the engine renders and the tonal voices it plays,
+  a later file overriding an earlier one by name, and `music.toml`, the patterns
+  the conductor arranges; also installed, and linked by no build without audio
+  ([Audio §3](audio.md#3-the-bank-and-authored-music-and-sound-overrides)).
 - **Version stamp** (`internal/asset/version.txt`): tag and commit `git archive`
   writes for `-version`.
 - **Splash faces** (`internal/asset/splash_font.go`): two bitmap faces of 95
@@ -223,10 +222,10 @@ the category directory rather than `internal/asset/...`. Missing embedded
 bundles panic during package initialization because they represent a broken
 build artifact, not a recoverable user configuration error.
 
-The audio module's root package holds no specs or patterns: `bank.Sounds` and
-`bank.Patterns` parse the shipped banks and the audio service passes them as
-`AudioConfig.BaseSounds`, `BaseVoices` and `BasePatterns`. A user `sounds.toml`
-or `music.toml` overrides those by name.
+The audio module holds no specs or patterns: the audio service parses the bank
+(`asset.AudioBank`) and passes it as `AudioConfig.BaseSounds`, `BaseVoices` and
+`BasePatterns`. A root's bank document, then a user `sounds.toml` or `music.toml`,
+overrides those by name.
 
 The splash and button renderers draw with the built-in bitmap faces
 (`asset.SplashFaces`, by `component.SplashFont`), reading a glyph's bits through

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/audio"
-	"github.com/lixenwraith/audio/bank"
+	"github.com/lixenwraith/vif/internal/asset"
 )
 
 // A SfxSet field with no sfxTable row stays SoundNone forever, and
@@ -36,11 +36,10 @@ func TestSfxTableCoversSfxSet(t *testing.T) {
 	}
 }
 
-// The game's names must exist in the shipped bank. A user sounds.toml
-// overrides existing names against a frozen registry; it cannot introduce one,
-// so a name absent here fails ResolveSfx and aborts startup.
+// The game's names must exist in the embedded bank, which stands under every
+// document on disk: a name absent here fails ResolveSfx and aborts startup.
 func TestSfxTableNamesAreBuiltin(t *testing.T) {
-	shipped, err := bank.Sounds()
+	shipped, err := audio.LoadSoundsFS(asset.AudioBank(), asset.BankSounds...)
 	if err != nil {
 		t.Fatalf("bank sounds: %v", err)
 	}

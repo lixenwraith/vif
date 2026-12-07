@@ -110,14 +110,16 @@ in the same PR.
 
 ## Data
 
-- Embedded files live in `internal/asset/`, except the shipped audio banks, which
-  live in the audio module's `bank` package (`lixenwraith/audio/bank`), and the
-  cell font a graphical host draws with, which the terminal module's `atlas`
-  package embeds (`lixenwraith/terminal/atlas`). External files live in `wad/`,
-  laid out exactly as they install. Distribution files
-  installed outside a config root (desktop entry, icons, shell completion) live
-  in `deploy/package/`; the manual is `doc/vif.6`. Nowhere else, and never beside
-  the code that reads them.
+- Embedded files live in `internal/asset/`, except the cell font a graphical host
+  draws with, which the terminal module's `atlas` package embeds
+  (`lixenwraith/terminal/atlas`). External files live in `wad/`, laid out exactly
+  as they install. Distribution files installed outside a config root (desktop
+  entry, icons, shell completion) live in `deploy/package/`; the manual is
+  `doc/vif.6`. Nowhere else, and never beside the code that reads them.
+- The audio bank (`internal/asset/audio/bank`) is vif's own content, shaped by
+  hand: nothing trained or fitted is written into it, by a tool or a change, and no
+  other module embeds or imports it. stapes reads the copy an install puts in the
+  user root.
 - `pkg/` never imports `internal/`. A leaf package that needs game data takes it
   from its caller.
 - Resolution is flag, `-config-dir`, user root, the checkout `wad/` beside a

@@ -13,7 +13,7 @@ These hold regardless of which repository is targeted first.
 
 - **One external payload.** Everything a config root receives installs from
   `wad/`, laid out exactly as it installs, or from the embedded copy it overrides
-  (the keymaps, `vif.toml` and the bot graphs in `internal/asset`). Files installed
+  (the keymaps, `vif.toml`, the bot graphs and the audio bank in `internal/asset`). Files installed
   outside a config root live in `deploy/package/`, and the manual is `doc/vif.6`.
   A new data file goes in one of those, never beside the code that reads it.
 - **No working-directory discovery.** A packaged binary must behave the same
@@ -214,10 +214,10 @@ export XDG_CONFIG_HOME=/nonexistent VIF_SYSTEM_ROOTS=/tmp/stage/etc/vif
 /tmp/stage/usr/bin/vif -check -s td
 ```
 
-The settings, keymap, content and installed bot-graph lines must name paths under
-the staged root, and so must the scenario line of the second check. The `fighter`
-scenario, the sound and music banks and the `embedded default` bot line are
-embedded by design. That is the packaging contract in two commands.
+The settings, keymap, bank, content and installed bot-graph lines must name paths
+under the staged root, and so must the scenario line of the second check. The
+`fighter` scenario and the `embedded default` bot line are embedded by design.
+That is the packaging contract in two commands.
 
 ## 8. Chrome Web Store
 

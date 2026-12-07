@@ -346,8 +346,9 @@ func Corpus(o Options, sc Scenario) (service.ContentSource, error) {
 	return service.ContentSource{}, nil
 }
 
-// Audio resolves optional music and sound override documents. Empty paths leave
-// the shipped sound bank and built-in patterns in place.
+// Audio resolves the audio documents on disk: the bank's own below audio/bank, each
+// in the first root holding it, and the optional music and sound overrides. An empty
+// path leaves what the binary embeds.
 func Audio(o Options) (service.AudioSource, error) {
 	roots := newResolver(o).roots
 	music, err := paths.ConfigFile(roots, o.Music, paths.AudioDirName, paths.MusicConfigFile)
@@ -358,7 +359,15 @@ func Audio(o Options) (service.AudioSource, error) {
 	if err != nil {
 		return service.AudioSource{}, fmt.Errorf("sound config: %w", err)
 	}
-	return service.AudioSource{MusicPath: music, SoundPath: sounds}, nil
+	src := service.AudioSource{MusicPath: music, SoundPath: sounds}
+	bank := filepath.Join(paths.AudioDirName, paths.BankDirName)
+	for _, name := range asset.BankSounds {
+		if p := paths.FindFile(roots, bank, name); p != "" {
+			src.BankSounds = append(src.BankSounds, p)
+		}
+	}
+	src.BankMusic = paths.FindFile(roots, bank, asset.BankMusic)
+	return src, nil
 }
 
 // scenario finds name below each root's scenario/ in turn: a path exactly, a bare
