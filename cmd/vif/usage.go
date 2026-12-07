@@ -425,6 +425,12 @@ vim the keys vif reads its own way, is compiled in and resolves last. A keymap
 saying fill = false at its top gains none of the built-in bindings when a run
 brings it up to date.
 .TP
+.I audio/
+music.toml and sounds.toml, a player's own patterns and sounds, read over the
+built-in bank by name. bank/ holds that bank as an install copies it: each
+document there is read over the built-in one the same way, so an edit to it
+plays the next run, and a reinstall writes it as shipped.
+.TP
 .I bot/<name>.toml
 A player's own bot graphs, which \-bot and :bot add name; a path also works.
 A scenario carries the bots made for its map among its own files, found by
