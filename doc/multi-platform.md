@@ -612,6 +612,17 @@ as that key does, and help, the configuration menu and `:` open over the page as
 over the game; the status bar keeps its line. The press that starts the game or seats the join lifts it; a
 later new game asks on the status line, and `[play] wait` off opens none.
 
+That page is up before the run is built:
+
+- The launch opens the presentation and draws the logo where the run's start
+  screen will draw it (the boot page, `app.boot`). A scenario link's files are a
+  row under where the button will stand. The button joins once the run is built.
+- The sounds render from the launch's start, beside the fetch and the build
+  ([Audio §1](audio.md#1-layered-design)). Until they are in, a row under the
+  button is their bar with its percent.
+- A press before the sounds are in is kept: the button says "Starting…", and the
+  game starts at the first frame after they are in.
+
 The window and Android draw cells with Hack 3.003 as bitmaps at three cell sizes,
 its strikes, 6x12, 8x16 and 12x24 (`atlas.Hack()` of `terminal/atlas`, drawn by
 `terminal/glyph`): a cell takes the largest strike no taller than it, stretched up
@@ -835,6 +846,7 @@ shorter side as elsewhere: the splash leaves at once and only the buttons fade i
 behind it with its player away (`game.Start`'s `away`): its first game waits in its
 start hold, drawn undimmed and silent, and the tap, the press that starts it, lifts
 the screen off a game already built and painted; its keys reach it only from then.
+A tap before the sounds are in leaves that game waiting, silent, until they are.
 A screen turned while a solo game waits starts that game over at the new size, as
 one opened at it would be; once started, a resize crops it as on a terminal. Every
 later new game waits in the game for a tap, as a terminal's does for a key or a
@@ -916,7 +928,10 @@ The Worker holds the compiled program until that press, made at any point of the
 download or compile, which opens the sound too; the loading line under the logo is
 a ring of the button's blue while it counts the download, and the button once it
 asks for the press or the press came; a key starts it as it comes up,
-unseen by the game, and Escape, Tab, the F keys and chords start nothing. The press
+unseen by the game, and Escape, Tab, the F keys and chords start nothing. From the
+press the line counts the launch's steps, a line each: a scenario link's files, and
+the sounds' render as its percent (`sounds`, every `StartStepInterval`), and the
+first frame waits for the sounds. The press
 is the first game's (`Host.Pressed`), so that game does not wait again; a later new
 game waits in the game as a terminal's does, unless `[play] wait` is off, and the
 start screen opens every launch either way. A lobby's

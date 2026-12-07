@@ -213,6 +213,17 @@ const (
 	StartAskYes   = "Reset"
 	StartAskNo    = "Cancel"
 	StartAskWidth = 52
+
+	// StartStepBar is the columns of a launch step's bar under the button, and
+	// StartSoundsStep the sounds' render's step; StartWaiting is the prompt of a game
+	// pressed to start before its sounds were in, which starts once they are
+	StartStepBar    = 20
+	StartSoundsStep = "Sounds"
+	StartWaiting    = "Starting…"
+
+	// StartStepInterval is how often a host that shows the launch's steps itself
+	// hears how far the sounds have rendered
+	StartStepInterval = 100 * time.Millisecond
 )
 
 // Overlay Window

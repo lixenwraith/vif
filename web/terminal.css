@@ -113,6 +113,7 @@ html, body {
 .ended #terminal,
 .ended #strip { visibility: hidden; }
 
+#loading        { white-space: pre-line; }   /* the launch's steps, a line each */
 #loading.hidden { display: none; }
 #loading.error  { color: var(--danger); }
 

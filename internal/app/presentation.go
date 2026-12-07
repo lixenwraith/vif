@@ -72,6 +72,10 @@ type Host struct {
 	// StartScreen says the host shows a start screen of its own, Android's or the
 	// page's, so the launch draws none
 	StartScreen bool
+	// Rendered hears how far the launch's sounds have rendered, from 0 to 1, every
+	// StartStepInterval until they all have, for a host that shows the launch's
+	// steps itself until the first frame, as the page does
+	Rendered func(share float64)
 	// Subnets lists the local networks the device is on where the system keeps them
 	// from the process, and Listening hears the run start and stop listening for
 	// games on them, for a lock the system wants held meanwhile; Android sets both

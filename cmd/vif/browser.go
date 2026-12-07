@@ -26,15 +26,17 @@ import (
 
 // What crosses the page's bridge that is vif's own, as web/vif.js names it: the
 // menu's snapshot out and its ops back, the mixer's PCM out, the player leaving for
-// the start screen and returning, a scenario link's files as they arrive, the places
-// asked for and answered, and the documents the page keeps: the settings, and under
-// docBot each population, which docBots names, a line each. kindIdentity is a
-// feature alone: a page that has it answers the places' ask of an identity reset.
+// the start screen and returning, a scenario link's files as they arrive and how far
+// the sounds rendered, the places asked for and answered, and the documents the page
+// keeps: the settings, and under docBot each population, which docBots names, a line
+// each. kindIdentity is a feature alone: a page that has it answers the places' ask
+// of an identity reset.
 const (
 	kindMenu     = "menu"
 	kindAudio    = "audio"
 	kindAway     = "away"
 	kindFetch    = "fetch"
+	kindSounds   = "sounds"
 	kindPlace    = "place"
 	kindIdentity = "identity"
 	docSettings  = "settings"
@@ -64,6 +66,9 @@ func init() {
 	pagePopulations = &keptPopulations{kept: map[string][]byte{}}
 	if terminal.PageHas(kindFetch) {
 		pageProgress = pageFetch{}
+	}
+	if terminal.PageHas(kindSounds) {
+		platformHost.Rendered = func(share float64) { terminal.PagePost(kindSounds, map[string]any{"rendered": share}) }
 	}
 }
 

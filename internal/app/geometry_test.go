@@ -872,6 +872,65 @@ func TestTheLaunchWaitsBehindTheStartScreen(t *testing.T) {
 	}
 }
 
+// TestAPressBeforeTheSoundsStartsTheGameOnceTheyAreIn: a press made while the run's
+// sounds still render is kept, the game waiting behind the start screen, which says
+// it is starting, until the first frame after they are in; a click on help still
+// opens help. Android's tap, the return to the game its screen covered, is kept so.
+func TestAPressBeforeTheSoundsStartsTheGameOnceTheyAreIn(t *testing.T) {
+	// Not parallel: an interactive run is built on a presentation of its own.
+	const w, h = 120, 40
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5748},
+		host: Host{Presentation: &framePresentation{w: w, h: h}}, wiring: wiring{startScreen: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	a.holdFirstGame(nil)
+	sounds := make(chan struct{})
+	a.sounds = sounds
+	help := render.StartHelpRect(w, a.renderContext().StartHelp)
+	a.takeEvent(terminal.Event{Type: terminal.EventMouse, MouseBtn: terminal.MouseBtnLeft,
+		MouseAction: terminal.MouseActionPress, MouseX: help.X0 + 1, MouseY: help.Y0 + 1})
+	if a.startKept != nil || a.ctx.GetOverlayTitle() != core.OverlayHelpTitle {
+		t.Fatalf("a click on help before the sounds kept a start %v, overlay %q", a.startKept != nil, a.ctx.GetOverlayTitle())
+	}
+	a.takeEvent(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyEscape})
+	a.takeEvent(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'j'})
+	a.startOnceIn()
+	if rc := a.renderContext(); !a.ctx.TimeCtl.Holds(engine.HoldStart) || !rc.StartScreen || rc.Prompt != parameter.StartWaiting {
+		t.Fatalf("a press before the sounds: waiting %v, start screen up %v, asking %q; want it waiting, saying %q",
+			a.ctx.TimeCtl.Holds(engine.HoldStart), rc.StartScreen, rc.Prompt, parameter.StartWaiting)
+	}
+	close(sounds)
+	a.startOnceIn()
+	if rc := a.renderContext(); a.ctx.TimeCtl.Holds(engine.HoldStart) || rc.StartScreen || a.startKept != nil {
+		t.Fatalf("once the sounds are in: waiting %v, start screen up %v", a.ctx.TimeCtl.Holds(engine.HoldStart), rc.StartScreen)
+	}
+
+	screen := &awayScreen{framePresentation: framePresentation{w: w, h: h}, away: make(chan bool, 1)}
+	b, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5749},
+		host: Host{Presentation: screen}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	screen.away <- true
+	b.holdFirstGame(screen.away)
+	sounds = make(chan struct{})
+	b.sounds = sounds
+	b.setAway(false)
+	b.startOnceIn()
+	if !b.ctx.TimeCtl.Holds(engine.HoldStart) || b.unseen {
+		t.Fatalf("a tap before the sounds: waiting %v, unseen %v; want the game seen and waiting",
+			b.ctx.TimeCtl.Holds(engine.HoldStart), b.unseen)
+	}
+	close(sounds)
+	b.startOnceIn()
+	if b.ctx.TimeCtl.IsPaused() {
+		t.Fatal("the tapped game did not start once the sounds were in")
+	}
+}
+
 // TestAWaitingJoinTakesTheOperatorsKeysAsAHeldGameDoes: over a join waiting for its
 // press, the command line opens on `:` and takes what is typed, the menu opens on
 // Ctrl+G and is drawn over the void, Escape closes either, `:q` leaves, and none of

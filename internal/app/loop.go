@@ -36,6 +36,11 @@ func Run(c Config, host Host) error {
 	if cfg.Mode != ModePlay {
 		return fmt.Errorf("%s mode is caller-driven; Run owns the frame loop", cfg.Mode)
 	}
+	// First, so the sounds render beside everything the launch does until its game
+	prepareAudio(cfg.Config)
+	if host.Rendered != nil {
+		core.Go(func() { hearRendered(host.Rendered) })
+	}
 	// One keeper for every run of the process, so a run that replaces another comes
 	// back to the place that one left.
 	cfg.wiring.membership.Places = membership.NewPlaceKeeper(cfg.Membership.PlaceStore)
@@ -65,12 +70,20 @@ func Run(c Config, host Host) error {
 	// they launched from already took it.
 	cfg.wiring.membership.JoinPress = cfg.Membership.JoinAddress != "" && !cfg.host.Pressed
 	cfg.wiring.startScreen = !cfg.host.StartScreen
+	// The start screen before the run is built, which only its press needs
+	progress := cfg.Resources.Progress
+	if bootShown(cfg) {
+		if b := openBoot(cfg.host.Presentation, cfg.Config); b != nil {
+			cfg.Resources.Progress = b
+		}
+	}
 	rejoin := false
 	var solo *runConfig // what a run plays on as when the session it asked for is not entered
 	for {
 		next, err := runScenario(cfg, rejoin)
 		// The press the host took and the start screen were the first game's
 		cfg.wiring.membership.HostListeners, cfg.host.Pressed, cfg.wiring.startScreen = nil, false, false
+		cfg.Resources.Progress = progress
 		if err != nil && solo != nil && !errors.Is(err, membership.ErrSessionSignaled) {
 			failed := "Join failed: "
 			if cfg.Membership.Watch {
@@ -202,6 +215,16 @@ func (a *App) Loop() (*restartRequest, error) {
 	if a.menuHost != nil {
 		menuOps = a.menuHost.MenuOps()
 	}
+	// A host that took the press before the run, the page, shows the launch's steps
+	// until the first frame, which a game of its own holds for the sounds
+	if a.cfg.host.Pressed && a.cfg.Membership.JoinAddress == "" && a.sounds != nil {
+		select {
+		case <-a.sounds:
+		case sig := <-sigChan:
+			a.log.Info("app", "msg", "signal received", "signal", sig.String())
+			return nil, nil
+		}
+	}
 	a.holdFirstGame(awayChan)
 
 	// Prime the first tick, then start the game clock
@@ -309,6 +332,7 @@ func (a *App) Loop() (*restartRequest, error) {
 			sleep() // a run paused since its player left
 
 		case <-frames:
+			a.startOnceIn()
 			if !a.frame() {
 				return nil, nil
 			}
@@ -461,6 +485,8 @@ func (a *App) takeAway(away bool, ops <-chan mode.MenuOp) {
 func (a *App) setAway(away bool) {
 	a.world.RunSafe(func() {
 		switch {
+		case !away && a.unseen && a.ctx.TimeCtl.Holds(engine.HoldStart) && !a.soundsIn():
+			a.startKept = a.startUnseen
 		case !away && a.unseen && a.ctx.TimeCtl.Holds(engine.HoldStart):
 			a.ctx.PushLocalOrigin(event.EventGameHoldRequest, &event.GamePausePayload{Paused: false}, event.OriginInput)
 		case away && !a.ctx.TimeCtl.IsPaused() && a.world.Session().Pausable():
@@ -512,6 +538,19 @@ func (a *App) takeStart(ev terminal.Event, intent *input.Intent) bool {
 	if !press || !a.ctx.TimeCtl.Holds(engine.HoldStart) {
 		return false
 	}
+	if !a.soundsIn() {
+		kept := false
+		a.world.RunSafe(func() { kept = a.router.Starts(intent) })
+		if kept {
+			a.startKept = func() { a.startHeld(nil) }
+		}
+		return kept
+	}
+	return a.startHeld(intent)
+}
+
+// startHeld starts the waiting game as its player's press does (Router.TakeStart)
+func (a *App) startHeld(intent *input.Intent) bool {
 	started := false
 	a.world.RunSafe(func() {
 		a.world.WithOrigin(event.OriginInput, func() { started = a.router.TakeStart(intent) })
@@ -520,6 +559,48 @@ func (a *App) takeStart(ev terminal.Event, intent *input.Intent) bool {
 		a.scheduler.DispatchEventsImmediately()
 	}
 	return started
+}
+
+// startUnseen starts the game Android's start screen covered, as its player's return does
+func (a *App) startUnseen() {
+	a.world.RunSafe(func() {
+		if a.ctx.TimeCtl.Holds(engine.HoldStart) {
+			a.ctx.PushLocalOrigin(event.EventGameHoldRequest, &event.GamePausePayload{Paused: false}, event.OriginInput)
+		}
+	})
+	a.scheduler.DispatchEventsImmediately()
+}
+
+// soundsIn reports whether the run's sounds play, or it has none to wait for
+func (a *App) soundsIn() bool {
+	select {
+	case <-a.sounds:
+		return true
+	default:
+		return a.sounds == nil
+	}
+}
+
+// startOnceIn makes the start a press asked for before the sounds played, once they do
+func (a *App) startOnceIn() {
+	if start := a.startKept; start != nil && a.soundsIn() {
+		a.startKept = nil
+		start()
+	}
+}
+
+// hearRendered tells hear how far the launch's sounds have rendered, every
+// StartStepInterval until they all have
+func hearRendered(hear func(share float64)) {
+	tick := time.NewTicker(parameter.StartStepInterval)
+	defer tick.Stop()
+	for range tick.C {
+		share, rendering := launchSounds()
+		hear(share)
+		if !rendering {
+			return
+		}
+	}
 }
 
 // awaitJoinPress seats this joining run at its player's press, its world built and
@@ -722,7 +803,7 @@ func (a *App) startLayout() render.StartLayout {
 	h = min(ctx.GameYOffset+ctx.ViewportHeight+1, h)
 	label := tui.Truncate(a.joinPrompt(), w-2*parameter.StartButtonPadX)
 	return render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), a.identityOffered(), a.asking,
-		func(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) })
+		func(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) }, len(ctx.StartSteps))
 }
 
 // startPrompt is the status line a waiting game stands with: a guest waits for its
@@ -732,6 +813,8 @@ func (a *App) startPrompt() string {
 	switch {
 	case !a.cfg.Mode.OwnsInput() || !a.ctx.TimeCtl.Holds(engine.HoldStart):
 		return ""
+	case a.startKept != nil:
+		return parameter.StartWaiting
 	case a.world.LiveSession() && !a.world.IsSessionCoordinator():
 		return "Waiting for the host to start"
 	case a.touched:
@@ -801,6 +884,7 @@ func (a *App) renderContext() render.RenderContext {
 	out.StartScreen = a.startScreen
 	if a.startScreen {
 		out.StartHelp = a.startHelpLabel()
+		out.StartSteps = launchSteps()
 	}
 	out.StatusCovered = covered > 0
 	// A pause made for an away player is not theirs, and a game waiting for its start

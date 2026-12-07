@@ -3379,6 +3379,18 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
   never asks, so it passes a change that links either, as the `[audio] buffer_ms`
   check once did. The same `go list -deps` step in `test.yml` closes it.
 
+### Leave a launch while its boot page fetches
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/app/boot.go`, `internal/app/loop.go`
+
+The terminal is raw from the boot page on, so Ctrl-C reaches the run only once it
+is built, and a signal before its loop leaves the tty raw. A scenario link's fetch
+that hangs holds both for up to `NetworkScenarioFileTimeout` (20 s) a file. Poll
+the terminal from the boot page, quit on Ctrl-C and hand the run every other
+event, and catch signals from `Run`'s start.
+
 ### Use sixteen console backgrounds on Linux
 
 - Priority: P3

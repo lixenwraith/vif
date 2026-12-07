@@ -844,6 +844,14 @@ over the middle while it asks (`StartAsk`): the title, what a reset does and its
 two buttons. One function lays every part out, `render.LayStart`, which the
 renderer draws by and a click is read by.
 
+The launch's steps still running (`StartSteps`) stand a row each under the
+buttons after a gap: a scenario link's files as its text, and the sounds' render
+as a bar of `StartStepBar` cells beside its percent, the text and percent alone
+where the bar does not fit. Before the run is built the launch draws the same
+screen as its boot page (`StartBoot`, `app.boot`), on its own buffer. It lays the
+screen out with a button but draws none, so the mark stands where the run's start
+screen draws it.
+
 The relative row and column gutters number only the rows and columns the
 playfield covers and mark the rest with the void color, so the chrome agrees
 with the margin it borders rather than numbering cells no motion can reach.

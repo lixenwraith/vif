@@ -63,9 +63,28 @@ func volumePercent(volume float64) uint8 {
 	return uint8(math.Round(volume * 100))
 }
 
+// prepareAudio begins rendering the sounds the launch's run starts on, beside its
+// scenario's fetch and its world's build; a source that does not resolve is the
+// run's to report
+func prepareAudio(c Config) {
+	if !c.Mode.Audio() {
+		return
+	}
+	if src, err := resource.Audio(c.Resources); err == nil {
+		service.PrepareAudio(src)
+	}
+}
+
+// launchSounds is how far the sounds the launch began have rendered, from 0 to 1,
+// and whether they still render
+func launchSounds() (float64, bool) { return service.SoundsRendered() }
+
 // audioStarted follows the services' start in every run that presents: what a
 // played run is told and records, a replay and a watched script or bot are too.
 func (a *App) audioStarted() {
+	if r := a.world.Resources.Audio; r != nil && r.Engine != nil {
+		a.sounds = r.Engine.Ready()
+	}
 	a.reportAudioSpec()
 	a.recordMusic()
 }

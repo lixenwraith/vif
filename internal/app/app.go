@@ -240,9 +240,9 @@ func (a *App) init() error {
 		}
 	}
 
-	// Before the services, so a scenario that does not resolve fails in front of
-	// the operator rather than after the terminal has been taken, and before the
-	// journal anchor, which names what this run turned out to be reading.
+	// Before the services, so a scenario that does not resolve fails before anything
+	// is built for it, and before the journal anchor, which names what this run
+	// turned out to be reading.
 	if err := a.readScenario(); err != nil {
 		return err
 	}

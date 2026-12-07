@@ -1,6 +1,8 @@
 package renderer
 
 import (
+	"fmt"
+
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/tui"
@@ -34,13 +36,19 @@ type StartScreenRenderer struct {
 
 // NewStartScreenRenderer creates the start screen renderer
 func NewStartScreenRenderer(gameCtx *engine.GameContext) *StartScreenRenderer {
+	return NewStartScreen(gameCtx.World.Resources.Config)
+}
+
+// NewStartScreen creates the start screen renderer for frames in cfg's colors, as the
+// launch's boot page draws before its run has a context
+func NewStartScreen(cfg *engine.ConfigResource) *StartScreenRenderer {
 	r := &StartScreenRenderer{
 		pal: startPalette{bg: visual.RgbStartBg, button: visual.RgbStartButton, buttonText: visual.RgbStartButtonText,
 			ghost: visual.RgbStartGhost, ghostText: visual.RgbStartGhostText,
 			ring: visual.RgbStartIdentityRing, alarm: visual.RgbStartIdentity},
 		round: tui.LineRounded,
 	}
-	if cfg := gameCtx.World.Resources.Config; cfg.ColorMode == terminal.ColorMode256 {
+	if cfg.ColorMode == terminal.ColorMode256 {
 		c := render.ConsoleFor(cfg.ConsolePalette)
 		r.frame, r.exact = cfg.TextConsole, !cfg.TextConsole
 		r.pal.ghost, r.pal.ghostText = c.Color(visual.Start256Ghost), c.Color(visual.Start256GhostText)
@@ -75,7 +83,7 @@ func (r *StartScreenRenderer) Render(ctx render.RenderContext, buf *render.Rende
 	root := r.adapter.Region()
 
 	label := tui.Truncate(ctx.Prompt, w-2*parameter.StartButtonPadX)
-	lay := render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), ctx.StartIdentity, ctx.StartAsk, askLines)
+	lay := render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), ctx.StartIdentity, ctx.StartAsk, askLines, len(ctx.StartSteps))
 
 	// The mark centered, as the page's is, moved up or shrunk so what stands under it fits
 	var mark, button tui.Region
@@ -87,10 +95,11 @@ func (r *StartScreenRenderer) Render(ctx render.RenderContext, buf *render.Rende
 			}
 		}
 	}
-	if !lay.Button.Empty() {
+	if !lay.Button.Empty() && !ctx.StartBoot {
 		button = root.Sub(lay.Button.X0, lay.Button.Y0, lay.Button.Width(), lay.Button.Height())
 		r.button(button, label)
 	}
+	bars := r.steps(root, lay.Steps, ctx.StartSteps)
 	// The identity button: the page's round one, a ring of the warning color about its glyph
 	if id := lay.Identity; !id.Empty() {
 		box := root.Sub(id.X0, id.Y0, id.Width(), id.Height())
@@ -116,10 +125,43 @@ func (r *StartScreenRenderer) Render(ctx render.RenderContext, buf *render.Rende
 				buf.KeepExact(render.RectWH(x, y, kw, kh))
 			}
 		}
-		for _, kept := range [...]render.Rect{lay.Identity, lay.Ask} {
+		for _, kept := range append(bars, lay.Identity, lay.Ask) {
 			buf.KeepExact(kept)
 		}
 	}
+}
+
+// steps draws each of the launch's steps on its row, centered: its text, and for one
+// that counts, a bar of the button's color over the ring's and the share in percent,
+// the bar left out where the row is too narrow. It returns the bars, which keep the
+// site's colors as the button does.
+func (r *StartScreenRenderer) steps(root tui.Region, at render.Rect, steps []render.StartStep) []render.Rect {
+	var bars []render.Rect
+	for i, s := range steps[:min(len(steps), at.Height())] {
+		row := root.Sub(at.X0, at.Y0+i, at.Width(), 1)
+		text, pct, bar := s.Text, "", parameter.StartStepBar
+		if s.Share >= 0 {
+			pct = fmt.Sprintf(" %4s", fmt.Sprintf("%d%%", int(min(s.Share, 1)*100)))
+		}
+		if s.Share < 0 || tui.RuneLen(text)+1+bar+len(pct) > row.W {
+			row.TextCenter(0, tui.Truncate(text+pct, row.W), r.pal.ghostText, r.pal.bg, terminal.AttrNone)
+			continue
+		}
+		x := (row.W - tui.RuneLen(text) - 1 - bar - len(pct)) / 2
+		row.Text(x, 0, text, r.pal.ghostText, r.pal.bg, terminal.AttrNone)
+		x += tui.RuneLen(text) + 1
+		fill := int(max(s.Share, 0) * float64(bar))
+		for j := range bar {
+			track := r.pal.ghost
+			if j < fill {
+				track = r.pal.button
+			}
+			row.CellOpaque(x+j, 0, ' ', r.pal.ghostText, track, terminal.AttrNone)
+		}
+		row.Text(x+bar, 0, pct, r.pal.ghostText, r.pal.bg, terminal.AttrNone)
+		bars = append(bars, render.RectWH(at.X0+x, at.Y0+i, bar, 1))
+	}
+	return bars
 }
 
 // askLines is the rows the identity window's text wraps to at width
