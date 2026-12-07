@@ -48,6 +48,10 @@ flowchart TD
     - idle: the logo shows at 0.11 s, the button at 0.24 s and the sounds are in
       at 0.45 s, where the start screen showed at 0.74 s;
     - beside eight busy loops: 0.17 s, 0.34 s and 0.82 s, from 1.13 s.
+  - The page's program starts at its press, and its one thread renders the
+    sounds as before: the first frame comes 3.49 s after the press, from 3.34 s,
+    in headless Chromium on the same machine (medians of seven), the sounds'
+    percent showing from 1.1 s.
 - `internal/system.AudioSystem` plays requested sfx, applies mute and pause, and
   publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,
