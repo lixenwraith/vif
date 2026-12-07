@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lixenwraith/audio"
@@ -117,14 +118,42 @@ func (src AudioSource) layBank(config *audio.AudioConfig) error {
 func (s *AudioService) Name() string           { return "audio" }
 func (s *AudioService) Dependencies() []string { return nil }
 
-func (s *AudioService) Init() error {
-	config := audio.DefaultAudioConfig()
-	config.Enabled = s.sfx || s.music
-	config.SfxVolume = s.sfxVolume
-	config.ForceBackend = s.initBackend
-	config.Buffer = s.initBuffer
-	config.Sink = s.sink
+// renders keeps the sounds' takes for the process: an engine starts on those an
+// earlier one rendered, or PrepareAudio began, rather than rendering them again
+var renders audio.Renders
 
+// prepared is the render PrepareAudio began, nil before one
+var prepared atomic.Pointer[audio.Rendering]
+
+// PrepareAudio begins rendering, into the process's keep, the sounds an audio service
+// on src starts on, so a launch renders them beside its scenario's fetch and its
+// world's build. What does not load is the service's to report.
+func PrepareAudio(src AudioSource) {
+	config := &audio.AudioConfig{}
+	if _, err := src.lay(config); err == nil {
+		prepared.Store(renders.Prepare(config))
+	}
+}
+
+// SoundsRendered is how far the sounds PrepareAudio began have rendered, from 0 to 1,
+// and whether they still render: false once they all have, or where none began
+func SoundsRendered() (float64, bool) {
+	g := prepared.Load()
+	if g == nil {
+		return 1, false
+	}
+	select {
+	case <-g.Done():
+		return 1, false
+	default:
+		return g.Rendered(), true
+	}
+}
+
+// lay sets what an engine plays on config: the game's sfx mix, the binary's bank,
+// the bank documents on disk over it and the player's own documents. What a bank
+// document held that did not load is returned first, the binary's standing.
+func (src AudioSource) lay(config *audio.AudioConfig) (bankErr, err error) {
 	// The game's sfx mix, injected so the audio module stays free of it
 	config.SfxLevels = parameter.SfxLevels
 	config.SoundShapes = parameter.SfxShapes
@@ -134,7 +163,7 @@ func (s *AudioService) Init() error {
 	// each takes copies.
 	base, err := shipped()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, d := range base.BaseSounds {
 		config.BaseSounds = append(config.BaseSounds, d.Clone())
@@ -145,18 +174,34 @@ func (s *AudioService) Init() error {
 	for _, p := range base.BasePatterns {
 		config.BasePatterns = append(config.BasePatterns, p.Clone())
 	}
-	s.bankErr = s.src.layBank(config)
+	bankErr = src.layBank(config)
 
-	if s.src.MusicPath != "" {
-		data, err := os.ReadFile(s.src.MusicPath)
+	if src.MusicPath != "" {
+		data, err := os.ReadFile(src.MusicPath)
 		if err != nil {
-			return fmt.Errorf("audio music %s: %w", s.src.MusicPath, err)
+			return bankErr, fmt.Errorf("audio music %s: %w", src.MusicPath, err)
 		}
 		config.PatternTOML = data
 	}
-	if p := s.src.SoundPath; p != "" {
+	if p := src.SoundPath; p != "" {
 		// Includes resolve inside the document's directory, as stapes' do
 		config.SoundFS, config.SoundFile = os.DirFS(filepath.Dir(p)), filepath.Base(p)
+	}
+	return bankErr, nil
+}
+
+func (s *AudioService) Init() error {
+	config := audio.DefaultAudioConfig()
+	config.Enabled = s.sfx || s.music
+	config.SfxVolume = s.sfxVolume
+	config.ForceBackend = s.initBackend
+	config.Buffer = s.initBuffer
+	config.Sink = s.sink
+	// The sounds render behind Start, into the process's keep
+	config.Renders, config.RenderBehind = &renders, true
+	var err error
+	if s.bankErr, err = s.src.lay(config); err != nil {
+		return err
 	}
 
 	eng, err := audio.NewAudioEngine(config)
@@ -183,7 +228,7 @@ func (s *AudioService) Start() error {
 		return err
 	}
 
-	// Registration, freeze and preload completed inside audioEngine.Start, on the
+	// Registration and freeze completed inside audioEngine.Start, on the
 	// ErrNoAudioBackend path too, so the table resolves whether or not a device was
 	// found, and Hub.StartAll precedes the first tick, so no sound was requested yet.
 	// Fatal by design: a missing name means sfxTable and the shipped bank

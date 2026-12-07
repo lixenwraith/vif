@@ -34,11 +34,20 @@ flowchart TD
 - `internal/service.AudioService` configures, constructs, starts and stops the
   engine and contributes it as a capability. It parses the embedded bank once a
   process, each engine taking copies, and reads a root's bank documents over it
-  (§3). Its start renders every sound's takes over the machine's processors
-  (library [§5](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#5-sounds-and-sound-effects)),
-  and the first frame waits on it: in a 256-color terminal on four cores, the
-  start screen shows 0.70 s after exec, from 1.13 s before audio v0.59.1, and
-  1.10 s from 1.48 s beside eight busy loops (medians of seven).
+  (§3). Every sound's takes render over the machine's processors into the
+  process's keep (library [§5](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#5-sounds-and-sound-effects)):
+  - `app.Run` begins that first (`PrepareAudio`), beside a scenario link's fetch
+    and the world's build, and every engine of the process starts on the keep.
+  - The engine renders behind its start (`RenderBehind`), taking what the keep
+    holds. Its sounds are in once that is done (`Ready`). Until then an sfx is
+    silent, and music asked for waits and fades in with them.
+  - The start screen shows the render's share (`SoundsRendered`) as a launch step
+    under its button. A press before the sounds are in starts the first game once
+    they are ([Multi-platform §8](multi-platform.md#8-adding-another-renderer-or-android-host)).
+  - In tmux, 120x40 and 256 colors, on four cores (medians of seven), from exec:
+    - idle: the logo shows at 0.11 s, the button at 0.24 s and the sounds are in
+      at 0.45 s, where the start screen showed at 0.74 s;
+    - beside eight busy loops: 0.17 s, 0.34 s and 0.82 s, from 1.13 s.
 - `internal/system.AudioSystem` plays requested sfx, applies mute and pause, and
   publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,

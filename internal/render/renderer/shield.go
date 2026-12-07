@@ -463,7 +463,10 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 		}
 	}
 	if shieldComp.Color != (color.RGB{}) {
-		style.Color, style.Palette256 = shieldComp.Color, color.RGBTo256(shieldComp.Color)
+		style.Color = shieldComp.Color
+		if !r.painter.trueColor { // the 256 table is built at its first use, which truecolor never makes
+			style.Palette256 = color.RGBTo256(shieldComp.Color)
+		}
 	}
 
 	r.painter.Paint(buf, ctx, shieldPos.X, shieldPos.Y, shieldComp.Radius, style)

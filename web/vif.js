@@ -388,6 +388,14 @@
     // A scenario link's files so far, which the run fetches one by one before its first frame
     const fmtFetched = msg => 'Fetching ' + msg.scenario + '… ' + msg.files + (msg.files === 1 ? ' file, ' : ' files, ')
         + (msg.bytes < MB ? (msg.bytes / 1024).toFixed(1) + ' kB' : (msg.bytes / MB).toFixed(1) + ' MB');
+    // How far the sounds rendered, which they do beside the fetch and before the first frame
+    const fmtSounds = msg => 'Sounds ' + Math.floor(Math.min(msg.rendered, 1) * 100) + '%';
+    // The launch's steps after the start, a line each, as the terminal's start screen rows them
+    const steps = { fetch: '', sounds: '' };
+    function showStep(name, line) {
+        steps[name] = line;
+        document.getElementById('loading').textContent = [steps.fetch, steps.sounds].filter(Boolean).join('\n');
+    }
 
     // What kept the program from loading or starting, worded by the stage TerminalPage names
     const FAILED = {
@@ -1350,7 +1358,7 @@
             exec: EXEC_PATH,
             argv: argv,
             kept: Object.assign({ settings: keptSettings() }, keptBots()),
-            features: ['menu', 'audio', 'fetch', 'place', 'identity'],
+            features: ['menu', 'audio', 'fetch', 'sounds', 'place', 'identity'],
             hold: true,
             cell: CELL,
             on: {
@@ -1378,7 +1386,8 @@
                 message: function(msg) {
                     if (msg.type === 'audio') onAudio(msg.data);
                     else if (msg.type === 'menu') applyMenu(msg.json);
-                    else if (msg.type === 'fetch') loading.textContent = fmtFetched(msg);
+                    else if (msg.type === 'fetch') showStep('fetch', fmtFetched(msg));
+                    else if (msg.type === 'sounds') showStep('sounds', fmtSounds(msg));
                     else if (msg.type === 'place') onPlace(msg);
                 },
                 keep: function(name, text) {

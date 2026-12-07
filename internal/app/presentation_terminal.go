@@ -38,6 +38,11 @@ type presentationState struct {
 	startScreen bool
 	// asking says the window the start screen's identity button opens is up (askIdentity)
 	asking bool
+	// sounds is closed once the run's sounds play, nil for a run with none to wait for
+	// (audioStarted); startKept is the start a press asked for before they did, which
+	// the first frame after they do makes
+	sounds    <-chan struct{}
+	startKept func()
 	// cell is the zoom the presentation opened at or the run last wrote back
 	cell float64
 	// menuHost is the presentation when it draws the menu itself, menu the snapshot

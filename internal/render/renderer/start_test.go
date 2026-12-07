@@ -139,7 +139,7 @@ func TestStartScreenOffersToResetAnIdentity(t *testing.T) {
 			t.Fatalf("console %t: a start with nothing to reset shows the button or its window:\n%s", console, text)
 		}
 		rc.StartIdentity = true
-		lay := render.LayStart(w, page, rc.CellAspect, len(prompt), true, false, askLines)
+		lay := render.LayStart(w, page, rc.CellAspect, len(prompt), true, false, askLines, 0)
 		rows, at := draw(rc)
 		id := lay.Identity
 		if id.Empty() || id.Y0 != lay.Button.Y1 || id.X0 != (w-id.Width())/2 || lay.Mark.Empty() {
@@ -152,7 +152,7 @@ func TestStartScreenOffersToResetAnIdentity(t *testing.T) {
 		}
 
 		rc.StartAsk = true
-		lay = render.LayStart(w, page, rc.CellAspect, len(prompt), true, true, askLines)
+		lay = render.LayStart(w, page, rc.CellAspect, len(prompt), true, true, askLines, 0)
 		rows, _ = draw(rc)
 		ask := lay.Ask
 		if ask.Empty() || ask.Y1 > page || !ask.Contains(lay.AskYes.X0, lay.AskYes.Y0) || !ask.Contains(lay.AskNo.X1-1, lay.AskNo.Y0) {
@@ -181,3 +181,84 @@ func (s *frameSurface) Flush(cells []terminal.Cell, _, _ int) {
 	s.cells = append(s.cells[:0], cells...)
 }
 func (s *frameSurface) Sync() {}
+
+// TestStartScreenShowsTheLaunchsSteps: the launch's steps still running stand a row
+// each under the prompt's button after a gap, a share's bar filled for it beside its
+// percent and a step of no share as its text alone; a screen too narrow for the bar
+// shows the text and percent alone. The boot page draws the same, the mark in the
+// same cells, but no button.
+func TestStartScreenShowsTheLaunchsSteps(t *testing.T) {
+	t.Parallel()
+	const w, h, prompt, fetched = 80, 24, "Click or press a key to start", "Fetching dune… 3 files, 2.0 kB"
+	ctx := engine.NewGameContext(engine.NewWorld(), w, h)
+	r := NewStartScreenRenderer(ctx)
+	rc := render.RenderContext{CellAspect: vmath.RefAspect, ScreenWidth: w, ScreenHeight: h, GameXOffset: 1, GameYOffset: 1,
+		ViewportWidth: w - 1, ViewportHeight: h - 4, Prompt: prompt, StartScreen: true,
+		StartSteps: []render.StartStep{{Text: fetched, Share: -1}, {Text: parameter.StartSoundsStep, Share: 0.5}}}
+	page := rc.GameYOffset + rc.ViewportHeight + 1
+	draw := func(rc render.RenderContext) (rows []string, at func(x, y int) terminal.Cell) {
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, rc.ScreenWidth, h)
+		buf.Clear()
+		r.Render(rc, buf)
+		for y := range h {
+			var row strings.Builder
+			for x := range rc.ScreenWidth {
+				row.WriteRune(max(buf.CellAt(x, y).Rune, ' '))
+			}
+			rows = append(rows, row.String())
+		}
+		return rows, buf.CellAt
+	}
+
+	lay := render.LayStart(w, page, rc.CellAspect, len(prompt), false, false, askLines, 2)
+	rows, at := draw(rc)
+	if lay.Steps.Empty() || lay.Steps.Y0 != lay.Button.Y1+1 || lay.Steps.Y1 > page || lay.Mark.Empty() {
+		t.Fatalf("the steps are laid at %+v under the button's %+v", lay.Steps, lay.Button)
+	}
+	sounds := rows[lay.Steps.Y0+1]
+	if !strings.Contains(rows[lay.Steps.Y0], fetched) || !strings.Contains(sounds, parameter.StartSoundsStep) ||
+		!strings.Contains(sounds, " 50%") {
+		t.Fatalf("the steps read %q and %q", rows[lay.Steps.Y0], sounds)
+	}
+	x := strings.Index(sounds, parameter.StartSoundsStep) + len(parameter.StartSoundsStep) + 1
+	filled := 0
+	for j := range parameter.StartStepBar {
+		switch bg := at(x+j, lay.Steps.Y0+1).Bg; bg {
+		case r.pal.button:
+			filled++
+		case r.pal.ghost:
+		default:
+			t.Fatalf("the bar's cell %d is %v", j, bg)
+		}
+	}
+	if filled != parameter.StartStepBar/2 {
+		t.Fatalf("half rendered fills %d of the bar's %d cells", filled, parameter.StartStepBar)
+	}
+
+	rc.StartBoot = true
+	boot, bootAt := draw(rc)
+	if text := strings.Join(boot, "\n"); strings.Contains(text, prompt) || boot[lay.Steps.Y0] != rows[lay.Steps.Y0] ||
+		boot[lay.Steps.Y0+1] != rows[lay.Steps.Y0+1] {
+		t.Fatalf("the boot page drew the button, or its steps elsewhere:\n%s", text)
+	}
+	for y := lay.Mark.Y0; y < lay.Mark.Y1; y++ {
+		for x := lay.Mark.X0; x < lay.Mark.X1; x++ {
+			if bootAt(x, y) != at(x, y) {
+				t.Fatalf("the boot page's mark differs at %d,%d: %+v, the start screen's %+v", x, y, bootAt(x, y), at(x, y))
+			}
+		}
+	}
+
+	rc.StartBoot, rc.ScreenWidth, rc.ViewportWidth = false, 24, 23
+	lay = render.LayStart(rc.ScreenWidth, page, rc.CellAspect, len(prompt), false, false, askLines, 2)
+	rows, at = draw(rc)
+	sounds = rows[lay.Steps.Y0+1]
+	if !strings.Contains(sounds, parameter.StartSoundsStep+"  50%") {
+		t.Fatalf("a narrow screen's sounds step reads %q", sounds)
+	}
+	for x := range rc.ScreenWidth {
+		if at(x, lay.Steps.Y0+1).Bg == r.pal.button {
+			t.Fatalf("a narrow screen drew the bar at %d:\n%s", x, strings.Join(rows, "\n"))
+		}
+	}
+}
