@@ -477,6 +477,10 @@ Tests · Locks · Docs · Git and branches.
   seek. A setting only the speakers read sits on `engine.AudioResource` instead
   (`Pref`, `Bed`), which `system.HandOverAudio` moves whole to the copy; what its
   system last sent the engine goes over in that system's `takeOver`.
+- `parameter.Sfx` is written by every App's `AudioService.Start`, and tests run
+  several Apps in one process, a viewer's `Loop` starting beside a host that
+  ticks. Code that runs every tick reads none of it, or CI's race run halts on
+  the pair: a drone names its sound instead (`parameter.SoundHum`).
 
 ## Docs
 

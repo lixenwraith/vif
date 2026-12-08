@@ -245,9 +245,9 @@ func TestGoldHumsLouderNearerAndResonatesUnderACursor(t *testing.T) {
 		for _, ev := range r.seen {
 			if p, ok := ev.Payload.(*event.DroneRequestPayload); ok {
 				switch {
-				case p.Slot == parameter.DroneGoldHum && p.ID == parameter.Sfx.Hum:
+				case p.Slot == parameter.DroneGoldHum && p.Name == parameter.SoundHum:
 					hum = p
-				case p.Slot == parameter.DroneGoldResonance && p.ID == parameter.Sfx.Resonance:
+				case p.Slot == parameter.DroneGoldResonance && p.Name == parameter.SoundResonance:
 					resonance = p
 				}
 			}

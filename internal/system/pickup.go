@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lixenwraith/audio/model"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -175,8 +174,8 @@ func (s *PickupSystem) hum() {
 	}
 	if nearest == math.MaxFloat64 {
 		if s.sounds {
-			s.drone(parameter.DroneGoldHum, parameter.Sfx.Hum, 0, 0, 0)
-			s.drone(parameter.DroneGoldResonance, parameter.Sfx.Resonance, 0, 0, 0)
+			s.drone(parameter.DroneGoldHum, parameter.SoundHum, 0, 0, 0)
+			s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, 0, 0, 0)
 		}
 		s.sounds = false
 		return
@@ -190,13 +189,13 @@ func (s *PickupSystem) hum() {
 		hum, resonance = 0, parameter.GoldResonanceLevel
 		rise = parameter.GoldResonanceRise * (1 - float64(least)/float64(parameter.GoldPickupTime))
 	}
-	s.drone(parameter.DroneGoldHum, parameter.Sfx.Hum, hum, pan, 0)
-	s.drone(parameter.DroneGoldResonance, parameter.Sfx.Resonance, resonance, pan, rise)
+	s.drone(parameter.DroneGoldHum, parameter.SoundHum, hum, pan, 0)
+	s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, resonance, pan, rise)
 }
 
-func (s *PickupSystem) drone(slot uint8, sound model.SoundID, level, pan, pitch float64) {
+func (s *PickupSystem) drone(slot uint8, sound string, level, pan, pitch float64) {
 	s.world.PushLocal(event.EventDroneRequest, &event.DroneRequestPayload{
-		ID: sound, Slot: slot, Level: level, Pan: pan, Pitch: pitch,
+		Name: sound, Slot: slot, Level: level, Pan: pan, Pitch: pitch,
 	})
 }
 
