@@ -18,8 +18,6 @@ type SfxSet struct {
 	Explosion model.SoundID
 	Bullet    model.SoundID
 	Ring      model.SoundID
-	Hum       model.SoundID
-	Resonance model.SoundID
 }
 
 // The drone slots Go holds sounds in, of the engine's eight; a scenario's own
@@ -31,6 +29,13 @@ const (
 	DroneScenario
 
 	DroneLeaseTicks = 4
+)
+
+// The sounds those slots hold. A drone is asked for by name: its request comes
+// every tick, and Sfx is written again by each App that starts in a process.
+const (
+	SoundHum       = "hum"
+	SoundResonance = "resonance"
 )
 
 // Sfx is the resolved table. Emit sites read it at emit time, never cache a field

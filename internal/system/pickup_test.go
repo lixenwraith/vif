@@ -232,60 +232,79 @@ func TestPickupLeavesOutAMemberItsWorkInFlightTakes(t *testing.T) {
 	}
 }
 
-// TestGoldHumsLouderNearerAndResonatesUnderACursor: each tick a standing sequence
-// asks for its hum at a level between far and near, louder the nearer the cursor
-// this instance looks from; covered by it, for the resonance in the hum's place;
-// and once it is gone, for neither.
-func TestGoldHumsLouderNearerAndResonatesUnderACursor(t *testing.T) {
+// TestGoldHumsWithinHalfTheMapAndItsTwinsJoinUnderACursor: each tick a standing
+// sequence asks for its hum, louder the nearer the cursor this instance looks from
+// and silent from half the map's longer side on, a row as far as two columns;
+// covered by that cursor, for the hum and its twins at one level and one rising
+// pitch; and once it is gone, for neither.
+func TestGoldHumsWithinHalfTheMapAndItsTwinsJoinUnderACursor(t *testing.T) {
 	r := newGoldRig(t)
 	r.away(r.cursors[1])
-	drones := func() (hum, resonance *event.DroneRequestPayload) {
+	config := r.w.Resources.Config
+	drones := func() (hum, twins *event.DroneRequestPayload) {
 		t.Helper()
 		r.tick()
 		for _, ev := range r.seen {
 			if p, ok := ev.Payload.(*event.DroneRequestPayload); ok {
 				switch {
-				case p.Slot == parameter.DroneGoldHum && p.ID == parameter.Sfx.Hum:
+				case p.Slot == parameter.DroneGoldHum && p.Name == parameter.SoundHum:
 					hum = p
-				case p.Slot == parameter.DroneGoldResonance && p.ID == parameter.Sfx.Resonance:
-					resonance = p
+				case p.Slot == parameter.DroneGoldResonance && p.Name == parameter.SoundResonance:
+					twins = p
 				}
 			}
 		}
-		return hum, resonance
+		return hum, twins
 	}
-	at, _ := r.w.Positions.GetPosition(r.members[0])
-	level := func(dx int) float64 {
+	first, _ := r.w.Positions.GetPosition(r.members[0])
+	last, _ := r.w.Positions.GetPosition(r.members[len(r.members)-1])
+	// level is the hum dx columns past the sequence's end with room, dy rows off its row
+	level := func(dx, dy int) float64 {
 		t.Helper()
-		r.w.Positions.SetPosition(r.cursors[0], component.PositionComponent{X: at.X - dx, Y: at.Y})
-		hum, resonance := drones()
-		if hum == nil || resonance == nil || resonance.Level != 0 {
-			t.Fatalf("%d columns off, the sequence asks for hum %+v and resonance %+v", dx, hum, resonance)
+		at := component.PositionComponent{X: last.X + dx, Y: first.Y + dy}
+		if first.X >= dx {
+			at.X = first.X - dx
+		}
+		if at.Y >= config.MapHeight {
+			at.Y = first.Y - dy
+		}
+		r.w.Positions.SetPosition(r.cursors[0], at)
+		hum, twins := drones()
+		if hum == nil || twins == nil || twins.Level != 0 || hum.Pitch != 0 {
+			t.Fatalf("%d columns and %d rows off, the sequence asks for hum %+v and twins %+v", dx, dy, hum, twins)
 		}
 		return hum.Level
 	}
-	near, far := level(2), level(at.X)
-	if !(parameter.GoldHumFar < far && far < near && near < parameter.GoldHumNear) {
-		t.Errorf("the hum is %.3f two columns off and %.3f at the map's edge, want far %.2f < edge < near < %.2f", near, far, parameter.GoldHumFar, parameter.GoldHumNear)
+	for _, c := range []struct {
+		dx, dy int
+		want   float64
+	}{{5, 0, 0.75}, {10, 0, 0.5}, {0, 5, 0.5}, {0, 10, 0}, {6, 10, 0}} { // 39 by 20: its rows reach furthest, 20 columns
+		if got, want := level(c.dx, c.dy), c.want*parameter.GoldHumNear; math.Abs(got-want) > 1e-9 {
+			t.Errorf("%d columns and %d rows off, the hum is %.3f, want %.3f", c.dx, c.dy, got, want)
+		}
+	}
+	config.MapWidth = 100 // half its width now reaches furthest, 50 columns
+	if got, want := level(10, 0), 0.8*parameter.GoldHumNear; math.Abs(got-want) > 1e-9 {
+		t.Errorf("on a map wider than twice its height the hum ten columns off is %.3f, want %.3f", got, want)
 	}
 
 	r.stand(r.cursors[0], 0, 0)
 	var rise float64
 	for range 4 {
-		hum, resonance := drones()
-		if hum == nil || resonance == nil || hum.Level != 0 || resonance.Level != parameter.GoldResonanceLevel || resonance.Pitch < rise {
-			t.Fatalf("over a member, the sequence asks for hum %+v and resonance %+v, want the resonance alone, no lower than %.2f", hum, resonance, rise)
+		hum, twins := drones()
+		if hum == nil || twins == nil || hum.Level != parameter.GoldResonanceLevel || twins.Level != hum.Level || twins.Pitch != hum.Pitch || hum.Pitch < rise {
+			t.Fatalf("over a member, the sequence asks for hum %+v and twins %+v, want both at %.2f and one pitch, no lower than %.2f", hum, twins, parameter.GoldResonanceLevel, rise)
 		}
-		rise = resonance.Pitch
+		rise = hum.Pitch
 	}
 	if math.Abs(rise-parameter.GoldResonanceRise*0.3) > 1e-9 {
-		t.Errorf("three ticks into a member's ten the resonance stands %.3f semitones up, want %.3f", rise, parameter.GoldResonanceRise*0.3)
+		t.Errorf("three ticks into a member's ten the two stand %.3f semitones up, want %.3f", rise, parameter.GoldResonanceRise*0.3)
 	}
 
 	r.gold.HandleEvent(event.GameEvent{Type: event.EventGoldCancel})
 	settleWith(r.w, r.composite, ready(NewDeathSystem(r.w)).(*DeathSystem))
-	if hum, resonance := drones(); hum == nil || resonance == nil || hum.Level != 0 || resonance.Level != 0 {
-		t.Fatalf("its sequence gone, the pickup asks for hum %+v and resonance %+v, want both let go", hum, resonance)
+	if hum, twins := drones(); hum == nil || twins == nil || hum.Level != 0 || twins.Level != 0 {
+		t.Fatalf("its sequence gone, the pickup asks for hum %+v and twins %+v, want both let go", hum, twins)
 	}
 	if r.tick(); r.saw(event.EventDroneRequest) != 0 {
 		t.Error("with no sequence the pickup keeps asking for drones")

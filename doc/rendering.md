@@ -424,9 +424,10 @@ example, charge/teleport lines and the landing marker are projections of species
 state, ember is a heat phase, and status/overlay renderers read resources/adapters. Conversely,
 a game component needs no renderer if another renderer deliberately projects
 it (nuggets use their visual/sigil representation rather than a registered
-`nugget` renderer). The `gold` renderer draws each member of a sequence in the
-gold color scaled by its pickup time left, down to `visual.GoldWornShade` (35%)
-with none, so a shield at work shows on the glyphs it covers.
+`nugget` renderer). The `gold` renderer draws each member of a sequence gold,
+whitening to `visual.RgbGoldWorn` as its pickup time goes, so a shield at work
+shows on the glyphs it covers and none grows harder to read; 256 colors, which
+hold no shade between the two, turn it at half its time.
 
 The splash renderer draws its two faces (`asset.SplashFaces`) as cell
 backgrounds, so the glyph under an inked cell stays. The large face is a cell a

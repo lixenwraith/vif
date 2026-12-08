@@ -361,19 +361,24 @@ nugget and spends one percent energy when a target exists.
 A gold encounter creates a protected, bright, 10-character alphanumeric
 composite. It lasts 10 seconds and is typed in its line's order (§3), or picked
 up by a shield. Gold members resist deletion and particle effects and no weapon
-reaches them, but any species body covering one destroys it, a drain's included,
-and the breach ends the sequence as destroyed.
+reaches them, but any species body covering one destroys it, and the breach ends
+the sequence as destroyed. No body is spared the rule, a drain drawn to the
+shield at work, a tower's eye on its way and a runner included: reaching the
+gold first, and holding a body off it, is the player's to do.
 
 - **Where it lies.** A spawn request with no payload lays it on a free row. One
   naming a maze's cells, `EventGoldSpawnRequest { cell_width, cell_height }`,
   lays it along the middle row and column of the blocks the maze left open
   (`GoldSystem.findLane`): from a drawn block a walk steps to an open neighbor,
-  one way across and one way up or down for the whole line and straight on two
-  times in three where both are open, so the line bends with its corridor and
-  never doubles back. Ten cells are cut from it at a drawn place, from a block's
-  edge to another's, clear of every cursor's spawn exclusion, and read from the
-  left end, or the top. With no lane that long the spawn fails, and the
-  scenario asks again.
+  one way across and one way up or down for the whole line, so it bends with
+  its corridor and never doubles back. It turns where its way is closed, and
+  one time in three round a corner that stands; with the block between its two
+  ways open too it goes straight on. Of a block's four walks a line along one
+  row is laid before one that turns or runs down, so where the maze is gone the
+  sequence lies as a row. Ten cells are cut from the line at a drawn place, from
+  a block's edge to another's, clear of every cursor's spawn exclusion, and read
+  from the left end, or the top. With no lane that long the spawn fails, and
+  the scenario asks again.
 - **Pickup.** Each member carries 0.5 s of pickup time (`GoldPickupTime`,
   `GoldComponent.Left`). A cursor works on the members it covers as it collects
   a nugget, under its shield or its ember or on its own cell, so a bare cursor
@@ -381,9 +386,9 @@ and the breach ends the sequence as destroyed.
   the work (`PickupSystem`, `EventGoldPickup`), which every instance takes off
   their time left. A member with none left is picked up, as a typed one is taken.
   One shield over a whole row takes it in 5 s; every cursor's work adds up; a
-  member keeps what it lost when the shield leaves, dimming as its time runs
-  down; and typing still takes a worn member whole. Pickup pays no heat or
-  surge of its own.
+  member keeps what it lost when the shield leaves, whitening as its time runs
+  down, no dimmer at any step; and typing still takes a worn member whole.
+  Pickup pays no heat or surge of its own.
 - **Ends.** Completion, timeout and external damage emit `EventGoldCompleted`,
   `EventGoldTimeout` and `EventGoldDestroyed`; `EventGoldCancel` removes the
   sequence silently. A completion is raised once for each cursor that typed or
@@ -391,10 +396,13 @@ and the breach ends the sequence as destroyed.
   the cursor a completion names pays every one of them in full. The Gold system
   cleans up the composite, but the FSM decides what completion earns.
 - **Sound.** While a sequence stands, the cursor an instance looks from hears it
-  hum, from 10% of the sfx volume a map's diagonal away to 30% beside it, toward
-  the side it lies on; while that cursor covers a member the hum gives way to a
-  beating resonance that climbs a fourth as the member's time runs out, and
-  falls back to the hum once the members under it are gone. Both are drones
+  hum toward the side it lies on: 30% of the sfx volume beside it, falling to
+  silence at the quasar's range (§8), half the map's width or its height in
+  rows where that reaches further, a row as far as its cell is tall. While that
+  cursor covers a member the hum's root and octave sound over it again from a
+  root 4 Hz sharp, so each beats with its own, and both climb a fourth as the
+  member's time runs out, back down once the members under it are gone. The hum
+  never stops for its twins, so nothing dips where they meet. Both are drones
   ([Audio](audio.md)) and fade within a few tenths of a second as the sequence
   ends; a completion sounds a coin at the sequence on every instance.
 

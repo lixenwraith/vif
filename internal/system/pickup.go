@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lixenwraith/audio/model"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -154,9 +153,10 @@ func (s *PickupSystem) owedOf(member core.Entity) time.Duration {
 }
 
 // hum asks each tick for the sequence's sound as the cursor this instance looks
-// from hears it: the hum from the nearest member, louder the nearer, or the
-// resonance while that cursor covers one, rising as its time runs out. With no
-// sequence it lets both go at once.
+// from hears it: the hum from the nearest member, louder the nearer and silent
+// past its reach, and its twins over it while that cursor covers one, both
+// rising as its time runs out. The hum never stops for the twins, so nothing
+// dips where one meets the other. With no sequence it lets both go at once.
 func (s *PickupSystem) hum() {
 	viewed := s.world.Resources.Player.Viewed()
 	cell, ok := s.world.CursorCell(viewed)
@@ -175,28 +175,27 @@ func (s *PickupSystem) hum() {
 	}
 	if nearest == math.MaxFloat64 {
 		if s.sounds {
-			s.drone(parameter.DroneGoldHum, parameter.Sfx.Hum, 0, 0, 0)
-			s.drone(parameter.DroneGoldResonance, parameter.Sfx.Resonance, 0, 0, 0)
+			s.drone(parameter.DroneGoldHum, parameter.SoundHum, 0, 0, 0)
+			s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, 0, 0, 0)
 		}
 		s.sounds = false
 		return
 	}
 	s.sounds = true
-	diagonal := math.Hypot(float64(config.MapWidth), config.CellAspect.Circular(float64(config.MapHeight)))
-	hum := parameter.GoldHumNear - (parameter.GoldHumNear-parameter.GoldHumFar)*min(nearest/diagonal, 1)
+	hum := parameter.GoldHumNear * max(1-nearest/halfMap(config), 0)
 	pan := parameter.GoldHumPan * max(-1, min(float64(at-cell.X)/float64(max(config.ViewportWidth/2, 1)), 1))
-	resonance, rise := 0.0, 0.0
+	twins, rise := 0.0, 0.0
 	if covers {
-		hum, resonance = 0, parameter.GoldResonanceLevel
+		hum, twins = parameter.GoldResonanceLevel, parameter.GoldResonanceLevel
 		rise = parameter.GoldResonanceRise * (1 - float64(least)/float64(parameter.GoldPickupTime))
 	}
-	s.drone(parameter.DroneGoldHum, parameter.Sfx.Hum, hum, pan, 0)
-	s.drone(parameter.DroneGoldResonance, parameter.Sfx.Resonance, resonance, pan, rise)
+	s.drone(parameter.DroneGoldHum, parameter.SoundHum, hum, pan, rise)
+	s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, twins, pan, rise)
 }
 
-func (s *PickupSystem) drone(slot uint8, sound model.SoundID, level, pan, pitch float64) {
+func (s *PickupSystem) drone(slot uint8, sound string, level, pan, pitch float64) {
 	s.world.PushLocal(event.EventDroneRequest, &event.DroneRequestPayload{
-		ID: sound, Slot: slot, Level: level, Pan: pan, Pitch: pitch,
+		Name: sound, Slot: slot, Level: level, Pan: pan, Pitch: pitch,
 	})
 }
 
