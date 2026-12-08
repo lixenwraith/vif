@@ -693,8 +693,9 @@ html, body {
 .row .error:empty,
 .sheet .error:empty { display: none; }
 
-/* A confirm, a radio list or a longer form, in a window over the menu */
-.sheet {
+/* A confirm, a radio list or a longer form, in a window over the menu; the dialog
+   alone, not the row a longer form opens from, which shares its class */
+dialog.sheet {
     width: min(28em, 100% - 48px);
     max-height: calc(100% - 48px);
     margin: auto;

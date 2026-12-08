@@ -66,8 +66,8 @@ differences are the host's:
   game, drops a player or a bot, or resets the identity a waiting join takes; a one-field form is a field on its row, whose
   keyboard key submits, and a longer one opens a sheet with the focused field's help
   under it and Submit and Cancel; a read-only row is a label over its description.
-  A field raises the keyboard its input takes: numbers, a minus sign among them,
-  for Count, Players, Bots, Energy, Heat, Charges and Seconds, addresses for
+  A field raises the keyboard its input takes: numbers for Count, Players, Bots,
+  Energy, Heat, Charges and Seconds, Android's with a minus sign, addresses for
   Address, Target and Site. A cheat's sheet closes, or its field clears, once it
   has set what it names.
 - A row that cannot act is dimmed and starts its description with the reason. The
