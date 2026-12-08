@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.Editable;
@@ -149,9 +150,12 @@ final class MenuDialog extends Dialog {
         scrollAt.setMargins(0, dp(4), dp(4), dp(12));
         window.addView(scroll, scrollAt);
 
+        // The status line keeps its room while empty: a message coming or going would
+        // move every row, the one under a finger included
         status = StartScreen.text(c, "", 14, Color.WHITE);
         status.setPadding(dp(16), dp(8), dp(16), dp(12));
-        status.setVisibility(View.GONE);
+        status.setMinLines(1);
+        status.setVisibility(View.INVISIBLE);
         window.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -175,11 +179,11 @@ final class MenuDialog extends Dialog {
             return;
         }
         this.json = json;
-        title.setText(snapshot.optString("title"));
+        setText(title, snapshot.optString("title"));
         JSONObject line = snapshot.optJSONObject("status");
-        status.setVisibility(line == null ? View.GONE : View.VISIBLE);
+        status.setVisibility(line == null ? View.INVISIBLE : View.VISIBLE);
         if (line != null) {
-            status.setText(line.optString("text"));
+            setText(status, line.optString("text"));
             String kind = line.optString("kind");
             status.setTextColor(kind.equals("alert") ? StartScreen.DANGER : kind.equals("announce") ? StartScreen.ANNOUNCE
                     : kind.equals("progress") ? StartScreen.ACCENT : Color.WHITE);
@@ -244,31 +248,43 @@ final class MenuDialog extends Dialog {
         }
     }
 
-    // reconcile makes the rows shown the entries wanted, in order, keeping every view
-    // whose node stands so its state stays, and adding or removing where the tree changed
+    // reconcile makes the rows shown the entries wanted, in order. The rows whose node
+    // went, or changed kind or depth, go first, so a row that stands keeps its view and
+    // is never detached, which would cancel a tap landing on it; a new one is inserted
+    // where it belongs.
     private void reconcile(List<Entry> wanted) {
+        Map<String, Entry> want = new HashMap<>();
+        for (Entry e : wanted) {
+            want.put(e.id, e);
+        }
+        for (int i = rows.getChildCount() - 1; i >= 0; i--) {
+            Row row = (Row) rows.getChildAt(i).getTag();
+            Entry e = want.get(row.id);
+            if (e == null || !(row.kind.equals(e.kind) && row.depth == e.depth)) {
+                rows.removeViewAt(i);
+                byId.remove(row.id);
+            }
+        }
         for (int i = 0; i < wanted.size(); i++) {
             Entry e = wanted.get(i);
             Row row = byId.get(e.id);
-            if (row != null && !(row.kind.equals(e.kind) && row.depth == e.depth)) {
-                rows.removeView(row.view);
-                byId.remove(e.id);
-                row = null;
-            }
             if (row == null) {
                 row = new Row(e);
                 byId.put(e.id, row);
                 rows.addView(row.view, i);
-            } else if (rows.indexOfChild(row.view) != i) {
-                rows.removeView(row.view);
+            } else if (rows.getChildAt(i) != row.view) {
+                rows.removeView(row.view); // moved, which a tree that keeps its order never asks
                 rows.addView(row.view, i);
             }
             row.update(e);
         }
-        while (rows.getChildCount() > wanted.size()) {
-            View v = rows.getChildAt(wanted.size());
-            rows.removeViewAt(wanted.size());
-            byId.remove(((Row) v.getTag()).id);
+    }
+
+    // setText rewrites a text only where it changed: each rewrite lays the list out
+    // again, and a snapshot touches every row
+    private static void setText(TextView v, CharSequence text) {
+        if (!TextUtils.equals(v.getText(), text)) {
+            v.setText(text);
         }
     }
 
@@ -559,15 +575,16 @@ final class MenuDialog extends Dialog {
             return a;
         }
 
+        // stepper is − or +: the site's 40 dp ring inside a 48 dp touch target
         private View stepper(String sign, int direction) {
             TextView b = StartScreen.text(getContext(), sign, 20, StartScreen.ACCENT);
             b.setGravity(Gravity.CENTER);
             b.setContentDescription(direction < 0 ? "Less" : "More");
-            b.setBackground(ring(getContext()));
+            b.setBackground(new InsetDrawable(ring(getContext()), dp(4)));
             b.setClickable(true);
             b.setOnClickListener(v -> turn(direction));
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(40), dp(40));
-            at.setMargins(dp(8), 0, dp(8), 0);
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(48), dp(48));
+            at.setMargins(dp(4), 0, dp(4), 0);
             b.setLayoutParams(at);
             return b;
         }
@@ -583,11 +600,11 @@ final class MenuDialog extends Dialog {
         /** Rewrites the row from a snapshot's node; what was typed into a field stays. */
         void update(Entry e) {
             JSONObject n = e.node;
-            label.setText(e.label);
+            setText(label, e.label);
             String reason = n.optString("disabled"), description = n.optString("description");
             disabled = !reason.isEmpty();
             String text = disabled && !description.isEmpty() ? reason + ". " + description : disabled ? reason : description;
-            detail.setText(text);
+            setText(detail, text);
             detail.setVisibility(text.isEmpty() || kind.equals("group") && depth > 0 ? View.GONE : View.VISIBLE);
             view.setAlpha(disabled ? 0.5f : 1);
             JSONArray cs = n.optJSONArray("choices");
@@ -602,7 +619,7 @@ final class MenuDialog extends Dialog {
                 case "group":
                     if (chevron != null) {
                         boolean open = expanded.contains(id);
-                        chevron.setText(open ? "\u25BE" : "\u25B8");
+                        setText(chevron, open ? "\u25BE" : "\u25B8");
                         view.setContentDescription(e.label + (open ? ", expanded" : ", collapsed"));
                     }
                     return;
@@ -610,14 +627,14 @@ final class MenuDialog extends Dialog {
                     toggle.setChecked(choices.length == 2 && shown.equals(choices[1]));
                     break;
                 case "choice":
-                    value.setText(shown + " \u25BE");
+                    setText(value, shown + " \u25BE");
                     break;
                 case "step":
-                    value.setText(shown);
+                    setText(value, shown);
                     break;
                 case "pick":
                     radio.setChecked(n.optBoolean("marked"));
-                    value.setText(shown);
+                    setText(value, shown);
                     value.setVisibility(shown.isEmpty() ? View.GONE : View.VISIBLE);
                     break;
                 default:
@@ -636,7 +653,7 @@ final class MenuDialog extends Dialog {
         /** The error a submit of this form left, shown under its field; none clears it. */
         void error(String text) {
             if (error != null) {
-                error.setText(text);
+                setText(error, text);
                 error.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
             }
         }

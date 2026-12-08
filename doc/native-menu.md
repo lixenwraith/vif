@@ -183,9 +183,11 @@ stay one mechanism. The `vif_headless` profile builds without it.
   a `ScrollView` of rows at least 48 dp tall, their text in sp so the system's font
   scale applies, and drawn at 90% as the page draws the site's font; a page expands
   in place under a chevron and its sections show as titles over their rows; a
-  disabled row is dimmed and shows its reason first; the status line sits at the foot.
+  disabled row is dimmed and shows its reason first; the status line sits at the foot
+  and keeps a line's room while empty, so no message moves the rows.
 - Widgets by kind: `toggle` a `Switch`; `choice` a row showing its value, which
-  opens a radio list; `step` −, the value, +; `pick` a radio row, the Start action
+  opens a radio list; `step` −, the value, +, each a 40 dp ring in a 48 dp target;
+  `pick` a radio row, the Start action
   under the list naming the marked one; `action` a row that acts when tapped, after
   a confirm dialog when `confirm`; `form` one field as an `EditText` on the row,
   whose keyboard action submits, with the error under it, and more fields in a
@@ -195,8 +197,10 @@ stay one mechanism. The `vif_headless` profile builds without it.
 - Controlled widgets: a tap sends its hook while the widget keeps showing the
   snapshot's value, so a refused change never flickers; the next snapshot says what
   happened. Updates land in place: views are keyed by id, labels, values, enabled
-  states and choices rewritten, rows added or removed only where the tree's shape
-  changed, so expansion, scroll position and focus are kept. Text typed into a field
+  states and choices rewritten where they changed, rows removed first where the
+  tree's shape changed and new ones inserted, so a row that stands is never detached
+  and a tap landing on it as a snapshot arrives still acts, and expansion, scroll
+  position and focus are kept. Text typed into a field
   belongs to the host until submit, and a snapshot never overwrites it. Which pages
   are expanded is remembered for the run but not saved.
 - Back closes the innermost of confirm, picker and form, then clears a search, then

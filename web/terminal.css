@@ -471,14 +471,16 @@ html, body {
 
 #config-body:focus { outline: none; }
 
+/* The status line keeps a line's room while empty, so a message never moves the rows */
 #config-status {
     flex: none;
+    min-height: 1.4em;
     padding: 8px 16px 12px;
     color: var(--text);
     font: 14px/1.4 var(--ui);
 }
 
-#config-status[hidden] { display: none; }
+#config-status.empty { visibility: hidden; }
 #config-status.progress { color: var(--accent); }
 #config-status.alert { color: var(--danger); }
 #config-status.announce { color: #ffa500; } /* the status bar's orange for a server's word */

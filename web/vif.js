@@ -810,12 +810,11 @@
         }
         menuJSON = json;
         document.getElementById('config-title').textContent = snap.title || 'Menu';
+        // The status line keeps its room while empty: a message coming or going would
+        // move every row, the one under a finger included
         const line = snap.status;
-        configStatus.hidden = !line;
-        if (line) {
-            configStatus.textContent = line.text;
-            configStatus.className = line.kind || '';
-        }
+        configStatus.textContent = line ? line.text : '';
+        configStatus.className = line ? line.kind || '' : 'empty';
         const nodes = new Map();
         indexNodes(snap.nodes, nodes);
         const wanted = [];
@@ -861,28 +860,27 @@
         }
     }
 
-    // reconcileRows makes the rows shown the entries wanted, in order, keeping every
-    // row whose node stands so its state stays
+    // reconcileRows makes the rows shown the entries wanted, in order. The rows whose
+    // node went, or changed kind or depth, go first, so a row that stands is never
+    // moved, which would lose a press landing on it; a new one is inserted in place.
     function reconcileRows(wanted) {
+        const want = new Map(wanted.map(function(e) { return [e.node.id, e]; }));
+        for (const el of [...configBody.children]) {
+            const row = menuRows.get(el.dataset.id), e = want.get(el.dataset.id);
+            if (!row || !e || row.kind !== e.node.kind || row.depth !== e.depth) {
+                menuRows.delete(el.dataset.id);
+                el.remove();
+            }
+        }
         for (let i = 0; i < wanted.length; i++) {
             const e = wanted[i], id = e.node.id;
             let row = menuRows.get(id);
-            if (row && (row.kind !== e.node.kind || row.depth !== e.depth)) {
-                row.el.remove();
-                menuRows.delete(id);
-                row = null;
-            }
             if (!row) {
                 row = makeRow(e);
                 menuRows.set(id, row);
             }
             if (configBody.children[i] !== row.el) configBody.insertBefore(row.el, configBody.children[i] || null);
             row.update(e);
-        }
-        while (configBody.children.length > wanted.length) {
-            const el = configBody.lastElementChild;
-            menuRows.delete(el.dataset.id);
-            el.remove();
         }
     }
 
