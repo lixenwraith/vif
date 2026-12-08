@@ -65,6 +65,9 @@ type Router struct {
 	ctx        *engine.GameContext
 	machine    *input.Machine
 	configForm *configForm
+	// formDone is the row of a form whose submit succeeded and left the menu open,
+	// which the next snapshot says once (menuSnapshot.Done)
+	formDone string
 
 	macro *MacroManager
 

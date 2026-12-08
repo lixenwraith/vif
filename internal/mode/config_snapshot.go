@@ -35,6 +35,7 @@ type menuSnapshot struct {
 	Title  string      `json:"title"`
 	Status *menuStatus `json:"status,omitempty"`
 	Form   *menuError  `json:"form,omitempty"`
+	Done   string      `json:"done,omitempty"`
 	Query  string      `json:"query,omitempty"`
 	Found  []menuFound `json:"found,omitempty"`
 	Nodes  []menuNode  `json:"nodes"`
@@ -96,6 +97,8 @@ func (r *Router) MenuSnapshot() []byte {
 	if f := r.configForm; f != nil && f.err != "" {
 		s.Form = &menuError{ID: f.row, Error: f.err}
 	}
+	// Said once, so a host closes the form's sheet or clears its field that one time
+	s.Done, r.formDone = r.formDone, ""
 	if terms := strings.Fields(strings.ToLower(r.ctx.OverlayFilter())); len(terms) > 0 {
 		s.Query = r.ctx.OverlayFilter()
 		for _, row := range menuMatches(r.ctx, terms) {
@@ -174,7 +177,7 @@ func (r *Router) MenuOp(op MenuOp) {
 	if m == nil {
 		return
 	}
-	r.configForm = nil
+	r.configForm, r.formDone = nil, ""
 	switch op.Op {
 	case "search":
 		r.setOverlayFilter(op.Arg)

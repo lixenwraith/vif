@@ -574,7 +574,7 @@ commands remain available because they author the invoking cursor or use the
 ordinary player-to-shared crossing path, unless the host started with `-no-cheats`:
 then every participant refuses the grants, `:god`, `:demon`, `:energy`, `:heat`,
 `:boost` and `:w`, with "Cheats unavailable in this session", as a run started so
-refuses them "in this run", and the menu's God and Demon rows read the same
+refuses them "in this run", and the menu's Cheats rows read the same
 ([Configuration menu](config-menu.md#game)). The host's reset crosses at an agreed tick,
 so every participant resets; a guest reset is refused. `:host`, `:leave` and `:bot`
 are outside the guard: `:host` creates the session the guard protects, or opens a

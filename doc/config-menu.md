@@ -66,8 +66,10 @@ differences are the host's:
   game, drops a player or a bot, or resets the identity a waiting join takes; a one-field form is a field on its row, whose
   keyboard key submits, and a longer one opens a sheet with the focused field's help
   under it and Submit and Cancel; a read-only row is a label over its description.
-  A field raises the keyboard its input takes: numbers for Count, Players and Bots,
-  addresses for Address, Target and Site.
+  A field raises the keyboard its input takes: numbers, a minus sign among them,
+  for Count, Players, Bots, Energy, Heat, Charges and Seconds, addresses for
+  Address, Target and Site. A cheat's sheet closes, or its field clears, once it
+  has set what it names.
 - A row that cannot act is dimmed and starts its description with the reason. The
   status bar's line, a refusal included, shows at the menu's foot while it is up.
 - Back closes the innermost of a confirm, a list and a sheet, then clears a search,
@@ -81,11 +83,11 @@ differences are the host's:
 
 ## Pages
 
-- **Game**: the game running now. Pause, Restart game, Console, Game speed, God,
-  Demon; a replay adds Restart replay.
+- **Game**: the game running now. Pause, Restart game, Console, Game speed; a
+  replay adds Restart replay; then Cheats: God, Demon, Energy, Heat, Weapon, Boost.
 - **Scenarios**: what to play. The installed scenarios, Start, Other scenario.
 - **Multiplayer**: playing with others. Session, Nearby games, Players, Bots.
-- **Settings**: your preferences, each saved to `[play]`. Sound, Controls,
+- **Settings**: your preferences, each saved to `[play]`. Audio, Controls,
   Display, Pause, Start.
 - **Developer**: logging, the flight recorder, profiling, telemetry, the
   navigation and species overlays and the replay journal.
@@ -104,9 +106,22 @@ the reason. **Restart game** starts the game over from its scenario's first tick
 `:n` does. **Console** opens the console in the menu's place, as backtick and
 `:console` do ([Input §9](input-and-modes.md#9-command-mode)): on a touch screen,
 whose keyboard shows no backtick on its first page, it is the way there. **Game
-speed** runs from 1/8x through 8x, in a session the host's. **God** and **Demon**
-act as `:god` and `:demon` do and close the menu; a run started with `-no-cheats`,
-or a session whose host was, reads them unavailable, as the commands refuse.
+speed** runs from 1/8x through 8x, in a session the host's.
+
+**Cheats** set this run's player's own state, each row as its command does:
+
+- **God** and **Demon** act as `:god` and `:demon` do and close the menu.
+- **Energy** and **Heat** are text boxes taking a whole number, as `:energy` and
+  `:heat` do, heat from 0 to its overheat; a blank box leaves the value as it is.
+- **Weapon** gives a weapon, named from its list, with its charges, as `:w` does:
+  blank charges fill it, 0 takes it away, and a negative count flips the energy's
+  side first.
+- **Boost** lights a boost named from its list for its own time or the seconds
+  given, as `:boost` does; a blank name lights the surge at full heat.
+- A submit that sets something echoes its command line on the status bar and leaves
+  the menu open on its row, the box or form blank again, for the next cheat.
+- A run started with `-no-cheats`, or a session whose host was, reads every cheat
+  unavailable, as the commands refuse.
 
 ### Scenarios
 

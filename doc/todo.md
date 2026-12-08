@@ -3555,7 +3555,7 @@ start screen offers stapes beside the game, as stapes mobile runs it.
 - Affected files: `internal/asset/vif.toml`, `internal/parameter/audio.go`, `internal/parameter/music.go`
 - Guide: [Audio §2](audio.md#2-adaptive-game-conductor)
 
-The shipped figures are owed a hearing in play on headphones. The Sound rows
+The shipped figures are owed a hearing in play on headphones. The Audio rows
 move the pitch (E3), the volume (50%, a level of 0.10) and a dynamic beat's
 range (7 to 27 Hz); the figures that settle go into `vif.toml`
 (`binaural_pitch`, `binaural_volume`, `binaural_slowest`, `binaural_fastest`),

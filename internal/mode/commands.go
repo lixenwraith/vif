@@ -1846,7 +1846,7 @@ func handleBoostCommand(ctx *engine.GameContext, args []string) CommandResult {
 	seconds := 0.0
 	if len(args) == 2 {
 		var err error
-		if seconds, err = strconv.ParseFloat(args[1], 64); err != nil || seconds <= 0 || seconds > 3600 {
+		if seconds, err = strconv.ParseFloat(args[1], 64); err != nil || seconds <= 0 || seconds > boostSecondsMost {
 			kind = -1
 		}
 	}

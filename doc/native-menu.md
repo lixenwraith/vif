@@ -86,6 +86,7 @@ as Nearby games' `Look` has, runs on every page there.
   "title": "Menu · game paused",
   "status": {"text": "Only the host can restart the game in a session", "kind": "error"},
   "form": {"id": "multiplayer/#Session/host", "error": "Address in use"},
+  "done": "game/#Cheats/weapon",
   "query": "pause",
   "found": [{"id": "game/pause", "label": "Game / Resume"}],
   "nodes": [
@@ -131,6 +132,10 @@ as Nearby games' `Look` has, runs on every page there.
   menu covers the bar, so a refusal shows here instead.
 - `form` is the error of the last submit that failed, by id, until the next op. The
   host shows it on that form.
+- `done` names a form whose submit succeeded and left the menu open, a cheat's, in
+  the one snapshot after it: the host dismisses that form's sheet, or puts its
+  field back to its default, as that snapshot arrives, and not when it draws the
+  same snapshot again, as a page opening does.
 - `query` and `found`: a search is Go's, as in the `tui` menu. `found` lists the
   matching ids with their `Page / Row` labels; the host shows those nodes flat in
   place of the tree, and "Nothing matches" for none.
@@ -149,7 +154,8 @@ a channel, the loop selects on it as it does on `Away`, applies it with
   sends it after its dialog. A form is the host's to open, which sends it as the form
   opens, so a field that lists what a site offers fetches it.
 - `submit id fields`: a form's values as a JSON array of strings, fields left out
-  taking their defaults. Success closes the menu; failure sets `form`.
+  taking their defaults. Success closes the menu, except a cheat's, which leaves it
+  open and sets `done`; failure sets `form`.
 - `search text`: sets the overlay filter, as typing after `/` does; empty clears it.
 - `close`: Back or × at the menu's top level. Runs `Router.closeOverlay`.
 

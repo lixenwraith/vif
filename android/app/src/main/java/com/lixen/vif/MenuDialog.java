@@ -181,6 +181,7 @@ final class MenuDialog extends Dialog {
             Log.e(MainActivity.TAG, "menu snapshot", e);
             return;
         }
+        boolean fresh = !json.equals(this.json); // a push, not a group's redraw of the one held
         this.json = json;
         setText(title, snapshot.optString("title"));
         JSONObject line = snapshot.optJSONObject("status");
@@ -220,6 +221,18 @@ final class MenuDialog extends Dialog {
             boolean shown = sheetId != null && sheetId.equals(errorId);
             sheetError.setText(shown ? error : "");
             sheetError.setVisibility(shown ? View.VISIBLE : View.GONE);
+        }
+        // A form whose submit succeeded and left the menu open: its sheet goes, its field
+        // clears, once, as the push that says so arrives
+        String done = fresh ? snapshot.optString("done") : "";
+        if (!done.isEmpty()) {
+            Row row = byId.get(done);
+            if (row != null) {
+                row.cleared();
+            }
+            if (sheet != null && done.equals(sheetId)) {
+                sheet.dismiss();
+            }
         }
         if (sheet != null && !nodes.containsKey(sheetId)) {
             sheet.dismiss(); // the row it was up for is gone: a bot that left
@@ -442,6 +455,7 @@ final class MenuDialog extends Dialog {
         private Switch toggle;
         private RadioButton radio;
         private EditText field;
+        private String fieldDefault = ""; // what the field holds as it opens
         private String[] choices = new String[0];
         private String[] fields = new String[0];
         private boolean disabled;
@@ -546,7 +560,8 @@ final class MenuDialog extends Dialog {
                     fields(e.node);
                     if (fields.length == 1) {
                         field = field(c, inputOf(e.node, 0));
-                        field.setText(e.node.optJSONArray("fields").optJSONObject(0).optString("value"));
+                        fieldDefault = e.node.optJSONArray("fields").optJSONObject(0).optString("value");
+                        field.setText(fieldDefault);
                         field.setHint(fields[0]);
                         field.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
                         field.setOnEditorActionListener((v, action, ev) -> {
@@ -674,6 +689,13 @@ final class MenuDialog extends Dialog {
                 said += ", " + shown;
             }
             view.setContentDescription(disabled ? said + ", unavailable: " + reason : said);
+        }
+
+        /** A submit of this form succeeded: its field takes its default again. */
+        void cleared() {
+            if (field != null) {
+                field.setText(fieldDefault);
+            }
         }
 
         /** The error a submit of this form left, shown under its field; none clears it. */
@@ -982,7 +1004,7 @@ final class MenuDialog extends Dialog {
         f.setPadding(dp(12), dp(10), dp(12), dp(10));
         int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         if (input.equals("number")) {
-            type = InputType.TYPE_CLASS_NUMBER;
+            type = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
         } else if (input.equals("uri")) {
             type |= InputType.TYPE_TEXT_VARIATION_URI;
         }

@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/lixenwraith/terminal/tui"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
@@ -35,11 +37,15 @@ type configFormField struct {
 // fieldOption is a name a field offers, with a line about it
 type fieldOption struct{ name, hint string }
 
+// configFormSpec is a form: its row's label and help, the command whose refusals it
+// takes, its fields, why the session refuses it and its submit. A cheat's is its own,
+// needing no session, and stays: a submit that succeeds leaves the menu open.
 type configFormSpec struct {
 	label, description, command string
 	fields                      []configFormField
 	unavailable                 func(engine.SessionController) error
 	submit                      func(*engine.GameContext, *tui.FormState) error
+	own, stays                  bool
 }
 
 type configForm struct {
@@ -158,6 +164,74 @@ var configForms = map[string]configFormSpec{
 			return nil
 		},
 	},
+	// The Cheats rows' forms, each its command's, a blank value leaving what it sets
+	// as it is
+	"energy": {
+		label: "Energy", command: "energy", own: true, stays: true,
+		description: "Set your energy, as the command :energy does; negative is the demon's side. Blank leaves it as it is.",
+		fields:      []configFormField{{label: "Energy", input: inputNumber}},
+		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
+			return cheatValue(ctx, handleEnergyCommand, []string{"energy"}, "energy", f.Value(0), math.MinInt, math.MaxInt)
+		},
+	},
+	"heat": {
+		label: "Heat", command: "heat", own: true, stays: true,
+		description: fmt.Sprintf("Set your heat, as the command :heat does, 0 to %d: past %d is overheat. Blank leaves it as it is.",
+			parameter.HeatMax+parameter.HeatMaxOverheat, parameter.HeatMax),
+		fields: []configFormField{{label: "Heat", input: inputNumber}},
+		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
+			return cheatValue(ctx, handleHeatCommand, []string{"heat"}, "heat", f.Value(0), 0, parameter.HeatMax+parameter.HeatMaxOverheat)
+		},
+	},
+	"weapon": {
+		label: "Weapon", command: "w", own: true, stays: true,
+		description: "Give yourself a weapon with its charges, as the command :w does.",
+		fields: []configFormField{
+			{label: "Weapon", help: "A weapon from the list, or its name typed in any case; each lists the attack it lands.", input: inputText, options: weaponOptions},
+			{label: "Charges", help: "Its charges; blank fills it and 0 takes it away. A negative count flips your energy's side first, which drops every other loot weapon.", input: inputNumber},
+		},
+		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
+			name := strings.TrimSpace(f.Value(0))
+			kind := slices.IndexFunc(component.WeaponSpecs[:], func(spec component.WeaponSpec) bool { return strings.EqualFold(name, spec.Name) })
+			if kind < 0 {
+				return fmt.Errorf("name a weapon: %s", optionNames(weaponOptions(ctx, nil)))
+			}
+			spec := component.WeaponSpecs[kind]
+			charges := strings.TrimSpace(f.Value(1))
+			if charges == "" {
+				charges = strconv.Itoa(spec.MaxCharges)
+			}
+			return cheatValue(ctx, handleWeaponCommand, []string{"w", spec.Name}, "charges", charges, math.MinInt, math.MaxInt)
+		},
+	},
+	"boost": {
+		label: "Boost", command: "boost", own: true, stays: true,
+		description: "Light a boost, as the command :boost does, for its own time or the seconds given; blank lights the surge at full heat.",
+		fields: []configFormField{
+			{label: "Boost", help: "A boost by its name, from the list or typed in any case; blank is the surge at full heat.", input: inputText, options: boostOptions},
+			{label: "Seconds", help: fmt.Sprintf("How long the boost named burns, 1 to %d; blank is its own time.", boostSecondsMost), input: inputNumber},
+		},
+		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
+			name, seconds := strings.TrimSpace(f.Value(0)), strings.TrimSpace(f.Value(1))
+			if name == "" {
+				if seconds != "" {
+					return errors.New("name the boost the seconds are for")
+				}
+				cheat(ctx, handleBoostCommand, "boost")
+				return nil
+			}
+			kind := slices.IndexFunc(component.BoostSpecs[:], func(spec component.BoostSpec) bool { return strings.EqualFold(name, spec.Name) })
+			if kind < 0 {
+				return fmt.Errorf("name a boost: %s", optionNames(boostOptions(ctx, nil)))
+			}
+			words := []string{"boost", component.BoostSpecs[kind].Name}
+			if seconds == "" {
+				cheat(ctx, handleBoostCommand, words...)
+				return nil
+			}
+			return cheatValue(ctx, handleBoostCommand, words, "seconds", seconds, 1, boostSecondsMost)
+		},
+	},
 }
 
 // siteScenarioOptions is what the site the request names offers, as it last listed it
@@ -193,6 +267,63 @@ func fieldValues(state *tui.FormState) []string {
 	return values
 }
 
+// boostSecondsMost is the longest a boost burns that :boost takes
+const boostSecondsMost = 3600
+
+// cheat runs a cheat's command line, its words, echoing it as the command line does.
+// The handler is called straight: the row's command already passed the policy the
+// line would meet, and ExecuteCommand reaches back to these forms.
+func cheat(ctx *engine.GameContext, handle func(*engine.GameContext, []string) CommandResult, words ...string) {
+	ctx.SetStatusMessage(":"+strings.Join(words, " "), parameter.StatusInput)
+	handle(ctx, words[1:])
+}
+
+// cheatValue runs a cheat with its words and then value, field what's, a whole number
+// from least to most; a blank value sets nothing
+func cheatValue(ctx *engine.GameContext, handle func(*engine.GameContext, []string) CommandResult, words []string, what, value string, least, most int) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(value)
+	switch {
+	case err == nil && n >= least && n <= most:
+	case least == math.MinInt && most == math.MaxInt:
+		return fmt.Errorf("%s must be a whole number", what)
+	default:
+		return fmt.Errorf("%s must be a whole number from %d to %d", what, least, most)
+	}
+	cheat(ctx, handle, append(slices.Clone(words), strconv.Itoa(n))...)
+	return nil
+}
+
+// weaponOptions are the weapons, each with the attack it lands
+func weaponOptions(*engine.GameContext, []string) ([]fieldOption, string) {
+	out := make([]fieldOption, len(component.WeaponSpecs))
+	for i, spec := range component.WeaponSpecs {
+		out[i] = fieldOption{spec.Name, component.CombatAttackNames[spec.Attack]}
+	}
+	return out, ""
+}
+
+// boostOptions are the boosts, each with the time it burns for
+func boostOptions(*engine.GameContext, []string) ([]fieldOption, string) {
+	out := make([]fieldOption, len(component.BoostSpecs))
+	for i, spec := range component.BoostSpecs {
+		out[i] = fieldOption{spec.Name, spec.Duration.String()}
+	}
+	return out, ""
+}
+
+// optionNames lists the names a field offers, as a refusal names them
+func optionNames(options []fieldOption, _ string) string {
+	names := make([]string, len(options))
+	for i, o := range options {
+		names[i] = o.name
+	}
+	return strings.Join(names, ", ")
+}
+
 // sessionRefusal is why a session row is disabled: a run without session controls,
 // or what check says the run refuses now, as its command would.
 func sessionRefusal(check func(engine.SessionController) error) func(*engine.GameContext) string {
@@ -214,7 +345,10 @@ func sessionRefusal(check func(engine.SessionController) error) func(*engine.Gam
 func formRow(key string) configNode {
 	spec := configForms[key]
 	n := configNode{kind: kindForm, key: key, label: spec.label, description: spec.description, command: spec.command, form: key,
-		read: enterValue, disabled: sessionRefusal(spec.unavailable)}
+		read: enterValue}
+	if !spec.own {
+		n.disabled = sessionRefusal(spec.unavailable)
+	}
 	if len(spec.fields) == 1 {
 		n.read = func(*engine.GameContext) string { return spec.fields[0].value }
 	}
@@ -306,6 +440,12 @@ func (r *Router) submitConfigForm(f *configForm) bool {
 	if err != nil {
 		f.err = sentence(err)
 		return false
+	}
+	if f.spec.stays {
+		r.formDone = f.row
+		r.configForm = f // as Escape leaves it, to the row it opened from
+		r.configMenuBack()
+		return true
 	}
 	r.closeOverlay()
 	return true

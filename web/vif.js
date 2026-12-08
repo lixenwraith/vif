@@ -808,6 +808,7 @@
             console.error('vif: menu snapshot', err);
             return;
         }
+        const fresh = json !== menuJSON;   // a push, not a group's redraw of the one held
         menuJSON = json;
         document.getElementById('config-title').textContent = snap.title || 'Menu';
         // The status line keeps its room while empty: a message coming or going would
@@ -833,6 +834,13 @@
         reconcileRows(wanted);
         const form = snap.form || {};
         for (const row of menuRows.values()) row.error(row.id === form.id ? form.error : '');
+        // A form whose submit succeeded and left the menu open: its sheet goes, its field
+        // clears, once, as the push that says so arrives
+        if (fresh && snap.done) {
+            const done = menuRows.get(snap.done);
+            if (done) done.cleared();
+            if (sheet && sheet.id === snap.done) closeSheet();
+        }
         if (sheet) {
             if (sheet.error) sheet.error.textContent = sheet.id === form.id ? form.error : '';
             const shown = nodes.get(sheet.id);
@@ -1066,6 +1074,11 @@
             let said = entry.label;
             if (shown && kind !== 'form') said += ', ' + shown;
             el.setAttribute('aria-label', row.disabled ? said + ', unavailable: ' + reason : said);
+        };
+
+        // cleared is a submit of this form succeeding: its field takes its default again
+        row.cleared = function() {
+            if (field) field.value = row.fields[0].value || '';
         };
 
         // error is what a submit of this form left, shown under its field
