@@ -269,16 +269,16 @@ func TestAPressDrivesTheMenu(t *testing.T) {
 	}
 	auto := ctx.AutoFire.Load()
 	press(right, row(controls+1))
-	if got := ctx.AutoFire.Load(); got != auto || ctx.GetOverlaySelection() != "settings/#Controls/auto" {
+	if got := ctx.AutoFire.Load(); got != auto || ctx.GetOverlaySelection() != "settings/#Controls/auto_weapon" {
 		t.Fatalf("a press on an unselected setting: auto-fire %d to %d, selection %q", auto, got, ctx.GetOverlaySelection())
 	}
 	press(right, row(controls+1))
-	if got := ctx.AutoFire.Load(); got != (auto+1)%3 {
-		t.Fatalf("the right half of a setting stepped auto-fire %d to %d", auto, got)
+	if got := ctx.AutoFire.Load(); got != auto^engine.AutoFireWeapon {
+		t.Fatalf("the right half of a setting turned auto-fire %d to %d", auto, got)
 	}
 	press(left, row(controls+1))
 	if got := ctx.AutoFire.Load(); got != auto {
-		t.Fatalf("the left half of a setting stepped auto-fire back to %d, want %d", got, auto)
+		t.Fatalf("the left half of a setting turned auto-fire back to %d, want %d", got, auto)
 	}
 	press(g.X-1, row(controls+1))
 	if m := configMenu(ctx); m.Page != "" || ctx.GetOverlaySelection() != "settings" {

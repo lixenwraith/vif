@@ -206,7 +206,7 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 	p := &player{a: a, src: botSource{d}, driven: true, interactive: true, interval: parameter.GameUpdateInterval,
 		scale: engine.ScaleNormal}
 	// As a graph's own intent might turn it: no doing of the viewer's
-	a.ctx.AutoFire.Store((a.ctx.AutoFire.Load() + 1) % (engine.AutoFireBoth + 1))
+	a.ctx.AutoFire.Store(a.ctx.AutoFire.Load() ^ engine.AutoFireSpecial)
 	for _, key := range ":fps 24\r" {
 		ev := terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: key}
 		if key == '\r' {
@@ -217,9 +217,9 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 		}
 	}
 	kept, _, _, err := paths.LoadSettings(dir)
-	if err != nil || kept.Play.MaxFPS != 24 || kept.Play.AutoFire != paths.DefaultPlay().AutoFire {
-		t.Fatalf("kept max_fps %d and auto_fire %q, %v: want the 24 its viewer set written back, and the auto-fire the stream turned left as it was",
-			kept.Play.MaxFPS, kept.Play.AutoFire, err)
+	if err != nil || kept.Play.MaxFPS != 24 || kept.Play.AutoSpecial != paths.DefaultPlay().AutoSpecial {
+		t.Fatalf("kept max_fps %d and auto_special %v, %v: want the 24 its viewer set written back, and the auto-fire the stream turned left as it was",
+			kept.Play.MaxFPS, kept.Play.AutoSpecial, err)
 	}
 }
 

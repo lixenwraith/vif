@@ -81,7 +81,7 @@ var topics = []topicDef{
 			{Actions: []string{"special_delete_char", "special_delete_char_back"}, Desc: "Delete the glyph under the cursor, and the one left of it; a count deletes that many"},
 			{Keys: "c{motion}  cc", Desc: "Delete as d{motion} and dd do, then INSERT, e.g. ce, c2w; cw stops at its word's last glyph"},
 			{Actions: []string{"special_change_to_end"}, Desc: "Delete to the end of the row, then INSERT"},
-			{Actions: []string{"special_substitute_char", "special_change_line"}, Desc: "Delete the glyph under the cursor, and the row, then INSERT"},
+			{Actions: []string{"special_change_line"}, Desc: "Delete the row, then INSERT"},
 			{Actions: []string{"operator_yank"}, Suffix: "{motion}", Desc: "Yank over a motion, or doubled the row, into the register; every delete fills it too"},
 			{Actions: []string{"put_after", "put_before"}, Desc: "Put the register after and before the cursor, rows below and above it; a cell already held is passed over"},
 			{Actions: []string{"char_replace"}, Suffix: "{c}", Desc: "Retype the glyph under the cursor as c, a count that many; it scores nothing"},
@@ -94,11 +94,12 @@ var topics = []topicDef{
 	{
 		Key: "combat", Title: "COMBAT",
 		Entries: []entryDef{
-			{Actions: []string{"fire_main"}, Desc: "Fire the main weapon"},
+			{Actions: []string{"fire_main"}, Desc: "Fire every weapon held"},
 			{Actions: []string{"fire_special"}, Desc: "Convert matching dark glyphs and detonate dust; needs and spends 1 heat"},
 			{Actions: []string{"nugget_jump"}, Desc: "Jump to the active nugget"},
 			{Actions: []string{"gold_jump"}, Desc: "Jump to the first remaining gold glyph"},
-			{Actions: []string{"toggle_auto_fire"}, Desc: "Cycle auto-fire: both weapons, off, main only"},
+			{Actions: []string{"toggle_weapon_auto_fire"}, Desc: "Turn weapon auto-fire on or off"},
+			{Actions: []string{"toggle_special_auto_fire"}, Desc: "Turn special auto-fire on or off"},
 		},
 	},
 	{
@@ -195,7 +196,7 @@ var topics = []topicDef{
 			{Keys: ":q", Desc: "Quit"},
 			{Keys: ":content", Desc: "Corpus source, file counts and served blocks in the status bar"},
 			{Keys: ":free [on|off]", Desc: "Track the cursor with mouse motion; on by default"},
-			{Keys: ":auto [on|off|main]", Desc: "Cycle or set auto-fire; both weapons by default"},
+			{Keys: ":auto <weapon|special> [on|off]", Desc: "Turn weapon or special auto-fire over, or set it; both on by default"},
 			{Keys: ":mouse enable|disable|free", Desc: "Pointer master switch"},
 			{Keys: ":host <doors>", Desc: "Open this running game to participants at one or more doors, e.g. :host :7777 or :host :7777,wss://:7778; they join at the current tick"},
 			{Keys: ":join <target>", Desc: "Leave this solo game for the session at target, in any form -join takes, which seats you at your press; a failed join plays on solo"},

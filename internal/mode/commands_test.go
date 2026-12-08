@@ -44,7 +44,11 @@ func TestCommandsDocumented(t *testing.T) {
 
 }
 
-func TestAutoFireCycleRoutesOnlySelectedWeapons(t *testing.T) {
+// TestAutoFireFiresWhatEachSwitchHasOn: a turns weapon auto-fire over and s special
+// auto-fire, neither changing the mode, and each auto-fire tick asks for what is on
+// alone; :auto names a kind and turns it on, off or over, any other form changing
+// nothing, and in Insert both keys type.
+func TestAutoFireFiresWhatEachSwitchHasOn(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	machine := input.NewMachine()
@@ -53,57 +57,62 @@ func TestAutoFireCycleRoutesOnlySelectedWeapons(t *testing.T) {
 		t.Fatal("deprecated append action is still registered")
 	}
 	for _, tc := range []struct {
-		state         uint32
-		main, special bool
+		key             rune
+		state           uint32
+		weapon, special bool
 	}{
-		{engine.AutoFireBoth, true, true},
-		{engine.AutoFireOff, false, false},
-		{engine.AutoFireMain, true, false},
-		{engine.AutoFireBoth, true, true},
+		{0, engine.AutoFireBoth, true, true},
+		{'a', engine.AutoFireSpecial, false, true},
+		{'s', 0, false, false},
+		{'a', engine.AutoFireWeapon, true, false},
+		{'s', engine.AutoFireBoth, true, true},
 	} {
+		if tc.key != 0 {
+			intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: tc.key})
+			if intent == nil {
+				t.Fatalf("%c made no intent", tc.key)
+			}
+			router.Handle(intent)
+			if !ctx.IsNormalMode() || len(w.Resources.Event.Queue.Consume()) != 0 {
+				t.Fatalf("%c changed mode or emitted", tc.key)
+			}
+		}
 		if ctx.AutoFire.Load() != tc.state {
-			t.Fatalf("auto-fire = %d, want %d", ctx.AutoFire.Load(), tc.state)
+			t.Fatalf("after %q auto-fire = %d, want %d", tc.key, ctx.AutoFire.Load(), tc.state)
 		}
 		ctx.TimeCtl.Step(parameter.AutoFireInterval)
 		router.ProcessInputTick()
-		var main, special int
+		var weapon, special int
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			switch ev.Type {
 			case event.EventWeaponFireRequest:
-				main++
+				weapon++
 			case event.EventFireSpecialRequest:
 				special++
 			}
 		}
-		if (main == 1) != tc.main || (special == 1) != tc.special || main > 1 || special > 1 {
-			t.Fatalf("mode %d: main=%d special=%d", tc.state, main, special)
-		}
-		intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'a'})
-		if intent == nil || intent.Type != input.IntentToggleAutoFire {
-			t.Fatalf("a intent = %+v", intent)
-		}
-		router.Handle(intent)
-		if !ctx.IsNormalMode() || len(w.Resources.Event.Queue.Consume()) != 0 {
-			t.Fatal("a changed mode or emitted movement")
+		if (weapon == 1) != tc.weapon || (special == 1) != tc.special || weapon > 1 || special > 1 {
+			t.Fatalf("auto-fire %d: weapon=%d special=%d", tc.state, weapon, special)
 		}
 	}
 	for _, tc := range []struct {
 		command string
 		state   uint32
 	}{
-		{"auto main", engine.AutoFireMain}, {"auto on", engine.AutoFireBoth},
-		{"auto off", engine.AutoFireOff}, {"auto", engine.AutoFireMain},
-		{"auto gun", engine.AutoFireMain},
-		{"auto invalid", engine.AutoFireMain}, {"auto on extra", engine.AutoFireMain},
+		{"auto weapon off", engine.AutoFireSpecial}, {"auto special", 0}, {"auto Special on", engine.AutoFireSpecial},
+		{"auto weapon", engine.AutoFireBoth}, {"auto", engine.AutoFireBoth}, {"auto main", engine.AutoFireBoth},
+		{"auto weapon sideways", engine.AutoFireBoth}, {"auto special off extra", engine.AutoFireBoth},
 	} {
 		mode.ExecuteCommand(ctx, tc.command)
 		if ctx.AutoFire.Load() != tc.state {
-			t.Fatalf("%q selected %d, want %d", tc.command, ctx.AutoFire.Load(), tc.state)
+			t.Fatalf("%q left %d, want %d", tc.command, ctx.AutoFire.Load(), tc.state)
 		}
 	}
 	machine.SetMode(input.ModeInsert)
-	if intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'a'}); intent == nil || intent.Type != input.IntentTextChar || intent.Char != 'a' {
-		t.Fatalf("insert-mode a = %+v, want text", intent)
+	for _, key := range []rune{'a', 's'} {
+		if intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: key}); intent == nil || intent.Type != input.IntentTextChar || intent.Char != key {
+			t.Fatalf("insert-mode %c = %+v, want text", key, intent)
+		}
 	}
 }
 

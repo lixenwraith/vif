@@ -69,7 +69,8 @@ type Play struct {
 	Music       bool    `toml:"music"`
 	SfxVolume   float64 `toml:"sfx_volume"`
 	MusicVolume float64 `toml:"music_volume"`
-	AutoFire    string  `toml:"auto_fire"`
+	AutoWeapon  bool    `toml:"auto_weapon"`
+	AutoSpecial bool    `toml:"auto_special"`
 	Mouse       bool    `toml:"mouse"`
 	FollowMouse bool    `toml:"follow_mouse"`
 	HUD         bool    `toml:"hud"`
@@ -104,11 +105,6 @@ type Play struct {
 }
 
 func (p Play) check() error {
-	switch p.AutoFire {
-	case "off", "main", "on":
-	default:
-		return fmt.Errorf("play.auto_fire %q is not off, main or on", p.AutoFire)
-	}
 	if p.SfxVolume < 0 || p.SfxVolume > 1 {
 		return fmt.Errorf("play.sfx_volume %g is not between 0 and 1", p.SfxVolume)
 	}

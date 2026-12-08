@@ -600,8 +600,8 @@ Gateways a fixed walk from the square, or a pace by the map's size, closes it.
 - Affected files: `internal/mode/router.go` (`ProcessInputTick`),
   `internal/system/particle.go` (`detonateDust`)
 
-Under auto-fire `on`, the default, special fire detonates the dust a defense
-sheds as it is shed, so only a player on `:auto main` times the blast. A scenario's
+Under special auto-fire, on by default, special fire detonates the dust a defense
+sheds as it is shed, so only a player with `:auto special off` times the blast. A scenario's
 say over auto-fire's special, or dust the automatic special passes over, closes it.
 
 ## Devourer
@@ -638,7 +638,7 @@ of Lixen's that bind, as they stood on 2026-11-20:
 - `cave`'s trainer is stopped. It found one model, which ships.
 - The embedded scenario carries no bot of its own: `default` plays it.
 - The special attack is a network's output in every bot of a scenario that has
-  it, and main fire too where auto-fire is off.
+  it, and main fire too where weapon auto-fire is off.
 - A bot plays the game a person plays: no mechanic, event handling or engine
   wire is made for it.
 - Beside a person, one who is away included, a bot's defeat ends no game.
@@ -664,7 +664,7 @@ of Lixen's that bind, as they stood on 2026-11-20:
   member in turn, or a mean over a member's latest rounds, read as an arm.
 - **Firing.** `default`'s one written weight asks for the special attack
   always, an action each, and no run has learned to ask less. No shipped bot
-  plays with auto-fire off, so nothing has learned the output `fire`.
+  plays with weapon auto-fire off, so nothing has learned the output `fire`.
 - **From nothing.** With no weight written `cave`'s archive stalls in its
   caves: after nine million ticks it fields 7,517 held out where `seed`'s hand
   weights field 27,614, its members near-copies that 24 rounds cannot tell

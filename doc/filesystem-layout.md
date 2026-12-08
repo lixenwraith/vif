@@ -170,7 +170,8 @@ state it opens in, `cell` is the zoom it, Android and a browser open at, and
 `tmux_frame_cap` (true) draws the terminal at most 24 frames a second inside tmux
 or screen ([Rendering §1](rendering.md#1-frame-pipeline)); `[play]` is
 how a run starts and what the configuration menu changes in it: the audio channels
-(`sfx`, `music`), their volumes (`sfx_volume`, `music_volume`), auto-fire, mouse input, pointer
+(`sfx`, `music`), their volumes (`sfx_volume`, `music_volume`), weapon and special
+auto-fire (`auto_weapon`, `auto_special`), mouse input, pointer
 following, the telemetry HUD, relaying for others, taking over as host
 (`takeover`), announcing its games on the
 local network (`lan`), what the spectators of a game it hosts are shown
@@ -253,8 +254,8 @@ Which file is the player's own is one answer on every host (`paths.OwnRoot`,
 `vif.toml` with `Options.ApplySettings`, which marks a root or keymap another's
 `vif.toml` names foreign: a host never decides it alone. Only a settings file goes
 through `Play.check`, so a test's `paths.Play` built by hand leaves a word key empty,
-and the run reads an unknown word as its first (`initAudioService`'s bed,
-`applyPlay`'s auto-fire) rather than refusing it.
+and the run reads an unknown word as its first (`initAudioService`'s bed) rather
+than refusing it.
 
 ## 4. Installation
 

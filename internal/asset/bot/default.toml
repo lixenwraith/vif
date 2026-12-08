@@ -4,8 +4,9 @@
 [bot]
 # Twelve for the keys and four for the special attack walk asks for
 actions_per_second = 16
-# The gun fires by itself and the special attack where walk asks for it
-auto_fire = "main"
+# The weapons fire by themselves and the special attack where walk asks for it
+auto_weapon = true
+auto_special = false
 learn = true
 # The embedded game ends no round by itself, so one is closed each half hour
 round_seconds = 1800

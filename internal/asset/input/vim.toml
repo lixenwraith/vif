@@ -9,7 +9,8 @@
 fill = false
 
 [normal]
-a = "mode_append"          # the game's: cycle auto-fire, which :auto does
+a = "mode_append"          # the game's: weapon auto-fire, which :auto weapon turns over
+s = "special_substitute_char" # the game's: special auto-fire, which :auto special turns over
 o = "mode_open_below"      # the game's: the nearest glyph below, which ] is
 O = "mode_open_above"      # the game's: the nearest glyph above, which [ is
 p = "put_after"            # the game's: pause, which Ctrl-Z is here

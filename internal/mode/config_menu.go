@@ -138,9 +138,10 @@ var configPages = []configNode{
 				}, disabled: binauralNeeds(parameter.BinauralDynamic)},
 		}),
 		section("Controls", []configNode{
-			{kind: kindChoice, key: "auto", label: "Auto-fire", description: "off: manual fire; main: main weapon only; on: both weapons.",
-				command: "auto", choices: []string{"off", "main", "on"},
-				read: func(ctx *engine.GameContext) string { return engine.AutoFireWords[ctx.AutoFire.Load()] }},
+			{kind: kindToggle, key: "auto_weapon", label: "Weapon auto-fire", description: "Fire every weapon you hold by itself, the gun and those loot gives, each as fast as it reloads. The command :auto weapon turns it over.",
+				command: "auto weapon", choices: []string{"off", "on"}, read: autoFireValue(engine.AutoFireWeapon)},
+			{kind: kindToggle, key: "auto_special", label: "Special auto-fire", description: "Fire the special by itself, as the special key held does, spending its heat. The command :auto special turns it over.",
+				command: "auto special", choices: []string{"off", "on"}, read: autoFireValue(engine.AutoFireSpecial)},
 			{kind: kindToggle, key: "mouse", label: "Mouse input", description: "Enable or ignore mouse movement and buttons.",
 				command: "mouse", choices: []string{"disable", "enable"},
 				read: func(ctx *engine.GameContext) string {
@@ -492,6 +493,11 @@ func toggleAudioChannel(mask uint8) func(*engine.GameContext, int) {
 		next := ctx.World.Resources.AudioPref() ^ mask
 		ctx.PushLocalOrigin(event.EventAudioMuteToggle, &event.AudioMuteTogglePayload{Mode: event.MuteSet, Mask: next}, event.OriginDevice)
 	}
+}
+
+// autoFireValue reads one bit of the auto-fire mask
+func autoFireValue(bit uint32) func(*engine.GameContext) string {
+	return func(ctx *engine.GameContext) string { return toggleWord(ctx.AutoFire.Load()&bit != 0) }
 }
 
 // volumeWord is a volume from 0 to 1 as its row shows it

@@ -46,7 +46,8 @@ tmux_frame_cap = true
 
 # What the configuration menu changes in a run, written back so the next starts
 # as this one was left: the two audio channels, sound effects (sfx) and music, and
-# the volume of each (0 to 1), auto-fire (off, main or on), mouse input, the cursor
+# the volume of each (0 to 1), auto-fire of the weapons and of the special
+# (auto_weapon, auto_special), mouse input, the cursor
 # following the pointer, the telemetry HUD, relaying for players who reach this run
 # and not their host, taking over a session whose host chose migrate when that host
 # goes (takeover: this run then listens on a port in such a session, which shares
@@ -70,7 +71,8 @@ sfx = true
 music = true
 sfx_volume = 0.5
 music_volume = 1.0
-auto_fire = "on"
+auto_weapon = true
+auto_special = true
 mouse = true
 follow_mouse = true
 hud = false

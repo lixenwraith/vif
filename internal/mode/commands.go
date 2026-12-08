@@ -605,28 +605,28 @@ func handleFreeCommand(ctx *engine.GameContext, args []string) CommandResult {
 	return applyToggle(ctx, &ctx.MouseFreeMode, args, "free", "Mouse free mode")
 }
 
+// handleAutoCommand turns weapon or special auto-fire on, off, or over with no word
 func handleAutoCommand(ctx *engine.GameContext, args []string) CommandResult {
-	next := (ctx.AutoFire.Load() + 1) % 3
-	valid := len(args) <= 1
+	kind := -1
 	if len(args) > 0 {
-		switch args[0] {
-		case "on", "both":
-			next = engine.AutoFireBoth
-		case "off":
-			next = engine.AutoFireOff
-		case "main", "gun":
-			next = engine.AutoFireMain
-		default:
-			valid = false
-		}
+		kind = slices.Index(engine.AutoFireKinds[:], strings.ToLower(args[0]))
 	}
-	if !valid {
-		setCommandError(ctx, "Usage: :auto [on|off|main]")
+	bit := uint32(1) << max(kind, 0)
+	on, explicit, ok := parseToggleArg(args[min(len(args), 1):])
+	if kind < 0 || !ok {
+		setCommandError(ctx, "Usage: :auto <weapon|special> [on|off]")
 		return CommandResult{Continue: true}
 	}
-	ctx.AutoFire.Store(next)
-	word := engine.AutoFireWords[next]
-	ctx.SetStatusMessage("Auto: "+word, parameter.StatusNotice)
+	if !explicit {
+		on = ctx.AutoFire.Load()&bit == 0
+	}
+	if on {
+		ctx.AutoFire.Or(bit)
+	} else {
+		ctx.AutoFire.And(^bit)
+	}
+	name := engine.AutoFireKinds[kind]
+	ctx.SetStatusMessage(strings.ToUpper(name[:1])+name[1:]+" auto-fire "+toggleWord(on), parameter.StatusNotice)
 	return CommandResult{Continue: true}
 }
 

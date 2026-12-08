@@ -264,7 +264,7 @@ One self-contained TOML file in the [FSM dialect](fsm-reference.md):
 
 | Table | Holds |
 |---|---|
-| `[bot]` | `actions_per_second`: intents sent per second of game time, default 12. `auto_fire`: the auto-fire its run starts each game on, `off`, `main` or `on` as `[play]` spells them, default the embedded `[play]`'s. `learn = true`: a solo run evolves the networks' weights; without it the graph learns no more and still plays what was kept for it. `round_seconds`: the game time after which a solo run of a graph that learns ends a round the game has not, default 0 for never. `score`: what pays the bot, each name a [source](#score-sources) and its number what one of it pays, or an event's with the payload field that names its owner (`EventGoldCompleted.entity = 25`); `learn` needs one ([Score](#score-and-comparing-graphs)). `inputs`: the sensors every network reads ahead of its own ([Networks and learning](#networks-and-learning)). |
+| `[bot]` | `actions_per_second`: intents sent per second of game time, default 12. `auto_weapon`, `auto_special`: the auto-fire its run starts each game on, as `[play]` spells them, each the embedded `[play]`'s where unset. `learn = true`: a solo run evolves the networks' weights; without it the graph learns no more and still plays what was kept for it. `round_seconds`: the game time after which a solo run of a graph that learns ends a round the game has not, default 0 for never. `score`: what pays the bot, each name a [source](#score-sources) and its number what one of it pays, or an event's with the payload field that names its owner (`EventGoldCompleted.entity = 25`); `learn` needs one ([Score](#score-and-comparing-graphs)). `inputs`: the sensors every network reads ahead of its own ([Networks and learning](#networks-and-learning)). |
 | `[network.<name>]` | A policy `Steer` runs: `inputs`, `hidden`, `outputs` and, if any, weights written by hand. |
 | `[regions.<name>]` | `initial` only. Regions update in name order, so what one queues in a step goes ahead of a later one's. |
 | `[states.<name>]` | States as in a scenario: hooks, transitions, `parent`. |
@@ -470,11 +470,11 @@ they ask, then points the cursor at the cell they name.
 A network needs the pointer free, so a bot's run starts each game on the
 embedded `[play]`'s pointer and camera edge, which bounds where it points,
 whatever the player's own says, and on the auto-fire its `[bot]` names; its
-viewer changes none of them. Every shipped bot takes `auto_fire = "main"`, the
-gun alone, and gives its networks the output `special`: the special attack is a
-network's to ask for, and each ask costs one action of the bot's rate. A graph
-whose `auto_fire` is `off` gives a network the output `fire` too, and the gun
-fires where it asks. Left to
+viewer changes none of them. Every shipped bot takes `auto_weapon = true` and
+`auto_special = false`, its weapons firing by themselves, and gives its networks
+the output `special`: the special attack is a network's to ask for, and each ask
+costs one action of the bot's rate. A graph whose `auto_weapon` is false gives a
+network the output `fire` too, and the weapons fire where it asks. Left to
 auto-fire in `cave` it spends, in a game's first seconds, the heat a ship lives
 on once its energy is gone.
 
@@ -529,8 +529,8 @@ on_update = [
   unit of an output (`special`, `fire`, `x`, `y`) is the sum of its weights
   over the inputs, plus its weights over the hidden units, plus its bias. A
   weight lies within 4 either side of zero.
-  - `fire` is had only by listing it, and only in a graph whose `auto_fire` is
-    `off`: elsewhere the gun fires by itself, and the load refuses it.
+  - `fire` is had only by listing it, and only in a graph whose `auto_weapon` is
+    false: elsewhere the weapons fire by themselves, and the load refuses it.
 - Which network steers is the graph's to say, in the dialect's own words: a
   guard on each `Steer`, as `cave` steers by `kraken` while `HasTarget` sights
   a Kraken and by `raid` otherwise, or a state for each, as `default` steers by
@@ -1300,7 +1300,7 @@ output's weights in a table named for each of its units.
   ahead of the move and as often as auto-fire would.
 - `fire`, units `fire`: asks for main fire while it is positive, ahead of the
   move and as often as auto-fire would. A network has it only by listing it, in
-  a graph whose auto-fire is off.
+  a graph whose weapon auto-fire is off.
 - `move`, units `x`, `y`: points at a cell: x and y are its offset from the
   cursor in view widths and heights, kept to the cells the view shows.
 

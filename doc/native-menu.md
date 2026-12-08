@@ -104,8 +104,8 @@ as Nearby games' `Look` has, runs on every page there.
         {"id": "settings/#Audio/sfx_volume", "kind": "step", "label": "Sound effect volume", "value": "80%",
          "disabled": "Audio unavailable in this run"}]},
       {"id": "settings/#Controls", "kind": "group", "label": "Controls", "nodes": [
-        {"id": "settings/#Controls/auto", "kind": "choice", "label": "Auto-fire", "value": "main",
-         "choices": ["off", "main", "on"]}]}]}
+        {"id": "settings/#Controls/auto_weapon", "kind": "toggle", "label": "Weapon auto-fire", "value": "on",
+         "choices": ["off", "on"]}]}]}
   ]
 }
 ```
@@ -255,7 +255,7 @@ stay one mechanism. The `vif_headless` profile builds without it.
   method; the gates above run the Android module's tests.
 - A row added to a Settings section moves two tests that hold the page by its rows:
   `TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds` counts the Audio section's,
-  and `TestAPressDrivesTheMenu` presses rows by number down to Controls' auto-fire.
+  and `TestAPressDrivesTheMenu` presses rows by number down to Controls' weapon auto-fire.
   A row whose command asks by an event, as the mute and the binaural beat do, reads
   its new value only once the event settles: `internal/mode`'s tests are tag-free
   on a world with no audio resource, so they read what was pushed off the queue

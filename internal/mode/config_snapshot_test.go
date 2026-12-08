@@ -60,8 +60,8 @@ func (s menuSnapshot) node(id string) menuNode {
 	return n
 }
 
-// TestAHostsOpReachesTheStateAKeyDoes: set turns a toggle to the word asked and
-// cycles a choice to it, a word the node lacks or already shows changes nothing, step
+// TestAHostsOpReachesTheStateAKeyDoes: set turns a toggle to the word asked, its
+// command's or its own, a word the node lacks or already shows changing nothing; step
 // moves a stepper as Right does and a key moves what the op set; activate marks a
 // pick, and runs an action, which closes the menu as Enter does.
 func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
@@ -83,13 +83,9 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	if !ctx.MouseFreeMode.Load() {
 		t.Fatal("Right on the row the op set did not turn it over")
 	}
-	r.MenuOp(MenuOp{"set", "settings/#Controls/auto", "main"})
-	if engine.AutoFireWords[ctx.AutoFire.Load()] != "main" {
-		t.Fatalf("set main left auto-fire %q", engine.AutoFireWords[ctx.AutoFire.Load()])
-	}
-	r.MenuOp(MenuOp{"set", "settings/#Controls/auto", "off"})
-	if engine.AutoFireWords[ctx.AutoFire.Load()] != "off" {
-		t.Fatalf("set off left auto-fire %q", engine.AutoFireWords[ctx.AutoFire.Load()])
+	r.MenuOp(MenuOp{"set", "settings/#Controls/auto_special", "off"})
+	if got := ctx.AutoFire.Load(); got != engine.AutoFireWeapon {
+		t.Fatalf("set off left auto-fire %d, want the weapons alone", got)
 	}
 	r.MenuOp(MenuOp{"step", "settings/#Display/fps", "+1"})
 	if got, want := ctx.MaxFPS.Load(), int32(fpsStep(0, 1)); got != want {
@@ -326,7 +322,8 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 	}{
 		{"settings/#Controls/mouse", menuNode{Kind: "toggle", Label: "Mouse input", Value: "enable", Choices: []string{"disable", "enable"}}},
 		{"settings/#Audio/sfx", menuNode{Kind: "toggle", Label: "Sound effects", Value: "off", Choices: []string{"off", "on"}}},
-		{"settings/#Controls/auto", menuNode{Kind: "choice", Label: "Auto-fire", Value: "on", Choices: []string{"off", "main", "on"}}},
+		{"settings/#Controls/auto_weapon", menuNode{Kind: "toggle", Label: "Weapon auto-fire", Value: "on", Choices: []string{"off", "on"}}},
+		{"settings/#Audio/binaural", menuNode{Kind: "choice", Label: "Binaural beat", Value: "off", Choices: parameter.BinauralModeNames[:]}},
 		{"game/speed", menuNode{Kind: "step", Label: "Game speed", Value: "1x"}},
 		{"game/restart", menuNode{Kind: "action", Label: "Restart game", Confirm: true}},
 		{"scenarios/#Installed/pick/fighter", menuNode{Kind: "pick", Label: "fighter", Value: "current", Marked: true}},

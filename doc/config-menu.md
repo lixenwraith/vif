@@ -240,7 +240,9 @@ opens, typed on its row; see [Bots](bots.md#a-players-bot-files).
   step, either moving the other past it), live under `dynamic` alone. The beat
   needs headphones, as its row says
   on every host ([Audio §1](audio.md#1-layered-design)).
-- **Controls**: auto-fire (`off`, `main`, `on`), mouse input, pointer following.
+- **Controls**: Weapon auto-fire, every weapon held, and Special auto-fire (`[play]
+  auto_weapon`, `auto_special`, `:auto weapon|special`, the keys `a` and `s`), both
+  on by default; mouse input, pointer following.
 - **Display**: Max FPS, the telemetry HUD, Camera edge (`[play] camera_edge`,
   `:edge`; 15% by default, 5% a step; [Rendering §2](rendering.md#2-render-context-and-coordinates)).
 - **Pause**: Pause in menu (`[play] pause_menu`, `:pause menu`) and Pause in

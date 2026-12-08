@@ -20,14 +20,16 @@ import (
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
+// Auto-fire is a mask of what fires by itself: AutoFireWeapon every weapon the
+// cursor holds, as the fire key does, and AutoFireSpecial the special
 const (
-	AutoFireOff uint32 = iota
-	AutoFireMain
-	AutoFireBoth
+	AutoFireWeapon uint32 = 1 << iota
+	AutoFireSpecial
+	AutoFireBoth = AutoFireWeapon | AutoFireSpecial
 )
 
-// AutoFireWords names the three settings as :auto and vif.toml spell them
-var AutoFireWords = [...]string{"off", "main", "on"}
+// AutoFireKinds names each bit of the mask, by its position, as :auto spells it
+var AutoFireKinds = [...]string{"weapon", "special"}
 
 // NavigationDebugState is one runtime's operator view of navigation internals.
 type NavigationDebugState struct {
@@ -251,7 +253,7 @@ type GameContext struct {
 	MouseFreeMode atomic.Bool // Free cursor movement (motion tracking)
 	MouseDisabled atomic.Bool // All mouse input ignored
 
-	AutoFire atomic.Uint32 // AutoFireOff, AutoFireMain, or AutoFireBoth
+	AutoFire atomic.Uint32 // AutoFireWeapon and AutoFireSpecial, each set while on
 
 	// Relaying carries any participant's artifacts toward the authority, not only
 	// those that joined through this run; off unless its player turns it on
