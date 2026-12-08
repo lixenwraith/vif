@@ -29,6 +29,8 @@ var sfxTable = []sfxSpec{
 	{"explosion", &Sfx.Explosion, 0.6, audio.SoundShape{}},
 	{"bullet", &Sfx.Bullet, 0.25, audio.SoundShape{}},
 	{"ring", &Sfx.Ring, 0.6, audio.SoundShape{}},
+	{"hum", &Sfx.Hum, 1, audio.SoundShape{}},
+	{"resonance", &Sfx.Resonance, 1, audio.SoundShape{}},
 }
 
 var (

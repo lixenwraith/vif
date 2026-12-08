@@ -285,3 +285,60 @@ func TestAPlacedSoundIsHeardFromTheCursor(t *testing.T) {
 		t.Errorf("far gain %.1f against near %.1f, pitch %.1f: want the far quieter and the pitch kept", leftBelow.Gain, near.Gain, near.Pitch)
 	}
 }
+
+// TestADroneNobodyAsksForAgainIsLetGo: a drone request holds its slot at the level
+// and placement asked while it is asked again within its lease; let alone past it,
+// asked for at no level, or after a reset, the slot is let go.
+func TestADroneNobodyAsksForAgainIsLetGo(t *testing.T) {
+	audio.ResetRegistries()
+	t.Cleanup(audio.ResetRegistries)
+	cfg := audio.DefaultAudioConfig()
+	cfg.Enabled, cfg.ForceBackend = true, audio.BackendNameNull
+	cfg.BaseSounds = []*audio.SoundDef{{Name: "hum", Duration: 0.5, Loop: true,
+		Layer: []audio.Layer{{Source: audio.Source{Kind: "osc", Wave: "sine", Freq: 100}}}}}
+	player, err := audio.NewAudioEngine(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := player.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(player.Stop)
+	w, _, _ := testCursorWorld(t)
+	w.Resources.Audio = &engine.AudioResource{Engine: player}
+	a := ready(NewAudioSystem(w)).(*AudioSystem)
+	ask := func(level float64) {
+		a.HandleEvent(event.GameEvent{Type: event.EventDroneRequest,
+			Payload: &event.DroneRequestPayload{Name: "hum", Slot: 2, Level: level, Pan: 0.5, Pitch: 3}})
+	}
+	tick := func() audio.Drone {
+		w.Resources.Game.State.IncrementGameTicks()
+		a.Update()
+		return a.drones[2].held
+	}
+	held := audio.Drone{Sound: player.SoundID("hum"), Level: 0.3, At: audio.Placement{Pan: 0.5, Pitch: 3}}
+
+	ask(0.3)
+	for i := range parameter.DroneLeaseTicks {
+		if got := tick(); got != held {
+			t.Fatalf("%d ticks into its lease the slot holds %+v, want %+v", i+1, got, held)
+		}
+	}
+	if got := tick(); got != (audio.Drone{}) {
+		t.Fatalf("past its lease the slot still holds %+v", got)
+	}
+	for range 3 * parameter.DroneLeaseTicks {
+		ask(0.3)
+		if got := tick(); got != held {
+			t.Fatalf("asked for every tick, the slot holds %+v, want %+v", got, held)
+		}
+	}
+	if ask(0); tick() != (audio.Drone{}) {
+		t.Fatal("asked for at no level, the slot still holds its drone")
+	}
+	ask(0.3)
+	tick()
+	if a.Init(); tick() != (audio.Drone{}) {
+		t.Fatal("a new game left the slot holding its drone")
+	}
+}

@@ -3,8 +3,6 @@ package system
 import (
 	"encoding/json"
 	"fmt"
-
-	"math"
 	"sync/atomic"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -284,7 +282,8 @@ func (s *TypingSystem) handleCompositeMember(cursor, entity, anchorID core.Entit
 	}
 
 	// Validate composite typing order
-	if !s.isLeftmostMember(entity, &header) {
+	next, after := s.nextMembers(&header)
+	if next != entity {
 		s.emitTypingError(cursor)
 		return
 	}
@@ -305,23 +304,20 @@ func (s *TypingSystem) handleCompositeMember(cursor, entity, anchorID core.Entit
 	s.emitTypingFeedback(cursor, glyph.Type)
 
 	// Signal composite system. The member leaves at its crossing's agreed tick like
-	// every other shared change, so the run it leaves is counted without the members
-	// already typed here.
-	remaining := 0
-	for _, m := range header.MemberEntries {
-		if _, typed := s.typed[m.Entity]; m.Entity != 0 && m.Entity != entity && !typed {
-			remaining++
-		}
-	}
+	// every other shared change; until then it counts as typed here.
 	s.typed[entity] = s.world.Resources.Game.State.GetGameTicks()
 	s.world.PushCrossing(event.EventCompositeMemberDestroyed, &event.CompositeMemberDestroyedPayload{
-		HeaderEntity:   anchorID,
-		MemberEntity:   entity,
-		Entity:         cursor,
-		Char:           typedRune,
-		RemainingCount: remaining,
+		HeaderEntity: anchorID,
+		MemberEntity: entity,
+		Entity:       cursor,
+		Char:         typedRune,
 	})
 
+	// The cursor goes on to the member due next, wherever its line turns
+	if pos, ok := s.world.Positions.GetPosition(after); ok {
+		s.world.PushCursorMove(cursor, pos.X, pos.Y)
+		return
+	}
 	s.moveCursorRight(cursor)
 }
 
@@ -362,42 +358,20 @@ func (s *TypingSystem) clearSlot(slot uint8) {
 	s.statMaxStreak.Store(slot, 0)
 }
 
-// isLeftmostMember returns true if entity is the leftmost living member not already
-// typed here. Ordering: X ascending → Y ascending → EntityID ascending
-// O(n) single pass, zero allocation
-func (s *TypingSystem) isLeftmostMember(entity core.Entity, header *component.HeaderComponent) bool {
-	var leftmost core.Entity
-	leftmostX := math.MaxInt
-	leftmostY := math.MaxInt
-
+// nextMembers returns the member a composite's typing order has due, the first
+// in its member table that lives and was not typed here already, and the one due
+// after it; zero for none
+func (s *TypingSystem) nextMembers(header *component.HeaderComponent) (next, after core.Entity) {
 	for _, m := range header.MemberEntries {
 		if _, typed := s.typed[m.Entity]; m.Entity == 0 || typed {
 			continue
 		}
-		pos, ok := s.world.Positions.GetPosition(m.Entity)
-		if !ok {
-			continue
+		if next != 0 {
+			return next, m.Entity
 		}
-
-		better := false
-		if pos.X < leftmostX {
-			better = true
-		} else if pos.X == leftmostX {
-			if pos.Y < leftmostY {
-				better = true
-			} else if pos.Y == leftmostY && m.Entity < leftmost {
-				better = true
-			}
-		}
-
-		if better {
-			leftmost = m.Entity
-			leftmostX = pos.X
-			leftmostY = pos.Y
-		}
+		next = m.Entity
 	}
-
-	return leftmost == entity
+	return next, 0
 }
 
 // handleDeleteRequest destroys glyphs whose position falls inside the requested range

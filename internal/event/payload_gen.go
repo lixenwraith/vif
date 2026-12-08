@@ -19,6 +19,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventMapSetup:                        func() any { return new(MapSetupPayload) },
 	EventScreenResize:                    func() any { return new(ScreenResizePayload) },
 	EventSoundRequest:                    func() any { return new(SoundRequestPayload) },
+	EventDroneRequest:                    func() any { return new(DroneRequestPayload) },
 	EventAudioMuteToggle:                 func() any { return new(AudioMuteTogglePayload) },
 	EventAudioMuteChanged:                func() any { return new(AudioMuteChangedPayload) },
 	EventMusicStart:                      func() any { return new(MusicStartPayload) },
@@ -54,11 +55,13 @@ var payloadNew = [EventTypeCount]func() any{
 	EventNuggetCollected:                 func() any { return new(NuggetCollectedPayload) },
 	EventNuggetDestroyed:                 func() any { return new(NuggetDestroyedPayload) },
 	EventNuggetJumpRequest:               func() any { return new(NuggetJumpRequestPayload) },
+	EventGoldSpawnRequest:                func() any { return new(GoldSpawnRequestPayload) },
 	EventGoldSpawned:                     func() any { return new(GoldSpawnedPayload) },
 	EventGoldCompleted:                   func() any { return new(GoldCompletionPayload) },
 	EventGoldTimeout:                     func() any { return new(GoldCompletionPayload) },
 	EventGoldDestroyed:                   func() any { return new(GoldCompletionPayload) },
 	EventGoldJumpRequest:                 func() any { return new(GoldJumpRequestPayload) },
+	EventGoldPickup:                      func() any { return new(GoldPickupPayload) },
 	EventSplashTimerRequest:              func() any { return new(SplashTimerRequestPayload) },
 	EventSplashTimerCancel:               func() any { return new(SplashTimerCancelPayload) },
 	EventSplashTextRequest:               func() any { return new(SplashTextPayload) },
@@ -214,6 +217,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventMapSetup:                        &codecMapSetupPayload,
 	EventScreenResize:                    &codecScreenResizePayload,
 	EventSoundRequest:                    &codecSoundRequestPayload,
+	EventDroneRequest:                    &codecDroneRequestPayload,
 	EventAudioMuteToggle:                 &codecAudioMuteTogglePayload,
 	EventAudioMuteChanged:                &codecAudioMuteChangedPayload,
 	EventMusicStart:                      &codecMusicStartPayload,
@@ -249,11 +253,13 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventNuggetCollected:                 &codecNuggetCollectedPayload,
 	EventNuggetDestroyed:                 &codecNuggetDestroyedPayload,
 	EventNuggetJumpRequest:               &codecNuggetJumpRequestPayload,
+	EventGoldSpawnRequest:                &codecGoldSpawnRequestPayload,
 	EventGoldSpawned:                     &codecGoldSpawnedPayload,
 	EventGoldCompleted:                   &codecGoldCompletionPayload,
 	EventGoldTimeout:                     &codecGoldCompletionPayload,
 	EventGoldDestroyed:                   &codecGoldCompletionPayload,
 	EventGoldJumpRequest:                 &codecGoldJumpRequestPayload,
+	EventGoldPickup:                      &codecGoldPickupPayload,
 	EventSplashTimerRequest:              &codecSplashTimerRequestPayload,
 	EventSplashTimerCancel:               &codecSplashTimerCancelPayload,
 	EventSplashTextRequest:               &codecSplashTextPayload,
@@ -436,6 +442,19 @@ var codecSoundRequestPayload = structCodec{size: unsafe.Sizeof(SoundRequestPaylo
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Placed), kind: kindBool},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Pitch), kind: kindFloat},
+}}
+
+func (p *DroneRequestPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecDroneRequestPayload, unsafe.Pointer(p)
+}
+
+var codecDroneRequestPayload = structCodec{size: unsafe.Sizeof(DroneRequestPayload{}), fields: []field{
+	{off: unsafe.Offsetof(DroneRequestPayload{}.ID), kind: kindInt, size: unsafe.Sizeof(model.SoundID(0))},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Name), kind: kindString},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Slot), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Level), kind: kindFloat},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Pan), kind: kindFloat},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Pitch), kind: kindFloat},
 }}
 
 func (p *AudioMuteTogglePayload) codec() (*structCodec, unsafe.Pointer) {
@@ -787,6 +806,15 @@ var codecNuggetJumpRequestPayload = structCodec{size: unsafe.Sizeof(NuggetJumpRe
 	{off: unsafe.Offsetof(NuggetJumpRequestPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 }}
 
+func (p *GoldSpawnRequestPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecGoldSpawnRequestPayload, unsafe.Pointer(p)
+}
+
+var codecGoldSpawnRequestPayload = structCodec{size: unsafe.Sizeof(GoldSpawnRequestPayload{}), fields: []field{
+	{off: unsafe.Offsetof(GoldSpawnRequestPayload{}.CellWidth), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(GoldSpawnRequestPayload{}.CellHeight), kind: kindInt, size: unsafe.Sizeof(int(0))},
+}}
+
 func (p *GoldSpawnedPayload) codec() (*structCodec, unsafe.Pointer) {
 	return &codecGoldSpawnedPayload, unsafe.Pointer(p)
 }
@@ -812,6 +840,17 @@ func (p *GoldJumpRequestPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecGoldJumpRequestPayload = structCodec{size: unsafe.Sizeof(GoldJumpRequestPayload{}), fields: []field{
 	{off: unsafe.Offsetof(GoldJumpRequestPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+}}
+
+func (p *GoldPickupPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecGoldPickupPayload, unsafe.Pointer(p)
+}
+
+var codecGoldPickupPayload = structCodec{size: unsafe.Sizeof(GoldPickupPayload{}), fields: []field{
+	{off: unsafe.Offsetof(GoldPickupPayload{}.Members), kind: kindSlice, elem: &field{kind: kindUint, size: unsafe.Sizeof(core.Entity(0))}, stride: unsafe.Sizeof(core.Entity(0)), make: func(p unsafe.Pointer, n int) { *(*[]core.Entity)(p) = make([]core.Entity, n) }},
+	{off: unsafe.Offsetof(GoldPickupPayload{}.HeaderEntity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(GoldPickupPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(GoldPickupPayload{}.Work), kind: kindInt, size: unsafe.Sizeof(time.Duration(0))},
 }}
 
 func (p *SplashTimerRequestPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1395,7 +1434,6 @@ var codecCompositeMemberDestroyedPayload = structCodec{size: unsafe.Sizeof(Compo
 	{off: unsafe.Offsetof(CompositeMemberDestroyedPayload{}.MemberEntity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(CompositeMemberDestroyedPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(CompositeMemberDestroyedPayload{}.Char), kind: kindInt, size: unsafe.Sizeof(rune(0))},
-	{off: unsafe.Offsetof(CompositeMemberDestroyedPayload{}.RemainingCount), kind: kindInt, size: unsafe.Sizeof(int(0))},
 }}
 
 func (p *CompositeIntegrityBreachPayload) codec() (*structCodec, unsafe.Pointer) {

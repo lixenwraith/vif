@@ -122,18 +122,20 @@ func SharedWorldEncodeStoreColumns(dst []byte, s *SharedWorldState, i int) []byt
 	case 53:
 		return encodeColumnsMember(dst, s.Member)
 	case 54:
-		return encodeColumnsFlash(dst, s.Flash)
+		return encodeColumnsGold(dst, s.Gold)
 	case 55:
-		return encodeColumnsFadeout(dst, s.Fadeout)
+		return encodeColumnsFlash(dst, s.Flash)
 	case 56:
-		return encodeColumnsSplash(dst, s.Splash)
+		return encodeColumnsFadeout(dst, s.Fadeout)
 	case 57:
-		return encodeColumnsMarker(dst, s.Marker)
+		return encodeColumnsSplash(dst, s.Splash)
 	case 58:
-		return encodeColumnsButton(dst, s.Button)
+		return encodeColumnsMarker(dst, s.Marker)
 	case 59:
-		return encodeColumnsDeath(dst, s.Death)
+		return encodeColumnsButton(dst, s.Button)
 	case 60:
+		return encodeColumnsDeath(dst, s.Death)
+	case 61:
 		return encodeColumnsTimer(dst, s.Timer)
 	}
 	return dst
@@ -253,18 +255,20 @@ func SharedWorldDecodeStoreColumns(s *SharedWorldState, i int, data []byte) erro
 	case 53:
 		s.Member = decodeColumnsMember(r)
 	case 54:
-		s.Flash = decodeColumnsFlash(r)
+		s.Gold = decodeColumnsGold(r)
 	case 55:
-		s.Fadeout = decodeColumnsFadeout(r)
+		s.Flash = decodeColumnsFlash(r)
 	case 56:
-		s.Splash = decodeColumnsSplash(r)
+		s.Fadeout = decodeColumnsFadeout(r)
 	case 57:
-		s.Marker = decodeColumnsMarker(r)
+		s.Splash = decodeColumnsSplash(r)
 	case 58:
-		s.Button = decodeColumnsButton(r)
+		s.Marker = decodeColumnsMarker(r)
 	case 59:
-		s.Death = decodeColumnsDeath(r)
+		s.Button = decodeColumnsButton(r)
 	case 60:
+		s.Death = decodeColumnsDeath(r)
+	case 61:
 		s.Timer = decodeColumnsTimer(r)
 	default:
 		return fmt.Errorf("store %d is not a shared store", i)
@@ -440,6 +444,9 @@ func SharedWorldEncodeDelta(dst []byte, d *SharedWorldDelta) []byte {
 	dst = encodeColumnsMember(dst, d.Member.Changed)
 	dst = appendEntities(dst, d.Member.Removed)
 	dst = appendEntities(dst, d.Member.Order)
+	dst = encodeColumnsGold(dst, d.Gold.Changed)
+	dst = appendEntities(dst, d.Gold.Removed)
+	dst = appendEntities(dst, d.Gold.Order)
 	dst = encodeColumnsFlash(dst, d.Flash.Changed)
 	dst = appendEntities(dst, d.Flash.Removed)
 	dst = appendEntities(dst, d.Flash.Order)
@@ -633,6 +640,9 @@ func SharedWorldDecodeDelta(data []byte) (SharedWorldDelta, error) {
 	d.Member.Changed = decodeColumnsMember(r)
 	d.Member.Removed = readEntities(r)
 	d.Member.Order = readEntities(r)
+	d.Gold.Changed = decodeColumnsGold(r)
+	d.Gold.Removed = readEntities(r)
+	d.Gold.Order = readEntities(r)
 	d.Flash.Changed = decodeColumnsFlash(r)
 	d.Flash.Removed = readEntities(r)
 	d.Flash.Order = readEntities(r)
@@ -4449,6 +4459,27 @@ func decodeColumnsMember(r *columnReader) []StoreEntry[component.MemberComponent
 	readEntityColumn(rows, r)
 	for i := range rows {
 		readUint(&rows[i].Value.HeaderEntity, r)
+	}
+	return rows
+}
+
+func encodeColumnsGold(dst []byte, rows []StoreEntry[component.GoldComponent]) []byte {
+	dst = appendEntityColumn(dst, rows)
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Left)
+	}
+	return dst
+}
+
+func decodeColumnsGold(r *columnReader) []StoreEntry[component.GoldComponent] {
+	n := r.rows()
+	if n == 0 {
+		return nil
+	}
+	rows := make([]StoreEntry[component.GoldComponent], n)
+	readEntityColumn(rows, r)
+	for i := range rows {
+		readInt(&rows[i].Value.Left, r)
 	}
 	return rows
 }

@@ -92,6 +92,7 @@ type SharedWorldState struct {
 	Behavior     []StoreEntry[component.BehaviorComponent]     `json:"behavior,omitempty"`
 	Header       []StoreEntry[component.HeaderComponent]       `json:"header,omitempty"`
 	Member       []StoreEntry[component.MemberComponent]       `json:"member,omitempty"`
+	Gold         []StoreEntry[component.GoldComponent]         `json:"gold,omitempty"`
 	Flash        []StoreEntry[component.FlashComponent]        `json:"flash,omitempty"`
 	Fadeout      []StoreEntry[component.FadeoutComponent]      `json:"fadeout,omitempty"`
 	Splash       []StoreEntry[component.SplashComponent]       `json:"splash,omitempty"`
@@ -167,6 +168,7 @@ func (w *World) CaptureSharedWorld() SharedWorldState {
 	s.Behavior = captureRows(w.Components.Behavior.dense, w.Components.Behavior.entities, core.DomainShared)
 	s.Header = captureRows(w.Components.Header.dense, w.Components.Header.entities, core.DomainShared)
 	s.Member = captureRows(w.Components.Member.dense, w.Components.Member.entities, core.DomainShared)
+	s.Gold = captureRows(w.Components.Gold.dense, w.Components.Gold.entities, core.DomainShared)
 	s.Flash = captureRows(w.Components.Flash.dense, w.Components.Flash.entities, core.DomainShared)
 	s.Fadeout = captureRows(w.Components.Fadeout.dense, w.Components.Fadeout.entities, core.DomainShared)
 	s.Splash = captureRows(w.Components.Splash.dense, w.Components.Splash.entities, core.DomainShared)
@@ -346,6 +348,9 @@ func (w *World) InstallSharedWorld(s SharedWorldState) {
 	}
 	for _, en := range s.Member {
 		w.Components.Member.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
+	}
+	for _, en := range s.Gold {
+		w.Components.Gold.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
 	}
 	for _, en := range s.Flash {
 		w.Components.Flash.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
@@ -560,6 +565,7 @@ type WorldOrder struct {
 	Behavior     []core.Entity                     `json:"behavior,omitempty"`
 	Header       []core.Entity                     `json:"header,omitempty"`
 	Member       []core.Entity                     `json:"member,omitempty"`
+	Gold         []core.Entity                     `json:"gold,omitempty"`
 	Flash        []core.Entity                     `json:"flash,omitempty"`
 	Fadeout      []core.Entity                     `json:"fadeout,omitempty"`
 	Splash       []core.Entity                     `json:"splash,omitempty"`
@@ -627,6 +633,7 @@ func (w *World) CaptureOrder() WorldOrder {
 	o.Behavior = orderOf(w.Components.Behavior.entities)
 	o.Header = orderOf(w.Components.Header.entities)
 	o.Member = orderOf(w.Components.Member.entities)
+	o.Gold = orderOf(w.Components.Gold.entities)
 	o.Flash = orderOf(w.Components.Flash.entities)
 	o.Fadeout = orderOf(w.Components.Fadeout.entities)
 	o.Splash = orderOf(w.Components.Splash.entities)
@@ -805,6 +812,9 @@ func (w *World) InstallOrder(o WorldOrder) error {
 	if err := reorderStore(w.Components.Member, o.Member); err != nil {
 		return fmt.Errorf("member: %w", err)
 	}
+	if err := reorderStore(w.Components.Gold, o.Gold); err != nil {
+		return fmt.Errorf("gold: %w", err)
+	}
 	if err := reorderStore(w.Components.Flash, o.Flash); err != nil {
 		return fmt.Errorf("flash: %w", err)
 	}
@@ -896,6 +906,7 @@ type SharedWorldDelta struct {
 	Behavior     StoreDelta[component.BehaviorComponent]     `json:"behavior,omitzero"`
 	Header       StoreDelta[component.HeaderComponent]       `json:"header,omitzero"`
 	Member       StoreDelta[component.MemberComponent]       `json:"member,omitzero"`
+	Gold         StoreDelta[component.GoldComponent]         `json:"gold,omitzero"`
 	Flash        StoreDelta[component.FlashComponent]        `json:"flash,omitzero"`
 	Fadeout      StoreDelta[component.FadeoutComponent]      `json:"fadeout,omitzero"`
 	Splash       StoreDelta[component.SplashComponent]       `json:"splash,omitzero"`
@@ -968,6 +979,7 @@ func DiffSharedWorld(base, next SharedWorldState) SharedWorldDelta {
 	d.Behavior = diffStore(base.Behavior, next.Behavior, equalBehavior)
 	d.Header = diffStore(base.Header, next.Header, equalHeader)
 	d.Member = diffStore(base.Member, next.Member, equalMember)
+	d.Gold = diffStore(base.Gold, next.Gold, equalGold)
 	d.Flash = diffStore(base.Flash, next.Flash, equalFlash)
 	d.Fadeout = diffStore(base.Fadeout, next.Fadeout, equalFadeout)
 	d.Splash = diffStore(base.Splash, next.Splash, equalSplash)
@@ -1036,6 +1048,7 @@ func ApplySharedWorldDelta(base SharedWorldState, d SharedWorldDelta) SharedWorl
 	s.Behavior = applyStore(base.Behavior, d.Behavior)
 	s.Header = applyStore(base.Header, d.Header)
 	s.Member = applyStore(base.Member, d.Member)
+	s.Gold = applyStore(base.Gold, d.Gold)
 	s.Flash = applyStore(base.Flash, d.Flash)
 	s.Fadeout = applyStore(base.Fadeout, d.Fadeout)
 	s.Splash = applyStore(base.Splash, d.Splash)
@@ -1103,6 +1116,7 @@ func (d SharedWorldDelta) DeltaEntries() int {
 	n += d.Behavior.Entries()
 	n += d.Header.Entries()
 	n += d.Member.Entries()
+	n += d.Gold.Entries()
 	n += d.Flash.Entries()
 	n += d.Fadeout.Entries()
 	n += d.Splash.Entries()
@@ -1173,6 +1187,7 @@ func SharedWorldDifference(a, b SharedWorldState) WorldDifference {
 	w.Entries += countStoreDifference(a.Behavior, b.Behavior, touched, equalBehavior)
 	w.Entries += countStoreDifference(a.Header, b.Header, touched, equalHeader)
 	w.Entries += countStoreDifference(a.Member, b.Member, touched, equalMember)
+	w.Entries += countStoreDifference(a.Gold, b.Gold, touched, equalGold)
 	w.Entries += countStoreDifference(a.Flash, b.Flash, touched, equalFlash)
 	w.Entries += countStoreDifference(a.Fadeout, b.Fadeout, touched, equalFadeout)
 	w.Entries += countStoreDifference(a.Splash, b.Splash, touched, equalSplash)
@@ -1372,6 +1387,9 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	for _, en := range s.Member {
 		target[en.Entity] = struct{}{}
 	}
+	for _, en := range s.Gold {
+		target[en.Entity] = struct{}{}
+	}
 	for _, en := range s.Flash {
 		target[en.Entity] = struct{}{}
 	}
@@ -1464,6 +1482,7 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	reconcileStore(w.Components.Behavior, s.Behavior)
 	reconcileStore(w.Components.Header, s.Header)
 	reconcileStore(w.Components.Member, s.Member)
+	reconcileStore(w.Components.Gold, s.Gold)
 	reconcileStore(w.Components.Flash, s.Flash)
 	reconcileStore(w.Components.Fadeout, s.Fadeout)
 	reconcileStore(w.Components.Splash, s.Splash)
@@ -1540,6 +1559,7 @@ func (w *World) ReconcileSharedFrom(src *World, record bool) *WorldReconcile {
 	d.Behavior = compareStoreFrom(r, w.Components.Behavior, src.Components.Behavior, equalBehavior)
 	d.Header = compareStoreFrom(r, w.Components.Header, src.Components.Header, equalHeader)
 	d.Member = compareStoreFrom(r, w.Components.Member, src.Components.Member, equalMember)
+	d.Gold = compareStoreFrom(r, w.Components.Gold, src.Components.Gold, equalGold)
 	d.Flash = compareStoreFrom(r, w.Components.Flash, src.Components.Flash, equalFlash)
 	d.Fadeout = compareStoreFrom(r, w.Components.Fadeout, src.Components.Fadeout, equalFadeout)
 	d.Splash = compareStoreFrom(r, w.Components.Splash, src.Components.Splash, equalSplash)
@@ -1825,6 +1845,10 @@ func equalHeader(a, b *component.HeaderComponent) bool {
 }
 
 func equalMember(a, b *component.MemberComponent) bool {
+	return *a == *b
+}
+
+func equalGold(a, b *component.GoldComponent) bool {
 	return *a == *b
 }
 

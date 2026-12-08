@@ -196,7 +196,7 @@ place in the shared-world capture.
 | Player state | `Energy`, `Heat`, `Shield`, `Boost`, `Chain` (a chain boost's, an entity of its own), `Weapon`, `Orb`, `Ping`, `CursorView` |
 | General behavior | `Particle`, `Tracer`, `Navigation`, `Combat`, `Genotype`, `Lightning`, `Missile`, `Mount`, `Ray`, `Pulse`, `Spirit`, `Materialize` |
 | Species and structures | `Target`, `TargetAnchor`, `Drain`, `Quasar`, `Swarm`, `Storm`, `StormCircle`, `Bullet`, `Pylon`, `Snake`, `SnakeHead`, `SnakeBody`, `SnakeMember`, `Eye`, `Tower`, `Square`, `Kraken`, `Devourer`, `DevourerGut`, `Behavior` (every data species) |
-| Composite entities | `Header`, `Member` |
+| Composite entities | `Header`, `Member`, `Gold` (a gold member's pickup time left) |
 | Transient effects and overlays | `Flash`, `Fadeout`, `Splash`, `Marker`, `Button` |
 | Lifecycle | `Death`, `Timer` |
 | Special storage | `Position` |
@@ -630,9 +630,9 @@ The catalog covers these domains:
 | Domain | Representative responsibilities |
 |---|---|
 | Session and map | map setup, terminal resize, reset, pause, time scale and stepping |
-| Audio and music | sound requests, mute state, music start/stop, beat and melody patterns, tempo, intensity, seed, swing and the binaural bed |
+| Audio and music | sound requests, held sounds (drones), mute state, music start/stop, beat and melody patterns, tempo, intensity, seed, swing and the binaural bed |
 | FSM and meta | region control, the authority's transitions and a guest's asks for one, system commands, cycle damage multiplier, overlays, status messages, debug views |
-| Player and input | cursor lifecycle/placement and a bot's respawn, character input, deletion and retyping (`r`, `~`, undo), key capture and captured-input presses, mode, per-cursor energy, heat, ember, burst meter, boosts and their tuning, shield and weapons, death waves, nugget and gold jumps |
+| Player and input | cursor lifecycle/placement and a bot's respawn, character input, deletion and retyping (`r`, `~`, undo), key capture and captured-input presses, mode, per-cursor energy, heat, ember, burst meter, boosts and their tuning, shield and weapons, death waves, nugget and gold jumps, gold pickup |
 | World structure | walls, maze, the scrolling cave, laid maps, glyph placement, composites, gateways and their holds, sends and waves, towers, the magic square, buttons, navigation targets and route graphs, wind and glyph drift |
 | Species and combat | spawn and cancel requests, creation, death, behavior signals, fusion and spirits, attacks and heals, explosions, projectiles, loot, genetics |
 | Visual effects | flash, fadeout, splash, particles, lightning, materialize, markers, motion markers, grayout, strobe and sight, a maze's walls fading in, a Kraken's burn, a Devourer's recede |

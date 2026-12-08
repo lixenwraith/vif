@@ -355,6 +355,9 @@ var GlyphColorLUT = [5][3]color.RGB{
 	{RgbGlyphGold, RgbGlyphGold, RgbGlyphGold},
 }
 
+// GoldWornShade is how dim a gold member stands once a shield has left it no time
+const GoldWornShade = 0.35
+
 // SceneryDepthMix is how far each scenery layer's color stands from the background
 // toward its type's bright color, by level far to near, so depth reads as haze
 var SceneryDepthMix = [3]float64{0.28, 0.52, 0.85}

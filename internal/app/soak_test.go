@@ -262,10 +262,9 @@ func TestGoldOutlivesTheHandoverBetweenMainAndQuasar(t *testing.T) {
 	energy := func() int64 { e, _ := w.Components.Energy.GetComponent(cursor); return e.Current }
 	before := energy()
 	header, _ := w.Components.Header.GetComponent(gold)
-	for i, m := range header.MemberEntries {
+	for _, m := range header.MemberEntries {
 		a.Context().PushCrossing(event.EventCompositeMemberDestroyed, &event.CompositeMemberDestroyedPayload{
 			HeaderEntity: gold, MemberEntity: m.Entity, Entity: cursor,
-			RemainingCount: len(header.MemberEntries) - 1 - i,
 		})
 	}
 	a.Settle()
@@ -304,6 +303,117 @@ func TestMainGoldDestroyedDustsEveryGlyph(t *testing.T) {
 	a.Tick(2)
 	if !dusted || w.Resources.Status.Strings.Get("fsm.main.state").Load() != "MainDecayWait" {
 		t.Fatal("destroyed main gold did not dust every glyph before the decay wait")
+	}
+}
+
+// A cursor that never types holds its shield over main's gold: the sequence is
+// picked up in its ten glyphs' time, completes once for that cursor, and the
+// monitor pays it as it pays a typed one.
+func TestAShieldHeldOverMainsGoldCompletesAndPaysIt(t *testing.T) {
+	t.Parallel()
+	a := mustHeadless(t, fixtureSeed, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	w := a.World()
+	cursor := w.Resources.Player.Slot(0)
+	// a drain homing on the cursor would break the sequence it stands on
+	a.Context().PushEventOrigin(event.EventMetaSystemCommandRequest,
+		&event.MetaSystemCommandPayload{SystemName: "drain", Enabled: false}, event.OriginDebug)
+	for i := 0; w.Resources.Status.Strings.Get("fsm.main.state").Load() != "MainGoldActive"; i++ {
+		if i > 100 {
+			t.Fatal("main spawned no gold")
+		}
+		a.Tick(1)
+	}
+	var middle component.PositionComponent
+	w.RunSafe(func() {
+		w.Components.Header.Each(func(_ core.Entity, h *component.HeaderComponent) bool {
+			if h.Behavior == component.BehaviorGold {
+				middle, _ = w.Positions.GetPosition(h.MemberEntries[len(h.MemberEntries)/2].Entity)
+			}
+			return true
+		})
+		if shield, ok := w.Components.Shield.GetPtr(cursor); !ok || !shield.Active || shield.Radius < parameter.GoldSequenceLength/2 {
+			t.Fatalf("the cursor's shield %+v does not cover a sequence from its middle", shield)
+		}
+		w.PushCursorMove(cursor, middle.X, middle.Y)
+	})
+	var completed []core.Entity
+	energy, heat := 0, 0
+	a.SetDispatchTap(func(ev event.GameEvent) {
+		switch p := ev.Payload.(type) {
+		case *event.GoldCompletionPayload:
+			if ev.Type == event.EventGoldCompleted {
+				completed = append(completed, p.Entity)
+			}
+		case *event.EnergyAddPayload:
+			if p.Entity == cursor && p.Type == component.EnergyDeltaReward {
+				energy += p.Delta
+			}
+		case *event.HeatAddRequestPayload:
+			if p.Entity == cursor && p.Delta == 100 {
+				heat += p.Delta
+			}
+		}
+	})
+	ticks, want := 0, parameter.GoldSequenceLength*int(parameter.GoldPickupTime/parameter.GameUpdateInterval)
+	for ; goldActive(a) && ticks < 2*want; ticks++ {
+		a.Tick(1)
+	}
+	a.Tick(1)
+	if ticks < want || ticks > want+3 {
+		t.Errorf("the shield picked the sequence up in %d ticks, want its ten glyphs' %d", ticks, want)
+	}
+	if len(completed) != 1 || completed[0] != cursor || energy != 1000 || heat != 100 {
+		t.Fatalf("the sequence completed for %v and paid %d energy and %d heat, want once for cursor %d, 1000 and 100", completed, energy, heat, cursor)
+	}
+	if got := w.Resources.Status.Strings.Get("fsm.main.state").Load(); got != "MainDecayWait" {
+		t.Errorf("main stands in %s after the completion, want MainDecayWait", got)
+	}
+}
+
+// The Kraken's maze and the tower's each lay their gold along a corridor: every
+// member on a block's middle row or column, clear of the walls, each a cell on
+// from the last.
+func TestTheMazeRegionsLayGoldAlongTheirCorridors(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ region, setup, active string }{
+		{"kraken", "KrakenSetup", "KrakenGoldActive"}, {"tower", "TowerSetup", "TowerGoldActive"},
+	} {
+		a := mustHeadless(t, fixtureSeed, 160, 50)
+		tickUntilCursor(t, a)
+		w := a.World()
+		a.Region(event.RegionPause, "main", "")
+		a.Region(event.RegionSpawn, c.region, c.setup)
+		for i := 0; w.Resources.Status.Strings.Get("fsm."+c.region+".state").Load() != c.active; i++ {
+			if i > 400 {
+				t.Fatalf("%s did not reach %s, at %s", c.region, c.active, w.Resources.Status.Strings.Get("fsm."+c.region+".state").Load())
+			}
+			a.Tick(1)
+		}
+		w.RunSafe(func() {
+			var cells []component.PositionComponent
+			w.Components.Header.Each(func(_ core.Entity, h *component.HeaderComponent) bool {
+				for _, m := range h.MemberEntries {
+					if pos, ok := w.Positions.GetPosition(m.Entity); ok && h.Behavior == component.BehaviorGold {
+						cells = append(cells, pos)
+					}
+				}
+				return true
+			})
+			if len(cells) != parameter.GoldSequenceLength {
+				t.Fatalf("%s: %d gold members stand, want %d", c.region, len(cells), parameter.GoldSequenceLength)
+			}
+			for i, pos := range cells {
+				if pos.X%5 != 2 && pos.Y%3 != 1 || w.Positions.IsBlocked(pos, component.WallBlockSpawn) {
+					t.Errorf("%s: member %d at %v stands off a corridor's middle or in a wall", c.region, i, pos)
+				}
+				if i > 0 && vmath.IntAbs(pos.X-cells[i-1].X)+vmath.IntAbs(pos.Y-cells[i-1].Y) != 1 {
+					t.Errorf("%s: member %d at %v does not follow %v", c.region, i, pos, cells[i-1])
+				}
+			}
+		})
+		a.Close()
 	}
 }
 

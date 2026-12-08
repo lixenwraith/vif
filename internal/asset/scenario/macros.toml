@@ -29,6 +29,38 @@ body = { parent = "TowerCycle", on_enter = [
     { action = "IncrementVar", payload = { name = "pylons_spawned" } },
 ], transitions = [{ trigger = "Tick", target = "${next}" }] }
 
+# --- Maze gold: sequences along the corridors while a maze stands (kraken.toml, tower.toml) ---
+
+# The cycle a maze region runs under its fight, its states `prefix`GoldSpawn,
+# GoldRetry, GoldActive and GoldRest, each a child of the state the fight holds: a
+# sequence is laid along the maze's corridors, and five seconds after it ends,
+# completed, timed out or broken, the next. The monitor pays a completion.
+[macros.MazeGoldSpawn]
+doc = "Ask for a sequence along a maze of `cell_width` by `cell_height` cells and go to `prefix`GoldActive, or to `prefix`GoldRetry when none fits."
+params = { parent = "string", prefix = "string", cell_width = "int", cell_height = "int" }
+body = { parent = "${parent}", on_enter = [
+    { action = "EmitEvent", event = "EventGoldSpawnRequest", payload = { cell_width = "${cell_width}", cell_height = "${cell_height}" } },
+], transitions = [
+    { trigger = "EventGoldSpawned", target = "${prefix}GoldActive" },
+    { trigger = "EventGoldSpawnFailed", target = "${prefix}GoldRetry" },
+] }
+
+[macros.MazeGoldWait]
+doc = "Go to `prefix`GoldSpawn after `ms`: the retry of a spawn no lane fitted, and the rest between sequences."
+params = { parent = "string", prefix = "string", ms = "int" }
+body = { parent = "${parent}", transitions = [
+    { trigger = "Tick", target = "${prefix}GoldSpawn", guard = "StateTimeExceeds", guard_args = { ms = "${ms}" } },
+] }
+
+[macros.MazeGoldActive]
+doc = "Go to `prefix`GoldRest once the sequence ends, completed, timed out or broken."
+params = { parent = "string", prefix = "string" }
+body = { parent = "${parent}", transitions = [
+    { trigger = "EventGoldCompleted", target = "${prefix}GoldRest" },
+    { trigger = "EventGoldTimeout", target = "${prefix}GoldRest" },
+    { trigger = "EventGoldDestroyed", target = "${prefix}GoldRest" },
+] }
+
 # --- Bonus: the runners that carry the boosts (bonus.toml) ---
 
 # A runner: a data species carrying one boost, which a player's kill drops for

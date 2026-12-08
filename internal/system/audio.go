@@ -25,6 +25,8 @@ type AudioSystem struct {
 	musicEnabled bool
 	initialized  bool
 
+	drones [audio.DroneSlots]droneHold
+
 	// Cached registry pointers + telemetry
 	statBackend *status.AtomicString
 	statSilent  *atomic.Bool
@@ -34,6 +36,13 @@ type AudioSystem struct {
 	basePlayed  uint64
 	baseDropped uint64
 	baseReject  [audio.RejectCount]uint64
+}
+
+// droneHold is a drone slot: what its last request asks it to hold and the tick it
+// asked, and what the engine was last given
+type droneHold struct {
+	want, held audio.Drone
+	at         uint64
 }
 
 // NewAudioSystem plays through the world's audio engine, which is nil in a run that
@@ -64,6 +73,9 @@ func NewAudioSystem(world *engine.World) engine.System {
 func (s *AudioSystem) Init() {
 	s.enabled = true
 	s.musicEnabled = true
+	for i := range s.drones {
+		s.drones[i].want = audio.Drone{}
+	}
 	s.statBackend.Store("-")
 	s.statSilent.Store(true)
 	s.statPlayed.Store(0)
@@ -104,13 +116,14 @@ func (s *AudioSystem) Priority() int {
 func (s *AudioSystem) EventTypes() []event.EventType {
 	return []event.EventType{
 		event.EventSoundRequest,
+		event.EventDroneRequest,
 		event.EventGamePauseChanged,
 		event.EventAudioMuteToggle,
 		event.EventMetaSystemCommandRequest,
 	}
 }
 
-// HandleEvent plays sfx requests and applies pause and mute changes
+// HandleEvent plays sfx requests, holds drones and applies pause and mute changes
 func (s *AudioSystem) HandleEvent(ev event.GameEvent) {
 	switch ev.Type {
 
@@ -167,6 +180,31 @@ func (s *AudioSystem) HandleEvent(ev event.GameEvent) {
 				id = audio.SoundIDByName(p.Name)
 			}
 			s.player.PlayAt(id, s.placement(p))
+		}
+	}
+
+	if p, ok := ev.Payload.(*event.DroneRequestPayload); ok && ev.Type == event.EventDroneRequest && int(p.Slot) < len(s.drones) {
+		id := p.ID
+		if id == audio.SoundNone && p.Name != "" {
+			id = audio.SoundIDByName(p.Name)
+		}
+		s.drones[p.Slot].want = audio.Drone{Sound: id, Level: p.Level, At: audio.Placement{Pan: p.Pan, Pitch: p.Pitch}}
+		s.drones[p.Slot].at = s.world.Resources.Game.State.GetGameTicks()
+	}
+}
+
+// holdDrones gives the engine each slot whose request moved, and lets go of one
+// nobody asked for again within its lease or asked for at no level. A slot the
+// engine did not take is given again next tick.
+func (s *AudioSystem) holdDrones() {
+	now := s.world.Resources.Game.State.GetGameTicks()
+	for i := range s.drones {
+		d := &s.drones[i]
+		if !(d.want.Level > 0) || d.want.Sound == audio.SoundNone || now > d.at+parameter.DroneLeaseTicks {
+			d.want = audio.Drone{}
+		}
+		if d.want != d.held && s.player.SetDrone(i, d.want) {
+			d.held = d.want
 		}
 	}
 }
@@ -228,7 +266,7 @@ func (s *AudioSystem) takeOver(from *AudioSystem) (m uint8, ok bool) {
 		return 0, false
 	}
 	s.world.Resources.Audio, from.world.Resources.Audio = from.world.Resources.Audio, nil
-	s.player, s.mask, s.initialized = from.player, from.mask, from.initialized
+	s.player, s.mask, s.initialized, s.drones = from.player, from.mask, from.initialized, from.drones
 	s.basePlayed, s.baseDropped, s.baseReject = from.basePlayed, from.baseDropped, from.baseReject
 	from.player = nil
 	s.world.Resources.Audio.Pref.Store(int32(s.mask))
@@ -244,6 +282,7 @@ func (s *AudioSystem) Update() {
 	if s.player == nil {
 		return
 	}
+	s.holdDrones()
 	p, d := s.player.Stats()
 	s.statPlayed.Store(int64(counterDelta(p, s.basePlayed)))
 	s.statDropped.Store(int64(counterDelta(d, s.baseDropped)))

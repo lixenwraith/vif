@@ -247,6 +247,35 @@ five lines and run `go generate ./internal/manifest`.
 
 ## Fighter
 
+### Settle gold pickup's numbers and its sounds in play
+
+- Priority: P1
+- Status: needs decision
+- Affected files: `internal/parameter/collectible.go`,
+  `internal/asset/audio/bank/sfx.toml` (`hum`, `resonance`)
+- Guide: [Gameplay §6](gameplay.md#gold-sequences)
+
+The pickup time (0.5 s a glyph), the hum's levels (10% to 30%), the resonance's
+level and its rise, and the two sounds were set with no play test: each is a
+constant or a bank entry. Two rules wait on the same play:
+
+- a cursor holding its shield over a sequence draws its own drains across it,
+  which break it, so whether a shield at work keeps them off;
+- a typist's shield picks up the glyphs ahead of the cursor too, and a key
+  struck as one goes is a typing error, so whether a cursor in Insert picks up.
+
+### Keep the tower's gold off the eyes' ways
+
+- Priority: P2
+- Status: needs decision
+- Affected files: `internal/system/gold.go` (`findLane`)
+- Guide: [Gameplay §10](gameplay.md#10-embedded-campaign-progression)
+
+A lane is drawn with no regard to where the eyes walk, and an eye breaks the
+sequence it crosses, so most of the tower's sequences last under their ten
+seconds. The choice is whether that is the tower's price for gold. If not, the
+smallest fix passes over a block a gateway's route graph crosses.
+
 ### Let a runner pass over gold
 
 - Priority: P3

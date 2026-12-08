@@ -431,6 +431,11 @@ When terminal mouse reporting is enabled:
 | Wheel | Move the cursor using the event coordinates, off a button. |
 | Bare motion | Move only when free-mouse mode is enabled. |
 
+A pointer takes no collectible by a click: a nugget is collected and a gold
+sequence picked up by resting the cursor, its shield round it, on them
+([Gameplay §6](gameplay.md#6-collectibles)), so a player with no keyboard earns
+both.
+
 Translation runs terminal to viewport by the game-area offsets, then viewport to
 map through `ConfigResource.ViewportToMap`, which is the inverse of the centering
 the renderer applies. A pointer in the margin around a map smaller than the

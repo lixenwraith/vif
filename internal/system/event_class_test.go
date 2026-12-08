@@ -62,6 +62,7 @@ var crossingPushes = map[string]string{
 
 	// D-3 table, gold: the typed member and its typist cross.
 	"typing:EventCompositeMemberDestroyed": "gold member typed; header, member and typist cross",
+	"pickup:EventGoldPickup":               "a cursor's shield at work on gold; header, cursor, member set and the work each takes cross",
 	"nugget:EventCursorMoveRequest":        "a personal nugget jump moves the shared cursor",
 
 	// D-3 table, drain donation and death, cursor advance and defeat state: each is

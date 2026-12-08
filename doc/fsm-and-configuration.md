@@ -595,6 +595,12 @@ flowchart TD
   What an entry action establishes for a later guard has to be carried state, such
   as an FSM variable set through `StatusToVar`: a receiver installed into a state
   never ran its `on_enter`.
+- Run a cycle beside a phase as children of the state that holds it, as the
+  Kraken's and the tower's gold cycles stand under `KrakenActive` and
+  `TowerActive` (`MazeGold*` in `macros.toml`): the parent's transitions end any
+  child, and a transition into the phase targets the cycle's first state. A state
+  given children is a leaf no longer, so `fsm.<region>.state` never reads its
+  name again, and a test or a script that waited on it waits on a child's.
 - Keep actions small; complex mechanics should remain Go systems triggered by a
   typed event.
 

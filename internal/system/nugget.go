@@ -321,16 +321,7 @@ func (s *NuggetSystem) collectionCursor(nuggetX, nuggetY int) core.Entity {
 		return 0
 	}
 
-	dyCirc := s.world.Resources.Config.CellAspect.Circular(float64(nuggetY - cursorPos.Y))
-	if heatComp, ok := s.world.Components.Heat.GetPtr(cursor); ok && heatComp.EmberActive &&
-		vmath.CircleContains(float64(nuggetX-cursorPos.X), dyCirc, visual.EmberRadius*visual.EmberRadius) {
-		return cursor
-	}
-	if shieldComp, ok := s.world.Components.Shield.GetPtr(cursor); ok &&
-		shieldCovers(s.world, shieldComp, cursorPos.X, cursorPos.Y, nuggetX, nuggetY) {
-		return cursor
-	}
-	if cursorPos.X == nuggetX && cursorPos.Y == nuggetY {
+	if cursorCollects(s.world, cursor, cursorPos.X, cursorPos.Y, nuggetX, nuggetY) {
 		return cursor
 	}
 	return 0

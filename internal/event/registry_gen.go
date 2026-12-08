@@ -4,7 +4,7 @@ package event
 
 // EventTypeCount is the number of declared EventType constants, including EventNone
 // Values are contiguous in [0, EventTypeCount)
-const EventTypeCount = 235
+const EventTypeCount = 237
 
 // InitRegistry populates the registry from the EventType const block in type.go
 // Must be called once at startup
@@ -16,6 +16,7 @@ func InitRegistry() {
 	RegisterType("EventMapSetup", EventMapSetup)
 	RegisterType("EventScreenResize", EventScreenResize)
 	RegisterType("EventSoundRequest", EventSoundRequest)
+	RegisterType("EventDroneRequest", EventDroneRequest)
 	RegisterType("EventAudioMuteToggle", EventAudioMuteToggle)
 	RegisterType("EventAudioMuteChanged", EventAudioMuteChanged)
 	RegisterType("EventMusicStart", EventMusicStart)
@@ -68,6 +69,7 @@ func InitRegistry() {
 	RegisterType("EventGoldDestroyed", EventGoldDestroyed)
 	RegisterType("EventGoldCancel", EventGoldCancel)
 	RegisterType("EventGoldJumpRequest", EventGoldJumpRequest)
+	RegisterType("EventGoldPickup", EventGoldPickup)
 	RegisterType("EventSplashTimerRequest", EventSplashTimerRequest)
 	RegisterType("EventSplashTimerCancel", EventSplashTimerCancel)
 	RegisterType("EventSplashTextRequest", EventSplashTextRequest)
@@ -257,6 +259,7 @@ var eventClasses = [EventTypeCount]EventClass{
 	EventMapSetup:                        ClassShared,
 	EventScreenResize:                    ClassLocal,
 	EventSoundRequest:                    ClassLocal,
+	EventDroneRequest:                    ClassLocal,
 	EventAudioMuteToggle:                 ClassLocal,
 	EventAudioMuteChanged:                ClassLocal,
 	EventMusicStart:                      ClassLocal,
@@ -309,6 +312,7 @@ var eventClasses = [EventTypeCount]EventClass{
 	EventGoldDestroyed:                   ClassShared,
 	EventGoldCancel:                      ClassShared,
 	EventGoldJumpRequest:                 ClassBus,
+	EventGoldPickup:                      ClassBus,
 	EventSplashTimerRequest:              ClassLocal,
 	EventSplashTimerCancel:               ClassLocal,
 	EventSplashTextRequest:               ClassLocal,

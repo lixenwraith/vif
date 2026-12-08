@@ -6,6 +6,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
@@ -224,6 +225,23 @@ func shieldCovers(w *engine.World, shield *component.ShieldComponent, cx, cy, x,
 	}
 	dyCirc := w.Resources.Config.CellAspect.Circular(float64(y - cy))
 	return vmath.CircleContains(float64(x-cx), dyCirc, shield.Radius*shield.Radius)
+}
+
+// cursorCollects reports whether a cursor standing on (cx, cy) reaches cell (x, y)
+// as a collector does: on it, or the cell within its ember or its shield. Both are
+// owner-authored, so only the cursor's owner asks (D-13).
+func cursorCollects(w *engine.World, cursor core.Entity, cx, cy, x, y int) bool {
+	if cx == x && cy == y {
+		return true
+	}
+	if heat, ok := w.Components.Heat.GetPtr(cursor); ok && heat.EmberActive {
+		dyCirc := w.Resources.Config.CellAspect.Circular(float64(y - cy))
+		if vmath.CircleContains(float64(x-cx), dyCirc, visual.EmberRadius*visual.EmberRadius) {
+			return true
+		}
+	}
+	shield, ok := w.Components.Shield.GetPtr(cursor)
+	return ok && shieldCovers(w, shield, cx, cy, x, y)
 }
 
 // cursorDefeated is the owner-authored lifecycle predicate: energy and heat both

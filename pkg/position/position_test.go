@@ -592,8 +592,9 @@ func TestARayStopsBeforeTheFirstCellThatBlocks(t *testing.T) {
 // TestAPlacementAroundAnExclusionTakesItsPassesInOrder: the first of the 8 slots, in
 // the pattern's order turning away from the map's center column, that lies inside
 // the map, the caller's check takes and no wall stands in; then at twice the
-// distance; then without the check; then clamped to the map; then, found false,
-// the slot over the fewest blocked cells, the first among equals; on its layer
+// distance; then without the check; then clamped to the map, off the exclusion;
+// then, found false, the slot off the exclusion if any is and over the fewest
+// blocked cells, the first among equals; on its layer
 func TestAPlacementAroundAnExclusionTakesItsPassesInOrder(t *testing.T) {
 	rng := rand.New(rand.NewPCG(11, 13))
 	orders := map[Pattern][2][8]int{
@@ -631,7 +632,7 @@ func TestAPlacementAroundAnExclusionTakesItsPassesInOrder(t *testing.T) {
 			got := asked
 			asked = nil
 			order := orders[pattern][searchDirection(anchor.X, w/2)]
-			wx, wy, placed := placedAround(x, anchor, ow, oh, exclusionSlots(ow, oh, exclusion, padding), order, mask, check)
+			wx, wy, placed := placedAround(x, anchor, ow, oh, exclusion, exclusionSlots(ow, oh, exclusion, padding), order, mask, check)
 			if dx != wx || dy != wy || found != placed || !slices.Equal(got, asked) {
 				t.Fatalf("%d×%d around %v on %d×%d, %+v padded %d, pattern %d, mask %d: (%d, %d) %t having asked %v, cell by cell (%d, %d) %t asking %v",
 					ow, oh, anchor, w, h, exclusion, padding, pattern, mask, dx, dy, found, got, wx, wy, placed, asked)
@@ -650,9 +651,20 @@ func TestAPlacementAroundAnExclusionTakesItsPassesInOrder(t *testing.T) {
 }
 
 // placedAround is FindPlacementAroundExclusion read a cell at a time
-func placedAround(x *Index[entity], anchor Point, ow, oh int, slots [8][2]int, order [8]int, mask Mask, check func(Point, int, int) bool) (int, int, bool) {
+func placedAround(x *Index[entity], anchor Point, ow, oh int, exclusion Exclusion, slots [8][2]int, order [8]int, mask Mask, check func(Point, int, int) bool) (int, int, bool) {
 	slot := func(i, scale int) Point {
 		return Point{X: anchor.X + slots[i][0]*scale, Y: anchor.Y + slots[i][1]*scale}
+	}
+	// covers reports a cell of the body at p on a cell of the exclusion
+	covers := func(p Point) bool {
+		for cy := p.Y; cy < p.Y+oh; cy++ {
+			for cx := p.X; cx < p.X+ow; cx++ {
+				if cx >= anchor.X-exclusion.Left && cx < anchor.X+exclusion.Right && cy >= anchor.Y-exclusion.Top && cy < anchor.Y+exclusion.Bottom {
+					return true
+				}
+			}
+		}
+		return false
 	}
 	clamped := func(i, scale int) Point {
 		p := slot(i, scale)
@@ -683,15 +695,15 @@ func placedAround(x *Index[entity], anchor Point, ow, oh int, slots [8][2]int, o
 		}
 	}
 	for _, i := range order {
-		if p := clamped(i, 1); walls(p) == 0 {
+		if p := clamped(i, 1); !covers(p) && walls(p) == 0 {
 			return p.X - anchor.X, p.Y - anchor.Y, true
 		}
 	}
-	best, least := Point{}, -1
+	best, least, on := Point{}, -1, true
 	for _, scale := range [2]int{1, 2} {
 		for _, i := range order {
-			if p := clamped(i, scale); least < 0 || walls(p) < least {
-				best, least = p, walls(p)
+			if p := clamped(i, scale); least < 0 || on && !covers(p) || on == covers(p) && walls(p) < least {
+				best, least, on = p, walls(p), covers(p)
 			}
 		}
 	}

@@ -3442,6 +3442,7 @@ var crossingRules = map[event.EventType]crossingRule{
 
 	event.EventCursorMoveRequest:     {actor: actorEntity(func(p *event.CursorMoveRequestPayload) core.Entity { return p.Entity })},
 	event.EventGoldJumpRequest:       {actor: actorEntity(func(p *event.GoldJumpRequestPayload) core.Entity { return p.Entity })},
+	event.EventGoldPickup:            {actor: actorEntity(func(p *event.GoldPickupPayload) core.Entity { return p.Entity })},
 	event.EventCursorDefeatState:     {actor: actorEntity(func(p *event.CursorDefeatStatePayload) core.Entity { return p.Entity })},
 	event.EventEmberSpent:            {actor: actorEntity(func(p *event.HeatBurstPayload) core.Entity { return p.Entity })},
 	event.EventSquareHit:             {actor: actorEntity(func(p *event.SquareHitPayload) core.Entity { return p.Entity })},

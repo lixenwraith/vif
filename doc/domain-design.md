@@ -96,6 +96,7 @@ never enters the replay suffix (D-9).
 | Missile, dust, or disruptor area effect | immutable center/radius/attack geometry |
 | Fusion of a participant's drains | the species and header cell its materialize or spirit lands, from the causal participant |
 | Shared gold member typed | header, member, and typist cursor |
+| Gold members under a cursor's shield, ember or cell, each tick | header, cursor, member set and the work each takes |
 | Drain breaking a gold member | the member's death |
 | Jump to the live gold sequence | cursor |
 | Dying drain donation | target and heal amount |
@@ -476,7 +477,7 @@ Declared system carriers are:
 | `adaptation` | route weights, sample pool, consumer head, fallback rotation |
 | `genetic` | streaming checkpoints, archives, pending evaluations, IDs, scout state, fitness accumulators |
 | `navigation` | group and cursor-pursuit cache phases, targets, route rebuild budget, route endpoints |
-| `gold` | sequence liveness, spawn gate, header, per-slot contribution; the deadline rides the header's timer in the stores |
+| `gold` | sequence liveness, spawn gate, header, per-slot work; the deadline rides the header's timer and each member's pickup time its `GoldComponent`, in the stores |
 | `storm` | live root entity; a blue attack's pending swarm is its materialize, in the stores |
 | `meta` | kill tallies, defeat latches and the tick each was set, reset tick, cycle damage multiplier |
 | `environment` | active base wind, remaining duration, enable/applied phase; drift speed, direction, remaining duration, scenery flag and per-level sub-cell phases |
@@ -665,9 +666,13 @@ is the Shared placement gate.
 | **Player** | glyph, nugget, drain, particle (dust/decay/blossom), tracer, bullet, missile, orb, lightning, flash, fadeout, splash, motion marker, explosion presentation, loot |
 | **Stamped** | materialize, spirit; domain is resolved per request |
 
-Gold is contested Shared state: typing contribution is tallied per roster slot and
-ties resolve to the lowest slot. Nuggets and loot are personal and cannot be
-claimed by a remote cursor. Loot and drains steer by their owner's private group,
+Gold is contested Shared state. A member's pickup time is a Shared component
+every cursor's work comes off: the owner alone reads its cursor's shield and
+ember (D-13), at the cell its player sees (D-18), and crosses a tick's work with
+the members it split it among, which each instance holds to a tick's and sums in
+whatever order two cursors' arrive (D-3). The work is tallied per roster slot, a
+typed member as a whole glyph's, and a completion names every slot that did any.
+Nuggets and loot are personal and cannot be claimed by a remote cursor. Loot and drains steer by their owner's private group,
 the field navigation keeps toward each cursor; the roster's field answers
 nearest-target questions and cannot answer "mine". A drain meets no cursor but its
 owner's, whose participant alone sees it.

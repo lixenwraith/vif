@@ -1,4 +1,5 @@
-# One Kraken per maze; its kill hands the field back to main.
+# One Kraken per maze, gold along the corridors while it is fought; its kill hands
+# the field back to main.
 
 [states.KrakenHold]
 parent = "Root"
@@ -34,10 +35,11 @@ on_enter = [
     { action = "EmitEvent", event = "EventKrakenSpawnRequest" },
 ]
 transitions = [
-    { trigger = "EventSpeciesCreated", target = "KrakenActive", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["kraken"] } },
+    { trigger = "EventSpeciesCreated", target = "KrakenGoldSpawn", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["kraken"] } },
     { trigger = "EventKrakenSpawnFailed", target = "KrakenWait" },
 ]
 
+# The fight: its gold cycle's states stand under it, so the kill ends any of them
 [states.KrakenActive]
 parent = "KrakenHold"
 transitions = [
@@ -45,10 +47,21 @@ transitions = [
     { trigger = "EventSpeciesKilled", target = "KrakenFade", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["kraken"] } },
 ]
 
-# The maze fades out, and the field rests half a second past the fade before main takes it
+# A sequence along the maze's corridors, the next five seconds after one ends
+# (MazeGold* in macros.toml); a spawn asked for again after a Kraken that failed
+# to rise adopts the one still standing
+[states]
+KrakenGoldSpawn = { macro = "MazeGoldSpawn", parent = "KrakenActive", prefix = "Kraken", cell_width = 5, cell_height = 3 }
+KrakenGoldRetry = { macro = "MazeGoldWait", parent = "KrakenActive", prefix = "Kraken", ms = 500 }
+KrakenGoldActive = { macro = "MazeGoldActive", parent = "KrakenActive", prefix = "Kraken" }
+KrakenGoldRest = { macro = "MazeGoldWait", parent = "KrakenActive", prefix = "Kraken", ms = 5000 }
+
+# The maze fades out with its gold, and the field rests half a second past the fade
+# before main takes it
 [states.KrakenFade]
 parent = "KrakenHold"
 on_enter = [
+    { action = "EmitEvent", event = "EventGoldCancel" },
     { action = "EmitEvent", event = "EventWallDespawnRequest", payload = { all = true } },
 ]
 transitions = [
