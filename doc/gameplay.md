@@ -391,10 +391,13 @@ and the breach ends the sequence as destroyed.
   the cursor a completion names pays every one of them in full. The Gold system
   cleans up the composite, but the FSM decides what completion earns.
 - **Sound.** While a sequence stands, the cursor an instance looks from hears it
-  hum, from 10% of the sfx volume a map's diagonal away to 30% beside it, toward
-  the side it lies on; while that cursor covers a member the hum gives way to a
-  beating resonance that climbs a fourth as the member's time runs out, and
-  falls back to the hum once the members under it are gone. Both are drones
+  hum toward the side it lies on: 30% of the sfx volume beside it, falling to
+  silence at the quasar's range (§8), half the map's width or its height in
+  rows where that reaches further, a row as far as its cell is tall. While that
+  cursor covers a member the hum's root and octave sound over it again from a
+  root 4 Hz sharp, so each beats with its own, and both climb a fourth as the
+  member's time runs out, back down once the members under it are gone. The hum
+  never stops for its twins, so nothing dips where they meet. Both are drones
   ([Audio](audio.md)) and fade within a few tenths of a second as the sequence
   ends; a completion sounds a coin at the sequence on every instance.
 

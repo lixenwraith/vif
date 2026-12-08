@@ -704,8 +704,10 @@ freq = 330.0
 kind = "osc"
 wave = "sine"
 
-# A shield over gold: the hum's partials each beside a twin 8 Hz off, so they
-# beat, over a root that throbs at the same rate.
+# A shield over gold, heard over the hum, which never stops: the hum's root and
+# its octave again from a root 4 Hz sharp, so the octaves beat at 8 Hz and the
+# roots at half that, in step however the two meet, under a flutter higher up.
+# It shares no partial with the hum, so nothing of one cancels the other.
 [[sound]]
 duration = 2.0
 loop = true
@@ -718,46 +720,18 @@ kind = "lp"
 q = 0.707
 
 [[sound.layer]]
-
-[[sound.layer.chain]]
-depth = 0.7
-kind = "am"
-rate = 8.0
+gain = 0.5
 
 [sound.layer.source]
-freq = 82.5
+freq = 86.5
 kind = "osc"
 wave = "sine"
 
 [[sound.layer]]
-gain = 0.6
-
-[sound.layer.source]
-freq = 165.0
-kind = "osc"
-wave = "sine"
-
-[[sound.layer]]
-gain = 0.6
+gain = 0.7
 
 [sound.layer.source]
 freq = 173.0
-kind = "osc"
-wave = "sine"
-
-[[sound.layer]]
-gain = 0.3
-
-[sound.layer.source]
-freq = 330.0
-kind = "osc"
-wave = "sine"
-
-[[sound.layer]]
-gain = 0.3
-
-[sound.layer.source]
-freq = 338.0
 kind = "osc"
 wave = "sine"
 

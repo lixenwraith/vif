@@ -448,6 +448,15 @@ Tests · Locks · Docs · Git and branches.
   counts by stack. A redial's dials back off to 16 s, so its loop outlives the run
   that closed by that long and no more.
 
+- A drone that takes another's place cancels it wherever the two hold a partial
+  at one frequency, by how their takes happen to stand: the gold hum's swap for
+  its resonance dipped 4 to 11 dB over 50 ms, one alignment in three badly. Read
+  a swap at eight alignments, a tick apart, in windows of two of its root's
+  periods: a scratch test overlaid into the audio module's package renders the
+  bank's takes through its mixer (`go test -overlay`). Twins that beat against a
+  held sound keep their beats in step only on one harmonic series (86.5 and 173
+  Hz over 82.5 and 165); each 8 Hz off its own swung 3 to 12 dB by alignment.
+
 ## Locks
 
 - The order is the world lock (`engine.UpdateMutex`, taken by `RunSafe`, not

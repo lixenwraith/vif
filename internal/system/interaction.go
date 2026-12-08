@@ -34,6 +34,13 @@ func drawSpawnCells(rng *vmath.FastRand, dst []vmath.Point, minX, rangeX, minY, 
 	}
 }
 
+// halfMap is the radius in columns of the circle that half the map's longer side
+// reaches, round on cells twice as tall as wide: a quasar zaps the cursor that
+// leaves it, and a gold sequence hums as far
+func halfMap(config *engine.ConfigResource) float64 {
+	return float64(max(config.MapWidth/2, config.MapHeight))
+}
+
 // ClosestCursor returns the nearest rostered cursor in deterministic slot order.
 func ClosestCursor(w *engine.World, fromX, fromY int) (core.Entity, int, int, bool) {
 	var best core.Entity
