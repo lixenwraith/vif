@@ -45,8 +45,9 @@ cell = 0
 tmux_frame_cap = true
 
 # What the configuration menu changes in a run, written back so the next starts
-# as this one was left: the two audio channels, sound effects (sfx) and music, the
-# sfx volume (0 to 1), auto-fire (off, main or on), mouse input, the cursor
+# as this one was left: the two audio channels, sound effects (sfx) and music, and
+# the volume of each (0 to 1), auto-fire of the weapons and of the special
+# (auto_weapon, auto_special), mouse input, the cursor
 # following the pointer, the telemetry HUD, relaying for players who reach this run
 # and not their host, taking over a session whose host chose migrate when that host
 # goes (takeover: this run then listens on a port in such a session, which shares
@@ -56,10 +57,11 @@ tmux_frame_cap = true
 # 0 is three a tick, 60 at the default, and 24 inside tmux or screen, which drop
 # what a terminal sends them faster), and whether a game that may pause (solo, or
 # hosting only your own bots) pauses while the menu or another window is open
-# (pause_menu) and while the command line is open (pause_command), the camera's
-# edge (camera_edge, below), the binaural beat under the music (binaural and the
-# binaural_ keys, below) and what the spectators of a session this run hosts are
-# shown (spectate_domain, below).
+# (pause_menu) and while the command line is open (pause_command), the dimming
+# of glyphs' backgrounds and of the game (occlusion_dim, dim_pause and dim_menu,
+# below), the camera's edge (camera_edge, below), the binaural beat under the
+# music (binaural and the binaural_ keys, below) and what the spectators of a
+# session this run hosts are shown (spectate_domain, below).
 # A run writes this file when it is in the user root or the
 # -config-dir root, and otherwise the user root's, made from this one at the first
 # change. A flag naming one of these, -mute for both channels, -nw for the wait or
@@ -69,7 +71,9 @@ tmux_frame_cap = true
 sfx = true
 music = true
 sfx_volume = 0.5
-auto_fire = "on"
+music_volume = 1.0
+auto_weapon = true
+auto_special = true
 mouse = true
 follow_mouse = true
 hud = false
@@ -80,6 +84,13 @@ wait = true
 max_fps = 0
 pause_menu = true
 pause_command = true
+# Darken the background under a glyph or an effect so it stands out from what it
+# crosses (occlusion_dim, in true color alone), and dim the game while it is
+# paused (dim_pause) and while the menu or another window is open over it
+# (dim_menu, which decides alone while one is open).
+occlusion_dim = true
+dim_pause = true
+dim_menu = true
 # How near the view's sides the cursor comes before the view follows it, whatever
 # moved it: a percent of the screen's size, 0 to 50, as far from every side. 0
 # follows once the cursor is on the edge row or column, 50 on every move.

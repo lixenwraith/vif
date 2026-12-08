@@ -53,9 +53,11 @@ node's id. The terminal and the desktop window keep the `tui` menu.
 - Every node has an explicit `kind`: `group`, `toggle` (two choices, a `change`, or a
   bare command that turns it over), `choice` (more than two), `step` (`steps` or a
   `change`), `pick`, `action` (a command or its own `activate`), `form` (a spec in
-  `configForms`) or `info`. `TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn`
+  `configForms`), `info` or `separator`, a hairline between a section's groups of
+  rows (`rule`), which no key selects, no search finds and no op acts on.
+  `TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn`
   holds each kind to its fields.
-- A node's id is its keys from the root joined by `/`: `settings/#Sound/sfx`,
+- A node's id is its keys from the root joined by `/`: `settings/#Audio/sfx`,
   `scenarios/#Installed/pick/fighter`, `multiplayer/#Bots/drop/10`. Run-time keys hold
   `/` themselves, which `configNodeFor`'s walk down the groups on the id's path
   allows; the same test holds the tree to unique ids. The `tui` menu keys its rows,
@@ -84,6 +86,7 @@ as Nearby games' `Look` has, runs on every page there.
   "title": "Menu · game paused",
   "status": {"text": "Only the host can restart the game in a session", "kind": "error"},
   "form": {"id": "multiplayer/#Session/host", "error": "Address in use"},
+  "done": "game/#Cheats/weapon",
   "query": "pause",
   "found": [{"id": "game/pause", "label": "Game / Resume"}],
   "nodes": [
@@ -99,13 +102,13 @@ as Nearby games' `Look` has, runs on every page there.
         {"id": "scenarios/#Other/scenario", "kind": "form", "label": "Other scenario",
          "fields": [{"label": "Scenario", "value": "", "input": "text"}]}]}]},
     {"id": "settings", "kind": "group", "label": "Settings", "nodes": [
-      {"id": "settings/#Sound", "kind": "group", "label": "Sound", "nodes": [
-        {"id": "settings/#Sound/sfx", "kind": "toggle", "label": "Sound effects", "value": "on", "choices": ["off", "on"]},
-        {"id": "settings/#Sound/sfx_volume", "kind": "step", "label": "Effects volume", "value": "80%",
+      {"id": "settings/#Audio", "kind": "group", "label": "Audio", "nodes": [
+        {"id": "settings/#Audio/sfx", "kind": "toggle", "label": "Sound effects", "value": "on", "choices": ["off", "on"]},
+        {"id": "settings/#Audio/sfx_volume", "kind": "step", "label": "Sound effect volume", "value": "80%",
          "disabled": "Audio unavailable in this run"}]},
       {"id": "settings/#Controls", "kind": "group", "label": "Controls", "nodes": [
-        {"id": "settings/#Controls/auto", "kind": "choice", "label": "Auto-fire", "value": "main",
-         "choices": ["off", "main", "on"]}]}]}
+        {"id": "settings/#Controls/auto_weapon", "kind": "toggle", "label": "Weapon auto-fire", "value": "on",
+         "choices": ["off", "on"]}]}]}
   ]
 }
 ```
@@ -114,8 +117,11 @@ as Nearby games' `Look` has, runs on every page there.
   row has its own (`disable`/`enable`), and reads the second when on; `choice` one
   of its `choices`; `step` a value moved by a direction; `pick` one of a list, the
   one `marked`; `action` runs when activated, after a confirm when `confirm`; `form`
-  has `fields`, each with `label`, default `value`, `input` and `help`; `info` is
-  read only. An action, a form and an info row carry no `value`.
+  has `fields`, each with `label`, default `value`, `input`, `help` and the `options`
+  a list field offers, each a `name` with its `hint`, which a later snapshot fills
+  as a fetch arrives; `info` is
+  read only; `separator` carries nothing but its id. An action, a form and an info
+  row carry no `value`.
 - `id` is opaque to the host, which only echoes it back. `label` follows the state
   where the row's action does (Pause, Resume); `description` is the row's help.
 - `disabled` is the reason, the sentence the command refuses with
@@ -126,6 +132,10 @@ as Nearby games' `Look` has, runs on every page there.
   menu covers the bar, so a refusal shows here instead.
 - `form` is the error of the last submit that failed, by id, until the next op. The
   host shows it on that form.
+- `done` names a form whose submit succeeded and left the menu open, a cheat's, in
+  the one snapshot after it: the host dismisses that form's sheet, or puts its
+  field back to its default, as that snapshot arrives, and not when it draws the
+  same snapshot again, as a page opening does.
 - `query` and `found`: a search is Go's, as in the `tui` menu. `found` lists the
   matching ids with their `Page / Row` labels; the host shows those nodes flat in
   place of the tree, and "Nothing matches" for none.
@@ -141,9 +151,11 @@ a channel, the loop selects on it as it does on `Away`, applies it with
   lacks or already shows changes nothing.
 - `step id ±1`: moves a `step`, as Left and Right do.
 - `activate id`: runs an `action` or marks a `pick`; for a `confirm` node the host
-  sends it after its dialog. A form is the host's to open.
+  sends it after its dialog. A form is the host's to open, which sends it as the form
+  opens, so a field that lists what a site offers fetches it.
 - `submit id fields`: a form's values as a JSON array of strings, fields left out
-  taking their defaults. Success closes the menu; failure sets `form`.
+  taking their defaults. Success closes the menu, except a cheat's, which leaves it
+  open and sets `done`; failure sets `form`.
 - `search text`: sets the overlay filter, as typing after `/` does; empty clears it.
 - `close`: Back or × at the menu's top level. Runs `Router.closeOverlay`.
 
@@ -180,19 +192,26 @@ stay one mechanism. The `vif_headless` profile builds without it.
   a `ScrollView` of rows at least 48 dp tall, their text in sp so the system's font
   scale applies, and drawn at 90% as the page draws the site's font; a page expands
   in place under a chevron and its sections show as titles over their rows; a
-  disabled row is dimmed and shows its reason first; the status line sits at the foot.
+  disabled row is dimmed and shows its reason first; the status line sits at the foot
+  and keeps a line's room while empty, so no message moves the rows.
 - Widgets by kind: `toggle` a `Switch`; `choice` a row showing its value, which
-  opens a radio list; `step` −, the value, +; `pick` a radio row, the Start action
+  opens a radio list; `step` −, the value, +, each a 40 dp ring in a 48 dp target;
+  `pick` a radio row, the Start action
   under the list naming the marked one; `action` a row that acts when tapped, after
   a confirm dialog when `confirm`; `form` one field as an `EditText` on the row,
   whose keyboard action submits, with the error under it, and more fields in a
   sheet with the focused field's help under it and the error above Submit and
-  Cancel, the keyboard following `input`; `info` a label over its description.
+  Cancel, the keyboard following `input`, each field an `AutoCompleteTextView`
+  that drops down its `options`, all at a tap and those whose name begins as typed;
+  `info` a label over its description;
+  `separator` a hairline in the panel, a row of 13 dp that takes no tap.
 - Controlled widgets: a tap sends its hook while the widget keeps showing the
   snapshot's value, so a refused change never flickers; the next snapshot says what
   happened. Updates land in place: views are keyed by id, labels, values, enabled
-  states and choices rewritten, rows added or removed only where the tree's shape
-  changed, so expansion, scroll position and focus are kept. Text typed into a field
+  states and choices rewritten where they changed, rows removed first where the
+  tree's shape changed and new ones inserted, so a row that stands is never detached
+  and a tap landing on it as a snapshot arrives still acts, and expansion, scroll
+  position and focus are kept. Text typed into a field
   belongs to the host until submit, and a snapshot never overwrites it. Which pages
   are expanded is remembered for the run but not saved.
 - Back closes the innermost of confirm, picker and form, then clears a search, then
@@ -220,8 +239,9 @@ stay one mechanism. The `vif_headless` profile builds without it.
   ruled off from the one above whose rows open under it in the tinted panel behind
   the stripe; a toggle is a switch, a choice a `<select>`, a step − and +, a pick a
   radio row, an action a row ending in a chevron with a confirm sheet where the run
-  says so, a one-field form a field on its row whose Enter submits, a longer one a
-  sheet; the sheets are nested `<dialog>`s. Every browser draws it, touch or not,
+  says so, a one-field form a field on its row whose Enter submits, a field's
+  `options` its `<datalist>`, a longer one a
+  sheet, a separator a hairline; the sheets are nested `<dialog>`s. Every browser draws it, touch or not,
   so each host has one look. Rows are keyed by id and rewritten in place, as on
   Android, and the search field under the title lists the rows found.
 - Back and Escape take the innermost sheet, then a search, then send `close`, and
@@ -254,8 +274,8 @@ stay one mechanism. The `vif_headless` profile builds without it.
   (`menuListener`), which no root `go test ./...` compiles: give both doubles the
   method; the gates above run the Android module's tests.
 - A row added to a Settings section moves two tests that hold the page by its rows:
-  `TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds` counts the Sound section's,
-  and `TestAPressDrivesTheMenu` presses rows by number down to Controls' auto-fire.
+  `TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds` counts the Audio section's,
+  and `TestAPressDrivesTheMenu` presses rows by number down to Controls' weapon auto-fire.
   A row whose command asks by an event, as the mute and the binaural beat do, reads
   its new value only once the event settles: `internal/mode`'s tests are tag-free
   on a world with no audio resource, so they read what was pushed off the queue

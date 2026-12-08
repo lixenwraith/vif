@@ -78,7 +78,7 @@ on_update = [{ action = "PointAt", payload = { target = "glyph", key = "1" } }]`
 on_update = [{ action = "PointAt", payload = { target = "button", away = true } }]`, `unknown target "button"`},
 		{region + `[states.A]
 transitions = [{ trigger = "Tick", target = "A", guard = "OnTarget", guard_args = { target = "button", key = "12" } }]`, "key must be one character"},
-		{"[bot]\nauto_fire = \"both\"" + region + "[states.A]", `auto_fire "both" is not off, main or on`},
+		{"[bot]\nauto_weapon = \"both\"" + region + "[states.A]", `auto_weapon`},
 		{"[bot]\nround_seconds = -1" + region + "[states.A]", "round_seconds must not be negative"},
 		{"[network.a]\ninputs = [\"column\"]\n[network.b]\ninputs = [\"column\"]" + region + `[states.A]
 on_update = [{ action = "Steer" }]`, `network "" is none of the graph's [network.<name>] tables`},
@@ -100,8 +100,8 @@ on_update = [{ action = "Steer", payload = { network = "b" } }]`, `network "b" i
 		{"[network.a]\ninputs = [\"column\"]\noutputs = [\"move\", \"jump\"]" + region + "[states.A]", `outputs: "jump" is no output`},
 		{"[network.a]\ninputs = [\"column\"]\noutputs = [\"move\"]\nspecial = { bias = 1.0 }" + region + "[states.A]", "special: the network lists no output of that unit"},
 		{"[bot]\ninputs = [\"column\"]\n[network.a]\ninputs = [\"column\"]" + region + "[states.A]", `inputs: "column" is no sensor, or is named twice`},
-		{"[bot]\nauto_fire = \"main\"\n[network.a]\ninputs = [\"column\"]\noutputs = [\"move\", \"fire\"]" + region + "[states.A]",
-			"the output fire is for a graph whose [bot] auto_fire is off"},
+		{"[bot]\nauto_special = false\n[network.a]\ninputs = [\"column\"]\noutputs = [\"move\", \"fire\"]" + region + "[states.A]",
+			"the output fire is for a graph whose [bot] auto_weapon is false"},
 		{"[bot]\nscore = { leaps = 1 }" + region + "[states.A]", `"leaps" is no source of the catalog's`},
 		{"[bot]\nscore = { EventGoldCompleted.owner = 1 }" + region + "[states.A]", `event EventGoldCompleted carries no number field "owner"`},
 		{"[bot]\nscore = { EventNoSuch.entity = 1 }" + region + "[states.A]", `"EventNoSuch" is no event`},
@@ -653,7 +653,7 @@ func TestANetworkAsksForAnAttackWhileItsOutputIsPositive(t *testing.T) {
 	}{{40, "special", 0.5, []int{1, 6}, 6}, {20, "special", 0.5, []int{1, 6}, 5}, {40, "special", 0, nil, 6}, {40, "fire", 0.5, []int{1, 6}, 6}} {
 		_, ctx := soloWorld(10, 2)
 		doc := strings.Replace(steering(fmt.Sprintf("inputs = [\"column\"]\noutputs = [\"move\", %q]\nx = { bias = 0.1 }\n%s = { bias = %g }", c.output, c.output, c.bias)),
-			"actions_per_second = 20", fmt.Sprintf("actions_per_second = %d\nauto_fire = \"off\"", c.rate), 1)
+			"actions_per_second = 20", fmt.Sprintf("actions_per_second = %d\nauto_weapon = false\nauto_special = false", c.rate), 1)
 		_, rec := botFor(t, ctx, doc, 7) // the first step starts the graph and steers nothing
 		var asked []int
 		moves := 0

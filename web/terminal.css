@@ -471,14 +471,16 @@ html, body {
 
 #config-body:focus { outline: none; }
 
+/* The status line keeps a line's room while empty, so a message never moves the rows */
 #config-status {
     flex: none;
+    min-height: 1.4em;
     padding: 8px 16px 12px;
     color: var(--text);
     font: 14px/1.4 var(--ui);
 }
 
-#config-status[hidden] { display: none; }
+#config-status.empty { visibility: hidden; }
 #config-status.progress { color: var(--accent); }
 #config-status.alert { color: var(--danger); }
 #config-status.announce { color: #ffa500; } /* the status bar's orange for a server's word */
@@ -532,6 +534,19 @@ html, body {
     padding-left: 13px;
     border-left: 3px solid #5f57f5;
     background: rgba(95, 87, 245, 0.16);
+}
+
+/* A hairline between a section's groups, narrower than a row */
+.row.separator {
+    min-height: 0;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.row.separator::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--line);
 }
 
 .row.section {
@@ -678,8 +693,9 @@ html, body {
 .row .error:empty,
 .sheet .error:empty { display: none; }
 
-/* A confirm, a radio list or a longer form, in a window over the menu */
-.sheet {
+/* A confirm, a radio list or a longer form, in a window over the menu; the dialog
+   alone, not the row a longer form opens from, which shares its class */
+dialog.sheet {
     width: min(28em, 100% - 48px);
     max-height: calc(100% - 48px);
     margin: auto;

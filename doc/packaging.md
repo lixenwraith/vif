@@ -408,7 +408,7 @@ Set by hand, and nothing in the repository reads them:
   rest.
 - **Steam Input**, the official configuration for a Steam Deck and a controller,
   in the words the help uses:
-  - right trackpad: the mouse; R2: left click, which fires the main weapon; L2:
+  - right trackpad: the mouse; R2: left click, which fires every weapon held; L2:
     right click, the special weapon;
   - d-pad: `h`, `j`, `k`, `l`; A: Enter; B: Escape; X: Space;
   - Start: F10, the settings menu; a button for Steam's on-screen keyboard.

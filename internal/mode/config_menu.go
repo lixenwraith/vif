@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/tui"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -24,14 +26,15 @@ import (
 type nodeKind uint8
 
 const (
-	kindGroup  nodeKind = iota // a page or a section, holding nodes
-	kindToggle                 // two states, a switch
-	kindChoice                 // one of several named values
-	kindStep                   // moved by a direction, - and +
-	kindPick                   // one of a pick list, which a press marks at once
-	kindAction                 // runs when activated and leaves the menu
-	kindForm                   // text fields: one typed in on its row, more in a window
-	kindInfo                   // read only
+	kindGroup     nodeKind = iota // a page or a section, holding nodes
+	kindToggle                    // two states, a switch
+	kindChoice                    // one of several named values
+	kindStep                      // moved by a direction, - and +
+	kindPick                      // one of a pick list, which a press marks at once
+	kindAction                    // runs when activated and leaves the menu
+	kindForm                      // text fields: one typed in on its row, more in a window
+	kindInfo                      // read only
+	kindSeparator                 // a hairline between a section's groups of rows
 )
 
 // configNode is a menu row, or a group of them: a page or a section
@@ -55,7 +58,7 @@ type configNode struct {
 
 // configPages is the menu's pages, each a group of its sections and rows
 var configPages = []configNode{
-	{kind: kindGroup, key: "game", label: "Game", description: "The game running now: pause it, restart it from its scenario's first tick, change its speed, or play it as god or demon.", nodes: []configNode{
+	{kind: kindGroup, key: "game", label: "Game", description: "The game running now: pause it, restart it from its scenario's first tick, change its speed, or cheat: god or demon, energy, heat, a weapon or a boost.", nodes: []configNode{
 		{kind: kindAction, key: "pause", label: "Pause", name: pauseName, command: "pause", read: enterValue, disabled: pauseRefused,
 			description: "Stop the game until Resume, as the command :pause or the key p in Normal mode does; the menu closes and leaves it stopped. In a session only the host can, and every participant stops at the same tick."},
 		{kind: kindAction, key: "restart", label: "Restart game", command: "new", read: enterValue, confirm: true, disabled: hostOnly("Only the host can restart the game in a session"),
@@ -67,25 +70,29 @@ var configPages = []configNode{
 			change: func(ctx *engine.GameContext, d int) {
 				handleSpeedCommand(ctx, []string{engine.ScaleStep(ctx.TimeCtl.Scale(), d).String()})
 			}, disabled: speedRefused},
-		commandAction("god", "God", "Max heat, full positive energy and every weapon, as the command :god does.", "god"),
-		commandAction("demon", "Demon", "Max heat, full negative energy and every weapon, as the command :demon does.", "demon"),
-	}, extra: replayConfigOptions},
+	}, extra: gameConfigOptions},
 	{kind: kindGroup, key: "scenarios", label: "Scenarios", description: "Choose a scenario and start a game of it, or name one that is not listed.", extra: scenarioConfigOptions},
 	{kind: kindGroup, key: "multiplayer", label: "Multiplayer", description: "Host this game, join or leave a session, drop players, and add or remove your bots.", extra: multiplayerConfigOptions},
-	{kind: kindGroup, key: "settings", label: "Settings", description: "Sound, controls, display and start: your preferences, each saved as it changes for the next run.", nodes: []configNode{
-		section("Sound", []configNode{
+	{kind: kindGroup, key: "settings", label: "Settings", description: "Audio, controls, display, pause and start: your preferences, each saved as it changes for the next run.", nodes: []configNode{
+		section("Audio", []configNode{
 			{kind: kindToggle, key: "sfx", label: "Sound effects", description: "Game sound effects; independent of music.",
 				read: audioChannelValue(parameter.AudioChanSfx), change: toggleAudioChannel(parameter.AudioChanSfx), disabled: audioUnavailable},
-			{kind: kindStep, key: "sfx_volume", label: "Effects volume", description: "Sound effect volume, in steps of 5%; music is not affected. Muting keeps this level.",
-				read: func(ctx *engine.GameContext) string {
-					return fmt.Sprintf("%.0f%%", ctx.World.Resources.SfxVolume()*100)
-				},
+			{kind: kindStep, key: "sfx_volume", label: "Sound effect volume", description: "Sound effect volume, in steps of 5%; music is not affected. Muting keeps this level.",
+				read: func(ctx *engine.GameContext) string { return volumeWord(ctx.World.Resources.SfxVolume()) },
 				change: func(ctx *engine.GameContext, d int) {
 					r := ctx.World.Resources
-					r.SetSfxVolume((math.Round(r.SfxVolume()*100) + float64(d*parameter.VolumeStep)) / 100)
+					r.SetSfxVolume(volumeStep(r.SfxVolume(), d))
 				}, disabled: audioUnavailable},
+			rule("-music"),
 			{kind: kindToggle, key: "music", label: "Music", description: "Procedural music; independent of sound effects.",
 				read: audioChannelValue(parameter.AudioChanMusic), change: toggleAudioChannel(parameter.AudioChanMusic), disabled: audioUnavailable},
+			{kind: kindStep, key: "music_volume", label: "Music volume", description: "Music volume, in steps of 5%; sound effects and the binaural beat are not affected. Muting keeps this level.",
+				read: func(ctx *engine.GameContext) string { return volumeWord(ctx.World.Resources.MusicVolume()) },
+				change: func(ctx *engine.GameContext, d int) {
+					r := ctx.World.Resources
+					r.SetMusicVolume(volumeStep(r.MusicVolume(), d))
+				}, disabled: audioUnavailable},
+			rule("-binaural"),
 			{kind: kindChoice, key: "binaural", label: "Binaural beat", description: "A soft tone under the music, a little apart in each ear, which headphones give as a beat. off: none; fixed: the beat of the preset below; dynamic: the beat follows the music's tempo, from Slowest to Fastest beat. It needs headphones: speakers leave a fainter beat, and a phone's one speaker none.",
 				command: "binaural", choices: parameter.BinauralModeNames[:],
 				read: func(ctx *engine.GameContext) string {
@@ -134,9 +141,10 @@ var configPages = []configNode{
 				}, disabled: binauralNeeds(parameter.BinauralDynamic)},
 		}),
 		section("Controls", []configNode{
-			{kind: kindChoice, key: "auto", label: "Auto-fire", description: "off: manual fire; main: main weapon only; on: both weapons.",
-				command: "auto", choices: []string{"off", "main", "on"},
-				read: func(ctx *engine.GameContext) string { return engine.AutoFireWords[ctx.AutoFire.Load()] }},
+			{kind: kindToggle, key: "auto_weapon", label: "Weapon auto-fire", description: "Fire every weapon you hold by itself, the gun and those loot gives, each as fast as it reloads. The command :auto weapon turns it over.",
+				command: "auto weapon", choices: []string{"off", "on"}, read: autoFireValue(engine.AutoFireWeapon)},
+			{kind: kindToggle, key: "auto_special", label: "Special auto-fire", description: "Fire the special by itself, as the special key held does, spending its heat. The command :auto special turns it over.",
+				command: "auto special", choices: []string{"off", "on"}, read: autoFireValue(engine.AutoFireSpecial)},
 			{kind: kindToggle, key: "mouse", label: "Mouse input", description: "Enable or ignore mouse movement and buttons.",
 				command: "mouse", choices: []string{"disable", "enable"},
 				read: func(ctx *engine.GameContext) string {
@@ -158,6 +166,12 @@ var configPages = []configNode{
 			{kind: kindToggle, key: "hud", label: "Telemetry HUD", description: "Show pinned telemetry cards over the game. The command :t opens the telemetry view, where Enter or a press pins a card.",
 				command: "hud", choices: []string{"off", "on"},
 				read: func(ctx *engine.GameContext) string { return toggleWord(ctx.OverlayHUD.Load()) }},
+			flagRow("occlusion", "Occlusion dimming", "Darken the background under a glyph or an effect so it stands out from what it crosses.",
+				func(ctx *engine.GameContext) *atomic.Bool { return &ctx.OcclusionDim }, occlusionUnavailable),
+			flagRow("dim_pause", "Dim on pause", "Dim the game while it is paused with no window open over it, by the key p, :pause or the command line.",
+				func(ctx *engine.GameContext) *atomic.Bool { return &ctx.DimPause }, nil),
+			flagRow("dim_menu", "Dim in menus", "Dim the game while this menu, help, telemetry or the console is open over it, paused or not; off shows it as it is.",
+				func(ctx *engine.GameContext) *atomic.Bool { return &ctx.DimMenu }, nil),
 			{kind: kindStep, key: "edge", label: "Camera edge", description: "How near the view's sides the cursor comes before the view follows it, whether keys, a mouse or a finger moved it: a share of the screen's size, as far from every side, in steps of 5%. 0 follows once the cursor is on the edge row or column, 50 on every move.",
 				command: "edge", read: func(ctx *engine.GameContext) string { return strconv.Itoa(ctx.World.CameraEdge()) + "%" },
 				change: func(ctx *engine.GameContext, d int) {
@@ -269,6 +283,11 @@ func section(label string, nodes []configNode) configNode {
 	return configNode{kind: kindGroup, key: "#" + label, label: label, nodes: nodes}
 }
 
+// rule separates a section's groups of rows, keyed by what follows it
+func rule(key string) configNode {
+	return configNode{kind: kindSeparator, key: key}
+}
+
 // pauseName is what the Pause row does now: a game this instance holds resumes,
 // and in a session with other people the host's pause stops everyone
 func pauseName(ctx *engine.GameContext) string {
@@ -325,11 +344,19 @@ func hostOnly(why string) func(*engine.GameContext) string {
 	}
 }
 
-func replayConfigOptions(ctx *engine.GameContext) []configNode {
-	if ctx.ReplaySeek == nil {
-		return nil
+// gameConfigOptions is a replay's own row, then the cheats, which a run or a session
+// started with -no-cheats refuses as their commands do
+func gameConfigOptions(ctx *engine.GameContext) []configNode {
+	var options []configNode
+	if ctx.ReplaySeek != nil {
+		options = append(options, commandAction("replay", "Restart replay", "Play the recording again from its first tick. The commands :r tick and :r time go to any other tick or time.", "replay restart"))
 	}
-	return []configNode{commandAction("replay", "Restart replay", "Play the recording again from its first tick. The commands :r tick and :r time go to any other tick or time.", "replay restart")}
+	return append(options, section("Cheats", []configNode{
+		commandAction("god", "God", "Max heat, full positive energy and every weapon, as the command :god does.", "god"),
+		commandAction("demon", "Demon", "Max heat, full negative energy and every weapon, as the command :demon does.", "demon"),
+		rule("-energy"),
+		formRow("energy"), formRow("heat"), formRow("weapon"), formRow("boost"),
+	}))
 }
 
 // scenarioConfigOptions lists the scenarios the menu opened with, one marked, then
@@ -473,17 +500,51 @@ func lacking(have bool, what string) func(*engine.GameContext) string {
 	}
 }
 
+// audioChannelValue reads a channel of the player's preference, which a switch sets
+// at once, rather than what sounds, which a scenario's gates and the mixer decide
 func audioChannelValue(mask uint8) func(*engine.GameContext) string {
 	return func(ctx *engine.GameContext) string {
-		current := ctx.World.Resources.Status.Ints.Get("audio.mask").Load()
-		return toggleWord(current >= 0 && current&int64(mask) != 0)
+		return toggleWord(ctx.World.Resources.AudioPref()&mask != 0)
 	}
 }
 
+// toggleAudioChannel asks for the preference with the channel turned over, whole: a
+// second turn asked before the snapshot shows the first is a set to what stands
 func toggleAudioChannel(mask uint8) func(*engine.GameContext, int) {
 	return func(ctx *engine.GameContext, _ int) {
-		ctx.PushLocalOrigin(event.EventAudioMuteToggle, &event.AudioMuteTogglePayload{Mode: event.MuteToggle, Mask: mask}, event.OriginDevice)
+		next := ctx.World.Resources.AudioPref() ^ mask
+		ctx.PushLocalOrigin(event.EventAudioMuteToggle, &event.AudioMuteTogglePayload{Mode: event.MuteSet, Mask: next}, event.OriginDevice)
 	}
+}
+
+// flagRow is a switch over one of the run's flags, saved in [play] as the run is left
+func flagRow(key, label, description string, flag func(*engine.GameContext) *atomic.Bool, disabled func(*engine.GameContext) string) configNode {
+	return configNode{kind: kindToggle, key: key, label: label, description: description, disabled: disabled,
+		read:   func(ctx *engine.GameContext) string { return toggleWord(flag(ctx).Load()) },
+		change: func(ctx *engine.GameContext, _ int) { f := flag(ctx); f.Store(!f.Load()) }}
+}
+
+// occlusionUnavailable is why a run drawing 256 colors has no occlusion dimming
+func occlusionUnavailable(ctx *engine.GameContext) string {
+	if ctx.World.Resources.Config.ColorMode == terminal.ColorMode256 {
+		return "Occlusion dimming unavailable in this run"
+	}
+	return ""
+}
+
+// autoFireValue reads one bit of the auto-fire mask
+func autoFireValue(bit uint32) func(*engine.GameContext) string {
+	return func(ctx *engine.GameContext) string { return toggleWord(ctx.AutoFire.Load()&bit != 0) }
+}
+
+// volumeWord is a volume from 0 to 1 as its row shows it
+func volumeWord(volume float64) string {
+	return fmt.Sprintf("%.0f%%", volume*100)
+}
+
+// volumeStep is the volume d steps of VolumeStep from volume, as percentStep moves it
+func volumeStep(volume float64, d int) float64 {
+	return float64(percentStep(int(math.Round(volume*100)), d, parameter.VolumeStep, 100)) / 100
 }
 
 // unavailable is why the row cannot act now, the sentence its command gives
@@ -644,8 +705,11 @@ func menuMatches(ctx *engine.GameContext, terms []string) []core.OverlayMenuRow 
 		walk = func(prefix, heading string, nodes []configNode) {
 			for _, n := range nodes {
 				id := nodeID(prefix, n.key)
-				if n.kind == kindGroup {
+				switch n.kind {
+				case kindGroup:
 					walk(id, heading+" "+n.label, n.children(ctx))
+					continue
+				case kindSeparator:
 					continue
 				}
 				text := strings.ToLower(strings.Join([]string{p.label, heading, n.label, n.description}, " "))
@@ -663,7 +727,7 @@ func menuMatches(ctx *engine.GameContext, terms []string) []core.OverlayMenuRow 
 
 // row is the node as the tui menu draws it, keyed by its id
 func (n configNode) row(ctx *engine.GameContext, id string) core.OverlayMenuRow {
-	if n.kind == kindGroup {
+	if n.kind == kindGroup || n.kind == kindSeparator {
 		return core.OverlayMenuRow{Key: id, Label: n.label, Header: true}
 	}
 	label := n.label
@@ -717,11 +781,15 @@ func (r *Router) handleConfigMenu() bool {
 	return true
 }
 
-// configMenuBack steps out of what the menu shows: a form, then a search, then a
-// page, then the menu itself
+// configMenuBack steps out of what the menu shows: a field's list, a form, then a
+// search, then a page, then the menu itself
 func (r *Router) configMenuBack() bool {
 	m := configMenu(r.ctx)
 	switch {
+	case r.configForm != nil && r.configForm.pick != nil:
+		r.configForm.pick = nil
+		r.publishConfigForm()
+		return true
 	case r.configForm != nil:
 		key := r.configForm.row
 		r.configForm = nil
@@ -830,7 +898,7 @@ func (r *Router) changeConfigMenu(direction int, activate bool) bool {
 // form; a refusal is answered on the status line, as the command's would be
 func (r *Router) applyConfigNode(id string, n configNode, direction int, activate bool) bool {
 	switch n.kind {
-	case kindGroup:
+	case kindGroup, kindSeparator:
 		return true
 	case kindAction, kindForm:
 		if !activate {
@@ -896,6 +964,14 @@ func (r *Router) pointConfigMenu(x, y int) bool {
 	m := configMenu(r.ctx)
 	g := r.ctx.OverlayGeometry()
 	if m == nil || x < 0 || x >= g.ContentW || y < 0 || y >= g.ListH() {
+		return true
+	}
+	if f := r.configForm; f != nil && f.pick != nil {
+		if i := f.pick.Scroll + y - 1; y > 0 && i < len(f.pick.Matches()) { // the filter's row first
+			f.pick.Cursor = i
+			r.choosePick()
+			r.publishConfigForm()
+		}
 		return true
 	}
 	if f := r.configForm; f != nil && !f.inline {

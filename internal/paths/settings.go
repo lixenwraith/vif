@@ -68,7 +68,9 @@ type Play struct {
 	Sfx         bool    `toml:"sfx"`
 	Music       bool    `toml:"music"`
 	SfxVolume   float64 `toml:"sfx_volume"`
-	AutoFire    string  `toml:"auto_fire"`
+	MusicVolume float64 `toml:"music_volume"`
+	AutoWeapon  bool    `toml:"auto_weapon"`
+	AutoSpecial bool    `toml:"auto_special"`
 	Mouse       bool    `toml:"mouse"`
 	FollowMouse bool    `toml:"follow_mouse"`
 	HUD         bool    `toml:"hud"`
@@ -82,6 +84,11 @@ type Play struct {
 	// another window, or the command line, is open
 	PauseMenu    bool `toml:"pause_menu"`
 	PauseCommand bool `toml:"pause_command"`
+	// OcclusionDim darkens the background under a glyph or an effect; DimPause
+	// and DimMenu dim the game while it is paused, or while a window is open over it
+	OcclusionDim bool `toml:"occlusion_dim"`
+	DimPause     bool `toml:"dim_pause"`
+	DimMenu      bool `toml:"dim_menu"`
 	// CameraEdge is the percent of the screen's size the view keeps the cursor from
 	// each side (engine ConfigResource.EdgeCells)
 	CameraEdge int `toml:"camera_edge"`
@@ -103,13 +110,11 @@ type Play struct {
 }
 
 func (p Play) check() error {
-	switch p.AutoFire {
-	case "off", "main", "on":
-	default:
-		return fmt.Errorf("play.auto_fire %q is not off, main or on", p.AutoFire)
-	}
 	if p.SfxVolume < 0 || p.SfxVolume > 1 {
 		return fmt.Errorf("play.sfx_volume %g is not between 0 and 1", p.SfxVolume)
+	}
+	if p.MusicVolume < 0 || p.MusicVolume > 1 {
+		return fmt.Errorf("play.music_volume %g is not between 0 and 1", p.MusicVolume)
 	}
 	if p.MaxFPS != 0 && (p.MaxFPS < parameter.FrameRateMin || p.MaxFPS > parameter.FrameRateMax) {
 		return fmt.Errorf("play.max_fps %d is not 0 or between %d and %d", p.MaxFPS, parameter.FrameRateMin, parameter.FrameRateMax)

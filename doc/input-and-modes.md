@@ -294,13 +294,14 @@ An action naming a mode enters it once it acts (`KeyEntry.ModeTarget`):
 | `Ctrl-G`, `F10` | Open or close the [configuration menu](config-menu.md), from any mode; Escape in Normal and a left press held on the status bar open it too (§7). |
 | `F1` | Open or close help, from any mode; over another overlay it takes that one's place. |
 | `` ` `` | Open or close the console (§9) in Normal and Visual, and over another overlay in its place; Insert, Search and Command type it. |
-| `a` in Normal | Cycle auto-fire: both weapons → off → main only. |
+| `a` in Normal | Turn weapon auto-fire on or off. |
+| `s` in Normal | Turn special auto-fire on or off. |
 | `p` in Normal | Start or end a pause, the hold `:pause` is (§2). |
 | `Esc` | Cancel pending input; in Normal with none, open the [configuration menu](config-menu.md); elsewhere return to Normal (§2). |
 | Arrow keys, `Home`, `End` | Move in the applicable mode. |
 | `Tab` | Jump to the active nugget. |
 | `Shift-Tab` | Jump to the first remaining gold character. |
-| `Enter` in Normal | Fire main weapons. |
+| `Enter` in Normal | Fire every weapon held. |
 | `Backspace` in Normal | Fire the special weapon path. |
 | `Space` in Normal | Fire the special weapon path. |
 | `PageUp`, `PageDown` | Half-page vertical motion; page overlays when an overlay owns input. |
@@ -462,11 +463,12 @@ thumb under it; Search and Command pass them on for the telemetry filter's edit
 and the command line under the console. A wheel tilted left or right, and the side buttons, report as
 their own buttons and do nothing in a run.
 
-Automatic fire starts in both-weapons mode. `a` in Normal mode or bare `:auto`
-cycles both weapons → off → main only → both weapons. `:auto on`, `:auto off`,
-and `:auto main` select a state directly. Main-only repeats the main-fire
-path, including ready equipped weapons, without requesting special attacks.
-Manual and held-button attacks remain available in every state. Held-button and
+Automatic fire is two switches, both on at the start (`[play] auto_weapon`,
+`auto_special`): weapon auto-fire repeats the main-fire path, every ready weapon
+held, and special auto-fire the special attack. `a` in Normal mode turns the one
+over and `s` the other, as `:auto weapon` and `:auto special` do; `:auto <weapon|
+special> on|off` sets one. Manual and held-button attacks remain available in
+every state. Held-button and
 auto-fire deadlines share de-duplication within each cooldown slot, and a special
 fire request either makes says so (`FireSpecialRequestPayload.Repeat`), so a
 scenario that answers special fire, as `shadows`' sonar does, answers presses
@@ -514,7 +516,7 @@ The command dispatcher recognizes aliases shown in the first column.
 | `:menu`, `:g`, `:config` | Open the [configuration menu](config-menu.md). |
 | `:content` | Show corpus telemetry. |
 | `:free [on\|off]`, `:f` | Toggle or set free mouse. |
-| `:auto [on\|off\|main]`, `:a` | Cycle or set automatic fire. |
+| `:auto <weapon\|special> [on\|off]`, `:a` | Turn weapon or special auto-fire over, or set it. |
 | `:mouse enable\|disable\|free`, `:m` | Control terminal mouse input. |
 | `:host <doors> [host\|migrate] [public\|private] [passphrase [<phrase>]]` | Open this running game to participants at one or more doors, comma-separated (`:host :7777`, `:host :7777,wss://:7778`), or through a site's router (`:host vifs://lixen.com:7777`), which names the link guests join at wherever this run is and lists the game in the site's lobby where `public` asks ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)), under the authority policy named: `host` ends the session with this participant, `migrate` hands it to a survivor. On a run whose session holds only its bots, opens that session. On a successor, opens a door at the address beside the port its session reaches it at, or names that port, and keeps `migrate`, which its players hold; it hosts from then on. Refused while hosting or in any other session, which `:leave` leaves first. |
 | `:join <target> [passphrase]` | Replace this solo game with the session at target, in any form `-join` takes; a browser looks a `vif://` link up on its site. Refused while in a session other than one holding only this run's bots, which come along, so `:leave` any other first. The game plays on while the dial runs and is replaced once the host answers, by the session waiting for the press that takes your place there (`-nw` takes it at once); a refusal leaves it as it was, and a join that fails after that starts a solo game. |
@@ -572,7 +574,7 @@ commands remain available because they author the invoking cursor or use the
 ordinary player-to-shared crossing path, unless the host started with `-no-cheats`:
 then every participant refuses the grants, `:god`, `:demon`, `:energy`, `:heat`,
 `:boost` and `:w`, with "Cheats unavailable in this session", as a run started so
-refuses them "in this run", and the menu's God and Demon rows read the same
+refuses them "in this run", and the menu's Cheats rows read the same
 ([Configuration menu](config-menu.md#game)). The host's reset crosses at an agreed tick,
 so every participant resets; a guest reset is refused. `:host`, `:leave` and `:bot`
 are outside the guard: `:host` creates the session the guard protects, or opens a
@@ -611,7 +613,7 @@ overlay are operator-owned and survive plain `:new`. Both reset forms clear the
 issuing instance's macros, and every instance's captured keys and status text.
 `:new!` additionally clears the issuing instance's HUD, pins and breakpoints and
 returns its two preferences and the time scale to their startup values (`[play]`'s
-free mouse and auto-fire, on and both weapons by default, and the `-speed` rate);
+free mouse and both auto-fire switches, on by default, and the `-speed` rate);
 peers retain their own operator state when the shared reset arrives. Logging state
 is process diagnostic configuration and survives both forms.
 
@@ -667,9 +669,11 @@ the first of:
 
 `make install-config` installs the built-in table as `input/keymap.toml`, or brings
 one already there up to date, and the embedded keymaps beside it. The retired
-action name `append` is an alias of `toggle_auto_fire` (`resolveAction`), the one
-way a renamed action keeps a player's bindings; vim's append is `mode_append`,
-which no default key binds, `a` cycling auto-fire. See [External filesystem
+action names `append` and `toggle_auto_fire` are aliases of
+`toggle_weapon_auto_fire` (`resolveAction`), the one way a renamed action keeps a
+player's bindings; vim's append and substitute are `mode_append` and
+`special_substitute_char`, which no default key binds, `a` and `s` turning
+auto-fire. See [External filesystem
 layout](filesystem-layout.md) for the shared root policy.
 
 A file is merged over the built-in table, and a run fills the player's own with
@@ -752,7 +756,8 @@ table and says `fill = false`:
 - **The game's.** What only a game does keeps its key: Enter, Space and Backspace
   fire, Tab and Shift-Tab jump to the nugget and the gold, `[` and `]` find a glyph
   in the column and `gh`, `gj`, `gk`, `gl` show the glyphs to jump to. Auto-fire
-  and the console, their keys taken, are `:auto` and `:console`.
+  and the console, their keys taken (`a`, `s`, the backtick), are `:auto` and
+  `:console`.
 
 A keymap `-k` names is read in place of a root's `input/keymap.toml`, never over
 it, so a player's own changes to the vim keymap go in a copy under another name.

@@ -134,7 +134,7 @@ const (
 	PlacedDeepCutoff  = 700.0
 )
 
-// AudioMaskCycle advances the rotation: silence -> effects -> music -> all -> silence
+// AudioMaskCycle advances the rotation: silence -> sound effects -> music -> all -> silence
 func AudioMaskCycle(m uint8) uint8 {
 	return (m + 1) & AudioChanAll
 }

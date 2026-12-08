@@ -254,7 +254,7 @@ func (m *Machine) processKey(ev terminal.Event) *Intent {
 // close are among them: Escape in Normal opens the menu they close.
 func (i *Intent) toggles() bool {
 	switch i.Type {
-	case IntentToggleAudioCycle, IntentToggleAutoFire, IntentPause, IntentConfigMenu, IntentHelp,
+	case IntentToggleAudioCycle, IntentToggleWeaponAutoFire, IntentToggleSpecialAutoFire, IntentPause, IntentConfigMenu, IntentHelp,
 		IntentMacroRecordToggle, IntentOverlayActivate, IntentEscape, IntentOverlayClose, IntentConsole:
 		return true
 	case IntentModeSwitch:

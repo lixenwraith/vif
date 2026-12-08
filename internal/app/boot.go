@@ -3,8 +3,6 @@
 package app
 
 import (
-	"fmt"
-
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -101,12 +99,5 @@ func launchSteps() []render.StartStep {
 // fetchedLine is a scenario link's files so far as the launch shows them, worded as
 // the page's loading line words them
 func fetchedLine(scenario string, files, bytes int) string {
-	unit, size := "files", fmt.Sprintf("%.1f kB", float64(bytes)/1024)
-	if files == 1 {
-		unit = "file"
-	}
-	if bytes >= 1<<20 {
-		size = fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
-	}
-	return fmt.Sprintf("Fetching %s… %d %s, %s", scenario, files, unit, size)
+	return "Fetching " + scenario + "… " + resource.FilesWords(files, bytes)
 }

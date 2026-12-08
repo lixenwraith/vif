@@ -604,13 +604,19 @@ therefore composition, not a simulation fork:
 
 A host without a start screen of its own, the terminal or the desktop window,
 gets the run's (`Host.StartScreen` unset): while the launch's first game stands in
-its start hold, or a `-join` launch waits for its press, every row above the
-status bar is a page in the site's colors with the logo at the center and the
-prompt under it on a button, as Android's and the page's are. The held game adds
-"F1 help" at the top right, named by the key help is bound to, which a click opens
-as that key does, and help, the configuration menu and `:` open over the page as
-over the game; the status bar keeps its line. The press that starts the game or seats the join lifts it; a
-later new game asks on the status line, and `[play] wait` off opens none.
+its start hold, every row above the status bar is a page in the site's colors with
+the logo at the center and the prompt under it on a button, as Android's and the
+page's are. The held game adds "F1 help" at the top right, named by the key help is
+bound to, which a click opens as that key does, and help, the configuration menu
+and `:` open over the page as over the game; the status bar keeps its line. The
+press that starts the game lifts it; a later new game asks on the status line, and
+`[play] wait` off opens none.
+
+A join draws the same page on every host, Android's and the page's included, at
+the launch or later, until its session's world is installed: the button asks for
+its press, what the session plays and where its scenario came from stand under it,
+and once pressed the button goes while the status line says what the join is at
+([Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)).
 
 That page is up before the run is built:
 

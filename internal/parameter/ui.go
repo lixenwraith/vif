@@ -39,7 +39,7 @@ const (
 // the status line and at an install; more are counted
 const UpgradeNamed = 5
 
-// AudioText is the audio indicator by channel mask (muted, effects, music, both): a letter
+// AudioText is the audio indicator by channel mask (muted, sound effects, music, both): a letter
 // every terminal font has, which says the state without its color
 var AudioText = [4]string{" X ", " S ", " M ", " O "}
 
@@ -379,6 +379,20 @@ var (
 		"↑↓ field · ENTER submit · ESC cancel",
 		"ENTER submit · ESC cancel",
 		"ESC cancel",
+	}
+	// OverlayHintsFormList is the form's while its focused field offers a list, and
+	// OverlayHintsPick the list's while it is up
+	OverlayHintsFormList = []string{
+		"↑↓ field · SPACE list · ENTER submit · ESC cancel",
+		"SPACE list · ENTER submit · ESC cancel",
+		"SPACE list · ESC cancel",
+		"ESC cancel",
+	}
+	OverlayHintsPick = []string{
+		"type to filter · ↑↓ choose · ENTER pick · ESC back",
+		"↑↓ choose · ENTER pick · ESC back",
+		"ENTER pick · ESC back",
+		"ESC back",
 	}
 	OverlayHintsCards = []string{
 		"ESC close · / filter · hjkl select · SPACE pin to HUD · :t save snapshot · :h keys",

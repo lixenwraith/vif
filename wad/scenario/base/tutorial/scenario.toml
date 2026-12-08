@@ -19,12 +19,12 @@ min_height = 20
 files = ["lessons.toml"]
 blocks = true
 
-# No particle system: Space, a game's special fire that auto fire presses too, would
+# No particle system: Space, a game's special fire that auto-fire presses too, would
 # turn the practice code's dark glyphs to dust
 [systems]
 only_systems = ["cursor", "typing", "timer", "death", "transient", "audio", "energy", "heat", "splash", "flash", "fadeout"]
 
-# With no gun to cycle, no clock to stop and no fight to find a column in, the keys
+# With nothing to auto-fire, no clock to stop and no fight to find a column in, the keys
 # a game reads its own way are vi's here, and y, which a game leaves unbound, yanks;
 # the backtick stays the console's
 [keymap.normal]
@@ -872,8 +872,8 @@ on_exit = [{ macro = "Clear" }]
 on_enter = [
     { macro = "Heading", text = "in a game" },
     { macro = "Note", text = "vif plays a subset of vi, and a game reads some keys its way:", row = 8 },
-    { macro = "Note", text = "|a| cycles auto fire, |p| pauses, |o| |O| find a glyph in the column,", row = 9 },
-    { macro = "Note", text = "|u| undoes a cursor move, |m| is the middle column, |s| is |cl|,", row = 10 },
+    { macro = "Note", text = "|a| and |s| toggle auto-fire, |p| pauses, |o| |O| find a glyph in", row = 9 },
+    { macro = "Note", text = "the column, |u| undoes a cursor move, |m| is the middle column,", row = 10 },
     { macro = "Note", text = "|S| is |cc| and |y| does nothing. A keymap gives a key back by", row = 11 },
     { macro = "Note", text = "its action; the vim keymap gives them all back: |-k vim|.", row = 12 },
     { macro = "Line", text = "this tutorial played them as vi does: s goes on", row = 14 },

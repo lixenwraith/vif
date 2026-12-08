@@ -477,6 +477,38 @@ func RequestSession(site string, players, bots int, scenario, signIn string, tim
 	return "", "", fmt.Errorf("%s created a session this build has no route to", site)
 }
 
+// SiteScenario is a scenario a site's router offers a requested session, with the
+// description its entry gives
+type SiteScenario struct {
+	Name, Description string
+}
+
+// SiteScenarios is what site's router offers a requested session to play, its default
+// first, as the limits of its listing name them; RequestSession's scenario is one.
+func SiteScenarios(site string, timeout time.Duration) ([]SiteScenario, error) {
+	answer, err := fetch.Do(fetch.Request{URL: site + "/vif/api/sessions"}, siteReplyBytes, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if answer.Code != fetch.StatusOK {
+		return nil, fmt.Errorf("%s answered %s", site, answer.Status)
+	}
+	var reply struct {
+		Limits struct {
+			Scenarios    []string          `json:"scenarios"`
+			Descriptions map[string]string `json:"scenario_descriptions"`
+		}
+	}
+	if err := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply); err != nil {
+		return nil, fmt.Errorf("%s listed nothing this build reads: %w", site, err)
+	}
+	out := make([]SiteScenario, len(reply.Limits.Scenarios))
+	for i, name := range reply.Limits.Scenarios {
+		out[i] = SiteScenario{Name: name, Description: reply.Limits.Descriptions[name]}
+	}
+	return out, nil
+}
+
 // siteRequest is the create a site's router reads, the sign-in as a bearer when the
 // site is reached over TLS: over plain http it would cross in the clear, and a page
 // sends its cookie instead.

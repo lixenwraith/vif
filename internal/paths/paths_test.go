@@ -131,16 +131,16 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 	root := t.TempDir()
 	isolate(t)
 	t.Setenv(SystemRootsEnv, t.TempDir())
-	doc := "[paths]\nlogs = \"x\"\n[audio]\nbuffer_ms = 20\n[play]\nauto_fire = true\nmouse = false\n[later]\nkey = 1\n"
+	doc := "[paths]\nlogs = \"x\"\n[audio]\nbuffer_ms = 20\n[play]\nauto_weapon = \"yes\"\nmouse = false\n[later]\nkey = 1\n"
 	file := filepath.Join(root, SettingsFile)
 	if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s, path, notes, err := LoadSettings(root)
-	if err != nil || path != file || s.Audio.BufferMs != 20 || s.Play.Mouse || s.Play.AutoFire != DefaultPlay().AutoFire {
+	if err != nil || path != file || s.Audio.BufferMs != 20 || s.Play.Mouse || s.Play.AutoWeapon != DefaultPlay().AutoWeapon {
 		t.Fatalf("read %+v from %q, %v", s, path, err)
 	}
-	if len(notes) != 3 || notes[0] != `dropped unknown keys "later", "paths.logs"` || !strings.Contains(notes[1], "play.auto_fire") {
+	if len(notes) != 3 || notes[0] != `dropped unknown keys "later", "paths.logs"` || !strings.Contains(notes[1], "play.auto_weapon") {
 		t.Errorf("notes %q", notes)
 	}
 	if got, _ := os.ReadFile(file); string(got) != doc {
@@ -296,13 +296,13 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 // comments included; every other line stays. The result, like the embedded
 // document, upgrades to itself.
 func TestUpgradingSettingsKeepsThePlayersLines(t *testing.T) {
-	old := "# my settings\n\n[paths]\nlog = \"~/logs\" # mine\n\n[play]\nsfx = false\n# the old name\neffects = false\nauto_fire = true\nmouse = false\n" +
+	old := "# my settings\n\n[paths]\nlog = \"~/logs\" # mine\n\n[play]\nsfx = false\n# the old name\neffects = false\nauto_weapon = \"yes\"\nmouse = false\n" +
 		"\n[later] # a newer build's\n# about later\nkey = 1\n[later.sub]\ndeep = 2\n"
 	out, notes, err := UpgradeSettings([]byte(old))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone := []string{"# the old name", "effects = false", "auto_fire = true", "[later] # a newer build's", "# about later", "key = 1", "[later.sub]", "deep = 2"}
+	gone := []string{"# the old name", "effects = false", `auto_weapon = "yes"`, "[later] # a newer build's", "# about later", "key = 1", "[later.sub]", "deep = 2"}
 	for _, line := range strings.Split(strings.TrimSpace(old), "\n") {
 		if kept := slices.Contains(strings.Split(string(out), "\n"), line); kept == slices.Contains(gone, line) {
 			t.Errorf("line %q kept %v", line, kept)
@@ -312,11 +312,11 @@ func TestUpgradingSettingsKeepsThePlayersLines(t *testing.T) {
 		t.Errorf("[session] came without its comments:\n%s", out)
 	}
 	if len(notes) != 3 || !strings.HasPrefix(notes[0], `dropped unknown keys "later", "play.effects"`) ||
-		!strings.Contains(notes[1], "play.auto_fire") || !strings.HasPrefix(notes[2], "added ") || !strings.HasSuffix(notes[2], " keys") {
+		!strings.Contains(notes[1], "play.auto_weapon") || !strings.HasPrefix(notes[2], "added ") || !strings.HasSuffix(notes[2], " keys") {
 		t.Errorf("notes %q", notes)
 	}
 	s, err := ParseSettings(out)
-	if err != nil || s.Play.Sfx || s.Play.Mouse || s.Play.AutoFire != "on" || s.Paths.Log != "~/logs" {
+	if err != nil || s.Play.Sfx || s.Play.Mouse || !s.Play.AutoWeapon || s.Paths.Log != "~/logs" {
 		t.Errorf("reads %+v, %v", s, err)
 	}
 	for _, doc := range [][]byte{out, asset.DefaultSettings} {
@@ -590,7 +590,7 @@ func TestSavePlayWritesTheChangedKeysAlone(t *testing.T) {
 	store := FileStore{Path: file}
 	was := DefaultPlay()
 	now := was
-	now.Sfx, now.SfxVolume, now.AutoFire, now.HUD = false, 0.35, "main", true
+	now.Sfx, now.SfxVolume, now.AutoSpecial, now.HUD = false, 0.35, false, true
 	if err := SavePlay(store, was, now); err != nil {
 		t.Fatal(err)
 	}

@@ -32,10 +32,10 @@ func (a *App) initAudioService() error {
 	pitch, _ := parameter.ParseNote(p.BinauralPitch)
 	bed := parameter.BinauralSetting{Mode: parameter.BinauralMode(mode), Preset: parameter.BinauralPreset(preset),
 		Volume: volumePercent(p.BinauralVolume), Pitch: uint8(pitch), Slowest: uint8(p.BinauralSlowest), Fastest: uint8(p.BinauralFastest)}
-	return a.hub.Register(service.NewAudioService(p.Sfx, p.Music, p.SfxVolume, bed, a.cfg.AudioBackend, a.cfg.AudioBuffer, src, a.cfg.host.Audio))
+	return a.hub.Register(service.NewAudioService(p.Sfx, p.Music, p.SfxVolume, p.MusicVolume, bed, a.cfg.AudioBackend, a.cfg.AudioBuffer, src, a.cfg.host.Audio))
 }
 
-// audioPlay reads the channels, the sfx volume and the binaural bed as the player
+// audioPlay reads the channels, their volumes and the binaural bed as the player
 // left them
 func (a *App) audioPlay(p *paths.Play) {
 	r := a.world.Resources.Audio
@@ -44,7 +44,7 @@ func (a *App) audioPlay(p *paths.Play) {
 	}
 	pref := uint8(r.Pref.Load())
 	p.Sfx, p.Music = pref&parameter.AudioChanSfx != 0, pref&parameter.AudioChanMusic != 0
-	p.SfxVolume = r.Engine.SfxVolume()
+	p.SfxVolume, p.MusicVolume = r.Engine.SfxVolume(), a.world.Resources.MusicVolume()
 	bed := a.world.Resources.Binaural()
 	p.Binaural, p.BinauralPreset = parameter.BinauralModeNames[bed.Mode], parameter.BinauralPresets[bed.Preset].Name
 	// a volume written finer than a percent, or a note spelled with a flat, stays as

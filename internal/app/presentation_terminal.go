@@ -189,29 +189,35 @@ func (a *App) showStartupStatus(message string) {
 	}
 }
 
-// showJoinAsk asks for the press that seats a waiting join: on the start screen's
-// button at the launch, where the host has no start screen of its own, else on the
-// status line, drawing the command line or overlay the operator opened over the wait.
+// showJoinAsk asks for the press that seats a waiting join on the start screen's
+// button (joinScreen), on every host and every run, drawing the command line or
+// overlay the operator opened over the wait.
 func (a *App) showJoinAsk() {
-	if !a.cfg.wiring.startScreen {
-		a.showJoinStatus(a.joinPrompt())
-		return
-	}
 	if a.orchestrator != nil && !pageHidden() && a.terminalTaking() {
-		ctx := a.renderContext()
-		ctx.StartScreen, ctx.StartHelp, ctx.Prompt = true, "", a.joinPrompt()
-		ctx.StartIdentity, ctx.StartAsk = a.identityOffered(), a.asking
-		a.orchestrator.RenderStatus(ctx, a.world)
+		a.orchestrator.RenderStatus(a.joinScreen(true), a.world)
 	}
 }
 
-// showJoinRefused stands the gate with why its press seated nobody: under the start
-// screen's button, or ahead of the ask on the status line.
-func (a *App) showJoinRefused(err error) {
-	if !a.cfg.wiring.startScreen {
-		a.showJoinStatus("Join failed: " + err.Error() + ". " + a.joinPrompt())
-		return
+// joinScreen is the frame a joining run draws until its session's world is
+// installed, the start screen standing in that world's place. While the join asks
+// for its press the button asks for it, with the identity button where the session
+// keeps a place for this run; once pressed no press reaches the button, which is
+// left out where it stood. Under it, what the session plays and where its scenario
+// came from (Membership.JoinSteps); the status line says what the join is at.
+func (a *App) joinScreen(asks bool) render.RenderContext {
+	ctx := a.renderContext()
+	ctx.StartScreen, ctx.StartBoot, ctx.StartHelp, ctx.Prompt = true, !asks, "", a.joinPrompt()
+	ctx.StartIdentity, ctx.StartAsk = asks && a.identityOffered(), asks && a.asking
+	ctx.StartSteps = nil
+	for _, step := range a.membership.JoinSteps() {
+		ctx.StartSteps = append(ctx.StartSteps, render.StartStep{Text: step, Share: -1})
 	}
+	return ctx
+}
+
+// showJoinRefused stands the gate with why its press seated nobody, on the status
+// line under the start screen's button.
+func (a *App) showJoinRefused(err error) {
 	a.ctx.SetStatusMessage("Join failed: "+err.Error(), parameter.StatusAlert)
 	a.showJoinAsk()
 }
@@ -241,11 +247,12 @@ func (a *App) startHelpLabel() string {
 
 // showJoinStatus is showStartupStatus before the gate hands a joiner its session's
 // world. The one it holds is a stand-in on the map its dial was offered, which a
-// host sizing its session from its first person changes at the gate, so only the
-// status line is drawn.
+// host sizing its session from its first person changes at the gate, so the start
+// screen stands in its place without its button (joinScreen), the message on the
+// status line under it.
 func (a *App) showJoinStatus(message string) {
 	a.ctx.SetStatusMessage(message, parameter.StatusNotice)
 	if a.orchestrator != nil && !pageHidden() && a.terminalTaking() {
-		a.orchestrator.RenderStatus(a.renderContext(), a.world)
+		a.orchestrator.RenderStatus(a.joinScreen(false), a.world)
 	}
 }

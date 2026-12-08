@@ -1060,7 +1060,7 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   `:emit EventCursorMoveRequest { entity = 1, x = 63, y = 15 }`.
 - Drive it with `tmux send-keys`. Keys start from Normal, where Escape opens the
   menu and pauses the run. `:emit <Event> { ... }` raises any event, `:god` arms
-  every weapon, `a` toggles auto-fire, and `:log on` writes the JSONL log under
+  every weapon, `a` and `s` toggle weapon and special auto-fire, and `:log on` writes the JSONL log under
   the state root's `vif/log/` (`$XDG_STATE_HOME` when absolute, else
   `~/.local/state`), where every install logs; vif never writes `/var/log`.
   `send-keys` drops a `;`: one alone is its command separator and a trailing one in
@@ -1090,7 +1090,7 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
     "main" }`, then `{ op = "spawn", region = "kraken", state = "KrakenSetup" }`
     (the Devourer's is `devourer` at `DevourerSetup`). A fresh cursor stands where
     the Kraken rises, so `:energy 900000000` first, or its strike starts a new game.
-  - `armada`'s squadrons: auto-fire off (`a`), the ship kept alive
+  - `armada`'s squadrons: weapon auto-fire off (`a`), the ship kept alive
     (`:energy 900000000`) and the formation ended
     (`:emit EventBehaviorCancelRequest {}`), which brings the squadron wave on.
   - One moment tick by tick: `:step ev <Event> pause` runs to the tick the event is

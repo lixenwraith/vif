@@ -46,11 +46,10 @@ const (
 	DimMask   = MaskAll ^ MaskUI
 )
 
-// Global background dimming when foreground present
+// Background dimming under a foreground rune, while the player keeps it on
 const (
-	OcclusionDimEnabled = true
-	OcclusionDimFactor  = 0.8 // Bg intensity multiplier under foreground chars
-	OcclusionDimMask    = MaskTransient | MaskGlyph
+	OcclusionDimFactor = 0.8 // Bg intensity multiplier under foreground chars
+	OcclusionDimMask   = MaskTransient | MaskGlyph
 )
 
 // A coarse effect background (RenderBuffer.SetCoarseBg) in a true color frame takes

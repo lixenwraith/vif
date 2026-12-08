@@ -1761,7 +1761,7 @@ func TestSnapshotSimulationExcludesSession(t *testing.T) {
 	}
 
 	ctx := a.Context()
-	ctx.AutoFire.Store(engine.AutoFireOff)
+	ctx.AutoFire.Store(0)
 	ctx.MouseDisabled.Store(!ctx.MouseDisabled.Load())
 	ctx.TimeCtl.SetPaused(true)
 

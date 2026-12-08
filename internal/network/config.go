@@ -118,3 +118,9 @@ func NewLoopbackPair(a, b link.PeerID) (*link.MeshPort, *link.MeshPort) {
 func RequestSession(site string, players, bots int, scenario, signIn string) (target, fingerprint string, err error) {
 	return link.RequestSession(site, players, bots, scenario, signIn, parameter.NetworkSessionRequestTimeout)
 }
+
+// SiteScenarios is what site's router offers a requested session to play, its
+// default first
+func SiteScenarios(site string) ([]link.SiteScenario, error) {
+	return link.SiteScenarios(site, parameter.NetworkSiteListTimeout)
+}

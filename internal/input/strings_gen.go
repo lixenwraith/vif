@@ -52,8 +52,10 @@ func (i IntentType) String() string {
 		return "IntentMacroRecordToggle"
 	case IntentModeSwitch:
 		return "IntentModeSwitch"
-	case IntentToggleAutoFire:
-		return "IntentToggleAutoFire"
+	case IntentToggleWeaponAutoFire:
+		return "IntentToggleWeaponAutoFire"
+	case IntentToggleSpecialAutoFire:
+		return "IntentToggleSpecialAutoFire"
 	case IntentTextChar:
 		return "IntentTextChar"
 	case IntentTextBackspace:

@@ -287,12 +287,16 @@ func (s *sideGames) close(st *bot.Stats) error {
 // what a graph scores is its own and not its player's settings'
 func botPlay(play paths.Play, g *bot.Graph) paths.Play {
 	shipped := paths.DefaultPlay()
-	if play.AutoFire == "" {
+	if play == (paths.Play{}) {
 		play = shipped
 	}
-	play.AutoFire, play.Mouse, play.FollowMouse, play.CameraEdge = shipped.AutoFire, shipped.Mouse, shipped.FollowMouse, shipped.CameraEdge
-	if g.Settings.AutoFire != "" {
-		play.AutoFire = g.Settings.AutoFire
+	play.AutoWeapon, play.AutoSpecial = shipped.AutoWeapon, shipped.AutoSpecial
+	play.Mouse, play.FollowMouse, play.CameraEdge = shipped.Mouse, shipped.FollowMouse, shipped.CameraEdge
+	if w := g.Settings.AutoWeapon; w != nil {
+		play.AutoWeapon = *w
+	}
+	if s := g.Settings.AutoSpecial; s != nil {
+		play.AutoSpecial = *s
 	}
 	return play
 }

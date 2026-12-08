@@ -69,6 +69,7 @@ type Membership struct {
 	landingHeld, landingStart bool
 	sessionMu                 sync.Mutex
 	sessionOffer              network.SessionOffer
+	joinCame                  string // where the dial's scenario came from (JoinScenario.Came)
 
 	// sessionRoster is the lobby the coordinator has admitted so far. It grows one
 	// entry per accepted connection and closes into the offer the start gate sends.
@@ -203,6 +204,9 @@ type Membership struct {
 	// nearby announces the session this run hosts to the local network and lists the
 	// ones found there (openNearby); nil in a build with no socket.
 	nearby *link.Discovery
+
+	// sites keeps what each site offers a requested session to play, as asked
+	sites siteLists
 }
 
 // Run is what the membership reads of the run beyond its world and its session
@@ -282,7 +286,7 @@ type RestartAsk struct {
 // which records what it resolved through log, the handle of the run that dials.
 type JoinBase interface {
 	ValidateWith(s config.Membership) error
-	Prepare(s config.Membership, pending *network.PendingJoin, preview network.SessionOffer, log *vlog.Log) (resource.Options, string, error)
+	Prepare(s config.Membership, pending *network.PendingJoin, preview network.SessionOffer, log *vlog.Log) (resource.Options, JoinScenario, error)
 }
 
 // Wiring is the session half of a run's wiring, which the membership holds

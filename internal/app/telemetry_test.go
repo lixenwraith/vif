@@ -408,11 +408,11 @@ func TestAPurgeReturnsTheOperatorSettingsToTheirDefaults(t *testing.T) {
 	defer a.Close()
 	ctx := a.Context()
 	r := newScriptRunner(t, a)
-	for _, cmd := range []string{"auto off", "free off", "speed 2", "new"} {
+	for _, cmd := range []string{"auto weapon off", "auto special off", "free off", "speed 2", "new"} {
 		r.step(1, intentModeSwitch(input.ModeTargetCommand))
 		r.step(2, intentCommandBody(cmd)...)
 	}
-	if ctx.AutoFire.Load() != engine.AutoFireOff || ctx.MouseFreeMode.Load() == parameter.DefaultMouseFreeMode ||
+	if ctx.AutoFire.Load() != 0 || ctx.MouseFreeMode.Load() == parameter.DefaultMouseFreeMode ||
 		ctx.TimeCtl.Scale() == engine.ScaleNormal {
 		t.Fatal("a plain reset touched the player's settings")
 	}
