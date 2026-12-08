@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -23,8 +24,8 @@ type GoldSystem struct {
 	rng *vmath.FastRand
 
 	// Internal state; the sequence's deadline rides its header's timer
-	headerEntity core.Entity               // Phantom Head
-	contrib      [parameter.MaxPlayers]int // Members typed per roster slot, for completion credit
+	headerEntity core.Entity                         // Phantom Head
+	contrib      [parameter.MaxPlayers]time.Duration // Work per roster slot, a typed member a whole glyph's: who completion credits
 	active       bool
 	spawnEnabled bool
 
@@ -34,6 +35,10 @@ type GoldSystem struct {
 
 	// Footprint clearing collector
 	sweep cellSweep
+
+	// A lane walk's draws, seeded for each walk from one drawn ahead, and its cells
+	walk vmath.FastRand
+	lane []vmath.Point
 
 	// Cached metric pointers
 	statActive        *atomic.Bool
@@ -65,7 +70,7 @@ func (s *GoldSystem) Init() {
 	s.active = false
 	s.rng = s.world.Rand(core.DomainShared, s.Name())
 	s.headerEntity = 0
-	s.contrib = [parameter.MaxPlayers]int{}
+	s.contrib = [parameter.MaxPlayers]time.Duration{}
 	s.spawnEnabled = true
 	s.splashDue = false
 	s.statActive.Store(false)
@@ -92,6 +97,7 @@ func (s *GoldSystem) EventTypes() []event.EventType {
 		event.EventGoldSpawnRequest,
 		event.EventGoldCancel,
 		event.EventGoldJumpRequest,
+		event.EventGoldPickup,
 		event.EventCompositeMemberDestroyed,
 		event.EventCompositeIntegrityBreach,
 		event.EventMetaSystemCommandRequest,
@@ -129,13 +135,22 @@ func (s *GoldSystem) HandleEvent(ev event.GameEvent) {
 		}
 
 	case event.EventGoldSpawnRequest:
+		var lay event.GoldSpawnRequestPayload
+		if payload, ok := ev.Payload.(*event.GoldSpawnRequestPayload); ok && payload != nil {
+			lay = *payload
+		}
 		switch {
 		case s.active:
 			// A region taking over a running sequence adopts it instead of a new one
 			s.announceRunning()
-		case !s.spawnEnabled || !s.spawnGold():
+		case !s.spawnEnabled || !s.spawnGold(lay.CellWidth, lay.CellHeight):
 			s.statSpawnFailures.Add(1)
 			s.world.PushEvent(event.EventGoldSpawnFailed, nil)
+		}
+
+	case event.EventGoldPickup:
+		if payload, ok := ev.Payload.(*event.GoldPickupPayload); ok {
+			s.handlePickup(payload)
 		}
 
 	case event.EventCompositeMemberDestroyed:
@@ -143,8 +158,10 @@ func (s *GoldSystem) HandleEvent(ev event.GameEvent) {
 			if payload.HeaderEntity != s.headerEntity {
 				return
 			}
-			s.recordContribution(payload.Entity)
-			if payload.RemainingCount == 0 {
+			s.recordContribution(payload.Entity, parameter.GoldPickupTime)
+			// Counted as it applies: its producer could not count what else took
+			// members inside the lead
+			if s.living(payload.MemberEntity) == 0 {
 				s.handleGoldComplete()
 			}
 		}
@@ -237,107 +254,90 @@ func (s *GoldSystem) handleJumpRequest(cursorEntity core.Entity) {
 		Percentage: true,
 		Type:       component.EnergyDeltaSpend,
 	})
-
-	// // 4. Play Sound
-	s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
-		ID: parameter.Sfx.Coin,
-	})
 }
 
-// spawnGold creates a new gold sequence
-func (s *GoldSystem) spawnGold() bool {
+// spawnGold creates a new gold sequence: along the middles of a maze's open
+// blocks when the request names its cells, on a free row otherwise
+func (s *GoldSystem) spawnGold(cellWidth, cellHeight int) bool {
 	// Generate random 10-character sequence
 	sequence := make([]rune, parameter.GoldSequenceLength)
 	for i := range parameter.GoldSequenceLength {
 		sequence[i] = parameter.AlphanumericRunes[s.rng.Intn(len(parameter.AlphanumericRunes))]
 	}
 
-	// Find empty space to spawn gold
-	x, y := s.findValidPosition(parameter.GoldSequenceLength)
-	if x < 0 || y < 0 {
+	// Find the cells to lay it on, in typing order
+	var cells []vmath.Point
+	if cellWidth > 0 && cellHeight > 0 {
+		cells = s.findLane(cellWidth, cellHeight, parameter.GoldSequenceLength)
+	} else if x, y := s.findValidPosition(parameter.GoldSequenceLength); x >= 0 && y >= 0 {
+		cells = s.lane[:0]
+		for i := range parameter.GoldSequenceLength {
+			cells = append(cells, vmath.Point{X: x + i, Y: y})
+		}
+		s.lane = cells
+	}
+	if len(cells) == 0 {
 		return false
 	}
+	x, y := cells[0].X, cells[0].Y
 
 	// 1. Create Phantom Head entity (NO position yet)
 	headerEntity := s.world.CreateEntity(core.DomainShared)
 
-	// 2. Create member entities
-	type entityData struct {
-		entity core.Entity
-		pos    component.PositionComponent
-		offset int
-	}
-	entities := make([]entityData, 0, parameter.GoldSequenceLength)
-	// Create member entities
-	members := make([]component.MemberEntry, 0, parameter.GoldSequenceLength)
-
-	// Set position component to gold entities
-	for i := range parameter.GoldSequenceLength {
+	// 2. Create member entities, and commit their positions as one batch (anchor
+	// NOT in grid - no collision at x,y)
+	members := make([]component.MemberEntry, 0, len(cells))
+	batch := s.world.Positions.BeginBatch(len(cells))
+	for _, cell := range cells {
 		entity := s.world.CreateEntity(core.DomainShared)
-		entities = append(entities, entityData{
-			entity: entity,
-			pos:    component.PositionComponent{X: x + i, Y: y},
-			offset: i,
-		})
+		members = append(members, component.MemberEntry{Entity: entity, OffsetX: cell.X - x, OffsetY: cell.Y - y})
+		batch.Add(entity, component.PositionComponent{X: cell.X, Y: cell.Y})
 	}
-
-	// 3. Batch position commit (anchor NOT in grid - no collision at x,y)
-	batch := s.world.Positions.BeginBatch(len(entities))
-	for _, ed := range entities {
-		batch.Add(ed.entity, ed.pos)
-	}
-
 	if err := batch.CommitShared(); err != nil {
-		for _, ed := range entities {
-			s.world.DestroyEntity(ed.entity)
+		for _, m := range members {
+			s.world.DestroyEntity(m.Entity)
 		}
 		s.world.DestroyEntity(headerEntity)
 		return false
 	}
 
-	// 4. Clear the footprint of this instance's own occupants, then set the
+	// 3. Clear the footprint of this instance's own occupants, then set the
 	// Phantom Head position AFTER batch success
-	s.clearGoldSpawnArea(x, y, parameter.GoldSequenceLength)
+	s.clearGoldSpawnArea(cells)
 	s.world.Positions.SetPosition(headerEntity, component.PositionComponent{X: x, Y: y})
 	s.world.Components.Protection.SetComponent(headerEntity, component.ProtectionComponent{
 		Mask: component.ProtectAll ^ component.ProtectFromDeath,
 	})
 
-	// 5. Set components to members
-	for i, ed := range entities {
+	// 4. Set components to members
+	for i, m := range members {
 		// Typing target
-		s.world.Components.Glyph.SetComponent(ed.entity, component.GlyphComponent{
+		s.world.Components.Glyph.SetComponent(m.Entity, component.GlyphComponent{
 			Rune:  sequence[i],
 			Type:  component.GlyphGold,
 			Level: component.GlyphBright,
 		})
 
 		// Composite membership
-		s.world.Components.Member.SetComponent(ed.entity, component.MemberComponent{
+		s.world.Components.Member.SetComponent(m.Entity, component.MemberComponent{
 			HeaderEntity: headerEntity,
 		})
+		s.world.Components.Gold.SetComponent(m.Entity, component.GoldComponent{Left: parameter.GoldPickupTime})
 
 		// Protect gold entities from particles and explicit deletion.
-		s.world.Components.Protection.SetComponent(ed.entity, component.ProtectionComponent{
+		s.world.Components.Protection.SetComponent(m.Entity, component.ProtectionComponent{
 			Mask: component.ProtectFromDelete | component.ProtectFromParticle,
-		})
-
-		// Set gold entity to composite member entities
-		members = append(members, component.MemberEntry{
-			Entity:  ed.entity,
-			OffsetX: ed.offset,
-			OffsetY: 0,
 		})
 	}
 
-	// 6. Create composite header
+	// 5. Create composite header, its members in typing order
 	s.world.Components.Header.SetComponent(headerEntity, component.HeaderComponent{
 		Behavior:      component.BehaviorGold,
 		Type:          component.CompositeTypeContainer,
 		MemberEntries: members,
 	})
 
-	// 7. Activate internal state
+	// 6. Activate internal state
 	s.active = true
 	s.headerEntity = headerEntity
 	armTimer(s.world, headerEntity, component.TimerDeadline, parameter.GoldDuration)
@@ -372,10 +372,10 @@ func (s *GoldSystem) announceRunning() {
 // participant's own glyphs, drains and nuggets sit in them differently; leaving
 // them there is a per-instance difference inside a replicated footprint. Shared
 // occupancy stays CommitShared's to refuse.
-func (s *GoldSystem) clearGoldSpawnArea(x, y, length int) {
+func (s *GoldSystem) clearGoldSpawnArea(cells []vmath.Point) {
 	s.sweep.reset()
-	for i := range length {
-		s.sweep.collect(s.world, x+i, y, func(e core.Entity) bool {
+	for _, cell := range cells {
+		s.sweep.collect(s.world, cell.X, cell.Y, func(e core.Entity) bool {
 			return e.Domain() == core.DomainPlayer && speciesClearable(s.world, e, nil, nil)
 		})
 	}
@@ -385,35 +385,91 @@ func (s *GoldSystem) clearGoldSpawnArea(x, y, length int) {
 // requestTimerSplash raises the countdown anchored to the sequence header. It dies
 // with its anchor, or with the install that replaces the header (LoadShared).
 func (s *GoldSystem) requestTimerSplash(remaining time.Duration) {
+	// The countdown keeps clear of the box the sequence stands in, about its header
+	left, right, top, bottom := 0, 1, 0, 1
+	if header, ok := s.world.Components.Header.GetPtr(s.headerEntity); ok {
+		for _, m := range header.MemberEntries {
+			left, right = max(left, -m.OffsetX), max(right, m.OffsetX+1)
+			top, bottom = max(top, -m.OffsetY), max(bottom, m.OffsetY+1)
+		}
+	}
 	s.world.PushLocal(event.EventSplashTimerRequest, &event.SplashTimerRequestPayload{
 		AnchorEntity: s.headerEntity,
 		Color:        visual.RgbSplashWhite,
-		MarginRight:  parameter.GoldSequenceLength,
-		MarginBottom: 1, // One line height
+		MarginLeft:   left,
+		MarginRight:  right,
+		MarginTop:    top,
+		MarginBottom: bottom,
 		Duration:     remaining,
 	})
 }
 
-// recordContribution tallies one typed member against its cursor's roster slot
-func (s *GoldSystem) recordContribution(cursor core.Entity) {
+// recordContribution tallies work on the sequence against its cursor's roster slot
+func (s *GoldSystem) recordContribution(cursor core.Entity, work time.Duration) {
 	if slot, ok := s.world.CursorSlot(cursor); ok && int(slot) < parameter.MaxPlayers {
-		s.contrib[slot]++
+		s.contrib[slot] += work
 	}
 }
 
-// creditedCursor returns the cursor that typed the most members; ties break to the
-// lowest slot, so every instance credits the same one from the same event stream.
-func (s *GoldSystem) creditedCursor() core.Entity {
-	best, bestSlot := 0, -1
-	for i := range parameter.MaxPlayers {
-		if s.contrib[i] > best {
-			best, bestSlot = s.contrib[i], i
-		}
+// handlePickup takes a cursor's tick of work off the time left of each member it
+// names that is this sequence's here, and ends a member it leaves none. The work is
+// held to a tick's, and sums whatever order two cursors' crossings apply in (D-3).
+func (s *GoldSystem) handlePickup(p *event.GoldPickupPayload) {
+	cursor := s.world.ResolveCursor(p.Entity)
+	if !s.active || p.HeaderEntity != s.headerEntity || len(p.Members) == 0 {
+		return
 	}
-	if bestSlot < 0 {
+	if cursor == 0 {
+		s.rejects.cursor.Add(1)
+		return
+	}
+	work := min(p.Work, s.world.Resources.Time.DeltaTime/time.Duration(len(p.Members)))
+	for _, m := range p.Members {
+		member, ok := s.world.Components.Member.GetComponent(m)
+		gold, live := s.world.Components.Gold.GetPtr(m)
+		if !ok || !live || member.HeaderEntity != s.headerEntity || gold.Left <= 0 || work <= 0 {
+			continue
+		}
+		done := min(work, gold.Left)
+		gold.Left -= done
+		s.recordContribution(cursor, done)
+		if gold.Left > 0 {
+			continue
+		}
+		s.flashPicked(m)
+		// No typist: the work is already tallied
+		s.world.PushEvent(event.EventCompositeMemberDestroyed, &event.CompositeMemberDestroyedPayload{
+			HeaderEntity: s.headerEntity,
+			MemberEntity: m,
+		})
+	}
+}
+
+// living counts the sequence's members with time left, but for one
+func (s *GoldSystem) living(but core.Entity) int {
+	header, ok := s.world.Components.Header.GetPtr(s.headerEntity)
+	if !ok {
 		return 0
 	}
-	return s.world.Resources.Player.Slot(uint8(bestSlot))
+	n := 0
+	for _, m := range header.MemberEntries {
+		if g, ok := s.world.Components.Gold.GetPtr(m.Entity); ok && m.Entity != but && g.Left > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// flashPicked lights a member a shield picked up where it stood, on this instance
+func (s *GoldSystem) flashPicked(member core.Entity) {
+	pos, ok := s.world.Positions.GetPosition(member)
+	glyph, drawn := s.world.Components.Glyph.GetPtr(member)
+	if !ok || !drawn {
+		return
+	}
+	cells := event.EffectBatchPool.Acquire()
+	cells.Entries = append(cells.Entries, component.EffectCell{X: pos.X, Y: pos.Y, Rune: glyph.Rune, Fg: visual.RgbGlyphGold})
+	s.world.PushLocal(event.EventFlashSpawnBatchRequest, cells)
 }
 
 // handleGoldComplete processes successful gold sequence completion
@@ -424,11 +480,26 @@ func (s *GoldSystem) handleGoldComplete() {
 
 	headerEntity := s.headerEntity
 
-	// Emit completion event, FSM is the reward authority
-	s.world.PushEvent(event.EventGoldCompleted, &event.GoldCompletionPayload{
-		HeaderEntity: headerEntity,
-		Entity:       s.creditedCursor(),
-	})
+	// One completion for each cursor that did any of the work, in slot order, so
+	// the FSM pays each; with none of them left on the roster, one naming nobody
+	credited := 0
+	for slot, work := range s.contrib {
+		if cursor := s.world.Resources.Player.Slot(uint8(slot)); work > 0 && cursor != 0 {
+			credited++
+			s.world.PushEvent(event.EventGoldCompleted, &event.GoldCompletionPayload{
+				HeaderEntity: headerEntity,
+				Entity:       cursor,
+			})
+		}
+	}
+	if credited == 0 {
+		s.world.PushEvent(event.EventGoldCompleted, &event.GoldCompletionPayload{HeaderEntity: headerEntity})
+	}
+	if pos, ok := s.world.Positions.GetPosition(headerEntity); ok {
+		s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
+			ID: parameter.Sfx.Coin, X: pos.X, Y: pos.Y, Placed: true,
+		})
+	}
 
 	// Silent destruction - members already dead from typing
 	s.world.PushEvent(event.EventCompositeDestroyRequest, &event.CompositeDestroyRequestPayload{
@@ -496,7 +567,7 @@ func (s *GoldSystem) cancelGold() {
 func (s *GoldSystem) clearState() {
 	s.active = false
 	s.headerEntity = 0
-	s.contrib = [parameter.MaxPlayers]int{}
+	s.contrib = [parameter.MaxPlayers]time.Duration{}
 	s.statActive.Store(false)
 	s.statTimer.Store(0)
 	s.stateHeaderEntity.Store(0)
@@ -553,15 +624,137 @@ func (s *GoldSystem) findValidPosition(seqLength int) (int, int) {
 	return -1, -1
 }
 
+// findLane lays length cells along the middles of the open blocks a maze of
+// cellWidth by cellHeight cells leaves, in typing order: nil when no walk from a
+// drawn block holds them clear of every cursor. Its start cells and the seed of
+// its walks are drawn before a wall or a cursor is read (D-8).
+func (s *GoldSystem) findLane(cellWidth, cellHeight, length int) []vmath.Point {
+	config := s.world.Resources.Config
+	if s.world.Resources.Player.Count() == 0 {
+		return nil
+	}
+	var starts [parameter.GoldSpawnMaxAttempts]vmath.Point
+	drawSpawnCells(s.rng, starts[:], 0, config.MapWidth, 0, config.MapHeight)
+	seed := s.rng.Next()
+
+	cols, rows := config.MapWidth/cellWidth, config.MapHeight/cellHeight
+	open := func(bx, by int) bool {
+		return bx >= 0 && bx < cols && by >= 0 && by < rows && s.world.Positions.IsAreaFree(
+			vmath.Area{X: bx * cellWidth, Y: by * cellHeight, Width: cellWidth, Height: cellHeight}, component.WallBlockSpawn)
+	}
+	for i, start := range starts {
+		bx, by := start.X/cellWidth, start.Y/cellHeight
+		if !open(bx, by) {
+			continue
+		}
+		// A line runs one way across and one way up or down: each pair in turn
+		s.walk.Reseed(vmath.MixChain(seed, uint64(i)))
+		first := s.walk.Intn(4)
+		for k := range 4 {
+			way := (first + k) % 4
+			cells := s.walkLane(bx, by, 1-2*(way&1), 1-(way&2), cellWidth, cellHeight, length, open)
+			if cells != nil && !s.nearCursor(cells) {
+				return cells
+			}
+		}
+	}
+	return nil
+}
+
+// walkLane walks open blocks from (bx, by), each step a block across by hx or a
+// block down by vy and straight on two times in three where both are open, and
+// returns length cells of the line through their middles, cut at a drawn place and
+// read from its left end, or its top. It never turns back, so the line follows its
+// corridor's bends without doubling up. The cells are its own until the next walk.
+func (s *GoldSystem) walkLane(bx, by, hx, vy, cellWidth, cellHeight, length int, open func(bx, by int) bool) []vmath.Point {
+	x, y := bx*cellWidth+cellWidth/2, by*cellHeight+cellHeight/2
+	lane, across := s.lane[:0], true
+	for steps := 0; len(lane) < length+cellWidth; steps++ {
+		a, d := open(bx+hx, by), open(bx, by+vy)
+		if !a && !d {
+			break
+		}
+		step := a
+		if a && d {
+			step = across != (s.walk.Intn(3) == 0)
+			if steps == 0 {
+				step = s.walk.Intn(2) == 0
+			}
+		}
+		if steps == 0 {
+			// The line begins at the block's edge behind its first step
+			for k := cellWidth / 2; step && k > 0; k-- {
+				lane = append(lane, vmath.Point{X: x - hx*k, Y: y})
+			}
+			for k := cellHeight / 2; !step && k > 0; k-- {
+				lane = append(lane, vmath.Point{X: x, Y: y - vy*k})
+			}
+			lane = append(lane, vmath.Point{X: x, Y: y})
+		}
+		n, dx, dy := cellHeight, 0, vy
+		if step {
+			n, dx, dy = cellWidth, hx, 0
+			bx += hx
+		} else {
+			by += vy
+		}
+		for range n {
+			x, y = x+dx, y+dy
+			lane = append(lane, vmath.Point{X: x, Y: y})
+		}
+		across = step
+	}
+	// And ends at the edge ahead of its last, or lies across the one block it has
+	if len(lane) == 0 {
+		lane = append(lane, vmath.Point{X: x - hx*(cellWidth/2), Y: y})
+		x -= hx * (cellWidth / 2)
+		for range cellWidth - 1 {
+			x += hx
+			lane = append(lane, vmath.Point{X: x, Y: y})
+		}
+	} else {
+		for k := 1; across && k <= cellWidth/2; k++ {
+			lane = append(lane, vmath.Point{X: x + hx*k, Y: y})
+		}
+		for k := 1; !across && k <= cellHeight/2; k++ {
+			lane = append(lane, vmath.Point{X: x, Y: y + vy*k})
+		}
+	}
+	s.lane = lane
+	if len(lane) < length {
+		return nil
+	}
+	at := s.walk.Intn(len(lane) - length + 1)
+	lane = lane[at : at+length]
+	if head, tail := lane[0], lane[length-1]; head.X > tail.X || head.X == tail.X && head.Y > tail.Y {
+		slices.Reverse(lane)
+	}
+	return lane
+}
+
+// nearCursor reports a cell within the spawn exclusion of a cursor, both ways
+func (s *GoldSystem) nearCursor(cells []vmath.Point) (near bool) {
+	s.world.Components.Cursor.Each(func(e core.Entity, _ *component.CursorComponent) bool {
+		pos, ok := s.world.Positions.GetPosition(e)
+		for _, c := range cells {
+			if ok && vmath.IntAbs(c.X-pos.X) <= parameter.CursorExclusionX && vmath.IntAbs(c.Y-pos.Y) <= parameter.CursorExclusionY {
+				near = true
+			}
+		}
+		return !near
+	})
+	return near
+}
+
 // goldSnapshot is this system's D-19 record. The gold sequence is shared state
 // that lives mostly outside the component stores: whether a sequence is
 // running, which header it belongs to, and which participant has typed how much
 // of it. Its deadline is the header's timer, which the stores carry.
 type goldSnapshot struct {
-	Active       bool                      `json:"active"`
-	SpawnEnabled bool                      `json:"spawn_enabled"`
-	HeaderEntity core.Entity               `json:"header_entity"`
-	Contrib      [parameter.MaxPlayers]int `json:"contrib"`
+	Active       bool                                `json:"active"`
+	SpawnEnabled bool                                `json:"spawn_enabled"`
+	HeaderEntity core.Entity                         `json:"header_entity"`
+	Contrib      [parameter.MaxPlayers]time.Duration `json:"contrib"`
 }
 
 // SaveShared carries the gold sequence's private state (D-19).

@@ -18,7 +18,20 @@ type SfxSet struct {
 	Explosion model.SoundID
 	Bullet    model.SoundID
 	Ring      model.SoundID
+	Hum       model.SoundID
+	Resonance model.SoundID
 }
+
+// The drone slots Go holds sounds in, of the engine's eight; a scenario's own
+// start at DroneScenario. A slot nobody asks for again is let go after
+// DroneLeaseTicks, so a drone ends with whatever held it.
+const (
+	DroneGoldHum uint8 = iota
+	DroneGoldResonance
+	DroneScenario
+
+	DroneLeaseTicks = 4
+)
 
 // Sfx is the resolved table. Emit sites read it at emit time, never cache a field
 // at construction: manifest.BuildSystems runs before Hub.StartAll resolves it.

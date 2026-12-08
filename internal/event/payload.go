@@ -49,6 +49,19 @@ type SoundRequestPayload struct {
 	Pitch  float64       `toml:"pitch"`
 }
 
+// DroneRequestPayload holds a sound, named as a SoundRequestPayload names it, in
+// one of the drone slots at Level of its own, Pan from -1 to 1 and Pitch semitones
+// off, for parameter.DroneLeaseTicks: asked again it moves there, and no Level
+// lets it go at once
+type DroneRequestPayload struct {
+	ID    model.SoundID `toml:"sound_id"`
+	Name  string        `toml:"sound"`
+	Slot  uint8         `toml:"slot"`
+	Level float64       `toml:"level"`
+	Pan   float64       `toml:"pan"`
+	Pitch float64       `toml:"pitch"`
+}
+
 type AudioMuteToggleMode uint8
 
 const (
@@ -361,6 +374,14 @@ type NuggetJumpRequestPayload struct {
 
 // --- Gold ---
 
+// GoldSpawnRequestPayload says how to lay a sequence: with a maze's cell size, along
+// the middles of the blocks it left open, bending with its corridors; with none, on
+// a free row
+type GoldSpawnRequestPayload struct {
+	CellWidth  int `toml:"cell_width"`
+	CellHeight int `toml:"cell_height"`
+}
+
 // GoldSpawnedPayload provides information about the spawned gold sequence
 type GoldSpawnedPayload struct {
 	HeaderEntity core.Entity   `toml:"header_entity"`
@@ -368,8 +389,9 @@ type GoldSpawnedPayload struct {
 	Duration     time.Duration `toml:"duration"`
 }
 
-// GoldCompletionPayload identifies which gold sequence ended and who earned it.
-// Entity is the cursor that typed the most members, 0 on timeout or destruction.
+// GoldCompletionPayload identifies which gold sequence ended and who earned it. A
+// completion is raised once for each cursor that typed or picked up any of it,
+// Entity naming that cursor; it is 0 on a timeout or a destruction.
 type GoldCompletionPayload struct {
 	HeaderEntity core.Entity `toml:"header_entity"`
 	Entity       core.Entity `toml:"entity"`
@@ -378,6 +400,15 @@ type GoldCompletionPayload struct {
 // GoldJumpRequestPayload names the cursor jumping to the active gold sequence.
 type GoldJumpRequestPayload struct {
 	Entity core.Entity `toml:"entity"`
+}
+
+// GoldPickupPayload is one tick of a cursor's pickup: Work off the time left of
+// each member of the sequence it names, which its owner split among them
+type GoldPickupPayload struct {
+	Members      []core.Entity `toml:"members"`
+	HeaderEntity core.Entity   `toml:"header_entity"`
+	Entity       core.Entity   `toml:"entity"` // the cursor covering them
+	Work         time.Duration `toml:"work"`
 }
 
 // --- Splash ---
@@ -917,13 +948,13 @@ type DeathRequestPayload struct {
 
 // --- Composite ---
 
-// CompositeMemberDestroyedPayload signals a composite member was typed
+// CompositeMemberDestroyedPayload signals a composite member was typed, or lost
+// some other way its owner found
 type CompositeMemberDestroyedPayload struct {
-	HeaderEntity   core.Entity `toml:"header_entity"`
-	MemberEntity   core.Entity `toml:"member_entity"`
-	Entity         core.Entity `toml:"entity"` // Cursor that typed it; 0 for non-typed loss
-	Char           rune        `toml:"char"`
-	RemainingCount int         `toml:"remaining_count"` // CountEntities of remaining live members after this one
+	HeaderEntity core.Entity `toml:"header_entity"`
+	MemberEntity core.Entity `toml:"member_entity"`
+	Entity       core.Entity `toml:"entity"` // Cursor that typed it; 0 for non-typed loss
+	Char         rune        `toml:"char"`
 }
 
 // CompositeIntegrityBreachPayload notifies owner system of unexpected member loss

@@ -2288,6 +2288,68 @@ func TestAGuestsDrainBreaksTheGoldOnEveryInstance(t *testing.T) {
 	}
 }
 
+// TestTwoShieldsPickGoldUpAtOneTickOnEveryInstance: a host's and a guest's shields
+// held over one sequence cross their work, so both instances lose it at one tick,
+// sooner than one shield's ten glyphs' time, and it completes once for each cursor.
+func TestTwoShieldsPickGoldUpAtOneTickOnEveryInstance(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x601E, 2, [][2]int{{1, 2}})
+	local := localCursors(t, apps)
+	for i := 0; !goldActive(apps[0]) || !goldActive(apps[1]); i++ {
+		if i > 200 {
+			t.Fatal("no gold sequence stands on both instances")
+		}
+		tickAll(apps)
+	}
+
+	var completed [2][]core.Entity
+	for i, a := range apps {
+		// a drain homing on its cursor would break the sequence the cursor stands on
+		a.Context().PushEventOrigin(event.EventMetaSystemCommandRequest,
+			&event.MetaSystemCommandPayload{SystemName: "drain", Enabled: false}, event.OriginDebug)
+		a.SetDispatchTap(func(ev event.GameEvent) {
+			if p, ok := ev.Payload.(*event.GoldCompletionPayload); ok && ev.Type == event.EventGoldCompleted {
+				completed[i] = append(completed[i], p.Entity)
+			}
+		})
+		a.World().RunSafe(func() {
+			w := a.World()
+			w.Components.Header.Each(func(_ core.Entity, h *component.HeaderComponent) bool {
+				if h.Behavior == component.BehaviorGold {
+					pos, _ := w.Positions.GetPosition(h.MemberEntries[len(h.MemberEntries)/2-i].Entity)
+					w.PushCursorMove(local[i], pos.X, pos.Y)
+				}
+				return true
+			})
+		})
+	}
+
+	alone := parameter.GoldSequenceLength * int(parameter.GoldPickupTime/parameter.GameUpdateInterval)
+	var gone [2]uint64
+	for i := 0; gone[0] == 0 || gone[1] == 0; i++ {
+		if i >= alone {
+			t.Fatalf("after one shield's time the gold was picked up at ticks %v (host, guest), want on both sooner", gone)
+		}
+		tickAll(apps)
+		for j, a := range apps {
+			if gone[j] == 0 && !goldActive(a) {
+				gone[j] = a.Position().Tick
+			}
+		}
+	}
+	if gone[0] != gone[1] {
+		t.Fatalf("the gold was picked up at tick %d on the host and %d on the guest, want one tick", gone[0], gone[1])
+	}
+	for range parameter.NetworkBarrierDelayTicks + 2 {
+		tickAll(apps)
+	}
+	for i := range apps {
+		if !slices.Equal(completed[i], local) {
+			t.Errorf("participant %d saw the sequence complete for %v, want once for each cursor, %v", i+1, completed[i], local)
+		}
+	}
+}
+
 // TestExplosionPresentationStaysWithItsProducer is the presentation half of the
 // explosion split. The combat artifact reaches the peer; the smoke center does not.
 func TestExplosionPresentationStaysWithItsProducer(t *testing.T) {

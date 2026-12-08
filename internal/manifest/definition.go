@@ -98,6 +98,7 @@ var Components = []ComponentDef{
 	// --- Composite ---
 	{"Header", "HeaderComponent", "shared"},
 	{"Member", "MemberComponent", "shared"},
+	{"Gold", "GoldComponent", "shared"},
 
 	// --- Effects ---
 	{"Flash", "FlashComponent", "player"},
@@ -153,6 +154,8 @@ var Systems = []SystemDef{
 	{Name: "nugget", Constructor: "NewNuggetSystem", Domain: "player",
 		Requires: []string{"timer"}, Optional: []string{"materialize", "energy", "heat"}}, // personal: each participant owns its spawn, collection and reward
 	{Name: "particle", Constructor: "NewParticleSystem", Domain: "player", Requires: []string{"timer"}, Optional: []string{"glyph", "death", "explosion"}}, // behavior-selected player particles; dust detonation optionally crosses through explosion
+	{Name: "pickup", Constructor: "NewPickupSystem", Domain: "player", Requires: []string{"cursor"},
+		Optional: []string{"gold", "shield", "heat"}}, // each owner works its own cursor's shield on the gold it covers, and the work crosses (D-3)
 	{Name: "gold", Constructor: "NewGoldSystem", Domain: "shared", Snapshot: "state", // sequence liveness and its header live outside any store; its deadline rides the header's timer
 		Requires: []string{"composite", "timer"}, Optional: []string{"nugget", "energy", "splash"}}, // contested: the composite sequence is shared, the reward owner-authored
 

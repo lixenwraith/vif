@@ -52,8 +52,8 @@ flowchart TD
     sounds as before: the first frame comes 3.49 s after the press, from 3.34 s,
     in headless Chromium on the same machine (medians of seven), the sounds'
     percent showing from 1.1 s.
-- `internal/system.AudioSystem` plays requested sfx, applies mute and pause, and
-  publishes audio telemetry.
+- `internal/system.AudioSystem` plays requested sfx, holds requested drones,
+  applies mute and pause, and publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,
   intensity, harmony and patterns.
 - `audio.AudioEngine` is the thread-safe control surface: the sound and pattern
@@ -123,6 +123,21 @@ What vif sets of the engine:
   half the view's width, quieter with distance to 18 dB down at the view's corner,
   and low-passed as it lies below the cursor, the deeper the duller, since stereo
   has no ahead and behind.
+- **Drones.** A sound that lasts while something is so is held, not played: its
+  holder pushes `EventDroneRequest { sound, slot, level, pan, pitch }` every tick
+  it should sound, and `AudioSystem` gives the engine's drone slot (library
+  [§5](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#5-sounds-and-sound-effects))
+  each request that moved, at that level of the sound's own under the sfx
+  volume. A slot nobody asks for again within `parameter.DroneLeaseTicks` (4),
+  or asked for at no level, is let go, as every slot is by a new game, so a
+  drone ends with whatever held it: a system switched off, a region left, a
+  world replaced. The engine glides each change over a few tenths of a second,
+  silences drones under the sfx mute and holds them through a pause. Go's slots
+  are named in `parameter` (`DroneGoldHum`, `DroneGoldResonance`) and a
+  scenario's own start at `DroneScenario`, asked for from a state's `on_update`.
+  The two shipped are a gold sequence's hum and resonance
+  ([Gameplay §6](gameplay.md#gold-sequences)), the bank's looped `hum` and
+  `resonance`.
 - **Mute.** `Ctrl-S` cycles the composed audio mask through silence, sfx only,
   music only, and both. Every build starts with both on, as the embedded
   `vif.toml`'s `[play]` says, until the player's own settings say otherwise;
@@ -326,6 +341,10 @@ For a new sound effect:
    needs neither;
 3. emit `EventSoundRequest` from the mechanic rather than calling the engine
    from arbitrary systems.
+
+For a sound to hold, author it with `loop` (no envelope, every rate fitting its
+duration a whole number of times), add its row and a drone slot in `parameter`,
+and push `EventDroneRequest` each tick from the system that knows it should sound.
 
 For a new instrument, author a `[[voice]]` in the audio module's
 `bank/voices.toml` or in a user `sounds.toml` and name it in a pattern's track;

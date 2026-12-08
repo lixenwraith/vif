@@ -31,6 +31,7 @@ func (*unavailableAudioSystem) Update()       {}
 func (*unavailableAudioSystem) EventTypes() []event.EventType {
 	return []event.EventType{
 		event.EventSoundRequest,
+		event.EventDroneRequest,
 		event.EventGamePauseChanged,
 		event.EventAudioMuteToggle,
 		event.EventMetaSystemCommandRequest,

@@ -54,6 +54,8 @@ const (
 
 	// EventSoundRequest (SoundRequestPayload) [local] requests audio playback
 	EventSoundRequest
+	// EventDroneRequest (DroneRequestPayload) [local] holds a sound sounding in a drone slot until its lease runs out; asked again, it moves
+	EventDroneRequest
 	// EventAudioMuteToggle (AudioMuteTogglePayload) [local] requests an audio mute-mask change; nil payload cycles
 	EventAudioMuteToggle
 	// EventAudioMuteChanged (AudioMuteChangedPayload) [local] announces the applied audio mute mask
@@ -160,7 +162,7 @@ const (
 
 	// --- Gold ---
 
-	// EventGoldSpawnRequest [shared] signals a specific request to try spawning a gold sequence
+	// EventGoldSpawnRequest (GoldSpawnRequestPayload) [shared] signals a specific request to try spawning a gold sequence
 	EventGoldSpawnRequest
 	// EventGoldSpawnFailed [shared] signals that a requested spawn could not be completed (e.g. no space)
 	EventGoldSpawnFailed
@@ -176,6 +178,8 @@ const (
 	EventGoldCancel
 	// EventGoldJumpRequest (GoldJumpRequestPayload) [bus] signals player intent to jump to active gold sequence
 	EventGoldJumpRequest
+	// EventGoldPickup (GoldPickupPayload) [bus] is one tick of a cursor's shield at work on the gold members it covers
+	EventGoldPickup
 
 	// --- Splash ---
 

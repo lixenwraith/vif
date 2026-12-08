@@ -63,6 +63,7 @@ const (
 	BehaviorBit
 	HeaderBit
 	MemberBit
+	GoldBit
 	FlashBit
 	FadeoutBit
 	SplashBit
@@ -129,6 +130,7 @@ type Component struct {
 	Behavior     *Store[component.BehaviorComponent]
 	Header       *Store[component.HeaderComponent]
 	Member       *Store[component.MemberComponent]
+	Gold         *Store[component.GoldComponent]
 	Flash        *Store[component.FlashComponent]
 	Fadeout      *Store[component.FadeoutComponent]
 	Splash       *Store[component.SplashComponent]
@@ -194,6 +196,7 @@ func initComponents(w *World) {
 	w.Components.Behavior = NewStore[component.BehaviorComponent](w, BehaviorBit)
 	w.Components.Header = NewStore[component.HeaderComponent](w, HeaderBit)
 	w.Components.Member = NewStore[component.MemberComponent](w, MemberBit)
+	w.Components.Gold = NewStore[component.GoldComponent](w, GoldBit)
 	w.Components.Flash = NewStore[component.FlashComponent](w, FlashBit)
 	w.Components.Fadeout = NewStore[component.FadeoutComponent](w, FadeoutBit)
 	w.Components.Splash = NewStore[component.SplashComponent](w, SplashBit)
@@ -379,6 +382,9 @@ func (w *World) removeEntity(e core.Entity) {
 	}
 	if mask&MemberBit != 0 {
 		w.Components.Member.RemoveEntity(e, true)
+	}
+	if mask&GoldBit != 0 {
+		w.Components.Gold.RemoveEntity(e, true)
 	}
 	if mask&FlashBit != 0 {
 		w.Components.Flash.RemoveEntity(e, true)
@@ -582,6 +588,9 @@ func (w *World) removeEntitiesBatch(entities []core.Entity) {
 	if union&MemberBit != 0 {
 		w.Components.Member.RemoveBatch(entities, true)
 	}
+	if union&GoldBit != 0 {
+		w.Components.Gold.RemoveBatch(entities, true)
+	}
 	if union&FlashBit != 0 {
 		w.Components.Flash.RemoveBatch(entities, true)
 	}
@@ -668,6 +677,7 @@ func (w *World) wipeAll() {
 	w.Components.Behavior.ClearAllComponents()
 	w.Components.Header.ClearAllComponents()
 	w.Components.Member.ClearAllComponents()
+	w.Components.Gold.ClearAllComponents()
 	w.Components.Flash.ClearAllComponents()
 	w.Components.Fadeout.ClearAllComponents()
 	w.Components.Splash.ClearAllComponents()
@@ -736,6 +746,7 @@ type componentCopies struct {
 	Behavior     storeCopy[component.BehaviorComponent]
 	Header       storeCopy[component.HeaderComponent]
 	Member       storeCopy[component.MemberComponent]
+	Gold         storeCopy[component.GoldComponent]
 	Flash        storeCopy[component.FlashComponent]
 	Fadeout      storeCopy[component.FadeoutComponent]
 	Splash       storeCopy[component.SplashComponent]
@@ -801,6 +812,7 @@ func (w *World) copyComponentsOut(reuse *componentCopies) (c componentCopies) {
 	c.Behavior = w.Components.Behavior.copyOut(reuse.Behavior)
 	c.Header = w.Components.Header.copyOut(reuse.Header)
 	c.Member = w.Components.Member.copyOut(reuse.Member)
+	c.Gold = w.Components.Gold.copyOut(reuse.Gold)
 	c.Flash = w.Components.Flash.copyOut(reuse.Flash)
 	c.Fadeout = w.Components.Fadeout.copyOut(reuse.Fadeout)
 	c.Splash = w.Components.Splash.copyOut(reuse.Splash)
@@ -867,6 +879,7 @@ func (w *World) copyComponentsIn(c componentCopies) {
 	w.Components.Behavior.copyIn(c.Behavior)
 	w.Components.Header.copyIn(c.Header)
 	w.Components.Member.copyIn(c.Member)
+	w.Components.Gold.copyIn(c.Gold)
 	w.Components.Flash.copyIn(c.Flash)
 	w.Components.Fadeout.copyIn(c.Fadeout)
 	w.Components.Splash.copyIn(c.Splash)

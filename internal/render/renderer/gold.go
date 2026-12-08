@@ -1,10 +1,12 @@
 package renderer
 
 import (
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
 )
@@ -55,7 +57,13 @@ func (r *GoldRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer
 				continue
 			}
 
-			buf.SetFgOnly(screenX, screenY, glyph.Rune, visual.RgbGlyphGold, terminal.AttrNone)
+			// A member dims as a shield picks it up, down to GoldWornShade with no time left
+			fg := visual.RgbGlyphGold
+			if gold, ok := r.gameCtx.World.Components.Gold.GetPtr(member.Entity); ok && gold.Left < parameter.GoldPickupTime {
+				left := float64(max(gold.Left, 0)) / float64(parameter.GoldPickupTime)
+				fg = color.Scale(fg, visual.GoldWornShade+(1-visual.GoldWornShade)*left)
+			}
+			buf.SetFgOnly(screenX, screenY, glyph.Rune, fg, terminal.AttrNone)
 		}
 		return true
 	})

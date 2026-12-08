@@ -83,7 +83,7 @@ flowchart TD
     Key["typed rune"] --> Cell["glyph at cursor?"]
     Cell -->|no or mismatch| Error["error flash, heat loss, boost reset"]
     Cell -->|standalone match| Reward["boost, heat, energy effect"]
-    Cell -->|composite match| Order["is leftmost living member?"]
+    Cell -->|composite match| Order["is the member due next?"]
     Order -->|yes| Reward
     Order -->|no| Error
 ```
@@ -95,17 +95,20 @@ A correct character:
 - changes energy according to the glyph color and current heat;
 - increments correct-input and streak metrics;
 - blinks the energy meter in the glyph's color, removes the glyph, and moves the
-  cursor one cell right when the map edge permits.
+  cursor one cell right when the map edge permits, or, from a composite's member,
+  to the member due next.
 
 A typing error, including a key on a cell with no glyph or only scenery, flashes the
 cursor, removes 10 heat, puts the surge out, plays the error sound, increments the
 error metric, and resets the streak.
 
-For composite text, the next valid member is the living member with the lowest
-X, then Y, then entity ID. This enforces visible left-to-right typing even if
-members were internally created in a different order. Gold members use the
-universal heat and surge reward but omit normal color energy conversion; the FSM
-owns the completion reward.
+For composite text, the member due next is the first in its header's member table
+that still lives (`TypingSystem.nextMembers`), and the keystroke that takes it sends
+the cursor on to the one after, past a member already gone. A gold sequence's
+table runs along its line from the left end, or the top, so a row reads left to
+right and a line laid along a maze's corridor is typed round its bends. Gold
+members use the universal heat and surge reward but omit normal color energy
+conversion; the FSM owns the completion reward.
 
 Delete operators are spatial actions, not simulated keystrokes. Characterwise
 ranges clamp X on their first and last rows, linewise ranges cover every glyph
@@ -321,7 +324,8 @@ tick's hits find it as the settle left energy. It is round on screen about the c
 aspect makes of it (ten and five on a terminal), not a rectangular grid range. It:
 
 - turns hostile hits and contacts into energy drain instead of heat loss;
-- collects nuggets (loot is collected within two cells of its owner instead);
+- collects nuggets and picks up gold (loot is collected within two cells of its
+  owner instead);
 - supplies the bounds Visual mode shows, moves by and edits;
 - drains 1% of current energy every second as passive drain.
 
@@ -355,23 +359,55 @@ nugget and spends one percent energy when a target exists.
 ### Gold sequences
 
 A gold encounter creates a protected, bright, 10-character alphanumeric
-composite at a free horizontal span. It lasts 10 seconds and must be typed in
-left-to-right member order. Gold members resist deletion and particle effects,
-but any species body covering one destroys it, a drain's included, and the
-breach ends the sequence as destroyed.
+composite. It lasts 10 seconds and is typed in its line's order (§3), or picked
+up by a shield. Gold members resist deletion and particle effects and no weapon
+reaches them, but any species body covering one destroys it, a drain's included,
+and the breach ends the sequence as destroyed.
+
+- **Where it lies.** A spawn request with no payload lays it on a free row. One
+  naming a maze's cells, `EventGoldSpawnRequest { cell_width, cell_height }`,
+  lays it along the middle row and column of the blocks the maze left open
+  (`GoldSystem.findLane`): from a drawn block a walk steps to an open neighbor,
+  one way across and one way up or down for the whole line and straight on two
+  times in three where both are open, so the line bends with its corridor and
+  never doubles back. Ten cells are cut from it at a drawn place, from a block's
+  edge to another's, clear of every cursor's spawn exclusion, and read from the
+  left end, or the top. With no lane that long the spawn fails, and the
+  scenario asks again.
+- **Pickup.** Each member carries 0.5 s of pickup time (`GoldPickupTime`,
+  `GoldComponent.Left`). A cursor works on the members it covers as it collects
+  a nugget, under its shield or its ember or on its own cell, so a bare cursor
+  reaches one: each tick its owner splits the tick evenly among them and crosses
+  the work (`PickupSystem`, `EventGoldPickup`), which every instance takes off
+  their time left. A member with none left is picked up, as a typed one is taken.
+  One shield over a whole row takes it in 5 s; every cursor's work adds up; a
+  member keeps what it lost when the shield leaves, dimming as its time runs
+  down; and typing still takes a worn member whole. Pickup pays no heat or
+  surge of its own.
+- **Ends.** Completion, timeout and external damage emit `EventGoldCompleted`,
+  `EventGoldTimeout` and `EventGoldDestroyed`; `EventGoldCancel` removes the
+  sequence silently. A completion is raised once for each cursor that typed or
+  picked up any of it, in slot order, naming that cursor, so a scenario that pays
+  the cursor a completion names pays every one of them in full. The Gold system
+  cleans up the composite, but the FSM decides what completion earns.
+- **Sound.** While a sequence stands, the cursor an instance looks from hears it
+  hum, from 10% of the sfx volume a map's diagonal away to 30% beside it, toward
+  the side it lies on; while that cursor covers a member the hum gives way to a
+  beating resonance that climbs a fourth as the member's time runs out, and
+  falls back to the hum once the members under it are gone. Both are drones
+  ([Audio](audio.md)) and fade within a few tenths of a second as the sequence
+  ends; a completion sounds a coin at the sequence on every instance.
 
 `Shift-Tab` jumps to the first remaining gold member and spends ten percent
-energy. Completion, timeout and external damage emit `EventGoldCompleted`,
-`EventGoldTimeout` and `EventGoldDestroyed`; `EventGoldCancel` removes the
-sequence silently. Completion credits the cursor that typed the most members, the
-lowest slot on a tie. The Gold system cleans up the composite, but the FSM decides
-what completion earns. A spawn request while a sequence runs is answered with that
-one (`EventGoldSpawned`), so a region can adopt it. In the embedded campaign a
+energy. A spawn request while a sequence runs is answered with that one
+(`EventGoldSpawned`), so a region can adopt it. In the embedded campaign a
 sequence outlives the handover between `main` and quasar in either direction, the
 monitor pays every completion heat and energy wherever it ends, and the storm,
-Kraken, Devourer and tower setups cancel it. Only completion pays: a sequence a species
-destroys dusts every glyph in `main`, as every end of a quasar round does, which
-makes gold worth something to a player who never types it.
+Kraken, Devourer and tower setups cancel it; the Kraken's maze and the tower's
+then lay sequences of their own along their corridors (§10). Only completion
+pays: a sequence a species destroys dusts every glyph in `main`, as every end of
+a quasar round does, which makes gold worth something to a player who never
+types it.
 
 ### Species loot
 
@@ -693,15 +729,19 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
    tower, and the turn starts over. For a Kraken a full-map maze without rooms
    fades in over a second, and half a second later it rises at its center (§8),
    demolishing the maze as it moves.
-4. A Kraken kill fades the maze out, and the field rests half a second past the
-   fade before `main` resumes with the text the Kraken left in place. The
+4. While the Kraken is fought a gold sequence lies along the maze's corridors,
+   the next five seconds after one ends (`MazeGold*` in `macros.toml`). A Kraken
+   kill fades the maze out with its gold, and the field rests half a second past
+   the fade before `main` resumes with the text the Kraken left in place. The
    Devourer (§8) rises a second into its region on a map held at the view's size,
    text and nuggets on, and `main` resumes half a second past its recede; a map
    under `DevourerMinWidth` by `DevourerMinHeight` (40x16) skips it. Thus the
    escalation is **3 storms → Kraken → 3 storms → Devourer → 3 storms → tower**.
    Each threshold counts kills since the escalation before it; `kills.*` keeps
    the game's totals.
-5. Destroying the tower's pylons drops each participant a gun at the tower and
+5. The tower's maze lays gold along its corridors the same way, the one typing
+   income of a region with no text; an eye breaks a sequence lying on its way.
+   Destroying the tower's pylons drops each participant a gun at the tower and
    clears the map; for four seconds text drifts down into it, easing to a rest,
    and `main` resumes with that text. Losing the tower fails the run.
    Encounter transitions preserve uncollected loot.
@@ -1065,7 +1105,7 @@ declares for itself:
 |---|---|
 | Transport | `network` |
 | Frame/player | `cursor`, `transient`, `camera`, `energy`, `shield`, `heat`, `boost`, `weapon` |
-| Typing/world | `typing`, `composite`, `wall`, `tower`, `square`, `gateway`, `loot`, `glyph`, `nugget`, `particle`, `gold` |
+| Typing/world | `typing`, `composite`, `wall`, `tower`, `square`, `gateway`, `loot`, `glyph`, `nugget`, `particle`, `pickup`, `gold` |
 | Spawning/effects | `materialize`, `fuse`, `spirit`, `lightning`, `missile` |
 | Motion/environment/combat | `navigation`, `soft_collision`, `environment`, `combat` |
 | Species | `drain`, `quasar`, `swarm`, `storm`, `kraken`, `devourer`, `pylon`, `snake`, `eye`, `mount`, `pulse`, `bullet` |

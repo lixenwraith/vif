@@ -78,6 +78,7 @@ var SharedWorldStoreNames = []string{
 	"behavior",
 	"header",
 	"member",
+	"gold",
 	"flash",
 	"fadeout",
 	"splash",
@@ -470,6 +471,13 @@ func newStoreEncoders() []storeEncoder {
 				return w.Components.Member.dense, w.Components.Member.entities
 			},
 			equal: equalMember,
+		},
+		&rowEncoder[component.GoldComponent]{
+			read: func(s *SharedWorldState) []StoreEntry[component.GoldComponent] { return s.Gold },
+			live: func(w *World) ([]component.GoldComponent, []core.Entity) {
+				return w.Components.Gold.dense, w.Components.Gold.entities
+			},
+			equal: equalGold,
 		},
 		&rowEncoder[component.FlashComponent]{
 			read: func(s *SharedWorldState) []StoreEntry[component.FlashComponent] { return s.Flash },
@@ -909,48 +917,55 @@ func SharedWorldApplyStoreRows(s *SharedWorldState, i int, owns func(core.Entity
 		s.Member = out
 		return nil
 	case 54:
+		out, err := applyStoreRows(s.Gold, owns, rows)
+		if err != nil {
+			return err
+		}
+		s.Gold = out
+		return nil
+	case 55:
 		out, err := applyStoreRows(s.Flash, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Flash = out
 		return nil
-	case 55:
+	case 56:
 		out, err := applyStoreRows(s.Fadeout, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Fadeout = out
 		return nil
-	case 56:
+	case 57:
 		out, err := applyStoreRows(s.Splash, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Splash = out
 		return nil
-	case 57:
+	case 58:
 		out, err := applyStoreRows(s.Marker, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Marker = out
 		return nil
-	case 58:
+	case 59:
 		out, err := applyStoreRows(s.Button, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Button = out
 		return nil
-	case 59:
+	case 60:
 		out, err := applyStoreRows(s.Death, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Death = out
 		return nil
-	case 60:
+	case 61:
 		out, err := applyStoreRows(s.Timer, owns, rows)
 		if err != nil {
 			return err

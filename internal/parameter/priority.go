@@ -17,6 +17,7 @@ const (
 	PriorityWall      // After composite
 	PriorityGlyph
 	PriorityNugget
+	PriorityPickup
 	PriorityGold
 	PriorityExplosion
 	PriorityFuse       // After Explosion, before Drain

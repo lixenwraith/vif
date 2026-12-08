@@ -304,6 +304,7 @@ func TestReplayReproducesRecordedRuns(t *testing.T) {
 		"reset":        runResetScript,
 		"defeat":       runDefeatScript,
 		"hold":         runHoldScript,
+		"pickup":       runPickupScript,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2056,6 +2057,29 @@ func runHoldScript(t *testing.T, a *App) int {
 	r.step(1, intentModeSwitch(input.ModeTargetCommand))
 	r.step(1, intentCommandBody("pause")...)
 	r.step(2, intentMotion(input.MotionDown, 2))
+	return r.done()
+}
+
+// runPickupScript jumps to the gold and rests there, the cursor's shield at work on
+// the sequence: its work crosses every tick as its own, which a replay takes from
+// the records and not from its own pickup system again.
+func runPickupScript(t *testing.T, a *App) int {
+	t.Helper()
+	r := newScriptRunner(t, a)
+	r.step(3)
+	r.step(20, &input.Intent{Type: input.IntentGoldJump, Count: 1})
+	worn := false
+	w := a.World()
+	w.RunSafe(func() {
+		w.Components.Gold.Each(func(_ core.Entity, g *component.GoldComponent) bool {
+			worn = worn || g.Left < parameter.GoldPickupTime
+			return true
+		})
+	})
+	if !worn {
+		t.Fatal("no gold member lost pickup time: the script no longer covers a pickup's replay")
+	}
+	r.step(40)
 	return r.done()
 }
 

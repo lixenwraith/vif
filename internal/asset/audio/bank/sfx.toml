@@ -653,3 +653,123 @@ release = 0.04
 freq = 1760.0
 kind = "osc"
 wave = "sine"
+
+# A gold sequence standing: a low E under three harmonics, which small speakers
+# carry, breathing once a loop. Every rate fits the two seconds a whole number of
+# times, so the loop comes round on itself.
+[[sound]]
+duration = 2.0
+loop = true
+name = "hum"
+norm = 0.9
+
+[[sound.chain]]
+freq = 700.0
+kind = "lp"
+q = 0.707
+
+[[sound.layer]]
+
+[[sound.layer.chain]]
+depth = 0.2
+kind = "am"
+rate = 0.5
+
+[sound.layer.source]
+freq = 82.5
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.6
+
+[sound.layer.source]
+freq = 165.0
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.3
+
+[sound.layer.source]
+freq = 247.5
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.12
+
+[sound.layer.source]
+freq = 330.0
+kind = "osc"
+wave = "sine"
+
+# A shield over gold: the hum's partials each beside a twin 8 Hz off, so they
+# beat, over a root that throbs at the same rate.
+[[sound]]
+duration = 2.0
+loop = true
+name = "resonance"
+norm = 0.9
+
+[[sound.chain]]
+freq = 1400.0
+kind = "lp"
+q = 0.707
+
+[[sound.layer]]
+
+[[sound.layer.chain]]
+depth = 0.7
+kind = "am"
+rate = 8.0
+
+[sound.layer.source]
+freq = 82.5
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.6
+
+[sound.layer.source]
+freq = 165.0
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.6
+
+[sound.layer.source]
+freq = 173.0
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.3
+
+[sound.layer.source]
+freq = 330.0
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.3
+
+[sound.layer.source]
+freq = 338.0
+kind = "osc"
+wave = "sine"
+
+[[sound.layer]]
+gain = 0.15
+
+[[sound.layer.chain]]
+depth = 0.5
+kind = "am"
+rate = 16.0
+
+[sound.layer.source]
+freq = 495.0
+kind = "osc"
+wave = "sine"

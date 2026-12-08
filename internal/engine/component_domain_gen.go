@@ -55,6 +55,7 @@ var componentDomains = map[uint64]componentRule{
 	BehaviorBit:     {"Behavior", core.DomainShared},
 	HeaderBit:       {"Header", core.DomainShared},
 	MemberBit:       {"Member", core.DomainShared},
+	GoldBit:         {"Gold", core.DomainShared},
 	FlashBit:        {"Flash", core.DomainPlayer},
 	FadeoutBit:      {"Fadeout", core.DomainPlayer},
 	SplashBit:       {"Splash", core.DomainPlayer},
