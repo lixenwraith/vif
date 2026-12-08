@@ -22,12 +22,12 @@ func NewDimRenderer(ctx *engine.GameContext) *DimRenderer {
 	return r
 }
 
-// Render applies dimming when game is paused
+// Render dims the world behind an open window as Dim in menus says, and a paused one
+// with none open as Dim on pause says
 func (r *DimRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
-	if !ctx.IsPaused {
-		return
+	if ctx.WindowOpen && ctx.DimMenu || !ctx.WindowOpen && ctx.IsPaused && ctx.DimPause {
+		r.dim(buf)
 	}
-	r.dim(buf)
 }
 
 func dimTrueColor(buf *render.RenderBuffer) { buf.MutateDim(visual.DimFactor, visual.DimMask) }

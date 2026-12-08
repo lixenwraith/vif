@@ -97,6 +97,7 @@ func (o *RenderOrchestrator) RenderFrame(ctx RenderContext, world *engine.World)
 	// the map is declared so finalize presents it as out of play, not as empty map.
 	playfield := ctx.PlayfieldRect()
 	o.buffer.SetVoidRegion(ctx.FrameRect(), playfield, visual.RgbVoid)
+	o.buffer.SetOcclusionDim(ctx.OcclusionDim)
 
 	wait := p.BeginPhase(prof.PhaseFrameWait)
 	world.Lock()

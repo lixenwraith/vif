@@ -84,6 +84,11 @@ type Play struct {
 	// another window, or the command line, is open
 	PauseMenu    bool `toml:"pause_menu"`
 	PauseCommand bool `toml:"pause_command"`
+	// OcclusionDim darkens the background under a glyph or an effect; DimPause
+	// and DimMenu dim the game while it is paused, or while a window is open over it
+	OcclusionDim bool `toml:"occlusion_dim"`
+	DimPause     bool `toml:"dim_pause"`
+	DimMenu      bool `toml:"dim_menu"`
 	// CameraEdge is the percent of the screen's size the view keeps the cursor from
 	// each side (engine ConfigResource.EdgeCells)
 	CameraEdge int `toml:"camera_edge"`

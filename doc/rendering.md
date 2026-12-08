@@ -303,9 +303,12 @@ which concrete renderer produced them:
 
 - grayout desaturates glyphs while excluding guidance, fields, transients,
   composites, health bars, walls, and UI;
-- dim scales every category except UI while the game is paused; on a text
-  console, where a halved color is mostly black, it grays them instead;
-- the truecolor finalizer dims selected occupied backgrounds under glyphs;
+- dim scales every category except UI while a window is open over the game, as
+  `[play] dim_menu` says, and with none open while the game is paused, as
+  `dim_pause` says; on a text console, where a halved color is mostly black, it
+  grays them instead;
+- the truecolor finalizer dims selected occupied backgrounds under glyphs while
+  `[play] occlusion_dim` holds (`RenderBuffer.SetOcclusionDim`);
 - strobe supplies a deferred background overlay for otherwise untouched cells;
   a console shows it in one step, in its nearest background, while the envelope
   is past half its peak;
@@ -328,7 +331,7 @@ The buffer chooses one of two finalizers at construction:
 
 | Mode | Finalization |
 |---|---|
-| Truecolor | Fill untouched backgrounds, dim touched backgrounds under runes whose masks match the occlusion set (while occlusion is enabled), then round coarse backgrounds. |
+| Truecolor | Fill untouched backgrounds, dim touched backgrounds under runes whose masks match the occlusion set (while `[play] occlusion_dim` holds), then round coarse backgrounds. |
 | 256-color | Fill untouched backgrounds only. |
 
 Both use the normal background unless a renderer set a deferred background

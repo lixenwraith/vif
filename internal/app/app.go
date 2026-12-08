@@ -483,6 +483,9 @@ func (a *App) applyPlay() {
 	a.ctx.MaxFPS.Store(int32(p.MaxFPS))
 	a.ctx.PauseMenu.Store(p.PauseMenu)
 	a.ctx.PauseCommand.Store(p.PauseCommand)
+	a.ctx.OcclusionDim.Store(p.OcclusionDim)
+	a.ctx.DimPause.Store(p.DimPause)
+	a.ctx.DimMenu.Store(p.DimMenu)
 	a.world.SetCameraEdge(p.CameraEdge)
 }
 
@@ -502,6 +505,7 @@ func (a *App) livePlay() paths.Play {
 	p.MaxFPS = int(a.ctx.MaxFPS.Load())
 	p.PauseMenu = a.ctx.PauseMenu.Load()
 	p.PauseCommand = a.ctx.PauseCommand.Load()
+	p.OcclusionDim, p.DimPause, p.DimMenu = a.ctx.OcclusionDim.Load(), a.ctx.DimPause.Load(), a.ctx.DimMenu.Load()
 	p.CameraEdge = a.world.CameraEdge()
 	if a.cfg.Mode.OwnsInput() { // a run nobody plays never waits, whatever the setting
 		p.Wait = a.ctx.WaitStart.Load()

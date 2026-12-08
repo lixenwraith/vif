@@ -178,8 +178,10 @@ local network (`lan`), what the spectators of a game it hosts are shown
 (`spectate_domain`), each game started or restarted
 waiting for its player's press, the most frames drawn a second (`max_fps`), and
 whether the menu or the command line pauses a game that can pause (`pause_menu`,
-`pause_command`), how near the view's sides the cursor comes before the view
-follows it (`camera_edge`), and the binaural beat under the music (`binaural`,
+`pause_command`), the dimming of glyphs' backgrounds and of the game paused or
+under a window (`occlusion_dim`, `dim_pause`, `dim_menu`), how near the view's
+sides the cursor comes before the view follows it (`camera_edge`), and the
+binaural beat under the music (`binaural`,
 `binaural_preset`, `binaural_volume`, `binaural_pitch`, `binaural_slowest`,
 `binaural_fastest`). It is found like any resource, from `-config-dir` down to the
 system roots; the first file wins whole, a key it omits keeps the embedded

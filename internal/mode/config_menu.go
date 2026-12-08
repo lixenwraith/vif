@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/tui"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -166,6 +168,12 @@ var configPages = []configNode{
 			{kind: kindToggle, key: "hud", label: "Telemetry HUD", description: "Show pinned telemetry cards over the game. The command :t opens the telemetry view, where Enter or a press pins a card.",
 				command: "hud", choices: []string{"off", "on"},
 				read: func(ctx *engine.GameContext) string { return toggleWord(ctx.OverlayHUD.Load()) }},
+			flagRow("occlusion", "Occlusion dimming", "Darken the background under a glyph or an effect so it stands out from what it crosses.",
+				func(ctx *engine.GameContext) *atomic.Bool { return &ctx.OcclusionDim }, occlusionUnavailable),
+			flagRow("dim_pause", "Dim on pause", "Dim the game while it is paused with no window open over it, by the key p, :pause or the command line.",
+				func(ctx *engine.GameContext) *atomic.Bool { return &ctx.DimPause }, nil),
+			flagRow("dim_menu", "Dim in menus", "Dim the game while this menu, help, telemetry or the console is open over it, paused or not; off shows it as it is.",
+				func(ctx *engine.GameContext) *atomic.Bool { return &ctx.DimMenu }, nil),
 			{kind: kindStep, key: "edge", label: "Camera edge", description: "How near the view's sides the cursor comes before the view follows it, whether keys, a mouse or a finger moved it: a share of the screen's size, as far from every side, in steps of 5%. 0 follows once the cursor is on the edge row or column, 50 on every move.",
 				command: "edge", read: func(ctx *engine.GameContext) string { return strconv.Itoa(ctx.World.CameraEdge()) + "%" },
 				change: func(ctx *engine.GameContext, d int) {
@@ -501,6 +509,21 @@ func toggleAudioChannel(mask uint8) func(*engine.GameContext, int) {
 		next := ctx.World.Resources.AudioPref() ^ mask
 		ctx.PushLocalOrigin(event.EventAudioMuteToggle, &event.AudioMuteTogglePayload{Mode: event.MuteSet, Mask: next}, event.OriginDevice)
 	}
+}
+
+// flagRow is a switch over one of the run's flags, saved in [play] as the run is left
+func flagRow(key, label, description string, flag func(*engine.GameContext) *atomic.Bool, disabled func(*engine.GameContext) string) configNode {
+	return configNode{kind: kindToggle, key: key, label: label, description: description, disabled: disabled,
+		read:   func(ctx *engine.GameContext) string { return toggleWord(flag(ctx).Load()) },
+		change: func(ctx *engine.GameContext, _ int) { f := flag(ctx); f.Store(!f.Load()) }}
+}
+
+// occlusionUnavailable is why a run drawing 256 colors has no occlusion dimming
+func occlusionUnavailable(ctx *engine.GameContext) string {
+	if ctx.World.Resources.Config.ColorMode == terminal.ColorMode256 {
+		return "Occlusion dimming unavailable in this run"
+	}
+	return ""
 }
 
 // autoFireValue reads one bit of the auto-fire mask

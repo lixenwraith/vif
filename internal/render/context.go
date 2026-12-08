@@ -81,6 +81,11 @@ type RenderContext struct {
 	// NativeMenu: the host draws the configuration menu with its own widgets, so the
 	// overlay leaves the menu layout undrawn
 	NativeMenu bool
+
+	// WindowOpen: the menu or another window is up over the game. OcclusionDim,
+	// DimPause and DimMenu are the player's display switches (GameContext's).
+	WindowOpen                      bool
+	OcclusionDim, DimPause, DimMenu bool
 }
 
 // NewRenderContextFromGame creates a RenderContext from engine.GameContext and TimeResource
@@ -118,6 +123,11 @@ func NewRenderContextFromGame(ctx *engine.GameContext, timeRes engine.TimeResour
 
 		ScreenWidth:  ctx.Width,
 		ScreenHeight: ctx.Height,
+
+		WindowOpen:   ctx.IsOverlayActive(),
+		OcclusionDim: ctx.OcclusionDim.Load(),
+		DimPause:     ctx.DimPause.Load(),
+		DimMenu:      ctx.DimMenu.Load(),
 	}
 }
 

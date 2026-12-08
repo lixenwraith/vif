@@ -360,7 +360,8 @@ server shows its own bots.
 .PP
 Settings holds audio: sound effects and music, the volume of each, and the
 binaural beat under the music; weapon and special auto-fire, mouse input and
-pointer following; the frame cap, the telemetry HUD and the camera edge, how near
+pointer following; the frame cap, the telemetry HUD, the dimming of glyphs'
+backgrounds and of a paused game or one under a window, and the camera edge, how near
 the view's sides the cursor comes before the view follows it; whether the menu and
 other windows, or the command line, pause the game; and whether a game waits for
 its first press. Developer controls logging, the flight recorder and the runtime

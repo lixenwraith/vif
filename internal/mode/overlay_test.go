@@ -975,13 +975,15 @@ func TestTheMenuSearchFindsRowsOnEveryPageAndActsInPlace(t *testing.T) {
 	for _, row := range configMenu(ctx).Rows {
 		keys = append(keys, row.Key)
 	}
-	if want := []string{"game/pause", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}; !slices.Equal(keys, want) {
+	if want := []string{"game/pause", "settings/#Display/dim_pause", "settings/#Display/dim_menu", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}; !slices.Equal(keys, want) {
 		t.Fatalf("a search for pause listed %q, want %q", keys, want)
 	}
 	if got := menuRow(ctx, "settings/#Pause/pause_menu").Label; got != "Settings / Pause in menu" {
 		t.Fatalf("a found row is labeled %q", got)
 	}
-	key(terminal.KeyDown, 0)
+	for range 3 {
+		key(terminal.KeyDown, 0)
+	}
 	key(terminal.KeyEnter, 0)
 	key(terminal.KeyRune, 'l')
 	if ctx.PauseMenu.Load() || ctx.TimeCtl.IsPaused() || ctx.OverlayFilter() != "pause" {

@@ -244,8 +244,12 @@ opens, typed on its row; see [Bots](bots.md#a-players-bot-files).
 - **Controls**: Weapon auto-fire, every weapon held, and Special auto-fire (`[play]
   auto_weapon`, `auto_special`, `:auto weapon|special`, the keys `a` and `s`), both
   on by default; mouse input, pointer following.
-- **Display**: Max FPS, the telemetry HUD, Camera edge (`[play] camera_edge`,
-  `:edge`; 15% by default, 5% a step; [Rendering §2](rendering.md#2-render-context-and-coordinates)).
+- **Display**: Max FPS, the telemetry HUD, Occlusion dimming (`[play]
+  occlusion_dim`, unavailable in 256 colors), Dim on pause (`dim_pause`) and Dim in
+  menus (`dim_menu`, which alone decides while a window is open, paused or not),
+  each on by default ([Rendering §5](rendering.md#5-semantic-masks-and-post-processing)),
+  and Camera edge (`[play] camera_edge`, `:edge`; 15% by default, 5% a step;
+  [Rendering §2](rendering.md#2-render-context-and-coordinates)).
 - **Pause**: Pause in menu (`[play] pause_menu`, `:pause menu`) and Pause in
   command line (`pause_command`, `:pause command`), both on by default; see
   Pausing below.

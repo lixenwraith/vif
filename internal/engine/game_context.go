@@ -285,6 +285,10 @@ type GameContext struct {
 	// command line is open, as [play] pause_menu and pause_command set them
 	PauseMenu, PauseCommand atomic.Bool
 
+	// OcclusionDim darkens the background under a glyph or an effect, and DimPause
+	// and DimMenu the world while it is paused or a window is open over it
+	OcclusionDim, DimPause, DimMenu atomic.Bool
+
 	// NoCheats refuses the commands that set this run's player's own state, by its
 	// own -no-cheats, and SessionNoCheats by its session host's; the membership keeps both
 	NoCheats, SessionNoCheats atomic.Bool
@@ -398,6 +402,9 @@ func newGameContext(world *World, width, height int, clock Clock, log *vlog.Log)
 	}
 
 	ctx.PauseMenu.Store(true)
+	ctx.OcclusionDim.Store(true)
+	ctx.DimPause.Store(true)
+	ctx.DimMenu.Store(true)
 	ctx.PauseCommand.Store(true)
 
 	// Calculate game area

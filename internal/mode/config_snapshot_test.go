@@ -257,8 +257,8 @@ func TestSearchFindsWhatTheSlashKeyFinds(t *testing.T) {
 	for _, row := range configMenu(ctx).Rows {
 		keys = append(keys, row.Key)
 	}
-	want := []string{"game/pause", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}
-	if s.Query != "pause" || !slices.Equal(ids, want) || !slices.Equal(keys, want) || s.Found[1].Label != "Settings / Pause in menu" {
+	want := []string{"game/pause", "settings/#Display/dim_pause", "settings/#Display/dim_menu", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}
+	if s.Query != "pause" || !slices.Equal(ids, want) || !slices.Equal(keys, want) || s.Found[3].Label != "Settings / Pause in menu" {
 		t.Fatalf("a search for pause: query %q, found %+v, tui rows %q", s.Query, s.Found, keys)
 	}
 	r.MenuOp(MenuOp{Op: "search", Arg: "audio"})
