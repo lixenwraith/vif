@@ -673,7 +673,7 @@ type outputRow struct {
 var outputs = [...]outputRow{
 	{"special", 1, []string{"special"}, "asks for the special attack while it is positive, ahead of the move and as often as auto-fire would",
 		func(m *mind, out []float64) bool { return m.ask(out, &m.special, specialIntent) }, false},
-	{"fire", 2, []string{"fire"}, "asks for main fire while it is positive, ahead of the move and as often as auto-fire would. A network has it only by listing it, in a graph whose auto-fire is off",
+	{"fire", 2, []string{"fire"}, "asks for main fire while it is positive, ahead of the move and as often as auto-fire would. A network has it only by listing it, in a graph whose weapon auto-fire is off",
 		func(m *mind, out []float64) bool { return m.ask(out, &m.fire, fireIntent) }, true},
 	{"move", 0, []string{"x", "y"}, "points at a cell: x and y are its offset from the cursor in view widths and heights, kept to the cells the view shows", (*mind).point, false},
 }

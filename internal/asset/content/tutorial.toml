@@ -129,7 +129,7 @@ lines = [
 id = "vi-keys"
 lines = [
   "vif plays a subset of vi",
-  "a cycles auto fire, not append",
+  "a and s toggle auto-fire, not insert",
   "p pauses, there is nothing to put",
   "o and O find glyphs in your column",
   "u undoes a move, not a delete",
@@ -147,7 +147,7 @@ lines = [
 [[blocks]]
 id = "fire"
 lines = [
-  "enter fires the main weapon",
+  "enter fires every weapon you hold",
   "space or backspace fires the special",
   "the special spends one heat",
   "and bursts the dark glyphs and dust",
@@ -156,8 +156,9 @@ lines = [
 [[blocks]]
 id = "auto-fire"
 lines = [
-  "a cycles auto fire: both, off, main",
-  ":auto off and :auto main pick one",
+  "a toggles weapon auto-fire",
+  "s toggles special auto-fire",
+  ":auto special off names the one",
   "manual fire works in every state",
   "the next game keeps your choice",
 ]

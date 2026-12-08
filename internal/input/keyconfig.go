@@ -409,8 +409,8 @@ func resolveRune(s string) (rune, error) {
 func resolveAction(name string) (KeyEntry, error) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	// Installed keymaps retain retired names; normalize them before strict validation.
-	if name == "append" {
-		name = "toggle_auto_fire"
+	if name == "append" || name == "toggle_auto_fire" {
+		name = "toggle_weapon_auto_fire"
 	}
 	entry, ok := ActionEntry(name)
 	if !ok {

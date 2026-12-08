@@ -65,6 +65,9 @@ type Router struct {
 	ctx        *engine.GameContext
 	machine    *input.Machine
 	configForm *configForm
+	// formDone is the row of a form whose submit succeeded and left the menu open,
+	// which the next snapshot says once (menuSnapshot.Done)
+	formDone string
 
 	macro *MacroManager
 
@@ -357,8 +360,10 @@ func (r *Router) Handle(intent *input.Intent) bool {
 	// Mode switching
 	case input.IntentModeSwitch:
 		return r.handleModeSwitch(intent)
-	case input.IntentToggleAutoFire:
-		return handleAutoCommand(r.ctx, nil).Continue
+	case input.IntentToggleWeaponAutoFire:
+		return handleAutoCommand(r.ctx, []string{"weapon"}).Continue
+	case input.IntentToggleSpecialAutoFire:
+		return handleAutoCommand(r.ctx, []string{"special"}).Continue
 
 	// Text entry
 	case input.IntentTextChar:
@@ -1849,12 +1854,12 @@ func (r *Router) ProcessInputTick() bool {
 	r.walkOn(now)
 
 	emitted := false
-	if o, due := r.fireDue(now, &r.lastFireMain, auto != engine.AutoFireOff, mouse && r.mouseLeftHeld); due {
+	if o, due := r.fireDue(now, &r.lastFireMain, auto&engine.AutoFireWeapon != 0, mouse && r.mouseLeftHeld); due {
 		r.ctx.PushEventFull(event.EventWeaponFireRequest,
 			&event.WeaponFireRequestPayload{Entity: player}, o, core.DomainPlayer)
 		emitted = true
 	}
-	if o, due := r.fireDue(now, &r.lastFireSpec, auto == engine.AutoFireBoth, mouse && r.mouseRightHeld); due {
+	if o, due := r.fireDue(now, &r.lastFireSpec, auto&engine.AutoFireSpecial != 0, mouse && r.mouseRightHeld); due {
 		r.ctx.PushEventFull(event.EventFireSpecialRequest,
 			&event.FireSpecialRequestPayload{Entity: player, Repeat: true}, o, core.DomainPlayer)
 		emitted = true

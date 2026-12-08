@@ -20,14 +20,16 @@ import (
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
+// Auto-fire is a mask of what fires by itself: AutoFireWeapon every weapon the
+// cursor holds, as the fire key does, and AutoFireSpecial the special
 const (
-	AutoFireOff uint32 = iota
-	AutoFireMain
-	AutoFireBoth
+	AutoFireWeapon uint32 = 1 << iota
+	AutoFireSpecial
+	AutoFireBoth = AutoFireWeapon | AutoFireSpecial
 )
 
-// AutoFireWords names the three settings as :auto and vif.toml spell them
-var AutoFireWords = [...]string{"off", "main", "on"}
+// AutoFireKinds names each bit of the mask, by its position, as :auto spells it
+var AutoFireKinds = [...]string{"weapon", "special"}
 
 // NavigationDebugState is one runtime's operator view of navigation internals.
 type NavigationDebugState struct {
@@ -58,6 +60,11 @@ type SessionController interface {
 	// session others hold is refused, since that session's doors keep theirs.
 	SetPassphrase(phrase string) (string, error)
 	RequestSession(site string, players, bots int, scenario string) error
+	// SiteScenarios is what site offers a requested session to play, as it last
+	// listed it, with what to say while there is no list: still asked, or why
+	// none came. AskSiteScenarios has it asked off the lock unless an answer stands.
+	SiteScenarios(site string) ([]SiteScenario, string)
+	AskSiteScenarios(site string)
 	HostError() error
 	JoinError() error
 	// Leave takes the run out of its session into one of its own, the world as it
@@ -174,6 +181,11 @@ func BotUsage(verb string) string {
 	return "[" + strings.Join(all, " | ") + "]"
 }
 
+// SiteScenario is a scenario a site offers a requested session, as the menu lists it
+type SiteScenario struct {
+	Name, Description string
+}
+
 // NearbySession is a session found on the local network, as the menu lists it.
 type NearbySession struct {
 	ID       string // its own among the sessions listed
@@ -251,7 +263,7 @@ type GameContext struct {
 	MouseFreeMode atomic.Bool // Free cursor movement (motion tracking)
 	MouseDisabled atomic.Bool // All mouse input ignored
 
-	AutoFire atomic.Uint32 // AutoFireOff, AutoFireMain, or AutoFireBoth
+	AutoFire atomic.Uint32 // AutoFireWeapon and AutoFireSpecial, each set while on
 
 	// Relaying carries any participant's artifacts toward the authority, not only
 	// those that joined through this run; off unless its player turns it on
@@ -282,6 +294,10 @@ type GameContext struct {
 	// PauseMenu and PauseCommand pause a run that may pause while an overlay or the
 	// command line is open, as [play] pause_menu and pause_command set them
 	PauseMenu, PauseCommand atomic.Bool
+
+	// OcclusionDim darkens the background under a glyph or an effect, and DimPause
+	// and DimMenu the world while it is paused or a window is open over it
+	OcclusionDim, DimPause, DimMenu atomic.Bool
 
 	// NoCheats refuses the commands that set this run's player's own state, by its
 	// own -no-cheats, and SessionNoCheats by its session host's; the membership keeps both
@@ -396,6 +412,9 @@ func newGameContext(world *World, width, height int, clock Clock, log *vlog.Log)
 	}
 
 	ctx.PauseMenu.Store(true)
+	ctx.OcclusionDim.Store(true)
+	ctx.DimPause.Store(true)
+	ctx.DimMenu.Store(true)
 	ctx.PauseCommand.Store(true)
 
 	// Calculate game area

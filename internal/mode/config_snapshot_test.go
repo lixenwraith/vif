@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -60,12 +61,13 @@ func (s menuSnapshot) node(id string) menuNode {
 	return n
 }
 
-// TestAHostsOpReachesTheStateAKeyDoes: set turns a toggle to the word asked and
-// cycles a choice to it, a word the node lacks or already shows changes nothing, step
+// TestAHostsOpReachesTheStateAKeyDoes: set turns a toggle to the word asked, its
+// command's or its own, a word the node lacks or already shows changing nothing; step
 // moves a stepper as Right does and a key moves what the op set; activate marks a
-// pick, and runs an action, which closes the menu as Enter does.
+// pick, has a form the host opened ask for what its fields list, as opening it in the
+// tui menu does, and runs an action, which closes the menu as Enter does.
 func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
-	ctx, r, _ := nativeMenu(t)
+	ctx, r, session := nativeMenu(t)
 	r.MenuOp(MenuOp{"set", "settings/#Controls/free", "off"})
 	if ctx.MouseFreeMode.Load() {
 		t.Fatal("set off did not turn Follow mouse off")
@@ -83,13 +85,9 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	if !ctx.MouseFreeMode.Load() {
 		t.Fatal("Right on the row the op set did not turn it over")
 	}
-	r.MenuOp(MenuOp{"set", "settings/#Controls/auto", "main"})
-	if engine.AutoFireWords[ctx.AutoFire.Load()] != "main" {
-		t.Fatalf("set main left auto-fire %q", engine.AutoFireWords[ctx.AutoFire.Load()])
-	}
-	r.MenuOp(MenuOp{"set", "settings/#Controls/auto", "off"})
-	if engine.AutoFireWords[ctx.AutoFire.Load()] != "off" {
-		t.Fatalf("set off left auto-fire %q", engine.AutoFireWords[ctx.AutoFire.Load()])
+	r.MenuOp(MenuOp{"set", "settings/#Controls/auto_special", "off"})
+	if got := ctx.AutoFire.Load(); got != engine.AutoFireWeapon {
+		t.Fatalf("set off left auto-fire %d, want the weapons alone", got)
 	}
 	r.MenuOp(MenuOp{"step", "settings/#Display/fps", "+1"})
 	if got, want := ctx.MaxFPS.Load(), int32(fpsStep(0, 1)); got != want {
@@ -104,6 +102,10 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	if configMenu(ctx).Choice != "tower" || !s.node("scenarios/#Installed/pick/tower").Marked || s.node("scenarios/start").Label != "Start tower" {
 		t.Fatalf("activate on a pick: choice %q, start row %+v", configMenu(ctx).Choice, s.node("scenarios/start"))
 	}
+	r.MenuOp(MenuOp{"activate", "multiplayer/#Session/request", ""})
+	if !slices.Equal(session.asked, []string{"https://lixen.com"}) || configMenu(ctx) == nil {
+		t.Fatalf("activate on the request form asked %q", session.asked)
+	}
 	ctx.World.Resources.Event.Queue.Consume()
 	r.MenuOp(MenuOp{"activate", "game/pause", ""})
 	held := slices.ContainsFunc(ctx.World.Resources.Event.Queue.Consume(), func(ev event.GameEvent) bool {
@@ -115,7 +117,7 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	}
 }
 
-// TestTheBinauralBeatIsAskedAsTheMuteIs: :binaural and the Sound rows ask the music
+// TestTheBinauralBeatIsAskedAsTheMuteIs: :binaural and the Audio rows ask the music
 // system for the beat by an event of this machine's own, which no journal takes;
 // the command's words set the mode, the preset and the volume, any other or a second
 // of one is refused, the preset's row waits for a fixed beat and the volume's, a
@@ -150,7 +152,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 			t.Errorf(":%s did not ask for %+v", line, want)
 		}
 	}
-	r.MenuOp(MenuOp{"set", "settings/#Sound/binaural", "fixed"})
+	r.MenuOp(MenuOp{"set", "settings/#Audio/binaural", "fixed"})
 	if p := asked(); p == nil || p.Mode != parameter.BinauralFixed {
 		t.Errorf("a set on the Binaural beat row asked for %+v, want fixed", p)
 	}
@@ -162,18 +164,18 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		}
 	}
 	s := snapshot(t, r)
-	mode, preset := s.node("settings/#Sound/binaural"), s.node("settings/#Sound/binaural_preset")
+	mode, preset := s.node("settings/#Audio/binaural"), s.node("settings/#Audio/binaural_preset")
 	if mode.Value != "off" || !slices.Equal(mode.Choices, parameter.BinauralModeNames[:]) || mode.Disabled != "" ||
 		!slices.Equal(preset.Choices, parameter.BinauralPresetNames()) {
 		t.Errorf("with no beat: the mode row %+v, the preset row %+v", mode, preset)
 	}
-	volume := s.node("settings/#Sound/binaural_volume")
+	volume := s.node("settings/#Audio/binaural_volume")
 	for _, key := range []string{"binaural_preset", "binaural_volume", "binaural_pitch", "binaural_slowest", "binaural_fastest"} {
-		if row := s.node("settings/#Sound/" + key); row.Disabled == "" {
+		if row := s.node("settings/#Audio/" + key); row.Disabled == "" {
 			t.Errorf("with no beat the %s row is live: %+v", key, row)
 		}
 	}
-	row, _ := configNodeFor(ctx, "settings/#Sound/binaural_volume")
+	row, _ := configNodeFor(ctx, "settings/#Audio/binaural_volume")
 	if row.change(ctx, 1); volume.Value != "0%" || *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != (event.MusicBinauralPayload{Volume: parameter.VolumeStep}) {
 		t.Errorf("the volume row reads %q, and a step up from it did not ask for %d%%", volume.Value, parameter.VolumeStep)
 	}
@@ -184,7 +186,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		"binaural_slowest": {Slowest: 1, Fastest: 1},
 		"binaural_fastest": {Slowest: 1, Fastest: 1},
 	} {
-		row, _ = configNodeFor(ctx, "settings/#Sound/"+key)
+		row, _ = configNodeFor(ctx, "settings/#Audio/"+key)
 		if row.change(ctx, 1); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
 			t.Errorf("a step up the %s row did not ask for %+v", key, want)
 		}
@@ -247,8 +249,8 @@ func TestAFailedSubmitKeepsItsErrorAndASuccessfulOneClosesTheMenu(t *testing.T) 
 }
 
 // TestSearchFindsWhatTheSlashKeyFinds: a search op lists the rows / lists, each by
-// its id with its Page / Row label, in the snapshot and in the tui view alike; an
-// empty search clears it.
+// its id with its Page / Row label, in the snapshot and in the tui view alike, and
+// never a separator; an empty search clears it.
 func TestSearchFindsWhatTheSlashKeyFinds(t *testing.T) {
 	ctx, r, _ := nativeMenu(t)
 	r.MenuOp(MenuOp{Op: "search", Arg: "pause"})
@@ -260,9 +262,15 @@ func TestSearchFindsWhatTheSlashKeyFinds(t *testing.T) {
 	for _, row := range configMenu(ctx).Rows {
 		keys = append(keys, row.Key)
 	}
-	want := []string{"game/pause", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}
-	if s.Query != "pause" || !slices.Equal(ids, want) || !slices.Equal(keys, want) || s.Found[1].Label != "Settings / Pause in menu" {
+	want := []string{"game/pause", "settings/#Display/dim_pause", "settings/#Display/dim_menu", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}
+	if s.Query != "pause" || !slices.Equal(ids, want) || !slices.Equal(keys, want) || s.Found[3].Label != "Settings / Pause in menu" {
 		t.Fatalf("a search for pause: query %q, found %+v, tui rows %q", s.Query, s.Found, keys)
+	}
+	r.MenuOp(MenuOp{Op: "search", Arg: "audio"})
+	for _, f := range snapshot(t, r).Found {
+		if strings.Contains(f.ID, "/-") || f.Label == "Settings / " {
+			t.Errorf("a search found the separator %+v", f)
+		}
 	}
 	r.MenuOp(MenuOp{Op: "search"})
 	if s := snapshot(t, r); s.Query != "" || s.Found != nil || configMenu(ctx).Rows[0].Key != "game" {
@@ -316,17 +324,20 @@ func TestTheSnapshotChangesOnlyWithTheMenu(t *testing.T) {
 // TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds: a toggle its two words and
 // the one shown, a choice its words, a step and a pick their value and a pick its
 // mark, an action whether to confirm and no value, a form its fields with the
-// keyboard each takes, an info row neither value nor reason, and a group its rows.
+// keyboard each takes and the names a list field offers, an info row neither value
+// nor reason, a separator nothing but its kind, and a group its rows.
 func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
-	_, r, _ := nativeMenu(t)
+	_, r, session := nativeMenu(t)
+	session.sites = []engine.SiteScenario{{Name: "cave", Description: "Tunnels"}}
 	s := snapshot(t, r)
 	for _, c := range []struct {
 		id   string
 		want menuNode
 	}{
 		{"settings/#Controls/mouse", menuNode{Kind: "toggle", Label: "Mouse input", Value: "enable", Choices: []string{"disable", "enable"}}},
-		{"settings/#Sound/sfx", menuNode{Kind: "toggle", Label: "Sound effects", Value: "off", Choices: []string{"off", "on"}}},
-		{"settings/#Controls/auto", menuNode{Kind: "choice", Label: "Auto-fire", Value: "on", Choices: []string{"off", "main", "on"}}},
+		{"settings/#Audio/sfx", menuNode{Kind: "toggle", Label: "Sound effects", Value: "off", Choices: []string{"off", "on"}}},
+		{"settings/#Controls/auto_weapon", menuNode{Kind: "toggle", Label: "Weapon auto-fire", Value: "on", Choices: []string{"off", "on"}}},
+		{"settings/#Audio/binaural", menuNode{Kind: "choice", Label: "Binaural beat", Value: "off", Choices: parameter.BinauralModeNames[:]}},
 		{"game/speed", menuNode{Kind: "step", Label: "Game speed", Value: "1x"}},
 		{"game/restart", menuNode{Kind: "action", Label: "Restart game", Confirm: true}},
 		{"scenarios/#Installed/pick/fighter", menuNode{Kind: "pick", Label: "fighter", Value: "current", Marked: true}},
@@ -334,6 +345,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		{"multiplayer/#Bots/drop/12", menuNode{Kind: "action", Label: "Remove 5: default", Confirm: true, Disabled: "This bot is leaving"}},
 		{"multiplayer/#Players/player/9", menuNode{Kind: "action", Label: "Drop 6: player, away", Confirm: true, Disabled: "Only the host can remove other participants"}},
 		{"launch/files", menuNode{Kind: "info", Label: "Paths and scenario"}},
+		{"settings/#Audio/-music", menuNode{Kind: "separator"}},
 		{"multiplayer/#Session/status", menuNode{Kind: "info", Label: "Current session", Description: "Test session"}},
 	} {
 		got := s.node(c.id)
@@ -349,11 +361,12 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 	}
 	request := s.node("multiplayer/#Session/request")
 	if request.Kind != "form" || len(request.Fields) != 4 || request.Fields[0].Input != "uri" || request.Fields[1].Input != "number" ||
-		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" {
+		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" ||
+		!slices.Equal(request.Fields[3].Options, []menuOption{{"cave", "Tunnels"}}) || request.Fields[0].Options != nil {
 		t.Errorf("the request form is %+v", request)
 	}
-	if sound := s.node("settings/#Sound"); sound.Kind != "group" || sound.Label != "Sound" || len(sound.Nodes) != 9 {
-		t.Errorf("the Sound section is %+v", sound)
+	if audio := s.node("settings/#Audio"); audio.Kind != "group" || audio.Label != "Audio" || len(audio.Nodes) != 12 {
+		t.Errorf("the Audio section is %+v", audio)
 	}
 	if len(s.Nodes) != len(configPages) || s.Nodes[0].ID != "game" || s.Title != "Menu · game running" {
 		t.Errorf("the snapshot's pages and title: %d pages, first %q, title %q", len(s.Nodes), s.Nodes[0].ID, s.Title)

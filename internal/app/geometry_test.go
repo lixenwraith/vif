@@ -342,8 +342,9 @@ func (p *framePresentation) Flush(cells []terminal.Cell, _, _ int) {
 
 // TestAJoinerDrawsNoWorldBeforeItsSessions: a joiner builds its world on the map its
 // dial was offered, which a server sized by its first person changes at the gate.
-// Until the gate installs the session's world, only the status line is drawn, so
-// the stand-in's smaller map never shows; the session's then fills the game area.
+// Until the gate installs the session's world, the start screen stands in its
+// place, so the stand-in's smaller map, void around it, never shows; the session's
+// then fills the game area.
 func TestAJoinerDrawsNoWorldBeforeItsSessions(t *testing.T) {
 	// Not parallel: this binds a real socket.
 	host, err := newSessionApp(runConfig{Config: Config{Mode: ModeServer, Membership: Membership{HostAddress: "127.0.0.1:0"},
@@ -373,6 +374,7 @@ func TestAJoinerDrawsNoWorldBeforeItsSessions(t *testing.T) {
 	if mw, mh := mapSize(guest); mw >= area.Width() && mh >= area.Height() {
 		t.Fatalf("the joiner built on a %dx%d map, not the smaller one a sizing server offers", mw, mh)
 	}
+	mark := guest.startLayout().Mark // where the start screen draws its mark, its strokes black
 	if err := guest.membership.StartJoinSession(nil); err != nil {
 		t.Fatalf("join gate: %v", err)
 	}
@@ -384,9 +386,13 @@ func TestAJoinerDrawsNoWorldBeforeItsSessions(t *testing.T) {
 		installed := i == len(screen.frames)-1
 		for y := area.Y0; y < area.Y1; y++ {
 			for x := area.X0; x < area.X1; x++ {
-				if void := f[y*w+x].Bg == visual.RgbVoid; void == installed {
-					t.Fatalf("frame %d of %d: cell (%d,%d) void=%v, want void only before the install",
-						i+1, len(screen.frames), x, y, void)
+				switch bg := f[y*w+x].Bg; {
+				case installed && bg == visual.RgbVoid:
+					t.Fatalf("frame %d of %d: cell (%d,%d) void after the install; want the session's world over the area",
+						i+1, len(screen.frames), x, y)
+				case !installed && !mark.Contains(x, y) && bg != visual.RgbStartBg:
+					t.Fatalf("frame %d of %d: cell (%d,%d) on %v before the install; want the start screen's background",
+						i+1, len(screen.frames), x, y, bg)
 				}
 			}
 		}
@@ -933,8 +939,8 @@ func TestAPressBeforeTheSoundsStartsTheGameOnceTheyAreIn(t *testing.T) {
 
 // TestAWaitingJoinTakesTheOperatorsKeysAsAHeldGameDoes: over a join waiting for its
 // press, the command line opens on `:` and takes what is typed, the menu opens on
-// Ctrl+G and is drawn over the void, Escape closes either, `:q` leaves, and none of
-// them seats; a key that types does.
+// Ctrl+G and is drawn over the start screen, Escape closes either, `:q` leaves, and
+// none of them seats; a key that types does.
 func TestAWaitingJoinTakesTheOperatorsKeysAsAHeldGameDoes(t *testing.T) {
 	// Not parallel: an interactive run is built on a presentation of its own.
 	const w, h = 120, 40
@@ -968,12 +974,12 @@ func TestAWaitingJoinTakesTheOperatorsKeysAsAHeldGameDoes(t *testing.T) {
 	if pressed, _ := press(terminal.KeyCtrlG, 0); pressed || !ctx.IsOverlayMode() {
 		t.Fatalf("Ctrl+G seated %v, overlay open %v; want the menu", pressed, ctx.IsOverlayMode())
 	}
-	// The menu is drawn over the void a joiner's world is kept out of
+	// The menu is drawn over the start screen a joiner's world is kept out of
 	drawn := false
 	last := screen.frames[len(screen.frames)-1]
 	for y := parameter.TopMargin; y < h-parameter.BottomMargin && !drawn; y++ {
 		for x := parameter.LeftMargin; x < w; x++ {
-			if last[y*w+x].Bg != visual.RgbVoid {
+			if last[y*w+x].Bg == visual.RgbOverlayBg {
 				drawn = true
 				break
 			}

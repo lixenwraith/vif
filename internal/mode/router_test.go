@@ -80,7 +80,7 @@ func TestTheMenuKeepsThePointerWithTheMouseDisabled(t *testing.T) {
 	var reporting bool
 	r.SetMouseModeApplier(func(enabled, _ bool) { reporting = enabled })
 	ctx.MouseDisabled.Store(true)
-	ctx.AutoFire.Store(engine.AutoFireOff) // the tick's own fire requests would count as the press's
+	ctx.AutoFire.Store(0) // the tick's own fire requests would count as the press's
 	r.ProcessInputTick()
 	if reporting {
 		t.Fatal("the mouse disabled, yet reported")
@@ -121,7 +121,7 @@ func TestAHoldTakesNoPlayButOpensTheMenu(t *testing.T) {
 	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
 	r := NewRouter(ctx, machine)
-	ctx.AutoFire.Store(engine.AutoFireOff) // the tick's own fire requests would count as play
+	ctx.AutoFire.Store(0) // the tick's own fire requests would count as play
 	ctx.TimeCtl.SetHeld(true)
 	key := func(k terminal.Key, ch rune) {
 		if in := machine.Process(terminal.Event{Type: terminal.EventKey, Key: k, Rune: ch}); in != nil {
@@ -455,7 +455,7 @@ func lineWorld(t *testing.T, text string, x int) (*engine.GameContext, func(keys
 func vimKeys(t *testing.T) *input.KeyTable {
 	t.Helper()
 	kt := &input.KeyTable{NormalRunes: map[rune]input.KeyEntry{}, SpecialKeys: map[terminal.Key]input.KeyEntry{}}
-	for key, action := range map[rune]string{'a': "mode_append", 'p': "put_after", 'P': "put_before",
+	for key, action := range map[rune]string{'a': "mode_append", 's': "special_substitute_char", 'p': "put_after", 'P': "put_before",
 		'o': "mode_open_below", 'O': "mode_open_above", 'u': "undo_change", 'm': "mark_set", '`': "mark_jump",
 		'y': "operator_yank"} {
 		kt.NormalRunes[key], _ = input.ActionEntry(action)
@@ -484,7 +484,7 @@ func screen(ctx *engine.GameContext) string {
 
 // TestAnActionNamingInsertEntersItOnceItActs: c deletes as d does, over its line when
 // doubled as dd is, and enters Insert once its range holds, cw ending at its word's
-// last glyph; C, s and S do after their delete; A, I and vim's a and o after their
+// last glyph; C, vim's s and S do after their delete; A, I and vim's a and o after their
 // move, A to the last glyph however often it is pressed.
 func TestAnActionNamingInsertEntersItOnceItActs(t *testing.T) {
 	ctx, keys := lineWorld(t, "  one two\n    three", 2)
@@ -792,7 +792,7 @@ func TestTheRouterEntersThePlayModeAScenarioAskedFor(t *testing.T) {
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
 	r := NewRouter(ctx, machine)
-	ctx.AutoFire.Store(engine.AutoFireOff)
+	ctx.AutoFire.Store(0)
 	key := func(k terminal.Key, ch rune) {
 		if in := machine.Process(terminal.Event{Type: terminal.EventKey, Key: k, Rune: ch}); in != nil {
 			r.Handle(in)
@@ -840,7 +840,7 @@ func stepWorld(t *testing.T) (keys func(evs ...terminal.Event), tick func(d time
 	w := engine.NewWorld()
 	clock := engine.NewManualClock()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, clock)
-	ctx.AutoFire.Store(engine.AutoFireOff)
+	ctx.AutoFire.Store(0)
 	w.Resources.Config.CursorStepX, w.Resources.Config.CursorStepY = 5, 3
 	for y := 3; y < 6; y++ {
 		for x := 15; x < 20; x++ {

@@ -37,9 +37,9 @@ func TestConfigMenuChangesStayAppliedAfterClose(t *testing.T) {
 	}
 	ctx.SetOverlaySelection("settings")
 	key(terminal.KeyEnter, 0)
-	ctx.SetOverlaySelection("settings/#Controls/auto")
+	ctx.SetOverlaySelection("settings/#Controls/auto_weapon")
 	key(terminal.KeyEnter, 0)
-	if ctx.AutoFire.Load() != engine.AutoFireOff || !ctx.TimeCtl.IsPaused() {
+	if ctx.AutoFire.Load() != engine.AutoFireSpecial || !ctx.TimeCtl.IsPaused() {
 		t.Fatal("auto-fire change did not apply while paused")
 	}
 	key(terminal.KeyEscape, 0)
@@ -47,7 +47,7 @@ func TestConfigMenuChangesStayAppliedAfterClose(t *testing.T) {
 		t.Fatal("back lost the page selection")
 	}
 	key(terminal.KeyEscape, 0)
-	if ctx.GetMode() != core.ModeNormal || ctx.IsOverlayActive() || ctx.TimeCtl.IsPaused() || ctx.AutoFire.Load() != engine.AutoFireOff {
+	if ctx.GetMode() != core.ModeNormal || ctx.IsOverlayActive() || ctx.TimeCtl.IsPaused() || ctx.AutoFire.Load() != engine.AutoFireSpecial {
 		t.Fatal("closing the menu failed to resume with changed settings")
 	}
 	key(terminal.KeyRune, ':')
@@ -289,8 +289,8 @@ func TestARunBindsItsKeymapUpToDateAndWritesNothing(t *testing.T) {
 	before, _ := a.World().LocalCursor()
 	a.Inject(a.inputMachine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'a'}))
 	after, _ := a.World().LocalCursor()
-	if a.Context().AutoFire.Load() != engine.AutoFireOff || a.Context().IsInsertMode() || after != before {
-		t.Fatal("retired append binding did not cycle auto-fire without moving or entering Insert")
+	if a.Context().AutoFire.Load() != engine.AutoFireSpecial || a.Context().IsInsertMode() || after != before {
+		t.Fatal("retired append binding did not turn weapon auto-fire off without moving or entering Insert")
 	}
 	kt := a.Context().KeyTable
 	if kt.NormalRunes['h'].Motion != input.MotionRight || kt.NormalRunes['l'].Motion != input.MotionRight {
@@ -317,13 +317,13 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, paths.SettingsFile)
 	a, err := NewHeadless(Config{Seed: 1, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Play: paths.Play{AutoFire: "off", HUD: true, SfxVolume: 0.5, CameraEdge: 20, SpectateDomain: parameter.SpectateDomainPlayer}, Settings: paths.FileStore{Path: file}})
+		Play: paths.Play{HUD: true, SfxVolume: 0.5, CameraEdge: 20, SpectateDomain: parameter.SpectateDomainPlayer}, Settings: paths.FileStore{Path: file}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.Close)
 	ctx := a.ctx
-	if ctx.AutoFire.Load() != engine.AutoFireOff || !ctx.MouseDisabled.Load() || ctx.MouseFreeMode.Load() || !ctx.OverlayHUD.Load() ||
+	if ctx.AutoFire.Load() != 0 || !ctx.MouseDisabled.Load() || ctx.MouseFreeMode.Load() || !ctx.OverlayHUD.Load() ||
 		a.world.CameraEdge() != 20 || !ctx.SpectatePlayer.Load() {
 		t.Fatalf("the run did not start as [play] says: auto %d mouse off %v free %v hud %v camera edge %d spectate domain %s",
 			ctx.AutoFire.Load(), ctx.MouseDisabled.Load(), ctx.MouseFreeMode.Load(), ctx.OverlayHUD.Load(), a.world.CameraEdge(), ctx.SpectateDomain())
@@ -335,7 +335,7 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	if ctx.Takeover.Load() {
 		t.Fatal("a run whose [play] says nothing of it lets a session move to it")
 	}
-	ctx.AutoFire.Store(engine.AutoFireMain)
+	ctx.AutoFire.Store(engine.AutoFireWeapon)
 	ctx.MouseDisabled.Store(false)
 	ctx.MaxFPS.Store(24)
 	ctx.PauseCommand.Store(true)
@@ -347,12 +347,12 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 		t.Fatalf("the domain its player turned to shared is kept as %q", got)
 	}
 	s, path, _, err := paths.LoadSettings(dir)
-	if err != nil || path != file || s.Play.AutoFire != "main" || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
+	if err != nil || path != file || !s.Play.AutoWeapon || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
 		!s.Play.PauseCommand || !s.Play.Takeover || s.Play.CameraEdge != 25 {
 		t.Fatalf("written back: %+v from %q, %v", s.Play, path, err)
 	}
 	ctx.ResetSessionState()
-	if ctx.AutoFire.Load() != engine.AutoFireOff || ctx.MouseFreeMode.Load() {
+	if ctx.AutoFire.Load() != 0 || ctx.MouseFreeMode.Load() {
 		t.Fatal("a purge did not return to the values the run started with")
 	}
 }

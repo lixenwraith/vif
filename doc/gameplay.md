@@ -483,8 +483,8 @@ correction moves past the state raising it.
 
 Main fire has its own cooldown. It fires every owned, ready kind of the loadout,
 the innate gun included, whose tracers take the cursor's energy polarity.
-Automatic fire starts with main and special enabled; `a` cycles both → off →
-main only. Main-only repeats the main-fire path without special attacks.
+Automatic fire starts with both on: `a` turns weapon auto-fire, the main-fire
+path, on or off and `s` special auto-fire (`:auto weapon|special [on|off]`).
 
 Special fire needs 1 heat; below that it converts nothing and emits no blast.
 It converts all loose, living Player-domain **dark** green glyphs plus dark blue
@@ -984,8 +984,8 @@ there: the Lo Shu square, 6 7 2 over 1 5 9 over 8 3 4, its digits in three kinds
 column. The scenario captures 1-9, h j k l, a s d f and Enter: a digit selects its
 block, h and l turn the block's row a place left and right, the last block round to
 the first (1 5 9 turned right is 9 1 5), and j and k its column down and up; a and
-f, d and s do the same for the other hand (auto-fire, `a` elsewhere, is `:auto`
-here), and the selection follows its block. A pointer or a finger does both: a
+f, d and s do the same for the other hand (auto-fire, `a` and `s` elsewhere, is
+`:auto` here), and the selection follows its block. A pointer or a finger does both: a
 press on a block selects it, and dragging it a block's width along its row, or its
 height along its column, turns that line a place, the first turn keeping the drag
 to that line. The square's lines are its rows and columns: one holding three of a
@@ -1100,7 +1100,7 @@ one that stands the digits in order, 1 2 3 over 4 5 6 over 7 8 9 or 9 8 7 over
 6 5 4 over 3 2 1, each four turns from the start. The next defense sheds the share
 it holds of 36 dust, in the blocks' digits evenly round the shield's rim, and
 empties it, as the shield's fall does; the dust drifts, a fixed cursor pulling
-none, until special fire detonates it, at once under auto-fire `on`, and the
+none, until special fire detonates it, at once under special auto-fire, and the
 blast wears every body within 12 columns of a dust.
 
 ## 11. System inventory

@@ -171,6 +171,10 @@ const (
 	// NetworkSessionRequestTimeout bounds asking a site for a session, which answers
 	// once the session's pod is ready rather than when the request arrives. Wall time.
 	NetworkSessionRequestTimeout = 2 * time.Minute
+	// NetworkSiteListTimeout bounds asking a site what scenarios it offers, and
+	// SiteListFresh is how long an answer stands before the menu asks again. Wall time.
+	NetworkSiteListTimeout = 10 * time.Second
+	SiteListFresh          = time.Minute
 
 	// NetworkScenarioFileTimeout bounds fetching each file of a scenario -s names by
 	// its web link. Wall time.

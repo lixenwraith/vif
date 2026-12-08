@@ -778,7 +778,7 @@
        of row its own control, and a tap sends the run an op by the node's id. A
        snapshot rewrites the rows in place, so expansion, scroll and focus stay. A Go
        test holds this file to the run's contract: its node kinds, ops and field inputs. */
-    const MENU_KINDS = ['group', 'toggle', 'choice', 'step', 'pick', 'action', 'form', 'info'];
+    const MENU_KINDS = ['group', 'toggle', 'choice', 'step', 'pick', 'action', 'form', 'info', 'separator'];
     const MENU_OPS = ['set', 'step', 'activate', 'submit', 'search', 'close'];
     const MENU_INPUTS = ['text', 'number', 'uri'];
     const config = document.getElementById('config');
@@ -808,14 +808,14 @@
             console.error('vif: menu snapshot', err);
             return;
         }
+        const fresh = json !== menuJSON;   // a push, not a group's redraw of the one held
         menuJSON = json;
         document.getElementById('config-title').textContent = snap.title || 'Menu';
+        // The status line keeps its room while empty: a message coming or going would
+        // move every row, the one under a finger included
         const line = snap.status;
-        configStatus.hidden = !line;
-        if (line) {
-            configStatus.textContent = line.text;
-            configStatus.className = line.kind || '';
-        }
+        configStatus.textContent = line ? line.text : '';
+        configStatus.className = line ? line.kind || '' : 'empty';
         const nodes = new Map();
         indexNodes(snap.nodes, nodes);
         const wanted = [];
@@ -834,8 +834,17 @@
         reconcileRows(wanted);
         const form = snap.form || {};
         for (const row of menuRows.values()) row.error(row.id === form.id ? form.error : '');
+        // A form whose submit succeeded and left the menu open: its sheet goes, its field
+        // clears, once, as the push that says so arrives
+        if (fresh && snap.done) {
+            const done = menuRows.get(snap.done);
+            if (done) done.cleared();
+            if (sheet && sheet.id === snap.done) closeSheet();
+        }
         if (sheet) {
             if (sheet.error) sheet.error.textContent = sheet.id === form.id ? form.error : '';
+            const shown = nodes.get(sheet.id);
+            if (sheet.fields && shown) sheet.fields.forEach(function(el, i) { offerTo(el, (shown.fields || [])[i]); });
             if (!nodes.has(sheet.id)) closeSheet();   // the row it was up for is gone: a bot that left
         }
         if (!config.open) {
@@ -861,28 +870,27 @@
         }
     }
 
-    // reconcileRows makes the rows shown the entries wanted, in order, keeping every
-    // row whose node stands so its state stays
+    // reconcileRows makes the rows shown the entries wanted, in order. The rows whose
+    // node went, or changed kind or depth, go first, so a row that stands is never
+    // moved, which would lose a press landing on it; a new one is inserted in place.
     function reconcileRows(wanted) {
+        const want = new Map(wanted.map(function(e) { return [e.node.id, e]; }));
+        for (const el of [...configBody.children]) {
+            const row = menuRows.get(el.dataset.id), e = want.get(el.dataset.id);
+            if (!row || !e || row.kind !== e.node.kind || row.depth !== e.depth) {
+                menuRows.delete(el.dataset.id);
+                el.remove();
+            }
+        }
         for (let i = 0; i < wanted.length; i++) {
             const e = wanted[i], id = e.node.id;
             let row = menuRows.get(id);
-            if (row && (row.kind !== e.node.kind || row.depth !== e.depth)) {
-                row.el.remove();
-                menuRows.delete(id);
-                row = null;
-            }
             if (!row) {
                 row = makeRow(e);
                 menuRows.set(id, row);
             }
             if (configBody.children[i] !== row.el) configBody.insertBefore(row.el, configBody.children[i] || null);
             row.update(e);
-        }
-        while (configBody.children.length > wanted.length) {
-            const el = configBody.lastElementChild;
-            menuRows.delete(el.dataset.id);
-            el.remove();
         }
     }
 
@@ -982,6 +990,7 @@
                 });
                 error = span('error');
                 text.insertBefore(field, detail);
+                text.append(field.datalist);
                 text.append(error);
             } else {
                 el.classList.add('sheet');
@@ -993,7 +1002,8 @@
             break;
         }
         if (kind === 'pick') el.append(control);
-        el.append(text);
+        if (kind === 'separator') el.setAttribute('aria-hidden', 'true');   // a hairline, no text
+        else el.append(text);
         if (kind === 'step') {
             el.append(stepper('−', -1), value, stepper('+', 1));
         } else {
@@ -1023,6 +1033,8 @@
             row.choices = node.choices || [];
             const shown = node.value || '';
             switch (kind) {
+            case 'separator':
+                return;
             case 'group':
                 if (trailing) {
                     const open = expanded.has(id);
@@ -1055,10 +1067,18 @@
             default:
                 break;
             }
-            if (field) field.disabled = row.disabled;
+            if (field) {
+                field.disabled = row.disabled;
+                offerTo(field, (node.fields || [])[0]);
+            }
             let said = entry.label;
             if (shown && kind !== 'form') said += ', ' + shown;
             el.setAttribute('aria-label', row.disabled ? said + ', unavailable: ' + reason : said);
+        };
+
+        // cleared is a submit of this form succeeding: its field takes its default again
+        row.cleared = function() {
+            if (field) field.value = row.fields[0].value || '';
         };
 
         // error is what a submit of this form left, shown under its field
@@ -1122,6 +1142,9 @@
     }
 
     // fieldFor is a field taking what its input names: numbers, an address or text
+    // It drops down what its node lists, each name with its line (offerTo), as it is
+    // typed in; the datalist goes into the document beside it.
+    let listSeq = 0;
     function fieldFor(f) {
         const el = document.createElement('input');
         el.type = 'text';
@@ -1130,7 +1153,26 @@
         el.spellcheck = false;
         const kind = MENU_INPUTS.includes(f.input) ? f.input : 'text';
         el.inputMode = kind === 'number' ? 'numeric' : kind === 'uri' ? 'url' : 'text';
+        el.datalist = document.createElement('datalist');
+        el.datalist.id = 'config-list-' + (++listSeq);
+        el.setAttribute('list', el.datalist.id);
+        offerTo(el, f);
         return el;
+    }
+
+    // offerTo has a field's list hold the names its node offers; a list that arrives
+    // after the field opened replaces the one it had
+    function offerTo(el, f) {
+        const options = (f && f.options) || [];
+        const key = JSON.stringify(options);
+        if (el.datalist.dataset.key === key) return;
+        el.datalist.dataset.key = key;
+        el.datalist.replaceChildren(...options.map(function(o) {
+            const opt = document.createElement('option');
+            opt.value = o.name;
+            if (o.hint) opt.label = o.hint;
+            return opt;
+        }));
     }
 
     // openSheet opens the window the picker, the confirm and a form share, titled,
@@ -1204,7 +1246,7 @@
             help.hidden = true;
             el.addEventListener('focus', function() { help.hidden = !f.help; });
             el.addEventListener('blur', function() { help.hidden = true; });
-            d.append(name, el, help);
+            d.append(name, el, el.datalist, help);
             inputs.push(el);
         }
         const error = span('error');
@@ -1220,6 +1262,8 @@
             });
         }
         sheetButtons(d, 'Submit', submit);
+        sheet.fields = inputs;
+        menuOp('activate', id, '');   // opened: the run fetches what a field lists
         d.showModal();
         if (inputs.length) inputs[0].focus();
     }

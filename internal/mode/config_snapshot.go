@@ -21,7 +21,7 @@ type MenuOp struct {
 // The contract a host's menu is written to: the node kinds, by nodeKind, the ops and
 // the field inputs. A test holds each host's source to these.
 var (
-	MenuKinds  = [...]string{"group", "toggle", "choice", "step", "pick", "action", "form", "info"}
+	MenuKinds  = [...]string{"group", "toggle", "choice", "step", "pick", "action", "form", "info", "separator"}
 	MenuOps    = []string{"set", "step", "activate", "submit", "search", "close"}
 	MenuInputs = []string{inputText, inputNumber, inputURI}
 )
@@ -35,6 +35,7 @@ type menuSnapshot struct {
 	Title  string      `json:"title"`
 	Status *menuStatus `json:"status,omitempty"`
 	Form   *menuError  `json:"form,omitempty"`
+	Done   string      `json:"done,omitempty"`
 	Query  string      `json:"query,omitempty"`
 	Found  []menuFound `json:"found,omitempty"`
 	Nodes  []menuNode  `json:"nodes"`
@@ -70,10 +71,17 @@ type menuNode struct {
 }
 
 type menuField struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
-	Input string `json:"input"`
-	Help  string `json:"help,omitempty"`
+	Label   string       `json:"label"`
+	Value   string       `json:"value"`
+	Input   string       `json:"input"`
+	Help    string       `json:"help,omitempty"`
+	Options []menuOption `json:"options,omitempty"`
+}
+
+// menuOption is a name a field offers, which a host lists as its field is typed in
+type menuOption struct {
+	Name string `json:"name"`
+	Hint string `json:"hint,omitempty"`
 }
 
 // MenuSnapshot is the menu as a host draws it, nil while it is closed. Built under
@@ -89,6 +97,8 @@ func (r *Router) MenuSnapshot() []byte {
 	if f := r.configForm; f != nil && f.err != "" {
 		s.Form = &menuError{ID: f.row, Error: f.err}
 	}
+	// Said once, so a host closes the form's sheet or clears its field that one time
+	s.Done, r.formDone = r.formDone, ""
 	if terms := strings.Fields(strings.ToLower(r.ctx.OverlayFilter())); len(terms) > 0 {
 		s.Query = r.ctx.OverlayFilter()
 		for _, row := range menuMatches(r.ctx, terms) {
@@ -118,6 +128,9 @@ func menuNodes(ctx *engine.GameContext, prefix string, nodes []configNode) []men
 			node.Nodes = menuNodes(ctx, id, n.children(ctx))
 			out = append(out, node)
 			continue
+		case kindSeparator:
+			out = append(out, node)
+			continue
 		case kindToggle:
 			node.Value, node.Choices = n.read(ctx), n.choices
 			if node.Choices == nil {
@@ -126,8 +139,16 @@ func menuNodes(ctx *engine.GameContext, prefix string, nodes []configNode) []men
 		case kindChoice, kindStep, kindPick:
 			node.Value, node.Choices = n.read(ctx), n.choices
 		case kindForm:
-			for _, f := range configForms[n.form].fields {
-				node.Fields = append(node.Fields, menuField{Label: f.label, Value: f.value, Input: f.input, Help: f.help})
+			spec := configForms[n.form]
+			for _, f := range spec.fields {
+				field := menuField{Label: f.label, Value: f.value, Input: f.input, Help: f.help}
+				if f.options != nil {
+					options, _ := f.options(ctx, formDefaults(spec))
+					for _, o := range options {
+						field.Options = append(field.Options, menuOption{Name: o.name, Hint: o.hint})
+					}
+				}
+				node.Fields = append(node.Fields, field)
 			}
 		}
 		if n.kind != kindInfo {
@@ -136,6 +157,15 @@ func menuNodes(ctx *engine.GameContext, prefix string, nodes []configNode) []men
 		out = append(out, node)
 	}
 	return out
+}
+
+// formDefaults is a form's values as it opens
+func formDefaults(spec configFormSpec) []string {
+	values := make([]string, len(spec.fields))
+	for i, f := range spec.fields {
+		values[i] = f.value
+	}
+	return values
 }
 
 // MenuOp applies what a host's menu asked, through the function the key path calls
@@ -147,7 +177,7 @@ func (r *Router) MenuOp(op MenuOp) {
 	if m == nil {
 		return
 	}
-	r.configForm = nil
+	r.configForm, r.formDone = nil, ""
 	switch op.Op {
 	case "search":
 		r.setOverlayFilter(op.Arg)
@@ -183,8 +213,11 @@ func (r *Router) MenuOp(op MenuOp) {
 			r.applyConfigNode(op.ID, n, d, false)
 		}
 	case "activate":
-		if n.kind == kindAction || n.kind == kindPick {
+		switch n.kind {
+		case kindAction, kindPick:
 			r.applyConfigNode(op.ID, n, 1, true)
+		case kindForm: // the host opened it: its fields fetch what they list
+			askFieldOptions(r.ctx, configForms[n.form], formDefaults(configForms[n.form]))
 		}
 	case "submit":
 		var values []string

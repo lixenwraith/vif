@@ -9,8 +9,9 @@ import (
 // TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn: a node's kind matches what
 // it holds, a group its rows, a toggle two choices or a change or a bare command, a
 // choice more than two, a step its steps or a change, a pick and an action what acts,
-// a form its spec and an info row a value alone; and no two nodes share an id, each
-// resolving back to itself, so a host's echo names one row.
+// a form its spec, an info row a value alone and a separator nothing but its key;
+// and no two nodes share an id, each resolving back to itself, so a host's echo
+// names one row.
 func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
@@ -31,7 +32,7 @@ func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 			if got, ok := configNodeFor(ctx, id); !ok || got.key != n.key || got.kind != n.kind {
 				t.Errorf("%s resolves to %q of kind %d, not itself", id, got.key, got.kind)
 			}
-			ok := n.kind == kindGroup || n.read != nil
+			ok := n.kind == kindGroup || n.kind == kindSeparator || n.read != nil
 			switch n.kind {
 			case kindGroup:
 				ok = (len(n.nodes) > 0 || n.extra != nil) && n.read == nil && n.command == "" && n.activate == nil
@@ -50,6 +51,8 @@ func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 				ok = ok && found
 			case kindInfo:
 				ok = ok && n.command == "" && n.change == nil && n.activate == nil && n.choices == nil
+			case kindSeparator:
+				ok = n.label == "" && n.read == nil && n.command == "" && n.change == nil && n.activate == nil && n.nodes == nil && n.extra == nil
 			}
 			if !ok {
 				t.Errorf("%s: kind %d does not match its fields", id, n.kind)

@@ -394,7 +394,7 @@ type JoinDial struct {
 	pending   *network.PendingJoin
 	offer     network.SessionOffer // the preview, then the offer its seat assigned
 	resources resource.Options     // the session's scenario, as this instance resolved it
-	notice    string               // what the run built on it opens its status line with
+	scenario  JoinScenario         // what resolving it said
 
 	// place is the one the offer gives back, nil for a new place, held from places
 	// until the run built on this dial takes it.
@@ -428,12 +428,12 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase, log *vlog.Log) 
 		return nil, fmt.Errorf("join %s: %w", link.Shown(cfg.JoinAddress), err)
 	}
 	d := &JoinDial{pending: pending, offer: preview, places: wire.Places, proving: proving}
-	resources, notice, err := base.Prepare(cfg, pending, preview, log)
+	resources, scenario, err := base.Prepare(cfg, pending, preview, log)
 	if err != nil {
 		d.Abandon(err)
 		return nil, err
 	}
-	d.resources, d.notice = resources, notice
+	d.resources, d.scenario = resources, scenario
 	return d, nil
 }
 
@@ -476,11 +476,12 @@ func (d *JoinDial) seat(bot bool) error {
 func (d *JoinDial) seated() bool { return d.offer.Assigned != 0 }
 
 // Offer is the dial's preview, then the offer its seat assigned; Resources is the
-// session's scenario as this instance resolved it, Notice what resolving it said,
-// and TransportConfig the transport a run built on the dial plays over.
+// session's scenario as this instance resolved it, Notice what saving a served copy
+// said, which the run built on it opens its status line with, and TransportConfig
+// the transport a run built on the dial plays over.
 func (d *JoinDial) Offer() network.SessionOffer   { return d.offer }
 func (d *JoinDial) Resources() resource.Options   { return d.resources }
-func (d *JoinDial) Notice() string                { return d.notice }
+func (d *JoinDial) Notice() string                { return d.scenario.Notice }
 func (d *JoinDial) TransportConfig() *link.Config { return d.pending.TransportConfig() }
 
 // Abandon refuses the offer, which releases the identity the host assigned, or
@@ -501,7 +502,7 @@ func (d *JoinDial) Abandon(cause error) {
 func (m *Membership) TakeDial(d *JoinDial) error {
 	pending, offer := d.pending, d.offer
 	m.pendingJoin, m.proving = pending, d.proving
-	m.sessionOffer = offer
+	m.sessionOffer, m.joinCame = offer, d.scenario.Came
 	m.keepOut = slices.Clone(offer.KeepOut)
 	// Identity now, world and roster at the start gate: a mismatched joiner must be
 	// refused before the host spends a seat or the rest of the lobby on it. The
@@ -723,43 +724,72 @@ func (m *Membership) bindSeat(pending *network.PendingJoin, offer network.Sessio
 	return nil
 }
 
+// JoinScenario is what resolving a session's scenario said: Came, where this run's
+// copy came from when no root held it, which a join's start screen shows under its
+// button, and Notice, what saving a served copy said, which the run's status line
+// opens with.
+type JoinScenario struct{ Came, Notice string }
+
 // ResolveJoinScenario makes this run hold the exact scenario the coordinator is
 // playing, before it builds a world the coordinator would refuse: the copy a root or
 // the downloads hold with those bytes, whatever it is called, else the coordinator's,
-// held in memory for the run and saved in the downloads when the player asked. It
-// returns what the run's status line says of that save.
-func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (string, error) {
+// held in memory for the run and saved in the downloads when the player asked.
+func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (JoinScenario, error) {
 	want, name := o.Anchor.Anchor.ScenarioDigest, o.Anchor.Anchor.ScenarioID
 	if want == "" {
-		return "", nil // nothing to match against; the identity check is the verdict
+		return JoinScenario{}, nil // nothing to match against; the identity check is the verdict
 	}
 	if local, err := resource.LoadScenario(cfg.Resources); err == nil && local.Digest() == want {
-		return "", nil
+		return JoinScenario{}, nil
 	}
 	if sc, ok := resource.FindDownload(cfg.Resources.Downloads, want); ok {
 		sc.Name, cfg.Resources.Provided = name, &sc
 		log.Info("app", "msg", "scenario found in downloads", "scenario", name, "digest", sc.Short())
-		return "", nil
+		return JoinScenario{Came: "Scenario " + sc.Shown() + " found in your downloads"}, nil
 	}
 	body, err := pending.RequestScenario(want)
 	if err != nil {
-		return "", fmt.Errorf("scenario transfer: %w", err)
+		return JoinScenario{}, fmt.Errorf("scenario transfer: %w", err)
 	}
 	sc, err := resource.UnmarshalScenarioCompressed(name, body)
 	if err != nil {
-		return "", err
+		return JoinScenario{}, err
 	}
 	if sc.Digest() != want {
-		return "", fmt.Errorf("scenario transfer: arrived as %s, the offer named %s",
+		return JoinScenario{}, fmt.Errorf("scenario transfer: arrived as %s, the offer named %s",
 			sc.Short(), shortDigest(want))
 	}
 	cfg.Resources.Provided = &sc
 	log.Info("app", "msg", "scenario received",
 		"scenario", sc.Name, "digest", sc.Short(), "files", sc.Files(), "bytes", len(body))
-	if !cfg.Resources.SaveDownloads {
-		return "", nil
+	got := JoinScenario{Came: "Scenario " + sc.Shown() + " came from the host: " + resource.FilesWords(sc.Files(), len(body))}
+	if cfg.Resources.SaveDownloads {
+		got.Notice = saveDownload(log, cfg.Resources.Downloads, sc)
 	}
-	return saveDownload(log, cfg.Resources.Downloads, sc), nil
+	return got, nil
+}
+
+// JoinSteps is what a joining run's start screen says under its button until its
+// session's world is installed: what the session plays and how many play it, from
+// the offer its dial was shown, and where its scenario came from when no root held
+// it.
+func (m *Membership) JoinSteps() []string {
+	o := m.sessionOffer
+	if m.pendingJoin == nil || o.Anchor.Anchor.ScenarioID == "" {
+		return nil
+	}
+	playing := "no one playing yet"
+	switch n := o.ParticipantCount(); {
+	case n > 0 && o.Players > 0:
+		playing = fmt.Sprintf("%d of %d playing", n, o.Players)
+	case n > 0:
+		playing = fmt.Sprintf("%d playing", n)
+	}
+	steps := []string{resource.Scenario{Name: o.Anchor.Anchor.ScenarioID}.Shown() + " · " + playing}
+	if m.joinCame != "" {
+		steps = append(steps, m.joinCame)
+	}
+	return steps
 }
 
 // saveDownload saves sc in dir, saying where or why not; a run that cannot still

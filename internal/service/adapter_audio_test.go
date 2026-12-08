@@ -31,7 +31,7 @@ layer = [{ source = { kind = "osc", wave = "sine", freq = 440.0 } }]
 	if err := os.WriteFile(doc, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := NewAudioService(true, true, 1, parameter.BinauralSetting{}, audio.BackendNameNull, 0,
+	s := NewAudioService(true, true, 1, 1, parameter.BinauralSetting{}, audio.BackendNameNull, 0,
 		AudioSource{BankSounds: doc}, nil)
 	if err := s.Init(); err != nil {
 		t.Fatal(err)

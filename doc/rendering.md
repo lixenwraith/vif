@@ -303,9 +303,12 @@ which concrete renderer produced them:
 
 - grayout desaturates glyphs while excluding guidance, fields, transients,
   composites, health bars, walls, and UI;
-- dim scales every category except UI while the game is paused; on a text
-  console, where a halved color is mostly black, it grays them instead;
-- the truecolor finalizer dims selected occupied backgrounds under glyphs;
+- dim scales every category except UI while a window is open over the game, as
+  `[play] dim_menu` says, and with none open while the game is paused, as
+  `dim_pause` says; on a text console, where a halved color is mostly black, it
+  grays them instead;
+- the truecolor finalizer dims selected occupied backgrounds under glyphs while
+  `[play] occlusion_dim` holds (`RenderBuffer.SetOcclusionDim`);
 - strobe supplies a deferred background overlay for otherwise untouched cells;
   a console shows it in one step, in its nearest background, while the envelope
   is past half its peak;
@@ -328,7 +331,7 @@ The buffer chooses one of two finalizers at construction:
 
 | Mode | Finalization |
 |---|---|
-| Truecolor | Fill untouched backgrounds, dim touched backgrounds under runes whose masks match the occlusion set (while occlusion is enabled), then round coarse backgrounds. |
+| Truecolor | Fill untouched backgrounds, dim touched backgrounds under runes whose masks match the occlusion set (while `[play] occlusion_dim` holds), then round coarse backgrounds. |
 | 256-color | Fill untouched backgrounds only. |
 
 Both use the normal background unless a renderer set a deferred background
@@ -840,7 +843,10 @@ under it on a button, the site's colors in truecolor and console entries in 256
 colors. An emulator's mark and button keep the site's colors through xterm's cube;
 a console's fonts lack the half blocks that round it, so there it is the label in
 bright white framed in bright blue double lines, which fonts without them draw single. The status bar keeps its line under it and leaves its items' row clear;
-`RenderStatus` draws it too, for a join waiting for its press. Where that join's
+`RenderStatus` draws it too, on every host, for a joining run until its session's
+world is installed (`App.joinScreen`): its button while the join waits for its
+press, none once pressed (`StartBoot`), and the join's lines under it
+(`StartSteps`). Where that join's
 game keeps a place for the run (`StartIdentity`), a small round button stands
 under the prompt's, a red `!` in a yellow ring as the page's is, and its window
 over the middle while it asks (`StartAsk`): the title, what a reset does and its
@@ -848,7 +854,8 @@ two buttons. One function lays every part out, `render.LayStart`, which the
 renderer draws by and a click is read by.
 
 The launch's steps still running (`StartSteps`) stand a row each under the
-buttons after a gap: a scenario link's files as its text, and the sounds' render
+buttons after a gap, a join's lines in their place: a scenario link's files as its
+text, what a join's session plays and where its scenario came from, and the sounds' render
 as a bar of `StartStepBar` cells beside its percent, the text and percent alone
 where the bar does not fit. Before the run is built the launch draws the same
 screen as its boot page (`StartBoot`, `app.boot`), on its own buffer. It lays the

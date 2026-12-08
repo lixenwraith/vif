@@ -42,8 +42,9 @@ const (
 	IntentMacroRecordToggle // q key - placeholder, Router interprets based on context
 
 	// Mode switching
-	IntentModeSwitch     // i, /, :
-	IntentToggleAutoFire // a
+	IntentModeSwitch            // i, /, :
+	IntentToggleWeaponAutoFire  // a
+	IntentToggleSpecialAutoFire // s
 
 	// Text entry modes (Insert/Search/Command)
 	IntentTextChar            // Printable character

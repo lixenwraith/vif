@@ -787,7 +787,7 @@ miss on `StatusIntCompare` of `engine.ticks` with `since = "deadline"`,
 
 A transition on `EventFireSpecialRequest` meaning a press guards
 `{ field = "repeat", value = false }`, as `shadows` does: the shipped
-`[play] auto_fire = "on"` repeats special fire every cooldown, each repeat marked
+`[play] auto_special = true` repeats special fire every cooldown, each repeat marked
 `repeat`.
 
 ### PayloadCovers

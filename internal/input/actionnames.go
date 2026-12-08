@@ -136,13 +136,14 @@ func buildActionRegistry() map[string]KeyEntry {
 		"repeat_change": {BehaviorRepeat, MotionNone, SpecialNone, ModeTargetNone, IntentNone},
 
 		// Actions
-		"fire_main":           {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentFireMain},
-		"fire_special":        {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentFireSpecial},
-		"nugget_jump":         {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentNuggetJump},
-		"gold_jump":           {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentGoldJump},
-		"toggle_auto_fire":    {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentToggleAutoFire},
-		"undo":                {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentUndo},
-		"macro_record_toggle": {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentMacroRecordToggle},
+		"fire_main":                {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentFireMain},
+		"fire_special":             {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentFireSpecial},
+		"nugget_jump":              {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentNuggetJump},
+		"gold_jump":                {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentGoldJump},
+		"toggle_weapon_auto_fire":  {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentToggleWeaponAutoFire},
+		"toggle_special_auto_fire": {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentToggleSpecialAutoFire},
+		"undo":                     {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentUndo},
+		"macro_record_toggle":      {BehaviorAction, MotionNone, SpecialNone, ModeTargetNone, IntentMacroRecordToggle},
 
 		// Overlay
 		"overlay_close":     {BehaviorSystem, MotionNone, SpecialNone, ModeTargetNone, IntentOverlayClose},

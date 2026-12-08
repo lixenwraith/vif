@@ -202,8 +202,16 @@ func (r *OverlayRenderer) renderContent(root tui.Region, g engine.OverlayGeometr
 	switch data.Layout {
 	case core.OverlayLayoutMenu:
 		if data.Menu != nil && data.Menu.Form != nil {
-			r.renderForm(body, g, data.Menu.Form)
-			r.renderHint(root, g, parameter.OverlayHintsForm)
+			form := data.Menu.Form
+			r.renderForm(body, g, form)
+			hints := parameter.OverlayHintsForm
+			switch {
+			case form.Pick != nil:
+				hints = parameter.OverlayHintsPick
+			case form.Listed:
+				hints = parameter.OverlayHintsFormList
+			}
+			r.renderHint(root, g, hints)
 		} else {
 			r.renderMenu(root, body, g, data.Menu)
 			switch {
@@ -261,6 +269,10 @@ func (r *OverlayRenderer) renderForm(body tui.Region, g engine.OverlayGeometry, 
 	if len(form.Fields) == 0 || body.H < 1 {
 		return
 	}
+	if form.Pick != nil {
+		r.renderPick(body, g, form.Pick)
+		return
+	}
 	state := tui.NewFormState()
 	labelW := 0
 	for _, f := range form.Fields {
@@ -289,6 +301,42 @@ func (r *OverlayRenderer) renderForm(body tui.Region, g engine.OverlayGeometry, 
 			break
 		}
 		body.Text(0, y, line, visual.RgbOverlayHint, visual.RgbOverlayBg, terminal.AttrNone)
+	}
+}
+
+// renderPick draws a field's list in the form's place: the filter over the names it
+// matches, as tui's option list draws them, and under the list the chosen name's line,
+// as a menu row's description stands there, or with none listed what the field says
+func (r *OverlayRenderer) renderPick(body tui.Region, g engine.OverlayGeometry, pick *core.OverlayPick) {
+	listH := min(g.ListH(), body.H)
+	state := &tui.OptionListState{Cursor: pick.Cursor, Scroll: pick.Scroll}
+	state.Filter.SetValue(pick.Filter)
+	state.Filter.Cursor = pick.FilterCursor
+	for _, o := range pick.Options {
+		state.Options = append(state.Options, tui.Option{Name: o.Name})
+	}
+	cursorFg, cursorBg := r.cursorColors(visual.RgbOverlayValue, visual.RgbOverlayScrollTrack)
+	th := tui.Theme{
+		Text:     tui.Style{Fg: visual.RgbOverlayValue, Bg: visual.RgbOverlayBg},
+		Muted:    tui.Style{Fg: visual.RgbOverlayHint},
+		Accent:   tui.Style{Fg: visual.RgbOverlaySelected},
+		Selected: tui.Style{Bg: visual.RgbOverlayScrollTrack},
+		Input:    tui.Style{Bg: visual.RgbOverlayScrollTrack},
+		Cursor:   tui.Style{Fg: cursorFg, Bg: cursorBg},
+		Glyphs:   tui.GlyphsUnicode,
+	}
+	if r.console != nil {
+		th.Glyphs = tui.GlyphsCP437
+	}
+	body.Sub(0, 0, body.W, listH).OptionList(state, th)
+	detail := pick.Note
+	if i, ok := state.Chosen(); ok {
+		detail = pick.Options[i].Hint
+	}
+	for i, line := range tui.WrapText(detail, body.W) {
+		if y := listH + 1 + i; y < body.H {
+			body.Text(0, y, line, visual.RgbOverlayHint, visual.RgbOverlayBg, terminal.AttrNone)
+		}
 	}
 }
 
@@ -326,6 +374,9 @@ func (r *OverlayRenderer) renderMenu(root, body tui.Region, g engine.OverlayGeom
 		var text string
 		var icon rune
 		switch {
+		case row.Header && row.Label == "":
+			// A separator, inset and in the rule's faint color: lighter than a section's
+			fg, text = visual.RgbOverlaySeparator, " "+strings.Repeat(string(parameter.OverlayMenuRule), max(body.W-4, 0))
 		case row.Header:
 			// A section's rule spans the selection's width, the icon cell included,
 			// its title set in it where a label starts

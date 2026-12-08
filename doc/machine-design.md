@@ -923,7 +923,7 @@ captures, one a tick, read the frames. Per species:
   cursor is inside its circle; leaving it starts the cyan splash, then the
   lightning and the shield; coming back drops both; a pulse stun during the splash
   cancels it.
-- Swarm: `a` to stop the auto-fire, `:emit EventSwarmSpawnRequest { x = 40, y = 15 }`.
+- Swarm: `a` to stop weapon auto-fire, `:emit EventSwarmSpawnRequest { x = 40, y = 15 }`.
   It chases, stops, its charge line pulses twice, and it charges onto the
   cursor's cell; behind a column of walls the lock ends in the teleport through
   it. A stun as the line shows ends the attack: the swarm stands for the

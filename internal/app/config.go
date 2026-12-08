@@ -169,15 +169,17 @@ func (c runConfig) dialLog() *vlog.Log {
 
 // Prepare is the resources a dial of s's session builds its world on, settled on
 // its preview: this configuration as the session makes it, checked, with the
-// session's scenario resolved, and what resolving it said for the status line.
-func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview network.SessionOffer, log *vlog.Log) (resource.Options, string, error) {
+// session's scenario resolved, and what resolving it said.
+func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview network.SessionOffer, log *vlog.Log) (resource.Options, membership.JoinScenario, error) {
 	c.Membership = s
-	var err error
-	notice := ""
+	var (
+		err      error
+		scenario membership.JoinScenario
+	)
 	if c, err = configForJoin(c, preview); err == nil {
-		notice, err = membership.ResolveJoinScenario(log, &c.Config, pending, preview)
+		scenario, err = membership.ResolveJoinScenario(log, &c.Config, pending, preview)
 	}
-	return c.Resources, notice, err
+	return c.Resources, scenario, err
 }
 
 // JoinNotice adds one line, "" for none, to what a run's status line opens with.

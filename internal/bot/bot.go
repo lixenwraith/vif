@@ -33,16 +33,17 @@ const (
 	queueMax = 256
 )
 
-// Settings is a graph's [bot] table. AutoFire is the auto-fire its run starts each
-// game on, off, main or on as [play] spells them, the shipped one when empty.
+// Settings is a graph's [bot] table. AutoWeapon and AutoSpecial are the auto-fire
+// its run starts each game on, as [play] spells them, the shipped one where unset.
 // Learn has a solo run evolve the weights of the graph's networks as its rounds
 // end; RoundSeconds is the game time after which such a run ends a round the
 // game has not, none when zero. What a population kept is fielded either way.
 type Settings struct {
-	ActionsPerSecond int    `toml:"actions_per_second"`
-	AutoFire         string `toml:"auto_fire"`
-	Learn            bool   `toml:"learn"`
-	RoundSeconds     int    `toml:"round_seconds"`
+	ActionsPerSecond int   `toml:"actions_per_second"`
+	AutoWeapon       *bool `toml:"auto_weapon"`
+	AutoSpecial      *bool `toml:"auto_special"`
+	Learn            bool  `toml:"learn"`
+	RoundSeconds     int   `toml:"round_seconds"`
 	// Inputs are the sensors every network of the graph reads ahead of its own
 	Inputs []string `toml:"inputs"`
 	// Score is what pays the bot: a source of the catalog's and what one of it
@@ -106,9 +107,6 @@ func (g *Graph) validate() error {
 	if g.Settings.ActionsPerSecond <= 0 {
 		return fmt.Errorf("actions_per_second must be positive, got %d", g.Settings.ActionsPerSecond)
 	}
-	if word := g.Settings.AutoFire; word != "" && !slices.Contains(engine.AutoFireWords[:], word) {
-		return fmt.Errorf("auto_fire %q is not off, main or on", word)
-	}
 	if g.Settings.RoundSeconds < 0 {
 		return fmt.Errorf("round_seconds must not be negative, got %d", g.Settings.RoundSeconds)
 	}
@@ -120,8 +118,8 @@ func (g *Graph) validate() error {
 		return errors.New("learn needs a [network.<name>] whose weights to learn")
 	}
 	for _, n := range g.nets {
-		if slices.Contains(n.units, "fire") && g.Settings.AutoFire != engine.AutoFireWords[engine.AutoFireOff] {
-			return fmt.Errorf("[network.%s]: the output fire is for a graph whose [bot] auto_fire is off: the gun fires by itself otherwise", n.name)
+		if slices.Contains(n.units, "fire") && (g.Settings.AutoWeapon == nil || *g.Settings.AutoWeapon) {
+			return fmt.Errorf("[network.%s]: the output fire is for a graph whose [bot] auto_weapon is false: its weapons fire by themselves otherwise", n.name)
 		}
 	}
 	if g.pays, g.scoredBy, err = scoring(g.Settings.Score); err != nil {

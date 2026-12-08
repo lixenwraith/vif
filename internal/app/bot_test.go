@@ -249,17 +249,18 @@ func TestASeatNamingNoGraphPlaysItsScenariosOwnBot(t *testing.T) {
 func TestABotsRunStartsOnTheAutoFireItsGraphNames(t *testing.T) {
 	shipped := paths.DefaultPlay()
 	own := shipped
-	own.AutoFire, own.Mouse, own.FollowMouse, own.CameraEdge = "off", !shipped.Mouse, !shipped.FollowMouse, shipped.CameraEdge+1
-	for table, want := range map[string]string{"": shipped.AutoFire, "[bot]\nauto_fire = \"main\"\n": "main"} {
+	own.AutoWeapon, own.AutoSpecial = false, false
+	own.Mouse, own.FollowMouse, own.CameraEdge = !shipped.Mouse, !shipped.FollowMouse, shipped.CameraEdge+1
+	for table, want := range map[string][2]bool{"": {shipped.AutoWeapon, shipped.AutoSpecial}, "[bot]\nauto_special = false\n": {shipped.AutoWeapon, false}} {
 		graph, err := bot.ParseGraph("g", []byte(table+"[regions.play]\ninitial = \"A\"\n[states.A]\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, play := range []paths.Play{own, {}} {
-			if got := botPlay(play, graph); got.AutoFire != want || got.Mouse != shipped.Mouse || got.FollowMouse != shipped.FollowMouse ||
-				got.CameraEdge != shipped.CameraEdge {
-				t.Errorf("graph %q on %+v starts on auto-fire %q, mouse %v, follow %v and edge %d, want %q and the shipped pointer and edge",
-					table, play, got.AutoFire, got.Mouse, got.FollowMouse, got.CameraEdge, want)
+			if got := botPlay(play, graph); [2]bool{got.AutoWeapon, got.AutoSpecial} != want || got.Mouse != shipped.Mouse ||
+				got.FollowMouse != shipped.FollowMouse || got.CameraEdge != shipped.CameraEdge {
+				t.Errorf("graph %q on %+v starts on auto-fire %v %v, mouse %v, follow %v and edge %d, want %v and the shipped pointer and edge",
+					table, play, got.AutoWeapon, got.AutoSpecial, got.Mouse, got.FollowMouse, got.CameraEdge, want)
 			}
 		}
 	}

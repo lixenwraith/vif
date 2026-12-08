@@ -32,6 +32,7 @@ type RenderBuffer struct {
 	masks        []uint8
 	currentMask  uint8
 	coarseBg     bool
+	occlusionDim bool // finalize darkens the background under a foreground rune
 	width        int
 	height       int
 	clip         Rect
@@ -203,6 +204,10 @@ func (b *RenderBuffer) SetWriteMask(mask uint8) {
 // (coarsen): a glow that steps a few levels a cell then goes out in runs of one
 // SGR. The orchestrator turns it off before each renderer.
 func (b *RenderBuffer) SetCoarseBg(on bool) { b.coarseBg = on }
+
+// SetOcclusionDim has the frame's finalize darken the background under a glyph or
+// an effect, as the player's display switch says
+func (b *RenderBuffer) SetOcclusionDim(on bool) { b.occlusionDim = on }
 
 // ResetMask replaces a cell's mask with the current write mask, discarding
 // tags left by lower layers so post-processing treats the cell as this layer only
@@ -608,7 +613,7 @@ func finalizeTrueColor(b *RenderBuffer) {
 		case cell.Attrs&terminal.AttrBg256 != 0:
 			// An index is no RGB to dim or round
 		default:
-			if visual.OcclusionDimEnabled && cell.Rune != 0 && b.masks[i]&visual.OcclusionDimMask != 0 {
+			if b.occlusionDim && cell.Rune != 0 && b.masks[i]&visual.OcclusionDimMask != 0 {
 				cell.Bg = color.Scale(cell.Bg, visual.OcclusionDimFactor)
 			}
 			if b.coarse[i] {

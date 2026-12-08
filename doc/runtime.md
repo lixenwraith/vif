@@ -376,9 +376,9 @@ holds them, and only then calls `newApp`. The preview holds no place: the seat t
 names the run's participant follows the built and checked world, at once or at its
 player's press (`Membership.TakeSeat`), and binds that identity into the port and world
 `newApp` made without it. Until the start gate installs the session's world, a
-presenting joiner draws its status line alone: the world it composed stands in on
-the map its dial was offered, which a server sizing its session from its first
-guest changes at the gate. A dedicated host or a scripted or bot-driven `-host`
+presenting joiner draws the start screen over its status line, never its world:
+the world it composed stands in on the map its dial was offered, which a server
+sizing its session from its first guest changes at the gate. A dedicated host or a scripted or bot-driven `-host`
 composes first, so its acceptor can capture the live tick-zero world, then waits in
 its lobby and completes the start/ready gate before it ticks. Every run that waits
 on that gate has its clock frozen during construction, before the HFSM creates

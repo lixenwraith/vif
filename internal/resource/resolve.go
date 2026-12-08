@@ -75,6 +75,19 @@ type Progress interface {
 	Fetched(scenario string, files, bytes int)
 }
 
+// FilesWords is a scenario's files and their bytes as a line shows them, "3 files,
+// 2.0 kB": kilobytes to a tenth below a megabyte, megabytes from one
+func FilesWords(files, bytes int) string {
+	unit, size := "files", fmt.Sprintf("%.1f kB", float64(bytes)/1024)
+	if files == 1 {
+		unit = "file"
+	}
+	if bytes >= 1<<20 {
+		size = fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
+	}
+	return fmt.Sprintf("%d %s, %s", files, unit, size)
+}
+
 // Validate reports conflicts between the overrides themselves.
 func (o Options) Validate() error {
 	if err := paths.CheckRoot(o.Dir); err != nil {

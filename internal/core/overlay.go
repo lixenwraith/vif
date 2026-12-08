@@ -37,7 +37,21 @@ type OverlayForm struct {
 	Fields      []OverlayFormField
 	Focus       int
 	Help, Error string
+	Listed      bool         // The focused field offers a list to pick from
+	Pick        *OverlayPick // That list, up in the form's place
 }
+
+// OverlayPick is the list a form's field picks from: the filter typed, at its
+// cursor, over the names it matches, Scroll the first shown and Cursor the one
+// chosen among them, with Note said where there are none
+type OverlayPick struct {
+	Filter                       string
+	FilterCursor, Scroll, Cursor int
+	Options                      []OverlayPickOption
+	Note                         string
+}
+
+type OverlayPickOption struct{ Name, Hint string }
 
 type OverlayFormField struct {
 	Label, Value string
@@ -47,7 +61,7 @@ type OverlayFormField struct {
 type OverlayMenuRow struct {
 	Key, Label, Value, Description string
 	Disabled                       string // Why this setting cannot be changed
-	Header                         bool   // A section title, which is never selected
+	Header                         bool   // A section title, or with no label a separator, never selected
 	Text                           bool   // Value is a text box's content
 	Typing                         bool   // The text box takes keys, its cursor at Cursor
 	Cursor                         int

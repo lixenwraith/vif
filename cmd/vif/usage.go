@@ -54,7 +54,7 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 			{names: []string{"bot"}, arg: "[N[:graph]|graph|verb ...]", hint: "Add bots alongside you: one where no count is given, the scenario's own bot where no graph is, default where it carries none; -host/-join keep your player. Or a verb of :bot that keeps bot files, which acts and exits: list, create, import, export, clear"},
 			{names: []string{"authority"}, arg: "host|migrate",
 				hint: "What a session does when its host goes: host ends it, the default; migrate moves it to a guest that allowed taking over, whose address the session shares"},
-			{names: []string{"no-cheats"}, hint: "Refuse :god, :demon, :energy, :heat, :boost and :w in this run and to every player of a session it hosts, a successor's included; the menu's God and Demon read unavailable"},
+			{names: []string{"no-cheats"}, hint: "Refuse :god, :demon, :energy, :heat, :boost and :w in this run and to every player of a session it hosts, a successor's included; the menu's Cheats read unavailable"},
 			{names: []string{"slow-window"}, arg: "<dur>",
 				hint: fmt.Sprintf("Window a participant's lateness is judged over; host only, 0 never evicts (default %s)", parameter.NetworkSlowWindow)},
 			{names: []string{"slow-late"}, arg: "<n>",
@@ -304,7 +304,11 @@ work from a keyboard.
 Game pauses the game until Resume, as :pause (:p) or p does, restarts it from its
 scenario's first tick, as :n does, and sets its speed; in a session only the host
 can, and every participant follows at the same tick. Its Console row opens the
-console, and God and Demon act as :god and :demon do. A replay adds its restart.
+console, and a replay adds its restart. Its Cheats act as their commands do: God
+and Demon as :god and :demon, Energy and Heat a number typed in, blank leaving it,
+Weapon one from its list with its charges, as :w, and Boost one from its list for
+its time or the seconds given, as :boost; each but God and Demon leaves the menu
+open for the next.
 .PP
 Scenarios lists the scenarios the configuration roots hold, each by its name,
 or by its path below scenario/ where the name reaches another, the running one
@@ -358,9 +362,10 @@ shared domain's is 1 to 2. A player who joined is never shown
 so, and neither is a game its spectators reach through a site's router; a
 server shows its own bots.
 .PP
-Settings holds sound effects, their volume, music and the binaural beat under
-it; auto-fire, mouse input and
-pointer following; the frame cap, the telemetry HUD and the camera edge, how near
+Settings holds audio: sound effects and music, the volume of each, and the
+binaural beat under the music; weapon and special auto-fire, mouse input and
+pointer following; the frame cap, the telemetry HUD, the dimming of glyphs'
+backgrounds and of a paused game or one under a window, and the camera edge, how near
 the view's sides the cursor comes before the view follows it; whether the menu and
 other windows, or the command line, pause the game; and whether a game waits for
 its first press. Developer controls logging, the flight recorder and the runtime
@@ -378,7 +383,7 @@ at Beat volume: 50%, the default, is heard clearly under the music and 100% abou
 as loud as it. Its tone sits on Beat pitch, a note from B1 to B5 that moves with
 the music's key: E3, the default, blends in, and a higher note stands out.
 Binaural beat, Beat preset, Beat volume, Beat pitch, Slowest beat and Fastest beat
-under Sound set it, as :binaural [off|fixed|dynamic] [preset] [volume%] [note]
+under Audio set it, as :binaural [off|fixed|dynamic] [preset] [volume%] [note]
 [slowest-fastest] does, and it sounds and falls silent with the music. It needs
 headphones: through speakers both ears hear both tones and the beat is fainter,
 and a phone's one speaker loses it.

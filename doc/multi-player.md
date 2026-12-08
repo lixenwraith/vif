@@ -583,9 +583,15 @@ A join its player started (`-join` at launch, `:join`, the Multiplayer page) hol
 nothing in the session until their press. Its handshake previews the session
 ([Services §8](services-and-networking.md#8-wire-frame-and-session-messages)); the
 run fetches the scenario it lacks, builds and checks its world on the preview, says
-it is ready, and asks on its status line, or at a terminal's or desktop window's
-launch on the start screen's button: "Click or press a key to join *host*",
-"Press a key" with the mouse off, "Tap" after a touch. A key that types or moves, or
+it is ready, and asks on the start screen's button, on every host and every run,
+the launch's or a later one: "Click or press a key to join *host*", "Press a key"
+with the mouse off, "Tap" after a touch. Under the button stand what the session
+plays and how many play it, of the ceiling its host set where it set one ("duel · 2
+playing"), and where its scenario came from when no root here held it ("Scenario
+duel came from the host: 3 files, 1.0 kB", or "found in your downloads"), from the
+offer the dial was shown (`Membership.JoinSteps`). Once pressed the button goes and
+the screen stands, its status line saying what the join is at, until the session's
+world is installed; a join that seats without a press shows it the same. A key that types or moves, or
 a click off the status bar, seats it; the operator's keys work over the wait as over
 a held game, the command line, the menu, help, mute and quit, and seat nobody, Tab
 and the other function keys do nothing, and Ctrl-C leaves (`App.joinPressed`,
@@ -596,12 +602,12 @@ rejoin *host* on that slot", where a slot's digit takes that place and any other
 press, a touch's too, the first (`joinPlace`); a run that seats without a press
 waits for one where it keeps several. `-place <slot|new>` names the place at the
 launch. A join that waits with a place kept may reset its identity instead: its
-start screen shows a round `!` under the prompt, on the terminal, the window and
-the page alike, which a click or the `!` key opens as a question (Reset Identity:
+start screen shows a round `!` under the prompt, on every host alike, which a
+click, a tap or the `!` key opens as a question (Reset Identity:
 "This clears your saved identity for this game and joins you under a new one. Your
 progress in this session will be lost."), Enter resetting and Escape or a click
-outside closing it (`App.askIdentity`, `render.LayStart`). The terminal and the
-window offer it once the dial showed a place waiting under a key it proved. The
+outside closing it (`App.askIdentity`, `render.LayStart`). The run's start screen
+offers it once the dial showed a place waiting under a key it proved. The
 page asks before its program runs, so it offers it where a place it keeps names the
 game joined (the place's `link`, the session id a link ends with: `keptHere`), was
 written inside the time a game keeps a place and is held by no open tab, dialing
@@ -610,9 +616,8 @@ nothing to know, and its program asks it for the answer as it reads its join
 does not ask, has the page load again with `-place=new`, taken off the address
 once read (`forgetReset`).
 `:identity reset` does the same from the command line, and the menu's Multiplayer
-page has it as a row, which is Android's way: its start screen comes before any
-join (`SessionController.ResetIdentity`). The press then joins under a new
-identity.
+page has it as a row (`SessionController.ResetIdentity`). The press then joins
+under a new identity.
 The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
 any joiner does. The host keeps the handshake for a ready period of 30 s, and tells

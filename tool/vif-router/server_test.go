@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/network"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 type fakeSessionAllocator struct {
@@ -230,6 +231,20 @@ func TestATerminalIsHandedTheLinkItAskedFor(t *testing.T) {
 	backend.createErr = errFleetFull
 	if _, _, err := network.RequestSession(site.URL, 0, 0, "", ""); err == nil || err.Error() != "The fleet is full" {
 		t.Fatalf("a refusal returned %v", err)
+	}
+}
+
+// TestATerminalIsOfferedTheScenariosTheFleetHolds holds vif's own client to the
+// listing: the scenarios a request may name come back in the limits' order, the
+// default first, each with the description its entry gives.
+func TestATerminalIsOfferedTheScenariosTheFleetHolds(t *testing.T) {
+	backend := &fakeSessionAllocator{bounds: fleetLimits{Scenarios: []string{"fighter", "cave"},
+		Descriptions: map[string]string{"cave": "Tunnels and swarms"}}}
+	site := httptest.NewServer(testServer(backend))
+	defer site.Close()
+	got, err := network.SiteScenarios(site.URL)
+	if want := []link.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels and swarms"}}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("SiteScenarios = %+v, %v; want %+v", got, err, want)
 	}
 }
 

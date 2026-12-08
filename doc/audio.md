@@ -145,7 +145,14 @@ What vif sets of the engine:
   `-mute` starts a run muted. Each change is written back for the next run.
   `EventAudioMuteToggle` cycles, flips or sets channels from a key, a system or
   the configuration menu, and `EventAudioMuteChanged` announces the mask
-  applied. The game leaves every slot and track sounding.
+  applied. The menu's switches read the player's preference
+  (`Resource.AudioPref`) and set it whole: the mask the status bar shows is what
+  sounds, which waits on the mixer to start the music and, under a pause, on the
+  next tick to report it. The game leaves every slot and track sounding.
+- **Volumes.** `[play] sfx_volume` scales every sound effect (0.5 by default) and
+  `music_volume` the sequencer (1, its full level), each a 5% step of its Audio
+  row; the engine takes the music's but reports none, so the run keeps the level
+  it set (`AudioResource.Music`). The binaural bed has a volume of its own.
 - **Binaural beat.** `[play] binaural` lays the engine's binaural bed under the
   music (library
   [§6](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#6-mixer-buses-mute-and-pause),
@@ -161,7 +168,7 @@ What vif sets of the engine:
   `binaural_pitch`, a note from B1 to B5 (`parameter.BinauralPitchLowest` and
   `Highest`, the notes within the engine's 60 Hz to 1 kHz), E3 by default, and a
   dynamic beat spans `binaural_slowest` to `binaural_fastest`, 7 to 27 Hz by
-  default, each from 1 to 40 (§2). The Sound rows Binaural beat, Beat preset,
+  default, each from 1 to 40 (§2). The Audio rows Binaural beat, Beat preset,
   Beat volume (5% a step), Beat pitch (a semitone a step), Slowest beat and
   Fastest beat (1 Hz a step) and `:binaural [off|fixed|dynamic] [preset]
   [volume%] [note] [slowest-fastest]` set it through

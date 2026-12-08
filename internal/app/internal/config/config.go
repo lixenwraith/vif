@@ -233,7 +233,7 @@ type Config struct {
 
 // Normalize fills unset fields that carry a defined default
 func (c *Config) Normalize() {
-	if c.Play.AutoFire == "" {
+	if c.Play == (paths.Play{}) {
 		c.Play = paths.DefaultPlay()
 	}
 	if c.Mode.OwnsGeometry() {

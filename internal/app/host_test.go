@@ -3425,7 +3425,7 @@ func TestNoCheatsHoldsItsRunAndEveryGuestTillItLeaves(t *testing.T) {
 		a.Inject(&input.Intent{Type: input.IntentOverlayActivate})
 		a.World().RunSafe(func() {
 			for _, r := range ctx.GetOverlayContent().Menu.Rows {
-				if r.Key == "game/god" {
+				if r.Key == "game/#Cheats/god" {
 					row = r.Disabled
 				}
 			}
