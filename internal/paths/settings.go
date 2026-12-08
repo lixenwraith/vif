@@ -68,6 +68,7 @@ type Play struct {
 	Sfx         bool    `toml:"sfx"`
 	Music       bool    `toml:"music"`
 	SfxVolume   float64 `toml:"sfx_volume"`
+	MusicVolume float64 `toml:"music_volume"`
 	AutoFire    string  `toml:"auto_fire"`
 	Mouse       bool    `toml:"mouse"`
 	FollowMouse bool    `toml:"follow_mouse"`
@@ -110,6 +111,9 @@ func (p Play) check() error {
 	}
 	if p.SfxVolume < 0 || p.SfxVolume > 1 {
 		return fmt.Errorf("play.sfx_volume %g is not between 0 and 1", p.SfxVolume)
+	}
+	if p.MusicVolume < 0 || p.MusicVolume > 1 {
+		return fmt.Errorf("play.music_volume %g is not between 0 and 1", p.MusicVolume)
 	}
 	if p.MaxFPS != 0 && (p.MaxFPS < parameter.FrameRateMin || p.MaxFPS > parameter.FrameRateMax) {
 		return fmt.Errorf("play.max_fps %d is not 0 or between %d and %d", p.MaxFPS, parameter.FrameRateMin, parameter.FrameRateMax)

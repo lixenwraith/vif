@@ -72,20 +72,24 @@ var configPages = []configNode{
 	}, extra: replayConfigOptions},
 	{kind: kindGroup, key: "scenarios", label: "Scenarios", description: "Choose a scenario and start a game of it, or name one that is not listed.", extra: scenarioConfigOptions},
 	{kind: kindGroup, key: "multiplayer", label: "Multiplayer", description: "Host this game, join or leave a session, drop players, and add or remove your bots.", extra: multiplayerConfigOptions},
-	{kind: kindGroup, key: "settings", label: "Settings", description: "Sound, controls, display and start: your preferences, each saved as it changes for the next run.", nodes: []configNode{
-		section("Sound", []configNode{
+	{kind: kindGroup, key: "settings", label: "Settings", description: "Audio, controls, display, pause and start: your preferences, each saved as it changes for the next run.", nodes: []configNode{
+		section("Audio", []configNode{
 			{kind: kindToggle, key: "sfx", label: "Sound effects", description: "Game sound effects; independent of music.",
 				read: audioChannelValue(parameter.AudioChanSfx), change: toggleAudioChannel(parameter.AudioChanSfx), disabled: audioUnavailable},
-			{kind: kindStep, key: "sfx_volume", label: "Effects volume", description: "Sound effect volume, in steps of 5%; music is not affected. Muting keeps this level.",
-				read: func(ctx *engine.GameContext) string {
-					return fmt.Sprintf("%.0f%%", ctx.World.Resources.SfxVolume()*100)
-				},
+			{kind: kindStep, key: "sfx_volume", label: "Sound effect volume", description: "Sound effect volume, in steps of 5%; music is not affected. Muting keeps this level.",
+				read: func(ctx *engine.GameContext) string { return volumeWord(ctx.World.Resources.SfxVolume()) },
 				change: func(ctx *engine.GameContext, d int) {
 					r := ctx.World.Resources
-					r.SetSfxVolume((math.Round(r.SfxVolume()*100) + float64(d*parameter.VolumeStep)) / 100)
+					r.SetSfxVolume(volumeStep(r.SfxVolume(), d))
 				}, disabled: audioUnavailable},
 			{kind: kindToggle, key: "music", label: "Music", description: "Procedural music; independent of sound effects.",
 				read: audioChannelValue(parameter.AudioChanMusic), change: toggleAudioChannel(parameter.AudioChanMusic), disabled: audioUnavailable},
+			{kind: kindStep, key: "music_volume", label: "Music volume", description: "Music volume, in steps of 5%; sound effects and the binaural beat are not affected. Muting keeps this level.",
+				read: func(ctx *engine.GameContext) string { return volumeWord(ctx.World.Resources.MusicVolume()) },
+				change: func(ctx *engine.GameContext, d int) {
+					r := ctx.World.Resources
+					r.SetMusicVolume(volumeStep(r.MusicVolume(), d))
+				}, disabled: audioUnavailable},
 			{kind: kindChoice, key: "binaural", label: "Binaural beat", description: "A soft tone under the music, a little apart in each ear, which headphones give as a beat. off: none; fixed: the beat of the preset below; dynamic: the beat follows the music's tempo, from Slowest to Fastest beat. It needs headphones: speakers leave a fainter beat, and a phone's one speaker none.",
 				command: "binaural", choices: parameter.BinauralModeNames[:],
 				read: func(ctx *engine.GameContext) string {
@@ -473,17 +477,31 @@ func lacking(have bool, what string) func(*engine.GameContext) string {
 	}
 }
 
+// audioChannelValue reads a channel of the player's preference, which a switch sets
+// at once, rather than what sounds, which a scenario's gates and the mixer decide
 func audioChannelValue(mask uint8) func(*engine.GameContext) string {
 	return func(ctx *engine.GameContext) string {
-		current := ctx.World.Resources.Status.Ints.Get("audio.mask").Load()
-		return toggleWord(current >= 0 && current&int64(mask) != 0)
+		return toggleWord(ctx.World.Resources.AudioPref()&mask != 0)
 	}
 }
 
+// toggleAudioChannel asks for the preference with the channel turned over, whole: a
+// second turn asked before the snapshot shows the first is a set to what stands
 func toggleAudioChannel(mask uint8) func(*engine.GameContext, int) {
 	return func(ctx *engine.GameContext, _ int) {
-		ctx.PushLocalOrigin(event.EventAudioMuteToggle, &event.AudioMuteTogglePayload{Mode: event.MuteToggle, Mask: mask}, event.OriginDevice)
+		next := ctx.World.Resources.AudioPref() ^ mask
+		ctx.PushLocalOrigin(event.EventAudioMuteToggle, &event.AudioMuteTogglePayload{Mode: event.MuteSet, Mask: next}, event.OriginDevice)
 	}
+}
+
+// volumeWord is a volume from 0 to 1 as its row shows it
+func volumeWord(volume float64) string {
+	return fmt.Sprintf("%.0f%%", volume*100)
+}
+
+// volumeStep is the volume d steps of VolumeStep from volume, as percentStep moves it
+func volumeStep(volume float64, d int) float64 {
+	return float64(percentStep(int(math.Round(volume*100)), d, parameter.VolumeStep, 100)) / 100
 }
 
 // unavailable is why the row cannot act now, the sentence its command gives

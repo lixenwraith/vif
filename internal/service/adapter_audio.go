@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -26,6 +27,7 @@ type AudioService struct {
 
 	sfx, music  bool                      // the channels open at start
 	sfxVolume   float64                   // the sfx volume at start
+	musicVolume float64                   // the music volume at start
 	bed         parameter.BinauralSetting // the binaural bed at start
 	initBackend string
 	initBuffer  time.Duration
@@ -34,11 +36,12 @@ type AudioService struct {
 	sink        io.WriteCloser // the host's speakers; nil finds a backend by name
 }
 
-func NewAudioService(sfx, music bool, sfxVolume float64, bed parameter.BinauralSetting, forceBackend string, buffer time.Duration, src AudioSource, sink io.WriteCloser) *AudioService {
+func NewAudioService(sfx, music bool, sfxVolume, musicVolume float64, bed parameter.BinauralSetting, forceBackend string, buffer time.Duration, src AudioSource, sink io.WriteCloser) *AudioService {
 	return &AudioService{
 		sfx:         sfx,
 		music:       music,
 		sfxVolume:   sfxVolume,
+		musicVolume: musicVolume,
 		bed:         bed,
 		initBackend: forceBackend,
 		initBuffer:  buffer,
@@ -210,6 +213,7 @@ func (s *AudioService) Init() error {
 	}
 	eng.SetSfxMuted(!s.sfx)
 	eng.SetMusicMuted(!s.music)
+	eng.SetMusicVolume(s.musicVolume)
 	s.audioEngine = eng
 	return nil
 }
@@ -255,4 +259,5 @@ func (s *AudioService) Contribute(r *engine.Resource) {
 	r.Audio = &engine.AudioResource{Engine: s.audioEngine, BankError: s.bankErr}
 	bed := s.bed
 	r.Audio.Bed.Store(&bed)
+	r.Audio.Music.Store(math.Float64bits(s.musicVolume))
 }

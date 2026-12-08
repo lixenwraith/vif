@@ -228,8 +228,10 @@ opens, typed on its row; see [Bots](bots.md#a-players-bot-files).
 
 ### Settings
 
-- **Sound**: sound effects, their volume in 5% steps, music, and the Binaural
-  beat under it (`[play] binaural`, `:binaural`): `off`, `fixed` or `dynamic`,
+- **Audio**: Sound effects and Music, each with its volume in 5% steps (`[play]
+  sfx_volume`, 50% by default, and `music_volume`, 100%); a switch shows the
+  player's choice at once, which sounds where the scenario lets it. Then the
+  Binaural beat under the music (`[play] binaural`, `:binaural`): `off`, `fixed` or `dynamic`,
   with the Beat preset a fixed one plays (`binaural_preset`), a row live under
   `fixed` alone, and the Beat volume (`binaural_volume`, 50% by default, 5% a
   step) and Beat pitch (`binaural_pitch`, E3 by default, a semitone a step),

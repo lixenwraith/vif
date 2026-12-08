@@ -3210,13 +3210,10 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/mode/config_menu.go`, `internal/paths/settings.go`
-- `[play]` persists the audio channels, sfx volume, auto-fire, mouse, pointer
-  following and the HUD, and a scenario change carries them over. What `:new`
-  keeps beyond those (rate, pins, standing breakpoints) a restart or scenario
-  change still drops. A Music volume row under Sound, stepped as Effects volume
-  is and kept as `[play] music_volume`, needs a music gain in the mixer with an
-  authoritative readback first; the row then follows `sfx_volume`'s shape on
-  every host, the native menu's stepper included. Keymap, backend, paths and
+- `[play]` persists the audio channels and their volumes, auto-fire, mouse,
+  pointer following and the HUD, and a scenario change carries them over. What
+  `:new` keeps beyond those (rate, pins, standing breakpoints) a restart or
+  scenario change still drops. Keymap, backend, paths and
   color depth remain startup settings; `:d break` stays on the command line,
   since a row cannot take its arguments. A Keymap row choosing among the built-in
   table and the keymaps a name finds (`vim`) would reach them where no flag does,

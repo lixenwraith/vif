@@ -256,15 +256,15 @@ func TestAPressDrivesTheMenu(t *testing.T) {
 		t.Fatalf("a press on an unselected row: page %q, selection %q", m.Page, ctx.GetOverlaySelection())
 	}
 	press(left, row(3))
-	if m := configMenu(ctx); m.Page != "settings" || ctx.GetOverlaySelection() != "settings/#Sound/sfx" {
+	if m := configMenu(ctx); m.Page != "settings" || ctx.GetOverlaySelection() != "settings/#Audio/sfx" {
 		t.Fatalf("a press on the selected page: page %q, selection %q", m.Page, ctx.GetOverlaySelection())
 	}
-	// Back, Sound's title and its rows, then Controls' title and auto-fire, which a
+	// Back, Audio's title and its rows, then Controls' title and auto-fire, which a
 	// screen of 32 rows shows unscrolled
-	sound, _ := configNodeFor(ctx, "settings/#Sound")
-	controls := 2 + len(sound.children(ctx))
+	audio, _ := configNodeFor(ctx, "settings/#Audio")
+	controls := 2 + len(audio.children(ctx))
 	press(left, row(controls))
-	if got := ctx.GetOverlaySelection(); got != "settings/#Sound/sfx" {
+	if got := ctx.GetOverlaySelection(); got != "settings/#Audio/sfx" {
 		t.Fatalf("a press on a section title selected %q", got)
 	}
 	auto := ctx.AutoFire.Load()

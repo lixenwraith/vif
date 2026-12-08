@@ -115,7 +115,7 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	}
 }
 
-// TestTheBinauralBeatIsAskedAsTheMuteIs: :binaural and the Sound rows ask the music
+// TestTheBinauralBeatIsAskedAsTheMuteIs: :binaural and the Audio rows ask the music
 // system for the beat by an event of this machine's own, which no journal takes;
 // the command's words set the mode, the preset and the volume, any other or a second
 // of one is refused, the preset's row waits for a fixed beat and the volume's, a
@@ -150,7 +150,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 			t.Errorf(":%s did not ask for %+v", line, want)
 		}
 	}
-	r.MenuOp(MenuOp{"set", "settings/#Sound/binaural", "fixed"})
+	r.MenuOp(MenuOp{"set", "settings/#Audio/binaural", "fixed"})
 	if p := asked(); p == nil || p.Mode != parameter.BinauralFixed {
 		t.Errorf("a set on the Binaural beat row asked for %+v, want fixed", p)
 	}
@@ -162,18 +162,18 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		}
 	}
 	s := snapshot(t, r)
-	mode, preset := s.node("settings/#Sound/binaural"), s.node("settings/#Sound/binaural_preset")
+	mode, preset := s.node("settings/#Audio/binaural"), s.node("settings/#Audio/binaural_preset")
 	if mode.Value != "off" || !slices.Equal(mode.Choices, parameter.BinauralModeNames[:]) || mode.Disabled != "" ||
 		!slices.Equal(preset.Choices, parameter.BinauralPresetNames()) {
 		t.Errorf("with no beat: the mode row %+v, the preset row %+v", mode, preset)
 	}
-	volume := s.node("settings/#Sound/binaural_volume")
+	volume := s.node("settings/#Audio/binaural_volume")
 	for _, key := range []string{"binaural_preset", "binaural_volume", "binaural_pitch", "binaural_slowest", "binaural_fastest"} {
-		if row := s.node("settings/#Sound/" + key); row.Disabled == "" {
+		if row := s.node("settings/#Audio/" + key); row.Disabled == "" {
 			t.Errorf("with no beat the %s row is live: %+v", key, row)
 		}
 	}
-	row, _ := configNodeFor(ctx, "settings/#Sound/binaural_volume")
+	row, _ := configNodeFor(ctx, "settings/#Audio/binaural_volume")
 	if row.change(ctx, 1); volume.Value != "0%" || *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != (event.MusicBinauralPayload{Volume: parameter.VolumeStep}) {
 		t.Errorf("the volume row reads %q, and a step up from it did not ask for %d%%", volume.Value, parameter.VolumeStep)
 	}
@@ -184,7 +184,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		"binaural_slowest": {Slowest: 1, Fastest: 1},
 		"binaural_fastest": {Slowest: 1, Fastest: 1},
 	} {
-		row, _ = configNodeFor(ctx, "settings/#Sound/"+key)
+		row, _ = configNodeFor(ctx, "settings/#Audio/"+key)
 		if row.change(ctx, 1); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
 			t.Errorf("a step up the %s row did not ask for %+v", key, want)
 		}
@@ -325,7 +325,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		want menuNode
 	}{
 		{"settings/#Controls/mouse", menuNode{Kind: "toggle", Label: "Mouse input", Value: "enable", Choices: []string{"disable", "enable"}}},
-		{"settings/#Sound/sfx", menuNode{Kind: "toggle", Label: "Sound effects", Value: "off", Choices: []string{"off", "on"}}},
+		{"settings/#Audio/sfx", menuNode{Kind: "toggle", Label: "Sound effects", Value: "off", Choices: []string{"off", "on"}}},
 		{"settings/#Controls/auto", menuNode{Kind: "choice", Label: "Auto-fire", Value: "on", Choices: []string{"off", "main", "on"}}},
 		{"game/speed", menuNode{Kind: "step", Label: "Game speed", Value: "1x"}},
 		{"game/restart", menuNode{Kind: "action", Label: "Restart game", Confirm: true}},
@@ -352,8 +352,8 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" {
 		t.Errorf("the request form is %+v", request)
 	}
-	if sound := s.node("settings/#Sound"); sound.Kind != "group" || sound.Label != "Sound" || len(sound.Nodes) != 9 {
-		t.Errorf("the Sound section is %+v", sound)
+	if audio := s.node("settings/#Audio"); audio.Kind != "group" || audio.Label != "Audio" || len(audio.Nodes) != 10 {
+		t.Errorf("the Audio section is %+v", audio)
 	}
 	if len(s.Nodes) != len(configPages) || s.Nodes[0].ID != "game" || s.Title != "Menu · game running" {
 		t.Errorf("the snapshot's pages and title: %d pages, first %q, title %q", len(s.Nodes), s.Nodes[0].ID, s.Title)

@@ -55,7 +55,7 @@ node's id. The terminal and the desktop window keep the `tui` menu.
   `change`), `pick`, `action` (a command or its own `activate`), `form` (a spec in
   `configForms`) or `info`. `TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn`
   holds each kind to its fields.
-- A node's id is its keys from the root joined by `/`: `settings/#Sound/sfx`,
+- A node's id is its keys from the root joined by `/`: `settings/#Audio/sfx`,
   `scenarios/#Installed/pick/fighter`, `multiplayer/#Bots/drop/10`. Run-time keys hold
   `/` themselves, which `configNodeFor`'s walk down the groups on the id's path
   allows; the same test holds the tree to unique ids. The `tui` menu keys its rows,
@@ -99,9 +99,9 @@ as Nearby games' `Look` has, runs on every page there.
         {"id": "scenarios/#Other/scenario", "kind": "form", "label": "Other scenario",
          "fields": [{"label": "Scenario", "value": "", "input": "text"}]}]}]},
     {"id": "settings", "kind": "group", "label": "Settings", "nodes": [
-      {"id": "settings/#Sound", "kind": "group", "label": "Sound", "nodes": [
-        {"id": "settings/#Sound/sfx", "kind": "toggle", "label": "Sound effects", "value": "on", "choices": ["off", "on"]},
-        {"id": "settings/#Sound/sfx_volume", "kind": "step", "label": "Effects volume", "value": "80%",
+      {"id": "settings/#Audio", "kind": "group", "label": "Audio", "nodes": [
+        {"id": "settings/#Audio/sfx", "kind": "toggle", "label": "Sound effects", "value": "on", "choices": ["off", "on"]},
+        {"id": "settings/#Audio/sfx_volume", "kind": "step", "label": "Sound effect volume", "value": "80%",
          "disabled": "Audio unavailable in this run"}]},
       {"id": "settings/#Controls", "kind": "group", "label": "Controls", "nodes": [
         {"id": "settings/#Controls/auto", "kind": "choice", "label": "Auto-fire", "value": "main",
@@ -254,7 +254,7 @@ stay one mechanism. The `vif_headless` profile builds without it.
   (`menuListener`), which no root `go test ./...` compiles: give both doubles the
   method; the gates above run the Android module's tests.
 - A row added to a Settings section moves two tests that hold the page by its rows:
-  `TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds` counts the Sound section's,
+  `TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds` counts the Audio section's,
   and `TestAPressDrivesTheMenu` presses rows by number down to Controls' auto-fire.
   A row whose command asks by an event, as the mute and the binaural beat do, reads
   its new value only once the event settles: `internal/mode`'s tests are tag-free

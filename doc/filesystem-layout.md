@@ -170,7 +170,7 @@ state it opens in, `cell` is the zoom it, Android and a browser open at, and
 `tmux_frame_cap` (true) draws the terminal at most 24 frames a second inside tmux
 or screen ([Rendering §1](rendering.md#1-frame-pipeline)); `[play]` is
 how a run starts and what the configuration menu changes in it: the audio channels
-(`sfx`, `music`), the sfx volume (`sfx_volume`), auto-fire, mouse input, pointer
+(`sfx`, `music`), their volumes (`sfx_volume`, `music_volume`), auto-fire, mouse input, pointer
 following, the telemetry HUD, relaying for others, taking over as host
 (`takeover`), announcing its games on the
 local network (`lan`), what the spectators of a game it hosts are shown

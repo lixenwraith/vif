@@ -39,7 +39,7 @@ const (
 // the status line and at an install; more are counted
 const UpgradeNamed = 5
 
-// AudioText is the audio indicator by channel mask (muted, effects, music, both): a letter
+// AudioText is the audio indicator by channel mask (muted, sound effects, music, both): a letter
 // every terminal font has, which says the state without its color
 var AudioText = [4]string{" X ", " S ", " M ", " O "}
 
