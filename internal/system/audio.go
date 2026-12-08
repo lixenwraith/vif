@@ -184,8 +184,7 @@ func (s *AudioSystem) HandleEvent(ev event.GameEvent) {
 	}
 
 	if p, ok := ev.Payload.(*event.DroneRequestPayload); ok && ev.Type == event.EventDroneRequest && int(p.Slot) < len(s.drones) {
-		id := audio.SoundIDByName(p.Name)
-		s.drones[p.Slot].want = audio.Drone{Sound: id, Level: p.Level, At: audio.Placement{Pan: p.Pan, Pitch: p.Pitch}}
+		s.drones[p.Slot].want = audio.Drone{Sound: audio.SoundIDByName(p.Name), Level: p.Level, At: audio.Placement{Pan: p.Pan, Pitch: p.Pitch}}
 		s.drones[p.Slot].at = s.world.Resources.Game.State.GetGameTicks()
 	}
 }
