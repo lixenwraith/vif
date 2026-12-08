@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
@@ -378,6 +379,77 @@ func (c Control) RequestSession(site string, players, bots int, scenario string)
 		return fmt.Errorf("bots must be 0..%d, beside at least one player", parameter.MaxPlayers-1)
 	}
 	return c.m.joinSessionLocked(site, players, bots, scenario, nil)
+}
+
+func (c Control) SiteScenarios(site string) ([]engine.SiteScenario, string) {
+	return c.m.sites.list(site)
+}
+func (c Control) AskSiteScenarios(site string) { c.m.sites.ask(site) }
+
+// siteLists keeps what each site lists a requested session may play, asked for when a
+// player opens a request, for the menu to offer once it arrives
+type siteLists struct {
+	mu    sync.Mutex
+	sites map[string]*siteList
+}
+
+type siteList struct {
+	names  []engine.SiteScenario
+	err    error
+	at     time.Time // the last answer's, zero before the first
+	asking bool
+}
+
+// ask fetches site's list off the lock, unless an answer of SiteListFresh stands or
+// a fetch is under way; a site that is no http(s) origin is never asked
+func (l *siteLists) ask(site string) {
+	if e, err := link.ParseEndpoint(site); err != nil || e.Scheme != link.SchemeSite {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.sites == nil {
+		l.sites = map[string]*siteList{}
+	}
+	s := l.sites[site]
+	if s == nil {
+		s = &siteList{}
+		l.sites[site] = s
+	}
+	if s.asking || !s.at.IsZero() && time.Since(s.at) < parameter.SiteListFresh { // [wall]
+		return
+	}
+	s.asking = true
+	core.Go(func() {
+		listed, err := network.SiteScenarios(site)
+		names := make([]engine.SiteScenario, len(listed))
+		for i, sc := range listed {
+			names[i] = engine.SiteScenario{Name: sc.Name, Description: sc.Description}
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		s.at, s.asking = time.Now(), false // [wall]
+		if s.err = err; err == nil {
+			s.names = names
+		}
+	})
+}
+
+// list is site's list as it last came, and what to say while there is none
+func (l *siteLists) list(site string) ([]engine.SiteScenario, string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch s := l.sites[site]; {
+	case s == nil:
+		return nil, ""
+	case len(s.names) > 0:
+		return s.names, ""
+	case s.asking:
+		return nil, "Asking " + site + " what it offers..."
+	case s.err != nil:
+		return nil, "No list from " + site + ": " + s.err.Error()
+	}
+	return nil, "No scenario listed by " + site
 }
 
 // hostingNotice is what opening the doors at bound says: where, and that only

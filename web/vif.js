@@ -835,6 +835,8 @@
         for (const row of menuRows.values()) row.error(row.id === form.id ? form.error : '');
         if (sheet) {
             if (sheet.error) sheet.error.textContent = sheet.id === form.id ? form.error : '';
+            const shown = nodes.get(sheet.id);
+            if (sheet.fields && shown) sheet.fields.forEach(function(el, i) { offerTo(el, (shown.fields || [])[i]); });
             if (!nodes.has(sheet.id)) closeSheet();   // the row it was up for is gone: a bot that left
         }
         if (!config.open) {
@@ -980,6 +982,7 @@
                 });
                 error = span('error');
                 text.insertBefore(field, detail);
+                text.append(field.datalist);
                 text.append(error);
             } else {
                 el.classList.add('sheet');
@@ -1056,7 +1059,10 @@
             default:
                 break;
             }
-            if (field) field.disabled = row.disabled;
+            if (field) {
+                field.disabled = row.disabled;
+                offerTo(field, (node.fields || [])[0]);
+            }
             let said = entry.label;
             if (shown && kind !== 'form') said += ', ' + shown;
             el.setAttribute('aria-label', row.disabled ? said + ', unavailable: ' + reason : said);
@@ -1123,6 +1129,9 @@
     }
 
     // fieldFor is a field taking what its input names: numbers, an address or text
+    // It drops down what its node lists, each name with its line (offerTo), as it is
+    // typed in; the datalist goes into the document beside it.
+    let listSeq = 0;
     function fieldFor(f) {
         const el = document.createElement('input');
         el.type = 'text';
@@ -1131,7 +1140,26 @@
         el.spellcheck = false;
         const kind = MENU_INPUTS.includes(f.input) ? f.input : 'text';
         el.inputMode = kind === 'number' ? 'numeric' : kind === 'uri' ? 'url' : 'text';
+        el.datalist = document.createElement('datalist');
+        el.datalist.id = 'config-list-' + (++listSeq);
+        el.setAttribute('list', el.datalist.id);
+        offerTo(el, f);
         return el;
+    }
+
+    // offerTo has a field's list hold the names its node offers; a list that arrives
+    // after the field opened replaces the one it had
+    function offerTo(el, f) {
+        const options = (f && f.options) || [];
+        const key = JSON.stringify(options);
+        if (el.datalist.dataset.key === key) return;
+        el.datalist.dataset.key = key;
+        el.datalist.replaceChildren(...options.map(function(o) {
+            const opt = document.createElement('option');
+            opt.value = o.name;
+            if (o.hint) opt.label = o.hint;
+            return opt;
+        }));
     }
 
     // openSheet opens the window the picker, the confirm and a form share, titled,
@@ -1205,7 +1233,7 @@
             help.hidden = true;
             el.addEventListener('focus', function() { help.hidden = !f.help; });
             el.addEventListener('blur', function() { help.hidden = true; });
-            d.append(name, el, help);
+            d.append(name, el, el.datalist, help);
             inputs.push(el);
         }
         const error = span('error');
@@ -1221,6 +1249,8 @@
             });
         }
         sheetButtons(d, 'Submit', submit);
+        sheet.fields = inputs;
+        menuOp('activate', id, '');   // opened: the run fetches what a field lists
         d.showModal();
         if (inputs.length) inputs[0].focus();
     }

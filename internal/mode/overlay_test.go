@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/terminal/tui"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
@@ -53,6 +54,8 @@ type menuSession struct {
 	bots   []engine.BotSeat
 	graphs []engine.BotGraph
 	near   []engine.NearbySession
+	sites  []engine.SiteScenario // what every site offers a requested session
+	asked  []string              // the sites asked for what they offer
 	calls  []string
 	err    error
 	botErr error // why it refuses any bot, as a scenario seating one player does
@@ -61,7 +64,11 @@ type menuSession struct {
 }
 
 func (s *menuSession) Nearby() []engine.NearbySession { return s.near }
-func (s *menuSession) Announce()                      { s.calls = append(s.calls, "announce") }
+func (s *menuSession) SiteScenarios(string) ([]engine.SiteScenario, string) {
+	return s.sites, ""
+}
+func (s *menuSession) AskSiteScenarios(site string) { s.asked = append(s.asked, site) }
+func (s *menuSession) Announce()                    { s.calls = append(s.calls, "announce") }
 
 func (s *menuSession) HostError() error  { return nil }
 func (s *menuSession) JoinError() error  { return nil }
@@ -996,6 +1003,98 @@ func TestTheMenuSearchFindsRowsOnEveryPageAndActsInPlace(t *testing.T) {
 	key(terminal.KeyEscape, 0)
 	if ctx.IsOverlayActive() {
 		t.Fatal("Escape after the search did not close the menu")
+	}
+}
+
+// requestForm opens Request a session on a run whose sites offer sites, its Scenario
+// field focused, and types text into it
+func requestForm(t *testing.T, sites []engine.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
+	t.Helper()
+	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
+	session := &menuSession{sites: sites}
+	ctx.SessionCtl = session
+	r := NewRouter(ctx, input.NewMachine())
+	r.handleConfigMenu()
+	showConfigMenu(ctx, "multiplayer")
+	ctx.SetOverlaySelection("multiplayer/#Session/request")
+	r.handleOverlayActivate()
+	r.configForm.state.Focus = 3
+	for _, c := range text {
+		r.Handle(&input.Intent{Type: input.IntentTextChar, Char: c})
+	}
+	return ctx, r, session
+}
+
+// shownPick is the list a form's field has up, as the window draws it: the names its
+// filter matches and the one chosen, nil while none is up
+func shownPick(ctx *engine.GameContext) ([]string, string) {
+	m := configMenu(ctx)
+	if m == nil || m.Form == nil || m.Form.Pick == nil {
+		return nil, ""
+	}
+	p := m.Form.Pick
+	state := &tui.OptionListState{Cursor: p.Cursor}
+	state.Filter.SetValue(p.Filter)
+	for _, o := range p.Options {
+		state.Options = append(state.Options, tui.Option{Name: o.Name})
+	}
+	var names []string
+	for _, i := range state.Matches() {
+		names = append(names, p.Options[i].Name)
+	}
+	i, _ := state.Chosen()
+	return names, p.Options[i].Name
+}
+
+// TestAListFieldPicksANameFromWhatItOffers: opening the request asks its site for
+// what it offers; Space puts the list up over the form, filtered by what the field
+// holds in any case, typing filters it on, Down chooses and Enter takes the name
+// into the field; Escape puts the list down and leaves the field as it was.
+func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
+	ctx, r, session := requestForm(t, []engine.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
+	if !slices.Equal(session.asked, []string{"https://lixen.com"}) {
+		t.Fatalf("opening the request asked %q", session.asked)
+	}
+	r.Handle(&input.Intent{Type: input.IntentTextChar, Char: ' '})
+	if names, chosen := shownPick(ctx); !slices.Equal(names, []string{"cave", "arcade"}) || chosen != "cave" {
+		t.Fatalf("Space put up %q with %q chosen", names, chosen)
+	}
+	r.Handle(&input.Intent{Type: input.IntentTextChar, Char: 'r'})
+	r.Handle(&input.Intent{Type: input.IntentTextNav, Motion: input.MotionDown})
+	if names, chosen := shownPick(ctx); !slices.Equal(names, []string{"arcade"}) || chosen != "arcade" {
+		t.Fatalf("typing filtered to %q with %q chosen", names, chosen)
+	}
+	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
+	if got := r.configForm.state.Value(3); configMenu(ctx).Form.Pick != nil || got != "arcade" {
+		t.Fatalf("Enter took %q into the field", got)
+	}
+	r.Handle(&input.Intent{Type: input.IntentTextChar, Char: ' '})
+	r.Handle(&input.Intent{Type: input.IntentTextChar, Char: 'x'})
+	r.configMenuBack()
+	if got := r.configForm.state.Value(3); r.configForm == nil || configMenu(ctx).Form.Pick != nil || got != "arcade" {
+		t.Fatalf("Escape on the list left the form %v and the field %q", r.configForm != nil, got)
+	}
+}
+
+// TestAListFieldTakesItsNamesInAnyCase: Enter on a field holding a name its list
+// holds in another case submits that name as the list spells it, and on one it
+// lacks puts the list up instead, filtered by it; with no list, what is typed goes.
+func TestAListFieldTakesItsNamesInAnyCase(t *testing.T) {
+	sites := []engine.SiteScenario{{Name: "fighter"}, {Name: "td"}}
+	ctx, r, session := requestForm(t, sites, "TD")
+	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
+	if got := session.calls; !slices.Equal(got, []string{"request https://lixen.com 0 0 td"}) || ctx.IsOverlayActive() {
+		t.Fatalf("TD submitted %q", got)
+	}
+	ctx, r, session = requestForm(t, sites, "tower")
+	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
+	if len(session.calls) != 0 || configMenu(ctx).Form.Pick == nil {
+		t.Fatalf("a name the list lacks submitted %q, the list up %v", session.calls, configMenu(ctx).Form.Pick != nil)
+	}
+	_, r, session = requestForm(t, nil, "tower")
+	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
+	if !slices.Equal(session.calls, []string{"request https://lixen.com 0 0 tower"}) {
+		t.Fatalf("with no list, tower submitted %q", session.calls)
 	}
 }
 

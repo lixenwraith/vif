@@ -116,7 +116,9 @@ as Nearby games' `Look` has, runs on every page there.
   row has its own (`disable`/`enable`), and reads the second when on; `choice` one
   of its `choices`; `step` a value moved by a direction; `pick` one of a list, the
   one `marked`; `action` runs when activated, after a confirm when `confirm`; `form`
-  has `fields`, each with `label`, default `value`, `input` and `help`; `info` is
+  has `fields`, each with `label`, default `value`, `input`, `help` and the `options`
+  a list field offers, each a `name` with its `hint`, which a later snapshot fills
+  as a fetch arrives; `info` is
   read only; `separator` carries nothing but its id. An action, a form and an info
   row carry no `value`.
 - `id` is opaque to the host, which only echoes it back. `label` follows the state
@@ -144,7 +146,8 @@ a channel, the loop selects on it as it does on `Away`, applies it with
   lacks or already shows changes nothing.
 - `step id ±1`: moves a `step`, as Left and Right do.
 - `activate id`: runs an `action` or marks a `pick`; for a `confirm` node the host
-  sends it after its dialog. A form is the host's to open.
+  sends it after its dialog. A form is the host's to open, which sends it as the form
+  opens, so a field that lists what a site offers fetches it.
 - `submit id fields`: a form's values as a JSON array of strings, fields left out
   taking their defaults. Success closes the menu; failure sets `form`.
 - `search text`: sets the overlay filter, as typing after `/` does; empty clears it.
@@ -192,7 +195,9 @@ stay one mechanism. The `vif_headless` profile builds without it.
   a confirm dialog when `confirm`; `form` one field as an `EditText` on the row,
   whose keyboard action submits, with the error under it, and more fields in a
   sheet with the focused field's help under it and the error above Submit and
-  Cancel, the keyboard following `input`; `info` a label over its description;
+  Cancel, the keyboard following `input`, each field an `AutoCompleteTextView`
+  that drops down its `options`, all at a tap and those whose name begins as typed;
+  `info` a label over its description;
   `separator` a hairline in the panel, a row of 13 dp that takes no tap.
 - Controlled widgets: a tap sends its hook while the widget keeps showing the
   snapshot's value, so a refused change never flickers; the next snapshot says what
@@ -228,7 +233,8 @@ stay one mechanism. The `vif_headless` profile builds without it.
   ruled off from the one above whose rows open under it in the tinted panel behind
   the stripe; a toggle is a switch, a choice a `<select>`, a step − and +, a pick a
   radio row, an action a row ending in a chevron with a confirm sheet where the run
-  says so, a one-field form a field on its row whose Enter submits, a longer one a
+  says so, a one-field form a field on its row whose Enter submits, a field's
+  `options` its `<datalist>`, a longer one a
   sheet, a separator a hairline; the sheets are nested `<dialog>`s. Every browser draws it, touch or not,
   so each host has one look. Rows are keyed by id and rewritten in place, as on
   Android, and the search field under the title lists the rows found.

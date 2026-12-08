@@ -26,7 +26,9 @@ the same menu with their own widgets ([Android and the browser](#android-and-the
 | Text box | Printable keys, Left/Right, Home/End, Backspace/Delete | Edit the row's text in place. Enter submits; an error stays beside the text. Up/Down or a press on another row leaves it, as Escape does. |
 | Form | Up/Down | Move between fields; the focused field's help appears below. |
 | Form | Left/Right, Home/End, Backspace/Delete | Edit the field. Printable characters, including `q`, enter text. |
-| Form | Enter | Submit all fields. Invalid input keeps the form and its values. |
+| Form | Enter | Submit all fields. Invalid input keeps the form and its values. A field that offers a list takes a name it lists in any case, as the list spells it; Enter on one holding a name the list lacks puts the list up instead. |
+| Form | Space on a field that offers a list | Put its list up in the form's place, filtered by what the field holds. |
+| List | Printable keys, Up/Down, Enter, Escape | Filter the names (in any case), choose one, take it into the field, or go back to the form unchanged. A press on a name takes it. |
 | Form | A press on a field | Focus it. |
 | Anywhere | Escape | Cancel a text box or form, clear a search, return to the pages, then close. `q` also goes back in menus. A press outside the window does the same. |
 | Anywhere | Ctrl-G or F10 | Close the menu and discard an unsubmitted form. |
@@ -150,8 +152,10 @@ them. See [Multiplayer §5.8](multi-player.md#58-watching-a-session).
 (default `https://lixen.com`), **Players** (total slots including you; `0` the
 server default), **Bots** (the session's own, which the server runs and counts
 among its players; `0` none, and a server may offer none, while your own bots join
-with you either way) and **Scenario** (the server's name; blank its default, local
-files are not uploaded). It sends `POST /vif/api/sessions`; the server controls
+with you either way) and **Scenario** (one the site offers, picked from its list,
+each with its description, or typed in any case; blank its default, local files
+are not uploaded). Opening the form asks the site what it offers (`GET
+/vif/api/sessions`, its listing's limits), the list kept a minute. It sends `POST /vif/api/sessions`; the server controls
 capacity, scenarios, quotas and availability, and refusals appear in the status
 bar with the current game kept. It asks for no bots of the session's own: add
 yours under Bots once joined.

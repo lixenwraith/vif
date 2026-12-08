@@ -203,6 +203,9 @@ type Membership struct {
 	// nearby announces the session this run hosts to the local network and lists the
 	// ones found there (openNearby); nil in a build with no socket.
 	nearby *link.Discovery
+
+	// sites keeps what each site offers a requested session to play, as asked
+	sites siteLists
 }
 
 // Run is what the membership reads of the run beyond its world and its session

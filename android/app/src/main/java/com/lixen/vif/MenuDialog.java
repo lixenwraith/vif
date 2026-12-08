@@ -22,6 +22,8 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -74,6 +76,7 @@ final class MenuDialog extends Dialog {
     private Dialog sheet; // the confirm, picker or form up over the menu, if any
     private String sheetId; // the node it is up for
     private TextView sheetError; // a form sheet's error line
+    private EditText[] sheetFields; // a form sheet's fields, which take what the run lists as it comes
 
     MenuDialog(Context c) {
         super(c, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
@@ -220,7 +223,30 @@ final class MenuDialog extends Dialog {
         }
         if (sheet != null && !nodes.containsKey(sheetId)) {
             sheet.dismiss(); // the row it was up for is gone: a bot that left
+        } else if (sheetFields != null) {
+            JSONArray fs = nodes.get(sheetId).optJSONArray("fields");
+            for (int i = 0; i < sheetFields.length; i++) {
+                offer(sheetFields[i], fs == null ? null : fs.optJSONObject(i));
+            }
         }
+    }
+
+    // offer has a field drop down the names its node lists, filtered as it is typed in;
+    // a list that arrives after the field opened replaces the one it had
+    @SuppressWarnings("unchecked")
+    private static void offer(EditText f, JSONObject field) {
+        JSONArray os = field == null ? null : field.optJSONArray("options");
+        List<String> names = new ArrayList<>();
+        for (int i = 0; os != null && i < os.length(); i++) {
+            names.add(os.optJSONObject(i).optString("name"));
+        }
+        if (!(f instanceof AutoCompleteTextView) || names.equals(f.getTag())) {
+            return;
+        }
+        f.setTag(names);
+        ArrayAdapter<String> a = (ArrayAdapter<String>) ((AutoCompleteTextView) f).getAdapter();
+        a.clear();
+        a.addAll(names);
     }
 
     private static void index(JSONArray nodes, Map<String, JSONObject> into) {
@@ -809,6 +835,7 @@ final class MenuDialog extends Dialog {
                 body.addView(name);
                 EditText input = field(c, f.optString("input"));
                 input.setText(f.optString("value"));
+                offer(input, f);
                 input.setImeOptions((i == inputs.length - 1 ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT) | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
                 body.addView(input);
                 TextView help = StartScreen.text(c, f.optString("help"), 14, StartScreen.MUTED);
@@ -838,6 +865,8 @@ final class MenuDialog extends Dialog {
             View row = buttons(c, "Submit", submit);
             row.setPadding(0, dp(16), 0, 0);
             body.addView(row);
+            sheetFields = inputs;
+            Game.menu("activate", id, ""); // opened: the run fetches what a field lists
             sheet.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
             sheet.show();
@@ -870,6 +899,7 @@ final class MenuDialog extends Dialog {
                     sheet = null;
                     sheetId = null;
                     sheetError = null;
+                    sheetFields = null;
                 }
             });
             sheet = d;
@@ -933,9 +963,18 @@ final class MenuDialog extends Dialog {
     }
 
     // field is the site's text field: the surface color inside a hairline, the ring's
-    // blue while focused; input picks the keyboard
+    // blue while focused; input picks the keyboard. It drops down what its node lists
+    // (offer), all of it at a tap, the names matching what is typed as it is typed.
     private EditText field(Context c, String input) {
-        EditText f = new EditText(c);
+        AutoCompleteTextView f = new AutoCompleteTextView(c);
+        f.setAdapter(new ArrayAdapter<String>(c, android.R.layout.simple_dropdown_item_1line, new ArrayList<>()));
+        f.setThreshold(1);
+        f.setDropDownBackgroundDrawable(new ColorDrawable(StartScreen.SURFACE));
+        f.setOnClickListener(v -> {
+            if (f.getAdapter().getCount() > 0) {
+                f.showDropDown();
+            }
+        });
         StartScreen.font(f, 16);
         f.setTextColor(Color.WHITE);
         f.setHintTextColor(StartScreen.MUTED);

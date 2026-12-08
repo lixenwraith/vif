@@ -60,6 +60,11 @@ type SessionController interface {
 	// session others hold is refused, since that session's doors keep theirs.
 	SetPassphrase(phrase string) (string, error)
 	RequestSession(site string, players, bots int, scenario string) error
+	// SiteScenarios is what site offers a requested session to play, as it last
+	// listed it, with what to say while there is no list: still asked, or why
+	// none came. AskSiteScenarios has it asked off the lock unless an answer stands.
+	SiteScenarios(site string) ([]SiteScenario, string)
+	AskSiteScenarios(site string)
 	HostError() error
 	JoinError() error
 	// Leave takes the run out of its session into one of its own, the world as it
@@ -174,6 +179,11 @@ func BotUsage(verb string) string {
 		return ""
 	}
 	return "[" + strings.Join(all, " | ") + "]"
+}
+
+// SiteScenario is a scenario a site offers a requested session, as the menu lists it
+type SiteScenario struct {
+	Name, Description string
 }
 
 // NearbySession is a session found on the local network, as the menu lists it.

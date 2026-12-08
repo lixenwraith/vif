@@ -64,9 +64,10 @@ func (s menuSnapshot) node(id string) menuNode {
 // TestAHostsOpReachesTheStateAKeyDoes: set turns a toggle to the word asked, its
 // command's or its own, a word the node lacks or already shows changing nothing; step
 // moves a stepper as Right does and a key moves what the op set; activate marks a
-// pick, and runs an action, which closes the menu as Enter does.
+// pick, has a form the host opened ask for what its fields list, as opening it in the
+// tui menu does, and runs an action, which closes the menu as Enter does.
 func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
-	ctx, r, _ := nativeMenu(t)
+	ctx, r, session := nativeMenu(t)
 	r.MenuOp(MenuOp{"set", "settings/#Controls/free", "off"})
 	if ctx.MouseFreeMode.Load() {
 		t.Fatal("set off did not turn Follow mouse off")
@@ -100,6 +101,10 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	s := snapshot(t, r)
 	if configMenu(ctx).Choice != "tower" || !s.node("scenarios/#Installed/pick/tower").Marked || s.node("scenarios/start").Label != "Start tower" {
 		t.Fatalf("activate on a pick: choice %q, start row %+v", configMenu(ctx).Choice, s.node("scenarios/start"))
+	}
+	r.MenuOp(MenuOp{"activate", "multiplayer/#Session/request", ""})
+	if !slices.Equal(session.asked, []string{"https://lixen.com"}) || configMenu(ctx) == nil {
+		t.Fatalf("activate on the request form asked %q", session.asked)
 	}
 	ctx.World.Resources.Event.Queue.Consume()
 	r.MenuOp(MenuOp{"activate", "game/pause", ""})
@@ -319,10 +324,11 @@ func TestTheSnapshotChangesOnlyWithTheMenu(t *testing.T) {
 // TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds: a toggle its two words and
 // the one shown, a choice its words, a step and a pick their value and a pick its
 // mark, an action whether to confirm and no value, a form its fields with the
-// keyboard each takes, an info row neither value nor reason, a separator nothing
-// but its kind, and a group its rows.
+// keyboard each takes and the names a list field offers, an info row neither value
+// nor reason, a separator nothing but its kind, and a group its rows.
 func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
-	_, r, _ := nativeMenu(t)
+	_, r, session := nativeMenu(t)
+	session.sites = []engine.SiteScenario{{Name: "cave", Description: "Tunnels"}}
 	s := snapshot(t, r)
 	for _, c := range []struct {
 		id   string
@@ -355,7 +361,8 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 	}
 	request := s.node("multiplayer/#Session/request")
 	if request.Kind != "form" || len(request.Fields) != 4 || request.Fields[0].Input != "uri" || request.Fields[1].Input != "number" ||
-		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" {
+		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" ||
+		!slices.Equal(request.Fields[3].Options, []menuOption{{"cave", "Tunnels"}}) || request.Fields[0].Options != nil {
 		t.Errorf("the request form is %+v", request)
 	}
 	if audio := s.node("settings/#Audio"); audio.Kind != "group" || audio.Label != "Audio" || len(audio.Nodes) != 12 {

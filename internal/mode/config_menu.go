@@ -775,11 +775,15 @@ func (r *Router) handleConfigMenu() bool {
 	return true
 }
 
-// configMenuBack steps out of what the menu shows: a form, then a search, then a
-// page, then the menu itself
+// configMenuBack steps out of what the menu shows: a field's list, a form, then a
+// search, then a page, then the menu itself
 func (r *Router) configMenuBack() bool {
 	m := configMenu(r.ctx)
 	switch {
+	case r.configForm != nil && r.configForm.pick != nil:
+		r.configForm.pick = nil
+		r.publishConfigForm()
+		return true
 	case r.configForm != nil:
 		key := r.configForm.row
 		r.configForm = nil
@@ -954,6 +958,14 @@ func (r *Router) pointConfigMenu(x, y int) bool {
 	m := configMenu(r.ctx)
 	g := r.ctx.OverlayGeometry()
 	if m == nil || x < 0 || x >= g.ContentW || y < 0 || y >= g.ListH() {
+		return true
+	}
+	if f := r.configForm; f != nil && f.pick != nil {
+		if i := f.pick.Scroll + y - 1; y > 0 && i < len(f.pick.Matches()) { // the filter's row first
+			f.pick.Cursor = i
+			r.choosePick()
+			r.publishConfigForm()
+		}
 		return true
 	}
 	if f := r.configForm; f != nil && !f.inline {

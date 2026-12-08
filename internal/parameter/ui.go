@@ -380,6 +380,20 @@ var (
 		"ENTER submit · ESC cancel",
 		"ESC cancel",
 	}
+	// OverlayHintsFormList is the form's while its focused field offers a list, and
+	// OverlayHintsPick the list's while it is up
+	OverlayHintsFormList = []string{
+		"↑↓ field · SPACE list · ENTER submit · ESC cancel",
+		"SPACE list · ENTER submit · ESC cancel",
+		"SPACE list · ESC cancel",
+		"ESC cancel",
+	}
+	OverlayHintsPick = []string{
+		"type to filter · ↑↓ choose · ENTER pick · ESC back",
+		"↑↓ choose · ENTER pick · ESC back",
+		"ENTER pick · ESC back",
+		"ESC back",
+	}
 	OverlayHintsCards = []string{
 		"ESC close · / filter · hjkl select · SPACE pin to HUD · :t save snapshot · :h keys",
 		"ESC close · / filter · hjkl select · SPACE pin to HUD · :t save snapshot",
