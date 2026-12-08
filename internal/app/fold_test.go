@@ -3,6 +3,7 @@ package app
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -14,7 +15,7 @@ import (
 // TestTheTowersSetupChainCrossesOnce: the tower's setup hands each pylon on by an
 // unguarded Tick once its gateway is attached; the authority folds that hop into
 // the crossing that attached it, so no instance stands in an attach state at a tick
-// boundary and both reach TowerActive at one tick.
+// boundary and both reach TowerActive, in its gold cycle's states, at one tick.
 func TestTheTowersSetupChainCrossesOnce(t *testing.T) {
 	t.Parallel()
 	apps := meshSessionOf(t, Config{Seed: 0x70E4, Width: 160, Height: 50, Resources: resource.Options{Embedded: true}},
@@ -41,7 +42,7 @@ func TestTheTowersSetupChainCrossesOnce(t *testing.T) {
 		for i, a := range apps {
 			s := stateOf(a)
 			seen[s] = true
-			if _, done := active[i]; !done && s == "TowerActive" {
+			if _, done := active[i]; !done && strings.HasPrefix(s, "TowerGold") {
 				active[i] = a.Position().Tick
 			}
 		}

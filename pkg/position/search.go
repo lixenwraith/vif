@@ -405,7 +405,8 @@ func exclusionSlots(objectW, objectH int, exclusion Exclusion, padding int) [8][
 // width×height object outside the exclusion around the anchor, padding cells off
 // it, and returns its offset from the anchor: the 8 slots in pattern order, then
 // at twice the distance, then without additionalCheck, then clamped to the map,
-// then, with found false, the slot overlapping the fewest blocked cells.
+// then, with found false, the slot overlapping the fewest blocked cells. A slot
+// the clamp moved onto the exclusion is taken only where it moved every one there.
 func (x *Index[E]) FindPlacementAroundExclusion[P Coord](
 	anchor P,
 	objectW, objectH int,
@@ -457,24 +458,34 @@ func (x *Index[E]) FindPlacementAroundExclusion[P Coord](
 		}
 	}
 
-	// Clamped to the map, the first slot off every wall
+	// covers reports a slot on the exclusion, where only the clamp can have put it:
+	// it would stand over what it was to stand beside
+	covers := func(absX, absY int) bool {
+		return exclusion.Left+exclusion.Right > 0 && exclusion.Top+exclusion.Bottom > 0 &&
+			absX < a.X+exclusion.Right && absX+objectW > a.X-exclusion.Left &&
+			absY < a.Y+exclusion.Bottom && absY+objectH > a.Y-exclusion.Top
+	}
+
+	// Clamped to the map, the first slot off every wall and off the exclusion
 	for _, idx := range order {
 		absX := max(0, min(a.X+offsets[idx][0], w-objectW))
 		absY := max(0, min(a.Y+offsets[idx][1], h-objectH))
-		if !x.BlocksArea(vmath.Box{X: absX, Y: absY, Z: a.Z, Width: objectW, Height: objectH, Depth: 1}, mask) {
+		if !covers(absX, absY) && !x.BlocksArea(vmath.Box{X: absX, Y: absY, Z: a.Z, Width: objectW, Height: objectH, Depth: 1}, mask) {
 			return absX - a.X, absY - a.Y, true
 		}
 	}
 
-	// Every slot overlaps a wall, so the one, clamped to the map, at either
-	// distance, overlapping the fewest blocked cells; ties keep the search order
-	bestX, bestY, best := 0, 0, -1
+	// No slot is clear, so the one, clamped to the map, at either distance, off
+	// the exclusion if any is and overlapping the fewest blocked cells; ties keep
+	// the search order
+	bestX, bestY, best, bestCovers := 0, 0, -1, true
 	for _, scale := range [2]int{1, 2} {
 		for _, idx := range order {
 			absX := max(0, min(a.X+offsets[idx][0]*scale, w-objectW))
 			absY := max(0, min(a.Y+offsets[idx][1]*scale, h-objectH))
-			if n := x.blockedCells(vmath.Area{X: absX, Y: absY, Width: objectW, Height: objectH}, a.Z, mask); best < 0 || n < best {
-				bestX, bestY, best = absX, absY, n
+			n, on := x.blockedCells(vmath.Area{X: absX, Y: absY, Width: objectW, Height: objectH}, a.Z, mask), covers(absX, absY)
+			if best < 0 || bestCovers && !on || bestCovers == on && n < best {
+				bestX, bestY, best, bestCovers = absX, absY, n, on
 			}
 		}
 	}

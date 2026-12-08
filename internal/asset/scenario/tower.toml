@@ -2,6 +2,7 @@
 # Entry: a cycle's third storm escalation spawns this region with initial_state = "TowerSetup"
 # Exit: victory hands over to main through the handover region, defeat fails the run
 # Spawning: gateways attached to pylons handle continuous eye spawning
+# Gold: sequences along the corridors while the tower is defended, the region's one typing income
 
 [states.TowerHold]
 parent = "Root"
@@ -94,6 +95,7 @@ transitions = [
 [states.TowerCycle]
 parent = "TowerHold"
 on_exit = [
+    { action = "EmitEvent", event = "EventGoldCancel" },
     { action = "EmitEvent", event = "EventEyeCancelRequest" },
     { action = "EmitEvent", event = "EventTowerCancelRequest" },
     { action = "EmitEvent", event = "EventPylonCancelRequest" },
@@ -126,8 +128,16 @@ TowerSpawnP2 = { macro = "TowerPylon", corner = "tr", attach = "TowerAttachGW2",
 TowerAttachGW2 = { macro = "TowerGateway", next = "TowerSpawnP3" }
 TowerSpawnP3 = { macro = "TowerPylon", corner = "bl", attach = "TowerAttachGW3", next = "TowerSpawnP4" }
 TowerAttachGW3 = { macro = "TowerGateway", next = "TowerSpawnP4" }
-TowerSpawnP4 = { macro = "TowerPylon", corner = "br", attach = "TowerAttachGW4", next = "TowerActive" }
-TowerAttachGW4 = { macro = "TowerGateway", next = "TowerActive" }
+TowerSpawnP4 = { macro = "TowerPylon", corner = "br", attach = "TowerAttachGW4", next = "TowerGoldSpawn" }
+TowerAttachGW4 = { macro = "TowerGateway", next = "TowerGoldSpawn" }
+
+# A sequence along the maze's corridors, the next five seconds after one ends
+# (MazeGold* in macros.toml): its states stand under TowerActive, which the chain
+# enters with the first. An eye breaks one lying on its way.
+TowerGoldSpawn = { macro = "MazeGoldSpawn", parent = "TowerActive", prefix = "Tower", cell_width = 5, cell_height = 3 }
+TowerGoldRetry = { macro = "MazeGoldWait", parent = "TowerActive", prefix = "Tower", ms = 500 }
+TowerGoldActive = { macro = "MazeGoldActive", parent = "TowerActive", prefix = "Tower" }
+TowerGoldRest = { macro = "MazeGoldWait", parent = "TowerActive", prefix = "Tower", ms = 5000 }
 
 # --- Active: Gateways handle spawning, FSM monitors win/loss ---
 

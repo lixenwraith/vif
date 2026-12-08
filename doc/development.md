@@ -1054,6 +1054,10 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   cursor, and the large glyph some way off it is the magnifier, the glyph under the
   cursor in the large face. A cursor on a glyph shows as the glyph: read the cursor
   from the telemetry overlay's player card (`:t`, `/player.0`).
+- A cell of a capture is the map's plus one each way, past the left ruler's
+  column and the heat meter's row, and a solo game's cursor is entity 1: a
+  glyph read at column 64, row 16 is reached by
+  `:emit EventCursorMoveRequest { entity = 1, x = 63, y = 15 }`.
 - Drive it with `tmux send-keys`. Keys start from Normal, where Escape opens the
   menu and pauses the run. `:emit <Event> { ... }` raises any event, `:god` arms
   every weapon, `a` toggles auto-fire, and `:log on` writes the JSONL log under
