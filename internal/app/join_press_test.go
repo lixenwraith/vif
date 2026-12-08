@@ -256,7 +256,6 @@ func identityGate(t *testing.T, seed uint64) (host, waiting *App, screen *pressP
 	left = leavePlaces(t, host, seed, user, 1)[0]
 	cfg := joinerConfig(host.HostAddr(), true)
 	cfg.Membership.PlaceStore = user.process()
-	cfg.wiring.startScreen = true
 	waiting, err := newSessionApp(cfg)
 	if err != nil {
 		t.Fatalf("join: %v", err)
@@ -288,6 +287,69 @@ func (g *gateRun) stands(t *testing.T, screen *pressPresentation, ev terminal.Ev
 
 func keyOf(k terminal.Key, r rune) terminal.Event {
 	return terminal.Event{Type: terminal.EventKey, Key: k, Rune: r}
+}
+
+// TestAJoinWaitsBehindTheStartScreen: a join its player started on a run that is not
+// the launch waits for its press behind the start screen, its button asking, and
+// under it what the session plays and how many play it and where its scenario came
+// from; once pressed the screen stands without its button, the status line saying
+// what the join is at, until the session's world is in.
+func TestAJoinWaitsBehindTheStartScreen(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	root := t.TempDir()
+	writeScenario(t, root, "duel", "The session's duel.")
+	host, err := NewHeadless(Config{Seed: 0x3048, Width: 120, Height: 40, Resources: resource.Options{Dir: root, Scenario: "duel"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.Close)
+	tickUntilCursor(t, host)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatalf("begin hosting: %v", err)
+	}
+	t.Cleanup(tickInBackground(host))
+	served, err := resource.LoadScenario(host.cfg.Resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waiting, screen := waitingJoiner(t, host.HostAddr()) // its own scenario is the embedded one
+	if waiting.cfg.wiring.startScreen {
+		t.Fatal("the join is the launch's, whose start screen was drawn before")
+	}
+	gate := &gateRun{run: waiting, signals: make(chan os.Signal, 1), ended: make(chan gateEnd, 1)}
+	go func() {
+		next, err := waiting.awaitJoinPress(gate.signals)
+		gate.ended <- gateEnd{next, err}
+	}()
+	waitUntil(t, func() bool { return screen.drawn.Load() > 0 }, "the gate drawn")
+	const w = 120
+	row := func(frame []terminal.Cell, y int) string {
+		var text strings.Builder
+		for _, c := range frame[y*w : (y+1)*w] {
+			text.WriteRune(max(c.Rune, ' '))
+		}
+		return strings.TrimSpace(text.String())
+	}
+	lay := waiting.startLayout()
+	ask := screen.frames[len(screen.frames)-1]
+	came := fmt.Sprintf("Scenario duel came from the host: %d files, ", served.Files())
+	if lay.Mark.Empty() || row(ask, lay.Button.Y0+1) != waiting.joinPrompt() || row(ask, lay.Steps.Y0) != "duel · 1 playing" ||
+		!strings.HasPrefix(row(ask, lay.Steps.Y0+1), came) {
+		t.Fatalf("the gate's start screen reads %q on its button, %q and %q under it; want %q, then %q and %q...",
+			row(ask, lay.Button.Y0+1), row(ask, lay.Steps.Y0), row(ask, lay.Steps.Y0+1), waiting.joinPrompt(), "duel · 1 playing", came)
+	}
+
+	screen.events <- press
+	if next, err := gate.answer(t); next != nil || err != nil {
+		t.Fatalf("the press was answered %v, %v", next, err)
+	}
+	pressed := screen.frames[len(screen.frames)-1]
+	if row(pressed, lay.Button.Y0+1) != "" || row(pressed, lay.Steps.Y0) != "duel · 1 playing" ||
+		!strings.Contains(row(pressed, 39), "Joining "+link.Shown(host.HostAddr())) {
+		t.Fatalf("once pressed the screen reads %q on its button, %q under it and %q on its status line; want no button, the session, joining",
+			row(pressed, lay.Button.Y0+1), row(pressed, lay.Steps.Y0), row(pressed, 39))
+	}
 }
 
 // TestTheIdentityButtonAsksBeforeItResets: with a place of its user's waiting, a join's

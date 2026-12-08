@@ -843,7 +843,10 @@ under it on a button, the site's colors in truecolor and console entries in 256
 colors. An emulator's mark and button keep the site's colors through xterm's cube;
 a console's fonts lack the half blocks that round it, so there it is the label in
 bright white framed in bright blue double lines, which fonts without them draw single. The status bar keeps its line under it and leaves its items' row clear;
-`RenderStatus` draws it too, for a join waiting for its press. Where that join's
+`RenderStatus` draws it too, on every host, for a joining run until its session's
+world is installed (`App.joinScreen`): its button while the join waits for its
+press, none once pressed (`StartBoot`), and the join's lines under it
+(`StartSteps`). Where that join's
 game keeps a place for the run (`StartIdentity`), a small round button stands
 under the prompt's, a red `!` in a yellow ring as the page's is, and its window
 over the middle while it asks (`StartAsk`): the title, what a reset does and its
@@ -851,7 +854,8 @@ two buttons. One function lays every part out, `render.LayStart`, which the
 renderer draws by and a click is read by.
 
 The launch's steps still running (`StartSteps`) stand a row each under the
-buttons after a gap: a scenario link's files as its text, and the sounds' render
+buttons after a gap, a join's lines in their place: a scenario link's files as its
+text, what a join's session plays and where its scenario came from, and the sounds' render
 as a bar of `StartStepBar` cells beside its percent, the text and percent alone
 where the bar does not fit. Before the run is built the launch draws the same
 screen as its boot page (`StartBoot`, `app.boot`), on its own buffer. It lays the

@@ -746,7 +746,7 @@ func (a *App) joinPrompt() string {
 // run's identity: a join waits behind it for its press, in a game that keeps a
 // place for this run, which the join has not given up.
 func (a *App) identityOffered() bool {
-	return a.cfg.wiring.startScreen && a.gate.Load() && !a.cfg.Membership.JoinPlace.New &&
+	return a.gate.Load() && !a.cfg.Membership.JoinPlace.New &&
 		len(a.membership.KeptPlaces()) > 0
 }
 
@@ -799,10 +799,10 @@ func (a *App) askIdentity(ev terminal.Event) bool {
 // out (showJoinAsk), for a click to be read by.
 func (a *App) startLayout() render.StartLayout {
 	w, h := a.orchestrator.Size()
-	ctx := a.renderContext()
+	ctx := a.joinScreen(true)
 	h = min(ctx.GameYOffset+ctx.ViewportHeight+1, h)
-	label := tui.Truncate(a.joinPrompt(), w-2*parameter.StartButtonPadX)
-	return render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), a.identityOffered(), a.asking,
+	label := tui.Truncate(ctx.Prompt, w-2*parameter.StartButtonPadX)
+	return render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), ctx.StartIdentity, ctx.StartAsk,
 		func(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) }, len(ctx.StartSteps))
 }
 
