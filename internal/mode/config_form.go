@@ -206,16 +206,19 @@ func (r *Router) submitConfigForm(f *configForm) bool {
 func multiplayerConfigOptions(ctx *engine.GameContext) []configNode {
 	var session []configNode
 	if ctx.SessionCtl != nil {
-		session = append(session, configNode{kind: kindInfo, key: "status", label: "Current session", description: ctx.SessionCtl.SessionSummary(), read: startupValue})
+		session = append(session, configNode{kind: kindInfo, key: "status", label: "Current session", description: ctx.SessionCtl.SessionSummary(), read: startupValue},
+			rule("-host"))
 	}
 	session = append(session,
 		formRow("host"), formRow("join"), formRow("spectate"), formRow("request"),
+		rule("-leave"),
 		configNode{kind: kindAction, key: "leave", label: "Leave the session", command: "leave", read: enterValue, confirm: true,
 			description: "Play on in a session of your own from where this one stands; your bots come along, and the others play on without you.",
 			disabled:    sessionRefusal(engine.SessionController.LeaveError)},
 		configNode{kind: kindAction, key: "identity", label: "Reset identity", command: "identity reset", read: enterValue, confirm: true,
 			description: parameter.StartAskText,
 			disabled:    sessionRefusal(engine.SessionController.ResetIdentityError)},
+		rule("-relay"),
 		configNode{kind: kindToggle, key: "relay", label: "Relay for others", description: "Carry the game for players who reach this run and not their host, as after a host loss. Off by default; one that joined through this run is carried either way. Saved for the next run.",
 			command: "relay", choices: []string{"off", "on"},
 			read: func(ctx *engine.GameContext) string { return toggleWord(ctx.Relaying.Load()) }, disabled: relayUnavailable},

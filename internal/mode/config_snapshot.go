@@ -21,7 +21,7 @@ type MenuOp struct {
 // The contract a host's menu is written to: the node kinds, by nodeKind, the ops and
 // the field inputs. A test holds each host's source to these.
 var (
-	MenuKinds  = [...]string{"group", "toggle", "choice", "step", "pick", "action", "form", "info"}
+	MenuKinds  = [...]string{"group", "toggle", "choice", "step", "pick", "action", "form", "info", "separator"}
 	MenuOps    = []string{"set", "step", "activate", "submit", "search", "close"}
 	MenuInputs = []string{inputText, inputNumber, inputURI}
 )
@@ -116,6 +116,9 @@ func menuNodes(ctx *engine.GameContext, prefix string, nodes []configNode) []men
 		switch n.kind {
 		case kindGroup:
 			node.Nodes = menuNodes(ctx, id, n.children(ctx))
+			out = append(out, node)
+			continue
+		case kindSeparator:
 			out = append(out, node)
 			continue
 		case kindToggle:

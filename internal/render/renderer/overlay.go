@@ -326,6 +326,9 @@ func (r *OverlayRenderer) renderMenu(root, body tui.Region, g engine.OverlayGeom
 		var text string
 		var icon rune
 		switch {
+		case row.Header && row.Label == "":
+			// A separator, inset and in the rule's faint color: lighter than a section's
+			fg, text = visual.RgbOverlaySeparator, " "+strings.Repeat(string(parameter.OverlayMenuRule), max(body.W-4, 0))
 		case row.Header:
 			// A section's rule spans the selection's width, the icon cell included,
 			// its title set in it where a label starts

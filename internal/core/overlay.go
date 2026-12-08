@@ -47,7 +47,7 @@ type OverlayFormField struct {
 type OverlayMenuRow struct {
 	Key, Label, Value, Description string
 	Disabled                       string // Why this setting cannot be changed
-	Header                         bool   // A section title, which is never selected
+	Header                         bool   // A section title, or with no label a separator, never selected
 	Text                           bool   // Value is a text box's content
 	Typing                         bool   // The text box takes keys, its cursor at Cursor
 	Cursor                         int

@@ -24,14 +24,15 @@ import (
 type nodeKind uint8
 
 const (
-	kindGroup  nodeKind = iota // a page or a section, holding nodes
-	kindToggle                 // two states, a switch
-	kindChoice                 // one of several named values
-	kindStep                   // moved by a direction, - and +
-	kindPick                   // one of a pick list, which a press marks at once
-	kindAction                 // runs when activated and leaves the menu
-	kindForm                   // text fields: one typed in on its row, more in a window
-	kindInfo                   // read only
+	kindGroup     nodeKind = iota // a page or a section, holding nodes
+	kindToggle                    // two states, a switch
+	kindChoice                    // one of several named values
+	kindStep                      // moved by a direction, - and +
+	kindPick                      // one of a pick list, which a press marks at once
+	kindAction                    // runs when activated and leaves the menu
+	kindForm                      // text fields: one typed in on its row, more in a window
+	kindInfo                      // read only
+	kindSeparator                 // a hairline between a section's groups of rows
 )
 
 // configNode is a menu row, or a group of them: a page or a section
@@ -82,6 +83,7 @@ var configPages = []configNode{
 					r := ctx.World.Resources
 					r.SetSfxVolume(volumeStep(r.SfxVolume(), d))
 				}, disabled: audioUnavailable},
+			rule("-music"),
 			{kind: kindToggle, key: "music", label: "Music", description: "Procedural music; independent of sound effects.",
 				read: audioChannelValue(parameter.AudioChanMusic), change: toggleAudioChannel(parameter.AudioChanMusic), disabled: audioUnavailable},
 			{kind: kindStep, key: "music_volume", label: "Music volume", description: "Music volume, in steps of 5%; sound effects and the binaural beat are not affected. Muting keeps this level.",
@@ -90,6 +92,7 @@ var configPages = []configNode{
 					r := ctx.World.Resources
 					r.SetMusicVolume(volumeStep(r.MusicVolume(), d))
 				}, disabled: audioUnavailable},
+			rule("-binaural"),
 			{kind: kindChoice, key: "binaural", label: "Binaural beat", description: "A soft tone under the music, a little apart in each ear, which headphones give as a beat. off: none; fixed: the beat of the preset below; dynamic: the beat follows the music's tempo, from Slowest to Fastest beat. It needs headphones: speakers leave a fainter beat, and a phone's one speaker none.",
 				command: "binaural", choices: parameter.BinauralModeNames[:],
 				read: func(ctx *engine.GameContext) string {
@@ -272,6 +275,11 @@ func enterValue(*engine.GameContext) string { return "Enter" }
 // section titles the rows it holds
 func section(label string, nodes []configNode) configNode {
 	return configNode{kind: kindGroup, key: "#" + label, label: label, nodes: nodes}
+}
+
+// rule separates a section's groups of rows, keyed by what follows it
+func rule(key string) configNode {
+	return configNode{kind: kindSeparator, key: key}
 }
 
 // pauseName is what the Pause row does now: a game this instance holds resumes,
@@ -668,8 +676,11 @@ func menuMatches(ctx *engine.GameContext, terms []string) []core.OverlayMenuRow 
 		walk = func(prefix, heading string, nodes []configNode) {
 			for _, n := range nodes {
 				id := nodeID(prefix, n.key)
-				if n.kind == kindGroup {
+				switch n.kind {
+				case kindGroup:
 					walk(id, heading+" "+n.label, n.children(ctx))
+					continue
+				case kindSeparator:
 					continue
 				}
 				text := strings.ToLower(strings.Join([]string{p.label, heading, n.label, n.description}, " "))
@@ -687,7 +698,7 @@ func menuMatches(ctx *engine.GameContext, terms []string) []core.OverlayMenuRow 
 
 // row is the node as the tui menu draws it, keyed by its id
 func (n configNode) row(ctx *engine.GameContext, id string) core.OverlayMenuRow {
-	if n.kind == kindGroup {
+	if n.kind == kindGroup || n.kind == kindSeparator {
 		return core.OverlayMenuRow{Key: id, Label: n.label, Header: true}
 	}
 	label := n.label
@@ -854,7 +865,7 @@ func (r *Router) changeConfigMenu(direction int, activate bool) bool {
 // form; a refusal is answered on the status line, as the command's would be
 func (r *Router) applyConfigNode(id string, n configNode, direction int, activate bool) bool {
 	switch n.kind {
-	case kindGroup:
+	case kindGroup, kindSeparator:
 		return true
 	case kindAction, kindForm:
 		if !activate {

@@ -778,7 +778,7 @@
        of row its own control, and a tap sends the run an op by the node's id. A
        snapshot rewrites the rows in place, so expansion, scroll and focus stay. A Go
        test holds this file to the run's contract: its node kinds, ops and field inputs. */
-    const MENU_KINDS = ['group', 'toggle', 'choice', 'step', 'pick', 'action', 'form', 'info'];
+    const MENU_KINDS = ['group', 'toggle', 'choice', 'step', 'pick', 'action', 'form', 'info', 'separator'];
     const MENU_OPS = ['set', 'step', 'activate', 'submit', 'search', 'close'];
     const MENU_INPUTS = ['text', 'number', 'uri'];
     const config = document.getElementById('config');
@@ -993,7 +993,8 @@
             break;
         }
         if (kind === 'pick') el.append(control);
-        el.append(text);
+        if (kind === 'separator') el.setAttribute('aria-hidden', 'true');   // a hairline, no text
+        else el.append(text);
         if (kind === 'step') {
             el.append(stepper('−', -1), value, stepper('+', 1));
         } else {
@@ -1023,6 +1024,8 @@
             row.choices = node.choices || [];
             const shown = node.value || '';
             switch (kind) {
+            case 'separator':
+                return;
             case 'group':
                 if (trailing) {
                     const open = expanded.has(id);

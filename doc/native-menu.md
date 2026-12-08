@@ -53,7 +53,9 @@ node's id. The terminal and the desktop window keep the `tui` menu.
 - Every node has an explicit `kind`: `group`, `toggle` (two choices, a `change`, or a
   bare command that turns it over), `choice` (more than two), `step` (`steps` or a
   `change`), `pick`, `action` (a command or its own `activate`), `form` (a spec in
-  `configForms`) or `info`. `TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn`
+  `configForms`), `info` or `separator`, a hairline between a section's groups of
+  rows (`rule`), which no key selects, no search finds and no op acts on.
+  `TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn`
   holds each kind to its fields.
 - A node's id is its keys from the root joined by `/`: `settings/#Audio/sfx`,
   `scenarios/#Installed/pick/fighter`, `multiplayer/#Bots/drop/10`. Run-time keys hold
@@ -115,7 +117,8 @@ as Nearby games' `Look` has, runs on every page there.
   of its `choices`; `step` a value moved by a direction; `pick` one of a list, the
   one `marked`; `action` runs when activated, after a confirm when `confirm`; `form`
   has `fields`, each with `label`, default `value`, `input` and `help`; `info` is
-  read only. An action, a form and an info row carry no `value`.
+  read only; `separator` carries nothing but its id. An action, a form and an info
+  row carry no `value`.
 - `id` is opaque to the host, which only echoes it back. `label` follows the state
   where the row's action does (Pause, Resume); `description` is the row's help.
 - `disabled` is the reason, the sentence the command refuses with
@@ -187,7 +190,8 @@ stay one mechanism. The `vif_headless` profile builds without it.
   a confirm dialog when `confirm`; `form` one field as an `EditText` on the row,
   whose keyboard action submits, with the error under it, and more fields in a
   sheet with the focused field's help under it and the error above Submit and
-  Cancel, the keyboard following `input`; `info` a label over its description.
+  Cancel, the keyboard following `input`; `info` a label over its description;
+  `separator` a hairline in the panel, a row of 13 dp that takes no tap.
 - Controlled widgets: a tap sends its hook while the widget keeps showing the
   snapshot's value, so a refused change never flickers; the next snapshot says what
   happened. Updates land in place: views are keyed by id, labels, values, enabled
@@ -221,7 +225,7 @@ stay one mechanism. The `vif_headless` profile builds without it.
   the stripe; a toggle is a switch, a choice a `<select>`, a step − and +, a pick a
   radio row, an action a row ending in a chevron with a confirm sheet where the run
   says so, a one-field form a field on its row whose Enter submits, a longer one a
-  sheet; the sheets are nested `<dialog>`s. Every browser draws it, touch or not,
+  sheet, a separator a hairline; the sheets are nested `<dialog>`s. Every browser draws it, touch or not,
   so each host has one look. Rows are keyed by id and rewritten in place, as on
   Android, and the search field under the title lists the rows found.
 - Back and Escape take the innermost sheet, then a search, then send `close`, and

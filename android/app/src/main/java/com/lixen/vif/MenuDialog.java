@@ -52,7 +52,7 @@ import java.util.Set;
  */
 final class MenuDialog extends Dialog {
     // The contract with the run (internal/mode MenuKinds, MenuOps, MenuInputs), which a Go test holds this file to
-    static final String[] KINDS = {"group", "toggle", "choice", "step", "pick", "action", "form", "info"};
+    static final String[] KINDS = {"group", "toggle", "choice", "step", "pick", "action", "form", "info", "separator"};
     static final String[] OPS = {"set", "step", "activate", "submit", "search", "close"};
     static final String[] INPUTS = {"text", "number", "uri"};
 
@@ -440,6 +440,17 @@ final class MenuDialog extends Dialog {
                 view.setBackground(states(TINT, DOWN));
             }
             switch (kind) {
+                case "separator":
+                    // A hairline between a section's groups, narrower than a row
+                    label.setVisibility(View.GONE);
+                    detail.setVisibility(View.GONE);
+                    View hairline = new View(c);
+                    hairline.setBackgroundColor(StartScreen.LINE);
+                    column.addView(hairline, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+                    view.setPadding(0, dp(6), dp(16), dp(6));
+                    view.setMinimumHeight(0);
+                    view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                    break;
                 case "group":
                     if (section) {
                         label.setTextColor(StartScreen.ACCENT);
@@ -586,6 +597,8 @@ final class MenuDialog extends Dialog {
             }
             String shown = n.optString("value");
             switch (kind) {
+                case "separator":
+                    return;
                 case "group":
                     if (chevron != null) {
                         boolean open = expanded.contains(id);

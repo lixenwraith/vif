@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -243,8 +244,8 @@ func TestAFailedSubmitKeepsItsErrorAndASuccessfulOneClosesTheMenu(t *testing.T) 
 }
 
 // TestSearchFindsWhatTheSlashKeyFinds: a search op lists the rows / lists, each by
-// its id with its Page / Row label, in the snapshot and in the tui view alike; an
-// empty search clears it.
+// its id with its Page / Row label, in the snapshot and in the tui view alike, and
+// never a separator; an empty search clears it.
 func TestSearchFindsWhatTheSlashKeyFinds(t *testing.T) {
 	ctx, r, _ := nativeMenu(t)
 	r.MenuOp(MenuOp{Op: "search", Arg: "pause"})
@@ -259,6 +260,12 @@ func TestSearchFindsWhatTheSlashKeyFinds(t *testing.T) {
 	want := []string{"game/pause", "settings/#Pause/pause_menu", "settings/#Pause/pause_command"}
 	if s.Query != "pause" || !slices.Equal(ids, want) || !slices.Equal(keys, want) || s.Found[1].Label != "Settings / Pause in menu" {
 		t.Fatalf("a search for pause: query %q, found %+v, tui rows %q", s.Query, s.Found, keys)
+	}
+	r.MenuOp(MenuOp{Op: "search", Arg: "audio"})
+	for _, f := range snapshot(t, r).Found {
+		if strings.Contains(f.ID, "/-") || f.Label == "Settings / " {
+			t.Errorf("a search found the separator %+v", f)
+		}
 	}
 	r.MenuOp(MenuOp{Op: "search"})
 	if s := snapshot(t, r); s.Query != "" || s.Found != nil || configMenu(ctx).Rows[0].Key != "game" {
@@ -312,7 +319,8 @@ func TestTheSnapshotChangesOnlyWithTheMenu(t *testing.T) {
 // TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds: a toggle its two words and
 // the one shown, a choice its words, a step and a pick their value and a pick its
 // mark, an action whether to confirm and no value, a form its fields with the
-// keyboard each takes, an info row neither value nor reason, and a group its rows.
+// keyboard each takes, an info row neither value nor reason, a separator nothing
+// but its kind, and a group its rows.
 func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 	_, r, _ := nativeMenu(t)
 	s := snapshot(t, r)
@@ -331,6 +339,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		{"multiplayer/#Bots/drop/12", menuNode{Kind: "action", Label: "Remove 5: default", Confirm: true, Disabled: "This bot is leaving"}},
 		{"multiplayer/#Players/player/9", menuNode{Kind: "action", Label: "Drop 6: player, away", Confirm: true, Disabled: "Only the host can remove other participants"}},
 		{"launch/files", menuNode{Kind: "info", Label: "Paths and scenario"}},
+		{"settings/#Audio/-music", menuNode{Kind: "separator"}},
 		{"multiplayer/#Session/status", menuNode{Kind: "info", Label: "Current session", Description: "Test session"}},
 	} {
 		got := s.node(c.id)
@@ -349,7 +358,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		request.Fields[2].Input != "number" || request.Fields[3].Input != "text" || request.Fields[0].Value != "https://lixen.com" || request.Fields[0].Help == "" {
 		t.Errorf("the request form is %+v", request)
 	}
-	if audio := s.node("settings/#Audio"); audio.Kind != "group" || audio.Label != "Audio" || len(audio.Nodes) != 10 {
+	if audio := s.node("settings/#Audio"); audio.Kind != "group" || audio.Label != "Audio" || len(audio.Nodes) != 12 {
 		t.Errorf("the Audio section is %+v", audio)
 	}
 	if len(s.Nodes) != len(configPages) || s.Nodes[0].ID != "game" || s.Title != "Menu · game running" {

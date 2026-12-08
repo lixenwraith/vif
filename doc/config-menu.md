@@ -15,7 +15,7 @@ the same menu with their own widgets ([Android and the browser](#android-and-the
 
 | Where | Keys | Action |
 |---|---|---|
-| Menu | Up/Down or `j/k` | Select a page or row; section titles are skipped. |
+| Menu | Up/Down or `j/k` | Select a page or row; section titles and the hairlines between a section's groups are skipped. |
 | Menu | Left/Right or `h/l` | Change a setting or mark a scenario; Right also enters a page. Text, form and action rows need Enter or Space. |
 | Menu | Enter or Space | Enter a page, advance a setting, mark a scenario, type in a text box, or run an action. |
 | Menu | `/` | Search every page: the rows matching all the words typed (in the page, section, label or description) list as `Page / Row` and act in place. Up/Down select while typing; Enter keeps the search for `j/k`, `/` edits it again, Escape clears it. |
@@ -53,7 +53,8 @@ differences are the host's:
 
 - The six pages are headings, each ruled off from the one above, that expand in
   place under a chevron: an open page's rows sit under it in a tinted panel behind a
-  stripe, its sections small capitals over a rule; which pages are open is kept for
+  stripe, its sections small capitals over a rule, a section's groups of rows
+  parted by a hairline; which pages are open is kept for
   the run. A row that opens something ends in a chevron. A search field under the
   title lists the rows of every page matching the words typed, each with its page, in
   place of the tree, and they act in place.

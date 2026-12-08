@@ -534,6 +534,19 @@ html, body {
     background: rgba(95, 87, 245, 0.16);
 }
 
+/* A hairline between a section's groups, narrower than a row */
+.row.separator {
+    min-height: 0;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.row.separator::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--line);
+}
+
 .row.section {
     min-height: 0;
     padding: 18px 16px 2px 13px;
