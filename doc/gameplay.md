@@ -368,12 +368,15 @@ and the breach ends the sequence as destroyed.
   naming a maze's cells, `EventGoldSpawnRequest { cell_width, cell_height }`,
   lays it along the middle row and column of the blocks the maze left open
   (`GoldSystem.findLane`): from a drawn block a walk steps to an open neighbor,
-  one way across and one way up or down for the whole line and straight on two
-  times in three where both are open, so the line bends with its corridor and
-  never doubles back. Ten cells are cut from it at a drawn place, from a block's
-  edge to another's, clear of every cursor's spawn exclusion, and read from the
-  left end, or the top. With no lane that long the spawn fails, and the
-  scenario asks again.
+  one way across and one way up or down for the whole line, so it bends with
+  its corridor and never doubles back. It turns where its way is closed, and
+  one time in three round a corner that stands; with the block between its two
+  ways open too it goes straight on. Of a block's four walks a line along one
+  row is laid before one that turns or runs down, so where the maze is gone the
+  sequence lies as a row. Ten cells are cut from the line at a drawn place, from
+  a block's edge to another's, clear of every cursor's spawn exclusion, and read
+  from the left end, or the top. With no lane that long the spawn fails, and
+  the scenario asks again.
 - **Pickup.** Each member carries 0.5 s of pickup time (`GoldPickupTime`,
   `GoldComponent.Left`). A cursor works on the members it covers as it collects
   a nugget, under its shield or its ember or on its own cell, so a bare cursor

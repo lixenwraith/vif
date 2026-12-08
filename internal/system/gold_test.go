@@ -59,6 +59,30 @@ func TestALaneFollowsItsCorridorRoundTheBend(t *testing.T) {
 	}
 }
 
+// TestALaneLiesAlongARowWhereOneFits: across blocks left open, as where a maze is
+// gone, every line lies along one row: it turns round no corner that does not
+// stand, and from a block a row is laid before a line that turns or runs down. A
+// row too short for it is left for the line round the bend.
+func TestALaneLiesAlongARowWhereOneFits(t *testing.T) {
+	var free []vmath.Point
+	for bx := range 7 {
+		for by := 1; by <= 3; by++ {
+			free = append(free, vmath.Point{X: bx, Y: by})
+		}
+	}
+	_, gold := laneWorld(t, free...)
+	for range 300 {
+		lane := gold.findLane(laneWidth, laneHeight, parameter.GoldSequenceLength)
+		if len(lane) == 0 || lane[0].Y != lane[len(lane)-1].Y {
+			t.Fatalf("on open ground the lane lies on %v, want one row", lane)
+		}
+	}
+	_, gold = laneWorld(t, vmath.Point{X: 2, Y: 1}, vmath.Point{X: 3, Y: 1}, vmath.Point{X: 3, Y: 2})
+	if lane := gold.findLane(laneWidth, laneHeight, parameter.GoldSequenceLength+2); len(lane) == 0 || lane[0].Y == lane[len(lane)-1].Y {
+		t.Fatalf("in a corridor shorter than the line across, the lane lies on %v, want it round the bend", lane)
+	}
+}
+
 // TestASequenceLaidInAMazeStandsOnItsLane: a spawn request naming the maze's cells
 // lays the sequence a cell a member along a lane, its header on the first, and the
 // countdown keeps clear of the box it stands in; one naming none lays a row.
