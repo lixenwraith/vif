@@ -361,8 +361,10 @@ nugget and spends one percent energy when a target exists.
 A gold encounter creates a protected, bright, 10-character alphanumeric
 composite. It lasts 10 seconds and is typed in its line's order (§3), or picked
 up by a shield. Gold members resist deletion and particle effects and no weapon
-reaches them, but any species body covering one destroys it, a drain's included,
-and the breach ends the sequence as destroyed.
+reaches them, but any species body covering one destroys it, and the breach ends
+the sequence as destroyed. No body is spared the rule, a drain drawn to the
+shield at work, a tower's eye on its way and a runner included: reaching the
+gold first, and holding a body off it, is the player's to do.
 
 - **Where it lies.** A spawn request with no payload lays it on a free row. One
   naming a maze's cells, `EventGoldSpawnRequest { cell_width, cell_height }`,
