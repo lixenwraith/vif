@@ -384,9 +384,9 @@ and the breach ends the sequence as destroyed.
   the work (`PickupSystem`, `EventGoldPickup`), which every instance takes off
   their time left. A member with none left is picked up, as a typed one is taken.
   One shield over a whole row takes it in 5 s; every cursor's work adds up; a
-  member keeps what it lost when the shield leaves, dimming as its time runs
-  down; and typing still takes a worn member whole. Pickup pays no heat or
-  surge of its own.
+  member keeps what it lost when the shield leaves, whitening as its time runs
+  down, no dimmer at any step; and typing still takes a worn member whole.
+  Pickup pays no heat or surge of its own.
 - **Ends.** Completion, timeout and external damage emit `EventGoldCompleted`,
   `EventGoldTimeout` and `EventGoldDestroyed`; `EventGoldCancel` removes the
   sequence silently. A completion is raised once for each cursor that typed or
