@@ -19,13 +19,12 @@ const (
 	// alone, takes to pick it up; covering more, it splits its time among them
 	GoldPickupTime = 500 * time.Millisecond
 
-	// GoldHumNear and GoldHumFar are the level a sequence hums at beside the
-	// cursor that hears it and a map's diagonal from it. GoldResonanceLevel is
-	// the resonance a cursor covering a member hears in the hum's place, which
-	// climbs GoldResonanceRise semitones as that member's time runs out.
+	// GoldHumNear is the level a sequence hums at beside the cursor that hears
+	// it, falling to none half the map's longer side away. A cursor covering a
+	// member hears the hum and its twins at GoldResonanceLevel each, both
+	// climbing GoldResonanceRise semitones as that member's time runs out.
 	GoldHumNear        = 0.30
-	GoldHumFar         = 0.10
-	GoldResonanceLevel = 0.35
+	GoldResonanceLevel = 0.22
 	GoldResonanceRise  = 5.0
 
 	// GoldHumPan is how far to a side a sequence half a view across sounds

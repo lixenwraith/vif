@@ -135,9 +135,10 @@ What vif sets of the engine:
   silences drones under the sfx mute and holds them through a pause. Go's slots
   are named in `parameter` (`DroneGoldHum`, `DroneGoldResonance`) and a
   scenario's own start at `DroneScenario`, asked for from a state's `on_update`.
-  The two shipped are a gold sequence's hum and resonance
+  The two shipped are a gold sequence's hum and the twins that resonate over it
   ([Gameplay §6](gameplay.md#gold-sequences)), the bank's looped `hum` and
-  `resonance`.
+  `resonance`. Two sounds that trade places share no partial, or the one coming
+  in can cancel the one going out for as long as they cross.
 - **Mute.** `Ctrl-S` cycles the composed audio mask through silence, sfx only,
   music only, and both. Every build starts with both on, as the embedded
   `vif.toml`'s `[play]` says, until the player's own settings say otherwise;
@@ -343,8 +344,9 @@ For a new sound effect:
    from arbitrary systems.
 
 For a sound to hold, author it with `loop` (no envelope, every rate fitting its
-duration a whole number of times), add its row and a drone slot in `parameter`,
-and push `EventDroneRequest` each tick from the system that knows it should sound.
+duration a whole number of times), add its row, with no slot to bind, its name
+and a drone slot in `parameter`, and push `EventDroneRequest` naming it each
+tick from the system that knows it should sound.
 
 For a new instrument, author a `[[voice]]` in the audio module's
 `bank/voices.toml` or in a user `sounds.toml` and name it in a pattern's track;

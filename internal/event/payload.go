@@ -49,17 +49,16 @@ type SoundRequestPayload struct {
 	Pitch  float64       `toml:"pitch"`
 }
 
-// DroneRequestPayload holds a sound, named as a SoundRequestPayload names it, in
-// one of the drone slots at Level of its own, Pan from -1 to 1 and Pitch semitones
-// off, for parameter.DroneLeaseTicks: asked again it moves there, and no Level
-// lets it go at once
+// DroneRequestPayload holds the sound of a name in one of the drone slots at Level
+// of its own, Pan from -1 to 1 and Pitch semitones off, for
+// parameter.DroneLeaseTicks: asked again it moves there, and no Level lets it go
+// at once
 type DroneRequestPayload struct {
-	ID    model.SoundID `toml:"sound_id"`
-	Name  string        `toml:"sound"`
-	Slot  uint8         `toml:"slot"`
-	Level float64       `toml:"level"`
-	Pan   float64       `toml:"pan"`
-	Pitch float64       `toml:"pitch"`
+	Name  string  `toml:"sound"`
+	Slot  uint8   `toml:"slot"`
+	Level float64 `toml:"level"`
+	Pan   float64 `toml:"pan"`
+	Pitch float64 `toml:"pitch"`
 }
 
 type AudioMuteToggleMode uint8

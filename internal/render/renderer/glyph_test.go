@@ -10,6 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/pkg/cave"
@@ -187,5 +188,51 @@ func BenchmarkGlyphRender(b *testing.B) {
 				r.Render(ctx, buf)
 			}
 		})
+	}
+}
+
+// TestAWornGoldGlyphWhitensAndNeverDims: a gold member is drawn gold with its whole
+// pickup time and white with none, each step between brighter than the last; in
+// 256 colors, which hold no shade between the two, gold to half its time and
+// white from there.
+func TestAWornGoldGlyphWhitensAndNeverDims(t *testing.T) {
+	w, game := glyphWorld()
+	header, member := w.CreateEntity(core.DomainShared), w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(member, component.PositionComponent{X: 5, Y: 5})
+	w.Components.Glyph.SetComponent(member, component.GlyphComponent{Rune: 'g', Type: component.GlyphGold})
+	w.Components.Header.SetComponent(header, component.HeaderComponent{Behavior: component.BehaviorGold,
+		MemberEntries: []component.MemberEntry{{Entity: member}}})
+	config := w.Resources.Config
+	drawn := func(mode terminal.ColorMode, tenths int) color.RGB {
+		config.ColorMode = mode
+		w.Components.Gold.SetComponent(member, component.GoldComponent{Left: parameter.GoldPickupTime * time.Duration(tenths) / 10})
+		buf := render.NewRenderBuffer(mode, config.MapWidth, config.MapHeight)
+		NewGoldRenderer(game).Render(render.RenderContext{MapWidth: config.MapWidth, MapHeight: config.MapHeight,
+			ViewportWidth: config.MapWidth, ViewportHeight: config.MapHeight}, buf)
+		return buf.CellAt(5, 5).Fg
+	}
+
+	last := drawn(terminal.ColorModeTrueColor, 10)
+	if last != visual.RgbGlyphGold {
+		t.Fatalf("an unworn member is drawn %v, want gold %v", last, visual.RgbGlyphGold)
+	}
+	for tenths := 9; tenths >= 0; tenths-- {
+		fg := drawn(terminal.ColorModeTrueColor, tenths)
+		if color.Luma(fg) <= color.Luma(last) {
+			t.Fatalf("with %d tenths of its time left a member is drawn %v, no brighter than %v before it", tenths, fg, last)
+		}
+		last = fg
+	}
+	if last != visual.RgbGoldWorn {
+		t.Errorf("a member with no time left is drawn %v, want %v", last, visual.RgbGoldWorn)
+	}
+	for tenths := 10; tenths >= 0; tenths-- {
+		want := visual.RgbGlyphGold
+		if tenths <= 5 {
+			want = visual.RgbGoldWorn
+		}
+		if fg := drawn(terminal.ColorMode256, tenths); fg != want {
+			t.Errorf("in 256 colors a member with %d tenths of its time left is drawn %v, want %v", tenths, fg, want)
+		}
 	}
 }

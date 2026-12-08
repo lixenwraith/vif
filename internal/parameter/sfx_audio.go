@@ -9,7 +9,8 @@ import (
 	"github.com/lixenwraith/audio"
 )
 
-// sfxSpec is one sound effect: the sound it plays, its level and its render shape
+// sfxSpec is one sound effect: the sound it plays, its level and its render shape.
+// One asked for by name binds no slot.
 type sfxSpec struct {
 	name  string
 	slot  *audio.SoundID
@@ -29,8 +30,8 @@ var sfxTable = []sfxSpec{
 	{"explosion", &Sfx.Explosion, 0.6, audio.SoundShape{}},
 	{"bullet", &Sfx.Bullet, 0.25, audio.SoundShape{}},
 	{"ring", &Sfx.Ring, 0.6, audio.SoundShape{}},
-	{"hum", &Sfx.Hum, 1, audio.SoundShape{}},
-	{"resonance", &Sfx.Resonance, 1, audio.SoundShape{}},
+	{SoundHum, nil, 1, audio.SoundShape{}},
+	{SoundResonance, nil, 1, audio.SoundShape{}},
 }
 
 var (
@@ -57,7 +58,9 @@ func ResolveSfx() error {
 		if id == audio.SoundNone {
 			missing = append(missing, e.name)
 		}
-		*e.slot = id
+		if e.slot != nil {
+			*e.slot = id
+		}
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("sfx naming no sound: %s", strings.Join(missing, ", "))

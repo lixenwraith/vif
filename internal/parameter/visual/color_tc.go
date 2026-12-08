@@ -44,6 +44,8 @@ var (
 
 	RgbGlyphGold  = color.Yellow
 	RgbGlyphWhite = color.White
+	// RgbGoldWorn is what a gold glyph whitens to as a shield takes its pickup time
+	RgbGoldWorn = color.White
 
 	RgbDecay             = color.Teal
 	RgbBlossom           = color.LightPink
@@ -354,9 +356,6 @@ var GlyphColorLUT = [5][3]color.RGB{
 	{RgbGlyphWhite, RgbGlyphWhite, RgbGlyphWhite},
 	{RgbGlyphGold, RgbGlyphGold, RgbGlyphGold},
 }
-
-// GoldWornShade is how dim a gold member stands once a shield has left it no time
-const GoldWornShade = 0.35
 
 // SceneryDepthMix is how far each scenery layer's color stands from the background
 // toward its type's bright color, by level far to near, so depth reads as haze

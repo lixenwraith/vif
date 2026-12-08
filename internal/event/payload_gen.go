@@ -449,7 +449,6 @@ func (p *DroneRequestPayload) codec() (*structCodec, unsafe.Pointer) {
 }
 
 var codecDroneRequestPayload = structCodec{size: unsafe.Sizeof(DroneRequestPayload{}), fields: []field{
-	{off: unsafe.Offsetof(DroneRequestPayload{}.ID), kind: kindInt, size: unsafe.Sizeof(model.SoundID(0))},
 	{off: unsafe.Offsetof(DroneRequestPayload{}.Name), kind: kindString},
 	{off: unsafe.Offsetof(DroneRequestPayload{}.Slot), kind: kindUint, size: unsafe.Sizeof(uint8(0))},
 	{off: unsafe.Offsetof(DroneRequestPayload{}.Level), kind: kindFloat},

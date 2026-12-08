@@ -203,10 +203,7 @@ func (s *QuasarSystem) Update() {
 	quasarEntities := quasars.Entities()
 	activeCount := 0
 
-	// Zap range calculations, dynamic resize based on map
-	width := s.world.Resources.Config.MapWidth
-	height := s.world.Resources.Config.MapHeight
-	currentRadius := float64(max(width/2, height))
+	currentRadius := halfMap(s.world.Resources.Config)
 
 	dt := s.world.Resources.Time.DeltaTime
 	// Cap delta to prevent tunneling

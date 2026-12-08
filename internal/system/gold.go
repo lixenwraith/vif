@@ -647,25 +647,36 @@ func (s *GoldSystem) findLane(cellWidth, cellHeight, length int) []vmath.Point {
 		if !open(bx, by) {
 			continue
 		}
-		// A line runs one way across and one way up or down: each pair in turn
+		// A line runs one way across and one way up or down: each pair in turn, and
+		// of those that fit, one along a single row before one that turns or runs down
 		s.walk.Reseed(vmath.MixChain(seed, uint64(i)))
 		first := s.walk.Intn(4)
+		var other []vmath.Point
 		for k := range 4 {
 			way := (first + k) % 4
 			cells := s.walkLane(bx, by, 1-2*(way&1), 1-(way&2), cellWidth, cellHeight, length, open)
-			if cells != nil && !s.nearCursor(cells) {
+			if cells == nil || s.nearCursor(cells) {
+				continue
+			}
+			if cells[0].Y == cells[length-1].Y {
 				return cells
 			}
+			if other == nil {
+				other = slices.Clone(cells)
+			}
+		}
+		if other != nil {
+			return other
 		}
 	}
 	return nil
 }
 
 // walkLane walks open blocks from (bx, by), each step a block across by hx or a
-// block down by vy and straight on two times in three where both are open, and
-// returns length cells of the line through their middles, cut at a drawn place and
-// read from its left end, or its top. It never turns back, so the line follows its
-// corridor's bends without doubling up. The cells are its own until the next walk.
+// block down by vy, and returns length cells of the line through their middles,
+// cut at a drawn place and read from its left end, or its top. It never turns
+// back, so the line follows its corridor's bends without doubling up, and lies
+// straight where no wall stands. The cells are its own until the next walk.
 func (s *GoldSystem) walkLane(bx, by, hx, vy, cellWidth, cellHeight, length int, open func(bx, by int) bool) []vmath.Point {
 	x, y := bx*cellWidth+cellWidth/2, by*cellHeight+cellHeight/2
 	lane, across := s.lane[:0], true
@@ -674,11 +685,16 @@ func (s *GoldSystem) walkLane(bx, by, hx, vy, cellWidth, cellHeight, length int,
 		if !a && !d {
 			break
 		}
+		// Where both ways are open it turns one time in three, and only round a
+		// corner that stands: with the block between them open too it goes on
 		step := a
 		if a && d {
-			step = across != (s.walk.Intn(3) == 0)
-			if steps == 0 {
-				step = s.walk.Intn(2) == 0
+			step = across
+			if !open(bx+hx, by+vy) {
+				step = across != (s.walk.Intn(3) == 0)
+				if steps == 0 {
+					step = s.walk.Intn(2) == 0
+				}
 			}
 		}
 		if steps == 0 {

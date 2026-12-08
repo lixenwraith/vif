@@ -1,6 +1,8 @@
 package renderer
 
 import (
+	"math"
+
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
@@ -14,12 +16,13 @@ import (
 // GoldRenderer draws gold sequence composite entities
 type GoldRenderer struct {
 	gameCtx *engine.GameContext
+	console bool // 256 colors, where no shade lies between gold and white
 }
 
-// NewGoldRenderer creates a new gold renderer
 func NewGoldRenderer(gameCtx *engine.GameContext) *GoldRenderer {
 	return &GoldRenderer{
 		gameCtx: gameCtx,
+		console: gameCtx.World.Resources.Config.ColorMode == terminal.ColorMode256,
 	}
 }
 
@@ -57,11 +60,16 @@ func (r *GoldRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer
 				continue
 			}
 
-			// A member dims as a shield picks it up, down to GoldWornShade with no time left
+			// A member whitens as a shield picks it up, as bright at every step so it
+			// stays read. The root evens out a blue channel that shows little at
+			// first; 256 colors turn it at half its time.
 			fg := visual.RgbGlyphGold
 			if gold, ok := r.gameCtx.World.Components.Gold.GetPtr(member.Entity); ok && gold.Left < parameter.GoldPickupTime {
-				left := float64(max(gold.Left, 0)) / float64(parameter.GoldPickupTime)
-				fg = color.Scale(fg, visual.GoldWornShade+(1-visual.GoldWornShade)*left)
+				worn := 1 - float64(max(gold.Left, 0))/float64(parameter.GoldPickupTime)
+				if r.console {
+					worn = math.Round(worn)
+				}
+				fg = color.Lerp(fg, visual.RgbGoldWorn, math.Sqrt(worn))
 			}
 			buf.SetFgOnly(screenX, screenY, glyph.Rune, fg, terminal.AttrNone)
 		}
