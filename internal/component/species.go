@@ -109,3 +109,33 @@ var Footprints = [SpeciesCount]vmath.Footprint{
 	SpeciesKraken: {Width: 4*parameter.KrakenBodyRadius + 1, Height: 2*parameter.KrakenBodyRadius + 1,
 		HeaderX: 2 * parameter.KrakenBodyRadius, HeaderY: parameter.KrakenBodyRadius},
 }
+
+// Reach is a footprint a body covers as it lands, its header X, Y from the
+// lander's header cell
+type Reach struct {
+	X, Y      int
+	Footprint vmath.Footprint
+}
+
+// Reaches are what each code species covers as it lands, which an omen lights: a
+// Kraken's legs at rest and a storm's three circles, where its spawn seeks them.
+// A species with none covers its footprint.
+var Reaches = [SpeciesCount][]Reach{
+	SpeciesStorm: stormReach(),
+	SpeciesKraken: {{Footprint: vmath.Footprint{
+		Width: 2*parameter.KrakenLegLength + 1, Height: 2*parameter.KrakenLegLength/parameter.KrakenRowSquash + 1,
+		HeaderX: parameter.KrakenLegLength, HeaderY: parameter.KrakenLegLength / parameter.KrakenRowSquash,
+	}}},
+}
+
+// stormReach stands each circle StormInitialRadius from the center at its angle,
+// rows at half the columns' scale
+func stormReach() []Reach {
+	reach := make([]Reach, StormCircleCount)
+	for i, angle := range StormCircleAngles {
+		p := vmath.PointAt(vmath.CellCenter+parameter.StormInitialRadius*vmath.Cos(angle),
+			vmath.CellCenter+parameter.StormInitialRadius*vmath.Sin(angle)*0.5)
+		reach[i] = Reach{X: p.X, Y: p.Y, Footprint: Footprints[SpeciesStorm]}
+	}
+	return reach
+}

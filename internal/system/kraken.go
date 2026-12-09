@@ -61,9 +61,9 @@ func (s *KrakenSystem) HandleEvent(ev event.GameEvent) {
 			s.spawn(p)
 		}
 	case event.EventSpeciesLandRequest:
-		// A land request naming the kraken is its spawn request at its defaults
+		// A land request naming the kraken is its spawn request
 		if p, ok := ev.Payload.(*event.SpeciesLandRequestPayload); ok && s.enabled && p.Species == component.SpeciesKraken {
-			s.spawn(&event.KrakenSpawnRequestPayload{X: p.X, Y: p.Y})
+			s.spawn(&event.KrakenSpawnRequestPayload{X: p.X, Y: p.Y, HP: p.HP})
 		}
 	}
 }
@@ -406,4 +406,5 @@ func (s *KrakenSystem) terminateAll() {
 	for _, e := range s.world.Components.Kraken.Entities() {
 		s.world.PushEvent(event.EventCompositeDestroyRequest, &event.CompositeDestroyRequestPayload{HeaderEntity: e})
 	}
+	cancelLanding(s.world, component.SpeciesKraken)
 }

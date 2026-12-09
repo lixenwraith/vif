@@ -662,6 +662,7 @@ func leavesMaterialize(dst []int64, v *component.MaterializeComponent) []int64 {
 	dst = putInt(dst, v.Footprint.HeaderY)
 	dst = putInt(dst, v.Type)
 	dst = putUint(dst, v.Species)
+	dst = putInt(dst, v.HP)
 	return dst
 }
 
@@ -674,6 +675,7 @@ func setLeavesMaterialize(v *component.MaterializeComponent, r *leafReader) {
 	takeInt(&v.Footprint.HeaderY, r)
 	takeInt(&v.Type, r)
 	takeUint(&v.Species, r)
+	takeInt(&v.HP, r)
 }
 
 func leavesDrain(dst []int64, v *component.DrainComponent) []int64 {

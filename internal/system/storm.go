@@ -254,6 +254,7 @@ func (s *StormSystem) HandleEvent(ev event.GameEvent) {
 
 	switch ev.Type {
 	case event.EventStormCancelRequest:
+		cancelLanding(s.world, component.SpeciesStorm)
 		if s.rootEntity != 0 {
 			s.lifecycle.despawned.Add(1)
 			s.terminateStorm()
@@ -387,12 +388,7 @@ func (s *StormSystem) spawnAt(ev event.GameEvent) (int, int, bool) {
 
 // spawnStorm creates the root header and 3 circle sub-headers around the cell
 func (s *StormSystem) spawnStorm(centerX, centerY int) {
-	centerPX, centerPY := (vmath.Point{X: centerX, Y: centerY}).Center()
-
-	// Pre-calculate circle spawn parameters
-	angleOffsets := [3]float64{0, vmath.TwoPi / 3, 2 * vmath.TwoPi / 3}
 	zOffsets := [3]float64{-1.0, 0.0, 1.0}
-	initialRadius := parameter.StormInitialRadius
 	initialSpeed := parameter.StormInitialSpeed
 	baseZ := parameter.StormZMid
 
@@ -412,17 +408,10 @@ func (s *StormSystem) spawnStorm(centerX, centerY int) {
 		zJitter[i] = float64(s.rng.Intn(6)-3) * 0.8
 	}
 
-	// 1. Calculate target positions and validate all circles
-	for i := range component.StormCircleCount {
-		angle := angleOffsets[i]
-		offsetX := initialRadius * vmath.Cos(angle)
-		offsetY := initialRadius * vmath.Sin(angle) * 0.5 // Terminal aspect ratio
-
-		target := vmath.PointAt(centerPX+offsetX, centerPY+offsetY)
-		targetX, targetY := target.X, target.Y
-
-		// Find valid position via spiral search
-		foundX, foundY, found := s.findCirclePosition(targetX, targetY)
+	// 1. Validate every circle, each sought from where its reach stands, which its omen lit
+	for i, reach := range component.Reaches[component.SpeciesStorm] {
+		angle := component.StormCircleAngles[i]
+		foundX, foundY, found := s.findCirclePosition(centerX+reach.X, centerY+reach.Y)
 		if !found {
 			s.lifecycle.spawnFailures.Add(1)
 			return // Abort entire spawn - one circle failed
@@ -1255,13 +1244,7 @@ func (s *StormSystem) terminateStorm() {
 	})
 
 	// A materialize in flight would land its swarm after the storm
-	var landing []core.Entity
-	for _, e := range s.world.Components.Materialize.Entities() {
-		if m, ok := s.world.Components.Materialize.GetPtr(e); ok && e.Domain() == core.DomainShared && m.Species == component.SpeciesSwarm {
-			landing = append(landing, e)
-		}
-	}
-	event.EmitDeath(s.world.Resources.Event.Queue, component.DeathSilent, landing...)
+	cancelLanding(s.world, component.SpeciesSwarm)
 
 	s.rootEntity = 0
 	s.statActive.Store(false)

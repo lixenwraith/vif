@@ -829,6 +829,7 @@ type MaterializeRequestPayload struct {
 	Footprint  vmath.Footprint       `toml:"footprint"`
 	Type       component.SpawnType   `toml:"type"`
 	Species    component.SpeciesType `toml:"species"`     // the species its end lands; SpeciesNone lands nothing
+	HP         int                   `toml:"hp"`          // what that species lands with; 0 = its default
 	DurationMs int64                 `toml:"duration_ms"` // 0 = its style's
 }
 
@@ -1527,12 +1528,14 @@ type SpeciesCreatedPayload struct {
 }
 
 // SpeciesLandRequestPayload is the species a carrier held, landing with its header
-// on X, Y, the nearest place its footprint fits when that cell does not; a gateway's
-// names it and whether it is one of its wave, which a data species keeps
+// on X, Y, the nearest place its footprint fits when that cell does not, and with
+// HP hit points where its spawn takes them, 0 its default; a gateway's names it and
+// whether it is one of its wave, which a data species keeps
 type SpeciesLandRequestPayload struct {
 	Species component.SpeciesType `toml:"species"`
 	X       int                   `toml:"x"`
 	Y       int                   `toml:"y"`
+	HP      int                   `toml:"hp"`
 	Gateway core.Entity           `toml:"gateway"`
 	Wave    bool                  `toml:"wave"`
 }

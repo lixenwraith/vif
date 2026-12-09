@@ -32,20 +32,21 @@ transitions = [
     { trigger = "Tick", target = "StSpawn" },
 ]
 
-# Same shape as fighter's StormSetup: a refused spawn asks again rather than falling
-# through StLive's defensive timeout, which would clear a storm never fought.
+# Same shape as fighter's StormSetup: the storm lands as its three-second omen ends,
+# and a refused landing asks again rather than falling through StLive's defensive
+# timeout, which would clear a storm never fought.
 [states.StSpawn]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventStormSpawnRequest" },
+    { action = "EmitEvent", event = "EventMaterializeRequest", origin = "center", payload = { type = "omen", species = "storm" } },
 ]
 transitions = [
     { trigger = "EventSpeciesCreated", target = "StLive", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["storm"] } },
     { trigger = "Tick", target = "StLive", guard = "And", guard_args = { guards = [
-        { name = "StateTimeExceeds", args = { ms = 500 } },
+        { name = "StateTimeExceeds", args = { ms = 3500 } },
         { name = "StatusBoolEquals", args = { key = "storm.active", value = true } },
     ] } },
-    { trigger = "Tick", target = "StSpawnRetry", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
+    { trigger = "Tick", target = "StSpawnRetry", guard = "StateTimeExceeds", guard_args = { ms = 3500 } },
 ]
 
 [states.StSpawnRetry]

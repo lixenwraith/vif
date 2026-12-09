@@ -278,8 +278,9 @@ transitions = [
 
 # The rock and the drift rush while the opening comes in, so it fills a 120-column
 # map in about six seconds at the first pace. Filling it halts the scroll and the
-# drift, easing over a second, and the Kraken rises at the right edge on the map's
-# middle row, the request clamping its body inside the map.
+# drift, easing over a second, and the Kraken's omen lights its reach at the right
+# edge on the map's middle row, its body held inside the map, where it rises three
+# seconds later.
 [states.BossApproach]
 parent = "Root"
 on_enter = [{ macro = "Rush" }]
@@ -304,10 +305,7 @@ transitions = [
 [states.BossSpawn]
 parent = "Root"
 on_enter = [
-    { action = "ConfigToVar", payload = { field = "map_width", name = "boss_x" } },
-    { action = "ConfigToVar", payload = { field = "map_height", name = "boss_y" } },
-    { action = "DivideVar", payload = { name = "boss_y", delta = 2 } },
-    { action = "EmitEvent", event = "EventKrakenSpawnRequest", payload_vars = { x = "boss_x", y = "boss_y", hp = "kraken_hp" } },
+    { action = "EmitEvent", event = "EventMaterializeRequest", origin = "right", payload = { type = "omen", species = "kraken" }, payload_vars = { hp = "kraken_hp" } },
 ]
 transitions = [
     { trigger = "EventSpeciesCreated", target = "BossFight", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["kraken"] } },

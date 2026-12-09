@@ -19,24 +19,38 @@ on_enter = [
     { action = "ConfigToVar", payload = { field = "viewport_width", name = "vw" } },
     { action = "ConfigToVar", payload = { field = "viewport_height", name = "vh" } },
     { action = "EmitEvent", event = "EventMapSetup", payload = { width = 0, height = 0, clear_entities = true, preserve_loot = true, crop_on_resize = false }, payload_vars = { Width = "vw", Height = "vh" } },
-    # Borderless ▒ (0x2592) blocks: Kraken breaks these walls, and a box border shows every break
-    { action = "EmitEvent", event = "EventMazeSpawnRequest", payload = { cell_width = 5, cell_height = 3, braiding = 0.5, room_count = 0, block_mask = "all", fade_in_ms = 1000, visual = { char = 0x2592, fg_color = { r = 235, g = 235, b = 240 }, render_fg = true, bg_color = { r = 185, g = 185, b = 190 }, render_bg = true } } },
-    { action = "EmitEvent", event = "EventWallPushCheckRequest" },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Lure The Kraken" } },
 ]
 transitions = [
-    # The maze fades in and stands half a second before the Kraken rises at its center
-    { trigger = "Tick", target = "KrakenSpawn", guard = "StateTimeExceeds", guard_args = { ms = 1500 } },
+    # The omen counts from the center of the map the setup sized, a tick on
+    { trigger = "Tick", target = "KrakenOmen" },
 ]
 
-[states.KrakenSpawn]
+# The Kraken rises as its omen ends, three seconds after it lights its reach at the
+# center; one that fails to rise is asked for again
+[states.KrakenRise]
 parent = "KrakenHold"
-on_enter = [
-    { action = "EmitEvent", event = "EventKrakenSpawnRequest" },
-]
 transitions = [
     { trigger = "EventSpeciesCreated", target = "KrakenGoldSpawn", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["kraken"] } },
     { trigger = "EventKrakenSpawnFailed", target = "KrakenWait" },
+]
+
+# The maze fades in from the omen's first second and stands its last, so a cursor
+# that leaves at once runs before any wall does
+[states.KrakenOmen]
+parent = "KrakenRise"
+on_enter = [
+    { action = "EmitEvent", event = "EventMaterializeRequest", origin = "center", payload = { type = "omen", species = "kraken" } },
+    # Borderless ▒ (0x2592) blocks: Kraken breaks these walls, and a box border shows every break
+    { action = "EmitEvent", event = "EventMazeSpawnRequest", delay_ms = 1000, payload = { cell_width = 5, cell_height = 3, braiding = 0.5, room_count = 0, block_mask = "all", fade_in_ms = 1000, visual = { char = 0x2592, fg_color = { r = 235, g = 235, b = 240 }, render_fg = true, bg_color = { r = 185, g = 185, b = 190 }, render_bg = true } } },
+    { action = "EmitEvent", event = "EventWallPushCheckRequest", delay_ms = 1000 },
+]
+
+# A Kraken asked for again: its omen alone, the maze standing
+[states.KrakenSpawn]
+parent = "KrakenRise"
+on_enter = [
+    { action = "EmitEvent", event = "EventMaterializeRequest", origin = "center", payload = { type = "omen", species = "kraken" } },
 ]
 
 # The fight: its gold cycle's states stand under it, so the kill ends any of them

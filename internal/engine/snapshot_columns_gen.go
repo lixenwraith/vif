@@ -3042,6 +3042,9 @@ func encodeColumnsMaterialize(dst []byte, rows []StoreEntry[component.Materializ
 	for i := range rows {
 		dst = appendUint(dst, rows[i].Value.Species)
 	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.HP)
+	}
 	return dst
 }
 
@@ -3075,6 +3078,9 @@ func decodeColumnsMaterialize(r *columnReader) []StoreEntry[component.Materializ
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.Species, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.HP, r)
 	}
 	return rows
 }

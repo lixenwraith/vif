@@ -15,11 +15,11 @@ import (
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
-// LandingRenderer blinks the center cell of the footprint an attack lands on: the
-// swarm's from its lock through its charge or teleport, a data species' while its
-// state is flagged Landing. A Kraken's charge marks where its body ends, far larger,
-// and a Devourer's omen the ray its gut forms along. The lines show the path; this
-// shows where to keep clear.
+// LandingRenderer marks where an attack or a body lands: a blinking cell at the
+// center of a swarm's footprint from its lock and of a data species' while flagged
+// Landing, an ellipse lit over where a Kraken's charge ends and over the reach an
+// omen lands its boss on, and a Devourer's omen along the ray its gut forms on. The
+// lines show the path; this shows where to keep clear.
 type LandingRenderer struct {
 	gameCtx    *engine.GameContext
 	renderCell landingCellRenderer
@@ -43,9 +43,9 @@ func NewLandingRenderer(ctx *engine.GameContext) *LandingRenderer {
 func (r *LandingRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
 	world := r.gameCtx.World
 	swarms, behaviors, krakens := world.Components.Swarm, world.Components.Behavior, world.Components.Kraken
-	devourers := world.Components.Devourer
+	devourers, materializes := world.Components.Devourer, world.Components.Materialize
 	if swarms.CountEntities() == 0 && behaviors.CountEntities() == 0 && krakens.CountEntities() == 0 &&
-		devourers.CountEntities() == 0 {
+		devourers.CountEntities() == 0 && materializes.CountEntities() == 0 {
 		return
 	}
 
@@ -54,6 +54,18 @@ func (r *LandingRenderer) Render(ctx render.RenderContext, buf *render.RenderBuf
 	krakens.Each(func(_ core.Entity, k *component.KrakenComponent) bool {
 		if k.State == component.KrakenSpin || k.State == component.KrakenMove {
 			r.markCharge(ctx, buf, k)
+		}
+		return true
+	})
+
+	timers := world.Components.Timer
+	materializes.Each(func(e core.Entity, m *component.MaterializeComponent) bool {
+		style, ok := world.Resources.MaterializeStyle(m.Type)
+		if timer, timed := timers.GetPtr(e); ok && timed && style.Reach {
+			if m.Type < component.SpawnTypeCount {
+				style.Color = materializePalette[m.Type]
+			}
+			r.markReach(ctx, buf, m, timer, style.Color)
 		}
 		return true
 	})
@@ -100,28 +112,66 @@ func (r *LandingRenderer) mark(ctx render.RenderContext, buf *render.RenderBuffe
 }
 
 // markCharge marks where a Kraken's charge ends, from its spin's first tick until
-// the body arrives: an outline KrakenLandingReach body radii round, over a glow
-// that rises through the spin and fades toward the center
+// the body arrives: an ellipse KrakenLandingReach body radii round, its glow rising
+// through the spin
 func (r *LandingRenderer) markCharge(ctx render.RenderContext, buf *render.RenderBuffer, k *component.KrakenComponent) {
 	glow := visual.KrakenLandingGlowMax
 	if k.State == component.KrakenSpin {
 		spun := min(max(1-k.StateRemaining.Seconds()/parameter.KrakenSpinDuration.Seconds(), 0), 1)
 		glow = visual.KrakenLandingGlowMin + (visual.KrakenLandingGlowMax-visual.KrakenLandingGlowMin)*spun
 	}
-	x, y := k.TargetX, k.TargetY
 	ry := parameter.KrakenBodyRadius * visual.KrakenLandingReach
-	rx := ry * parameter.KrakenRowSquash
-	half := visual.KrakenLandingBand / 2
-	for cy := int(math.Ceil(y - ry - vmath.CellCenter)); cy <= int(y+ry-vmath.CellCenter); cy++ {
-		for cx := int(math.Ceil(x - rx - vmath.CellCenter)); cx <= int(x+rx-vmath.CellCenter); cx++ {
-			d := math.Hypot((float64(cx)+vmath.CellCenter-x)/rx, (float64(cy)+vmath.CellCenter-y)/ry)
+	r.ellipse(ctx, buf, k.TargetX, k.TargetY, ry*parameter.KrakenRowSquash, ry, visual.KrakenLandingBand/2, glow, visual.RgbKrakenAttack)
+}
+
+// markReach lights the reach an omen lands its species on, the ellipse inside each
+// footprint of it, its outline as wide as a charge's and its glow rising through the
+// omen as a charge's does through its spin
+func (r *LandingRenderer) markReach(ctx render.RenderContext, buf *render.RenderBuffer, m *component.MaterializeComponent, timer *component.TimerComponent, c color.RGB) {
+	risen := timer.Progress(component.TimerDeadline)
+	glow := visual.KrakenLandingGlowMin + (visual.KrakenLandingGlowMax-visual.KrakenLandingGlowMin)*risen
+	lit := func(a vmath.Area) {
+		rx, ry := float64(a.Width)/2, float64(a.Height)/2
+		half := min(landingBand/rx, 1) / 2
+		r.ellipse(ctx, buf, float64(a.X)+rx, float64(a.Y)+ry, rx, ry, half, glow, c)
+	}
+	if m.Species >= component.SpeciesCount || len(component.Reaches[m.Species]) == 0 {
+		lit(m.Footprint.At(m.X, m.Y))
+		return
+	}
+	for _, reach := range component.Reaches[m.Species] {
+		lit(reach.Footprint.At(m.X+reach.X, m.Y+reach.Y))
+	}
+}
+
+// landingBand is a charge mark's outline, in columns
+const landingBand = visual.KrakenLandingBand * visual.KrakenLandingReach * parameter.KrakenBodyRadius * parameter.KrakenRowSquash
+
+// ellipse lights the ellipse rx by ry round x, y where the map shows, row by row over
+// the span the ellipse holds: an outline easing in and out across a band 2*half of
+// the radius wide, its outer edge the ellipse's, over a glow fading toward the
+// center. Each cell takes its squared distance, the root only inside the band.
+func (r *LandingRenderer) ellipse(ctx render.RenderContext, buf *render.RenderBuffer, x, y, rx, ry, half, glow float64, c color.RGB) {
+	minX, minY, maxX, maxY := ctx.VisibleMapBounds()
+	top, bottom := max(minY, int(math.Ceil(y-ry-vmath.CellCenter))), min(maxY, int(math.Floor(y+ry-vmath.CellCenter)))
+	edge, inner := max(1-2*half, 0), 1-half
+	band, lit, rise := edge*edge, inner*inner, glow/(inner*inner)
+	for cy := top; cy <= bottom; cy++ {
+		ny := (float64(cy) + vmath.CellCenter - y) / ry
+		span := rx * math.Sqrt(max(1-ny*ny, 0))
+		left, right := max(minX, int(math.Ceil(x-span-vmath.CellCenter))), min(maxX, int(math.Floor(x+span-vmath.CellCenter)))
+		for cx := left; cx <= right; cx++ {
+			nx := (float64(cx) + vmath.CellCenter - x) / rx
+			d2 := nx*nx + ny*ny
 			sx, sy, visible := ctx.MapToScreen(cx, cy)
-			if d > 1 || !visible {
+			if d2 > 1 || !visible {
 				continue
 			}
-			// The outline eases in and out across its band, whose outer edge is the mark's
-			ring := max(1-math.Abs(d-1+half)/half, 0)
-			ring *= ring * (3 - 2*ring)
+			ring := 0.0
+			if d2 > band {
+				ring = max(1-math.Abs(math.Sqrt(d2)-inner)/half, 0)
+				ring *= ring * (3 - 2*ring)
+			}
 			if r.palette {
 				// A console cannot blend the glow, so it draws the outline, as a shield's
 				if ring >= visual.Effect256Threshold {
@@ -130,11 +180,11 @@ func (r *LandingRenderer) markCharge(ctx render.RenderContext, buf *render.Rende
 				continue
 			}
 			alpha := visual.KrakenLandingAlpha * ring
-			if inner := d / (1 - half); inner < 1 {
-				alpha = max(alpha, glow*inner*inner)
+			if d2 < lit {
+				alpha = max(alpha, rise*d2)
 			}
 			if alpha > 0 {
-				buf.Set(sx, sy, 0, visual.RgbBlack, visual.RgbKrakenAttack, render.BlendAlphaBg, alpha, terminal.AttrNone)
+				buf.Set(sx, sy, 0, visual.RgbBlack, c, render.BlendAlphaBg, alpha, terminal.AttrNone)
 			}
 		}
 	}

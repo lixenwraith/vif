@@ -573,6 +573,13 @@ from tip to root, then its core glows and closes. A killed Devourer draws back t
 the edges over two seconds, fading, its walls still moving, and its guts fade where
 they hung ([ECS §7](ecs-and-events.md#death-effects)).
 
+A boss a scenario brings on through an omen, a materialize in the `omen` style,
+gives warning: the cells its body takes as it lands light in the attack red, an
+outline round each part over a glow that rises until it lands there, the Kraken's
+legs at rest, the storm's three circles, any other species its footprint
+(`component.Reaches`). The campaign, `td` and `cave` bring theirs on three seconds
+after the omen lights, and the boss's cancel ends an omen still bringing it.
+
 ## 9. Walls, maps, navigation, and environment
 
 Walls are grid entities with a block mask (cursor, kinetic movers, particles,
@@ -730,13 +737,15 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
 1. `main` cycles gold sequences and decay waves. Ten drain kills elect the causal
    cursor, pause `main`, and begin a quasar encounter.
 2. The quasar holds that owner's grayout and drains. Three quasar kills lead to a
-   storm; earlier kills return to `main`.
+   storm, landing round the center as its omen ends (§8); earlier kills return to
+   `main`.
 3. Each storm kill raises the cycle damage multiplier on shield drains by one (§5);
    the notice reads `Species Damage Up`. Every third storm kill opens the next
    boss in turn, which `next_boss` names: the Kraken, the Devourer, then the
-   tower, and the turn starts over. For a Kraken a full-map maze without rooms
-   fades in over a second, and half a second later it rises at its center (§8),
-   demolishing the maze as it moves.
+   tower, and the turn starts over. A Kraken rises at the center as its omen ends
+   (§8), and a full-map maze without rooms fades in over the omen's second second,
+   so a cursor that leaves at once runs before any wall stands; the Kraken
+   demolishes the maze as it moves.
 4. While the Kraken is fought a gold sequence lies along the maze's corridors,
    the next five seconds after one ends (`MazeGold*` in `macros.toml`). A Kraken
    kill fades the maze out with its gold, and the field rests half a second past
@@ -896,41 +905,41 @@ raider is left, the tier ends in a boss stage: a green strobe, and the cave open
 no rock from past the right edge (§9), the rock and the drift easing up to twice
 their pace while it comes in, so on a 120-column map at the first pace it fills the
 map in under six seconds; then the scroll and the drift ease to rest over a second
-and the Kraken rises at the right edge (the `boss` region), with 120 hit points in
-the first cave, thirty seconds of the gun on it (a hit's immunity window lets one
-tracer of a volley land, four a second whatever the lanes), and twice the last
-Kraken's in each cave after. Its touch is `fighter`'s, so a ship that stays in its reach
-is lost within seconds. A player's kill of it drops a missile charge, heat and two
-energy for every player, raises species damage a step as a storm kill does in `fighter`, every
-energy penalty with it ("Species Damage Up"), and lays the next cave behind its open
-mouth, of a stone art drawn from the three it is not, scrolling a fifth faster in
-whole columns a second (20, 24, 29, 35, and on to the soft cap of 200), its drift
-four times that, so the slowest layer keeps the rock's pace (80, 96, 116, and on to
-the drift's cap of 200). The rock and the drift rush in from rest to twice that pace
-as they rushed to the Kraken, and as the cave's own rock fills the map past its
-mouth, about five seconds on, they ease to its pace over a second; the raid resumes
-there and the climb starts over at that cave's first rank. Each cave's raiders wear
-one hue in four shades, picked against its rock: violet vermin in the strata (by
-rank: scarab, crawler; crab, hornet; spider, mantis; beetle, scorpion), white haunts
-in the cracked stone (gremlin, chomper; imp, slime; ghost, skull; wraith, demon),
-orange animals in the moss (hedgehog, mouse; frog, hopper; bat, puffer; owl, lynx)
-and orchid constructs among the crystals (drone, shard; saucer, trooper; jelly,
-squid; djinn, robot), each one color on a console. A raider lives until killed, and
-the rock pushes it as it pushes the cursor. Every type rolls the scenario's raider
-drop table, so one a player shoots down rolls it for every player where it
-fell, each tier on its own: heat at 1%, a `U`, its own loot kind, at 50%, and energy
-at 10%, each chance growing by as much again for each kill in a row it misses, so a
-`U` drops within two kills. All 32 types share the table's streaks, which run on
-from cave to cave. No `U` drops while one is flying to the ship or the gun holds its
-last level, and then each energy drop is two. Each `U` raises the gun a level of the
-scenario's nine: one shot forward, then two and three, one up and one down, one
-back, two up and down, two back, three up and down, three back. Forward is right,
-the way the ship flies. A crush is a defeat, as is heat and energy both run out: the
-rock and the drift halt under a red strobe for 250 ms, then the game starts over,
-the gun back at one shot, species damage at one and the cave at its first pace, and
-opens with "Crushed Against The Edge!" or "You Died!". The drifting text is scenery
-(§9): rock and raiders pass it by and no key types it, so the ship earns no heat by
-typing.
+and the Kraken rises at the right edge as its omen ends (the `boss` region, §8),
+with 120 hit points in the first cave, thirty seconds of the gun on it (a hit's
+immunity window lets one tracer of a volley land, four a second whatever the lanes),
+and twice the last Kraken's in each cave after. Its touch is `fighter`'s, so a ship
+that stays in its reach is lost within seconds. A player's kill of it drops a
+missile charge, heat and two energy for every player, raises species damage a step
+as a storm kill does in `fighter`, every energy penalty with it ("Species Damage
+Up"), and lays the next cave behind its open mouth, of a stone art drawn from the
+three it is not, scrolling a fifth faster in whole columns a second (20, 24, 29, 35,
+and on to the soft cap of 200), its drift four times that, so the slowest layer
+keeps the rock's pace (80, 96, 116, and on to the drift's cap of 200). The rock and
+the drift rush in from rest to twice that pace as they rushed to the Kraken, and as
+the cave's own rock fills the map past its mouth, about five seconds on, they ease
+to its pace over a second; the raid resumes there and the climb starts over at that
+cave's first rank. Each cave's raiders wear one hue in four shades, picked against
+its rock: violet vermin in the strata (by rank: scarab, crawler; crab, hornet;
+spider, mantis; beetle, scorpion), white haunts in the cracked stone (gremlin,
+chomper; imp, slime; ghost, skull; wraith, demon), orange animals in the moss
+(hedgehog, mouse; frog, hopper; bat, puffer; owl, lynx) and orchid constructs among
+the crystals (drone, shard; saucer, trooper; jelly, squid; djinn, robot), each one
+color on a console. A raider lives until killed, and the rock pushes it as it pushes
+the cursor. Every type rolls the scenario's raider drop table, so one a player
+shoots down rolls it for every player where it fell, each tier on its own: heat at
+1%, a `U`, its own loot kind, at 50%, and energy at 10%, each chance growing by as
+much again for each kill in a row it misses, so a `U` drops within two kills. All 32
+types share the table's streaks, which run on from cave to cave. No `U` drops while
+one is flying to the ship or the gun holds its last level, and then each energy drop
+is two. Each `U` raises the gun a level of the scenario's nine: one shot forward,
+then two and three, one up and one down, one back, two up and down, two back, three
+up and down, three back. Forward is right, the way the ship flies. A crush is a
+defeat, as is heat and energy both run out: the rock and the drift halt under a red
+strobe for 250 ms, then the game starts over, the gun back at one shot, species
+damage at one and the cave at its first pace, and opens with "Crushed Against The
+Edge!" or "You Died!". The drifting text is scenery (§9): rock and raiders pass it
+by and no key types it, so the ship earns no heat by typing.
 
 `armada` is a vertical scroller of an armada's ranks, squadrons and flagship, one
 file with its seven programs and its ranks' maps inline, and a corpus of stars. The

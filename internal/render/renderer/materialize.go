@@ -15,12 +15,13 @@ import (
 	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
-// A beacon's beams take the nugget's own color, a spawn's the materialize cyan and a
-// program's style its own
+// A beacon's beams take the nugget's own color, a spawn's the materialize cyan, an
+// omen's reach the attack red and a program's style its own
 var materializePalette = [component.SpawnTypeCount]color.RGB{
 	component.SpawnTypeDrain:  visual.RgbMaterialize,
 	component.SpawnTypeSwarm:  visual.RgbMaterialize,
 	component.SpawnTypeNugget: visual.RgbMaterializeNugget,
+	component.SpawnTypeOmen:   visual.RgbKrakenAttack,
 }
 
 type beamDir int
@@ -32,7 +33,8 @@ const (
 	dirRight
 )
 
-// MaterializeRenderer draws phase-based converging beams
+// MaterializeRenderer draws phase-based converging beams; a style that lights its
+// reach draws none, the landing renderer lighting it over the fields
 type MaterializeRenderer struct {
 	gameCtx *engine.GameContext
 }
@@ -66,7 +68,7 @@ func (r *MaterializeRenderer) Render(ctx render.RenderContext, buf *render.Rende
 			return true
 		}
 		style, ok := r.gameCtx.World.Resources.MaterializeStyle(mat.Type)
-		if !ok {
+		if !ok || style.Reach {
 			return true
 		}
 		elapsed := timer.Elapsed(component.TimerDeadline)

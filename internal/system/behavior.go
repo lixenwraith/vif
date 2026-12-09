@@ -1166,7 +1166,7 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		// A drain materialize's completion spawns a drain, so only the announcing styles
 		spawn, ok := names.Value[component.SpawnType](a.Spawn)
 		if !ok || spawn == component.SpawnTypeDrain {
-			return nil, fmt.Errorf("spawn %q is not swarm, nugget or a program's style", a.Spawn)
+			return nil, fmt.Errorf("spawn %q is not swarm, nugget, omen or a program's style", a.Spawn)
 		}
 		if a.DurationMs < 0 {
 			return nil, fmt.Errorf("duration_ms %d is negative", a.DurationMs)

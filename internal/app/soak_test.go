@@ -136,6 +136,7 @@ func TestFighterOpensTheKrakenTheDevourerAndTheTowerEveryThirdStormKill(t *testi
 		for range n {
 			a.Region(event.RegionPause, "main", "")
 			a.Region(event.RegionSpawn, "storm", "StormSetup")
+			a.Tick(int(parameter.MaterializeOmen / parameter.GameUpdateInterval)) // its omen
 			if w.Components.Storm.CountEntities() != 1 {
 				t.Fatal("Storm did not spawn for progression check")
 			}
@@ -166,7 +167,7 @@ func TestFighterOpensTheKrakenTheDevourerAndTheTowerEveryThirdStormKill(t *testi
 			t.Fatal("Storm escalated before the third kill")
 		}
 		stormKills(1)
-		a.Tick(int(2 * time.Second / parameter.GameUpdateInterval))
+		a.Tick(int(3500 * time.Millisecond / parameter.GameUpdateInterval))
 		if krakenSpawns != cycle+1 || cycle == 0 && (mazeCount != 1 || w.Components.Wall.CountEntities() >= mazeWalls) {
 			t.Fatal("third Storm kill did not spawn Kraken into a destructible maze")
 		}
