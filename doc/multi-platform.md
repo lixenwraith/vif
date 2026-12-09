@@ -237,6 +237,9 @@ Windows 10 is past its end of support, so they leave with it:
   module sends each frame as one synchronized update (DEC mode 2026) with the
   cursor hidden again, which a host passing output through delivers whole.
 
+A Windows console reports no key releases, Windows Terminal included, so a held
+key there is a run of taps.
+
 The simulation uses `float64` and live sessions include concurrent scheduling.
 Different targets are not promised bit-exact lockstep even when their manifest
 fingerprints agree. The fingerprint rejects known simulation-shape differences;

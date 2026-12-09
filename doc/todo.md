@@ -1544,21 +1544,6 @@ which goes by the environment where it now goes by answers.
 
 Publish `vif-git` alongside the release-based AUR package.
 
-### Report key releases in a Windows console
-
-- Priority: P3
-- Status: needs decision
-- Affected files: the terminal module's Windows backend and key protocol
-- Guide: [Input and modes](input-and-modes.md) §1
-
-The window build reports releases; in a console a key is still a tap: it reads as
-VT input, which carries presses alone. A console host with win32-input-mode
-(Windows Terminal's) reports each key's press and release once asked with DECSET
-9001, as `CSI Vk;Sc;Uc;Kd;Cs;Rc _` (tcell asks for it and drops the releases). A
-Windows key source would ask for it as the protocol source asks for the key
-protocol, answer presses where the host lacks it, and pair releases through
-`KeyHolds`. Decide first whether holds in a console are worth it.
-
 ### Drop Go's function lookup table from Wasm builds
 
 - Priority: P2
