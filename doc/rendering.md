@@ -223,8 +223,10 @@ The buffer allocates parallel arrays sized to `width * height`:
 | void region | Frame and playfield rectangles plus the color the void is filled with. |
 | finalizer function | Selected once from color mode. |
 
-Resize reuses capacity when possible and synchronizes the terminal. Clear
-zeroes cells and metadata, reopens the clip to the whole buffer, and keeps
+Resize reuses capacity when possible and synchronizes the terminal, and the frame
+loop draws the new size at once rather than at its next frame, the terminal
+clearing the screen inside that frame's synchronized update. Clear zeroes cells
+and metadata, reopens the clip to the whole buffer, and keeps
 allocations. Out-of-bounds draw calls are safe no-ops, and so are draws outside
 the clip: `inBounds` tests the clip, which `SetClip` keeps intersected with the
 buffer so the check stays a single range test. `CellAt` deliberately reads

@@ -4,7 +4,7 @@ Before=k3s.service logwisp.service
 
 [Mount]
 What=tmpfs
-Where=/var/log/vif-fleet
+Where=/var/log/vif/fleet
 Type=tmpfs
 Options=rw,size=256M,mode=0770,uid=65532,gid=65532,nodev,nosuid,noexec
 TimeoutSec=30s

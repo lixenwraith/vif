@@ -1383,13 +1383,13 @@ release) is a separate decision.
   module's `window/window_windows.go`
 - Guide: [Build profiles](multi-platform.md) §4 and §8
 
-The Windows zip and Steam depot were built and played under Wine 9.0 alone, which
-is not Windows where it matters: one display scale, its own GDI and mixer
-timings, a console every program inherits. Closes with one run on Windows 10 and
-11, what it finds becoming its own item: the zip opened from Explorer and from a
-console (`-version` prints there, `-cli` shows its box only from Explorer),
-sound through speakers and through Bluetooth, a default device switched and
-unplugged mid-game, a display at 125 and 150 %, a second monitor of another
+The Windows zip and Steam depot were played under Wine 9.0, which is not Windows
+where it matters (one display scale, its own GDI and mixer timings, a console
+every program inherits), and on one Windows 11 machine, started from a console,
+sound through its default device. Closes with a run on Windows 10 and 11, what it
+finds becoming its own item: the zip opened from Explorer and from a console
+(`-version` prints there, `-cli` shows its box only from Explorer), sound through
+Bluetooth, a default device switched and unplugged mid-game, a display at 125 and 150 %, a second monitor of another
 scale, the terminal module's own Windows checks (its `doc/todo.md`), and a
 launch from the Steam client with its overlay.
 
@@ -1543,38 +1543,6 @@ which goes by the environment where it now goes by answers.
 - Prerequisite: establish the release-package metadata first
 
 Publish `vif-git` alongside the release-based AUR package.
-
-### Give the Windows terminal build sound
-
-- Priority: P3
-- Status: backlog
-- Affected files: `Makefile` (`windows`), `cmd/vif/wasapi.go`
-- Guide: [Build profiles](multi-platform.md) §4
-
-The terminal build for Windows has no sound: it leaves the engine out, and
-WASAPI's speakers build into the window builds alone. A terminal run opens the
-build's own speakers as a window's does, so it closes with `wasapi.go` built
-without the window and the `windows` target keeping audio.
-Its mouse comes from Windows 10's own console host, and likely its flicker (§4);
-confirm that Windows Terminal has neither, with the terminal module's synchronized
-frames and re-hidden cursor. `sandbox/termbench` tells hosts apart: `rawin` prints the
-records a mouse report arrives as, `live -lib terminal|tcell` plays a scene on
-each library's own backend.
-
-### Report key releases in a Windows console
-
-- Priority: P3
-- Status: needs decision
-- Affected files: the terminal module's Windows backend and key protocol
-- Guide: [Input and modes](input-and-modes.md) §1
-
-The window build reports releases; in a console a key is still a tap: it reads as
-VT input, which carries presses alone. A console host with win32-input-mode
-(Windows Terminal's) reports each key's press and release once asked with DECSET
-9001, as `CSI Vk;Sc;Uc;Kd;Cs;Rc _` (tcell asks for it and drops the releases). A
-Windows key source would ask for it as the protocol source asks for the key
-protocol, answer presses where the host lacks it, and pair releases through
-`KeyHolds`. Decide first whether holds in a console are worth it.
 
 ### Drop Go's function lookup table from Wasm builds
 

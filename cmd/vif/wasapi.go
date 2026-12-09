@@ -1,4 +1,4 @@
-//go:build windows && !vif_headless && !vif_nogui && !vif_noaudio
+//go:build windows && !vif_headless && !vif_noaudio
 
 package main
 
@@ -16,8 +16,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The window plays through the system's own mixer, shared with every other
-// program: Windows ships none of the players the engine finds by name
+// The window and the console play through the system's own mixer, shared with
+// every other program: Windows ships none of the players the engine finds by name
 func init() {
 	speakerOpens["wasapi"] = func(bool) (io.WriteCloser, error) {
 		if s := wasapiSpeakers(); s != nil {

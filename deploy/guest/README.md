@@ -15,7 +15,7 @@ back one out.
 | Artifact | Destination | Owner and mode | Requires |
 |---|---|---|---|
 | `vif-fleet.sysusers` | `/etc/sysusers.d/vif-fleet.conf` | root 0644 | `systemd-sysusers`; creates the locked identity at UID/GID 65532 |
-| `var-log-vif\x2dfleet.mount` | `/etc/systemd/system/` | root 0644 | the identity above; mounts 256 MiB `nodev,nosuid,noexec` tmpfs at mode 770 (2770 once a pod mounts it, the kubelet's `fsGroup`); `update.sh logs` installs it and reloads it in place, its files kept, and restarts K3s behind the empty-fleet gate when the drop-in below changed |
+| `var-log-vif-fleet.mount` | `/etc/systemd/system/` | root 0644 | the identity above; mounts 256 MiB `nodev,nosuid,noexec` tmpfs at mode 770 (2770 once a pod mounts it, the kubelet's `fsGroup`); `update.sh logs` installs and starts it, reloads it in place, its files kept, and restarts K3s behind the empty-fleet gate when the drop-in below changed |
 | `k3s.service.d/10-vif-fleet-logs.conf` | `/etc/systemd/system/k3s.service.d/` | root 0644 | the mount unit; makes K3s require and start after it |
 | `k3s-kubelet.yaml` | `/etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml` | root 0644 | K3s; the kubelet's reservation and hard eviction thresholds, which `update.sh k3s` installs and restarts K3s for behind the empty-fleet gate |
 | `vif-fleet-log-cleanup.py` | `/usr/local/libexec/` | root 0644 | `python3`; refuses a non-tmpfs path |
@@ -129,11 +129,10 @@ uncovered root-filesystem directory unwritable before restarting, so a later wri
 cannot quietly fill `/`:
 
 ```sh
-MOUNT_UNIT='var-log-vif\x2dfleet.mount'
 sudo systemctl stop k3s.service
 sudo systemctl disable --now vif-fleet-log-cleanup.timer
-sudo systemctl stop "$MOUNT_UNIT"
-sudo chmod 000 /var/log/vif-fleet
+sudo systemctl stop var-log-vif-fleet.mount
+sudo chmod 000 /var/log/vif/fleet
 sudo rm /etc/systemd/system/k3s.service.d/10-vif-fleet-logs.conf
 sudo systemctl daemon-reload
 sudo systemctl restart k3s.service

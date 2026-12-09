@@ -26,7 +26,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: vif-node-log
   local:
-    path: /var/log/vif-fleet
+    path: /var/log/vif/fleet
   nodeAffinity:
     required:
       nodeSelectorTerms:
