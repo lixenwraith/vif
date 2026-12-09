@@ -235,13 +235,11 @@ Windows 10 is past its end of support, so they leave with it:
 - **Status bar cells flicker on redraw.** Windows 10's console host repaints its
   own copy of the screen on its own schedule, the likely cause; the terminal
   module sends each frame as one synchronized update (DEC mode 2026) with the
-  cursor hidden again, which a host passing output through delivers whole.
+  cursor hidden again at the top left, which a host passing output through
+  delivers whole.
 
 A Windows console reports no key releases, Windows Terminal included, so a held
-key there is a run of taps. Alacritty on Windows can stop drawing while a resize
-is held, its window not answering for seconds (Windows records a hang): the game
-runs on behind it, its output taken throughout, and the screen catches up once
-the border is let go.
+key there is a run of taps.
 
 The simulation uses `float64` and live sessions include concurrent scheduling.
 Different targets are not promised bit-exact lockstep even when their manifest
@@ -735,11 +733,11 @@ monitor of another, F11 and Alt+Enter toggle a borderless full screen, and
 Ctrl-Shift-V and Shift-Insert post the clipboard as one paste. GDI copies each
 frame to the window: a cell that is a whole multiple of its strike is stretched
 to blocks, and any other is drawn by the raster at the cell's own size
-(`Raster.SetCell`), so a display at 125 or 150 % filters nothing. Under Wine 9.0
-a frame of 18x36 cells at 1908x1080 is on screen in 4.7 to 7.9 ms (14 % and all
-of its cells changed), 0.4 to 2.7 ms of it the raster's and the rest Wine's copy,
-and the game holds its 60 frames a second; Windows' own figure is owed
-([todo](todo.md#run-the-windows-window-build-on-windows)).
+(`Raster.SetCell`), so a display at 125 or 150 % filters nothing. A frame of
+18x36 cells at 1908x1080 is on screen in 4.7 to 7.9 ms under Wine 9.0 (14 % and
+all of its cells changed) and in 16.4 to 17.2 ms on Windows 11, 0.4 to 2.7 ms of
+it the raster's and the rest the copy, and the game holds its 60 frames a second
+on both.
 
 There the speakers are WASAPI's, the window's and the console's alike, with cgo
 off and no library beyond the system's (`cmd/vif/wasapi.go`, in every Windows
