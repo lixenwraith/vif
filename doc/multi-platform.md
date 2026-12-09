@@ -238,7 +238,10 @@ Windows 10 is past its end of support, so they leave with it:
   cursor hidden again, which a host passing output through delivers whole.
 
 A Windows console reports no key releases, Windows Terminal included, so a held
-key there is a run of taps.
+key there is a run of taps. Alacritty on Windows can stop drawing while a resize
+is held, its window not answering for seconds (Windows records a hang): the game
+runs on behind it, its output taken throughout, and the screen catches up once
+the border is let go.
 
 The simulation uses `float64` and live sessions include concurrent scheduling.
 Different targets are not promised bit-exact lockstep even when their manifest
