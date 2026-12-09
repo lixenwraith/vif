@@ -14,9 +14,9 @@ github.com/lixenwraith/log v0.2.2 h1:XgD4818AbtY5h91kx+GUq9YhVSmwU9fkFKasOB9s0gM
 github.com/lixenwraith/log v0.2.2/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
 github.com/lixenwraith/qr v0.3.0 h1:Guy8j2hzwUtR6GKxgZ43/zMWbBxhOVjkgiAnFDSjlx4=
 github.com/lixenwraith/qr v0.3.0/go.mod h1:mEMVijmk1j53wAu5LZXSQSmD0VF1avwOa/fNN5UvR98=
-github.com/lixenwraith/terminal v0.8.2 h1:6p8Qz+B+Fis8WBjO1c7KC4WdqWkGvVZxhUzWU9l/ScE=
+github.com/lixenwraith/terminal v0.8.2 h1:+e0AjgP9RxEJ11oz/xzpXF/OikBL8x+8M1ag/O0fapI=
 github.com/lixenwraith/terminal v0.8.2/go.mod h1:PARnSuk5A5PoR3XPXzmlLDqVRvJzgdFpxS/ZtN6pNhE=
-github.com/lixenwraith/terminal/window v0.8.2 h1:jdzbTziGxf7t+lUJJvNYwsVRVyYb68sKvWQCSsq6gKM=
+github.com/lixenwraith/terminal/window v0.8.2 h1:trIUM5MjTVKG0jvhClge/eCxNhNRMM79dpc3MZb3cYE=
 github.com/lixenwraith/terminal/window v0.8.2/go.mod h1:IBedscQQ9JofSHy15LbbrlTnHYvv0HfETzSTZSLRVmI=
 github.com/lixenwraith/toml v0.10.0 h1:VLFIQ/SVC34am3ayZOBOOLOtn3XHY+o2FP/QEEyJBwU=
 github.com/lixenwraith/toml v0.10.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
