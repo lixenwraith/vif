@@ -14,10 +14,10 @@ github.com/lixenwraith/log v0.2.2 h1:XgD4818AbtY5h91kx+GUq9YhVSmwU9fkFKasOB9s0gM
 github.com/lixenwraith/log v0.2.2/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
 github.com/lixenwraith/qr v0.3.0 h1:Guy8j2hzwUtR6GKxgZ43/zMWbBxhOVjkgiAnFDSjlx4=
 github.com/lixenwraith/qr v0.3.0/go.mod h1:mEMVijmk1j53wAu5LZXSQSmD0VF1avwOa/fNN5UvR98=
-github.com/lixenwraith/terminal v0.8.0 h1:9yZN4+i2RxmB0u5NOH/vDWqCaBLQPjcxjKUwdXhcL8A=
-github.com/lixenwraith/terminal v0.8.0/go.mod h1:PARnSuk5A5PoR3XPXzmlLDqVRvJzgdFpxS/ZtN6pNhE=
-github.com/lixenwraith/terminal/window v0.8.0 h1:TcRtsSn+iXbILnRufkckECM4tdtwM+KxfuwYN+qbXTk=
-github.com/lixenwraith/terminal/window v0.8.0/go.mod h1:+/WimltoMD+N0xvnHgPoUcN1exYKutGm17PI0HFk0tE=
+github.com/lixenwraith/terminal v0.8.1 h1:u0lFSIZIn9HR0w7uPn84+jUXkNnUIjfqZVnXuPWmak4=
+github.com/lixenwraith/terminal v0.8.1/go.mod h1:PARnSuk5A5PoR3XPXzmlLDqVRvJzgdFpxS/ZtN6pNhE=
+github.com/lixenwraith/terminal/window v0.8.1 h1:7jLMNtL3PE81vRsf+2kTeTpOu3LLdvg5FkyduxG/0nE=
+github.com/lixenwraith/terminal/window v0.8.1/go.mod h1:6+LbNjhkT7RBHA/dsNU2F/L/irgiLoM2uLc0rQZNDEQ=
 github.com/lixenwraith/toml v0.10.0 h1:VLFIQ/SVC34am3ayZOBOOLOtn3XHY+o2FP/QEEyJBwU=
 github.com/lixenwraith/toml v0.10.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
