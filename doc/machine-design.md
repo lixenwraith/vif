@@ -402,14 +402,22 @@ which ran on one instance alone, so its landing is the barrier-bound D-3 crossin
 The pending spawn is the materialize or spirit entity, which a capture carries with
 the stores, not a list beside its system. A materialize covers its request's
 `Footprint`, its species' (`Resource.Footprint`) when that is zero, its header on
-the request's cell, and lasts its request's `DurationMs`, its style's when that is 0: the deadline slot keeps the duration it
-was armed with, which a capture carries with the timer and the renderer spreads
-the style's fill, hold and recede over.
+the request's cell moved in until that footprint lies inside the map, as a landing
+keeps its body, and lasts its request's `DurationMs`, its style's when that is 0:
+the deadline slot keeps the duration it was armed with, which a capture carries
+with the timer and the renderer spreads the style's fill, hold and recede over. The
+species lands with the request's `HP`, which a spawn taking hit points reads, 0
+its default.
 
 - **Storm.** The blue's cue starts a Shared materialize naming the swarm, which
   lands with its header on the materialize's footprint. `terminateStorm` ends the
   storm's materializes in flight, and the storm's own capture (`stormSnapshot`)
   holds its root alone.
+- **Bosses.** A scenario brings the Kraken or a storm on through an omen, a Shared
+  materialize in the `omen` style naming it, which lights the reach it lands on
+  (`component.Reaches`) instead of beams: the storm seeks each circle where its
+  reach stands, so the three it lights are where they land beside no wall. The
+  boss's cancel request ends its omens in flight (`cancelLanding`).
 - **Fusions.** One `EventFuseRequest` names its sources, by entity (each once) or
   by sweep rows of species and count, and its target: any Shared species with a
   footprint, a program's among them. Its sources are drains, a participant's own,
@@ -611,7 +619,7 @@ as the game's `mount` pushes its `EventMountRequest`), with the host's
   (a cell at fractions of the map, `x` mirrored for a body posted left of the
   middle, `behaviorCtx.mirrored`), `ZeroVelocity`, `Teleport`, `Telegraph` and `CancelTelegraph` (the splash
   request pair), `Lightning` (the cursor it strikes takes the contact damage),
-  `Materialize` (a `swarm`, `nugget` or program's materialize that lands nothing),
+  `Materialize` (a `swarm`, `nugget`, `omen` or program's materialize that lands nothing),
   `SpawnSpecies` (any Shared species, a program's among them, by its land request),
   `Leave` (it marks the context, and the host ends the instance as the step
   returns, a hook being no place to stop the machine it runs in) and `EmitEvent`,

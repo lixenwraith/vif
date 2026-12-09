@@ -366,7 +366,9 @@ follows the map with no arithmetic on `map_width` and `map_height`: a corner
 `bottom_right`), the middle of an edge (`top`, `bottom`, `left`, `right`) or
 `center`, the middle being the map's size halved. It is added to `x` and `y` as
 the event is emitted, after `payload_vars`, on the map every instance holds alike
-(D-14); a payload whose cell has other names takes
+(D-14), before an `EventMapSetup` emitted beside it resizes that map: a cell
+counting from the map a setup sizes is emitted a tick on, as the campaign's
+`KrakenSetup` leaves for `KrakenOmen`. A payload whose cell has other names takes
 `origin = { at = "center", x = "origin_x", y = "origin_y" }`, each a dot path as a
 `payload_vars` key is. A payload with no such number fields fails the load.
 `EventCursorSpawnRequest` keeps its anchor for the cursor system instead
@@ -1290,9 +1292,9 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
   `Telegraph { color }` (a `cyan` or `white` countdown over the rest of the entry)
   and `CancelTelegraph`, `Lightning { color }` (a `cyan`, `red`, `gold`, `green` or
   `purple` bolt to the nearest cursor, which takes the contact damage),
-  `Materialize { spawn, duration_ms }` (a `swarm`, `nugget` or program's style over the
-  footprint at the target for `duration_ms`, its style's own when that is 0 or
-  absent, which marks and spawns nothing), `SpawnSpecies { species, x, y }` (any
+  `Materialize { spawn, duration_ms }` (a `swarm`, `nugget`, `omen` or program's style
+  over the footprint at the target for `duration_ms`, its style's own when that is 0
+  or absent, which marks and spawns nothing), `SpawnSpecies { species, x, y }` (any
   Shared species, a program's among them, landing at the header plus x, y),
   `Leave { effect }` (ends its own instance as the step returns, through its
   state's exit, leaving `none`, the default, `flash`, `fadeout` or `scatter` of
