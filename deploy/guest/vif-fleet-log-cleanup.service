@@ -1,7 +1,7 @@
 [Unit]
 Description=Prune volatile vif fleet logs
-RequiresMountsFor=/var/log/vif-fleet
-ConditionPathIsMountPoint=/var/log/vif-fleet
+RequiresMountsFor=/var/log/vif/fleet
+ConditionPathIsMountPoint=/var/log/vif/fleet
 
 [Service]
 Type=oneshot
@@ -23,7 +23,7 @@ ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectSystem=strict
-ReadWritePaths=/var/log/vif-fleet
+ReadWritePaths=/var/log/vif/fleet
 RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes

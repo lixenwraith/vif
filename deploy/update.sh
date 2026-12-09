@@ -15,8 +15,12 @@ all="filter logs k3s objects wad image router logwisp"
 wad_root=${VIF_WAD_ROOT:-/var/db/vif/wad}
 k3s_config=/etc/rancher/k3s/config.yaml.d/10-vif-kubelet.yaml
 cleanup=/usr/local/libexec/vif-fleet-log-cleanup.py
-mount_unit='var-log-vif\x2dfleet.mount'
+fleet_logs=/var/log/vif/fleet
+mount_unit=var-log-vif-fleet.mount
 mount_drop_in=k3s.service.d/10-vif-fleet-logs.conf
+# A node still mounting the tmpfs here is moved to $fleet_logs once (check_logs).
+retired_logs=/var/log/vif-fleet
+retired_unit='var-log-vif\x2dfleet.mount'
 journal_drop_in=/etc/systemd/journald.conf.d/10-vif-retention.conf
 
 diff_only=false
@@ -91,9 +95,9 @@ check_filter() {
 }
 
 # The cleanup takes a timer restart, the journal's retention a journald restart, and
-# the mount a reload: a remount in place that keeps the tmpfs's files. K3s's drop-in
-# on it restarts K3s, so it waits for an empty fleet. What the mount is (What=,
-# Where=, Type=) is never changed live.
+# the mount a reload: a remount in place that keeps the tmpfs's files; a new one is
+# started. K3s's drop-in on it restarts K3s, and the move makes the log volume anew,
+# so both wait for an empty fleet. What the mount is (What=, Type=) never changes live.
 check_logs() {
 	status=0
 	show vif-fleet-log-cleanup.py "$cleanup" "$guest/vif-fleet-log-cleanup.py" || status=1
@@ -102,10 +106,20 @@ check_logs() {
 	for unit in vif-fleet-log-cleanup.service vif-fleet-log-cleanup.timer; do
 		show "$unit" "/etc/systemd/system/$unit" "$guest/$unit" || status=1
 	done
+	if [ -f "/etc/systemd/system/$retired_unit" ]; then
+		echo "the tmpfs moves from $retired_logs to $fleet_logs, emptied, with its volume and LogWisp"
+		selected="$selected logwisp"
+		status=1 move_logs=true start_mount=true
+	fi
 	if ! show "$mount_unit" "/etc/systemd/system/$mount_unit" "$guest/$mount_unit"; then
-		status=1 reload_mount=true
-		[ "$(identity "/etc/systemd/system/$mount_unit")" = "$(identity "$guest/$mount_unit")" ] ||
-			die "logs: the mount is new or changes what it is: install it as doc/kube-docker-deploy.md §7 does, then reboot the node"
+		status=1
+		if [ ! -f "/etc/systemd/system/$mount_unit" ]; then
+			start_mount=true
+		elif [ "$(identity "/etc/systemd/system/$mount_unit")" = "$(identity "$guest/$mount_unit")" ]; then
+			reload_mount=true
+		else
+			die "logs: the mount changes what it is: install its unit, then reboot the node"
+		fi
 	fi
 	if ! show "$mount_drop_in" "/etc/systemd/system/$mount_drop_in" "$guest/$mount_drop_in"; then
 		status=1 restart_k3s=true
@@ -139,9 +153,12 @@ check_objects() {
 		esac
 	done
 	# Node-pinned volumes: nodeAffinity is immutable, so a change is a migration
-	# somebody runs deliberately (doc/kube-docker-deploy.md §9), never an apply here.
+	# somebody runs deliberately (doc/kube-docker-deploy.md §9), never an apply here,
+	# but for the log volume the tmpfs's move makes anew (move_log_volume).
+	volumes="05-log-volume 07-wad-volume"
+	[ "$move_logs" != true ] || volumes=07-wad-volume
 	node=$(kube get nodes -o jsonpath='{.items[0].metadata.name}')
-	for name in 05-log-volume 07-wad-volume; do
+	for name in $volumes; do
 		rc=0
 		out=$(sed "s|\${NODE_NAME}|$node|g" "$repo_root/deploy/k3s/$name.yaml" |
 			kube diff -f - 2>&1) || rc=$?
@@ -258,6 +275,7 @@ apply_filter() {
 # timer restart runs the cleanup at once, its OnBootSec long past.
 apply_logs() {
 	router=$(systemctl is-active vif-router.service || :)
+	[ "$move_logs" != true ] || move_log_volume
 	sudo install -D -m 0644 "$guest/vif-fleet-log-cleanup.py" "$cleanup"
 	sudo install -D -m 0644 "$guest/journald-retention.conf" "$journal_drop_in"
 	[ "$restart_journald" != true ] || sudo systemctl restart systemd-journald.service
@@ -266,12 +284,29 @@ apply_logs() {
 		sudo install -D -m 0644 "$guest/$unit" "/etc/systemd/system/$unit"
 	done
 	sudo systemctl daemon-reload
+	[ "$start_mount" != true ] || sudo systemctl enable --now "$mount_unit"
 	[ "$reload_mount" != true ] || sudo systemctl reload "$mount_unit"
-	if [ "$restart_k3s" = true ]; then
-		sudo systemctl restart k3s.service
-		[ "$router" != active ] || sudo systemctl start vif-router.service
-	fi
+	[ "$restart_k3s" != true ] || sudo systemctl restart k3s.service
+	[ "$router" != active ] || sudo systemctl start vif-router.service
 	sudo systemctl restart vif-fleet-log-cleanup.timer
+}
+# No pod may hold the claim, and a volume's path never changes: the router goes
+# first, its standing sessions with it, and the claim and its volume are made anew.
+# LogWisp reads the old tmpfs until apply_logwisp moves it.
+move_log_volume() {
+	sudo systemctl stop vif-router.service
+	kube -n vif delete pvc vif-fleet-logs --ignore-not-found --timeout=90s
+	kube delete pv vif-fleet-logs --ignore-not-found --timeout=30s
+	node=$(kube get nodes -o jsonpath='{.items[0].metadata.name}')
+	sed "s|\${NODE_NAME}|$node|g" "$repo_root/deploy/k3s/05-log-volume.yaml" | kube apply -f -
+}
+# The old tmpfs goes once nothing names it, LogWisp moved; its unit goes last, so a
+# move that stops short is taken up again by the next run.
+retire_logs() {
+	sudo systemctl disable --now "$retired_unit"
+	sudo rmdir "$retired_logs" || echo "$retired_logs stays: nothing reads or writes it"
+	sudo rm "/etc/systemd/system/$retired_unit"
+	sudo systemctl daemon-reload
 }
 # K3s reads the drop-in as it starts. The router Requires K3s, so it restarts too,
 # removing its standing sessions as it stops; containers outlive the restart. Done
@@ -309,9 +344,11 @@ apply_logwisp() {
 }
 
 pending=
+move_logs=false
 reload_mount=false
 restart_journald=false
 restart_k3s=false
+start_mount=false
 for component in $all; do
 	case " $selected " in *" $component "*) ;; *) continue ;; esac
 	say "$component"
@@ -339,7 +376,7 @@ safe=
 for c in $pending; do
 	case $c in
 		filter|objects|wad) safe="$safe $c" ;;
-		logs) [ "$restart_k3s" = true ] || safe="$safe $c" ;;
+		logs) [ "$restart_k3s" = true ] || [ "$move_logs" = true ] || safe="$safe $c" ;;
 	esac
 done
 if [ "$safe" != "$pending" ]; then
@@ -358,4 +395,8 @@ for component in $pending; do
 	say "updating $component"
 	"apply_$component"
 done
+if [ "$move_logs" = true ]; then
+	say "removing the tmpfs at $retired_logs"
+	retire_logs
+fi
 say "updated:$pending"

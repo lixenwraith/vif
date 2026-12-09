@@ -20,7 +20,9 @@ policy, Role), `wad`, `image`, `router` and `logwisp`. A current one is skipped.
 Installed lines print green and incoming ones red; a file the update removes prints
 as `deleted <path>`. `k3s`, `image`, `router` and `logwisp` need an empty fleet:
 `k3s` restarts K3s, and the router with it. So does `logs` when K3s's drop-in on the
-mount changed; the cleanup, the journal's retention and the mount's options,
+mount changed, or once as it moves the tmpfs to its dash-free path
+([Fleet deploy §7](../doc/kube-docker-deploy.md#7-the-nodes-log-tmpfs)), `logwisp`
+with it; the cleanup, the journal's retention and the mount's options,
 reloaded in place with its files kept, update under a match. An update that needs
 the fleet empty says `Servers are restarting for an update` to every session, a
 standing one's spectators too, and where a match may be in play waits `--notice`
@@ -55,9 +57,9 @@ target — and exits non-zero once that session has left the fleet.
 
 ## Empty the fleet
 
-`k3s`, `image`, `router`, `logwisp` and a K3s restart by `logs` update over an empty
-fleet, the standing sessions of a running router apart, which stopping it removes.
-`update.sh` tells the sessions and drains it; by hand:
+`k3s`, `image`, `router`, `logwisp` and a K3s restart or move by `logs` update over
+an empty fleet, the standing sessions of a running router apart, which stopping it
+removes. `update.sh` tells the sessions and drains it; by hand:
 
 ```sh
 ./deploy/k3s/session.sh drain
@@ -73,7 +75,7 @@ object until the kubelet reaps it, and the fleet counts it until then. **Either 
 first if a gate still needs it:
 
 ```sh
-sudo cp -a /var/log/vif-fleet/. "$(mktemp -d /tmp/vif-logs.XXXXXX)/"
+sudo cp -a /var/log/vif/fleet/. "$(mktemp -d /tmp/vif-logs.XXXXXX)/"
 ```
 
 A single session goes without touching the rest. `delete` deletes its Job in the
@@ -228,7 +230,7 @@ front door as for the browser route. The journal keeps the router's records two
 weeks.
 
 ```sh
-sudo jq -c 'select(.sub == "admit")' '/var/log/vif-fleet/<session-id>.jsonl'
+sudo jq -c 'select(.sub == "admit")' '/var/log/vif/fleet/<session-id>.jsonl'
 ```
 
 ## Preserve
