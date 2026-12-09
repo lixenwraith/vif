@@ -10,6 +10,10 @@ import (
 
 const StormCircleCount = 3
 
+// StormCircleAngles are where round the storm's center each circle starts, by
+// StormCircleType
+var StormCircleAngles = [StormCircleCount]float64{0, vmath.TwoPi / 3, 2 * vmath.TwoPi / 3}
+
 // StormComponent marks the root storm controller entity, attached to container header entity (root)
 type StormComponent struct {
 	Circles      [StormCircleCount]core.Entity

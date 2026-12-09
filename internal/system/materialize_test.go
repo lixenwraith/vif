@@ -6,6 +6,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/vmath"
@@ -71,6 +72,82 @@ func TestAMaterializeCoversTheFootprintItsRequestResolves(t *testing.T) {
 			}
 			if m, _ := w.Components.Materialize.GetComponent(materializes[0]); m.Footprint != tc.want || m.X != 30 || m.Y != 12 {
 				t.Fatalf("materialize %+v, want %+v with its header on (30, 12)", m, tc.want)
+			}
+		})
+	}
+}
+
+// TestAMaterializeHoldsItsFootprintInsideTheMap: a request's cell past an edge
+// moves in until the footprint lies inside the map, as its species' landing keeps
+// its body, so an omen lights where the body will stand
+func TestAMaterializeHoldsItsFootprintInsideTheMap(t *testing.T) {
+	foot := component.Footprints[component.SpeciesKraken]
+	for _, tc := range []struct {
+		name string
+		x, y int
+		want func(width, height int) (int, int)
+	}{
+		{"past the top left", -50, -50, func(int, int) (int, int) { return foot.HeaderX, foot.HeaderY }},
+		{"past the bottom right", 1000, 1000, func(width, height int) (int, int) {
+			return width - foot.Width + foot.HeaderX, height - foot.Height + foot.HeaderY
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _, _ := testCursorWorld(t)
+			newMaterializeWorld(w).deliver(event.GameEvent{Type: event.EventMaterializeRequest, Domain: core.DomainShared,
+				Payload: &event.MaterializeRequestPayload{X: tc.x, Y: tc.y, Type: component.SpawnTypeOmen, Species: component.SpeciesKraken}})
+			m, _ := w.Components.Materialize.GetComponent(w.Components.Materialize.Entities()[0])
+			if x, y := tc.want(w.Resources.Config.MapWidth, w.Resources.Config.MapHeight); m.X != x || m.Y != y {
+				t.Fatalf("the omen stands its header on (%d, %d), want (%d, %d)", m.X, m.Y, x, y)
+			}
+		})
+	}
+}
+
+// TestAnOmenLandsItsKrakenWithItsRequestsHitPoints: a boss's omen holds the hit
+// points its request names until it ends, and the Kraken it lands rises with them
+func TestAnOmenLandsItsKrakenWithItsRequestsHitPoints(t *testing.T) {
+	w, _, _ := testCursorWorld(t)
+	w.SetupMap(180, 90, false, false, false)
+	b := newMaterializeWorld(w, ready(NewKrakenSystem(w)))
+	b.deliver(event.GameEvent{Type: event.EventMaterializeRequest, Domain: core.DomainShared,
+		Payload: &event.MaterializeRequestPayload{X: 90, Y: 45, Type: component.SpawnTypeOmen, Species: component.SpeciesKraken, HP: 120}})
+	for range int(parameter.MaterializeOmen / parameter.GameUpdateInterval) {
+		b.tick()
+	}
+	krakens := w.Components.Kraken.Entities()
+	if len(krakens) != 1 {
+		t.Fatalf("%d Krakens rose as the omen ended, want one", len(krakens))
+	}
+	if combat, _ := w.Components.Combat.GetComponent(krakens[0]); combat.HitPoints != 120 {
+		t.Fatalf("the Kraken rose with %d hit points, want the omen's 120", combat.HitPoints)
+	}
+}
+
+// TestABossCancelEndsTheOmenStillBringingIt: a Kraken's or a storm's cancel ends an
+// omen bringing one, so none lands after its scenario let it go
+func TestABossCancelEndsTheOmenStillBringingIt(t *testing.T) {
+	for _, tc := range []struct {
+		species component.SpeciesType
+		system  func(*engine.World) engine.System
+		cancel  event.EventType
+	}{
+		{component.SpeciesKraken, NewKrakenSystem, event.EventKrakenCancelRequest},
+		{component.SpeciesStorm, NewStormSystem, event.EventStormCancelRequest},
+	} {
+		t.Run(component.SpeciesNames[tc.species], func(t *testing.T) {
+			w, _, _ := testCursorWorld(t)
+			w.SetupMap(180, 90, false, false, false)
+			b := newMaterializeWorld(w, ready(tc.system(w)))
+			b.deliver(event.GameEvent{Type: event.EventMaterializeRequest, Domain: core.DomainShared,
+				Payload: &event.MaterializeRequestPayload{X: 90, Y: 45, Type: component.SpawnTypeOmen, Species: tc.species}})
+			b.tick()
+			b.deliver(event.GameEvent{Type: tc.cancel, Domain: core.DomainShared})
+			for range int(parameter.MaterializeOmen / parameter.GameUpdateInterval) {
+				b.tick()
+			}
+			if lands := b.landings(tc.species, 0); len(lands) != 0 || w.Components.Materialize.CountEntities() != 0 {
+				t.Fatalf("%d landings and %d omens after the cancel, want none", len(lands), w.Components.Materialize.CountEntities())
 			}
 		})
 	}

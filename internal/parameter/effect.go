@@ -19,6 +19,9 @@ const (
 	MaterializeNuggetHold   = 60 * time.Millisecond
 	MaterializeNuggetRecede = 270 * time.Millisecond
 
+	// An omen lights the reach of the boss it brings, rising through the whole of it
+	MaterializeOmen = 3 * time.Second
+
 	// Materialize visual parameters
 	MaterializeTailIntensity = 0.35 // The lit segment's dim end; the gradient never falls to black
 	MaterializePulseHz       = 4    // Pulse at the fill's head; 8 Hz aliased at the 20 Hz tick into a flicker

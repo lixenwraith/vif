@@ -80,9 +80,9 @@ func (s *DevourerSystem) HandleEvent(ev event.GameEvent) {
 			s.spawn(hp)
 		}
 	case event.EventSpeciesLandRequest:
-		// A land request naming the devourer is its spawn request at its defaults
+		// A land request naming the devourer is its spawn request
 		if p, ok := ev.Payload.(*event.SpeciesLandRequestPayload); ok && s.enabled && p.Species == component.SpeciesDevourer {
-			s.spawn(0)
+			s.spawn(p.HP)
 		}
 	}
 }
