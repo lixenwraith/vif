@@ -12,8 +12,8 @@ github.com/lixenwraith/genetic v0.4.0 h1:gz7qQF6Nn2l2YLJQUeTemOfnlXt/4jfsAswkWg0
 github.com/lixenwraith/genetic v0.4.0/go.mod h1:ND17YfR1ldULc+1bItbP9zxg4juSnOl4iBaRFpSXwAU=
 github.com/lixenwraith/log v0.2.2 h1:XgD4818AbtY5h91kx+GUq9YhVSmwU9fkFKasOB9s0gM=
 github.com/lixenwraith/log v0.2.2/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
-github.com/lixenwraith/terminal v0.8.1 h1:u0lFSIZIn9HR0w7uPn84+jUXkNnUIjfqZVnXuPWmak4=
-github.com/lixenwraith/terminal v0.8.1/go.mod h1:PARnSuk5A5PoR3XPXzmlLDqVRvJzgdFpxS/ZtN6pNhE=
+github.com/lixenwraith/terminal v0.8.2 h1:6p8Qz+B+Fis8WBjO1c7KC4WdqWkGvVZxhUzWU9l/ScE=
+github.com/lixenwraith/terminal v0.8.2/go.mod h1:PARnSuk5A5PoR3XPXzmlLDqVRvJzgdFpxS/ZtN6pNhE=
 github.com/lixenwraith/toml v0.10.0 h1:VLFIQ/SVC34am3ayZOBOOLOtn3XHY+o2FP/QEEyJBwU=
 github.com/lixenwraith/toml v0.10.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
