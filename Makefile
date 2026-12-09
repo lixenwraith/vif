@@ -140,7 +140,7 @@ help:
 	@echo "  page     Write the page's terminal.js and worker.js into $(PAGE_DIR), from the terminal module and web/vif.js"
 	@echo "  extension Build wasm, then pack the page as a Chrome extension: $(EXT_DIR) to load unpacked and"
 	@echo "           $(EXT_ZIP) for the store (EXT_VERSION=$(EXT_VERSION); EXT_KEY: the store item's public key)"
-	@echo "  windows  Cross-compile the terminal build for Windows/amd64 (window, audio and logging omitted)"
+	@echo "  windows  Cross-compile the terminal build for Windows/amd64 (window and logging omitted)"
 	@echo "  windows-gui Cross-compile the window build for Windows/amd64 as bin/vif-gui.exe: no console, so"
 	@echo "           no terminal; sound through the system's mixer (logging omitted)"
 	@echo "  windows-package Assemble that build as a release's zip holds it, in $(WINDOWS_DIR): bin/vif.exe,"

@@ -369,16 +369,18 @@ fills the ids into the build scripts of `deploy/package/steam/`, writes them
 beside the depot and runs `steamcmd`, which asks for the builder account's
 password and Steam Guard code itself. `STEAM_DEPOT_WINDOWS=<depot>` sends the
 Windows depot in the same build, once `make steam-windows` assembled it. It sets
-nothing live: a build goes to the default branch on the partner site's builds
-page.
+nothing live: the build waits on the partner site's builds page, and only a
+person there sets it live on the default branch.
 
 The release workflow's `steam` job does the same for a tag and is unplugged: it
 runs once the repository variable `STEAM_UPLOAD` is `true`, with `STEAM_APP` and
 `STEAM_DEPOT_LINUX` as variables, `STEAM_DEPOT_WINDOWS` where the Windows depot
-goes with it, and two secrets, `STEAM_USER` and
-`STEAM_CONFIG_VDF`, the base64 of the `config/config.vdf` that account's first
-`steamcmd +login` left. The account is a builder's own, holding Edit App Metadata
-and Publish App Changes To Steam and nothing else, since the secret is its login.
+goes with it, and two secrets, `STEAM_USER` and `STEAM_CONFIG_VDF`, the base64 of
+the `config.vdf` that account's first `steamcmd +login` left (on Linux in
+`~/Steam/config/`, wherever steamcmd is unpacked, where the job puts it back). A
+later login with the password issues a new Steam Guard token, and the secret is
+taken again. The account is a builder's own, holding Edit App Metadata and
+Publish App Changes To Steam and nothing else, since the secret is its login.
 The job has never run: its first run is a tag's, watched.
 
 ### On the partner site
