@@ -23,7 +23,8 @@ const (
 	// A charge marks where it ends with an outline KrakenLandingReach body radii
 	// round, so that a shield standing there leaves it showing: a band
 	// KrakenLandingBand of that radius wide blending KrakenLandingAlpha, over a glow
-	// rising through the spin from KrakenLandingGlowMin to KrakenLandingGlowMax
+	// rising through the spin from KrakenLandingGlowMin to KrakenLandingGlowMax. An
+	// omen lights a boss's reach so, its band as many columns wide.
 	KrakenLandingReach   = 1.4
 	KrakenLandingAlpha   = 0.56
 	KrakenLandingBand    = 0.22
@@ -37,7 +38,7 @@ const (
 const (
 	Kraken256Leg  = ConMagenta
 	Kraken256Heat = ConBrightRed
-	// Kraken256Landing is the outline a console draws of a charge's mark
+	// Kraken256Landing is the outline a console draws of a charge's mark or an omen
 	Kraken256Landing = ConRed
 )
 

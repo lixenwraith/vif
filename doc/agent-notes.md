@@ -189,6 +189,11 @@ Tests · Locks · Docs · Git and branches.
 - An audio version that adds an instrument before another renumbers
   `model.InstrumentType`, which a journal records as a number
   (`MelodyNoteRequestPayload`): the bump takes the next `event.JournalSchema`.
+- A code row added to a kind a scenario's programs continue (`MaterializeStyles`
+  ahead of `SpawnTypeDataFirst`, `SpeciesNames` ahead of `SpeciesDataFirst`)
+  renumbers every program's, which payloads, frames and captures carry as numbers:
+  it takes the next `ProtocolVersion`, `JournalSchema` and `snapshot.Schema`, and a
+  test iterating a table's rows meets the new one (the beam test skips a reach).
 - A field added to, dropped from or retyped in a component a player entity may sit
   in changes a player frame's layout (`player_frame_gen.go`), which nothing at a
   door compares: it takes the next `network.ProtocolVersion`, as a new such store

@@ -20,6 +20,9 @@ func TestMaterializeBeamKeepsItsGradientAcrossPhases(t *testing.T) {
 		timedStyle(component.MaterializeStyles[component.SpawnTypeSwarm], 250*time.Millisecond),
 		timedStyle(component.MaterializeStyles[component.SpawnTypeNugget], 2*time.Second))
 	for spawn, style := range styles {
+		if style.Reach {
+			continue // it lights its reach, no beams
+		}
 		profile := func(elapsed time.Duration) map[int]float64 {
 			tail, head := beamSpan(style, elapsed, distance)
 			cells := map[int]float64{}

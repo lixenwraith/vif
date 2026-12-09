@@ -98,7 +98,7 @@ func (s *MaterializeSystem) Update() {
 				Type: matComp.Type,
 			}, matEntity.Domain())
 			if matComp.Species != component.SpeciesNone {
-				s.land(matEntity.Domain(), &event.SpeciesLandRequestPayload{Species: matComp.Species, X: matComp.X, Y: matComp.Y})
+				s.land(matEntity.Domain(), &event.SpeciesLandRequestPayload{Species: matComp.Species, X: matComp.X, Y: matComp.Y, HP: matComp.HP})
 			}
 			toDestroy = append(toDestroy, matEntity)
 			continue
@@ -106,6 +106,18 @@ func (s *MaterializeSystem) Update() {
 	}
 
 	s.world.DestroyEntitiesBatch(toDestroy)
+}
+
+// cancelLanding ends the Shared materializes still bringing species, so none lands
+// after its cancel
+func cancelLanding(w *engine.World, species component.SpeciesType) {
+	var landing []core.Entity
+	for _, e := range w.Components.Materialize.Entities() {
+		if m, ok := w.Components.Materialize.GetPtr(e); ok && e.Domain() == core.DomainShared && m.Species == species {
+			landing = append(landing, e)
+		}
+	}
+	event.EmitDeath(w.Resources.Event.Queue, component.DeathSilent, landing...)
 }
 
 // land asks for the species a materialize carried: a Shared one ran on every
@@ -120,7 +132,8 @@ func (s *MaterializeSystem) land(domain core.Domain, p *event.SpeciesLandRequest
 }
 
 // spawnMaterializeEffect creates one materialize entity in the request's domain over
-// the footprint it resolves, its header held on the map, lasting the request's
+// the footprint it resolves, held inside the map as a landing keeps its body, and
+// its header on the map where the footprint is wider, lasting the request's
 // duration or, when that is not positive, its style's
 func (s *MaterializeSystem) spawnMaterializeEffect(domain core.Domain, p *event.MaterializeRequestPayload) {
 	style, ok := s.world.Resources.MaterializeStyle(p.Type)
@@ -135,13 +148,16 @@ func (s *MaterializeSystem) spawnMaterializeEffect(domain core.Domain, p *event.
 		foot = vmath.CellFootprint
 	}
 	config := s.world.Resources.Config
+	x := max(foot.HeaderX, min(p.X, config.MapWidth-foot.Width+foot.HeaderX))
+	y := max(foot.HeaderY, min(p.Y, config.MapHeight-foot.Height+foot.HeaderY))
 	entity := s.world.CreateEntity(domain)
 	s.world.Components.Materialize.SetComponent(entity, component.MaterializeComponent{
-		X:         max(0, min(p.X, config.MapWidth-1)),
-		Y:         max(0, min(p.Y, config.MapHeight-1)),
+		X:         max(0, min(x, config.MapWidth-1)),
+		Y:         max(0, min(y, config.MapHeight-1)),
 		Footprint: foot,
 		Type:      p.Type,
 		Species:   p.Species,
+		HP:        p.HP,
 	})
 	duration := style.Duration()
 	if p.DurationMs > 0 {

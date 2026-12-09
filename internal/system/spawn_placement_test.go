@@ -49,6 +49,25 @@ func TestASpeciesAskedForAtAMapCornerStandsWholeInsideIt(t *testing.T) {
 	}
 }
 
+// TestAStormLandsItsCirclesWhereItsReachStands: on an open map each circle stands
+// where its reach does, so an omen lights where the storm's three circles land
+func TestAStormLandsItsCirclesWhereItsReachStands(t *testing.T) {
+	w := engine.NewWorld()
+	engine.NewGameContextWithClock(w, 120, 60, engine.NewManualClock())
+	s := ready(NewStormSystem(w)).(*StormSystem)
+	x, y := w.Resources.Config.MapWidth/2, w.Resources.Config.MapHeight/2
+	s.spawnStorm(x, y)
+	storm, ok := w.Components.Storm.GetComponent(s.rootEntity)
+	if !ok {
+		t.Fatal("no storm stood")
+	}
+	for i, reach := range component.Reaches[component.SpeciesStorm] {
+		if pos, _ := w.Positions.GetPosition(storm.Circles[i]); pos.X != x+reach.X || pos.Y != y+reach.Y {
+			t.Errorf("circle %d stands on (%d, %d), its reach on (%d, %d)", i, pos.X, pos.Y, x+reach.X, y+reach.Y)
+		}
+	}
+}
+
 // TestALandRequestStandsTheCodeSpeciesItNames: every Shared code species' own system
 // answers a land request naming it as its spawn request at that request's defaults,
 // so a fusion or a program lands any of them; one naming another species stands

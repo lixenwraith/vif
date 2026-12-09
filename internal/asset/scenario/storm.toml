@@ -10,18 +10,20 @@ on_exit = [
     { action = "EmitEvent", event = "EventDrainResume", reconcile = true },
 ]
 
+# The storm lands as its omen ends, three seconds after it lights its three circles
+# round the center
 [states.StormSetup]
 parent = "StormHold"
 on_enter = [
     # Storm, Kraken, Devourer and tower have no gold of their own; each setup ends a carried one
     { action = "EmitEvent", event = "EventGoldCancel" },
-    { action = "EmitEvent", event = "EventStormSpawnRequest" },
+    { action = "EmitEvent", event = "EventMaterializeRequest", origin = "center", payload = { type = "omen", species = "storm" } },
 ]
 transitions = [
     { trigger = "EventSpeciesCreated", target = "StormActive", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["storm"] } },
-    # The request was refused: ask again instead of falling through StormActive's
+    # The landing was refused: ask again instead of falling through StormActive's
     # defensive timeout, which retires the region as if the storm had been fought.
-    { trigger = "Tick", target = "StormSetupRetry", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
+    { trigger = "Tick", target = "StormSetupRetry", guard = "StateTimeExceeds", guard_args = { ms = 3500 } },
 ]
 
 [states.StormSetupRetry]

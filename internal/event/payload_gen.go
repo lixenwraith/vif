@@ -1298,6 +1298,7 @@ var codecMaterializeRequestPayload = structCodec{size: unsafe.Sizeof(Materialize
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.Footprint), kind: kindStruct, sub: &codecVmathFootprint},
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.Type), kind: kindInt, size: unsafe.Sizeof(component.SpawnType(0))},
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.Species), kind: kindUint, size: unsafe.Sizeof(component.SpeciesType(0))},
+	{off: unsafe.Offsetof(MaterializeRequestPayload{}.HP), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.DurationMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
 }}
 
@@ -1623,6 +1624,7 @@ var codecSpeciesLandRequestPayload = structCodec{size: unsafe.Sizeof(SpeciesLand
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Species), kind: kindUint, size: unsafe.Sizeof(component.SpeciesType(0))},
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.HP), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Gateway), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Wave), kind: kindBool},
 }}

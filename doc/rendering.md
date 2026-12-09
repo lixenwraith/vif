@@ -482,6 +482,17 @@ glow fades toward the center and rises through the spin, from
 leaves. Both blend `RgbKrakenAttack` into backgrounds alone; 256-color draws the
 outline in `Kraken256Landing`, as a shield's.
 
+An omen, a materialize in the `omen` style (`MaterializeStyle.Reach`), draws no
+beams. The same renderer lights the reach of the species it lands, each footprint
+of `component.Reaches` (a Kraken's legs at rest, a storm's three circles, another
+species' own footprint) an ellipse inside it, its outline as many columns wide as
+a charge's and its glow rising through the omen from `KrakenLandingGlowMin` to
+`KrakenLandingGlowMax`, in the attack red of the omen's palette row. Each row runs
+across the span the ellipse holds on the visible map alone, and a cell takes a root
+only inside the outline's band: at 160 by 50 a Kraken's omen, 61 cells by 31, lights
+some 1,500 cells in 33 µs a frame and a storm's in 14, allocating nothing, and a
+charge's mark takes 5 µs where a square of cells, each its root, took 9.
+
 A Devourer's omen lights the ray its gut forms along, whole from its first tick,
 between where its walls stand at the frame: a core `DevourerOmenCore` column units
 either side of the ray, rising from `DevourerOmenCoreMin` to `DevourerOmenCoreMax`
