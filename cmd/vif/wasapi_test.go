@@ -1,4 +1,4 @@
-//go:build windows && !vif_headless && !vif_nogui && !vif_noaudio
+//go:build windows && !vif_headless && !vif_noaudio
 
 package main
 

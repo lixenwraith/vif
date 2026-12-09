@@ -303,7 +303,7 @@ extension: wasm $(BIN_DIR)
 # windows is the terminal alone, in a console, and experimental; windows-gui is the
 # window alone, linked with no console. doc/multi-platform.md §4 lists what each lacks.
 windows: check-go $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "novlog vif_noaudio vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "novlog vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
 
 windows-gui: check-go $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui novlog $(TAGS)" -ldflags="-H=windowsgui $(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-gui.exe $(SRC)
@@ -334,7 +334,7 @@ verify: generate test
 	GOOS=js GOARCH=wasm $(GO) build ./...
 	GOEXPERIMENT=simd $(GO) build ./...
 	GOOS=js GOARCH=wasm GOEXPERIMENT=simd $(GO) build ./...
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags "novlog vif_noaudio vif_nogui" ./...
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags "novlog vif_nogui" ./...
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags "vif_gui novlog" ./...
 	@if $(GO) list -deps -tags vif_headless $(SRC) | grep -Eq '/internal/render($$|/)|lixenwraith/audio$$'; then \
 		echo "FAIL: vif_headless imports presentation or audio implementation"; exit 1; \
@@ -351,7 +351,7 @@ verify: generate test
 	@if GOOS=linux GOARCH=amd64 $(GO) list -deps $(SRC) | grep -q 'golang.org/x/sys/windows$$'; then \
 		echo "FAIL: a Linux build links Windows' system calls"; exit 1; \
 	fi
-	@for sink in linux:pulse.go windows:wasapi.go linux:alsa.go:vif_nogui; do \
+	@for sink in linux:pulse.go windows:wasapi.go:vif_nogui linux:alsa.go:vif_nogui; do \
 		os=$${sink%%:*}; file=$${sink#*:}; also=$${file#*:}; file=$${file%%:*}; [ "$$also" = "$$file" ] && also=; \
 		for tags in '' vif_nogui vif_noaudio vif_headless; do \
 		files=$$(GOOS=$$os GOARCH=amd64 $(GO) list -f '{{.GoFiles}}' -tags "$$tags" $(SRC)) || exit 1; \
