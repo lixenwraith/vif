@@ -313,6 +313,13 @@ func (a *App) Loop() (*restartRequest, error) {
 			if !a.takeEvent(ev) {
 				return nil, nil // player quit
 			}
+			// A resize is drawn at once, not up to a frame later
+			if ev.Type == terminal.EventResize && !asleep {
+				if !a.frame() {
+					return nil, nil
+				}
+				frameTicker.Reset(interval)
+			}
 
 		case away = <-awayChan:
 			a.takeAway(away, menuOps)
@@ -449,6 +456,7 @@ func pasteKeys(text string, take func(terminal.Event) bool) bool {
 // it. A geometry-owning run publishes the size for its seats. A solo game held at its
 // start begins over at the new size, uncropped; its hold outlasts that reset.
 func (a *App) handleResize(width, height int) {
+	a.log.Info("app", "msg", "screen resized", "width", width, "height", height)
 	a.world.RunSafe(func() {
 		a.ctx.PushLocalOrigin(event.EventScreenResize,
 			&event.ScreenResizePayload{Width: width, Height: height}, event.OriginInput)
