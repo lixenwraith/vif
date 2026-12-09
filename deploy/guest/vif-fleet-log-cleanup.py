@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-LOG_DIR = "/var/log/vif-fleet"
+LOG_DIR = "/var/log/vif/fleet"
 KEEP_ROTATED = 2
 ROTATED_GRACE_SECONDS = 5 * 60
 # Just past the session Job's hour-long deadline: a file quiet this long is an

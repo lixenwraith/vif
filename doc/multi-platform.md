@@ -30,7 +30,7 @@ host the game.
 | Android | `make android` (`android/`, its own module) | `SurfaceView`, a Canvas cell drawer | `AudioTrack` | Yes | Included | A phone or tablet, the game in-process through `gomobile bind` |
 | Steam depot | `make steam-linux`, `make steam-windows` | The desktop window, by default | Included | Yes | Included; a stub on Windows | The `vif_gui` build for linux/amd64 or windows/amd64 with the wad beside its `bin/`, as Steam installs it ([Packaging §9](packaging.md#9-steam)) |
 | Windows window | `make windows-gui`, `make windows-package` / `vif_gui novlog`, linked `-H=windowsgui` | The desktop window alone: a program with no console has no terminal | Included: the window's own speakers, through WASAPI | Yes | Stub | The `windows/amd64` zip and Steam depot, `bin\vif.exe` with the wad beside its `bin\` (§4) |
-| Windows terminal | `make windows` / `novlog vif_noaudio vif_nogui` | Terminal renderer | Omitted | Yes | Stub | Experimental and built from source only: a console program, with the known issues in §4 |
+| Windows terminal | `make windows` / `novlog vif_nogui` | Terminal renderer | Included: the build's own speakers, through WASAPI | Yes | Stub | Experimental and built from source only: a console program, with the known issues in §4 |
 
 `novlog` is orthogonal to the other profiles. `vif_headless` implies no audio;
 `vif_noaudio` removes audio while retaining terminal presentation. The browser
@@ -177,7 +177,7 @@ much as its code.
 |---|---|---|
 | Linux | Developed and tested | Full audio backend discovery, Unix terminal/crash handling, TCP sessions, dedicated image |
 | FreeBSD | Tested native target | Unix behavior and optional OSS `/dev/dsp` |
-| Windows amd64 | The window build, run under Wine and owed a run on Windows ([todo](todo.md#run-the-windows-window-build-on-windows)); the terminal build experimental | `CGO_ENABLED=0` and no purego, `golang.org/x/sys/windows` alone; `novlog` by choice, since logging compiles for Windows; the zip and the Steam depot are the window build, the terminal's is built from source |
+| Windows amd64 | The window build, run under Wine and on one Windows 11 machine, its other Windows checks owed ([todo](todo.md#run-the-windows-window-build-on-windows)); the terminal build experimental | `CGO_ENABLED=0` and no purego, `golang.org/x/sys/windows` alone; `novlog` by choice, since logging compiles for Windows; the zip and the Steam depot are the window build, the terminal's is built from source |
 | Android | Debug-signed APK in every nightly and release ([android/README.md](../android/README.md)) | `android/`, its own module: `gomobile bind` around `app.Run`, a `SurfaceView` Canvas drawer over `terminal/android`'s view and `AudioTrack` (§8); the wad as the system root |
 | `js/wasm` | Solo play, session join and spectating; a hidden tab leaves after the away window, two minutes, and joins again on return (§5) | The page draws the cell grid on a WebGL canvas, plays the mixer's PCM and keeps `[play]` and what its bots learned in its storage (`terminal.Page`, `web/vif.js`); no filesystem discovery, process execution, logging sink, raw sockets or nearby games ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)), each `unavailable in a browser` where a command asks. A session is joined over a browser WebSocket (§5), never a socket |
 | Chrome extension | A zip in every nightly and release ([Packaging §8](packaging.md#8-chrome-web-store)) | The `js/wasm` bundle byte for byte, so that row holds; what an extension's origin changes is in §5 |
@@ -220,12 +220,13 @@ in a message box, a refused flag as much as a window that did not open. The
 window is `terminal/window`'s Win32 host (§8): keys arrive with their releases,
 the cell follows the display's scale, and sound is the window's own speakers.
 
-The terminal build (`make windows`) is a console program and leaves the window
-and the audio out. It plays in Windows Terminal, Windows 11's default terminal,
-whose console host forwards the game's request for mouse reports and, from 1.22,
-passes its output through as written. Windows 10's own console host, the ConPTY
-Alacritty uses unless a `conpty.dll` and `OpenConsole.exe` from Windows Terminal
-lie beside `alacritty.exe` (Alacritty 0.13+), causes the first two known issues;
+The terminal build (`make windows`) is a console program: it leaves the window
+out and plays through the same WASAPI speakers. It plays in Windows Terminal,
+Windows 11's default terminal, whose console host forwards the game's request for
+mouse reports and, from 1.22, passes its output through as written, and in Windows
+11's own console, the mouse working there too. Windows 10's own console host, the
+ConPTY Alacritty uses unless a `conpty.dll` and `OpenConsole.exe` from Windows
+Terminal lie beside `alacritty.exe` (Alacritty 0.13+), causes two known issues;
 Windows 10 is past its end of support, so they leave with it:
 
 - **The mouse does nothing.** The console is read as VT input, where a click
@@ -235,9 +236,9 @@ Windows 10 is past its end of support, so they leave with it:
   own copy of the screen on its own schedule, the likely cause; the terminal
   module sends each frame as one synchronized update (DEC mode 2026) with the
   cursor hidden again, which a host passing output through delivers whole.
-- **No audio.** The build leaves the engine out: on Windows sound is the window's
-  own speakers, and a terminal run has none
-  ([todo](todo.md#give-the-windows-terminal-build-sound)).
+
+A Windows console reports no key releases, Windows Terminal included, so a held
+key there is a run of taps.
 
 The simulation uses `float64` and live sessions include concurrent scheduling.
 Different targets are not promised bit-exact lockstep even when their manifest
@@ -737,8 +738,9 @@ of its cells changed), 0.4 to 2.7 ms of it the raster's and the rest Wine's copy
 and the game holds its 60 frames a second; Windows' own figure is owed
 ([todo](todo.md#run-the-windows-window-build-on-windows)).
 
-There the window's speakers are WASAPI's, with cgo off and no library beyond
-the system's (`cmd/vif/wasapi.go`, in every Windows window build with audio):
+There the speakers are WASAPI's, the window's and the console's alike, with cgo
+off and no library beyond the system's (`cmd/vif/wasapi.go`, in every Windows
+build with audio):
 each COM interface is called through its method table with
 `syscall.SyscallN(obj.table[slot], uintptr(unsafe.Pointer(obj)), ...)`, every
 pointer conversion inside that call's own argument list, the one place the runtime
@@ -995,8 +997,9 @@ dedicated profiles, the `android` module and the window's
 (`github.com/lixenwraith/terminal/window`), and runs the §3 dependency check,
 with others of its kind: `vif_nogui` links neither purego nor the window, on
 Windows either; the Windows window build links no purego and a Linux build none
-of Windows' system calls; the stream and WASAPI's build into the window builds
-of their systems alone, and the card into every Linux build with audio. That is in addition to the normal test and vet
+of Windows' system calls; the stream builds into the window builds of its
+systems alone, the card into every Linux build with audio and WASAPI's into every
+Windows one. That is in addition to the normal test and vet
 gates. A release should also run:
 
 ```bash
@@ -1016,8 +1019,9 @@ permission prompt is Chrome's own window, which no headless run answers:
 `script/extension-check.mjs` covers what needs no answer, and the first join at
 the site is checked by hand. Linux and FreeBSD
 release checks should include a real terminal; audio-capable artifacts also need at
-least one real or `null`/WAV backend smoke test. Windows is played by hand, so
-far under Wine alone, not certified on the release path; what it owes is in §4.
+least one real or `null`/WAV backend smoke test. Windows is played by hand, under
+Wine and on one Windows 11 machine, not certified on the release path; what it
+owes is in §4.
 
 Two policy decisions stay separate from transport: browser admission, settled with
 the router as the credential boundary

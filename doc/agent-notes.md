@@ -512,6 +512,11 @@ Tests · Locks · Docs · Git and branches.
 
 ## Git and branches
 
+- A path holds none of `\ : * ? " < > |`: Git for Windows will not check the
+  repository out, and Go's module zips refuse it on every system (`go install`,
+  `go get`, pkg.go.dev). A systemd unit named for a path spells a dash `\x2d`, so
+  a path a unit mounts has none
+  ([Fleet deploy §7](kube-docker-deploy.md#7-the-nodes-log-tmpfs)).
 - A cloud checkout is shallow (`git rev-parse --is-shallow-repository`): `git log
   -S` names the boundary commit as a line's origin, and
   `git fetch --deepen=3000 origin main` reaches the rest.

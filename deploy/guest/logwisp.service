@@ -3,8 +3,8 @@ Description=vif standalone fleet log stream
 Documentation=https://github.com/lixenwraith/logwisp
 Wants=network-online.target
 After=network-online.target
-RequiresMountsFor=/var/log/vif-fleet
-ConditionPathIsMountPoint=/var/log/vif-fleet
+RequiresMountsFor=/var/log/vif/fleet
+ConditionPathIsMountPoint=/var/log/vif/fleet
 ConditionPathExists=/etc/logwisp/vif-fleet.toml
 
 [Service]
@@ -37,7 +37,7 @@ ProtectKernelTunables=yes
 ProtectProc=invisible
 ProtectSystem=strict
 ProcSubset=pid
-BindReadOnlyPaths=/var/log/vif-fleet
+BindReadOnlyPaths=/var/log/vif/fleet
 BindReadOnlyPaths=/etc/logwisp/vif-fleet.toml
 InaccessiblePaths=-/etc/rancher/k3s -/var/lib/rancher/k3s -/run/k3s -/etc/vif-router
 RestrictAddressFamilies=AF_INET AF_UNIX

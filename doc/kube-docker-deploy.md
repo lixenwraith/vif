@@ -225,8 +225,8 @@ sudo install -D -m 0644 deploy/guest/vif-fleet.sysusers /etc/sysusers.d/vif-flee
 sudo systemd-sysusers /etc/sysusers.d/vif-fleet.conf
 test "$(id -u vif-fleet)" = 65532 && test "$(id -g vif-fleet)" = 65532
 ./deploy/update.sh logs
-sudo systemctl enable 'var-log-vif\x2dfleet.mount' vif-fleet-log-cleanup.timer
-findmnt -no TARGET,FSTYPE,SIZE,OPTIONS /var/log/vif-fleet
+sudo systemctl enable vif-fleet-log-cleanup.timer
+findmnt -no TARGET,FSTYPE,SIZE,OPTIONS /var/log/vif/fleet
 ```
 
 Expected: `tmpfs`, about `256M`, `nodev,nosuid,noexec`, mode `770`, owner `65532`.
@@ -240,9 +240,21 @@ journal, which holds the router's records, keeps none past two weeks
 current: a change to the cleanup restarts its timer, which runs it at once; one to
 the retention restarts journald; one to the mount's options reloads it, a remount in
 place that keeps its files and restarts nothing; one to the drop-in restarts K3s,
-so it waits for an empty fleet. A mount that is new or changes what it is (`What=`,
-`Where=`, `Type=`) is refused: it is installed as above and the node rebooted, which
-brings the tmpfs, K3s, LogWisp and the router back in order (read on the node).
+so it waits for an empty fleet. A mount that changes what it is (`What=`, `Type=`)
+is refused: its unit is installed and the node rebooted, which brings the tmpfs,
+K3s, LogWisp and the router back in order (read on the node).
+
+The path holds no dash: systemd spells one `\x2d` in the unit's file name, which Git
+for Windows will not check out and Go's module zips refuse. Inside its container a
+session writes `/var/log/vif-fleet`, the claim's mount path, which need not match
+the node's.
+
+A node still mounting the tmpfs at `/var/log/vif-fleet` is moved once by
+`update.sh`, behind the empty-fleet gate, its logs lost as in a reboot. The router
+stops, the log claim and its volume are made anew at the new path, and the tmpfs
+mounts there with K3s restarted on it; `logwisp`, updated with `logs` whatever was
+named, moves LogWisp; the old mount goes last, its unit after it, so a run that
+stops short is taken up by the next.
 
 ## 8. The session image
 
@@ -279,7 +291,8 @@ network, which the script renders from the node's pod CIDR (flannel's `cni0` is
 its first address); applied unrendered, the file is refused.
 
 The two local volumes are pinned to this node (`nodeAffinity` is immutable), so
-`update.sh` reports a change to them and never applies one. Create them once:
+`update.sh` reports a change to them and applies none, save the log volume's move
+with the tmpfs (§7). Create them once:
 
 ```sh
 NODE_NAME=$(sudo kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
@@ -302,9 +315,9 @@ sed -e "s|\${IMAGE}|docker.io/library/vif:$VIF_TAG|g" -e "s|\${SCENARIO}|td|g" \
 sudo kubectl -n vif wait --for=jsonpath='{.status.phase}'=Succeeded \
   pod/vif-log-volume-check --timeout=90s
 sudo jq -r 'select(.fields.msg == "scenario loaded") | .fields | "\(.name) \(.digest)"' \
-  /var/log/vif-fleet/volume-check.jsonl                # td <digest>, not embedded
+  /var/log/vif/fleet/volume-check.jsonl                # td <digest>, not embedded
 sudo kubectl -n vif delete pod vif-log-volume-check --wait=true
-sudo find /var/log/vif-fleet -maxdepth 1 -name 'volume-check*.jsonl' -delete
+sudo find /var/log/vif/fleet -maxdepth 1 -name 'volume-check*.jsonl' -delete
 ```
 
 `30-session.yaml` is a template, not an object: the router builds the same Job
@@ -315,7 +328,7 @@ match keeps the tree it mounted.
 
 ## 10. LogWisp, the node log reader
 
-One node service reads `/var/log/vif-fleet/*.jsonl` and serves SSE on loopback, as a
+One node service reads `/var/log/vif/fleet/*.jsonl` and serves SSE on loopback, as a
 member of the files' group: a session writes its log 0640 (`vlog`), and a file it
 cannot read is a `Cannot read file` warning in its journal. It holds no Kubernetes
 credential and is built from upstream LogWisp `main`, whose head `./deploy/update.sh`
@@ -503,7 +516,7 @@ Quit the client, read the session's file before it goes, then delete:
 
 ```sh
 sudo jq -s -e --arg id "$SESSION_ID" 'map(select(.sub != null)) | length > 0 and
-  all(.[]; .fields.session_id == $id)' "/var/log/vif-fleet/$SESSION_ID.jsonl"
+  all(.[]; .fields.session_id == $id)' "/var/log/vif/fleet/$SESSION_ID.jsonl"
 ./deploy/k3s/session.sh delete "$SESSION_ID"
 ./deploy/k3s/session.sh status                   # the standing sessions alone, five active units
 ```
@@ -534,7 +547,7 @@ sudo kubectl get nodes -o wide                  # Ready
 free -m                                         # Swap total 0
 sudo nft list ruleset | grep '^table'           # inet vif, no inet filter
 sudo iptables -S FORWARD | head -1              # -P FORWARD ACCEPT
-findmnt -no TARGET,FSTYPE,SIZE /var/log/vif-fleet
+findmnt -no TARGET,FSTYPE,SIZE /var/log/vif/fleet
 ./deploy/update.sh --diff                       # every component current
 ./deploy/k3s/session.sh status
 ```
@@ -589,7 +602,7 @@ spec:
       volumeMounts: [{name: forbidden, mountPath: /forbidden, readOnly: true}]
   volumes:
     - name: forbidden
-      hostPath: {path: /var/log/vif-fleet, type: Directory}
+      hostPath: {path: /var/log/vif/fleet, type: Directory}
 YAML
 # expect: a refusal naming restricted / hostPath
 sudo kubectl -n vif delete pod pstest --ignore-not-found
@@ -649,7 +662,7 @@ LOGWISP_PID=$(systemctl show logwisp.service -p MainPID --value)
 sudo grep '^Groups:' "/proc/$LOGWISP_PID/status" |
   grep -Eq '(^|[[:space:]])65532([[:space:]]|$)'
 sudo nsenter -t "$LOGWISP_PID" -m -- \
-  findmnt -no TARGET,FSTYPE,OPTIONS /var/log/vif-fleet
+  findmnt -no TARGET,FSTYPE,OPTIONS /var/log/vif/fleet
 sudo cmp -s deploy/logwisp/aggregator.toml /etc/logwisp/vif-fleet.toml
 sudo cmp -s deploy/guest/logwisp.service /etc/systemd/system/logwisp.service
 systemctl show logwisp.service -p Requires -p Wants -p After

@@ -84,7 +84,7 @@ make dev       # generated code + race-enabled debug build
   `bin/vif-chrome/` to load unpacked and `bin/vif-chrome.zip` for the store
   (`EXT_VERSION`, `EXT_KEY`; [Packaging §8](packaging.md#8-chrome-web-store)).
 - `windows`: the experimental terminal build for `windows/amd64`, cross-built with
-  cgo off and no window, audio or log (`novlog vif_noaudio vif_nogui`).
+  cgo off and no window or log, sound through WASAPI (`novlog vif_nogui`).
 - `windows-gui`: the window build for `windows/amd64` as `bin/vif-gui.exe`
   (`vif_gui novlog`), linked with no console, so no terminal; sound through WASAPI.
 - `windows-package`: that build as a release's zip holds it, in
@@ -610,15 +610,15 @@ the project owner runs, not per-change steps. `make verify` regenerates, runs
 under both, vets and tests the `android` module, tests the window module
 (`github.com/lixenwraith/terminal/window`) with cgo off,
 cross-builds `js/wasm` and both `windows/amd64` builds, the terminal's
-(`novlog vif_noaudio vif_nogui`) and the window's (`vif_gui novlog`), builds `./...`
+(`novlog vif_nogui`) and the window's (`vif_gui novlog`), builds `./...`
 natively and for `js/wasm` under `GOEXPERIMENT=simd`, fails if the headless
 command imports the renderer or audio implementation or a build links what its
 profile leaves out (purego or the window under `vif_nogui`, purego in the Windows
 window build, Windows' system calls in a Linux one, another build's speakers), and
 runs `go vet ./...` and the `vif_gui` vet of that module and `cmd/vif`, natively
 and for Windows. It does not execute a Windows artifact or a real terminal/audio
-backend; Windows is played by hand, so far under Wine alone, and what it owes is
-in [Build profiles §4](multi-platform.md#4-platform-matrix).
+backend; Windows is played by hand, under Wine and on one Windows 11 machine, and
+what it owes is in [Build profiles §4](multi-platform.md#4-platform-matrix).
 
 Tests cover `cmd/vif`, the headless/replay application harness
 (seeded soak, mutation, bisect, reset, journal density, replay, operator-state
@@ -751,8 +751,8 @@ terminal/audio smoke tests.
   scenario/content/keymap, `vlog` stub, no host discovery or raw socket transport.
 - **Windows amd64**, `CGO_ENABLED=0` and no purego: the window build
   (`vif_gui novlog`, no console, sound through WASAPI) is the release's zip and
-  Steam depot, so far run under Wine; the terminal build (`novlog vif_noaudio
-  vif_nogui`) is experimental, with the known issues in [Build profiles
+  Steam depot; the terminal build (`novlog vif_nogui`, sound through WASAPI too)
+  is experimental, with the known issues in [Build profiles
   §4](multi-platform.md#4-platform-matrix).
 - **Android**, a native target, a debug-signed APK: `android/`, its own module:
   `gomobile bind` around `app.Run`, a `SurfaceView` cell drawer over

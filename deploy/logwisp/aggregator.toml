@@ -39,7 +39,7 @@ patterns = ["\"level\":\"TRACE\"", "\"sub\":\"admit\""]
 id = "fleet"
 type = "file"
 [pipelines.plugin_sources.config]
-directory = "/var/log/vif-fleet"
+directory = "/var/log/vif/fleet"
 pattern = "*.jsonl"
 check_interval_ms = 100
 raw = true

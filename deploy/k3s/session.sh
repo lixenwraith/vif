@@ -6,7 +6,7 @@ namespace=vif
 fleet_label=app.kubernetes.io/part-of=vif-fleet
 session_label=vif.lixenwraith.dev/session
 standing_label=vif.lixenwraith.dev/watch-only
-fleet_logs=${VIF_FLEET_LOGS:-/var/log/vif-fleet}
+fleet_logs=${VIF_FLEET_LOGS:-/var/log/vif/fleet}
 router=${VIF_ROUTER_URL:-http://127.0.0.1:9080}
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
@@ -139,7 +139,7 @@ case "$command" in
 			sudo find "$fleet_logs" -mindepth 1 -maxdepth 1 -print
 		fi
 		echo '# units'
-		systemctl is-active 'var-log-vif\x2dfleet.mount' k3s.service \
+		systemctl is-active var-log-vif-fleet.mount k3s.service \
 			vif-router.service logwisp.service \
 			vif-fleet-log-cleanup.timer || true
 		;;

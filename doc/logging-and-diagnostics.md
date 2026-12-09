@@ -219,6 +219,7 @@ greps for rather than enumerating every refusal.
 |---|---|---|---|
 | `init started` / `init completed` | INFO | `mode` / `width`, `height`, `systems` | `app.init` |
 | `seed resolved` / `scenario loaded` | INFO | `seed` / `name`, `digest`, `files` | `app.init` |
+| `screen resized` | INFO | `width`, `height` | the play loop and a lobby, each size the screen takes, drawn at once |
 | `rng session advanced` | INFO | `session` | `Scheduler.executeReset`, once per game reset |
 | `systems not re-initialized` | ERROR | `error` | `Scheduler.executeReset`, a reset's `World.InitSystems` refusing the dependency graph: a defect |
 | `session purged` | INFO | — | `MetaSystem`, a game reset whose payload sets `purge` |
