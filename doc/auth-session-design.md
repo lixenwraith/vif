@@ -508,7 +508,10 @@ The router asks introspection which account a sign-in names (`identityClient`),
 from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown
 to a TLS door alone) or a page's `vif_sign_in` cookie, and the ticket names the
 account (`acct:<id>`) and its name; the token is stripped before the pod, and an
-unknown token or a silent service mints an anonymous ticket. The game registers,
+unknown token or a silent service mints an anonymous ticket. A request's sign-in is
+read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
+and neither taken twice, and the service is asked only about a token of the shape it
+issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
 signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
 `:logout`, run in goroutines that report on the status line), keeps the sign-in per
 site (`SignInKeeper`, `signins.json`, 0600; a page's is its cookie), and sends it as
@@ -923,8 +926,7 @@ The router, `tool/vif-router`:
 - `proxy_protocol.go`: the v1 and v2 headers.
 - `audience.go`: a session's one feed subscription, under the router's own `watch`
   ticket (`feedSubject`, `tcpRouter.open`).
-- `identity.go`: `identityClient`, the forward and `whose`, `signInOf`,
-  `signInOfRequest`.
+- `identity.go`: `identityClient`, the forward and `whose`, `signInOf`.
 - `log_proxy.go`: the loopback forward the identity service's routes copy.
 - `config.go`: the router's flags; `main.go`: `keygen`, the TLS and identity wiring.
 - `allocator.go`: `sessionRecord`, `joinTarget`, `door_fingerprint`, `fleetLimits`.
