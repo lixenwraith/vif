@@ -2067,7 +2067,9 @@ func runPickupScript(t *testing.T, a *App) int {
 	t.Helper()
 	r := newScriptRunner(t, a)
 	r.step(3)
-	r.step(20, &input.Intent{Type: input.IntentGoldJump, Count: 1})
+	r.step(2, &input.Intent{Type: input.IntentGoldJump, Count: 1})
+	// Read at once: the run's seed is drawn, and on one in a thousand the first
+	// drain lands on the sequence a second into the game and ends it
 	worn := false
 	w := a.World()
 	w.RunSafe(func() {
@@ -2079,7 +2081,7 @@ func runPickupScript(t *testing.T, a *App) int {
 	if !worn {
 		t.Fatal("no gold member lost pickup time: the script no longer covers a pickup's replay")
 	}
-	r.step(40)
+	r.step(58)
 	return r.done()
 }
 
