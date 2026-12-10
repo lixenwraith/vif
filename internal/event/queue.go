@@ -2,20 +2,21 @@ package event
 
 import (
 	"reflect"
+	"sync"
 	"sync/atomic"
 
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
-// EventQueue is a lock-free MPSC ring of game events: producers claim a slot by
-// CAS, and a per-slot published flag keeps the one consumer, the game loop, from
-// reading a partial write. When full, the oldest unread events are overwritten.
+// EventQueue is a bounded MPSC ring of game events under one lock: any goroutine
+// pushes, and the one consumer, the game loop, drains it whole. A push into a full
+// ring evicts the oldest unread event and counts it.
 type EventQueue struct {
-	events    [parameter.EventQueueSize]GameEvent
-	published [parameter.EventQueueSize]atomic.Bool // True = slot fully written
-	head      atomic.Uint64                         // Read index
-	tail      atomic.Uint64                         // Write index
+	mu     sync.Mutex // guards events, head and tail
+	events [parameter.EventQueueSize]GameEvent
+	head   uint64 // next slot read
+	tail   uint64 // next slot written, and the count of events ever pushed
 
 	overwritten atomic.Uint64 // Events evicted unread by producer overrun
 	dispatched  [EventTypeCount]atomic.Int64
@@ -55,8 +56,8 @@ func (eq *EventQueue) signal() {
 	}
 }
 
-// Push adds event using lock-free CAS with published flags pattern
-// Safe for concurrent producers. O(1) amortized
+// Push offers an event to the wire and publishes it unless the barrier took it.
+// Safe for concurrent producers, on or off the world lock.
 func (eq *EventQueue) Push(ev GameEvent) {
 	eq.attribute(&ev)
 	if w := eq.wire.Load(); w != nil && OnWire(ev) && w.sink.Cross(ev) {
@@ -103,51 +104,38 @@ func (eq *EventQueue) Note(ev GameEvent) {
 		return
 	}
 	if j := eq.journal.Load(); j != nil {
-		ev.Seq = eq.tail.Load()
+		eq.mu.Lock()
+		ev.Seq = eq.tail
 		j.record(&ev, *eq.stamp.Load())
+		eq.mu.Unlock()
 	}
 }
 
-// publish journals and enqueues one event after any wire deferral decision.
+// publish journals and enqueues one event after any wire deferral decision. The
+// slot is the sequence, and the record is made under the lock before the slot can
+// be read: journal order, slot order and dispatch order are one, and the payload
+// is still the producer's, which a handler may recycle once it is published.
 func (eq *EventQueue) publish(event GameEvent) {
-	for {
-		currentTail := eq.tail.Load()
-		nextTail := currentTail + 1
+	eq.mu.Lock()
+	event.Seq = eq.tail
 
-		if eq.tail.CompareAndSwap(currentTail, nextTail) {
-			idx := currentTail & parameter.EventBufferMask
-
-			// The claimed slot is the sequence, so record order and dispatch
-			// order cannot disagree between concurrent producers
-			event.Seq = currentTail
-
-			// Last point the producer owns the payload: once published a
-			// handler may recycle it. Journaled is register compares, which
-			// keeps the system hot path cheap. An own crossing is a record
-			// whatever produced it: a replay's barrier applies none of its own.
-			if event.Origin.Journaled() || event.CrossingSeq != 0 {
-				if j := eq.journal.Load(); j != nil {
-					j.record(&event, *eq.stamp.Load())
-				}
-			}
-
-			eq.events[idx] = event
-			eq.published[idx].Store(true) // MUST be after write
-			eq.signal()
-
-			// Advance head if overwriting unread events
-			currentHead := eq.head.Load()
-			if nextTail-currentHead > parameter.EventQueueSize {
-				newHead := nextTail - parameter.EventQueueSize
-				// Count on the winning CAS only; a loser's eviction is
-				// already accounted by the producer that advanced head
-				if eq.head.CompareAndSwap(currentHead, newHead) {
-					eq.overwritten.Add(newHead - currentHead)
-				}
-			}
-			return
+	// Journaled is register compares, which keeps the system hot path cheap. An own
+	// crossing is a record whatever produced it: a replay's barrier applies none of
+	// its own.
+	if event.Origin.Journaled() || event.CrossingSeq != 0 {
+		if j := eq.journal.Load(); j != nil {
+			j.record(&event, *eq.stamp.Load())
 		}
 	}
+
+	eq.events[eq.tail&parameter.EventBufferMask] = event
+	eq.tail++
+	if eq.tail-eq.head > parameter.EventQueueSize {
+		eq.head++
+		eq.overwritten.Add(1)
+	}
+	eq.mu.Unlock()
+	eq.signal()
 }
 
 // SetWireSink installs or clears the transport sink; nil disconnects.
@@ -188,62 +176,34 @@ func (eq *EventQueue) FlushWire(completedTick uint64) {
 // Pushed returns the total events pushed since construction. A producer compares it
 // across a call to learn whether anything needs settling; a settle that dispatches
 // only pending system events leaves no journal record and cannot be replayed.
-func (eq *EventQueue) Pushed() uint64 { return eq.tail.Load() }
-
-// Consume returns all pending events in FIFO order and advances head.
-// Single-consumer design (game loop). Checks published flags for safety. The
-// slice is the queue's and is overwritten by the next Consume.
-func (eq *EventQueue) Consume() []GameEvent {
-	for {
-		currentHead := eq.head.Load()
-		currentTail := eq.tail.Load()
-
-		if currentTail == currentHead {
-			return nil
-		}
-
-		maxAvailable := currentTail - currentHead
-		if maxAvailable > parameter.EventQueueSize {
-			maxAvailable = parameter.EventQueueSize
-			currentHead = currentTail - parameter.EventQueueSize
-		}
-
-		result := eq.consumeBuf[:0]
-		for i := uint64(0); i < maxAvailable; i++ {
-			idx := (currentHead + i) & parameter.EventBufferMask
-
-			if !eq.published[idx].Load() {
-				break // Writer incomplete
-			}
-
-			result = append(result, eq.events[idx])
-			eq.published[idx].Store(false)
-		}
-
-		newHead := currentHead + uint64(len(result))
-		if eq.head.CompareAndSwap(currentHead, newHead) {
-			eq.consumeBuf = result
-			if len(result) == 0 {
-				return nil
-			}
-			return result
-		}
-	}
+func (eq *EventQueue) Pushed() uint64 {
+	eq.mu.Lock()
+	defer eq.mu.Unlock()
+	return eq.tail
 }
 
-// Len returns approximate pending event count
-// Lock-free; used for pre-lock heuristics
+// Consume returns all pending events in FIFO order and empties the queue.
+// Single consumer: the caller holds the world lock. The slice is the queue's and
+// is overwritten by the next Consume.
+func (eq *EventQueue) Consume() []GameEvent {
+	eq.mu.Lock()
+	result := eq.consumeBuf[:0]
+	for ; eq.head != eq.tail; eq.head++ {
+		result = append(result, eq.events[eq.head&parameter.EventBufferMask])
+	}
+	eq.consumeBuf = result
+	eq.mu.Unlock()
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+// Len returns the pending event count, a moment's reading off the world lock
 func (eq *EventQueue) Len() int {
-	head := eq.head.Load()
-	tail := eq.tail.Load()
-	if tail <= head {
-		return 0
-	}
-	diff := int(tail - head)
-	if diff > parameter.EventQueueSize {
-		return parameter.EventQueueSize
-	}
-	return diff
+	eq.mu.Lock()
+	defer eq.mu.Unlock()
+	return int(eq.tail - eq.head)
 }
 
 // Dropped returns the monotonic count of events evicted unread.
@@ -398,12 +358,14 @@ type QueueCopy struct {
 
 // CopyOut reads the queue. Caller MUST hold the world lock and no producer may run.
 func (eq *EventQueue) CopyOut() QueueCopy {
-	c := QueueCopy{tail: eq.tail.Load(), overwritten: eq.overwritten.Load(), stamp: *eq.stamp.Load()}
-	for i := eq.head.Load(); i < c.tail; i++ {
+	eq.mu.Lock()
+	c := QueueCopy{tail: eq.tail, overwritten: eq.overwritten.Load(), stamp: *eq.stamp.Load()}
+	for i := eq.head; i < eq.tail; i++ {
 		ev := eq.events[i&parameter.EventBufferMask]
 		ev.Payload = ClonePayload(ev.Payload)
 		c.pending = append(c.pending, ev)
 	}
+	eq.mu.Unlock()
 	for _, ev := range eq.deferred {
 		ev.Payload = ClonePayload(ev.Payload)
 		c.deferred = append(c.deferred, ev)
@@ -415,16 +377,13 @@ func (eq *EventQueue) CopyOut() QueueCopy {
 // CopyIn replaces the queue's contents with a copy; its wire and journal stay its
 // own. Caller MUST hold the world lock and no producer may run.
 func (eq *EventQueue) CopyIn(c QueueCopy) {
-	eq.Consume()
-	head := c.tail - uint64(len(c.pending))
+	eq.mu.Lock()
+	eq.head, eq.tail = c.tail-uint64(len(c.pending)), c.tail
 	for i, ev := range c.pending {
-		idx := (head + uint64(i)) & parameter.EventBufferMask
 		ev.Payload = ClonePayload(ev.Payload)
-		eq.events[idx] = ev
-		eq.published[idx].Store(true)
+		eq.events[(eq.head+uint64(i))&parameter.EventBufferMask] = ev
 	}
-	eq.head.Store(head)
-	eq.tail.Store(c.tail)
+	eq.mu.Unlock()
 	eq.deferred = eq.deferred[:0]
 	for _, ev := range c.deferred {
 		ev.Payload = ClonePayload(ev.Payload)

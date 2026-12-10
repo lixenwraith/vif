@@ -551,20 +551,22 @@ stamps `Own` on a push this participant's own simulation made, which
 the no-effect value of an effect field such as a death batch's. It is never
 dispatched.
 
-The queue is a bounded, lock-free multi-producer/single-consumer ring:
+The queue is a bounded multi-producer/single-consumer ring under one mutex:
 
-- producers reserve a slot and publish it with a per-slot flag;
+- a push takes its slot under the mutex, so any goroutine may push, on the world
+  lock or off it;
 - scheduler-owned dispatch paths form one logical consumer; the event loop,
   tick, immediate-input, and reset paths serialize consumption with the world
   lock;
 - consumption and handler execution happen while the world lock is held;
-- if producers outrun the consumer, the oldest pending item is overwritten and
-  the dropped-event metric increments;
+- a push into a full ring evicts the oldest pending item and the dropped-event
+  metric increments;
 - an event `event.OnWire` selects is first offered to the installed wire sink,
   which defers it into the playout barrier and publishes the local copy at its
   agreed tick (D-3);
-- before a journaled event is published, an installed replay journal encodes
-  its typed payload and queue/stamp metadata while the producer still owns it;
+- before a journaled event is published, and under the same hold, an installed
+  replay journal encodes its typed payload and queue/stamp metadata while the
+  producer still owns it, so the journal's order is the slots';
 - the capacity is `parameter.EventQueueSize`, 2,048 events.
 
 Each event is offered to the HFSM, then to the registered system handlers in

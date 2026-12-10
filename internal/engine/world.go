@@ -67,12 +67,12 @@ type World struct {
 	destroyedCount [core.DomainCount]atomic.Int64
 
 	// origin tags events pushed while a non-simulation producer drives the world.
-	// Written only under updateMutex via WithOrigin; atomic because lock-free
-	// pushers read it. CI guard: WithOrigin must not appear outside a locked path.
+	// Written only under updateMutex via WithOrigin; atomic because a pusher off
+	// that lock reads it. CI guard: WithOrigin must not appear outside a locked path.
 	origin atomic.Int32
 
 	// domain tags events pushed by a system serving both domains. Written only
-	// under updateMutex via WithDomain; atomic because lock-free pushers read it.
+	// under updateMutex via WithDomain; atomic because a pusher off that lock reads it.
 	domain atomic.Int32
 
 	// sessionShared records that this world is, or reproduces, one shared with
@@ -98,8 +98,8 @@ type World struct {
 
 	// predicted holds the shared derivations this instance has made against a world
 	// an authority may still correct; see prediction.go. Its own lock rather than
-	// the update mutex, because a derivation is recorded from the lock-free push
-	// path and released from an install that already holds the update mutex.
+	// the update mutex, because a derivation is recorded from the push path, which
+	// may run off it, and released from an install that already holds it.
 	predictionMu            sync.Mutex
 	predicted               []predictedDeath
 	overdue                 []event.SpeciesKilledPayload // evicted past the bound, paid at tick close
