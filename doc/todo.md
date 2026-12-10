@@ -2266,6 +2266,20 @@ the cheaper answer to try first.
 
 ## Netcode
 
+### Hold a tick's share outside the commit
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/system/network.go`
+
+The authority commits at most `NetworkScheduledPerTick` (32) of a guest's
+crossings to one tick. An instance's own are stamped with no such bound
+(`schedule`), and a guest behind its authority applies every overdue copy in one
+tick (`dispatch`), so either can still put more into a tick than the event queue's
+2,048 holds. Smallest fix: stamp an instance's own past the share at the next
+tick, as the commit does, and carry a guest's overdue copies past it to the tick
+after.
+
 ### Price the log's and journal's 50 ms sync
 
 - Priority: P3

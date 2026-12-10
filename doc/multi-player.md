@@ -387,13 +387,18 @@ The authority commits. A guest sends its epoch raw; the authority applies an on-
 crossing at its stamped tick, a late one at its own next tick, and one more than
 `NetworkCommitLateTicks` late as void — applied nowhere but on its producer, which
 already applied it, it only closes its source's fence, so the next correction takes
-it back and its producer's projection stops replaying it. It relays the committed copy
-with the ticks it chose. Every other participant applies another's crossings only
-from that copy or the authority's own epochs, and passes a raw one on toward the
-authority. A producer with a link of its own is heard only on it, and a bot behind
-its holder only on the holder's; its identity on another is refused. A slow or
-stalling participant therefore delays only its own actions and pays for the
-corrections that repair its own early copies.
+it back and its producer's projection stops replaying it. A source lands
+`NetworkScheduledPerTick` (32) crossings on one tick: the authority commits the
+rest at the next ticks with room, in the order made, as it commits a late one, so a
+burst aimed at one tick, or what a host takes in at once after a freeze, spreads
+over the ticks after it, and one its schedule refuses it commits to nobody
+([Services §9](services-and-networking.md#9-poll-boundary-and-receive-lead)). It
+relays the committed copy with the ticks it chose. Every other participant applies
+another's crossings only from that copy or the authority's own epochs, and passes a
+raw one on toward the authority. A producer with a link of its own is heard only on
+it, and a bot behind its holder only on the holder's; its identity on another is
+refused. A slow or stalling participant therefore delays only its own actions and
+pays for the corrections that repair its own early copies.
 
 A guest paces its clock against the authority (`observeAuthorityEpoch`): it trims its
 tick interval, by up to `NetworkPacePermilleMax`, until the latest authority epoch of

@@ -116,6 +116,48 @@ func TestTheAuthorityChoosesTheTickALateCrossingApplies(t *testing.T) {
 	}
 }
 
+// TestASourceLandsOnlyItsShareOnATick: the authority commits one tick's share of a
+// source's crossings there and the rest at the ticks after, in the order made and
+// whatever epochs carry them, and what its schedule refuses it commits to nobody.
+func TestASourceLandsOnlyItsShareOnATick(t *testing.T) {
+	t.Parallel()
+	const share, held = parameter.NetworkScheduledPerTick, parameter.NetworkScheduledPerSource
+	port := &linkedPort{peers: []uint32{2, 3}}
+	s := sessionSystem(t, 1, 100, port)
+
+	// Two epochs aimed at one tick, a share more than their source may hold
+	half := (held + share) / 2
+	stamps := slices.Repeat([]uint64{105}, half)
+	second, err := event.DecodeWireBatch(rawBatch(t, 2, 101, stamps...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range second.Frames {
+		second.Frames[i].Frame.Seq += uint64(half)
+	}
+	body, err := event.EncodeWireBatch(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.scheduleCrossings(2, rawBatch(t, 2, 100, stamps...))
+	s.scheduleCrossings(2, body)
+
+	s.mu.Lock()
+	got := append([]barrierArtifact(nil), s.scheduled...)
+	s.mu.Unlock()
+	committed := append(committedFrames(t, port.sent[0].body), committedFrames(t, port.sent[2].body)...)
+	if len(got) != held || len(committed) != held {
+		t.Fatalf("scheduled %d and committed %d of one source's crossings, want the %d it may hold", len(got), len(committed), held)
+	}
+	for i, a := range got {
+		want := 105 + uint64(i/share)
+		if a.applyTick != want || a.frame.Seq != uint64(i+1) || committed[i].ApplyTick != want {
+			t.Fatalf("crossing %d applies at %d and is committed at %d, want %d for both",
+				a.frame.Seq, a.applyTick, committed[i].ApplyTick, want)
+		}
+	}
+}
+
 // TestTheBarrierHoldsAnInputToTheTicksItCouldBeMadeAt: no receiver can check the
 // tick a peer stamps its press with, so the tick it applies at bounds it: before that
 // tick, and no earlier than the longest lead and the latest commit allow.

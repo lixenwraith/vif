@@ -812,8 +812,9 @@ stamped on the committed copies, plus a relay tick, held between `NetworkBarrier
 with the default `NetworkBarrierDelayTicks` (three 50 ms ticks) until a copy comes
 back; the authority's own is one tick. A change is a
 journaled `EventPlayoutLead`. The authority commits: it applies a guest's raw
-crossing at its stamped tick when on time, at its own next tick when late, and as
-void past `NetworkCommitLateTicks`, and every other instance applies another's
+crossing at its stamped tick when on time, at its own next tick when late, at the
+next with room past its source's share of a tick, and as void past
+`NetworkCommitLateTicks`, and every other instance applies another's
 crossings only from the authority's committed copy ([Multiplayer](multi-player.md)
 §3.1, §3.5). An arriving epoch is admitted only inside a forward window. The schedule keeps what
 is not yet due, so an apply tick beyond anything this run reaches is not a schedule
@@ -827,7 +828,17 @@ one convergence floor for a peer running ahead. `NetworkScheduledMax` and
 `NetworkScheduledBytes` bound what is held inside that window — a count for many
 small artifacts and a byte total for few large ones, the same pair the replay
 suffix uses — and `NetworkScheduledPerSource` gives each participant an equal share
-of the count, so a flooding peer fills its own share rather than everyone's. Both
+of the count, so a flooding peer fills its own share rather than everyone's.
+Those bound what is held, and `NetworkIngressBytesPerSecond` how fast; none bounds
+how much lands on one tick, where sixteen shares aimed together were 4,096
+crossings into an event queue of 2,048, which drops its oldest unread. So the
+commit holds a source to `NetworkScheduledPerTick` (32) crossings a tick, the rest
+taking the ticks after: every share landing at once is a quarter of the queue
+(`EventQueueSize / (4 * MaxPlayers)`), the rest left to the tick's own events and
+to what the crossings' handlers push, and a fight's most from one source on one
+tick was 19 (netcode design §3.5's harness). A larger queue would hold such a tick
+and still run it whole, and a schedule under the queue's size would bound what a
+source holds across its lead instead of what it lands at once. Both
 refusals are counted separately from a decode failure
 (`network.artifacts_refused_tick`, `network.artifacts_schedule_full`), because a
 frame this instance read and refused is a different diagnosis from one it could not
