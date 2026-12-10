@@ -89,9 +89,12 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   password.
 - **D11. A sign-in is opaque**, 32 random bytes whose SHA-256 the service stores, one
   per device, named and revocable one by one, sliding over 30 days and renewed past
-  half its life. A page holds it in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie
-  scoped to `/vif/`, so the browser route's upgrade at `/vif/ws/` carries it; a
-  terminal in a 0600 file, refused wider; Android in private storage.
+  half its life, on the service's database clock. It ends 90 days from its making
+  however it slid, so a stolen one kept in use ends by itself, and an account holds
+  16: one more ends the least recently seen, never refusing the owner. A page holds it
+  in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/vif/`, kept for the
+  90 days, so the browser route's upgrade at `/vif/ws/` carries it; a terminal in a
+  0600 file, refused wider; Android in private storage.
 - **D12. Anonymous play stays.** An account adds to what a player can do and its
   absence refuses nothing by default; an anonymous ticket names the dialer's address.
   An account is required only for what needs a lasting name: a roster name, keep-out
@@ -629,7 +632,7 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
 - A dropped link, a crash, a restart or a reboot authenticates nothing again: a
   redial within the pass's life proves its key, with no prompt, no KDF and no request
   to the site (D1, D13). Starting the game again on a signed-in device asks for no
-  password within 30 days (D11).
+  password within 30 days of its last use and 90 of its sign-in (D11).
 - Least privilege: a ticket admits one kind of admission to one session, once, for
   one key; a pass admits one key to one session. Pods and player hosts hold no key
   that mints a ticket; the router holds the ticket key and verifies no password; the
