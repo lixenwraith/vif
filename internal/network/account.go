@@ -59,7 +59,8 @@ func Register(site, name, password string, timeout time.Duration) error {
 
 // SignIn runs the site's two-step login as name and returns the sign-in token for
 // device; cookie asks the site to set it on this origin instead, for a page whose
-// browser keeps it, and returns none. The KDF runs once, at the cost the site names.
+// browser keeps it, and returns none. The KDF runs once, at the cost the site names
+// within the library's profile and twice it (dialCost).
 func SignIn(site, name, password, device string, cookie bool, timeout time.Duration) (string, error) {
 	if len(device) > accountDevice {
 		device = device[:accountDevice]
@@ -71,7 +72,7 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 	if err != nil {
 		return "", err
 	}
-	client := auth.NewScramClient(name, password)
+	client := auth.NewScramClient(name, password, dialCost(auth.DefaultArgonTime, auth.DefaultArgonMemory)...)
 	first, err := client.StartAuthentication()
 	if err != nil {
 		return "", err

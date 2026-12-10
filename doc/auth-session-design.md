@@ -410,8 +410,9 @@ question names `scram` alone, with `pass`. A dial given the passphrase
 beside its proofs, the challenge comes back in the door's second question, the proof
 in the dial's second answer and the door's final in a third question, which the dial
 verifies before it reads the preview; the dial's KDF runs once a join, at the door's
-cost and no lower than its own (`WithMinArgonCost`), and the memory is returned to
-the system as each derivation ends. One with none is refused `RefusalSignIn`, whose
+cost, no lower than its own and no higher than twice it (`dialCost`: 6 passes and
+128 MiB at most, as a site's sign-in takes), and the memory is returned to the
+system as each derivation ends. One with none is refused `RefusalSignIn`, whose
 advice names the passphrase: the refusal is the prompt, a dial retries with the
 phrase. A wrong one is refused `RefusalCredential`, saying no more. A pass spares the
 exchange on every redial.
@@ -680,7 +681,9 @@ v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
   `NewScramServerWithDecoyKey` keeps an unknown user's decoy salt stable across
   restarts, so a probe cannot tell an account from none.
   `ScramClient` refuses a cost below 64 MiB and 3 passes unless `WithMinArgonCost`
-  says otherwise: the client's floor, never the challenge's. `WithChannelBinding`
+  says otherwise: the client's floor, never the challenge's. It follows a challenge
+  up to 256 MiB and 16 passes unless `WithMaxArgonCost` says less, and vif's dials
+  say twice their floor (`dialCost`), since a door or a site names what a phone runs. `WithChannelBinding`
   (1–64 bytes at both ends) commits the proof to the TLS channel, and a bound and an
   unbound peer never agree. Only a verified server final authenticates, and its
   `Username` is the identity. Every bound is per operation; the caller rate-limits by

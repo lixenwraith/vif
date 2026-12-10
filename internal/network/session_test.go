@@ -1342,6 +1342,42 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 	<-seen
 }
 
+// TestADialRefusesADoorsCostPastTwiceItsFloor: a door names the cost of the KDF a
+// dial runs, and a door naming more than twice the door profile, in passes or in
+// memory, is refused by the dial before the KDF runs.
+func TestADialRefusesADoorsCostPastTwiceItsFloor(t *testing.T) {
+	for why, cost := range map[string][2]uint32{
+		"seven passes": {2*parameter.DoorArgonTime + 1, parameter.DoorArgonMemory},
+		"129 MiB":      {parameter.DoorArgonTime, 2*parameter.DoorArgonMemory + 1024},
+	} {
+		door, err := OpenDoor(&DoorVerifier{Salt: make([]byte, 16), Time: cost[0], Memory: cost[1], Threads: parameter.DoorArgonThreads,
+			StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer door.Close()
+		offer := testOffer()
+		hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
+		hostCfg.ParticipantID = offer.Host
+		hostCfg.AcceptSession = HostAcceptor(Coordinator{Passphrase: func() *PassphraseDoor { return door },
+			Assign: func(Admission) (SessionOffer, error) { return offer, nil }}, 5*time.Second)
+		host := link.NewSocketPort(&hostCfg.Config)
+		if err := host.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer host.Close()
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.Keys, cfg.Passphrase = []Key{NewKey()}, "correct horse battery"
+		pending, _, err := DialSession(host.Addr().String(), cfg)
+		if err == nil {
+			_ = pending.Close()
+		}
+		if !errors.Is(err, &Refusal{Code: RefusalCredential}) || !strings.Contains(err.Error(), "challenge was refused") {
+			t.Errorf("a door naming %s: %v", why, err)
+		}
+	}
+}
+
 // TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound: the phrase is admitted
 // and another refused at a vifs:// door ending its own TLS, at one whose front door
 // ends it and dials the door in the clear, and at a wss:// door dialed natively and

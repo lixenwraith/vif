@@ -288,6 +288,13 @@ func VerifyProof(key, proof []byte, nonce string, binding []byte) bool {
 	return ValidPublicKey(key) && ed25519.Verify(ed25519.PublicKey(key), signable("proof", []byte(nonce), binding), proof)
 }
 
+// dialCost bounds the KDF a dial runs at the cost its peer names, a door or a site:
+// no lower than the profile and no higher than twice it, in passes and in memory,
+// where the library alone would follow a challenge to 256 MiB on a phone.
+func dialCost(time, memory uint32) []auth.ScramClientOption {
+	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory), auth.WithMaxArgonCost(2*time, 2*memory)}
+}
+
 // doorUser is the SCRAM name a passphrase door's one credential is under: the
 // exchange needs a name, and a door's names the door, not a person.
 const doorUser = "door"
@@ -410,8 +417,8 @@ func (d *PassphraseDoor) serve(conn net.Conn, first json.RawMessage, bound strin
 
 // finishPassphrase is the dial's half of the exchange past its first step: the
 // challenge in, the proof out, the door's final in and verified, then the frame the
-// door answers with. The KDF runs here, once a join, at the cost the door names, no
-// lower than the dial's own; a refusal in place of any step comes back as it is.
+// door answers with. The KDF runs here, once a join, at the cost the door names
+// within the dial's own bounds (dialCost); a refusal in place of any step comes back as it is.
 func finishPassphrase(conn net.Conn, client *auth.ScramClient, msg *link.Message, binding []byte) (*link.Message, error) {
 	if msg.Type != MsgAuthResponse {
 		return msg, nil
