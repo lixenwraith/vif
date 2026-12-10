@@ -461,6 +461,12 @@ Tests · Locks · Docs · Git and branches.
   bank's takes through its mixer (`go test -overlay`). Twins that beat against a
   held sound keep their beats in step only on one harmonic series (86.5 and 173
   Hz over 82.5 and 165); each 8 Hz off its own swung 3 to 12 dB by alignment.
+- `journalRun` drives a replay script on a drawn seed, so what a script reads
+  some ticks on holds only while the game went the same way: the pickup script
+  read gold's wear twenty ticks after its jump, and on one seed in a thousand
+  the first drain had landed on the sequence and ended it. Read what a script
+  needs in the tick that brings it, and count such a flake over fixed seeds
+  (`scriptConfig(seed)` in a scratch test): 600 runs of the test showed none.
 
 ## Locks
 
