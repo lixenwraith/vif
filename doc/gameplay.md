@@ -577,8 +577,12 @@ A boss a scenario brings on through an omen, a materialize in the `omen` style,
 gives warning: the cells its body takes as it lands light in the attack red, an
 outline round each part over a glow that rises until it lands there, the Kraken's
 legs at rest, the storm's three circles, any other species its footprint
-(`component.Reaches`). The campaign, `td` and `cave` bring theirs on three seconds
-after the omen lights, and the boss's cancel ends an omen still bringing it.
+(`component.Reaches`). A countdown stands by it, turning from yellow to bright red
+and back: beside a lone part and outside it, and at the centroid of a group's
+parts, between them, where it holds clear of all; no splash stands on what an omen
+lights. A scenario names the omen's `color`, the attack red otherwise. The
+campaign, `td` and `cave` bring theirs on three seconds after the omen lights, and
+the boss's cancel ends an omen still bringing it, and its countdown with it.
 
 ## 9. Walls, maps, navigation, and environment
 
