@@ -155,21 +155,18 @@ func (t *GridTraverser3) Next() bool {
 
 func (t *GridTraverser3) Pos() Point3 { return t.curr }
 
-// CalculateCentroid returns the mean of interleaved X,Y coords, or (0,0) for an
-// empty or odd-length slice
-func CalculateCentroid(coords []float64) (float64, float64) {
-	if len(coords) == 0 || len(coords)%2 != 0 {
+// CalculateCentroid returns the mean of the cells' centers, or (0,0) for none;
+// PointAt of it is the cell nearest the centroid
+func CalculateCentroid(cells []Point) (float64, float64) {
+	if len(cells) == 0 {
 		return 0, 0
 	}
-	var sumX, sumY float64
-	count := float64(len(coords) / 2)
-
-	for i := 0; i < len(coords); i += 2 {
-		sumX += coords[i]
-		sumY += coords[i+1]
+	var sumX, sumY int
+	for _, c := range cells {
+		sumX, sumY = sumX+c.X, sumY+c.Y
 	}
-
-	return sumX / count, sumY / count
+	count := float64(len(cells))
+	return float64(sumX)/count + CellCenter, float64(sumY)/count + CellCenter
 }
 
 // Ray is a straight strip of cells from (X, Y) toward (DX, DY), in any direction:

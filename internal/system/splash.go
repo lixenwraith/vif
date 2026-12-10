@@ -582,17 +582,19 @@ func (s *SplashSystem) calculateTimerOffset(splashComp *component.SplashComponen
 		Bottom: splashComp.MarginBottom,
 	}
 	if m, ok := s.world.Components.Materialize.GetPtr(splashComp.AnchorEntity); ok {
-		parts, sumX, sumY := 0, 0, 0
+		var held [4]vmath.Point // a storm's three parts' middles, room to spare
+		middles := held[:0]
 		left, top, right, bottom := anchorX, anchorY, anchorX+1, anchorY+1
 		component.ReachAreas(m.Species, m.Footprint, m.X, m.Y, func(a vmath.Area) {
-			parts, sumX, sumY = parts+1, sumX+a.X+(a.Width-1)/2, sumY+a.Y+(a.Height-1)/2
+			middles = append(middles, a.Center())
 			left, top = min(left, a.X), min(top, a.Y)
 			right, bottom = max(right, a.X+a.Width), max(bottom, a.Y+a.Height)
 		})
 		exclusion = position.Exclusion{Left: anchorX - left, Right: right - anchorX, Top: anchorY - top, Bottom: bottom - anchorY}
-		if parts > 1 {
+		if len(middles) > 1 {
 			// The ink centered on the centroid, an even width half a cell right as beside an exclusion
-			x, y := sumX/parts-(ink.W-1)/2, sumY/parts-ink.H/2
+			c := vmath.PointAt(vmath.CalculateCentroid(middles))
+			x, y := c.X-(ink.W-1)/2, c.Y-ink.H/2
 			cfg := s.world.Resources.Config
 			if x >= 0 && y >= 0 && x+ink.W <= cfg.MapWidth && y+ink.H <= cfg.MapHeight &&
 				clear(position.Point{X: x, Y: y}, ink.W, ink.H) &&
