@@ -123,11 +123,8 @@ func (s *FuseSystem) fuse(shared bool, p *event.FuseRequestPayload) {
 	}
 	x, y := s.world.Resources.Config.MapWidth/2, s.world.Resources.Config.MapHeight/2
 	if len(placed) > 0 {
-		x, y = 0, 0
-		for _, src := range placed {
-			x, y = x+src.X, y+src.Y
-		}
-		x, y = x/len(placed), y/len(placed)
+		c := vmath.PointAt(vmath.CalculateCentroid(placed))
+		x, y = c.X, c.Y
 	}
 
 	foot := s.world.Resources.Footprint(p.Target)

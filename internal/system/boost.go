@@ -52,6 +52,7 @@ type BoostSystem struct {
 	rays    []vmath.Ray
 	reached []chainReach
 	done    []core.Entity
+	shards  [][2]int // an outline's sampled cells, kept between shatters
 
 	statActive    *status.PlayerBool
 	statRemaining *status.PlayerInt
@@ -604,16 +605,7 @@ func (s *BoostSystem) shatter(cursor core.Entity, kind component.BoostKind) {
 		glyphs, c = visual.Density256Chars[:], visual.Palette256RGB(look.Shard256)
 	}
 	rx := radius + look.Outline
-	ry := cfg.CellAspect.FromCircular(rx)
-	count := int(vmath.TwoPi * rx / visual.ShellShardSpacing)
-	centerX, centerY := (vmath.Point{X: center.X, Y: center.Y}).Center()
-
-	shards := event.EffectBatchPool.Acquire()
-	for i := range count {
-		angle := vmath.TwoPi * float64(i) / float64(count)
-		at := vmath.PointAt(centerX+rx*vmath.Cos(angle), centerY+ry*vmath.Sin(angle))
-		shards.Entries = append(shards.Entries, component.EffectCell{X: at.X, Y: at.Y, Rune: glyphs[i%len(glyphs)], Fg: c})
-	}
+	shards := shellShards(&s.shards, center, rx, cfg.CellAspect.FromCircular(rx), cfg.CellAspect, glyphs, c)
 	s.world.PushLocal(event.EventSpiritScatterRequest, shards)
 }
 
