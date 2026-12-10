@@ -490,9 +490,10 @@ const (
 	NetworkScheduledPerSource = NetworkScheduledMax / MaxPlayers
 
 	// NetworkScheduledPerTick is one participant's share of one tick: the crossings
-	// the authority commits from it there, the rest taking the ticks after. Every
-	// share landing at once is a quarter of the event queue, which leaves the rest
-	// to the tick's own events and to what the crossings' handlers push.
+	// it stamps for it, the authority commits to it and an instance behind applies
+	// in it, the rest taking the ticks after. Every share landing at once is a
+	// quarter of the event queue, which leaves the rest to the tick's own events
+	// and to what the crossings' handlers push.
 	NetworkScheduledPerTick = EventQueueSize / (4 * MaxPlayers)
 
 	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often

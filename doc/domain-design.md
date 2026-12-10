@@ -682,12 +682,14 @@ owner's, whose participant alone sees it.
 ### 4.1 Receive lead
 
 A local crossing is scheduled on this instance's own barrier at the `ApplyTick` it
-stamps and encoded into the source's next epoch for peers. Every other copy
-applies at the tick the authority commits: the stamp when on time, the authority's
-next tick when late, the next with room past its source's share of a tick, nowhere
-once more than `NetworkCommitLateTicks` past the stamp (multi-player.md §3.5). As a tick opens, due frames sort by
-`(ApplyTick, Source, Seq)` into its body, where they settle after the systems,
-stamped as the tick's own ([Runtime §5](runtime.md#5-simulation-tick-steps)).
+stamps, a tick on once it has stamped its share for one, and encoded into the
+source's next epoch for peers. Every other copy applies at the tick the authority
+commits: the stamp when on time, the authority's next tick when late, the next with
+room past its source's share of a tick, nowhere once more than
+`NetworkCommitLateTicks` past the stamp (multi-player.md §3.5). As a tick opens,
+due frames sort by `(ApplyTick, Source, Seq)` into its body, a source's share of
+them when an instance is behind, where they settle after the systems, stamped as
+the tick's own ([Runtime §5](runtime.md#5-simulation-tick-steps)).
 There is no exception: a
 typed gold member leaves at its tick too, and the typist's next keystroke validates
 against the run without the members it has already typed.
