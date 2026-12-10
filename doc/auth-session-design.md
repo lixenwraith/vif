@@ -91,10 +91,12 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   per device, named and revocable one by one, sliding over 30 days and renewed past
   half its life, on the service's database clock. It ends 90 days from its making
   however it slid, so a stolen one kept in use ends by itself, and an account holds
-  16: one more ends the least recently seen, never refusing the owner. A page holds it
-  in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/vif/`, kept for the
-  90 days, so the browser route's upgrade at `/vif/ws/` carries it; a terminal in a
-  0600 file, refused wider; Android in private storage.
+  16: one more ends the least recently seen, never refusing the owner. A sign-in is
+  seen at each use, a signed-in request or the router's question, recorded once a day
+  at most, so the one that ends is the one least recently used, to a day. A page
+  holds it in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/vif/`, kept
+  for the 90 days, so the browser route's upgrade at `/vif/ws/` carries it; a terminal
+  in a 0600 file, refused wider; Android in private storage.
 - **D12. Anonymous play stays.** An account adds to what a player can do and its
   absence refuses nothing by default; an anonymous ticket names the dialer's address.
   An account is required only for what needs a lasting name: a roster name, keep-out
@@ -502,7 +504,8 @@ Accounts are the identity service's (D8), whose routes and introspection are:
   device), `DELETE /vif/api/auth/sign-ins/<id>`.
 - On a second loopback listener the forward never reaches: `POST /introspect` with
   a token, answered with the account's id and name, or nothing; a renewal past the
-  sign-in's half-life rides the same request.
+  sign-in's half-life rides the same request, and short of one the day's first
+  question records the use.
 - An operator CLI over the store: add, disable, enable, reset a password (the one
   server-side Argon2), list, delete; a backup and a restore.
 - Limits per client address, believed from the router's loopback address alone:
