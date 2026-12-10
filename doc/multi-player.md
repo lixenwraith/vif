@@ -392,7 +392,9 @@ it back and its producer's projection stops replaying it. A source lands
 rest at the next ticks with room, in the order made, as it commits a late one, so a
 burst aimed at one tick, or what a host takes in at once after a freeze, spreads
 over the ticks after it, and one its schedule refuses it commits to nobody
-([Services §9](services-and-networking.md#9-poll-boundary-and-receive-lead)). It
+([Services §9](services-and-networking.md#9-poll-boundary-and-receive-lead)). A
+producer stamps its own to that share, so the commit moves only a late or an
+overfull epoch, and an instance behind applies its overdue copies a share a tick. It
 relays the committed copy with the ticks it chose. Every other participant applies
 another's crossings only from that copy or the authority's own epochs, and passes a
 raw one on toward the authority. A producer with a link of its own is heard only on

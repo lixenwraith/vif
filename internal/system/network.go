@@ -61,14 +61,15 @@ type NetworkSystem struct {
 	localSource     uint32
 	delayTicks      uint64
 
-	// lastApplyTick is the newest apply tick this source has assigned. A shrinking
-	// lead would otherwise number the next artifact below one already scheduled,
-	// and a receiver orders by (ApplyTick, Source, Seq) — so two of this source's
-	// crossings would arrive in the other order. Holding the number until the
-	// production epoch catches it decays the lead a tick per tick instead.
-	lastApplyTick uint64
-	encodeErr     int64
-	barrierActive atomic.Bool
+	// lastApplyTick is the newest apply tick this source has assigned, held until the
+	// production epoch catches it: a shrinking lead would otherwise number the next
+	// artifact below one already scheduled, and a receiver orders by (ApplyTick,
+	// Source, Seq), so two of its crossings would arrive in the other order.
+	// lastApplyCount is how many it has assigned that tick, of its share of one.
+	lastApplyTick  uint64
+	lastApplyCount int
+	encodeErr      int64
+	barrierActive  atomic.Bool
 
 	// settling holds an own cursor's defeat until the crossings its owner made by the
 	// close of its tick have applied here, and drops it if its undoing comes first: a
@@ -580,7 +581,7 @@ func (s *NetworkSystem) Init() {
 	// A run's first tick is 1; a reset reaches this handler before MetaSystem
 	// re-bases the tick counter, which still holds the replaced run's count.
 	s.productionEpoch = 1
-	s.lastApplyTick = 0
+	s.lastApplyTick, s.lastApplyCount = 0, 0
 	s.crossSeq = 0
 	s.appliedCrossSeq = 0
 	s.appliedAhead = make(map[uint64]struct{})
@@ -1154,7 +1155,13 @@ func (s *NetworkSystem) schedule(ev event.GameEvent) {
 	}
 	frame.Seq = s.crossSeq
 	applyTick := max(s.productionEpoch+s.delayTicks, s.lastApplyTick)
-	s.lastApplyTick = applyTick
+	if applyTick == s.lastApplyTick && s.lastApplyCount >= parameter.NetworkScheduledPerTick {
+		applyTick++ // its share of that tick is stamped, and the commit would move it on
+	}
+	if applyTick != s.lastApplyTick {
+		s.lastApplyTick, s.lastApplyCount = applyTick, 0
+	}
+	s.lastApplyCount++
 	s.crossings = append(s.crossings, event.ScheduledWireFrame{Frame: frame, ApplyTick: applyTick})
 	// Counted, never capped. The cap is on what a peer can make this instance hold;
 	// this artifact is this instance's own and is in the epoch its peers are sent, so
@@ -3306,11 +3313,6 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 			held += frameBytes(a.frame)
 		}
 	}
-	s.scheduled = keep
-	s.scheduledBytes = held
-	localSource := s.localSource
-	s.mu.Unlock()
-
 	slices.SortFunc(due, func(a, b barrierArtifact) int {
 		if n := cmp.Compare(a.applyTick, b.applyTick); n != 0 {
 			return n
@@ -3320,6 +3322,31 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 		}
 		return cmp.Compare(a.frame.Seq, b.frame.Seq)
 	})
+	if !holds {
+		// A source's share of the tick, as the commit holds it to: what an instance
+		// behind its session holds past it waits for the next tick, ahead of what is
+		// not yet due, so each source's still stand in the order it made them.
+		var landed [participantSlots]int
+		var over []barrierArtifact
+		n := 0
+		for _, a := range due {
+			if !a.void && int(a.source) < len(landed) {
+				if landed[a.source] >= parameter.NetworkScheduledPerTick {
+					over = append(over, a)
+					held += frameBytes(a.frame)
+					continue
+				}
+				landed[a.source]++
+			}
+			due[n] = a
+			n++
+		}
+		due, keep = due[:n], slices.Insert(keep, 0, over...)
+	}
+	s.scheduled = keep
+	s.scheduledBytes = held
+	localSource := s.localSource
+	s.mu.Unlock()
 
 	retain := s.retain[:0]
 	if s.superseding() {
@@ -3926,6 +3953,7 @@ type networkState struct {
 	crossings                                  []event.ScheduledWireFrame
 	scheduled, applied                         []barrierArtifact
 	scheduledBytes, suffixBytes                int
+	lastApplyCount                             int
 	epochs, rawEpochs, seqs                    [participantSlots]window
 	ownCommitted                               window
 	productionEpoch, crossSeq, appliedCrossSeq uint64
@@ -3962,7 +3990,8 @@ func (s *NetworkSystem) CopyState() any {
 		productionEpoch: s.productionEpoch, crossSeq: s.crossSeq, appliedCrossSeq: s.appliedCrossSeq,
 		appliedAhead: maps.Clone(s.appliedAhead), localSource: s.localSource, snapshotAuthority: s.snapshotAuthority,
 		delayTicks: s.delayTicks, lastApplyTick: s.lastApplyTick, snapshotFloor: s.snapshotFloor,
-		encodeErr: s.encodeErr, suffixDropped: s.suffixDropped, barrierActive: s.barrierActive.Load(),
+		lastApplyCount: s.lastApplyCount,
+		encodeErr:      s.encodeErr, suffixDropped: s.suffixDropped, barrierActive: s.barrierActive.Load(),
 		appliedPeerSeq: s.appliedPeerSeq, downAt: s.downAt, relay: s.relay, snapshotFences: slices.Clone(s.snapshotFences),
 		syncSeq: s.syncSeq, ticks: s.ticks, lostSeq: s.lostSeq, lastSync: s.lastSync, stateSeen: s.stateSeen,
 		rawStateSeen: s.rawStateSeen, states: clonePendingStates(s.states), departed: s.departed, expiring: s.expiring,
@@ -3989,6 +4018,7 @@ func (s *NetworkSystem) RestoreState(v any) error {
 		s.appliedAhead = make(map[uint64]struct{})
 	}
 	s.delayTicks, s.lastApplyTick, s.snapshotFloor = c.delayTicks, c.lastApplyTick, c.snapshotFloor
+	s.lastApplyCount = c.lastApplyCount
 	s.encodeErr, s.suffixDropped = c.encodeErr, c.suffixDropped
 	s.barrierActive.Store(c.barrierActive)
 	s.appliedPeerSeq, s.downAt, s.relay, s.snapshotFences = c.appliedPeerSeq, c.downAt, c.relay, slices.Clone(c.snapshotFences)

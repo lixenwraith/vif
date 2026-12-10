@@ -158,6 +158,29 @@ func TestASourceLandsOnlyItsShareOnATick(t *testing.T) {
 	}
 }
 
+// TestAnInstanceStampsOnlyItsShareOnATick: an instance stamps one tick's share of
+// its own crossings for that tick and the rest for the ticks after, where the
+// commit would move them.
+func TestAnInstanceStampsOnlyItsShareOnATick(t *testing.T) {
+	t.Parallel()
+	const share = parameter.NetworkScheduledPerTick
+	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
+	for range 2*share + 1 {
+		s.schedule(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer})
+	}
+	s.mu.Lock()
+	frames := slices.Clone(s.crossings)
+	s.mu.Unlock()
+	if len(frames) != 2*share+1 {
+		t.Fatalf("the epoch holds %d of the instance's crossings, want every one of %d", len(frames), 2*share+1)
+	}
+	for i, f := range frames {
+		if want := frames[0].ApplyTick + uint64(i/share); f.ApplyTick != want {
+			t.Fatalf("crossing %d is stamped for tick %d, want %d", f.Frame.Seq, f.ApplyTick, want)
+		}
+	}
+}
+
 // TestTheBarrierHoldsAnInputToTheTicksItCouldBeMadeAt: no receiver can check the
 // tick a peer stamps its press with, so the tick it applies at bounds it: before that
 // tick, and no earlier than the longest lead and the latest commit allow.

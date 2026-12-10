@@ -1,6 +1,8 @@
 package system
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,6 +180,33 @@ func TestDrainingTheScheduleReturnsItsBudget(t *testing.T) {
 	s.mu.Unlock()
 	if held != 0 || after != 0 {
 		t.Fatalf("after draining every due artifact: %d held, %d bytes; want 0 and 0", held, after)
+	}
+}
+
+// TestAnInstanceBehindAppliesASourcesShareATick: overdue copies of one source apply
+// a tick's share at a time, oldest first, and those that wait stay in the order
+// their source made them, ahead of what is not yet due, and in the schedule's budget.
+func TestAnInstanceBehindAppliesASourcesShareATick(t *testing.T) {
+	t.Parallel()
+	const share, pad = parameter.NetworkScheduledPerTick, 8
+	s := boundsSystem(t)
+	for _, tick := range []uint64{4, 5, 6, 20} {
+		s.scheduleCrossings(2, boundsBatch(t, 2, tick, tick, share, pad))
+	}
+	for i, c := range []struct{ tick, oldest uint64 }{{6, 5}, {7, 6}, {8, 20}} {
+		s.applyDue(c.tick)
+		s.mu.Lock()
+		held, bytes := slices.Clone(s.scheduled), s.scheduledBytes
+		s.mu.Unlock()
+		if want := (3 - i) * share; len(held) != want || bytes != want*pad {
+			t.Fatalf("after tick %d the schedule holds %d of the source's crossings in %d bytes, want %d in %d",
+				c.tick, len(held), bytes, want, want*pad)
+		}
+		ordered := slices.IsSortedFunc(held, func(a, b barrierArtifact) int { return cmp.Compare(a.frame.Seq, b.frame.Seq) })
+		if oldest := held[0].applyTick; !ordered || oldest != c.oldest {
+			t.Fatalf("after tick %d the oldest crossing waiting is tick %d's (in order %t), want tick %d's",
+				c.tick, oldest, ordered, c.oldest)
+		}
 	}
 }
 
