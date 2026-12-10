@@ -348,23 +348,20 @@ func (s *MissileSystem) handleSpawnRequest(p *event.MissileSpawnRequestPayload) 
 		return
 	}
 
-	// Calculate centroid of targets to aim the center of the spread arc
-	sumX, sumY, validCount := 0.0, 0.0, 0
+	// The spread arc's center aims at the centroid of the targets still standing
+	var held [16]vmath.Point
+	targets := held[:0]
 	for _, t := range p.Targets {
 		if pos, ok := s.world.Positions.GetPosition(t); ok {
-			cx, cy := vmath.Point{X: pos.X, Y: pos.Y}.Center()
-			sumX += cx
-			sumY += cy
-			validCount++
+			targets = append(targets, vmath.Point{X: pos.X, Y: pos.Y})
 		}
 	}
 
 	originX, originY := vmath.Point{X: p.OriginX, Y: p.OriginY}.Center()
 
 	baseDirX, baseDirY := 0.0, -1.0 // Default UP
-	if validCount > 0 {
-		centroidX := sumX / float64(validCount)
-		centroidY := sumY / float64(validCount)
+	if len(targets) > 0 {
+		centroidX, centroidY := vmath.CalculateCentroid(targets)
 		dirX, dirY := vmath.Normalize2D(centroidX-originX, centroidY-originY)
 		if dirX != 0 || dirY != 0 {
 			baseDirX, baseDirY = dirX, dirY

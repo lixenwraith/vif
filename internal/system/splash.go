@@ -521,13 +521,13 @@ func (s *SplashSystem) onLit(candidate BBox) bool {
 }
 
 // onEllipse reports whether a cell of b has its center in the ellipse inside a, the
-// cells an omen lights: the center of b's nearest the ellipse's own, in its radii
+// cells an omen lights: the center of b's nearest the ellipse's own
 func onEllipse(b BBox, a vmath.Area) bool {
 	rx, ry := float64(a.Width)/2, float64(a.Height)/2
 	cx, cy := float64(a.X)+rx, float64(a.Y)+ry
-	nx := (min(max(cx, float64(b.X)+vmath.CellCenter), float64(b.X+b.W)-vmath.CellCenter) - cx) / rx
-	ny := (min(max(cy, float64(b.Y)+vmath.CellCenter), float64(b.Y+b.H)-vmath.CellCenter) - cy) / ry
-	return nx*nx+ny*ny <= 1
+	invRxSq, invRySq := vmath.EllipseInvRadiiSq(rx, ry)
+	return vmath.EllipseContains(min(max(cx, float64(b.X)+vmath.CellCenter), float64(b.X+b.W)-vmath.CellCenter)-cx,
+		min(max(cy, float64(b.Y)+vmath.CellCenter), float64(b.Y+b.H)-vmath.CellCenter)-cy, invRxSq, invRySq)
 }
 
 // pack is the pixel rows a cell holds for font on this host

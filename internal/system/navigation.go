@@ -942,56 +942,8 @@ func (s *NavigationSystem) getCompositeFlowDirection(preciseX, preciseY float64,
 		return s.costs.Unit[escDir][0], s.costs.Unit[escDir][1]
 	}
 
-	// Bilinear interpolation, header-anchored (no half-cell offset, unlike point entities)
-	u := preciseX - float64(x0)
-	v := preciseY - float64(y0)
-	invU := 1.0 - u
-	invV := 1.0 - v
-
-	w00 := invU * invV
-	w10 := u * invV
-	w01 := invU * v
-	w11 := u * v
-
-	v00x, v00y, valid00 := s.costs.FlowVector(src, x0, y0)
-	v10x, v10y, valid10 := s.costs.FlowVector(src, x0+1, y0)
-	v01x, v01y, valid01 := s.costs.FlowVector(src, x0, y0+1)
-	v11x, v11y, valid11 := s.costs.FlowVector(src, x0+1, y0+1)
-
-	var sumX, sumY, totalWeight float64
-
-	if valid00 {
-		sumX += v00x * w00
-		sumY += v00y * w00
-		totalWeight += w00
-	}
-	if valid10 {
-		sumX += v10x * w10
-		sumY += v10y * w10
-		totalWeight += w10
-	}
-	if valid01 {
-		sumX += v01x * w01
-		sumY += v01y * w01
-		totalWeight += w01
-	}
-	if valid11 {
-		sumX += v11x * w11
-		sumY += v11y * w11
-		totalWeight += w11
-	}
-
-	if totalWeight == 0 {
-		return 0, 0
-	}
-
-	resX := sumX / totalWeight
-	resY := sumY / totalWeight
-
-	if resX != 0 || resY != 0 {
-		return vmath.Normalize2D(resX, resY)
-	}
-	return 0, 0
+	// Header-anchored: the cell's own corner, no half-cell offset as a point entity takes
+	return s.costs.BilinearDirection(src, preciseX, preciseY)
 }
 
 // resolveRouteField returns the field of an entity's route, or nil for an invalid

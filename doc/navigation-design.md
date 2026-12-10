@@ -165,9 +165,9 @@ snake heads locked on it. A private group costs nothing until read.
 field or a route, the graph and route IDs, a snake head's lock, and each tick's
 output: `HasDirectPath` when the target is in sight, the body flown from its
 header along the line with every cell of it clear, otherwise the flow vector,
-bilinear over the four cells around a point, and for a composite
-header-anchored, with the neighbor nearest the goal as the escape from a cell
-the field does not cover. Species systems turn that into a homing target through
+bilinear over the four cells round its sample (`Costs.BilinearDirection`): a
+point's half a cell up and left of it, a composite's header-anchored, with the
+neighbor nearest the goal as the escape from a cell the field does not cover. Species systems turn that into a homing target through
 `ResolveMovementTarget` (`targeting.go`) — the target itself in sight, else a
 point `FlowLookahead` cells along the flow — and integrate their own motion.
 
