@@ -1037,7 +1037,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		case base.Passphrase == "":
 			return nil, &Refusal{Code: RefusalSignIn, Reason: "this door takes a passphrase, and this dial has none"}
 		}
-		client = auth.NewScramClient(doorUser, base.Passphrase, auth.WithMinArgonCost(parameter.DoorArgonTime, parameter.DoorArgonMemory))
+		client = auth.NewScramClient(doorUser, base.Passphrase, dialCost(parameter.DoorArgonTime, parameter.DoorArgonMemory)...)
 		first, err := client.StartAuthentication()
 		if err != nil {
 			return nil, err

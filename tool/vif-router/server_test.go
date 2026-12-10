@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -333,7 +334,8 @@ func TestSessionCreationIsBudgetedByTheAccountASignInNames(t *testing.T) {
 	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
 		Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: "X-Real-IP", ClientCreates: 1, AccountCreates: 2,
 	}, nil, nil)
-	api.accounts = introspecting(t, map[string]string{"tok": "7", "cookie-tok": "8"})
+	tok, cookieTok := signIn(), signIn()
+	api.accounts = introspecting(t, map[string]string{tok: "7", cookieTok: "8"})
 	for i, tc := range []struct {
 		bearer, cookie string
 		want           int
@@ -341,11 +343,11 @@ func TestSessionCreationIsBudgetedByTheAccountASignInNames(t *testing.T) {
 	}{
 		{"", "", http.StatusCreated, ""},
 		{"", "", http.StatusTooManyRequests, "address"},
-		{"tok", "", http.StatusCreated, ""},
-		{"tok", "", http.StatusCreated, ""},
-		{"tok", "", http.StatusTooManyRequests, "account"},
-		{"", "cookie-tok", http.StatusCreated, ""},
-		{"stale", "", http.StatusTooManyRequests, "address"},
+		{tok, "", http.StatusCreated, ""},
+		{tok, "", http.StatusCreated, ""},
+		{tok, "", http.StatusTooManyRequests, "account"},
+		{"", cookieTok, http.StatusCreated, ""},
+		{signIn(), "", http.StatusTooManyRequests, "address"},
 	} {
 		request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
 		request.Header.Set("X-Real-IP", "192.0.2.9")
@@ -363,6 +365,69 @@ func TestSessionCreationIsBudgetedByTheAccountASignInNames(t *testing.T) {
 		if tc.holder != "" && !strings.Contains(response.Body.String(), "This "+tc.holder) {
 			t.Fatalf("request %d was refused as %s", i+1, response.Body.String())
 		}
+	}
+}
+
+// signIn is a token of the shape the identity service issues, the only kind the
+// router asks it about.
+func signIn() string {
+	issued, _ := token.New()
+	return issued
+}
+
+// TestASignInIsAskedAboutOnlyWhenTokenShaped: a request's sign-in is its Bearer
+// credential or, with none, the page's cookie, never one passed over for the other
+// or shown twice, and the identity service is asked about a token of its shape alone.
+func TestASignInIsAskedAboutOnlyWhenTokenShaped(t *testing.T) {
+	known, unknown := signIn(), signIn()
+	var asked atomic.Int32
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		var req struct{ Token string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Token == known {
+			_, _ = w.Write([]byte(`{"account":{"id":"7","name":"alice"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"account":null}`))
+	}))
+	t.Cleanup(service.Close)
+	client, err := newIdentityClient(service.URL+"/vif/api/auth/", service.URL+"/introspect", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for why, tc := range map[string]struct {
+		authorization, cookies []string
+		want                   string
+	}{
+		"a bearer":                             {[]string{"Bearer " + known}, nil, known},
+		"the cookie":                           {nil, []string{known}, known},
+		"a bearer beside the cookie":           {[]string{"Bearer " + known}, []string{unknown}, known},
+		"a malformed bearer beside the cookie": {[]string{"Bearer tok"}, []string{known}, ""},
+		"another scheme beside the cookie":     {[]string{"Basic dXNlcjpwYXNz"}, []string{known}, known},
+		"a bearer twice":                       {[]string{"Bearer " + known, "Bearer " + known}, nil, ""},
+		"the cookie twice":                     {nil, []string{known, known}, ""},
+		"a cookie of another shape":            {nil, []string{"tok"}, ""},
+	} {
+		request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
+		request.Header["Authorization"] = tc.authorization
+		for _, value := range tc.cookies {
+			request.AddCookie(&http.Cookie{Name: signInCookie, Value: value})
+		}
+		if got := signInOf(request); got != tc.want {
+			t.Errorf("%s reads as %q, want %q", why, got, tc.want)
+		}
+	}
+	for _, shown := range []string{"", "tok", known + "A", known[:token.Len-1] + "B"} {
+		if who := client.whose(t.Context(), shown); who != nil || asked.Load() != 0 {
+			t.Fatalf("%q names %+v after %d questions", shown, who, asked.Load())
+		}
+	}
+	if who := client.whose(t.Context(), unknown); who != nil || asked.Load() != 1 {
+		t.Fatalf("a token the service does not know names %+v after %d questions", who, asked.Load())
+	}
+	if who := client.whose(t.Context(), known); who == nil || who.ID != "7" || asked.Load() != 2 {
+		t.Fatalf("a live sign-in names %+v after %d questions", who, asked.Load())
 	}
 }
 

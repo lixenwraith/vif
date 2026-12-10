@@ -716,7 +716,8 @@ func TestASignedInJoinIsChargedToTheAccountNotTheAddress(t *testing.T) {
 	door := newTCPRouter(&fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(8), network.NewAdmissionLimiterOf(time.Minute, 2),
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	_, door.game, _ = net.SplitHostPort(pod.addr)
-	door.ticket, door.accounts = router, introspecting(t, map[string]string{"tok": "7"})
+	tok := signIn()
+	door.ticket, door.accounts = router, introspecting(t, map[string]string{tok: "7"})
 	if door.tls, err = link.SelfSignedTLS([]string{"127.0.0.1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -738,9 +739,9 @@ func TestASignedInJoinIsChargedToTheAccountNotTheAddress(t *testing.T) {
 		<-pod.tickets
 		<-pod.keys
 	}
-	admitted("the account's first dial", dial("tok"))
-	admitted("the account's second dial", dial("tok"))
-	if err := dial("tok"); !errors.Is(err, &network.Refusal{Code: network.RefusalBudget}) || !strings.Contains(err.Error(), "this account") {
+	admitted("the account's first dial", dial(tok))
+	admitted("the account's second dial", dial(tok))
+	if err := dial(tok); !errors.Is(err, &network.Refusal{Code: network.RefusalBudget}) || !strings.Contains(err.Error(), "this account") {
 		t.Fatalf("the account's third dial in the window: %v", err)
 	}
 	// Three signed-in dials later the address has spent one of its two: the refused
@@ -759,10 +760,11 @@ func TestASignedInJoinIsChargedToTheAccountNotTheAddress(t *testing.T) {
 func TestASignInNamesTheTicketsAccountOverTLSAlone(t *testing.T) {
 	router := network.NewKey()
 	pod := startAskingPod(t, router)
+	tok := signIn()
 	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Token string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Token == "tok" {
+		if req.Token == tok {
 			_, _ = w.Write([]byte(`{"account":{"id":"7","name":"alice"}}`))
 			return
 		}
@@ -803,9 +805,9 @@ func TestASignInNamesTheTicketsAccountOverTLSAlone(t *testing.T) {
 	for name, tt := range map[string]struct {
 		addr, token, subject, who string
 	}{
-		"a sign-in over TLS":        {"vifs://" + secure, "tok", "acct:7", "alice"},
-		"a sign-in over plain tcp":  {plain, "tok", "addr:127.0.0.1", ""},
-		"an unknown token over TLS": {"vifs://" + secure, "stale", "addr:127.0.0.1", ""},
+		"a sign-in over TLS":        {"vifs://" + secure, tok, "acct:7", "alice"},
+		"a sign-in over plain tcp":  {plain, tok, "addr:127.0.0.1", ""},
+		"an unknown token over TLS": {"vifs://" + secure, signIn(), "addr:127.0.0.1", ""},
 	} {
 		if err := dial(tt.addr, tt.token); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
 			t.Fatalf("%s: the dial ended %v", name, err)
@@ -833,10 +835,11 @@ func TestTheSignInCookieCountsFromTheSitesOriginAlone(t *testing.T) {
 		allocatorConfig{WebOrigin: site, ListedOrigins: []string{extension}}, newHolds(2), nil)
 	_, api.ws.route.game, _ = net.SplitHostPort(pod.addr)
 	api.admitWith(router)
-	api.serveAccounts(introspecting(t, map[string]string{"tok": "7"}))
+	tok := signIn()
+	api.serveAccounts(introspecting(t, map[string]string{tok: "7"}))
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Origin", origin.Load().(string))
-		r.AddCookie(&http.Cookie{Name: signInCookie, Value: "tok"})
+		r.AddCookie(&http.Cookie{Name: signInCookie, Value: tok})
 		api.ServeHTTP(w, r)
 	})
 	server.Start()
@@ -870,10 +873,11 @@ func TestTheSignInCookieCountsFromTheSitesOriginAlone(t *testing.T) {
 // only where a stranger is refused.
 func TestTheRoutersRecordsNameNobody(t *testing.T) {
 	const (
-		token, cookie, agent  = "tok-5e1f", "cookie-7a2d", "privacyprobe-agent/1.0"
+		agent                 = "privacyprobe-agent/1.0"
 		account, edgeNamed    = "privacyprobe", "198.51.100.23"
 		refusedWithoutAHeader = "front door connection without a PROXY header"
 	)
+	token, cookie := signIn(), signIn()
 	logs := &accountingLog{}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	router := network.NewKey()

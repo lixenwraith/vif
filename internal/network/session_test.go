@@ -1342,6 +1342,42 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 	<-seen
 }
 
+// TestADialRefusesADoorsCostPastTwiceItsFloor: a door names the cost of the KDF a
+// dial runs, and a door naming more than twice the door profile, in passes or in
+// memory, is refused by the dial before the KDF runs.
+func TestADialRefusesADoorsCostPastTwiceItsFloor(t *testing.T) {
+	for why, cost := range map[string][2]uint32{
+		"seven passes": {2*parameter.DoorArgonTime + 1, parameter.DoorArgonMemory},
+		"129 MiB":      {parameter.DoorArgonTime, 2*parameter.DoorArgonMemory + 1024},
+	} {
+		door, err := OpenDoor(&DoorVerifier{Salt: make([]byte, 16), Time: cost[0], Memory: cost[1], Threads: parameter.DoorArgonThreads,
+			StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer door.Close()
+		offer := testOffer()
+		hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
+		hostCfg.ParticipantID = offer.Host
+		hostCfg.AcceptSession = HostAcceptor(Coordinator{Passphrase: func() *PassphraseDoor { return door },
+			Assign: func(Admission) (SessionOffer, error) { return offer, nil }}, 5*time.Second)
+		host := link.NewSocketPort(&hostCfg.Config)
+		if err := host.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer host.Close()
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.Keys, cfg.Passphrase = []Key{NewKey()}, "correct horse battery"
+		pending, _, err := DialSession(host.Addr().String(), cfg)
+		if err == nil {
+			_ = pending.Close()
+		}
+		if !errors.Is(err, &Refusal{Code: RefusalCredential}) || !strings.Contains(err.Error(), "challenge was refused") {
+			t.Errorf("a door naming %s: %v", why, err)
+		}
+	}
+}
+
 // TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound: the phrase is admitted
 // and another refused at a vifs:// door ending its own TLS, at one whose front door
 // ends it and dials the door in the clear, and at a wss:// door dialed natively and
@@ -1519,19 +1555,21 @@ func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse),
 }
 
 // TestAnOrderIsItsSessionsOnceUnderTheRoutersKey: a session takes a router's order
-// signed with the key its tickets are, for itself and once; another key's, another
-// session's, a spent one and a ticket shown in its place are each refused.
+// signed with the key its tickets are, for itself, within a ticket's life and once;
+// another key's, another session's, one past its window or ahead of it, a spent one
+// and a ticket shown in its place are each refused.
 func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
 	t.Parallel()
 	router, now := NewKey(), time.Now()
 	gate := &TicketGate{Keys: [][]byte{router.Public()}, Session: "abcdabcdabcdabcd"}
-	order := func(key Key, session string) *Signed {
-		signed, err := SignOrder(key, OrderBody{Session: session, Say: "This server closes in 5 minutes"}, now)
+	orderAt := func(key Key, session string, at time.Time) *Signed {
+		signed, err := SignOrder(key, OrderBody{Session: session, Say: "This server closes in 5 minutes"}, at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return signed
 	}
+	order := func(key Key, session string) *Signed { return orderAt(key, session, now) }
 	good := order(router, gate.Session)
 	if body, err := gate.Order(good); err != nil || body.Say != "This server closes in 5 minutes" {
 		t.Fatalf("the router's order was answered %+v, %v", body, err)
@@ -1540,8 +1578,10 @@ func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stale, early := parameter.TicketLifetime+parameter.AuthClockLeeway+time.Minute, parameter.AuthClockLeeway+time.Minute
 	for why, shown := range map[string]*Signed{"spent": good, "under another key": order(NewKey(), gate.Session),
-		"another session's": order(router, "0123012301230123"), "a ticket": ticket} {
+		"another session's": order(router, "0123012301230123"), "a ticket": ticket,
+		"past its window": orderAt(router, gate.Session, now.Add(-stale)), "from the future": orderAt(router, gate.Session, now.Add(early))} {
 		if body, err := gate.Order(shown); err == nil {
 			t.Fatalf("an order %s was taken: %+v", why, body)
 		}
