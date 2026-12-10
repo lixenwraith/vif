@@ -5,7 +5,7 @@
   <a href="https://golang.org"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat&logo=go" alt="Go"></a>
   <a href="https://opensource.org/licenses/BSD-3-Clause"><img src="https://img.shields.io/badge/License-BSD_3--Clause-blue.svg" alt="License"></a>
   <a href="doc/kubernetes-fleet.md"><img src="https://img.shields.io/badge/k8s%20|%20k3s-1.29+-326ce5?style=flat&logo=kubernetes" alt="Kubernetes"></a>
-  <img src="https://img.shields.io/badge/Platform-Linux%20|%20FreeBSD%20|%20Android%20|%20WASM-lightgray" alt="Platforms">
+  <img src="https://img.shields.io/badge/Platform-Linux%20|%20FreeBSD%20|%20Windows%20|%20Android%20|%20WASM-lightgray" alt="Platforms">
   <a href="doc/"><img src="https://img.shields.io/badge/Docs-Available-green.svg" alt="Documentation"></a>
 </p>
 
@@ -65,9 +65,9 @@ where `float64` results can differ.
 - With others: the [lobby](https://lixen.com/vif/lobby/) hosts games on demand and
   gives a link to join from a terminal or the browser.
 - Downloads: the [nightly build](https://github.com/lixenwraith/vif/releases/tag/nightly)
-  has Linux and FreeBSD clients, the game server, an Android APK, the browser
-  bundle and a Windows zip that plays in a window, each archive with a README for its
-  platform. It is a development build; no final release exists yet.
+  has Linux, FreeBSD and Windows clients, the game server, an Android APK and the
+  browser bundle, each archive with a README for its platform. It is a development
+  build; no final release exists yet.
 
 ## Build and run
 
@@ -80,7 +80,9 @@ make release
 
 `make release` builds the terminal game with the desktop window `-g` opens on
 Linux and FreeBSD; where the window cannot build (Termux) it says so and names
-`make cli`, the terminal alone. `make release install` builds and installs:
+`make cli`, the terminal alone. For Windows, `make windows-package` builds the
+folder the release's zip holds, and `make windows` the terminal build.
+`make release install` builds and installs:
 
 | | `sudo make install` | `make install` as a user | Linux package |
 |---|---|---|---|
@@ -103,8 +105,8 @@ Each new game waits for a key or click to start it, and a join for one to take
 your place in the session (`-nw` skips both). `F1` (or `:help`) lists the keys,
 `Ctrl-G`, `F10` or `Esc` in Normal mode (or `:g`) opens the [configuration menu](doc/config-menu.md),
 and `:q` quits. Sound is on: `Ctrl-S` cycles through the channels, and `-mute`
-starts muted. It plays through PulseAudio or PipeWire itself, or on Linux with
-no sound server through the sound card, and else through a player it finds on
+starts muted. It plays through PulseAudio or PipeWire itself, on Windows through
+WASAPI, or on Linux with no sound server through the sound card, and else through a player it finds on
 the machine (`pacat`, `pw-cat`, `aplay`, `play` or `ffplay`; OSS on FreeBSD);
 `-ab <name>` names one (`pulse`, `alsa` or a player). A flag sets its value for that run only. `vif.toml` holds every
 run's defaults, and the menu writes its sound, controls, HUD, relay and Wait to

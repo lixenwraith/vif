@@ -29,6 +29,9 @@ whose flags, files and formats may change without notice.
 <!-- if winfolder -->
 - `bin\vif.exe`: the game, in a window of its own
 <!-- end -->
+<!-- if zip -->
+- `bin\vif-cli.exe`: the game, in the terminal it is run from
+<!-- end -->
 <!-- if steam zip -->
 - `wad/`: the scenarios, the typing corpus, wall images and the shipped keymaps,
   bot graphs and `vif.toml`, which the game reads from beside its `bin/`
@@ -85,8 +88,12 @@ doubles its font, and `-s td` starts the tower defense map. F11 or Alt+Enter
 toggles full screen, Ctrl with `=` or `-`, or with the wheel, zooms, and Ctrl-0
 puts its font back.
 
+`bin\vif-cli.exe` plays the same game in the terminal it is run from: Windows
+Terminal, or Windows 11's own console. It reads the same `wad\` and keeps the
+same settings, and `bin\vif-cli.exe -h` prints every flag.
+
 `F1` (or `:help`) lists the keys, `Ctrl-G` or `F10` (or `:g`) opens the settings
-menu, and `:q` quits. This build keeps no log and no replay journal.
+menu, and `:q` quits.
 
 <!-- end -->
 <!-- if client -->
@@ -207,8 +214,8 @@ lives elsewhere.
 The settings menu saves its choices to `%AppData%\vif\vif.toml`, created at the
 first change. A keymap of your own is `%AppData%\vif\input\keymap.toml`, a
 scenario of your own a folder under `%AppData%\vif\scenario\`, and what your
-bots learn is kept in `%AppData%\vif\bot\`. Recorded music (`-mw`) goes under
-`%LocalAppData%\vif\music\`.
+bots learn is kept in `%AppData%\vif\bot\`. Logs (`-l`), replay journals (`-j`)
+and recorded music (`-mw`) go under `%LocalAppData%\vif\`.
 
 <!-- end -->
 <!-- if steamlinux -->

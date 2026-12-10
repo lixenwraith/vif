@@ -83,13 +83,13 @@ make dev       # generated code + race-enabled debug build
 - `extension`: build `wasm`, then pack the page as a Chrome extension:
   `bin/vif-chrome/` to load unpacked and `bin/vif-chrome.zip` for the store
   (`EXT_VERSION`, `EXT_KEY`; [Packaging §8](packaging.md#8-chrome-web-store)).
-- `windows`: the experimental terminal build for `windows/amd64`, cross-built with
-  cgo off and no window or log, sound through WASAPI (`novlog vif_nogui`).
+- `windows`: the terminal build for `windows/amd64`, cross-built with
+  cgo off and no window, sound through WASAPI (`vif_nogui`).
 - `windows-gui`: the window build for `windows/amd64` as `bin/vif-gui.exe`
-  (`vif_gui novlog`), linked with no console, so no terminal; sound through WASAPI.
+  (`vif_gui`), linked with no console, so no terminal; sound through WASAPI.
 - `windows-package`: that build as a release's zip holds it, in
-  `bin/vif-windows-amd64/` (`WINDOWS_DIR`): `bin/vif.exe`, the wad beside its
-  `bin/`, the licenses and a README.
+  `bin/vif-windows-amd64/` (`WINDOWS_DIR`): `bin/vif.exe` and the terminal build
+  as `bin/vif-cli.exe`, the wad beside their `bin/`, the licenses and a README.
 - `run`: build the dev binary and execute it.
 - `test`: generate and run `go test -race ./...`.
 - `verify`: generate, test, vet, and compile the full (also with cgo off), `novlog`,
@@ -610,15 +610,15 @@ the project owner runs, not per-change steps. `make verify` regenerates, runs
 under both, vets and tests the `android` module, tests the window module
 (`github.com/lixenwraith/terminal/window`) with cgo off,
 cross-builds `js/wasm` and both `windows/amd64` builds, the terminal's
-(`novlog vif_nogui`) and the window's (`vif_gui novlog`), builds `./...`
+(`vif_nogui`) and the window's (`vif_gui`), builds `./...`
 natively and for `js/wasm` under `GOEXPERIMENT=simd`, fails if the headless
 command imports the renderer or audio implementation or a build links what its
 profile leaves out (purego or the window under `vif_nogui`, purego in the Windows
 window build, Windows' system calls in a Linux one, another build's speakers), and
 runs `go vet ./...` and the `vif_gui` vet of that module and `cmd/vif`, natively
 and for Windows. It does not execute a Windows artifact or a real terminal/audio
-backend; Windows is played by hand, under Wine and on one Windows 11 machine, and
-what it owes is in [Build profiles §4](multi-platform.md#4-platform-matrix).
+backend; [Build profiles §9](multi-platform.md#9-verification-and-release-concerns)
+names the release checks made by hand.
 
 Tests cover `cmd/vif`, the headless/replay application harness
 (seeded soak, mutation, bisect, reset, journal density, replay, operator-state
@@ -725,8 +725,8 @@ race. The test steps print failures alone, a race's report beside its package.
 `.github/workflows/release.yml` runs nightly, on demand and on a `v*` tag. It
 regenerates the registries and, on a tag, fails if that changed the tree, vets
 and tests, then builds CGO-free archives for `linux-amd64`, `linux-arm64`,
-`linux-amd64-headless`, `freebsd-amd64`, `windows-amd64` (the window build, through
-`make windows-package`) and `web`, the wad archive through `make wad-archive`, the
+`linux-amd64-headless`, `freebsd-amd64`, `windows-amd64` (the window and terminal builds,
+through `make windows-package`) and `web`, the wad archive through `make wad-archive`, the
 Chrome extension through `make extension`, which `script/extension-check.mjs`
 loads in Chromium first, a source archive on a tag, the Android APKs through
 `android/toolchain.sh gradlew` on a second runner, and `SHA256SUMS` over
@@ -749,11 +749,11 @@ terminal/audio smoke tests.
 - **`js/wasm`**, a supported constrained build: the `terminal.Page` host, a WebGL
   canvas drawn from cell frames and an AudioWorklet fed the mixer's PCM; embedded
   scenario/content/keymap, `vlog` stub, no host discovery or raw socket transport.
-- **Windows amd64**, `CGO_ENABLED=0` and no purego: the window build
-  (`vif_gui novlog`, no console, sound through WASAPI) is the release's zip and
-  Steam depot; the terminal build (`novlog vif_nogui`, sound through WASAPI too)
-  is experimental, with the known issues in [Build profiles
-  §4](multi-platform.md#4-platform-matrix).
+- **Windows amd64**, a native target, `CGO_ENABLED=0` and no purego: the window
+  build (`vif_gui`, no console, sound through WASAPI) is the Steam depot and the
+  release's zip, which adds the terminal build (`vif_nogui`, sound through WASAPI
+  too) as `bin\vif-cli.exe`, for Windows Terminal and Windows 11's own console
+  ([Build profiles §4](multi-platform.md#4-platform-matrix)).
 - **Android**, a native target, a debug-signed APK: `android/`, its own module:
   `gomobile bind` around `app.Run`, a `SurfaceView` cell drawer over
   `terminal/android`'s view and `AudioTrack`; the wad as its system root
@@ -1334,7 +1334,7 @@ down, or the first tap reads as a 3 s press.
 - `make windows-package` and `wine bin/vif.exe` from the folder is the game, driven
   with xdotool as on X11; its sound needs `PULSE_SERVER` naming a private server
   (below). A package's Windows tests run there:
-  `GOOS=windows go test -c -tags "vif_gui novlog" -o x.exe ./cmd/vif`, then
+  `GOOS=windows go test -c -tags vif_gui -o x.exe ./cmd/vif`, then
   `wine x.exe -test.run <name>` from the package's directory.
 - Wine hands a windowsgui program the shell's streams, so what it prints shows with
   no console attached, and its message box appears only where it has no console:
