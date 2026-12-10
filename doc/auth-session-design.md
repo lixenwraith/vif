@@ -61,9 +61,10 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   in its Job's arguments and refuses a new admission that shows none; a pass is its
   own and needs no router. The router stays stateless, and a pod trusts no splice.
 - **D7. vif's own tokens, no JWT.** A ticket and a pass are one form, a JSON body
-  under an Ed25519 signature with a domain tag (`network.Signed`), two hundred bytes
-  and the standard library alone. Their only verifiers are vif's own doors, so
-  `lixenwraith/auth` is taken for Argon2id and SCRAM and nothing in vif reads a JWT.
+  under an Ed25519 signature with a domain tag (`network.Signed`), two hundred bytes.
+  The form is `lixenwraith/auth`'s `signed` package, which holds it for every
+  program that signs one and is the standard library alone; vif's doors are its
+  tokens' only verifiers, and nothing in vif reads a JWT.
 - **D8. Accounts live in an identity service of their own**, `lixenwraith/identity`,
   a public repository: registration, sign-in by Argon2-SCRAM, sign-ins per device,
   their revocation, and one loopback question for the router, which account does
@@ -88,9 +89,12 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   password.
 - **D11. A sign-in is opaque**, 32 random bytes whose SHA-256 the service stores, one
   per device, named and revocable one by one, sliding over 30 days and renewed past
-  half its life. A page holds it in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie
-  scoped to `/vif/`, so the browser route's upgrade at `/vif/ws/` carries it; a
-  terminal in a 0600 file, refused wider; Android in private storage.
+  half its life, on the service's database clock. It ends 90 days from its making
+  however it slid, so a stolen one kept in use ends by itself, and an account holds
+  16: one more ends the least recently seen, never refusing the owner. A page holds it
+  in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/vif/`, kept for the
+  90 days, so the browser route's upgrade at `/vif/ws/` carries it; a terminal in a
+  0600 file, refused wider; Android in private storage.
 - **D12. Anonymous play stays.** An account adds to what a player can do and its
   absence refuses nothing by default; an anonymous ticket names the dialer's address.
   An account is required only for what needs a lasting name: a roster name, keep-out
@@ -225,13 +229,18 @@ sign-in never crosses there (D5).
 every dial leaves empty, `VerifyProofs` over a dial's list and
 `EncodeKey`/`DecodeKey`, the roster form; `ChannelBinding`, the SHA-256 of a leaf
 certificate, which a passphrase exchange binds to beside the dial's claim (§3.5);
-`Signed`, the body as signed and the signature under a domain tag (`signable`:
-`vif <domain>\0`, then each field behind its length), so a proof, a pass, a ticket,
-a peer link and a succession message under one key never stand in for each other;
+`Signed` (`signed.Token`), the body as signed and the signature under a domain tag
+(`signable`, a `signed.Message`: `vif <domain>\0`, then each field behind its
+length), so a proof, a pass, a ticket, a peer link and a succession message under
+one key never stand in for each other;
 `PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by the term the body
 names, `PassLifetime` the cap, `Renewable` past half-life) and `TicketBody`,
-`SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), both with
-`AuthClockLeeway` of skew either way; `SpentTickets`, bounded by `SpentTicketsKept`;
+`SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each opened by a
+`signed.Verifier` (`tokens`): the body bounded before the signature, read strictly,
+so a field a build does not know refuses the token and a new one rides a
+`ProtocolVersion` bump, `AuthClockLeeway` of skew either way and no life longer than
+its kind is issued for; `SpentTickets`, a `signed.Spent` bounded by
+`SpentTicketsKept`, which holds an id until its ticket can no longer verify;
 `AdmissionKind` (play, watch, create, publish), by name on the wire; `SubjectOf`, an
 address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x30
 bodies, `MaxAuthFrame` their bound; the refusal kinds `RefusalSignIn` (retry after
@@ -404,8 +413,9 @@ question names `scram` alone, with `pass`. A dial given the passphrase
 beside its proofs, the challenge comes back in the door's second question, the proof
 in the dial's second answer and the door's final in a third question, which the dial
 verifies before it reads the preview; the dial's KDF runs once a join, at the door's
-cost and no lower than its own (`WithMinArgonCost`), and the memory is returned to
-the system as each derivation ends. One with none is refused `RefusalSignIn`, whose
+cost, no lower than its own and no higher than twice it (`dialCost`: 6 passes and
+128 MiB at most, as a site's sign-in takes), and the memory is returned to the
+system as each derivation ends. One with none is refused `RefusalSignIn`, whose
 advice names the passphrase: the refusal is the prompt, a dial retries with the
 phrase. A wrong one is refused `RefusalCredential`, saying no more. A pass spares the
 exchange on every redial.
@@ -502,7 +512,10 @@ The router asks introspection which account a sign-in names (`identityClient`),
 from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown
 to a TLS door alone) or a page's `vif_sign_in` cookie, and the ticket names the
 account (`acct:<id>`) and its name; the token is stripped before the pod, and an
-unknown token or a silent service mints an anonymous ticket. The game registers,
+unknown token or a silent service mints an anonymous ticket. A request's sign-in is
+read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
+and neither taken twice, and the service is asked only about a token of the shape it
+issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
 signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
 `:logout`, run in goroutines that report on the status line), keeps the sign-in per
 site (`SignInKeeper`, `signins.json`, 0600; a page's is its cookie), and sends it as
@@ -619,7 +632,7 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
 - A dropped link, a crash, a restart or a reboot authenticates nothing again: a
   redial within the pass's life proves its key, with no prompt, no KDF and no request
   to the site (D1, D13). Starting the game again on a signed-in device asks for no
-  password within 30 days (D11).
+  password within 30 days of its last use and 90 of its sign-in (D11).
 - Least privilege: a ticket admits one kind of admission to one session, once, for
   one key; a pass admits one key to one session. Pods and player hosts hold no key
   that mints a ticket; the router holds the ticket key and verifies no password; the
@@ -671,7 +684,9 @@ v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
   `NewScramServerWithDecoyKey` keeps an unknown user's decoy salt stable across
   restarts, so a probe cannot tell an account from none.
   `ScramClient` refuses a cost below 64 MiB and 3 passes unless `WithMinArgonCost`
-  says otherwise: the client's floor, never the challenge's. `WithChannelBinding`
+  says otherwise: the client's floor, never the challenge's. It follows a challenge
+  up to 256 MiB and 16 passes unless `WithMaxArgonCost` says less, and vif's dials
+  say twice their floor (`dialCost`), since a door or a site names what a phone runs. `WithChannelBinding`
   (1–64 bytes at both ends) commits the proof to the TLS channel, and a bound and an
   unbound peer never agree. Only a verified server final authenticates, and its
   `Username` is the identity. Every bound is per operation; the caller rate-limits by
@@ -917,8 +932,7 @@ The router, `tool/vif-router`:
 - `proxy_protocol.go`: the v1 and v2 headers.
 - `audience.go`: a session's one feed subscription, under the router's own `watch`
   ticket (`feedSubject`, `tcpRouter.open`).
-- `identity.go`: `identityClient`, the forward and `whose`, `signInOf`,
-  `signInOfRequest`.
+- `identity.go`: `identityClient`, the forward and `whose`, `signInOf`.
 - `log_proxy.go`: the loopback forward the identity service's routes copy.
 - `config.go`: the router's flags; `main.go`: `keygen`, the TLS and identity wiring.
 - `allocator.go`: `sessionRecord`, `joinTarget`, `door_fingerprint`, `fleetLimits`.

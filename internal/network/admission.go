@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/auth/signed"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -97,12 +97,11 @@ type AuthResponse struct {
 	refusalField
 }
 
-// AuthRequest is the MsgAuthRequest body: the dialer's answer. Keys are the
-// participant keys it proves over the door's nonce, the first its own for a new
-// place, the rest the places it may come back to, one of which the door seats it in.
-// Pass is the one it holds for the session the question named (ChoosePass); it or
-// Ticket admits a key, neither at an open door. SignIn the router reads and strips.
-// Bound says how the exchange Scram opens is bound.
+// AuthRequest is the MsgAuthRequest body: the dialer's answer. Keys are the keys it
+// proves over the door's nonce, its own first, then the places it may come back to,
+// one of which the door seats it in. Pass is the one it holds for the session the
+// question named (ChoosePass); it or Ticket admits a key, neither at an open door.
+// SignIn the router reads and strips; Bound says how the exchange Scram opens is bound.
 type AuthRequest struct {
 	Keys   []Proof         `json:"keys,omitempty"`
 	Pass   *Signed         `json:"pass,omitempty"`
@@ -289,6 +288,13 @@ func VerifyProof(key, proof []byte, nonce string, binding []byte) bool {
 	return ValidPublicKey(key) && ed25519.Verify(ed25519.PublicKey(key), signable("proof", []byte(nonce), binding), proof)
 }
 
+// dialCost bounds the KDF a dial runs at the cost its peer names, a door or a site:
+// no lower than the profile and no higher than twice it, in passes and in memory,
+// where the library alone would follow a challenge to 256 MiB on a phone.
+func dialCost(time, memory uint32) []auth.ScramClientOption {
+	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory), auth.WithMaxArgonCost(2*time, 2*memory)}
+}
+
 // doorUser is the SCRAM name a passphrase door's one credential is under: the
 // exchange needs a name, and a door's names the door, not a person.
 const doorUser = "door"
@@ -411,8 +417,8 @@ func (d *PassphraseDoor) serve(conn net.Conn, first json.RawMessage, bound strin
 
 // finishPassphrase is the dial's half of the exchange past its first step: the
 // challenge in, the proof out, the door's final in and verified, then the frame the
-// door answers with. The KDF runs here, once a join, at the cost the door names, no
-// lower than the dial's own; a refusal in place of any step comes back as it is.
+// door answers with. The KDF runs here, once a join, at the cost the door names
+// within the dial's own bounds (dialCost); a refusal in place of any step comes back as it is.
 func finishPassphrase(conn net.Conn, client *auth.ScramClient, msg *link.Message, binding []byte) (*link.Message, error) {
 	if msg.Type != MsgAuthResponse {
 		return msg, nil
@@ -566,54 +572,55 @@ func ChannelBinding(leaf []byte) []byte {
 	return sum[:]
 }
 
-// signable is the bytes a signature covers: a domain separator, so a proof, a pass
-// and a ticket signed with one key never stand in for each other, then each field
-// behind its length, so no field runs into the next.
+// domainPrefix opens every domain vif signs under, so no statement of vif's reads
+// as another program's under one key.
+const domainPrefix = "vif "
+
+// signable is the bytes a signature covers (signed.Message): the domain, so a proof,
+// a pass and a ticket signed with one key never stand in for each other, then each
+// field behind its length, so no field runs into the next.
 func signable(domain string, fields ...[]byte) []byte {
-	out := append([]byte("vif "), domain...)
-	out = append(out, 0)
-	for _, f := range fields {
-		out = binary.AppendUvarint(out, uint64(len(f)))
-		out = append(out, f...)
-	}
-	return out
+	return signed.Message(domainPrefix+domain, fields...)
 }
 
-// Signed is a statement under an Ed25519 signature: the body as its signer
-// marshaled it, kept byte for byte so the verifier checks what was signed, and the
-// signature over it under the token's domain. A pass and a ticket are each one.
-type Signed struct {
-	Body json.RawMessage `json:"body"`
-	Sig  []byte          `json:"sig"`
-}
+// Signed is a statement under an Ed25519 signature (signed.Token): the body as its
+// signer marshaled it and the signature over it under the token's domain. A pass, a
+// ticket and an order are each one.
+type Signed = signed.Token
 
-// maxSignedBody bounds a token's body: a short JSON object of two keys and a name.
-const maxSignedBody = 1024
-
-func sign(domain string, key Key, body any) (*Signed, error) {
+func sign(domain string, key Key, body signed.Body) (*Signed, error) {
 	if !key.Valid() {
 		return nil, errors.New("no key to sign with")
 	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > maxSignedBody {
-		return nil, fmt.Errorf("a %s body of %d bytes is past %d", domain, len(raw), maxSignedBody)
-	}
-	return &Signed{Body: raw, Sig: ed25519.Sign(key.private, signable(domain, raw))}, nil
+	return signed.Seal(key.private, domainPrefix+domain, body)
 }
 
-// open verifies s under key for the domain and decodes its body into v. A token
-// that is not key's, not of this domain or not a body this build reads is refused.
-func (s *Signed) open(domain string, key []byte, v any) error {
-	if s == nil || len(s.Body) == 0 || len(s.Body) > maxSignedBody || len(s.Sig) != ed25519.SignatureSize {
-		return fmt.Errorf("the %s is of another form", domain)
+// tokens is what a door checks one of vif's tokens against: its domain, the keys it
+// may be under, AuthClockLeeway of skew either way and the longest life it takes.
+func tokens(domain string, life time.Duration, keys ...[]byte) *signed.Verifier {
+	v := &signed.Verifier{Domain: domainPrefix + domain, Leeway: parameter.AuthClockLeeway, MaxLife: life}
+	for _, key := range keys {
+		v.Keys = append(v.Keys, key)
 	}
-	if !ValidPublicKey(key) || !ed25519.Verify(ed25519.PublicKey(key), signable(domain, s.Body), s.Sig) {
-		return fmt.Errorf("the %s is not signed by the key it is checked against", domain)
+	return v
+}
+
+// refusalOf says why a token did not open in the words a dial reads, where
+// signed's own name the package.
+func refusalOf(token string, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, signed.ErrExpired):
+		return fmt.Errorf("the %s has expired", token)
+	case errors.Is(err, signed.ErrEarly):
+		return fmt.Errorf("the %s is from the future", token)
+	case errors.Is(err, signed.ErrLife):
+		return fmt.Errorf("the %s has no life this door takes", token)
+	case errors.Is(err, signed.ErrSignature), errors.Is(err, signed.ErrKeys):
+		return fmt.Errorf("the %s is not signed by the key it is checked against", token)
 	}
-	return json.Unmarshal(s.Body, v)
+	return fmt.Errorf("the %s is of another form", token)
 }
 
 // PassBody is a session pass: the authority's statement that Key was admitted to
@@ -631,6 +638,8 @@ type PassBody struct {
 	Issued    int64         `json:"iat"` // [wall] unix seconds, the clock every token lives on
 	Expires   int64         `json:"exp"`
 }
+
+func (b PassBody) Window() (issued, expires int64) { return b.Issued, b.Expires }
 
 // SignPass issues a pass under the term's authority key, good from now for life,
 // capped at PassLifetime; a life of zero is the cap.
@@ -659,15 +668,12 @@ func VerifyPass(s *Signed, termKey func(AuthorityTerm) []byte, now time.Time) (P
 	var peek struct {
 		Term AuthorityTerm `json:"term"`
 	}
-	if s == nil || len(s.Body) > maxSignedBody || json.Unmarshal(s.Body, &peek) != nil || peek.Term < FirstTerm {
+	if s == nil || len(s.Body) > signed.MaxBody || json.Unmarshal(s.Body, &peek) != nil || peek.Term < FirstTerm {
 		return PassBody{}, errors.New("a pass of another form")
 	}
 	var body PassBody
-	if err := s.open("pass", termKey(peek.Term), &body); err != nil {
-		return PassBody{}, err
-	}
-	if err := checkToken(body.Issued, body.Expires, now); err != nil {
-		return PassBody{}, fmt.Errorf("the pass %w", err)
+	if err := tokens("pass", parameter.PassLifetime, termKey(peek.Term)).Open(s, &body, now); err != nil {
+		return PassBody{}, refusalOf("pass", err)
 	}
 	if !ValidPublicKey(body.Key) || !ValidPublicKey(body.Authority) || !body.Kind.Valid() {
 		return PassBody{}, errors.New("the pass names no participant")
@@ -684,7 +690,7 @@ func (b PassBody) Renewable(now time.Time) bool {
 // a pass by, and a keeper records one under. Whether it is good is the door's to say.
 func PeekPass(s *Signed) (PassBody, bool) {
 	var body PassBody
-	if s == nil || len(s.Body) == 0 || len(s.Body) > maxSignedBody || json.Unmarshal(s.Body, &body) != nil {
+	if s == nil || len(s.Body) == 0 || len(s.Body) > signed.MaxBody || json.Unmarshal(s.Body, &body) != nil {
 		return PassBody{}, false
 	}
 	return body, body.Term >= FirstTerm && ValidPublicKey(body.Key) && ValidPublicKey(body.Authority)
@@ -699,7 +705,7 @@ func ChoosePass(passes []*Signed, authority string, keys []Key, now time.Time) *
 	}
 	for _, s := range passes {
 		body, ok := PeekPass(s)
-		if !ok || EncodeKey(body.Authority) != authority || checkToken(body.Issued, body.Expires, now) != nil {
+		if !ok || EncodeKey(body.Authority) != authority || tokens("pass", parameter.PassLifetime).Fresh(body, now) != nil {
 			continue
 		}
 		if slices.ContainsFunc(keys, func(k Key) bool { return k.Valid() && slices.Equal(k.Public(), body.Key) }) {
@@ -746,6 +752,8 @@ type TicketBody struct {
 	Expires int64         `json:"exp"`
 }
 
+func (b TicketBody) Window() (issued, expires int64) { return b.Issued, b.Expires }
+
 // maxSubject bounds a ticket's subject: an address or an account id.
 const maxSubject = 128
 
@@ -775,11 +783,8 @@ func SignTicket(router Key, body TicketBody, now time.Time) (*Signed, error) {
 // dialer's proof over Body.Key.
 func VerifyTicket(s *Signed, routerKey []byte, now time.Time) (TicketBody, error) {
 	var body TicketBody
-	if err := s.open("ticket", routerKey, &body); err != nil {
-		return TicketBody{}, err
-	}
-	if err := checkToken(body.Issued, body.Expires, now); err != nil {
-		return TicketBody{}, fmt.Errorf("the ticket %w", err)
+	if err := tokens("ticket", parameter.TicketLifetime, routerKey).Open(s, &body, now); err != nil {
+		return TicketBody{}, refusalOf("ticket", err)
 	}
 	if body.ID == "" || body.Subject == "" || !body.Kind.Valid() || (body.Key != nil && !ValidPublicKey(body.Key)) {
 		return TicketBody{}, errors.New("the ticket names nobody")
@@ -836,6 +841,8 @@ type OrderBody struct {
 	Expires int64  `json:"exp"`
 }
 
+func (b OrderBody) Window() (issued, expires int64) { return b.Issued, b.Expires }
+
 // SignOrder issues an order under the router's key, good from now for
 // TicketLifetime, with a fresh id.
 func SignOrder(router Key, body OrderBody, now time.Time) (*Signed, error) {
@@ -856,15 +863,7 @@ func SignOrder(router Key, body OrderBody, now time.Time) (*Signed, error) {
 func (g *TicketGate) Order(shown *Signed) (*OrderBody, error) {
 	now := time.Now() // [wall] the order's window
 	var body OrderBody
-	err := errors.New("the session holds no key to check it against")
-	for _, key := range g.Keys {
-		if err = shown.open("order", key, &body); err == nil {
-			break
-		}
-	}
-	if err == nil {
-		err = checkToken(body.Issued, body.Expires, now)
-	}
+	err := refusalOf("order", tokens("order", parameter.TicketLifetime, g.Keys...).Open(shown, &body, now))
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("the order was refused: %w", err)
@@ -877,7 +876,8 @@ func (g *TicketGate) Order(shown *Signed) (*OrderBody, error) {
 }
 
 // ParseTicketKeys reads the router's public keys as -admit ticket:<key>[,<key>]
-// names them, each as EncodeKey writes it.
+// names them, each as EncodeKey writes it: the current and what a rotation leaves,
+// signed.MaxKeys at most, each one a signature a forged ticket costs.
 func ParseTicketKeys(spec string) ([][]byte, error) {
 	var keys [][]byte
 	for _, s := range strings.Split(spec, ",") {
@@ -887,52 +887,26 @@ func ParseTicketKeys(spec string) ([][]byte, error) {
 		}
 		keys = append(keys, k)
 	}
+	if len(keys) > signed.MaxKeys {
+		return nil, fmt.Errorf("%d ticket keys, and a door checks against %d at most", len(keys), signed.MaxKeys)
+	}
 	return keys, nil
 }
 
-// checkToken reads a token's window against the clock, AuthClockLeeway either way
-// for a dialer's or an issuer's skew: one from the future is as refused as a stale one.
-func checkToken(issued, expires int64, now time.Time) error {
-	leeway := int64(parameter.AuthClockLeeway / time.Second)
-	at := now.Unix()
-	switch {
-	case expires <= issued:
-		return errors.New("has no life")
-	case at > expires+leeway:
-		return errors.New("has expired")
-	case at+leeway < issued:
-		return errors.New("is from the future")
-	}
-	return nil
-}
-
-// SpentTickets is what a door keeps of the tickets it admitted, by id, for a
-// ticket's life, so one admits once. Bounded: at Max a fresh id is refused too,
+// SpentTickets is what a door keeps of the tickets it admitted, by id, for a ticket's
+// life, so one admits once (signed.Spent). Bounded: at Max a fresh id is refused too,
 // since a door that full is being flooded with tickets a router did sign.
 type SpentTickets struct {
 	Max int // zero is parameter.SpentTicketsKept
 
-	mu    sync.Mutex
-	spent map[string]int64
+	once sync.Once
+	set  *signed.Spent
 }
 
-// Spend records a ticket's id and reports whether it was fresh, sweeping ids past
-// their expiry as it goes.
+// Spend records a ticket's id and reports whether it was fresh.
 func (s *SpentTickets) Spend(body TicketBody, now time.Time) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	at := now.Unix()
-	if s.spent == nil {
-		s.spent = make(map[string]int64)
-	}
-	for id, exp := range s.spent {
-		if exp < at {
-			delete(s.spent, id)
-		}
-	}
-	if _, seen := s.spent[body.ID]; seen || len(s.spent) >= cmp.Or(s.Max, parameter.SpentTicketsKept) {
-		return false
-	}
-	s.spent[body.ID] = body.Expires + int64(parameter.AuthClockLeeway/time.Second)
-	return true
+	s.once.Do(func() {
+		s.set = tokens("ticket", parameter.TicketLifetime).NewSpent(cmp.Or(s.Max, parameter.SpentTicketsKept))
+	})
+	return s.set.Spend(body.ID, body, now)
 }

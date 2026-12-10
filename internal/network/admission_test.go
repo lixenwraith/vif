@@ -3,6 +3,7 @@ package network
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/auth/signed"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -170,8 +172,14 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if spent.Spend(fb, now) {
 		t.Error("a door past its bound spends more")
 	}
-	if !spent.Spend(fb, now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second)) {
-		t.Error("expired ids are not swept")
+	last, late := now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway), SpentTickets{}
+	if a, err := VerifyTicket(again, router.Public(), last); err != nil || !late.Spend(a, last) || late.Spend(a, last) || spent.Spend(got, last) {
+		t.Errorf("in the last second a ticket verifies (%v) it is not spent once", err)
+	}
+	later := last.Add(time.Second)
+	fifth, _ := SignTicket(router, body, later)
+	if lb, _ := VerifyTicket(fifth, router.Public(), later); !spent.Spend(lb, later) || spent.Spend(fb, later) {
+		t.Error("expired ids are not swept, or a ticket that ended was spent")
 	}
 	for name, err := range map[string]error{
 		"expired":         second(VerifyTicket(ticket, router.Public(), now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second))),
@@ -187,6 +195,184 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	}
 	if _, err := SignTicket(router, TicketBody{Session: strings.Repeat("n", MaxSessionName+1), Kind: AdmitPlay, Subject: "s"}, now); err == nil {
 		t.Error("a ticket for an overlong name is signed")
+	}
+}
+
+// TestATicketGateAdmitsAProvedKeyToItsSessionOnce: the gate admits a ticket under
+// either of the router's keys, for its session and its door's kind, over a key the
+// dial proved, once; each of those missing refuses it, and a refusal spends nothing.
+func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
+	router, participant, stranger := NewKey(), NewKey(), NewKey()
+	gate := &TicketGate{Keys: [][]byte{NewKey().Public(), router.Public()}, Session: "0123456789abcdef"}
+	own := TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:192.0.2.1", Key: participant.Public()}
+	ticket := func(signer Key, edit func(*TicketBody)) *Signed {
+		body := own
+		if edit != nil {
+			edit(&body)
+		}
+		s, err := SignTicket(signer, body, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	good, proved := ticket(router, nil), []string{participant.ID()}
+	for why, refused := range map[string]struct {
+		shown *Signed
+		keys  []string
+		kind  AdmissionKind
+	}{
+		"another session's":                  {ticket(router, func(b *TicketBody) { b.Session = "fedcba9876543210" }), proved, AdmitPlay},
+		"to play, at a door to watch":        {good, proved, AdmitWatch},
+		"over a key the dial did not prove":  {good, []string{stranger.ID()}, AdmitPlay},
+		"naming no key":                      {ticket(router, func(b *TicketBody) { b.Key = nil }), proved, AdmitPlay},
+		"under a key the gate does not hold": {ticket(stranger, nil), proved, AdmitPlay},
+	} {
+		var refusal *Refusal
+		if body, err := gate.Admit(refused.shown, refused.keys, refused.kind); !errors.As(err, &refusal) || refusal.Code != RefusalCredential {
+			t.Errorf("a ticket %s was answered %+v, %v", why, body, err)
+		}
+	}
+	if body, err := gate.Admit(good, proved, AdmitPlay); err != nil || body.Subject != own.Subject {
+		t.Fatalf("the ticket two refusals read was answered %+v, %v", body, err)
+	}
+	if body, err := gate.Admit(good, proved, AdmitPlay); err == nil {
+		t.Fatalf("a spent ticket admitted again: %+v", body)
+	}
+}
+
+// TestADoorTakesFourTicketKeysAtMost: -admit ticket names the router's current key
+// and what a rotation leaves; more than a door checks a token against are refused
+// at the flag, where a gate that held them would refuse every order.
+func TestADoorTakesFourTicketKeysAtMost(t *testing.T) {
+	var ids []string
+	for range signed.MaxKeys + 1 {
+		ids = append(ids, NewKey().ID())
+	}
+	if keys, err := ParseTicketKeys(strings.Join(ids[:signed.MaxKeys], ", ")); err != nil || len(keys) != signed.MaxKeys {
+		t.Fatalf("%d keys read as %d, %v", signed.MaxKeys, len(keys), err)
+	}
+	if _, err := ParseTicketKeys(strings.Join(ids, ",")); err == nil {
+		t.Fatalf("%d keys were taken", len(ids))
+	}
+	if _, err := ParseTicketKeys(ids[0] + ",not-a-key"); err == nil {
+		t.Fatal("a key of another form was taken")
+	}
+}
+
+// TestATokenOpensWithinItsBoundAndItsKindsLifeAlone: a body past signed.MaxBody, one
+// with no life, one that outlives what its kind is issued for and one with a field
+// this build does not know are refused under the signer's own key, which no issuer
+// of vif's writes and a stolen key or a later build could.
+func TestATokenOpensWithinItsBoundAndItsKindsLifeAlone(t *testing.T) {
+	key, participant := NewKey(), NewKey()
+	now := time.Unix(1_800_000_000, 0)
+	terms := func(AuthorityTerm) []byte { return key.Public() }
+	// seal signs a body as vif's signer would with the checks of sign set aside.
+	seal := func(domain string, body any) *Signed {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &Signed{Body: raw, Sig: ed25519.Sign(key.private, signable(domain, raw))}
+	}
+	body := func(life time.Duration, name string) TicketBody {
+		return TicketBody{Session: "0123456789abcdef", Kind: AdmitPlay, Subject: "addr:192.0.2.1", Name: name,
+			Key: participant.Public(), ID: NewNonce(), Issued: now.Unix(), Expires: now.Add(life).Unix()}
+	}
+	ticket := func(life time.Duration, name string) *Signed { return seal("ticket", body(life, name)) }
+	later := seal("ticket", struct {
+		TicketBody
+		Admin bool `json:"admin"`
+	}{body(parameter.TicketLifetime, ""), true})
+	pass := func(life time.Duration) *Signed {
+		return seal("pass", PassBody{Authority: key.Public(), Key: participant.Public(), Kind: AdmitPlay, Term: FirstTerm,
+			Issued: now.Unix(), Expires: now.Add(life).Unix()})
+	}
+	if _, err := VerifyTicket(ticket(parameter.TicketLifetime, ""), key.Public(), now); err != nil {
+		t.Fatalf("a ticket sealed as the router seals one: %v", err)
+	}
+	if _, err := VerifyPass(pass(parameter.PassLifetime), terms, now); err != nil {
+		t.Fatalf("a pass sealed as an authority seals one: %v", err)
+	}
+	for why, err := range map[string]error{
+		"a ticket past its bound":        second(VerifyTicket(ticket(parameter.TicketLifetime, strings.Repeat("n", signed.MaxBody)), key.Public(), now)),
+		"a ticket with no life":          second(VerifyTicket(ticket(0, ""), key.Public(), now)),
+		"a ticket of two minutes":        second(VerifyTicket(ticket(2*parameter.TicketLifetime, ""), key.Public(), now)),
+		"a ticket with a field unknown":  second(VerifyTicket(later, key.Public(), now)),
+		"a pass with no life":            second(VerifyPass(pass(0), terms, now)),
+		"a pass past the longest issued": second(VerifyPass(pass(parameter.PassLifetime+time.Second), terms, now)),
+	} {
+		if err == nil {
+			t.Errorf("%s verifies", why)
+		}
+	}
+}
+
+// TestAPassOfNoTermOrPastItsBoundIsRefusedUnread: a pass naming no term, or one past
+// signed.MaxBody, is refused before the key of its term is looked up, and neither
+// peeks as a pass, though its authority signed it.
+func TestAPassOfNoTermOrPastItsBoundIsRefusedUnread(t *testing.T) {
+	authority, participant := NewKey(), NewKey()
+	now := time.Unix(1_800_000_000, 0)
+	seal := func(body PassBody) *Signed {
+		body.Authority, body.Key, body.Kind = authority.Public(), participant.Public(), AdmitPlay
+		body.Issued, body.Expires = now.Unix(), now.Add(time.Hour).Unix()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &Signed{Body: raw, Sig: ed25519.Sign(authority.private, signable("pass", raw))}
+	}
+	for why, shown := range map[string]*Signed{
+		"naming no term": seal(PassBody{}),
+		"past its bound": seal(PassBody{Term: FirstTerm, Name: strings.Repeat("n", signed.MaxBody)}),
+	} {
+		looked := false
+		_, err := VerifyPass(shown, func(AuthorityTerm) []byte { looked = true; return authority.Public() }, now)
+		if _, peeks := PeekPass(shown); err == nil || looked || peeks {
+			t.Errorf("a pass %s: refused %v, its term looked up %v, peeks as a pass %v", why, err, looked, peeks)
+		}
+	}
+}
+
+// TestASignedStatementKeepsItsBytes: what vif signs is its wire, so a proof, a pass
+// and a ticket made on fixed keys and a fixed clock are byte for byte what they
+// were before lixenwraith/auth held the form, and a pass a device keeps still opens.
+func TestASignedStatementKeepsItsBytes(t *testing.T) {
+	fixed := func(first byte) Key {
+		seed := make([]byte, ed25519.SeedSize)
+		for i := range seed {
+			seed[i] = first + byte(i)
+		}
+		return Key{private: ed25519.NewKeyFromSeed(seed)}
+	}
+	authority, holder := fixed(0), fixed(0x80)
+	now := time.Unix(1_800_000_000, 0)
+	pass, err := SignPass(authority, PassBody{Session: "0123456789abcdef", Authority: authority.Public(), Key: holder.Public(),
+		Kind: AdmitPlay, Account: "acct:1", Name: "ada", Term: FirstTerm}, now, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := sign("ticket", authority, TicketBody{Session: "0123456789abcdef", Kind: AdmitPlay, Subject: "addr:192.0.2.1",
+		Key: holder.Public(), ID: "AAAAAAAAAAAAAAAAAAAAAA", Issued: now.Unix(), Expires: now.Add(time.Minute).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, got := range map[string][2]string{
+		"what a proof covers": {hex.EncodeToString(signable("proof", []byte("n"), nil, []byte{9, 9})), "7669662070726f6f6600016e00020909"},
+		"a proof": {hex.EncodeToString(holder.SignProof("bm9uY2Utbm9uY2Utbm9uY2U", nil)),
+			"319aafccd1bfcc7530d3ddc8d3d832a15ca846eeb919188ac5f935bd60469975aaf91fca7bb0a2b8fc8e3320c2ac204eac0d4565f4f1c6edf288c1cb75151b08"},
+		"a pass's body": {string(pass.Body), `{"session":"0123456789abcdef","authority":"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",` +
+			`"key":"zRSzf5VulTGU/3+3Oz2B3MVh1hp1OAlLfD4aZD7l86o=","kind":"play","account":"acct:1","name":"ada","term":1,"iat":1800000000,"exp":1800003600}`},
+		"a pass's signature": {hex.EncodeToString(pass.Sig),
+			"778aba66d3621fc21c30beb9e764780d26f686e41ddec2d4a53c8ff14186e0fba183f310d9f48caf78f7103c39978151a13eed91f0fa379e61466908c4bef301"},
+		"a ticket's signature": {hex.EncodeToString(ticket.Sig),
+			"19de3ac35888197ceabab02b7909bfe77b86f13b8f75334cc9685089fcb8b229b04ee8824d25f5fc56f26b1b581ab7683e28c4c9294559fafd4bcb15b5610d0f"},
+	} {
+		if got[0] != got[1] {
+			t.Errorf("%s is now %s, was %s", what, got[0], got[1])
+		}
 	}
 }
 
@@ -371,9 +557,6 @@ func TestADialShowsThePassForTheDoorsAuthority(t *testing.T) {
 	}
 	if ChoosePass([]*Signed{stale, foreign, unproved}, authority.ID(), keys, now) != nil || ChoosePass([]*Signed{good}, "", keys, now) != nil {
 		t.Fatal("a pass was shown that the door would refuse, or to a door naming no authority")
-	}
-	if _, ok := PeekPass(&Signed{Body: []byte(`{"term":0}`)}); ok {
-		t.Fatal("a body naming no term peeked as a pass")
 	}
 	terms := []string{authority.ID(), "", stranger.ID()}
 	if !bytes.Equal(TermKey(terms, FirstTerm), authority.Public()) || TermKey(terms, FirstTerm+1) != nil ||

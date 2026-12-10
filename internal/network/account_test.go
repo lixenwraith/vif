@@ -2,6 +2,7 @@ package network
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,6 +84,26 @@ func accountSite(t *testing.T) (*httptest.Server, *auth.ScramServer, map[string]
 	site := httptest.NewServer(mux)
 	t.Cleanup(site.Close)
 	return site, scram, tokens
+}
+
+// TestASignInRefusesAChallengePastTwiceTheProfile: the site names the cost of the
+// KDF a sign-in runs, and one past twice the profile, in passes or in memory, is
+// refused before the KDF runs.
+func TestASignInRefusesAChallengePastTwiceTheProfile(t *testing.T) {
+	for why, cost := range map[string][2]uint32{
+		"seven passes": {2*auth.DefaultArgonTime + 1, auth.DefaultArgonMemory},
+		"129 MiB":      {auth.DefaultArgonTime, 2*auth.DefaultArgonMemory + 1024},
+	} {
+		site, scram, _ := accountSite(t)
+		steep := &auth.Credential{Username: "alice", Salt: make([]byte, auth.DefaultArgonSaltLen), ArgonTime: cost[0], ArgonMemory: cost[1],
+			ArgonThreads: auth.DefaultArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
+		if err := scram.AddCredential(steep); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SignIn(site.URL, "alice", "correct horse battery", "laptop", false, time.Second); !errors.Is(err, auth.ErrSCRAMParamsTooLarge) {
+			t.Errorf("a site naming %s: %v", why, err)
+		}
+	}
 }
 
 // TestAnAccountIsRegisteredSignedInAndOut: the credential a registration sends is

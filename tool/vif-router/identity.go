@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +13,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/lixenwraith/auth/bearer"
+	"github.com/lixenwraith/auth/token"
 )
 
 // authPrefix is the route the identity service answers through the router, byte
@@ -76,13 +78,14 @@ func newIdentityClient(forwardURL, introspectURL string, logger *slog.Logger) (*
 // whose asks which account the sign-in token names: the account, or nil for a
 // token the service does not know, a revoked one, or a service that did not answer,
 // each of which the router treats as no sign-in and mints an anonymous ticket for.
-func (c *identityClient) whose(ctx context.Context, token string) *account {
-	if c == nil || token == "" {
+// A dial's is any string: one of no shape the service issues is never asked about.
+func (c *identityClient) whose(ctx context.Context, shown string) *account {
+	if c == nil || !token.Valid(shown) {
 		return nil
 	}
 	body, _ := json.Marshal(struct {
 		Token string `json:"token"`
-	}{token})
+	}{shown})
 	ctx, cancel := context.WithTimeout(ctx, introspectTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.introspect.String(), bytes.NewReader(body))
@@ -138,21 +141,11 @@ func (s *apiServer) handleAuth(w http.ResponseWriter, r *http.Request) {
 	s.accounts.forward.ServeHTTP(w, r)
 }
 
-// signInOf is the sign-in a browser's request carries, the cookie the identity
-// service set on the site's origin; empty for none. An upgrade's is read only
-// once its Origin was found to be the site's.
+// signInOf is the sign-in a request carries: a bearer, which a native run sends to
+// a site over TLS alone, or with none the cookie the identity service set on the
+// site's origin (bearer.Token); empty for none, for one of another shape and for
+// one shown twice. An upgrade's is read only once its Origin was found to be the site's.
 func signInOf(r *http.Request) string {
-	if c, err := r.Cookie(signInCookie); err == nil && c.Value != "" && !errors.Is(c.Valid(), errors.ErrUnsupported) {
-		return c.Value
-	}
-	return ""
-}
-
-// signInOfRequest is the sign-in a request carries: a bearer, which a native run
-// sends to a site over TLS alone, or a page's cookie.
-func signInOfRequest(r *http.Request) string {
-	if scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
-		return strings.TrimSpace(token)
-	}
-	return signInOf(r)
+	shown, _ := bearer.Token(r, signInCookie)
+	return shown
 }

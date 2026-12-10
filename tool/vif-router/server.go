@@ -424,7 +424,7 @@ func aged(sessions []session, age time.Duration) []session {
 // a bearer a native run sent over the site's TLS or the page's cookie, else the
 // address the edge wrote; the holder is how a refusal names it.
 func (s *apiServer) creator(r *http.Request) (key, holder string) {
-	if who := s.accounts.whose(r.Context(), signInOfRequest(r)); who != nil && s.accountBurst > 0 {
+	if who := s.accounts.whose(r.Context(), signInOf(r)); who != nil && s.accountBurst > 0 {
 		return "acct:" + who.ID, "account"
 	}
 	return network.AdmissionKey(s.clientAddr(r)), "address"

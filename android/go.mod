@@ -10,7 +10,7 @@ require (
 require (
 	github.com/lixenwraith/ascimage v0.1.4 // indirect
 	github.com/lixenwraith/audio v0.61.0 // indirect
-	github.com/lixenwraith/auth v0.6.0 // indirect
+	github.com/lixenwraith/auth v0.7.0 // indirect
 	github.com/lixenwraith/color v0.1.8 // indirect
 	github.com/lixenwraith/genetic v0.4.0 // indirect
 	github.com/lixenwraith/log v0.2.2 // indirect
