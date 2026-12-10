@@ -26,6 +26,19 @@ const (
 // SplashFontNames are what a document calls each SplashFont
 var SplashFontNames = [...]string{SplashLarge: "large", SplashSmall: "small"}
 
+// SplashEffect is how a splash's color moves: steady in its own, or turning between
+// its effect's colors on the countdown's clock
+type SplashEffect uint8
+
+const (
+	SplashSteady SplashEffect = iota
+	SplashDanger              // yellow to bright red and back, a time running out
+	SplashEffectCount
+)
+
+// SplashEffectNames are what a document calls each SplashEffect
+var SplashEffectNames = [SplashEffectCount]string{SplashSteady: "steady", SplashDanger: "danger"}
+
 // SplashComponent holds state for splash effects (countdowns, text, the magnifier)
 // Supports multiple concurrent entities
 type SplashComponent struct {
@@ -33,6 +46,7 @@ type SplashComponent struct {
 	Length  int                             // Active character count
 	Color   color.RGB                       // Render color
 	Font    SplashFont
+	Effect  SplashEffect
 
 	// Positioning: Offset from AnchorEntity's position, or without one from AnchorX/Y
 	AnchorEntity                                     core.Entity

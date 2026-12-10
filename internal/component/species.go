@@ -128,6 +128,18 @@ var Reaches = [SpeciesCount][]Reach{
 	}}},
 }
 
+// ReachAreas hands fn each area a body of the species covers as it lands with its
+// header on x, y: its reach's parts, or its footprint where it has none
+func ReachAreas(species SpeciesType, foot vmath.Footprint, x, y int, fn func(vmath.Area)) {
+	if species >= SpeciesCount || len(Reaches[species]) == 0 {
+		fn(foot.At(x, y))
+		return
+	}
+	for _, r := range Reaches[species] {
+		fn(r.Footprint.At(x+r.X, y+r.Y))
+	}
+}
+
 // stormReach stands each circle StormInitialRadius from the center at its angle,
 // rows at half the columns' scale
 func stormReach() []Reach {

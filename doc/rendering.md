@@ -441,7 +441,9 @@ where the host draws half blocks, a cell inked in one row as `▀` or `▄` in t
 splash's color over the background it had; a text console, whose fonts lack them,
 draws it a cell a pixel, six cells wide and twelve tall ([Multi-platform
 §4](multi-platform.md#4-platform-matrix)). The splash system places by the same
-packing (`Config.TextConsole`), so a countdown's box is the cells it draws.
+packing (`Config.TextConsole`), so a countdown's box is the cells it draws. A
+`danger` countdown (`SplashDanger`) takes the color `visual.SplashTurns` turns it
+to on its own clock, easing from yellow to bright red and back each half second.
 
 The pulse renderer draws a `wave` pulse, a death wave's, as a flat band behind its
 edge: `waveRim` columns of rim and `waveWake` of wake, each one tone screened over
@@ -487,7 +489,9 @@ beams. The same renderer lights the reach of the species it lands, each footprin
 of `component.Reaches` (a Kraken's legs at rest, a storm's three circles, another
 species' own footprint) an ellipse inside it, its outline as many columns wide as
 a charge's and its glow rising through the omen from `KrakenLandingGlowMin` to
-`KrakenLandingGlowMax`, in the attack red of the omen's palette row. Each row runs
+`KrakenLandingGlowMax`, in the color its request names, else the attack red of the
+omen's palette row; a console takes its nearest of sixteen (`color.RGBTo16`) for a
+color named, `Kraken256Landing` for the red. Each row runs
 across the span the ellipse holds on the visible map alone, and a cell takes a root
 only inside the outline's band: at 160 by 50 a Kraken's omen, 61 cells by 31, lights
 some 1,500 cells in 33 µs a frame and a storm's in 14, allocating nothing, and a

@@ -2,7 +2,9 @@ package renderer
 
 import (
 	"testing"
+	"time"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -100,6 +102,42 @@ func TestTheSmallFaceDrawsHalfBlocksOffAConsole(t *testing.T) {
 		}
 		if !console && (half == 0 || whole == 0 || rows != 4) {
 			t.Fatalf("emulator: the digit drew %d whole and %d half cells over %d rows, want its eight pixel rows packed in four with half blocks", whole, half, rows)
+		}
+	}
+}
+
+// A danger countdown turns from yellow to bright red and back each half second of its
+// time, yellow as it starts
+func TestADangerCountdownTurnsFromYellowToRed(t *testing.T) {
+	t.Parallel()
+	w := engine.NewWorld()
+	gameCtx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
+	e := w.CreateEntity(core.DomainPlayer)
+	countdown := component.SplashComponent{Length: 1, Color: visual.RgbSplashWhite, Effect: component.SplashDanger,
+		AnchorX: 10, AnchorY: 2, Slot: component.SlotTimer}
+	countdown.Content[0] = '8'
+	w.Components.Splash.SetComponent(e, countdown)
+
+	turn := visual.SplashTurns[component.SplashDanger]
+	for _, tc := range []struct {
+		run  time.Duration
+		want color.RGB
+	}{{0, color.Yellow}, {turn.Period / 2, color.BrightRed}, {turn.Period, color.Yellow}} {
+		var timer component.TimerComponent
+		timer.Slots[component.TimerLifetime] = component.Countdown{Duration: 3 * time.Second, Remaining: 3*time.Second - tc.run}
+		w.Components.Timer.SetComponent(e, timer)
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		NewSplashRenderer(gameCtx).Render(peerContext(gameCtx), buf)
+		inked := 0
+		for y := range 24 {
+			for x := range 80 {
+				if buf.CellAt(x, y).Bg == tc.want {
+					inked++
+				}
+			}
+		}
+		if inked == 0 {
+			t.Fatalf("%v into its time the countdown inks no cell %v", tc.run, tc.want)
 		}
 	}
 }

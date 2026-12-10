@@ -663,6 +663,9 @@ func leavesMaterialize(dst []int64, v *component.MaterializeComponent) []int64 {
 	dst = putInt(dst, v.Type)
 	dst = putUint(dst, v.Species)
 	dst = putInt(dst, v.HP)
+	dst = putUint(dst, v.Color.R)
+	dst = putUint(dst, v.Color.G)
+	dst = putUint(dst, v.Color.B)
 	return dst
 }
 
@@ -676,6 +679,9 @@ func setLeavesMaterialize(v *component.MaterializeComponent, r *leafReader) {
 	takeInt(&v.Type, r)
 	takeUint(&v.Species, r)
 	takeInt(&v.HP, r)
+	takeUint(&v.Color.R, r)
+	takeUint(&v.Color.G, r)
+	takeUint(&v.Color.B, r)
 }
 
 func leavesDrain(dst []int64, v *component.DrainComponent) []int64 {
@@ -783,6 +789,7 @@ func leavesSplash(dst []int64, v *component.SplashComponent) []int64 {
 	dst = putUint(dst, v.Color.G)
 	dst = putUint(dst, v.Color.B)
 	dst = putUint(dst, v.Font)
+	dst = putUint(dst, v.Effect)
 	dst = putUint(dst, v.AnchorEntity)
 	dst = putInt(dst, v.AnchorX)
 	dst = putInt(dst, v.AnchorY)
@@ -805,6 +812,7 @@ func setLeavesSplash(v *component.SplashComponent, r *leafReader) {
 	takeUint(&v.Color.G, r)
 	takeUint(&v.Color.B, r)
 	takeUint(&v.Font, r)
+	takeUint(&v.Effect, r)
 	takeUint(&v.AnchorEntity, r)
 	takeInt(&v.AnchorX, r)
 	takeInt(&v.AnchorY, r)

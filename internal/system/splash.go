@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/pkg/position"
+	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
 // BBox represents an axis-aligned bounding box for collision detection
@@ -28,6 +29,8 @@ type SplashSystem struct {
 	// text's, filled once a layout pass and moved with each countdown placed, so a
 	// placement sees the ones placed before it
 	boxes []splashBox
+	// lit is the area of each part an omen lights, whose ellipse no splash stands on
+	lit []vmath.Area
 
 	toggle
 }
@@ -174,7 +177,8 @@ func (s *SplashSystem) Update() {
 			}
 
 			anchorEntity := splashComp.AnchorEntity
-			if anchorEntity != 0 && !s.world.Components.Header.HasEntity(anchorEntity) {
+			omen := anchorEntity != 0 && s.world.Components.Materialize.HasEntity(anchorEntity)
+			if anchorEntity != 0 && !omen && !s.world.Components.Header.HasEntity(anchorEntity) {
 				// Anchored to entity and anchor entity destroyed
 				event.EmitDeath(s.world.Resources.Event.Queue, component.DeathSilent, splashEntity)
 				continue
@@ -182,7 +186,10 @@ func (s *SplashSystem) Update() {
 
 			setTimerContent(&splashComp, timer.Slots[component.TimerLifetime].Remaining)
 
-			s.calculateTimerOffset(&splashComp, self)
+			// An omen never moves, so its countdown keeps the place it was given
+			if !omen {
+				s.calculateTimerOffset(&splashComp, self)
+			}
 			if self >= 0 {
 				s.boxes[self].BBox, _ = s.paddedBox(&splashComp)
 			}
@@ -258,6 +265,7 @@ func (s *SplashSystem) handleTimerSpawn(payload *event.SplashTimerRequestPayload
 	splashComp := component.SplashComponent{
 		Color:        payload.Color,
 		Font:         payload.Font,
+		Effect:       payload.Effect,
 		AnchorEntity: payload.AnchorEntity,
 		AnchorX:      payload.OriginX,
 		AnchorY:      payload.OriginY,
@@ -491,14 +499,35 @@ func (s *SplashSystem) coversText(box BBox) bool {
 	return false
 }
 
-// collides reports whether candidate overlaps any held box but the one at skip
+// collides reports whether candidate overlaps any held box but the one at skip, or
+// what an omen lights
 func (s *SplashSystem) collides(candidate BBox, skip int) bool {
 	for i := range s.boxes {
 		if i != skip && s.checkBBoxCollision(candidate, s.boxes[i].BBox) {
 			return true
 		}
 	}
+	return s.onLit(candidate)
+}
+
+// onLit reports whether a cell of candidate is one an omen lights
+func (s *SplashSystem) onLit(candidate BBox) bool {
+	for _, a := range s.lit {
+		if onEllipse(candidate, a) {
+			return true
+		}
+	}
 	return false
+}
+
+// onEllipse reports whether a cell of b has its center in the ellipse inside a, the
+// cells an omen lights: the center of b's nearest the ellipse's own, in its radii
+func onEllipse(b BBox, a vmath.Area) bool {
+	rx, ry := float64(a.Width)/2, float64(a.Height)/2
+	cx, cy := float64(a.X)+rx, float64(a.Y)+ry
+	nx := (min(max(cx, float64(b.X)+vmath.CellCenter), float64(b.X+b.W)-vmath.CellCenter) - cx) / rx
+	ny := (min(max(cy, float64(b.Y)+vmath.CellCenter), float64(b.Y+b.H)-vmath.CellCenter) - cy) / ry
+	return nx*nx+ny*ny <= 1
 }
 
 // pack is the pixel rows a cell holds for font on this host
@@ -527,14 +556,16 @@ func (s *SplashSystem) inkBox(c *component.SplashComponent) BBox {
 
 // calculateTimerOffset places the countdown's ink around its anchor, clear of every
 // held box but its own at self, cardinals first and then diagonals, and reports
-// whether a clear slot was found; where none is, the slot overlapping the least
+// whether a slot clear of walls and of what omens light was found; where none is,
+// the slot overlapping the least. An omen's anchors are the parts of its reach: two
+// or more hold the ink at their centroid where clear, else it stands beside them.
 func (s *SplashSystem) calculateTimerOffset(splashComp *component.SplashComponent, self int) bool {
 	ink := s.timerInkBox(splashComp.Font, splashComp.Length)
 
 	anchorX, anchorY := splashComp.AnchorX, splashComp.AnchorY
 	if splashComp.AnchorEntity != 0 {
 		anchorX, anchorY = 0, 0
-		if pos, ok := s.world.Positions.GetPosition(splashComp.AnchorEntity); ok {
+		if pos, ok := s.world.AnchorCell(splashComp.AnchorEntity); ok {
 			anchorX = pos.X
 			anchorY = pos.Y
 		}
@@ -550,6 +581,27 @@ func (s *SplashSystem) calculateTimerOffset(splashComp *component.SplashComponen
 		Top:    splashComp.MarginTop,
 		Bottom: splashComp.MarginBottom,
 	}
+	if m, ok := s.world.Components.Materialize.GetPtr(splashComp.AnchorEntity); ok {
+		parts, sumX, sumY := 0, 0, 0
+		left, top, right, bottom := anchorX, anchorY, anchorX+1, anchorY+1
+		component.ReachAreas(m.Species, m.Footprint, m.X, m.Y, func(a vmath.Area) {
+			parts, sumX, sumY = parts+1, sumX+a.X+(a.Width-1)/2, sumY+a.Y+(a.Height-1)/2
+			left, top = min(left, a.X), min(top, a.Y)
+			right, bottom = max(right, a.X+a.Width), max(bottom, a.Y+a.Height)
+		})
+		exclusion = position.Exclusion{Left: anchorX - left, Right: right - anchorX, Top: anchorY - top, Bottom: bottom - anchorY}
+		if parts > 1 {
+			// The ink centered on the centroid, an even width half a cell right as beside an exclusion
+			x, y := sumX/parts-(ink.W-1)/2, sumY/parts-ink.H/2
+			cfg := s.world.Resources.Config
+			if x >= 0 && y >= 0 && x+ink.W <= cfg.MapWidth && y+ink.H <= cfg.MapHeight &&
+				clear(position.Point{X: x, Y: y}, ink.W, ink.H) &&
+				!s.world.Positions.BlocksArea(vmath.Area{X: x, Y: y, Width: ink.W, Height: ink.H}, component.WallBlockAll) {
+				splashComp.OffsetX, splashComp.OffsetY = x-anchorX-ink.X, y-anchorY-ink.Y
+				return true
+			}
+		}
+	}
 
 	offsetX, offsetY, found := s.world.Positions.FindPlacementAroundExclusion(
 		position.Point{X: anchorX, Y: anchorY},
@@ -564,12 +616,15 @@ func (s *SplashSystem) calculateTimerOffset(splashComp *component.SplashComponen
 	// The search placed the ink; the cells start that far up and left of it
 	splashComp.OffsetX = offsetX - ink.X
 	splashComp.OffsetY = offsetY - ink.Y
-	return found
+	// An omen holds its cells as a wall does, past the other splashes the search gives up
+	return found && !s.onLit(BBox{X: anchorX + offsetX, Y: anchorY + offsetY, W: ink.W, H: ink.H})
 }
 
-// fillBoxes rebuilds the box of every countdown and text that holds space, in store order
+// fillBoxes rebuilds the box of every countdown and text that holds space, in store
+// order, and the area of each part an omen lights, which no splash stands on, as
+// none stands on a wall
 func (s *SplashSystem) fillBoxes() {
-	s.boxes = s.boxes[:0]
+	s.boxes, s.lit = s.boxes[:0], s.lit[:0]
 	for _, splashEntity := range s.world.Components.Splash.Entities() {
 		splashComp, ok := s.world.Components.Splash.GetPtr(splashEntity)
 		if !ok || splashComp.Slot == component.SlotMagnifier {
@@ -579,6 +634,16 @@ func (s *SplashSystem) fillBoxes() {
 			s.boxes = append(s.boxes, splashBox{entity: splashEntity, BBox: box})
 		}
 	}
+	materializes := s.world.Components.Materialize
+	for _, e := range materializes.Entities() {
+		m, ok := materializes.GetPtr(e)
+		if !ok {
+			continue
+		}
+		if style, ok := s.world.Resources.MaterializeStyle(m.Type); ok && style.Reach {
+			component.ReachAreas(m.Species, m.Footprint, m.X, m.Y, func(a vmath.Area) { s.lit = append(s.lit, a) })
+		}
+	}
 }
 
 // paddedBox is the space a countdown or a text holds against the other splashes; a
@@ -586,7 +651,7 @@ func (s *SplashSystem) fillBoxes() {
 func (s *SplashSystem) paddedBox(splashComp *component.SplashComponent) (BBox, bool) {
 	x, y := splashComp.AnchorX, splashComp.AnchorY
 	if splashComp.AnchorEntity != 0 {
-		pos, ok := s.world.Positions.GetPosition(splashComp.AnchorEntity)
+		pos, ok := s.world.AnchorCell(splashComp.AnchorEntity)
 		if !ok {
 			return BBox{}, false
 		}

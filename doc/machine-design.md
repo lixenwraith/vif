@@ -417,7 +417,9 @@ its default.
   materialize in the `omen` style naming it, which lights the reach it lands on
   (`component.Reaches`) instead of beams: the storm seeks each circle where its
   reach stands, so the three it lights are where they land beside no wall. The
-  boss's cancel request ends its omens in flight (`cancelLanding`).
+  boss's cancel request ends its omens in flight (`cancelLanding`). Each asks for a
+  `danger` countdown anchored to it, whose parts the splash places by and which
+  leaves with it however it ends ([Rendering §7](rendering.md#7-layer-inventory)).
 - **Fusions.** One `EventFuseRequest` names its sources, by entity (each once) or
   by sweep rows of species and count, and its target: any Shared species with a
   footprint, a program's among them. Its sources are drains, a participant's own,

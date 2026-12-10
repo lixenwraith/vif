@@ -917,16 +917,17 @@ the one standing there, an empty one clears it, and `duration`, in nanoseconds,
 ends it on its own. A zero `color` is the splash white, and a text is cropped at
 `parameter.SplashMaxLength` glyphs. `font` on `EventSplashTimerRequest` chooses a
 countdown's face the same way; a large countdown that finds no clear slot takes
-the small face as it spawns. `EventGlyphLineRequest` lays a line of typeable
-glyphs from a cell, left to right, as the corpus's lines are laid: cropped at the
-map's right edge, dropped whole where it meets a wall, rock or glyph, laid under a
-cursor or an effect, in `type` and `level` (dark green when unset; a line laid in
-type `gold` shows nothing, since a gold glyph is drawn only as a gold composite's
-member), and `scenery = true` makes it part of the map that nothing types or
-deletes. `accent` names a mark the text brackets the runes it calls out with, as
-`"|dw| a word"` with `accent = "|"`: they are laid bright white and the mark takes
-no cell. A laid line is text to read, which the magnifier keeps off where it has
-room.
+the small face as it spawns, and `effect = "danger"` turns it from yellow to bright
+red and back each half second, as an omen's countdown turns.
+`EventGlyphLineRequest` lays a line of typeable glyphs from a cell, left to right,
+as the corpus's lines are laid: cropped at the map's right edge, dropped whole where
+it meets a wall, rock or glyph, laid under a cursor or an effect, in `type` and
+`level` (dark green when unset; a line laid in type `gold` shows nothing, since a
+gold glyph is drawn only as a gold composite's member), and `scenery = true` makes
+it part of the map that nothing types or deletes. `accent` names a mark the text
+brackets the runes it calls out with, as `"|dw| a word"` with `accent = "|"`: they
+are laid bright white and the mark takes no cell. A laid line is text to read, which
+the magnifier keeps off where it has room.
 `EventGlyphClearRequest { x, y, width, height }` removes the player glyphs in a
 rectangle at once and without an effect, every one for an empty rectangle, so a
 lesson leaves no dust behind: dust-all turns text into dust that orbits the cursor

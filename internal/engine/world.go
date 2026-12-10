@@ -1136,6 +1136,18 @@ func (w *World) CursorCell(e core.Entity) (component.PositionComponent, bool) {
 	return w.Positions.GetPosition(e)
 }
 
+// AnchorCell is the cell a splash stands beside for its anchor: a body's own, or a
+// materialize's header cell, as it holds no position
+func (w *World) AnchorCell(e core.Entity) (component.PositionComponent, bool) {
+	if pos, ok := w.Positions.GetPosition(e); ok {
+		return pos, true
+	}
+	if m, ok := w.Components.Materialize.GetPtr(e); ok {
+		return component.PositionComponent{X: m.X, Y: m.Y}, true
+	}
+	return component.PositionComponent{}, false
+}
+
 // Placement and its local prediction must be emitted together (D-18).
 // Caller MUST hold updateMutex.
 func (w *World) PushCursorMove(e core.Entity, x, y int) {

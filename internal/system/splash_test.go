@@ -11,11 +11,15 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/pkg/vmath"
 )
 
 // countdownInk is the map cells a countdown's digits ink where they stand
 func countdownInk(w *engine.World, c component.SplashComponent) []component.PositionComponent {
-	pos, _ := w.Positions.GetPosition(c.AnchorEntity)
+	pos := component.PositionComponent{X: c.AnchorX, Y: c.AnchorY}
+	if c.AnchorEntity != 0 {
+		pos, _ = w.AnchorCell(c.AnchorEntity)
+	}
 	face := &asset.SplashFaces[c.Font]
 	pack := face.Packed(w.Resources.Config.TextConsole)
 	var cells []component.PositionComponent
@@ -88,6 +92,8 @@ func TestACountdownIsPlacedByItsInk(t *testing.T) {
 
 // A large countdown with no clear slot takes the small face, which stands clear
 // where the large digits cannot, and a countdown asked for small is small anywhere.
+// What an omen lights holds as a wall does: a Kraken's beside a storm, on a map its
+// reach fills top to bottom, finds its place off both in the small face alone.
 func TestACountdownWithNoRoomTakesTheSmallFace(t *testing.T) {
 	const ceiling, floor = 4, 11 // rows 5 to 10 open: the small digits' four fit under the header, the large nine do not
 	w, c := newCountdown(t, 60, 5, component.SplashLarge, func(_, y int) bool { return y <= ceiling || y >= floor })
@@ -103,6 +109,46 @@ func TestACountdownWithNoRoomTakesTheSmallFace(t *testing.T) {
 	if _, c := newCountdown(t, 60, 10, component.SplashSmall, func(int, int) bool { return false }); c.Font != component.SplashSmall {
 		t.Fatalf("a countdown asked for the small face took face %d in the open", c.Font)
 	}
+
+	ow := engine.NewWorld()
+	engine.NewGameContextWithClock(ow, 150, 46, engine.NewManualClock())
+	b := newMaterializeWorld(ow, ready(NewSplashSystem(ow)))
+	for _, omen := range []struct {
+		species component.SpeciesType
+		x       int
+	}{{component.SpeciesStorm, 74}, {component.SpeciesKraken, 30}} {
+		b.deliver(event.GameEvent{Type: event.EventMaterializeRequest, Domain: core.DomainShared,
+			Payload: &event.MaterializeRequestPayload{X: omen.x, Y: 20, Type: component.SpawnTypeOmen, Species: omen.species}})
+	}
+	if n := ow.Components.Splash.CountEntities(); n != 2 {
+		t.Fatalf("two omens stand %d countdowns, want two", n)
+	}
+	for _, e := range ow.Components.Splash.Entities() {
+		c, _ := ow.Components.Splash.GetComponent(e)
+		if m, _ := ow.Components.Materialize.GetComponent(c.AnchorEntity); m.Species != component.SpeciesKraken {
+			continue
+		}
+		if c.Font != component.SplashSmall {
+			t.Fatalf("the Kraken's countdown kept face %d with no place for it off the storm", c.Font)
+		}
+		for _, cell := range countdownInk(ow, c) {
+			if onLitCell(ow, cell) {
+				t.Fatalf("the Kraken's small countdown inks (%d, %d), a cell an omen lights", cell.X, cell.Y)
+			}
+		}
+	}
+}
+
+// onLitCell reports whether an omen standing on the map lights the cell
+func onLitCell(w *engine.World, cell component.PositionComponent) bool {
+	lit := false
+	for _, e := range w.Components.Materialize.Entities() {
+		m, _ := w.Components.Materialize.GetComponent(e)
+		component.ReachAreas(m.Species, m.Footprint, m.X, m.Y, func(a vmath.Area) {
+			lit = lit || onEllipse(BBox{X: cell.X, Y: cell.Y, W: 1, H: 1}, a)
+		})
+	}
+	return lit
 }
 
 // A text stands at its origin cell: a second text written there replaces it, and an
@@ -162,6 +208,94 @@ func TestAnUnanchoredCountdownStandsBesideItsOrigin(t *testing.T) {
 				c.AnchorX, c.AnchorY, c.AnchorX+dx, c.AnchorY+dy, near)
 		}
 	}
+}
+
+// omenWorld opens an omen of the species at the middle of a 160 by 60 map, and
+// returns it and the countdown it asked for
+func omenWorld(t *testing.T, species component.SpeciesType) (*materializeWorld, *SplashSystem, core.Entity, component.SplashComponent) {
+	t.Helper()
+	w := engine.NewWorld()
+	engine.NewGameContextWithClock(w, 160, 60, engine.NewManualClock())
+	splash := ready(NewSplashSystem(w)).(*SplashSystem)
+	b := newMaterializeWorld(w, splash)
+	cfg := w.Resources.Config
+	b.deliver(event.GameEvent{Type: event.EventMaterializeRequest, Domain: core.DomainShared, Payload: &event.MaterializeRequestPayload{
+		X: cfg.MapWidth / 2, Y: cfg.MapHeight / 2, Type: component.SpawnTypeOmen, Species: species}})
+	splashes := w.Components.Splash.Entities()
+	if len(splashes) != 1 {
+		t.Fatalf("an omen asked for %d countdowns, want one", len(splashes))
+	}
+	c, _ := w.Components.Splash.GetComponent(splashes[0])
+	return b, splash, w.Components.Materialize.Entities()[0], c
+}
+
+// An omen counts its time down beside what it lights and on none of it: outside the
+// box a lone part fills, and at the centroid of a group's parts, between them
+func TestAnOmensCountdownStandsOffWhatItLights(t *testing.T) {
+	for _, tc := range []struct {
+		species component.SpeciesType
+		between bool
+	}{{component.SpeciesKraken, false}, {component.SpeciesStorm, true}} {
+		t.Run(component.SpeciesNames[tc.species], func(t *testing.T) {
+			b, _, omen, c := omenWorld(t, tc.species)
+			if c.AnchorEntity != omen || c.Effect != component.SplashDanger || string(c.Content[:c.Length]) != "3" {
+				t.Fatalf("the countdown anchors %d with effect %d reading %q, want the omen %d in danger reading 3",
+					c.AnchorEntity, c.Effect, string(c.Content[:c.Length]), omen)
+			}
+			ink := countdownInk(b.w, c)
+			m, _ := b.w.Components.Materialize.GetComponent(omen)
+			inBox := false
+			component.ReachAreas(m.Species, m.Footprint, m.X, m.Y, func(a vmath.Area) {
+				for _, cell := range ink {
+					if onEllipse(BBox{X: cell.X, Y: cell.Y, W: 1, H: 1}, a) {
+						t.Fatalf("the digits ink (%d, %d), a cell the omen lights", cell.X, cell.Y)
+					}
+					inBox = inBox || a.Contains(cell.X, cell.Y)
+				}
+			})
+			left, top, right, bottom := ink[0].X, ink[0].Y, ink[0].X, ink[0].Y
+			for _, cell := range ink {
+				left, top, right, bottom = min(left, cell.X), min(top, cell.Y), max(right, cell.X), max(bottom, cell.Y)
+			}
+			centered := left <= m.X && m.X <= right && top <= m.Y && m.Y <= bottom
+			if tc.between != centered || !tc.between && inBox {
+				t.Fatalf("the digits ink (%d, %d) to (%d, %d) about the omen's (%d, %d), want them between its parts %t",
+					left, top, right, bottom, m.X, m.Y, tc.between)
+			}
+		})
+	}
+}
+
+// An omen's countdown leaves with its omen however that ends, its own time unspent
+func TestAnOmensCountdownLeavesWithIt(t *testing.T) {
+	b, splash, omen, _ := omenWorld(t, component.SpeciesKraken)
+	b.tick()
+	b.w.DestroyEntity(omen)
+	splash.Update()
+	b.deliver(b.w.Resources.Event.Queue.Consume()...)
+	if n := b.w.Components.Splash.CountEntities(); n != 0 {
+		t.Fatalf("%d countdowns stand once their omen is gone, want none", n)
+	}
+}
+
+// A countdown keeps off what an omen lights as it keeps off a wall: one whose first
+// place, below its origin, would ink the omen's cells takes another
+func TestACountdownKeepsOffWhatAnOmenLights(t *testing.T) {
+	b, splash, omen, _ := omenWorld(t, component.SpeciesKraken)
+	m, _ := b.w.Components.Materialize.GetComponent(omen)
+	reach := component.Reaches[component.SpeciesKraken][0].Footprint.At(m.X, m.Y)
+	splash.handleTimerSpawn(&event.SplashTimerRequestPayload{OriginX: m.X, OriginY: reach.Y - 2, Duration: 3 * time.Second})
+	for _, e := range b.w.Components.Splash.Entities() {
+		if c, _ := b.w.Components.Splash.GetComponent(e); c.AnchorEntity == 0 {
+			for _, cell := range countdownInk(b.w, c) {
+				if onEllipse(BBox{X: cell.X, Y: cell.Y, W: 1, H: 1}, reach) {
+					t.Fatalf("the countdown inks (%d, %d), a cell the omen lights", cell.X, cell.Y)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("the countdown beside the omen was not placed")
 }
 
 // A countdown whose anchor has left the map is leaving with it: until the next

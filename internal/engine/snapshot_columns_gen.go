@@ -3045,6 +3045,15 @@ func encodeColumnsMaterialize(dst []byte, rows []StoreEntry[component.Materializ
 	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.HP)
 	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Color.R)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Color.G)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Color.B)
+	}
 	return dst
 }
 
@@ -3081,6 +3090,15 @@ func decodeColumnsMaterialize(r *columnReader) []StoreEntry[component.Materializ
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.HP, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Color.R, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Color.G, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Color.B, r)
 	}
 	return rows
 }
@@ -4755,6 +4773,9 @@ func encodeColumnsSplash(dst []byte, rows []StoreEntry[component.SplashComponent
 		dst = appendUint(dst, rows[i].Value.Font)
 	}
 	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Effect)
+	}
+	for i := range rows {
 		dst = appendUint(dst, rows[i].Value.AnchorEntity)
 	}
 	for i := range rows {
@@ -4813,6 +4834,9 @@ func decodeColumnsSplash(r *columnReader) []StoreEntry[component.SplashComponent
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.Font, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Effect, r)
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.AnchorEntity, r)

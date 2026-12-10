@@ -134,7 +134,7 @@ func (s *MaterializeSystem) land(domain core.Domain, p *event.SpeciesLandRequest
 // spawnMaterializeEffect creates one materialize entity in the request's domain over
 // the footprint it resolves, held inside the map as a landing keeps its body, and
 // its header on the map where the footprint is wider, lasting the request's
-// duration or, when that is not positive, its style's
+// duration or, when that is not positive, its style's; an omen counts it down
 func (s *MaterializeSystem) spawnMaterializeEffect(domain core.Domain, p *event.MaterializeRequestPayload) {
 	style, ok := s.world.Resources.MaterializeStyle(p.Type)
 	if !ok {
@@ -158,10 +158,17 @@ func (s *MaterializeSystem) spawnMaterializeEffect(domain core.Domain, p *event.
 		Type:      p.Type,
 		Species:   p.Species,
 		HP:        p.HP,
+		Color:     p.Color,
 	})
 	duration := style.Duration()
 	if p.DurationMs > 0 {
 		duration = time.Duration(p.DurationMs) * time.Millisecond
 	}
 	armTimer(s.world, entity, component.TimerDeadline, duration)
+	if style.Reach {
+		// Its countdown stands by what it lights and leaves with it, as it lands or is let go
+		s.world.PushLocal(event.EventSplashTimerRequest, &event.SplashTimerRequestPayload{
+			AnchorEntity: entity, Effect: component.SplashDanger, Duration: duration,
+		})
+	}
 }

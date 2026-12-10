@@ -82,6 +82,9 @@ func (r *MaterializeRenderer) Render(ctx render.RenderContext, buf *render.Rende
 		if mat.Type < component.SpawnTypeCount {
 			c = materializePalette[mat.Type]
 		}
+		if mat.Color != (color.RGB{}) {
+			c = mat.Color
+		}
 		for _, dir := range [...]beamDir{dirUp, dirDown, dirLeft, dirRight} {
 			r.renderBeam(ctx, buf, pf, area.Width, area.Height, elapsed, style, c, targetVX, targetVY, dir)
 		}
