@@ -80,7 +80,7 @@ These hold regardless of which repository is targeted first.
 
 `.github/workflows/release.yml` builds one set of archives: Linux amd64 and arm64
 clients and the amd64 headless server, FreeBSD amd64 client, a Windows amd64 zip
-of the window build (`make windows-package`, §9), the browser bundle, the Chrome
+of the window and terminal builds (`make windows-package`, §9), the browser bundle, the Chrome
 extension's zip, the wad, the Android APKs, and `SHA256SUMS` over all of them. A
 build that fails `go vet ./...` or `go test ./...` publishes nothing. Each binary
 and browser archive unpacks into one directory named for it, and every tarball's
@@ -311,11 +311,12 @@ directory because Steam installs a depot whole:
   (`release-readme`'s `steam-linux`).
 
 `make steam-windows` assembles the Windows depot in `bin/steam/windows/` the same
-way around `bin\vif.exe`: the `vif_gui novlog` build for windows/amd64, linked with
+way around `bin\vif.exe`: the `vif_gui` build for windows/amd64, linked with
 no console, which loads the system's own libraries alone and plays through the
 system's mixer ([platforms §4](multi-platform.md#4-platform-matrix)). Its
 `README.md` is `release-readme`'s `steam-windows`. A release's Windows zip is the
-same folder (`make windows-package`), with the README of an archive.
+same folder with the terminal build beside the window's as `bin\vif-cli.exe`
+(`make windows-package`), and the README of an archive.
 
 Neither holds anything of Valve's: the build links no Steamworks SDK
 ([todo](todo.md#bind-the-steamworks-sdk-behind-a-tag-of-its-own)).

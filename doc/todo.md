@@ -1375,7 +1375,7 @@ install over a debug-signed one: uninstall first, which drops the app's settings
 A store listing (Play wants an AAB and a `targetSdk` within a year of the newest
 release) is a separate decision.
 
-### Run the Windows window build on Windows
+### Check the Windows builds on Windows 10 and across devices
 
 - Priority: P1
 - Status: planned
@@ -1383,15 +1383,14 @@ release) is a separate decision.
   module's `window/window_windows.go`
 - Guide: [Build profiles](multi-platform.md) §4 and §8
 
-The Windows zip and Steam depot were played under Wine 9.0, which is not Windows
-where it matters (one display scale, its own GDI and mixer timings, a console
-every program inherits), and on one Windows 11 machine, started from a console,
-sound through its default device. Closes with a run on Windows 10 and 11, what it
-finds becoming its own item: the zip opened from Explorer and from a console
-(`-version` prints there, `-cli` shows its box only from Explorer), sound through
-Bluetooth, a default device switched and unplugged mid-game, a display at 125 and 150 %, a second monitor of another
-scale, the terminal module's own Windows checks (its `doc/todo.md`), and a
-launch from the Steam client with its overlay.
+Both Windows builds play on Windows 11, the terminal's in Windows Terminal, its
+own console and Alacritty, and under Wine 9.0. Closes with a run on Windows 10
+and 11, what it finds becoming its own item: the zip opened from Explorer and from
+a console (`-version` prints there, `-cli` shows its box only from Explorer),
+sound through Bluetooth, a default device switched and unplugged mid-game, a
+display at 125 and 150 %, a second monitor of another scale, the terminal
+module's own Windows checks (its `doc/todo.md`), and a launch from the Steam
+client with its overlay.
 
 ### Sign the Windows binary
 

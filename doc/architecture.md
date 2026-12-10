@@ -463,8 +463,8 @@ tab holding them, so a closed tab is come back to, and its sign-in as the identi
 service's cookie. The page can supply ordinary arguments through `Go.argv`, but
 external `wad/` content needs an HTTP-backed resource provider rather than a file
 argument. The Makefile also cross-builds Windows: the window build with its own
-speakers (`make windows-gui`, packaged by `make windows-package`) and an
-experimental terminal build (`make windows`). The exact profile and browser
+speakers (`make windows-gui`, packaged by `make windows-package`) and the
+terminal build (`make windows`). The exact profile and browser
 extension strategy are in [Build profiles and platform boundaries](multi-platform.md).
 
 A trusted-peer game of up to `parameter.MaxPlayers` cursors, over framed TCP or

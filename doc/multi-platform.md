@@ -28,9 +28,9 @@ host the game.
 | Chrome extension | `make extension`: the `make wasm` bundle, packed | The page, in a tab of its own | The page's | No | Stub | The browser build installed in Chrome: solo play offline, or a session joined at the site once the player allows it (§5) |
 | Desktop window | `make gui` / `vif_gui`: the full native binary opening the window by default; `make cli` / `vif_nogui` leaves the window out | Window (`terminal/window`): Xlib, EGL, GLES 2 or desktop OpenGL loaded at run time; on Windows a Win32 window GDI copies each frame to | Included, as the full native build's; WASAPI's on Windows | Yes | Included | A desktop entry, or a machine with no X libraries to load or none purego builds for (Termux); cgo stays off either way |
 | Android | `make android` (`android/`, its own module) | `SurfaceView`, a Canvas cell drawer | `AudioTrack` | Yes | Included | A phone or tablet, the game in-process through `gomobile bind` |
-| Steam depot | `make steam-linux`, `make steam-windows` | The desktop window, by default | Included | Yes | Included; a stub on Windows | The `vif_gui` build for linux/amd64 or windows/amd64 with the wad beside its `bin/`, as Steam installs it ([Packaging §9](packaging.md#9-steam)) |
-| Windows window | `make windows-gui`, `make windows-package` / `vif_gui novlog`, linked `-H=windowsgui` | The desktop window alone: a program with no console has no terminal | Included: the window's own speakers, through WASAPI | Yes | Stub | The `windows/amd64` zip and Steam depot, `bin\vif.exe` with the wad beside its `bin\` (§4) |
-| Windows terminal | `make windows` / `novlog vif_nogui` | Terminal renderer | Included: the build's own speakers, through WASAPI | Yes | Stub | Experimental and built from source only: a console program, with the known issues in §4 |
+| Steam depot | `make steam-linux`, `make steam-windows` | The desktop window, by default | Included | Yes | Included | The `vif_gui` build for linux/amd64 or windows/amd64 with the wad beside its `bin/`, as Steam installs it ([Packaging §9](packaging.md#9-steam)) |
+| Windows window | `make windows-gui`, `make windows-package` / `vif_gui`, linked `-H=windowsgui` | The desktop window alone: a program with no console has no terminal | Included: the window's own speakers, through WASAPI | Yes | Included | The `windows/amd64` zip and Steam depot, `bin\vif.exe` with the wad beside its `bin\` (§4) |
+| Windows terminal | `make windows`, and `make windows-package` as `bin\vif-cli.exe` / `vif_nogui` | Terminal renderer | Included: the build's own speakers, through WASAPI | Yes | Included | The `windows/amd64` zip's `bin\vif-cli.exe`, a console program for Windows Terminal or Windows 11's own console (§4) |
 
 `novlog` is orthogonal to the other profiles. `vif_headless` implies no audio;
 `vif_noaudio` removes audio while retaining terminal presentation. The browser
@@ -121,7 +121,8 @@ Full native, and vif_gui                  24,912,135   23.76  baseline
 vif_nogui native                          24,592,544   23.45  1.28% smaller
 vif_noaudio native                        24,264,967   23.14  2.60% smaller
 vif_headless native                       22,548,640   21.50  9.49% smaller
-Windows window (vif_gui novlog, amd64)    24,953,856   23.80
+Windows window (vif_gui, amd64)           25,367,552   24.19
+Windows terminal (vif_nogui, amd64)       25,125,376   23.96
 Browser (js/wasm)                         36,167,576   34.49
 Browser under gzip -9                      7,659,464    7.30
 Browser under brotli 11                    5,232,869    4.99
@@ -177,7 +178,7 @@ much as its code.
 |---|---|---|
 | Linux | Developed and tested | Full audio backend discovery, Unix terminal/crash handling, TCP sessions, dedicated image |
 | FreeBSD | Tested native target | Unix behavior and optional OSS `/dev/dsp` |
-| Windows amd64 | The window build, run under Wine and on one Windows 11 machine, its other Windows checks owed ([todo](todo.md#run-the-windows-window-build-on-windows)); the terminal build experimental | `CGO_ENABLED=0` and no purego, `golang.org/x/sys/windows` alone; `novlog` by choice, since logging compiles for Windows; the zip and the Steam depot are the window build, the terminal's is built from source |
+| Windows amd64 | Tested native target: the window and terminal builds, on Windows 11 and under Wine; Windows 10 and the device checks are owed ([todo](todo.md#check-the-windows-builds-on-windows-10-and-across-devices)) | `CGO_ENABLED=0` and no purego, `golang.org/x/sys/windows` alone; the zip holds both builds, the Steam depot the window's |
 | Android | Debug-signed APK in every nightly and release ([android/README.md](../android/README.md)) | `android/`, its own module: `gomobile bind` around `app.Run`, a `SurfaceView` Canvas drawer over `terminal/android`'s view and `AudioTrack` (§8); the wad as the system root |
 | `js/wasm` | Solo play, session join and spectating; a hidden tab leaves after the away window, two minutes, and joins again on return (§5) | The page draws the cell grid on a WebGL canvas, plays the mixer's PCM and keeps `[play]` and what its bots learned in its storage (`terminal.Page`, `web/vif.js`); no filesystem discovery, process execution, logging sink, raw sockets or nearby games ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)), each `unavailable in a browser` where a command asks. A session is joined over a browser WebSocket (§5), never a socket |
 | Chrome extension | A zip in every nightly and release ([Packaging §8](packaging.md#8-chrome-web-store)) | The `js/wasm` bundle byte for byte, so that row holds; what an extension's origin changes is in §5 |
@@ -220,14 +221,16 @@ in a message box, a refused flag as much as a window that did not open. The
 window is `terminal/window`'s Win32 host (§8): keys arrive with their releases,
 the cell follows the display's scale, and sound is the window's own speakers.
 
-The terminal build (`make windows`) is a console program: it leaves the window
-out and plays through the same WASAPI speakers. It plays in Windows Terminal,
-Windows 11's default terminal, whose console host forwards the game's request for
-mouse reports and, from 1.22, passes its output through as written, and in Windows
-11's own console, the mouse working there too. Windows 10's own console host, the
-ConPTY Alacritty uses unless a `conpty.dll` and `OpenConsole.exe` from Windows
-Terminal lie beside `alacritty.exe` (Alacritty 0.13+), causes two known issues;
-Windows 10 is past its end of support, so they leave with it:
+The terminal build (`make windows`), which the zip carries beside the window's as
+`bin\vif-cli.exe`, is a console program: it leaves the window out and plays
+through the same WASAPI speakers and reads the same wad. It plays in Windows
+Terminal, Windows 11's default terminal, whose console host forwards the game's
+request for mouse reports and, from 1.22, passes its output through as written,
+and in Windows 11's own console, the mouse working there too. Windows 10's own
+console host, the ConPTY Alacritty uses unless a `conpty.dll` and
+`OpenConsole.exe` from Windows Terminal lie beside `alacritty.exe` (Alacritty
+0.13+), causes two known issues; Windows 10 is past its end of support, so they
+leave with it:
 
 - **The mouse does nothing.** The console is read as VT input, where a click
   arrives only if the console host forwards the request for mouse reports to
@@ -1018,11 +1021,10 @@ Compilation is not runtime certification. A hidden tab's leave and return (§5) 
 checked by hand in a browser, since no test harness hides a tab. The extension's
 permission prompt is Chrome's own window, which no headless run answers:
 `script/extension-check.mjs` covers what needs no answer, and the first join at
-the site is checked by hand. Linux and FreeBSD
-release checks should include a real terminal; audio-capable artifacts also need at
-least one real or `null`/WAV backend smoke test. Windows is played by hand, under
-Wine and on one Windows 11 machine, not certified on the release path; what it
-owes is in §4.
+the site is checked by hand. Linux, FreeBSD and Windows release checks should
+include a real terminal, and on Windows the window build the zip holds;
+audio-capable artifacts also need at least one real or `null`/WAV backend smoke
+test.
 
 Two policy decisions stay separate from transport: browser admission, settled with
 the router as the credential boundary
