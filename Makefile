@@ -300,8 +300,8 @@ extension: wasm $(BIN_DIR)
 	[ -z '$(EXT_KEY)' ] || swap "$$out/manifest.json" '"manifest_version": 3,' '"manifest_version": 3, "key": "$(EXT_KEY)",'; \
 	echo "built $$out and $$zip, version $(EXT_VERSION)"
 
-# windows is the terminal alone, in a console, and experimental; windows-gui is the
-# window alone, linked with no console. doc/multi-platform.md §4 lists what each lacks.
+# windows is the terminal alone, in a console; windows-gui is the window alone,
+# linked with no console. doc/multi-platform.md §4 lists what each lacks.
 windows: check-go $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "novlog vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
 

@@ -1347,7 +1347,7 @@ and refuse with their menu rows' reason, so a recording requires a
 logging-enabled native build.
 
 `make nolog` produces a release build with the tag; the Windows builds,
-`make windows` (experimental) and `make windows-gui`, carry it too.
+`make windows` and `make windows-gui`, carry it too.
 
 A `vif_headless` build keeps logging, journals and `-replay -headless`
 verification; only presentation goes, so a bare `-replay` there fails with
