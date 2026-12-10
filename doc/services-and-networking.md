@@ -831,9 +831,11 @@ suffix uses — and `NetworkScheduledPerSource` gives each participant an equal 
 of the count, so a flooding peer fills its own share rather than everyone's.
 Those bound what is held, and `NetworkIngressBytesPerSecond` how fast; none bounds
 how much lands on one tick, where sixteen shares aimed together were 4,096
-crossings into an event queue of 2,048, which drops its oldest unread. So the
-commit holds a source to `NetworkScheduledPerTick` (32) crossings a tick, the rest
-taking the ticks after: every share landing at once is a quarter of the queue
+crossings into an event queue of 2,048, which drops its oldest unread. So a source
+lands `NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks
+after, wherever a tick is chosen: an instance stamps its own so, the commit moves a
+guest's past it on, and an instance behind its session applies its overdue copies
+a share a tick, oldest first. Every share landing at once is a quarter of the queue
 (`EventQueueSize / (4 * MaxPlayers)`), the rest left to the tick's own events and
 to what the crossings' handlers push, and a fight's most from one source on one
 tick was 19 (netcode design §3.5's harness). A larger queue would hold such a tick
