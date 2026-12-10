@@ -305,7 +305,7 @@ jobs:
           set -euo pipefail
           version=${GITHUB_REF_NAME#v}
           flags=(--draft --verify-tag)
-          notes="Built from ${GITHUB_SHA}. vif-$version.tar.gz is the source archive; SHA256SUMS covers every asset. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window; the Linux ones need glibc, and each archive's README.md says how to start it. The Android APKs, arm64 for a phone and x86_64 for an emulator, install over a nightly or a local debug build (android/README.md). The windows-amd64 zip plays in a window of its own: unzip it and open vif.exe in its bin folder. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
+          notes="Built from ${GITHUB_SHA}. vif-$version.tar.gz is the source archive; SHA256SUMS covers every asset. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and the windows-amd64 zip plays in a window of its own: unzip it and open vif.exe in its bin folder. Each archive's README.md says how to start it. The Android APKs, arm64 for a phone and x86_64 for an emulator, install over a nightly or a local debug build (android/README.md). The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
           case $version in
           *-*)
             flags+=(--prerelease)
@@ -326,7 +326,7 @@ jobs:
           git push origin refs/tags/nightly --force
 
           title='Nightly development build (not a release)'
-          notes="Not a release: an automated development build of ${GITHUB_SHA}, replaced every night. Flags, files and formats may change without notice. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and each archive's README.md says how to start it; the Linux server archive and GHCR image use the vif_headless profile. The Android APKs (Android 11 and newer), arm64 for a phone and x86_64 for an emulator, are signed with the repository's debug key and install over the night before; the windows-amd64 zip plays in a window of its own: unzip it and open vif.exe in its bin folder. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
+          notes="Not a release: an automated development build of ${GITHUB_SHA}, replaced every night. Flags, files and formats may change without notice. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and the windows-amd64 zip plays in a window of its own: unzip it and open vif.exe in its bin folder. Each archive's README.md says how to start it; the Linux server archive and GHCR image use the vif_headless profile. The Android APKs (Android 11 and newer), arm64 for a phone and x86_64 for an emulator, are signed with the repository's debug key and install over the night before. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly dist/* --clobber
             # The release carries exactly this build, not a renamed or dropped asset.
