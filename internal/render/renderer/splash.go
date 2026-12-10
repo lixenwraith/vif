@@ -1,6 +1,8 @@
 package renderer
 
 import (
+	"math"
+
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/component"
@@ -32,8 +34,9 @@ func (r *SplashRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 
 	buf.SetWriteMask(visual.MaskTransient)
 	console := r.gameCtx.World.Resources.Config.TextConsole
+	timers := r.gameCtx.World.Components.Timer
 
-	splashes.Each(func(_ core.Entity, splash *component.SplashComponent) bool {
+	splashes.Each(func(e core.Entity, splash *component.SplashComponent) bool {
 		length := min(max(splash.Length, 0), len(splash.Content))
 		if length == 0 || int(splash.Font) >= len(asset.SplashFaces) {
 			return true
@@ -44,23 +47,38 @@ func (r *SplashRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 			return true
 		}
 
+		c := splash.Color
+		if int(splash.Effect) < len(visual.SplashTurns) && visual.SplashTurns[splash.Effect].Period > 0 {
+			timer, _ := timers.GetPtr(e)
+			c = turned(&visual.SplashTurns[splash.Effect], timer)
+		}
 		face := &asset.SplashFaces[splash.Font]
 		pack := face.Packed(console)
 		for i := range length {
-			r.renderChar(ctx, buf, face, pack, splash.Content[i], anchorX+i*face.Width, anchorY, splash.Color)
+			r.renderChar(ctx, buf, face, pack, splash.Content[i], anchorX+i*face.Width, anchorY, c)
 		}
 		return true
 	})
 }
 
+// turned is a turning splash's color at the time its countdown has run, easing from
+// the turn's first color to its second and back
+func turned(turn *visual.SplashTurn, timer *component.TimerComponent) color.RGB {
+	var run int64
+	if timer != nil {
+		run = int64(timer.Elapsed(component.TimerLifetime) % turn.Period)
+	}
+	return color.Lerp(turn.From, turn.To, 0.5-0.5*math.Cos(2*math.Pi*float64(run)/float64(turn.Period)))
+}
+
 // resolveAnchor returns the splash's origin in map coordinates, its offset from
 // AnchorX/Y or from its anchor entity. An anchored splash follows its anchor and has
-// no origin once that entity has no position: it is leaving with its anchor
+// no origin once that entity has no cell: it is leaving with its anchor
 func (r *SplashRenderer) resolveAnchor(splashComp *component.SplashComponent) (int, int, bool) {
 	if splashComp.AnchorEntity == 0 {
 		return splashComp.AnchorX + splashComp.OffsetX, splashComp.AnchorY + splashComp.OffsetY, true
 	}
-	anchorPos, ok := r.gameCtx.World.Positions.GetPosition(splashComp.AnchorEntity)
+	anchorPos, ok := r.gameCtx.World.AnchorCell(splashComp.AnchorEntity)
 	if !ok {
 		return 0, 0, false
 	}

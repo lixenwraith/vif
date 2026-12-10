@@ -412,20 +412,21 @@ type GoldPickupPayload struct {
 
 // --- Splash ---
 
-// SplashTimerRequestPayload places a countdown beside its anchor, a composite header,
-// or without one beside its origin cell, one countdown to each. A large countdown
-// that finds no clear slot takes the small face.
+// SplashTimerRequestPayload places a countdown beside its anchor, a composite header
+// or an omen's reach, or without one beside its origin cell, one countdown to each.
+// A large countdown that finds no clear slot takes the small face.
 type SplashTimerRequestPayload struct {
-	AnchorEntity core.Entity          `toml:"anchor_entity"`
-	Color        color.RGB            `toml:"color"`
-	Font         component.SplashFont `toml:"font"`
-	OriginX      int                  `toml:"origin_x"`
-	OriginY      int                  `toml:"origin_y"`
-	MarginLeft   int                  `toml:"margin_left"`
-	MarginRight  int                  `toml:"margin_right"`
-	MarginTop    int                  `toml:"margin_top"`
-	MarginBottom int                  `toml:"margin_bottom"`
-	Duration     time.Duration        `toml:"duration"`
+	AnchorEntity core.Entity            `toml:"anchor_entity"`
+	Color        color.RGB              `toml:"color"`
+	Font         component.SplashFont   `toml:"font"`
+	OriginX      int                    `toml:"origin_x"`
+	OriginY      int                    `toml:"origin_y"`
+	MarginLeft   int                    `toml:"margin_left"`
+	MarginRight  int                    `toml:"margin_right"`
+	MarginTop    int                    `toml:"margin_top"`
+	MarginBottom int                    `toml:"margin_bottom"`
+	Duration     time.Duration          `toml:"duration"`
+	Effect       component.SplashEffect `toml:"effect"`
 }
 
 // SplashTimerCancelPayload cancels countdown timer of an anchor
@@ -830,6 +831,7 @@ type MaterializeRequestPayload struct {
 	Type       component.SpawnType   `toml:"type"`
 	Species    component.SpeciesType `toml:"species"`     // the species its end lands; SpeciesNone lands nothing
 	HP         int                   `toml:"hp"`          // what that species lands with; 0 = its default
+	Color      color.RGB             `toml:"color"`       // what it draws in; zero = its style's
 	DurationMs int64                 `toml:"duration_ms"` // 0 = its style's
 }
 

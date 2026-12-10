@@ -5,8 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/color"
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/internal/render"
 )
 
 // A beam's lit segment never falls to black and never snaps: every cell holds at
@@ -80,6 +86,40 @@ func TestATimedMaterializeKeepsItsStylesProportions(t *testing.T) {
 				math.Abs(float64(got.Hold)-float64(style.Hold)*share) > 1 {
 				t.Fatalf("%d timed %v: %+v, want its %+v scaled by %.3f", spawn, d, got, style, share)
 			}
+		}
+	}
+}
+
+// An omen lights its reach in the color its request names, the attack red with none
+func TestAnOmenLightsInItsRequestsColor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		asked, want color.RGB
+	}{{color.RGB{}, visual.RgbKrakenAttack}, {color.RGB{G: 255}, color.RGB{G: 255}}} {
+		w := engine.NewWorld()
+		gameCtx := engine.NewGameContextWithClock(w, 160, 60, engine.NewManualClock())
+		w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+		e := w.CreateEntity(core.DomainShared)
+		w.Components.Materialize.SetComponent(e, component.MaterializeComponent{X: 80, Y: 30, Type: component.SpawnTypeOmen,
+			Species: component.SpeciesKraken, Footprint: component.Footprints[component.SpeciesKraken], Color: tc.asked})
+		var timer component.TimerComponent
+		timer.Slots[component.TimerDeadline] = component.Countdown{Duration: 3 * time.Second, Remaining: time.Second}
+		w.Components.Timer.SetComponent(e, timer)
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, gameCtx.Width, gameCtx.Height)
+		NewLandingRenderer(gameCtx).Render(peerContext(gameCtx), buf)
+		toward, away := 0, 0
+		for y := range gameCtx.Height {
+			for x := range gameCtx.Width {
+				switch bg := buf.CellAt(x, y).Bg; {
+				case int(bg.G)-int(bg.R) > 40:
+					toward, away = toward+int(tc.want.G/255), away+int(tc.want.R/255)
+				case int(bg.R)-int(bg.G) > 40:
+					toward, away = toward+int(tc.want.R/255), away+int(tc.want.G/255)
+				}
+			}
+		}
+		if toward == 0 || away != 0 {
+			t.Fatalf("asked for %v: %d cells lean to %v and %d away from it", tc.asked, toward, tc.want, away)
 		}
 	}
 }

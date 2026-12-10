@@ -18,6 +18,7 @@ type MaterializeComponent struct {
 	// spawn; SpeciesNone lands nothing. HP is what it lands with, 0 its default.
 	Species SpeciesType
 	HP      int
+	Color   color.RGB // what it draws in, its style's when zero
 }
 
 // SpawnType identifies what a materialization announces; its completion event

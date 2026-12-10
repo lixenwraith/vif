@@ -867,6 +867,7 @@ var codecSplashTimerRequestPayload = structCodec{size: unsafe.Sizeof(SplashTimer
 	{off: unsafe.Offsetof(SplashTimerRequestPayload{}.MarginTop), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SplashTimerRequestPayload{}.MarginBottom), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SplashTimerRequestPayload{}.Duration), kind: kindInt, size: unsafe.Sizeof(time.Duration(0))},
+	{off: unsafe.Offsetof(SplashTimerRequestPayload{}.Effect), kind: kindUint, size: unsafe.Sizeof(component.SplashEffect(0))},
 }}
 
 func (p *SplashTimerCancelPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1299,6 +1300,7 @@ var codecMaterializeRequestPayload = structCodec{size: unsafe.Sizeof(Materialize
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.Type), kind: kindInt, size: unsafe.Sizeof(component.SpawnType(0))},
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.Species), kind: kindUint, size: unsafe.Sizeof(component.SpeciesType(0))},
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.HP), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(MaterializeRequestPayload{}.Color), kind: kindStruct, sub: &codecColorRGB},
 	{off: unsafe.Offsetof(MaterializeRequestPayload{}.DurationMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
 }}
 
