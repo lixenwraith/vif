@@ -173,14 +173,11 @@ func TestGridConversionsUseCellCentersAndFloor(t *testing.T) {
 }
 
 func TestCalculateCentroid(t *testing.T) {
-	if x, y := CalculateCentroid([]float64{0, 0, 4, 8}); x != 2 || y != 4 {
-		t.Errorf("centroid = (%v,%v), want (2,4)", x, y)
+	if x, y := CalculateCentroid([]Point{{0, 0}, {4, 8}, {5, 1}}); x != 3.5 || y != 3.5 {
+		t.Errorf("centroid = (%v,%v), want the centers' mean (3.5,3.5)", x, y)
 	}
 	if x, y := CalculateCentroid(nil); x != 0 || y != 0 {
 		t.Error("nil centroid must be origin")
-	}
-	if x, y := CalculateCentroid([]float64{1, 2, 3}); x != 0 || y != 0 {
-		t.Error("odd-length centroid must be origin")
 	}
 }
 
