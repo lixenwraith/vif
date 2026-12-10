@@ -29,6 +29,9 @@ whose flags, files and formats may change without notice.
 <!-- if winfolder -->
 - `bin\vif.exe`: the game, in a window of its own
 <!-- end -->
+<!-- if zip -->
+- `bin\vif-cli.exe`: the game, in the terminal it is run from
+<!-- end -->
 <!-- if steam zip -->
 - `wad/`: the scenarios, the typing corpus, wall images and the shipped keymaps,
   bot graphs and `vif.toml`, which the game reads from beside its `bin/`
@@ -84,6 +87,10 @@ Target adds is its command line: `-fullscreen` opens it full screen, `-scale 2`
 doubles its font, and `-s td` starts the tower defense map. F11 or Alt+Enter
 toggles full screen, Ctrl with `=` or `-`, or with the wheel, zooms, and Ctrl-0
 puts its font back.
+
+`bin\vif-cli.exe` plays the same game in the terminal it is run from: Windows
+Terminal, or Windows 11's own console. It reads the same `wad\` and keeps the
+same settings, and `bin\vif-cli.exe -h` prints every flag.
 
 `F1` (or `:help`) lists the keys, `Ctrl-G` or `F10` (or `:g`) opens the settings
 menu, and `:q` quits.

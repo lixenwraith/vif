@@ -48,7 +48,7 @@ STEAM_APP ?=
 STEAM_DEPOT_LINUX ?=
 STEAM_DEPOT_WINDOWS ?=
 STEAM_USER ?=
-# The Windows window build as a release's zip holds it, assembled by windows-package
+# The Windows builds as a release's zip holds them, assembled by windows-package
 WINDOWS_DIR ?= $(BIN_DIR)/vif-windows-amd64
 STEAMCMD ?= steamcmd
 # Keeps each if-to-end block of the README source one of whose tags is the target's,
@@ -143,8 +143,8 @@ help:
 	@echo "  windows  Cross-compile the terminal build for Windows/amd64 (the window omitted)"
 	@echo "  windows-gui Cross-compile the window build for Windows/amd64 as bin/vif-gui.exe: no console, so"
 	@echo "           no terminal; sound through the system's mixer"
-	@echo "  windows-package Assemble that build as a release's zip holds it, in $(WINDOWS_DIR): bin/vif.exe,"
-	@echo "           the wad beside its bin/, the licenses and a README"
+	@echo "  windows-package Assemble that build as a release's zip holds it, in $(WINDOWS_DIR): bin/vif.exe"
+	@echo "           and the terminal build as bin/vif-cli.exe, the wad beside their bin/, the licenses and a README"
 	@echo "  tools    Build all auxiliary tools and cmds (includes vif-log, the log/journal viewer)"
 	@echo "  router Build the website-to-K3s session router"
 	@echo "  serve    Build wasm and http-server, then serve web/ directory (use PORT=8080 to change)"
@@ -422,12 +422,14 @@ wad-archive: $(BIN_DIR)
 # WINDOW_PACKAGE assembles the window build of $$os in $$out, from an empty
 # directory, to run where it lies: bin/vif with the wad beside that bin/, where the
 # binary finds it as a checkout's does (doc/filesystem-layout.md §3), the licenses
-# and the README of $$readme. amd64 whatever the host, which needs no GUI_GCFLAGS.
+# and the README of $$readme; with cli set, the terminal build beside it as
+# bin/vif-cli. amd64 whatever the host, which needs no GUI_GCFLAGS.
 WINDOW_PACKAGE = set -eu; $(INSTALL_FUNCS); \
 	[ -n "$${out%/*}" ] || { echo "$@: no directory to assemble in" >&2; exit 1; }; \
 	exe=; ld=; case "$$os" in windows) exe=.exe; ld=-H=windowsgui ;; esac; \
 	rm -rf "$$out"; install -d -m 0755 "$$out/bin"; \
 	CGO_ENABLED=0 GOOS=$$os GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="$$ld $(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)$$exe" $(SRC); \
+	[ -z "$${cli:-}" ] || CGO_ENABLED=0 GOOS=$$os GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)-cli$$exe" $(SRC); \
 	root="$$out/wad"; { $(INSTALL_ROOT); } >/dev/null; \
 	install -m 0644 LICENSE "$$out/LICENSE"; \
 	GOOS=$$os GOARCH=amd64 $(MAKE) -s notices TAGS="vif_gui $(TAGS)" NOTICES="$$out/NOTICES" >/dev/null; \
@@ -443,9 +445,10 @@ steam-linux: check-go
 steam-windows: check-go
 	@out='$(STEAM_DIR)/windows' os=windows readme=steam-windows; $(WINDOW_PACKAGE)
 
-# windows-package is the same layout as a release's Windows zip holds it
+# windows-package is the same layout as a release's Windows zip holds it, the
+# terminal build beside the window's
 windows-package: check-go
-	@out='$(WINDOWS_DIR)' os=windows readme=windows-amd64; $(WINDOW_PACKAGE)
+	@out='$(WINDOWS_DIR)' os=windows readme=windows-amd64 cli=1; $(WINDOW_PACKAGE)
 
 # steam-upload hands steamcmd (STEAMCMD) the depots assembled, as the builder
 # account STEAM_USER, with the build scripts of deploy/package/steam filled in: the

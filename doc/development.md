@@ -88,8 +88,8 @@ make dev       # generated code + race-enabled debug build
 - `windows-gui`: the window build for `windows/amd64` as `bin/vif-gui.exe`
   (`vif_gui`), linked with no console, so no terminal; sound through WASAPI.
 - `windows-package`: that build as a release's zip holds it, in
-  `bin/vif-windows-amd64/` (`WINDOWS_DIR`): `bin/vif.exe`, the wad beside its
-  `bin/`, the licenses and a README.
+  `bin/vif-windows-amd64/` (`WINDOWS_DIR`): `bin/vif.exe` and the terminal build
+  as `bin/vif-cli.exe`, the wad beside their `bin/`, the licenses and a README.
 - `run`: build the dev binary and execute it.
 - `test`: generate and run `go test -race ./...`.
 - `verify`: generate, test, vet, and compile the full (also with cgo off), `novlog`,
@@ -725,8 +725,8 @@ race. The test steps print failures alone, a race's report beside its package.
 `.github/workflows/release.yml` runs nightly, on demand and on a `v*` tag. It
 regenerates the registries and, on a tag, fails if that changed the tree, vets
 and tests, then builds CGO-free archives for `linux-amd64`, `linux-arm64`,
-`linux-amd64-headless`, `freebsd-amd64`, `windows-amd64` (the window build, through
-`make windows-package`) and `web`, the wad archive through `make wad-archive`, the
+`linux-amd64-headless`, `freebsd-amd64`, `windows-amd64` (the window and terminal builds,
+through `make windows-package`) and `web`, the wad archive through `make wad-archive`, the
 Chrome extension through `make extension`, which `script/extension-check.mjs`
 loads in Chromium first, a source archive on a tag, the Android APKs through
 `android/toolchain.sh gradlew` on a second runner, and `SHA256SUMS` over
@@ -750,9 +750,10 @@ terminal/audio smoke tests.
   canvas drawn from cell frames and an AudioWorklet fed the mixer's PCM; embedded
   scenario/content/keymap, `vlog` stub, no host discovery or raw socket transport.
 - **Windows amd64**, a native target, `CGO_ENABLED=0` and no purego: the window
-  build (`vif_gui`, no console, sound through WASAPI) is the release's zip and
-  Steam depot; the terminal build (`vif_nogui`, sound through WASAPI too) plays in Windows Terminal and Windows 11's own console ([Build profiles
-  §4](multi-platform.md#4-platform-matrix)).
+  build (`vif_gui`, no console, sound through WASAPI) is the Steam depot and the
+  release's zip, which adds the terminal build (`vif_nogui`, sound through WASAPI
+  too) as `bin\vif-cli.exe`, for Windows Terminal and Windows 11's own console
+  ([Build profiles §4](multi-platform.md#4-platform-matrix)).
 - **Android**, a native target, a debug-signed APK: `android/`, its own module:
   `gomobile bind` around `app.Run`, a `SurfaceView` cell drawer over
   `terminal/android`'s view and `AudioTrack`; the wad as its system root
