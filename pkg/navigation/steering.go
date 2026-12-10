@@ -43,13 +43,17 @@ func (c *Costs) FlowVector(src Source, x, y int) (float64, float64, bool) {
 
 // InterpolatedDirection is the steering vector at a sub-cell position, bilinear
 // over the four cells around it so a point entity crossing a cell boundary turns
-// smoothly instead of snapping between eight headings. Cells the field does not
-// cover drop out of the average rather than pulling it toward zero, and a position
-// with no covered neighbor returns the zero vector for the caller to interpret.
+// smoothly instead of snapping between eight headings: BilinearDirection sampled
+// half a cell up and left, at the corner a point entity's cell center makes.
 func (c *Costs) InterpolatedDirection(src Source, preciseX, preciseY float64) (float64, float64) {
-	sampleX := preciseX - vmath.CellCenter
-	sampleY := preciseY - vmath.CellCenter
+	return c.BilinearDirection(src, preciseX-vmath.CellCenter, preciseY-vmath.CellCenter)
+}
 
+// BilinearDirection is the steering vector blended over the four cells whose
+// corner the sample stands nearest. Cells the field does not cover drop out of
+// the average rather than pulling it toward zero, and a sample with no covered
+// cell returns the zero vector for the caller to interpret.
+func (c *Costs) BilinearDirection(src Source, sampleX, sampleY float64) (float64, float64) {
 	cell := vmath.PointAt(sampleX, sampleY)
 	x0, y0 := cell.X, cell.Y
 

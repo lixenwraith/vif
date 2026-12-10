@@ -19,6 +19,7 @@ type CompositeSystem struct {
 	world   *engine.World
 	headers []core.Entity // the tick's headers, detached: syncMembers and destroyHead move the store
 	members []core.Entity // an ending composite's living members
+	shards  [][2]int      // a shell's sampled outline, kept between bursts
 	toggle
 }
 
@@ -441,18 +442,21 @@ func (s *CompositeSystem) burstShell(headerEntity core.Entity, body *bodyLook) {
 	if body.console {
 		glyphs = visual.Density256Chars[:]
 	}
-	// The outline's length is measured with heights in the units of a width
-	aspect := s.world.Resources.Config.CellAspect
-	count := int(vmath.TwoPi * (shell.radiusX + aspect.Circular(shell.radiusY)) / 2 / visual.ShellShardSpacing)
-	centerX, centerY := (vmath.Point{X: center.X, Y: center.Y}).Center()
-
-	shards := event.EffectBatchPool.Acquire()
-	for i := range count {
-		angle := vmath.TwoPi * float64(i) / float64(count)
-		at := vmath.PointAt(centerX+shell.radiusX*vmath.Cos(angle), centerY+shell.radiusY*vmath.Sin(angle))
-		shards.Entries = append(shards.Entries, component.EffectCell{X: at.X, Y: at.Y, Rune: glyphs[i%len(glyphs)], Fg: shell.color})
-	}
+	shards := shellShards(&s.shards, center, shell.radiusX, shell.radiusY, s.world.Resources.Config.CellAspect, glyphs, shell.color)
 	s.pushCells(event.EventSpiritScatterRequest, shards)
+}
+
+// shellShards are the shards an ellipse rx by ry round the cell bursts into, one
+// every ShellShardSpacing of its outline, whose length counts heights in the units
+// of a width, each the next of glyphs in c; cells holds the sampled outline
+func shellShards(cells *[][2]int, center component.PositionComponent, rx, ry float64, aspect vmath.Aspect, glyphs []rune, c color.RGB) *event.BatchPayload[component.EffectCell] {
+	count := int(vmath.TwoPi * (rx + aspect.Circular(ry)) / 2 / visual.ShellShardSpacing)
+	*cells = vmath.AppendEllipseGrid((*cells)[:0], center.X, center.Y, rx, ry, count)
+	shards := event.EffectBatchPool.Acquire()
+	for i, at := range *cells {
+		shards.Entries = append(shards.Entries, component.EffectCell{X: at[0], Y: at[1], Rune: glyphs[i%len(glyphs)], Fg: c})
+	}
+	return shards
 }
 
 // syncMembers updates member positions and validates liveness

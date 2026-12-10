@@ -1031,19 +1031,19 @@ func (s *CombatSystem) applyAreaKnockback(payload *event.CombatAttackAreaRequest
 	radialY := float64(targetPos.Y - originY)
 	offsetX, offsetY := 0, 0
 	if header, ok := s.world.Components.Header.GetPtr(targetEntity); ok && (len(hits) != 1 || hits[0] != targetEntity) {
-		sumX, sumY, hitCount := 0, 0, 0
+		var held [16]vmath.Point
+		offsets := held[:0]
 		for _, hitEntity := range hits {
 			for _, member := range header.MemberEntries {
 				if hitEntity == member.Entity {
-					sumX += member.OffsetX
-					sumY += member.OffsetY
-					hitCount++
+					offsets = append(offsets, vmath.Point{X: member.OffsetX, Y: member.OffsetY})
 					break
 				}
 			}
 		}
-		if hitCount > 0 {
-			offsetX, offsetY = sumX/hitCount, sumY/hitCount
+		if len(offsets) > 0 {
+			c := vmath.PointAt(vmath.CalculateCentroid(offsets))
+			offsetX, offsetY = c.X, c.Y
 		}
 	}
 
