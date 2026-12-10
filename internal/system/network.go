@@ -213,6 +213,9 @@ type NetworkSystem struct {
 	due, retain []barrierArtifact
 	dueStates   []pendingState
 
+	// tickLoad is a commit's scratch: its source's scheduled crossings by apply tick.
+	tickLoad map[uint64]int
+
 	// paceSamples holds the newest arrival offsets of the authority's epochs, or on
 	// a viewer the closed ticks it had in hand (paceViewer), and paceCount how many
 	// are live; paceSettled is the first local tick sampled after the last step is
@@ -442,7 +445,7 @@ type barrierArtifact struct {
 func frameBytes(f event.WireFrame) int { return len(f.Payload) }
 
 func NewNetworkSystem(world *engine.World) engine.System {
-	s := &NetworkSystem{world: world}
+	s := &NetworkSystem{world: world, tickLoad: map[uint64]int{}}
 
 	reg := world.Resources.Status
 	s.statSent = s.intStat(reg, "network.crossings_sent")
@@ -2639,10 +2642,10 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 }
 
 // scheduleCrossings admits one production epoch. The authority commits a guest's
-// raw epoch — on time as stamped, late at its own next tick, too late as void — and
-// relays the committed copy; every other instance applies another participant's
-// crossings only as the authority committed them, and only passes a raw epoch on
-// toward the authority, so nobody lands an action at a tick the authority did not choose.
+// raw epoch — on time as stamped, late at its own next tick, past its share of a
+// tick at the next with room, too late as void — and relays the committed copy;
+// every other instance applies another's crossings only as committed and passes a
+// raw epoch on toward the authority: nobody lands an action at a tick it did not choose.
 func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	batch, err := event.DecodeWireBatch(body)
 	if err != nil {
@@ -2715,10 +2718,17 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	admitted := s.epochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
 	installed, superseded, refused, overflowed, late, void, repeated := 0, 0, 0, 0, 0, 0, 0
 	sourceFence := s.snapshotFences.Seq(link.PeerID(batch.Source))
-	held := 0
+	held, arrivedLate := 0, false
+	if committing {
+		clear(s.tickLoad)
+	}
 	for _, a := range s.scheduled {
-		if a.source == batch.Source {
-			held++
+		if a.source != batch.Source {
+			continue
+		}
+		held++
+		if committing && !a.void {
+			s.tickLoad[a.applyTick]++
 		}
 	}
 	if admitted {
@@ -2743,13 +2753,21 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 				origin: event.OriginNetwork, authored: batch.Source == s.authorityParticipant(),
 			}
 			if committing {
-				if a.applyTick < next {
+				// Its own tick, or the authority's next when late, and from there the
+				// first with room in its source's share: a source's crossings keep their
+				// order, and no tick takes more of them than the event queue leaves room for.
+				at := max(a.applyTick, next)
+				for s.tickLoad[at] >= parameter.NetworkScheduledPerTick {
+					at++
+				}
+				if at != a.applyTick {
 					late++
-					if next-a.applyTick > parameter.NetworkCommitLateTicks {
+					arrivedLate = arrivedLate || a.applyTick < next
+					if at-a.applyTick > parameter.NetworkCommitLateTicks {
 						a.void, f.Frame.Event = true, event.EventNone
 						void++
 					}
-					a.applyTick, f.ApplyTick = next, next
+					a.applyTick, f.ApplyTick = at, at
 				}
 			}
 			// The epoch is still admitted when its artifact is already in the
@@ -2767,11 +2785,17 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 			if held >= parameter.NetworkScheduledPerSource || len(s.scheduled) >= parameter.NetworkScheduledMax ||
 				s.scheduledBytes+n > parameter.NetworkScheduledBytes {
 				overflowed++
+				if committing {
+					f.Frame.Event = event.EventNone // refused here, so committed to nobody
+				}
 				continue
 			}
 			s.scheduled = append(s.scheduled, a)
 			s.scheduledBytes += n
 			held++
+			if committing && !a.void {
+				s.tickLoad[a.applyTick]++
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -2787,9 +2811,9 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	if late > 0 {
 		s.statCommitLate.Add(int64(late))
 		s.statCommitVoid.Add(int64(void))
-		// One per epoch: a link is slow by how often its ticks land late, not by
-		// how much its player did in each of them
-		if r := s.world.Resources.Network; r != nil {
+		// One per epoch that arrived late: a link is slow by how often its ticks
+		// land late, not by how much its player did in each of them
+		if r := s.world.Resources.Network; r != nil && arrivedLate {
 			r.CommitLate[batch.Source].Add(1)
 		}
 	}

@@ -489,6 +489,12 @@ const (
 	// flooding peer fills its own share rather than everyone's.
 	NetworkScheduledPerSource = NetworkScheduledMax / MaxPlayers
 
+	// NetworkScheduledPerTick is one participant's share of one tick: the crossings
+	// the authority commits from it there, the rest taking the ticks after. Every
+	// share landing at once is a quarter of the event queue, which leaves the rest
+	// to the tick's own events and to what the crossings' handlers push.
+	NetworkScheduledPerTick = EventQueueSize / (4 * MaxPlayers)
+
 	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often
 	// one dialing address may be admitted: each join costs the session a whole world
 	// for one connect. Keyed by address, since an identity is released when the
