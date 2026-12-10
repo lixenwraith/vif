@@ -1519,19 +1519,21 @@ func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse),
 }
 
 // TestAnOrderIsItsSessionsOnceUnderTheRoutersKey: a session takes a router's order
-// signed with the key its tickets are, for itself and once; another key's, another
-// session's, a spent one and a ticket shown in its place are each refused.
+// signed with the key its tickets are, for itself, within a ticket's life and once;
+// another key's, another session's, one past its window or ahead of it, a spent one
+// and a ticket shown in its place are each refused.
 func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
 	t.Parallel()
 	router, now := NewKey(), time.Now()
 	gate := &TicketGate{Keys: [][]byte{router.Public()}, Session: "abcdabcdabcdabcd"}
-	order := func(key Key, session string) *Signed {
-		signed, err := SignOrder(key, OrderBody{Session: session, Say: "This server closes in 5 minutes"}, now)
+	orderAt := func(key Key, session string, at time.Time) *Signed {
+		signed, err := SignOrder(key, OrderBody{Session: session, Say: "This server closes in 5 minutes"}, at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return signed
 	}
+	order := func(key Key, session string) *Signed { return orderAt(key, session, now) }
 	good := order(router, gate.Session)
 	if body, err := gate.Order(good); err != nil || body.Say != "This server closes in 5 minutes" {
 		t.Fatalf("the router's order was answered %+v, %v", body, err)
@@ -1540,8 +1542,10 @@ func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stale, early := parameter.TicketLifetime+parameter.AuthClockLeeway+time.Minute, parameter.AuthClockLeeway+time.Minute
 	for why, shown := range map[string]*Signed{"spent": good, "under another key": order(NewKey(), gate.Session),
-		"another session's": order(router, "0123012301230123"), "a ticket": ticket} {
+		"another session's": order(router, "0123012301230123"), "a ticket": ticket,
+		"past its window": orderAt(router, gate.Session, now.Add(-stale)), "from the future": orderAt(router, gate.Session, now.Add(early))} {
 		if body, err := gate.Order(shown); err == nil {
 			t.Fatalf("an order %s was taken: %+v", why, body)
 		}
