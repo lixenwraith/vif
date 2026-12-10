@@ -170,8 +170,10 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if spent.Spend(fb, now) {
 		t.Error("a door past its bound spends more")
 	}
-	if !spent.Spend(fb, now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second)) {
-		t.Error("expired ids are not swept")
+	later := now.Add(parameter.TicketLifetime + parameter.AuthClockLeeway + time.Second)
+	fifth, _ := SignTicket(router, body, later)
+	if lb, _ := VerifyTicket(fifth, router.Public(), later); !spent.Spend(lb, later) || spent.Spend(fb, later) {
+		t.Error("expired ids are not swept, or a ticket that ended was spent")
 	}
 	for name, err := range map[string]error{
 		"expired":         second(VerifyTicket(ticket, router.Public(), now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second))),

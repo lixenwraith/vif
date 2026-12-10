@@ -61,9 +61,10 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   in its Job's arguments and refuses a new admission that shows none; a pass is its
   own and needs no router. The router stays stateless, and a pod trusts no splice.
 - **D7. vif's own tokens, no JWT.** A ticket and a pass are one form, a JSON body
-  under an Ed25519 signature with a domain tag (`network.Signed`), two hundred bytes
-  and the standard library alone. Their only verifiers are vif's own doors, so
-  `lixenwraith/auth` is taken for Argon2id and SCRAM and nothing in vif reads a JWT.
+  under an Ed25519 signature with a domain tag (`network.Signed`), two hundred bytes.
+  The form is `lixenwraith/auth`'s `signed` package, which holds it for every
+  program that signs one and is the standard library alone; vif's doors are its
+  tokens' only verifiers, and nothing in vif reads a JWT.
 - **D8. Accounts live in an identity service of their own**, `lixenwraith/identity`,
   a public repository: registration, sign-in by Argon2-SCRAM, sign-ins per device,
   their revocation, and one loopback question for the router, which account does
@@ -225,13 +226,18 @@ sign-in never crosses there (D5).
 every dial leaves empty, `VerifyProofs` over a dial's list and
 `EncodeKey`/`DecodeKey`, the roster form; `ChannelBinding`, the SHA-256 of a leaf
 certificate, which a passphrase exchange binds to beside the dial's claim (§3.5);
-`Signed`, the body as signed and the signature under a domain tag (`signable`:
-`vif <domain>\0`, then each field behind its length), so a proof, a pass, a ticket,
-a peer link and a succession message under one key never stand in for each other;
+`Signed` (`signed.Token`), the body as signed and the signature under a domain tag
+(`signable`, a `signed.Message`: `vif <domain>\0`, then each field behind its
+length), so a proof, a pass, a ticket, a peer link and a succession message under
+one key never stand in for each other;
 `PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by the term the body
 names, `PassLifetime` the cap, `Renewable` past half-life) and `TicketBody`,
-`SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), both with
-`AuthClockLeeway` of skew either way; `SpentTickets`, bounded by `SpentTicketsKept`;
+`SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each opened by a
+`signed.Verifier` (`tokens`): the body bounded before the signature, read strictly,
+so a field a build does not know refuses the token and a new one rides a
+`ProtocolVersion` bump, `AuthClockLeeway` of skew either way and no life longer than
+its kind is issued for; `SpentTickets`, a `signed.Spent` bounded by
+`SpentTicketsKept`, which holds an id until its ticket can no longer verify;
 `AdmissionKind` (play, watch, create, publish), by name on the wire; `SubjectOf`, an
 address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x30
 bodies, `MaxAuthFrame` their bound; the refusal kinds `RefusalSignIn` (retry after
