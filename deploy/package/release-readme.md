@@ -86,7 +86,7 @@ toggles full screen, Ctrl with `=` or `-`, or with the wheel, zooms, and Ctrl-0
 puts its font back.
 
 `F1` (or `:help`) lists the keys, `Ctrl-G` or `F10` (or `:g`) opens the settings
-menu, and `:q` quits. This build keeps no log and no replay journal.
+menu, and `:q` quits.
 
 <!-- end -->
 <!-- if client -->
@@ -207,8 +207,8 @@ lives elsewhere.
 The settings menu saves its choices to `%AppData%\vif\vif.toml`, created at the
 first change. A keymap of your own is `%AppData%\vif\input\keymap.toml`, a
 scenario of your own a folder under `%AppData%\vif\scenario\`, and what your
-bots learn is kept in `%AppData%\vif\bot\`. Recorded music (`-mw`) goes under
-`%LocalAppData%\vif\music\`.
+bots learn is kept in `%AppData%\vif\bot\`. Logs (`-l`), replay journals (`-j`)
+and recorded music (`-mw`) go under `%LocalAppData%\vif\`.
 
 <!-- end -->
 <!-- if steamlinux -->

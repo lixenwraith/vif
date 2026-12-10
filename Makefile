@@ -140,9 +140,9 @@ help:
 	@echo "  page     Write the page's terminal.js and worker.js into $(PAGE_DIR), from the terminal module and web/vif.js"
 	@echo "  extension Build wasm, then pack the page as a Chrome extension: $(EXT_DIR) to load unpacked and"
 	@echo "           $(EXT_ZIP) for the store (EXT_VERSION=$(EXT_VERSION); EXT_KEY: the store item's public key)"
-	@echo "  windows  Cross-compile the terminal build for Windows/amd64 (window and logging omitted)"
+	@echo "  windows  Cross-compile the terminal build for Windows/amd64 (the window omitted)"
 	@echo "  windows-gui Cross-compile the window build for Windows/amd64 as bin/vif-gui.exe: no console, so"
-	@echo "           no terminal; sound through the system's mixer (logging omitted)"
+	@echo "           no terminal; sound through the system's mixer"
 	@echo "  windows-package Assemble that build as a release's zip holds it, in $(WINDOWS_DIR): bin/vif.exe,"
 	@echo "           the wad beside its bin/, the licenses and a README"
 	@echo "  tools    Build all auxiliary tools and cmds (includes vif-log, the log/journal viewer)"
@@ -303,10 +303,10 @@ extension: wasm $(BIN_DIR)
 # windows is the terminal alone, in a console; windows-gui is the window alone,
 # linked with no console. doc/multi-platform.md §4 lists what each lacks.
 windows: check-go $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "novlog vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
 
 windows-gui: check-go $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui novlog $(TAGS)" -ldflags="-H=windowsgui $(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-gui.exe $(SRC)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="-H=windowsgui $(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-gui.exe $(SRC)
 
 # ascimage, the image tool, is built from the module go.mod requires, so it reads
 # and writes the .aimg this vif loads
@@ -334,8 +334,8 @@ verify: generate test
 	GOOS=js GOARCH=wasm $(GO) build ./...
 	GOEXPERIMENT=simd $(GO) build ./...
 	GOOS=js GOARCH=wasm GOEXPERIMENT=simd $(GO) build ./...
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags "novlog vif_nogui" ./...
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags "vif_gui novlog" ./...
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags vif_nogui ./...
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags vif_gui ./...
 	@if $(GO) list -deps -tags vif_headless $(SRC) | grep -Eq '/internal/render($$|/)|lixenwraith/audio$$'; then \
 		echo "FAIL: vif_headless imports presentation or audio implementation"; exit 1; \
 	fi
@@ -361,7 +361,7 @@ verify: generate test
 	done; done
 	$(GO) vet ./...
 	CGO_ENABLED=0 $(GO) vet $(GUI_GCFLAGS) -tags vif_gui github.com/lixenwraith/terminal/window $(SRC)
-	GOOS=windows GOARCH=amd64 $(GO) vet -tags "vif_gui novlog" github.com/lixenwraith/terminal/window $(SRC)
+	GOOS=windows GOARCH=amd64 $(GO) vet -tags vif_gui github.com/lixenwraith/terminal/window $(SRC)
 
 run: dev
 	./$(BIN_DIR)/$(BINARY)
@@ -425,12 +425,12 @@ wad-archive: $(BIN_DIR)
 # and the README of $$readme. amd64 whatever the host, which needs no GUI_GCFLAGS.
 WINDOW_PACKAGE = set -eu; $(INSTALL_FUNCS); \
 	[ -n "$${out%/*}" ] || { echo "$@: no directory to assemble in" >&2; exit 1; }; \
-	exe=; tags=; ld=; case "$$os" in windows) exe=.exe; tags=novlog; ld=-H=windowsgui ;; esac; \
+	exe=; ld=; case "$$os" in windows) exe=.exe; ld=-H=windowsgui ;; esac; \
 	rm -rf "$$out"; install -d -m 0755 "$$out/bin"; \
-	CGO_ENABLED=0 GOOS=$$os GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $$tags $(TAGS)" -ldflags="$$ld $(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)$$exe" $(SRC); \
+	CGO_ENABLED=0 GOOS=$$os GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="$$ld $(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)$$exe" $(SRC); \
 	root="$$out/wad"; { $(INSTALL_ROOT); } >/dev/null; \
 	install -m 0644 LICENSE "$$out/LICENSE"; \
-	GOOS=$$os GOARCH=amd64 $(MAKE) -s notices TAGS="vif_gui $$tags $(TAGS)" NOTICES="$$out/NOTICES" >/dev/null; \
+	GOOS=$$os GOARCH=amd64 $(MAKE) -s notices TAGS="vif_gui $(TAGS)" NOTICES="$$out/NOTICES" >/dev/null; \
 	dir=$$($(GO) list -m -f '{{.Dir}}' github.com/lixenwraith/terminal); \
 	install -m 0644 "$${dir:-vendor/github.com/lixenwraith/terminal}/atlas/LICENSE" "$$out/LICENSE.font"; \
 	$(MAKE) -s release-readme RELEASE_TARGET="$$readme" >"$$out/README.md"; \

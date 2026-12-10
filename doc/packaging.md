@@ -311,7 +311,7 @@ directory because Steam installs a depot whole:
   (`release-readme`'s `steam-linux`).
 
 `make steam-windows` assembles the Windows depot in `bin/steam/windows/` the same
-way around `bin\vif.exe`: the `vif_gui novlog` build for windows/amd64, linked with
+way around `bin\vif.exe`: the `vif_gui` build for windows/amd64, linked with
 no console, which loads the system's own libraries alone and plays through the
 system's mixer ([platforms §4](multi-platform.md#4-platform-matrix)). Its
 `README.md` is `release-readme`'s `steam-windows`. A release's Windows zip is the
