@@ -7,15 +7,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 )
 
-func popBenchmarkEvent(q *EventQueue) GameEvent {
-	head := q.head.Load()
-	idx := head & uint64(len(q.events)-1)
-	ev := q.events[idx]
-	q.events[idx] = GameEvent{}
-	q.published[idx].Store(false)
-	q.head.Store(head + 1)
-	return ev
-}
+func popBenchmarkEvent(q *EventQueue) GameEvent { return q.Consume()[0] }
 
 func BenchmarkEmitDeathSingle(b *testing.B) {
 	q := NewEventQueue()

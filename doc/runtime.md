@@ -902,7 +902,7 @@ state loss and is logged when observed.
 | State | Synchronization owner | Allowed access |
 |---|---|---|
 | Entity IDs, component stores, component masks, positions, spatial grid, map/camera mutation | `World.updateMutex` | Tick, event dispatch, input/router, reset, and renderers while holding the same lock. |
-| Event queue writes | Lock-free MPSC producer protocol | Any producer; payload lifetime rules still apply. |
+| Event queue writes | The queue's own mutex, held for one push | Any producer, on the world lock or off it; payload lifetime rules still apply. |
 | Event queue consume | World lock as single-consumer token | Scheduler tick, event loop, immediate dispatch, or reset only. |
 | System list | Single-threaded construction, then `World.Seal` | Read-only after `Scheduler.Prepare` seals it. |
 | Pause, hold, rate, step budget, run-until request, standing breakpoints | `TimeControl` atomics, pause and hold changed under `stopMu`; breakpoints as a `BreakSet` replaced whole | `MetaSystem` and commands set them, and the session paths pause and release a lobby or a parked run, freeze a survivor and end a hold no command ends; the scheduler takes steps and trips requests and breakpoints; input and render read them without the world lock. |

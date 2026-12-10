@@ -178,7 +178,8 @@ Exceptions are explicit:
 - `GameState` owns a small lock for its APM history;
 - target groups use their own read/write lock;
 - the shared-death prediction ledger has its own mutex, because a derivation is
-  recorded from the lock-free push path;
+  recorded from the push path, which may run off the world lock;
+- the event queue has its own mutex, held for one push or one drain;
 - the RNG stream registry holds a small mutex of its own;
 - the audio mixer owns its mutable sequencer/voice state on one goroutine and
   accepts commands over a bounded channel;
