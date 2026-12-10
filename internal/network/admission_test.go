@@ -172,9 +172,9 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if spent.Spend(fb, now) {
 		t.Error("a door past its bound spends more")
 	}
-	last := now.Add(parameter.TicketLifetime + parameter.AuthClockLeeway)
-	if _, err := VerifyTicket(ticket, router.Public(), last); err != nil || spent.Spend(got, last) {
-		t.Errorf("in the last second a ticket verifies (%v) its id is no longer held", err)
+	last, late := now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway), SpentTickets{}
+	if a, err := VerifyTicket(again, router.Public(), last); err != nil || !late.Spend(a, last) || late.Spend(a, last) || spent.Spend(got, last) {
+		t.Errorf("in the last second a ticket verifies (%v) it is not spent once", err)
 	}
 	later := last.Add(time.Second)
 	fifth, _ := SignTicket(router, body, later)
@@ -241,9 +241,29 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	}
 }
 
+// TestADoorTakesFourTicketKeysAtMost: -admit ticket names the router's current key
+// and what a rotation leaves; more than a door checks a token against are refused
+// at the flag, where a gate that held them would refuse every order.
+func TestADoorTakesFourTicketKeysAtMost(t *testing.T) {
+	var ids []string
+	for range signed.MaxKeys + 1 {
+		ids = append(ids, NewKey().ID())
+	}
+	if keys, err := ParseTicketKeys(strings.Join(ids[:signed.MaxKeys], ", ")); err != nil || len(keys) != signed.MaxKeys {
+		t.Fatalf("%d keys read as %d, %v", signed.MaxKeys, len(keys), err)
+	}
+	if _, err := ParseTicketKeys(strings.Join(ids, ",")); err == nil {
+		t.Fatalf("%d keys were taken", len(ids))
+	}
+	if _, err := ParseTicketKeys(ids[0] + ",not-a-key"); err == nil {
+		t.Fatal("a key of another form was taken")
+	}
+}
+
 // TestATokenOpensWithinItsBoundAndItsKindsLifeAlone: a body past signed.MaxBody, one
-// with no life and one that outlives what its kind is issued for are refused under
-// the signer's own key, which no issuer of vif's writes and a stolen key could.
+// with no life, one that outlives what its kind is issued for and one with a field
+// this build does not know are refused under the signer's own key, which no issuer
+// of vif's writes and a stolen key or a later build could.
 func TestATokenOpensWithinItsBoundAndItsKindsLifeAlone(t *testing.T) {
 	key, participant := NewKey(), NewKey()
 	now := time.Unix(1_800_000_000, 0)
@@ -256,10 +276,15 @@ func TestATokenOpensWithinItsBoundAndItsKindsLifeAlone(t *testing.T) {
 		}
 		return &Signed{Body: raw, Sig: ed25519.Sign(key.private, signable(domain, raw))}
 	}
-	ticket := func(life time.Duration, name string) *Signed {
-		return seal("ticket", TicketBody{Session: "0123456789abcdef", Kind: AdmitPlay, Subject: "addr:192.0.2.1", Name: name,
-			Key: participant.Public(), ID: NewNonce(), Issued: now.Unix(), Expires: now.Add(life).Unix()})
+	body := func(life time.Duration, name string) TicketBody {
+		return TicketBody{Session: "0123456789abcdef", Kind: AdmitPlay, Subject: "addr:192.0.2.1", Name: name,
+			Key: participant.Public(), ID: NewNonce(), Issued: now.Unix(), Expires: now.Add(life).Unix()}
 	}
+	ticket := func(life time.Duration, name string) *Signed { return seal("ticket", body(life, name)) }
+	later := seal("ticket", struct {
+		TicketBody
+		Admin bool `json:"admin"`
+	}{body(parameter.TicketLifetime, ""), true})
 	pass := func(life time.Duration) *Signed {
 		return seal("pass", PassBody{Authority: key.Public(), Key: participant.Public(), Kind: AdmitPlay, Term: FirstTerm,
 			Issued: now.Unix(), Expires: now.Add(life).Unix()})
@@ -274,6 +299,7 @@ func TestATokenOpensWithinItsBoundAndItsKindsLifeAlone(t *testing.T) {
 		"a ticket past its bound":        second(VerifyTicket(ticket(parameter.TicketLifetime, strings.Repeat("n", signed.MaxBody)), key.Public(), now)),
 		"a ticket with no life":          second(VerifyTicket(ticket(0, ""), key.Public(), now)),
 		"a ticket of two minutes":        second(VerifyTicket(ticket(2*parameter.TicketLifetime, ""), key.Public(), now)),
+		"a ticket with a field unknown":  second(VerifyTicket(later, key.Public(), now)),
 		"a pass with no life":            second(VerifyPass(pass(0), terms, now)),
 		"a pass past the longest issued": second(VerifyPass(pass(parameter.PassLifetime+time.Second), terms, now)),
 	} {
