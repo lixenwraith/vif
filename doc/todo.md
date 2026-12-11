@@ -1534,12 +1534,39 @@ Closes with Neovim's query naming only the flags its terminal acts on, reported
 upstream; failing that, the module declining the protocol where `$NVIM` is set,
 which goes by the environment where it now goes by answers.
 
+### Run the tests on FreeBSD before a build is published
+
+- Priority: P2, to review
+- Status: backlog
+- Affected files: `.github/workflows/release.yml`, `doc/packaging.md` §2
+
+FreeBSD is a first-class runtime target, yet the release workflow only
+cross-builds it: vet and the tests run on Linux alone. LogWisp's release
+workflow runs both as an unprivileged user in a FreeBSD 15.1 VM
+(`vmactions/freebsd-vm`, `pkg install go127`) in about three minutes, and
+nothing publishes until it passes. Closes with the same job here, its first run
+naming any test that needs a display or a sound device the VM lacks.
+
+### Commit the AUR and port recipes and build them in CI
+
+- Priority: P2, to review
+- Status: backlog
+- Affected files: `deploy/package/`, `.github/workflows/`, `doc/packaging.md`
+  §4 and §5
+
+§4 and §5 describe the AUR package and the port, but no recipe is committed,
+so nothing checks them before a submission. LogWisp keeps its `PKGBUILD` and
+port skeleton in `deploy/package/`, builds the `PKGBUILD` with makepkg in an
+Arch container and checks `make install` and its service in a FreeBSD VM on
+every change to them. Closes with vif's recipes committed and built the same way.
+
 ### Publish a development AUR package
 
 - Priority: P3
 - Status: on hold
 - Affected files: AUR packaging metadata and `doc/packaging.md`
-- Prerequisite: establish the release-package metadata first
+- Prerequisite: [Commit the AUR and port recipes and build them in
+  CI](#commit-the-aur-and-port-recipes-and-build-them-in-ci)
 
 Publish `vif-git` alongside the release-based AUR package.
 
@@ -1735,6 +1762,21 @@ setting's root is; a session pod has a read-only root and two claims, its log an
 the wad, so a third, on the node, beside the log's directory or in one of its own,
 chosen with the node's setup (Lixen, 2026-11-28). One writer at a time, since two
 pods of one population would each lose the other's rounds.
+
+### Install LogWisp's published build on the node
+
+- Priority: P3, to review
+- Status: needs decision
+- Affected files: `deploy/guest/build-logwisp.sh`, `install-logwisp.sh` and
+  `update-logwisp.sh` beside it, `deploy/guest/README.md`
+- Prerequisite: LogWisp's release workflow publishing its first nightly
+
+`build-logwisp.sh` clones LogWisp and builds it with Docker on the node.
+LogWisp's release workflow publishes a static Linux `lw` with `SHA256SUMS`
+every night, and a tag drafts a release with the same assets: fetching one and
+checking its sum would replace the clone and the build in LogWisp's install and
+update. The decision: follow the nightly, which moves daily, or pin a tagged
+release, which each deploy bumps.
 
 ## Multiplayer
 

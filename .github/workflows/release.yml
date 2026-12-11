@@ -245,6 +245,9 @@ jobs:
           file: deploy/docker/Dockerfile
           platforms: linux/amd64
           push: true
+          # One manifest a push: an attestation adds an index and a second
+          # untagged version, which the cleanup cannot tell from an old one.
+          provenance: false
           build-args: |
             VERSION=nightly
             REVISION=${{ github.sha }}
@@ -252,9 +255,9 @@ jobs:
             ghcr.io/${{ github.repository }}:nightly
             ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
 
-      # Every version but the newest, which this run pushed, through the REST
-      # packages API (GraphQL has no container packages); a cleanup that fails costs
-      # nothing but registry space, never the nightly.
+      # Every version not tagged nightly, which this run moved to its own push,
+      # through the REST packages API (GraphQL has no container packages); a
+      # cleanup that fails costs nothing but registry space, never the nightly.
       - name: Clean up old container images
         continue-on-error: true
         env:
@@ -265,11 +268,10 @@ jobs:
           owner=$GITHUB_REPOSITORY_OWNER
           base=/users/$owner
           if [ "$(gh api "/users/$owner" --jq .type)" = Organization ]; then base=/orgs/$owner; fi
-          gh api --paginate --slurp "$base/packages/container/vif/versions?per_page=100" \
-            --jq 'add | sort_by(.created_at) | reverse | .[1:][] | .id' |
-            while read -r id; do
-              gh api -X DELETE "$base/packages/container/vif/versions/$id" && echo "deleted $id"
-            done
+          versions="$base/packages/container/vif/versions"
+          ids=$(gh api --paginate "$versions?per_page=100" \
+            --jq '.[] | select(.metadata.container.tags | index("nightly") | not) | .id')
+          for id in $ids; do gh api -X DELETE "$versions/$id" && echo "deleted $id"; done
 
   release:
     name: Publish release assets
