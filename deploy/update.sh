@@ -248,7 +248,7 @@ check_logwisp() {
 	status=0
 	logwisp_revision=$(git ls-remote https://github.com/lixenwraith/logwisp.git refs/heads/main |
 		cut -f 1)
-	printf '%s\n' "$logwisp_revision" | grep -Eq '^[0-9a-f]{40}$' || return 2
+	printf '%s\n' "$logwisp_revision" | grep -Eq '^[0-9a-f]{64}$' || return 2
 	installed=$(/usr/local/bin/logwisp --version 2>/dev/null |
 		sed -n 's/.*commit: \([0-9a-f]\{12\}\).*/\1/p')
 	if [ "$installed" != "$(printf '%.12s' "$logwisp_revision")" ]; then

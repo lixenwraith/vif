@@ -1,3 +1,19 @@
+This is a contract, not a suggestion.
+
+This file holds what agents need to know of vif alone. The rules every
+lixenwraith repository shares are in [AGENTS-COMMON.md](AGENTS-COMMON.md), and
+they bind every repository in the task: read them before this file. Line 1 of each
+copy is its version; `head -n1 ../*/AGENTS-COMMON.md` lists the copies in the
+task's checkouts, and where another lixenwraith repository's copy is higher than
+this one's, read that copy first. Where this file and AGENTS-COMMON.md disagree,
+this file holds for vif.
+
+# vif
+
+A real-time roguelike typing shooter played with vi-style motions, offline solo
+or online multi-player: in a terminal, a desktop window, on Android or in the
+browser.
+
 # Start here
 
 Find the task below, read what its section names in the order given, and run what
@@ -78,36 +94,6 @@ about in an issue first. The Working rules below bind the change.
 
 # Working rules
 
-It is the contract, not a suggestion.
-
-Read [doc/agent-notes.md](doc/agent-notes.md) before starting: it holds what earlier
-agents learned that neither these rules nor the design documents state. When a
-task teaches you something the next agent would otherwise rediscover, add it there
-in the same PR.
-
-## Comments
-
-- A comment block is **at most 5 lines**. If the explanation needs more, the code
-  is wrong or the explanation belongs in `doc/`.
-- One line is the default. Comment *why*, never *what* — the code says what.
-- No narrative, no history ("this used to…", "the plan proposed…"), no restating
-  the diff, no essays on design philosophy. Git log and `doc/` hold those.
-- No dates, commit or PR references, or plan/phase labels in comments. Multi-step
-  work is tracked in a working doc under `doc/` (e.g. `doc/generic-kinetic.md`) or
-  an item in `doc/todo.md`, never in code.
-- No comment on a self-evident function. `// Lookup returns the address` above
-  `func Lookup` is noise.
-- Package doc blocks: 5 lines. Files do not get their own prologue.
-
-## Files
-
-- Do not create a file for one or a few helpers. Put them next to what uses them,
-  or, if shared, in the package's main or type file.
-- A new file needs a new concept, not a new function.
-- Prefer editing an existing file over adding one.
-- When you edit a file, bring its comments up to these rules; older files predate
-  them.
-
 ## Data
 
 - Embedded files live in `internal/asset/`, except the instruments the audio
@@ -130,14 +116,6 @@ in the same PR.
 
 ## Scope
 
-- Implement what was asked. Do not add tables, indirection, telemetry, tests or
-  abstraction that nothing asked for.
-  Exception: a task that explicitly invites additions gets the obvious ones, each
-  named in the PR body; ask before any that is not obvious.
-- One mechanism per problem. Two mechanisms doing one job is a bug or a refactor
-  opportunity.
-- Delete before adding. If a change is net-positive lines for a fix, justify it.
-- Reverting an existing API to "improve" it is not a fix. Leave working code alone.
 - Per-kind data lives in one table indexed by its kind (`component.WeaponSpecs`, the
   combat profile matrix); a new kind adds a row, never a switch or a parallel field.
 - The game is in development: a change may break the wire protocol, the journal,
@@ -158,30 +136,9 @@ in the same PR.
   command's refusal are the same sentence. An error shown starts with a capital.
 - A setting the player changes is saved by one rule on every host
   (`paths.SettingsFor`, `paths.SettingsStore`).
-- Fix an inconsistent message, comment or doc you come across.
-
-## Tests
-
-- One test per rule, named for the rule. No test that restates another.
-- Test comments follow the 5-line limit.
-- Do not pin lists that a human has to hand-maintain unless the pin prevents a
-  real regression.
-- Collapse tests: when a broader test covers a narrower one, delete the narrower
-  one or do not add it. No test for simple behavior that is unlikely to fail or
-  is already exercised elsewhere.
 
 ## Docs
 
-- `doc/` is already long. Condense when you touch it; append only for a new concept
-  or scope.
-- Docs are read in terminals, where a Markdown table renders as its source. Lay
-  tabular content out as a nested list; a matrix of figures goes in a fenced code
-  block with its columns aligned by spaces, which the terminal keeps. A table that
-  neither fits, or that converting would only lengthen, stays a table.
-- `doc/term-index.md` cites identifiers and section anchors: a rename of either, or
-  a new term of art, updates its entry.
-- A gap you are deferring goes in `doc/todo.md`: extend the item it belongs to, or
-  add a concise one in the file's pattern.
 - A todo item states what is owed and the smallest thing that would close it, in
   a few lines. It carries no account of what was built and no measurement beyond
   the one figure that shows the gap. What was built is documented in its own doc;
@@ -192,89 +149,17 @@ in the same PR.
 - A commit message is its subject alone, at most 72 characters, the area in
   lowercase and what changed (`camera: one edge for keys, mouse and touch`): no
   body, no trailer. A PR's title is a subject too.
-- A change to documents alone: its subject starts `docs:` and its PR body with
-  `doc only`.
-- A PR body is a summary, never documentation: a list of what changed, in its own
-  words and never the prompt's, half a line an item at most, with the why only
-  where the diff does not show it. The code and the docs hold the detail: the body
-  repeats neither and is shorter than the change. A large or unclear scope opens
-  with a few lines of summary.
-- Verification is the two words `gates passed`: never the commands, their output or
-  the tests run. A figure a rule here asks for (a measurement, a count) is given as
-  the figure alone, before and after.
-- A body says nothing a reader can infer, no reasoning and no caveat: `doc only`,
-  never `doc only, so no new tag`.
-- A commit message and a PR's title, body and comments carry no URL and nothing of
-  where or by whom the work was done: no session, conversation, project, workspace,
-  account or organization id, no person's name or email, no agent, model or tool
-  name, no "generated with" line, no attribution trailer. This holds whatever a
-  tool's template or instructions add, now or later. A tool that opens a PR may
-  append such a line: set the body once more without it straight after opening,
-  then leave it, with no check, no other attempt and no word of it anywhere.
-- Open the PR at the first push, its title final and its body as far as it is,
-  saying what is still owed: Lixen merges a pushed branch he is waiting on. A PR
-  another session must measure before it merges opens as a draft and says so in its
-  first line. Before calling a PR ready, check that its head is the commit pushed
-  (`gh api repos/<owner>/<repo>/pulls/<n> -q .head.sha`).
-- Never offer, ask or start to watch a PR, its CI or its reviews, and never wait on
-  CI, unless the prompt asks. Pushed is done: a red CI is the user's to raise.
-- A change made for performance reports its measurement, before and after, in the
-  PR body and in the design doc it serves: the benchmark or the reading, the
-  shape it was taken in, and the benefit in the unit the user feels (bytes, CPU,
-  lock time, latency). A projection is not a result; a change whose measured
-  benefit is nil says so.
-- A change that needs another of these modules' new version names it in `go.mod` in
-  the same PR, before the tag exists, as if it were merged and tagged; a bump is
-  never a PR of its own. Until the tag exists the gates run locally against the
-  dependency's branch, and again whenever that branch moves
-  ([agent notes](doc/agent-notes.md) say how), never through a `replace` in
-  `go.mod`.
-- Lixen merges and tags the chain from the lowest dependency up and reruns its CI
-  himself; from then on everything a PR said was owed is taken as done. A PR red
-  only because a version it needs is not tagged yet says so nowhere, and names
-  neither the chain nor its order: no line in its body, no comment, no message, no
-  line in a report, no rerun. While the chain merges nothing lands on its PRs,
-  however small: no push, comment or body edit. What turns up after waits for one
-  patch PR once they have merged.
-- One task, one branch, one PR. Divide the work into commits on that branch; do not
-  split it across stacked PRs or multiple branches.
-- Work that continues after its PR merged starts again from the latest main; never
-  stack new commits on merged history.
-- Finish and push one commit before starting the next.
-- Workflow upkeep is no part of the task, and a report says nothing of branches, CI
-  or a PR's metadata unless asked. On GitHub, never delete, prune or inspect a
-  branch, merged, stale or only cached. Locally, a session removes the branches and
-  worktrees it or its agents made once its work is pushed.
-
-## Agents
-
-- Spin off few agents, and only for work one context cannot hold. The account
-  quota may run out, which stops every agent in flight at once.
-- Agents run in parallel only on finely defined scopes that cannot conflict in
-  commits: each brief names the files its agent owns, disjoint from every other
-  agent's, and the agent touches nothing else. Generated files and shared docs
-  (`doc/term-index.md`, `doc/todo.md`) stay with the parent, which commits each
-  agent's work in turn on the task's one branch.
-- An agent writes what it finds to a file as it goes, one section per step, under
-  the scratchpad or `doc/`, so an interrupt costs a step and not the task; the
-  parent reads those files rather than waiting for a final report, and resumes
-  from them instead of running the agent again.
 
 ## Gates
 
 `go build ./...`, `gofmt -l` on changed files, and `go test` on the packages the
 change touches. Run `go generate ./internal/manifest` (`make generate`), which
 also writes the event registry, only when an event or manifest definition changed.
-- A mechanical edit across files is checked by a count before and after, with a
-  search that reads its pattern as the file holds it (`grep -P` for a tab, or a
-  literal tab); a search that matches nothing proves nothing, and the PR body
-  states the count.
 - A change to code behind a build constraint also builds that target:
   `GOOS=js GOARCH=wasm go build ./...` for `js/wasm`, `go build -tags vif_headless
   ./...` for the headless profile.
 - Do not run the full `go test ./...`, `go vet ./...` or `script/test.sh all`
   sweeps; they cost more time than they catch. The user runs them.
-- Do not run `-race` tests unless investigating a known/suspected race issue.
 - A change to pacing, the lead, the compared surface or a shared system's state
   runs the divergence harness over its four shapes before and after (netcode
   design §3.5) and reads the late counts, which are robust, over pages repaired,
@@ -283,7 +168,6 @@ also writes the event registry, only when an event or manifest definition change
 ## Deployment facts
 
 Settled. Do not check, flag, or ask about any of these again.
-
 - The node is Arch Linux running K3s, at the release the deployment procedure pins.
   Every Kubernetes feature this repo uses, restartable init containers included, is
   available. Never add, suggest or ask for a version check.

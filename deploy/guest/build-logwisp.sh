@@ -27,7 +27,7 @@ case "$output" in /*) ;; *) output=$(pwd)/$output ;; esac
 }
 
 revision=${2:-}
-[ -z "$revision" ] || printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{40}$' || {
+[ -z "$revision" ] || printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{64}$' || {
 	echo "$0: invalid LogWisp revision: $revision" >&2
 	exit 1
 }
