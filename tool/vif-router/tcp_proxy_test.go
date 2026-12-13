@@ -6,11 +6,13 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -62,8 +64,9 @@ func startPod(t *testing.T) *testPod {
 	return pod
 }
 
-// startFrontDoor serves a front door whose every session resolves to pod.
-func startFrontDoor(t *testing.T, sessions sessionAllocator, held *holds, joins *network.AdmissionLimiter, pod *testPod) string {
+// startFrontDoor serves a front door whose every session resolves to pod, set up
+// further by with.
+func startFrontDoor(t *testing.T, sessions sessionAllocator, held *holds, joins *network.AdmissionLimiter, pod *testPod, with ...func(*tcpRouter)) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -72,6 +75,9 @@ func startFrontDoor(t *testing.T, sessions sessionAllocator, held *holds, joins 
 	t.Cleanup(func() { _ = listener.Close() })
 	router := newTCPRouter(sessions, held, joins, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	_, router.game, _ = net.SplitHostPort(pod.addr)
+	for _, set := range with {
+		set(router)
+	}
 	go router.serve(listener)
 	return listener.Addr().String()
 }
@@ -195,24 +201,119 @@ func TestEitherRouteRefusesBeforeDialing(t *testing.T) {
 
 // TestAStreamPastThePlacementBoundIsClosedAtOnce: both routes place with place, so
 // neither queues a stream behind silent ones it is still reading.
-func TestAStreamPastThePlacementBoundIsClosedAtOnce(t *testing.T) {
-	router := newTCPRouter(&fakeSessionAllocator{}, newHolds(1), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	router.placing = make(chan struct{}, 1)
-	silent, placing := net.Pipe()
-	defer silent.Close()
-	go router.place(placing, nil)
-	for deadline := time.Now().Add(time.Second); len(router.placing) == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("a silent stream was never counted as being placed")
+// waitingFrom dials the front door as an edge would for src, its PROXY header
+// written and nothing after, or with no header for an empty src, and waits for the
+// connection to hold the place in room that makes it hold n.
+func waitingFrom(t *testing.T, room *waiting, addr, src string, n int) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if src != "" {
+		if _, err := fmt.Fprintf(conn, "PROXY TCP4 %s 10.9.9.9 4000 7777\r\n", src); err != nil {
+			t.Fatal(err)
 		}
 	}
-	past, dialer := net.Pipe()
-	if upstream, _, _ := router.place(past, nil); upstream != nil {
-		t.Fatal("a stream past the bound was placed")
+	eventually(t, "the connection's place in the waiting room", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return room.all.Len() == n && (src == "" || len(room.from[src]) > 0)
+	})
+	return conn
+}
+
+// hungUp reports whether the far end closed conn, as against leaving it silent.
+func hungUp(conn net.Conn) bool {
+	_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	_, err := conn.Read(make([]byte, 1))
+	var timeout net.Error
+	return err != nil && !(errors.As(err, &timeout) && timeout.Timeout())
+}
+
+// TestSilentConnectionsGiveTheirPlacesToADialThatSpeaks: with the waiting room full
+// of connections that say nothing, the edge's header included, a dial that speaks
+// is placed all the same, and the one silent longest is closed for it, no other.
+func TestSilentConnectionsGiveTheirPlacesToADialThatSpeaks(t *testing.T) {
+	pod := startPod(t)
+	room := newWaiting(3, 2)
+	addr := startFrontDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(1), network.NewAdmissionLimiter(), pod,
+		func(r *tcpRouter) { r.waiting, r.proxyProtocol = room, true })
+	first := waitingFrom(t, room, addr, "", 1)
+	second := waitingFrom(t, room, addr, "", 2)
+	waitingFrom(t, room, addr, "", 3)
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_ = dialer.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := dialer.Read(make([]byte, 1)); err != io.EOF {
-		t.Fatalf("a stream past the bound read %v, want it closed", err)
+	defer conn.Close()
+	_, _ = io.WriteString(conn, "PROXY TCP4 10.0.0.9 10.9.9.9 4000 7777\r\n")
+	if err := link.NewMessage(network.MsgSessionRoute, []byte(routedID)).Encode(conn); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(conn, "ping")
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if echoed := make([]byte, 4); !readsFull(conn, echoed) || string(echoed) != "ping" {
+		t.Fatal("a dial that spoke was not placed past a full waiting room")
+	}
+	if !hungUp(first) || hungUp(second) {
+		t.Fatal("the place given up was not the longest silent connection's alone")
+	}
+}
+
+func readsFull(conn net.Conn, p []byte) bool {
+	_, err := io.ReadFull(conn, p)
+	return err == nil
+}
+
+// TestAnAddressHoldsItsShareOfTheWaitingRoom: an address's connection past its
+// share takes the place of its own longest silent, and another address's stays.
+func TestAnAddressHoldsItsShareOfTheWaitingRoom(t *testing.T) {
+	room := newWaiting(8, 2)
+	addr := startFrontDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(1), network.NewAdmissionLimiter(), startPod(t),
+		func(r *tcpRouter) { r.waiting, r.proxyProtocol = room, true })
+	other := waitingFrom(t, room, addr, "10.0.0.2", 1)
+	first := waitingFrom(t, room, addr, "10.0.0.1", 2)
+	second := waitingFrom(t, room, addr, "10.0.0.1", 3)
+	waitingFrom(t, room, addr, "10.0.0.1", 3)
+	if !hungUp(first) || hungUp(second) || hungUp(other) {
+		t.Fatal("the address's third connection did not take its own first's place alone")
+	}
+}
+
+// slowSessions holds each lookup until released, as an API server under load does.
+type slowSessions struct {
+	*fakeSessionAllocator
+	release chan struct{}
+}
+
+func (s slowSessions) routeSession(ctx context.Context, id string, kind network.AdmissionKind) (string, error) {
+	<-s.release
+	return s.fakeSessionAllocator.routeSession(ctx, id, kind)
+}
+
+// TestAPodLookupPastTheBoundIsRefusedForARetry: with routePlacing lookups under way
+// a dial for a pod is told so in a join reply it retries on, and none is queued.
+func TestAPodLookupPastTheBoundIsRefusedForARetry(t *testing.T) {
+	sessions := slowSessions{&fakeSessionAllocator{podIP: "127.0.0.1"}, make(chan struct{})}
+	var router *tcpRouter
+	addr := startFrontDoor(t, sessions, newHolds(4), network.NewAdmissionLimiter(), startPod(t), func(r *tcpRouter) {
+		r.placing, router = make(chan struct{}, 1), r
+	})
+	first, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	defer close(sessions.release)
+	if err := link.NewMessage(network.MsgSessionRoute, []byte(routedID)).Encode(first); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the first lookup under way", func() bool { return len(router.placing) == 1 })
+	err = join(addr, routedID)
+	if err == nil || !strings.Contains(err.Error(), errPlacing.Reason) || network.RetryOf(err) != network.RetrySoon {
+		t.Fatalf("a dial past the lookups under way answered %v", err)
 	}
 }
 
@@ -324,7 +425,7 @@ func TestTheRoutersCeilingIsOneOverItsPlayersAndSpectators(t *testing.T) {
 	sessions := &fakeSessionAllocator{podIP: "127.0.0.1"}
 	joins := network.NewAdmissionLimiterOf(time.Minute, 100)
 	// Room for a front-door player and a front-door spectator: a browser one is dearer.
-	whole := &ceiling{max: carryKinds[carryPlayer].frontDoor + carryKinds[carrySpectator].frontDoor}
+	whole := newCeiling(carryKinds[carryPlayer].frontDoor+carryKinds[carrySpectator].frontDoor, 0)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -1026,5 +1127,50 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		if !strings.Contains(logs.String(), `"msg":"`+want+`"`) {
 			t.Errorf("no %q record among the router's:\n%s", want, logs.String())
 		}
+	}
+}
+
+// peered is a connection whose peer a test names.
+type peered struct {
+	net.Conn
+	peer net.Addr
+}
+
+func (c peered) RemoteAddr() net.Addr { return c.peer }
+
+// TestAPROXYHeaderIsTakenFromTheEdgeAlone: where the edge is named, a dial from any
+// other peer is closed unread, since its header would name the address every budget
+// is keyed on; the edge's and the node's own loopback are read, and with no edge
+// named any peer's is.
+func TestAPROXYHeaderIsTakenFromTheEdgeAlone(t *testing.T) {
+	edge, _ := parsePrefixes("203.0.113.7, 2001:db8::/64")
+	header := "PROXY TCP4 198.51.100.9 127.0.0.1 40000 7777\r\n"
+	for name, tc := range map[string]struct {
+		edge  []netip.Prefix
+		peer  string
+		taken bool
+	}{
+		"the edge":               {edge, "203.0.113.7", true},
+		"the edge's prefix":      {edge, "2001:db8::5", true},
+		"the edge mapped":        {edge, "::ffff:203.0.113.7", true},
+		"the node's loopback":    {edge, "127.0.0.1", true},
+		"a neighbor of the edge": {edge, "203.0.113.8", false},
+		"a stranger":             {edge, "198.51.100.9", false},
+		"anyone, no edge named":  {nil, "198.51.100.9", true},
+	} {
+		router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+		router.proxyProtocol, router.proxyFrom = true, tc.edge
+		client, server := net.Pipe()
+		go func() { _, _ = io.WriteString(client, header) }()
+		_, from, said, ok := router.accept(peered{server, &net.TCPAddr{IP: net.ParseIP(tc.peer), Port: 9}})
+		if ok != tc.taken || ok && from.String() != "198.51.100.9:40000" {
+			t.Errorf("%s: taken %v from %v, want %v", name, ok, from, tc.taken)
+		}
+		if ok {
+			said()
+		} else if _, err := client.Write([]byte{0}); err == nil {
+			t.Errorf("%s: a dial not the edge's was left open", name)
+		}
+		_ = client.Close()
 	}
 }

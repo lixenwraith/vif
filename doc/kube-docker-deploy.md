@@ -163,10 +163,14 @@ The kubelet keeps back what runs beside the pods, by a K3s configuration drop-in
 ```
 
 With no swap, nothing but the kubelet stands between the fleet's memory and K3s,
-the router, LogWisp and the node's own services. `system-reserved` holds the pods'
-cgroup to the node's memory less its 768 MiB, which those share, and keeps its 250m
-of CPU from the scheduler; `memory.available<256Mi` evicts a pod once the node's
-available memory, or the pods' cgroup's, falls under it. Allocatable, which
+LogWisp and the node's own services. `system-reserved` holds the pods' cgroup to the
+node's memory less its 768 MiB, which those share, and keeps its 250m of CPU from the
+scheduler; `memory.available<256Mi` evicts a pod once the node's available memory, or
+the pods' cgroup's, falls under it. The router is outside that share: its unit holds
+it to half the machine, and under that it carries what the machine has free as it
+runs, nothing new within a sixteenth of the machine of none
+([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), so it grows into what the
+pods could burst into and never into their requests. Allocatable, which
 `kubectl describe node` reports and the scheduler fills, is capacity less both, and
 must hold the quota's limits and what the log tmpfs keeps of ended sessions, still
 charged to the pods' cgroup until the cleanup timer deletes it (§7). A stock K3s
@@ -441,6 +445,8 @@ the edge in front of 9080:
   router reads the edge's PROXY header (version 1, the one nginx writes) ahead of
   the route frame and budgets the player's address; without it the edge's address
   would be every player's. The links it hands out then read `vifs://`.
+  `VIF_ROUTER_ROUTE_PROXY_FROM` names the edge's address as the node sees it, so no
+  other peer that reaches 7777 names an address of its choosing.
 - **`/vif/api/auth/*` with `Cookie` and `Authorization` passed through untouched,
   nothing cached.** The identity service's routes, forwarded by the router byte for
   byte: registration, the two-step sign-in, logout, the account's view. The sign-in

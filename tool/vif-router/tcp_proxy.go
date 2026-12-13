@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,8 +28,9 @@ const (
 	// A dialer writes its route frame before it reads, so this bounds a connection
 	// that opened and said nothing, the lookup behind it, and a refusal left unread.
 	routeTimeout = 5 * time.Second
-	// routePlacing bounds the connections still being placed, as MaxHandshakes does
-	// in a session: past it a dial is refused rather than queued behind silent ones.
+	// routePlacing bounds the pods being looked up and dialed at once, each lookup
+	// costing the API server two lists and its pod a probe: past it a dial is refused
+	// for a retry. A dial that has not spoken yet is the waiting room's.
 	routePlacing = 32
 	// Once one direction of a splice has ended the other gets this long, so a peer
 	// that vanished without a FIN does not hold its session's ceiling for minutes.
@@ -37,10 +40,17 @@ const (
 	spliceStall = 10 * time.Second
 	// podDialTimeout bounds the connect to a pod the lookup found ready.
 	podDialTimeout = 2 * time.Second
+	// spliceBuffer is what each direction of a splice copies through, held for the
+	// connection's life: a session's frames are small, and a joiner's world is a few
+	// dozen of these.
+	spliceBuffer = 4 << 10
 )
 
 var errRouteBusy = &network.Refusal{Code: network.RefusalFull,
 	Reason: "this session is carrying as many connections as it accepts"}
+
+// errPlacing refuses a dial for a pod while routePlacing others are being placed.
+var errPlacing = &network.Refusal{Code: network.RefusalStarting, Reason: "the site is placing as many players as it can at once"}
 
 // errHostsUnrouted refuses a host's publication where -host-target is empty, and
 // errHostBudget one past its address's create budget, as a create past it is refused.
@@ -62,54 +72,105 @@ const (
 const carryFull = "this router carries all the players and spectators it can"
 
 // carryKinds is what one of each holds of the router's memory, its buffers, stacks
-// and the runtime's share, by the route it came in on, as measured
-// (doc/kubernetes-fleet.md §6), and how a dial past the ceiling is refused.
+// and the runtime's share, by the route it came in on and more where it is carried
+// on a door's stream, as read (doc/kubernetes-fleet.md §6), and how a dial past the
+// ceiling is refused.
 var carryKinds = [...]struct {
-	frontDoor, browser int64
-	full               *network.Refusal
+	frontDoor, browser, door int64
+	full                     *network.Refusal
 }{
-	carryPlayer:    {84 << 10, 96 << 10, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
-	carrySpectator: {16 << 10, 24 << 10, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
+	carryPlayer:    {24 << 10, 44 << 10, 12 << 10, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
+	carrySpectator: {16 << 10, 24 << 10, 0, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
 }
 
 // ceiling bounds the router's whole: every player's connection and spectator over
-// both routes, each charged its kind's cost, within the bytes -carry gives them. A
-// door is bounded by -tunnels and published only with room for its first guest.
+// both routes, each charged its kind's cost, within the bytes the node's memory and
+// -carry give them, and the descriptors they, the doors and the log streams hold open
+// within the process's. Both bounds move as the router runs (resources.follow).
 type ceiling struct {
-	max  int64
-	used atomic.Int64
+	max, used   atomic.Int64 // bytes
+	files, open atomic.Int64 // descriptors
+}
+
+// newCeiling carries bytes at most, within files descriptors; files 0 bounds none.
+func newCeiling(bytes, files int64) *ceiling {
+	c := new(ceiling)
+	c.bound(bytes, files)
+	return c
+}
+
+// bound sets what the ceiling carries from here on; what it carries past a lower
+// bound stays until it ends, and nothing new is taken meanwhile.
+func (c *ceiling) bound(bytes, files int64) {
+	if files <= 0 {
+		files = math.MaxInt64
+	}
+	c.max.Store(bytes)
+	c.files.Store(files)
+}
+
+// reserve adds n to used while that stays within max.
+func reserve(used, max *atomic.Int64, n int64) bool {
+	for {
+		u := used.Load()
+		if u+n > max.Load() {
+			return false
+		}
+		if used.CompareAndSwap(u, u+n) {
+			return true
+		}
+	}
 }
 
 // take charges one of kind, come in by the browser route or the front door, and
-// returns what gives it back; past the ceiling, the kind's refusal. Nil bounds nothing.
-func (c *ceiling) take(kind carryKind, browser bool) (func(), error) {
+// returns what gives it back; past the ceiling, the kind's refusal. A player bound for
+// a pod holds its pod's connection beside its own, one for a door a stream on the
+// door's. Nil bounds nothing.
+func (c *ceiling) take(kind carryKind, browser, door bool) (func(), error) {
 	if c == nil {
 		return func() {}, nil
 	}
-	cost := carryKinds[kind].frontDoor
+	cost, files := carryKinds[kind].frontDoor, int64(1)
 	if browser {
 		cost = carryKinds[kind].browser
 	}
-	for {
-		used := c.used.Load()
-		if used+cost > c.max {
-			return nil, carryKinds[kind].full
-		}
-		if c.used.CompareAndSwap(used, used+cost) {
-			break
-		}
+	if door {
+		cost += carryKinds[kind].door
+	} else if kind == carryPlayer {
+		files = 2
 	}
-	var once sync.Once
-	return func() { once.Do(func() { c.used.Add(-cost) }) }, nil
+	release, ok := c.charge(cost, files)
+	if !ok {
+		return nil, carryKinds[kind].full
+	}
+	return release, nil
 }
 
-// room is how many more of kind the router takes now, each counted alone at the
-// browser route's cost, the dearer.
+// charge takes bytes and descriptors of the ceiling together and returns what gives
+// them back; false past either bound. Nil bounds nothing.
+func (c *ceiling) charge(bytes, files int64) (func(), bool) {
+	if c == nil {
+		return func() {}, true
+	}
+	if !reserve(&c.open, &c.files, files) {
+		return nil, false
+	}
+	if !reserve(&c.used, &c.max, bytes) {
+		c.open.Add(-files)
+		return nil, false
+	}
+	var once sync.Once
+	return func() { once.Do(func() { c.used.Add(-bytes); c.open.Add(-files) }) }, true
+}
+
+// room is how many more of kind the router takes now, each counted alone at its
+// dearest, the browser route's on a door, and two descriptors.
 func (c *ceiling) room(kind carryKind) int {
 	if c == nil {
 		return math.MaxInt
 	}
-	return int(max(c.max-c.used.Load(), 0) / carryKinds[kind].browser)
+	bytes := max(c.max.Load()-c.used.Load(), 0) / (carryKinds[kind].browser + carryKinds[kind].door)
+	return int(min(bytes, max(c.files.Load()-c.open.Load(), 0)/2))
 }
 
 // placement is what a connection was placed on: its session's pod, or a door a run
@@ -163,6 +224,7 @@ type tcpRouter struct {
 	tunnels   *network.TunnelHub // nil publishes no doors
 	audiences *audiences         // the sessions being watched; nil shows none
 	ceiling   *ceiling           // the router's whole, both routes'; nil bounds nothing
+	waiting   *waiting           // the connections yet to speak, both routes'; nil bounds none
 	browser   bool               // places the browser route's streams, at its costs
 	opens     time.Duration      // how long a door's run has to take a stream
 	log       *slog.Logger
@@ -174,6 +236,7 @@ type tcpRouter struct {
 	// header before each dial, and tls ends TLS here, both off unless configured.
 	ticket        network.Key
 	proxyProtocol bool
+	proxyFrom     []netip.Prefix // the edge; none takes any peer's header
 	tls           *tls.Config
 	// accounts asks which account a sign-in names, so a ticket names the account
 	// in place of the address; nil mints anonymous tickets alone.
@@ -203,17 +266,18 @@ func (r *tcpRouter) serve(listener net.Listener) {
 			continue
 		}
 		go func() {
-			if conn, from, ok := r.accept(conn); ok {
-				r.route(conn, from, "")
+			if conn, from, said, ok := r.accept(conn); ok {
+				r.route(conn, from, "", said)
 			}
 		}()
 	}
 }
 
 // route places client and stays with it to its end: spliced to the pod or the door
-// it named, or served that session's feed when it dialed only to watch.
-func (r *tcpRouter) route(client net.Conn, from net.Addr, signIn string) {
-	upstream, release, at := r.place(client, from)
+// it named, or served that session's feed when it dialed only to watch. said gives up
+// its place in the waiting room, as its first frame is read.
+func (r *tcpRouter) route(client net.Conn, from net.Addr, signIn string, said func()) {
+	upstream, release, at := r.place(client, from, said)
 	switch {
 	case at.watch:
 		r.watch(client, from, at, release)
@@ -225,31 +289,59 @@ func (r *tcpRouter) route(client net.Conn, from net.Addr, signIn string) {
 
 // accept reads what an edge put before the dialer's bytes, the PROXY header naming
 // the player's address, and ends the TLS the front door ends itself; false closed
-// the connection, which said nothing a reply would reach.
-func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, bool) {
+// the connection, which said nothing a reply would reach. The connection waits from
+// here (said): under an edge as nobody's until the header names its dialer.
+func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 	from := conn.RemoteAddr()
 	if r.proxyProtocol {
+		if !fromEdge(from, r.proxyFrom) {
+			r.log.Info("front door connection from a peer that is not the edge", "peer", from.String())
+			_ = conn.Close()
+			return nil, nil, nil, false
+		}
+		said := r.waiting.enter("", conn)
 		_ = conn.SetReadDeadline(time.Now().Add(routeTimeout))
 		src, err := readProxyHeader(conn)
+		said()
 		if err != nil {
 			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", err)
 			_ = conn.Close()
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		from = src
 	}
+	said := r.waiting.enter(network.AdmissionKey(from), conn)
 	if r.tls != nil {
 		secure := tls.Server(conn, r.tls)
 		ctx, cancel := context.WithTimeout(context.Background(), routeTimeout)
 		err := secure.HandshakeContext(ctx)
 		cancel()
 		if err != nil {
+			said()
 			_ = conn.Close()
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		conn = secure
 	}
-	return conn, from, true
+	return conn, from, said, true
+}
+
+// fromEdge reports whether peer may write the PROXY header, which names the address
+// every budget is keyed on: one of edge's, or the node's own loopback, whose probes
+// and load dial as the edge does. With no edge named any peer may.
+func fromEdge(peer net.Addr, edge []netip.Prefix) bool {
+	if len(edge) == 0 {
+		return true
+	}
+	tcp, ok := peer.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	addr, ok := netip.AddrFromSlice(tcp.IP)
+	if addr = addr.Unmap(); !ok || addr.IsLoopback() {
+		return ok
+	}
+	return slices.ContainsFunc(edge, func(p netip.Prefix) bool { return p.Contains(addr) })
 }
 
 // carry runs the admission through the router where it mints tickets, then splices
@@ -321,7 +413,7 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 		if who := r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn)); who != nil {
 			// A signed-in player's dials count against the account, not the address
 			// it shares, so the address's charge at the route frame is given back.
-			if err := r.admit.AdmitKey("acct:" + who.ID); err != nil {
+			if err := r.admit.AdmitKey(link.NameKey("acct:" + who.ID)); err != nil {
 				network.RefuseJoin(client, err, routeTimeout)
 				return err
 			}
@@ -350,17 +442,12 @@ func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
 // to it, or with a refusal the dialer reads as its reason; every refusal precedes a
 // dial, the join budget is charged to from and the ceiling to what was placed, which
 // the release gives back. A run's publication (tunnels) is taken here, holding no
-// placement, and a dial that only watches is charged and dials nothing.
-func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), placement) {
-	select {
-	case r.placing <- struct{}{}:
-		defer func() { <-r.placing }()
-	default:
-		_ = client.Close()
-		return nil, nil, placement{}
-	}
+// placement, and a dial that only watches is charged and dials nothing. said gives up
+// the client's place in the waiting room once its first frame is read.
+func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn, func(), placement) {
 	_ = client.SetDeadline(time.Now().Add(routeTimeout))
 	first, err := link.DecodeWithin(client, network.MaxTunnelFrame)
+	said()
 	if err != nil || (first.Type != network.MsgSessionRoute && first.Type != network.MsgSessionWatch) {
 		// Not a vif dialer, or one that said nothing: no reply would be read.
 		if err == nil && r.tunnels != nil {
@@ -406,7 +493,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 	}
 	// Charged before the lookup as the budget is: a dial past the router's whole costs
 	// the API server, a pod and a door's run nothing.
-	release, err := r.ceiling.take(kind, r.browser)
+	release, err := r.ceiling.take(kind, r.browser, door)
 	if err != nil {
 		return refuse(err)
 	}
@@ -420,6 +507,12 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr) (net.Conn, func(), pla
 			return nil, nil, at
 		}
 		return upstream, func() { held(); charged() }, at
+	}
+	select {
+	case r.placing <- struct{}{}:
+		defer func() { <-r.placing }()
+	default:
+		return refuse(errPlacing)
 	}
 	podIP, err := r.lookup(id, network.AdmitPlay)
 	if err != nil {
@@ -513,11 +606,18 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			return
 		}
 		refund, err := r.chargePublication(req, from)
-		// A door the router has no room for a guest of would refuse every dial on it.
-		if err == nil && r.ceiling.room(carryPlayer) == 0 {
-			err = carryKinds[carryPlayer].full
+		// Its control connection is charged to the ceiling, and a door the router has
+		// no room for a guest of would refuse every dial on it.
+		release := func() {}
+		if err == nil {
+			if held, ok := r.ceiling.charge(doorCost, 1); !ok {
+				err = carryKinds[carryPlayer].full
+			} else if release = held; r.ceiling.room(carryPlayer) == 0 {
+				err = carryKinds[carryPlayer].full
+			}
 		}
 		if err != nil {
+			release()
 			refund()
 			network.RefusePublish(client, err)
 			_ = client.Close()
@@ -526,6 +626,7 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 		_ = client.SetDeadline(time.Time{})
 		door, err := r.tunnels.Publish(client, network.AdmissionKey(from), req)
 		if err != nil {
+			release()
 			refund()
 			r.log.Info("door refused", "game", req.Game != nil, "error", err)
 			return
@@ -533,6 +634,7 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 		r.log.Info("door published", "door", door.Number(), "doors", r.tunnels.Count(),
 			"game", req.Game != nil, "public", req.Public)
 		go func() {
+			defer release()
 			// ended tells a run that ended its door, and leaves no name to resume,
 			// from one lost, which is kept within the resume window.
 			ended := r.tunnels.Serve(door)
@@ -557,7 +659,7 @@ func (r *tcpRouter) chargePublication(req network.PublishRequest, from net.Addr)
 	case req.Game != nil && r.hostTarget == "":
 		return none, errHostsUnrouted
 	case req.Game != nil && req.ID == "" && req.Resume == "":
-		key := network.AdmissionKey(from)
+		key := link.AddrKey(from)
 		if r.creates.AdmitKey(key) != nil {
 			return none, &network.Refusal{Code: errHostBudget.Code, Reason: errHostBudget.Reason, Wait: r.creates.WaitKey(key)}
 		}
@@ -573,7 +675,9 @@ func splice(client, upstream net.Conn) (in, out int64) {
 	var sent, received atomic.Int64
 	done := make(chan struct{}, 2)
 	pipe := func(dst, src net.Conn, n *atomic.Int64) {
-		copied, _ := io.Copy(stallBounded{dst}, src)
+		// A bare reader and stallBounded's writer: either end's own copy would take
+		// a buffer of its own, eight times this one.
+		copied, _ := io.CopyBuffer(stallBounded{dst}, struct{ io.Reader }{src}, make([]byte, spliceBuffer))
 		n.Store(copied)
 		if half, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = half.CloseWrite()

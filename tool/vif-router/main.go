@@ -34,6 +34,10 @@ func run(args []string, logger *slog.Logger) error {
 		fmt.Println(network.NewKey().Seed())
 		return nil
 	}
+	// load stands games in at a running router, a level at a time (load.go).
+	if len(args) >= 1 && args[0] == "load" {
+		return loadCommand(args[1:])
+	}
 	cfg, err := parseConfig(args, os.Stderr)
 	if err != nil {
 		return err
@@ -99,35 +103,41 @@ func run(args []string, logger *slog.Logger) error {
 		return fmt.Errorf("parse log stream URL: %w", err)
 	}
 	held := newHolds(cfg.Allocator.RouteMax)
-	joins := network.NewAdmissionLimiterOf(parameter.NetworkAdmitWindow, cfg.Allocator.ClientJoins)
+	joins := network.NewSiteLimiter(parameter.NetworkAdmitWindow, cfg.Allocator.ClientJoins, keysMin)
 	// Doors runs publish through this router are reached at the front door's own
 	// address, by the name the router gives them, as a pod is.
 	var tunnels *network.TunnelHub
-	if cfg.Allocator.Tunnels > 0 {
-		tunnels = network.NewTunnelHub(cfg.Allocator.joinTarget, cfg.Allocator.Tunnels, cfg.Allocator.DoorsPerAddress)
+	if cfg.Allocator.Tunnels != 0 {
+		tunnels = network.NewTunnelHub(cfg.Allocator.joinTarget, 0, cfg.Allocator.DoorsPerAddress)
 		tunnels.LinkWeb(cfg.Allocator.webSocketURL)
 	}
 	watched := newAudiences(cfg.Allocator.Spectators, cfg.Allocator.SpectatorsPerAddress)
-	whole := &ceiling{max: int64(cfg.Allocator.Carry) << 20}
+	whole := newCeiling(carryDefault, 0)
+	room := newWaiting(waitingMin, waitingShare)
 	handler := newAPIServer(controller, logger, logStreamURL, cfg.Allocator, held, joins)
 	handler.routeDoors(tunnels)
 	handler.showSessions(watched)
 	handler.carryUnder(whole)
+	handler.waitIn(room)
 	handler.admitWith(ticket)
 	handler.serveAccounts(accounts)
 	if ticket.Valid() {
 		handler.announcer = newAnnouncer(controller.sessionPods, ticket, logger)
 	}
+	// The ceiling, the doors and the budgets' tables are what the node gives, read
+	// before the router listens and again as it runs.
+	node := newResources(int64(cfg.Allocator.Carry)<<20, cfg.Allocator.Tunnels, logger)
+	node.whole, node.tunnels, node.room = whole, tunnels, room
+	node.budgets = []*network.AdmissionLimiter{joins, handler.creates}
+	node.settle()
 	server := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		// A normal create performs three Kubernetes requests before it begins
-		// the readiness wait. Keep the HTTP deadline outside both bounds.
-		WriteTimeout:   cfg.Allocator.ReadyTimeout + 3*cfg.RequestTimeout + 10*time.Second,
-		IdleTimeout:    60 * time.Second,
-		MaxHeaderBytes: 16 << 10,
+		WriteTimeout:      createDeadline(cfg),
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 		BaseContext: func(net.Listener) context.Context {
 			// Cancel in-flight allocations before Shutdown waits, so their
 			// background rollback can finish inside TimeoutStopSec.
@@ -154,15 +164,16 @@ func run(args []string, logger *slog.Logger) error {
 			"image", cfg.Allocator.Workload.Image, "proxy_protocol", cfg.RouteProxyProtocol,
 			"route_tls", routeTLS != nil, "door_fingerprint", cfg.Allocator.DoorFingerprint,
 			"tickets", ticket.Valid(), "accounts", accounts != nil, "spectators", cfg.Allocator.Spectators,
-			"carry_mib", cfg.Allocator.Carry, "host_target", cfg.Allocator.HostTarget)
+			"host_target", cfg.Allocator.HostTarget)
 		errCh <- server.Serve(listener)
 	}()
 	frontDoor := newTCPRouter(controller, held, joins, logger)
-	frontDoor.tunnels, frontDoor.audiences, frontDoor.ceiling = tunnels, watched, whole
+	frontDoor.tunnels, frontDoor.audiences, frontDoor.ceiling, frontDoor.waiting = tunnels, watched, whole, room
 	// A player's own host publishes at the front door alone, its new game charged as
 	// the API charges a create.
 	frontDoor.hostTarget, frontDoor.creates = cfg.Allocator.HostTarget, handler.creates
 	frontDoor.ticket, frontDoor.proxyProtocol, frontDoor.tls = ticket, cfg.RouteProxyProtocol, routeTLS
+	frontDoor.proxyFrom = cfg.RouteProxyFrom
 	frontDoor.accounts = accounts
 	go frontDoor.serve(routeListener)
 	keeping, stopKeeping := context.WithCancel(context.Background())
@@ -175,6 +186,7 @@ func run(args []string, logger *slog.Logger) error {
 	if handler.announcer != nil {
 		go handler.announcer.watch(keeping)
 	}
+	go node.follow(keeping)
 	notifyReady(logger)
 
 	select {

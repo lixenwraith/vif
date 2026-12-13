@@ -19,6 +19,7 @@ ExecStart=/usr/local/bin/vif-router \
     -listen ${VIF_ROUTER_LISTEN} \
     -route-listen ${VIF_ROUTER_ROUTE_LISTEN} \
     -route-proxy-protocol=${VIF_ROUTER_ROUTE_PROXY_PROTOCOL} \
+    -route-proxy-from=${VIF_ROUTER_ROUTE_PROXY_FROM} \
     -route-secure=${VIF_ROUTER_ROUTE_SECURE} \
     -ticket-key ${VIF_ROUTER_TICKET_KEY} \
     -route-selfsign=${VIF_ROUTER_ROUTE_SELFSIGN} \
@@ -52,11 +53,12 @@ Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=20s
 UMask=0077
-# What the router carries is bounded by its ceiling (VIF_ROUTER_CARRY), which with
-# the router's own stays under the limit its runtime collects toward; the kernel's
-# socket memory, charged here too, sits between that and the unit's hard limit.
-Environment=GOMEMLIMIT=200MiB
-MemoryMax=256M
+# Half the machine at most, the fleet and the node keeping the rest. The router reads
+# this limit and the machine's free memory as it runs and bounds what it carries by
+# them (doc/kubernetes-fleet.md §6): its runtime collects toward four fifths of this,
+# the kernel's socket memory, charged here too, taking the rest. No GOMEMLIMIT is
+# set, which would fix what the router otherwise sizes itself.
+MemoryMax=50%
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=

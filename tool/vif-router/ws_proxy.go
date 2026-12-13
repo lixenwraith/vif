@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
@@ -132,5 +133,6 @@ func (s *apiServer) handleSessionSocket(w http.ResponseWriter, r *http.Request) 
 	if origin == s.ws.origin {
 		signIn = signInOf(r)
 	}
-	s.ws.route.route(client, s.clientAddr(r), signIn)
+	from := s.clientAddr(r)
+	s.ws.route.route(client, from, signIn, s.ws.route.waiting.enter(network.AdmissionKey(from), client))
 }

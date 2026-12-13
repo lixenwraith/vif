@@ -157,6 +157,22 @@ its sessions. The bots are worlds in the joining runs, outside the pods and thei
 quota: a large map costs the node that memory a bot, which the script prints
 before it starts. A session's own bots stay closed (`VIF_ROUTER_BOTS_MAX`).
 
+## Load the router
+
+Routed games stood in for, raised a level at a time against the running router
+([Router: Load](../tool/vif-router/README.md#load)):
+
+```sh
+vif-router load                                  # ten games, then it asks at each level
+vif-router load -games 100,300,1000 -out load.jsonl
+vif-router load -auto -hold 60s                  # unasked, to the first level not healthy
+```
+
+It prints each level's reading and verdict, gives a level that breaks back by itself,
+and ends every stand-in as it stops or on Ctrl-C. Its games are private, so the
+lobby lists none of them, but they take the router's ceiling and its doors while they
+are held: a player's own dial is turned away where the load has filled either.
+
 ## Why a helper refused
 
 | Message | Cause | Fix |

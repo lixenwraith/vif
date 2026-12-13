@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lixenwraith/auth"
@@ -1847,158 +1845,109 @@ func (p *PendingJoin) Close() error {
 	return p.conn.Close()
 }
 
-// AdmissionLimiter bounds expensive joins with a fixed window per key: an address's
-// host, which dialers share behind NAT, or an account where a router names one
-// (AdmitKey), so a signed-in player's dials count against the account alone.
-type AdmissionLimiter struct {
-	mu     sync.Mutex
-	window time.Duration
-	burst  int
-	max    int
-	seen   map[string]*admissionCount
-}
-
-type admissionCount struct {
-	opened time.Time
-	count  int
-}
+// AdmissionLimiter bounds expensive joins with a fixed window per key, a
+// link.Limiter in the session's words: an address's host, which dialers share
+// behind NAT, or an account where a router names one (AdmitKey), so a signed-in
+// player's dials count against the account alone. What it refuses is a Refusal.
+type AdmissionLimiter struct{ of *link.Limiter }
 
 func NewAdmissionLimiter() *AdmissionLimiter {
 	return NewAdmissionLimiterOf(parameter.NetworkAdmitWindow, parameter.NetworkAdmitBurst)
 }
 
-// NewAdmissionLimiterOf counts burst admissions per address in each window.
+// NewAdmissionLimiterOf counts burst admissions per key in each window at one
+// session's doors: a table of NetworkAdmitTracked keys, which refuses a new key
+// once full.
 func NewAdmissionLimiterOf(window time.Duration, burst int) *AdmissionLimiter {
-	return &AdmissionLimiter{
-		window: window,
-		burst:  burst,
-		max:    parameter.NetworkAdmitTracked,
-		seen:   make(map[string]*admissionCount),
-	}
+	return &AdmissionLimiter{link.NewLimiter(window, burst, parameter.NetworkAdmitTracked, false)}
+}
+
+// NewSiteLimiter counts burst admissions per key in each window over a site's every
+// session: a table of rows keys, which gives its oldest row to a new key once full,
+// since refusing there would refuse the site to everyone.
+func NewSiteLimiter(window time.Duration, burst, rows int) *AdmissionLimiter {
+	return &AdmissionLimiter{link.NewLimiter(window, burst, rows, true)}
 }
 
 // Admit records one dial from addr and reports whether it may proceed.
 func (l *AdmissionLimiter) Admit(addr net.Addr) error {
-	return l.AdmitKey(admissionKey(addr))
+	return l.AdmitKey(link.AddrKey(addr))
 }
 
-// AdmitKey records one admission under key, an account's or an address's; an empty
+// AdmitKey records one admission under key, an account's or an address's; the zero
 // key is nothing to attribute a budget to and proceeds, as does a nil limiter.
-func (l *AdmissionLimiter) AdmitKey(key string) error {
-	if l == nil || key == "" {
+func (l *AdmissionLimiter) AdmitKey(key link.BudgetKey) error {
+	if l == nil {
 		return nil
 	}
-	return l.AdmitKeyBurst(key, l.burst)
+	return budgetRefusal(key, l.of.Admit(key))
 }
 
 // AdmitKeyBurst admits under key with a burst of its own in the limiter's window:
 // an account's budget beside the addresses'.
-func (l *AdmissionLimiter) AdmitKeyBurst(key string, burst int) error {
-	if l == nil || key == "" {
-		return nil // nothing to attribute a budget to; the transport is not a socket
+func (l *AdmissionLimiter) AdmitKeyBurst(key link.BudgetKey, burst int) error {
+	if l == nil {
+		return nil
 	}
-	now := time.Now() // [wall] a rate over real time, not a game one
+	return budgetRefusal(key, l.of.AdmitBurst(key, burst))
+}
 
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	entry, ok := l.seen[key]
+// budgetRefusal words a limiter's refusal for the dialer: whose budget is spent and
+// for how long, or a table with no room for another host.
+func budgetRefusal(key link.BudgetKey, err error) error {
+	var limited *link.Limited
 	switch {
-	case ok && now.Sub(entry.opened) >= l.window:
-		entry.opened, entry.count = now, 0
-	case !ok:
-		l.sweepLocked(now)
-		if len(l.seen) >= l.max {
-			// Fails closed: a completed TCP handshake proves the source address, so
-			// a table this wide is many real hosts dialing at once rather than one
-			// forging them, and a roster of sixteen has no reading of that in which
-			// the next dial is the one it was waiting for.
-			return &Refusal{Code: RefusalBudget, Reason: fmt.Sprintf("%d other hosts are joining at once", len(l.seen))}
-		}
-		entry = &admissionCount{opened: now}
-		l.seen[key] = entry
+	case !errors.As(err, &limited):
+		return err
+	case limited.Full > 0:
+		// A completed TCP handshake proves the source address, so a table this wide
+		// is many real hosts dialing at once, and a roster of sixteen has no reading
+		// of that in which the next dial is the one it was waiting for.
+		return &Refusal{Code: RefusalBudget, Reason: fmt.Sprintf("%d other hosts are joining at once", limited.Full)}
 	}
-
-	if entry.count >= burst {
-		return &Refusal{Code: RefusalBudget, Reason: keyHolder(key) + " has joined too often",
-			Wait: l.window - now.Sub(entry.opened)}
-	}
-	entry.count++
-	return nil
+	return &Refusal{Code: RefusalBudget, Reason: keyHolder(key) + " has joined too often", Wait: limited.Wait}
 }
 
 // Refund takes back one admission of addr, for a dial that started nothing.
 func (l *AdmissionLimiter) Refund(addr net.Addr) {
-	l.RefundKey(admissionKey(addr))
+	l.RefundKey(link.AddrKey(addr))
 }
 
-func (l *AdmissionLimiter) RefundKey(key string) {
-	if l == nil || key == "" {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if entry, ok := l.seen[key]; ok && entry.count > 0 {
-		entry.count--
+func (l *AdmissionLimiter) RefundKey(key link.BudgetKey) {
+	if l != nil {
+		l.of.Refund(key)
 	}
 }
 
 // Wait is how long until addr may be admitted again, zero when it may now.
 func (l *AdmissionLimiter) Wait(addr net.Addr) time.Duration {
-	return l.WaitKey(admissionKey(addr))
+	return l.WaitKey(link.AddrKey(addr))
 }
 
-func (l *AdmissionLimiter) WaitKey(key string) time.Duration {
-	if l == nil || key == "" {
+func (l *AdmissionLimiter) WaitKey(key link.BudgetKey) time.Duration {
+	if l == nil {
 		return 0
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	entry, ok := l.seen[key]
-	if !ok || entry.count < l.burst {
-		return 0
-	}
-	return max(l.window-time.Since(entry.opened), 0) // [wall] a rate over real time
+	return l.of.Wait(key)
 }
 
-// sweepLocked drops the keys whose window has passed. It runs only when a new key
-// arrives, so the table is walked once per unseen host rather than per dial.
-// Caller MUST hold mu.
-func (l *AdmissionLimiter) sweepLocked(now time.Time) {
-	for key, entry := range l.seen {
-		if now.Sub(entry.opened) >= l.window {
-			delete(l.seen, key)
-		}
+// Resize sets how many keys the limiter tracks at once (link.Limiter.Resize).
+func (l *AdmissionLimiter) Resize(rows int) {
+	if l != nil {
+		l.of.Resize(rows)
 	}
 }
 
 // keyHolder names a key's holder to the dialer refused: the account where the key
 // is one, else the address.
-func keyHolder(key string) string {
-	if strings.HasPrefix(key, "acct:") {
+func keyHolder(key link.BudgetKey) string {
+	if strings.HasPrefix(key.String(), "acct:") {
 		return "this account"
 	}
 	return "this address"
 }
 
-// AdmissionKey is what a budget counts an address under, for a limiter keyed by
-// string beside accounts: the host half of the address, an IPv6 host's /64, empty
-// for no address or an in-process one.
-func AdmissionKey(addr net.Addr) string { return admissionKey(addr) }
-
-// admissionKey is the host half of a network address, an IPv6 host's /64. The port
-// and an IPv6 address's low half are what a dialer changes for free, so counting
-// either would count nothing.
-func admissionKey(addr net.Addr) string {
-	if addr == nil || link.InProcess(addr) {
-		return ""
-	}
-	host := addr.String()
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	if ip, err := netip.ParseAddr(host); err == nil && ip.Is6() && !ip.Is4In6() {
-		return netip.PrefixFrom(ip.WithZone(""), 64).Masked().String()
-	}
-	return host
-}
+// AdmissionKey is an address as the budgets count it, in words, for what is counted
+// by address beside them: the host, an IPv6 host's /64, empty for no address or an
+// in-process one.
+func AdmissionKey(addr net.Addr) string { return link.AddrKey(addr).String() }

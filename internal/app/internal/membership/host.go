@@ -179,7 +179,7 @@ func (m *Membership) ticketHook(kind network.AdmissionKind) func(*network.Signed
 		if err != nil {
 			return nil, err
 		}
-		if err := m.admissions.AdmitKey(body.Subject); err != nil {
+		if err := m.admissions.AdmitKey(link.NameKey(body.Subject)); err != nil {
 			return nil, err
 		}
 		return body, nil

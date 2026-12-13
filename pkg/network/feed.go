@@ -667,7 +667,7 @@ type FeedReader struct {
 	head int
 
 	src   feedSource
-	z     io.Reader
+	z     io.Reader // the data records' inflater, made with the first one inflated
 	plain []byte
 	tick  uint64 // the last tick marked
 
@@ -675,10 +675,10 @@ type FeedReader struct {
 	xz   io.Reader
 }
 
+// NewFeedReader reads the feed r carries. It makes no inflater until a record is
+// inflated: a hub repeating the feed inflates none, and a window each is 40 KiB.
 func NewFeedReader(r io.Reader, cfg FeedConfig) *FeedReader {
-	f := &FeedReader{br: bufio.NewReaderSize(r, 16<<10), head: cfg.Head}
-	f.z = flate.NewReader(&f.src)
-	return f
+	return &FeedReader{br: bufio.NewReaderSize(r, 16<<10), head: cfg.Head}
 }
 
 // Next reads one whole record, its kind byte first.
@@ -725,6 +725,9 @@ func (r *FeedReader) cut(rec []byte) error {
 			return err
 		}
 	}
+	if r.z == nil {
+		return nil
+	}
 	return r.z.(flate.Resetter).Reset(&r.src, nil)
 }
 
@@ -739,6 +742,9 @@ func (r *FeedReader) data(rec []byte, frame func(MessageType, []byte), mark func
 	}
 	if first != r.tick+1 {
 		return fmt.Errorf("feed skipped from tick %d to %d", r.tick, first)
+	}
+	if r.z == nil {
+		r.z = flate.NewReader(&r.src)
 	}
 	r.src.add(body[n+m:])
 	if uint64(cap(r.plain)) < plain {

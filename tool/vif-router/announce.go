@@ -307,7 +307,11 @@ func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, dropResponse{Dropped: true, Kind: kindRouted})
 		return
 	}
-	sessions, _, err := s.fleet(r.Context())
+	read, _, err := s.fleet(r.Context())
+	var sessions []session
+	if err == nil {
+		sessions = read.sessions
+	}
 	switch {
 	case err != nil:
 		s.log.Error("drop", append(namedByHub(s.tunnels, req.Session), "error", err)...)

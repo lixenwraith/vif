@@ -65,7 +65,7 @@ type allocatorConfig struct {
 	// doc/auth-session-design.md §3.6.
 	WebOrigin     string
 	ListedOrigins []string
-	Tunnels       int // doors runs may publish through the router at once; 0 publishes none
+	Tunnels       int // doors runs may publish through the router at once; 0 publishes none, -1 what its ceiling carries
 	// DoorsPerAddress bounds the doors one address holds at once; 0 leaves it to -tunnels.
 	DoorsPerAddress int
 	// HostTarget is where a player's own host publishes its game, a routed game, which
@@ -78,7 +78,8 @@ type allocatorConfig struct {
 	// 0 for none, and SpectatorsPerAddress those one address may be; see audiences.
 	Spectators           int
 	SpectatorsPerAddress int
-	// Carry is the MiB the router's ceiling gives all it carries; see ceiling.
+	// Carry is the MiB the router's ceiling gives all it carries at most, 0 for what
+	// the node's memory gives; see ceiling and resources.
 	Carry int
 	// ClientAddressHeader is the header the site's edge overwrites with the player's
 	// address; ClientJoins and ClientCreates are that address's budgets, and

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -70,6 +71,7 @@ type runtimeConfig struct {
 	// door; RouteCert and RouteKey end TLS there, for a deployment with no edge to;
 	// TicketKeyFile holds the seed admission tickets are signed with.
 	RouteProxyProtocol  bool
+	RouteProxyFrom      []netip.Prefix // the peers whose PROXY header is taken; none takes any
 	RouteCert, RouteKey string
 	RouteSelfSign       bool
 	TicketKeyFile       string
@@ -92,6 +94,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	var logLevelMin string
 	var webOrigins string
 	var standing string
+	var proxyFrom string
 
 	set := flag.NewFlagSet("vif-router", flag.ContinueOnError)
 	set.SetOutput(output)
@@ -100,6 +103,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		"native front door: one TCP port for every session, whose port join_target names")
 	set.BoolVar(&cfg.RouteProxyProtocol, "route-proxy-protocol", false,
 		"the front door is reached through an edge that writes a PROXY protocol header, version 1 or 2, before each dial; a dial without one is closed")
+	set.StringVar(&proxyFrom, "route-proxy-from", "",
+		"the edge's addresses or prefixes, comma-separated, e.g. 203.0.113.7,2001:db8::/64: with -route-proxy-protocol a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; empty takes any peer's header")
 	set.StringVar(&cfg.RouteCert, "route-cert", "",
 		"certificate chain the front door ends TLS with, a PEM file; empty ends none, which is the edge's to end")
 	set.StringVar(&cfg.RouteKey, "route-key", "", "the certificate's private key, a PEM file; default the -route-cert file")
@@ -143,8 +148,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.StringVar(&cfg.Allocator.JoinHost, "join-host", "", "public host every join_target and door link names (required)")
 	set.StringVar(&webOrigins, "web-origin", "",
 		"origins allowed to open a browser session, comma-separated: the site's first, e.g. https://example.com, which ws_url is built from and whose sign-in cookie alone is read, then any further one, another site's or chrome-extension://<id>; empty publishes no WebSocket route")
-	set.IntVar(&cfg.Allocator.Tunnels, "tunnels", 16,
-		"doors runs may publish through this router at once, reached by name as a pod is; 0 publishes none (at most 64)")
+	set.IntVar(&cfg.Allocator.Tunnels, "tunnels", -1,
+		"doors runs may publish through this router at once, reached by name as a pod is; 0 publishes none, and -1 as many as its ceiling could carry a guest of")
 	set.IntVar(&cfg.Allocator.DoorsPerAddress, "doors-per-address", 4,
 		"doors one address, an IPv6 one's /64, may publish at once; 0 leaves it to -tunnels")
 	set.StringVar(&cfg.Allocator.HostTarget, "host-target", "",
@@ -157,8 +162,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		"spectators one address may be in one session at once; 0 leaves it to -spectators")
 	set.StringVar(&cfg.Allocator.Workload.SpectateDomain, "spectate-domain", parameter.SpectateDomainShared,
 		"what the sessions this router makes show their spectators, each pod's -spectate-domain: shared, the world its players share, or player, with it what each bot the pod seats sees alone, at several times the feed's bytes; a routed game is fed shared whatever its host shows")
-	set.IntVar(&cfg.Allocator.Carry, "carry", 128,
-		"MiB the router's players' connections and spectators may hold together, over both routes and every session and door, each charged what one was measured to hold; past it a dial is refused as the router's ceiling (1 to 16384)")
+	set.IntVar(&cfg.Allocator.Carry, "carry", 0,
+		"MiB the router's players' connections and spectators may hold together at most, over both routes and every session and door, each charged what one was measured to hold; past it a dial is refused as the router's ceiling; 0 takes what the node's memory gives")
 	set.StringVar(&cfg.Allocator.ClientAddressHeader, "client-address-header", "",
 		"header the site's edge overwrites with the player's address, e.g. X-Real-IP; empty budgets no address on the API or browser route")
 	set.IntVar(&cfg.Allocator.ClientJoins, "client-joins", parameter.NetworkAdmitBurst,
@@ -184,6 +189,9 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	var err error
 	if cfg.Allocator.Standing, err = parseStanding(standing); err != nil {
 		return runtimeConfig{}, err
+	}
+	if cfg.RouteProxyFrom, err = parsePrefixes(proxyFrom); err != nil {
+		return runtimeConfig{}, fmt.Errorf("-route-proxy-from: %w", err)
 	}
 	cfg.Allocator.Workload.FirstJoin = firstJoin
 	cfg.Allocator.Workload.Empty = empty
@@ -211,6 +219,35 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		return runtimeConfig{}, err
 	}
 	return cfg, nil
+}
+
+// parsePrefixes reads a comma-separated list of addresses and prefixes, an address
+// a prefix of itself alone.
+func parsePrefixes(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, field := range strings.Split(list, ",") {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(field)
+		if err != nil {
+			addr, addrErr := netip.ParseAddr(field)
+			if addrErr != nil {
+				return nil, fmt.Errorf("%q is neither an address nor a prefix", field)
+			}
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
+}
+
+// createDeadline is how long a create's response may take: the four Kubernetes
+// requests it makes before its readiness wait (two lists, the Job and its Service),
+// that wait, and a margin. An HTTP deadline inside them loses a ready session's 201.
+func createDeadline(cfg runtimeConfig) time.Duration {
+	return cfg.Allocator.ReadyTimeout + 4*cfg.RequestTimeout + 10*time.Second
 }
 
 // dropEmptyFlags removes flags whose value is empty, so the flag's own default
@@ -242,6 +279,9 @@ func validateConfig(cfg runtimeConfig) error {
 	if cfg.RouteKey != "" && cfg.RouteCert == "" {
 		return fmt.Errorf("-route-key names a key for no -route-cert")
 	}
+	if len(cfg.RouteProxyFrom) > 0 && !cfg.RouteProxyProtocol {
+		return fmt.Errorf("-route-proxy-from names the edge of no -route-proxy-protocol")
+	}
 	if cfg.RouteSelfSign && cfg.RouteCert != "" {
 		return fmt.Errorf("-route-selfsign and -route-cert name two certificates for one door")
 	}
@@ -256,8 +296,8 @@ func validateConfig(cfg runtimeConfig) error {
 	if (cfg.IdentityURL == "") != (cfg.IntrospectURL == "") {
 		return fmt.Errorf("-identity-url and -introspect-url are given together")
 	}
-	if cfg.Allocator.Tunnels < 0 || cfg.Allocator.Tunnels > 64 {
-		return fmt.Errorf("-tunnels %d must be 0 to 64", cfg.Allocator.Tunnels)
+	if cfg.Allocator.Tunnels < -1 {
+		return fmt.Errorf("-tunnels %d must be -1, for what the ceiling carries, or 0 and up", cfg.Allocator.Tunnels)
 	}
 	if n := cfg.Allocator.DoorsPerAddress; n < 0 || n > 64 {
 		return fmt.Errorf("-doors-per-address %d must be 0 to 64", n)
@@ -277,8 +317,8 @@ func validateConfig(cfg runtimeConfig) error {
 	if domain := cfg.Allocator.Workload.SpectateDomain; !slices.Contains(parameter.SpectateDomains[:], domain) {
 		return fmt.Errorf("-spectate-domain %q must be %s or %s", domain, parameter.SpectateDomainShared, parameter.SpectateDomainPlayer)
 	}
-	if n := cfg.Allocator.Carry; n < 1 || n > 16<<10 {
-		return fmt.Errorf("-carry %d must be 1 to %d MiB", n, 16<<10)
+	if n := cfg.Allocator.Carry; n < 0 || n > 1<<30 {
+		return fmt.Errorf("-carry %d must be 0, for what the node's memory gives, or MiB up to %d", n, 1<<30)
 	}
 	if h := cfg.Allocator.ClientAddressHeader; h != "" && !headerPattern.MatchString(h) {
 		return fmt.Errorf("invalid -client-address-header %q", h)

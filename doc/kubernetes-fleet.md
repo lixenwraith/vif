@@ -94,10 +94,13 @@ What bounds a stranger:
 
 - at most `NetworkAdmitBurst` (20) admissions per address in each
   `NetworkAdmitWindow` (1 minute), tracked for at most `NetworkAdmitTracked` (1024)
-  addresses, past which a new one is refused, so the defense cannot become the
-  exhaustion. It is keyed on the player's own address at the router, before its
-  lookup on both routes, as one budget per address (`-client-joins`), the front
-  door's from the dialer and the browser route's from `-client-address-header`; a
+  addresses at a session's own doors, past which a new one is refused, and at the
+  router for eight a player its ceiling carries, whose oldest row then goes to the
+  next, so the defense
+  cannot become the exhaustion. It is keyed on the player's own address at the
+  router, before its lookup on both routes, as one budget per address
+  (`-client-joins`), the front door's from the dialer and the browser route's from
+  `-client-address-header`; a
   dial whose sign-in names an account is moved to that account's budget once the
   exchange names it. At the pod every player arrives from the node's address, so a
   pod run with `-admit ticket` spends no address budget and charges the player the
@@ -149,8 +152,9 @@ What bounds a stranger:
   its splice ends: a write stalled ten seconds ends a direction, and the other then
   has ten seconds. The browser route adds the `Origin`s it lists and the edge's rate limits,
   refused before the upgrade. The front door, the router's one Internet-facing
-  socket, places at most 32 connections at once, reads one frame of at most 512
-  payload bytes from each within five seconds, and refuses before it dials a pod (§9);
+  socket, holds the connections yet to speak in a waiting room that closes its
+  longest silent for the next, reads one frame of at most 512 payload bytes from
+  each within five seconds, and refuses before it dials a pod (§9);
 - a spectator being nobody in the session: the router answers a dial that only
   watches itself, from its copy of the session's feed, charged to the dialer's
   join budget and bounded by `-spectators` a session and `-spectators-per-address`
@@ -271,19 +275,32 @@ per-match leak.
 
 ### The router's own cost
 
-What `vif-router` holds for what it carries, read on 2026-11-28 with a scratch
-harness not kept (Go 1.27.4, loopback, four cores): the router's code in one process,
-the pods' stand-ins and 1,000 clients of each kind in others. Each connection opens
-with a joiner's 200 kB burst, then sends 125 bytes every 50 ms; each spectator comes
-20 s past its feed's 8 kB starting point, so its catch-up carries it and 40 records
-of about 880 bytes. Go's memory after a collection, heap, stacks and runtime, per one:
+What `vif-router` holds for what it carries, read on 2026-12-13 (Go 1.27.4,
+loopback, four cores) by the reading kept beside it
+(`TestWhatTheRouterHoldsOfWhatItCarries`,
+[Development §14](development.md#profiles-and-allocations)): the router's code in one
+process, the pods' stand-ins and 1,000 clients of each kind in others. Each connection
+opens with a joiner's 200 kB burst, then sends 125 bytes every 50 ms; each spectator
+comes 40 records of 880 bytes past its feed's 8 kB starting point, which its catch-up
+carries. Go's memory after a collection, heap, stacks and runtime, per one:
 
 ```
-                        Front door   Browser route
-A player's connection   81 KiB       94 KiB       splice's two 32 KiB copy buffers, three stacks
-A spectator             12 KiB       21 KiB       its queue of 256 records, two stacks
-A door's control        2.4 KiB
+                                  Front door   Browser route
+A player's connection to a pod    22 KiB       42 KiB       splice's two 4 KiB copy buffers, three stacks
+A player's connection to a door   26 KiB       46 KiB       its stream beside them
+A spectator                       15 KiB       24 KiB       its queue of 256 records, two stacks
+A door's control connection       12 KiB
+A log stream                                   84 KiB
+A connection waiting to speak     6 KiB        22 KiB
 ```
+
+A budget's key holds 154 bytes for an IPv4 host and 218 for an IPv6 /64. A splice
+copying through 32 KiB buffers, as `io.Copy` gives it, held 81 and 97 KiB a player's
+connection to a pod and 89 and 104 to a door, read the same day: the 4 KiB ones
+(`spliceBuffer`) carry a session's frames, a joiner's world in a few dozen of them.
+A door's stream holds its window, more than is charged, only while a joiner's world
+passes: a quiet one drops the buffer, and read with the world sent before the splice
+ran it held 32 and 48 KiB, which the charge of 12 KiB more keeps room for.
 
 The browser route's extra is what net/http's handshake leaves its socket, the reader
 among it. A message costs the router within the reading's noise, ±2 µs on TCP and
@@ -293,30 +310,46 @@ burst grew their buffers to (`feedKeep`, `writeKeep`); keeping it, a spectator h
 and 78 KiB, a browser connection 135, and a browser spectator of a feed with 256 KiB
 starting points a copy of one, 314 KiB, where it now holds 26.
 
-`-carry` charges each kind that, rounded up (`carryKinds`, the router's
-[Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 84 and 96 KiB,
-a spectator 16 and 24. The game sets the bytes
+A watched session costs the router its copy of the feed beside its spectators: the
+reader's 16 KiB, the newest starting point and the records since, 128 at most. The
+copy inflates nothing, so its reader makes no inflater, 40 KiB a session it held
+unused until 2026-12-13.
+
+The ceiling charges each kind that, rounded up (`carryKinds`, the router's
+[Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 24 and 44
+KiB and 12 more on a door, a spectator 16 and 24, a door 16 and a log stream 88; a
+connection waiting to speak is charged nothing, the waiting room bounding them, and
+the reading fails where one holds a sixteenth more than its charge. The game sets
+the bytes
 ([Netcode §3](netcode-design.md#3-readings)): a host sends a guest 1.8 to 2.5 kB/s on
 `fighter` at two to four players and a feed is 0.9 to 1.9 kB/s; a pod's players cross
-the uplink once, a routed game's twice, in from its host and out to each guest. At
-this deployment's 128 MiB, of one kind alone:
+the uplink once, a routed game's twice, in from its host and out to each guest. Each
+GiB the ceiling carries is, of one kind alone:
 
 ```
-1,365 browser players         3.4 MB/s out, and as much in again for a routed game's
-5,461 browser spectators     10.4 MB/s out
-8,192 front-door spectators  15.6 MB/s out, 125 Mbit/s
+23,831 browser players          60 MB/s out, and as much in again for a routed game's
+43,690 browser spectators       83 MB/s out
+65,536 front-door spectators   125 MB/s out, 1 Gbit/s
 ```
 
-The per-session settings' most, 156 players (ten sessions and sixteen doors at
-`-route-max` 6) and 3,072 spectators (twelve sessions at 256), is 87 MiB of it and
-6.2 MB/s, in the shared domain; a standing session's spectators under the player
-domain are sent 10 to 15 kB/s each (§9), so there the uplink bounds an audience
-before the ceiling does. So memory bounds the router before an uplink of 125 Mbit/s or more could,
-and its CPU, noise a message, does not. Its unit holds it to `MemoryMax=256M` under
-`GOMEMLIMIT=200MiB`: the ceiling's 128 MiB and the router's own, 12 MiB at rest and
-each watched session's starting point and queued records, stay under the limit its
-runtime collects toward, and the kernel's socket memory, charged to the unit too and
-about 25 MiB at the ceiling's most sockets, sits between that and the kill.
+The fleet's own most, 60 players (ten sessions at `-route-max` 6) and 3,072
+spectators (twelve sessions at 256), is 75 MiB and 6.0 MB/s, in the shared domain; a
+standing session's spectators under the player domain are sent 10 to 15 kB/s each
+(§9). The rest is the routed games'. Memory bounds the router first up to a GiB on a
+gigabit uplink; past it the uplink bounds an audience before the ceiling does, and
+what the node's processors carry at that size is unread
+([todo](todo.md#take-the-auth-readings)): `vif-router load` reads it on the node
+([Router: Load](../tool/vif-router/README.md#load)).
+
+Its unit holds it to half the machine (`MemoryMax=50%`) and sets no `GOMEMLIMIT`.
+The router reads the limit itself (`resources`, the router's
+[Ceiling](../tool/vif-router/README.md#ceiling)) and has its runtime collect toward
+four fifths of it; the kernel's socket memory, charged to the unit too, takes the
+rest. It plans on the least of that and half of what the machine has free, the pods
+yet to start keeping the other half. The ceiling carries two thirds of the plan; the
+router's own, 12 MiB at rest, its budgets' tables and each watched session's starting
+point and queued records hold the rest. It carries nothing new while less than an
+eighth of the unit's limit or a sixteenth of the machine is free.
 
 ## 7. Verification
 
@@ -459,7 +492,8 @@ router opens a stream on that connection, spliced as a pod's connection
 is ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). The front
 door's checks run first, so a tunnel costs what a pod costs; what it adds is the open
 the run owes within the route timeout, and a publication costs its address a join.
-`-tunnels` bounds the doors carried at once, `-doors-per-address` those one address,
+As many doors are carried at once as the ceiling could carry one guest of each,
+under `-tunnels` where it is set, `-doors-per-address` bounds those one address,
 an IPv6 one's /64, holds, a publication waits while the router's ceiling (§6) has
 no room for its first guest, and a name is resumed only by the run it was issued to,
 within `NetworkTunnelResumeWindow` of losing its control connection, so no run takes
@@ -563,8 +597,12 @@ listing's `sessions_room` names the room a create would find.
   While it runs, `session.sh blockers` and `drain` pass over them and their logs,
   and `delete` refuses one.
 
-**The front door.** `vif-router` listens on `-route-listen` beside its API,
-placing at most 32 connections at once and closing any past them. It reads exactly
+**The front door.** `vif-router` listens on `-route-listen` beside its API. A
+connection waits to speak in a room both routes share, a place for every eight
+players the ceiling carries and four of them one address's; a full room, or a full
+share, closes its longest silent connection for the next, so those that say nothing
+hold nobody out, and at most 32 pods are looked up and dialed at once, a dial past
+them refused for a retry. It reads exactly
 one `MsgSessionRoute` frame, under a five-second deadline and `MaxTunnelFrame`'s
 1024 bytes, since a door's publication opens on the same port, and refuses a name
 that is not 16 hex; resolves the pod with the lookup the browser route uses; dials
@@ -581,7 +619,7 @@ the router's (§4).
 `Upgrade`; it never looks at a frame. `vif-router` checks method, identifier
 syntax, that the request is an upgrade, `Origin` (403) and the handshake (426 for
 another version, 400 for a bad key), each a status before any 101. It then answers
-the 101 and places the stream with the front door's own placement, 32 at once: the
+the 101 and places the stream with the front door's own placement and waiting room: the
 route frame, the player's join budget, the session's liveness and readiness and the
 shared ceiling, then `podIP:7777`, each refused as the join reply both clients read,
 since a page is never shown a status. It splices with the front door's `splice`,

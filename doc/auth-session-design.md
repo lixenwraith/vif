@@ -541,10 +541,14 @@ grants it the site ([Platforms §5](multi-platform.md#the-chrome-extension)).
 
 ### 3.7 Budgets
 
-Every budget is a fixed window per key (`AdmissionLimiter`), the key an address's
-host (an IPv6 host's /64, since a key of the whole host would let one prefix's
-addresses take a share each) or an account, tables bounded at
-`NetworkAdmitTracked` and failing closed past it:
+Every budget is a fixed window per key (`AdmissionLimiter` over `pkg/network`'s
+`Limiter`), the key an address's host (an IPv6 host's /64, since a key of the
+whole host would let one prefix's addresses take a share each) or an account. A
+table's rows end in the order they began, an IPv6 /48 holds a sixteenth of them
+and shares one row past that, and a full table refuses a new key at a session's
+doors (`NetworkAdmitTracked`) and ends its oldest row at the router, whose tables
+hold eight keys for each player its ceiling carries (`keysPerPlayer`), where refusing
+would refuse the site:
 
 - **Joins at the router**: the route frame charges the dialer's address
   (`-client-joins` a minute), the front door's from the PROXY header or the socket
@@ -572,7 +576,8 @@ to wait.
   node's 7777 with `proxy_protocol on`; the router reads one PROXY header before
   the route frame (`-route-proxy-protocol`, refusing a connection without one), the
   v1 text line nginx writes or the v2 binary header HAProxy does, and keys its
-  budgets on the address it names. A deployment with no such edge gives the router
+  budgets on the address it names. Whoever writes that header names the address, so
+  `-route-proxy-from` names the edge and a dial from any other peer is closed. A deployment with no such edge gives the router
   `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends TLS itself; the
   game's `vifs://` dials TLS with the system's roots, as a wss door is dialed, or
   pins the fingerprint the sessions API carries.
@@ -592,7 +597,8 @@ to wait.
 - The front door's placement is one frame each way (§3.3), bounded by
   `MaxAuthFrame` and `routeTimeout`, and the browser route shares it. The exchange
   runs once the dial is placed, under the session's `-route-max` hold, so the
-  `routePlacing` ceiling of 32 bounds the lookups and not the exchanges in flight.
+  `routePlacing` ceiling of 32 bounds the pods' lookups and not the exchanges in
+  flight, and a dial that has not spoken yet waits in the router's `waiting` room.
   A ticket costs the router one signature a join and the pod one check.
 - The identity service runs on the node as a system user of its own with its own
   unit and state directory (the decoy key, 0600), bound to loopback twice: the
@@ -768,19 +774,20 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   each, under 2% of one core. An introspection per account admission is one
   loopback request, 170 a second at that rate and nothing at steady state, since a
   sign-in lasts 30 days.
-- **Splices.** Each placed connection costs two goroutines and two 32 KiB `io.Copy`
-  buffers, about 80 KiB, 800 MiB at 10,000; the `stallBounded` wrapper also keeps Go
-  from its kernel `splice(2)` path between two TCP sockets. Moving the stall
-  deadline off the writer would run TCP-to-TCP copies in the kernel with no user
-  buffer, and an 8 KiB pooled buffer on the WebSocket leg would make it about 24 KiB
-  a connection, 240 MiB at 10,000, plus the kernel's socket buffers under load; that
-  change waits on the readings (§9). The pod side pays nothing new: the router
-  terminates both routes.
+- **Splices.** Each placed connection costs three goroutines and two 4 KiB copy
+  buffers (`spliceBuffer`), 22 KiB on the front door and 42 on the browser route as
+  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 220 to 420 MiB at
+  10,000; through 32 KiB buffers it held 81 and 97. The `stallBounded` wrapper keeps
+  Go from its kernel `splice(2)` path between two TCP sockets: moving the stall
+  deadline off the writer would run a pod's copies in the kernel with no user buffer,
+  which waits on a reading of its own (§9). The pod side pays nothing new: the
+  router terminates both routes.
 - **TLS.** At the edge, the edge pays it (about 30 KiB a connection in nginx);
   terminated by the router, `crypto/tls` adds about 40 KiB a connection, 400 MiB at
   10,000, which is why D4 prefers the edge.
 - **Tables.** `SpentTickets` holds 4096 ids a minute; the join and create budgets
-  track 1024 keys; the identity service's `ScramServer` holds 4096 handshakes of
+  track eight keys for each player the ceiling carries, 4,096 at least, about 150
+  bytes a key; the identity service's `ScramServer` holds 4096 handshakes of
   30 s and every credential (10,000 at about 150 bytes is 1.5 MiB); its PostgreSQL
   pool is ten connections. All in the tens of megabytes together.
 - **The budget**: the router under 1 GiB at 10,000 connections with the edge
@@ -843,7 +850,7 @@ The session layer, `internal/network`:
   `TermKeys`, `KeepOut`, `Door`, `Gated`), `JoinerReport`, `Coordinator`,
   `Admission`, `HostAcceptor`, `readSessionName`, `askAdmission`, `answerAdmission`,
   `RefusalCode` and its table, `openJoinStream`, `RelayJoin` and its steps,
-  `AdmissionLimiter` and its keys.
+  `AdmissionLimiter`, `NewSiteLimiter` and their refusals.
 - `account.go`: `Register`, `SignIn`, `SignOut`, the client of the identity
   service's routes.
 - `reach.go`: `PeerKeys`, `PeerAcceptor`, `PeerDialer`, `peerHello`, `peerWelcome`,
@@ -865,6 +872,8 @@ The link, `pkg/network`:
 - `transport.go` and `config.go`: the accept loop, `MaxHandshakes`,
   `ConnectTimeout`.
 - `connection.go`: `PeerManager.AddConnectionAs`, `ErrLinkStands`.
+- `limiter.go`: `Limiter`, the budgets' table, and `BudgetKey`, `AddrKey` and
+  `NameKey`, what it counts under.
 - `websocket_wasm.go`: a page's socket, which can set no header and reads no leaf.
 
 The protocol and the run:

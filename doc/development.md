@@ -1514,6 +1514,12 @@ A change made for performance reports its reading before and after
   Keep the server's code alone in its process, its stand-ins and clients in others,
   and divide the change in `runtime.MemStats` (`Sys` less `HeapReleased`) after a
   collection by a thousand of each ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)).
+  The router's reading is kept: `VIF_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+  TestWhatTheRouterHoldsOfWhatItCarries -v` starts its code in a process of its own
+  for each kind and fails where one holds a sixteenth more than the ceiling charges
+  it. Against a running router, `vif-router load` plays the same stand-ins a level
+  at a time and reads the router's unit and its node beside them
+  ([Router: Load](../tool/vif-router/README.md#load)).
 
 ### A terminal's bytes
 

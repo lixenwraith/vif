@@ -347,6 +347,55 @@ func TestARoutedGamesRowShowsOnlyWhatItsHostMayClaim(t *testing.T) {
 	}
 }
 
+// TestTheListIsReadAPageOfRoutedGamesAtATime: a list that asks for a count holds
+// the pods and that many routed games, the oldest first, and names what the next
+// page is asked after; that page holds the games after it and no pod, and what a
+// list asks otherwise is refused.
+func TestTheListIsReadAPageOfRoutedGamesAtATime(t *testing.T) {
+	hub := network.NewTunnelHub(func(id string) string { return id }, 8, 0)
+	server := testServer(&fakeSessionAllocator{sessions: []session{{ID: "00000000000000aa"}}})
+	server.routeDoors(hub)
+	for tick := range uint64(3) {
+		run, control := net.Pipe()
+		t.Cleanup(func() { _, _ = run.Close(), control.Close() })
+		go func() { _, _ = link.DecodeWithin(run, network.MaxTunnelFrame) }()
+		if _, err := hub.Publish(control, "", network.PublishRequest{Game: &network.GameState{Tick: tick + 1}, Public: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(query string) (page sessionsResponse, status int) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/vif/api/sessions"+query, nil))
+		_ = json.NewDecoder(response.Body).Decode(&page)
+		return page, response.Code
+	}
+	ticks := func(page sessionsResponse) (out []uint64) {
+		for _, row := range page.Sessions {
+			if row.Kind == kindRouted {
+				out = append(out, row.State.Tick)
+			}
+		}
+		return out
+	}
+	first, _ := read("?limit=2")
+	if len(first.Sessions) != 3 || first.Sessions[0].ID != "00000000000000aa" || !slices.Equal(ticks(first), []uint64{1, 2}) || first.Next == "" {
+		t.Fatalf("a first page of two: %d rows, games %v, next %q", len(first.Sessions), ticks(first), first.Next)
+	}
+	rest, _ := read("?after=" + first.Next)
+	if len(rest.Sessions) != 1 || !slices.Equal(ticks(rest), []uint64{3}) || rest.Next != "" {
+		t.Fatalf("the page after it: %d rows, games %v, next %q", len(rest.Sessions), ticks(rest), rest.Next)
+	}
+	if whole, _ := read(""); !slices.Equal(ticks(whole), []uint64{1, 2, 3}) || whole.Next != "" {
+		t.Fatalf("a list that asks for no page: games %v, next %q", ticks(whole), whole.Next)
+	}
+	for _, query := range []string{"?after=0", "?after=x", "?limit=0", "?limit=201"} {
+		if _, status := read(query); status != http.StatusBadRequest {
+			t.Errorf("%s answered %d, want a refusal", query, status)
+		}
+	}
+}
+
 // TestARoutedGameIsListedUnroutableWhileItsHostIsAway: a host that lost its control
 // connection keeps its row, its last report standing, unroutable and counting down
 // the away window its name is kept for; one that ended its game leaves at once; the
@@ -530,14 +579,14 @@ func TestDoorsPerAddressCountAnIPv6SlashSixtyFourAsOne(t *testing.T) {
 // or a spectator's, is charged to the router's ceiling as one on a pod is, and one
 // past it is refused as the router's own before the host is asked for a stream.
 func TestTheRoutersCeilingChargesARoutedGamesDials(t *testing.T) {
-	whole := &ceiling{max: carryKinds[carryPlayer].browser}
+	whole := newCeiling(doorCost+carryKinds[carryPlayer].browser+carryKinds[carryPlayer].door, 0)
 	addr, _ := startDoorFrontDoor(t, startPod(t), 4, whole, routesGames, func(r *tcpRouter) { r.audiences = newAudiences(8, 0) })
 	control, ans := publishDoor(t, addr, network.PublishRequest{Game: &network.GameState{Phase: "occupied", Capacity: 3, Spectators: 8}})
 	t.Cleanup(func() { _ = control.Close() })
 	if err := ans.Refused(); err != nil {
 		t.Fatal(err)
 	}
-	release, err := whole.take(carryPlayer, true)
+	release, err := whole.take(carryPlayer, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

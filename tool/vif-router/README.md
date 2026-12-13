@@ -53,10 +53,10 @@ atomically without restarting the router. See
 | Request | Result |
 |---|---|
 | `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one is a `400`. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. |
-| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below). One reading answers every request for 2 s, its `expires_in` counted down to each, and a create discards it. `create_wait_s`, beside them, is the seconds until the caller's address may create again, `0` while it may now; an account's own budget is said by the create it refuses. The response is `private, no-store`. |
+| `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below), the oldest first, 100 of them: `next`, where more follow, is what `?after=<next>` asks the following page by, which holds routed games alone, and `?limit=N` asks for 1 to 200 a page. One reading answers every request for 2 s, encoded once for each second of its age, its `expires_in` counted down to each by whole seconds, and a create discards it. `create_wait_s`, beside them, is the seconds until the caller's address may create again, `0` while it may now; an account's own budget is said by the create it refuses. The response is `private, no-store`. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
-| `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. |
+| `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. One address, an IPv6 one's /64, holds four streams at once, `429 log_streams` past them, and each is charged to the router's ceiling (below), 88 KiB and two descriptors, `503 router_full` where it has no room. |
 | `HEAD /vif/api/logs` | `200` and the stream's headers, answered here: upstream refuses a HEAD on the stream path, and a probe should not open a stream. Only the `GET` reports upstream availability. |
 | `GET /vif/ws/<session-id>` | `101` and one browser participant, whose socket this router terminates and splices to the resolved pod's game port or a published door (Doors, below), or one spectator, which it feeds itself (Spectators, below). Published only where `-web-origin` is set; elsewhere `501 web_route_not_configured`. |
 
@@ -164,7 +164,7 @@ link does not name, and the router's own ceiling (Ceiling, below):
   "spectators_max": 256,
   "carried": 3440640,
   "carried_max": 134217728,
-  "players_room": 1330,
+  "players_room": 2280,
   "spectators_room": 5321,
   "host_target": "vifs://play.example.com:7777",
   "join_prefix": "vifs://play.example.com:7777/",
@@ -230,7 +230,8 @@ The browser route validates what HTTP must before it upgrades — method, identi
 syntax, that the request is an upgrade, `Origin` against the origins `-web-origin`
 lists (`403`) and the handshake itself (`426` for another version, `400` for a bad
 key) — then answers the `101` with `pkg/websocket` and places the stream as the
-front door places a dial, 32 at once: the route frame, the player's join budget (the
+front door places a dial, waiting to speak in the same room (Front door, below): the
+route frame, the player's join budget (the
 front door's, below), the router's ceiling, the session's liveness and readiness in
 reconciled Kubernetes state, the connections that session is routed counted with
 the front door's, and the pod's game port. Each of those is refused as the join reply a page reads, since a
@@ -253,15 +254,23 @@ therefore remain independent while a missing stream produces only the stable 503
 
 ## Front door
 
-`-route-listen` (`:7777`) is one TCP port for every session, placing at most 32
-connections at once. A dialer's first frame names the session; the router
+`-route-listen` (`:7777`) is one TCP port for every session. A connection that has
+not yet said what it dialed for waits in a room both routes share (`waiting`): a
+place for every eight players the ceiling carries, 64 at least, four of them one
+address's, an IPv6 one's /64, and under an edge nobody's until its PROXY header
+names the dialer. Where the room or an address's share is full, the connection
+silent longest, the address's own first, is closed for the next, so a dial that
+speaks at once is never held out by those that say nothing. A dialer's first frame
+names the session; the router
 resolves it as the browser route does, dials the pod's game port, replays the name
 and copies bytes both ways until each side has closed, or until a write has stalled
 ten seconds or the other direction ended ten seconds before. A stream that does not
-open with a route frame is closed unanswered. Every other refusal precedes the dial,
+open with a route frame within five seconds is closed unanswered. Every other
+refusal precedes the dial,
 in a join reply the dialer prints: an identifier that is not 16 hex, a dialing
 address past `-client-joins` (the game's own budget of 20 joins a minute, shared
-with the browser route), the router at its ceiling (below), a session unknown,
+with the browser route), the router at its ceiling (below), 32 pods being looked up
+and dialed at once already (`routePlacing`), for a retry, a session unknown,
 one that is over (`this game has ended`, for good: every pod of it being deleted or
 exited, or its Job finished, being deleted or gone, where a pod still starting is
 out of reach, for a retry, and a standing session's spectators wait for the next),
@@ -284,7 +293,8 @@ the first key it proved; every frame after is spliced. Each session's Job carrie
 the router's public key (`-admit ticket:<key>`), so its doors take that ticket and no
 bare key, and `GET /vif/api/keys` lists the key for a host that admits the site's
 players by it. Behind an edge that ends TLS for 7777, as this deployment's front
-door is, `-route-proxy-protocol` reads the edge's PROXY header first and
+door is, `-route-proxy-protocol` reads the edge's PROXY header first, from the
+peers `-route-proxy-from` names where it names any, and
 `-route-secure` has the links read `vifs://`; a deployment with no such edge gives
 `-route-cert`, or `-route-selfsign` for a certificate made at each start, and the
 router ends TLS itself; with `-route-selfsign` each session's `door_fingerprint` is
@@ -303,7 +313,11 @@ A sign-in also moves the budgets: a signed-in dial's join is charged to the acco
 and the address's charge at the route frame given back, and a create carrying the
 sign-in (`Authorization: Bearer`, which a native run sends to an https site alone, or
 the page's cookie) is charged to the account under `-account-creates`, so a player
-behind a shared address is held to its own budget, not its neighbors'.
+behind a shared address is held to its own budget, not its neighbors'. Each budget
+tracks eight addresses and accounts for every player the ceiling carries, 4,096 at
+least (`keysPerPlayer`), an IPv6 /48 a sixteenth of them with its /64s past that
+sharing one row, and past them the row begun longest ago goes to the next, so a
+crowd of addresses refuses nobody else.
 
 ## Doors
 
@@ -325,7 +339,8 @@ that takes none within the open timeout refuses the dial for a retry, as a pod o
 of reach does. Both ends keep the control
 connection alive (`MsgTunnelKeep`); a silent run is dropped. A publication costs the
 publisher's address a join, and waits while the router's ceiling has no room for its
-first guest; `-tunnels` bounds the doors carried at once and `-doors-per-address`
+first guest; the ceiling, and `-tunnels` under it, bound the doors carried at once
+(Ceiling, below) and `-doors-per-address`
 those one address, an IPv6 one's /64, holds; a name is resumed only by the run it
 was issued to, live or within the away window of losing its control connection, a host
 restarted within them by the token it kept, so no run takes a pod's name or
@@ -380,27 +395,49 @@ to nobody, and a dial that only watches one is told so. The design is
 
 ## Ceiling
 
-`-carry` bounds all the router carries at once, every session's and door's players'
+The ceiling bounds all the router carries at once, every session's and door's players'
 connections and spectators over both routes, each charged what one was measured to
 hold of the router's memory
 ([Fleet §6](../../doc/kubernetes-fleet.md#the-routers-own-cost)):
 
 ```
                         front door   browser route
-a player's connection   84 KiB       96 KiB
+a player's connection   24 KiB       44 KiB         and 12 KiB more on a door
 a spectator             16 KiB       24 KiB
+a door                  16 KiB
+a log stream                         88 KiB
 ```
+
+Its bound is what the node gives, read as the router starts and every 5 s after
+(`resources.follow`), since its pods' memory and an operator's limits change under it.
+The memory the Go runtime may hold is the unit's `GOMEMLIMIT`, else four fifths of the
+tightest memory limit over the router's cgroup (cgroup v2), which the router then has
+its runtime collect toward. The router plans on the least of that and half of what the
+machine could still give it, the pods yet to start keeping the other half; the ceiling
+carries two thirds of the plan, the router's tables, feeds and collector the rest.
+`-carry` caps it and never raises it, and where the node tells nothing is the ceiling
+itself, 128 MiB with none. Short of an eighth of its limit free, or of a sixteenth of
+the machine, the router carries nothing new until memory is given back. The
+descriptors the process may hold open, less 256 of the router's own and the waiting
+room's places, bound it beside the bytes: a player on a pod holds two, and one on a
+door, a spectator and a door's control connection one each. The charges are readings,
+taken again with `VIF_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+TestWhatTheRouterHoldsOfWhatItCarries -v`, which fails where one holds a sixteenth
+more than it is charged. A change of an eighth of the ceiling is recorded (`router
+limits`), and one of what bounds it once a minute at most.
 
 A dial is charged after its join budget and before its session is looked up, and
 given back as its connection or its watching ends. One past the ceiling is refused
 as the router's own, `this router carries all the players and spectators it can`, a
 player's as a full session is and a spectator's as a full audience, and costs the
-API server, a pod and a door's run nothing. A door costs no charge, `-tunnels`
-bounding them, but is published only while the ceiling has room for its first guest,
+API server, a pod and a door's run nothing. A door is charged its control
+connection, and as many are published as the ceiling could carry with one guest
+each, `-tunnels` capping that; one is published only while the ceiling has room for
+its first guest,
 so a run's relay doors and routed games share the ceiling through their guests. The
 listing's `carried` and `carried_max` are the bytes charged and the ceiling, and
 `players_room` and `spectators_room` how many more of each it takes now, each
-counted alone at the browser route's charge, the dearer; `doors_max` is `doors`
+counted alone at its dearest charge, the browser route's on a door; `doors_max` is `doors`
 while `players_room` is 0. A page tells the router's ceiling from a session's own
 limits by them.
 
@@ -462,6 +499,49 @@ sign-in, origin or user agent, and a dialer's address only for a front-door
 connection refused for lacking the edge's PROXY header. `/vif/api/logs` is the
 games' stream, which the router carries byte for byte and never writes to.
 
+## Load
+
+`vif-router load` reads a running router under routed games that are not games. Each
+is a stand-in host publishing its door as `vif -host` does, with stand-in players,
+joined through the door's admission and echoing 125 bytes every 50 ms, and
+spectators, sent an 880-byte record every half second: the shapes the ceiling's
+charges were read in ([Fleet §6](../../doc/kubernetes-fleet.md#the-routers-own-cost)).
+It runs on the router's own machine, past the edge: each stand-in dials the front
+door behind a PROXY header naming an address of its own (198.18.0.0/15), so each
+has its own budgets. The games are private unless `-public`, every door is ended as
+the run stops, and nothing but a stand-in can play or watch one.
+
+It raises the load a level at a time, holds each and prints what it read, then asks:
+Enter raises, `h` holds and reads again, `s` stops. A reading is what the stand-ins
+saw (joins, echoes, records, connections lost), the listing's `limits`, the router's
+unit (its cgroup's memory, socket memory and processor time), the node (available
+memory, idle processors, TCP sockets, tracked connections) and the stand-ins' own
+cost. Its verdict is one of:
+
+| Verdict | Meaning | Then |
+|---|---|---|
+| `healthy` | the level held | the next level is offered |
+| `strained` | it held, with something near its end: an echo's or a record's 99th percentile past half of `-latency`, the unit past nine tenths of its limit, processors under a tenth idle, the stand-ins using half the processors themselves, connection tracking past four fifths | the next level is offered, the reasons listed |
+| `full` | the router turned dials away by its ceiling, its doors or a budget: its own bound, not a failure | what it took is held; no level is raised |
+| `broken` | what a player would feel or the node not survive: a connection or a door lost, a dial that broke, a 99th percentile past `-latency`, the listing failing or slower than 2 s, the unit killed or restarted, the node under a tenth of its memory | the level is given back: its games are ended, and the level before it is held |
+
+A hold ends early once a connection is lost or the node runs short. `-auto` raises
+unasked while a level is healthy or strained and stops at the first that is not.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-door` | `127.0.0.1:7777` | the router's front door |
+| `-api` | `http://127.0.0.1:9080` | the router's API, whose listing is read |
+| `-proxy` | `true` | write the PROXY header an edge writes; `false` where the router reads none, and one address's budgets then bound the run |
+| `-games` | `10,30,100,300,1000,2000,3000,5000` | games held at each level |
+| `-players`, `-spectators` | `2`, `2` | joined to each game |
+| `-hold` | `30s` | how long a level is held and read |
+| `-rate` | `200` | dials a second while a level fills |
+| `-latency` | `250ms` | the 99th percentile that breaks a level |
+| `-unit` | `vif-router.service` | the unit whose cgroup is read; empty reads none |
+| `-out` | empty | a file each reading is appended to, a JSON line each |
+| `-auto`, `-public` | `false` | raise unasked; list the games |
+
 ## Settings
 
 The production unit sets the flags it names from the installed copy of
@@ -474,6 +554,7 @@ their defaults; `vif-router -h` lists every flag.
 |---|---|---|
 | `-listen`, `-route-listen` | `:9080`, `:7777` | the HTTP API and probes; the front door |
 | `-route-proxy-protocol` | off | the front door is reached through an edge that writes a PROXY header, version 1 or 2, before each dial, whose address then keys the budgets and the tickets; a dial without one is closed |
+| `-route-proxy-from` | empty | the edge's addresses or prefixes, comma-separated: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; empty takes any peer's header, safe only while nothing but the edge reaches the front door |
 | `-route-cert`, `-route-key` | empty | end TLS on the front door here, for a deployment with no edge to; the key defaults to the certificate's file |
 | `-route-secure` | off, on with `-route-cert` or `-route-selfsign` | the front door is reached over TLS, so `join_target` and door links read `vifs://` |
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |
@@ -491,13 +572,13 @@ their defaults; `vif-router -h` lists every flag.
 | `-first-join`, `-empty`, `-drain` | `2m0s`, `2m0s`, `20s` | the session's lifetime bounds, passed to its pod; the first two default to the away window (`parameter.SessionAwayWindow`) |
 | `-lifetime` | `15m0s` | how long a session runs at most, its Job's deadline, which its players are told ahead of (Announcements, above); 0 sets none |
 | `-route-max` | `8` | connections a pod's session or a relay's door may hold over both proxied routes (1–16); a routed game holds its roster's places, under `-carry` and `-tunnels` |
-| `-tunnels` | `16` | doors runs may publish through this router at once (0–64); 0 publishes none |
+| `-tunnels` | `-1` | doors runs may publish through this router at once at most; 0 publishes none, and `-1` as many as the ceiling could carry one guest of each (Ceiling, above) |
 | `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |
 | `-host-target` | empty | where a player's own host publishes a routed game, `vif://host:port`, or `vifs://` under `-route-secure`, listed as `limits.host_target`; empty refuses a host's publication |
 | `-spectators` | `256` | spectators one session is shown to at once through this router, a routed game at most its host's, each sent a copy of the one feed the session writes (0–1024); 0 shows no session |
 | `-spectators-per-address` | `4` | spectators one address, an IPv6 one's /64, may be in one session at once (0–1024); 0 leaves it to `-spectators` |
 | `-spectate-domain` | `shared` | what the sessions this router makes show their spectators, each pod's `-spectate-domain`: `shared`, the world its players share, or `player`, with it what each bot the pod seats sees alone; a routed game's spectators are sent the shared domain whatever its host shows |
-| `-carry` | `128` | MiB the router's players' connections and spectators hold at once, over both routes and every session and door (Ceiling, above; 1–16384) |
+| `-carry` | `0` | MiB the router's players' connections and spectators hold at once at most, over both routes and every session and door; 0 takes what the node's memory gives (Ceiling, above) |
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
 | `-client-joins`, `-client-creates` | `20`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
 | `-account-creates` | `4` | sessions per signed-in account per `-first-join` window, charged in place of the address's budget; an account's joins count under the account at `-client-joins`; 0 budgets every create by address |

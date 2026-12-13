@@ -2,5 +2,5 @@
 // per link once a handshake opens the stream, or over an in-process mesh of shaped
 // links; the accept and dial transport and its handshake budget; the port's drained
 // queue, bundled sends and link probe; chunked bodies; crossing fences; the one-way
-// feed copied to subscribers. It knows no game: the session layer names the kinds.
+// feed; the limiter budgets count in. It knows no game: the session names the kinds.
 package network

@@ -338,6 +338,46 @@ func TestAHubRepeatsAFeedForItsOwnSubscribers(t *testing.T) {
 	}
 }
 
+// TestAReaderThatCopiesAFeedOnMakesNoInflater: reading a feed's records whole, as a
+// hub repeating it does, makes no inflater, which every session copied on would
+// hold unused; the first data record inflated makes it.
+func TestAReaderThatCopiesAFeedOnMakesNoInflater(t *testing.T) {
+	origin, w := feedOrigin(t, feedConfig())
+	client, server := net.Pipe()
+	if err := origin.Subscribe(server, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	w.Sync(w.Cut(0), []byte("world@0"))
+	w.Frame(testEpoch, []byte("t1"))
+	w.Mark(1)
+	w.Flush()
+	r := NewFeedReader(client, feedConfig())
+	var data []byte
+	for data == nil {
+		rec, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch rec[0] {
+		case FeedCut:
+			if err := r.cut(rec); err != nil {
+				t.Fatal(err)
+			}
+		case FeedData:
+			data = rec
+		}
+	}
+	if r.z != nil {
+		t.Fatal("a reader that inflated nothing made an inflater")
+	}
+	var frames []string
+	err := r.data(data, func(kind MessageType, payload []byte) { frames = append(frames, string(payload)) }, func(uint64) {})
+	if err != nil || !slices.Equal(frames, []string{"t1"}) || r.z == nil {
+		t.Fatalf("the first record inflated: %q, %v", frames, err)
+	}
+}
+
 // TestAFeedSendsItsExtraFramesOnlyToThoseThatTakeThem: a frame written beside the
 // data is released with the tick the next mark closes, after that tick's own, to a
 // subscriber that takes extra records, a newcomer and one of a hub repeating the

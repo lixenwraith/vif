@@ -405,10 +405,15 @@ as a `MsgJoinReply` carrying its reason and what is left of the window
 refusal is: a dialer that can read why it was turned away backs off, where one that
 only sees the stream end retries immediately.
 
-The limiter's own table is bounded by `NetworkAdmitTracked` and swept when an
-unseen host arrives. Past that ceiling it fails closed: a completed TCP handshake
+The mechanism is `pkg/network`'s `Limiter`, which knows no session: a table of
+keys (`BudgetKey`: an address's host, an IPv6 host's /64, or a name), each row
+lasting one window from its first admission, so rows end in the order they began
+and nothing is swept. An IPv6 /48 fills a sixteenth of the table with rows of its
+own and its /64s past that share one. A session's doors bound the table by
+`NetworkAdmitTracked` and refuse a new host past it: a completed TCP handshake
 proves the source address, so a table that wide is many real hosts at once rather
-than one forging them.
+than one forging them. A site's limiter (`NewSiteLimiter`, the router's) ends its
+oldest row for the new host instead, since refusing there refuses the site.
 
 ### 7.3 Why a byte stream, and not UDP or ICMP
 

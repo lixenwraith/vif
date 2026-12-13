@@ -745,3 +745,106 @@ func TestADroppedGameKeepsItsDoorWhileItsHostSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// publishTo publishes req at hub from an address, by hand, its run's end read off.
+func publishTo(t *testing.T, hub *TunnelHub, from string, req PublishRequest) (*PublishedDoor, error) {
+	t.Helper()
+	run, router := net.Pipe()
+	t.Cleanup(func() { _ = run.Close() })
+	go func() { _, _ = link.DecodeWithin(run, MaxTunnelFrame) }()
+	return hub.Publish(router, from, req)
+}
+
+// TestRoutedGamesAreListedAPageAtATimeTheOldestFirst: a page holds the public games
+// placed after the one it is read after, in the order they were first published, and
+// says whether more follow; a private game, a relay's door and an ended game are on
+// none, and one whose host is away keeps its place.
+func TestRoutedGamesAreListedAPageAtATimeTheOldestFirst(t *testing.T) {
+	t.Parallel()
+	hub := NewTunnelHub(func(id string) string { return id }, 16, 0)
+	var public []*PublishedDoor
+	for i, req := range []PublishRequest{
+		{Game: &GameState{Tick: 1}, Public: true}, {Game: &GameState{Tick: 2}}, {Game: &GameState{Tick: 3}, Public: true},
+		{}, {Game: &GameState{Tick: 5}, Public: true}, {Game: &GameState{Tick: 6}, Public: true}, {Game: &GameState{Tick: 7}, Public: true},
+	} {
+		d, err := publishTo(t, hub, "", req)
+		if err != nil {
+			t.Fatalf("door %d: %v", i+1, err)
+		}
+		if req.Public {
+			public = append(public, d)
+		}
+	}
+	ticks := func(games []RoutedGame) (out []uint64) {
+		for _, g := range games {
+			out = append(out, g.Game.Tick)
+		}
+		return out
+	}
+	first, more := hub.GamesAfter(0, 2)
+	if !slices.Equal(ticks(first), []uint64{1, 3}) || !more {
+		t.Fatalf("the first page of two holds %v, more %t", ticks(first), more)
+	}
+	public[2].ended = true
+	hub.remove(public[2]) // tick 5 ends
+	hub.remove(public[3]) // tick 6's host goes away
+	rest, more := hub.GamesAfter(first[1].Place, 8)
+	if !slices.Equal(ticks(rest), []uint64{6, 7}) || more || rest[0].Away.IsZero() || !rest[1].Away.IsZero() {
+		t.Fatalf("the page after it holds %v, more %t, away %v", ticks(rest), more, rest[0].Away)
+	}
+	if all := hub.Games(); !slices.Equal(ticks(all), []uint64{1, 3, 6, 7}) {
+		t.Fatalf("every game listed: %v", ticks(all))
+	}
+}
+
+// TestARunTurnedAwayByAFullHubKeepsItsName: a resume the hub has no room for is
+// refused with its name still kept, so it resumes once a door has gone.
+func TestARunTurnedAwayByAFullHubKeepsItsName(t *testing.T) {
+	t.Parallel()
+	hub := NewTunnelHub(func(id string) string { return id }, 1, 0)
+	away, err := publishTo(t, hub, "", PublishRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.remove(away)
+	other, err := publishTo(t, hub, "", PublishRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resume := PublishRequest{ID: away.id, Resume: away.resume}
+	var refused *Refusal
+	if _, err := publishTo(t, hub, "", resume); !errors.As(err, &refused) || refused.Code != RefusalFull {
+		t.Fatalf("a resume into a full hub: %v", err)
+	}
+	other.ended = true
+	hub.remove(other)
+	if back, err := publishTo(t, hub, "", resume); err != nil || back.id != away.id {
+		t.Fatalf("the resume once a door had gone: %v", err)
+	}
+}
+
+// TestAHubKeepsNoMoreLostNamesThanItsLeast: names lost past lostKept, in a hub
+// carrying fewer doors, are forgotten from the one lost longest.
+func TestAHubKeepsNoMoreLostNamesThanItsLeast(t *testing.T) {
+	t.Parallel()
+	hub := NewTunnelHub(func(id string) string { return id }, 2, 0)
+	var lost []*PublishedDoor
+	for range lostKept + 6 {
+		d, err := publishTo(t, hub, "", PublishRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hub.remove(d)
+		lost = append(lost, d)
+	}
+	if n := len(hub.lost); n != lostKept {
+		t.Fatalf("the hub keeps %d lost names, want %d", n, lostKept)
+	}
+	oldest, newest := lost[0], lost[len(lost)-1]
+	if _, err := publishTo(t, hub, "", PublishRequest{ID: oldest.id, Resume: oldest.resume}); !errors.Is(err, ErrNoDoorToResume) {
+		t.Fatalf("the name lost longest: %v", err)
+	}
+	if _, err := publishTo(t, hub, "", PublishRequest{ID: newest.id, Resume: newest.resume}); err != nil {
+		t.Fatalf("the name lost last: %v", err)
+	}
+}

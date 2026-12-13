@@ -85,19 +85,6 @@ against the card comment at `key.go:127`. Fix: add `"repair_sections"` to the ca
 at `key.go:163` and drop "`repair_sections` in `snapshot`" from
 `doc/telemetry-reference.md:136`.
 
-### Count the quota read in a create's HTTP deadline
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `tool/vif-router/main.go`
-
-`main.go:120-122` sets `WriteTimeout` to `ReadyTimeout + 3*RequestTimeout + 10s` for
-the "three Kubernetes requests" a create makes before readiness, but
-`createTransaction` (`allocator.go:446`) makes four: `listJobs`, `listQuotas`
-(`fits`), `createJob`, `createService`. The 10 s slack covers the fourth only up to
-the default `-kube-timeout`; past it a ready session's 201 is lost (at 16 s: EOF at
-66 s, deadline 63 s). Fix: `4*cfg.RequestTimeout` and "four" in the comment.
-
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
 - Priority: P2, to review
@@ -2791,7 +2778,8 @@ session.
 - Priority: P2
 - Status: backlog
 - Affected files: `tool/vif-router/tcp_proxy.go` (`splice`, `stallBounded`),
-  `script/`, `doc/auth-session-design.md` §8
+  `tool/vif-router/resources.go` (`derive`), `script/`,
+  `doc/auth-session-design.md` §8
 - Guide: [Auth and session design §8](auth-session-design.md#8-ten-thousand-routed-players-on-one-machine),
   [D10](auth-session-design.md#0-decisions)
 
@@ -2799,7 +2787,14 @@ What the design projects and has not measured: the router holding 10,000
 connections through a stand-in door on a second process, its RSS and CPU before
 and after moving the splice's stall deadline off the writer so TCP-to-TCP copies
 take the kernel's `splice(2)` path, the admission exchange's cost per connection,
-and `-route-max` and `routePlacing` tuned from them; the passphrase door's Argon2
+and `-route-max` and `routePlacing` tuned from them; what the router reckons and
+has not read, the shares `derive` gives its ceiling of the node's memory (two thirds
+of the runtime's, half the machine's free memory, an eighth of the limit and a
+sixteenth of the machine kept free) with the ceiling carried in full under a unit's
+limits, the kernel's memory a socket, which the kept reading
+(`TestWhatTheRouterHoldsOfWhatItCarries`) does not see, and what the node's
+processors and its uplink carry past the first GiB, which no bound of the router's
+follows, each read on the node by `vif-router load`; the passphrase door's Argon2
 (64 MiB, three passes, one lane) timed on a page and a phone, since a dial pays it
 once a join; the Android binary's growth from `lixenwraith/auth`, which the native
 and wasm readings put under one percent. The identity service's own readings (RSS at

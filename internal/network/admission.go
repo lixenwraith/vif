@@ -759,7 +759,7 @@ const maxSubject = 128
 
 // SubjectOf is an anonymous ticket's subject: the dialer's address as the budgets
 // key it, so the pod names the player as the router does. An account's is its id.
-func SubjectOf(addr net.Addr) string { return "addr:" + admissionKey(addr) }
+func SubjectOf(addr net.Addr) string { return "addr:" + AdmissionKey(addr) }
 
 // SignTicket issues a ticket under the router's key, good from now for
 // TicketLifetime, with a fresh id.

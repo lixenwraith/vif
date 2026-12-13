@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
+	"strings"
 )
 
 func TestParseConfigUsesFleetDefaults(t *testing.T) {
@@ -157,7 +158,7 @@ func TestAnUnsetUnitVariableKeepsTheDefault(t *testing.T) {
 		}
 		if cfg.Allocator.WadDir != defaultWadDir || cfg.Allocator.Workload.Scenario != "fighter" ||
 			cfg.Listen != ":9080" || cfg.Allocator.RoutePort != 7777 || cfg.Allocator.RouteMax != 8 ||
-			cfg.Allocator.Carry != 128 || cfg.Allocator.PlayersMax != cfg.Allocator.Workload.Players ||
+			cfg.Allocator.Carry != 0 || cfg.Allocator.Tunnels != -1 || cfg.Allocator.PlayersMax != cfg.Allocator.Workload.Players ||
 			cfg.Allocator.Workload.SpectateDomain != parameter.SpectateDomainShared {
 			t.Errorf("%v: an empty variable overrode a default: %+v", args, cfg.Allocator)
 		}
@@ -231,5 +232,40 @@ func TestTheSiteLeadsTheOriginsTheBrowserRouteAnswers(t *testing.T) {
 		if _, err := parse(origins); err == nil {
 			t.Errorf("%s published a browser route: %q", name, origins)
 		}
+	}
+}
+
+// TestACreatesDeadlineOutlastsItsRequestsAndItsWait: a create's HTTP deadline holds
+// its four Kubernetes requests at their longest and its readiness wait, whatever
+// -kube-timeout is set to.
+func TestACreatesDeadlineOutlastsItsRequestsAndItsWait(t *testing.T) {
+	for _, request := range []time.Duration{10 * time.Second, 16 * time.Second, time.Minute} {
+		var cfg runtimeConfig
+		cfg.RequestTimeout, cfg.Allocator.ReadyTimeout = request, 75*time.Second
+		if got, least := createDeadline(cfg), 75*time.Second+4*request; got <= least {
+			t.Errorf("at -kube-timeout %s the deadline is %s, inside the %s a create may take", request, got, least)
+		}
+	}
+}
+
+// TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead: -route-proxy-from takes addresses and
+// prefixes, an address as itself alone, refuses what is neither, and names the edge
+// of no header where -route-proxy-protocol is off.
+func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
+	got, err := parsePrefixes(" 203.0.113.7,2001:db8::1/64 ,")
+	if err != nil || len(got) != 2 || got[0].String() != "203.0.113.7/32" || got[1].String() != "2001:db8::/64" {
+		t.Fatalf("parsed %v, %v", got, err)
+	}
+	if _, err := parsePrefixes("the-edge"); err == nil {
+		t.Fatal("a name was taken for an address")
+	}
+	required := []string{"-image", "docker.io/library/vif:test", "-join-host", "play.example.com",
+		"-log-stream-url", "http://127.0.0.1:8081/stream", "-route-proxy-from", "203.0.113.7"}
+	if _, err := parseConfig(required, io.Discard); err == nil || !strings.Contains(err.Error(), "-route-proxy-from") {
+		t.Fatalf("an edge named with no header read: %v", err)
+	}
+	cfg, err := parseConfig(append(required, "-route-proxy-protocol"), io.Discard)
+	if err != nil || len(cfg.RouteProxyFrom) != 1 {
+		t.Fatalf("an edge named beside its header: %v, %v", cfg.RouteProxyFrom, err)
 	}
 }

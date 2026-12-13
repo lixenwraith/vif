@@ -809,29 +809,6 @@ func admitFrom(host string, port int) net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP(host), Port: port}
 }
 
-// TestAdmissionSpendsABudgetPerDialingHost covers the amplification this bounds:
-// a join costs the session a whole world read and the dialer one connect, so a
-// peer that cycles is free to it and expensive to everything else.
-func TestAdmissionSpendsABudgetPerDialingHost(t *testing.T) {
-	t.Parallel()
-	l := NewAdmissionLimiter()
-
-	for i := range parameter.NetworkAdmitBurst {
-		if err := l.Admit(admitFrom("10.0.0.1", 7777)); err != nil {
-			t.Fatalf("admission %d of the burst was refused: %v", i+1, err)
-		}
-	}
-	if err := l.Admit(admitFrom("10.0.0.1", 7777)); err == nil {
-		t.Fatal("the budget did not run out")
-	}
-	if err := l.Admit(admitFrom("10.0.0.2", 7777)); err != nil {
-		t.Fatalf("a second host was refused on the first host's budget: %v", err)
-	}
-}
-
-// TestAdmissionIgnoresWhatADialerChangesFreely pins the key: the port, and an IPv6
-// address's low half, cost a dialer nothing to change, so counting them would
-// count nothing.
 // An account's dials count under its own key and burst, beside the address they
 // come from, which is given its charge back once the account is named.
 func TestAdmissionCountsAnAccountBesideItsAddress(t *testing.T) {
@@ -840,38 +817,24 @@ func TestAdmissionCountsAnAccountBesideItsAddress(t *testing.T) {
 	if err := l.Admit(addr); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.AdmitKeyBurst("acct:7", 2); err != nil {
+	acct := link.NameKey("acct:7")
+	if err := l.AdmitKeyBurst(acct, 2); err != nil {
 		t.Fatalf("the account's first: %v", err)
 	}
 	l.Refund(addr)
 	if err := l.Admit(addr); err != nil {
 		t.Fatalf("the address after its refund: %v", err)
 	}
-	if err := l.AdmitKeyBurst("acct:7", 2); err != nil {
+	if err := l.AdmitKeyBurst(acct, 2); err != nil {
 		t.Fatalf("the account's second: %v", err)
 	}
-	err := l.AdmitKeyBurst("acct:7", 2)
+	err := l.AdmitKeyBurst(acct, 2)
 	var refused *Refusal
 	if !errors.As(err, &refused) || refused.Code != RefusalBudget || !strings.Contains(refused.Reason, "this account") {
 		t.Fatalf("the account's third: %v", err)
 	}
-	if l.WaitKey("acct:7") == 0 || l.AdmitKey("") != nil || AdmissionKey(addr) != "198.51.100.7" {
+	if l.WaitKey(acct) == 0 || l.AdmitKey(link.BudgetKey{}) != nil || AdmissionKey(addr) != "198.51.100.7" {
 		t.Fatal("the wait, the empty key or the address's key")
-	}
-}
-
-func TestAdmissionIgnoresWhatADialerChangesFreely(t *testing.T) {
-	t.Parallel()
-	for _, hosts := range [][2]string{{"10.0.0.3", "10.0.0.3"}, {"2001:db8:1:2::a", "2001:db8:1:2:ffff::b"}} {
-		l := NewAdmissionLimiter()
-		for i := range parameter.NetworkAdmitBurst {
-			if err := l.Admit(admitFrom(hosts[0], 40000+i)); err != nil {
-				t.Fatalf("admission %d from %s was refused: %v", i+1, hosts[0], err)
-			}
-		}
-		if err := l.Admit(admitFrom(hosts[1], 55555)); err == nil {
-			t.Fatalf("%s bought a fresh budget beside %s", hosts[1], hosts[0])
-		}
 	}
 }
 
@@ -890,46 +853,25 @@ func TestAnInProcessStreamSpendsNoBudget(t *testing.T) {
 	}
 }
 
-// TestAdmissionRefillsWithItsWindow is the non-vacuous half: a budget that never
-// refilled would turn one crash-and-reconnect into a permanent exclusion.
-func TestAdmissionRefillsWithItsWindow(t *testing.T) {
+// TestADoorsFullTableRefusesANewHost: one session's limiter keeps its rows, so with
+// NetworkAdmitTracked hosts inside one window the next is refused in a dialer's
+// words, where a site's limiter would end its oldest row for it.
+func TestADoorsFullTableRefusesANewHost(t *testing.T) {
 	t.Parallel()
-	l := NewAdmissionLimiter()
-	// Wide enough that a loaded race-detector run spends the burst inside one window
-	l.window = 100 * time.Millisecond
-
-	for range l.burst {
-		if err := l.Admit(admitFrom("10.0.0.4", 7777)); err != nil {
-			t.Fatalf("burst refused: %v", err)
+	door, site := NewAdmissionLimiter(), NewSiteLimiter(time.Minute, 1, parameter.NetworkAdmitTracked)
+	for i := range parameter.NetworkAdmitTracked {
+		from := &net.TCPAddr{IP: net.IPv4(10, 1, byte(i>>8), byte(i)), Port: 1}
+		if door.Admit(from) != nil || site.Admit(from) != nil {
+			t.Fatalf("host %d was refused", i+1)
 		}
 	}
-	if err := l.Admit(admitFrom("10.0.0.4", 7777)); err == nil {
-		t.Fatal("the budget did not run out")
+	var refused *Refusal
+	err := door.Admit(admitFrom("10.2.0.1", 1))
+	if !errors.As(err, &refused) || refused.Code != RefusalBudget || !strings.Contains(refused.Reason, "other hosts are joining at once") {
+		t.Fatalf("a door's full table answered %v", err)
 	}
-	time.Sleep(l.window + 10*time.Millisecond)
-	if err := l.Admit(admitFrom("10.0.0.4", 7777)); err != nil {
-		t.Fatalf("the window did not refill: %v", err)
-	}
-}
-
-// TestAdmissionDoesNotGrowWithoutBound keeps the defense from becoming the leak:
-// a spray of addresses costs one window's worth of keys rather than one per dial.
-func TestAdmissionDoesNotGrowWithoutBound(t *testing.T) {
-	t.Parallel()
-	l := NewAdmissionLimiter()
-	l.window = time.Millisecond
-
-	for i := range l.max * 4 {
-		_ = l.Admit(&net.TCPAddr{IP: net.IPv4(10, byte(i>>16), byte(i>>8), byte(i)), Port: 1})
-		if i%256 == 0 {
-			time.Sleep(2 * time.Millisecond) // let the window pass so the sweep has work
-		}
-	}
-	l.mu.Lock()
-	tracked := len(l.seen)
-	l.mu.Unlock()
-	if tracked > l.max {
-		t.Fatalf("the limiter tracks %d hosts, ceiling is %d", tracked, l.max)
+	if err := site.Admit(admitFrom("10.2.0.1", 1)); err != nil {
+		t.Fatalf("a site's full table refused a new host: %v", err)
 	}
 }
 

@@ -235,3 +235,56 @@ func TestLogProxyAnswersHeadWithoutOpeningAStream(t *testing.T) {
 		t.Fatalf("first line = %q", line)
 	}
 }
+
+// TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged: an address holds
+// logStreamsEach streams open and is refused another until one ends, another
+// address's are its own, each is charged to the router's ceiling, and one the
+// ceiling has no room for is refused as the router's own.
+func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	target, _ := url.Parse(upstream.URL + "/stream")
+	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), target,
+		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
+	whole := newCeiling(64*logStreamCost, 0)
+	api.carryUnder(whole)
+	router := httptest.NewServer(api)
+	// Closed after the streams the test opens, which a server's Close waits out.
+	t.Cleanup(func() { router.Close(); upstream.Close() })
+	open := func(from string) *http.Response {
+		t.Helper()
+		request, _ := http.NewRequest(http.MethodGet, router.URL+"/vif/api/logs", nil)
+		request.Header.Set("X-Real-IP", from)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = response.Body.Close() })
+		return response
+	}
+	var streams []*http.Response
+	for i := range logStreamsEach {
+		if streams = append(streams, open("10.0.0.1")); streams[i].StatusCode != http.StatusOK {
+			t.Fatalf("stream %d of the address's share answered %d", i+1, streams[i].StatusCode)
+		}
+	}
+	if past := open("10.0.0.1"); past.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("a stream past the address's share answered %d", past.StatusCode)
+	}
+	if other := open("10.0.0.2"); other.StatusCode != http.StatusOK || whole.used.Load() != int64(logStreamsEach+1)*logStreamCost {
+		t.Fatalf("another address's stream answered %d, with %d bytes charged", other.StatusCode, whole.used.Load())
+	}
+	_ = streams[0].Body.Close()
+	eventually(t, "the ended stream's place given back", func() bool { return whole.used.Load() == int64(logStreamsEach)*logStreamCost })
+	if again := open("10.0.0.1"); again.StatusCode != http.StatusOK {
+		t.Fatalf("the address's stream after one ended answered %d", again.StatusCode)
+	}
+	whole.bound(whole.used.Load(), 0)
+	if full := open("10.0.0.3"); full.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("a stream the ceiling has no room for answered %d", full.StatusCode)
+	}
+}
