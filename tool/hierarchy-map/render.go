@@ -584,23 +584,21 @@ func (app *AppState) buildDetailNodes(state *DetailPaneState) []tui.TreeNode {
 	return nodes
 }
 
+// inputOpts are a prompt's field: on the input background, its cursor reversed
+func (app *AppState) inputOpts(prefix string) tui.TextFieldOpts {
+	t := app.Theme
+	return tui.TextFieldOpts{Prefix: prefix, Border: tui.LineNone, Focused: true, Style: tui.TextFieldStyle{
+		TextFg: t.HeaderFg, TextBg: t.InputBg, CursorFg: t.InputBg, CursorBg: t.HeaderFg,
+		PlaceholderFg: t.StatusFg, PrefixFg: t.StatusFg,
+	}}
+}
+
 // renderStatus draws the status bar at the bottom
 func (app *AppState) renderStatus(r tui.Region) {
 	r.Fill(app.Theme.Bg)
 
 	if app.InputMode {
-		if app.InputMode {
-			// Use Input which renders directly with cursor
-			r.Input(0, tui.InputOpts{
-				Label:    "Filter: ",
-				LabelFg:  app.Theme.StatusFg,
-				Text:     app.InputField.Value(),
-				Cursor:   app.InputField.Cursor,
-				CursorBg: app.Theme.HeaderFg,
-				TextFg:   app.Theme.HeaderFg,
-				Bg:       app.Theme.InputBg,
-			})
-		}
+		r.TextField(app.InputField, app.inputOpts("Filter: "))
 	} else if app.Filter.HasActiveFilter() {
 		// Show active filter info
 		modeStr := "OR"

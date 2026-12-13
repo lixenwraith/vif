@@ -811,7 +811,7 @@ func (a *App) startLayout() render.StartLayout {
 	h = min(ctx.GameYOffset+ctx.ViewportHeight+1, h)
 	label := tui.Truncate(ctx.Prompt, w-2*parameter.StartButtonPadX)
 	return render.LayStart(w, h, ctx.CellAspect, tui.RuneLen(label), ctx.StartIdentity, ctx.StartAsk,
-		func(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) }, len(ctx.StartSteps))
+		func(width int) int { return tui.WrapCount(parameter.StartAskText, width) }, len(ctx.StartSteps))
 }
 
 // startPrompt is the status line a waiting game stands with: a guest waits for its

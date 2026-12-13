@@ -11,8 +11,8 @@ require (
 	github.com/lixenwraith/genetic v0.4.1
 	github.com/lixenwraith/log v0.4.2
 	github.com/lixenwraith/qr v0.3.1
-	github.com/lixenwraith/terminal v0.11.1
-	github.com/lixenwraith/terminal/window v0.11.1
+	github.com/lixenwraith/terminal v0.12.0
+	github.com/lixenwraith/terminal/window v0.12.0
 	github.com/lixenwraith/toml v0.10.1
 	golang.org/x/sys v0.51.0
 )

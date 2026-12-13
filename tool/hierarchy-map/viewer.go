@@ -878,16 +878,7 @@ func (app *AppState) renderFileViewer(r tui.Region) {
 	statusBar.Fill(app.Theme.Bg)
 
 	if v.SearchMode {
-		// Use Input which renders directly with cursor
-		statusBar.Input(0, tui.InputOpts{
-			Label:    "Search: ",
-			LabelFg:  app.Theme.StatusFg,
-			Text:     v.SearchField.Value(),
-			Cursor:   v.SearchField.Cursor,
-			CursorBg: app.Theme.HeaderFg,
-			TextFg:   app.Theme.HeaderFg,
-			Bg:       app.Theme.InputBg,
-		})
+		statusBar.TextField(v.SearchField, app.inputOpts("Search: "))
 	} else {
 		var status string
 		if len(v.Matches) > 0 {

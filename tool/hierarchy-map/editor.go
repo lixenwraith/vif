@@ -1318,16 +1318,7 @@ func (app *AppState) renderEditorInput(r tui.Region) {
 	}
 	r.Text(1, 1, "ADD TAG (Enter to submit)", titleFg, app.Theme.Bg, terminal.AttrBold)
 
-	// Single line input using Input helper
-	r.Input(2, tui.InputOpts{
-		Label:    "Tag: ",
-		LabelFg:  app.Theme.StatusFg,
-		Text:     e.RawInput.Value(),
-		Cursor:   e.RawInput.Cursor,
-		CursorBg: app.Theme.HeaderFg,
-		TextFg:   app.Theme.HeaderFg,
-		Bg:       app.Theme.InputBg,
-	})
+	r.Sub(0, 2, r.W, 1).TextField(e.RawInput, app.inputOpts("Tag: "))
 }
 
 func (app *AppState) renderEditorStatus(r tui.Region) {

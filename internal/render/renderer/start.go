@@ -165,7 +165,7 @@ func (r *StartScreenRenderer) steps(root tui.Region, at render.Rect, steps []ren
 }
 
 // askLines is the rows the identity window's text wraps to at width
-func askLines(width int) int { return len(tui.WrapText(parameter.StartAskText, width)) }
+func askLines(width int) int { return tui.WrapCount(parameter.StartAskText, width) }
 
 // ask draws the window the identity button opens over the screen's middle: its title,
 // what a reset does, and its two buttons, the one Enter presses filled

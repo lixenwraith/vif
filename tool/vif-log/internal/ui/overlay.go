@@ -76,16 +76,8 @@ func (p *Panel) Render(root tui.Region, th *Theme) tui.Region {
 		return tui.Region{}
 	}
 
-	t, hint := p.Title, p.Hint
-	if t != "" {
-		t = " " + t + " "
-	}
-	if hint != "" {
-		hint = " " + hint + " "
-	}
-
 	content := tui.Center(root, w, h).Modal(tui.ModalOpts{
-		Title: t, Hint: hint, Border: tui.LineDouble,
+		Title: p.Title, Hint: p.Hint, Border: tui.LineDouble,
 		BorderFg: th.Accent, TitleFg: th.HeaderFg, HintFg: th.HintFg, Bg: th.FocusBg,
 	})
 
@@ -93,8 +85,8 @@ func (p *Panel) Render(root tui.Region, th *Theme) tui.Region {
 	if p.Status != "" && content.H > 3 {
 		body = content.Sub(0, 0, content.W, content.H-2)
 		content.HLine(content.H-2, tui.LineSingle, th.Border)
-		content.Text(0, content.H-1, tui.Truncate(p.Status, content.W),
-			th.HintFg, th.FocusBg, terminal.AttrDim)
+		content.TextFit(0, content.H-1, content.W, p.Status, tui.AlignLeft,
+			tui.Style{Fg: th.HintFg, Bg: th.FocusBg, Attr: terminal.AttrDim})
 	}
 
 	p.View = body.H

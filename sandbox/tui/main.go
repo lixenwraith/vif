@@ -185,7 +185,6 @@ func (app *appState) rebuildTreeNodes() {
 		builder.Add(tui.TreeNode{Key: "docs", Label: "docs/", Expandable: true, Depth: 1, Style: tui.Style{Fg: app.theme.DirFg}}, true)
 	}
 
-	builder.MarkLastSiblings()
 	app.treeNodes = builder.Nodes()
 }
 

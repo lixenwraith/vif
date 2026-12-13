@@ -172,13 +172,12 @@ func (r *OverlayRenderer) Render(ctx render.RenderContext, buf *render.RenderBuf
 		title = content.Title
 	}
 
-	root.Overlay(tui.OverlayOpts{
-		Style:   tui.OverlayBorderTitle,
-		Title:   title,
-		Border:  tui.LineDouble,
-		Bg:      visual.RgbOverlayBg,
-		Fg:      visual.RgbOverlayBorder,
-		TitleFg: visual.RgbOverlayTitle,
+	root.Modal(tui.ModalOpts{
+		Title:    title,
+		Border:   tui.LineDouble,
+		BorderFg: visual.RgbOverlayBorder,
+		TitleFg:  visual.RgbOverlayTitle,
+		Bg:       visual.RgbOverlayBg,
 	})
 
 	if content != nil {
@@ -742,7 +741,7 @@ func aboutInfoRows(w int, card *core.OverlayCard) int {
 	if len(card.Entries) == 0 {
 		return 1
 	}
-	return 2 + len(tui.WrapText(card.Entries[0].Value, w)) + len(card.Entries)
+	return 2 + tui.WrapCount(card.Entries[0].Value, w) + len(card.Entries)
 }
 
 // renderLogo draws the mark opaque: a quadrant's black is the stroke's, not see-through

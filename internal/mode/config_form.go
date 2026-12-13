@@ -410,7 +410,7 @@ func (r *Router) syncPick(options []fieldOption) {
 		f.pick.Options = append(f.pick.Options, tui.Option{Name: o.name})
 	}
 	n, rows := len(f.pick.Matches()), max(r.ctx.OverlayGeometry().ListH()-1, 1)
-	f.pick.Scroll = tui.AdjustScroll(f.pick.Cursor, tui.ClampScroll(f.pick.Scroll, rows, n), rows, n)
+	f.pick.Scroll = tui.AdjustScroll(f.pick.Cursor, f.pick.Scroll, rows, n)
 }
 
 // choosePick sets the focused field to the name chosen and puts the form back
