@@ -40,9 +40,9 @@ const (
 	// Applied proportionally to excess speed for smooth convergence
 	DrainDrag = 2.0
 
-	// DrainDeflectAngleVar is half-angle of random deflection cone (radians)
+	// DrainDeflectAngleSpread is half-angle of random deflection cone (radians)
 	// ±0.35 rad ≈ ±20° spread for visual variety
-	DrainDeflectAngleVar = 0.35
+	DrainDeflectAngleSpread = 0.35
 
 	// DrainEnrageThreshold is HP below which drain becomes enraged
 	DrainEnrageThreshold = 5

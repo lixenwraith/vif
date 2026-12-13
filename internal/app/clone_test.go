@@ -14,7 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // TestAReplayRestoredFromACheckpointContinuesAsItsSource: a copy restored where

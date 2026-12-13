@@ -5,7 +5,7 @@ import (
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // MaterializeComponent is a materialize over a body's footprint with its header on

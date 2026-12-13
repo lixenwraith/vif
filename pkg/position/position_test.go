@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 type frame struct{}

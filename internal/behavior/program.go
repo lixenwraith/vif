@@ -18,7 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/profile"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // programDoc is one program as its file holds it: the fsm dialect's state keys

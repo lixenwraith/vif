@@ -16,7 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/navigation"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 type routeOutcome struct {

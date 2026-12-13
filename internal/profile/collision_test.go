@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 func TestMassRatioClamped(t *testing.T) {
@@ -66,8 +66,8 @@ func TestProfileInvariants(t *testing.T) {
 		if p.ImpulseMin <= 0 || p.ImpulseMax < p.ImpulseMin {
 			t.Errorf("%s: impulse bounds [%v, %v]", name, p.ImpulseMin, p.ImpulseMax)
 		}
-		if p.AngleVariance < 0 {
-			t.Errorf("%s: negative angle variance", name)
+		if p.AngleSpread < 0 {
+			t.Errorf("%s: negative angle spread", name)
 		}
 		if p.OffsetInfluence < 0 || p.OffsetInfluence > 1.0 {
 			t.Errorf("%s: OffsetInfluence %v outside [0, 1]", name, p.OffsetInfluence)

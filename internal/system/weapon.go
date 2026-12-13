@@ -16,8 +16,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // orbSlots indexes one cursor's orbs by weapon type, zero where the cursor has
@@ -662,7 +662,7 @@ func (s *WeaponSystem) updateOrbs(cursor core.Entity, slot uint8, orbs orbSlots)
 	redistribute := false
 	for i, orbEntity := range entries {
 		orb, _ := s.world.Components.Orb.GetPtr(orbEntity)
-		if orb.TargetAngle < 0 || vmath.Abs(vmath.AngleDiff(orb.TargetAngle, targetAngles[i])) > angleThreshold {
+		if orb.TargetAngle < 0 || math.Abs(vmath.AngleDiff(orb.TargetAngle, targetAngles[i])) > angleThreshold {
 			redistribute = true
 			break
 		}

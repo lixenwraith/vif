@@ -9,7 +9,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/machine"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // eachRosterSlot hands fn every roster slot and the cursor in it, zero for empty.

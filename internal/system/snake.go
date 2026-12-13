@@ -11,8 +11,8 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // snakeLateralOffsets are the perpendicular offsets of a segment's three members
@@ -607,7 +607,7 @@ func (s *SnakeSystem) updateHeadMovement(headEntity core.Entity, headComp *compo
 		}
 	}
 
-	kineticComp.VelX, kineticComp.VelY = physics.CapSpeed(kineticComp.VelX, kineticComp.VelY, parameter.SnakeMaxSpeed)
+	kineticComp.VelX, kineticComp.VelY = vmath.ClampMagnitude(kineticComp.VelX, kineticComp.VelY, parameter.SnakeMaxSpeed)
 
 	// A near-stopped head keeps its last facing rather than jittering
 	velMag := vmath.Magnitude(kineticComp.VelX, kineticComp.VelY)
@@ -628,7 +628,7 @@ func (s *SnakeSystem) updateHeadMovement(headEntity core.Entity, headComp *compo
 	minHeaderY := parameter.SnakeHeadHeaderOffsetY
 	maxHeaderY := config.MapHeight - (parameter.SnakeHeadHeight - parameter.SnakeHeadHeaderOffsetY)
 
-	newX, newY, motion := physics.IntegrateWithBounceStats(
+	newX, newY, motion := physics.IntegrateWithBounce(
 		&kineticComp.Kinetic,
 		dtSec,
 		parameter.SnakeHeadHeaderOffsetX, parameter.SnakeHeadHeaderOffsetY,
@@ -725,7 +725,7 @@ func (s *SnakeSystem) applyBodySpringPhysics(bodyComp *component.SnakeBodyCompon
 
 			if isDisplaced {
 				physics.SpringToRest(&kineticComp.Kinetic, memberRestX, memberRestY,
-					parameter.SnakeSpringStiffness, parameter.SnakeSpringDamping,
+					parameter.SnakeSpringStiffness, parameter.SnakeSpringVelocityScale,
 					parameter.SnakeSpringMaxForce, dtSec)
 				physics.IntegratePosition(&kineticComp.Kinetic, dtSec)
 			} else {

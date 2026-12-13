@@ -9,7 +9,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // hitComposite groups an explosion's member hits under their header, in the
@@ -158,7 +158,7 @@ func (s *ExplosionSystem) resolveArea(id event.CrossingID, cursor core.Entity, c
 		dyCirc := config.CellAspect.Circular(float64(y - centerY))
 		for x := minX; x <= maxX; x++ {
 			dx := float64(x - centerX)
-			if vmath.CircleDistSq(dx, dyCirc) > radiusSq {
+			if vmath.MagnitudeSq(dx, dyCirc) > radiusSq {
 				continue
 			}
 

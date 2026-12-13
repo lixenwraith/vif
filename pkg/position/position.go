@@ -8,7 +8,7 @@ package position
 import (
 	"unsafe"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Point is a cell's coordinate on a flat map, vmath's, and Point3 a cell's in a

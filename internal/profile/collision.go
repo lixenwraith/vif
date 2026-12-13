@@ -3,7 +3,7 @@ package profile
 import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // The OffsetInfluence blends a knockback takes (physics.CollisionProfile)
@@ -13,35 +13,35 @@ const (
 )
 
 // kinetic builds a combat knockback profile
-func kinetic(impactor, target Mass, mode physics.ImpulseMode, angleVar, offset float64) physics.CollisionProfile {
+func kinetic(impactor, target Mass, mode physics.ImpulseMode, angleSpread, offset float64) physics.CollisionProfile {
 	return physics.CollisionProfile{
 		MassRatio:       massRatio(impactor, target),
 		ImpulseMin:      parameter.CollisionKineticImpulseMin,
 		ImpulseMax:      parameter.CollisionKineticImpulseMax,
-		AngleVariance:   angleVar,
+		AngleSpread:     angleSpread,
 		Mode:            mode,
 		OffsetInfluence: offset,
 	}
 }
 
 // redirect sends the target off as a unit (tracer, shield)
-func redirect(impactor, target Mass, angleVar, offset float64) physics.CollisionProfile {
-	return kinetic(impactor, target, physics.ImpulseOverride, angleVar, offset)
+func redirect(impactor, target Mass, angleSpread, offset float64) physics.CollisionProfile {
+	return kinetic(impactor, target, physics.ImpulseOverride, angleSpread, offset)
 }
 
 // accumulate adds to existing velocity (explosion, dust)
-func accumulate(impactor, target Mass, angleVar, offset float64) physics.CollisionProfile {
-	return kinetic(impactor, target, physics.ImpulseAdditive, angleVar, offset)
+func accumulate(impactor, target Mass, angleSpread, offset float64) physics.CollisionProfile {
+	return kinetic(impactor, target, physics.ImpulseAdditive, angleSpread, offset)
 }
 
 // throw sends the target off as a gale's vane throws it, by its own mass alone
-func throw(target Mass, angleVar float64) physics.CollisionProfile {
+func throw(target Mass, angleSpread float64) physics.CollisionProfile {
 	return physics.CollisionProfile{
-		MassRatio:     throwRatio(target),
-		ImpulseMin:    parameter.BoostGaleImpulseMin,
-		ImpulseMax:    parameter.BoostGaleImpulseMax,
-		AngleVariance: angleVar,
-		Mode:          physics.ImpulseOverride,
+		MassRatio:   throwRatio(target),
+		ImpulseMin:  parameter.BoostGaleImpulseMin,
+		ImpulseMax:  parameter.BoostGaleImpulseMax,
+		AngleSpread: angleSpread,
+		Mode:        physics.ImpulseOverride,
 	}
 }
 
@@ -51,7 +51,7 @@ func Soft(impactor, target Mass) physics.CollisionProfile {
 		MassRatio:       softRatio(impactor, target),
 		ImpulseMin:      parameter.SoftCollisionImpulseMin,
 		ImpulseMax:      parameter.SoftCollisionImpulseMax,
-		AngleVariance:   parameter.SoftCollisionAngleVar,
+		AngleSpread:     parameter.SoftCollisionAngleSpread,
 		Mode:            physics.ImpulseAdditive,
 		OffsetInfluence: 0,
 	}
@@ -70,52 +70,52 @@ var RowMass = [component.CombatEntityCount]Mass{
 
 // --- Tracer ---
 var (
-	TracerToDrain     = accumulate(MassTracer, MassDrain, parameter.DrainDeflectAngleVar, OffsetNone)
-	TracerToSwarm     = redirect(MassTracer, MassSwarm, parameter.SwarmDeflectAngleVar, OffsetBody)
-	TracerToQuasar    = redirect(MassTracer, MassQuasar, parameter.DrainDeflectAngleVar, OffsetBody)
-	TracerToStorm     = redirect(MassTracer, MassStorm, parameter.DrainDeflectAngleVar, OffsetBody)
-	TracerToSnakeHead = redirect(MassTracer, MassSnakeHead, parameter.DrainDeflectAngleVar, OffsetBody)
-	TracerToSnakeBody = accumulate(MassTracer, MassSnakeBody, parameter.DrainDeflectAngleVar, OffsetNone)
-	TracerToEye       = redirect(MassTracer, MassEye, parameter.DrainDeflectAngleVar, OffsetBody)
+	TracerToDrain     = accumulate(MassTracer, MassDrain, parameter.DrainDeflectAngleSpread, OffsetNone)
+	TracerToSwarm     = redirect(MassTracer, MassSwarm, parameter.SwarmDeflectAngleSpread, OffsetBody)
+	TracerToQuasar    = redirect(MassTracer, MassQuasar, parameter.DrainDeflectAngleSpread, OffsetBody)
+	TracerToStorm     = redirect(MassTracer, MassStorm, parameter.DrainDeflectAngleSpread, OffsetBody)
+	TracerToSnakeHead = redirect(MassTracer, MassSnakeHead, parameter.DrainDeflectAngleSpread, OffsetBody)
+	TracerToSnakeBody = accumulate(MassTracer, MassSnakeBody, parameter.DrainDeflectAngleSpread, OffsetNone)
+	TracerToEye       = redirect(MassTracer, MassEye, parameter.DrainDeflectAngleSpread, OffsetBody)
 )
 
 // --- Shield ---
 var (
-	ShieldToDrain     = accumulate(MassCursor, MassDrain, parameter.DrainDeflectAngleVar, OffsetNone)
-	ShieldToSwarm     = redirect(MassCursor, MassSwarm, parameter.SwarmDeflectAngleVar, OffsetBody)
-	ShieldToQuasar    = redirect(MassCursor, MassQuasar, parameter.DrainDeflectAngleVar, OffsetBody)
-	ShieldToStorm     = redirect(MassCursor, MassStorm, parameter.DrainDeflectAngleVar, OffsetBody)
-	ShieldToSnakeHead = redirect(MassCursor, MassSnakeHead, parameter.DrainDeflectAngleVar, OffsetBody)
-	ShieldToSnakeBody = accumulate(MassCursor, MassSnakeBody, parameter.DrainDeflectAngleVar, OffsetNone)
-	ShieldToEye       = redirect(MassCursor, MassEye, parameter.DrainDeflectAngleVar, OffsetBody)
+	ShieldToDrain     = accumulate(MassCursor, MassDrain, parameter.DrainDeflectAngleSpread, OffsetNone)
+	ShieldToSwarm     = redirect(MassCursor, MassSwarm, parameter.SwarmDeflectAngleSpread, OffsetBody)
+	ShieldToQuasar    = redirect(MassCursor, MassQuasar, parameter.DrainDeflectAngleSpread, OffsetBody)
+	ShieldToStorm     = redirect(MassCursor, MassStorm, parameter.DrainDeflectAngleSpread, OffsetBody)
+	ShieldToSnakeHead = redirect(MassCursor, MassSnakeHead, parameter.DrainDeflectAngleSpread, OffsetBody)
+	ShieldToSnakeBody = accumulate(MassCursor, MassSnakeBody, parameter.DrainDeflectAngleSpread, OffsetNone)
+	ShieldToEye       = redirect(MassCursor, MassEye, parameter.DrainDeflectAngleSpread, OffsetBody)
 )
 
 // --- Explosion (also used by missile impact) ---
 var (
-	ExplosionToDrain     = accumulate(MassExplosion, MassDrain, parameter.DrainDeflectAngleVar, OffsetNone)
-	ExplosionToSwarm     = accumulate(MassExplosion, MassSwarm, parameter.SwarmDeflectAngleVar, OffsetBody)
-	ExplosionToQuasar    = accumulate(MassExplosion, MassQuasar, parameter.DrainDeflectAngleVar, OffsetBody)
-	ExplosionToStorm     = accumulate(MassExplosion, MassStorm, parameter.DrainDeflectAngleVar, OffsetBody)
-	ExplosionToSnakeHead = accumulate(MassExplosion, MassSnakeHead, parameter.DrainDeflectAngleVar, OffsetBody)
-	ExplosionToSnakeBody = accumulate(MassExplosion, MassSnakeBody, parameter.DrainDeflectAngleVar, OffsetNone)
-	ExplosionToEye       = accumulate(MassExplosion, MassEye, parameter.DrainDeflectAngleVar, OffsetBody)
+	ExplosionToDrain     = accumulate(MassExplosion, MassDrain, parameter.DrainDeflectAngleSpread, OffsetNone)
+	ExplosionToSwarm     = accumulate(MassExplosion, MassSwarm, parameter.SwarmDeflectAngleSpread, OffsetBody)
+	ExplosionToQuasar    = accumulate(MassExplosion, MassQuasar, parameter.DrainDeflectAngleSpread, OffsetBody)
+	ExplosionToStorm     = accumulate(MassExplosion, MassStorm, parameter.DrainDeflectAngleSpread, OffsetBody)
+	ExplosionToSnakeHead = accumulate(MassExplosion, MassSnakeHead, parameter.DrainDeflectAngleSpread, OffsetBody)
+	ExplosionToSnakeBody = accumulate(MassExplosion, MassSnakeBody, parameter.DrainDeflectAngleSpread, OffsetNone)
+	ExplosionToEye       = accumulate(MassExplosion, MassEye, parameter.DrainDeflectAngleSpread, OffsetBody)
 )
 
 // --- Gale ---
 var (
-	GaleToDrain     = throw(MassDrain, parameter.DrainDeflectAngleVar)
-	GaleToSwarm     = throw(MassSwarm, parameter.SwarmDeflectAngleVar)
-	GaleToQuasar    = throw(MassQuasar, parameter.DrainDeflectAngleVar)
-	GaleToStorm     = throw(MassStorm, parameter.DrainDeflectAngleVar)
-	GaleToSnakeHead = throw(MassSnakeHead, parameter.DrainDeflectAngleVar)
-	GaleToSnakeBody = throw(MassSnakeBody, parameter.DrainDeflectAngleVar)
-	GaleToEye       = throw(MassEye, parameter.DrainDeflectAngleVar)
-	GaleToKraken    = throw(MassKraken, parameter.DrainDeflectAngleVar)
+	GaleToDrain     = throw(MassDrain, parameter.DrainDeflectAngleSpread)
+	GaleToSwarm     = throw(MassSwarm, parameter.SwarmDeflectAngleSpread)
+	GaleToQuasar    = throw(MassQuasar, parameter.DrainDeflectAngleSpread)
+	GaleToStorm     = throw(MassStorm, parameter.DrainDeflectAngleSpread)
+	GaleToSnakeHead = throw(MassSnakeHead, parameter.DrainDeflectAngleSpread)
+	GaleToSnakeBody = throw(MassSnakeBody, parameter.DrainDeflectAngleSpread)
+	GaleToEye       = throw(MassEye, parameter.DrainDeflectAngleSpread)
+	GaleToKraken    = throw(MassKraken, parameter.DrainDeflectAngleSpread)
 )
 
 // --- Dust ---
 var (
-	DustToDrain = accumulate(MassDust, MassDrain, parameter.DrainDeflectAngleVar, OffsetNone)
+	DustToDrain = accumulate(MassDust, MassDrain, parameter.DrainDeflectAngleSpread, OffsetNone)
 )
 
 // --- Soft collision (inter-species scatter) ---

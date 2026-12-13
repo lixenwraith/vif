@@ -3,7 +3,7 @@ package navigation
 import (
 	"math/bits"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Reach measures, from one cell, the weighted distance to each of several goals

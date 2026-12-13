@@ -5,7 +5,7 @@ import (
 	"math"
 	"math/bits"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Direction constants for flow field

@@ -13,8 +13,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/machine"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // StormSystem manages the storm boss entity lifecycle
@@ -749,10 +749,10 @@ func (s *StormSystem) updateCirclePhysics(stormComp *component.StormComponent, d
 		circles[i].circle.Vel3D.Z += accelZ * dtSec
 
 		// 6. Apply damping
-		circles[i].circle.Vel3D = vmath.V3DampDt(circles[i].circle.Vel3D, parameter.StormDamping, dtSec)
+		circles[i].circle.Vel3D = circles[i].circle.Vel3D.DampDt(parameter.StormDamping, dtSec)
 
 		// 7. Clamp velocity
-		circles[i].circle.Vel3D = vmath.V3ClampMagnitude(circles[i].circle.Vel3D, parameter.StormMaxVelocity)
+		circles[i].circle.Vel3D = circles[i].circle.Vel3D.ClampMagnitude(parameter.StormMaxVelocity)
 
 		// 8. Axis-separated position integration with collision
 
@@ -812,7 +812,7 @@ func (s *StormSystem) updateCirclePhysics(stormComp *component.StormComponent, d
 
 		// --- Z Axis (depth bounds only, no walls) ---
 		circles[i].circle.Pos3D.Z += circles[i].circle.Vel3D.Z * dtSec
-		if physics.ReflectAxis3D(&circles[i].circle.Pos3D.Z, &circles[i].circle.Vel3D.Z,
+		if physics.ReflectAxis(&circles[i].circle.Pos3D.Z, &circles[i].circle.Vel3D.Z,
 			parameter.StormZMin, parameter.StormZMax, parameter.StormRestitution) {
 			motion.BoundaryReflections++
 		}
@@ -897,7 +897,7 @@ func (s *StormSystem) absorbExternalImpulse(circleEntity core.Entity, circle *co
 // resolveCircleCollision handles elastic collision between two circles
 func (s *StormSystem) resolveCircleCollision(a, b *component.StormCircleComponent) {
 	minDist := parameter.StormCircleCollisionRadius * 2
-	if vmath.V3MagSq(vmath.V3Sub(b.Pos3D, a.Pos3D)) >= minDist*minDist {
+	if b.Pos3D.Sub(a.Pos3D).MagnitudeSq() >= minDist*minDist {
 		return
 	}
 

@@ -12,7 +12,7 @@ import (
 	"github.com/lixenwraith/terminal/window"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/render"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // The window is in every Linux, FreeBSD and Windows build: -g opens it, a vif_gui

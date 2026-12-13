@@ -5,7 +5,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // blastArea bounds a set of explosion centers for player-domain cell tests.
@@ -51,7 +51,7 @@ func (a *blastArea) find(x, y int) (cx, cy int, ok bool) {
 	for i := range a.centers {
 		dx := float64(x - a.centers[i].X)
 		dyCirc := a.aspect.Circular(float64(y - a.centers[i].Y))
-		distSq := vmath.CircleDistSq(dx, dyCirc)
+		distSq := vmath.MagnitudeSq(dx, dyCirc)
 		if distSq > a.radiusSq {
 			continue
 		}

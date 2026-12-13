@@ -2,7 +2,7 @@ package component
 
 import (
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Snake trail buffer sizing

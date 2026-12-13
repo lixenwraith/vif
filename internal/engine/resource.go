@@ -25,7 +25,7 @@ import (
 	"github.com/lixenwraith/vif/pkg/navigation"
 	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Resource holds singleton game resources, initialized during GameContext creation, accessed via World.Resources

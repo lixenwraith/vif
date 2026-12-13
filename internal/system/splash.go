@@ -13,7 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // BBox represents an axis-aligned bounding box for collision detection
@@ -593,7 +593,7 @@ func (s *SplashSystem) calculateTimerOffset(splashComp *component.SplashComponen
 		exclusion = position.Exclusion{Left: anchorX - left, Right: right - anchorX, Top: anchorY - top, Bottom: bottom - anchorY}
 		if len(middles) > 1 {
 			// The ink centered on the centroid, an even width half a cell right as beside an exclusion
-			c := vmath.PointAt(vmath.CalculateCentroid(middles))
+			c := vmath.PointAt(vmath.Centroid(middles))
 			x, y := c.X-(ink.W-1)/2, c.Y-ink.H/2
 			cfg := s.world.Resources.Config
 			if x >= 0 && y >= 0 && x+ink.W <= cfg.MapWidth && y+ink.H <= cfg.MapHeight &&

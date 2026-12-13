@@ -2,7 +2,7 @@ package profile
 
 import (
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // DrainHoming: no arrival steering, default settling

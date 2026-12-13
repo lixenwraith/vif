@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // TestAShieldCoversItsRadiusAtTheCellAspect: a shield reaches its radius in columns

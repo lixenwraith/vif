@@ -3,7 +3,7 @@ package parameter
 import (
 	"time"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Swarm Entity
@@ -65,8 +65,8 @@ const (
 	SwarmHomingAccel = 6.0
 	// SwarmDrag is deceleration when overspeed (1/sec)
 	SwarmDrag = 2.0
-	// SwarmDeflectAngleVar is half-angle of random deflection cone (radians)
-	SwarmDeflectAngleVar = 0.25
+	// SwarmDeflectAngleSpread is half-angle of random deflection cone (radians)
+	SwarmDeflectAngleSpread = 0.25
 
 	// SwarmRestitution is velocity retained on wall/boundary bounce
 	SwarmRestitution = 0.5

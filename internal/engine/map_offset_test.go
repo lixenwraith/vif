@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // TestMapOffsetAndItsInverseAgree pins the one definition the renderer and the

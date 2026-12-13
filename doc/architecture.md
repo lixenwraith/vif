@@ -384,13 +384,13 @@ proposal/pending work and IDs together with the registry's scout stream and the
 adapter's live fitness accumulators.
 
 Gameplay motion uses cell-centered `float64` positions, velocities, and
-accelerations. Integer `Point`/`Area` values represent discrete cells, while
-floor-based conversion maps precise positions—including negative
-coordinates—back to the grid. `pkg/vmath` also provides float lookup-table
-trigonometry/decay, vectors, shapes, arcs, traversal, and seeded randomness;
-`pkg/vmath/physics` owns the float kinetic container and 2D/3D mechanics. There
-is no fixed-point API beside them. Floating-point state and live play's
-concurrent scheduling prevent treating the engine as a cross-platform
+accelerations from the `lixenwraith/vmath` module. Integer `Point`/`Area` values
+represent discrete cells, while floor-based conversion maps precise
+positions—including negative coordinates—back to the grid. vmath also provides
+float lookup-table trigonometry/decay, vectors, shapes, arcs, traversal, and seeded
+randomness, and its `physics` package the float kinetic container and 2D/3D
+mechanics. There is no fixed-point API beside them. Floating-point state and live
+play's concurrent scheduling prevent treating the engine as a cross-platform
 bitwise-deterministic simulation.
 
 See [Navigation](navigation-design.md) and [AI, physics, and evolution](ai-physics-and-evolution.md).
@@ -423,6 +423,10 @@ These boundaries belong to separately maintained modules:
   passphrase door and an account sign-in prove with.
 - `github.com/lixenwraith/ascimage`: the dual-mode cell images a wall pattern
   loads (`.aimg`) and the quadrant fit the logo draws with.
+- `github.com/lixenwraith/vmath`: the float64 numeric and geometry layer (cells,
+  vectors, table trigonometry, shapes, walks, rays, seeded streams, hashing) and,
+  in `physics`, the kinetic state and its integration, bounces, homing, collisions
+  and orbits.
 - `github.com/ebitengine/purego`: loading libraries at run time with cgo off: the
   sound server's client library for the build's own stream (`cmd/vif/pulse.go`)
   and, in `terminal/window`, Xlib, EGL and GLES 2 or desktop OpenGL.

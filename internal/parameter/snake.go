@@ -44,9 +44,9 @@ const (
 	SnakeRestitution      = 0.3
 
 	// Spring constants for body member kinetic behavior
-	SnakeSpringStiffness = 18.0
-	SnakeSpringDamping   = 0.82
-	SnakeSpringMaxForce  = 40.0 // Clamp to prevent explosion
+	SnakeSpringStiffness     = 18.0
+	SnakeSpringVelocityScale = 0.82 // Velocity kept per update
+	SnakeSpringMaxForce      = 40.0 // Clamp to prevent explosion
 )
 
 // Snake combat

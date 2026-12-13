@@ -9,7 +9,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Config shapes one cave; every length is in cells.

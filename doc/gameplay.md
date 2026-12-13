@@ -556,8 +556,8 @@ The component `SpeciesType` catalog includes drain, swarm, quasar, storm,
 pylon, snake, eye, tower, kraken and devourer, then 32 IDs for data species. Gateway
 and bullet are mechanics/entities but not species. Species systems own
 formation-specific movement and spawning; common damage is delegated to
-`CombatSystem`, common movement math to `pkg/vmath/physics`, and path selection
-to `pkg/navigation`.
+`CombatSystem`, common movement math to `lixenwraith/vmath/physics`, and path
+selection to `pkg/navigation`.
 
 A killed species leaves a visual of its body where it stood, on each player's own
 screen. A swarm, a quasar, a snake's head and a data species scatter, the last unless

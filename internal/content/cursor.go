@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Cursor walks a corpus one block at a time: sequential within a source, random

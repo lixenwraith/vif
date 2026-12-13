@@ -28,6 +28,9 @@ The modules it requires:
   `.aimg`, the logo's quadrant fit, and `bin/ascimage` from `make tools`.
 - `github.com/lixenwraith/auth`: Argon2id-SCRAM for a passphrase door and an
   account sign-in: the credential a player derives, the exchange both ends run.
+- `github.com/lixenwraith/vmath`: the float64 cells, vectors, table trigonometry,
+  shapes, walks and seeded streams, and in `physics` the kinetic state the species
+  move by.
 - `golang.org/x/sys`: Windows' system calls: `pkg/network`'s error codes, and the
   window build's console, message box and WASAPI stream (`cmd/vif`).
 - `github.com/ebitengine/purego`: the build's own stream loads the sound server's
@@ -934,7 +937,7 @@ Components are pure data and their logic lives in the owning system; renderers
 reading shared state are the exception. A system file serves only its own system:
 no system calls another's helpers, apart from the unattributed files pinned in
 `helperFiles` (`internal/system/domain_test.go`) and the timer slot's `armTimer`
-and `timerRunning`. Math constants live in `pkg/vmath` and tunables in
+and `timerRunning`. Math constants live in `lixenwraith/vmath` and tunables in
 `internal/parameter` and `internal/parameter/visual`, never inline. Host service
 implementations stay behind their package boundaries. Anything iterating a map
 before a write, an RNG draw or an event push has to sort first; determinism
@@ -1013,9 +1016,9 @@ that way.
   module has no `main`: a scratch one under `android/tmp/` calling every bound
   function, run with `GOOS=android` and `-filter '^github.com/lixenwraith/vif(/|$)'`,
   stands in for gomobile's wrapper.
-- What it lists that is reserved and stays: `pkg/vmath` and `pkg/vmath/physics`,
-  which other repositories import; `appendF32`/`readF32`, what gen-manifest emits
-  for a float32 field; and the vlog stub's mirrors of live functions.
+- What it lists that is reserved and stays: `appendF32`/`readF32`, what
+  gen-manifest emits for a float32 field, and the vlog stub's mirrors of live
+  functions.
 
 ## 13. Looking at the game without a device
 
@@ -1426,14 +1429,11 @@ A change made for performance reports its reading before and after
     glyphs, drains and particles. The first stream to differ names the system that
     drew differently; the cause is proven when main, made to do the same in a
     scratch edit, traces as the branch does on every tick.
-- The result of a flat form in `pkg/vmath` or `pkg/vmath/physics` is simulation
-  state, so a refactor of one is compared with its previous body, kept in a scratch
-  test, on random inputs by `math.Float64bits`,
-  negative zeros among them, before the headless digests are read: `v -= v*0` turns
-  a negative zero positive, so a branch that skips a subtraction is not one that
-  subtracts nothing. A system's pass is held the same way: `git show HEAD:<file>`
-  under a scratch tag with its types renamed, both stepped over twin random worlds,
-  every velocity compared by its bits.
+- A result of `lixenwraith/vmath` is simulation state, so a change there is proven
+  bit for bit as its [agent notes](https://github.com/lixenwraith/vmath/blob/main/doc/agent-notes.md#results)
+  say before the headless digests are read. A system's pass is held the same way:
+  `git show HEAD:<file>` under a scratch tag with its types renamed, both stepped
+  over twin random worlds, every velocity compared by its bits.
   - A pass that visits pairs in another order keeps them only if each target still
     takes its pushes and sums its sources in the old order (soft collision's
     scatter).

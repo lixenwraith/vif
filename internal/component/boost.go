@@ -1,11 +1,12 @@
 package component
 
 import (
+	"math"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // BoostKind names one boost; BoostSpecs holds what it does
@@ -106,7 +107,7 @@ func (s *BoostSpec) Lag(off, radius float64) float64 { return s.Curl * off / rad
 // columns across, its length the caller's to set
 func (s *BoostSpec) Ray(x, y int, angle, stem float64, aspect vmath.Aspect) vmath.Ray {
 	dx, dy := vmath.Cos(angle), aspect.FromCircular(vmath.Sin(angle))
-	ray := vmath.Ray{X: x, Y: y, DX: dx, DY: dy, Knee: int(stem * max(vmath.Abs(dx), vmath.Abs(dy)))}
+	ray := vmath.Ray{X: x, Y: y, DX: dx, DY: dy, Knee: int(stem * max(math.Abs(dx), math.Abs(dy)))}
 	ray.Widen(1, parameter.BoostSweepWidth, aspect)
 	return ray
 }

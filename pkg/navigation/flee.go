@@ -3,7 +3,7 @@ package navigation
 import (
 	"math/bits"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // FleeTerms weigh a Flee search: Reach is the farthest weighted distance it

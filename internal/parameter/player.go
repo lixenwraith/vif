@@ -3,7 +3,7 @@ package parameter
 import (
 	"time"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 const MaxPlayers = 16

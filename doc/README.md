@@ -68,6 +68,10 @@ Focused references:
 - [Keymap example](../internal/input/README.md) shows key overrides.
 - [Genetic library](https://github.com/lixenwraith/genetic) documents the
   reusable optimization library, a module of its own.
+- [vmath](https://github.com/lixenwraith/vmath) documents the numeric, geometry
+  and physics library, a module of its own, and
+  [its design](https://github.com/lixenwraith/vmath/blob/main/doc/design.md): the
+  numeric model, determinism, the tables, the volume twins and the physics' rules.
 - [Audio library](https://github.com/lixenwraith/audio) documents the synthesis, mixing,
   sequencing and rip engine with its instruments, a module of its own, and
   [its design](https://github.com/lixenwraith/audio/blob/main/doc/audio.md): the stream contract, backends,

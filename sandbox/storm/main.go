@@ -10,8 +10,8 @@ import (
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/render"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // Part represents one composite sphere entity
@@ -472,7 +472,7 @@ func simulate(parts *[3]Part, dt float64) {
 		if parts[i].Frozen {
 			continue
 		}
-		parts[i].Pos = vmath.V3Add(parts[i].Pos, vmath.V3Scale(parts[i].Vel, dt))
+		parts[i].Pos = parts[i].Pos.Add(parts[i].Vel.Scale(dt))
 	}
 
 	// Boundary reflection per axis
@@ -480,9 +480,9 @@ func simulate(parts *[3]Part, dt float64) {
 		if parts[i].Frozen {
 			continue
 		}
-		physics.ReflectAxis3D(&parts[i].Pos.X, &parts[i].Vel.X, -boundsX, boundsX, restitution)
-		physics.ReflectAxis3D(&parts[i].Pos.Y, &parts[i].Vel.Y, -boundsY, boundsY, restitution)
-		physics.ReflectAxis3D(&parts[i].Pos.Z, &parts[i].Vel.Z, boundsZMin, boundsZMax, restitution)
+		physics.ReflectAxis(&parts[i].Pos.X, &parts[i].Vel.X, -boundsX, boundsX, restitution)
+		physics.ReflectAxis(&parts[i].Pos.Y, &parts[i].Vel.Y, -boundsY, boundsY, restitution)
+		physics.ReflectAxis(&parts[i].Pos.Z, &parts[i].Vel.Z, boundsZMin, boundsZMax, restitution)
 	}
 
 	// Pair-wise sphere collisions

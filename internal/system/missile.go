@@ -11,8 +11,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // MissileSystem manages missile lifecycle
@@ -215,7 +215,7 @@ func (s *MissileSystem) updateMissile(m *component.MissileComponent, k *componen
 
 		// Homing via physics
 		physics.ApplyHoming(&k.Kinetic, targetX, targetY, &profile.MissileHoming, dt)
-		k.VelX, k.VelY = physics.CapSpeed(k.VelX, k.VelY, missileSpeed(m.Hostile))
+		k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, missileSpeed(m.Hostile))
 
 		// Integrate position
 		physics.IntegratePosition(&k.Kinetic, dt)
@@ -361,7 +361,7 @@ func (s *MissileSystem) handleSpawnRequest(p *event.MissileSpawnRequestPayload) 
 
 	baseDirX, baseDirY := 0.0, -1.0 // Default UP
 	if len(targets) > 0 {
-		centroidX, centroidY := vmath.CalculateCentroid(targets)
+		centroidX, centroidY := vmath.Centroid(targets)
 		dirX, dirY := vmath.Normalize2D(centroidX-originX, centroidY-originY)
 		if dirX != 0 || dirY != 0 {
 			baseDirX, baseDirY = dirX, dirY

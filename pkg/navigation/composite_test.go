@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // fitsAt is the reference fit: the whole footprint within the grid and on no wall

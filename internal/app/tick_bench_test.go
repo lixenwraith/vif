@@ -20,7 +20,7 @@ import (
 	"github.com/lixenwraith/vif/internal/render/renderer"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/system"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // BenchmarkHeadlessTicks measures one simulation tick on a driven App: the embedded

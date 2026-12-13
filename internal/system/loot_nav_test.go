@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 func TestLootSurvivesAnEncounterClearAndMapShrinkUntilReset(t *testing.T) {
@@ -183,7 +184,7 @@ func flyLoot(t *testing.T, w *engine.World, lootEntity, owner core.Entity, maxTi
 				out.maxDist = d
 			}
 		}
-		if i > 0 && vmath.Abs(k.PreciseX-lastX) < 0.02 && vmath.Abs(k.PreciseY-lastY) < 0.02 {
+		if i > 0 && math.Abs(k.PreciseX-lastX) < 0.02 && math.Abs(k.PreciseY-lastY) < 0.02 {
 			run++
 			if run > out.pinned {
 				out.pinned = run

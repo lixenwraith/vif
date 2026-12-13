@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // CompositePassability is where a footprint's header may stand: a bit a header,

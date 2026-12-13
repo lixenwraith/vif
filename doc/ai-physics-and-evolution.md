@@ -11,14 +11,14 @@ is [Navigation](navigation-design.md).
 ```mermaid
 flowchart TD
     Systems["species and navigation systems"] --> Navigation["pkg/navigation"]
-    Systems --> Physics["pkg/vmath/physics"]
+    Systems --> Physics["lixenwraith/vmath/physics"]
     Systems --> Genetic["lixenwraith/genetic registry"]
-    Navigation --> VMath["pkg/vmath"]
+    Navigation --> VMath["lixenwraith/vmath"]
     Physics --> VMath
     Adapt["AdaptationSystem"] --> Navigation
 ```
 
-`pkg/navigation` and `pkg/vmath/physics` accept data/callbacks instead of reaching
+`pkg/navigation` and `lixenwraith/vmath/physics` accept data/callbacks instead of reaching
 directly into the ECS where practical. `NavigationSystem` adapts wall/target
 resources to those APIs ([Navigation §1](navigation-design.md#1-structures)).
 `GeneticSystem` adapts entity lifetime events to the generic evolutionary
@@ -168,55 +168,27 @@ does not restart evolution from the scored archive.
 
 ## 5. Physics primitives
 
-`pkg/vmath/physics` owns a `float64` `Kinetic` value that
-`component.KineticComponent` embeds:
+The physics is the [vmath](https://github.com/lixenwraith/vmath) module's
+`physics` package, whose [design §7](https://github.com/lixenwraith/vmath/blob/main/doc/design.md#7-physics)
+states its integration, swept bounce, homing, collision and orbit rules and their
+3D twins. `component.KineticComponent` embeds its `float64` `Kinetic`; what follows
+is how vif tunes and composes it. Projectiles with stricter swept collision needs
+use grid traversal in their owning system rather than relying only on final-cell
+overlap.
 
-| Area | Facilities |
-|---|---|
-| Integration | acceleration/velocity/position integration and grid conversion |
-| Bounds/walls | reflection, clamping, restitution, axis-separated substeps (up to 20) |
-| Steering | speed caps, homing, arrival slowdown, linear/quadratic drag, turn severity, dead-zone snap, spring to rest |
-| Collision | profile-based impulses, additive/override modes, mass ratio, angle/magnitude variance, offset influence for multi-cell hits |
-| Shapes | ellipse containment with a radial push direction (`CheckSoftCollision`) over `vmath` ellipse/circle tests |
-| Orbital | circular-orbit insertion and attraction, radial damping, equilibrium radius |
-| 3D | `Kinetic3D`, a body in a volume, and a twin of each row above: `Integrate3D`, bounds and the swept bounce over a `vmath.Box` (`ReflectBounds3D`, `IntegrateWithBounce3D`), the drags, turn severity and spring, `ApplyHoming3D`, the collision forms with a cone for the angle spread, the orbits about an axis. Beside them, on bare `vmath.Vec3`: gravity with soft repulsion, elastic collision, overlap separation and axis reflection |
+The homing profiles in `internal/profile/homing.go`, built from
+`internal/parameter` tunables, choose the cruise speed, acceleration, overspeed
+drag, arrival radius and dead zone for loot, missiles, and each homing species; a
+data species flies `BehaviorHoming`, the swarm's chase, under its program's
+`[prototype.physics]` keys. Eyes, quasars and snake heads apply the overspeed drag
+only on a direct path (`ApplyHomingScaled`).
 
-`IntegrateWithBounce` limits a substep to roughly 0.45 cells to reduce wall
-tunneling, applies acceleration once before selecting the step count, moves one
-axis at a time, restores the prior axis position on a wall, and scales reflected
-velocity by restitution. Its bounds are the first and last cells a body may hold,
-both inclusive. Projectiles with stricter swept collision needs use grid
-traversal in their owning system rather than relying only on final-cell overlap.
-It keeps the body's cell across the moves and floors one coordinate a move where
-it floored four: `BenchmarkIntegrateWithBounce` 28 to 23 ns a body, the same
-state bit for bit over twelve million random steps.
-
-A 3D form held to one plane steers, drags, reflects, strikes and moves a body as
-its flat form, and treats its three axes alike; both are tested. Two things part
-by design: a collision's angle spread turns about an axis drawn round the
-direction, a cone where the flat spread is an arc, and a body sunk in a wall
-tests it once an axis a sub-step, three times where the flat one tests twice. A
-new twin takes the suffix the older twins carry (`Integrate3D`, `ApplyHoming3D`),
-beside its flat form in the same file and on the flat form's scalar helper where
-one exists (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`,
-`bounceSteps`).
-
-Homing separates desired cruise speed, acceleration, overspeed drag, arrival
-radius, near-target drag/acceleration, and a snap dead zone. The profiles in
-`internal/profile/homing.go`, built from `internal/parameter` tunables, choose
-these values for loot, missiles, and each homing species; a data species flies
-`BehaviorHoming`, the swarm's chase, under its program's `[prototype.physics]`
-keys. Eyes, quasars and snake heads apply the overspeed drag only on a direct path
-(`ApplyHomingScaled`).
-
-Two of those values are read together, because a constant pull toward a target
-with nothing damping the sideways component of velocity is an orbit, not an
-approach: the radius such a pull sustains is `cruise² / accel`. Overspeed drag
-does not break it — a body circling at exactly the cruise speed is never
-overspeed — so an actor whose sustained radius falls outside its arrival radius
-circles until something else stops it. Loot's 34 cells per second against 60
-cells per second squared sustains about nineteen cells, four times its arrival
-radius. What forecloses the orbit is the cornering brake (`TurnSeverity` ×
+Two of those values are read together, because a constant pull sustains an orbit
+of `cruise² / accel` that overspeed drag never breaks, so an actor whose sustained
+radius falls outside its arrival radius circles until something else stops it.
+Loot's 34 cells per second against 60 cells per second squared sustains about
+nineteen cells, four times its arrival radius. What forecloses the orbit is the
+cornering brake (`TurnSeverity` ×
 `NavCorneringBrake`), a drag that grows as the heading turns from the target and
 acts at any distance; drains, swarms, quasars, eyes, snake heads and loot apply
 it. It never rests: `TurnSeverity` is `NavCorneringBase` (3) minus the cosine of
@@ -259,58 +231,15 @@ block. An index a species, read once for each source and target species, read 39
 
 ## 6. Numeric model and determinism
 
-`pkg/vmath` is a `float64` numeric and geometry package and holds the named math
-constants (`TwoPi`, `Golden64`). It provides scalar and vector operations,
-lookup-table trig/decay, ellipses/arcs, float grid traversal and cell strips
-(`Ray`), symmetric shadowcasting over a wedge (`ShadowCast`), and a fast seeded
-RNG: labeled stream seeds (`DeriveSeed`) and seeds
-folded from several values (`MixChain`). `pkg/vmath/physics.Kinetic` stores
-precise position in cells, velocity in cells per second, and acceleration in
-cells per second squared, all as `float64`.
-
-A flat form has its twin through a volume beside it, bar the arcs, `Ray` and
-`ShadowCast`: `Point3`, `Box` and `Footprint3` for `Point`, `Area` and
-`Footprint`; `Line3` and `GridTraverser3` for the two walks; the `V3` operations
-on `Vec3`, cross, reflection and rotation about an axis among them; the
-ellipsoid tests. A twin held to one plane answers as its flat form wherever no
-table rounds an angle, which its tests pin. A twin's test compares floats within
-1e-9, never by `==`: an architecture that fuses a multiply into an add (arm64,
-amd64 at `GOAMD64=v3`) rounds two orders of one sum apart. Cells and counts
-compare exactly.
-
-`Sin`, `Cos` and the two rotations read a 1,024-bin table at the floor of the
-angle's bin (`lutIndex`), a rotation reading the bin once. On amd64 at its
-default level a `math.Floor`, as a `Ceil` or a `Trunc`, is a CPU feature test with
-a call behind it, and inlined in a loop it makes each sine wait on the one before;
-there the index truncates and steps down past a negative fraction by a borrow, the
-same bin on every input, a NaN and an angle past an int's range among them. Other
-targets and an amd64 build at `GOAMD64=v2` keep the floor, one instruction, which
-reads a sine in 0.8 ns (`floorChecked`). A call in a loop, before and after:
-
-```
-Sin                      5.5 ns   1.2 ns   (math.Sin 5.4 ns)
-RotateVector             7.5 ns   2.5 ns
-Sin and Cos of an angle  7.8 ns   2.3 ns
-```
-
-A collision, which rotates once outside any loop, reads level at 9 ns, and so
-do the game's tick and renderer benchmarks: none draws the ember or the storm,
-whose loops call the sine.
-
-The tables hold `math.Sin` and `math.Cos` at `TwoPi*i/LUTSize`, the very angles a
-sample count dividing `LUTSize` asks for, so reading them there gives the computed
-cells bit for bit; `Sin` and `Cos` floor any other angle to a bin. The same
-truncation in `PointAt` reads a third faster alone and costs more than it saves: its
-inline cost goes from 12 to 50, `physics.Integrate` (55 to 93) and three more stop
-inlining, and a system's loop over bodies reads 20 to 40% slower; not built.
-
-Integer `Point` and `Area` values, `Point3` and `Box` in a volume, describe
-discrete grid cells; they are not a fixed-point representation. `Point.Center`
-(`Point3.Center`) is the sanctioned grid-to-precise conversion and adds the
-half-cell offset, while `PointAt` (`PointAt3`) uses floor so negative precise
-coordinates map to the correct cell. Cell aspect correction
-remains explicit (`vmath.Aspect`) in Y radii, weighted distances and projection
-rather than being encoded in the numeric type.
+The numbers are the [vmath](https://github.com/lixenwraith/vmath) module's:
+`float64` positions in cells, velocities in cells per second and accelerations in
+cells per second squared, integer cells (`Point`, `Point3`) converted by
+`Point.Center` and the flooring `PointAt`, the cell aspect explicit
+(`vmath.Aspect`), table trigonometry and labeled seeded streams. Its
+[design](https://github.com/lixenwraith/vmath/blob/main/doc/design.md) states
+the numeric model, the tables, the volume twins and their measurements. The
+game's tick and renderer benchmarks read level with the table sine: none draws
+the ember or the storm, whose loops call it.
 
 There is one numeric path for motion and physics: `float64` math, plus integer
 values where the domain is inherently cell-indexed. Interactive play races
@@ -384,9 +313,9 @@ caller's stream after it holds across eleven shapes and eight seeds.
 | Genetic engines | [`lixenwraith/genetic`](https://github.com/lixenwraith/genetic): `*.go`, `README.md`, `examples/lander` |
 | Registry/tracking/persistence | `lixenwraith/genetic/{registry,tracking,fitness,persistence}` |
 | Game genetic adapter | `internal/system/genetic.go`, `gateway.go`, `eye.go`, `internal/parameter/genetic.go` |
-| Physics | `pkg/vmath/physics/*.go` |
+| Physics | [`lixenwraith/vmath/physics`](https://github.com/lixenwraith/vmath) |
 | Homing and collision profiles | `internal/profile/homing.go`, `collision.go` |
 | Inter-species contact and flocking | `internal/system/soft_collision.go` |
 | Kinetic inventory and refactor plan | `doc/generic-kinetic.md` |
-| Numeric/geometry | `pkg/vmath/*.go` |
+| Numeric/geometry | [`lixenwraith/vmath`](https://github.com/lixenwraith/vmath) |
 | Mazes | `pkg/maze/generator.go`, `internal/system/wall.go` |

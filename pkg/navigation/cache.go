@@ -1,8 +1,9 @@
 package navigation
 
 import (
-	"github.com/lixenwraith/vif/pkg/vmath"
 	"slices"
+
+	"github.com/lixenwraith/vmath"
 )
 
 // FlowFieldCache manages flow field recomputation with throttling

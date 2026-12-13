@@ -1,6 +1,6 @@
 package visual
 
-import "github.com/lixenwraith/vif/pkg/vmath"
+import "github.com/lixenwraith/vmath"
 
 // Spirit trail presentation.
 const (

@@ -10,7 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/render/renderer"
 	"github.com/lixenwraith/vif/internal/resource"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // boot is the launch's start screen while its run is built, on a host with none of

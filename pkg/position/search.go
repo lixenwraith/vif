@@ -4,7 +4,7 @@ import (
 	"math"
 	"math/bits"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // DefaultSearchRadius is the spiral radius FindFreeAreaSpiral walks when a caller

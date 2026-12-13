@@ -19,7 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // boostTune is what a tune may set of one kind: what a grant lights it for, and

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // minHeap is the queue the reference searches run on.

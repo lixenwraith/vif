@@ -12,7 +12,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // MountSystem fires the weapons Shared hosts carry. Every instance advances each
@@ -204,7 +204,7 @@ func (s *MountSystem) aim(m *component.MountComponent, pos component.PositionCom
 		if !ok {
 			continue
 		}
-		distSq := vmath.CircleDistSq(float64(cp.X-pos.X), aspect.Circular(float64(cp.Y-pos.Y)))
+		distSq := vmath.MagnitudeSq(float64(cp.X-pos.X), aspect.Circular(float64(cp.Y-pos.Y)))
 		if m.Range > 0 && distSq > m.Range*m.Range {
 			continue
 		}

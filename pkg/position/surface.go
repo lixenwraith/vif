@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Side is the side of a surface that is solid: Above, the rows before its height,

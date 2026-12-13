@@ -32,7 +32,7 @@ considered only after those adapters make movement a three-phase protocol.
 
 ## 2. Current representation and units
 
-`component.KineticComponent` embeds `pkg/vmath/physics.Kinetic`:
+`component.KineticComponent` embeds `lixenwraith/vmath/physics.Kinetic`:
 
 | Field | Unit | Meaning |
 |---|---|---|
@@ -40,7 +40,7 @@ considered only after those adapters make movement a three-phase protocol.
 | `VelX`, `VelY` | cells/second | Terminal-plane velocity. |
 | `AccelX`, `AccelY` | cells/second² | Persistent acceleration consumed by acceleration-aware integrators. |
 
-`physics.Integrate` and `physics.IntegrateWithBounceStats` use semi-implicit
+`physics.Integrate` and `physics.IntegrateWithBounce` use semi-implicit
 Euler: update velocity from acceleration, then position from the new velocity.
 The bounce variant applies acceleration once before choosing swept substeps; its
 result therefore does not depend on how many anti-tunneling steps were needed.
@@ -124,7 +124,7 @@ system that assumes all homing actors share one state machine.
 ### Impulses, mass, immunity, and stun
 
 Combat collision profiles combine impactor/target mass ratio, impulse magnitude
-range, angular variance, additive-versus-override mode, and member-hit offset.
+range, angle spread, additive-versus-override mode, and member-hit offset.
 Direct hits prefer a kinetic body on an ablative hit member, then fall back to the
 resolved header. Area hits use a radial direction and a hit-member centroid for
 composites. The target domain selects the random stream, and a crossing brings its

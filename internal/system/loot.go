@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -17,8 +18,8 @@ import (
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/navigation"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // DropResult holds a single drop outcome
@@ -275,13 +276,13 @@ func (s *LootSystem) Update() {
 			// press against whatever is in the way.
 			unreachable++
 			physics.ApplyLinearDrag(&kineticComp.Kinetic, parameter.LootVelocityBleed, dtSec)
-			if vmath.Abs(kineticComp.VelX) < parameter.LootStopSpeed &&
-				vmath.Abs(kineticComp.VelY) < parameter.LootStopSpeed {
+			if math.Abs(kineticComp.VelX) < parameter.LootStopSpeed &&
+				math.Abs(kineticComp.VelY) < parameter.LootStopSpeed {
 				kineticComp.VelX, kineticComp.VelY = 0, 0
 			}
 		}
 
-		newGridX, newGridY, motion := physics.IntegrateWithBounceStats(
+		newGridX, newGridY, motion := physics.IntegrateWithBounce(
 			&kineticComp.Kinetic,
 			dtSec,
 			0, 0,

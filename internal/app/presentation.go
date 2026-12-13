@@ -3,7 +3,6 @@
 package app
 
 import (
-	"github.com/lixenwraith/vif/pkg/vmath"
 	"io"
 	"net/netip"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/service"
+	"github.com/lixenwraith/vmath"
 )
 
 // Presentation is a host's screen and the player's device: a service the hub runs,

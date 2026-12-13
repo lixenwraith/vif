@@ -15,8 +15,8 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // wardenProgram homes on its target, winds up under a telegraph past twelve cells,
@@ -942,7 +942,7 @@ func TestADataSpeciesIsKnockedBackByItsOwnMass(t *testing.T) {
 		x, _ := combat.knockbackImpulse(header, 1, 0, 0, 0, attack, nil)
 		return x
 	}
-	swarm, _ := physics.ApplyOffsetCollisionImpulse(1, 0, 0, 0, 0, attack.Collision.MassRatio, 0,
+	swarm, _ := physics.OffsetCollisionImpulse(1, 0, 0, 0, 0, attack.Collision.MassRatio, 0,
 		attack.Collision.ImpulseMin, attack.Collision.ImpulseMin, nil)
 	if got := push(profile.MassSwarm); got != swarm {
 		t.Fatalf("a warden of the swarm's mass pushed %v, want the swarm's %v", got, swarm)

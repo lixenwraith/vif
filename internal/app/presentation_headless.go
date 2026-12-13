@@ -4,12 +4,12 @@ package app
 
 import (
 	"errors"
-	"github.com/lixenwraith/vif/pkg/vmath"
 	"os"
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vmath"
 )
 
 type presentationState struct{}

@@ -2,7 +2,7 @@ package std
 
 import (
 	"github.com/lixenwraith/vif/internal/fsm"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // === Variable Actions ===

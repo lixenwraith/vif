@@ -12,8 +12,8 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // CombatSystem manages interaction logic with combat entities
@@ -366,8 +366,8 @@ func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, 
 			ratio = profile.Reweigh(ratio, attack.Defender, mass)
 		}
 	}
-	return physics.ApplyOffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
-		ratio, p.AngleVariance, p.ImpulseMin, p.ImpulseMax, rng)
+	return physics.OffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
+		ratio, p.AngleSpread, p.ImpulseMin, p.ImpulseMax, rng)
 }
 
 // attack is the profile an attack family from attacker lands on target with: a data
@@ -1042,7 +1042,7 @@ func (s *CombatSystem) applyAreaKnockback(payload *event.CombatAttackAreaRequest
 			}
 		}
 		if len(offsets) > 0 {
-			c := vmath.PointAt(vmath.CalculateCentroid(offsets))
+			c := vmath.PointAt(vmath.Centroid(offsets))
 			offsetX, offsetY = c.X, c.Y
 		}
 	}

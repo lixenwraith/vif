@@ -9,7 +9,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // hash is a running word hash over simulation state; sum is the value to compare.
@@ -20,9 +20,9 @@ func newHash() hash { return hash(vmath.NewHash64()) }
 func (h hash) u64(v uint64) hash   { return hash(vmath.Hash64(h).Word(v)) }
 func (h hash) i64(v int64) hash    { return h.u64(uint64(v)) }
 func (h hash) f64(v float64) hash  { return h.u64(math.Float64bits(v)) }
-func (h hash) text(v string) hash  { return hash(vmath.Hash64(h).String(v)) }
+func (h hash) text(v string) hash  { return hash(vmath.Hash64(h).Text(v)) }
 func (h hash) bytes(v []byte) hash { return hash(vmath.Hash64(h).Bytes(v)) }
-func (h hash) sum() uint64         { return vmath.Hash64(h).Sum() }
+func (h hash) sum() uint64         { return vmath.Hash64(h).Sum64() }
 func (h hash) String() string      { return strconv.FormatUint(h.sum(), 16) }
 
 func (h hash) b(v bool) hash {

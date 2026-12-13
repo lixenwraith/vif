@@ -1,9 +1,10 @@
 package manifest
 
 import (
-	"github.com/lixenwraith/vif/pkg/vmath"
 	"strconv"
 	"sync"
+
+	"github.com/lixenwraith/vmath"
 )
 
 // Fingerprint identifies the simulation this build assembles, which the manifest

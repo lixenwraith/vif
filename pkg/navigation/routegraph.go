@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Route graph tuning. It lives here rather than in the game's parameter package

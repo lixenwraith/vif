@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // SquareKind is what a block of a magic square is; three of one kind along a line

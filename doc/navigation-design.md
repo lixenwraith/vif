@@ -11,10 +11,11 @@ bound a shared derivation are D-17 and D-19 in
 
 ## 1. Structures
 
-`pkg/navigation` is a leaf over `pkg/vmath`: it takes grids, cells and callbacks
-and never reads the ECS. `NavigationSystem` (`internal/system/navigation.go`) is
-the adapter: it reads the walls and the cursors, keeps the structures below, and
-writes each navigator's component once a tick. Species systems turn that output
+`pkg/navigation` is a leaf over `lixenwraith/vmath`: it takes grids, cells and
+callbacks and never reads the ECS. `NavigationSystem`
+(`internal/system/navigation.go`) is the adapter: it reads the walls and the
+cursors, keeps the structures below, and writes each navigator's component once a
+tick. Species systems turn that output
 into motion; loot reads one resource; `AdaptationSystem` reads route graphs.
 
 | Structure | What it is | Readers |

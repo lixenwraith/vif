@@ -3,7 +3,6 @@
 package app
 
 import (
-	"github.com/lixenwraith/vif/pkg/vmath"
 	"os"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/service"
+	"github.com/lixenwraith/vmath"
 )
 
 type presentationState struct {

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/genetic"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // What the learner searches by, each a rule of its own: three hold 0.03 and two

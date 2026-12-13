@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/lixenwraith/terminal v0.12.0
 	github.com/lixenwraith/vif v0.0.0
+	github.com/lixenwraith/vmath v0.2.0
 )
 
 require (

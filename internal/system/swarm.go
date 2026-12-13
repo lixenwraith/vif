@@ -10,8 +10,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/machine"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // SwarmSystem manages the elite swarm species lifecycle
@@ -656,7 +656,7 @@ func (s *SwarmSystem) integrateAndSync(headerEntity core.Entity, dtSec float64) 
 	maxHeaderY := config.MapHeight - (parameter.SwarmHeight - parameter.SwarmHeaderOffsetY)
 
 	// Integrate with Bounce
-	newX, newY, motion := physics.IntegrateWithBounceStats(
+	newX, newY, motion := physics.IntegrateWithBounce(
 		&kineticComp.Kinetic,
 		dtSec,
 		parameter.SwarmHeaderOffsetX, parameter.SwarmHeaderOffsetY,

@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // ANSI stripping states

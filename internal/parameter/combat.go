@@ -87,8 +87,8 @@ const (
 	// SoftCollisionImpulseMax is maximum repulsion velocity (cells/sec)
 	SoftCollisionImpulseMax = 16.0
 
-	// SoftCollisionAngleVar is random angle spread (radians, ~8°)
-	SoftCollisionAngleVar = 0.15
+	// SoftCollisionAngleSpread is random angle spread (radians, ~8°)
+	SoftCollisionAngleSpread = 0.15
 )
 
 // Swarm flocking separation parameters

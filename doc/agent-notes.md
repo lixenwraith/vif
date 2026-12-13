@@ -147,7 +147,7 @@ Tests · Locks · Docs · Git and branches.
   network. A dependency of that dependency stops it on the older version it names
   unless the scratch `go.mod` requires this module's too, as `golang.org/x/crypto`
   for `lixenwraith/auth`.
-- audio, genetic, ascimage, transformer and stapes are modules of their own
+- audio, genetic, ascimage, vmath, transformer and stapes are modules of their own
   ([package map §8](package-map.md#8-external-module-boundary)): a change to one
   lands in its repository, under its own `AGENTS.md` and agent notes, and vif takes
   its tag.
@@ -552,3 +552,7 @@ Tests · Locks · Docs · Git and branches.
   is lost. Merge main on a scratch branch first: the rebase is done when `git diff
   <rebased> <scratch>` is empty and `git rebase -x 'go build ./...' origin/main`
   passes each commit.
+- A lixenwraith repository is SHA-256, as vif is, but an empty one clones as SHA-1:
+  `GIT_TRACE_PACKET=1 git ls-remote origin` shows the remote's `object-format`, and
+  `git init --object-format=sha256` remakes the clone before its first commit. Its
+  first push becomes its default branch, so no PR has a base until `main` exists.

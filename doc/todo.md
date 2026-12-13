@@ -370,7 +370,7 @@ What remains stands on its own.
 - Status: on hold, as it needs other foundation changes first
 - Affected files: `internal/engine/position.go`, `internal/app/internal/config`,
   `internal/snapshot`, `internal/system/navigation.go`, `pkg/navigation`,
-  `internal/render/renderer`, `pkg/vmath`, `pkg/position/surface.go`
+  `internal/render/renderer`, `lixenwraith/vmath`, `pkg/position/surface.go`
 - Guide: [Position §3](position-package.md#3-the-volume),
   [Rendering §2](rendering.md#2-render-context-and-coordinates)
 
@@ -435,7 +435,8 @@ if each then has a world of its own type, the point belongs on the index.
 - Priority: P3
 - Status: on hold, until a game in a volume needs a place found off its origin's
   layer
-- Affected files: `pkg/position/search.go`, `pkg/vmath` (`Aspect`, the diagonal scale)
+- Affected files: `pkg/position/search.go`, `lixenwraith/vmath` (`Aspect`, the
+  diagonal scale)
 - Guide: [Position §3](position-package.md#3-the-volume)
 
 The spiral, the pattern search and the exclusion search each work the layer

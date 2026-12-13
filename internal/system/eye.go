@@ -9,8 +9,8 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // EyeSystem manages eye composite entity lifecycle
@@ -437,7 +437,7 @@ func (s *EyeSystem) integrateAndSync(headerEntity core.Entity, kineticComp *comp
 	minHeaderY := parameter.EyeHeaderOffsetY
 	maxHeaderY := config.MapHeight - (parameter.EyeHeight - parameter.EyeHeaderOffsetY)
 
-	newX, newY, motion := physics.IntegrateWithBounceStats(
+	newX, newY, motion := physics.IntegrateWithBounce(
 		&kineticComp.Kinetic,
 		dtSec,
 		parameter.EyeHeaderOffsetX, parameter.EyeHeaderOffsetY,

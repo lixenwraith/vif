@@ -17,7 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/vlog"
 	"github.com/lixenwraith/vif/pkg/navigation"
 	"github.com/lixenwraith/vif/pkg/position"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // Auto-fire is a mask of what fires by itself: AutoFireWeapon every weapon the

@@ -12,8 +12,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/machine"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // QuasarSystem manages quasar boss entity lifecycle
@@ -514,7 +514,7 @@ func (s *QuasarSystem) home(c *quasarCtx) {
 	}
 
 	// Cap velocity before integration to prevent runaway from cumulative dust hits
-	kineticComp.VelX, kineticComp.VelY = physics.CapSpeed(kineticComp.VelX, kineticComp.VelY, parameter.QuasarMaxSpeed)
+	kineticComp.VelX, kineticComp.VelY = vmath.ClampMagnitude(kineticComp.VelX, kineticComp.VelY, parameter.QuasarMaxSpeed)
 
 	// Wall query to capture the specific mask and dimensions
 	wallCheck := func(topLeftX, topLeftY int) bool {
@@ -531,7 +531,7 @@ func (s *QuasarSystem) home(c *quasarCtx) {
 	maxHeaderY := config.MapHeight - (parameter.QuasarHeight - parameter.QuasarHeaderOffsetY)
 
 	// Integrate with Bounce
-	newX, newY, motion := physics.IntegrateWithBounceStats(
+	newX, newY, motion := physics.IntegrateWithBounce(
 		&kineticComp.Kinetic,
 		dtSec,
 		parameter.QuasarHeaderOffsetX, parameter.QuasarHeaderOffsetY,

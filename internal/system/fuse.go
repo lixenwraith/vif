@@ -10,7 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // FuseSystem plays fusions and holds nothing: a request's sources go into its target
@@ -123,7 +123,7 @@ func (s *FuseSystem) fuse(shared bool, p *event.FuseRequestPayload) {
 	}
 	x, y := s.world.Resources.Config.MapWidth/2, s.world.Resources.Config.MapHeight/2
 	if len(placed) > 0 {
-		c := vmath.PointAt(vmath.CalculateCentroid(placed))
+		c := vmath.PointAt(vmath.Centroid(placed))
 		x, y = c.X, c.Y
 	}
 

@@ -4,7 +4,7 @@ import (
 	"math/bits"
 	"testing"
 
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 // TestBoltMeetsItsEndCellsOnTheSideItComesFrom: a bolt aims between cell centers, so

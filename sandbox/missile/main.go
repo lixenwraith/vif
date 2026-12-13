@@ -8,8 +8,8 @@ import (
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/render"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // --- Visual Constants ---
@@ -383,7 +383,7 @@ func updateSingleMissile(m *Missile, dt float64) {
 
 		m.Pos.VelX += steerX * dt
 		m.Pos.VelY += steerY * dt
-		m.Pos.VelX, m.Pos.VelY = physics.CapSpeed(m.Pos.VelX, m.Pos.VelY, maxSpeed)
+		m.Pos.VelX, m.Pos.VelY = vmath.ClampMagnitude(m.Pos.VelX, m.Pos.VelY, maxSpeed)
 		physics.IntegratePosition(&m.Pos, dt)
 
 		// Engine flare

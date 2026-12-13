@@ -635,9 +635,9 @@ as the game's `mount` pushes its `EventMountRequest`), with the host's
   [Navigation §12](navigation-design.md#12-the-flee)),
   `Drag` (linear drag per second, so it holds at any tick rate) and `Freeze` (no
   move this tick), each
-  over the in-place helpers of `pkg/vmath/physics` the code species use
+  over the in-place helpers of `lixenwraith/vmath/physics` the code species use
   ([generic kinetic §8](generic-kinetic.md#8-feasible-pseudo-system-design)).
-- `Integrate` ends every tick unless `Freeze` ran: `IntegrateWithBounceStats` over
+- `Integrate` ends every tick unless `Freeze` ran: `IntegrateWithBounce` over
   the footprint with the prototype's restitution, recording `HitWall` and the
   bounce rows; the members follow, and moving sweeps nothing.
 

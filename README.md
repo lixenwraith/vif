@@ -20,12 +20,13 @@ game in the multiplayer lobby, and read how its [engine](https://lixen.com/vif/#
 [netcode](https://lixen.com/vif/#netcode) and [deployment](https://lixen.com/vif/#deploy)
 work.
 
-It is pure Go with few dependencies. The terminal, TOML, color and
-logging primitives are modules of their own
+It is pure Go with few dependencies. The terminal, TOML, color, logging and
+math primitives are modules of their own
 ([terminal](https://github.com/lixenwraith/terminal),
 [toml](https://github.com/lixenwraith/toml),
 [color](https://github.com/lixenwraith/color),
-[log](https://github.com/lixenwraith/log)), as is the [audio
+[log](https://github.com/lixenwraith/log),
+[vmath](https://github.com/lixenwraith/vmath)), as is the [audio
 engine](https://github.com/lixenwraith/audio). The terminal repository also holds
 the desktop window, the Go half and the scripts (`page.js`, `worker.js`) of the
 page the browser plays in, the Go half of the Android view, and the font they draw

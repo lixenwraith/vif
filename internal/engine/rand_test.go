@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/pkg/vmath"
+	"github.com/lixenwraith/vmath"
 )
 
 func draws(r *vmath.FastRand, n int) []uint64 {

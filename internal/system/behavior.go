@@ -24,8 +24,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/snapshot"
-	"github.com/lixenwraith/vif/pkg/vmath"
-	"github.com/lixenwraith/vif/pkg/vmath/physics"
+	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // BehaviorSystem runs the data species: each program of the scenario's steps its
@@ -617,7 +617,7 @@ func (s *BehaviorSystem) integrate(c *behaviorCtx) {
 	wallCheck := func(left, top int) bool {
 		return s.world.Positions.BlocksArea(vmath.Area{X: left, Y: top, Width: foot.Width, Height: foot.Height}, component.WallBlockKinetic)
 	}
-	x, y, motion := physics.IntegrateWithBounceStats(
+	x, y, motion := physics.IntegrateWithBounce(
 		&c.kinetic.Kinetic,
 		c.dtSec,
 		foot.HeaderX, foot.HeaderY,
