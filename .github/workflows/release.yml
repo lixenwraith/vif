@@ -187,8 +187,8 @@ jobs:
         shell: bash
         run: android/toolchain.sh install
 
-      # The keystore secrets sign a release; without them the repository's debug key
-      # does, which a local make android shares, so either installs over the other.
+      # The keystore secrets sign a release; without them the runner's own debug
+      # key does, so that build installs over no other.
       - name: Build the APK
         shell: bash
         env:
@@ -329,7 +329,7 @@ jobs:
           git push origin refs/tags/nightly --force
 
           title='Nightly development build (not a release)'
-          notes="Not a release: an automated development build of ${GITHUB_SHA}, replaced every night. Flags, files and formats may change without notice. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and the windows-amd64 zip plays in a window of its own or a terminal: unzip it and open vif.exe in its bin folder, or run vif-cli.exe there from Windows Terminal. Each archive's README.md says how to start it; the Linux server archive and GHCR image use the vif_headless profile. The Android APKs (Android 11 and newer), arm64 for a phone and x86_64 for an emulator, are signed with the repository's debug key and install over the night before. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
+          notes="Not a release: an automated development build of ${GITHUB_SHA}, replaced every night. Flags, files and formats may change without notice. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and the windows-amd64 zip plays in a window of its own or a terminal: unzip it and open vif.exe in its bin folder, or run vif-cli.exe there from Windows Terminal. Each archive's README.md says how to start it; the Linux server archive and GHCR image use the vif_headless profile. The Android APKs (Android 11 and newer), arm64 for a phone and x86_64 for an emulator, are signed with the release key and install over the night before. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly dist/* --clobber
             # The release carries exactly this build, not a renamed or dropped asset.

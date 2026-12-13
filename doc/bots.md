@@ -904,12 +904,11 @@ The learner's rules:
 
 - A lighter trust weight, two or four rounds at the recent mean in place of
   eight. `raid`'s title changed hands 38 and 23 times in fifteen million ticks
-  where it changes 9, and no run fielded more. Kept as a commit under closed
-  PR 1125.
+  where it changes 9, and no run fielded more.
 - A rival picked by plain mean: the title tested against the proved member
   with the highest plain mean, in place of the next most trusted. It played
   every proved member left waiting, and fielded 281,099 against 321,544 on the
-  one start that told them apart. Kept as a commit under closed PR 1125.
+  one start that told them apart.
 - A title held only on 24 rounds, the proof for rank and breeding left at
   eight. On six seeds from each of three starts it moved neither the
   candidates' recent mean nor the proved members' held-out score by two
