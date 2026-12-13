@@ -14,6 +14,9 @@ web/LICENSE.font
 web/terminal.js
 web/worker.js
 *.apk
+*.keystore
+*.jks
+*.p12
 cmd/vif/vif
 /vif
 /vif-headless

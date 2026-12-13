@@ -1361,17 +1361,15 @@ links, from its build info.
 
 - Priority: P2
 - Status: backlog
-- Affected files: `.github/workflows/release.yml`, `android/app/build.gradle.kts`,
-  `android/README.md`
+- Affected files: none; the four `ANDROID_KEY*` secrets
 
-The nightly and a tagged build are signed with `android/debug.keystore`, which
-anyone can sign with, so a build from elsewhere installs over them. Before a
-release a device should trust: generate a release keystore (`keytool -genkeypair
--keyalg RSA -keysize 4096 -validity 10000`), add it base64-encoded as
-`ANDROID_KEYSTORE_BASE64` with its passwords and alias as the three other secrets
-the workflow reads, and keep the keystore out of the repository; a key once
-published cannot be rotated for installed apps. The first signed build will not
-install over a debug-signed one: uninstall first, which drops the app's settings.
+The nightly and a tagged build are signed with a temporary key those secrets
+hold. Before a release a device should trust: generate the release keystore
+(`keytool -genkeypair -keyalg RSA -keysize 4096 -validity 10000`), put it
+base64-encoded in `ANDROID_KEYSTORE_BASE64` and its passwords and alias in the
+three other secrets, and keep it out of the repository; a key once published
+cannot be rotated for installed apps. A build under a new key will not install
+over one under the old: uninstall first, which drops the app's settings.
 A store listing (Play wants an AAB and a `targetSdk` within a year of the newest
 release) is a separate decision.
 

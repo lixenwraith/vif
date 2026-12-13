@@ -27,15 +27,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // The repository's debug key, so a local build and the nightly install over each
-    // other; a keystore the environment names signs a release (README.md).
+    // A keystore the environment names signs a release; without one, the machine's
+    // own debug key does (README.md).
     signingConfigs {
-        getByName("debug") {
-            storeFile = rootProject.file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
         create("release") {
             System.getenv("VIF_KEYSTORE")?.let {
                 storeFile = file(it)
