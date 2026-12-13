@@ -51,7 +51,7 @@ const (
 	IntentTextBackspace       // Backspace
 	IntentTextConfirm         // Enter (execute search/command)
 	IntentTextNav             // Arrow navigation in text modes
-	IntentInsertDeleteCurrent // Delete key in Insert mode
+	IntentTextDelete          // Delete in a text mode
 	IntentInsertDeleteForward // Space in Insert mode (delete + move)
 
 	// Cursor movement undo (keyboard source only)

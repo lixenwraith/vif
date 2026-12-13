@@ -84,8 +84,8 @@ func TestTheBacktickOpensTheConsoleAndItsCommandLineReturnsToIt(t *testing.T) {
 	c.key(terminal.KeyRune, ':')
 	c.typed("speed 2")
 	c.key(terminal.KeyEscape, 0)
-	if !ctx.IsOverlayMode() || !ctx.IsConsoleShown() || ctx.GetCommandText() != "" || ctx.TimeCtl.Scale() != scale {
-		t.Fatalf("Escape: mode %v, console %v, line %q, scale %v", ctx.GetMode(), ctx.IsConsoleShown(), ctx.GetCommandText(), ctx.TimeCtl.Scale())
+	if !ctx.IsOverlayMode() || !ctx.IsConsoleShown() || ctx.GetLine().Text != "" || ctx.TimeCtl.Scale() != scale {
+		t.Fatalf("Escape: mode %v, console %v, line %q, scale %v", ctx.GetMode(), ctx.IsConsoleShown(), ctx.GetLine().Text, ctx.TimeCtl.Scale())
 	}
 	c.key(terminal.KeyRune, 'i') // a mode an overlay opens none of
 	if !ctx.IsOverlayMode() {
@@ -160,8 +160,8 @@ func TestTheConsoleFollowsItsFootUntilScrolledOff(t *testing.T) {
 		t.Fatalf("a press at the track's top under the command line scrolled to %d", got)
 	}
 	c.mouse(terminal.MouseBtnLeft, terminal.MouseActionPress, 2, 0)
-	if !ctx.IsCommandMode() || ctx.GetCommandText() != "speed" || !ctx.IsConsoleShown() {
-		t.Fatalf("a press above the console: mode %v, line %q", ctx.GetMode(), ctx.GetCommandText())
+	if !ctx.IsCommandMode() || ctx.GetLine().Text != "speed" || !ctx.IsConsoleShown() {
+		t.Fatalf("a press above the console: mode %v, line %q", ctx.GetMode(), ctx.GetLine().Text)
 	}
 	c.key(terminal.KeyPageDown, 0)
 	c.key(terminal.KeyPageDown, 0)

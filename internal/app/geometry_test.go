@@ -1075,7 +1075,7 @@ func TestAPasteTypesWhole(t *testing.T) {
 	if !a.takeEvent(terminal.Event{Type: terminal.EventPaste, Text: "join\a https://lixen.com" + link[len("join https://lixen.com"):]}) {
 		t.Fatal("the paste quit")
 	}
-	if got := a.ctx.GetCommandText(); !a.ctx.IsCommandMode() || got != link {
+	if got := a.ctx.GetLine().Text; !a.ctx.IsCommandMode() || got != link {
 		t.Fatalf("the command line holds %q, want the paste whole, %d characters", got, len(link))
 	}
 }
@@ -1101,7 +1101,7 @@ func TestAResetLeavesTheOperatorsMode(t *testing.T) {
 		t.Fatal("the reset did not start a new run")
 	}
 	a.takeEvent(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'g'})
-	if got := a.ctx.GetCommandText(); !a.ctx.IsCommandMode() || got != "log" {
+	if got := a.ctx.GetLine().Text; !a.ctx.IsCommandMode() || got != "log" {
 		t.Fatalf("after the reset the command line is open %t holding %q, want open holding %q",
 			a.ctx.IsCommandMode(), got, "log")
 	}

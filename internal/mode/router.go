@@ -86,6 +86,9 @@ type Router struct {
 	lastFind     input.MotionOp // The f, F, t or T that ; and , repeat
 	lastFindChar rune           // Its target character
 
+	// The line typed on the status bar, search's or the command's; showLine shows it
+	line tui.TextFieldState
+
 	// Command history ring buffer
 	cmdHistory    [cmdHistorySize]string
 	cmdHistHead   int    // next write index
@@ -374,8 +377,8 @@ func (r *Router) Handle(intent *input.Intent) bool {
 		return r.handleTextConfirm()
 	case input.IntentTextNav:
 		return r.handleTextNav(intent)
-	case input.IntentInsertDeleteCurrent:
-		return r.handleInsertDeleteCurrent()
+	case input.IntentTextDelete:
+		return r.handleTextDelete()
 	case input.IntentInsertDeleteForward:
 		return r.handleInsertDeleteForward()
 
@@ -477,10 +480,9 @@ func (r *Router) handleEscape() bool {
 
 	switch currentMode {
 	case core.ModeSearch:
-		r.ctx.SetSearchText("")
+		r.setLine("")
 	case core.ModeCommand:
-		r.ctx.SetCommandText("")
-		r.ctx.SetCommandCursorPos(0)
+		r.setLine("")
 		r.resetCommandHistoryBrowse()
 		r.ctx.SetPaused(false)
 		if r.ctx.IsConsoleShown() {
@@ -1087,11 +1089,10 @@ func (r *Router) handleModeSwitch(intent *input.Intent) bool {
 		newMode = core.ModeInsert
 	case input.ModeTargetSearch:
 		newMode = core.ModeSearch
-		r.ctx.SetSearchText("")
+		r.setLine("")
 	case input.ModeTargetCommand:
 		newMode = core.ModeCommand
-		r.ctx.SetCommandText("")
-		r.ctx.SetCommandCursorPos(0)
+		r.setLine("")
 		r.resetCommandHistoryBrowse()
 		r.ctx.PauseForCommand()
 	case input.ModeTargetVisual:
@@ -1156,8 +1157,7 @@ func (r *Router) openBreak() {
 	if m := r.ctx.GetMode(); m == core.ModeCommand || m == core.ModeOverlay {
 		return
 	}
-	r.ctx.SetCommandText("")
-	r.ctx.SetCommandCursorPos(0)
+	r.setLine("")
 	r.resetCommandHistoryBrowse()
 	r.transitionMode(core.ModeCommand)
 }
@@ -1170,10 +1170,9 @@ func (r *Router) handleTextChar(intent *input.Intent) bool {
 	switch currentMode {
 	case core.ModeInsert:
 		r.handleInsertChar(intent.Char)
-	case core.ModeSearch:
-		r.handleSearchChar(intent.Char)
-	case core.ModeCommand:
-		r.handleCommandChar(intent.Char)
+	case core.ModeSearch, core.ModeCommand:
+		r.line.Insert(intent.Char)
+		r.showLine()
 	case core.ModeOverlay:
 		r.setOverlayFilter(r.ctx.OverlayFilter() + string(intent.Char))
 	}
@@ -1195,40 +1194,24 @@ func (r *Router) handleInsertChar(char rune) {
 	r.ctx.PushLocal(event.EventCharacterTyped, payload)
 }
 
-func (r *Router) handleSearchChar(char rune) {
-	searchText := r.ctx.GetSearchText()
-	r.ctx.SetSearchText(searchText + string(char))
+// showLine puts the line typed, its text and its cursor, on the status bar
+func (r *Router) showLine() {
+	r.ctx.SetLine(engine.Line{Text: r.line.Value(), Cursor: r.line.Cursor})
 }
 
-func (r *Router) handleCommandChar(char rune) {
-	text := []rune(r.ctx.GetCommandText())
-	pos := min(r.ctx.GetCommandCursorPos(), len(text))
-
-	newText := make([]rune, 0, len(text)+1)
-	newText = append(newText, text[:pos]...)
-	newText = append(newText, char)
-	newText = append(newText, text[pos:]...)
-
-	r.ctx.SetCommandText(string(newText))
-	r.ctx.SetCommandCursorPos(pos + 1)
+// setLine types text as the whole line, the cursor at its end
+func (r *Router) setLine(text string) {
+	r.line.SetValue(text)
+	r.showLine()
 }
 
 func (r *Router) handleTextBackspace() bool {
 	currentMode := r.ctx.GetMode()
 
 	switch currentMode {
-	case core.ModeSearch:
-		if q := []rune(r.ctx.GetSearchText()); len(q) > 0 {
-			r.ctx.SetSearchText(string(q[:len(q)-1]))
-		}
-	case core.ModeCommand:
-		text := []rune(r.ctx.GetCommandText())
-		pos := r.ctx.GetCommandCursorPos()
-		if pos > 0 && pos <= len(text) {
-			newText := append(text[:pos-1], text[pos:]...)
-			r.ctx.SetCommandText(string(newText))
-			r.ctx.SetCommandCursorPos(pos - 1)
-		}
+	case core.ModeSearch, core.ModeCommand:
+		r.line.DeleteBackward()
+		r.showLine()
 	case core.ModeInsert:
 		return r.handleInsertBackspace()
 	case core.ModeOverlay:
@@ -1245,15 +1228,15 @@ func (r *Router) handleTextConfirm() bool {
 
 	switch currentMode {
 	case core.ModeSearch:
-		q := searchQuery{text: r.ctx.GetSearchText(), forward: true}
+		q := searchQuery{text: r.line.Value(), forward: true}
 		if pos, ok := r.ctx.World.LocalCursor(); ok && search(r.ctx, pos.X, pos.Y, q, 1) {
 			r.lastSearch = q
 		}
-		r.ctx.SetSearchText("")
+		r.setLine("")
 		r.transitionMode(core.ModeNormal)
 
 	case core.ModeCommand:
-		commandText := r.ctx.GetCommandText()
+		commandText := r.line.Value()
 
 		// Push to history before execution
 		r.pushCommandHistory(commandText)
@@ -1270,8 +1253,7 @@ func (r *Router) handleTextConfirm() bool {
 			result = ExecuteCommand(r.ctx, commandText)
 		})
 
-		r.ctx.SetCommandText("")
-		r.ctx.SetCommandCursorPos(0)
+		r.setLine("")
 
 		switch {
 		case r.ctx.GetMode() == core.ModeOverlay:
@@ -1296,29 +1278,26 @@ func (r *Router) handleTextNav(intent *input.Intent) bool {
 	if configMenu(r.ctx) != nil && (intent.Motion == input.MotionUp || intent.Motion == input.MotionDown) {
 		return r.moveConfigMenu(intent.Motion, 0)
 	}
-	// Command mode: cursor movement + history navigation
-	if r.ctx.GetMode() == core.ModeCommand {
-		text := r.ctx.GetCommandText()
-		pos := r.ctx.GetCommandCursorPos()
-		textLen := len([]rune(text))
-
+	// The line, search's or the command's: the cursor moves, and the command's walks
+	// its history
+	if m := r.ctx.GetMode(); m == core.ModeSearch || m == core.ModeCommand {
 		switch intent.Motion {
 		case input.MotionLeft:
-			if pos > 0 {
-				r.ctx.SetCommandCursorPos(pos - 1)
-			}
+			r.line.MoveLeft()
 		case input.MotionRight:
-			if pos < textLen {
-				r.ctx.SetCommandCursorPos(pos + 1)
-			}
+			r.line.MoveRight()
 		case input.MotionLineStart:
-			r.ctx.SetCommandCursorPos(0)
+			r.line.MoveToStart()
 		case input.MotionLineEnd:
-			r.ctx.SetCommandCursorPos(textLen)
+			r.line.MoveToEnd()
 		case input.MotionUp:
-			r.commandHistoryUp()
+			if m == core.ModeCommand {
+				r.commandHistoryUp()
+			}
 		case input.MotionDown:
-			r.commandHistoryDown()
+			if m == core.ModeCommand {
+				r.commandHistoryDown()
+			}
 		case input.MotionHalfPageUp:
 			if r.ctx.IsConsoleShown() { // The console under the line pages as it does open
 				r.handleOverlayPageScroll(-1)
@@ -1328,6 +1307,7 @@ func (r *Router) handleTextNav(intent *input.Intent) bool {
 				r.handleOverlayPageScroll(1)
 			}
 		}
+		r.showLine()
 		return true
 	}
 
@@ -1348,11 +1328,20 @@ func (r *Router) handleTextNav(intent *input.Intent) bool {
 	return true
 }
 
-// Insert's Delete, Space and Backspace take one cell and, as typing does, leave the
-// register and the change history alone (erase).
-func (r *Router) handleInsertDeleteCurrent() bool {
-	if pos, ok := r.ctx.World.LocalCursor(); ok {
-		r.erase([]event.GlyphCell{{X: pos.X, Y: pos.Y}})
+// handleTextDelete takes Delete: the rune at the line's cursor in search and the
+// command line, nothing in an overlay's query, typed at its end, and elsewhere the
+// glyph at the cursor. Insert's Delete, Space and Backspace take one cell and, as
+// typing does, leave the register and the change history alone (erase).
+func (r *Router) handleTextDelete() bool {
+	switch r.ctx.GetMode() {
+	case core.ModeSearch, core.ModeCommand:
+		r.line.DeleteForward()
+		r.showLine()
+	case core.ModeOverlay:
+	default:
+		if pos, ok := r.ctx.World.LocalCursor(); ok {
+			r.erase([]event.GlyphCell{{X: pos.X, Y: pos.Y}})
+		}
 	}
 	return true
 }
@@ -1450,13 +1439,10 @@ func (r *Router) commandHistoryUp() {
 		return
 	}
 	if r.cmdHistBrowse == -1 {
-		r.cmdHistSaved = r.ctx.GetCommandText()
+		r.cmdHistSaved = r.line.Value()
 	}
 	r.cmdHistBrowse = next
-	ringIdx := (r.cmdHistHead - 1 - next + cmdHistorySize) % cmdHistorySize
-	text := r.cmdHistory[ringIdx]
-	r.ctx.SetCommandText(text)
-	r.ctx.SetCommandCursorPos(len([]rune(text)))
+	r.setLine(r.cmdHistory[(r.cmdHistHead-1-next+cmdHistorySize)%cmdHistorySize])
 }
 
 // commandHistoryDown navigates to newer history entry or restores live input
@@ -1466,15 +1452,11 @@ func (r *Router) commandHistoryDown() {
 	}
 	r.cmdHistBrowse--
 	if r.cmdHistBrowse < 0 {
-		r.ctx.SetCommandText(r.cmdHistSaved)
-		r.ctx.SetCommandCursorPos(len([]rune(r.cmdHistSaved)))
+		r.setLine(r.cmdHistSaved)
 		r.cmdHistSaved = ""
 		return
 	}
-	ringIdx := (r.cmdHistHead - 1 - r.cmdHistBrowse + cmdHistorySize) % cmdHistorySize
-	text := r.cmdHistory[ringIdx]
-	r.ctx.SetCommandText(text)
-	r.ctx.SetCommandCursorPos(len([]rune(text)))
+	r.setLine(r.cmdHistory[(r.cmdHistHead-1-r.cmdHistBrowse+cmdHistorySize)%cmdHistorySize])
 }
 
 // resetCommandHistoryBrowse exits history browsing mode
@@ -1517,9 +1499,7 @@ func (r *Router) enterOverlay() {
 	r.configForm = nil
 	r.mouseLeftHeld, r.mouseRightHeld, r.grab.held = false, false, false
 	r.overlayBar.Release()
-	r.ctx.SetCommandText("")
-	r.ctx.SetSearchText("")
-	r.ctx.SetCommandCursorPos(0)
+	r.setLine("")
 	r.resetCommandHistoryBrowse()
 	r.machine.SetMode(input.ModeOverlay)
 }

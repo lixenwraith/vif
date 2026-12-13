@@ -154,7 +154,7 @@ func buildActionRegistry() map[string]KeyEntry {
 
 		// Text mode
 		"text_backspace":      {BehaviorSystem, MotionNone, SpecialNone, ModeTargetNone, IntentTextBackspace},
-		"text_delete_current": {BehaviorSystem, MotionNone, SpecialNone, ModeTargetNone, IntentInsertDeleteCurrent},
+		"text_delete_current": {BehaviorSystem, MotionNone, SpecialNone, ModeTargetNone, IntentTextDelete},
 		"text_confirm":        {BehaviorSystem, MotionNone, SpecialNone, ModeTargetNone, IntentTextConfirm},
 	}
 }

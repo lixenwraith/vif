@@ -64,8 +64,8 @@ func (i IntentType) String() string {
 		return "IntentTextConfirm"
 	case IntentTextNav:
 		return "IntentTextNav"
-	case IntentInsertDeleteCurrent:
-		return "IntentInsertDeleteCurrent"
+	case IntentTextDelete:
+		return "IntentTextDelete"
 	case IntentInsertDeleteForward:
 		return "IntentInsertDeleteForward"
 	case IntentUndo:

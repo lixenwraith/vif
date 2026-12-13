@@ -701,7 +701,7 @@ func (r *Router) handleConfigForm(intent *input.Intent) bool {
 		field.Insert(intent.Char)
 	case input.IntentTextBackspace:
 		field.DeleteBackward()
-	case input.IntentInsertDeleteCurrent:
+	case input.IntentTextDelete:
 		field.DeleteForward()
 	case input.IntentTextNav:
 		switch intent.Motion {
@@ -754,7 +754,7 @@ func (r *Router) handlePick(intent *input.Intent) bool {
 		p.Filter.Insert(intent.Char)
 	case input.IntentTextBackspace:
 		p.Filter.DeleteBackward()
-	case input.IntentInsertDeleteCurrent:
+	case input.IntentTextDelete:
 		p.Filter.DeleteForward()
 	case input.IntentTextNav:
 		switch intent.Motion {

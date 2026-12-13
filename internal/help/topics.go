@@ -120,7 +120,9 @@ var topics = []topicDef{
 			{Keys: "/{text} Enter", Desc: "Move the cursor to the first match, wrapping around the map"},
 			{Actions: []string{"special_search_next", "special_search_prev"}, Desc: "Next match of the last search the way it went, and the other way; a count goes that many on"},
 			{Actions: []string{"special_search_word_forward", "special_search_word_back"}, Desc: "Search forward and back for the word under the cursor, whole; in VISUAL, for the run its bounds select"},
-			{Keys: "Backspace  ESC", Desc: "Edit the pattern, or cancel the search"},
+			{Keys: "Left Right Home End", Desc: "Move within the pattern"},
+			{Actions: []string{"text_backspace", "text_delete_current"}, Scope: input.SectionText, Desc: "Delete before the cursor, or under it"},
+			{Keys: "ESC", Desc: "Cancel the search"},
 		},
 	},
 	{
@@ -129,6 +131,7 @@ var topics = []topicDef{
 			{Keys: ":{command} Enter", Desc: "Run a command; solo play resumes when it completes; live play never pauses"},
 			{Keys: "Up  Down", Desc: "Walk the command history"},
 			{Keys: "Left Right Home End", Desc: "Move within the line"},
+			{Actions: []string{"text_backspace", "text_delete_current"}, Scope: input.SectionText, Desc: "Delete before the cursor, or under it"},
 			{Keys: "ESC", Desc: "Discard the line and resume the game"},
 		},
 	},

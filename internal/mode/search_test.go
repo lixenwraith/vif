@@ -4,7 +4,10 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 )
 
@@ -18,8 +21,50 @@ func TestSearchBackspaceDeletesARune(t *testing.T) {
 		press(machine, r, terminal.KeyRune, ch)
 	}
 	press(machine, r, terminal.KeyBackspace, 0)
-	if got := ctx.GetSearchText(); got != "a" {
+	if got := ctx.GetLine().Text; got != "a" {
 		t.Fatalf("search text %q after Backspace, want %q", got, "a")
+	}
+}
+
+// TestTheLineEditsAtItsCursor: the line typed on the status bar, search's as the
+// command's, edits at its cursor: Left, Right, Home and End move it, a rune types
+// there, Backspace and Delete take the rune before it and under it, and no key of
+// the line erases the glyph under the map's cursor.
+func TestTheLineEditsAtItsCursor(t *testing.T) {
+	for _, open := range "/:" {
+		w := engine.NewWorld()
+		ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+		glyph := w.CreateEntity(core.DomainPlayer)
+		w.Positions.SetPosition(glyph, component.PositionComponent{X: 3, Y: 0})
+		w.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'g'})
+		w.Resources.Player.Entity = w.CreateEntity(core.DomainPlayer)
+		w.Positions.SetPosition(w.Resources.Player.Entity, component.PositionComponent{X: 3, Y: 0})
+		machine := input.NewMachine()
+		r := NewRouter(ctx, machine)
+		for _, ch := range string(open) + "abcé" {
+			press(machine, r, terminal.KeyRune, ch)
+		}
+		for _, s := range []struct {
+			key  terminal.Key
+			ch   rune
+			want string // the line, | at its cursor
+		}{
+			{terminal.KeyLeft, 0, "abc|é"}, {terminal.KeyLeft, 0, "ab|cé"}, {terminal.KeyDelete, 0, "ab|é"},
+			{terminal.KeyHome, 0, "|abé"}, {terminal.KeyRight, 0, "a|bé"}, {terminal.KeyRune, 'x', "ax|bé"},
+			{terminal.KeyBackspace, 0, "a|bé"}, {terminal.KeyEnd, 0, "abé|"}, {terminal.KeyDelete, 0, "abé|"},
+		} {
+			press(machine, r, s.key, s.ch)
+			l := ctx.GetLine()
+			text := []rune(l.Text)
+			if got := string(text[:l.Cursor]) + "|" + string(text[l.Cursor:]); got != s.want {
+				t.Fatalf("%c line after %s: %q, want %q", open, terminal.KeyName(s.key), got, s.want)
+			}
+		}
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if _, ok := ev.Payload.(*event.DeleteRequestPayload); ok {
+				t.Fatalf("%c line: a key of the line erased the map's glyph", open)
+			}
+		}
 	}
 }
 

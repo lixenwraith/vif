@@ -343,15 +343,12 @@ type GameContext struct {
 	operatorMode atomic.Int32
 
 	// Status bar state (atomic pointers for lock-free access)
-	commandText   atomic.Pointer[string]
-	searchText    atomic.Pointer[string]
+	line          atomic.Pointer[Line]       // nil when none is typed
 	statusMessage atomic.Pointer[statusLine] // nil when none was posted
 	statusGoal    atomic.Pointer[string]     // the held line (parameter.StatusKinds' Held)
 	lastCommand   atomic.Pointer[string]
 	// Every message posted, for the console; it locks only itself
 	console consoleLog
-	// Command-mode cursor position (rune offset within command text)
-	commandCursorPos atomic.Int32
 
 	// Overlay state (atomic for lock-free access)
 	overlayActive  atomic.Bool
@@ -490,8 +487,6 @@ func newGameContext(world *World, width, height int, clock Clock, log *vlog.Log)
 
 	// 11. Initialize atomic string pointers to empty strings
 	empty := ""
-	ctx.commandText.Store(&empty)
-	ctx.searchText.Store(&empty)
 	ctx.lastCommand.Store(&empty)
 	ctx.overlayTitle.Store(&empty)
 
@@ -1021,26 +1016,23 @@ func (ctx *GameContext) IsVisualMode() bool {
 
 // === STATUS BAR ACCESSORS ===
 
-func (ctx *GameContext) GetCommandText() string {
-	if p := ctx.commandText.Load(); p != nil {
+// Line is the line typed on the status bar, search's or the command's, which are
+// never open together, and its cursor, a rune offset; one value, so a reader never
+// sees the text of one write with the cursor of another
+type Line struct {
+	Text   string
+	Cursor int
+}
+
+func (ctx *GameContext) GetLine() Line {
+	if p := ctx.line.Load(); p != nil {
 		return *p
 	}
-	return ""
+	return Line{}
 }
 
-func (ctx *GameContext) SetCommandText(text string) {
-	ctx.commandText.Store(&text)
-}
-
-func (ctx *GameContext) GetSearchText() string {
-	if p := ctx.searchText.Load(); p != nil {
-		return *p
-	}
-	return ""
-}
-
-func (ctx *GameContext) SetSearchText(text string) {
-	ctx.searchText.Store(&text)
+func (ctx *GameContext) SetLine(l Line) {
+	ctx.line.Store(&l)
 }
 
 // statusLine is one posted message: what it says, how it ranks, and when it was
@@ -1208,14 +1200,6 @@ func (ctx *GameContext) GetLastCommand() string {
 
 func (ctx *GameContext) SetLastCommand(cmd string) {
 	ctx.lastCommand.Store(&cmd)
-}
-
-func (ctx *GameContext) GetCommandCursorPos() int {
-	return int(ctx.commandCursorPos.Load())
-}
-
-func (ctx *GameContext) SetCommandCursorPos(pos int) {
-	ctx.commandCursorPos.Store(int32(pos))
 }
 
 // === OVERLAY ACCESSORS ===

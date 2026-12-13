@@ -361,19 +361,25 @@ remain navigation, and Tab, Shift-Tab and Enter keep their Normal actions. Delet
 removes the current glyph. Insert-mode Space and Backspace use forward/back
 deletion semantics in addition to moving the cursor.
 
-Command keeps an editable line with a cursor: Left/Right and Home/End move within
-it, and Up/Down browse command history. Search only appends typed characters, and
-Backspace removes the last. Search remembers its last matched pattern and find
-commands their last target and direction, for `n`, `N`, `;` and `,`. `*` and `#`
-search forward and back for the word under the cursor, or else the first after it
-on its row, whole, so no word glyph adjoins a match; on a row with no word from the
-cursor on, the first run of punctuation from it, matched anywhere. Each becomes the
-search `n` and `N` repeat. A count on `n`, `N`, `*` or `#` goes that many matches
-on, round the map as often as it takes. A count on `;` or `,` repeats the find that
-many times, and a till repeated once from against its target goes on to the next,
-as Vim's does, so `;` after `t` never sticks. A step searches the one way it goes: a
-forward step with its match ahead on a 499 by 246 map read 2.4 ms while it also
-ran the backward search round the map, and 1.5 µs since.
+Search and command type the status bar's one line, never both at once
+(`engine.Line`), edited as a menu's text box is: Left/Right and Home/End move its
+cursor, a character types at it, Backspace and Delete remove the one before it and
+the one under it, and in command Up/Down browse command history. The cursor's
+block shows the character it stands on. Delete erases a glyph only outside the
+line, and in an overlay's query, typed at its end, it removes nothing. That query
+types through search's keys while the game's mode stays the overlay's, so a text
+intent's handler decides by the game's mode, never the parser's. Search remembers
+its last matched pattern and find commands their last target and direction, for
+`n`, `N`, `;` and `,`. `*` and `#` search forward and back for the word under the
+cursor, or else the first after it on its row, whole, so no word glyph adjoins a
+match; on a row with no word from the cursor on, the first run of punctuation from
+it, matched anywhere. Each becomes the search `n` and `N` repeat. A count on `n`,
+`N`, `*` or `#` goes that many matches on, round the map as often as it takes. A
+count on `;` or `,` repeats the find that many times, and a till repeated once
+from against its target goes on to the next, as Vim's does, so `;` after `t` never
+sticks. A step searches the one way it goes: a forward step with its match ahead
+on a 499 by 246 map read 2.4 ms while it also ran the backward search round the
+map, and 1.5 µs since.
 
 The router retains up to 256 cursor undo positions, 256 command-history entries,
 64 changes, one register and 26 marks. These are session interaction structures,

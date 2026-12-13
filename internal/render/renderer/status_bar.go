@@ -513,14 +513,12 @@ func (r *StatusBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 	if announced {
 		ink = r.announceInk(age, utf8.RuneCountInString(shown))
 	}
-	typed := true
+	typed, line := true, r.gameCtx.GetLine()
 	switch {
 	case r.gameCtx.IsSearchMode():
-		text := "/" + r.gameCtx.GetSearchText()
-		r.renderInput(buf, lineY, leftEndX, textWidth, text, visual.RgbSearchInputText, utf8.RuneCountInString(text))
+		r.renderInput(buf, lineY, leftEndX, textWidth, "/"+line.Text, visual.RgbSearchInputText, line.Cursor+1)
 	case r.gameCtx.IsCommandMode():
-		text := ":" + r.gameCtx.GetCommandText()
-		r.renderInput(buf, lineY, leftEndX, textWidth, text, visual.RgbCommandInputText, r.gameCtx.GetCommandCursorPos()+1)
+		r.renderInput(buf, lineY, leftEndX, textWidth, ":"+line.Text, visual.RgbCommandInputText, line.Cursor+1)
 	default:
 		typed = false
 		held := cmp.Or(ctx.Prompt, r.gameCtx.StatusGoal())
@@ -582,12 +580,20 @@ func spill(msg []rune, width, room int) []rune {
 	return msg[:width]
 }
 
-// renderInput is typed input and, unless an overlay holds the keys, its blinking cursor
+// renderInput is typed input and, unless an overlay holds the keys, its blinking
+// cursor: a block past the end, the character under it cut out of the block within
 func (r *StatusBarRenderer) renderInput(buf *render.RenderBuffer, y, startX, maxWidth int, text string, fg color.RGB, cursorPos int) {
-	cursorX := r.renderInputText(buf, y, startX, maxWidth, text, fg, cursorPos)
-	if !r.gameCtx.IsOverlayActive() && cursorShown(r.gameCtx) && cursorX < startX+maxWidth {
-		buf.SetWithBg(cursorX, y, parameter.CursorChar, visual.RgbCursor, visual.RgbStatusCursorBg)
+	runes := r.runesOf(text)
+	cursorPos = max(0, min(cursorPos, len(runes)))
+	cursorX := r.renderInputText(buf, y, startX, maxWidth, runes, fg, cursorPos)
+	if r.gameCtx.IsOverlayActive() || !cursorShown(r.gameCtx) || cursorX >= startX+maxWidth {
+		return
 	}
+	if cursorPos < len(runes) {
+		buf.SetWithBg(cursorX, y, runes[cursorPos], visual.RgbStatusCursorBg, visual.RgbCursor)
+		return
+	}
+	buf.SetWithBg(cursorX, y, parameter.CursorChar, visual.RgbCursor, visual.RgbStatusCursorBg)
 }
 
 // cursorShown is the blink phase every typing cursor shares, the command line's and
@@ -838,19 +844,14 @@ func (r *StatusBarRenderer) timeItem() (statusItem, bool) {
 	})), true
 }
 
-func (r *StatusBarRenderer) renderInputText(buf *render.RenderBuffer, y, startX, maxWidth int, text string, fg color.RGB, cursorPos int) int {
+// renderInputText draws runes from startX within maxWidth, scrolled to keep cursorPos,
+// in [0, len(runes)], in view, and returns the cursor's column
+func (r *StatusBarRenderer) renderInputText(buf *render.RenderBuffer, y, startX, maxWidth int, runes []rune, fg color.RGB, cursorPos int) int {
 	if maxWidth <= 0 {
 		return startX
 	}
 
-	runes := r.runesOf(text)
 	textLen := len(runes)
-	if cursorPos > textLen {
-		cursorPos = textLen
-	}
-	if cursorPos < 0 {
-		cursorPos = 0
-	}
 
 	// No overflow: render all, return cursor screen position
 	if textLen < maxWidth {

@@ -556,6 +556,35 @@ func TestABandOfColorCrossesAnAnnouncement(t *testing.T) {
 	plain("half a crossing past its last")
 }
 
+// TestTheLinesCursorShowsTheCharacterUnderIt: within the line typed the cursor's
+// block cuts out the character it stands on rather than hiding it; past the line's
+// end it is the block alone.
+func TestTheLinesCursorShowsTheCharacterUnderIt(t *testing.T) {
+	r, clock := newStatusBar(t)
+	for !cursorShown(r.gameCtx) {
+		clock.Step(parameter.CursorBlinkDuration)
+	}
+	r.gameCtx.SetMode(core.ModeCommand)
+	rc := statusContext(80)
+	for _, c := range []struct {
+		cursor int
+		ch     rune
+		fg, bg color.RGB
+	}{{1, 'b', visual.RgbStatusCursorBg, visual.RgbCursor}, {3, parameter.CursorChar, visual.RgbCursor, visual.RgbStatusCursorBg}} {
+		r.gameCtx.SetLine(engine.Line{Text: "abc", Cursor: c.cursor})
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, rc.ScreenWidth, rc.ScreenHeight)
+		r.Render(rc, buf)
+		row := ""
+		for x := range rc.ScreenWidth {
+			row += string(buf.CellAt(x, 23).Rune)
+		}
+		x := strings.Index(row, ":a") + 1 + c.cursor
+		if cell := buf.CellAt(x, 23); x <= c.cursor || cell.Rune != c.ch || cell.Fg != c.fg || buf.BackgroundAt(x, 23, visual.RgbBackground) != c.bg {
+			t.Fatalf("cursor at %d of %q: the line reads %q, its cell %q", c.cursor, "abc", row, cell.Rune)
+		}
+	}
+}
+
 // TestAnAnnouncementKeepsToTheBarWhateverTakesTheLine: a long announcement rises over
 // the items, one band crossing both its rows; while the player types, which takes the
 // line, it reads on the items' row, unless a keyboard hides that row; and its time
@@ -568,7 +597,7 @@ func TestAnAnnouncementKeepsToTheBarWhateverTakesTheLine(t *testing.T) {
 	clock.Step(parameter.StatusFlashDuration)
 
 	r.gameCtx.SetMode(core.ModeCommand)
-	r.gameCtx.SetCommandText("session")
+	r.gameCtx.SetLine(engine.Line{Text: "session", Cursor: len("session")})
 	items, inks := inksOf(t, r, rc, 22, word)
 	if line, _ := inksOf(t, r, rc, 23, word); len(inks) == 0 || inks[0] != band.text || strings.Contains(line, word) || !strings.Contains(line, "ession") {
 		t.Fatalf("while a command is typed the bar reads %q over %q", items, line)
