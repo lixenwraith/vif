@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -328,34 +329,116 @@ func TestAHandleWritesItsOwnStampAndTagAndMutedOnlyItsFailures(t *testing.T) {
 	}
 }
 
-// TestAJournalNeverAppendsToTheOneBeforeIt: a journal opened within the second
-// another was, closed or still open, writes a file of its own.
-func TestAJournalNeverAppendsToTheOneBeforeIt(t *testing.T) {
-	Configure(Config{Dir: t.TempDir(), JournalDir: t.TempDir()})
-	first, err := OpenJournal()
+// TestALogOrJournalNeverAppendsToAnotherRunsFile: a log or a journal opened within the
+// second another was, by this process, closed or still open, or by another process
+// at once, writes a file of its own; a commissioned session's log reopens its own.
+func TestALogOrJournalNeverAppendsToAnotherRunsFile(t *testing.T) {
+	t.Run("journals of one process", func(t *testing.T) {
+		Configure(Config{Dir: t.TempDir(), JournalDir: t.TempDir()})
+		first, err := OpenJournal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Close(); err != nil {
+			t.Fatal(err)
+		}
+		second, err := OpenJournal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = second.Close() })
+		third, err := OpenJournal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = third.Close() })
+		paths := []string{first.Path(), second.Path(), third.Path()}
+		if distinct := slices.Compact(slices.Sorted(slices.Values(paths))); len(distinct) != len(paths) {
+			t.Fatalf("journals share a file: %q", paths)
+		}
+		if got := JournalPaths(); len(got) < len(paths) || !slices.Equal(got[len(got)-len(paths):], paths) {
+			t.Fatalf("JournalPaths = %q, want it to end with %q", got, paths)
+		}
+	})
+	t.Run("a log started again", func(t *testing.T) { // as a host's next run does
+		Configure(Config{Dir: t.TempDir()})
+		first, err := Start()
+		Shutdown(time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := Start()
+		Shutdown(time.Second)
+		if err != nil || second == first {
+			t.Fatalf("the log started again writes %q (%v), the one before %q", second, err, first)
+		}
+	})
+	t.Run("a commissioned session's own, reopened", func(t *testing.T) {
+		Configure(Config{Dir: t.TempDir(), SessionID: "sess1"})
+		t.Cleanup(func() { Configure(Config{}) })
+		first, err := Start()
+		Shutdown(time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := Start()
+		Shutdown(time.Second)
+		if err != nil || second != first {
+			t.Fatalf("the session's log started again writes %q (%v), not its own %q", second, err, first)
+		}
+	})
+	t.Run("two processes at once", func(t *testing.T) {
+		dir, at := t.TempDir(), time.Now().Truncate(time.Second).Add(1500*time.Millisecond)
+		var outs [2]bytes.Buffer
+		var children [2]*exec.Cmd
+		for i := range children {
+			children[i] = exec.Command(os.Args[0], "-test.run=^TestLogAndJournalTwinChild$")
+			children[i].Env = append(os.Environ(), fmt.Sprintf("%s=%d:%s", twinEnv, at.UnixNano(), dir))
+			children[i].Stdout = &outs[i]
+			if err := children[i].Start(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var paths []string
+		for i, child := range children {
+			if err := child.Wait(); err != nil {
+				t.Fatalf("%v: %s", err, outs[i].String())
+			}
+			paths = append(paths, strings.Fields(outs[i].String())[:2]...)
+		}
+		if n := len(filePrefix + fileTimeFormat); filepath.Base(paths[0])[:n] != filepath.Base(paths[2])[:n] {
+			t.Skipf("the processes opened in two seconds: %q", paths)
+		}
+		if distinct := slices.Compact(slices.Sorted(slices.Values(paths))); len(distinct) != len(paths) {
+			t.Fatalf("two processes share a file: %q", paths)
+		}
+	})
+}
+
+// twinEnv names when and where TestLogAndJournalTwinChild opens its log and journal.
+const twinEnv = "VIF_TEST_LOG_TWIN"
+
+func TestLogAndJournalTwinChild(t *testing.T) {
+	at, dir, ok := strings.Cut(os.Getenv(twinEnv), ":")
+	if !ok {
+		t.Skip("not a child process")
+	}
+	nanos, err := strconv.ParseInt(at, 10, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
-	second, err := OpenJournal()
+	time.Sleep(time.Until(time.Unix(0, nanos)))
+	Configure(Config{Dir: dir})
+	logged, err := Start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = second.Close() })
-	third, err := OpenJournal()
+	defer Shutdown(time.Second)
+	journal, err := OpenJournal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = third.Close() })
-	paths := []string{first.Path(), second.Path(), third.Path()}
-	if distinct := slices.Compact(slices.Sorted(slices.Values(paths))); len(distinct) != len(paths) {
-		t.Fatalf("journals share a file: %q", paths)
-	}
-	if got := JournalPaths(); len(got) < len(paths) || !slices.Equal(got[len(got)-len(paths):], paths) {
-		t.Fatalf("JournalPaths = %q, want it to end with %q", got, paths)
-	}
+	fmt.Println(logged, journal.Path())
 }
 
 // TestJournalRecordsCarryTheHandlesStamp: a driven run ticks a handle of its own,

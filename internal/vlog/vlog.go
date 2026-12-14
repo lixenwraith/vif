@@ -10,6 +10,7 @@ package vlog
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -201,9 +202,16 @@ func Configure(c Config) {
 func buildLogger(dir, name string, level, minFree int64, console bool) (*log.Logger, string, error) {
 	fileLimit, directoryLimit := int64(maxSizeMB), int64(maxTotalSizeMB)
 	retention, mode := retentionHrs, int64(fileMode)
-	if sessionID.Load() != nil {
+	id := sessionID.Load()
+	if id != nil {
 		fileLimit, directoryLimit = commissionedMaxSizeMB, 0
 		minFree, retention, mode = 0, 0, commissionedFileMode
+	}
+	if !console && (id == nil || name != *id) { // a commissioned session's own file is its id's
+		var err error
+		if name, err = reserve(dir, name, os.FileMode(mode)); err != nil {
+			return nil, "", err
+		}
 	}
 
 	l, err := log.NewBuilder().
@@ -243,6 +251,25 @@ func buildLogger(dir, name string, level, minFree int64, console bool) (*log.Log
 		p = abs
 	}
 	return l, p, nil
+}
+
+// reserve creates name's file in dir, or name-2's, name-3's where a run of this
+// process or another took it, before the logger opens it: two runs in one second
+// never append to one file, where a journal's reader keeps one record per jseq.
+func reserve(dir, name string, mode os.FileMode) (string, error) {
+	if err := os.MkdirAll(dir, mode|(mode&0o444)>>2); err != nil { // as log makes it
+		return "", err
+	}
+	for n, base := 2, name; ; n++ {
+		f, err := os.OpenFile(filepath.Join(dir, name+"."+fileExtension), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if err == nil {
+			return name, f.Close()
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
 }
 
 // Start opens a log file and begins processing, returning its path. Ordinary
@@ -599,14 +626,8 @@ func OpenJournal() (*JournalFile, error) {
 		return nil, errNoJournalDir
 	}
 
-	// A journal opened inside the second another was must not append to its file:
-	// a reader keeps one record per jseq, so the second one's would be dropped.
-	base := journalPrefix + time.Now().Format(fileTimeFormat)
-	name := base
-	for n := 2; journalTaken(name); n++ {
-		name = fmt.Sprintf("%s-%d", base, n)
-	}
 	// No free-space floor: a replay capture is written while the disk takes it
+	name := journalPrefix + time.Now().Format(fileTimeFormat)
 	l, p, err := buildLogger(cfg.JournalDir, name, journalLevel, 0, false)
 	if err != nil {
 		return nil, err
@@ -629,20 +650,6 @@ func OpenJournal() (*JournalFile, error) {
 	all = append(all, f)
 	written.Store(&all)
 	return f, nil
-}
-
-// journalTaken reports whether a journal named name already exists, on disk or as
-// a file this process opened. Caller MUST hold mu.
-func journalTaken(name string) bool {
-	p, err := filepath.Abs(filepath.Join(cfg.JournalDir, name+"."+fileExtension))
-	if err != nil {
-		return false
-	}
-	if cur := written.Load(); cur != nil && slices.ContainsFunc(*cur, func(f *JournalFile) bool { return f.path == p }) {
-		return true
-	}
-	_, err = os.Stat(p)
-	return err == nil
 }
 
 // Path is the file this journal writes.
