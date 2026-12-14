@@ -5,6 +5,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"runtime"
@@ -123,10 +124,11 @@ type Config struct {
 
 	// Play is how the run starts: the audio channels, the sfx volume, auto-fire,
 	// the mouse and the HUD, vif.toml's [play] as a flag amended it; one naming no
-	// auto-fire word takes the embedded table. Settings is where a change the player
-	// makes is written back; nil keeps it to this run.
+	// auto-fire word takes the embedded table. Settings is the process's settings, a
+	// change the player makes written back through them; nil, or no store, keeps it
+	// to this run.
 	Play     paths.Play
-	Settings paths.SettingsStore
+	Settings *paths.SettingsStore
 
 	// Notice is what the run's status line opens with: what the host's start found,
 	// such as the settings or keymap it brought up to date, or the failure of the
@@ -256,6 +258,13 @@ func (c Config) Validate() error {
 	}
 	if c.TickInterval != 0 && (c.TickInterval < parameter.TickIntervalMin || c.TickInterval > parameter.TickIntervalMax) {
 		return fmt.Errorf("-tick %s is outside %s to %s", c.TickInterval, parameter.TickIntervalMin, parameter.TickIntervalMax)
+	}
+	// A zero Play is the embedded one (Normalize); settings built in code are held
+	// to the rule vif.toml's are
+	settings := paths.Settings{Play: cmp.Or(c.Play, paths.DefaultPlay())}
+	settings.Audio.BufferMs = int(c.AudioBuffer / time.Millisecond)
+	if err := settings.Check(); err != nil {
+		return err
 	}
 	if err := validateBuildConfig(c); err != nil {
 		return err

@@ -3,13 +3,15 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"syscall/js"
 	"testing"
 
-	"github.com/lixenwraith/vif/internal/asset"
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/paths"
+	"github.com/lixenwraith/vif/internal/resource"
 )
 
 // TestBrowserSpeakerPostsSoundAlone: the speaker posts a buffer that sounds, as the
@@ -45,28 +47,27 @@ func TestBrowserSpeakerPostsSoundAlone(t *testing.T) {
 // TestBrowserBringsTheKeptSettingsUpToDateOnce: the settings document a page kept
 // from an earlier visit is read brought up to date, naming the changes, and the
 // start keeps the upgrade, which names none after; nothing kept, or a document that
-// does not read, is the embedded one until the first change.
+// does not parse, is the embedded one until the first change.
 func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
 	was := settingsStore
 	t.Cleanup(func() { settingsStore = was })
-	var s paths.Settings
-	store, notes := keptSettings([]byte("[play]\nmouse = false # mine\neffects = 1\n"), &s)
-	if s.Play.Mouse || len(notes) == 0 || notes[0] != `dropped unknown key "play.effects"` {
-		t.Fatalf("read %+v, notes %q", s.Play, notes)
+	kept := keptSettings([]byte("[play]\nmouse = false # mine\neffects = 1\n"))
+	s, store, err := paths.LoadSettings("", kept)
+	if err != nil || s.Play.Mouse {
+		t.Fatalf("read %+v, %v", s.Play, err)
 	}
 	settingsStore = store
-	if said := upgradeOwn(true); !strings.HasPrefix(said, "Settings brought up to date: "+notes[0]) {
+	if said := upgradeOwn(resource.Options{}); !strings.HasPrefix(said, `Settings brought up to date: dropped unknown key "play.effects"`) {
 		t.Fatalf("the start said %q", said)
 	}
-	doc, err := store.Load()
-	if _, again, _ := paths.UpgradeSettings(doc); err != nil || len(again) > 0 || !strings.Contains(string(doc), "mouse = false # mine") {
-		t.Fatalf("kept %q, %v:\n%s", again, err, doc)
+	if _, again, err := paths.LoadSettings("", kept); err != nil || again.Upgrade() != "" || !strings.Contains(string(kept.Doc), "mouse = false # mine") {
+		t.Fatalf("kept %v:\n%s", err, kept.Doc)
 	}
-	for _, kept := range []string{"", "[play\n"} {
-		var s paths.Settings
-		store, notes := keptSettings([]byte(kept), &s)
-		if doc, err := store.Load(); err != nil || len(notes) > 0 || s != (paths.Settings{}) || string(doc) != string(asset.DefaultSettings) {
-			t.Errorf("kept %q: %+v, notes %q, %v", kept, s, notes, err)
+	for _, doc := range []string{"", "[play\n"} {
+		kept := keptSettings([]byte(doc))
+		s, _, err := paths.LoadSettings("", kept)
+		if _, none := kept.Load(); err != nil || !errors.Is(none, config.ErrConfigNotFound) || s.Play != paths.DefaultPlay() {
+			t.Errorf("kept %q: %+v, %v", doc, s.Play, err)
 		}
 	}
 }

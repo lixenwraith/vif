@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -45,6 +45,30 @@ func TestConfigRootsPutOverrideAndUserBeforeSystem(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("root[%d] = %q, want %q", i, got[i], want[i])
 		}
+	}
+	// vif.toml's root is checked only where it supplies one: beside -config-dir, a
+	// root no longer there is read and passed over; a file refused names itself
+	for _, dir := range []string{override, filepath.Join(user, AppDirName)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte("[paths]\nroot = \"gone\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := LoadSettings(override, nil); err != nil {
+		t.Errorf("a vanished [paths] root beside -config-dir: %v", err)
+	}
+	mine := filepath.Join(user, AppDirName, SettingsFile)
+	if _, _, err := LoadSettings("", nil); err == nil || !strings.HasPrefix(err.Error(), "Settings "+mine+": paths.root ") {
+		t.Errorf("a vanished [paths] root supplying the root: %v", err)
+	}
+	if err := os.WriteFile(mine, []byte("[play\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadSettings("", nil); err == nil || !strings.HasPrefix(err.Error(), "Settings "+mine+": failed to parse TOML: ") ||
+		strings.Contains(err.Error(), "config file") {
+		t.Errorf("a file that does not parse: %v", err)
 	}
 }
 
@@ -86,13 +110,13 @@ func TestSettingsFileSetsOnlyWhatItNames(t *testing.T) {
 	write(system, "[audio]\nbuffer_ms = 100\n")
 	write(user, "[paths]\nlog = \"logs\"\nscenario = \"base/td\"\nkeymap = \"~/k.toml\"\n")
 
-	s, path, _, err := LoadSettings("")
+	s, h, err := LoadSettings("", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	userRoot := filepath.Join(user, AppDirName)
 	for _, c := range []struct{ name, got, want string }{
-		{"file", path, filepath.Join(userRoot, SettingsFile)},
+		{"file", h.File, filepath.Join(userRoot, SettingsFile)},
 		{"log", s.Paths.Log, filepath.Join(userRoot, "logs")},
 		{"scenario", s.Paths.Scenario, "base/td"},
 		{"keymap", s.Paths.Keymap, filepath.Join(home, "k.toml")},
@@ -123,38 +147,101 @@ func isolate(t *testing.T) string {
 	return root
 }
 
-// TestSettingsReadAsThisBuildBringsThemUpToDate: a file naming keys this build
-// does not know, or a value it refuses, reads every other key it holds, the refused
-// one at its default, and names the changes bringing it up to date makes, so a run
-// can go on with an older or newer vif.toml; the file is left as it is.
+// TestSettingsReadAsThisBuildBringsThemUpToDate: a file naming keys this build does
+// not know, or a value it refuses, reads every other key, the refused one at its
+// default, naming the changes, so a run goes on with an older or newer vif.toml; a pair
+// is judged on its values and reset whole with one note; one past what an upgrade may
+// edit reads as it stands, or refusing a value not at all, saying why. None is written.
 func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 	root := t.TempDir()
 	isolate(t)
 	t.Setenv(SystemRootsEnv, t.TempDir())
-	doc := "[paths]\nlogs = \"x\"\n[audio]\nbuffer_ms = 20\n[play]\nauto_weapon = \"yes\"\nmouse = false\n[later]\nkey = 1\n"
-	file := filepath.Join(root, SettingsFile)
-	if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
-		t.Fatal(err)
+	shipped := DefaultPlay()
+	var strays strings.Builder
+	for i := range 3000 {
+		fmt.Fprintf(&strays, "old%d = 1\n", i)
 	}
-	s, path, notes, err := LoadSettings(root)
-	if err != nil || path != file || s.Audio.BufferMs != 20 || s.Play.Mouse || s.Play.AutoWeapon != DefaultPlay().AutoWeapon {
-		t.Fatalf("read %+v from %q, %v", s, path, err)
-	}
-	if len(notes) != 3 || notes[0] != `dropped unknown keys "later", "paths.logs"` || !strings.Contains(notes[1], "play.auto_weapon") {
-		t.Errorf("notes %q", notes)
-	}
-	if got, _ := os.ReadFile(file); string(got) != doc {
-		t.Errorf("reading the file wrote it:\n%s", got)
+	for _, c := range []struct {
+		name, doc string
+		read      func(Settings) bool
+		notes     func([]string) bool
+		stale     string // how what the start says of the file opens
+	}{
+		{"older and newer keys", "[paths]\nlogs = \"x\"\n[audio]\nbuffer_ms = 20\n[play]\nauto_weapon = \"yes\"\nmouse = false\nmax_fps = 5000\n[later]\nkey = 1\n",
+			func(s Settings) bool {
+				return s.Audio.BufferMs == 20 && !s.Play.Mouse && s.Play.AutoWeapon == shipped.AutoWeapon && s.Play.MaxFPS == shipped.MaxFPS
+			},
+			func(n []string) bool {
+				return len(n) == 4 && n[0] == `dropped unknown keys "later", "paths.logs"` && strings.Contains(n[1], "play.auto_weapon") &&
+					n[2] == fmt.Sprintf("reset to the default: play.max_fps: 5000 is not 0 or between %d and %d", parameter.FrameRateMin, parameter.FrameRateMax)
+			}, ""},
+		{"a pair the menu saved", "[play]\nbinaural_slowest = 30\nbinaural_fastest = 35\n",
+			func(s Settings) bool { return s.Play.BinauralSlowest == 30 && s.Play.BinauralFastest == 35 },
+			func(n []string) bool {
+				return !slices.ContainsFunc(n, func(n string) bool { return strings.HasPrefix(n, "reset") })
+			}, ""},
+		{"a pair refused together", "[play]\nbinaural_slowest = 20\nbinaural_fastest = 10\n",
+			func(s Settings) bool {
+				return s.Play.BinauralSlowest == shipped.BinauralSlowest && s.Play.BinauralFastest == shipped.BinauralFastest
+			},
+			func(n []string) bool {
+				return len(n) == 2 && n[0] == "reset to the default: play.binaural_fastest and play.binaural_slowest: slowest 20 and fastest 10 are "+
+					"not 1 or more, the slowest first, and at most "+strconv.Itoa(parameter.BinauralBeatMost)
+			}, ""},
+		{"past what an upgrade may edit", "[play]\nmouse = false\n" + strays.String(),
+			func(s Settings) bool { return !s.Play.Mouse && s.Play.HUD == shipped.HUD },
+			func(n []string) bool { return len(n) == 0 }, "read as it stands: the document needs more edits than its size allows"},
+		{"past it, refusing values", "[play]\nmouse = false\n" + strays.String() + "max_fps = 5000\ncamera_edge = -1\n",
+			func(s Settings) bool { return s.Play == shipped },
+			func(n []string) bool { return len(n) == 0 },
+			fmt.Sprintf("not read: the document needs more edits than its size allows; play.max_fps: 5000 is not 0 or between %d and %d; "+
+				"play.camera_edge: -1 is not between 0 and %d", parameter.FrameRateMin, parameter.FrameRateMax, parameter.CameraEdgeMost)},
+		{"past it, a value of another type", "[play]\nhud = 3\n" + strays.String(),
+			func(s Settings) bool { return s.Play == shipped },
+			func(n []string) bool { return len(n) == 0 },
+			"not read: the document needs more edits than its size allows; play.hud: takes true or false"},
+	} {
+		file := filepath.Join(root, SettingsFile)
+		if err := os.WriteFile(file, []byte(c.doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, h, err := LoadSettings(root, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if h.File != file || !c.read(s) {
+			t.Fatalf("%s: read %+v from %q", c.name, s, h.File)
+		}
+		if !c.notes(h.notes) || !strings.HasPrefix(h.stale, c.stale) || (h.stale == "") != (c.stale == "") || !strings.Contains(h.Checked(), h.stale) ||
+			strings.Contains(h.stale, "\n") {
+			t.Errorf("%s: notes %q, as it stands %q", c.name, h.notes, h.stale)
+		}
+		if got, _ := os.ReadFile(file); string(got) != c.doc {
+			t.Errorf("%s: reading the file wrote it:\n%s", c.name, got)
+		}
 	}
 }
 
-// TestSettingsTakeNumbersInRange: [play] max_fps is 0 for the presentation's own
-// rate or a rate between parameter.FrameRateMin and FrameRateMax, camera_edge a
-// percent from 0 to parameter.CameraEdgeMost, binaural_slowest and binaural_fastest
-// beats from 1 to parameter.BinauralBeatMost, the slowest first, and [audio]
-// buffer_ms 0 for the mixer's own period or one it takes (parameter.AudioBufferMsMin
-// to Max in Step); any other fails, so an upgrade resets it rather than a run
-// failing to start audio.
+// read is the settings doc holds over the embedded ones as a load judges them, the
+// first value refused failing it
+func read(doc string) (Settings, error) {
+	var s Settings
+	c, err := newSettings(&s)
+	if err == nil {
+		err = c.LoadStore(&Held{Doc: []byte(doc)})
+	}
+	if err != nil {
+		return Settings{}, err
+	}
+	got, err := c.AsStruct()
+	return *got.(*Settings), err
+}
+
+// TestSettingsTakeNumbersInRange: [play] max_fps is 0 or within parameter.FrameRateMin
+// to Max, camera_edge a percent to parameter.CameraEdgeMost, binaural_slowest and
+// binaural_fastest beats from 1 to parameter.BinauralBeatMost, the slowest first, and
+// [audio] buffer_ms 0 or a period the mixer takes (parameter.AudioBufferMsMin to Max in
+// Step); any other fails, so an upgrade resets it rather than a run failing to start.
 func TestSettingsTakeNumbersInRange(t *testing.T) {
 	n := strconv.Itoa
 	least, most, step := parameter.AudioBufferMsMin, parameter.AudioBufferMsMax, parameter.AudioBufferMsStep
@@ -185,7 +272,7 @@ func TestSettingsTakeNumbersInRange(t *testing.T) {
 	} {
 		table, key, _ := strings.Cut(c.key, ".")
 		for v, ok := range c.ok {
-			s, err := ParseSettings(fmt.Appendf(nil, "[%s]\n%s = %s\n", table, key, v))
+			s, err := read(fmt.Sprintf("[%s]\n%s = %s\n", table, key, v))
 			if want, _ := strconv.Atoi(v); (err == nil) != ok || ok && c.read(s) != want {
 				t.Errorf("%s = %s: read %d, error %v", c.key, v, c.read(s), err)
 			}
@@ -208,10 +295,10 @@ func TestSettingsTakeABinauralBed(t *testing.T) {
 		"binaural_pitch": {parameter.NoteName(low), "c#4", "Bb2", parameter.NoteName(high)}}
 	for key, ok := range words {
 		for _, v := range append([]string{"", "on", "alpha", "h3", parameter.NoteName(low - 1), parameter.NoteName(high + 1)}, ok...) {
-			s, err := ParseSettings(fmt.Appendf(nil, "[play]\n%s = %q\n", key, v))
-			read := map[string]string{"binaural": s.Play.Binaural, "binaural_preset": s.Play.BinauralPreset, "binaural_pitch": s.Play.BinauralPitch}[key]
-			if (err == nil) != slices.Contains(ok, v) || err == nil && read != v {
-				t.Errorf("play.%s = %q: read %q, error %v", key, v, read, err)
+			s, err := read(fmt.Sprintf("[play]\n%s = %q\n", key, v))
+			got := map[string]string{"binaural": s.Play.Binaural, "binaural_preset": s.Play.BinauralPreset, "binaural_pitch": s.Play.BinauralPitch}[key]
+			if (err == nil) != slices.Contains(ok, v) || err == nil && got != v {
+				t.Errorf("play.%s = %q: read %q, error %v", key, v, got, err)
 			}
 		}
 	}
@@ -225,11 +312,25 @@ func TestSettingsTakeASpectateDomain(t *testing.T) {
 		t.Fatalf("the shipped [play] shows spectators the %q domain, want shared", got)
 	}
 	for _, v := range append([]string{"", "on", "all"}, parameter.SpectateDomains[:]...) {
-		s, err := ParseSettings(fmt.Appendf(nil, "[play]\nspectate_domain = %q\n", v))
+		s, err := read(fmt.Sprintf("[play]\nspectate_domain = %q\n", v))
 		if ok := slices.Contains(parameter.SpectateDomains[:], v); (err == nil) != ok || ok && s.Play.SpectateDomain != v {
 			t.Errorf("play.spectate_domain = %q: read %q, error %v", v, s.Play.SpectateDomain, err)
 		}
 	}
+}
+
+// upgrade is doc brought up to this build's as a run reads it, and the changes named
+func upgrade(t *testing.T, doc []byte) ([]byte, []string) {
+	t.Helper()
+	c, err := newSettings(new(Settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, changes, err := c.Upgrade(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out, notes(changes)
 }
 
 // TestARunWritesBackOnlyThePlayersOwnSettings: the vif.toml a run read is written
@@ -238,10 +339,7 @@ func TestSettingsTakeASpectateDomain(t *testing.T) {
 // makes in the user root starts up to date.
 func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 	doc := "# mine\n[play]\nmouse = false # mine\n# the old name\neffects = false\n"
-	want, _, err := UpgradeSettings([]byte(doc))
-	if err != nil {
-		t.Fatal(err)
-	}
+	want, _ := upgrade(t, []byte(doc))
 	user, system := isolate(t), t.TempDir()
 	t.Setenv(SystemRootsEnv, system)
 	mine := filepath.Join(user, SettingsFile)
@@ -257,14 +355,14 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, SettingsFile), []byte(doc), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, read, notes, err := LoadSettings("")
-		if err != nil || len(notes) == 0 {
-			t.Fatalf("%s read with %q, %v", read, notes, err)
+		_, h, err := LoadSettings("", nil)
+		if err != nil || len(h.notes) == 0 {
+			t.Fatalf("%s read, %v", root, err)
 		}
-		said := UpgradeStore(SettingsFor("", read))
-		got, _ := os.ReadFile(read)
+		said := h.Upgrade()
+		got, _ := os.ReadFile(h.File)
 		if root == system {
-			if _, err := os.Stat(mine); said != "" || string(got) != doc || err == nil {
+			if _, err := os.Stat(mine); !strings.Contains(said, `dropped unknown key "play.effects"`) || string(got) != doc || err == nil {
 				t.Fatalf("a system root's file: %q, wrote %v:\n%s", said, err == nil, got)
 			}
 			continue
@@ -272,57 +370,30 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 		if !strings.HasPrefix(said, `Settings brought up to date: dropped unknown key "play.effects"`) || string(got) != string(want) {
 			t.Fatalf("the player's own: %q:\n%s", said, got)
 		}
-		if again := UpgradeStore(SettingsFor("", read)); again != "" {
-			t.Fatalf("an up-to-date file upgraded again: %q", again)
+		if _, h, err := LoadSettings("", nil); err != nil || h.Upgrade() != "" {
+			t.Fatalf("an up-to-date file upgraded again: %v", err)
 		}
 	}
-	s, read, _, err := LoadSettings("")
+	s, h, err := LoadSettings("", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := s.Play
 	now.HUD = !now.HUD
-	if err := SavePlay(SettingsFor("", read), s.Play, now); err != nil {
+	if err := SavePlay(h, s.Play, now); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(mine); strings.Contains(string(got), "effects") || UpgradeStore(FileStore{Path: mine}) != "" {
+	if got, _ := os.ReadFile(mine); strings.Contains(string(got), "effects") {
 		t.Fatalf("the copy the first change made is not up to date:\n%s", got)
 	}
-}
-
-// TestUpgradingSettingsKeepsThePlayersLines: an older file loses the keys this
-// build does not take, tables they head included, and the values it refuses, each
-// with its own comments, and gains what the embedded document sets that it lacks,
-// comments included; every other line stays. The result, like the embedded
-// document, upgrades to itself.
-func TestUpgradingSettingsKeepsThePlayersLines(t *testing.T) {
-	old := "# my settings\n\n[paths]\nlog = \"~/logs\" # mine\n\n[play]\nsfx = false\n# the old name\neffects = false\nauto_weapon = \"yes\"\nmouse = false\n" +
-		"\n[later] # a newer build's\n# about later\nkey = 1\n[later.sub]\ndeep = 2\n"
-	out, notes, err := UpgradeSettings([]byte(old))
-	if err != nil {
+	if err := errors.Join(os.WriteFile(mine, []byte(doc), 0o644), os.Chmod(mine, 0o444)); err != nil {
 		t.Fatal(err)
 	}
-	gone := []string{"# the old name", "effects = false", `auto_weapon = "yes"`, "[later] # a newer build's", "# about later", "key = 1", "[later.sub]", "deep = 2"}
-	for _, line := range strings.Split(strings.TrimSpace(old), "\n") {
-		if kept := slices.Contains(strings.Split(string(out), "\n"), line); kept == slices.Contains(gone, line) {
-			t.Errorf("line %q kept %v", line, kept)
-		}
+	if _, h, err = LoadSettings("", nil); err != nil {
+		t.Fatal(err)
 	}
-	if _, session, _ := strings.Cut(string(asset.DefaultSettings), "\n\n# Whether a run keeps"); !strings.Contains(string(out), "# Whether a run keeps"+session) {
-		t.Errorf("[session] came without its comments:\n%s", out)
-	}
-	if len(notes) != 3 || !strings.HasPrefix(notes[0], `dropped unknown keys "later", "play.effects"`) ||
-		!strings.Contains(notes[1], "play.auto_weapon") || !strings.HasPrefix(notes[2], "added ") || !strings.HasSuffix(notes[2], " keys") {
-		t.Errorf("notes %q", notes)
-	}
-	s, err := ParseSettings(out)
-	if err != nil || s.Play.Sfx || s.Play.Mouse || !s.Play.AutoWeapon || s.Paths.Log != "~/logs" {
-		t.Errorf("reads %+v, %v", s, err)
-	}
-	for _, doc := range [][]byte{out, asset.DefaultSettings} {
-		if again, notes, err := UpgradeSettings(doc); err != nil || len(notes) > 0 || string(again) != string(doc) {
-			t.Errorf("an up-to-date document changed, %q, %v:\n%s", notes, err, again)
-		}
+	if said := h.Upgrade(); said != "Settings "+mine+" not brought up to date: the file is read-only" {
+		t.Fatalf("a read-only file: %q", said)
 	}
 }
 
@@ -345,9 +416,9 @@ func TestAnUpgradePutsBackEachShippedKeyAsShipped(t *testing.T) {
 			if _, err := doc.Delete(key); err != nil {
 				t.Fatal(err)
 			}
-			out, notes, err := UpgradeSettings(doc.Bytes())
-			if err != nil || string(out) != string(asset.DefaultSettings) {
-				t.Errorf("without %s, %q, %v:\n%s", key, notes, err, out)
+			out, notes := upgrade(t, doc.Bytes())
+			if string(out) != string(asset.DefaultSettings) {
+				t.Errorf("without %s, %q:\n%s", key, notes, out)
 			}
 			if len(key) == 2 && !slices.Equal(notes, []string{fmt.Sprintf("added key %q", key.String())}) {
 				t.Errorf("without %s: notes %q", key, notes)
@@ -358,7 +429,7 @@ func TestAnUpgradePutsBackEachShippedKeyAsShipped(t *testing.T) {
 	leaves(shipped.Tree(), nil, func(k toml.Key, _ any) { keys = append(keys, k) })
 	slices.SortFunc(keys, slices.Compare)
 	for n, want := range map[int]string{
-		parameter.UpgradeNamed:     "added " + strings.TrimPrefix(UnknownKeys(keys[:parameter.UpgradeNamed]).Error(), "unknown "),
+		parameter.UpgradeNamed:     "added " + strings.TrimPrefix(toml.UnknownKeys(keys[:parameter.UpgradeNamed]).Error(), "unknown "),
 		parameter.UpgradeNamed + 1: fmt.Sprintf("added %d keys", parameter.UpgradeNamed+1),
 	} {
 		doc, _ := toml.ParseDocument(asset.DefaultSettings)
@@ -367,8 +438,8 @@ func TestAnUpgradePutsBackEachShippedKeyAsShipped(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, notes, err := UpgradeSettings(doc.Bytes()); err != nil || !slices.Equal(notes, []string{want}) {
-			t.Errorf("without %d keys: notes %q, %v, want %q", n, notes, err, want)
+		if _, notes := upgrade(t, doc.Bytes()); !slices.Equal(notes, []string{want}) {
+			t.Errorf("without %d keys: notes %q, want %q", n, notes, want)
 		}
 	}
 }
@@ -385,221 +456,93 @@ func leaves(tree map[string]any, at toml.Key, f func(toml.Key, any)) {
 	}
 }
 
+// FuzzUpgradingSettingsKeepsEachValueItTakes: a document whose every value this
+// build takes, Check its rule, reads the same brought up to date: whatever an
+// upgrade drops or adds, it resets none of them.
+func FuzzUpgradingSettingsKeepsEachValueItTakes(f *testing.F) {
+	f.Add(string(asset.DefaultSettings))
+	f.Add("# mine\n[play]\nmouse = false # mine\neffects = 1\nmax_fps = \"30\"\n\n[later.sub]\nx = 1\n")
+	f.Add("play = { mouse = false, binaural_slowest = 30, binaural_fastest = 35 }\npresentation.cell = 9.5\n")
+	f.Add("play.hud = true\n[audio]\nbuffer_ms = 20\n[paths]\nroot = \"r\"\n")
+	f.Fuzz(func(t *testing.T, doc string) {
+		was, err := read(doc)
+		if err != nil {
+			return // a value this build refuses, which an upgrade resets
+		}
+		c, err := newSettings(new(Settings))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := c.Upgrade([]byte(doc))
+		if errors.Is(err, config.ErrFileFormat) {
+			return // past what an upgrade may edit, read as it stands
+		}
+		if now, again := read(string(out)); err != nil || again != nil || now != was {
+			t.Fatalf("read %+v, upgraded to %+v: %v, %v\n%s", was, now, err, again, out)
+		}
+	})
+}
+
 // TestSettingsUpgradeNotesNameEachChangeOnce: a table written as a value, or a value
 // written as a table, is reset once, its keys not named again as the shipped table
-// put back brings them.
+// put back brings them; a value of another type is named by what its key takes.
 func TestSettingsUpgradeNotesNameEachChangeOnce(t *testing.T) {
 	for _, c := range []struct {
 		key        toml.Key
+		set        any // the key's value in place, else the key goes and with comes
 		with, want string
 	}{
-		{toml.Key{"session"}, "session = true\n", "reset to the default: session is not a table"},
-		{toml.Key{"play", "sfx"}, "\n[play.sfx]\na = 1\n", "reset to the default: play.sfx takes a value, not a table"},
+		{toml.Key{"session"}, nil, "session = true\n", "reset to the default: session: takes a table"},
+		{toml.Key{"play", "sfx"}, nil, "\n[play.sfx]\na = 1\n", "reset to the default: play.sfx: takes true or false"},
+		{toml.Key{"play", "max_fps"}, "fast", "", "reset to the default: play.max_fps: takes a whole number"},
 	} {
 		doc, _ := toml.ParseDocument(asset.DefaultSettings)
-		if _, err := doc.Delete(c.key); err != nil {
+		_, err := doc.Delete(c.key)
+		if c.set != nil {
+			err = doc.Set(c.key, c.set)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		text := string(doc.Bytes()) + c.with
 		if c.key[0] == "session" {
 			text = c.with + string(doc.Bytes())
 		}
-		if _, notes, err := UpgradeSettings([]byte(text)); err != nil || !slices.Equal(notes, []string{c.want}) {
-			t.Errorf("notes %q, %v, want %q:\n%s", notes, err, c.want, text)
+		if _, notes := upgrade(t, []byte(text)); !slices.Equal(notes, []string{c.want}) {
+			t.Errorf("notes %q, want %q:\n%s", notes, c.want, text)
 		}
 	}
 }
 
-// TestUpgradingSettingsEditsInlineTables: a key to drop or a value to reset inside a
-// table written inline goes from it and each key it lacks joins it, its other
-// values as written and the comment on its line kept.
-func TestUpgradingSettingsEditsInlineTables(t *testing.T) {
-	out, notes, err := UpgradeSettings([]byte("play = { mouse = false, effects = 1, camera_edge = 99, sfx_volume = 5e-1 } # mine\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	line, _, _ := strings.Cut(string(out), "\n")
-	if !strings.HasPrefix(line, "play = { mouse = false, sfx_volume = 5e-1, ") || !strings.HasSuffix(line, " } # mine") || strings.Contains(line, "effects") ||
-		len(notes) != 3 || notes[0] != `dropped unknown key "play.effects"` || !strings.HasPrefix(notes[1], "reset to the default: play.camera_edge 99") {
-		t.Errorf("notes %q:\n%s", notes, out)
-	}
-	if s, err := ParseSettings(out); err != nil || s.Play.Mouse || s.Play.CameraEdge != DefaultPlay().CameraEdge {
-		t.Errorf("reads %+v, %v", s.Play, err)
-	}
-	shipped, _ := toml.ParseDocument(asset.DefaultSettings)
-	if doc, err := toml.ParseDocument(out); err != nil || len(doc.Tree()["play"].(map[string]any)) != len(shipped.Tree()["play"].(map[string]any)) {
-		t.Errorf("the inline table holds %v, %v, not every [play] key", doc.Tree()["play"], err)
-	}
-}
-
-// valueAt is the value tree holds at key
-func valueAt(tree map[string]any, key toml.Key) (any, bool) {
-	var v any = tree
-	for _, k := range key {
-		table, ok := v.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		if v, ok = table[k]; !ok {
-			return nil, false
-		}
-	}
-	return v, true
-}
-
-// FuzzUpgradingSettingsKeepsEachValueItTakes: every settings document that parses
-// upgrades, its upgrade reads whole and is up to date, and it changes something
-// exactly when it names a change. Each value it holds that this build takes alone
-// stays as it is; any other value the upgrade holds is the embedded one's.
-func FuzzUpgradingSettingsKeepsEachValueItTakes(f *testing.F) {
-	f.Add(string(asset.DefaultSettings))
-	f.Add("# mine\n[play]\nmouse = false # mine\neffects = 1\n\n[later.sub]\nx = 1\n")
-	f.Add("play.hud = true\n[audio]\nbuffer_ms = \"x\"\n")
-	f.Add("[[play]]\nsfx = true\n[presentation]\ncell = { a = 1 }\n")
-	f.Add("play = { mouse = false, effects = 1, camera_edge = 99 }\npresentation = { window = { x = 1 } }\n")
-	f.Add("session = true\n[play.sfx]\na = 1\n[audio]\nbuffer_ms = 15\n")
-	f.Add("play = { a = 1, mouse = false, x" + strings.Repeat(".x", 999) + " = 1 }\n")
-	shipped, err := toml.ParseDocument(asset.DefaultSettings)
-	if err != nil {
-		f.Fatal(err)
-	}
-	// takes reports whether this build reads value at key, alone in a document
-	takes := func(key toml.Key, value any) bool {
-		tree := map[string]any{key[len(key)-1]: value}
-		for i := len(key) - 2; i >= 0; i-- {
-			tree = map[string]any{key[i]: tree}
-		}
-		data, err := toml.Marshal(tree)
-		if err != nil {
-			return false
-		}
-		_, err = ParseSettings(data)
-		return err == nil
-	}
-	same := func(a, b any) bool { return fmt.Sprintf("%#v", a) == fmt.Sprintf("%#v", b) }
-	f.Fuzz(func(t *testing.T, doc string) {
-		before, err := toml.ParseDocument([]byte(doc))
-		if err != nil {
-			return
-		}
-		out, notes, err := UpgradeSettings([]byte(doc))
-		if err != nil {
-			t.Fatalf("a document that parses does not upgrade: %v\n%s", err, doc)
-		}
-		read, err := ParseSettings(out)
-		if err != nil {
-			t.Fatalf("the upgrade does not read: %v\n%s", err, out)
-		}
-		if again, more, err := UpgradeSettings(out); err != nil || len(more) > 0 || string(again) != string(out) {
-			t.Fatalf("the upgrade is not up to date, %q, %v:\n%s", more, err, again)
-		}
-		if (len(notes) == 0) != (string(out) == doc) {
-			t.Fatalf("notes %q, yet the upgrade changed the document %v:\n%s", notes, string(out) != doc, out)
-		}
-		after, err := toml.ParseDocument(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		leaves(before.Tree(), nil, func(key toml.Key, was any) {
-			if now, ok := valueAt(after.Tree(), key); takes(key, was) && (!ok || !same(now, was)) {
-				t.Fatalf("%s = %#v, which this build takes, became %#v:\n%s", key, was, now, out)
-			}
-		})
-		leaves(after.Tree(), nil, func(key toml.Key, now any) {
-			was, held := valueAt(before.Tree(), key)
-			if want, ok := valueAt(shipped.Tree(), key); !(held && same(was, now)) && !(ok && same(want, now)) {
-				t.Fatalf("%s = %#v is neither the document's nor the embedded one's:\n%s", key, now, out)
-			}
-		})
-		if was, err := ParseSettings([]byte(doc)); (err == nil || errors.As(err, new(UnknownKeys))) && was != read {
-			t.Fatalf("read %+v after the upgrade, %+v before:\n%s", read, was, out)
-		}
-	})
-}
-
-// TestAStoreKeepsTheFileThePlayerKeeps: a store writes through a link to the file
-// it names, which keeps its mode, and makes a new file 0644; a file no one may
-// write and a link to nothing are refused and stay as they are.
-func TestAStoreKeepsTheFileThePlayerKeeps(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a link needs a privilege there")
-	}
-	dir := t.TempDir()
-	target, link := filepath.Join(dir, "dotfiles", SettingsFile), filepath.Join(dir, "root", SettingsFile)
-	for _, d := range []string{filepath.Dir(target), filepath.Dir(link)} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
-	if err := (FileStore{Path: link}).Store([]byte("new")); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Lstat(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(target); info.Mode()&os.ModeSymlink == 0 || string(got) != "new" || st.Mode().Perm() != 0o600 {
-		t.Errorf("link %v, target %q under %v", info.Mode(), got, st.Mode())
-	}
-	if err := os.Chmod(target, 0o444); err != nil {
-		t.Fatal(err)
-	}
-	if err := (FileStore{Path: link}).Store([]byte("newer")); err == nil {
-		t.Error("a read-only file was written")
-	}
-	fresh := filepath.Join(dir, "new", SettingsFile)
-	if err := (FileStore{Path: fresh}).Store([]byte("new")); err != nil {
-		t.Fatal(err)
-	}
-	if st, err := os.Stat(fresh); err != nil || st.Mode().Perm() != 0o644 {
-		t.Errorf("a new file: %v, %v", st.Mode(), err)
-	}
-	gone, dangling := filepath.Join(dir, "gone"), filepath.Join(dir, "dangling")
-	if err := os.Symlink(gone, dangling); err != nil {
-		t.Fatal(err)
-	}
-	err = FileStore{Path: dangling}.Store([]byte("new"))
-	if was, _ := os.Readlink(dangling); err == nil || was != gone {
-		t.Errorf("a link to nothing: %v, now to %q", err, was)
-	}
-	if _, err := os.Stat(gone); err == nil {
-		t.Error("a link to nothing made its file")
-	}
-}
-
-// TestSavePlayWritesTheChangedKeysAlone: a file not there yet starts as the
-// embedded one; in a file holding [play] the line of each key that changed is
+// TestSavePlayWritesTheChangedKeysAlone: a file not there yet starts as the embedded
+// one, made 0644; in a file holding [play] the line of each key that changed is
 // replaced and a key it lacks goes after its last, every other line kept, comments
-// included; a file without the table has it appended, and one writing it inline
-// has the keys changed inside it. What was written reads back.
+// included; a file without the table has it appended, and one writing it inline has
+// the keys changed inside it. What was written reads back; a refusal names the file.
 func TestSavePlayWritesTheChangedKeysAlone(t *testing.T) {
 	isolate(t)
 	t.Setenv(SystemRootsEnv, "")
 	dir := t.TempDir()
 	file := filepath.Join(dir, SettingsFile)
-	store := FileStore{Path: file}
+	_, store, err := LoadSettings("", config.FileStore{Path: file, Mode: 0o644})
+	if err != nil {
+		t.Fatal(err)
+	}
 	was := DefaultPlay()
 	now := was
 	now.Sfx, now.SfxVolume, now.AutoSpecial, now.HUD = false, 0.35, false, true
 	if err := SavePlay(store, was, now); err != nil {
 		t.Fatal(err)
 	}
-	s, path, _, err := LoadSettings(dir)
-	if err != nil || path != file || s.Play != now || s.Audio.BufferMs != 50 {
-		t.Fatalf("saved anew: %+v from %q, %v", s.Play, path, err)
+	s, h, err := LoadSettings(dir, nil)
+	if err != nil || h.File != file || s.Play != now || s.Audio.BufferMs != 50 {
+		t.Fatalf("saved anew: %+v from %q, %v", s.Play, h.File, err)
 	}
 	if got, _ := os.ReadFile(file); !strings.HasPrefix(string(got), "# vif.toml") {
 		t.Fatalf("a new file did not start as the embedded one:\n%s", got)
+	}
+	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o644 {
+		t.Fatalf("a new file: %v, %v", st.Mode(), err)
 	}
 
 	text := "# mine\n[paths]\nlog = \"logs\"\n\n[play]\n# kept\nsfx = false\nhud = false # old\n\n# about audio\n[audio]\nbuffer_ms = 20"
@@ -616,7 +559,7 @@ func TestSavePlayWritesTheChangedKeysAlone(t *testing.T) {
 	if got, _ := os.ReadFile(file); string(got) != want {
 		t.Fatalf("written keys:\n%s\nwant:\n%s", got, want)
 	}
-	if s, _, _, err = LoadSettings(dir); err != nil || s.Play.Mouse || s.Play.SfxVolume != 0.25 || s.Audio.BufferMs != 20 || filepath.Base(s.Paths.Log) != "logs" {
+	if s, _, err = LoadSettings(dir, nil); err != nil || s.Play.Mouse || s.Play.SfxVolume != 0.25 || s.Audio.BufferMs != 20 || filepath.Base(s.Paths.Log) != "logs" {
 		t.Fatalf("after the write: %+v %+v, %v", s.Play, s.Paths, err)
 	}
 	if err := SavePlay(store, now, now); err != nil {
@@ -645,13 +588,31 @@ func TestSavePlayWritesTheChangedKeysAlone(t *testing.T) {
 	if got, _ := os.ReadFile(file); string(got) != "play = { sfx = true, hud = false, mouse = false, sfx_volume = 0.25 } # mine\n" {
 		t.Fatalf("a table written inline:\n%s", got)
 	}
+	if err := os.Chmod(file, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePlay(store, now, was); err == nil || err.Error() != file+": the file is read-only" {
+		t.Fatalf("a read-only file: %v", err)
+	}
+	if err := errors.Join(os.Chmod(file, 0o644), os.WriteFile(file, []byte("[play]\nmax_fps = \"fast\"\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePlay(store, was, now); err == nil || err.Error() != file+": play.max_fps: takes a whole number" {
+		t.Fatalf("a value of another type the change leaves: %v", err)
+	}
+	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o644)); err != nil { // a file where its directory goes
+		t.Fatal(err)
+	}
+	if err := SavePlay(store, now, was); err == nil || err.Error() != file+": not a directory" {
+		t.Fatalf("a store under a file: %v", err)
+	}
 }
 
 // TestSettingsForWritesThePlayersOwnFile: the file read is written in the override
-// or the user root; one read further down, or none, makes the user root's, read by
-// the next run, starting as the file read with its relative paths made absolute.
-// An override naming a system root is not the player's; a special file, a link into
-// a shared root, and anything without a user root are never written.
+// or the user root; one read further down, or none, makes the user root's, read next,
+// starting once as the file read with its relative paths made absolute. Without a user
+// root, a shared -config-dir or a link into a shared root, none is written, the start
+// saying so once; a special file reads silently as it stands, a pipe as written so far.
 func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	if !isUnixLike() || runtime.GOOS == "android" {
 		t.Skip("system roots are Unix-specific")
@@ -663,18 +624,20 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	t.Setenv(SystemRootsEnv, system)
 	mine := filepath.Join(user, AppDirName, SettingsFile)
 	site := filepath.Join(system, SettingsFile)
+	at := func(path string) config.Store { return config.FileStore{Path: path, Mode: 0o644} }
 	for _, c := range []struct {
 		name, override, read string
-		want                 SettingsStore
+		want                 config.Store
+		seed                 string
 	}{
-		{"user root", "", mine, FileStore{Path: mine}},
-		{"override", override, filepath.Join(override, SettingsFile), FileStore{Path: filepath.Join(override, SettingsFile)}},
-		{"system root", override, site, FileStore{Path: mine, Seed: site}},
-		{"override naming a system root", system, site, FileStore{Path: mine, Seed: site}},
-		{"embedded", override, "", FileStore{Path: mine}},
+		{"user root", "", mine, at(mine), ""},
+		{"override", override, filepath.Join(override, SettingsFile), at(filepath.Join(override, SettingsFile)), ""},
+		{"system root", override, site, at(mine), site},
+		{"override naming a system root", system, site, nil, ""},
+		{"embedded", override, "", at(mine), ""},
 	} {
-		if got := SettingsFor(c.override, c.read); got != c.want {
-			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		if got := SettingsFor(c.override, c.read); got.Store != c.want || got.seed != c.seed {
+			t.Errorf("%s: %+v, want %+v from %q", c.name, got, c.want, c.seed)
 		}
 	}
 
@@ -685,22 +648,53 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	if err := os.WriteFile(site, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, read, _, err := LoadSettings("")
-	if err != nil || read != site {
-		t.Fatalf("read %q, %v", read, err)
-	}
-	now := s.Play
-	now.HUD = true
-	if err := SavePlay(SettingsFor("", read), s.Play, now); err != nil {
+	t.Chdir(base)
+	if err := errors.Join(os.MkdirAll(user, 0o755), os.WriteFile(filepath.Dir(mine), nil, 0o644)); err != nil {
 		t.Fatal(err)
 	}
-	s, read, _, err = LoadSettings("")
-	if err != nil || read != mine || !s.Play.HUD || s.Audio.BufferMs != 100 ||
-		s.Paths.Content != filepath.Join(system, "words") || s.Paths.Scenario != "td" || s.Paths.Keymap != filepath.Join(home, "k.toml") {
-		t.Fatalf("the user root's copy: %+v from %q, %v", s, read, err)
+	{ // the copy a first change makes cannot be: the save names it once
+		s, h, err := LoadSettings("", nil)
+		if now := s.Play; err == nil {
+			now.HUD = !now.HUD
+			err = SavePlay(h, s.Play, now)
+		}
+		if err == nil || err.Error() != mine+": not a directory" {
+			t.Fatalf("a user root that cannot be made: %v", err)
+		}
 	}
-	if got, _ := os.ReadFile(site); string(got) != text {
-		t.Fatalf("the system root's file was written:\n%s", got)
+	if err := os.Remove(filepath.Dir(mine)); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Base(system) + "/", ""} { // a shared -config-dir, named as the player would
+		s, h, err := LoadSettings(dir, nil)
+		if err != nil || h.File != filepath.Join(dir, SettingsFile) && h.File != site {
+			t.Fatalf("read %q, %v", h.File, err)
+		}
+		now := s.Play
+		now.HUD = true
+		if err := SavePlay(h, s.Play, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(mine); dir != "" {
+			if said := h.Upgrade(); err == nil || !strings.HasSuffix(said, "Settings changes last this run: a run never writes "+h.File) {
+				t.Fatalf("a shared -config-dir: a copy made %v, the start says %q", err == nil, said)
+			}
+			continue
+		}
+		// the run's next change finds the copy its first made, whatever the site holds now
+		if err := os.WriteFile(site, []byte("[audio]\nbuffer_ms = 150\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		was := now
+		now.Mouse = !now.Mouse
+		if err := SavePlay(h, was, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, h, err := LoadSettings("", nil)
+	if err != nil || h.File != mine || !s.Play.HUD || s.Play.Mouse == DefaultPlay().Mouse || s.Audio.BufferMs != 100 ||
+		s.Paths.Content != filepath.Join(system, "words") || s.Paths.Scenario != "td" || s.Paths.Keymap != filepath.Join(home, "k.toml") {
+		t.Fatalf("the user root's copy: %+v from %q, %v", s, h.File, err)
 	}
 	if err := os.Remove(mine); err != nil {
 		t.Fatal(err)
@@ -708,20 +702,82 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	if err := os.Symlink(os.DevNull, mine); err != nil {
 		t.Fatal(err)
 	}
-	if got := SettingsFor("", mine); got != nil || OwnSettings("", mine) {
-		t.Fatalf("a link to %s is written: %+v", os.DevNull, got)
+	s, h, err = LoadSettings("", nil)
+	if err != nil {
+		t.Fatalf("a link to %s: %v", os.DevNull, err)
 	}
-	if err := errors.Join(os.Remove(mine), os.Symlink(site, mine)); err != nil {
+	if said := h.Upgrade(); h.Store != nil || s.Play != DefaultPlay() || said != "" {
+		t.Fatalf("a link to %s: %+v, the start says %q", os.DevNull, s.Play, said)
+	}
+	for _, c := range []struct { // a pipe written before the run, refusing a value, or never written
+		doc, says string
+		mouse     bool
+	}{
+		{"[play]\neffects = 1\nmouse = false\n", "", false},
+		{"[play]\nmouse = false\nhud = 3\n", "Settings " + mine + " not read: play.hud: takes true or false", true},
+		{"", "", true},
+	} {
+		if err := errors.Join(os.Remove(mine), exec.Command("mkfifo", mine).Run()); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			kept, err := openHeld(mine) // holds what the writer leaves
+			if err == nil {
+				if c.doc != "" {
+					err = os.WriteFile(mine, []byte(c.doc), 0o644)
+				}
+				if err == nil {
+					s, h, err = LoadSettings("", nil)
+				}
+				err = errors.Join(err, kept.Close())
+			}
+			done <- err
+		}()
+		select {
+		case err = <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("a pipe written %q: the start still waits for a writer", c.doc)
+		}
+		if said := h.Upgrade(); err != nil || h.Store != nil || s.Play.Mouse != c.mouse || said != c.says {
+			t.Fatalf("a pipe written %q: %+v, %v, the start says %q", c.doc, s.Play, err, said)
+		}
+	}
+	// past what config reads of a file, a special one is refused as a file as large is
+	if err := errors.Join(os.Remove(mine), os.WriteFile(mine, nil, 0o644), os.Truncate(mine, config.DefaultMaxFileSize+1)); err != nil {
 		t.Fatal(err)
 	}
-	if got := SettingsFor("", mine); got != nil || OwnSettings("", mine) {
-		t.Fatalf("a link into a system root is written: %+v", got)
+	_, _, large := LoadSettings("", nil)
+	if err := errors.Join(os.Remove(mine), os.Symlink("/dev/zero", mine)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadSettings("", nil); err == nil || large == nil || err.Error() != large.Error() {
+		t.Fatalf("a link to /dev/zero: %v, a file as large: %v", err, large)
+	}
+	if err := errors.Join(os.Remove(mine), os.MkdirAll(override, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	for dir, link := range map[string]string{"": mine, override: filepath.Join(override, SettingsFile)} { // into a system root
+		if err := os.Symlink(site, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, h, err := LoadSettings(dir, nil); err != nil || h.Store != nil || strings.Count(h.Upgrade(), "a run never writes "+link) != 1 {
+			t.Fatalf("a link into a system root: %+v, %v", h, err)
+		}
 	}
 
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", "")
-	if got := SettingsFor("", site); got != nil {
-		t.Fatalf("no user root, yet a store: %+v", got)
+	for _, dir := range []string{system, ""} { // a shared -config-dir, and none
+		if _, h, err := LoadSettings(dir, nil); err != nil || h.Store != nil || strings.Count(h.Upgrade(), "a run never writes "+site) != 1 {
+			t.Fatalf("no user root, -config-dir %q: %+v, %v", dir, h, err)
+		}
+	}
+	if err := os.Remove(site); err != nil {
+		t.Fatal(err)
+	}
+	if _, h, err := LoadSettings("", nil); err != nil || h.Upgrade() != "Settings changes last this run: this run has no user root" {
+		t.Fatalf("no user root and no file: %+v, %v", h, err)
 	}
 }
 
@@ -763,49 +819,6 @@ func TestSharedFollowsLinks(t *testing.T) {
 			t.Errorf("%s: shared %v, want %v", path, got, want)
 		}
 	}
-}
-
-// memStore is a settings document held in memory, as a page holds one
-type memStore struct{ doc []byte }
-
-func (m *memStore) Load() ([]byte, error) { return m.doc, nil }
-func (m *memStore) Store(doc []byte) error {
-	m.doc = doc
-	return nil
-}
-
-// FuzzSavePlayKeepsTheDocument: whatever valid settings document a store holds, a
-// write either leaves it valid, reading back the values written and every other
-// setting as it was, or is refused and leaves it alone.
-func FuzzSavePlayKeepsTheDocument(f *testing.F) {
-	f.Add(string(asset.DefaultSettings), true, 0.25)
-	f.Add("", false, 1.0)
-	f.Add("[play]\nhud = true\n", false, 0.0)
-	f.Add("[audio]\nbuffer_ms = 20\n[ \"play\" ] # mine\n'sfx'=true", true, 0.5)
-	f.Add("play.hud = true\n", false, 0.5)
-	f.Fuzz(func(t *testing.T, doc string, hud bool, volume float64) {
-		before, err := ParseSettings([]byte(doc))
-		if err != nil || math.IsNaN(volume) || volume < 0 || volume > 1 {
-			t.Skip()
-		}
-		now := before.Play
-		now.HUD, now.SfxVolume = hud, volume
-		store := &memStore{doc: []byte(doc)}
-		if err := SavePlay(store, before.Play, now); err != nil {
-			if string(store.doc) != doc {
-				t.Fatalf("a refused write changed the document: %v", err)
-			}
-			return
-		}
-		after, err := ParseSettings(store.doc)
-		if err != nil {
-			t.Fatalf("the written document does not read: %v\n%s", err, store.doc)
-		}
-		before.Play = now
-		if after != before {
-			t.Fatalf("read back %+v, want %+v\n%s", after, before, store.doc)
-		}
-	})
 }
 
 // placeHolderEnv names the directory TestPlaceHolderChild holds its place in.

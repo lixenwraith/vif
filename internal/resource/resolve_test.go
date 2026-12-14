@@ -62,7 +62,7 @@ func TestResolutionPrecedence(t *testing.T) {
 // written back brought up to date, the status line naming the changes, when it is
 // the player's own: in the user or -config-dir root, or named by -k. One in a system
 // root however named, one a vif.toml not the player's own names, a special file such
-// as /dev/null, and a file that is no keymap are left as they are.
+// as /dev/null, and a file that is no keymap are left as they are; a refusal names it.
 func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 	doc := "# mine\n[normal]\na = \"unknown_action\"\nh = \"motion_right\" # mine\n"
 	dir, system, named, home := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "mine.toml"), t.TempDir()
@@ -120,6 +120,13 @@ func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 	if got, _ := os.ReadFile(named); string(got) != settings {
 		t.Errorf("a file that is no keymap was written:\n%s", got)
 	}
+	writeKeymap(t, named, doc)
+	if err := os.Chmod(named, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if said := UpgradeKeymap(Options{Keymap: named}); said != "Keymap "+named+" not brought up to date: the file is read-only" {
+		t.Errorf("a read-only keymap of the player's: %q", said)
+	}
 }
 
 // TestAKeymapIsNamedByItsFileOrItsName: -k and vif.toml take a file, or a name found
@@ -135,7 +142,7 @@ func TestAKeymapIsNamedByItsFileOrItsName(t *testing.T) {
 	t.Chdir(home)
 	writeKeymap(t, filepath.Join(home, "vim", "notes"), "")
 	writeKeymap(t, filepath.Join(dir, paths.SettingsFile), "[paths]\nkeymap = \"vim\"\n")
-	s, _, _, err := paths.LoadSettings(dir)
+	s, _, err := paths.LoadSettings(dir, nil)
 	o := Options{Dir: dir}
 	if o.ApplySettings(s, true); err != nil || o.Keymap != "vim" {
 		t.Fatalf("vif.toml's keymap = \"vim\" names %q, %v", o.Keymap, err)
@@ -208,7 +215,7 @@ func TestCheckSaysWhatARunDoesWithAKeymap(t *testing.T) {
 	}{
 		{false, 0o644, "a run writes it back up to date"},
 		{true, 0o644, "a run reads it up to date"},
-		{false, 0o444, "a run reads it up to date, as " + path + " is read-only"},
+		{false, 0o444, "a run reads it up to date, as the file is read-only"},
 	} {
 		if err := os.Chmod(path, c.mode); err != nil {
 			t.Fatal(err)

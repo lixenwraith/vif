@@ -189,7 +189,7 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 	t.Setenv(paths.SystemRootsEnv, "")
 	dir := t.TempDir()
 	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Play: paths.DefaultPlay(), Settings: paths.FileStore{Path: filepath.Join(dir, paths.SettingsFile)}})
+		Play: paths.DefaultPlay(), Settings: settingsAt(t, filepath.Join(dir, paths.SettingsFile))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 			t.Fatal("the viewer quit")
 		}
 	}
-	kept, _, _, err := paths.LoadSettings(dir)
+	kept, _, err := paths.LoadSettings(dir, nil)
 	if err != nil || kept.Play.MaxFPS != 24 || kept.Play.AutoSpecial != paths.DefaultPlay().AutoSpecial {
 		t.Fatalf("kept max_fps %d and auto_special %v, %v: want the 24 its viewer set written back, and the auto-fire the stream turned left as it was",
 			kept.Play.MaxFPS, kept.Play.AutoSpecial, err)

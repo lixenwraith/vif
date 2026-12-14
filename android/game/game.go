@@ -87,7 +87,7 @@ func Start(files, wad string, width, height int32, density float32, raster, away
 			return err
 		}
 	}
-	settings, file, notes, err := paths.LoadSettings("")
+	settings, store, err := paths.LoadSettings("", nil)
 	if err != nil {
 		return err
 	}
@@ -100,21 +100,11 @@ func Start(files, wad string, width, height int32, density float32, raster, away
 	if away {
 		v.setAway(true) // before the run reads its reports, so it never starts going
 	}
-	own := paths.OwnSettings("", file)
-	cfg := app.Config{Play: settings.Play, Settings: paths.SettingsFor("", file),
-		AudioBuffer: time.Duration(settings.Audio.BufferMs) * time.Millisecond}
-	cfg.Resources.ApplySettings(settings, own)
 	// The app's private files, where the state root was put above: the system ends
 	// a backgrounded process, and its places come back with the next.
-	places := paths.Places() // built with resume off too, for what building it removes
-	if settings.Session.ResumeAfterRestart {
-		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
-		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
-	}
-	if len(notes) > 0 && own {
-		cfg.Notice = paths.UpgradeStore(cfg.Settings)
-	}
-	cfg.Notice = app.JoinNotice(cfg.Notice, resource.UpgradeKeymap(cfg.Resources))
+	var cfg app.Config
+	app.ApplySettings(&cfg, settings, store)
+	cfg.Notice = app.JoinNotice(store.Upgrade(), resource.UpgradeKeymap(cfg.Resources))
 	// Android keeps a device's networks from the Go runtime and its Wi-Fi drops
 	// broadcasts with no lock held, so the app lists the one and holds the other
 	host := app.Host{Presentation: v, StartScreen: true, Listening: listener.Listening,

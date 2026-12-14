@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -14,8 +13,8 @@ import (
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/atlas"
+	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/app"
-	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -25,12 +24,10 @@ import (
 )
 
 // What crosses the page's bridge that is vif's own, as web/vif.js names it: the
-// menu's snapshot out and its ops back, the mixer's PCM out, the player leaving for
-// the start screen and returning, a scenario link's files as they arrive and how far
-// the sounds rendered, the places asked for and answered, and the documents the page
-// keeps: the settings, and under docBot each population, which docBots names, a line
-// each. kindIdentity is a feature alone: a page that has it answers the places' ask
-// of an identity reset.
+// menu's snapshot and ops, the mixer's PCM, the player leaving and returning, a
+// scenario link's files and the sounds rendered, the places asked and answered, and
+// the documents kept: the settings, each population under docBot, docBots naming them.
+// A page with kindIdentity, a feature alone, answers the places' ask of a reset.
 const (
 	kindMenu     = "menu"
 	kindAudio    = "audio"
@@ -55,9 +52,7 @@ func init() {
 		pres = &menuHost{browserHost: host, ops: make(chan mode.MenuOp, pageQueue)}
 	}
 	platformHost = app.Host{Presentation: pres, Audio: speaker(), Pressed: true, StartScreen: true}
-	pageSettings = func(s *paths.Settings) (paths.SettingsStore, []string) {
-		return keptSettings(terminal.PageKept(docSettings), s)
-	}
+	pageSettings = keptSettings(terminal.PageKept(docSettings))
 	places := &tabPlaces{open: host.open}
 	pagePlaces = places
 	if terminal.PageHas(kindIdentity) { // an older page answers no such ask, and is not waited on
@@ -80,42 +75,22 @@ func (pageFetch) Fetched(scenario string, files, bytes int) {
 	terminal.PagePost(kindFetch, map[string]any{"scenario": scenario, "files": files, "bytes": bytes})
 }
 
-// keptSettings reads doc, the settings document the page kept from an earlier visit,
-// over s, as this build brings it up to date (paths.UpgradeSettings), naming the
-// changes; one it cannot bring up to date is read as it stands, for writing it back
-// to say why, and one this build cannot read at all is replaced at the first change.
-func keptSettings(doc []byte, s *paths.Settings) (paths.SettingsStore, []string) {
-	kept := &pageStore{doc: doc}
-	if len(kept.doc) == 0 {
-		return kept, nil
+// keptSettings is the settings document the page kept from an earlier visit as
+// the store a run reads it from (paths.LoadSettings) and writes it back to; one
+// this build cannot parse is none, which the first change replaces.
+func keptSettings(doc []byte) *pageStore {
+	if _, err := toml.ParseDocument(doc); err != nil {
+		doc = nil
 	}
-	doc, notes, err := paths.UpgradeSettings(kept.doc)
-	if err != nil {
-		doc, notes = kept.doc, []string{err.Error()}
-	}
-	parsed, err := paths.ParseSettings(doc)
-	if err != nil && !errors.As(err, new(paths.UnknownKeys)) {
-		kept.doc = nil
-		return kept, nil
-	}
-	*s = parsed
-	return kept, notes
+	return &pageStore{paths.Held{Doc: doc}}
 }
 
 // pageStore is the settings document as the page keeps it, in the browser's
-// storage for this site; until the first change, the embedded one, as a vif.toml
-// not there yet starts (paths.FileStore)
-type pageStore struct{ doc []byte }
-
-func (p *pageStore) Load() ([]byte, error) {
-	if len(p.doc) == 0 {
-		return asset.DefaultSettings, nil
-	}
-	return p.doc, nil
-}
+// storage for this site; until the first change, none, as a vif.toml not there yet
+type pageStore struct{ paths.Held }
 
 func (p *pageStore) Store(doc []byte) error {
-	p.doc = doc
+	p.Doc = doc
 	terminal.PageKeep(docSettings, doc)
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/bot"
@@ -84,14 +85,11 @@ var (
 	flagDev          = newSetFlag(true, parseBoolFlag)
 
 	// settings is vif.toml as the roots of -config-dir resolved it, brought up to
-	// this build's, settingsFile the file it came from ("" the embedded one), and
-	// settingsStore where the run writes it back as [play] changes; settingsNotes
-	// name what bringing it up to date changes, settingsNotice what writing it and
-	// the keymap back said, and noticeSaid whether stdout has said it.
+	// this build's, and settingsStore the file it came from and where the run writes
+	// it back as [play] changes; settingsNotice is what the start said of it and the
+	// keymap, and noticeSaid whether stdout has said it.
 	settings       paths.Settings
-	settingsFile   string
-	settingsStore  paths.SettingsStore
-	settingsNotes  []string
+	settingsStore  *paths.SettingsStore
 	settingsNotice string
 	noticeSaid     bool
 )
@@ -195,20 +193,14 @@ func main() {
 	// names. Over one that does not read, a verb that keeps no file of vif's answers
 	// on the flags alone and says so; one that keeps a file is refused.
 	var err error
-	settings, settingsFile, settingsNotes, err = paths.LoadSettings(flagConfig.Dir)
+	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, pageSettings)
 	if verb, _ := flagSession.botVerb(); err != nil && (verb == "list" || verb == "export") {
 		complain(fmt.Sprintf("%v; -bot %s answers without it", err, verb))
 	} else {
 		exitOn(err)
 	}
-	settingsStore = paths.SettingsFor(flagConfig.Dir, settingsFile)
-	settingsOwn := paths.OwnSettings(flagConfig.Dir, settingsFile)
-	if pageSettings != nil {
-		settingsStore, settingsNotes = pageSettings(&settings)
-		settingsOwn = true
-	}
 	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
-	applySettings(settings, settingsOwn)
+	applySettings(settings)
 	cfg := buildConfig() // once: the page answers its ask of a reset identity once
 	if !query() {
 		run := cfg
@@ -232,7 +224,7 @@ func main() {
 		windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
 		cli, asked := false, "-g" // asked: what asked for the window, named when the build has none
 		if settings.Presentation.Window {
-			asked = cmp.Or(settingsFile, paths.SettingsFile) + ": presentation.window"
+			asked = cmp.Or(settingsStore.File, paths.SettingsFile) + ": presentation.window"
 		}
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
@@ -264,7 +256,7 @@ func main() {
 	setupDiagnostics()
 
 	if err = requestSiteSession(&cfg.Membership, requested); err == nil { // a refused invocation writes nothing
-		if settingsNotice = upgradeOwn(settingsOwn && len(settingsNotes) > 0); settingsNotice != "" {
+		if settingsNotice = upgradeOwn(cfg.Resources); settingsNotice != "" {
 			vlog.Info("app", "msg", "settings upgraded", "notice", settingsNotice)
 		}
 		cfg.Notice = settingsNotice
@@ -272,14 +264,7 @@ func main() {
 	switch {
 	case err != nil:
 	case *flagCheck:
-		switch {
-		case len(settingsNotes) == 0:
-			fmt.Println("settings ok:", cmp.Or(settingsFile, "embedded default"))
-		case settingsOwn:
-			fmt.Printf("settings %s: %s: %s\n", settingsFile, paths.WriteBack(settingsFile), strings.Join(settingsNotes, "; "))
-		default:
-			fmt.Printf("settings %s: a run reads it up to date: %s\n", settingsFile, strings.Join(settingsNotes, "; "))
-		}
+		fmt.Println(settingsStore.Checked())
 		err = resource.Check(cfg.Resources, os.Stdout)
 	case flagSession.botFiles() != nil:
 		err = botFiles(cfg.Resources, flagSession.botFiles())
@@ -398,18 +383,14 @@ func verifyJournal(cfg app.Config, path string) error {
 	return nil
 }
 
-// upgradeOwn writes the player's own vif.toml back brought up to this build's when
-// settings says it is not, and their own keymap so, once, unless the invocation is
-// a query; it returns the status line naming the changes.
-func upgradeOwn(settings bool) string {
+// upgradeOwn brings the player's own vif.toml and their keymap in o up to this
+// build's, once, unless the invocation is a query, and returns the status line
+// saying what the start found of them (paths.SettingsStore.Upgrade).
+func upgradeOwn(o resource.Options) string {
 	if query() {
 		return ""
 	}
-	notice := ""
-	if settings {
-		notice = paths.UpgradeStore(settingsStore)
-	}
-	return app.JoinNotice(notice, resource.UpgradeKeymap(flagConfig.Options))
+	return app.JoinNotice(settingsStore.Upgrade(), resource.UpgradeKeymap(o))
 }
 
 // sayNotice prints what the start changed for a run that draws nothing, which has
@@ -562,18 +543,16 @@ func logRuntimeReport(r core.RuntimeReport) {
 }
 
 // platformHost is the build's platform host, empty on the terminal: openWindow makes
-// it the desktop window, nil without one, which windowByDefault opens unless -g=false
-// and windowOnly marks a build with no terminal to play in; it opens maximized or full
-// screen as asked. A browser, with no vif.toml, keeps its settings, its runs' places
-// and its bots' learning in pageSettings, pagePlaces and pagePopulations, shows a
-// scenario link's files as they arrive by pageProgress, and says by pageJoinsNew
-// whether its start screen reset the identity the join takes.
+// it the desktop window (nil for none, opened by windowByDefault unless -g=false,
+// windowOnly with no terminal), maximized or full screen as asked. A browser keeps
+// its settings, places and bots' learning in pageSettings, pagePlaces and
+// pagePopulations, and has pageProgress and pageJoinsNew say what its page shows.
 var (
 	platformHost                      app.Host
 	openWindow                        func()
 	windowByDefault, windowOnly       bool
 	windowMaximized, windowFullscreen bool
-	pageSettings                      func(*paths.Settings) (paths.SettingsStore, []string)
+	pageSettings                      config.Store
 	pagePlaces                        app.PlaceStore
 	pageJoinsNew                      func() bool
 	pagePopulations                   resource.Populations
@@ -671,21 +650,10 @@ func buildConfig() app.Config {
 	}
 	cfg.Membership.Bots, _ = app.BotSpecs(flagSession.botSpec())
 
-	cfg.Play, cfg.Settings = settings.Play, settingsStore
-	// A page keeps its places for its tab; a terminal or a window keeps them past the
-	// process in the user's state directory while [session] resume_after_restart says,
-	// and the doors of the routed games it hosts beside them. A dedicated host has no
-	// place to come back to nor a routed game, and a pod's filesystem is read-only.
+	// A page keeps its places for its tab; a terminal or a window keeps them as
+	// Android does (app.ApplySettings)
 	cfg.Membership.PlaceStore = pagePlaces
-	if pagePlaces == nil && paths.ExternalFiles() {
-		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
-	}
-	if pagePlaces == nil {
-		places := paths.Places() // built with resume off too, for what building it removes
-		if settings.Session.ResumeAfterRestart && flagSession.serve == "" {
-			cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
-		}
-	}
+	app.ApplySettings(&cfg, settings, settingsStore)
 	// -mute either way names both channels for this run, -nw the wait and
 	// -spectate-domain what its spectators are shown; unset, [play] stands, and a
 	// value set here is never written back
@@ -699,8 +667,6 @@ func buildConfig() app.Config {
 	})
 	cfg.Play.SpectateDomain = cmp.Or(flagSession.domain, cfg.Play.SpectateDomain)
 	cfg.MusicWAV = musicWAVDir()
-	cfg.AudioBuffer = time.Duration(settings.Audio.BufferMs) * time.Millisecond
-	cfg.NoTmuxFrameCap = !settings.Presentation.TmuxFrameCap
 
 	switch *flagColor {
 	case colorTrue:
@@ -721,12 +687,10 @@ func musicWAVDir() string {
 	return cmp.Or(flagMusicWAV.value, paths.DefaultMusicDir())
 }
 
-// applySettings makes vif.toml the default of each path flag it names
-// (resource.Options.ApplySettings, own false for a vif.toml not the player's own): a
-// flag given on the command line keeps its value, and -l and -j still decide
-// whether a stream is written.
-func applySettings(s paths.Settings, own bool) {
-	flagConfig.ApplySettings(s, own)
+// applySettings makes vif.toml the default of the -l, -j and -mw directories it
+// names: a flag given on the command line keeps its value, and -l, -j and -mw still
+// decide whether a stream is written. The run's files are app.ApplySettings'.
+func applySettings(s paths.Settings) {
 	p := s.Paths
 	flagLogs.dir.value = cmp.Or(flagLogs.dir.value, p.Log)
 	flagJournal.value = cmp.Or(flagJournal.value, p.Journal)

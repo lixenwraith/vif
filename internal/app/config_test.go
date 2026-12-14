@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/core"
@@ -175,6 +177,16 @@ func TestNetworkSessionConfigValidation(t *testing.T) {
 			want: "no game area",
 		},
 		{
+			name: "settings built in code",
+			cfg:  Config{Play: func() paths.Play { p := paths.DefaultPlay(); p.MaxFPS = 5000; return p }()},
+			want: "play.max_fps: 5000 is not 0 or between",
+		},
+		{
+			name: "a mixer period built in code",
+			cfg:  Config{AudioBuffer: 15 * time.Millisecond},
+			want: "audio.buffer_ms: 15 is not 0 or a multiple of",
+		},
+		{
 			name: "replay cannot network",
 			cfg:  Config{Mode: ModeReplay, Membership: Membership{HostAddress: ":7777"}, Width: 80, Height: 24},
 			want: "playback cannot join",
@@ -316,8 +328,11 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	t.Setenv(paths.SystemRootsEnv, "")
 	dir := t.TempDir()
 	file := filepath.Join(dir, paths.SettingsFile)
+	play := paths.DefaultPlay()
+	play.AutoWeapon, play.AutoSpecial, play.Mouse, play.FollowMouse = false, false, false, false
+	play.HUD, play.SfxVolume, play.CameraEdge, play.SpectateDomain = true, 0.5, 20, parameter.SpectateDomainPlayer
 	a, err := NewHeadless(Config{Seed: 1, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Play: paths.Play{HUD: true, SfxVolume: 0.5, CameraEdge: 20, SpectateDomain: parameter.SpectateDomainPlayer}, Settings: paths.FileStore{Path: file}})
+		Play: play, Settings: settingsAt(t, file)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,10 +361,10 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	if got := a.cfg.Play.SpectateDomain; got != parameter.SpectateDomainShared {
 		t.Fatalf("the domain its player turned to shared is kept as %q", got)
 	}
-	s, path, _, err := paths.LoadSettings(dir)
-	if err != nil || path != file || !s.Play.AutoWeapon || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
+	s, h, err := paths.LoadSettings(dir, nil)
+	if err != nil || h.File != file || !s.Play.AutoWeapon || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
 		!s.Play.PauseCommand || !s.Play.Takeover || s.Play.CameraEdge != 25 {
-		t.Fatalf("written back: %+v from %q, %v", s.Play, path, err)
+		t.Fatalf("written back: %+v from %q, %v", s.Play, h.File, err)
 	}
 	ctx.ResetSessionState()
 	if ctx.AutoFire.Load() != 0 || ctx.MouseFreeMode.Load() {
@@ -373,7 +388,7 @@ func TestAZoomIsWrittenBackAsLeft(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, paths.SettingsFile)
 	a, err := NewHeadless(Config{Seed: 1, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Play: paths.DefaultPlay(), Settings: paths.FileStore{Path: file}})
+		Play: paths.DefaultPlay(), Settings: settingsAt(t, file)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +401,58 @@ func TestAZoomIsWrittenBackAsLeft(t *testing.T) {
 	}
 	z.cell = 9.5
 	a.persistCell()
-	if s, _, _, err := paths.LoadSettings(dir); err != nil || s.Presentation.Cell != 9.5 || s.Play != paths.DefaultPlay() {
+	if s, _, err := paths.LoadSettings(dir, nil); err != nil || s.Presentation.Cell != 9.5 || s.Play != paths.DefaultPlay() {
 		t.Fatalf("written back: cell %g, play %+v, %v", s.Presentation.Cell, s.Play, err)
+	}
+}
+
+// settingsAt is the settings a run writes to the vif.toml at file, as a run that
+// read it would
+func settingsAt(t *testing.T, file string) *paths.SettingsStore {
+	t.Helper()
+	_, store, err := paths.LoadSettings("", config.FileStore{Path: file, Mode: 0o644})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+// TestEveryHostTakesItsStoresFromTheSettings: a terminal's run and Android's take
+// [play], where a change to it goes, the mixer's period, the frame cap in tmux and
+// the files [paths] names, foreign where the file is not the player's own, from the
+// settings alike, and keep their sign-ins past the process whatever [session] says;
+// their places and the doors beside them only while it keeps them, a dedicated host none.
+func TestEveryHostTakesItsStoresFromTheSettings(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a page keeps its own")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	var s paths.Settings
+	s.Play, s.Audio.BufferMs, s.Paths.Keymap = paths.DefaultPlay(), 20, "vim"
+	s.Play.HUD = !s.Play.HUD
+	own := settingsAt(t, filepath.Join(t.TempDir(), paths.SettingsFile))
+	for _, tt := range []struct {
+		name   string
+		mode   Mode
+		store  *paths.SettingsStore
+		resume bool
+		places bool
+	}{
+		{"a run keeping its places", ModePlay, own, true, true},
+		{"a run keeping none", ModePlay, own, false, false},
+		{"a dedicated host", ModeServer, own, true, false},
+		{"a run reading another's file", ModePlay, &paths.SettingsStore{}, true, true},
+	} {
+		s.Session.ResumeAfterRestart = tt.resume
+		cfg := Config{Mode: tt.mode}
+		ApplySettings(&cfg, s, tt.store)
+		if cfg.Play != s.Play || cfg.Settings != tt.store || cfg.AudioBuffer != 20*time.Millisecond || !cfg.NoTmuxFrameCap ||
+			cfg.Resources.Keymap != "vim" || cfg.Resources.ForeignKeymap == tt.store.Own || cfg.Membership.SignInStore == nil ||
+			(cfg.Membership.PlaceStore != nil) != tt.places || (cfg.Membership.DoorStore != nil) != tt.places {
+			t.Errorf("%s: play %v, settings %v, buffer %v, no tmux cap %v, keymap %q foreign %v, sign-ins %v, places %v, doors %v",
+				tt.name, cfg.Play == s.Play, cfg.Settings == tt.store, cfg.AudioBuffer, cfg.NoTmuxFrameCap, cfg.Resources.Keymap,
+				cfg.Resources.ForeignKeymap, cfg.Membership.SignInStore, cfg.Membership.PlaceStore, cfg.Membership.DoorStore)
+		}
 	}
 }

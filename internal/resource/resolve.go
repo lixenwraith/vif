@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -260,24 +261,32 @@ func (o *Options) ApplySettings(s paths.Settings, own bool) {
 }
 
 // UpgradeKeymap brings the player's own keymap up to this build's in place
-// (input.UpgradeKeymap), as paths.UpgradeStore does vif.toml, and returns the status
-// line naming the changes, "" when there were none; another's is left as it is, and
-// one that does not read is for the run to refuse.
+// (input.UpgradeKeymap), as paths.SettingsStore.Upgrade does vif.toml, and returns
+// the status line naming the changes, "" when there were none; another's is left as
+// it is, and one that does not read is for the run to refuse.
 func UpgradeKeymap(o Options) string {
 	path, _, own, err := keymap(o)
 	if err != nil || !own {
 		return ""
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	store := config.FileStore{Path: path, Mode: 0o644}
+	var notes []string
+	err = config.Update(store, func(old []byte) ([]byte, error) {
+		if old == nil {
+			return nil, nil
+		}
+		out, said, err := input.UpgradeKeymap(old)
+		if err != nil || len(said) == 0 {
+			return old, nil
+		}
+		notes = said
+		return out, nil
+	})
+	switch {
+	case len(notes) == 0:
 		return ""
-	}
-	out, notes, err := input.UpgradeKeymap(data)
-	if err != nil || len(notes) == 0 {
-		return ""
-	}
-	if err := (paths.FileStore{Path: path}).Store(out); err != nil {
-		return "Keymap not brought up to date: " + err.Error()
+	case err != nil:
+		return fmt.Sprintf("Keymap %s not brought up to date: %s", path, paths.Refusal(store, err))
 	}
 	return "Keymap brought up to date: " + strings.Join(notes, "; ")
 }

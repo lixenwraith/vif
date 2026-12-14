@@ -3,12 +3,14 @@ package app
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -180,6 +182,26 @@ func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview n
 		scenario, err = membership.ResolveJoinScenario(log, &c.Config, pending, preview)
 	}
 	return c.Resources, scenario, err
+}
+
+// ApplySettings gives cfg what the settings s, read into store, set of a run, as
+// every host starts one: [play] and where a change to it goes, the mixer's period,
+// the frame cap in tmux, the files [paths] names where cfg names none, and where a
+// process with files keeps its sign-ins and, while [session] says, its places and
+// the doors it hosts by, which a dedicated host has none to come back to.
+func ApplySettings(cfg *Config, s paths.Settings, store *paths.SettingsStore) {
+	cfg.Play, cfg.Settings = s.Play, store
+	cfg.AudioBuffer = time.Duration(s.Audio.BufferMs) * time.Millisecond
+	cfg.NoTmuxFrameCap = !s.Presentation.TmuxFrameCap
+	cfg.Resources.ApplySettings(s, store != nil && store.Own)
+	if !paths.ExternalFiles() {
+		return
+	}
+	cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
+	places := paths.Places() // built with resume off too, for what building it removes
+	if s.Session.ResumeAfterRestart && !cfg.Mode.Serves() {
+		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
+	}
 }
 
 // JoinNotice adds one line, "" for none, to what a run's status line opens with.

@@ -91,10 +91,10 @@ func LoadKeyConfig(data []byte) (*KeyTable, error) {
 }
 
 // UpgradeKeymap brings a keymap an earlier build left up to this build's, as
-// paths.UpgradeSettings does vif.toml: a section it does not read, a key it cannot
-// name and a binding it refuses go with their own comments, then, unless it says
-// fill = false, each embedded binding of a key bound in no spelling comes with its
-// comments. It names the changes, and refuses a document that is no keymap (errNotKeymap).
+// config's Upgrade does vif.toml (paths.LoadSettings): a section it does not read, a
+// key it cannot name and a binding it refuses go with their own comments, then, unless
+// it says fill = false, each embedded binding of a key bound in no spelling comes with
+// its comments. It names the changes, and refuses a document that is no keymap (errNotKeymap).
 func UpgradeKeymap(data []byte) ([]byte, []string, error) {
 	doc, err := toml.ParseDocument(data)
 	if err != nil {

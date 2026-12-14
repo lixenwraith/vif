@@ -288,7 +288,7 @@ func (f PrivateFile) Store(data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// A temporary file of its own, as FileStore's, so two runs never tear one another's
+	// A temporary file of its own, so two runs never tear one another's
 	tmp, err := os.CreateTemp(dir, filepath.Base(f.Path)+".*.tmp")
 	if err != nil {
 		return err
