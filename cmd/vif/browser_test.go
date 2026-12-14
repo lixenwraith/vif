@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall/js"
 	"testing"
 
 	"github.com/lixenwraith/config"
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 )
@@ -53,7 +55,7 @@ func TestBrowserSpeakerPostsSoundAlone(t *testing.T) {
 func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
 	was := settingsStore
 	t.Cleanup(func() { settingsStore = was })
-	kept := keptSettings([]byte("[play]\nmouse = false # mine\neffects = 1\n"))
+	kept := keptSettings([]byte("[play]\nmouse = false # mine\neffects = 1\n"), nil)
 	s, store, err := paths.LoadSettings("", kept)
 	if err != nil || s.Play.Mouse {
 		t.Fatalf("read %+v, %v", s.Play, err)
@@ -66,10 +68,60 @@ func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
 		t.Fatalf("kept %v:\n%s", err, kept.Doc)
 	}
 	for _, doc := range []string{"", "[play\n"} {
-		kept := keptSettings([]byte(doc))
+		kept := keptSettings([]byte(doc), nil)
 		s, _, err := paths.LoadSettings("", kept)
 		if _, none := kept.Load(); err != nil || !errors.Is(none, config.ErrConfigNotFound) || s.Play != paths.DefaultPlay() {
 			t.Errorf("kept %q: %+v, %v", doc, s.Play, err)
+		}
+	}
+}
+
+// TestBrowserSavesOnWhatAnotherTabKept: a run's write of its settings holds the
+// page's lock on them and writes on the document the page keeps then, so a change
+// another tab saved since the run read it stays beside the run's own; one that does
+// not parse it writes over, as the start reads none
+func TestBrowserSavesOnWhatAnotherTabKept(t *testing.T) {
+	var kept string
+	var locks, releases int
+	post := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		page, kind, fields := js.Global().Get("terminalPage"), args[0].String(), args[1]
+		switch {
+		case kind == "zoom":
+			page.Call("event", map[string]any{"type": "fitted"})
+		case kind == "keep":
+			kept = fields.Get("text").String()
+		case kind == kindSettings && fields.Get("op").String() == "lock":
+			locks++
+			page.Call("event", map[string]any{"type": kindSettings, "id": fields.Get("id"), "text": kept})
+		case kind == kindSettings:
+			releases++
+		}
+		return nil
+	})
+	defer post.Release()
+	frame := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	defer frame.Release()
+	js.Global().Set("terminalPage", map[string]any{"features": []any{kindSettings}, "post": post, "frame": frame})
+	defer js.Global().Delete("terminalPage")
+	open := func() (*terminal.Page, error) { return terminal.OpenPage(terminal.PageConfig{}) }
+	for other, want := range map[string]string{
+		"[play]\nmouse = false\nhud = false # another tab's\n": "hud = false # another tab's",
+		"[play\n": "[play]\n",
+	} {
+		kept, locks, releases = "[play]\nmouse = false\n", 0, 0
+		s, store, err := paths.LoadSettings("", keptSettings([]byte(kept), &pageAsks{open: open}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept = other
+		play := s.Play
+		play.Music = !s.Play.Music
+		if err := store.SetPlay(s.Play, play); err != nil {
+			t.Fatal(err)
+		}
+		store.Flush()
+		if !strings.Contains(kept, want) || !strings.Contains(kept, "music = "+strconv.FormatBool(play.Music)) || locks != 1 || releases != 1 {
+			t.Errorf("another tab kept %q; the page keeps, after %d locks and %d releases:\n%s", other, locks, releases, kept)
 		}
 	}
 }

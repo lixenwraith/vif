@@ -175,6 +175,35 @@
         }
     }
 
+    /* Every tab of this site writes the one document: a run holds its lock across its
+       read of what is kept and its write, so a change another tab kept since is
+       written on, not over; without locks the read is what is kept as it asks. Each
+       lock is the run's by name until it lets it go. */
+    const settingsLocks = new Map();   // name → its release once held
+
+    function onSettings(msg) {
+        if (msg.op === 'release') {
+            const release = settingsLocks.get(msg.name);
+            settingsLocks.delete(msg.name);
+            if (release) release();
+            return;
+        }
+        const read = function() { page.send({ type: 'settings', id: msg.id, text: keptSettings() }); };
+        if (!locked) return read();
+        settingsLocks.set(msg.name, null);
+        navigator.locks.request(SETTINGS_KEY, function() {
+            if (!settingsLocks.has(msg.name)) return undefined;   // let go before it was held
+            read();
+            return new Promise(function(release) { settingsLocks.set(msg.name, release); });
+        }).catch(read);
+    }
+
+    // An ended run cannot let go of the lock it held or waited for: the page does
+    function letSettingsGo() {
+        for (const release of settingsLocks.values()) if (release) release();
+        settingsLocks.clear();
+    }
+
     /* The places a run comes back to its session with, an entry a place in this site's
        storage, each held under a lock of its own name by the tab that plays under it or
        dials to prove it and let go as that tab closes, so any tab takes a closed one's
@@ -1411,7 +1440,7 @@
             exec: EXEC_PATH,
             argv: argv,
             kept: Object.assign({ settings: keptSettings() }, keptBots()),
-            features: ['menu', 'audio', 'fetch', 'sounds', 'place', 'identity'],
+            features: ['menu', 'audio', 'fetch', 'sounds', 'place', 'settings', 'identity'],
             hold: true,
             cell: CELL,
             on: {
@@ -1442,6 +1471,7 @@
                     else if (msg.type === 'fetch') showStep('fetch', fmtFetched(msg));
                     else if (msg.type === 'sounds') showStep('sounds', fmtSounds(msg));
                     else if (msg.type === 'place') onPlace(msg);
+                    else if (msg.type === 'settings') onSettings(msg);
                 },
                 keep: function(name, text) {
                     if (name === 'settings') keepSettings(text);
@@ -1451,10 +1481,12 @@
                 keyboard: keyboardShown,
                 notice: notice,
                 exit: function(code, reason) {
+                    letSettingsGo();
                     showExit(code, reason);
                     closeAudio();
                 },
                 failed: function(reason, stage) {
+                    letSettingsGo();
                     showMessage(FAILED[stage](reason), true);
                     if (stage === 'load') closeAudio();
                 },
