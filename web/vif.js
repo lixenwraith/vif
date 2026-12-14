@@ -569,6 +569,25 @@
         return b;
     }
 
+    // soloArguments is args without the session they join or spectate, read as the
+    // game's parser reads them (cmd/vif botArgs): a flag of one dash or two, its value
+    // after = or as the next word, after -spectate's address a word not led by a dash
+    // its slot, and -place, the place a join comes back to, with them.
+    const sessionFlag = /^--?(join|spectate|place)(?:=(.*))?$/;
+    function soloArguments(args) {
+        const solo = [];
+        for (let i = 0; i < args.length; i++) {
+            const session = sessionFlag.exec(args[i]);
+            if (!session) {
+                solo.push(args[i]);
+                continue;
+            }
+            if (session[2] === undefined) i++;
+            if (session[1] === 'spectate' && i + 1 < args.length && !args[i + 1].startsWith('-')) i++;
+        }
+        return solo;
+    }
+
     // === Back ===
     /* Back is the game's Escape, as on Android, which in Normal opens the menu, and
        a second back the start screen again over the game kept as it was, the menu
@@ -638,25 +657,6 @@
         page.setHidden(false);
         page.focus();
         arm();
-    }
-
-    // soloArguments is args without the session they join or spectate, read as the
-    // game's parser reads them (cmd/vif botArgs): a flag of one dash or two, its value
-    // after = or as the next word, after -spectate's address a word not led by a dash
-    // its slot, and -place, the place a join comes back to, with them.
-    const sessionFlag = /^--?(join|spectate|place)(?:=(.*))?$/;
-    function soloArguments(args) {
-        const solo = [];
-        for (let i = 0; i < args.length; i++) {
-            const session = sessionFlag.exec(args[i]);
-            if (!session) {
-                solo.push(args[i]);
-                continue;
-            }
-            if (session[2] === undefined) i++;
-            if (session[1] === 'spectate' && i + 1 < args.length && !args[i + 1].startsWith('-')) i++;
-        }
-        return solo;
     }
 
     // playSolo opens this page without its session, in its place: the same build alone

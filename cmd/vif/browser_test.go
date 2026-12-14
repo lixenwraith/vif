@@ -186,6 +186,9 @@ func TestBrowserPlaysSoloWithoutTheSessionTheGameReads(t *testing.T) {
 	if start < 0 || end < 0 {
 		t.Fatal("web/vif.js declares no sessionFlag and soloArguments")
 	}
+	if used := strings.Index(string(src), "soloArguments(launched)"); used < start { // a const read before it is declared throws
+		t.Fatalf("web/vif.js reads soloArguments at %d, before sessionFlag is declared at %d: a launch argument stops the page", used, start)
+	}
 	solo := js.Global().Call("eval", "(function() {"+string(src[start:start+end+6])+"\nreturn soloArguments; })()")
 	for _, tt := range []struct{ args, solo []string }{
 		{[]string{"-spectate", "host.example:7777", "0xA", "-mute"}, []string{"-mute"}},
