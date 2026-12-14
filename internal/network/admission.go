@@ -289,10 +289,9 @@ func VerifyProof(key, proof []byte, nonce string, binding []byte) bool {
 }
 
 // dialCost bounds the KDF a dial runs at the cost its peer names, a door or a site:
-// no lower than the profile and no higher than twice it, in passes and in memory,
-// where the library alone would follow a challenge to 256 MiB on a phone.
+// no lower than the profile and, auth's ceiling, no higher than twice it.
 func dialCost(time, memory uint32) []auth.ScramClientOption {
-	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory), auth.WithMaxArgonCost(2*time, 2*memory)}
+	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory)}
 }
 
 // doorUser is the SCRAM name a passphrase door's one credential is under: the
@@ -500,12 +499,12 @@ func rawJSON(v any) json.RawMessage {
 	return b
 }
 
-// CheckPassphrase refuses a phrase under eight bytes, as auth does, or past its
-// bound, before a door is derived from it or a dial shows it.
+// CheckPassphrase refuses a phrase under auth's floor or past its bound, before a
+// door is derived from it or a dial shows it.
 func CheckPassphrase(phrase string) error {
 	switch {
-	case len(phrase) < 8:
-		return errors.New("a passphrase is at least 8 bytes; new makes one")
+	case len(phrase) < auth.MinPasswordLen:
+		return fmt.Errorf("a passphrase is at least %d bytes; new makes one", auth.MinPasswordLen)
 	case len(phrase) > auth.MaxPasswordLen:
 		return fmt.Errorf("a passphrase is at most %d bytes", auth.MaxPasswordLen)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/fetch"
 )
 
@@ -37,14 +38,15 @@ func accountName(name string) (string, error) {
 }
 
 // Register creates an account at site for name: the credential is derived here at
-// the library's cost, the site's one profile, and holds the salt and the two keys
+// the site's pinned cost, and holds the salt and the two keys
 // alone (auth.Credential.Export).
 func Register(site, name, password string, timeout time.Duration) error {
 	name, err := accountName(name)
 	if err != nil {
 		return err
 	}
-	cred, err := auth.NewCredential(name, password)
+	cred, err := auth.NewCredential(name, password, auth.WithCost(auth.Cost{
+		Time: parameter.SiteArgonTime, Memory: parameter.SiteArgonMemory, Threads: parameter.SiteArgonThreads}))
 	debug.FreeOSMemory()
 	if err != nil {
 		return err
@@ -60,7 +62,7 @@ func Register(site, name, password string, timeout time.Duration) error {
 // SignIn runs the site's two-step login as name and returns the sign-in token for
 // device; cookie asks the site to set it on this origin instead, for a page whose
 // browser keeps it, and returns none. The KDF runs once, at the cost the site names
-// within the library's profile and twice it (dialCost).
+// within the site's pinned cost and twice it (dialCost).
 func SignIn(site, name, password, device string, cookie bool, timeout time.Duration) (string, error) {
 	if len(device) > accountDevice {
 		device = device[:accountDevice]
@@ -72,7 +74,7 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 	if err != nil {
 		return "", err
 	}
-	client := auth.NewScramClient(name, password, dialCost(auth.DefaultArgonTime, auth.DefaultArgonMemory)...)
+	client := auth.NewScramClient(name, password, dialCost(parameter.SiteArgonTime, parameter.SiteArgonMemory)...)
 	first, err := client.StartAuthentication()
 	if err != nil {
 		return "", err
