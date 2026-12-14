@@ -117,7 +117,7 @@ func TestAPassAdmitsItsKeyUntilItExpires(t *testing.T) {
 		"an unknown term":    second(VerifyPass(pass, func(AuthorityTerm) []byte { return nil }, now)),
 		"another authority":  second(VerifyPass(pass, func(AuthorityTerm) []byte { return other.Public() }, now)),
 		"a tampered body":    second(VerifyPass(&tampered, terms, now)),
-		"shown as a ticket":  second(VerifyTicket(&asTicket, authority.Public(), now)),
+		"shown as a ticket":  second(VerifyTicket(&asTicket, now, authority.Public())),
 		"no pass":            second(VerifyPass(nil, terms, now)),
 		"an empty signature": second(VerifyPass(&Signed{Body: pass.Body}, terms, now)),
 	} {
@@ -144,7 +144,7 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := VerifyTicket(ticket, router.Public(), now.Add(parameter.TicketLifetime))
+	got, err := VerifyTicket(ticket, now.Add(parameter.TicketLifetime), router.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 		t.Errorf("the ticket read back is %+v", got)
 	}
 	again, _ := SignTicket(router, body, now)
-	if a, _ := VerifyTicket(again, router.Public(), now); a.ID == got.ID {
+	if a, _ := VerifyTicket(again, now, router.Public()); a.ID == got.ID {
 		t.Error("two tickets share an id")
 	}
 	var spent SpentTickets
@@ -163,27 +163,27 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	spent = SpentTickets{Max: 2}
 	spent.Spend(got, now)
 	third, _ := SignTicket(router, body, now)
-	tb, _ := VerifyTicket(third, router.Public(), now)
+	tb, _ := VerifyTicket(third, now, router.Public())
 	if !spent.Spend(tb, now) {
 		t.Error("the second of two is refused")
 	}
 	fourth, _ := SignTicket(router, body, now)
-	fb, _ := VerifyTicket(fourth, router.Public(), now)
+	fb, _ := VerifyTicket(fourth, now, router.Public())
 	if spent.Spend(fb, now) {
 		t.Error("a door past its bound spends more")
 	}
 	last, late := now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway), SpentTickets{}
-	if a, err := VerifyTicket(again, router.Public(), last); err != nil || !late.Spend(a, last) || late.Spend(a, last) || spent.Spend(got, last) {
+	if a, err := VerifyTicket(again, last, router.Public()); err != nil || !late.Spend(a, last) || late.Spend(a, last) || spent.Spend(got, last) {
 		t.Errorf("in the last second a ticket verifies (%v) it is not spent once", err)
 	}
 	later := last.Add(time.Second)
 	fifth, _ := SignTicket(router, body, later)
-	if lb, _ := VerifyTicket(fifth, router.Public(), later); !spent.Spend(lb, later) || spent.Spend(fb, later) {
+	if lb, _ := VerifyTicket(fifth, later, router.Public()); !spent.Spend(lb, later) || spent.Spend(fb, later) {
 		t.Error("expired ids are not swept, or a ticket that ended was spent")
 	}
 	for name, err := range map[string]error{
-		"expired":         second(VerifyTicket(ticket, router.Public(), now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second))),
-		"another key":     second(VerifyTicket(ticket, participant.Public(), now)),
+		"expired":         second(VerifyTicket(ticket, now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second), router.Public())),
+		"another key":     second(VerifyTicket(ticket, now, participant.Public())),
 		"shown as a pass": second(VerifyPass(ticket, func(AuthorityTerm) []byte { return router.Public() }, now)),
 	} {
 		if err == nil {
@@ -201,9 +201,10 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 // TestATicketGateAdmitsAProvedKeyToItsSessionOnce: the gate admits a ticket under
 // either of the router's keys, for its session and its door's kind, over a key the
 // dial proved, once; each of those missing refuses it, and a refusal spends nothing.
+// One expired under the key a rotation left is refused as expired.
 func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
-	router, participant, stranger := NewKey(), NewKey(), NewKey()
-	gate := &TicketGate{Keys: [][]byte{NewKey().Public(), router.Public()}, Session: "0123456789abcdef"}
+	router, participant, stranger, previous := NewKey(), NewKey(), NewKey(), NewKey()
+	gate := &TicketGate{Keys: [][]byte{previous.Public(), router.Public()}, Session: "0123456789abcdef"}
 	own := TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:192.0.2.1", Key: participant.Public()}
 	ticket := func(signer Key, edit func(*TicketBody)) *Signed {
 		body := own
@@ -238,6 +239,13 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	}
 	if body, err := gate.Admit(good, proved, AdmitPlay); err == nil {
 		t.Fatalf("a spent ticket admitted again: %+v", body)
+	}
+	stale, err := SignTicket(previous, own, time.Now().Add(-parameter.TicketLifetime-parameter.AuthClockLeeway-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gate.Admit(stale, proved, AdmitPlay); err == nil || !strings.Contains(err.Error(), "has expired") {
+		t.Fatalf("a ticket expired under the previous key was answered %v", err)
 	}
 }
 
@@ -289,17 +297,17 @@ func TestATokenOpensWithinItsBoundAndItsKindsLifeAlone(t *testing.T) {
 		return seal("pass", PassBody{Authority: key.Public(), Key: participant.Public(), Kind: AdmitPlay, Term: FirstTerm,
 			Issued: now.Unix(), Expires: now.Add(life).Unix()})
 	}
-	if _, err := VerifyTicket(ticket(parameter.TicketLifetime, ""), key.Public(), now); err != nil {
+	if _, err := VerifyTicket(ticket(parameter.TicketLifetime, ""), now, key.Public()); err != nil {
 		t.Fatalf("a ticket sealed as the router seals one: %v", err)
 	}
 	if _, err := VerifyPass(pass(parameter.PassLifetime), terms, now); err != nil {
 		t.Fatalf("a pass sealed as an authority seals one: %v", err)
 	}
 	for why, err := range map[string]error{
-		"a ticket past its bound":        second(VerifyTicket(ticket(parameter.TicketLifetime, strings.Repeat("n", signed.MaxBody)), key.Public(), now)),
-		"a ticket with no life":          second(VerifyTicket(ticket(0, ""), key.Public(), now)),
-		"a ticket of two minutes":        second(VerifyTicket(ticket(2*parameter.TicketLifetime, ""), key.Public(), now)),
-		"a ticket with a field unknown":  second(VerifyTicket(later, key.Public(), now)),
+		"a ticket past its bound":        second(VerifyTicket(ticket(parameter.TicketLifetime, strings.Repeat("n", signed.MaxBody)), now, key.Public())),
+		"a ticket with no life":          second(VerifyTicket(ticket(0, ""), now, key.Public())),
+		"a ticket of two minutes":        second(VerifyTicket(ticket(2*parameter.TicketLifetime, ""), now, key.Public())),
+		"a ticket with a field unknown":  second(VerifyTicket(later, now, key.Public())),
 		"a pass with no life":            second(VerifyPass(pass(0), terms, now)),
 		"a pass past the longest issued": second(VerifyPass(pass(parameter.PassLifetime+time.Second), terms, now)),
 	} {
@@ -457,7 +465,7 @@ func FuzzASignedTokenIsOpenedWholeOrRefused(f *testing.F) {
 		if body, err := VerifyPass(&s, terms, now); err == nil && !bytes.Equal(body.Key, key.Public()) {
 			t.Fatalf("a pass verified for another key: %+v", body)
 		}
-		if body, err := VerifyTicket(&s, key.Public(), now); err == nil && body.Subject != "addr:192.0.2.1" {
+		if body, err := VerifyTicket(&s, now, key.Public()); err == nil && body.Subject != "addr:192.0.2.1" {
 			t.Fatalf("a ticket verified for another subject: %+v", body)
 		}
 	})

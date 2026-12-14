@@ -777,12 +777,13 @@ func SignTicket(router Key, body TicketBody, now time.Time) (*Signed, error) {
 	return sign("ticket", router, body)
 }
 
-// VerifyTicket checks a ticket against the router's public key and the clock, and
-// returns its body; the door then checks the session, spends the id and checks the
-// dialer's proof over Body.Key.
-func VerifyTicket(s *Signed, routerKey []byte, now time.Time) (TicketBody, error) {
+// VerifyTicket checks a ticket against the router's public keys at once, so its
+// window is read under the key that signed it, and the clock, and returns its body;
+// the door then checks the session, spends the id and checks the dialer's proof
+// over Body.Key.
+func VerifyTicket(s *Signed, now time.Time, routerKeys ...[]byte) (TicketBody, error) {
 	var body TicketBody
-	if err := tokens("ticket", parameter.TicketLifetime, routerKey).Open(s, &body, now); err != nil {
+	if err := tokens("ticket", parameter.TicketLifetime, routerKeys...).Open(s, &body, now); err != nil {
 		return TicketBody{}, refusalOf("ticket", err)
 	}
 	if body.ID == "" || body.Subject == "" || !body.Kind.Valid() || (body.Key != nil && !ValidPublicKey(body.Key)) {
@@ -807,13 +808,7 @@ type TicketGate struct {
 // the dial showed.
 func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*TicketBody, error) {
 	now := time.Now() // [wall] the ticket's window
-	var body TicketBody
-	err := errors.New("the door holds no key to check it against")
-	for _, key := range g.Keys {
-		if body, err = VerifyTicket(shown, key, now); err == nil {
-			break
-		}
-	}
+	body, err := VerifyTicket(shown, now, g.Keys...)
 	switch {
 	case err != nil:
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket was refused: " + err.Error()}
