@@ -51,7 +51,6 @@ func parseLoad(args []string, output io.Writer) (loadConfig, error) {
 	var cfg loadConfig
 	var levels string
 	set := flag.NewFlagSet("vif-router load", flag.ContinueOnError)
-	set.SetOutput(output)
 	set.StringVar(&cfg.Door, "door", "127.0.0.1:7777", "the router's front door, dialed past the edge")
 	set.StringVar(&cfg.API, "api", "http://127.0.0.1:9080", "the router's API, whose listing is read")
 	set.BoolVar(&cfg.Proxy, "proxy", true,
@@ -67,11 +66,8 @@ func parseLoad(args []string, output io.Writer) (loadConfig, error) {
 		"an echo's or a feed record's 99th percentile past this breaks a level")
 	set.StringVar(&cfg.Unit, "unit", "vif-router.service", "the router's systemd unit, whose cgroup is read; empty reads none")
 	set.StringVar(&cfg.Out, "out", "", "file each level's reading is appended to, a JSON line each")
-	if err := set.Parse(args); err != nil {
+	if err := parseFlags(set, args, output); err != nil {
 		return cfg, err
-	}
-	if set.NArg() != 0 {
-		return cfg, fmt.Errorf("unexpected argument %q", set.Arg(0))
 	}
 	for _, field := range strings.Split(levels, ",") {
 		n, err := strconv.Atoi(strings.TrimSpace(field))
@@ -85,8 +81,12 @@ func parseLoad(args []string, output io.Writer) (loadConfig, error) {
 		return cfg, fmt.Errorf("-players %d must be 0 to 15", cfg.Players)
 	case cfg.Spectators < 0 || cfg.Spectators > 1024:
 		return cfg, fmt.Errorf("-spectators %d must be 0 to 1024", cfg.Spectators)
-	case cfg.Hold < time.Second || cfg.Rate < 1 || cfg.Rate > 100_000 || cfg.Latency <= 0:
-		return cfg, errors.New("-hold must be a second or more, -rate 1 to 100000 and -latency positive")
+	case cfg.Hold < time.Second:
+		return cfg, fmt.Errorf("-hold %s must be a second or more", cfg.Hold)
+	case cfg.Rate < 1 || cfg.Rate > 100_000:
+		return cfg, fmt.Errorf("-rate %d must be 1 to 100000", cfg.Rate)
+	case cfg.Latency <= 0:
+		return cfg, fmt.Errorf("-latency %s must be positive", cfg.Latency)
 	}
 	if _, _, err := net.SplitHostPort(cfg.Door); err != nil {
 		return cfg, fmt.Errorf("-door: %w", err)
@@ -830,12 +830,12 @@ func runLoad(ctx context.Context, cfg loadConfig, in io.Reader, out io.Writer) e
 
 // loadCommand is `vif-router load`: it runs until its levels are out or a signal
 // ends it, and leaves no stand-in behind.
-func loadCommand(args []string) error {
-	cfg, err := parseLoad(args, os.Stderr)
+func loadCommand(args []string, stdout io.Writer) error {
+	cfg, err := parseLoad(args, stdout)
 	if err != nil {
-		return err
+		return refused{err}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return runLoad(ctx, cfg, os.Stdin, os.Stdout)
+	return runLoad(ctx, cfg, os.Stdin, stdout)
 }

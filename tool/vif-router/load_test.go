@@ -679,3 +679,32 @@ func TestStandInsDialFromAddressesOfTheirOwn(t *testing.T) {
 		t.Fatal("the stand-in past the range does not start it over")
 	}
 }
+
+// TestTheRouterExitsByWhatItWasGiven: help is success on stdout; a word or setting
+// refused stops the router with exitRefused, which its unit does not restart on, in
+// one line and no usage: the router's stop record, or load's sentence on stderr.
+func TestTheRouterExitsByWhatItWasGiven(t *testing.T) {
+	unit, err := os.ReadFile(filepath.Join("..", "..", "deploy", "guest", "vif-router.service"))
+	if err != nil || !strings.Contains(string(unit), fmt.Sprintf("\nRestartPreventExitStatus=%d\n", exitRefused)) {
+		t.Fatalf("the unit restarts a refused router: %v", err)
+	}
+	for _, row := range []struct {
+		args           []string
+		status         int
+		stdout, stderr string // what stdout holds, empty where nothing; stderr whole
+	}{
+		{[]string{"-h"}, 0, "Usage of vif-router:", ""},
+		{[]string{"load", "-h"}, 0, "Usage of vif-router load:", ""},
+		{[]string{"-bogus"}, exitRefused, `"msg":"router stopped","error":"flag provided but not defined: -bogus"`, ""},
+		{[]string{"load", "-hold", "0s"}, exitRefused, "", "vif-router load: -hold 0s must be a second or more\n"},
+		{[]string{"load", "extra"}, exitRefused, "", "vif-router load: unexpected argument \"extra\"\n"},
+	} {
+		var stdout, stderr strings.Builder
+		status := exitStatus(row.args, &stdout, &stderr)
+		if out := stdout.String(); status != row.status || stderr.String() != row.stderr ||
+			!strings.Contains(out, row.stdout) || row.stdout == "" && out != "" ||
+			status == 0 && strings.Contains(out, "stopped") || status != 0 && strings.Count(out, "\n") > 1 {
+			t.Errorf("%q exits %d, stdout %q, stderr %q", row.args, status, out, stderr.String())
+		}
+	}
+}

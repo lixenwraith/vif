@@ -17,6 +17,8 @@ Group=vif-router
 EnvironmentFile=/etc/vif-router/router.env
 ExecStart=/usr/local/bin/vif-router
 Restart=on-failure
+# A refused setting is refused again: mend router.env and run update-vif-router.sh.
+RestartPreventExitStatus=78
 RestartSec=3s
 TimeoutStopSec=20s
 UMask=0077

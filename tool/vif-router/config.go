@@ -102,7 +102,6 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	var proxyFrom string
 
 	set := flag.NewFlagSet("vif-router", flag.ContinueOnError)
-	set.SetOutput(output)
 	set.StringVar(&cfg.Listen, "listen", ":9080", "the HTTP API and probes")
 	set.StringVar(&cfg.RouteListen, "route-listen", ":7777",
 		"native front door: one TCP port for every session, whose port join_target names")
@@ -185,11 +184,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.DurationVar(&cfg.Allocator.PollInterval, "poll-interval", time.Second, "session readiness polling interval")
 	cfg.Allocator.CleanupTimeout = 10 * time.Second
 
-	if err := set.Parse(args); err != nil {
+	if err := parseFlags(set, args, output); err != nil {
 		return runtimeConfig{}, err
-	}
-	if set.NArg() != 0 {
-		return runtimeConfig{}, fmt.Errorf("unexpected argument %q", set.Arg(0))
 	}
 	if err := readVariables(set); err != nil {
 		return runtimeConfig{}, err
@@ -225,6 +221,21 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		return runtimeConfig{}, err
 	}
 	return cfg, nil
+}
+
+// parseFlags reads args into set, printing its usage to help where they ask for it;
+// any other refusal is the error alone, with no usage after it.
+func parseFlags(set *flag.FlagSet, args []string, help io.Writer) error {
+	set.SetOutput(io.Discard)
+	err := set.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		set.SetOutput(help)
+		set.Usage()
+	case err == nil && set.NArg() != 0:
+		err = fmt.Errorf("unexpected argument %q", set.Arg(0))
+	}
+	return err
 }
 
 // listenPort is the port a listen address names, or 0 where it names none.

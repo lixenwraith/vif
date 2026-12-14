@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -21,26 +23,53 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(os.Args[1:], logger); err != nil {
-		logger.Error("router stopped", "error", err)
-		os.Exit(1)
-	}
+	os.Exit(exitStatus(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, logger *slog.Logger) error {
+// exitRefused is the status of words or settings refused, on which the router's unit
+// does not restart it (RestartPreventExitStatus): they would be refused again.
+const exitRefused = 78 // sysexits' EX_CONFIG
+
+// refused is a word or setting the router, or load, will not run with.
+type refused struct{ error }
+
+func (r refused) Unwrap() error { return r.error }
+
+// exitStatus runs the router, or load, and says how it ended: help asked for is
+// success; load says why it stopped on stderr, the router in its JSON stop record.
+func exitStatus(args []string, stdout, stderr io.Writer) int {
+	logger := slog.New(slog.NewJSONHandler(stdout, nil))
+	var err error
+	// load stands games in at a running router, a level at a time (load.go).
+	load := len(args) > 0 && args[0] == "load"
+	if load {
+		err = loadCommand(args[1:], stdout)
+	} else {
+		err = run(args, logger, stdout)
+	}
+	switch {
+	case err == nil || errors.Is(err, flag.ErrHelp):
+		return 0
+	case load:
+		fmt.Fprintf(stderr, "vif-router load: %v\n", err)
+	default:
+		logger.Error("router stopped", "error", err)
+	}
+	if errors.As(err, new(refused)) {
+		return exitRefused
+	}
+	return 1
+}
+
+func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	// keygen writes the seed -ticket-key names, once, for the updater to install.
 	if len(args) == 1 && args[0] == "keygen" {
-		fmt.Println(network.NewKey().Seed())
+		fmt.Fprintln(stdout, network.NewKey().Seed())
 		return nil
 	}
-	// load stands games in at a running router, a level at a time (load.go).
-	if len(args) >= 1 && args[0] == "load" {
-		return loadCommand(args[1:])
-	}
-	cfg, err := parseConfig(args, os.Stderr)
+	cfg, err := parseConfig(args, stdout)
 	if err != nil {
-		return err
+		return refused{err}
 	}
 	var ticket network.Key
 	if cfg.TicketKeyFile != "" {
