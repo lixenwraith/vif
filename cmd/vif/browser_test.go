@@ -51,11 +51,11 @@ func TestBrowserSpeakerPostsSoundAlone(t *testing.T) {
 // TestBrowserBringsTheKeptSettingsUpToDateOnce: the settings document a page kept
 // from an earlier visit is read brought up to date, naming the changes, and the
 // start keeps the upgrade, which names none after; nothing kept, or a document that
-// does not parse, is the embedded one until the first change.
+// does not parse, is the embedded one until the first change, the start saying why.
 func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
-	was := settingsStore
-	t.Cleanup(func() { settingsStore = was })
-	kept := keptSettings([]byte("[play]\nmouse = false # mine\neffects = 1\n"), nil)
+	was, wasNotice := settingsStore, pageNotice
+	t.Cleanup(func() { settingsStore, pageNotice = was, wasNotice })
+	kept, _ := keptSettings([]byte("[play]\nmouse = false # mine\neffects = 1\n"), nil)
 	s, store, err := paths.LoadSettings("", kept)
 	if err != nil || s.Play.Mouse {
 		t.Fatalf("read %+v, %v", s.Play, err)
@@ -67,11 +67,16 @@ func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
 	if _, again, err := paths.LoadSettings("", kept); err != nil || again.Upgrade() != "" || !strings.Contains(string(kept.Doc), "mouse = false # mine") {
 		t.Fatalf("kept %v:\n%s", err, kept.Doc)
 	}
-	for _, doc := range []string{"", "[play\n"} {
-		kept := keptSettings([]byte(doc), nil)
-		s, _, err := paths.LoadSettings("", kept)
+	for doc, said := range map[string]string{"": "", "[play\n": "Settings this browser kept not read: expected closing bracket"} {
+		var kept *pageStore
+		kept, pageNotice = keptSettings([]byte(doc), nil)
+		s, store, err := paths.LoadSettings("", kept)
+		settingsStore = store
 		if _, none := kept.Load(); err != nil || !errors.Is(none, config.ErrConfigNotFound) || s.Play != paths.DefaultPlay() {
 			t.Errorf("kept %q: %+v, %v", doc, s.Play, err)
+		}
+		if start := upgradeOwn(resource.Options{}); !strings.HasPrefix(start, said) || (said == "") != (start == "") {
+			t.Errorf("kept %q, the start said %q", doc, start)
 		}
 	}
 }
@@ -109,7 +114,8 @@ func TestBrowserSavesOnWhatAnotherTabKept(t *testing.T) {
 		"[play\n": "[play]\n",
 	} {
 		kept, locks, releases = "[play]\nmouse = false\n", 0, 0
-		s, store, err := paths.LoadSettings("", keptSettings([]byte(kept), &pageAsks{open: open}))
+		read, _ := keptSettings([]byte(kept), &pageAsks{open: open})
+		s, store, err := paths.LoadSettings("", read)
 		if err != nil {
 			t.Fatal(err)
 		}

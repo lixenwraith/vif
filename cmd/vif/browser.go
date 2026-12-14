@@ -56,7 +56,7 @@ func init() {
 	}
 	platformHost = app.Host{Presentation: pres, Audio: speaker(), Pressed: true, StartScreen: true}
 	asks := &pageAsks{open: host.open}
-	pageSettings = keptSettings(terminal.PageKept(docSettings), asks)
+	pageSettings, pageNotice = keptSettings(terminal.PageKept(docSettings), asks)
 	places := tabPlaces{asks}
 	pagePlaces = places
 	if terminal.PageHas(kindIdentity) { // an older page answers no such ask, and is not waited on
@@ -80,18 +80,24 @@ func (pageFetch) Fetched(scenario string, files, bytes int) {
 }
 
 // keptSettings is the settings document the page kept from an earlier visit as
-// the store a run reads it from (paths.LoadSettings) and writes it back to
-func keptSettings(doc []byte, asks *pageAsks) *pageStore {
-	return &pageStore{Held: paths.Held{Doc: readable(doc)}, asks: asks}
+// the store a run reads it from (paths.LoadSettings) and writes it back to, and
+// what the start says of one it could not read
+func keptSettings(doc []byte, asks *pageAsks) (*pageStore, string) {
+	read, err := readable(doc)
+	store := &pageStore{Held: paths.Held{Doc: read}, asks: asks}
+	if err != nil {
+		return store, "Settings this browser kept not read: " + err.Error() + "; the first change replaces them"
+	}
+	return store, ""
 }
 
 // readable is a document the page kept as a run reads it: one this build cannot
-// parse is none, which the next write replaces
-func readable(doc []byte) []byte {
+// parse is none, which the next write replaces, and the reason
+func readable(doc []byte) ([]byte, error) {
 	if _, err := toml.ParseDocument(doc); err != nil {
-		return nil
+		return nil, err
 	}
-	return doc
+	return doc, nil
 }
 
 // pageStore is the settings document as the page keeps it, in the browser's
@@ -125,7 +131,7 @@ func (p *pageStore) Lock() (func(), error) {
 		release()
 		return nil, config.ErrStoreBusy
 	}
-	p.Doc = readable(a.doc)
+	p.Doc, _ = readable(a.doc)
 	return release, nil
 }
 

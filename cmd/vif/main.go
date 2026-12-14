@@ -417,7 +417,7 @@ func upgradeOwn(o resource.Options) string {
 	if query() {
 		return ""
 	}
-	return app.JoinNotice(settingsStore.Upgrade(), resource.UpgradeKeymap(o))
+	return app.JoinNotice(app.JoinNotice(pageNotice, settingsStore.Upgrade()), resource.UpgradeKeymap(o))
 }
 
 // sayNotice prints what the start changed for a run that draws nothing, which has
@@ -552,15 +552,16 @@ func logRuntimeReport(r core.RuntimeReport) {
 
 // platformHost is the build's platform host, empty on the terminal: openWindow makes
 // it the desktop window (nil for none, where windowByDefault the window is auto's,
-// windowOnly with no terminal), maximized or full screen as asked. A browser keeps
-// its settings, places and bots' learning in pageSettings, pagePlaces and
-// pagePopulations, and has pageProgress and pageJoinsNew say what its page shows.
+// windowOnly with no terminal), maximized or full screen as asked. A browser keeps its
+// settings, places and bots' learning in pageSettings, pagePlaces and pagePopulations;
+// pageNotice, pageProgress and pageJoinsNew say what its start and its page show.
 var (
 	platformHost                      app.Host
 	openWindow                        func()
 	windowByDefault, windowOnly       bool
 	windowMaximized, windowFullscreen bool
 	pageSettings                      config.Store
+	pageNotice                        string
 	pagePlaces                        app.PlaceStore
 	pageJoinsNew                      func() bool
 	pagePopulations                   resource.Populations
