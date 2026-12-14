@@ -189,7 +189,7 @@ and §9 give each one's responsibility and boundaries in full.
 - `deploy/` (fleet, platforms): the session image, K3s objects, node scripts and
   packaging files.
 - `sandbox/` (build): prototypes, experiments and benchmarks, none of them part of
-  the game; `sandbox/termbench` sets the terminal module against tcell.
+  the game.
 
 ## 1. Application package topology
 
@@ -434,4 +434,3 @@ duplicating version strings that would become stale.
 | `web/` | The page the WASM build runs in: `index.html` (the canvas, a hidden text field for keys, the key strip for touch screens), its stylesheet and fonts, the AudioWorklet, and `vif.js`, vif's part of the page's script. `make wasm` writes `vif.wasm` and `wasm_exec.js` there and, tracked by no commit, `terminal.js` (the terminal module's `page.js`, qr's `qr.js`, then `vif.js`) and the terminal module's `worker.js`; `modules.go`, which no build compiles, keeps `go.mod` pinning qr. |
 | `deploy/` | The session image, K3s objects, node units, updaters and runbook, the LogWisp pipeline, the site's log-viewer page, and the packaging files in `deploy/package/` ([deploy/README.md](../deploy/README.md)). |
 | `sandbox/*` | Isolated prototypes, visual/interaction experiments, and the random and render benchmarks; not part of application assembly. |
-| `sandbox/termbench` | The terminal module against tcell v2: frame encoding headless, each on its own backend in a live terminal, and the raw input a console delivers; a module of its own, so tcell stays out of the game's `go.mod`. |
