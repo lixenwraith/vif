@@ -958,7 +958,8 @@ captures, one a tick, read the frames. Per species:
   `behaviors ok: 32 (bat, beetle, chomper, … wraith)`, `loot ok: 1 (upgrade)` and
   `drops ok: 2 (kraken, raider)`. A look shows best in tmux
   pane captures with color, on a 256-color `TERM` and on `TERM=linux`;
-  `go run ./sandbox/raider` lays every type out by cave over its rock.
+  `go run ./sandbox/raider -s wad/scenario/base/cave` lays every type out by cave over
+  its rock.
 
 ## 9. Alternatives and prior art
 

@@ -274,7 +274,7 @@ outside can end one on emptiness. See
 
 ```bash
 ./bin/vif -serve :7777 -probe :7778 -log-stdout -lv info \
-    -players 4 -size 120x40 -first-join 90s -empty 90s -drain 20s
+    -players 4 -size 120x40 -first-join 2m -empty 2m -drain 20s
 ```
 
 ```bash

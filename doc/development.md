@@ -1171,7 +1171,7 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   lists and places a real `-join vif://127.0.0.1:<port>/<session-id>` on. Objects edited
   between two requests play a deletion: a `deletionTimestamp` on the Job and the pod,
   then the signal.
-- The node's scripts take the router in `VIF_ROUTER_URL`, and `session.sh` a
+- The node's scripts take the router in `VIF_SCRIPT_ROUTER_URL`, and `session.sh` a
   stand-in for kubectl in `KUBECTL`.
 - `pkill -f` matches the tmux command a run was started by as well, and the pane's
   end is that run's second signal, which ends its drain at once: signal the pid
@@ -1522,7 +1522,7 @@ A change made for performance reports its reading before and after
   Keep the server's code alone in its process, its stand-ins and clients in others,
   and divide the change in `runtime.MemStats` (`Sys` less `HeapReleased`) after a
   collection by a thousand of each ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)).
-  The router's reading is kept: `VIF_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+  The router's reading is kept: `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
   TestWhatTheRouterHoldsOfWhatItCarries -v` starts its code in a process of its own
   for each kind and fails where one holds a sixteenth more than the ceiling charges
   it. Against a running router, `vif-router load` plays the same stand-ins a level
