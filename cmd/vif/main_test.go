@@ -377,6 +377,49 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 	}
 }
 
+// TestAStrayWordStopsTheRun: a word no flag took, a value given apart from the
+// flag that takes it after = among them, stops the invocation at the parse, which
+// names it and runs nothing.
+func TestAStrayWordStopsTheRun(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser runs no command line")
+	}
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		args  []string
+		stray string
+	}{
+		{[]string{"-l", "mydir", "-check"}, "mydir"},
+		{[]string{"-mute", "false", "-check"}, "false"},
+		{[]string{"-check", "extra"}, "extra"},
+	} {
+		out, complaint, ok := invoke(dir, tt.args...)
+		if ok || out != "" || strings.Count(complaint, "\n") != 1 || !strings.Contains(complaint, strconv.Quote(tt.stray)) {
+			t.Errorf("%q, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
+		}
+	}
+}
+
+// TestColorAndScaleTakeOnlyWhatTheyName: -color is one of its three words and
+// -scale a whole number, 1 or more; anything else is refused at parse.
+func TestColorAndScaleTakeOnlyWhatTheyName(t *testing.T) {
+	wasColor, wasScale := flagColor, flagScale
+	t.Cleanup(func() { flagColor, flagScale = wasColor, wasScale })
+	for _, tt := range []struct {
+		arg     string
+		refused bool
+	}{
+		{"color=auto", false}, {"color=256", false}, {"color=true", false},
+		{"color=bogus", true}, {"color=", true}, {"color=TRUE", true},
+		{"scale=1", false}, {"scale=3", false}, {"scale=0", true}, {"scale=-3", true}, {"scale=x", true},
+	} {
+		name, value, _ := strings.Cut(tt.arg, "=")
+		if err := flag.Lookup(name).Value.Set(value); (err != nil) != tt.refused {
+			t.Errorf("-%s: %v", tt.arg, err)
+		}
+	}
+}
+
 // TestAQueryAnswersWhateverTheSettingsHold: -schema and a -bot verb that only reads
 // answer over a vif.toml that does not read, the verb naming it, and a -bot verb
 // that writes is refused by it; a query and a -script run, which present nothing,
@@ -1113,25 +1156,37 @@ func TestTheBotFlagReadsTheWordsOfTheBotCommand(t *testing.T) {
 	}
 }
 
+// TestBotOperandsKeepTheFollowingFlags: -bot's words and -spectate's slot are
+// folded into their flag ahead of the parser, which still refuses a flag of three
+// dashes and a -spectate with no address after it.
 func TestBotOperandsKeepTheFollowingFlags(t *testing.T) {
 	for _, tt := range []struct {
-		args  []string
-		spec  string
-		watch bool
+		args    []string
+		spec    string
+		watch   bool
+		refused bool
 	}{
-		{[]string{"-bot"}, "1", false},
-		{[]string{"-bot", "-watch"}, "1", true},
-		{[]string{"-bot", "2:default", "-watch"}, "2:default", true},
-		{[]string{"--bot=default", "-watch"}, "default", true},
-		{[]string{"-bot", "create", "mine", "import", "cave.kraken", "-watch"}, "create mine import cave.kraken", true},
-		{[]string{"-bot", "export", "cave", "my model.toml", "-watch"}, `export cave "my model.toml"`, true},
+		{args: []string{"-bot"}, spec: "1"},
+		{args: []string{"-bot", "-watch"}, spec: "1", watch: true},
+		{args: []string{"-bot", "2:default", "-watch"}, spec: "2:default", watch: true},
+		{args: []string{"--bot=default", "-watch"}, spec: "default", watch: true},
+		{args: []string{"-bot", "create", "mine", "import", "cave.kraken", "-watch"}, spec: "create mine import cave.kraken", watch: true},
+		{args: []string{"-bot", "export", "cave", "my model.toml", "-watch"}, spec: `export cave "my model.toml"`, watch: true},
+		{args: []string{"---bot", "list"}, refused: true},
+		{args: []string{"-spectate", "-watch"}, refused: true},
+		{args: []string{"-watch", "-spectate"}, refused: true},
 	} {
 		fs := flag.NewFlagSet("bot", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
 		var spec string
 		fs.StringVar(&spec, "bot", "", "")
+		fs.String("spectate", "", "")
 		watch := fs.Bool("watch", false, "")
-		if err := fs.Parse(botArgs(fs, tt.args)); err != nil {
-			t.Fatal(err)
+		if err := fs.Parse(botArgs(fs, tt.args)); err != nil || tt.refused {
+			if (err != nil) != tt.refused {
+				t.Errorf("%v: %v", tt.args, err)
+			}
+			continue
 		}
 		if spec != tt.spec || *watch != tt.watch || fs.NArg() != 0 {
 			t.Fatalf("%v parsed as %q watch=%v rest=%v", tt.args, spec, *watch, fs.Args())

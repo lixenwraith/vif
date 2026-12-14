@@ -45,7 +45,7 @@ func (h *windowHost) Init() error {
 	}
 	var err error
 	h.win, err = window.Open(window.Config{Title: parameter.WindowTitle, Font: font,
-		Cols: cols, Rows: rows, Scale: *flagScale,
+		Cols: cols, Rows: rows, Scale: flagScale.valueOr(1),
 		Cell:      settings.Presentation.Cell,
 		Zoom:      glyph.Zoom{Least: parameter.CellLeast, Most: parameter.CellMost, Step: parameter.CellStep},
 		Maximized: windowMaximized, Fullscreen: windowFullscreen})

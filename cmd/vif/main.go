@@ -52,7 +52,6 @@ const (
 // CLI flags. helpSections describes every one and flag.Usage prints it, so no
 // registration carries a usage string.
 var (
-	flagColor    = flag.String("color", colorAuto, "")
 	flagMute     = flag.Bool("mute", true, "")
 	flagNoWait   = flag.Bool("nw", true, "")
 	flagCheck    = flag.Bool("check", false, "")
@@ -64,7 +63,6 @@ var (
 	flagCLI      = flag.Bool("cli", false, "")
 	flagMaxim    = flag.Bool("maximized", false, "")
 	flagFull     = flag.Bool("fullscreen", false, "")
-	flagScale    = flag.Int("scale", 1, "")
 	flagReplay   = flag.String("replay", "", "")
 	flagScript   = flag.String("script", "", "")
 	flagHeadless = flag.Bool("headless", false, "")
@@ -81,6 +79,8 @@ var (
 	flagJournal      = newSetFlag(true, parseOutputDirFlag)
 	flagMusicWAV     = newSetFlag(true, parseOutputDirFlag)
 	flagDev          = newSetFlag(true, parseBoolFlag)
+	flagColor        = newSetFlag(false, parseColorFlag)
+	flagScale        = newSetFlag(false, parseScaleFlag)
 
 	// settings is vif.toml as the roots of -config-dir resolved it, brought up to
 	// this build's, and settingsStore the file it came from and where the run writes
@@ -107,6 +107,8 @@ func init() {
 	flag.Var(&flagMusicWAV, "mw", "")
 	flag.Var(&flagMusicWAV, "music-wav", "")
 	flag.Var(&flagDev, "dev", "")
+	flag.Var(&flagColor, "color", "")
+	flag.Var(&flagScale, "scale", "")
 
 	// The `flag` package writes its own usage to stderr and exits non-zero, which
 	// is right for a mistake and wrong for a question. Asking is handled in main.
@@ -119,6 +121,10 @@ func main() {
 		complain(err.Error())
 		os.Exit(exitUsage)
 	}
+	if flag.NArg() > 0 { // the parse stopped at it, leaving every later flag unread
+		complain(fmt.Sprintf("stray argument %q: vif takes flags alone, and -l, -j, -mw or a true/false flag its value after =, as -l=DIR or -mute=false", flag.Arg(0)))
+		os.Exit(exitUsage)
+	}
 	if *flagHelp {
 		// Asked for, so it is output rather than a diagnostic: stdout, exit zero,
 		// greppable without redirecting stderr.
@@ -128,10 +134,6 @@ func main() {
 	if *flagVer {
 		writeVersion(os.Stdout)
 		return
-	}
-	// -l and -j are boolean flags, so the space form leaves a path unparsed.
-	if flag.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "ignoring arguments %v; use -l=DIR or -j=DIR\n", flag.Args())
 	}
 
 	// Every rule holds before anything is written, logged or asked of a site: the
@@ -612,7 +614,7 @@ func buildConfig() app.Config {
 	app.ApplySettings(&cfg, settings, settingsStore)
 	cfg.MusicWAV = musicWAVDir()
 
-	switch *flagColor {
+	switch flagColor.value {
 	case colorTrue:
 		cfg.ColorMode, cfg.ColorModeSet = terminal.ColorModeTrueColor, true
 	case color256:
@@ -1136,9 +1138,12 @@ func botArgs(fs *flag.FlagSet, args []string) []string {
 		if arg == "--" || !strings.HasPrefix(arg, "-") {
 			return append(out, args[i:]...)
 		}
-		name := strings.TrimLeft(arg, "-")
+		name := strings.TrimPrefix(arg[1:], "-") // one dash or two, as the parser reads them
 		if flag, value, given := strings.Cut(name, "="); flag == "spectate" {
-			if !given && i+1 < len(args) {
+			if !given {
+				if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
+					return append(out, arg) // no address, which the parser refuses
+				}
 				i++
 				value = args[i]
 			}
@@ -1312,6 +1317,21 @@ func parseTicksFlag(s string, _ int) (int, bool, error) {
 	}
 	if n == 0 {
 		n = -1
+	}
+	return n, true, nil
+}
+
+func parseColorFlag(s, _ string) (string, bool, error) {
+	if s != colorAuto && s != color256 && s != colorTrue {
+		return "", false, fmt.Errorf("must be %s, %s or %s", colorAuto, color256, colorTrue)
+	}
+	return s, true, nil
+}
+
+func parseScaleFlag(s string, _ int) (int, bool, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return 0, false, errors.New("must be a whole number, 1 or more")
 	}
 	return n, true, nil
 }
