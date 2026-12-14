@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/mode"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // TestARunsFirstAskHandsTheDrawerItsTexture: the app builds its drawer from Atlas
@@ -98,5 +103,49 @@ func TestTheHostsAreWrittenToTheRunsMenuContract(t *testing.T) {
 				t.Errorf("%s is %q in %s, %q in the run", c.name, got, host.path, c.want)
 			}
 		}
+	}
+}
+
+// exitListener hands the test the run's end
+type exitListener struct {
+	menuListener
+	exited chan string
+}
+
+func (l *exitListener) Exited(err string) { l.exited <- err }
+
+// TestARunLogsAsATerminalRunDoes: a run's end closes the log it opened, and a panic in
+// one of its goroutines is in that log before the process ends.
+func TestARunLogsAsATerminalRunDoes(t *testing.T) {
+	files, child := os.Getenv("VIF_TEST_FILES"), os.Getenv("VIF_TEST_FILES") != ""
+	if !child {
+		files = t.TempDir()
+	}
+	wad, _ := filepath.Abs("../../wad")
+	l := &exitListener{exited: make(chan string, 1)}
+	if err := Start(files, wad, 80, 60, 1, true, false, nil, l); err != nil {
+		t.Fatal(err)
+	}
+	path, err := vlog.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child {
+		core.Go(func() { panic("a run's panic") })
+		select {}
+	}
+	Quit()
+	<-l.exited
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), "VIF_TEST_FILES="+dir)
+	_ = cmd.Run()
+	crashed, _ := filepath.Glob(filepath.Join(dir, "state", "vif", "log", "*"))
+	var got []byte
+	if len(crashed) == 1 {
+		got, _ = os.ReadFile(crashed[0])
+	}
+	if vlog.Enabled() || !strings.Contains(string(got), `"panic":"a run's panic"`) {
+		t.Fatalf("the log of %s open after its run: %t; the panic's run logged %q", path, vlog.Enabled(), got)
 	}
 }

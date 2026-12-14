@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
@@ -8,10 +9,12 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -202,6 +205,21 @@ func ApplySettings(cfg *Config, s paths.Settings, store *paths.SettingsStore) {
 	if s.Session.ResumeAfterRestart && !cfg.Mode.Serves() {
 		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
 	}
+}
+
+const logShutdownTimeout = 2 * time.Second
+
+// SetupDiagnostics configures the process's log as c says, in the directories the
+// settings s name or the state root's, and has a panic write the flight recorder and
+// the log before the process ends. Every host calls it, and the shutdown it returns
+// once its runs have ended, after App.Close logged what their settings' write met.
+func SetupDiagnostics(s paths.Settings, c vlog.Config) (shutdown func()) {
+	core.SetCrashHook(vlog.CrashHook)
+	vlog.SetCrashFlush(status.CrashFlush) // drains while the sink is still live
+	c.Dir, c.JournalDir = cmp.Or(s.Paths.Log, paths.DefaultLogDir()), cmp.Or(s.Paths.Journal, paths.DefaultJournalDir())
+	c.Spawn = core.Go // the logger's own panics reach HandleCrash
+	vlog.Configure(c)
+	return func() { vlog.Shutdown(logShutdownTimeout) }
 }
 
 // JoinNotice adds one line, "" for none, to what a run's status line opens with.

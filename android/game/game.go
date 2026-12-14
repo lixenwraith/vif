@@ -4,7 +4,6 @@
 package game
 
 import (
-	"cmp"
 	"errors"
 	"net/netip"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"github.com/lixenwraith/terminal/atlas"
 	"github.com/lixenwraith/terminal/glyph"
 	"github.com/lixenwraith/vif/internal/app"
-	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -91,9 +89,7 @@ func Start(files, wad string, width, height int32, density float32, raster, away
 	if err != nil {
 		return err
 	}
-	p := settings.Paths
-	vlog.Configure(vlog.Config{Dir: cmp.Or(p.Log, paths.DefaultLogDir()),
-		JournalDir: cmp.Or(p.Journal, paths.DefaultJournalDir()), Spawn: core.Go})
+	closeLog := app.SetupDiagnostics(settings, vlog.Config{})
 	v := newView(raster, density, settings.Presentation.Cell)
 	v.listener = listener
 	v.Resize(int(width), int(height)) // the view's first grid, which posts no resize
@@ -115,6 +111,7 @@ func Start(files, wad string, width, height int32, density float32, raster, away
 	run = v
 	go func() {
 		err := app.Run(cfg, host)
+		closeLog() // before the next Start may configure the log again
 		mu.Lock()
 		run = nil
 		mu.Unlock()

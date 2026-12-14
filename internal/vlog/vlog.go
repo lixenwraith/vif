@@ -358,7 +358,8 @@ func SetLevelName(name string) error {
 	return nil
 }
 
-// Shutdown drains and closes synchronously; for process exit only
+// Shutdown drains and closes the log and journals synchronously, once a host's runs
+// have ended
 func Shutdown(timeout time.Duration) {
 	mu.Lock()
 	l := sink.Swap(nil)
@@ -386,7 +387,7 @@ func Shutdown(timeout time.Duration) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if p := lastErr.Load(); p != nil {
+	if p := lastErr.Swap(nil); p != nil {
 		fmt.Fprintf(os.Stderr, "log: last internal error: %s\n", *p)
 	}
 }

@@ -41,8 +41,6 @@ const (
 	exitRefused  = 76 // EX_PROTOCOL: a session refused the join, saying whether a retry helps
 )
 
-const logShutdownTimeout = 2 * time.Second
-
 // colorModes are the -color words. Auto is the default and means "ask the
 // terminal", which is what every run that does not care wants.
 const (
@@ -200,8 +198,7 @@ func main() {
 	}
 	exitOn(err)
 	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
-	applySettings(settings)
-	cfg := buildConfig() // once: the page answers its ask of a reset identity once
+	cfg := buildConfig()             // once: the page answers its ask of a reset identity once
 	if !query() {
 		run := cfg
 		if *flagScript != "" { // the run plays the size its script names (app.RunScript)
@@ -230,7 +227,7 @@ func main() {
 		}
 	}
 
-	setupDiagnostics()
+	closeLog := setupDiagnostics()
 
 	if err = requestSiteSession(&cfg.Membership, requested); err == nil { // a refused invocation writes nothing
 		if settingsNotice = upgradeOwn(cfg.Resources); settingsNotice != "" {
@@ -299,7 +296,7 @@ func main() {
 		speakersOff()
 	}
 
-	shutdownDiagnostics()
+	shutdownDiagnostics(closeLog)
 
 	if err != nil {
 		if settingsNotice != "" && !noticeSaid {
@@ -429,32 +426,14 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 	return nil
 }
 
-// setupDiagnostics installs the crash hook and session defaults, starts a log
-// session if any log flag was given and runtime capture if enabled, before the
-// terminal enters the alternate screen. A log session asked for that cannot start
-// is fatal here: reported at exit, a supervised process would have played a whole
-// session unlogged.
-func setupDiagnostics() {
-	core.SetCrashHook(vlog.CrashHook)
-	vlog.SetCrashFlush(status.CrashFlush) // drains while the sink is still live
-
-	logDir := flagLogs.dir.value
-	if logDir == "" {
-		logDir = paths.DefaultLogDir()
-	}
-	journalDir := flagJournal.value
-	if journalDir == "" {
-		journalDir = paths.DefaultJournalDir()
-	}
-	vlog.Configure(vlog.Config{
-		Dir:        logDir,
-		JournalDir: journalDir,
-		Level:      flagLogs.level.value,
-		Scope:      flagLogs.scope.value,
-		SessionID:  flagLogs.session.value,
-		Console:    flagLogs.console,
-		Spawn:      core.Go, // processor panics reach HandleCrash, terminal restored
-	})
+// setupDiagnostics sets up the log as every host does, starts a log session if any
+// log flag was given and runtime capture if enabled, before the terminal enters the
+// alternate screen, and returns what closes the log. A log session asked for that
+// cannot start is fatal here: reported at exit, a supervised process would have
+// played a whole session unlogged.
+func setupDiagnostics() (closeLog func()) {
+	closeLog = app.SetupDiagnostics(settings, vlog.Config{Level: flagLogs.level.value,
+		Scope: flagLogs.scope.value, SessionID: flagLogs.session.value, Console: flagLogs.console})
 
 	if flagLogs.enabled() {
 		path, err := vlog.Start()
@@ -469,10 +448,10 @@ func setupDiagnostics() {
 	}
 
 	if flagDev.valueOr(core.RaceEnabled) {
-		path, err := core.CaptureStderr(logDir)
+		path, err := core.CaptureStderr(cmp.Or(settings.Paths.Log, paths.DefaultLogDir()))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "runtime capture disabled: %v\n", err)
-			return
+			return closeLog
 		}
 		reason := "-dev"
 		if !flagDev.set {
@@ -483,18 +462,18 @@ func setupDiagnostics() {
 			"path", path, "reason", reason, "race", core.RaceEnabled)
 		core.StartStderrDrain(parameter.DevDrainInterval, logRuntimeReport)
 	}
-
+	return closeLog
 }
 
 // shutdownDiagnostics drains what the runtime wrote, closes the logger, then
 // hands fd 2 back so late runtime output reaches the restored terminal
 // Journal paths go to stdout like the launch notices: fd 2 still feeds the
 // capture file here, and a path line would also keep an empty capture on disk
-func shutdownDiagnostics() {
+func shutdownDiagnostics(closeLog func()) {
 	core.StopStderrDrain()
 	core.DrainStderr(logRuntimeReport) // last blocks, while the sink lives
 
-	vlog.Shutdown(logShutdownTimeout)
+	closeLog()
 
 	for _, path := range vlog.JournalPaths() {
 		fmt.Printf("replay journal: %s\n", path)
@@ -644,19 +623,13 @@ func buildConfig() app.Config {
 	return cfg
 }
 
-// musicWAVDir is where -mw records the music, "" when it was not asked for.
+// musicWAVDir is where -mw records the music, "" when it was not asked for: the
+// directory vif.toml names, -mw=DIR's over the file's.
 func musicWAVDir() string {
 	if !flagMusicWAV.set {
 		return ""
 	}
-	return cmp.Or(flagMusicWAV.value, paths.DefaultMusicDir())
-}
-
-// applySettings gives -l, -j and -mw the directories vif.toml names, a flag's over
-// the file's, and -l, -j and -mw still decide whether a stream is written. The run's
-// files are app.ApplySettings'.
-func applySettings(s paths.Settings) {
-	flagLogs.dir.value, flagJournal.value, flagMusicWAV.value = s.Paths.Log, s.Paths.Journal, s.Paths.Music
+	return cmp.Or(settings.Paths.Music, paths.DefaultMusicDir())
 }
 
 // settingsFlags names the key of vif.toml each flag that defaults from it sets, as
