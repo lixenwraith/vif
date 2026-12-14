@@ -96,7 +96,6 @@ func TestCaptureStagingIgnoresLocalRuntimeOptions(t *testing.T) {
 			receiver.cfg.ColorModeSet = true
 			receiver.cfg.AudioBackend = "local-audio"
 			receiver.cfg.Play.Sfx, receiver.cfg.Play.SfxVolume = false, 0.125
-			receiver.cfg.LogScope = "afs"
 			receiver.cfg.Resources.Keymap = "local-keymap.toml"
 			receiver.cfg.Resources.Music = "local-music.toml"
 			receiver.cfg.Resources.Sounds = "local-sounds.toml"
@@ -110,7 +109,7 @@ func TestCaptureStagingIgnoresLocalRuntimeOptions(t *testing.T) {
 			}
 			stageCfg := stagingOf(staged).cfg
 			if stageCfg.ColorModeSet || stageCfg.AudioBackend != "" || stageCfg.Play != paths.DefaultPlay() ||
-				stageCfg.LogScope != "" || stageCfg.Resources.Keymap != "" ||
+				stageCfg.Resources.Keymap != "" ||
 				stageCfg.Resources.Music != "" || stageCfg.Resources.Sounds != "" ||
 				stageCfg.Membership.SessionName != "" || stageCfg.Membership.ListenAddress != "" ||
 				stageCfg.Membership.Migrate {

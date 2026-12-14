@@ -509,7 +509,7 @@ func setupDiagnostics() (closeLog func()) {
 	}
 
 	if flagDev.valueOr(core.RaceEnabled) {
-		path, err := core.CaptureStderr(cmp.Or(settings.Paths.Log, paths.DefaultLogDir()))
+		path, err := core.CaptureStderr(settings.LogDir())
 		if err != nil {
 			complain("runtime capture disabled: " + err.Error())
 			return closeLog
@@ -608,7 +608,6 @@ func buildConfig() app.Config {
 	cfg := app.Config{
 		AudioBackend:  flagAudioBackend,
 		Resources:     flagConfig.Options,
-		LogScope:      flagLogs.scope.value,
 		StatTicks:     flagLogs.stat.value,
 		RecTicks:      flagLogs.rec.value,
 		TimeScaleSpec: *flagSpeed,

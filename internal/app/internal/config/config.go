@@ -19,7 +19,6 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
-	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vmath"
 )
@@ -140,9 +139,6 @@ type Config struct {
 
 	// AudioBuffer is the mixer period; zero is the audio package's default
 	AudioBuffer time.Duration
-
-	// LogScope is the initial scope spec; "" = all
-	LogScope string
 
 	// StatTicks overrides the status snapshot period in game ticks;
 	// 0 = parameter default, negative = disabled
@@ -369,11 +365,6 @@ func (c Config) Validate() error {
 	}
 	if len(c.Membership.Bots) > parameter.MaxPlayers {
 		return fmt.Errorf("-bot %d is more than the %d a session holds", len(c.Membership.Bots), parameter.MaxPlayers)
-	}
-	if c.LogScope != "" {
-		if _, err := vlog.ParseScopes(c.LogScope, vlog.ScopeAll); err != nil {
-			return err
-		}
 	}
 	if c.Mode.OwnsGeometry() {
 		if (c.Width != 0 || c.Height != 0) && !engine.ViewportFits(c.Width, c.Height) {

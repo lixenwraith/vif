@@ -666,6 +666,7 @@ func TestTheWindowKeySaysWhereARunIsDrawn(t *testing.T) {
 	if !paths.ExternalFiles() {
 		t.Skip("a browser has no configuration root")
 	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir()) // a start's write removes the state root's older places
 	was := windowByDefault
 	t.Cleanup(func() { windowByDefault = was })
 	for _, tt := range []struct {

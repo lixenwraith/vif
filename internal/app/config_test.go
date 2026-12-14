@@ -275,7 +275,7 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 		was := vlog.Scopes()
 		defer vlog.SetScopes(was)
 		vlog.SetScopes(vlog.ScopeNet) // as :log scope net
-		scoped, _ := runConfig{Config: Config{Seed: 7, LogScope: "app", Resources: resource.Options{Embedded: true}}}.restarted(&restartRequest{})
+		scoped, _ := runConfig{Config: Config{Seed: 7, Resources: resource.Options{Embedded: true}}}.restarted(&restartRequest{})
 		a, err := NewHeadless(scoped.Config)
 		if err != nil {
 			t.Fatal(err)
