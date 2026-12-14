@@ -314,8 +314,12 @@ never written. Every platform writes it the same way: the `vif.toml` the run rea
 when it is the player's own, else the user root's, created at the first change; a
 browser keeps it in the site's storage
 ([Filesystem layout §3](filesystem-layout.md#3-resolution-policy)). Only a run
-with no user root, or whose `vif.toml` in the player's own root is a special file
-such as a link to `/dev/null` or is a link into a shared root, or a browser
-refused its storage, keeps it to itself. The game speed, HUD pins and standing
+with no user root, or whose `vif.toml` in the player's own root or `-config-dir` is
+a special file such as a link to `/dev/null`, a link into a shared root, or a shared
+root's own (a `-config-dir` naming the checkout's `wad/` or a system root), or a
+browser refused its storage, keeps it to itself; its start says so once
+(`Settings changes last this run: a run never writes <file>`, or `this run has no
+user root`), but for a special file, which a player links on purpose. A save the
+file refuses names it on the status line (`Settings not saved: <file>: ...`). The game speed, HUD pins and standing
 breakpoints stay this run's. Exact values outside menu presets remain available
 through commands such as `:log stat N`.

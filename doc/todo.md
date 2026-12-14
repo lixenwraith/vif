@@ -895,7 +895,7 @@ Laying a large map costs what td's maze does at a reset, tens of milliseconds
   [§3](filesystem-layout.md#3-resolution-policy)
 
 An edit goes into the author's file through `toml.Document`, as a setting goes
-into `vif.toml` (`saveTable`), and the library writes only what then reads
+into `vif.toml` (config's `Persist`), and the library writes only what then reads
 otherwise: the editor changes the tree it read and sets it. Run against the
 shipped scenarios, one action changed in the 40 lines of td's `TdSetup.on_enter`
 changes that line alone, its 10 comments kept; an argument of an invocation is
@@ -911,8 +911,8 @@ set. The rest is vif's:
 - **Nothing the author did not say.** A store writes the edit and adds no
   default: a key left out stays out, and a scenario's `[keymap]` is never filled
   as a player's keymap is, only held to what this build reads.
-- **Never stored broken.** What is stored validates, as `saveTable` reads its
-  document again, and a save over several files lands whole or not at all, as
+- **Never stored broken.** What is stored validates, as `Persist` judges the
+  document it writes, and a save over several files lands whole or not at all, as
   `SaveDownload`'s does. To decide: what becomes of edits that do not validate
   yet.
 - **A test play before a save.** `Options.Provided` already runs a scenario held
@@ -3215,12 +3215,14 @@ The options not taken, each with what would reopen it:
 - Priority: P3
 - Status: backlog
 - Affected files: `lixenwraith/toml` (`Document.Delete`, `Document.Set`),
-  `internal/paths/settings.go` (`UpgradeSettings`), `internal/input/keyconfig.go`
+  `lixenwraith/config` (the edit budget), `internal/input/keyconfig.go`
   (`UpgradeKeymap`)
 - Each `Delete` reads the document again, so an upgrade dropping n keys costs n
-  reads: a `vif.toml` or keymap holding 3000 unknown keys takes seconds to start.
-  A `Delete` of many keys in one edit makes it one read. No file vif writes comes
-  near; one a player pastes another program's settings into could. A `Set` over
+  reads. config charges each such read to its edit budget, so a `vif.toml` with
+  some 1,900 unknown keys in one table is read as it stands, never written back,
+  its start saying so; a keymap holding 3000 takes seconds to start. A `Delete` of
+  many keys in one edit makes it one read. No file vif writes comes near; one a
+  player pastes another program's settings into could. A `Set` over
   tables written under headers costs the same, a read a statement it sets: 300
   of 3,000 tables changed in one array took 2.7 s.
 
@@ -3228,7 +3230,7 @@ The options not taken, each with what would reopen it:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths/settings.go` (`FileStore.Store`)
+- Affected files: `lixenwraith/config` (`FileStore.Store`)
 - A store replaces `vif.toml` or a keymap by rename, which leaves a hard link's
   other names on the old file. Writing in place keeps every name but tears the
   file for a run reading it, or for good when the write is cut short; a link count
@@ -3239,7 +3241,7 @@ The options not taken, each with what would reopen it:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths/settings.go` (`FileStore.Load`),
+- Affected files: `internal/paths/settings.go` (`SettingsStore.seeded`),
   `internal/resource/resolve.go` (`Options.ApplySettings`)
 - A system root's `vif.toml` naming a `[paths] root` or `keymap` outside the
   system roots makes it another's, read and never written. The user root's copy
@@ -3248,37 +3250,15 @@ The options not taken, each with what would reopen it:
   seed's `[paths]` names, or mark it; one inside a system root stays shared
   (`paths.Shared`).
 
-### Let a run on a shared config root keep its changes
+### Remove the temporary file a crashed save leaves
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths/settings.go` (`SettingsFor`, `LoadSettings`)
-- A `-config-dir` naming the checkout's `wad/` or a system root reads that root's
-  `vif.toml` before the user root's, while the copy the first change makes in the
-  user root takes every later one, so such a run starts from the shared file each
-  time. Reading the user root's copy first when there is one would keep them, at
-  the price of the copy shadowing what `-config-dir` names; the shared file stays
-  unwritten.
-
-### Review the settings store's write path
-
-- Priority: P1
-- Status: planned
-- Affected files: `internal/paths/settings.go` (`FileStore.Store`, `storeTarget`),
-  `internal/paths/owner_unix.go` (`keepOwner`), `tool/vif-settings`
-- A start rewrites the player's own `vif.toml` and keymap, and `make install` the
-  installed ones through `tool/vif-settings`, as root under `sudo`: by rename,
-  through a link, keeping the file's mode and owner. No review of that path's
-  safety has been finished. One reading the code, with tests only in temporary
-  directories, closes it, asking whether the file a link names can change between
-  `storeTarget`'s stat and the rename, what mode and owner the temporary file has
-  before its `Chmod`, what `keepOwner` does in a run as root, and what a link into
-  a directory other users may write leads to.
-- Seen in an audit, read in code alone: `-check` says a run writes a file back by
-  the file's type and mode (`WriteBack`), where `Store` also needs its directory
-  writable, so on a read-only mount the two disagree; two runs saving at once each
-  rename over the other's key, `saving` being one process's; and a crash between
-  `CreateTemp` and the rename leaves a `vif.toml.<n>.tmp` nothing removes.
+- Affected files: `lixenwraith/config` (`FileStore.Store`)
+- Every write of `vif.toml`, a keymap or a bot file goes through
+  config's `FileStore`, whose walk, identity check and lock were reviewed with
+  config v0.5.0. What stays: a crash between the temporary file and the rename
+  leaves a `.tmp` beside the file, which nothing removes (config's todo).
 
 ### Review when a start writes the settings and what it shows
 

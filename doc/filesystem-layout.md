@@ -193,11 +193,16 @@ makes one a path), `~/` is the home directory. Music and sound overrides stay ou
 audio refuses them and a default must not break `-serve`.
 
 Every run, on every host, reads `vif.toml` as this build brings it up to date
-(`paths.UpgradeSettings`). A key this build does not take, or whose value it
+(`paths.LoadSettings`: config's `LoadUpgraded`, the shipped file its template and
+`Settings.Check` its rule). A key this build does not take, or whose value it
 refuses (a `buffer_ms` the mixer cannot run at among them), goes with the comments
 that are its own (a comment group belongs to the side fewer blank lines part it
 from, below on a tie), so a build older than the file drops the newer keys and a
-refused value starts at its default. Each key the shipped file sets that it lacks
+refused value starts at its default, its note naming the key and why
+(`reset to the default: play.max_fps: ...`; a value of another type by what its
+key takes, `play.hud: takes true or false`). A pair refused only together
+(`binaural_slowest` above `binaural_fastest`) starts both at their defaults with one
+note; it is judged on the file's own values, so a pair the menu saved stays. Each key the shipped file sets that it lacks
 then comes with its own comments after the key the shipped file puts before it, a
 table it lacks where the shipped file heads it (toml `Document.Fill`). Every other
 line, comment and value stays, one equal to its default included, so a default a
@@ -205,12 +210,19 @@ later build changes reaches only a file that lacks the key: a default every play
 must get takes a new key name, dropping the old. A table written inline
 (`play = { mouse = false }`) is edited where it stands: a key dropped goes from
 it, the rest of its line as written, and a key it lacks joins it, without the
-shipped file's comments, which a line has no room for.
+shipped file's comments, which a line has no room for. A file that needs more
+edits than its size allows (config's edit budget: some 1,900 stray keys in one table)
+is read as it stands and never written back, the start saying so (`Settings <file>
+read as it stands: ...`); one that then holds a value the rule refuses is not read
+at all, the run starting from the embedded settings and naming each refused key
+(`Settings <file> not read: ...`). A file that does not parse stops the start:
+`Settings <file>: failed to parse TOML: ...`.
 Starting, vif writes the result back to the player's own file (below), once, and
 names the changes on its status line, a watched replay's, script's or bot's too, or
 on standard output for a run that draws nothing (a headless bot or replay,
 `-script` without `-watch`, `-serve`), counting the added keys past five
-(`parameter.UpgradeNamed`). It writes once it has taken the command line: a run its
+(`parameter.UpgradeNamed`). A file not the player's own is named once, as read
+(`Settings <file> read up to date: ...`), and left as it is. It writes once it has taken the command line: a run its
 flags refuse writes nothing, and one that fails after writing names the changes on
 standard error beside its error. `-check` names them, writes
 nothing, and says of the file it read whether a run writes it back, or reads it up
@@ -233,16 +245,24 @@ back as the player changes it, through a menu row or the command behind it, so t
 next starts the same: into the `vif.toml` it read when that is the player's own, in
 the user root or the `-config-dir` root, else into the user root's, created at the
 first change as a copy of the one it read, brought up to date with its relative
-paths made absolute, which every later run reads in its place but one whose
-`-config-dir` holds the file it copied
-([TODO](todo.md#let-a-run-on-a-shared-config-root-keep-its-changes)). A file in
+paths made absolute, which every later run reads in its place. A file in
 the `wad/` beside the binary's `bin/` or in a system root is never written, whatever names it,
-`-config-dir` included, and neither is a special file such as a link to
-`/dev/null` or a pipe: a run reads it brought up to date and leaves it as it is,
-and only an install brings a system root's up to date (§4). A write replaces the
-file whole by rename, through a link to the file it names, keeping its mode and,
-as far as the writer may, its owner; a new file is made 0644. One no one may
-write, or a link to nothing, is refused, and the status line says so. A rename
+and only an install brings a system root's up to date (§4). A run whose file is
+not its own yet lies in the user root or the `-config-dir` (a link into a system
+root, or a `-config-dir` that is the checkout's `wad/` or a system root), and a
+run with no user root, writes no change anywhere, since the next run reads the
+same file again over any copy: its start says so once (`Settings changes last this
+run: a run never writes <file>`, or `this run has no user root`). A special file
+such as a link to `/dev/null` or a pipe is read as it stands, silently, up to as
+much as config reads of a file (`exceeds maximum size 10485760` past it), a pipe
+without waiting for a writer to open it and then as written until its writer closes
+it, and left as it is. A write replaces the file whole by rename (config's
+`FileStore`), through a link to the file it names, keeping its mode, its owner and,
+as far as the writer may, its group; a new file is made 0644 in directories made
+0755. A run holds the file's lock across each write where the host locks files
+(Linux, macOS, the BSDs). One no one may write, a link to nothing, or anything but
+a regular file is refused, and the status line names the file (`Settings not
+saved: <file>: the file is read-only`). A rename
 leaves a hard link's other names on the old file
 ([TODO](todo.md#write-a-hard-linked-settings-file-in-place)). Only a value changed in the run is written,
 so one a flag set (`-mute`'s channels, `-nw`'s wait) stays out unless the player
@@ -252,12 +272,12 @@ later run. A browser keeps them in the site's storage
 ([Multi-platform §7](multi-platform.md#7-external-maps-and-assets)).
 
 Which file is the player's own is one answer on every host (`paths.OwnRoot`,
-`paths.Shared`, `paths.Special`), and every host builds its `resource.Options` from
-`vif.toml` with `Options.ApplySettings`, which marks a root or keymap another's
-`vif.toml` names foreign: a host never decides it alone. Only a settings file goes
-through `Play.check`, so a test's `paths.Play` built by hand leaves a word key empty,
-and the run reads an unknown word as its first (`initAudioService`'s bed) rather
-than refusing it.
+`paths.Shared`, `paths.Special`, and `paths.SettingsFor` for where a change goes),
+and every host copies `vif.toml` into its run with `app.ApplySettings`, whose
+`Options.ApplySettings` marks a root or keymap another's `vif.toml` names foreign:
+a host never decides it alone. `Config.Validate` holds a run built in code to the
+file's rule (`Settings.Check` over its `[play]`, a zero one being the embedded, and
+its audio buffer).
 
 ## 4. Installation
 

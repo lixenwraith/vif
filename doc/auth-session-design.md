@@ -521,7 +521,8 @@ and neither taken twice, and the service is asked only about a token of the shap
 issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
 signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
 `:logout`, run in goroutines that report on the status line), keeps the sign-in per
-site (`SignInKeeper`, `signins.json`, 0600; a page's is its cookie), and sends it as
+site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
+resume_after_restart` says; a page's is its cookie), and sends it as
 a bearer with a session request to an https site. The coordinator copies the
 account's id and name onto the roster entry, the cursor and the pass (D15), a drop
 keeps the account out beside its keys, and a revoked sign-in stops new tickets.

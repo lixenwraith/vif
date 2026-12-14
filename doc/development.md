@@ -20,6 +20,9 @@ The modules it requires:
   `vif.toml`, script and journal-payload parsing.
 - `github.com/lixenwraith/log`: asynchronous structured file logger behind
   `internal/vlog`.
+- `github.com/lixenwraith/config`: `vif.toml` read up to date, judged and saved
+  (`internal/paths`), the keymap's and bot files' stores (`internal/resource`), and
+  the router's `VIF_ROUTER_` variables.
 - `github.com/lixenwraith/audio`: synthesis, mixing, the sequencer, MIDI, the rip
   and the instruments.
 - `github.com/lixenwraith/genetic`: the streaming engines and the registry that
