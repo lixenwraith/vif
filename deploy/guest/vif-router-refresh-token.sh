@@ -7,8 +7,8 @@ set -eu
 router_user=${ROUTER_USER:-vif-router}
 router_group=${ROUTER_GROUP:-vif-router}
 namespace=${VIF_NAMESPACE:-vif}
-service_account=${VIF_ROUTER_SERVICE_ACCOUNT:-vif-router}
-token_dir=${VIF_ROUTER_TOKEN_DIR:-/etc/vif-router}
+service_account=${VIF_SCRIPT_ROUTER_SERVICE_ACCOUNT:-vif-router}
+token_dir=${VIF_SCRIPT_ROUTER_TOKEN_DIR:-/etc/vif-router}
 token_file=$token_dir/token
 
 install -d -o root -g "$router_group" -m 0750 "$token_dir"

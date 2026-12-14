@@ -10,8 +10,8 @@ set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
-router=${VIF_ROUTER_URL:-http://127.0.0.1:9080}
-door=${VIF_ROUTER_DOOR:-127.0.0.1:7777}
+router=${VIF_SCRIPT_ROUTER_URL:-http://127.0.0.1:9080}
+door=${VIF_SCRIPT_ROUTER_DOOR:-127.0.0.1:7777}
 made=${VIF_FLEET_TEST_STATE:-${XDG_RUNTIME_DIR:-/tmp}/vif-fleet-test.ids}
 namespace=vif
 session_label=vif.lixenwraith.dev/session

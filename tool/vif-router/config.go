@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -30,6 +32,9 @@ var (
 	// An extension page's Origin, as Chrome sends it: the id is 32 letters a to p.
 	extensionOriginPattern = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
 )
+
+// variablePrefix names the environment's settings: VIF_ROUTER_PLAYERS_MAX is -players-max.
+const variablePrefix = "VIF_ROUTER_"
 
 // defaultWadDir is where deploy/guest/update-vif-wad.sh installs the volume.
 const defaultWadDir = "/var/db/vif/wad"
@@ -180,11 +185,14 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.DurationVar(&cfg.Allocator.PollInterval, "poll-interval", time.Second, "session readiness polling interval")
 	cfg.Allocator.CleanupTimeout = 10 * time.Second
 
-	if err := set.Parse(dropEmptyFlags(args)); err != nil {
+	if err := set.Parse(args); err != nil {
 		return runtimeConfig{}, err
 	}
 	if set.NArg() != 0 {
 		return runtimeConfig{}, fmt.Errorf("unexpected argument %q", set.Arg(0))
+	}
+	if err := readVariables(set); err != nil {
+		return runtimeConfig{}, err
 	}
 	var err error
 	if cfg.Allocator.Standing, err = parseStanding(standing); err != nil {
@@ -250,23 +258,39 @@ func createDeadline(cfg runtimeConfig) time.Duration {
 	return cfg.Allocator.ReadyTimeout + 4*cfg.RequestTimeout + 10*time.Second
 }
 
-// dropEmptyFlags removes flags whose value is empty, so the flag's own default
-// applies instead. systemd expands a variable the environment file does not define
-// to an empty argument, and a unit naming one would otherwise override a default
-// with nothing — or fail to parse at all, since an empty numeric flag is an error
-// rather than an omission. A flag that is genuinely required still fails, by name.
-func dropEmptyFlags(args []string) []string {
-	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		switch {
-		case strings.HasSuffix(args[i], "=") && strings.HasPrefix(args[i], "-"):
-		case strings.HasPrefix(args[i], "-") && i+1 < len(args) && args[i+1] == "":
-			i++
-		default:
-			out = append(out, args[i])
-		}
+// readVariables gives each flag the command line leaves out its variable,
+// EnvName(variablePrefix, flag), an empty one keeping the default. A variable under
+// the prefix that names no flag is refused: a misspelled line would leave its
+// setting at the default in silence.
+func readVariables(set *flag.FlagSet) error {
+	settings := config.New()
+	var err error
+	set.VisitAll(func(f *flag.Flag) {
+		err = errors.Join(err, settings.Register(f.Name, f.Value.(flag.Getter).Get()))
+	})
+	if err == nil {
+		err = settings.LoadEnv(variablePrefix)
 	}
-	return out
+	if err == nil {
+		err = settings.BindFlags(set, nil)
+	}
+	if err != nil {
+		return err
+	}
+	if unknown := settings.UnknownKeys(config.SourceEnv); len(unknown) > 0 {
+		return fmt.Errorf("no setting reads %s", strings.Join(unknown, ", "))
+	}
+	set.VisitAll(func(f *flag.Flag) {
+		value, _ := settings.Get(f.Name)
+		if _, number := f.Value.(flag.Getter).Get().(int); number && err == nil {
+			// config reads 010 as ten and a flag as eight: the flag takes config's number.
+			value, err = config.GetTyped[int](settings, f.Name)
+		}
+		if err == nil {
+			err = f.Value.Set(fmt.Sprint(value))
+		}
+	})
+	return err
 }
 
 func validateConfig(cfg runtimeConfig) error {

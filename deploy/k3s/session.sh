@@ -7,7 +7,7 @@ fleet_label=app.kubernetes.io/part-of=vif-fleet
 session_label=vif.lixenwraith.dev/session
 standing_label=vif.lixenwraith.dev/watch-only
 fleet_logs=${VIF_FLEET_LOGS:-/var/log/vif/fleet}
-router=${VIF_ROUTER_URL:-http://127.0.0.1:9080}
+router=${VIF_SCRIPT_ROUTER_URL:-http://127.0.0.1:9080}
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 kube() {

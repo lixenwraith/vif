@@ -15,40 +15,7 @@ TimeoutStartSec=30s
 User=vif-router
 Group=vif-router
 EnvironmentFile=/etc/vif-router/router.env
-ExecStart=/usr/local/bin/vif-router \
-    -listen ${VIF_ROUTER_LISTEN} \
-    -route-listen ${VIF_ROUTER_ROUTE_LISTEN} \
-    -route-proxy-protocol=${VIF_ROUTER_ROUTE_PROXY_PROTOCOL} \
-    -route-proxy-from=${VIF_ROUTER_ROUTE_PROXY_FROM} \
-    -route-secure=${VIF_ROUTER_ROUTE_SECURE} \
-    -ticket-key ${VIF_ROUTER_TICKET_KEY} \
-    -route-selfsign=${VIF_ROUTER_ROUTE_SELFSIGN} \
-    -identity-url ${VIF_ROUTER_IDENTITY_URL} \
-    -introspect-url ${VIF_ROUTER_INTROSPECT_URL} \
-    -image ${VIF_ROUTER_IMAGE} \
-    -join-host ${VIF_ROUTER_JOIN_HOST} \
-    -players-max ${VIF_ROUTER_PLAYERS_MAX} \
-    -bots-max ${VIF_ROUTER_BOTS_MAX} \
-    -log-level-min ${VIF_ROUTER_LOG_LEVEL_MIN} \
-    -scenario ${VIF_ROUTER_SCENARIO} \
-    -wad ${VIF_ROUTER_WAD} \
-    -web-origin ${VIF_ROUTER_WEB_ORIGIN} \
-    -route-max ${VIF_ROUTER_ROUTE_MAX} \
-    -tunnels ${VIF_ROUTER_TUNNELS} \
-    -doors-per-address ${VIF_ROUTER_DOORS_PER_ADDRESS} \
-    -host-target ${VIF_ROUTER_HOST_TARGET} \
-    -spectators ${VIF_ROUTER_SPECTATORS} \
-    -spectators-per-address ${VIF_ROUTER_SPECTATORS_PER_ADDRESS} \
-    -spectate-domain ${VIF_ROUTER_SPECTATE_DOMAIN} \
-    -carry ${VIF_ROUTER_CARRY} \
-    -client-address-header ${VIF_ROUTER_CLIENT_ADDRESS_HEADER} \
-    -client-joins ${VIF_ROUTER_CLIENT_JOINS} \
-    -client-creates ${VIF_ROUTER_CLIENT_CREATES} \
-    -account-creates ${VIF_ROUTER_ACCOUNT_CREATES} \
-    -sessions-max ${VIF_ROUTER_SESSIONS_MAX} \
-    -lifetime ${VIF_ROUTER_LIFETIME} \
-    -standing ${VIF_ROUTER_STANDING} \
-    -log-stream-url ${VIF_ROUTER_LOG_STREAM_URL}
+ExecStart=/usr/local/bin/vif-router
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=20s

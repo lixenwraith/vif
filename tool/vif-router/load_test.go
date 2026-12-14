@@ -38,18 +38,18 @@ import (
 const loadBeats, loadFeeds = 20, 40
 
 // TestWhatTheRouterHoldsOfWhatItCarries is a reading, not a gate: run by name with
-// VIF_ROUTER_LOAD=<count>, a thousand, it holds that many of each thing the router
+// VIF_SCRIPT_ROUTER_LOAD=<count>, a thousand, it holds that many of each thing the router
 // carries, the router's code alone in a process of its own (doc/development.md §14),
 // and fails where one holds a sixteenth more than the ceiling charges it, which is
 // past what one run reads apart from the next.
 func TestWhatTheRouterHoldsOfWhatItCarries(t *testing.T) {
-	if os.Getenv("VIF_ROUTER_LOADED") != "" {
+	if os.Getenv("VIF_SCRIPT_ROUTER_LOADED") != "" {
 		loadedRouter()
 		return
 	}
-	n, _ := strconv.Atoi(os.Getenv("VIF_ROUTER_LOAD"))
+	n, _ := strconv.Atoi(os.Getenv("VIF_SCRIPT_ROUTER_LOAD"))
 	if n <= 0 {
-		t.Skip("a reading: set VIF_ROUTER_LOAD to how many of each kind, a thousand")
+		t.Skip("a reading: set VIF_SCRIPT_ROUTER_LOAD to how many of each kind, a thousand")
 	}
 	player, spectator := carryKinds[carryPlayer], carryKinds[carrySpectator]
 	for _, kind := range []struct {
@@ -98,7 +98,7 @@ func loadedRouter() {
 	}
 	hub := network.NewTunnelHub(func(id string) string { return "vif://" + front.Addr().String() + "/" + id }, 1<<20, 0)
 	var logs *url.URL
-	if raw := os.Getenv("VIF_ROUTER_LOAD_LOGS"); raw != "" {
+	if raw := os.Getenv("VIF_SCRIPT_ROUTER_LOAD_LOGS"); raw != "" {
 		logs, _ = url.Parse(raw)
 	}
 	api := newAPIServer(sessions, quiet, logs, allocatorConfig{WebOrigin: "http://" + web.Addr().String()}, held, joins)
@@ -109,7 +109,7 @@ func loadedRouter() {
 	router := newTCPRouter(sessions, held, joins, quiet)
 	router.tunnels, router.audiences, router.ceiling, router.waiting, router.hostTarget = hub, watched, whole, room, hostTarget
 	for _, route := range []*tcpRouter{router, api.ws.route} {
-		_, route.game, _ = net.SplitHostPort(os.Getenv("VIF_ROUTER_LOAD_POD"))
+		_, route.game, _ = net.SplitHostPort(os.Getenv("VIF_SCRIPT_ROUTER_LOAD_POD"))
 		route.placing = make(chan struct{}, 1<<16)
 	}
 	go router.serve(front)
@@ -146,7 +146,7 @@ func alone(t *testing.T, pod, logs string) *loaded {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestWhatTheRouterHoldsOfWhatItCarries$")
-	cmd.Env = append(os.Environ(), "VIF_ROUTER_LOADED=1", "VIF_ROUTER_LOAD_POD="+pod, "VIF_ROUTER_LOAD_LOGS="+logs)
+	cmd.Env = append(os.Environ(), "VIF_SCRIPT_ROUTER_LOADED=1", "VIF_SCRIPT_ROUTER_LOAD_POD="+pod, "VIF_SCRIPT_ROUTER_LOAD_LOGS="+logs)
 	cmd.ExtraFiles, cmd.Stderr = []*os.File{saying, asking}, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
