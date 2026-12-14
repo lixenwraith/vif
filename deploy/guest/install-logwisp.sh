@@ -47,6 +47,22 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 "$builder" "$stage_root/logwisp" "$@"
+# The staged binary reads the configuration before anything is installed, so one it
+# refuses never is; the sink bounds the served stream must show are its own reading
+# of the file (--dump), not a second copy here that drifts when one is tuned.
+"$stage_root/logwisp" --check -c "$config_file"
+bounds=$("$stage_root/logwisp" --dump -c "$config_file" | awk '
+	BEGIN { printf "{" }
+	$2 == "=" && $1 ~ /^(client_buffer_size|max_connections|write_timeout_ms)$/ {
+		printf "%s\"%s\":%s", separator, $1, $3
+		separator = ","
+		found++
+	}
+	END { printf "}"; if (found != 3) exit 1 }
+') || {
+	echo "$0: the staged LogWisp reads no sink bounds from $config_file" >&2
+	exit 1
+}
 
 sudo install -o root -g root -m 0755 "$stage_root/logwisp" /usr/local/bin/logwisp
 sudo install -D -o root -g root -m 0644 "$sysusers_file" /etc/sysusers.d/logwisp.conf
@@ -68,21 +84,6 @@ for attempt in $(seq 1 50); do
 	sleep 0.1
 done
 systemctl is-active --quiet logwisp.service
-# Read from the configuration just installed rather than restated here: a second
-# copy of these bounds drifts the first time one of them is tuned, and the check
-# then rejects the build that carries the new value.
-bounds=$(awk '
-	BEGIN { printf "{" }
-	$2 == "=" && $1 ~ /^(client_buffer_size|max_connections|write_timeout_ms)$/ {
-		printf "%s\"%s\":%s", separator, $1, $3
-		separator = ","
-		found++
-	}
-	END { printf "}"; if (found != 3) exit 1 }
-' "$config_file") || {
-	echo "$0: cannot read the sink bounds from $config_file" >&2
-	exit 1
-}
 curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:8081/status |
 	jq -e --argjson bounds "$bounds" \
 		'.server as $served | all($bounds | to_entries[]; $served[.key] == .value)' >/dev/null || {
