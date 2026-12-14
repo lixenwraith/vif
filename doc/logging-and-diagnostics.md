@@ -148,8 +148,11 @@ leaves them out. `ERROR` and above **bypass the
 scope mask** — a scope can silence noise but never a failure. Level still
 applies to errors.
 
-Set with `-lv <level>` at startup or `:log level <level>` at runtime. The
-default when logging is enabled without an explicit level is `debug`.
+Set with `-lv <level>` at startup or `:log level <level>` at runtime, either
+taking these five names alone, in any case (`vlog.ParseLevel`): the logger's
+heartbeat levels (`proc`, `disk`, `sys`) are no threshold and are refused, `-lv`'s
+at parse (exit 2). The default when logging is enabled without an explicit level
+is `debug`.
 
 ## 4. Scopes
 
@@ -1242,7 +1245,7 @@ so a command handler never waits on disk while holding the lock.
 | Minimum free disk | 100 MB |
 | Retention | 24 hours |
 | Heartbeat | 60 s, level 1: a `PROC` record of processed and dropped counts |
-| Process-exit drain | 2 s |
+| Process-exit drain (and an Android run's end) | 2 s |
 | Panic flush | 200 ms |
 | Snapshot, recorder sidecar and journal close drain | 3 s |
 
@@ -1397,7 +1400,8 @@ both the snapshot and the recorder.
 |---|---|
 | Facade, levels, sink lifecycle | `internal/vlog/vlog.go` |
 | Per-runtime handles: stamp, instance tag, mute | `internal/vlog/handle.go` |
-| Scopes and spec parsing | `internal/vlog/scope.go` |
+| Scopes, level names and spec parsing | `internal/vlog/scope.go` |
+| The diagnostics setup every host makes: crash hook and flush, `Configure`, the log's close | `internal/app/config.go` (`SetupDiagnostics`) |
 | Standalone files, correlated sets | `internal/vlog/dump.go` |
 | WASM/`novlog` stub | `internal/vlog/stub.go` |
 | Metric maps, freeze, late counting | `internal/status/metric_map.go`, `registry.go` |

@@ -900,7 +900,8 @@ Application goroutines should start through `core.Go`, which recovers panics,
 invokes the logging crash hook, restores/finalizes the terminal, prints the
 stack, and exits according to platform behavior. The crash hook first runs a
 registered flush callback, so the flight-recorder window reaches disk ahead of
-the panic record. The terminal poll goroutine has an additional emergency reset
+the panic record. Every host installs both through `app.SetupDiagnostics`,
+Android's included. The terminal poll goroutine has an additional emergency reset
 because its blocking loop is especially capable of stranding raw mode.
 
 On a Linux or FreeBSD text console, a capture with `releases` switches the

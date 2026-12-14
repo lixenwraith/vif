@@ -894,7 +894,9 @@ shows, not its Graphics line, which rose 54 MB over eight swaps on a Pixel 8 Pro
 and fell most of the way back within 24 s; `dumpsys meminfo` itself makes the app
 collect. `FromRaster`, Go's raster as pixels, is the fallback. The APK's `wad/` is
 copied to the app's files directory as the system root (`VIF_SYSTEM_ROOTS`); the
-user root, logs and journals live beside it through the XDG variables. `onPause`
+user root, logs and journals live beside it through the XDG variables, the log set
+up as a terminal run's (`app.SetupDiagnostics`: the crash hook and the recorder's
+flush) and closed when the run ends. `onPause`
 reaches the run as `Away`, `onResume` hands the drawer the whole grid. Nearby
 games ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)) take two
 things of the app, both the `Listener`'s: `Subnets`, the device's IPv4 networks as
