@@ -72,6 +72,9 @@ func TestConfigRootsPutOverrideAndUserBeforeSystem(t *testing.T) {
 	}
 }
 
+// TestStateDirectoriesAreCategorized: what a run keeps is below the state root's vif,
+// a directory or file a kind; with no home, or a relative one, nothing kept for the
+// user alone has one, and nothing is removed where the run was started.
 func TestStateDirectoriesAreCategorized(t *testing.T) {
 	if !isUnixLike() || runtime.GOOS == "android" {
 		t.Skip("XDG state layout is Unix-specific")
@@ -79,11 +82,43 @@ func TestStateDirectoriesAreCategorized(t *testing.T) {
 
 	base := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", base)
-	if got, want := DefaultLogDir(), filepath.Join(base, AppDirName, LogDirName); got != want {
-		t.Errorf("log dir = %q, want %q", got, want)
+	state := filepath.Join(base, AppDirName)
+	for _, c := range []struct{ name, got, want string }{
+		{"log dir", DefaultLogDir(), filepath.Join(state, LogDirName)},
+		{"journal dir", DefaultJournalDir(), filepath.Join(state, JournalDirName)},
+		{"places", PlacesDir(), filepath.Join(state, PlacesDirName)},
+		{"sign-ins", SignInsFile(), filepath.Join(state, SignInsFileName)},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
 	}
-	if got, want := DefaultJournalDir(), filepath.Join(base, AppDirName, JournalDirName); got != want {
-		t.Errorf("journal dir = %q, want %q", got, want)
+
+	for _, name := range []string{"XDG_STATE_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(name, "")
+	}
+	t.Chdir(t.TempDir())
+	olds := []string{filepath.Join(AppDirName, placesFileBefore), filepath.Join("rel", ".local", "state", AppDirName, placesFileBefore)}
+	for _, old := range olds {
+		if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old, []byte(`[{"key":"private"}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, home := range []string{"", "rel"} {
+		t.Setenv("HOME", home)
+		if PlacesDir() != "" || DoorsDir() != "" || SignInsFile() != "" {
+			t.Errorf("with HOME %q a run keeps places in %q, doors in %q, sign-ins in %q; want none",
+				home, PlacesDir(), DoorsDir(), SignInsFile())
+		}
+		new(SettingsStore).Upgrade()
+		for _, old := range olds {
+			if _, err := os.Stat(old); err != nil {
+				t.Errorf("with HOME %q a run removed %s where it was started: %v", home, old, err)
+			}
+		}
 	}
 }
 
@@ -137,7 +172,7 @@ func TestSettingsFileSetsOnlyWhatItNames(t *testing.T) {
 func isolate(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "AppData", "home"} {
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "HOME", "AppData", "home"} {
 		t.Setenv(name, dir)
 	}
 	root := UserRoot()
@@ -344,7 +379,7 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 	t.Setenv(SystemRootsEnv, system)
 	mine := filepath.Join(user, SettingsFile)
 	roots := []string{user}
-	if slices.Contains(systemRoots(), system) {
+	if sys, _ := systemRoots(); slices.Contains(sys, system) {
 		roots = append(roots, system) // where a platform has system roots
 	}
 	for _, root := range roots {
@@ -537,6 +572,7 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	user, system, override := filepath.Join(base, "user"), filepath.Join(base, "system"), filepath.Join(base, "override")
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", user)
+	t.Setenv("XDG_STATE_HOME", home)
 	t.Setenv(SystemRootsEnv, system)
 	mine := filepath.Join(user, AppDirName, SettingsFile)
 	site := filepath.Join(system, SettingsFile)
@@ -737,6 +773,60 @@ func TestSharedFollowsLinks(t *testing.T) {
 	}
 }
 
+// TestRootsSayWhatTheyDrop: what finding the roots passes over is said once by the
+// start and by -check: a relative VIF_SYSTEM_ROOTS entry or XDG_CONFIG_HOME, a "~" path
+// with no home, read as unset, and a root whose settings cannot be looked for. A
+// relative XDG_CONFIG_HOME leaves $HOME/.config's user root, as XDG does.
+func TestRootsSayWhatTheyDrop(t *testing.T) {
+	if !isUnixLike() || runtime.GOOS == "android" {
+		t.Skip("system roots are Unix-specific")
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		name, env, value, doc, want string
+	}{
+		{"a relative system root", SystemRootsEnv, "etc/vif" + string(os.PathListSeparator) + "etc/vif", "", `VIF_SYSTEM_ROOTS entry "etc/vif" (not absolute)`},
+		{"a relative XDG_CONFIG_HOME", "XDG_CONFIG_HOME", "cfg", "", `XDG_CONFIG_HOME "cfg" (not absolute)`},
+		{"~ with no home", "HOME", "", "[paths]\nlog = \"~/logs\"\n", `paths.log "~/logs" (no home directory)`},
+		{"a root that cannot be examined", SystemRootsEnv, file, "", "root " + file + " (not a directory)"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+			t.Setenv("XDG_STATE_HOME", home)
+			t.Setenv(SystemRootsEnv, "")
+			t.Setenv(row.env, row.value)
+			override := ""
+			if row.doc != "" {
+				override = t.TempDir()
+				if err := os.WriteFile(filepath.Join(override, SettingsFile), []byte(row.doc), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, h, err := LoadSettings(override, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if said := h.Upgrade(); strings.Count(said, row.want) != 1 {
+				t.Errorf("the start says %q; want %s once", said, row.want)
+			}
+			if said := h.Checked(); strings.Count(said, row.want) != 1 {
+				t.Errorf("-check says %q; want %s once", said, row.want)
+			}
+			if s.Paths.Log != "" {
+				t.Errorf("log = %q, want unset", s.Paths.Log)
+			}
+			if row.env == "XDG_CONFIG_HOME" && UserRoot() != filepath.Join(home, ".config", AppDirName) {
+				t.Errorf("the user root is %q, want $HOME/.config's", UserRoot())
+			}
+		})
+	}
+}
+
 // placeHolderEnv names the directory TestPlaceHolderChild holds its place in.
 const placeHolderEnv = "VIF_TEST_PLACE_HOLDER"
 
@@ -801,9 +891,10 @@ func TestPlaceHolderChild(t *testing.T) {
 	_, _ = io.Copy(io.Discard, os.Stdin) // until killed
 }
 
-// TestThePlaceStoreRemovesTheDocumentOlderBuildsKept: the one file older builds kept
-// every place's key in, beside the directory, is gone once a run builds its store.
-func TestThePlaceStoreRemovesTheDocumentOlderBuildsKept(t *testing.T) {
+// TestThePlaceStoreRemovesWhatHoldsNoPlace: the one file older builds kept every
+// place's key in, beside the directory, is gone once a run makes its start's write,
+// and a place a stop left empty or cut short reads as none and is gone once held.
+func TestThePlaceStoreRemovesWhatHoldsNoPlace(t *testing.T) {
 	if !isUnixLike() || runtime.GOOS == "android" {
 		t.Skip("XDG state layout is Unix-specific")
 	}
@@ -815,11 +906,25 @@ func TestThePlaceStoreRemovesTheDocumentOlderBuildsKept(t *testing.T) {
 	if err := os.WriteFile(old, []byte(`[{"key":"private"}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if d := Places(); d.Path != PlacesDir() {
-		t.Fatalf("the store keeps its places in %q; want %q", d.Path, PlacesDir())
-	}
+	new(SettingsStore).Upgrade()
 	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the older document is still there: %v", err)
+	}
+	d := PlaceDir{Path: PlacesDir()}
+	if err := os.MkdirAll(d.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{"empty": "", "broken": `{"key":"priv`} {
+		at := filepath.Join(d.Path, name+placeExt)
+		if err := os.WriteFile(at, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok, err := d.Hold(name); ok || err != nil {
+			t.Errorf("the %s place was held: %q, %v", name, got, err)
+		}
+		if _, err := os.Stat(at); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the %s place is still there: %v", name, err)
+		}
 	}
 }
 

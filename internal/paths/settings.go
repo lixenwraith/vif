@@ -266,9 +266,10 @@ type SettingsStore struct {
 	File   string
 	Own    bool
 
-	notes []string // what reading it up to date changed
-	stale string   // what the start says of a file read as it stands, or not read, and why
-	seed  string   // the file a Store not there yet starts as
+	notes  []string // what reading it up to date changed
+	passed []string // what finding and reading it passed over (passedOver, resolve)
+	stale  string   // what the start says of a file read as it stands, or not read, and why
+	seed   string   // the file a Store not there yet starts as
 	saver
 }
 
@@ -328,6 +329,7 @@ func LoadSettings(override string, kept config.Store, bind ...func(*config.Confi
 	h, from := &SettingsStore{Store: kept, Own: kept != nil}, kept
 	if kept == nil {
 		h = SettingsFor(override, FindFile(ConfigRoots(override), "", SettingsFile))
+		h.passed = passedOver(override)
 		if h.File != "" {
 			from = config.FileStore{Path: h.File, Mode: 0o644}
 		}
@@ -364,7 +366,7 @@ func LoadSettings(override string, kept config.Store, bind ...func(*config.Confi
 	}
 	s = *read.(*Settings)
 	if h.File != "" {
-		s.resolve(filepath.Dir(h.File))
+		h.passed = append(h.passed, s.resolve(filepath.Dir(h.File))...)
 		p := reflect.ValueOf(&s.Paths).Elem()
 		for i := range p.NumField() { // a flag's path names what it does where vif started
 			if v, ok := c.GetSource("paths."+p.Type().Field(i).Tag.Get("toml"), config.SourceCLI); ok {
@@ -427,12 +429,15 @@ func notes(changes []config.Change) []string {
 	return said
 }
 
-// Upgrade is what a run that is no query does with its settings as it starts:
-// brings them up to this build's in the store where it holds what was read, once,
-// and returns the status line saying what the start found, "" for nothing: the
-// changes it wrote, those a file not the player's own reads with, a file read as it
-// stands or not at all, or that no change is written, but for a special file.
+// Upgrade is the one write a run that is no query makes as it starts, once: the
+// settings brought up to this build's in the store holding what was read, and the
+// places document older builds kept removed. It returns the status line saying what
+// the start found, "" for nothing: the changes written, those a file not the player's
+// own reads with, a file read as it stands or not at all, or that none is written.
 func (h *SettingsStore) Upgrade() string {
+	if base := stateBase(); base != "" && ExternalFiles() { // private keys nothing reads
+		_ = os.Remove(filepath.Join(base, AppDirName, placesFileBefore))
+	}
 	var said string
 	named := strings.TrimSuffix("Settings "+h.File, " ")
 	switch {
@@ -456,6 +461,9 @@ func (h *SettingsStore) Upgrade() string {
 		}
 		said = strings.TrimPrefix(said+"; ", "; ") + "Settings changes last this run: " + never
 	}
+	if len(h.passed) > 0 {
+		said = strings.TrimSuffix("Passed over: "+strings.Join(h.passed, "; ")+"; "+said, "; ")
+	}
 	return said
 }
 
@@ -474,33 +482,41 @@ func UpgradeFile(path string) ([]string, error) {
 	return notes(changes), nil
 }
 
-// Checked is what -check says of the settings read
+// Checked is what -check says of the settings read, after what finding them passed over
 func (h *SettingsStore) Checked() string {
+	said := fmt.Sprintf("settings %s: a run reads it up to date: %s", h.File, strings.Join(h.notes, "; "))
 	switch {
 	case h.stale != "":
-		return fmt.Sprintf("settings %s: %s", h.File, h.stale)
+		said = fmt.Sprintf("settings %s: %s", h.File, h.stale)
 	case len(h.notes) == 0:
-		return "settings ok: " + cmp.Or(h.File, "embedded default")
+		said = "settings ok: " + cmp.Or(h.File, "embedded default")
 	case h.Own:
-		return fmt.Sprintf("settings %s: %s: %s", h.File, WriteBack(h.File), strings.Join(h.notes, "; "))
+		said = fmt.Sprintf("settings %s: %s: %s", h.File, WriteBack(h.File), strings.Join(h.notes, "; "))
 	}
-	return fmt.Sprintf("settings %s: a run reads it up to date: %s", h.File, strings.Join(h.notes, "; "))
+	if len(h.passed) > 0 {
+		said = "passed over: " + strings.Join(h.passed, "; ") + "\n" + said
+	}
+	return said
 }
 
 // resolve makes each path what it names from a file in dir; a scenario name, bare or
 // a path below scenario/, and a keymap name stay names the roots resolve, as -s and
-// -k take them.
-func (s *Settings) resolve(dir string) {
-	p := &s.Paths
-	for _, v := range []*string{&p.Root, &p.Log, &p.Journal, &p.Music, &p.Content, &p.Downloads} {
-		*v = settingsPath(dir, *v)
+// -k take them. A "~" path with no home to name is passed over, as unset.
+func (s *Settings) resolve(dir string) (passed []string) {
+	p := reflect.ValueOf(&s.Paths).Elem()
+	for i := range p.NumField() {
+		key, v := p.Type().Field(i).Tag.Get("toml"), p.Field(i).String()
+		if key == "scenario" && (IsScenarioLink(v) || IsScenarioName(v) && !strings.HasPrefix(v, "~")) ||
+			key == "keymap" && IsKeymapName(v) {
+			continue
+		}
+		at, ok := settingsPath(dir, v)
+		if !ok {
+			passed = append(passed, fmt.Sprintf("paths.%s %q (no home directory)", key, v))
+		}
+		p.Field(i).SetString(at)
 	}
-	if !IsScenarioLink(p.Scenario) && (!IsScenarioName(p.Scenario) || strings.HasPrefix(p.Scenario, "~")) {
-		p.Scenario = settingsPath(dir, p.Scenario)
-	}
-	if !IsKeymapName(p.Keymap) {
-		p.Keymap = settingsPath(dir, p.Keymap)
-	}
+	return passed
 }
 
 // rebase makes the relative paths of a settings document read in dir absolute,
@@ -561,7 +577,8 @@ func Shared(path string) bool {
 	if within(resolved(UserRoot()), path) {
 		return false
 	}
-	return slices.ContainsFunc(append(systemRoots(), checkoutRoot()), func(root string) bool { return within(resolved(root), path) })
+	system, _ := systemRoots()
+	return slices.ContainsFunc(append(system, checkoutRoot()), func(root string) bool { return within(resolved(root), path) })
 }
 
 // resolved is path made absolute with every link in it followed, as far as it
@@ -775,15 +792,18 @@ func (h *SettingsStore) seeded(old []byte) ([]byte, error) {
 }
 
 // settingsPath resolves one path value: "~/" is the home directory and a relative
-// path is relative to the directory holding the file, never the working directory.
-func settingsPath(dir, v string) string {
+// path is relative to the directory holding the file, never the working directory;
+// false where "~/" names no absolute home.
+func settingsPath(dir, v string) (string, bool) {
 	switch {
 	case v == "" || filepath.IsAbs(v):
-		return v
+		return v, true
 	case v == "~" || strings.HasPrefix(v, "~/"):
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, v[1:])
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			return "", false
 		}
+		return filepath.Join(home, v[1:]), true
 	}
-	return filepath.Join(dir, v)
+	return filepath.Join(dir, v), true
 }

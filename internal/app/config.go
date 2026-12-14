@@ -201,9 +201,8 @@ func ApplySettings(cfg *Config, s paths.Settings, store *paths.SettingsStore) {
 		return
 	}
 	cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
-	places := paths.Places() // built with resume off too, for what building it removes
-	if s.Session.ResumeAfterRestart && !cfg.Mode.Serves() {
-		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
+	if places := paths.PlacesDir(); s.Session.ResumeAfterRestart && !cfg.Mode.Serves() && places != "" {
+		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = paths.PlaceDir{Path: places}, paths.PlaceDir{Path: paths.DoorsDir()}
 	}
 }
 

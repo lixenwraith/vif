@@ -692,17 +692,22 @@ func settingsAt(t *testing.T, file string) *paths.SettingsStore {
 	return store
 }
 
-// TestEveryHostTakesItsStoresFromTheSettings: a terminal's run and Android's take
+// TestEveryHostTakesItsStoresFromTheSettings: a terminal's and Android's run take
 // [play], where a change to it goes, the mixer's period, the frame cap in tmux and
-// the files [paths] names, foreign where the file is not the player's own, from the
-// settings alike, and keep their sign-ins past the process whatever [session] says;
-// their places and the doors beside them only while it keeps them, a dedicated host none.
+// the files [paths] names, foreign where the file is not the player's own, alike,
+// removing nothing; sign-ins past the process, refused with no home; places and the
+// doors beside them only while [session] keeps them, a dedicated host none.
 func TestEveryHostTakesItsStoresFromTheSettings(t *testing.T) {
 	if !paths.ExternalFiles() {
 		t.Skip("a page keeps its own")
 	}
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
 	t.Setenv("HOME", t.TempDir())
+	old := filepath.Join(state, paths.AppDirName, "places.json") // what the start's write removes
+	if err := errors.Join(os.MkdirAll(filepath.Dir(old), 0o700), os.WriteFile(old, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	var s paths.Settings
 	s.Play, s.Audio.BufferMs, s.Paths.Keymap = paths.DefaultPlay(), 20, "vim"
 	s.Play.HUD = !s.Play.HUD
@@ -729,5 +734,17 @@ func TestEveryHostTakesItsStoresFromTheSettings(t *testing.T) {
 				tt.name, cfg.Play == s.Play, cfg.Settings == tt.store, cfg.AudioBuffer, cfg.NoTmuxFrameCap, cfg.Resources.Keymap,
 				cfg.Resources.ForeignKeymap, cfg.Membership.SignInStore, cfg.Membership.PlaceStore, cfg.Membership.DoorStore)
 		}
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("building a run's stores, before its invocation is validated, removed %s: %v", old, err)
+	}
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", "")
+	var cfg Config
+	ApplySettings(&cfg, s, own)
+	if store := cfg.Membership.SignInStore; store == nil {
+		t.Error("with no home a sign-in is kept for the run, saying nothing")
+	} else if err := store.Update(func([]byte) ([]byte, error) { return nil, nil }); err == nil || err.Error() != "no home directory to keep it in" {
+		t.Errorf("with no home a sign-in is refused its file with %v", err)
 	}
 }
