@@ -78,11 +78,9 @@ and `vif-<version>-android-<abi>.apk` on a tag, with
 `android/toolchain.sh gradlew assembleRelease` on the runner's SDK: Android 11 and
 newer, published under the repository's `nightly` release. Its `versionCode` is
 the workflow's run number, so each build installs over the one before it. It is
-signed with the release key the `ANDROID_KEYSTORE_BASE64`,
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
-secrets hold ([todo](../doc/todo.md#sign-the-android-build-with-a-release-key));
-`make android` signs with the machine's own debug key, so a local build and a
-nightly do not install over each other: uninstall one first.
+signed with the release key; `make android` signs with the machine's own debug
+key, so a local build and a nightly do not install over each other: uninstall
+one first.
 `adb install -r vif-nightly-android-arm64.apk` installs it on a phone, as does the
 phone's browser once it may install apps; an emulator takes the x86_64 one.
 

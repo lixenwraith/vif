@@ -702,7 +702,12 @@ Two lints are ordinary `internal/system` tests: `TestNoOrderDependentMapRange`
 reports map iteration whose order can reach simulation state, and
 `TestSystemDomainProfiles` checks every declared domain profile against the RNG
 streams, entity domains and component stores its system touches. Each allowlist
-entry carries a reason.
+entry carries a reason. Both read files and names, not behavior: the profile lint
+reads a system's file, not its guards, so a Shared system touching a store only a
+player holds (`Boost`, `Energy`) fails it even behind `ResolveOwnedCursor`, and the
+map lint matches a ranged identifier by name against every map-typed name in its
+directories (`lintDirs`), so a local slice named as a map field is reported, and
+keys its allowlist by function name, so renaming an allowlisted function fails it.
 
 A node helper (`deploy/update.sh` and what it runs) is exercised without a node in
 a private mount namespace (`unshare --mount --propagation private`) whose `/etc`
@@ -757,7 +762,7 @@ terminal/audio smoke tests.
   release's zip, which adds the terminal build (`vif_nogui`, sound through WASAPI
   too) as `bin\vif-cli.exe`, for Windows Terminal and Windows 11's own console
   ([Build profiles §4](multi-platform.md#4-platform-matrix)).
-- **Android**, a native target, a debug-signed APK: `android/`, its own module:
+- **Android**, a native target, an APK: `android/`, its own module:
   `gomobile bind` around `app.Run`, a `SurfaceView` cell drawer over
   `terminal/android`'s view and `AudioTrack`; the wad as its system root
   ([android/README.md](../android/README.md)).
@@ -971,7 +976,10 @@ build through it.
   ```
 
   `androidTest` adds `junit:junit:4.13.2` and a stub of `AndroidJUnit4`. The jar's
-  `UnsupportedAppUsage` warnings are noise.
+  `UnsupportedAppUsage` warnings are noise, as is the deprecation note on
+  `MainActivity`'s `setDecorFitsSystemWindows` and `MenuDialog`'s
+  `SOFT_INPUT_ADJUST_RESIZE` and `onBackPressed`: each sets how a window takes the
+  keyboard or Back, so replacing one wants a device.
 - The Android CLI that `toolchain.sh` bootstraps reads without being run: its
   launcher fetches `https://dl.google.com/android/cli/<version>/<host>/android-cli`
   (`latest` for the version), a native stub followed by a zip of a JRE and
