@@ -353,6 +353,23 @@ func TestAKeymapBrokenMidGameKeepsTheLastOne(t *testing.T) {
 	} else {
 		twin.Close()
 	}
+	if stage, err := a.newStagingApp(mustCaptureShared(t, a)); err != nil {
+		t.Errorf("a staging world built after the keymap broke: %v", err)
+	} else {
+		stage.Close()
+	}
+	var built error
+	stop := errors.New("built")
+	_, _, _ = replayCopies(a, a.cfg.Config, nil, func(rc runConfig) (*App, error) {
+		c, err := newDriven(rc)
+		if built = err; err == nil {
+			c.Close()
+		}
+		return nil, stop
+	})()
+	if built != nil {
+		t.Errorf("a replay copy built after the keymap broke: %v", built)
+	}
 	if b, err := NewHeadless(Config{Seed: 1, Resources: resource.Options{Embedded: true, Dir: root}}); err == nil {
 		b.Close()
 		t.Error("a first run read a broken keymap")
