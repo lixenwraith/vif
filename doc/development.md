@@ -27,7 +27,9 @@ The modules it requires:
 - `github.com/lixenwraith/ascimage`: dual-mode cell images: a wall pattern's
   `.aimg`, the logo's quadrant fit, and `bin/ascimage` from `make tools`.
 - `github.com/lixenwraith/auth`: Argon2id-SCRAM for a passphrase door and an
-  account sign-in: the credential a player derives, the exchange both ends run.
+  account sign-in: the credential a player derives, the exchange both ends run;
+  `signed` for a session's tickets, `token` and `bearer` for the router's sign-in
+  cookie.
 - `github.com/lixenwraith/vmath`: the float64 cells, vectors, table trigonometry,
   shapes, walks and seeded streams, and in `physics` the kinetic state the species
   move by.

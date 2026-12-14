@@ -201,7 +201,7 @@ Set with `-ls <spec>` at startup or `:log scope <spec>` at runtime.
 | Goal | Mask |
 |---|---|
 | Follow the FSM path | `-ls afs` |
-| Diagnose an event that never arrives | `-ls +d -lv trace` |
+| Diagnose an event that never arrives | `-ls dp -lv trace` |
 | Watch input translation | `-ls ai` |
 | Quiet run with snapshots and recorder only | `-ls asr` |
 | Lock contention | `-ls al -lv debug` |
@@ -1248,17 +1248,20 @@ so a command handler never waits on disk while holding the lock.
 
 Every file-writing logger instance — the session log, a journal, a snapshot or a
 recorder sidecar — applies this policy to the directory it writes in, not to its
-own file. Its hourly retention check deletes every other `*.jsonl` there older
-than 24 hours, and its disk check deletes the oldest of them first while the
-directory is over 512 MB or the disk under 100 MB free. A rotation renames the
+own file. Its hourly retention check deletes every other `vif-*.jsonl` there
+older than 24 hours, and its disk check deletes the oldest of them first while
+the directory is over 512 MB or the disk under 100 MB free; another program's
+files there are never touched. A rotation renames the
 active file to `<name>_<yymmdd_hhmmss>.jsonl` and opens a fresh file under the
 active name. The journal directory is therefore pruned by whichever journal is
 recording: copy a journal worth keeping out of it. Stderr captures (`.log`) and
-profiles (`.pprof`, `.out`) are never pruned.
+profiles (`.pprof`, `.out`) are never pruned. A link at the active file's path
+is refused, never written through: the run stops before it starts, naming the
+file.
 
-Commissioned `-log-session-id` processes use an 8 MB per-file rotation cap and
-disable the logger's directory-wide total-size, minimum-free-space cleanup, and
-age retention. The fleet's capped tmpfs and node cleanup unit own those shared
+Commissioned `-log-session-id` processes use an 8 MB per-file rotation cap,
+write their files 0640 in directories made 0750, and disable the logger's
+directory-wide total-size, minimum-free-space cleanup, and age retention. The fleet's capped tmpfs and node cleanup unit own those shared
 directory limits; ordinary desktop logging keeps the policy above.
 
 The sink **drops** records when the queue is full rather than blocking a game
@@ -1359,10 +1362,10 @@ verification; only presentation goes, so a bare `-replay` there fails with
 chains, background regions, and region lifecycle. `via` identifies the cause of
 each step; a step with `via=Tick` means a guard passed.
 
-**"My event does nothing."** `-ls +d -lv trace`. Filter `sub=dispatch` and the
+**"My event does nothing."** `-ls dp -lv trace`. Filter `sub=dispatch` and the
 event name. `sys:0 fsm:false` means nothing consumed it — check the router
 registration and the active region's triggers. Absent entirely means it was
-never pushed: add `-ls +p` to see the producer side.
+never pushed: `sub=push` shows the producer side.
 
 **"The game stutters."** `-ls al -lv debug`. `sub=lock msg="long hold"` records
 carry the holder's call chain. Each one also triggers a recorder flush, so the

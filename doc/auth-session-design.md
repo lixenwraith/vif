@@ -682,7 +682,9 @@ The threats, and the part that meets each:
 
 ## 6. `lixenwraith/auth`, and logwisp as its consumer
 
-v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
+v0.8.0: SCRAM and Argon2id over `golang.org/x/crypto` in the root package, with
+`signed` (tickets, D4), `token` and `bearer` (the router's sign-in cookie). What vif
+takes of the root package:
 
 - **Argon2-SCRAM**: the package's own JSON challenge and response over Argon2id, not
   SASL's SCRAM-SHA-256. `NewCredential` provisions in one KDF pass on the client;
@@ -694,8 +696,10 @@ v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
   restarts, so a probe cannot tell an account from none.
   `ScramClient` refuses a cost below 64 MiB and 3 passes unless `WithMinArgonCost`
   says otherwise: the client's floor, never the challenge's. It follows a challenge
-  up to 256 MiB and 16 passes unless `WithMaxArgonCost` says less, and vif's dials
-  say twice their floor (`dialCost`), since a door or a site names what a phone runs. `WithChannelBinding`
+  up to twice its floor unless `WithMaxArgonCost` says otherwise, and vif's dials
+  keep that ceiling (`dialCost`), since a door or a site names what a phone runs. An
+  account's credential is made at the site's pinned cost (`auth.WithCost`), not
+  auth's default, so a later default cannot move it. `WithChannelBinding`
   (1–64 bytes at both ends) commits the proof to the TLS channel, and a bound and an
   unbound peer never agree. Only a verified server final authenticates, and its
   `Username` is the identity. Every bound is per operation; the caller rate-limits by
@@ -706,9 +710,6 @@ v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
 - **Argon2id PHC** (`HashPassword`, `VerifyPassword`): 64 MiB a verification.
   Nothing in vif stores a password hash (D10); the operator's CLI derives a SCRAM
   credential instead.
-
-What vif does not take: `SimpleTokenValidator` (a sign-in has an expiry and a
-store).
 
 logwisp v0.39 is the consumer vif copied, not chess: `internal/authz/scram.go` runs
 the whole exchange on TCP (a hello carrying the client first, one JSON line a step)
