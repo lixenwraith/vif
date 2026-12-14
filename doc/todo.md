@@ -3285,6 +3285,28 @@ The options not taken, each with what would reopen it:
   Each site's lines in one order, each command taking the last one's channel under
   the keeper's lock, would close it.
 
+### Keep the page's settings in IndexedDB
+
+- Priority: P3
+- Status: backlog
+- Affected files: `web/vif.js`, `cmd/vif/browser.go` (`pageStore`)
+- A tab reads, changes and writes `localStorage` under a Web Lock, but each tab's
+  renderer caches the store and learns of another tab's write later than the lock's
+  grant: in Chrome two tabs saving almost together lost writes (700 and 854 of 1000
+  in a probe), where saves made apart all land. An IndexedDB readwrite transaction is
+  ordered across tabs.
+
+### Read a key file through one reader
+
+- Priority: P3
+- Status: backlog
+- Affected files: `cmd/vif/main.go` (`readPassphrase`), `tool/vif-router/kube.go`
+  (`readKeyFile`), `internal/paths`
+- `-passphrase-file` and the router's key files hold one rule, a regular file of the
+  user's no other user may read, read through config's `FileStore` with ownership
+  enforced and a size cap, in two copies. One reader in `internal/` would serve both,
+  keeping Windows' exception (no other-read check there).
+
 ### Review when a start writes the settings and what it shows
 
 - Priority: P2

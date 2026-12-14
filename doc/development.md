@@ -111,7 +111,8 @@ make dev       # generated code + race-enabled debug build
 - `tools`: build every `tool/*` command, and `bin/ascimage` from the
   `lixenwraith/ascimage` version `go.mod` requires.
 - `router`: build the website-to-K3s session router as `bin/vif-router`.
-- `serve`: build WASM and the small HTTP server, then serve `web/`.
+- `serve`: build WASM and the small HTTP server, then serve `web/` on this
+  machine's loopback alone.
 - `install-config`: copy `wad/`, bot graphs, the audio bank, keymaps and `vif.toml` into the user
   config root, an `input/keymap.toml` or `vif.toml` already there brought up to
   date with its lines kept ([Filesystem §4](filesystem-layout.md#4-installation)).
@@ -232,12 +233,13 @@ a usage error. Short and long forms of the same option share one line here and
 one line in the program's own help; they are the same flag, not aliases, so
 `-s` and `-config-scenario` write the same field and the last one on the command
 line wins. That help is `helpSections` in `cmd/vif/usage.go`, which also renders
-`doc/vif.6` and the shell completions in `deploy/package/`. A flag sets its value
+`doc/vif.6`, the shell completions in `deploy/package/` and the flag lists below. A flag sets its value
 for that run alone and is never written back; `vif.toml` holds the defaults
 ([Filesystem layout §3](filesystem-layout.md#3-resolution-policy)).
 
-With `-l` the game prints `logging enabled: <file> (level …, scope …)` on stdout
-before it takes the screen, and a mistyped flag prints its error first and the
+With `-l` the game prints `logging enabled: <file> (level …, scope …)` before it
+takes the screen, on stdout, or on stderr under `-log-stdout`, where every line the
+program says goes, stdout then carrying the log's records alone; and a mistyped flag prints its error first and the
 usage after it, so what a wrapper shows of an exit is the whole main screen, not its
 last line.
 
@@ -333,6 +335,35 @@ last line.
 
 <!-- End of the generated flag lists. -->
 
+### What the help lines leave out
+
+- Where each flag's rule is told:
+  - `-spectate`, `-spectate-domain`: [Multiplayer §5.8](multi-player.md#58-watching-a-session).
+  - `-listen`: [§5.3](multi-player.md#53-reachability-under--authority-migrate);
+    `-passphrase`, `-passphrase-file`: [§5.4](multi-player.md#54-wraiths);
+    `-relay`: [§5.6](multi-player.md#56-relay-doors-and-the-router); `-slow-*`,
+    `-shed-window`: [§3.5](multi-player.md#35-command-frames-the-commit-and-pacing).
+  - `-admit`: [Fleet §4](kubernetes-fleet.md#4-security-posture); `-size`:
+    [Runtime §1](runtime.md#1-process-modes); `-k`:
+    [Input §10](input-and-modes.md#10-keymap-override-files); `-bot`, `-games`,
+    `-field`: [Bots](bots.md); `-mw`: [Audio](audio.md); `-j`, `-log-session-id`:
+    [§8](#8-structured-logging).
+- Rules a line has no room for:
+  - `-spectate` takes no `-host`, `-join`, `-serve`, `-bot`, `-listen`, `-relay` or
+    `-j`.
+  - `-players` with `-serve` counts guests from 1, starts on the first guest, and is
+    refused under `min_players`; `-authority migrate` walks the succession chain.
+  - `-size` on a server sizes its map; under `-empty` a dropped guest's place waits
+    beside the session for the away window of game time; a second termination
+    signal ends a `-drain` at once.
+  - `-g` loads Xlib, EGL and GLES 2 or desktop OpenGL at run time, and a `vif_nogui`
+    build refuses it; the Windows window build refuses `-cli`.
+  - `-color 256` suits a text console; `-mw` is refused by a run with no audio
+    service; `-script` combines with `-host` or `-join`; `-config-music` and
+    `-config-sounds` may be left out, and a file they name must read whole.
+  - The first configuration root holding a `vif.toml` supplies the path flags'
+    defaults and the audio buffer; a flag given wins for its run.
+
 ### Log scopes
 
 `-ls` and `:log scope` share one grammar, printed at the foot of `-h`:
@@ -353,8 +384,8 @@ silences taps. `-ls all+dispatch` is `all` said twice.
 `-mw` and `-dev` do not. `-ls` is parsed through `vlog.ParseScopes`
 during flag parsing, before terminal startup, so a bad spec fails before the
 screen is taken. A bare `-l`, `-j` or `-mw` remains boolean, so a directory
-requires `-l=DIR`, `-j=DIR` or `-mw=DIR`, not a space; a leftover argument is
-reported and ignored.
+requires `-l=DIR`, `-j=DIR` or `-mw=DIR`, not a space; a leftover word is
+refused, exit 2, naming it.
 
 `-schema`, `-check`, `-replay` and `-script` are mutually exclusive; a script seats
 `-bot`'s bots beside its own run. `-watch` needs a script or a bot, and `-headless`
@@ -368,8 +399,13 @@ that ends a process must not silently do nothing.
 and `-join` are mutually exclusive and available on interactive play and on driven
 `-script` and bot runs. They, `-serve`, `-spectate`, `-probe`, `-players`,
 `-spectators`, `-spectate-domain`, `-bot`, `-authority`, `-listen`, `-relay`, `-name`, `-cert`, `-key`,
-`-selfsign`, `-ca` and the lifetime bounds are an error beside `-check`, `-schema`
-or `-replay`. An interactive `-host` plays at once and opens its
+`-selfsign`, `-ca` and the lifetime bounds are refused, naming the flag, by a mode
+that would leave them unread: a query (`-check`, `-schema`, a `-bot` verb that
+keeps files) takes only its own flag, the configuration flags, the log's and
+`-dev`, `-schema` none of them, and `-replay` takes no session flag. `-name`
+follows a `-join` target's name rule (lowercase letters, digits and `-`);
+`-passphrase` is refused beside `-admit ticket:`, `-l=DIR` beside `-log-stdout`,
+and the `-slow-*` and `-shed-*` bounds take a finite number, 0 or more. An interactive `-host` plays at once and opens its
 port once the clock runs; `:host <addr> [host|migrate]` does the same on a run that
 is **already playing**, at whatever tick it has reached — same acceptor, same
 identity allocation, same capture. The joiner dials before constructing its `App`,
@@ -805,7 +841,7 @@ Before launch it maps `window.VIF_ARGS` and repeated `arg` query parameters into
 program's argv; a site that renames the files says so with `data-wasm`,
 `data-worker`, `data-exec` and `data-audio` on the script element
 ([Build profiles](multi-platform.md#6-browser-launch-arguments)). `make serve`
-builds `web/vif.wasm` and serves this directory.
+builds `web/vif.wasm` and serves this directory, on this machine's loopback alone.
 
 `web/` is the deployed launcher, not a harness that resembles one. Its files are
 relative to the page, so the directory works at whatever path a site installs it.

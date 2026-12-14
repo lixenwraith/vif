@@ -1170,7 +1170,9 @@ relay's; the dropped person plays on alone, as after `:leave`, and a dropped bot
 run ends. A fresh key is admitted: the session name is a routing key, not an
 identity, which [the auth design](auth-session-design.md) §7.5 brings.
 
-**The passphrase.** A host that sets one (`-passphrase <phrase|new>`, `:host <doors>
+**The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
+`-passphrase-file <file>`, read from a file of its own no other user may read and
+kept off the command line, refused when given empty or holding none; `:host <doors>
 [host|migrate] passphrase [<phrase>]`; `new` or none makes one of 16 characters,
 printed once and shown by `:session`) derives a SCRAM credential from it and serves
 the exchange at every door of its own: the question names it in place of a bare

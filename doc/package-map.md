@@ -176,8 +176,8 @@ and §9 give each one's responsibility and boundaries in full.
 - `tool/blend-tester` (rendering, build): tries blend modes and palettes.
 - `tool/font-editor` (rendering, build): edits the splash screen's bitmap faces.
 - `tool/hierarchy-map` (build): picks Go source to hand a language model as context.
-- `tool/http-server` (platforms, build): serves the browser build locally
-  (`make serve`).
+- `tool/http-server` (platforms, build): serves the browser build on this
+  machine's loopback alone (`make serve`).
 - `tool/vif-router` (fleet, multiplayer, auth): the site's session router: creates
   games on request and routes players to them.
 - `tool/vif-log` (diagnostics, replay): views session logs and replay journals.
@@ -426,7 +426,7 @@ duplicating version strings that would become stale.
 | `tool/blend-tester` | Inspect blend behavior and palette/effect combinations. |
 | `tool/font-editor` | Edit either bitmap splash face. |
 | `tool/hierarchy-map` | Terminal UI that selects Go source subsets as LLM context, indexed by `@lixen:` annotations, local imports and symbol-level coupling. |
-| `tool/http-server` | Minimal static server used by `make serve` for the WASM bundle. |
+| `tool/http-server` | Minimal static server used by `make serve` for the WASM bundle, on loopback alone. |
 | `tool/vif-router` | Website-to-K3s session router; a host service, not part of the game binary. It places a dial at its session's pod, and copies a watched session's feed to its spectators from one subscription (`audience.go`). |
 | `tool/vif-log` | Terminal viewer for the JSONL session log and replay journal, separately or merged; its packages are internal to the tool. |
 | `tool/vif-settings` | Bring a `vif.toml` or `keymap.toml` an earlier build left up to this build's in place (`paths.UpgradeFile`, config's `Update` for the keymap), as a run does; a path that does not exist, or a link to nothing, is refused; `make install` and `install-config` run it. |

@@ -1180,7 +1180,8 @@ immediately with `73` (`EX_CANTCREAT`): a supervised process that played on
 unlogged would lose the very record it was started to produce.
 
 `-log-stdout` writes the session log to stdout as JSON instead of to a file, and
-implies `-l`. The two sinks are exclusive: a run that wants its log on stdout is
+implies `-l`; every line the program says then goes to stderr, the fd 2 the process
+was given, never into a runtime capture, so stdout holds the log's records alone. The two sinks are exclusive: a run that wants its log on stdout is
 one whose filesystem is not where anybody will look, and a console write into a
 run that owns the alternate screen is corruption rather than output — so it stays
 off by default and belongs to runs with no terminal.
