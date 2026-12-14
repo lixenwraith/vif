@@ -118,6 +118,13 @@ The first root holding the categorized path wins, so an older user layout still
 overrides a newer system installation, a copy in the user root shadows the
 checkout's, and the checkout's shadows a system install; `-config-dir wad` puts
 the checkout first. A resource absent from every root uses the embedded fallback.
+A relative `XDG_CONFIG_HOME` is passed over for `$HOME/.config/vif`; it, a relative
+`VIF_SYSTEM_ROOTS` entry (each once), a root that cannot be examined and a `[paths]`
+`~/` value with no home are each said once: the start's status line opens `Passed
+over: ...`, and `-check` prints `passed over: ...` before its `settings` line. A
+scenario or keymap name `vif.toml` gives is looked up in the roots, then embedded,
+never in the working directory; a flag's (`-s`, `-k`) is a file there first, and so
+is a restart's (`:n td`), unless `vif.toml` named the same.
 
 | Resource | Path in each root | Final fallback |
 |---|---|---|
@@ -190,7 +197,10 @@ default, and the `vif.toml` inside its own `root` is not read. Every key is a de
 still takes the embedded scenario and content. A relative path is relative to the
 file (a scenario name, or a path below `scenario/` such as `base/td`, and a keymap
 name such as `vim` stay names the roots resolve, as `-s` and `-k` take them; `./`
-makes one a path), `~/` is the home directory. Music and sound overrides stay out of it, because a run that creates no
+makes one a path), `~/` is the home directory. A value holding a control character
+is reset to its default with a note naming the key (`in vif.toml write \ as \\ or
+/`): a Windows path takes `\\` or `/`, and single quotes refuse the file, as a byte
+order mark does. Music and sound overrides stay out of it, because a run that creates no
 audio refuses them and a default must not break `-serve`.
 
 Every run, on every host, reads `vif.toml` as this build brings it up to date
@@ -274,7 +284,10 @@ loop: a store another writer holds is waited out and a file replaced as it was
 checked tried again, unsaid; a lasting failure is said once, what it held written
 with the next change or at the run's end. A quit, a signal, a restart or the player
 leaving (Android hidden) sets the last change, written within the lock wait (1 s),
-a restart's failure said on the next run's status line. No flag saves the others: a flag is what an alias, a script or a
+a restart's failure said on the next run's status line. A replay's viewer keeps its
+settings as a player does, its `[play]` changes and zoom written back, and `-k`,
+`-config-sounds` and `-config-music` apply to the replay; `-replay -headless` reads
+none of them. No flag saves the others: a flag is what an alias, a script or a
 link repeats, and writing it back would let the last command line decide every
 later run. A browser keeps them in the site's storage
 ([Multi-platform §7](multi-platform.md#7-external-maps-and-assets)).
@@ -344,13 +357,18 @@ separate:
 | Session logs, snapshots, recorder files, runtime stderr capture, profiles and traces | `$XDG_STATE_HOME/vif/log/` | `-l=DIR`, `paths.log` |
 | Replay journals | `$XDG_STATE_HOME/vif/journal/` | `-j=DIR`, `paths.journal` |
 | Music recordings | `$XDG_STATE_HOME/vif/music/` | `-mw=DIR`, `paths.music` |
-| The places a run comes back to its sessions with, the key each is held under, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/places/` | `[session] resume_after_restart = false` keeps none. A `places.json` beside it is an older build's, every key in one file: a run removes it as it starts (`paths.Places`), whatever the setting |
+| The places a run comes back to its sessions with, the key each is held under, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/places/` | `[session] resume_after_restart = false` keeps none. A place file left empty or broken reads as no place and is removed. A `places.json` beside it is an older build's, every key in one file: a run removes it with its start's one write, once its invocation is validated (`SettingsStore.Upgrade`), whatever the setting; `-check`, a query and a refused invocation leave it |
 | The doors of the routed games a run hosts, each game's name at its router and the token that resumes it, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/doors/` | `[session] resume_after_restart = false` keeps none; a game its host ends leaves none |
 | The sign-ins a run holds, one a site, for the user alone (mode 0600 in a directory made 0700; refused when others than its owner may read or write it, `Sign-ins not read: <file>: <reason>` at the game's first start) | `$XDG_STATE_HOME/vif/signins.json` | `:logout <site>` forgets one |
 
-On macOS and Windows the platform user-cache directory is the base. Only when no
-user location can be resolved does a stream fall back to `./vif/<stream>/` in the
-working directory. `/var/log` is never assumed.
+On macOS and Windows the platform user-cache directory is the base. On macOS, whose
+cache the system clears, places, doors and sign-ins are kept beside the settings in
+the user root instead, nothing carried over from an earlier build's cache (sign in
+again). A relative `HOME` or `XDG_STATE_HOME` is no base. Only when no user
+location can be resolved does a stream fall back to `./vif/<stream>/` in the
+working directory; places, doors and sign-ins then last the run, nothing kept or
+removed where it started, and `:login` says so (`... for this run alone: no home
+directory to keep it in`). `/var/log` is never assumed.
 
 Bare `-l`, `-j` and `-mw` enable their streams at the defaults. Because they are
 Go boolean-style flags, a directory must use the equals form.

@@ -522,7 +522,9 @@ read by auth's `bearer.Token`, a Bearer credential never passed over for the coo
 and neither taken twice, and the service is asked only about a token of the shape it
 issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
 signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
-`:logout`, run in goroutines that report on the status line), keeps the sign-in per
+`:logout`, run in goroutines that report on the status line, each taking an
+`https://` site or a session link whose host's https site is meant: an `http://`
+site is refused, so a page served over http has no account commands), keeps the sign-in per
 site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
 resume_after_restart` says; a page's is its cookie). One keeper serves a game's
 every run: a run that replaces another holds its sign-ins and reads no file again.

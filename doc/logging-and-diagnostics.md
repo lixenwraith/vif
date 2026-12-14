@@ -71,7 +71,10 @@ none.
 the vif logging facade. The key is absent when the flag is absent. IDs
 use the DNS-safe lowercase alphanumeric-and-hyphen subset of multiplayer session
 names. With file output, the active file is `<session-id>.jsonl`, so concurrent fleet
-sessions cannot collide on the ordinary timestamp-derived filename.
+sessions cannot collide on the ordinary timestamp-derived filename; a commissioned
+session's file is its own, reopened by its next log. Every other log, journal,
+snapshot and recorder file is created exclusively: a name another run, in this
+process or another, took gets `-2`, `-3`.
 `session_id` is distinct from the RNG/replay field named `session`. The deployment
 field stays in the payload because `sub`, `run`, and `tick` are the stable
 envelope consumed by `vif-log`; deployment components forward the JSON line
@@ -197,7 +200,8 @@ is a long name, `all`, `none`/`off`, or a run of short letters.
 | `-event,push` | remove both from the current mask |
 | `-event+push` | remove both from the current mask |
 
-Set with `-ls <spec>` at startup or `:log scope <spec>` at runtime.
+Set with `-ls <spec>` at startup or `:log scope <spec>` at runtime. `-ls` is applied
+once, at the process's start, as `-lv` is, and `:log scope` lasts across restarts.
 
 ### Recommended masks
 
@@ -328,7 +332,7 @@ file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 
 | `msg` | Level | Fields | Emitted by |
 |---|---|---|---|
-| `journal opened` / `journal closed` | INFO | `path`, plus `run`, `tick` on a mid-run opening, `records`, `encode_failed` on a close | `Scribe.InitJournal` and `:journal start`; `App.Close` and `:journal stop` |
+| `journal opened` / `journal closed` | INFO | `path`, plus `run`, `tick` on a mid-run opening, `records`, `encode_failed`, `dropped` on a close | `Scribe.InitJournal` and `:journal start`; `App.Close` and `:journal stop` |
 | `journal not opened` / `journal not reopened` | WARN | `error` | a `:journal start` the run refused or could not open (§9); a journal a replaced run carried that the next run could not open |
 | `run may hold part of an opening it does not match` | ERROR | `error` | a `:journal start` whose adoption of the opening failed after it wrote: a defect |
 | `seat journal opened` / `seat journal closed` / `seat journal not changed` / `seat journal not closed` | INFO / INFO / WARN / WARN | `slot`, plus `path`, or `start` and `error`; `reason` on a close as the bot leaves | the holder, for a `:journal start\|stop <slot>` its bot seat served, and for a seat whose bot left |
@@ -464,7 +468,9 @@ stack trace, so the record identifies the producing system. Separate from
 | `capture refused keys` | WARN | `keys` |
 
 One `intent` record per semantic intent produced by the input machine. `macro`
-distinguishes replayed intents from physical input. `capture refused keys` names
+distinguishes replayed intents from physical input. `char` and `cmd` are left out
+while the command line, a search or an overlay (a menu form, a filter) is up, so
+no typed text reaches the record. `capture refused keys` names
 the keys a scenario's key-capture request asked for outside printable ASCII,
 which no capture takes.
 
@@ -1269,8 +1275,21 @@ directory-wide total-size, minimum-free-space cleanup, and age retention. The fl
 directory limits; ordinary desktop logging keeps the policy above.
 
 The sink **drops** records when the queue is full rather than blocking a game
-goroutine. Drops are counted and reported only by the next `PROC` heartbeat,
-total and since the last one. A dropped record is lost; there is no retry.
+goroutine. Drops are counted by the next `PROC` heartbeat, total and since the
+last one, and as the log closes by an error record `records dropped` (`dropped`)
+when any was lost. A dropped record is lost; there is no retry. A journal has no
+heartbeat: one that lost records closes `<path> closed incomplete: records lost:
+N`, said on `:journal stop` and a seat's leave, and the exit line reads
+`replay journal: <path> (records lost: N)`.
+
+The 100 MB floor stops a log from starting (`-l` exits 73 naming it, `:log on` says
+`Logging failed: ...`) and a snapshot or a recorder sidecar from being written, and
+the refused file is removed; a warning the first disk check gets past, an old log it
+cannot remove, does not stop the log and is said as any failure. Journals have no
+floor. A log that stops writing mid-run is said once on the status line,
+`Logging failed: <reason>`, in the player's words, printed at exit, and `:log`'s
+report ends ` | failed: <reason>` until the next log starts (`vlog.LastError`,
+`vlog.Unsaid`).
 
 The 50 ms flush interval matches the simulation tick, so a crash loses at most
 one tick of buffered records.

@@ -684,6 +684,14 @@ player's bindings; vim's append and substitute are `mode_append` and
 auto-fire. See [External filesystem
 layout](filesystem-layout.md) for the shared root policy.
 
+A keymap edited into an error mid-game is refused at the next restart in the
+process (`:n`, a join, a host's restart), which keeps the run before's table and says
+why; every world the run builds (a journal's twin, a correction's staging world, a
+seat's run, a replay copy) takes the run's table too. A first start still refuses
+it. A keymap the run does not own is named once at the start, `Keymap <file> read up
+to date: ...`, only when this build reads it differently (a reset or a dropped
+entry; bindings filled from the built-in table go unsaid), and is never written.
+
 A file is merged over the built-in table, and a run fills the player's own with
 each built-in binding it lacks unless it says `fill = false` (below), so every
 binding in a filled one is then the player's. Each key names one action, and an

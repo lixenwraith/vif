@@ -1075,9 +1075,8 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
 - Give each run a scratch config and state root (`XDG_CONFIG_HOME`,
   `XDG_STATE_HOME`), so it reads and writes no file of the player's and a setting it
   writes back never reaches their `vif.toml`. Both paths are absolute: a relative
-  `XDG_CONFIG_HOME` is no root, and a run under it reads and keeps nothing, saying
-  nothing, while under a relative `XDG_STATE_HOME` a run writes its state to
-  `~/.local/state`, the player's own. `-mute`
+  `XDG_CONFIG_HOME` is passed over for `$HOME/.config/vif`, the player's own, saying
+  so at the start, and a relative `XDG_STATE_HOME` for `~/.local/state`. `-mute`
   keeps a run silent, and a tmux server of its own (`tmux -L <name>`) keeps it out
   of the player's sessions. A scenario copied to `<dir>/scenario/base/<name>` runs
   as `-config-dir <dir> -s <name>`.
