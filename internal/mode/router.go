@@ -223,7 +223,7 @@ func (r *Router) Handle(intent *input.Intent) bool {
 	}
 
 	if r.ctx.Log.On("input", vlog.LevelDebug) {
-		r.ctx.Log.Debug("input", "msg", "intent",
+		args := []any{"msg", "intent",
 			"type", intent.Type.String(),
 			"motion", intent.Motion.String(),
 			"operator", intent.Operator.String(),
@@ -231,11 +231,14 @@ func (r *Router) Handle(intent *input.Intent) bool {
 			"mode_target", intent.ModeTarget.String(),
 			"scroll", intent.ScrollDir.String(),
 			"count", intent.Count,
-			"char", int32(intent.Char),
 			"x", intent.X,
 			"y", intent.Y,
-			"cmd", intent.Command,
-			"macro", intent.MacroPlayback)
+			"macro", intent.MacroPlayback}
+		// A text field's keys stay out of the log: a password or a passphrase among them
+		if m := r.ctx.GetMode(); !m.Operator() && m != core.ModeSearch {
+			args = append(args, "char", int32(intent.Char), "cmd", intent.Command)
+		}
+		r.ctx.Log.Debug("input", args...)
 	}
 
 	// Macro reset check (triggered by :new)
