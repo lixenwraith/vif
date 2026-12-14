@@ -27,10 +27,18 @@ player's own configuration, needs none of them.
    `grep -n -i netcode doc/package-map.md`. The topic names the documents that
    explain it, in reading order, and Packages at a glance lists each package that
    carries it with what the package does.
-2. Look up a single word met in a document or the code in `doc/term-index.md`:
-   `grep -n -i '^\*\*correction' doc/term-index.md`. Its entry says what the word
-   means here, links the section that explains it, and names the package and
-   identifier. The file is long: search it, never read it whole.
+2. Look up a word met in a document or the code in `doc/term-index.md`. The file
+   is long: search it, never read it whole. This prints, whole, each entry whose
+   term or a name its `also:` lists holds the word:
+
+   ```bash
+   awk -v RS= -v w=correction 'index(tolower(substr($0, 1, index($0, " — "))), w)' doc/term-index.md
+   ```
+
+   The entry says what the word means here, links the section that explains it,
+   and names the package and identifier. An entry's line runs to 3,000
+   characters, so a name cited inside entries is found with
+   `grep -n -o -i '.\{0,60\}keepexact.\{0,60\}' doc/term-index.md`.
 3. `doc/architecture.md` shows how the parts fit together, and `doc/README.md`
    names every document and the question it answers.
 4. Documents are long too: list one's sections (`grep -n '^## ' doc/<name>.md`)

@@ -1,12 +1,14 @@
 # Term index
 
 A reverse glossary: look up a word met in these documents or in the code to
-learn what it means in vif, where it is explained, and where it lives. A word
-with several meanings lists each sense on its own line, introduced by its area,
-and **bold** names in a definition are entries of their own. Links point to the
-section that explains the term; code locations name the package and the main
-identifier. A definition that starts with "Future design" names something the
-code does not have yet, described only by a design such as
+learn what it means in vif, where it is explained, and where it lives. An entry
+is one paragraph: a line with the term in bold, the other names it goes by
+(`also:`) and its definition, then a line for each sense of a word with several,
+introduced by its area. The lookup in [AGENTS.md](../AGENTS.md) reads that shape,
+so a new entry keeps it. **Bold** names in a definition are entries of their own.
+Links point to the section that explains the term; code locations name the
+package and the main identifier. A definition that starts with "Future design"
+names something the code does not have yet, described only by a design such as
 [Generic kinetic analysis](generic-kinetic.md). The audio engine's own terms, the
 sound, the voice, the sequencer, the rip and the rest, are in the audio library's
 [term index](https://github.com/lixenwraith/audio/blob/main/doc/term-index.md); an entry here that names one links
@@ -123,14 +125,14 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 
 **auto-pilot** — Wanted and not built: a bot that has learned its player's style, from what the player saw and where they moved, flies their ship until they take it back. [Todo](todo.md#teach-a-bot-its-players-style-for-an-auto-pilot)
 
+**away window** (also: `SessionAwayWindow`, `AWAY_MS`) — How long anything waits for somebody who is away, two minutes, the one figure a player learns: a place for its player (`WraithTimeout`, game time), a run redialing its session or the host it lost (`SessionRejoinWindow`), an emptied or unclaimed fleet game (the router's `-empty` and `-first-join` defaults), a parked host's world (`SessionVacantReset`), a hidden page, playing or spectating (`AWAY_MS` in `web/vif.js`), and a routed game's name and row for its host (`NetworkTunnelResumeWindow`). [Multi-player §5.4](multi-player.md#54-wraiths) · `internal/parameter` `SessionAwayWindow`
+
 ## B
 
 **background** — three senses. See also **quadrant mode**.
 - *FSM*: a background region (`background = true`) runs fully but stays out of the foreground summary the status bar shows. [FSM §3](fsm-and-configuration.md#3-root-schema) · `internal/fsm` `RegionConfig`
 - *Rendering*: a terminal cell's background channel; finalization fills a cell no layer drew with the normal background, or with the deferred background overlay a renderer set. [Rendering §3](rendering.md#3-compositor-data-model) · [Rendering §6](rendering.md#6-finalization-and-color-modes) · `internal/render` `RenderBuffer`
 - *Images*: background mode converts each sampled pixel to one terminal background cell. [Content §8](content-assets-and-tools.md#8-image-and-pattern-pipeline) · `lixenwraith/ascimage` `ModeBackgroundOnly`
-
-**away window** (also: `SessionAwayWindow`, `AWAY_MS`) — How long anything waits for somebody who is away, two minutes, the one figure a player learns: a place for its player (`WraithTimeout`, game time), a run redialing its session or the host it lost (`SessionRejoinWindow`), an emptied or unclaimed fleet game (the router's `-empty` and `-first-join` defaults), a parked host's world (`SessionVacantReset`), a hidden page, playing or spectating (`AWAY_MS` in `web/vif.js`), and a routed game's name and row for its host (`NetworkTunnelResumeWindow`). [Multi-player §5.4](multi-player.md#54-wraiths) · `internal/parameter` `SessionAwayWindow`
 
 **bank** (also: audio bank, `audio/bank`) — What vif ships to play: its sound effects and its music, `sfx.toml` and `music.toml`, embedded and handed to the engine as its base sounds and patterns beside the audio module's instruments (the drum kit and the tonal voices, its `bank` package), shaped by hand, and installed to a root's `audio/bank/`, where a run reads each document found over the binary's by name and **stapes** reads the user root's as its bank. See also **music.toml**, **sound**, **embedded assets**. [Audio §3](audio.md#3-the-bank-and-authored-music-and-sound-overrides) · [Filesystem layout §3](filesystem-layout.md#3-resolution-policy) · `internal/asset` `AudioBank`, `BankSounds`, `BankMusic` · `internal/resource` `Audio` · `internal/service` `AudioSource`
 
@@ -160,12 +162,11 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 
 **blend mode** (also: BlendMode) — How a draw combines with the cell beneath it (replace, alpha, add, max, soft light, screen, overlay), with flags selecting the foreground and background channels. [Rendering §4](rendering.md#4-blend-modes) · `internal/render` `BlendMode`
 
-**block** — three senses.
+**block** (also: `Index.Blocks`, `blockOf`, plane) — four senses.
 - *Content*: a content block is a unit of up to five corpus lines that the glyph system places as one spawn; plain text closes one at five lines or at a top-level indent shift, drops a trailing single line and leaves out lines under five characters, and TOML content declares its blocks, splitting longer ones. [Content §4](content-assets-and-tools.md#4-plain-text-parsing) · [Content §5](content-assets-and-tools.md#5-authored-toml-content) · `internal/core` `CodeBlock`
 - *Walls*: a wall's block mask states what it stops: cursors, kinetic movers, particles or spawning. [Gameplay §9](gameplay.md#9-walls-maps-navigation-and-environment) · `internal/component` `WallBlockMask`
+- *Position*: the position package's word for a cell an occupant blocks for a mask (0 is any), the game's **wall**: the index keeps a plane of bits for each mask asked, a bit a cell, brought to the cell's shared occupants the engine names walls by their `Components.Wall` mask and box style whenever one is placed, moved, removed or remasked there, and a wall query answers from the **surface**s first, then the bit. The walls stay entities; the planes are derived, never captured. See also **spatial grid**, **wall log**. [Position §1](position-package.md#1-the-boundary) · [ECS §3](ecs-and-events.md#3-position-and-spatial-queries) · `pkg/position` `Index.Blocks`, `Index.BlocksArea`, `Index.BlockChangedAt`, `Index.BlockBits` · `internal/engine` `Position.wallOf`, `Position.WallChanged`
 - *Magic square*: one of its nine places' digits, standing for a kind, which a turn moves along its row or column. See **magic square**. [Gameplay §8](gameplay.md#8-hostile-and-structural-actors) · `internal/component` `SquareComponent.Digits`
-
-**block** (also: `Index.Blocks`, `blockOf`, plane) — The position package's word for a cell an occupant blocks for a mask (0 is any), the game's **wall**: the index keeps a plane of bits for each mask asked, a bit a cell, brought to the cell's shared occupants the engine names walls by their `Components.Wall` mask and box style whenever one is placed, moved, removed or remasked there, and a wall query answers from the **surface**s first, then the bit. The walls stay entities; the planes are derived, never captured. See also **spatial grid**, **wall log**. [Position §1](position-package.md#1-the-boundary) · [ECS §3](ecs-and-events.md#3-position-and-spatial-queries) · `pkg/position` `Index.Blocks`, `Index.BlocksArea`, `Index.BlockChangedAt`, `Index.BlockBits` · `internal/engine` `Position.wallOf`, `Position.WallChanged`
 
 **blossom** (also: ParticleBlossom) — A particle, raised from the bottom edge by a wave or released from the red glyphs a positive tracer crosses, that raises a glyph's level up to bright and is spent on a red glyph; a blossom and a decay that meet annihilate. See also **decay**, **dust**. [Gameplay §4](gameplay.md#4-glyph-production-and-decay) · `internal/component` `ParticleBlossom`
 
@@ -1554,6 +1555,8 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 - *Cursor*: The cursor's crosshair and the bounds Visual mode moves within and edits (`PingComponent`), owner-authored and never synced: a viewer draws the crosshair of the cursor it follows on that cursor's cell, its bounds unset. [Gameplay §2](gameplay.md#2-cursor-and-player-state) · [Domain design D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer) · `internal/component` `PingComponent`
 - *WebSocket*: A ping control frame answered by a pong, part of the minimal RFC 6455 surface. [Multi-platform: Where WebSocket is spoken](multi-platform.md#where-websocket-is-spoken) · `pkg/websocket`
 
+**-place** (also: `SeatChoice`, kept place, `Membership.KeptPlaces`, new identity) — Which of the places a user left in a session a join comes back to: at launch `-place <slot|new>`, at the start gate the digit of a waiting slot, or a new one once its identity was reset (**reset identity**). The seat's frame carries it (`network.SeatChoice`): the place under a key the dial proved, or a new place, each of the user's places waiting there given up, its Wraith dismissed and its entry forgotten. [Multi-player §5.4](multi-player.md#54-wraiths) · `internal/app` `joinPlace` · `internal/app/internal/membership` `seatChoice`, `seatKeysLocked`
+
 **:player** (also: `:player drop`) — Lists every cursor slot, in hex, as `3 player` or `4 bot of 3`; `:player drop <slot>` dismisses another participant with all the bots it holds, or one bot alone, through one `EventParticipantDeparted` marked `Dropped`, which puts their keys on the **keep-out list**; the dropped person plays on alone, as after `:leave`, told why. Only the coordinator may drop, and an instance leaves the session itself with `:leave`, or `:q`. See also **departure**, **bot**, **roster**. [Bots: Commands and the menu](bots.md#commands-and-the-menu) · [Input §9](input-and-modes.md#9-command-mode) · `internal/mode` `handlePlayerCommand` · `internal/app/internal/membership` `Membership.dropPlayerLocked`
 
 **Player** — three senses. See also **domain**, **Shared**.
@@ -1696,8 +1699,6 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 - *Landing* (also: `Reach`, `component.Reaches`): The footprints a code species' body covers as it lands, about its header, which an **omen** lights: a Kraken's legs at rest and a storm's three circles, where its spawn seeks them; another species' own footprint. [Behavior machines §4.4](machine-design.md#44-spawns-that-ride-their-materializes-and-spirits) · `internal/component` `Reaches`
 - *Navigation*: one Dijkstra from a cell that measures its weighted distance to several goals at once, what a field seeded at each goal would read at the cell; a snake head locks the cursor it reaches soonest from one that stops once the choice is settled. [Navigation §6](navigation-design.md#6-the-snake-lock) · `pkg/navigation` `Reach`, `Reach.Nearest`
 - *Multiplayer* (also: reachability, declared address, `-listen`): In a migrate session a guest that takes over (**takeover**) binds a listening port of its own before answering the offer and declares it, so the coordinator can publish it in the succession chain (`MsgPeerList`), survivors can dial the successor and, once it hosts, new players join it there, and one following a host through a relay dials that host for a link of its own (`Reach.dialHost`, `NetworkHostDialAttempts` tries); a guest that does not take over, one that joined through a relay without `-listen`, or a failed bind, is a leaf. [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate) · `internal/converge` `Reach`, `BindAdvertised`
-
-**-place** (also: `SeatChoice`, kept place, `Membership.KeptPlaces`, new identity) — Which of the places a user left in a session a join comes back to: at launch `-place <slot|new>`, at the start gate the digit of a waiting slot, or a new one once its identity was reset (**reset identity**). The seat's frame carries it (`network.SeatChoice`): the place under a key the dial proved, or a new place, each of the user's places waiting there given up, its Wraith dismissed and its entry forgotten. [Multi-player §5.4](multi-player.md#54-wraiths) · `internal/app` `joinPlace` · `internal/app/internal/membership` `seatChoice`, `seatKeysLocked`
 
 **ready period** (also: `NetworkJoinPressWindow`, `MsgJoinPrepared`, `MsgJoinSeat`, `RefusalUnpressed`) — How long a coordinator keeps a prepared join's handshake for its seat, 30 s, a person's reading of the gate, so a join is one dial: the dialer says it is ready once its world is built on the **preview**, and asks for its place at its player's press. The coordinator's player is told who is ready (`Coordinator.Prepared`). One that runs out ends the handshake with nothing held, and a later press dials again and seats at once (`Membership.TakeSeat`), reading Ctrl-C between dials; a press refused for a moment dials again at every redial's pace (`network.Redial`, `SessionRedialBackoff` doubling to `SessionRedialMost`), and one that seats nobody leaves the gate standing with why, for the next press or a quit. [Services §8](services-and-networking.md#8-wire-frame-and-session-messages) · [Services §10](services-and-networking.md#10-timeouts-limits-and-security) · `internal/parameter` `NetworkJoinPressWindow`, `SessionSeatBackoff` · `internal/network` `PendingJoin.Prepared`, `PendingJoin.Seat`, `ErrPressLapsed`
 
@@ -2372,9 +2373,9 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 - *Multiplayer*: a void crossing is one the authority would commit more than `NetworkCommitLateTicks` (20) ticks past its stamp: committed as void, it is not relayed and applies only on its producer, at its stamped tick; it closes its source's fence, so the next correction takes it back and its producer stops replaying it (`network.commit_void`). [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing) · `internal/system` `NetworkSystem` · `internal/parameter` `NetworkCommitLateTicks`
 - *Rendering*: the void is the part of the frame outside the playfield (the centering margin and gutter cells), repainted with `visual.RgbVoid` after finalization so it reads as out of play rather than as empty map. [Rendering §2.1](rendering.md#21-the-playfield-clip) · [Rendering §6](rendering.md#6-finalization-and-color-modes) · `internal/render` `RenderBuffer.SetVoidRegion`
 
-## W
-
 **vortex** (also: EventParticleVortex) — A request that turns every Player glyph into particles of the behavior it names and holds all of that behavior, for its duration, in a ring just clear of one button, round at the button's proportions and damped hard, on the vortex orbit of the behavior's profile; `recall` marks the button at fault with a decay vortex. See also **decay**, **dust**, **blossom**. [Gameplay §4](gameplay.md#4-glyph-production-and-decay) · `internal/event` `EventParticleVortex` · `internal/system` `ParticleSystem`
+
+## W
 
 **:w** (also: :weapon, `EventWeaponSetRequest`) — Development weapon set on the invoking cursor: one kind's charges, named by the weapon or its attack, capped at its maximum, 0 taking it, the gun included; a negative count flips the energy's sign first (`EnergySetPayload.Flip`), so the crossing strips every kind but the gun before the set lands. See also **:god**, **loadout**. [Input §9](input-and-modes.md#9-command-mode) · `internal/mode` `handleWeaponCommand` · `internal/system` `WeaponSystem.setWeapon`
 
