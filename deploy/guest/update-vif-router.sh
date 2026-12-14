@@ -94,13 +94,24 @@ render_env >"$stage_root/router.env.next"
 make -C "$repo_root" router
 [ -x "$repo_root/bin/vif-router" ]
 
+# The settings as the new router reads them, which it refuses here before anything
+# stops; what this script probes is read from them, never from router.env.
+env -i /bin/sh -c 'set -a; . "$1"; exec "$2" settings' _ "$stage_root/router.env.next" \
+	"$repo_root/bin/vif-router" >"$stage_root/settings" || { cat "$stage_root/settings" >&2; exit 1; }
+setting() { sed -n "s/^VIF_ROUTER_$1=//p" "$stage_root/settings"; }
+# Where this node reaches a listener: loopback for one on every interface.
+reach() { case $1 in :* | 0.0.0.0:* | '[::]:'*) echo "127.0.0.1:${1##*:}" ;; *) echo "$1" ;; esac; }
+api=http://$(reach "$(setting LISTEN)")
+door=$(reach "$(setting ROUTE_LISTEN)")
+
 # The ticket key: made once by the binary just built, readable by the router alone,
 # and never in the repository. A lost key is a new one; the fleet is empty at an
 # update, so no pod holds the old public key.
-ticket_key=$(sed -n 's/^VIF_ROUTER_TICKET_KEY=//p' "$source_env")
+ticket_key=$(setting TICKET_KEY)
 if [ -n "$ticket_key" ] && ! sudo test -f "$ticket_key"; then
-	"$repo_root/bin/vif-router" keygen |
-		sudo install -o root -g vif-router -m 0640 /dev/stdin "$ticket_key"
+	"$repo_root/bin/vif-router" keygen >"$stage_root/ticket.key"
+	grep -qx '[A-Za-z0-9+/]\{43\}=' "$stage_root/ticket.key"
+	sudo install -o root -g vif-router -m 0640 "$stage_root/ticket.key" "$ticket_key"
 	echo "made the ticket key $ticket_key"
 fi
 
@@ -130,27 +141,26 @@ sudo systemctl daemon-reload
 sudo systemctl start vif-router.service
 
 systemctl is-active --quiet vif-router.service
-curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:9080/healthz
-curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:9080/readyz
+curl --connect-timeout 2 --max-time 5 -fsS "$api/healthz"
+curl --connect-timeout 2 --max-time 5 -fsS "$api/readyz"
 sudo cmp -s "$source_unit" "$installed_unit"
 sudo cmp -s "$repo_root/bin/vif-router" "$binary"
 sudo cat "$installed_env" | cmp -s "$stage_root/router.env.next" -
 # A published browser route answers a plain GET with not_an_upgrade, not 501.
-if [ -n "$(sed -n 's/^VIF_ROUTER_WEB_ORIGIN=//p' "$source_env")" ]; then
+if [ -n "$(setting WEB_ORIGIN)" ]; then
 	curl --connect-timeout 2 --max-time 5 -sS \
-		http://127.0.0.1:9080/vif/ws/0000000000000000 | grep -q not_an_upgrade
+		"$api/vif/ws/0000000000000000" | grep -q not_an_upgrade
 fi
 # The front door looks up a name no session holds and says so in a join reply; behind
 # the edge it reads the edge's PROXY line first, so the probe writes one.
-route_port=$(sed -n 's/^VIF_ROUTER_ROUTE_LISTEN=.*:\([0-9]*\)$/\1/p' "$source_env")
 proxy_line=
-if [ "$(sed -n 's/^VIF_ROUTER_ROUTE_PROXY_PROTOCOL=//p' "$source_env")" = true ]; then
+if [ "$(setting ROUTE_PROXY_PROTOCOL)" = true ]; then
 	proxy_line='PROXY TCP4 127.0.0.1 127.0.0.1 40000 7777\r\n'
 fi
-bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" &&
-	printf "$2" >&3 &&
+bash -c 'exec 3<>"/dev/tcp/${1//[][]/}/$2" &&
+	printf "$3" >&3 &&
 	printf "\005\000\000\000\000\000\000\000\000\000\000\020%s" 0000000000000000 >&3 &&
-	timeout 5 cat <&3' _ "${route_port:-7777}" "$proxy_line" | grep -aq 'no such session'
+	timeout 5 cat <&3' _ "${door%:*}" "${door##*:}" "$proxy_line" | grep -aq 'no such session'
 
 rollback_required=false
 router_stopped=false

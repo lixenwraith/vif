@@ -696,6 +696,9 @@ func TestTheRouterExitsByWhatItWasGiven(t *testing.T) {
 		{[]string{"-h"}, 0, "Usage of vif-router:", ""},
 		{[]string{"load", "-h"}, 0, "Usage of vif-router load:", ""},
 		{[]string{"-bogus"}, exitRefused, `"msg":"router stopped","error":"flag provided but not defined: -bogus"`, ""},
+		{[]string{"settings", "-image", "vif:test", "-join-host", "play.example.com", "-log-stream-url", "http://127.0.0.1:8081/stream"},
+			0, "\nVIF_ROUTER_LISTEN=:9080\n", ""},
+		{[]string{"settings", "-bogus"}, exitRefused, `"msg":"router stopped","error":"flag provided but not defined: -bogus"`, ""},
 		{[]string{"load", "-hold", "0s"}, exitRefused, "", "vif-router load: -hold 0s must be a second or more\n"},
 		{[]string{"load", "extra"}, exitRefused, "", "vif-router load: unexpected argument \"extra\"\n"},
 	} {

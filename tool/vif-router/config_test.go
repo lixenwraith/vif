@@ -227,6 +227,40 @@ func TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken(t *testing.T) {
 	}
 }
 
+// TestThePrintNamesEverySettingByItsVariable: vif-router settings writes each setting
+// as run, defaults too, by the variable the router reads, so read back as the whole
+// environment it is the same settings.
+func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
+	for name, value := range map[string]string{"VIF_ROUTER_IMAGE": "docker.io/library/vif:test",
+		"VIF_ROUTER_JOIN_HOST": "play.example.com", "VIF_ROUTER_LOG_STREAM_URL": "http://127.0.0.1:8081/stream",
+		"VIF_ROUTER_TUNNELS": "3", "VIF_ROUTER_SPECTATORS": "010", "VIF_ROUTER_ROUTE_PROXY_PROTOCOL": "1"} {
+		t.Setenv(name, value)
+	}
+	print := func(args ...string) string {
+		cfg, err := parseConfig(args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		printSettings(&out, cfg)
+		return out.String()
+	}
+	printed := print("-tunnels", "5")
+	for _, want := range []string{"VIF_ROUTER_TUNNELS=5\n", "VIF_ROUTER_SPECTATORS=10\n",
+		"VIF_ROUTER_ROUTE_PROXY_PROTOCOL=true\n", "VIF_ROUTER_LISTEN=:9080\n", "VIF_ROUTER_PLAYERS_MAX=4\n"} {
+		if !strings.Contains(printed, want) {
+			t.Errorf("the print holds no %q:\n%s", want, printed)
+		}
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(printed, "\n"), "\n") {
+		name, value, _ := strings.Cut(line, "=")
+		t.Setenv(name, value)
+	}
+	if again := print(); again != printed {
+		t.Fatalf("read back, the print is\n%s\nnot\n%s", again, printed)
+	}
+}
+
 // TestTheBrowserRouteIsPublishedByABareOrigin: the origin is what ws_url is built
 // from and what Origin is compared against, so it is a bare scheme://host or nothing.
 func TestTheBrowserRouteIsPublishedByABareOrigin(t *testing.T) {

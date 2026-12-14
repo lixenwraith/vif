@@ -89,6 +89,7 @@ type runtimeConfig struct {
 	LogStreamURL               string
 	RequestTimeout             time.Duration
 	Allocator                  allocatorConfig
+	settings                   *flag.FlagSet // every setting as run, which printSettings lists
 }
 
 func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
@@ -220,7 +221,16 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	if err := validateConfig(cfg); err != nil {
 		return runtimeConfig{}, err
 	}
+	cfg.settings = set
 	return cfg, nil
+}
+
+// printSettings writes every setting as run, a VIF_ROUTER_ variable a line as the
+// router reads it back, defaults included: the deploy scripts read these, not router.env.
+func printSettings(w io.Writer, cfg runtimeConfig) {
+	cfg.settings.VisitAll(func(f *flag.Flag) {
+		fmt.Fprintf(w, "%s=%s\n", config.EnvName(variablePrefix, f.Name), f.Value)
+	})
 }
 
 // parseFlags reads args into set, printing its usage to help where they ask for it;

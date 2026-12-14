@@ -67,9 +67,18 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 		fmt.Fprintln(stdout, network.NewKey().Seed())
 		return nil
 	}
+	// settings prints what the router would run with, refusing what it would refuse.
+	settings := len(args) > 0 && args[0] == "settings"
+	if settings {
+		args = args[1:]
+	}
 	cfg, err := parseConfig(args, stdout)
 	if err != nil {
 		return refused{err}
+	}
+	if settings {
+		printSettings(stdout, cfg)
+		return nil
 	}
 	var ticket network.Key
 	if cfg.TicketKeyFile != "" {
