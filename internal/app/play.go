@@ -263,6 +263,7 @@ func (p *player) run() error {
 				p.frame()
 			}
 			p.a.persistCell() // the zoom is its viewer's, whatever the run presents
+			p.a.sayLogFailure()
 			if p.done && p.err != nil {
 				return p.err
 			}

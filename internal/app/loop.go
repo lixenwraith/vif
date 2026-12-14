@@ -1012,6 +1012,14 @@ func (a *App) persistCell() {
 	}
 }
 
+// sayLogFailure shows once what stopped the log or a journal writing, which the
+// screen, the game's, leaves no other place to say until the process ends
+func (a *App) sayLogFailure() {
+	if msg := vlog.Unsaid(); msg != "" {
+		a.ctx.SetStatusMessage("Logging failed: "+msg, parameter.StatusAlert)
+	}
+}
+
 // keyReportApplier is the Router's sink for asking for key releases: from a terminal's
 // protocol or a host's own key events, and a console keyboard's when the router says.
 // Nil for a presentation that reports presses alone.
@@ -1047,6 +1055,7 @@ func (a *App) keyReported(releases bool) {
 func (a *App) inputTick() bool {
 	a.persistPlay()
 	a.persistCell()
+	a.sayLogFailure()
 	before := a.pushed()
 	if a.processInputTick() || a.pushed() != before {
 		a.scheduler.DispatchEventsImmediately()

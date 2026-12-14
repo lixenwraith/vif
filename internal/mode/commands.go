@@ -404,12 +404,16 @@ func reportLogState(ctx *engine.GameContext) {
 	if vlog.Enabled() {
 		target = vlog.Path()
 	}
-	ctx.SetStatusMessage(fmt.Sprintf("log %s | level %s | scope %s | stat %d | rec %d",
+	state := fmt.Sprintf("log %s | level %s | scope %s | stat %d | rec %d",
 		target,
 		vlog.LevelName(),
 		vlog.ScopeString(vlog.Scopes()),
 		ctx.World.Resources.Status.SnapshotInterval(),
-		ctx.World.Resources.Status.RecorderDepth()), parameter.StatusNotice)
+		ctx.World.Resources.Status.RecorderDepth())
+	if failed := vlog.LastError(); failed != "" {
+		state += " | failed: " + failed
+	}
+	ctx.SetStatusMessage(state, parameter.StatusNotice)
 }
 
 func setCommandError(ctx *engine.GameContext, message string) {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -152,12 +153,12 @@ func TestSessionIDOmittedWhenUnset(t *testing.T) {
 func TestCommissionedLoggersRotateOnlyTheirOwnFiles(t *testing.T) {
 	dir := t.TempDir()
 	Configure(Config{Dir: dir, Level: "info", SessionID: "alpha"})
-	first, firstPath, err := buildLogger(dir, "alpha", "info", false)
+	first, firstPath, err := buildLogger(dir, "alpha", LevelInfo, minDiskFreeMB, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	Configure(Config{Dir: dir, Level: "info", SessionID: "beta"})
-	second, secondPath, err := buildLogger(dir, "beta", "info", false)
+	second, secondPath, err := buildLogger(dir, "beta", LevelInfo, minDiskFreeMB, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +259,7 @@ func TestPruningTakesOnlyVifsOwnFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	logger, _, err := buildLogger(dir, "vif-log-000102-000000", "info", false)
+	logger, _, err := buildLogger(dir, "vif-log-000102-000000", LevelInfo, minDiskFreeMB, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,4 +418,123 @@ func TestAThresholdIsALevelARecordCarries(t *testing.T) {
 			t.Errorf("SetLevelName(%q) = %v, threshold %s", tt.word, err, LevelName())
 		}
 	}
+}
+
+// TestALogThatCannotWriteSaysSo: a log the first check of its disk stops does not
+// start and leaves no file, where a journal has no floor, and one it gets past starts;
+// a failure mid-run is said once in the player's words and kept for :log until the
+// next log; and a log that lost records names how many as it closes.
+func TestALogThatCannotWriteSaysSo(t *testing.T) {
+	t.Run("under the floor", func(t *testing.T) {
+		dir := t.TempDir()
+		l, _, err := buildLogger(dir, "vif-log-floor", LevelInfo, minDiskFreeMB, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := l.GetConfig()
+		c.MinDiskFreeKB = 1 << 40 // more than any disk holds
+		if err := l.ApplyConfig(c); err != nil {
+			t.Fatal(err)
+		}
+		if err := start(l, nil); err == nil || !strings.Contains(err.Error(), "disk space low") {
+			t.Fatalf("a log under the floor started: %v", err)
+		}
+		if left, _ := os.ReadDir(dir); len(left) > 0 {
+			t.Errorf("a log refused left %s", left[0].Name())
+		}
+		Configure(Config{Dir: t.TempDir()})
+		f, err := OpenJournal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if floor := f.l.GetConfig().MinDiskFreeKB; floor != 0 {
+			t.Errorf("a journal keeps a floor of %d KB", floor)
+		}
+	})
+	t.Run("its directory gone as it starts", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "logs")
+		l, _, err := buildLogger(dir, "vif-log-gone", LevelInfo, minDiskFreeMB, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone := func(run func()) { _ = os.RemoveAll(dir); go run() } // before the first check
+		if err := start(l, gone); err == nil || !strings.HasPrefix(err.Error(), "failed to check free disk space for ") {
+			t.Fatalf("a log whose directory went as it started: %v", err)
+		}
+	})
+	t.Run("an old log it cannot remove", func(t *testing.T) {
+		dir := t.TempDir()
+		stuck, freed := filepath.Join(dir, "vif-log-000101-000000.jsonl"), filepath.Join(dir, "vif-log-000101-000001.jsonl")
+		for _, p := range []string{stuck, freed} {
+			if err := os.WriteFile(p, make([]byte, 3<<10), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out, err := exec.Command("chattr", "+i", stuck).CombinedOutput(); err != nil {
+			t.Skipf("no file here can be made immutable: %v %s", err, out)
+		}
+		t.Cleanup(func() { _ = exec.Command("chattr", "-i", stuck).Run() })
+		l, _, err := buildLogger(dir, "vif-log-past", LevelInfo, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := l.GetConfig()
+		c.MaxTotalSizeKB, c.MaxSizeKB = 4, 1 // the two old logs over it, freed alone under it
+		if err := l.ApplyConfig(c); err != nil {
+			t.Fatal(err)
+		}
+		lastErr.Store(nil)
+		defer func() { lastErr.Store(nil); _ = l.Shutdown(time.Second) }()
+		if err := start(l, nil); err != nil || !strings.HasPrefix(LastError(), "failed to remove old log file") {
+			t.Fatalf("a log whose check freed its space: %v, :log shows %q", err, LastError())
+		}
+	})
+	t.Run("mid-run", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "logs")
+		Configure(Config{Dir: dir})
+		if _, err := Start(); err != nil {
+			t.Fatal(err)
+		}
+		lastErr.Store(nil)
+		defer func() { lastErr.Store(nil); Shutdown(time.Second) }() // said here, not at exit
+		if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		_ = sink.Load().Flush(time.Second) // a check of the path, as the next record's
+		first, again := Unsaid(), Unsaid()
+		if !strings.Contains(first, "not a directory") || strings.HasPrefix(first, "log: ") || again != "" || LastError() != first {
+			t.Fatalf("said %q, then %q; :log shows %q", first, again, LastError())
+		}
+		Stop()
+		for end := time.Now().Add(time.Second); closing.Load() && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		Configure(Config{Dir: t.TempDir()})
+		if _, err := Start(); err != nil || LastError() != "" {
+			t.Fatalf("the next log: %v; :log shows %q", err, LastError())
+		}
+	})
+	t.Run("the closing count", func(t *testing.T) {
+		Configure(Config{Dir: t.TempDir(), Level: "info"})
+		path, err := Start()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; sink.Load().Dropped() == 0 && i < 1<<20; i++ {
+			Info("app", "msg", "burst", "i", i)
+		}
+		dropped := sink.Load().Dropped()
+		Shutdown(time.Second)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := bytes.Split(bytes.TrimSpace(data), []byte{'\n'})
+		var last struct{ Fields map[string]any }
+		if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil || dropped == 0 ||
+			last.Fields["msg"] != "records dropped" || last.Fields["dropped"] != float64(dropped) {
+			t.Fatalf("%d dropped; the last record: %s", dropped, lines[len(lines)-1])
+		}
+	})
 }

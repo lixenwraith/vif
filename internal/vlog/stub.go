@@ -52,6 +52,8 @@ func Path() string              { return "" }
 func Dir() string               { return "" }
 func LevelName() string         { return "OFF" }
 func SetLevelName(string) error { return ErrDisabled }
+func LastError() string         { return "" }
+func Unsaid() string            { return "" }
 func Info(string, ...any)       {}
 func Warn(string, ...any)       {}
 func Error(string, ...any)      {}

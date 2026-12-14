@@ -29,6 +29,7 @@ import (
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/status"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // TestReplayViewStopsAtTheMapEdges is the scroll rule: a map the viewer's view holds
@@ -445,6 +446,46 @@ func TestAPresentedRunOpensWithWhatTheStartChanged(t *testing.T) {
 	p.report()
 	if got := a.ctx.GetStatusMessage(); got != notice {
 		t.Fatalf("the bar opened with %q, want %q", got, notice)
+	}
+}
+
+// TestALogThatStopsWritingIsSaidOnceAndByLog: a log whose directory goes mid-run is
+// said on the status line at the next input tick, not again, and :log names why.
+func TestALogThatStopsWritingIsSaidOnceAndByLog(t *testing.T) {
+	if !vlog.Linked {
+		t.Skip("this build carries no logger")
+	}
+	a := mustHeadless(t, fixtureSeed, 120, 40)
+	defer a.Close()
+	dir := filepath.Join(t.TempDir(), "logs")
+	vlog.Configure(vlog.Config{Dir: dir})
+	if _, err := vlog.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(2 * time.Second); vlog.LastError() == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		vlog.Info("app", "msg", "a record the path check meets")
+	}
+	a.inputTick()
+	a.inputTick()
+	a.takeEvent(terminal.Event{Type: terminal.EventPaste, Text: ":log\r"})
+	lines, _ := a.ctx.ConsoleLines(nil)
+	var said, shown []string
+	for _, l := range lines {
+		for range l.Count {
+			if strings.HasPrefix(l.Text, "Logging failed: ") {
+				said = append(said, l.Text)
+			}
+		}
+		if strings.Contains(l.Text, " | failed: ") {
+			shown = append(shown, l.Text)
+		}
+	}
+	if len(said) != 1 || len(shown) != 1 {
+		t.Fatalf("said %q; :log said %q", said, shown)
 	}
 }
 
