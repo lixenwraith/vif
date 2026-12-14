@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,6 +355,7 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 		{args: []string{"-l=" + logs, "-watch"}},
 		{args: []string{"-l=" + logs, "-log-stdout", "-check"}},
 		{args: []string{"-color", "256", "-serve", "127.0.0.1:0"}},
+		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-passphrase-file="}},
 		{args: []string{"-headless", "-bot", "-host", "127.0.0.1:0", "-passphrase", "new", "-probe", ":7778"}},
 		{args: []string{"-script", filepath.Join(dir, "none.toml")}},
 		{args: []string{"-join", site.URL, "-tick", "5h"}},
@@ -828,11 +830,36 @@ func TestSessionFlags(t *testing.T) {
 		t.Fatalf("a solo run rejected its later host cap: %v", err)
 	}
 	for _, bad := range []sessionFlags{{serve: ":7777", name: "UPPER_x!"}, {host: ":7777", passphrase: "eight or more", admit: "ticket:key"},
+		{host: ":7777", passphrase: "eight or more", passphraseFile: "p"}, {join: "host.example:7777", passphraseFile: "p"},
+		{serve: ":7777", passphraseFile: "p", admit: "ticket:key"},
 		{host: ":7777", slow: converge.SlowPolicy{Window: -time.Second}}, {host: ":7777", slow: converge.SlowPolicy{LatePerSecond: math.NaN()}},
 		{host: ":7777", slow: converge.SlowPolicy{LatePerSecond: math.Inf(1)}},
 		{host: ":7777", slow: converge.SlowPolicy{BytesPerSecond: -1}}, {host: ":7777", shed: converge.ShedPolicy{Window: -time.Second}}} {
 		if err := bad.validateInvocation(); err == nil {
 			t.Errorf("%+v was taken", bad)
+		}
+	}
+	for name, file := range map[string]struct {
+		text   string
+		mode   os.FileMode // 0 for no such file
+		phrase string      // none where refused, which names the file once
+	}{
+		"mine":   {"eight or more\n", 0o600, "eight or more"},
+		"crlf":   {"eight or more\r\n", 0o600, "eight or more"},
+		"shown":  {"eight or more\n", 0o644, ""},
+		"shared": {"eight or more\n", 0o620, ""},
+		"lines":  {"eight or more\nand more\n", 0o600, ""},
+		"empty":  {"\n", 0o600, ""},
+		"none":   {"", 0, ""},
+	} {
+		path := filepath.Join(t.TempDir(), name)
+		if file.mode != 0 && (os.WriteFile(path, []byte(file.text), file.mode) != nil || os.Chmod(path, file.mode) != nil) {
+			t.Fatal(name)
+		}
+		phrase, err := readPassphrase(path)
+		// Windows keeps no modes that say who else may read or write a file
+		if (phrase != file.phrase || (err == nil) != (file.phrase != "") || err != nil && strings.Count(err.Error(), path) != 1) && (file.mode&0o077 == 0 || runtime.GOOS != "windows") {
+			t.Errorf("-passphrase-file of a %v file holding %q read %q, %v", file.mode, file.text, phrase, err)
 		}
 	}
 	if bots, err := app.BotSpecs("2"); err != nil || !slices.Equal(bots, []string{"", ""}) {

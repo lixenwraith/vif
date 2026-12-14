@@ -50,6 +50,9 @@ Serve wss:// with a certificate made for this run, in place of \-cert: encrypted
 .B \-passphrase <phrase|new>
 Doors take this passphrase (Argon2\-SCRAM), or one made now and printed; with \-join, the one shown to a door that asks
 .TP
+.B \-passphrase\-file <file>
+Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for \-host or \-serve
+.TP
 .B \-admit <open|ticket:key>
 What a \-host or \-serve door admits beside a pass: open, or the site's tickets under the router's public key(s), comma\-separated, and no bare key
 .TP

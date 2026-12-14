@@ -7,9 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -179,6 +182,11 @@ func main() {
 			announce = append(announce, fmt.Sprintf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>", flagSession.passphrase))
 		}
 	}
+	flag.Visit(func(f *flag.Flag) { // given empty, as an unset variable leaves it, it names no file
+		if sessionErr == nil && f.Name == "passphrase-file" {
+			flagSession.passphrase, sessionErr = readPassphrase(flagSession.passphraseFile)
+		}
+	})
 	if sessionErr == nil && flagSession.passphrase != "" {
 		sessionErr = network.CheckPassphrase(flagSession.passphrase)
 	}
@@ -799,6 +807,10 @@ type sessionFlags struct {
 	passphrase string
 	admit      string
 
+	// passphraseFile names the file holding a host's passphrase, kept off the
+	// command line; main reads it into passphrase once the flags hold
+	passphraseFile string
+
 	// spectate is the session a run only watches and, after a space, the slot it
 	// looks from first, as :spectate takes them; spectators is how many a hosted
 	// session feeds at once, a count kept as given so that none given is the default,
@@ -847,6 +859,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.selfsign, "selfsign", false, "")
 	fs.StringVar(&f.ca, "ca", "", "")
 	fs.StringVar(&f.passphrase, "passphrase", "", "")
+	fs.StringVar(&f.passphraseFile, "passphrase-file", "", "")
 	fs.StringVar(&f.admit, "admit", "", "")
 	fs.StringVar(&f.probe, "probe", "", "")
 	fs.StringVar(&f.size, "size", "", "")
@@ -931,7 +944,13 @@ func (f sessionFlags) validateInvocation() error {
 	if err := validSessionName(f.name); err != nil {
 		return fmt.Errorf("-name: %w", err)
 	}
-	if f.passphrase != "" && strings.HasPrefix(f.admit, "ticket:") {
+	if f.passphrase != "" && f.passphraseFile != "" {
+		return errors.New("-passphrase and -passphrase-file each give the passphrase; give one")
+	}
+	if f.passphraseFile != "" && f.host == "" && f.serve == "" {
+		return errors.New("-passphrase-file gives the passphrase a -host or -serve door takes; a joiner gives the host's with -passphrase")
+	}
+	if (f.passphrase != "" || f.passphraseFile != "") && strings.HasPrefix(f.admit, "ticket:") {
 		return errors.New("-passphrase and -admit ticket: are two ways in, either admitting alone; a door takes one")
 	}
 	for _, n := range []struct {
@@ -1007,6 +1026,45 @@ func (f sessionFlags) validateInvocation() error {
 		return errors.New("-size sizes the map a run plays; a spectator watches its session's")
 	}
 	return nil
+}
+
+// passphraseFileMax bounds a -passphrase-file, which holds one line.
+const passphraseFileMax = 4 << 10
+
+// readPassphrase is the passphrase the file at path holds, its one line, read as
+// the router reads a key file: a regular file of root or this user that no group
+// or other may write (config's FileStore checks) and no other may read, where its
+// modes say who may (not on Windows).
+func readPassphrase(path string) (string, error) {
+	if path == "" {
+		return "", errors.New("-passphrase-file names no file")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("-passphrase-file: %w", err)
+	}
+	if info, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o004 != 0 {
+		return "", fmt.Errorf("-passphrase-file %s: other users may read it", path)
+	}
+	store := config.FileStore{Path: path, Security: config.SecurityOptions{EnforceFileOwnership: true, MaxFileSize: passphraseFileMax}}
+	data, err := store.Load()
+	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == path {
+		err = pe.Err // the path named once
+	}
+	if err != nil {
+		return "", fmt.Errorf("-passphrase-file %s: %w", path, err)
+	}
+	phrase, ended := strings.CutSuffix(string(data), "\n")
+	if ended {
+		phrase = strings.TrimSuffix(phrase, "\r")
+	}
+	switch {
+	case phrase == "":
+		return "", fmt.Errorf("-passphrase-file %s: holds no passphrase", path)
+	case strings.ContainsAny(phrase, "\r\n"):
+		return "", fmt.Errorf("-passphrase-file %s: a passphrase is one line", path)
+	}
+	return phrase, nil
 }
 
 // joinPlace is the place -place has a -join ask its session for: new, a new

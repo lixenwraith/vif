@@ -7,6 +7,7 @@ complete -c vif -o cert -r -F -d 'Certificate chain a wss:// door serves, PEM; f
 complete -c vif -o key -r -F -d 'The certificate\'s private key, PEM; default the -cert file'
 complete -c vif -o selfsign -d 'Serve wss:// with a certificate made for this run, in place of -cert: encrypted, and taken as it is by a terminal that joins'
 complete -c vif -o passphrase -x -d 'Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join, the one shown to a door that asks'
+complete -c vif -o passphrase-file -r -F -d 'Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for -host or -serve'
 complete -c vif -o admit -x -d 'What a -host or -serve door admits beside a pass: open, or the site\'s tickets under the router\'s public key(s), comma-separated, and no bare key'
 complete -c vif -o ca -r -F -d 'What a wss:// host\'s certificate is trusted by when joining, beyond the system\'s roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate\'s own fingerprint'
 complete -c vif -o join -x -d 'Join a session at [tcp://|vif://|vifs://]host:port[/name] or a ws(s):// URL, or a new one an http(s):// site creates; tcp when no scheme is given'

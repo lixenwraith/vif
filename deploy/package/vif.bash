@@ -10,6 +10,7 @@ _vif() {
 	-cert|-cert=) compopt -o default ;;
 	-key|-key=) compopt -o default ;;
 	-passphrase|-passphrase=) ;;
+	-passphrase-file|-passphrase-file=) compopt -o default ;;
 	-admit|-admit=) ;;
 	-ca|-ca=) compopt -o default ;;
 	-join|-join=) ;;
@@ -60,7 +61,7 @@ _vif() {
 	-j=|-journal=) compopt -o dirnames ;;
 	-mw=|-music-wav=) compopt -o dirnames ;;
 	-dev=) mapfile -t COMPREPLY < <(compgen -W 'false' -- "$cur") ;;
-	*) mapfile -t COMPREPLY < <(compgen -W '-host -listing -serve -cert -key -selfsign -passphrase -admit -ca -join -place -spectate -spectators -spectate-domain -name -players -bot -authority -no-cheats -slow-window -slow-late -slow-bytes -shed-window -listen -relay -size -probe -first-join -empty -drain -d -config-embedded -config-dir -s -config-scenario -f -config-content -k -config-keymap -config-music -config-sounds -color -g -gui -cli -maximized -fullscreen -scale -mute -ab -audio-backend -nw -no-wait -seed -speed -tick -script -headless -games -field -watch -r -replay -check -schema -l -log -lv -log-level -ls -log-scope -lt -log-stat -lr -log-recorder -log-session-id -log-stdout -j -journal -mw -music-wav -dev -h -help -version' -- "$cur") ;;
+	*) mapfile -t COMPREPLY < <(compgen -W '-host -listing -serve -cert -key -selfsign -passphrase -passphrase-file -admit -ca -join -place -spectate -spectators -spectate-domain -name -players -bot -authority -no-cheats -slow-window -slow-late -slow-bytes -shed-window -listen -relay -size -probe -first-join -empty -drain -d -config-embedded -config-dir -s -config-scenario -f -config-content -k -config-keymap -config-music -config-sounds -color -g -gui -cli -maximized -fullscreen -scale -mute -ab -audio-backend -nw -no-wait -seed -speed -tick -script -headless -games -field -watch -r -replay -check -schema -l -log -lv -log-level -ls -log-scope -lt -log-stat -lr -log-recorder -log-session-id -log-stdout -j -journal -mw -music-wav -dev -h -help -version' -- "$cur") ;;
 	esac
 }
 complete -F _vif vif
