@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -221,6 +222,44 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 	if err != nil || kept.Play.MaxFPS != 24 || kept.Play.AutoSpecial != paths.DefaultPlay().AutoSpecial {
 		t.Fatalf("kept max_fps %d and auto_special %v, %v: want the 24 its viewer set written back, and the auto-fire the stream turned left as it was",
 			kept.Play.MaxFPS, kept.Play.AutoSpecial, err)
+	}
+}
+
+// TestAReplaysViewerKeepsWhatItBrings: what a replay's viewer brings is the replay's,
+// as a player's is the run's: its keymap reads its keys, its sounds and music are the
+// replay's, and a [play] change they make is written to its settings.
+func TestAReplaysViewerKeepsWhatItBrings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(paths.SystemRootsEnv, "")
+	dir := t.TempDir()
+	keymap := filepath.Join(dir, paths.KeymapConfigFile)
+	if err := os.WriteFile(keymap, []byte("[normal]\nh = \"motion_right\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	viewer := Config{Play: paths.DefaultPlay(), Settings: settingsAt(t, filepath.Join(dir, paths.SettingsFile)),
+		Resources: resource.Options{Keymap: keymap, Sounds: "sounds.toml", Music: "music.toml"}}
+	set := botJournalSet(t)
+	cfg, err := watched(viewer, set.Anchors[0])
+	if err != nil || cfg.Resources.Sounds != viewer.Resources.Sounds || cfg.Resources.Music != viewer.Resources.Music {
+		t.Fatalf("the replay plays sounds %q and music %q, not the viewer's: %v", cfg.Resources.Sounds, cfg.Resources.Music, err)
+	}
+	cfg.Resources.Sounds, cfg.Resources.Music = "", "" // a headless copy has no audio to take them
+	p := replayPlayer(t, set, func(c *Config) { *c = cfg })
+	if right, _ := input.ActionEntry("motion_right"); p.a.ctx.KeyTable.NormalRunes['h'] != right {
+		t.Errorf("the replay reads h as %+v, not the viewer's -k motion_right", p.a.ctx.KeyTable.NormalRunes['h'])
+	}
+	for _, key := range ":fps 30\r" {
+		ev := terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: key}
+		if key == '\r' {
+			ev.Key = terminal.KeyEnter
+		}
+		if !p.key(ev) {
+			t.Fatal("the viewer quit")
+		}
+	}
+	p.a.cfg.Settings.Flush()
+	if kept, _, err := paths.LoadSettings(dir, nil); err != nil || kept.Play.MaxFPS != 30 {
+		t.Errorf("kept max_fps %d, %v: want the 30 the replay's viewer set", kept.Play.MaxFPS, err)
 	}
 }
 

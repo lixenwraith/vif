@@ -151,35 +151,36 @@ func (t replayTarget) Install(c event.JournalCapture) error {
 	return err
 }
 
-// loadJournal reads a journal set and the configuration that reproduces it. The
-// viewer supplies where the scenario the anchor names resolves, as the run's
-// -config-dir did.
-func loadJournal(viewer Config, paths []string) (journal.Set, Config, error) {
+// loadJournal reads a journal set its first anchor opens.
+func loadJournal(paths []string) (journal.Set, error) {
 	event.EnsureRegistry()
 	set, err := journal.Load(paths...)
 	if err != nil {
-		return set, Config{}, err
+		return set, err
 	}
 	if len(set.Anchors) == 0 {
-		return set, Config{}, errors.New("journal carries no anchor")
+		return set, errors.New("journal carries no anchor")
 	}
-	an := set.Anchors[0]
-	if (an.StartRun != 0 || an.StartTick != 0) && (len(set.Captures) == 0 || !set.Captures[0].Opens) {
-		return set, Config{}, fmt.Errorf("journal opened at run %d tick %d, and the world it opened on is in none of these files",
+	if an := set.Anchors[0]; (an.StartRun != 0 || an.StartTick != 0) && (len(set.Captures) == 0 || !set.Captures[0].Opens) {
+		return set, fmt.Errorf("journal opened at run %d tick %d, and the world it opened on is in none of these files",
 			an.StartRun, an.StartTick)
 	}
-	cfg, err := ConfigFromAnchor(an)
-	cfg.Resources.Dir = viewer.Resources.Dir
-	return set, cfg, err
+	return set, nil
 }
 
 // VerifyJournal replays a journal flat out without presenting it, up to its end or
-// the first digest it does not reproduce, which is returned as the error.
+// the first digest it does not reproduce, which is returned as the error. The viewer
+// supplies where the scenario the anchor names resolves, as the run's -config-dir did.
 func VerifyJournal(viewer Config, paths ...string) (journal.ReplayStats, error) {
-	set, cfg, err := loadJournal(viewer, paths)
+	set, err := loadJournal(paths)
 	if err != nil {
 		return journal.ReplayStats{}, err
 	}
+	cfg, err := ConfigFromAnchor(set.Anchors[0])
+	if err != nil {
+		return journal.ReplayStats{}, err
+	}
+	cfg.Resources.Dir = viewer.Resources.Dir
 	if err := set.CheckDense(); err != nil {
 		return journal.ReplayStats{Records: len(set.Records)}, err
 	}

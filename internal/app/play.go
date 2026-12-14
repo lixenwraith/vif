@@ -20,20 +20,20 @@ import (
 
 // PlayJournal replays a recorded run on the terminal; several paths reassemble a
 // rotated set. The anchor decides everything simulated; viewer supplies what is the
-// watcher's: where the scenario it names is found, as the run's -config-dir did,
-// the speakers, color and music recording, and what its start changed (Notice).
+// watcher's (watched).
 func PlayJournal(viewer Config, paths ...string) error {
-	set, cfg, err := loadJournal(viewer, paths)
+	set, err := loadJournal(paths)
+	if err != nil {
+		return err
+	}
+	an := set.Anchors[0]
+	cfg, err := watched(viewer, an)
 	if err != nil {
 		return err
 	}
 	if err := set.CheckDense(); err != nil {
 		vlog.Warn("journal", "msg", "journal incomplete", "error", err.Error())
 	}
-	an := set.Anchors[0]
-	cfg.Play, cfg.AudioBackend, cfg.AudioBuffer = viewer.Play, viewer.AudioBackend, viewer.AudioBuffer
-	cfg.MusicWAV, cfg.ColorMode, cfg.ColorModeSet = viewer.MusicWAV, viewer.ColorMode, viewer.ColorModeSet
-	cfg.NoTmuxFrameCap, cfg.Notice = viewer.NoTmuxFrameCap, viewer.Notice
 	// A replay's clock opens at the rate its journal did, and its records move it as
 	// the run's moved, which is the rate it is presented at.
 	rate := parseSpeed(an.Speed)
@@ -78,6 +78,21 @@ func PlayJournal(viewer Config, paths ...string) error {
 	p.rw = rw
 	a.ctx.ReplaySeek = p.seekLater
 	return p.run()
+}
+
+// watched is the Config the run an anchors replays under, with what is its viewer's:
+// the roots the scenario it names is found in, as the run's -config-dir did, the
+// keymap and audio configs, the speakers, color and music recording, [play] and the
+// settings a change to it is written to, and what its start changed (Notice).
+func watched(viewer Config, an event.JournalAnchor) (Config, error) {
+	cfg, err := ConfigFromAnchor(an)
+	cfg.Play, cfg.Settings, cfg.AudioBackend, cfg.AudioBuffer = viewer.Play, viewer.Settings, viewer.AudioBackend, viewer.AudioBuffer
+	cfg.MusicWAV, cfg.ColorMode, cfg.ColorModeSet = viewer.MusicWAV, viewer.ColorMode, viewer.ColorModeSet
+	cfg.NoTmuxFrameCap, cfg.Notice = viewer.NoTmuxFrameCap, viewer.Notice
+	res := viewer.Resources // the anchor's scenario and corpus, the viewer's all else
+	res.Scenario, res.Content, res.Embedded = cfg.Resources.Scenario, cfg.Resources.Content, cfg.Resources.Embedded
+	cfg.Resources = res
+	return cfg, err
 }
 
 // replayCopies builds copies of lender's run for going back. A copy replays ticks
