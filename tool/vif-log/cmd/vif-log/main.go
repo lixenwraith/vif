@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/tool/vif-log/internal/app"
 	"github.com/lixenwraith/vif/tool/vif-log/internal/filter"
 )
@@ -33,6 +34,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: vif-log [-f kind:arg]... [file.jsonl... | directory]")
 		fmt.Fprintln(os.Stderr, "  reads vif-log-*.jsonl diagnostic logs and vif-jrn-*.jsonl replay journals")
+		fmt.Fprintln(os.Stderr, "  with neither, the game's logs, not its journals ([paths] log, else the platform's):", gameLogDir())
 		flag.PrintDefaults()
 		fmt.Fprintln(os.Stderr, "\nfilters:")
 		for _, d := range filter.Kinds() {
@@ -40,6 +42,13 @@ func main() {
 		}
 	}
 	flag.Parse()
+	start := flag.Args()
+	if len(start) == 0 { // the working directory until the game has made its own
+		dir := gameLogDir()
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			start = []string{dir}
+		}
+	}
 
 	term := terminal.New()
 	defer func() {
@@ -53,7 +62,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	a, err := app.New(term, flag.Args(), specs)
+	a, err := app.New(term, start, specs)
 	if err != nil {
 		term.Fini()
 		fmt.Fprintln(os.Stderr, "init:", err)
@@ -83,4 +92,10 @@ func main() {
 	}
 	close(done)
 	term.Fini()
+}
+
+// gameLogDir is the directory the game writes its logs in, as it resolves it
+func gameLogDir() string {
+	s, _, _ := paths.LoadSettings("", nil) // a file it refuses reads as none
+	return s.LogDir()
 }

@@ -218,7 +218,7 @@ const logShutdownTimeout = 2 * time.Second
 func SetupDiagnostics(s paths.Settings, c vlog.Config) (shutdown func()) {
 	core.SetCrashHook(vlog.CrashHook)
 	vlog.SetCrashFlush(status.CrashFlush) // drains while the sink is still live
-	c.Dir, c.JournalDir = cmp.Or(s.Paths.Log, paths.DefaultLogDir()), cmp.Or(s.Paths.Journal, paths.DefaultJournalDir())
+	c.Dir, c.JournalDir = s.LogDir(), cmp.Or(s.Paths.Journal, paths.DefaultJournalDir())
 	c.Spawn = core.Go // the logger's own panics reach HandleCrash
 	vlog.Configure(c)
 	return func() { vlog.Shutdown(logShutdownTimeout) }

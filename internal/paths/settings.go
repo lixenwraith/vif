@@ -125,6 +125,9 @@ type Play struct {
 	SpectateDomain string `toml:"spectate_domain"`
 }
 
+// LogDir is where the game writes its logs: [paths] log, else the platform's.
+func (s *Settings) LogDir() string { return cmp.Or(s.Paths.Log, DefaultLogDir()) }
+
 // Check refuses each value outside what its key takes, a config.KeyError at each
 // key whose reason, a rule, names no path of its own, both keys of a pair refused
 // together: the settings' one rule, which a load, a write and a Config built in code
