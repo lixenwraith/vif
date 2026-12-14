@@ -598,6 +598,26 @@ func TestALogThatCannotWriteSaysSo(t *testing.T) {
 			t.Fatalf("the next log: %v; :log shows %q", err, LastError())
 		}
 	})
+	t.Run("a journal's, across the next log", func(t *testing.T) { // the next log clears its own alone
+		jdir := filepath.Join(t.TempDir(), "j")
+		Configure(Config{Dir: t.TempDir(), JournalDir: jdir})
+		defer Configure(Config{})
+		f, err := OpenJournal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		lastErr.Store(nil)
+		defer func() { lastErr.Store(nil); Shutdown(time.Second) }()
+		if err := errors.Join(os.RemoveAll(jdir), os.WriteFile(jdir, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.l.Flush(time.Second)
+		failed := LastError()
+		if _, err := Start(); err != nil || failed == "" || LastError() != failed {
+			t.Fatalf("the journal's failure %q; after :log on (%v) :log shows %q", failed, err, LastError())
+		}
+	})
 	t.Run("the closing count", func(t *testing.T) {
 		Configure(Config{Dir: t.TempDir(), Level: "info"})
 		path, err := Start()

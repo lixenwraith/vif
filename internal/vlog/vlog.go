@@ -156,6 +156,7 @@ var (
 	// lastErr holds the most recent internal diagnostic; the terminal belongs to
 	// the game, so the status line says it (Unsaid) and shutdown prints it
 	lastErr, said atomic.Pointer[string]
+	logFailed     atomic.Pointer[string] // the session log's own, which the next log clears
 
 	// sessionID is immutable for one configured process. It is separate from cfg
 	// so the hot emit path does not take the configuration mutex.
@@ -298,11 +299,13 @@ func Start() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lastErr.Store(nil) // a stopped log's failure, said already, is not this one's
-	said.Store(nil)
+	if p := logFailed.Swap(nil); p != nil && lastErr.CompareAndSwap(p, nil) { // a stopped log's, not a journal's
+		said.Store(nil)
+	}
 	if err := start(l, cfg.Spawn); err != nil {
 		return "", err
 	}
+	l.SetErrorHandler(func(msg string) { recordInternalError(msg); logFailed.Store(lastErr.Load()) })
 
 	if cfg.Console {
 		p = "stdout"
