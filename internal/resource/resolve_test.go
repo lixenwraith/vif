@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"flag"
 	"io"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/paths"
 )
@@ -142,9 +144,9 @@ func TestAKeymapIsNamedByItsFileOrItsName(t *testing.T) {
 	t.Chdir(home)
 	writeKeymap(t, filepath.Join(home, "vim", "notes"), "")
 	writeKeymap(t, filepath.Join(dir, paths.SettingsFile), "[paths]\nkeymap = \"vim\"\n")
-	s, _, err := paths.LoadSettings(dir, nil)
-	o := Options{Dir: dir}
-	if o.ApplySettings(s, true); err != nil || o.Keymap != "vim" {
+	s, h, err := paths.LoadSettings(dir, nil, flags("-config-dir", dir))
+	var o Options
+	if o.ApplySettings(s, h); err != nil || o.Dir != dir || o.Keymap != "vim" {
 		t.Fatalf("vif.toml's keymap = \"vim\" names %q, %v", o.Keymap, err)
 	}
 	shipped, _ := fs.ReadFile(asset.Keymaps, "vim.toml")
@@ -167,36 +169,65 @@ func TestAKeymapIsNamedByItsFileOrItsName(t *testing.T) {
 }
 
 // TestApplySettingsFillsWhatNoFlagNamed: vif.toml's [paths] gives each of the root,
-// scenario, content and keymap no flag named its value, scenario and content not
-// under -d; a root or keymap that a vif.toml not the player's own names is foreign.
-// Its downloads directory, or the default one, and switch are taken.
+// scenario, content and keymap no flag named its value, a flag's standing as given,
+// even empty, scenario and content not under -d; a root or keymap that a vif.toml
+// not the player's own names is foreign. Its downloads directory, or the default
+// one, and switch are taken.
 func TestApplySettingsFillsWhatNoFlagNamed(t *testing.T) {
-	var s paths.Settings
-	s.Paths.Root, s.Paths.Scenario, s.Paths.Content, s.Paths.Keymap, s.Paths.Downloads = "/r", "td", "/c", "/k.toml", "/dl"
-	s.Session.SaveDownloads = true
+	dir := t.TempDir()
+	writeKeymap(t, filepath.Join(dir, paths.SettingsFile), "[paths]\nroot = \"/r\"\nscenario = \"td\"\ncontent = \"/c\"\n"+
+		"keymap = \"/k.toml\"\ndownloads = \"/dl\"\n[session]\nsave_downloads = true\n")
 	named := Options{Dir: "/r", Scenario: "td", Content: "/c", Keymap: "/k.toml", Downloads: "/dl", SaveDownloads: true}
-	foreign := named
+	foreign, unnamed := named, named
 	foreign.ForeignDir, foreign.ForeignKeymap = true, true
+	unnamed.Scenario = ""
 	for _, c := range []struct {
-		name        string
-		flags, want Options
-		own         bool
+		name    string
+		args    []string
+		o, want Options
+		own     bool
 	}{
-		{"own", Options{}, named, true},
-		{"foreign", Options{}, foreign, false},
-		{"flags", Options{Dir: "/f", Keymap: "/f.toml", Scenario: "s"},
-			Options{Dir: "/f", Keymap: "/f.toml", Scenario: "s", Content: "/c", Downloads: "/dl", SaveDownloads: true}, false},
-		{"embedded", Options{Embedded: true},
+		{"own", nil, Options{}, named, true},
+		{"foreign", nil, Options{}, foreign, false},
+		{"flags", []string{"-config-dir", "/f", "-k", "f.toml", "-s", "s"}, Options{},
+			Options{Dir: "/f", Keymap: "f.toml", Scenario: "s", Content: "/c", Downloads: "/dl", SaveDownloads: true}, false},
+		{"-s= given empty", []string{"-s="}, Options{}, unnamed, true},
+		{"embedded", nil, Options{Embedded: true},
 			Options{Embedded: true, Dir: "/r", Keymap: "/k.toml", Downloads: "/dl", SaveDownloads: true}, true},
 	} {
-		o := c.flags
-		if o.ApplySettings(s, c.own); o != c.want {
+		s, h, err := paths.LoadSettings(dir, nil, flags(c.args...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := c.o
+		h.Own = c.own
+		if o.ApplySettings(s, h); o != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, o, c.want)
 		}
 	}
+	s, h, err := paths.LoadSettings("", &paths.Held{Doc: []byte("[paths]\nroot = \"\"\nkeymap = \"\"\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var o Options
-	if o.ApplySettings(paths.Settings{}, true); o != (Options{Downloads: paths.DefaultDownloadsDir()}) {
-		t.Errorf("an empty [paths]: %+v", o)
+	h.Own = false
+	if o.ApplySettings(s, h); o != (Options{Downloads: paths.DefaultDownloadsDir()}) {
+		t.Errorf("an empty [paths], not the player's: %+v", o)
+	}
+}
+
+// flags binds args, flags that default from vif.toml's [paths], as vif binds its own
+func flags(args ...string) func(*config.Config) error {
+	return func(c *config.Config) error {
+		set, names := flag.NewFlagSet("vif", flag.ContinueOnError), map[string]string{
+			"config-dir": "paths.root", "s": "paths.scenario", "f": "paths.content", "k": "paths.keymap"}
+		for name := range names {
+			set.String(name, "", "")
+		}
+		if err := set.Parse(args); err != nil {
+			return err
+		}
+		return c.BindFlags(set, names)
 	}
 }
 

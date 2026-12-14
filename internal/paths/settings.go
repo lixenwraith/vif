@@ -41,12 +41,12 @@ type Settings struct {
 	Audio struct {
 		BufferMs int `toml:"buffer_ms"`
 	} `toml:"audio"`
-	// Presentation.Window opens the desktop window by default, as -g does, and
-	// Maximized or Fullscreen the state it opens in, as the flags of those names do;
+	// Presentation.Window is where a run is drawn, a WindowWords word, and Maximized
+	// or Fullscreen the state the window opens in, as the flags of those names say;
 	// Cell is the zoom a run writes back, 0 for the screen's own; TmuxFrameCap draws
 	// the terminal no faster than tmux or screen keep up with
 	Presentation struct {
-		Window       bool    `toml:"window"`
+		Window       string  `toml:"window"`
 		Maximized    bool    `toml:"maximized"`
 		Fullscreen   bool    `toml:"fullscreen"`
 		Cell         float64 `toml:"cell"`
@@ -55,6 +55,17 @@ type Settings struct {
 	Play    Play    `toml:"play"`
 	Session Session `toml:"session"`
 }
+
+// The [presentation] window words: auto draws where the build does by default, the
+// terminal or the desktop window -g opens, and window and terminal say which.
+const (
+	WindowAuto     = "auto"
+	WindowDesktop  = "window"
+	WindowTerminal = "terminal"
+)
+
+// WindowWords are the window words, the default first.
+var WindowWords = [...]string{WindowAuto, WindowDesktop, WindowTerminal}
 
 // Session is the [session] table: what a run keeps of its sessions past the
 // process. ResumeAfterRestart keeps the keys its places are held under in the
@@ -121,6 +132,9 @@ func (s *Settings) Check() error {
 	var errs []error
 	refuse := func(path string, format string, v ...any) {
 		errs = append(errs, &config.KeyError{Path: path, Err: rule{fmt.Errorf(format, v...)}})
+	}
+	if w := s.Presentation.Window; !slices.Contains(WindowWords[:], w) {
+		refuse("presentation.window", "%q is not %s", w, oneOf(WindowWords[:]))
 	}
 	if c := s.Presentation.Cell; c != 0 && (c < parameter.CellLeast || c > parameter.CellMost) {
 		refuse("presentation.cell", "%g is not 0 or between %g and %g", c, parameter.CellLeast, parameter.CellMost)
@@ -300,12 +314,12 @@ func held(path string) (*Held, error) {
 	return &Held{Doc: doc}, err
 }
 
-// LoadSettings reads vif.toml as this build brings it up to date, leaving it as it
-// is: kept, a host's own store, where given, else the first file override's roots
-// hold, over the embedded one. It returns the settings, paths resolved against the
-// file, and where a change goes (SettingsFor). A special file, or one past what an
-// upgrade may edit, reads as it stands, or refusing a value not at all.
-func LoadSettings(override string, kept config.Store) (Settings, *SettingsStore, error) {
+// LoadSettings reads vif.toml up to this build's, leaving it as it is: kept, a host's
+// own store, else the first file override's roots hold, else the embedded one, then
+// bind's flags over it. It returns the settings, the file's paths resolved against it
+// and a flag's as given, and where a change goes (SettingsFor). A special file, or one
+// past what an upgrade may edit, reads as it stands, or refusing a value not at all.
+func LoadSettings(override string, kept config.Store, bind ...func(*config.Config) error) (Settings, *SettingsStore, error) {
 	var s Settings
 	c, err := newSettings(&s)
 	if err != nil {
@@ -339,6 +353,11 @@ func LoadSettings(override string, kept config.Store) (Settings, *SettingsStore,
 		return Settings{}, nil, fmt.Errorf("Settings %s: %s", cmp.Or(h.File, "this browser kept"), Refusal(from, err))
 	}
 	h.notes = notes(changes)
+	for _, flags := range bind {
+		if err := flags(c); err != nil {
+			return Settings{}, nil, err
+		}
+	}
 	read, err := c.AsStruct()
 	if err != nil {
 		return Settings{}, nil, err
@@ -346,6 +365,12 @@ func LoadSettings(override string, kept config.Store) (Settings, *SettingsStore,
 	s = *read.(*Settings)
 	if h.File != "" {
 		s.resolve(filepath.Dir(h.File))
+		p := reflect.ValueOf(&s.Paths).Elem()
+		for i := range p.NumField() { // a flag's path names what it does where vif started
+			if v, ok := c.GetSource("paths."+p.Type().Field(i).Tag.Get("toml"), config.SourceCLI); ok {
+				p.Field(i).SetString(v.(string))
+			}
+		}
 		// the key supplies the root only where no -config-dir does
 		if override == "" && CheckRoot(s.Paths.Root) != nil {
 			return Settings{}, nil, fmt.Errorf("Settings %s: paths.root %q is not a directory", h.File, s.Paths.Root)

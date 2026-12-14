@@ -238,24 +238,23 @@ func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 	return path, nil, own && !paths.Special(path) && !paths.Shared(path), nil
 }
 
-// ApplySettings gives each of Dir, Scenario, Content and Keymap a flag left empty
-// what vif.toml's [paths] names, Scenario and Content not under Embedded, and its
-// downloads; a Dir or Keymap a vif.toml not the player's own (own false) names is
-// foreign, read and never written back. Every host builds its Options so.
-func (o *Options) ApplySettings(s paths.Settings, own bool) {
-	fill := func(v *string, named string) bool {
-		if *v != "" || named == "" {
-			return false
+// ApplySettings gives Dir, Scenario, Content and Keymap what the settings s, read
+// into store, hold in [paths], a flag's over vif.toml's, Scenario and Content not
+// under Embedded, and its downloads; a Dir or Keymap a vif.toml not the player's own
+// names is foreign, read and never written back. Every host builds its Options so.
+func (o *Options) ApplySettings(s paths.Settings, store *paths.SettingsStore) {
+	foreign := func(key string) bool { // settings no Config holds are a file's
+		from := config.SourceFile
+		if store != nil && store.Config != nil {
+			from, _ = store.Config.SourceOf(key)
 		}
-		*v = named
-		return true
+		return from == config.SourceFile && (store == nil || !store.Own)
 	}
 	p := s.Paths
-	o.ForeignDir = fill(&o.Dir, p.Root) && !own || o.ForeignDir
-	o.ForeignKeymap = fill(&o.Keymap, p.Keymap) && !own || o.ForeignKeymap
+	o.Dir, o.ForeignDir = p.Root, p.Root != "" && foreign("paths.root")
+	o.Keymap, o.ForeignKeymap = p.Keymap, p.Keymap != "" && foreign("paths.keymap")
 	if !o.Embedded {
-		fill(&o.Scenario, p.Scenario)
-		fill(&o.Content, p.Content)
+		o.Scenario, o.Content = p.Scenario, p.Content
 	}
 	o.Downloads, o.SaveDownloads = cmp.Or(p.Downloads, paths.DefaultDownloadsDir()), s.Session.SaveDownloads
 }

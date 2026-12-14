@@ -186,14 +186,14 @@ func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview n
 
 // ApplySettings gives cfg what the settings s, read into store, set of a run, as
 // every host starts one: [play] and where a change to it goes, the mixer's period,
-// the frame cap in tmux, the files [paths] names where cfg names none, and where a
+// the frame cap in tmux, the files [paths] names, a flag's over vif.toml's, and where a
 // process with files keeps its sign-ins and, while [session] says, its places and
 // the doors it hosts by, which a dedicated host has none to come back to.
 func ApplySettings(cfg *Config, s paths.Settings, store *paths.SettingsStore) {
 	cfg.Play, cfg.Settings = s.Play, store
 	cfg.AudioBuffer = time.Duration(s.Audio.BufferMs) * time.Millisecond
 	cfg.NoTmuxFrameCap = !s.Presentation.TmuxFrameCap
-	cfg.Resources.ApplySettings(s, store != nil && store.Own)
+	cfg.Resources.ApplySettings(s, store)
 	if !paths.ExternalFiles() {
 		return
 	}

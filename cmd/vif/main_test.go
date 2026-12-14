@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/app"
+	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -380,13 +384,17 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 	}
 	dir := t.TempDir()
 	root, script := filepath.Join(dir, "root"), filepath.Join(dir, "s.toml")
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	bot, _ := fs.ReadFile(asset.DefaultBots, "default.toml") // the -config-dir's own, which a verb lists first
+	if err := os.MkdirAll(filepath.Join(root, "bot"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "bot", "mine.toml"), bot, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(script, []byte("schema = 1\nticks = 40\nwidth = 80\nheight = 24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	broken, window := "[paths\n", "[presentation]\nwindow = true\n"
+	broken, window := "[paths\n", "[presentation]\nwindow = \"window\"\n"
 	for _, tt := range []struct {
 		doc   string
 		args  []string
@@ -394,11 +402,11 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 		taken bool
 	}{
 		{broken, []string{"-schema"}, "{", true},
-		{broken, []string{"-bot", "list"}, "default", true},
+		{broken, []string{"-bot", "list"}, "mine", true},
 		{broken, []string{"-bot", "export", "default", filepath.Join(dir, "out.toml")}, "", true},
 		{broken, []string{"-bot", "create", "mine"}, "", false},
 		{window, []string{"-schema"}, "{", true},
-		{window, []string{"-bot", "list"}, "default", true},
+		{window, []string{"-bot", "list"}, "mine", true},
 		{window, []string{"-script", script, "-size", "1x1"}, "", true},
 	} {
 		if err := os.WriteFile(filepath.Join(root, paths.SettingsFile), []byte(tt.doc), 0o644); err != nil {
@@ -408,6 +416,132 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 		named := strings.Contains(complaint, paths.SettingsFile) // a -bot verb reads vif.toml; -schema does not
 		if ok != tt.taken || !strings.HasPrefix(out, tt.opens) || named != (tt.doc == broken && tt.args[0] == "-bot") {
 			t.Errorf("%v over %q, exit zero %t:\n%s%s", tt.args, tt.doc, ok, out, complaint)
+		}
+	}
+}
+
+// TestEveryBoundFlagNamesAKey: each flag that names a run's files, and each other
+// flag settingsFlags binds, given alone over a vif.toml naming every key, sets its key
+// and no other for the run, but the few vif.toml has no key for; -mute, -nw, -g, -cli,
+// -l, -j and -mw set theirs as the rows say, an -l or -j naming no directory none.
+func TestEveryBoundFlagNamesAKey(t *testing.T) {
+	bools, was := []*bool{flagMute, flagNoWait, flagGUI, flagCLI, flagMaxim, flagFull}, []bool{*flagMute, *flagNoWait, *flagGUI, *flagCLI, *flagMaxim, *flagFull}
+	wasSet, wasConfig, wasLogs, wasSession, wasJournal, wasMusic := flag.CommandLine, flagConfig, flagLogs, flagSession, flagJournal, flagMusicWAV
+	t.Cleanup(func() {
+		for i, b := range bools {
+			*b = was[i]
+		}
+		flag.CommandLine, flagConfig, flagLogs, flagSession, flagJournal, flagMusicWAV = wasSet, wasConfig, wasLogs, wasSession, wasJournal, wasMusic
+	})
+	// load gives args to a fresh command line, main's register calls and the flags
+	// flagSettings reads by name, and binds them over the shipped vif.toml
+	load := func(args ...string) (paths.Settings, *paths.SettingsStore) {
+		flagConfig, flagLogs, flagSession = newConfigFlags(), newLogFlags(), sessionFlags{}
+		flagJournal, flagMusicWAV = newSetFlag(true, parseOutputDirFlag), newSetFlag(true, parseOutputDirFlag)
+		flag.CommandLine = flag.NewFlagSet("vif", flag.ContinueOnError)
+		flagConfig.register(flag.CommandLine)
+		flagLogs.register(flag.CommandLine)
+		flagSession.register(flag.CommandLine)
+		for name, b := range map[string]*bool{"mute": flagMute, "nw": flagNoWait, "no-wait": flagNoWait,
+			"g": flagGUI, "gui": flagGUI, "cli": flagCLI, "maximized": flagMaxim, "fullscreen": flagFull} {
+			flag.BoolVar(b, name, false, "")
+		}
+		flag.Var(&flagJournal, "j", "")
+		flag.Var(&flagMusicWAV, "mw", "")
+		if err := flag.CommandLine.Parse(args); err != nil {
+			t.Fatal(err)
+		}
+		s, h, err := paths.LoadSettings("", &paths.Held{Doc: asset.DefaultSettings}, flagSettings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, h
+	}
+	var files flag.FlagSet // the flags whose resource.Options a vif.toml's [paths] fills
+	newConfigFlags().register(&files)
+	names, unnamed := maps.Clone(settingsFlags), []string{"config-music", "config-sounds", "d", "config-embedded"}
+	files.VisitAll(func(f *flag.Flag) { names[f.Name] = settingsFlags[f.Name] })
+	for name, key := range names {
+		value := parameter.SpectateDomainPlayer // text -spectate-domain takes, as the rest do
+		if b, ok := flag.Lookup(name).Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+			value = "true"
+		}
+		_, h := load("-" + name + "=" + value)
+		var set, want []string
+		for _, path := range slices.Sorted(maps.Keys(h.Config.GetRegisteredPaths())) {
+			if from, _ := h.Config.SourceOf(path); from == config.SourceCLI {
+				set = append(set, path)
+			}
+		}
+		if key != "" {
+			want = []string{key}
+		}
+		if !slices.Equal(set, want) || key == "" && !slices.Contains(unnamed, name) {
+			t.Errorf("-%s sets %q for the run; settingsFlags names %q", name, set, key)
+		}
+	}
+	dir := t.TempDir()
+	for _, row := range []struct {
+		args  []string
+		want  map[string]any // each key's value for the run, nil for the file's
+		asked string         // what the window's refusal names
+	}{
+		{[]string{"-mute"}, map[string]any{"play.sfx": false, "play.music": false}, ""},
+		{[]string{"-nw"}, map[string]any{"play.wait": false}, ""},
+		{[]string{"-no-wait"}, map[string]any{"play.wait": false}, ""},
+		{[]string{"-g"}, map[string]any{"presentation.window": paths.WindowDesktop}, "-g"},
+		{[]string{"-gui"}, map[string]any{"presentation.window": paths.WindowDesktop}, "-g"},
+		{[]string{"-g=false"}, map[string]any{"presentation.window": paths.WindowTerminal}, "-g=false"},
+		{[]string{"-g", "-cli"}, map[string]any{"presentation.window": paths.WindowTerminal}, "-cli"},
+		{[]string{"-l=" + dir, "-j=" + dir, "-mw=" + dir}, map[string]any{"paths.log": dir, "paths.journal": dir, "paths.music": dir}, ""},
+		{[]string{"-l", "-j=false"}, map[string]any{"paths.log": nil, "paths.journal": nil, "paths.music": nil}, ""},
+	} {
+		s, h := load(row.args...)
+		for key, want := range row.want {
+			got, _ := h.Config.Get(key)
+			if from, _ := h.Config.SourceOf(key); (from == config.SourceCLI) != (want != nil) || want != nil && got != want {
+				t.Errorf("%q: %s is %#v, the %s's", row.args, key, got, from)
+			}
+		}
+		if _, asked := opensWindow(s, h); row.asked != "" && asked != row.asked {
+			t.Errorf("%q: the window's refusal names %s", row.args, asked)
+		}
+	}
+}
+
+// TestTheWindowKeySaysWhereARunIsDrawn: [presentation] window's word is where a run
+// that presents is drawn, the terminal or the window whatever the build's default,
+// auto that default; an old boolean is reset to auto, the start saying so.
+func TestTheWindowKeySaysWhereARunIsDrawn(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser has no configuration root")
+	}
+	was := windowByDefault
+	t.Cleanup(func() { windowByDefault = was })
+	for _, tt := range []struct {
+		word                     string
+		byDefault, window, reset bool
+	}{
+		{`"terminal"`, true, false, false},
+		{`"window"`, false, true, false},
+		{`"auto"`, true, true, false},
+		{`"auto"`, false, false, false},
+		{"true", true, true, true},
+		{"false", false, false, true},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, paths.SettingsFile), []byte("[presentation]\nwindow = "+tt.word+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		windowByDefault = tt.byDefault
+		s, h, err := paths.LoadSettings(dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := h.Upgrade()
+		note := fmt.Sprintf(`reset to the default: presentation.window: "%s" is not auto, window or terminal`, strings.Trim(tt.word, `"`))
+		if window, _ := opensWindow(s, h); window != tt.window || strings.Contains(said, note) != tt.reset {
+			t.Errorf("window = %s on a build drawing in the window %t: the window %t, said %q", tt.word, tt.byDefault, window, said)
 		}
 	}
 }
@@ -575,7 +709,7 @@ func TestSessionFlags(t *testing.T) {
 // TestSpectateFlags: -spectate takes the address -join takes and, after it, the slot
 // looked from first, and combines with no flag that hosts or joins; -spectators is a
 // host's count, whose 0 takes none and whose absence is the default, and
-// -spectate-domain one of its two words, which stands over [play]'s for the run.
+// -spectate-domain one of its two words, another refused naming the flag.
 func TestSpectateFlags(t *testing.T) {
 	saved := flagSession
 	t.Cleanup(func() { flagSession = saved })
@@ -603,18 +737,19 @@ func TestSpectateFlags(t *testing.T) {
 	for _, bad := range []sessionFlags{{spectate: "host.example:7777 G"}, {spectate: "host.example:7777 1 2"},
 		{spectate: "https://host.example"}, {spectate: "host.example:7777", join: "host.example:7777"},
 		{spectate: "host.example:7777", host: ":7777"}, {spectate: "host.example:7777", serve: ":7777"},
-		{spectators: "-1"}, {spectators: "many"}, {spectators: "4096"}, {domain: "all"}, {domain: "Player"}} {
+		{spectators: "-1"}, {spectators: "many"}, {spectators: "4096"}} {
 		if err := bad.validateInvocation(false, false, ""); err == nil {
 			t.Errorf("%+v was accepted", bad)
+		}
+	}
+	for _, word := range []string{"all", "Player", ""} {
+		if err := fs.Parse([]string{"-spectate-domain", word}); err == nil || !strings.Contains(err.Error(), " -spectate-domain: ") {
+			t.Errorf("-spectate-domain %q: %v", word, err)
 		}
 	}
 	flagSession = sessionFlags{host: ":7777", spectators: "0"}
 	if cfg := buildConfig(); cfg.Membership.Spectators >= 0 || cfg.Play.SpectateDomain != settings.Play.SpectateDomain {
 		t.Fatalf("-spectators 0 feeds %d in the domain %q, want none and [play]'s", cfg.Membership.Spectators, cfg.Play.SpectateDomain)
-	}
-	flagSession = sessionFlags{host: ":7777", domain: "player"}
-	if got := buildConfig().Play.SpectateDomain; got != parameter.SpectateDomainPlayer {
-		t.Fatalf("-spectate-domain player built the domain %q", got)
 	}
 }
 

@@ -193,12 +193,12 @@ func main() {
 	// names. Over one that does not read, a verb that keeps no file of vif's answers
 	// on the flags alone and says so; one that keeps a file is refused.
 	var err error
-	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, pageSettings)
+	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, pageSettings, flagSettings)
 	if verb, _ := flagSession.botVerb(); err != nil && (verb == "list" || verb == "export") {
 		complain(fmt.Sprintf("%v; -bot %s answers without it", err, verb))
-	} else {
-		exitOn(err)
+		settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, new(paths.Held), flagSettings)
 	}
+	exitOn(err)
 	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
 	applySettings(settings)
 	cfg := buildConfig() // once: the page answers its ask of a reset identity once
@@ -218,31 +218,8 @@ func main() {
 		fmt.Println(line)
 	}
 	if !query() && cfg.Mode.Presents() {
-		// -g given either way decides, and -cli over it; unset, vif.toml's
-		// [presentation] or the build does. The window's state follows the same rule.
-		window := windowByDefault || settings.Presentation.Window
+		window, asked := opensWindow(settings, settingsStore)
 		windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
-		cli, asked := false, "-g" // asked: what asked for the window, named when the build has none
-		if settings.Presentation.Window {
-			asked = cmp.Or(settingsStore.File, paths.SettingsFile) + ": presentation.window"
-		}
-		flag.Visit(func(f *flag.Flag) {
-			switch f.Name {
-			case "g", "gui":
-				window, asked = *flagGUI, "-g"
-			case "cli":
-				cli = *flagCLI
-			case "maximized":
-				windowMaximized = *flagMaxim
-			case "fullscreen":
-				windowFullscreen = *flagFull
-			}
-		})
-		if cli {
-			window, asked = false, "-cli"
-		} else if !window {
-			asked = "-g=false"
-		}
 		switch {
 		case window && openWindow == nil:
 			exitOn(errors.New(asked + ": desktop window unavailable in this build"))
@@ -543,7 +520,7 @@ func logRuntimeReport(r core.RuntimeReport) {
 }
 
 // platformHost is the build's platform host, empty on the terminal: openWindow makes
-// it the desktop window (nil for none, opened by windowByDefault unless -g=false,
+// it the desktop window (nil for none, where windowByDefault the window is auto's,
 // windowOnly with no terminal), maximized or full screen as asked. A browser keeps
 // its settings, places and bots' learning in pageSettings, pagePlaces and
 // pagePopulations, and has pageProgress and pageJoinsNew say what its page shows.
@@ -654,18 +631,6 @@ func buildConfig() app.Config {
 	// Android does (app.ApplySettings)
 	cfg.Membership.PlaceStore = pagePlaces
 	app.ApplySettings(&cfg, settings, settingsStore)
-	// -mute either way names both channels for this run, -nw the wait and
-	// -spectate-domain what its spectators are shown; unset, [play] stands, and a
-	// value set here is never written back
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "mute":
-			cfg.Play.Sfx, cfg.Play.Music = !*flagMute, !*flagMute
-		case "nw", "no-wait":
-			cfg.Play.Wait = !*flagNoWait
-		}
-	})
-	cfg.Play.SpectateDomain = cmp.Or(flagSession.domain, cfg.Play.SpectateDomain)
 	cfg.MusicWAV = musicWAVDir()
 
 	switch *flagColor {
@@ -687,14 +652,69 @@ func musicWAVDir() string {
 	return cmp.Or(flagMusicWAV.value, paths.DefaultMusicDir())
 }
 
-// applySettings makes vif.toml the default of the -l, -j and -mw directories it
-// names: a flag given on the command line keeps its value, and -l, -j and -mw still
-// decide whether a stream is written. The run's files are app.ApplySettings'.
+// applySettings gives -l, -j and -mw the directories vif.toml names, a flag's over
+// the file's, and -l, -j and -mw still decide whether a stream is written. The run's
+// files are app.ApplySettings'.
 func applySettings(s paths.Settings) {
-	p := s.Paths
-	flagLogs.dir.value = cmp.Or(flagLogs.dir.value, p.Log)
-	flagJournal.value = cmp.Or(flagJournal.value, p.Journal)
-	flagMusicWAV.value = cmp.Or(flagMusicWAV.value, p.Music)
+	flagLogs.dir.value, flagJournal.value, flagMusicWAV.value = s.Paths.Log, s.Paths.Journal, s.Paths.Music
+}
+
+// settingsFlags names the key of vif.toml each flag that defaults from it sets, as
+// given; -mute, -nw, -g, -cli, -l, -j and -mw say theirs another way (flagSettings).
+var settingsFlags = map[string]string{"config-dir": "paths.root",
+	"s": "paths.scenario", "config-scenario": "paths.scenario",
+	"f": "paths.content", "config-content": "paths.content",
+	"k": "paths.keymap", "config-keymap": "paths.keymap",
+	"maximized": "presentation.maximized", "fullscreen": "presentation.fullscreen",
+	"spectate-domain": "play.spectate_domain"}
+
+// flagSettings sets each key a flag given names over vif.toml's for this run, never
+// to be written: settingsFlags' as given, then -mute both channels off, -nw no wait,
+// -g the window or the terminal and -cli the terminal, and the directory -l, -j or
+// -mw names. Binding goes first, as it replaces what the command line set.
+func flagSettings(c *config.Config) error {
+	if err := c.BindFlags(flag.CommandLine, settingsFlags); err != nil {
+		return err
+	}
+	values := make(map[string]any)
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "mute":
+			values["play.sfx"], values["play.music"] = !*flagMute, !*flagMute
+		case "nw", "no-wait":
+			values["play.wait"] = !*flagNoWait
+		case "g", "gui":
+			values["presentation.window"] = paths.WindowTerminal
+			if *flagGUI {
+				values["presentation.window"] = paths.WindowDesktop
+			}
+		}
+	})
+	if *flagCLI {
+		values["presentation.window"] = paths.WindowTerminal
+	}
+	for key, dir := range map[string]string{"paths.log": flagLogs.dir.value, "paths.journal": flagJournal.value, "paths.music": flagMusicWAV.value} {
+		if dir != "" {
+			values[key] = dir
+		}
+	}
+	return c.SetAll(config.SourceCLI, values)
+}
+
+// opensWindow is whether a run that presents opens the desktop window, as the
+// settings s, read into h, say in [presentation] window, auto where the build draws
+// by default, and what asked for the place, which a build without it names.
+func opensWindow(s paths.Settings, h *paths.SettingsStore) (bool, string) {
+	word, asked := s.Presentation.Window, cmp.Or(h.File, paths.SettingsFile)+": presentation.window"
+	if from, _ := h.Config.SourceOf("presentation.window"); from == config.SourceCLI { // -g given, or -cli
+		asked = "-g=false"
+		if *flagCLI {
+			asked = "-cli"
+		} else if word == paths.WindowDesktop {
+			asked = "-g"
+		}
+	}
+	return word == paths.WindowDesktop || word == paths.WindowAuto && windowByDefault, asked
 }
 
 // configFlags groups every runtime file override. Short flags remain for
@@ -747,11 +767,11 @@ type sessionFlags struct {
 	// spectate is the session a run only watches and, after a space, the slot it
 	// looks from first, as :spectate takes them; spectators is how many a hosted
 	// session feeds at once, a count kept as given so that none given is the default,
-	// and domain what it shows them, a parameter.SpectateDomains word or [play]'s.
+	// and domain what it shows them over [play]'s (flagSettings).
 	spectate   string
 	place      string
 	spectators string
-	domain     string
+	domain     spectateDomain
 
 	// slow is the eviction policy a host applies to a participant that cannot keep
 	// up, and shed what it drops when it cannot keep its own tick; see
@@ -784,7 +804,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.spectate, "spectate", "", "")
 	fs.StringVar(&f.place, "place", "", "")
 	fs.StringVar(&f.spectators, "spectators", "", "")
-	fs.StringVar(&f.domain, "spectate-domain", "", "")
+	fs.Var(&f.domain, "spectate-domain", "")
 	fs.StringVar(&f.name, "name", "", "")
 	fs.StringVar(&f.serve, "serve", "", "")
 	fs.StringVar(&f.cert, "cert", "", "")
@@ -812,6 +832,20 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.noCheats, "no-cheats", false, "")
 }
 
+// spectateDomain is -spectate-domain, a parameter.SpectateDomains word, refused at
+// parse where it is none, so the refusal names the flag
+type spectateDomain string
+
+func (d *spectateDomain) String() string { return string(*d) }
+
+func (d *spectateDomain) Set(word string) error {
+	if !slices.Contains(parameter.SpectateDomains[:], word) {
+		return fmt.Errorf("not %q or %q", parameter.SpectateDomainShared, parameter.SpectateDomainPlayer)
+	}
+	*d = spectateDomain(word)
+	return nil
+}
+
 // authorityMigrate and authorityHost are the two -authority words, the ones
 // :host takes.
 const (
@@ -830,9 +864,6 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		f.authority != "" || f.listen != "" || f.relay != "" || f.listing != "" || f.name != "" || f.cert != "" || f.key != "" ||
 		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.domain != "" || f.lifetime() != lifecycle.Policy{}) && (schema || check || replay != "") {
 		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -spectate-domain, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
-	}
-	if f.domain != "" && !slices.Contains(parameter.SpectateDomains[:], f.domain) {
-		return fmt.Errorf("-spectate-domain %q is not %q or %q", f.domain, parameter.SpectateDomainShared, parameter.SpectateDomainPlayer)
 	}
 	if f.spectate != "" && (f.host != "" || f.join != "" || f.serve != "") {
 		return fmt.Errorf("-spectate only watches a session; it does not combine with -host, -join or -serve")

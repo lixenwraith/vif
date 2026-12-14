@@ -260,9 +260,10 @@ func (c Config) Validate() error {
 		return fmt.Errorf("-tick %s is outside %s to %s", c.TickInterval, parameter.TickIntervalMin, parameter.TickIntervalMax)
 	}
 	// A zero Play is the embedded one (Normalize); settings built in code are held
-	// to the rule vif.toml's are
+	// to the rule vif.toml's are, a Config holding no window word
 	settings := paths.Settings{Play: cmp.Or(c.Play, paths.DefaultPlay())}
 	settings.Audio.BufferMs = int(c.AudioBuffer / time.Millisecond)
+	settings.Presentation.Window = paths.WindowAuto
 	if err := settings.Check(); err != nil {
 		return err
 	}

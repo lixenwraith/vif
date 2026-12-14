@@ -28,11 +28,12 @@ downloads = ""
 buffer_ms = 50
 
 [presentation]
-# Where the game is drawn when no flag says: the terminal, or with window = true
-# the desktop window -g opens (Linux, FreeBSD and Windows; a build without one refuses).
-# -g, -g=false and -cli win for that run. The window opens maximized or full
-# screen when asked, as -maximized and -fullscreen ask; a terminal run ignores both.
-window = false
+# Where the game is drawn when no flag says: "auto" where this build draws by
+# default, "terminal", or "window", the desktop window -g opens (Linux, FreeBSD and
+# Windows; a build without the one asked for refuses). -g, -g=false and -cli win
+# for that run. The window opens maximized or full screen when asked, as
+# -maximized and -fullscreen ask; a terminal run ignores both.
+window = "auto"
 maximized = false
 fullscreen = false
 # A cell's height in dp, a CSS pixel in a browser and -scale pixels in the desktop
