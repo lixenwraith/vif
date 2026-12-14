@@ -229,7 +229,7 @@ func (sc *Scribe) CloseJournal() (string, error) {
 		return stats.Path, fmt.Errorf("%s closed incomplete: %w", stats.Path, err)
 	}
 	if stats.Dropped > 0 {
-		return stats.Path, fmt.Errorf("%s closed incomplete: %d records lost", stats.Path, stats.Dropped)
+		return stats.Path, fmt.Errorf("%s closed incomplete: records lost: %d", stats.Path, stats.Dropped)
 	}
 	return stats.Path, nil
 }

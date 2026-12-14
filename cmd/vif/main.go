@@ -537,6 +537,9 @@ func shutdownDiagnostics(closeLog func()) {
 	closeLog()
 
 	for _, path := range vlog.JournalPaths() {
+		if n := vlog.JournalLost(path); n > 0 {
+			path += fmt.Sprintf(" (records lost: %d)", n)
+		}
 		fmt.Fprintf(say(), "replay journal: %s\n", path)
 	}
 	if path := core.CloseCapture(); path != "" && core.CaptureCount() > 0 {

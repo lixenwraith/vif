@@ -71,6 +71,7 @@ func (*JournalFile) Dropped() uint64            { return 0 }
 func (*JournalFile) Close() error               { return nil }
 func (*JournalFile) Write(*Log, string, ...any) {}
 func JournalPaths() []string                    { return nil }
+func JournalLost(string) uint64                 { return 0 }
 
 func ScopeOf(string) Scope { return ScopeTap }
 func Scopes() Scope        { return ScopeNone }

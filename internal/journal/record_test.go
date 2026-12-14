@@ -1,7 +1,6 @@
 package journal
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/event"
@@ -54,7 +53,7 @@ func TestRecorderAttachesAccountsAndDetaches(t *testing.T) {
 	if stats, err = recorder.Close(); err != nil || live == 0 || stats.Dropped < live {
 		t.Fatalf("lost %d while open, %d at close: %v", live, stats.Dropped, err)
 	}
-	if said := vlog.JournalPaths(); said[len(said)-1] != fmt.Sprintf("%s (%d records lost)", stats.Path, stats.Dropped) {
-		t.Fatalf("the exit names %q", said[len(said)-1])
+	if said := vlog.JournalPaths(); said[len(said)-1] != stats.Path || vlog.JournalLost(stats.Path) != stats.Dropped {
+		t.Fatalf("the exit names %q, %d records lost", said[len(said)-1], vlog.JournalLost(stats.Path))
 	}
 }
