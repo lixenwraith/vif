@@ -1187,13 +1187,27 @@ func TestHelpRendersOneLinePerFlag(t *testing.T) {
 }
 
 // TestGeneratedFilesAreTheHelpTable keeps every file rendered from the flag table
-// committed as rendered; after a flag changes, VIF_WRITE_GENERATED=1 rewrites them.
+// committed as rendered, doc/development.md's flag lists in the document around
+// them; after a flag changes, VIF_WRITE_GENERATED=1 rewrites them.
 func TestGeneratedFilesAreTheHelpTable(t *testing.T) {
+	const development = "../../doc/development.md"
+	reference := func(w io.Writer) {
+		doc, err := os.ReadFile(development)
+		head, rest, start := strings.Cut(string(doc), referenceStart)
+		_, tail, end := strings.Cut(rest, referenceEnd)
+		if err != nil || !start || !end {
+			t.Fatalf("%s holds no generated flag lists: %v", development, err)
+		}
+		io.WriteString(w, head)
+		writeReference(w)
+		io.WriteString(w, tail)
+	}
 	for page, render := range map[string]func(io.Writer){
 		"../../doc/vif.6":               writeManual,
 		"../../deploy/package/vif.bash": writeBashCompletion,
 		"../../deploy/package/_vif":     writeZshCompletion,
 		"../../deploy/package/vif.fish": writeFishCompletion,
+		development:                     reference,
 	} {
 		var want strings.Builder
 		render(&want)

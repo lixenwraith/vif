@@ -205,7 +205,7 @@ Print the FSM schema as JSON, then exit
 .SS Diagnostics
 .TP
 .B \-l, \-log[=DIR]
-Enable logging; DIR overrides $XDG_STATE_HOME/vif/log
+Enable logging, to DIR, else vif.toml's [paths] log, else $XDG_STATE_HOME/vif/log
 .TP
 .B \-lv, \-log\-level <level>
 trace, debug, info, warn or error; implies \-l
@@ -220,16 +220,16 @@ Status snapshot period in game ticks, 0 disables; implies \-l
 Flight recorder depth in game ticks, 0 disables; implies \-l
 .TP
 .B \-log\-session\-id <id>
-Attach a session ID to every application log record; implies \-l
+Tag every application log record with this ID and name the log file after it, as a deployment's: rotated at 8 MB, kept with no total or age limit, readable by the file's group; implies \-l
 .TP
 .B \-log\-stdout
 Write the log to stdout as JSON instead of to a file; implies \-l
 .TP
 .B \-j, \-journal[=DIR]
-Record a replay journal; DIR overrides $XDG_STATE_HOME/vif/journal
+Record a replay journal, to DIR, else vif.toml's [paths] journal, else $XDG_STATE_HOME/vif/journal
 .TP
 .B \-mw, \-music\-wav[=DIR]
-Record the music alone, as it plays, to a WAV file; DIR overrides $XDG_STATE_HOME/vif/music
+Record the music alone, as it plays, to a WAV file, in DIR, else vif.toml's [paths] music, else $XDG_STATE_HOME/vif/music
 .TP
 .B \-dev[=false]
 Capture runtime stderr to a file; on by default for \-race builds

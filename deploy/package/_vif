@@ -1,72 +1,72 @@
 #compdef vif
 # Generated from cmd/vif/usage.go by TestGeneratedFilesAreTheHelpTable; do not edit.
 _arguments \
-  '-host[Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket, or a site'\''s router, vif(s)://<site>:7777, which routes them to this game wherever it runs and names the link they join at]:doors: ' \
-  '-listing[How the site lists a game -host routes through its router: public in its lobby; private, the default, reached by its link alone]:value:(public private)' \
-  '-serve[Bind a headless session with no local cursor at one or more doors, e.g. :7777 or :7777,wss://:7778]:doors: ' \
-  '-cert[Certificate chain a wss:// door serves, PEM; for -host, -serve or :host]:file: ' \
-  '-key[The certificate'\''s private key, PEM; default the -cert file]:file: ' \
+  '-host=[Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket, or a site'\''s router, vif(s)://<site>:7777, which routes them to this game wherever it runs and names the link they join at]:doors: ' \
+  '-listing=[How the site lists a game -host routes through its router: public in its lobby; private, the default, reached by its link alone]:public|private:(public private)' \
+  '-serve=[Bind a headless session with no local cursor at one or more doors, e.g. :7777 or :7777,wss://:7778]:doors: ' \
+  '-cert=[Certificate chain a wss:// door serves, PEM; for -host, -serve or :host]:file:_files' \
+  '-key=[The certificate'\''s private key, PEM; default the -cert file]:file:_files' \
   '-selfsign[Serve wss:// with a certificate made for this run, in place of -cert: encrypted, and taken as it is by a terminal that joins]' \
-  '-passphrase[Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join, the one shown to a door that asks]:phrase|new: ' \
-  '-admit[What a -host or -serve door admits beside a pass: open, or the site'\''s tickets under the router'\''s public key(s), comma-separated, and no bare key]:open|ticket:key: ' \
-  '-ca[What a wss:// host'\''s certificate is trusted by when joining, beyond the system'\''s roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate'\''s own fingerprint]:file|sha256:hex: ' \
-  '-join[Join a session at \[tcp://|vif://|vifs://\]host:port\[/name\] or a ws(s):// URL, or a new one an http(s):// site creates; tcp when no scheme is given]:addr: ' \
-  '-place[With -join, the place to come back to in the session: the slot of one this user left there, or new to join under a new identity, giving up each place kept there]:slot|new: ' \
-  '-spectate[Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first]:addr: ' \
-  '-spectators[How many spectators a session this run hosts feeds at once, 0..1024; 0 takes none (default 8)]:n: ' \
-  '-spectate-domain[What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed'\''s bytes. Never a player who joined, nor through a site'\''s router; unset, \[play\] spectate_domain, shared by default]:value:(shared player)' \
-  '-name[Name this host answers to, so one address can serve several sessions]:name: ' \
-  '-players[Roster ceiling including self, 2..16 (with -serve, guests only, 1..16); unset holds the whole roster; with a -join site, the one requested]:n: ' \
+  '-passphrase=[Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join, the one shown to a door that asks]:phrase|new: ' \
+  '-admit=[What a -host or -serve door admits beside a pass: open, or the site'\''s tickets under the router'\''s public key(s), comma-separated, and no bare key]:open|ticket\:key: ' \
+  '-ca=[What a wss:// host'\''s certificate is trusted by when joining, beyond the system'\''s roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate'\''s own fingerprint]:file|sha256\:hex:_files' \
+  '-join=[Join a session at \[tcp://|vif://|vifs://\]host:port\[/name\] or a ws(s):// URL, or a new one an http(s):// site creates; tcp when no scheme is given]:addr: ' \
+  '-place=[With -join, the place to come back to in the session: the slot of one this user left there, or new to join under a new identity, giving up each place kept there]:slot|new: ' \
+  '-spectate=[Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first]:addr: ' \
+  '-spectators=[How many spectators a session this run hosts feeds at once, 0..1024; 0 takes none (default 8)]:n: ' \
+  '-spectate-domain=[What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed'\''s bytes. Never a player who joined, nor through a site'\''s router; unset, \[play\] spectate_domain, shared by default]:shared|player:(shared player)' \
+  '-name=[Name this host answers to, so one address can serve several sessions]:name: ' \
+  '-players=[Roster ceiling including self, 2..16 (with -serve, guests only, 1..16); unset holds the whole roster; with a -join site, the one requested]:n: ' \
   '-bot[Add bots alongside you: one where no count is given, the scenario'\''s own bot where no graph is, default where it carries none; -host/-join keep your player. Or a verb of :bot that keeps bot files, which acts and exits: list, create, import, export, clear]' \
-  '-authority[What a session does when its host goes: host ends it, the default; migrate moves it to a guest that allowed taking over, whose address the session shares]:value:(host migrate)' \
+  '-authority=[What a session does when its host goes: host ends it, the default; migrate moves it to a guest that allowed taking over, whose address the session shares]:host|migrate:(host migrate)' \
   '-no-cheats[Refuse :god, :demon, :energy, :heat, :boost and :w in this run and to every player of a session it hosts, a successor'\''s included; the menu'\''s Cheats read unavailable]' \
-  '-slow-window[Window a participant'\''s lateness is judged over; host only, 0 never evicts (default 20s)]:dur: ' \
-  '-slow-late[Evict at this many late epochs per second of game time over the window; 0 ignores lateness (default 5)]:n: ' \
-  '-slow-bytes[...and at least this many bytes per second of it on its link; 0 ignores throughput (default 8192)]:n: ' \
-  '-shed-window[Window the host'\''s own tick keeping is judged over; past 10% of its ticks dropped over two running, it drops its newest bot, then player; host only, 0 never sheds (default 10s)]:dur: ' \
-  '-listen[Listen here so this run can take a migrate session over, whatever \[play\] takeover says; -join only, and the session shares the address]:addr: ' \
-  '-relay[Admit participants that cannot reach the host here and carry their traffic, or at a door published through vif://<router> (vifs:// under TLS); -join only]:addr: ' \
-  '-size[Size a run'\''s map is fixed at, WxH or fit for its screen'\''s as it starts: a player'\''s keeps it however their screen is resized, and a desktop window opens at it. Without it a player'\''s map follows their screen, a run no player sits at plays 120x40, and a -serve session its first player'\''s]:WxH|fit: ' \
-  '-probe[Health and metrics endpoint; -serve only]:addr: ' \
-  '-first-join[Exit if no guest connects within this; -serve only, 0 waits forever]:dur: ' \
-  '-empty[Exit this long after the last guest leaves; -serve only, 0 keeps the session]:dur: ' \
-  '-drain[How long a termination signal waits for an empty roster; -serve only, 0 exits at once]:dur: ' \
+  '-slow-window=[Window a participant'\''s lateness is judged over; host only, 0 never evicts (default 20s)]:dur: ' \
+  '-slow-late=[Evict at this many late epochs per second of game time over the window; 0 ignores lateness (default 5)]:n: ' \
+  '-slow-bytes=[...and at least this many bytes per second of it on its link; 0 ignores throughput (default 8192)]:n: ' \
+  '-shed-window=[Window the host'\''s own tick keeping is judged over; past 10% of its ticks dropped over two running, it drops its newest bot, then player; host only, 0 never sheds (default 10s)]:dur: ' \
+  '-listen=[Listen here so this run can take a migrate session over, whatever \[play\] takeover says; -join only, and the session shares the address]:addr: ' \
+  '-relay=[Admit participants that cannot reach the host here and carry their traffic, or at a door published through vif://<router> (vifs:// under TLS); -join only]:addr: ' \
+  '-size=[Size a run'\''s map is fixed at, WxH or fit for its screen'\''s as it starts: a player'\''s keeps it however their screen is resized, and a desktop window opens at it. Without it a player'\''s map follows their screen, a run no player sits at plays 120x40, and a -serve session its first player'\''s]:WxH|fit: ' \
+  '-probe=[Health and metrics endpoint; -serve only]:addr: ' \
+  '-first-join=[Exit if no guest connects within this; -serve only, 0 waits forever]:dur: ' \
+  '-empty=[Exit this long after the last guest leaves; -serve only, 0 keeps the session]:dur: ' \
+  '-drain=[How long a termination signal waits for an empty roster; -serve only, 0 exits at once]:dur: ' \
   '(-d -config-embedded)'{-d,-config-embedded}'[Use the embedded scenario and content; refuses -s and -f and ignores vif.toml'\''s scenario and content]' \
-  '-config-dir[Configuration root holding scenario/ input/ audio/ content/ image/ bot/]:dir:_files -/' \
-  '(-s -config-scenario)'{-s,-config-scenario}'[Installed scenario name or path below scenario/, scenario.toml, a scenario directory, or a web link to either]:path:_files' \
-  '(-f -config-content)'{-f,-config-content}'[Content directory, or a single content file]:path:_files' \
-  '(-k -config-keymap)'{-k,-config-keymap}'[Keymap TOML, or the name of one in input/ or built in, as vim]:path:_files' \
-  '-config-music[Music pattern override TOML]:path:_files' \
-  '-config-sounds[Sound definition override TOML]:path:_files' \
-  '-color[Color depth; auto detects the terminal]:value:(auto 256 true)' \
-  '(-g -gui)'{-g,-gui}'[Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml'\''s \[presentation\] window = "window" asks for it, "auto" is the build'\''s own (a vif-gui build'\''s window), and -g=false turns it off]' \
+  '-config-dir=[Configuration root holding scenario/ input/ audio/ content/ image/ bot/]:dir:_files -/' \
+  '(-s -config-scenario)'{-s=,-config-scenario=}'[Installed scenario name or path below scenario/, scenario.toml, a scenario directory, or a web link to either]:name|path|link:_files' \
+  '(-f -config-content)'{-f=,-config-content=}'[Content directory, or a single content file]:path:_files' \
+  '(-k -config-keymap)'{-k=,-config-keymap=}'[Keymap TOML, or the name of one in input/ or built in, as vim]:name|path:_files' \
+  '-config-music=[Music pattern override TOML]:path:_files' \
+  '-config-sounds=[Sound definition override TOML]:path:_files' \
+  '-color=[Color depth; auto detects the terminal]:auto|256|true:(auto 256 true)' \
+  '(-g -gui)'{-g=-,-gui=-}'[Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml'\''s \[presentation\] window = "window" asks for it, "auto" is the build'\''s own (a vif-gui build'\''s window), and -g=false turns it off]::false:(false)' \
   '-cli[Play in the terminal whatever vif.toml'\''s \[presentation\] or a vif-gui build says; wins over -g]' \
-  '-maximized[Open the desktop window maximized; vif.toml'\''s \[presentation\] maximized is the default, and a terminal run ignores it]' \
-  '-fullscreen[Open the desktop window full screen; vif.toml'\''s \[presentation\] fullscreen is the default, and a terminal run ignores it]' \
-  '-scale[Draw the desktop window'\''s font n times its pixels, for a HiDPI screen; with -g (default 1). Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal'\''s own keys zoom a terminal, and Ctrl-0 puts its font back]:n: ' \
-  '-mute[Start muted, or with sound as -mute=false; unset, vif.toml'\''s \[play\] channels stand, sound on by default]' \
-  '(-ab -audio-backend)'{-ab,-audio-backend}'[Play through one output alone: pulse, alsa or wasapi, a player such as pw-cat, null, or wav:path]:name: ' \
-  '(-nw -no-wait)'{-nw,-no-wait}'[Start each new game and seat each join at once, or at a key, click or tap as -nw=false; unset, vif.toml'\''s \[play\] wait stands, waiting by default]' \
-  '-seed[Root RNG seed; 0 draws one and logs it]:n: ' \
-  '-speed[Simulation rate 1/8 1/4 1/2 1 2 4 8; with -script or autonomous bots also "max" for no wall pacing]:rate: ' \
-  '-tick[Game time one tick advances, 10ms to 100ms; a host'\''s is its session'\''s, which joiners take (default 50ms)]:dur: ' \
-  '-script[Run an authored deterministic TOML tick script]:path:_files' \
+  '-maximized=-[Open the desktop window maximized; vif.toml'\''s \[presentation\] maximized is the default, and a terminal run ignores it]::false:(false)' \
+  '-fullscreen=-[Open the desktop window full screen; vif.toml'\''s \[presentation\] fullscreen is the default, and a terminal run ignores it]::false:(false)' \
+  '-scale=[Draw the desktop window'\''s font n times its pixels, for a HiDPI screen; with -g (default 1). Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal'\''s own keys zoom a terminal, and Ctrl-0 puts its font back]:n: ' \
+  '-mute=-[Start muted, or with sound as -mute=false; unset, vif.toml'\''s \[play\] channels stand, sound on by default]::false:(false)' \
+  '(-ab -audio-backend)'{-ab=,-audio-backend=}'[Play through one output alone: pulse, alsa or wasapi, a player such as pw-cat, null, or wav:path]:name: ' \
+  '(-nw -no-wait)'{-nw=-,-no-wait=-}'[Start each new game and seat each join at once, or at a key, click or tap as -nw=false; unset, vif.toml'\''s \[play\] wait stands, waiting by default]::false:(false)' \
+  '-seed=[Root RNG seed; 0 draws one and logs it]:n: ' \
+  '-speed=[Simulation rate 1/8 1/4 1/2 1 2 4 8; with -script or autonomous bots also "max" for no wall pacing]:rate: ' \
+  '-tick=[Game time one tick advances, 10ms to 100ms; a host'\''s is its session'\''s, which joiners take (default 50ms)]:dur: ' \
+  '-script=[Run an authored deterministic TOML tick script]:path:_files' \
   '-headless[With -bot, run bots without a human player or terminal; solo runs are unpaced. With -replay, verify the journal'\''s digests unattended]' \
-  '-games[With -headless, how many games a bot alone whose graph learns plays at once, all teaching its learners, or with -field only fielding (default one more than the cores)]:n: ' \
+  '-games=[With -headless, how many games a bot alone whose graph learns plays at once, all teaching its learners, or with -field only fielding (default one more than the cores)]:n: ' \
   '-field[With -watch or -headless, a bot alone whose graph learns plays what its populations field and teaches them nothing: no round is scored and no population written, each round still ends at the graph'\''s round_seconds, and a headless run prints each round'\''s score, how it ended and what paid]' \
   '-watch[Watch the first bot or a script on this terminal, with no human player]' \
-  '(-r -replay)'{-r,-replay}'[Replay a recorded journal instead of playing]:path:_files' \
+  '(-r -replay)'{-r=,-replay=}'[Replay a recorded journal instead of playing]:path:_files' \
   '-check[Validate the resolved settings, scenario, keymap, audio, content and bot graphs, then exit]' \
   '-schema[Print the FSM schema as JSON, then exit]' \
-  '(-l -log)'{-l,-log}'[Enable logging; DIR overrides $XDG_STATE_HOME/vif/log]' \
-  '(-lv -log-level)'{-lv,-log-level}'[trace, debug, info, warn or error; implies -l]:level: ' \
-  '(-ls -log-scope)'{-ls,-log-scope}'[Which subsystems log; see Scopes below; implies -l]:spec: ' \
-  '(-lt -log-stat)'{-lt,-log-stat}'[Status snapshot period in game ticks, 0 disables; implies -l]:ticks: ' \
-  '(-lr -log-recorder)'{-lr,-log-recorder}'[Flight recorder depth in game ticks, 0 disables; implies -l]:ticks: ' \
-  '-log-session-id[Attach a session ID to every application log record; implies -l]:id: ' \
+  '(-l -log)'{-l=-,-log=-}'[Enable logging, to DIR, else vif.toml'\''s \[paths\] log, else $XDG_STATE_HOME/vif/log]::DIR:_files -/' \
+  '(-lv -log-level)'{-lv=,-log-level=}'[trace, debug, info, warn or error; implies -l]:level: ' \
+  '(-ls -log-scope)'{-ls=,-log-scope=}'[Which subsystems log; see Scopes below; implies -l]:spec: ' \
+  '(-lt -log-stat)'{-lt=,-log-stat=}'[Status snapshot period in game ticks, 0 disables; implies -l]:ticks: ' \
+  '(-lr -log-recorder)'{-lr=,-log-recorder=}'[Flight recorder depth in game ticks, 0 disables; implies -l]:ticks: ' \
+  '-log-session-id=[Tag every application log record with this ID and name the log file after it, as a deployment'\''s: rotated at 8 MB, kept with no total or age limit, readable by the file'\''s group; implies -l]:id: ' \
   '-log-stdout[Write the log to stdout as JSON instead of to a file; implies -l]' \
-  '(-j -journal)'{-j,-journal}'[Record a replay journal; DIR overrides $XDG_STATE_HOME/vif/journal]' \
-  '(-mw -music-wav)'{-mw,-music-wav}'[Record the music alone, as it plays, to a WAV file; DIR overrides $XDG_STATE_HOME/vif/music]' \
-  '-dev[Capture runtime stderr to a file; on by default for -race builds]' \
+  '(-j -journal)'{-j=-,-journal=-}'[Record a replay journal, to DIR, else vif.toml'\''s \[paths\] journal, else $XDG_STATE_HOME/vif/journal]::DIR:_files -/' \
+  '(-mw -music-wav)'{-mw=-,-music-wav=-}'[Record the music alone, as it plays, to a WAV file, in DIR, else vif.toml'\''s \[paths\] music, else $XDG_STATE_HOME/vif/music]::DIR:_files -/' \
+  '-dev=-[Capture runtime stderr to a file; on by default for -race builds]::false:(false)' \
   '(-h -help)'{-h,-help}'[Print this and exit]' \
   '-version[Print the module version and commit a package should report]'

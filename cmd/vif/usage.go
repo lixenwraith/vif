@@ -25,9 +25,10 @@ type flagSection struct {
 	lines []flagLine
 }
 
-// helpSections is the whole of the help and the manual, one line per flag with every
-// form on it, in the order somebody looking for a flag would look. The log, journal
-// and music defaults are parameters: the help prints resolved paths, the manual XDG.
+// helpSections is the whole of the help, the manual and the flag reference, one line
+// per flag with every form on it, in the order somebody looking for a flag would
+// look. The log, journal and music defaults are parameters: the help prints resolved
+// paths, the committed files XDG.
 func helpSections(logDir, journalDir, musicDir string) []flagSection {
 	return []flagSection{{
 		title: "Session",
@@ -118,15 +119,15 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 	}, {
 		title: "Diagnostics",
 		lines: []flagLine{
-			{names: []string{"l", "log"}, arg: "[=DIR]", hint: "Enable logging; DIR overrides " + logDir},
+			{names: []string{"l", "log"}, arg: "[=DIR]", hint: "Enable logging, to DIR, else vif.toml's [paths] log, else " + logDir},
 			{names: []string{"lv", "log-level"}, arg: "<level>", hint: "trace, debug, info, warn or error; implies -l"},
 			{names: []string{"ls", "log-scope"}, arg: "<spec>", hint: "Which subsystems log; see Scopes below; implies -l"},
 			{names: []string{"lt", "log-stat"}, arg: "<ticks>", hint: "Status snapshot period in game ticks, 0 disables; implies -l"},
 			{names: []string{"lr", "log-recorder"}, arg: "<ticks>", hint: "Flight recorder depth in game ticks, 0 disables; implies -l"},
-			{names: []string{"log-session-id"}, arg: "<id>", hint: "Attach a session ID to every application log record; implies -l"},
+			{names: []string{"log-session-id"}, arg: "<id>", hint: "Tag every application log record with this ID and name the log file after it, as a deployment's: rotated at 8 MB, kept with no total or age limit, readable by the file's group; implies -l"},
 			{names: []string{"log-stdout"}, hint: "Write the log to stdout as JSON instead of to a file; implies -l"},
-			{names: []string{"j", "journal"}, arg: "[=DIR]", hint: "Record a replay journal; DIR overrides " + journalDir},
-			{names: []string{"mw", "music-wav"}, arg: "[=DIR]", hint: "Record the music alone, as it plays, to a WAV file; DIR overrides " + musicDir},
+			{names: []string{"j", "journal"}, arg: "[=DIR]", hint: "Record a replay journal, to DIR, else vif.toml's [paths] journal, else " + journalDir},
+			{names: []string{"mw", "music-wav"}, arg: "[=DIR]", hint: "Record the music alone, as it plays, to a WAV file, in DIR, else vif.toml's [paths] music, else " + musicDir},
 			{names: []string{"dev"}, arg: "[=false]", hint: "Capture runtime stderr to a file; on by default for -race builds"},
 		},
 	}, {
@@ -494,8 +495,9 @@ func roff(s string) string {
 	return b.String()
 }
 
-// completion is what a flag's argument completes to, read from its arg column: an
-// [=value] is no separate argument, and a free <word> such as <addr> offers nothing.
+// completion is what a flag's argument completes to, read from its arg column: a
+// file or a path a file, a dir a directory, bare words a choice, and a free <word>
+// such as <addr> nothing; -bot's words are no one argument.
 type completion int
 
 const (
@@ -503,22 +505,28 @@ const (
 	completeWord
 	completeFile
 	completeDir
-	completeChoice // the |-separated words of arg
+	completeChoice // the |-separated words of value
 )
 
 func (l flagLine) completion() completion {
 	switch {
-	case l.arg == "" || strings.HasPrefix(l.arg, "["):
+	case l.arg == "" || strings.HasPrefix(l.arg, "[") && !l.attached():
 		return completeNone
-	case l.arg == "<dir>":
+	case strings.EqualFold(l.value(), "dir"):
 		return completeDir
-	case strings.Contains(l.arg, "path"):
+	case strings.Contains(l.arg, "file") || strings.Contains(l.arg, "path"):
 		return completeFile
 	case !strings.HasPrefix(l.arg, "<"):
 		return completeChoice
 	}
 	return completeWord
 }
+
+// attached reports an argument given only after =, as -l=DIR, never as a word apart
+func (l flagLine) attached() bool { return strings.HasPrefix(l.arg, "[=") }
+
+// value is the argument without its brackets
+func (l flagLine) value() string { return strings.Trim(l.arg, "[=]<>") }
 
 // forms is every name of the flag with its dash.
 func (l flagLine) forms() []string {
@@ -537,10 +545,11 @@ func portableLines() []flagLine {
 	return out
 }
 
-// writeBashCompletion renders deploy/package/vif.bash.
+// writeBashCompletion renders deploy/package/vif.bash. Bash breaks a word at =, so
+// -l=DIR reaches it as -l, = and DIR, and -l= as -l and =, which the case reads as -l=.
 func writeBashCompletion(w io.Writer) {
-	fmt.Fprintf(w, "# %s\n_vif() {\n\tlocal cur=${COMP_WORDS[COMP_CWORD]}\n\tCOMPREPLY=()\n", generatedBy)
-	fmt.Fprint(w, "\tcase ${COMP_WORDS[COMP_CWORD-1]} in\n")
+	fmt.Fprintf(w, "# %s\n_vif() {\n\tlocal cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}\n\tCOMPREPLY=()\n", generatedBy)
+	fmt.Fprint(w, "\tif [[ $cur == = ]]; then prev+==; cur=; elif [[ $prev == = ]]; then prev=${COMP_WORDS[COMP_CWORD-2]}=; fi\n\tcase $prev in\n")
 	var all []string
 	for _, line := range portableLines() {
 		all = append(all, line.forms()...)
@@ -553,34 +562,52 @@ func writeBashCompletion(w io.Writer) {
 		case completeDir:
 			action = " compopt -o dirnames"
 		case completeChoice:
-			action = ` mapfile -t COMPREPLY < <(compgen -W '` + strings.ReplaceAll(line.arg, "|", " ") + `' -- "$cur")`
+			action = ` mapfile -t COMPREPLY < <(compgen -W '` + strings.ReplaceAll(line.value(), "|", " ") + `' -- "$cur")`
 		}
-		fmt.Fprintf(w, "\t%s)%s ;;\n", strings.Join(line.forms(), "|"), action)
+		var forms []string
+		for _, form := range line.forms() {
+			if !line.attached() {
+				forms = append(forms, form)
+			}
+			forms = append(forms, form+"=")
+		}
+		fmt.Fprintf(w, "\t%s)%s ;;\n", strings.Join(forms, "|"), action)
 	}
 	fmt.Fprintf(w, "\t*) mapfile -t COMPREPLY < <(compgen -W '%s' -- \"$cur\") ;;\n", strings.Join(all, " "))
 	fmt.Fprint(w, "\tesac\n}\ncomplete -F _vif vif\n")
 }
 
-// writeZshCompletion renders deploy/package/_vif; aliases exclude one another.
+// writeZshCompletion renders deploy/package/_vif; aliases exclude one another. A
+// value follows its flag as the next word or after =, an [=value] after = alone and
+// optionally; a colon in the message is escaped, as _arguments splits at one.
 func writeZshCompletion(w io.Writer) {
 	fmt.Fprintf(w, "#compdef vif\n# %s\n_arguments", generatedBy)
 	quote := strings.NewReplacer(`'`, `'\''`, `[`, `\[`, `]`, `\]`)
 	for _, line := range portableLines() {
-		forms := line.forms()
-		spec := "'" + forms[0]
+		forms, names, takes := line.forms(), line.forms(), ":"
+		for i := range names {
+			switch {
+			case line.attached():
+				names[i], takes = forms[i]+"=-", "::"
+			case line.completion() != completeNone:
+				names[i] = forms[i] + "="
+			}
+		}
+		spec := "'" + names[0]
 		if len(forms) > 1 {
-			spec = "'(" + strings.Join(forms, " ") + ")'{" + strings.Join(forms, ",") + "}'"
+			spec = "'(" + strings.Join(forms, " ") + ")'{" + strings.Join(names, ",") + "}'"
 		}
 		spec += "[" + quote.Replace(line.hint) + "]"
+		message := takes + strings.ReplaceAll(line.value(), ":", `\:`) + ":"
 		switch line.completion() {
 		case completeWord:
-			spec += ":" + strings.Trim(line.arg, "<>") + ": "
+			spec += message + " "
 		case completeFile:
-			spec += ":path:_files"
+			spec += message + "_files"
 		case completeDir:
-			spec += ":dir:_files -/"
+			spec += message + "_files -/"
 		case completeChoice:
-			spec += ":value:(" + strings.ReplaceAll(line.arg, "|", " ") + ")"
+			spec += message + "(" + strings.ReplaceAll(line.value(), "|", " ") + ")"
 		}
 		fmt.Fprintf(w, " \\\n  %s'", spec)
 	}
@@ -593,18 +620,39 @@ func writeFishCompletion(w io.Writer) {
 	quote := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
 	for _, line := range portableLines() {
 		out := "complete -c vif -o " + strings.Join(line.names, " -o ")
-		switch line.completion() {
-		case completeWord:
+		switch kind := line.completion(); {
+		case line.attached(): // fish offers a value as the next word, which this one never is
+		case kind == completeWord:
 			out += " -x"
-		case completeFile:
+		case kind == completeFile:
 			out += " -r -F"
-		case completeDir:
+		case kind == completeDir:
 			out += " -x -a '(__fish_complete_directories)'"
-		case completeChoice:
-			out += " -x -a '" + strings.ReplaceAll(line.arg, "|", " ") + "'"
+		case kind == completeChoice:
+			out += " -x -a '" + strings.ReplaceAll(line.value(), "|", " ") + "'"
 		}
 		fmt.Fprintf(w, "%s -d '%s'\n", out, quote.Replace(line.hint))
 	}
+}
+
+// referenceStart and referenceEnd bound the flag lists of doc/development.md section 4,
+// which writeReference renders.
+const (
+	referenceStart = "<!-- " + generatedBy + " -->\n"
+	referenceEnd   = "<!-- End of the generated flag lists. -->\n"
+)
+
+// writeReference renders doc/development.md section 4's flag lists, a Markdown list
+// for each section, between their markers.
+func writeReference(w io.Writer) {
+	fmt.Fprint(w, referenceStart)
+	for _, section := range portableSections() {
+		fmt.Fprintf(w, "\n### %s\n\n", section.title)
+		for _, line := range section.lines {
+			fmt.Fprintf(w, "- `%s`: %s\n", line.render(), strings.ReplaceAll(line.hint, "<", `\<`))
+		}
+	}
+	fmt.Fprint(w, "\n"+referenceEnd)
 }
 
 // writeVersion prints what a downstream package and a bug report need; see
