@@ -3,7 +3,7 @@ module github.com/lixenwraith/vif/android
 go 1.27.4
 
 require (
-	github.com/lixenwraith/terminal v0.12.1
+	github.com/lixenwraith/terminal v0.12.2
 	github.com/lixenwraith/vif v0.0.0
 	github.com/lixenwraith/vmath v0.2.0
 )
