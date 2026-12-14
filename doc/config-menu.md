@@ -4,8 +4,8 @@ Press **Ctrl-G**, **F10** or, in Normal mode, **Escape**, hold a left press (a
 finger) on the status bar, tap the menu button on a browser's key strip, or enter
 **`:menu`** (`:g`, `:config`) during play. A **scenario** is the set of
 regions that defines a game; a **game** is a scenario running in the engine. The
-Settings page, Relay for others, Take over as host and Visible on this network
-are `vif.toml`'s `[play]`: a run writes them
+Settings page, Spectate domain, Relay for others, Take over as host and Visible
+on this network are `vif.toml`'s `[play]`: a run writes them
 back as they change, and the next run starts as this one was left; the rest
 changes this run alone, and the menu never changes the keymap. The terminal and the
 desktop window draw the menu as the overlay below; Android and the browser draw
@@ -309,8 +309,8 @@ and the like), `:step`, `:d break`, `:emit`, `:system`, `:region` and
 
 Use CLI arguments and `vif.toml` for launch defaults. `[play]` is written back as
 it changes, from the menu or the command line, and a scenario change carries it
-into the next run. A flag (`-mute`, `-nw`) sets its value for its run alone and is
-never written. Every platform writes it the same way: the `vif.toml` the run read
+into the next run. A flag (`-mute`, `-nw`, `-spectate-domain`) sets its value for its
+run alone and is never written. Every platform writes it the same way: the `vif.toml` the run read
 when it is the player's own, else the user root's, created at the first change; a
 browser keeps it in the site's storage
 ([Filesystem layout §3](filesystem-layout.md#3-resolution-policy)). Only a run

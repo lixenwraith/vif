@@ -3164,8 +3164,8 @@ The options not taken, each with what would reopen it:
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/mode/config_menu.go`, `internal/paths/settings.go`
-- `[play]` persists the audio channels and their volumes, auto-fire, mouse,
-  pointer following and the HUD, and a scenario change carries them over. What
+- `[play]` persists every key the shipped file lists ([Filesystem §3](filesystem-layout.md#3-resolution-policy)),
+  and a scenario change carries them over. What
   `:new` keeps beyond those (rate, pins, standing breakpoints) a restart or
   scenario change still drops. Keymap, backend, paths and
   color depth remain startup settings; `:d break` stays on the command line,
