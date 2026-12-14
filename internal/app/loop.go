@@ -41,9 +41,10 @@ func Run(c Config, host Host) error {
 	if host.Rendered != nil {
 		core.Go(func() { hearRendered(host.Rendered) })
 	}
-	// One keeper for every run of the process, so a run that replaces another comes
-	// back to the place that one left.
+	// One keeper of each for every run of the process, so a run that replaces another
+	// comes back to the place that one left and holds the sign-ins it held.
 	cfg.wiring.membership.Places = membership.NewPlaceKeeper(cfg.Membership.PlaceStore)
+	cfg.keepSignIns()
 	cfg.wiring.membership.Subnets, cfg.wiring.membership.Listening = host.Subnets, host.Listening
 	// A host with a player plays from its first tick and opens its door once the
 	// clock runs, as :host does; only a run with nobody to play waits in a lobby.

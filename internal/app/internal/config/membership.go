@@ -137,10 +137,11 @@ type PlaceStore interface {
 	Release(name string)                    // a place held let go
 }
 
-// DocumentStore keeps one document past the process, replaced whole: the sign-ins.
+// DocumentStore keeps one document past the process, the sign-ins: Update edits it
+// as it stands under a lock every process takes, so two keep each other's change.
 type DocumentStore interface {
 	Load() ([]byte, error)
-	Store([]byte) error
+	Update(edit func(old []byte) ([]byte, error)) error
 }
 
 // The words -listing and :host take: a game routed through a router is listed in its

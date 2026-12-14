@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lixenwraith/config"
 )
 
 const (
@@ -272,33 +274,69 @@ func Places() PlaceDir {
 func SignInsFile() string { return filepath.Join(stateDir(""), SignInsFileName) }
 
 // PrivateFile is a document at Path for the user alone, the sign-ins or what a bot
-// learned: one not there yet reads as none, and a write replaces it whole by rename.
+// learned, read and written as config's FileStore: one not there yet reads as none,
+// one others than its owner may use is refused, and a new one is 0600 in a directory
+// made 0700. An error names the file.
 type PrivateFile struct{ Path string }
 
 func (f PrivateFile) Load() ([]byte, error) {
-	data, err := os.ReadFile(f.Path)
-	if errors.Is(err, fs.ErrNotExist) {
+	var data []byte
+	err := f.private()
+	if err == nil {
+		data, err = f.store().Load()
+	}
+	if errors.Is(err, config.ErrConfigNotFound) {
 		return nil, nil
 	}
-	return data, err
+	if err != nil {
+		return nil, f.named(err)
+	}
+	return data, nil
 }
 
+// Store replaces the document whole.
 func (f PrivateFile) Store(data []byte) error {
-	dir := filepath.Dir(f.Path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+	return f.Update(func([]byte) ([]byte, error) { return data, nil })
+}
+
+// Update replaces the document with what edit makes of it as it stands under the
+// store's lock, nil for none, so two runs editing it keep each other's change.
+func (f PrivateFile) Update(edit func(old []byte) ([]byte, error)) error {
+	err := os.MkdirAll(filepath.Dir(f.Path), 0o700) // config makes a missing directory 0755
+	if err == nil {
+		err = f.private()
 	}
-	// A temporary file of its own, so two runs never tear one another's
-	tmp, err := os.CreateTemp(dir, filepath.Base(f.Path)+".*.tmp")
+	if err == nil {
+		err = config.Update(f.store(), edit)
+	}
 	if err != nil {
-		return err
+		return f.named(err)
 	}
-	defer os.Remove(tmp.Name()) // nothing once renamed
-	_, err = tmp.Write(data)
-	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
-		return err
+	return nil
+}
+
+func (f PrivateFile) store() config.FileStore { return config.FileStore{Path: f.Path, Mode: 0o600} }
+
+// private refuses a file others than its owner may use, where the host's files keep
+// such modes, as Windows' do not
+func (f PrivateFile) private() error {
+	info, err := os.Stat(f.Path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows":
+		return errors.New("the file's group or others may read or write it")
 	}
-	return os.Rename(tmp.Name(), f.Path)
+	return err
+}
+
+// named is err naming the file once: an os error on the file by its reason alone,
+// one on another path as the system words it
+func (f PrivateFile) named(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == f.Path {
+		err = pe.Err
+	}
+	return fmt.Errorf("%s: %w", f.Path, err)
 }
 
 // PlaceDir keeps a process's places in the directory at Path, a file a place named

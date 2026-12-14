@@ -432,7 +432,7 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 	fmt.Printf("requesting a session from %s\n", site.Addr)
 	var signIn string
 	if paths.ExternalFiles() {
-		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr)
+		signIn, _ = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
 	target, fingerprint, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)

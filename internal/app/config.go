@@ -283,9 +283,19 @@ func (c runConfig) alone() *runConfig {
 }
 
 // SignInFor is the sign-in the process keeps for target's site, read from store as a
-// run's keeper reads it, for a request made before any run is built.
-func SignInFor(store config.DocumentStore, target string) string {
-	return membership.NewSignInKeeper(store).Token(target)
+// run's keeper reads it, for a request made before any run is built, and why the
+// store could not be read, which that run's start says.
+func SignInFor(store config.DocumentStore, target string) (string, error) {
+	k := membership.NewSignInKeeper(store)
+	return k.Token(target), k.Unread()
+}
+
+// keepSignIns gives the run a sign-in keeper, its start saying sign-ins it could not read.
+func (c *runConfig) keepSignIns() {
+	c.wiring.membership.SignIns = membership.NewSignInKeeper(c.Membership.SignInStore)
+	if err := c.wiring.membership.SignIns.Unread(); err != nil {
+		c.Notice = JoinNotice(c.Notice, "Sign-ins not read: "+err.Error())
+	}
 }
 
 // Normalize is Config's, noting a size it supplied (geometryDefaulted), and gives a
@@ -299,7 +309,7 @@ func (c *runConfig) Normalize() {
 		c.wiring.membership.Links = &converge.PeerLinkGate{}
 	}
 	if c.wiring.membership.SignIns == nil {
-		c.wiring.membership.SignIns = membership.NewSignInKeeper(c.Membership.SignInStore)
+		c.keepSignIns()
 	}
 	width, height := c.Width, c.Height
 	if c.Config.Normalize(); c.Width != width || c.Height != height {

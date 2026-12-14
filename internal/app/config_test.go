@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -265,6 +266,28 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	line.Membership.Migrate = false
 	if moving, _ := line.restarted(&restartRequest{Scenario: "duel", Host: "127.0.0.1:7001", Migrate: true}); !moving.Membership.Migrate {
 		t.Fatal("a door reopened for a migrating session ends with its host, as the command line's default would")
+	}
+}
+
+// TestSignInsNotReadAreSaidOnceAProcess: a sign-ins file the process cannot read is
+// said at its first run's start, and not again by a run restarted from it, which
+// holds the same sign-ins.
+func TestSignInsNotReadAreSaidOnceAProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows' files keep no such modes")
+	}
+	file := paths.PrivateFile{Path: filepath.Join(t.TempDir(), paths.SignInsFileName)}
+	if err := os.WriteFile(file.Path, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	line := runConfig{Config: Config{Membership: Membership{SignInStore: file}}}
+	line.keepSignIns() // as Run does
+	first := line
+	first.Normalize()
+	next, _ := line.restarted(&restartRequest{Notice: "Removed by the host"})
+	next.Normalize()
+	if want := "Sign-ins not read: " + file.Path + ": "; strings.Count(first.Notice, want) != 1 || strings.Contains(next.Notice, "Sign-ins") {
+		t.Fatalf("the first run says %q and the next %q; want the first alone to say %q", first.Notice, next.Notice, want)
 	}
 }
 

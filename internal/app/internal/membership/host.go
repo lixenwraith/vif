@@ -259,10 +259,13 @@ func (c Control) Login(site, name, password string) error {
 			c.m.ctx.SetStatusMessage("Sign-in to "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert)
 			return
 		}
+		said, kind := "Signed in to "+siteHost(site)+" as "+name, parameter.StatusNotice
 		if !cookie {
-			c.m.wiring.SignIns.Set(site, token)
+			if err := c.m.wiring.SignIns.Set(site, token); err != nil {
+				said, kind = said+" for this run alone: "+err.Error(), parameter.StatusAlert
+			}
 		}
-		c.m.ctx.SetStatusMessage("Signed in to "+siteHost(site)+" as "+name, parameter.StatusNotice)
+		c.m.ctx.SetStatusMessage(said, kind)
 	}()
 	return nil
 }
@@ -272,18 +275,34 @@ func (c Control) Logout(site string) error {
 	if err != nil {
 		return err
 	}
-	token := c.m.wiring.SignIns.Forget(site)
+	token, done := c.m.wiring.SignIns.Forget(site)
 	if token == "" && paths.ExternalFiles() {
 		return errors.New("not signed in to " + siteHost(site))
 	}
 	go func() {
+		defer done() // a :login made since says its line after this one
+		unkept := c.m.wiring.SignIns.Unkeep(site, token)
+		said, kind := "Signed out from "+siteHost(site), parameter.StatusNotice
 		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); err != nil {
-			c.m.ctx.SetStatusMessage("Sign-out from "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert)
-			return
+			said, kind = "Sign-out from "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert
 		}
-		c.m.ctx.SetStatusMessage("Signed out from "+siteHost(site), parameter.StatusNotice)
+		if unkept != nil {
+			said, kind = said+"; "+unchanged(unkept), parameter.StatusAlert
+		}
+		c.m.ctx.SetStatusMessage(said, kind)
 	}()
 	return nil
+}
+
+// unchanged says the file a store's edit failed on is as it stood, as the store's
+// error "<file>: <reason>" names both, the reason wrapped (paths.PrivateFile).
+func unchanged(err error) string {
+	if reason := errors.Unwrap(err); reason != nil {
+		if file, ok := strings.CutSuffix(err.Error(), ": "+reason.Error()); ok {
+			return file + " not changed: " + reason.Error()
+		}
+	}
+	return "sign-ins not changed: " + err.Error()
 }
 
 // accountSite is the site an account command names, as an https origin: a bare
