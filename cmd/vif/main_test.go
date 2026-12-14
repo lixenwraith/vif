@@ -255,8 +255,8 @@ func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
 		if _, settingsStore, err = paths.LoadSettings(dir, nil); err != nil {
 			t.Fatal(err)
 		}
-		if run.check { // what -check prints first
-			if out, _, _ := invoke(t.TempDir(), "-config-dir="+dir, "-check"); !strings.HasPrefix(out, settingsStore.Checked()+"\n") {
+		if run.check { // what -check prints first, with no runtime capture a race build would announce
+			if out, _, _ := invoke(t.TempDir(), "-config-dir="+dir, "-dev=false", "-check"); !strings.HasPrefix(out, settingsStore.Checked()+"\n") {
 				t.Errorf("-check says first:\n%s\nwant %q", out, settingsStore.Checked())
 			}
 		}
@@ -559,8 +559,8 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 			}
 		}
 		args := tt.args
-		if args[0] != "-schema" {
-			args = append([]string{"-config-dir=" + root}, args...)
+		if args[0] != "-schema" { // a race build's runtime capture would say so first
+			args = append([]string{"-config-dir=" + root, "-dev=false"}, args...)
 		}
 		out, complaint, ok := invoke(dir, args...)
 		named := strings.Contains(complaint, paths.SettingsFile) // a -bot verb reads vif.toml; -schema does not
