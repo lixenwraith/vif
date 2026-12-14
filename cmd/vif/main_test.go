@@ -486,6 +486,9 @@ func TestAnEndingIsSaidThroughComplain(t *testing.T) {
 	if _, complaint, ok := invoke(dir, "-l="+filepath.Join(file, "log"), "-check"); ok || !strings.HasPrefix(complaint, complained+"-l: ") {
 		t.Errorf("a log that cannot start, exit zero %t:\n%s", ok, complaint)
 	}
+	if _, complaint, ok := invoke(dir, "-headless", "-replay", filepath.Join(dir, "none")); ok || !strings.HasPrefix(complaint, complained) {
+		t.Errorf("a run that ends in an error, exit zero %t:\n%s", ok, complaint)
+	}
 }
 
 // TestColorAndScaleTakeOnlyWhatTheyName: -color is one of its three words and
