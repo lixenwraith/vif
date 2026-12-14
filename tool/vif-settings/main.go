@@ -6,6 +6,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,12 +17,16 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "usage: vif-settings <%s | %s>...\n", paths.SettingsFile, paths.KeymapConfigFile)
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: vif-settings <%s | %s>...\n", paths.SettingsFile, paths.KeymapConfigFile)
+	}
+	flag.Parse()
+	if flag.NArg() == 0 {
+		flag.Usage()
 		os.Exit(2)
 	}
 	failed := false
-	for _, path := range os.Args[1:] {
+	for _, path := range flag.Args() {
 		if err := upgrade(path); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", path, err)
 			failed = true
