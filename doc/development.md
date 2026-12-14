@@ -1539,7 +1539,7 @@ A change made for performance reports its reading before and after
     where two tones sent 0.34.
   - Off it: a scratch test in `internal/app` hands each frame of an orchestrator
     holding that layer alone to `terminal.NewWithBackend` over a backend that counts
-    what it is written, waiting for each write as `sandbox/termbench`'s sink does.
+    what it is written, waiting for each write as `terminal/termbench`'s sink does.
     The Devourer read 2.38 MB/s so, 99% of the game's output, while its renderer
     took 2% of a core. A layer's frames without its `SetCoarseBg` are read under
     `go test -overlay` of a copy without it.
