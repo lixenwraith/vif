@@ -388,7 +388,7 @@ func TestEachRunIsValidatedInTheModeItRuns(t *testing.T) {
 		{"-replay -headless", func() { *flagReplay, *flagHeadless = "j.jsonl", true }, app.ModeHeadless, ""},
 		{"the Dockerfile's -serve", func() {
 			flagSession = sessionFlags{serve: ":7777", probe: ":7778", size: "120x40", players: 4,
-				firstJoin: 90 * time.Second, empty: 90 * time.Second, drain: 20 * time.Second}
+				firstJoin: 2 * time.Minute, empty: 2 * time.Minute, drain: 20 * time.Second}
 		}, app.ModeServer, ""},
 		{"-headless -bot -join <site> -players 2", bot(sessionFlags{bot: "1", join: "https://site.example", players: 2}), app.ModeHeadless, ""},
 		{"-headless -bot -join -players 2", bot(sessionFlags{bot: "1", join: "host.example:7777", players: 2}), app.ModeHeadless, "not a joining guest"},

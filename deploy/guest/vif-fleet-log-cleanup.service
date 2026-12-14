@@ -8,6 +8,9 @@ Type=oneshot
 User=vif-fleet
 Group=vif-fleet
 Environment=PYTHONDONTWRITEBYTECODE=1
+# The router's settings, read by systemd, so the cleanup asks the router binary for
+# the sessions' lifetime (vif-router settings) as the router reads it.
+EnvironmentFile=-/etc/vif-router/router.env
 ExecStart=/usr/bin/python3 /usr/local/libexec/vif-fleet-log-cleanup.py
 UMask=0007
 

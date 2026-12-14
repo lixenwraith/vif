@@ -9,16 +9,31 @@ import sys
 import time
 
 LOG_DIR = "/var/log/vif/fleet"
+ROUTER = "/usr/local/bin/vif-router"
 KEEP_ROTATED = 2
 ROTATED_GRACE_SECONDS = 5 * 60
-# Just past the session Job's hour-long deadline: a file quiet this long is an
+# A file quiet this long past a session's deadline, the router's -lifetime, is an
 # ended session's, so the tmpfs holds live sessions and the ones that just ended
-STALE_SECONDS = 75 * 60
+STALE_PAST_LIFETIME_SECONDS = 15 * 60
 SESSION = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 ACTIVE = re.compile(rf"^{SESSION}\.jsonl$")
 ROTATED = re.compile(
     rf"^({SESSION})_[0-9]{{6}}_[0-9]{{6}}(?:_[0-9]+)?\.jsonl$"
 )
+
+
+def lifetime_seconds() -> float | None:
+    """The router's -lifetime as its binary reads the unit's router.env; None unread."""
+    result = subprocess.run(
+        [ROUTER, "settings"], check=False, capture_output=True, text=True
+    )
+    for line in result.stdout.splitlines() if result.returncode == 0 else []:
+        name, _, value = line.partition("=")
+        if name == "VIF_ROUTER_LIFETIME":
+            units = {"h": 3600, "m": 60, "s": 1}
+            parts = re.findall(r"([0-9.]+)([hms])", value)
+            return sum(float(n) * units[u] for n, u in parts)
+    return None
 
 
 def main() -> int:
@@ -31,6 +46,12 @@ def main() -> int:
     if result.returncode != 0 or result.stdout.strip() != "tmpfs":
         print(f"refusing cleanup: {LOG_DIR} is not tmpfs", file=sys.stderr)
         return 1
+    # Rotations are pruned whatever the router answers; a quiet file only past a
+    # deadline, which a lifetime of 0 sets none of.
+    lifetime = lifetime_seconds()
+    if lifetime is None:
+        print(f"{ROUTER} settings gave no lifetime: quiet files are kept", file=sys.stderr)
+    stale_after = lifetime + STALE_PAST_LIFETIME_SECONDS if lifetime else None
 
     directory = os.open(LOG_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     now = time.time_ns()
@@ -47,7 +68,7 @@ def main() -> int:
                     continue
                 age = (now - info.st_mtime_ns) / 1_000_000_000
                 item = (entry.name, info.st_mtime_ns, info.st_size, age)
-                if age >= STALE_SECONDS:
+                if stale_after is not None and age >= stale_after:
                     stale.append(item)
                 elif match:
                     rotated.setdefault(match.group(1), []).append(item)
@@ -73,7 +94,7 @@ def main() -> int:
                 failed = True
                 print(f"cannot remove {name}: {exc}", file=sys.stderr)
         print(f"removed_files={removed_files} removed_bytes={removed_bytes}")
-        return int(failed)
+        return int(failed or lifetime is None)
     finally:
         os.close(directory)
 
