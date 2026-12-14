@@ -286,7 +286,7 @@ func (c Control) Logout(site string) error {
 		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); err != nil {
 			said, kind = "Sign-out from "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert
 		}
-		if unkept != nil {
+		if unkept != nil && !errors.Is(unkept, paths.ErrNoHome) { // none was kept to change
 			said, kind = said+"; "+unchanged(unkept), parameter.StatusAlert
 		}
 		c.m.ctx.SetStatusMessage(said, kind)

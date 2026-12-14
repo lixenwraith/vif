@@ -340,7 +340,7 @@ func (f PrivateFile) Store(data []byte) error {
 // store's lock, nil for none, so two runs editing it keep each other's change.
 func (f PrivateFile) Update(edit func(old []byte) ([]byte, error)) error {
 	if f.Path == "" {
-		return errors.New("no home directory to keep it in")
+		return ErrNoHome
 	}
 	err := os.MkdirAll(filepath.Dir(f.Path), 0o700) // config makes a missing directory 0755
 	if err == nil {
@@ -354,6 +354,9 @@ func (f PrivateFile) Update(edit func(old []byte) ([]byte, error)) error {
 	}
 	return nil
 }
+
+// ErrNoHome is a private file's refusal where no home directory names one
+var ErrNoHome = errors.New("no home directory to keep it in")
 
 func (f PrivateFile) store() config.FileStore { return config.FileStore{Path: f.Path, Mode: 0o600} }
 

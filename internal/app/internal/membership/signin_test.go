@@ -115,19 +115,31 @@ func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
+	clock := engine.NewManualClock()
+	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, clock)
 	c := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(paths.PrivateFile{Path: path})}}}
+	nohome := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(paths.PrivateFile{})}}}
 	for _, step := range []struct {
 		do   func() error
 		want string
+		end  bool // the line ends with want
 	}{
-		{func() error { return c.Login(site, "alice", "correct horse battery") }, " as alice for this run alone: " + path + ": "},
-		{func() error { return c.Logout(site) }, "Signed out from 127.0.0.1; " + path + " not changed: "},
+		{func() error { return c.Login(site, "alice", "correct horse battery") }, " as alice for this run alone: " + path + ": ", false},
+		{func() error { return c.Logout(site) }, "Signed out from 127.0.0.1; " + path + " not changed: ", false},
+		{func() error { return nohome.Login(site, "alice", "correct horse battery") }, " for this run alone: no home directory to keep it in", true},
+		{func() error { return nohome.Logout(site) }, "Signed out from 127.0.0.1", true}, // no file was kept to change
 	} {
+		clock.Step(time.Minute) // past the last line's hold, as a player's next command is
 		if err := step.do(); err != nil {
 			t.Fatal(err)
 		}
-		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(ctx.GetStatusMessage(), step.want); time.Sleep(10 * time.Millisecond) {
+		said := func() bool {
+			if step.end {
+				return strings.HasSuffix(ctx.GetStatusMessage(), step.want)
+			}
+			return strings.Contains(ctx.GetStatusMessage(), step.want)
+		}
+		for deadline := time.Now().Add(10 * time.Second); !said(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatalf("the line reads %q; want %q in it", ctx.GetStatusMessage(), step.want)
 			}
