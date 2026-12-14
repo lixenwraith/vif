@@ -546,7 +546,6 @@
        closed on the way: a solo game waits for its player (away), a shared one goes
        on. A tap or key there returns to it, and back from there leaves the page. A
        browser passes over entries pushed without a gesture, so one press pushes both. */
-    const sessionArg = /^-(join|spectate)(=|$)/;   // a session played in, or only spectated
     const launched = (function() {
         try {
             return launchArguments().slice(1);
@@ -554,7 +553,7 @@
             return [];   // refused as the load starts, which says so
         }
     })();
-    const joined = launched.some(function(arg) { return sessionArg.test(arg); });
+    const joined = soloArguments(launched).length < launched.length;   // a session played in, or only spectated
     let playing = false;   // the first frame came
     let away = false;      // the start screen is up over the game
     let traps = 0;         // entries above the page's own for back to land on
@@ -612,21 +611,31 @@
         arm();
     }
 
+    // soloArguments is args without the session they join or spectate, read as the
+    // game's parser reads them (cmd/vif botArgs): a flag of one dash or two, its value
+    // after = or as the next word, after -spectate's address a word not led by a dash
+    // its slot, and -place, the place a join comes back to, with them.
+    const sessionFlag = /^--?(join|spectate|place)(?:=(.*))?$/;
+    function soloArguments(args) {
+        const solo = [];
+        for (let i = 0; i < args.length; i++) {
+            const session = sessionFlag.exec(args[i]);
+            if (!session) {
+                solo.push(args[i]);
+                continue;
+            }
+            if (session[2] === undefined) i++;
+            if (session[1] === 'spectate' && i + 1 < args.length && !args[i + 1].startsWith('-')) i++;
+        }
+        return solo;
+    }
+
     // playSolo opens this page without its session, in its place: the same build alone
     function playSolo() {
         const url = new URL(location.href);
-        const args = url.searchParams.getAll('arg');
+        const args = soloArguments(url.searchParams.getAll('arg'));
         url.searchParams.delete('arg');
-        for (let i = 0; i < args.length; i++) {
-            const session = sessionArg.exec(args[i]);
-            if (!session) {
-                url.searchParams.append('arg', args[i]);
-                continue;
-            }
-            if (!session[2]) i++;   // the address as the next argument
-            // The slot a spectator looks from may follow its address
-            if (session[1] === 'spectate' && /^[0-9a-fA-F]{1,2}$/.test(args[i + 1] || '')) i++;
-        }
+        for (const arg of args) url.searchParams.append('arg', arg);
         url.hash = '';
         location.replace(url.href);
     }
@@ -656,10 +665,10 @@
     // joinLink is the link this page's -join names, '' where it joins nothing or names
     // its place itself (-place).
     function joinLink() {
-        if (launched.some(function(arg) { return /^-place(=|$)/.test(arg); })) return '';
+        if (launched.some(function(arg) { return (sessionFlag.exec(arg) || [])[1] === 'place'; })) return '';
         for (let i = 0; i < launched.length; i++) {
-            const join = /^-join(?:=(.*))?$/.exec(launched[i]);
-            if (join) return join[1] === undefined ? launched[i + 1] || '' : join[1];
+            const join = sessionFlag.exec(launched[i]);
+            if (join && join[1] === 'join') return join[2] === undefined ? launched[i + 1] || '' : join[2];
         }
         return '';
     }

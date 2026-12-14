@@ -4,6 +4,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall/js"
@@ -109,5 +111,42 @@ func TestBrowserKeepsWhatABotLearnedAsThePagesDocuments(t *testing.T) {
 	}
 	if text, told := posted[docBot+"mine.cave.raid"]; posted[docBot+"mine.cave.kraken"] != "fought" || !told || text != "" {
 		t.Fatalf("the page was told to keep %v: want the new population, and the removed one empty", posted)
+	}
+}
+
+// TestBrowserPlaysSoloWithoutTheSessionTheGameReads: the page's solo launch drops
+// what the game's parser reads as the session joined or spectated: a flag of one
+// dash or two, its address after = or as the next word, the slot after -spectate's
+// address in any form a slot takes, and -place.
+func TestBrowserPlaysSoloWithoutTheSessionTheGameReads(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "vif.js"))
+	if err != nil {
+		t.Skip("the page's script is not beside this test: " + err.Error())
+	}
+	start := strings.Index(string(src), "const sessionFlag =") // joinLink's pattern too
+	end := strings.Index(string(src[max(start, 0):]), "\n    }\n")
+	if start < 0 || end < 0 {
+		t.Fatal("web/vif.js declares no sessionFlag and soloArguments")
+	}
+	solo := js.Global().Call("eval", "(function() {"+string(src[start:start+end+6])+"\nreturn soloArguments; })()")
+	for _, tt := range []struct{ args, solo []string }{
+		{[]string{"-spectate", "host.example:7777", "0xA", "-mute"}, []string{"-mute"}},
+		{[]string{"--spectate=host.example:7777", "10", "-nw"}, []string{"-nw"}},
+		{[]string{"-mute", "--spectate", "host.example:7777"}, []string{"-mute"}},
+		{[]string{"--join=wss://site.example/vif/ws/7f3c1a", "-mute"}, []string{"-mute"}},
+		{[]string{"-join", "host.example:7777", "--place", "3", "-s", "td"}, []string{"-s", "td"}},
+	} {
+		args := make([]any, len(tt.args))
+		for i, arg := range tt.args {
+			args[i] = arg
+		}
+		got := solo.Invoke(args)
+		kept := make([]string, got.Length())
+		for i := range kept {
+			kept[i] = got.Index(i).String()
+		}
+		if !slices.Equal(kept, tt.solo) {
+			t.Errorf("solo of %q keeps %q, want %q", tt.args, kept, tt.solo)
+		}
 	}
 }
