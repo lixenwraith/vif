@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"slices"
@@ -139,7 +140,10 @@ func main() {
 	// Every rule holds before anything is written, logged or asked of a site: the
 	// flags' own first, which -schema needs alone, then the run's Config once
 	// vif.toml has filled it in.
-	sessionErr := validateInvocation(*flagSchema, *flagCheck, *flagReplay, *flagScript, *flagWatch, flagSession)
+	sessionErr := unreadFlag()
+	if sessionErr == nil {
+		sessionErr = validateInvocation(*flagSchema, *flagCheck, *flagReplay, *flagScript, *flagWatch, flagSession)
+	}
 	var announce []string // told once the run is known to start
 	bots := flagSession.botCount()
 	if sessionErr == nil && *flagHeadless && (*flagWatch || bots == 0 && *flagReplay == "" || flagSession.serve != "") {
@@ -150,6 +154,9 @@ func main() {
 	}
 	if sessionErr == nil && *flagField && !((*flagWatch || *flagHeadless) && bots > 0) {
 		sessionErr = errors.New("-field is how a -watch or -headless -bot run plays what its bot learned, teaching it nothing")
+	}
+	if sessionErr == nil && flagLogs.console && flagLogs.dir.value != "" {
+		sessionErr = errors.New("-log-stdout writes the log to stdout, and -l=DIR to a file there; give one")
 	}
 	if sessionErr == nil && flagSession.cert != "" {
 		sessionTLS, sessionErr = link.LoadTLS(flagSession.cert, flagSession.key)
@@ -336,6 +343,48 @@ func exitOn(err error) {
 // -schema, or a -bot verb that keeps files.
 func query() bool {
 	return *flagCheck || *flagSchema || flagSession.botFiles() != nil
+}
+
+// unreadFlag refuses a flag given that the invocation never reads: a query reads
+// its own and, but -schema, the configuration flags, the log's and -dev; a replay
+// plays its journal's session alone, so reads no session flag.
+func unreadFlag() error {
+	var group flag.FlagSet
+	asked, own := "", ""
+	switch {
+	case *flagSchema:
+		asked, own = "-schema", "schema"
+	case *flagCheck:
+		asked, own = "-check", "check"
+	case flagSession.botFiles() != nil:
+		asked, own = "-bot "+flagSession.botFiles()[0], "bot"
+	case *flagReplay != "":
+		new(sessionFlags).register(&group)
+	default:
+		return nil
+	}
+	if own != "" && own != "schema" {
+		newConfigFlags().register(&group)
+		newLogFlags().register(&group)
+		group.Bool("dev", false, "")
+	}
+	unread := ""
+	flag.Visit(func(f *flag.Flag) {
+		reads := f.Name == own || group.Lookup(f.Name) != nil
+		if own == "" { // a replay's group is what it does not read
+			reads = group.Lookup(f.Name) == nil
+		}
+		if unread == "" && !reads {
+			unread = f.Name
+		}
+	})
+	switch {
+	case unread == "":
+		return nil
+	case own == "":
+		return fmt.Errorf("-replay plays its journal's session alone, reading no -%s", unread)
+	}
+	return fmt.Errorf("%s answers and exits, reading no -%s", asked, unread)
 }
 
 // exitCode is a returned error's code. A refused join has its own: its reason
@@ -828,17 +877,12 @@ const (
 	authorityHost    = app.AuthorityHost
 )
 
-func (f sessionFlags) validateInvocation(schema, check bool, replay string) error {
+func (f sessionFlags) validateInvocation() error {
 	if f.authority != "" && f.authority != authorityMigrate && f.authority != authorityHost {
 		return fmt.Errorf("-authority %q is not %q or %q", f.authority, authorityMigrate, authorityHost)
 	}
 	if f.authority != "" && f.host == "" && f.serve == "" {
 		return fmt.Errorf("-authority is the policy a host sets for its session; a guest adopts the one it is offered")
-	}
-	if (f.host != "" || f.join != "" || f.serve != "" || f.probe != "" || f.players != 0 || f.bot != "" ||
-		f.authority != "" || f.listen != "" || f.relay != "" || f.listing != "" || f.name != "" || f.cert != "" || f.key != "" ||
-		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.domain != "" || f.lifetime() != lifecycle.Policy{}) && (schema || check || replay != "") {
-		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -spectate-domain, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
 	}
 	if f.spectate != "" && (f.host != "" || f.join != "" || f.serve != "") {
 		return fmt.Errorf("-spectate only watches a session; it does not combine with -host, -join or -serve")
@@ -866,14 +910,26 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		return errors.New("-bot drop takes a bot out of a run: :bot drop <slot> there")
 	case verb == "add" && len(rest) > 1:
 		return errors.New("usage: -bot " + engine.BotUsage(verb))
-	case f.botFiles() != nil && (f.host != "" || f.join != "" || f.serve != "" || f.spectate != "" || f.probe != "" || f.lifetime() != lifecycle.Policy{}):
-		return fmt.Errorf("-bot %s keeps bot files and exits; it takes no run", verb)
 	}
 	if _, err := app.BotSpecs(f.botSpec()); err != nil {
 		return err
 	}
 	if f.name != "" && (f.join != "" || (f.host == "" && f.serve == "")) {
 		return fmt.Errorf("-name is what a host answers to; a joiner names the session in its -join target")
+	}
+	if err := validSessionName(f.name); err != nil {
+		return fmt.Errorf("-name: %w", err)
+	}
+	if f.passphrase != "" && strings.HasPrefix(f.admit, "ticket:") {
+		return errors.New("-passphrase and -admit ticket: are two ways in, either admitting alone; a door takes one")
+	}
+	for _, n := range []struct {
+		flag  string
+		value float64
+	}{{"-slow-window", f.slow.Window.Seconds()}, {"-slow-late", f.slow.LatePerSecond}, {"-slow-bytes", f.slow.BytesPerSecond}, {"-shed-window", f.shed.Window.Seconds()}} {
+		if !(n.value >= 0 && n.value <= math.MaxFloat64) {
+			return fmt.Errorf("%s takes a finite number, 0 or more", n.flag)
+		}
 	}
 	router := ""
 	for _, a := range []struct{ flag, target string }{{"-host", f.host}, {"-serve", f.serve}} {
@@ -936,8 +992,8 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 			return err
 		}
 	}
-	if f.size != "" && (replay != "" || f.spectate != "") {
-		return errors.New("-size sizes the map a run plays; a replay plays its journal's and a spectator watches its session's")
+	if f.size != "" && f.spectate != "" {
+		return errors.New("-size sizes the map a run plays; a spectator watches its session's")
 	}
 	return nil
 }
@@ -1074,11 +1130,8 @@ func validateInvocation(schema, check bool, replay, script string, watch bool, s
 	if modes > 1 {
 		return fmt.Errorf("-schema, -check, -replay and -script are mutually exclusive")
 	}
-	if err := session.validateInvocation(schema, check, replay); err != nil {
+	if err := session.validateInvocation(); err != nil {
 		return err
-	}
-	if files := session.botFiles(); files != nil && (script != "" || watch) {
-		return fmt.Errorf("-bot %s keeps bot files and exits; it takes no run", files[0])
 	}
 	if watch && script == "" && session.botCount() == 0 {
 		return fmt.Errorf("-watch presents a -script or -bot run and has no other subject")

@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/asset"
+	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -349,6 +351,7 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 	}{
 		{args: []string{"-l=" + logs, "-tick", "5h", "-headless", "-bot"}},
 		{args: []string{"-l=" + logs, "-watch"}},
+		{args: []string{"-l=" + logs, "-log-stdout", "-check"}},
 		{args: []string{"-color", "256", "-serve", "127.0.0.1:0"}},
 		{args: []string{"-headless", "-bot", "-host", "127.0.0.1:0", "-passphrase", "new", "-probe", ":7778"}},
 		{args: []string{"-script", filepath.Join(dir, "none.toml")}},
@@ -400,6 +403,44 @@ func TestAStrayWordStopsTheRun(t *testing.T) {
 	}
 }
 
+// TestAModeRefusesTheFlagsItLeavesUnused: a query, -check, -schema or a -bot verb
+// that keeps files, refuses every flag but its own, the configuration flags, the
+// log's and -dev, -schema those too, and a replay every session flag, each saying
+// so before anything is written, logged or announced.
+func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser runs no command line")
+	}
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "log")
+	for _, tt := range []struct {
+		args   []string
+		unread string // the flag refused, "" for an invocation taken
+	}{
+		{[]string{"-check", "-passphrase", "new"}, "-passphrase"},
+		{[]string{"-check", "-tick", "5h"}, "-tick"},
+		{[]string{"-check", "-size", "1x1"}, "-size"},
+		{[]string{"-check", "-drain", "-1s"}, "-drain"},
+		{[]string{"-check", "-j=" + logs}, "-j"},
+		{[]string{"-schema", "-probe", ":7778"}, "-probe"},
+		{[]string{"-schema", "-l=" + logs}, "-l"},
+		{[]string{"-schema", "-d"}, "-d"},
+		{[]string{"-bot", "list", "-host", ":7777"}, "-host"},
+		{[]string{"-bot", "list", "-script", "s.toml"}, "-script"},
+		{[]string{"-replay", "j.jsonl", "-size", "100x30"}, "-size"},
+		{[]string{"-replay", "j.jsonl", "-bot", "default"}, "-bot"},
+		{[]string{"-check", "-d", "-l=" + logs, "-dev=false"}, ""},
+		{[]string{"-bot", "list", "-config-dir=" + dir, "-lv", "info", "-l=" + logs}, ""},
+	} {
+		os.RemoveAll(logs)
+		out, complaint, ok := invoke(dir, tt.args...)
+		_, logged := os.Stat(logs)
+		if tt.unread == "" && !ok || tt.unread != "" && (ok || out != "" || logged == nil || !strings.Contains(complaint, "reading no "+tt.unread+"\n")) {
+			t.Errorf("%q, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
+		}
+	}
+}
+
 // TestColorAndScaleTakeOnlyWhatTheyName: -color is one of its three words and
 // -scale a whole number, 1 or more; anything else is refused at parse.
 func TestColorAndScaleTakeOnlyWhatTheyName(t *testing.T) {
@@ -424,11 +465,18 @@ func TestColorAndScaleTakeOnlyWhatTheyName(t *testing.T) {
 // answer over a vif.toml that does not read, the verb naming it, and a -bot verb
 // that writes is refused by it; a query and a -script run, which present nothing,
 // answer over one asking for the window a build has none of, the script at its size.
+// -schema, which reads no root, finds the document in the user root.
 func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 	if !paths.ExternalFiles() {
 		t.Skip("a browser has no configuration root")
 	}
 	dir := t.TempDir()
+	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "AppData"} { // as invoke gives them
+		t.Setenv(name, dir)
+	}
+	if err := os.MkdirAll(paths.UserRoot(), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	root, script := filepath.Join(dir, "root"), filepath.Join(dir, "s.toml")
 	bot, _ := fs.ReadFile(asset.DefaultBots, "default.toml") // the -config-dir's own, which a verb lists first
 	if err := os.MkdirAll(filepath.Join(root, "bot"), 0o755); err != nil {
@@ -455,10 +503,16 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 		{window, []string{"-bot", "list"}, "mine", true},
 		{window, []string{"-script", script, "-size", "1x1"}, "", true},
 	} {
-		if err := os.WriteFile(filepath.Join(root, paths.SettingsFile), []byte(tt.doc), 0o644); err != nil {
-			t.Fatal(err)
+		for _, at := range []string{root, paths.UserRoot()} {
+			if err := os.WriteFile(filepath.Join(at, paths.SettingsFile), []byte(tt.doc), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
-		out, complaint, ok := invoke(dir, append([]string{"-config-dir=" + root}, tt.args...)...)
+		args := tt.args
+		if args[0] != "-schema" {
+			args = append([]string{"-config-dir=" + root}, args...)
+		}
+		out, complaint, ok := invoke(dir, args...)
 		named := strings.Contains(complaint, paths.SettingsFile) // a -bot verb reads vif.toml; -schema does not
 		if ok != tt.taken || !strings.HasPrefix(out, tt.opens) || named != (tt.doc == broken && tt.args[0] == "-bot") {
 			t.Errorf("%v over %q, exit zero %t:\n%s%s", tt.args, tt.doc, ok, out, complaint)
@@ -724,17 +778,16 @@ func TestSessionFlags(t *testing.T) {
 	if session.host != ":7777" || session.join != "host.example:7777" {
 		t.Fatalf("session flags = host %q join %q", session.host, session.join)
 	}
-	if err := session.validateInvocation(false, true, ""); err == nil {
-		t.Fatal("session flags accepted -check")
-	}
-	if err := (sessionFlags{drain: -time.Second}).validateInvocation(false, true, ""); err == nil {
-		t.Fatal("-check, which no Config.Validate holds, took a negative -drain")
-	}
-	if err := (sessionFlags{probe: ":7778"}).validateInvocation(true, false, ""); err == nil {
-		t.Fatal("-schema, which no Config.Validate holds, took -probe")
-	}
-	if err := (sessionFlags{players: 4}).validateInvocation(false, false, ""); err != nil {
+	if err := (sessionFlags{players: 4}).validateInvocation(); err != nil {
 		t.Fatalf("a solo run rejected its later host cap: %v", err)
+	}
+	for _, bad := range []sessionFlags{{serve: ":7777", name: "UPPER_x!"}, {host: ":7777", passphrase: "eight or more", admit: "ticket:key"},
+		{host: ":7777", slow: converge.SlowPolicy{Window: -time.Second}}, {host: ":7777", slow: converge.SlowPolicy{LatePerSecond: math.NaN()}},
+		{host: ":7777", slow: converge.SlowPolicy{LatePerSecond: math.Inf(1)}},
+		{host: ":7777", slow: converge.SlowPolicy{BytesPerSecond: -1}}, {host: ":7777", shed: converge.ShedPolicy{Window: -time.Second}}} {
+		if err := bad.validateInvocation(); err == nil {
+			t.Errorf("%+v was taken", bad)
+		}
 	}
 	if bots, err := app.BotSpecs("2"); err != nil || !slices.Equal(bots, []string{"", ""}) {
 		t.Fatalf("-bot 2 seats %q, %v; want two seats naming no graph, each its scenario's own bot", bots, err)
@@ -746,7 +799,7 @@ func TestSessionFlags(t *testing.T) {
 		t.Fatalf("-bot 0 seats %v, %v", bots, err)
 	}
 	for _, spec := range []string{"17", "-1", ":default"} {
-		if err := (sessionFlags{bot: spec}).validateInvocation(false, false, ""); err == nil {
+		if err := (sessionFlags{bot: spec}).validateInvocation(); err == nil {
 			t.Fatalf("-bot %s was accepted", spec)
 		}
 	}
@@ -776,7 +829,7 @@ func TestSpectateFlags(t *testing.T) {
 	}
 	for _, ok := range []sessionFlags{{spectate: "host.example:7777"}, {spectate: "wss://host.example/vif 3"},
 		{host: ":7777", spectators: "0"}, {spectators: "64"}, {domain: "shared"}, {serve: ":7777", domain: "player"}} {
-		if err := ok.validateInvocation(false, false, ""); err != nil {
+		if err := ok.validateInvocation(); err != nil {
 			t.Errorf("%+v refused: %v", ok, err)
 		}
 	}
@@ -784,7 +837,7 @@ func TestSpectateFlags(t *testing.T) {
 		{spectate: "https://host.example"}, {spectate: "host.example:7777", join: "host.example:7777"},
 		{spectate: "host.example:7777", host: ":7777"}, {spectate: "host.example:7777", serve: ":7777"},
 		{spectators: "-1"}, {spectators: "many"}, {spectators: "4096"}} {
-		if err := bad.validateInvocation(false, false, ""); err == nil {
+		if err := bad.validateInvocation(); err == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
@@ -807,13 +860,13 @@ func TestHostTakesARouterAndItsListing(t *testing.T) {
 	t.Cleanup(func() { flagSession = saved })
 	for _, ok := range []sessionFlags{{host: "vifs://lixen.com:7777", listing: "public"},
 		{host: ":7777,vif://router.example:7777", listing: "private"}, {host: "vifs://lixen.com:7777"}} {
-		if err := ok.validateInvocation(false, false, ""); err != nil {
+		if err := ok.validateInvocation(); err != nil {
 			t.Errorf("%+v refused: %v", ok, err)
 		}
 	}
 	for _, bad := range []sessionFlags{{host: ":7777", listing: "public"}, {listing: "public"},
 		{host: "vifs://lixen.com:7777/0123456789abcdef"}, {host: "vif://a.example:7777,vifs://b.example:7777"}} {
-		if err := bad.validateInvocation(false, false, ""); err == nil {
+		if err := bad.validateInvocation(); err == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
@@ -832,7 +885,7 @@ func TestRelayNamesARouterByEitherScheme(t *testing.T) {
 	for relay, want := range map[string]string{"vif://router.example:7777": "vif://router.example:7777",
 		"vifs://lixen.com:7777": "vifs://lixen.com:7777", "tcp://:7778": ":7778"} {
 		flagSession = sessionFlags{join: "host.example:7777", relay: relay}
-		if err := flagSession.validateInvocation(false, false, ""); err != nil {
+		if err := flagSession.validateInvocation(); err != nil {
 			t.Errorf("-relay %s refused: %v", relay, err)
 		}
 		if got := buildConfig().Membership.RelayAddress; got != want {
@@ -851,7 +904,7 @@ func TestSizeNamesAScreenOrAsksToFit(t *testing.T) {
 		fit  bool
 	}{"": {}, "100x30": {w: 100, h: 30}, "fit": {fit: true}} {
 		flagSession = sessionFlags{size: size}
-		if err := flagSession.validateInvocation(false, false, ""); err != nil {
+		if err := flagSession.validateInvocation(); err != nil {
 			t.Errorf("-size %q is refused: %v", size, err)
 		}
 		if cfg := buildConfig(); cfg.Width != want.w || cfg.Height != want.h || cfg.FitSize != want.fit {
@@ -859,14 +912,11 @@ func TestSizeNamesAScreenOrAsksToFit(t *testing.T) {
 		}
 	}
 	for _, size := range []string{"big", "0x40", "fit80"} {
-		if err := (sessionFlags{size: size}).validateInvocation(false, false, ""); err == nil {
+		if err := (sessionFlags{size: size}).validateInvocation(); err == nil {
 			t.Errorf("-size %q is taken", size)
 		}
 	}
-	if err := (sessionFlags{size: "100x30"}).validateInvocation(false, false, "run.jsonl"); err == nil {
-		t.Error("-size is taken with a replay, which plays its journal's")
-	}
-	if err := (sessionFlags{size: "fit", spectate: "host.example:7777"}).validateInvocation(false, false, ""); err == nil {
+	if err := (sessionFlags{size: "fit", spectate: "host.example:7777"}).validateInvocation(); err == nil {
 		t.Error("-size is taken with -spectate, which watches its session's map")
 	}
 }
@@ -922,7 +972,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 		{host: "https://site.example"}, {host: ":7777,:7778/name"}, {host: ":7777,"},
 		{serve: "wss://:7777"}, {serve: ":7777,wss://:7778"}, {key: "host.pem"}, {host: "ws://:7777/vif/"}, {join: "host.example:7777", listen: "ws://:7778"},
 		{host: "wss://:7777", cert: "host.pem", selfsign: true}, {ca: "issuer.pem"}, {host: ":7777", ca: "issuer.pem"}} {
-		if err := f.validateInvocation(false, false, ""); err == nil {
+		if err := f.validateInvocation(); err == nil {
 			t.Errorf("%+v was accepted", f)
 		}
 	}
@@ -930,17 +980,17 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 		{serve: "wss://:7777", cert: "host.pem"}, {host: "wss://:7777", cert: "host.pem", key: "key.pem"}, {cert: "host.pem"},
 		{host: ":7777,ws://:7778"}, {serve: "tcp://127.0.0.1:7777, wss://:7778", selfsign: true}, {selfsign: true},
 		{join: "wss://host.example:7778/", ca: "sha256:00"}} {
-		if err := f.validateInvocation(false, false, ""); err != nil {
+		if err := f.validateInvocation(); err != nil {
 			t.Errorf("%+v was refused: %v", f, err)
 		}
 	}
-	if err := (sessionFlags{join: "host.example:7777/7f_3c"}).validateInvocation(false, false, ""); err == nil {
+	if err := (sessionFlags{join: "host.example:7777/7f_3c"}).validateInvocation(); err == nil {
 		t.Fatal("a join target accepted a name a URL path and a Kubernetes name would not")
 	}
-	if err := (sessionFlags{name: "7f3c1a"}).validateInvocation(false, false, ""); err == nil {
+	if err := (sessionFlags{name: "7f3c1a"}).validateInvocation(); err == nil {
 		t.Fatal("-name was accepted without a host to answer to it")
 	}
-	if err := (sessionFlags{join: "host.example:7777", name: "7f3c1a"}).validateInvocation(false, false, ""); err == nil {
+	if err := (sessionFlags{join: "host.example:7777", name: "7f3c1a"}).validateInvocation(); err == nil {
 		t.Fatal("a joiner accepted a name beside the target that carries one")
 	}
 }
@@ -980,9 +1030,6 @@ func TestScriptInvocation(t *testing.T) {
 	}
 	if err := validateInvocation(false, false, "", "scenario.toml", false, sessionFlags{bot: "default"}); err != nil {
 		t.Fatalf("-script refused the bots seated beside it: %v", err)
-	}
-	if err := validateInvocation(false, false, "run.jrn", "", false, sessionFlags{bot: "default"}); err == nil {
-		t.Fatal("-replay accepted bots, which a journal's playback cannot seat")
 	}
 	if err := validateInvocation(false, false, "", "", false, sessionFlags{serve: ":7777", bot: "default"}); err != nil {
 		t.Fatalf("-serve cannot seat bots: %v", err)
@@ -1141,18 +1188,10 @@ func TestTheBotFlagReadsTheWordsOfTheBotCommand(t *testing.T) {
 		{bot: "add 1 2", refused: true},
 	} {
 		f := sessionFlags{bot: tt.bot}
-		err := f.validateInvocation(false, false, "")
+		err := f.validateInvocation()
 		if (err != nil) != tt.refused || err == nil && (f.botSpec() != tt.spec || !slices.Equal(f.botFiles(), tt.files)) {
 			t.Errorf("-bot %s seats by %q and keeps files by %v, %v", tt.bot, f.botSpec(), f.botFiles(), err)
 		}
-	}
-	for _, run := range []sessionFlags{{bot: "list", host: ":7777"}, {bot: "list", probe: ":7778"}, {bot: "list", drain: -time.Second}} {
-		if err := run.validateInvocation(false, false, ""); err == nil {
-			t.Errorf("-bot list was taken beside a run's flag: %+v", run)
-		}
-	}
-	if err := validateInvocation(false, false, "", "scenario.toml", false, sessionFlags{bot: "list"}); err == nil {
-		t.Error("-bot list was taken beside -script")
 	}
 }
 
