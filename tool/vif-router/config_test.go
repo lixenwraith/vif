@@ -143,6 +143,7 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 		`"vif://play.example.com:1234" must be the front door`:             {"-host-target", "vif://play.example.com:1234"},
 		`-spectate-domain "guests"`:                                        {"-spectate-domain", "guests"},
 		`-wad "relative"`:                                                  {"-wad", "relative"},
+		`-ticket-key "ticket.key" must be an absolute path`:                {"-ticket-key", "ticket.key"},
 		"Kubernetes CA and token files are required":                       {"-kube-ca", ""},
 		"-poll-interval must be a second or more":                          {"-poll-interval", "1ns"},
 		"-kube-timeout must be a second or more":                           {"-kube-timeout", "1ns"},

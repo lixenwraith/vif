@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -82,7 +83,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	}
 	var ticket network.Key
 	if cfg.TicketKeyFile != "" {
-		text, err := os.ReadFile(cfg.TicketKeyFile)
+		text, err := readKeyFile(cfg.TicketKeyFile)
 		if err != nil {
 			return fmt.Errorf("ticket key: %w", err)
 		}
@@ -94,6 +95,11 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	var routeTLS *tls.Config
 	switch {
 	case cfg.RouteCert != "":
+		// The key file is checked as a key; LoadTLS reads it, the certificate's file where
+		// -route-key names none.
+		if _, err = readKeyFile(cmp.Or(cfg.RouteKey, cfg.RouteCert)); err != nil {
+			return fmt.Errorf("route key: %w", err)
+		}
 		if routeTLS, err = link.LoadTLS(cfg.RouteCert, cfg.RouteKey); err != nil {
 			return err
 		}

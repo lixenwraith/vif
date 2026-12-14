@@ -426,6 +426,12 @@ func validateConfig(cfg runtimeConfig) error {
 	if !filepath.IsAbs(cfg.Allocator.WadDir) {
 		return fmt.Errorf("-wad %q must be an absolute path", cfg.Allocator.WadDir)
 	}
+	for name, path := range map[string]string{"-ticket-key": cfg.TicketKeyFile, "-route-cert": cfg.RouteCert,
+		"-route-key": cfg.RouteKey, "-kube-ca": cfg.KubeCAFile, "-kube-token": cfg.KubeTokenFile} {
+		if path != "" && !filepath.IsAbs(path) {
+			return fmt.Errorf("%s %q must be an absolute path", name, path)
+		}
+	}
 	for name, value := range map[string]string{
 		"-first-join":    cfg.Allocator.Workload.FirstJoin,
 		"-empty":         cfg.Allocator.Workload.Empty,
