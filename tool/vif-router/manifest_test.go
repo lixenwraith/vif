@@ -2,6 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -129,4 +136,114 @@ func TestBuildServiceOwnsJobInsideTheCluster(t *testing.T) {
 	if strings.Contains(text, "nodePort") || strings.Contains(text, "externalTrafficPolicy") {
 		t.Errorf("Service JSON reaches outside the cluster: %s", text)
 	}
+}
+
+// TestTheRenderedSessionIsTheRoutersManifest: render-session.sh renders what the router
+// builds under its defaults, the session's arguments, the check's, the envelope and
+// the deadlines; it refuses a value the router would; and the six-bot ceiling's other
+// copies, the LimitRange's memory and the script's, are the router's.
+func TestTheRenderedSessionIsTheRoutersManifest(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh to run render-session.sh")
+	}
+	for name, value := range requiredVariables {
+		t.Setenv(name, value)
+	}
+	router, err := parseConfig(nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := func(env []string, image string, players int, size string) (string, error) {
+		cmd := exec.Command("sh", filepath.Join("..", "..", "deploy", "k3s", "render-session.sh"),
+			"abc123", image, strconv.Itoa(players), size)
+		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...) // the row's settings alone
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			err = fmt.Errorf("%w: %s", err, stderr.String())
+		}
+		return string(out), err
+	}
+	for _, row := range []struct {
+		env  []string
+		edit func(*workloadConfig)
+	}{
+		{nil, func(*workloadConfig) {}},
+		{[]string{"BOTS=3", "WATCH_ONLY=true", "SPECTATE_DOMAIN=player", "ADMIT=ticket:AAAA", "SCENARIO=td"}, func(w *workloadConfig) {
+			w.Bots, w.WatchOnly, w.SpectateDomain, w.TicketKey, w.Scenario = 3, true, parameter.SpectateDomainPlayer, "AAAA", "td"
+		}},
+	} {
+		workload := router.Allocator.Workload
+		workload.Image, workload.Size = "vif:dev", "120x40"
+		row.edit(&workload)
+		rendered, err := render(row.env, workload.Image, workload.Players, workload.Size)
+		if err != nil {
+			t.Fatalf("%v: %v", row.env, err)
+		}
+		spec := buildJob("abc123", workload)["spec"].(map[string]any)
+		pod := spec["template"].(map[string]any)["spec"].(map[string]any)
+		args := pod["containers"].([]any)[0].(map[string]any)["args"].([]string)
+		if got := renderedArgs(rendered); !slices.Equal(got, args) {
+			t.Errorf("%v renders the session's arguments\n%q\nwhere the router passes\n%q", row.env, got, args)
+		}
+		check := pod["initContainers"].([]any)[0].(map[string]any)["args"].([]string)
+		needs := workload.envelope()
+		for _, want := range []string{
+			`args: ["` + strings.Join(check, `", "`) + `"]`,
+			fmt.Sprintf("terminationGracePeriodSeconds: %d\n", pod["terminationGracePeriodSeconds"]),
+			fmt.Sprintf("requests:\n              cpu: %dm\n              memory: %dMi\n", needs.cpuRequest, needs.memoryRequest),
+			fmt.Sprintf("limits:\n              cpu: %dm\n              memory: %dMi\n", needs.cpuLimit, needs.memoryLimit),
+			fmt.Sprintf(`value: "%dMiB"`, needs.memoryLimit-32),
+		} {
+			if !strings.Contains(rendered, want) {
+				t.Errorf("%v renders no %q", row.env, want)
+			}
+		}
+		if deadline, ok := spec["activeDeadlineSeconds"]; ok != strings.Contains(rendered, fmt.Sprintf("activeDeadlineSeconds: %d\n", deadline)) {
+			t.Errorf("%v renders a deadline where the router sets %v", row.env, deadline)
+		}
+	}
+	// Each refusal is keyed by what it says, so a row refused for another reason fails.
+	for _, refused := range []struct {
+		refusal, image, size string
+		players              int
+		env                  []string
+	}{
+		{"IMAGE must be an image reference", "vif:dev&x", "120x40", 16, nil},
+		{"IMAGE must be an image reference", "vif:dev\nx", "120x40", 16, nil},
+		{"MAP_SIZE must be WxH", "vif:dev", "0x40", 16, nil},
+		{"PLAYERS must be 1 to 16", "vif:dev", "120x40", 17, nil},
+		{"FIRST_JOIN and EMPTY_GRACE must be durations", "vif:dev", "120x40", 16, []string{"FIRST_JOIN=2m&"}},
+		{"JOB_UID must be the Job's UID", "vif:dev", "120x40", 16, []string{"JOB_UID=a b"}},
+		{"bots must be between 0 and " + strconv.Itoa(sessionBotsMax), "vif:dev", "120x40", 16, []string{"WATCH_ONLY=true", "BOTS=" + strconv.Itoa(sessionBotsMax+1)}},
+	} {
+		if _, err := render(refused.env, refused.image, refused.players, refused.size); err == nil || !strings.Contains(err.Error(), refused.refusal) {
+			t.Errorf("render-session.sh with %q %s %d %v: %v, want %s", refused.image, refused.size, refused.players, refused.env, err, refused.refusal)
+		}
+	}
+	if _, err := render([]string{"WATCH_ONLY=true", "BOTS=" + strconv.Itoa(sessionBotsMax)}, "vif:dev", 16, "120x40"); err != nil {
+		t.Errorf("render-session.sh refuses the router's %d bots: %v", sessionBotsMax, err)
+	}
+	quota, err := os.ReadFile(filepath.Join("..", "..", "deploy", "k3s", "10-quota.yaml"))
+	if _, most, _ := strings.Cut(string(quota), "\n      max:\n"); err != nil || !strings.Contains(most, fmt.Sprintf("memory: %dMi\n", limitRangeMemoryMi)) {
+		t.Errorf("the LimitRange's most is not the router's %dMi (%v)", limitRangeMemoryMi, err)
+	}
+}
+
+// renderedArgs is the session container's argument list as the template renders it, a
+// quoted item a line.
+func renderedArgs(rendered string) []string {
+	_, rest, _ := strings.Cut(rendered, "\n          args:\n")
+	var args []string
+	for _, line := range strings.Split(rest, "\n") {
+		switch line = strings.TrimSpace(line); {
+		case strings.HasPrefix(line, "#"):
+		case strings.HasPrefix(line, `- "`):
+			args = append(args, strings.TrimSuffix(strings.TrimPrefix(line, `- "`), `"`))
+		default:
+			return args
+		}
+	}
+	return args
 }

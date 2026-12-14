@@ -19,8 +19,10 @@ const (
 	// 215 MiB with one guest. GOMEMLIMIT sits 32 MiB under the memory limit.
 	sessionCPURequest, sessionCPULimit      = 100, 500
 	sessionMemoryRequestMi, sessionMemoryMi = 96, 480
-	// The most bots whose limits fit the LimitRange's 672Mi and one core.
-	sessionBotsMax = (672 - sessionMemoryMi) / botMemoryMi
+	// The LimitRange's most for one container (deploy/k3s/10-quota.yaml), and the most
+	// bots whose limits fit under it and one core.
+	limitRangeMemoryMi = 672
+	sessionBotsMax     = (limitRangeMemoryMi - sessionMemoryMi) / botMemoryMi
 	// The pod's grace past its -drain, so the drain ends the match and the kubelet's
 	// SIGKILL is a backstop it never reaches.
 	drainMargin = 10 * time.Second

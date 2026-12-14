@@ -131,8 +131,6 @@ spec:
             - "/wad"
             - "-s"
             - "${SCENARIO}"
-            - "-size"
-            - "${MAP_SIZE}"
             - "-players"
             - "${PLAYERS}"
             # Seated in-process before the lobby opens; each takes a roster seat.
@@ -151,9 +149,11 @@ spec:
             # above so the process, not the kubelet, decides when the match ends.
             - "-drain"
             - "20s"
-            # What the doors admit beside a pass: open, or ticket:<key> under the
-            # router's public key, so a player reaches this session through the
-            # router alone and never around it (doc/auth-session-design.md D6).
+            - "-size"
+            - "${MAP_SIZE}"
+            # What the doors admit beside a pass: ticket:<key> under the router's
+            # public key, so a player reaches this session through the router alone
+            # and never around it (doc/auth-session-design.md D6). Dropped where open.
             - "-admit"
             - "${ADMIT}"
             # A standing session's bots are its whole game: none is shed, so no

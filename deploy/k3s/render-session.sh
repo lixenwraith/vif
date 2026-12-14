@@ -32,6 +32,22 @@ JOB_UID=${JOB_UID:-}
 case "$SESSION_ID" in
 	'' | *[!a-z0-9-]* ) echo "$0: SESSION_ID must be lowercase alphanumeric or '-'" >&2; exit 2 ;;
 esac
+# Every value below is held to characters sed and YAML read as text, so none is
+# escaped where it is substituted.
+case "$IMAGE" in
+	'' | *[!A-Za-z0-9._:/@-]* ) echo "$0: IMAGE must be an image reference" >&2; exit 2 ;;
+esac
+case "$MAP_SIZE" in
+	*[!0-9x]* | *x*x* | x* | *x | 0* | *x0* ) echo "$0: MAP_SIZE must be WxH" >&2; exit 2 ;;
+	*x* ) ;;
+	* ) echo "$0: MAP_SIZE must be WxH" >&2; exit 2 ;;
+esac
+case "$FIRST_JOIN$EMPTY_GRACE" in
+	*[!0-9.hmnsu]* ) echo "$0: FIRST_JOIN and EMPTY_GRACE must be durations, e.g. 2m0s" >&2; exit 2 ;;
+esac
+case "$JOB_UID" in
+	*[!0-9a-f-]* ) echo "$0: JOB_UID must be the Job's UID" >&2; exit 2 ;;
+esac
 # A scenario name is a single path element the resolver looks up under scenario/;
 # anything else would be an operator asking this template to reach off the volume.
 case "$SCENARIO" in
@@ -47,6 +63,7 @@ esac
 case "$PLAYERS" in
 	'' | *[!0-9]* ) echo "$0: PLAYERS must be a number" >&2; exit 2 ;;
 esac
+[ "$PLAYERS" -ge 1 ] && [ "$PLAYERS" -le 16 ] || { echo "$0: PLAYERS must be 1 to 16" >&2; exit 2; }
 case "$WATCH_ONLY" in
 	true | false ) ;;
 	* ) echo "$0: WATCH_ONLY must be true or false" >&2; exit 2 ;;
@@ -114,9 +131,13 @@ else
 	rendered=$(printf '%s\n' "$rendered" |
 		sed -e '/watch-only: "true"/d' -e '/# A standing session.s bots are its whole game/,/- "0"$/d')
 fi
-# The shared domain is a session's own, as the router passes it no flag.
+# The shared domain is a session's own, and open its doors', as the router passes
+# neither a flag.
 if [ "$SPECTATE_DOMAIN" = shared ]; then
 	rendered=$(printf '%s\n' "$rendered" | sed '/# The player domain: spectators are shown/,/- "player"$/d')
+fi
+if [ "$ADMIT" = open ]; then
+	rendered=$(printf '%s\n' "$rendered" | sed '/# What the doors admit beside a pass/,/- "open"$/d')
 fi
 
 printf '%s\n' "$rendered"
