@@ -16,9 +16,29 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/lixenwraith/config"
 )
 
 const maxKubeResponse = 4 << 20
+
+// keyFileMax bounds a key file: a seed, a token or a PEM key holds a few kilobytes.
+const keyFileMax = 64 << 10
+
+// readKeyFile reads a file holding a secret, at the absolute path validateConfig
+// requires: a regular file within keyFileMax, of root or this user, that no group or
+// other may write (FileStore's checks) and no other may read.
+func readKeyFile(path string) ([]byte, error) {
+	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o004 != 0 {
+		return nil, fmt.Errorf("%s: other users may read it", path)
+	}
+	store := config.FileStore{Path: path, Security: config.SecurityOptions{EnforceFileOwnership: true, MaxFileSize: keyFileMax}}
+	data, err := store.Load()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return data, nil
+}
 
 type kubeAPI interface {
 	listJobs(context.Context) ([]job, error)
@@ -210,7 +230,7 @@ func (c *kubeClient) doJSON(
 		requestBody = bytes.NewReader(encoded)
 	}
 
-	token, err := os.ReadFile(c.tokenFile)
+	token, err := readKeyFile(c.tokenFile)
 	if err != nil {
 		return fmt.Errorf("read Kubernetes token: %w", err)
 	}

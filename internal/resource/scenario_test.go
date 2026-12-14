@@ -704,6 +704,11 @@ func TestABotIsCreatedFromItsScenariosAndTakesWeightsByNetwork(t *testing.T) {
 	if _, err := verb("create", "mine"); err != nil {
 		t.Fatal(err)
 	}
+	if st, err := os.Stat(at("mine")); err != nil {
+		t.Fatal(err)
+	} else if st.Mode().Perm() != 0o644 {
+		t.Fatalf("a bot created is made %v; want 0644", st.Mode())
+	}
 	if w := weights(t, at("mine")); len(w) != 2 || nonzero(w["fly"]) || nonzero(w["kraken"]) {
 		t.Fatalf("a bot created alone writes %v; want its scenario's own two networks with no weight", w)
 	}
@@ -777,7 +782,7 @@ func (h held) Remove(name string) error   { delete(h, name); return nil }
 // can play, a player's first, in the run's scenario or the one named. clear
 // removes what the graph addressed learned there, or in the scenario after its @,
 // one network's, several or all, and no other, wherever the run keeps it. export
-// writes a graph no population proves as its document.
+// writes a graph no population proves as its document, a refusal naming the file.
 func TestWhatBotsLearnedIsListedAndClearedByAddress(t *testing.T) {
 	o, sc, user, verb := botFixture(t)
 	if _, err := verb("create", "mine"); err != nil {
@@ -829,6 +834,12 @@ func TestWhatBotsLearnedIsListedAndClearedByAddress(t *testing.T) {
 	}
 	if told, err := verb("export", "pilot.raid", file); err == nil {
 		t.Errorf("export took a network the graph lacks: %s", told)
+	}
+	if err := os.Chmod(file, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verb("export", "pilot", file); err == nil || err.Error() != "Bot file "+file+": the file is read-only" {
+		t.Errorf("export over a read-only file: %v", err)
 	}
 }
 

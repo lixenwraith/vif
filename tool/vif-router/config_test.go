@@ -1,14 +1,18 @@
 package main
 
 import (
+	"fmt"
 	"io"
+	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
-	"strings"
 )
 
 func TestParseConfigUsesFleetDefaults(t *testing.T) {
@@ -24,8 +28,9 @@ func TestParseConfigUsesFleetDefaults(t *testing.T) {
 		cfg.RouteListen != ":7777" || cfg.Allocator.RoutePort != 7777 {
 		t.Fatalf("unexpected listener configuration: %+v", cfg)
 	}
-	if cfg.Allocator.SessionsMax != 10 {
-		t.Fatalf("sessions-max = %d, want the quota's ten", cfg.Allocator.SessionsMax)
+	quota, err := os.ReadFile(filepath.Join("..", "..", "deploy", "k3s", "10-quota.yaml"))
+	if err != nil || !strings.Contains(string(quota), fmt.Sprintf("count/jobs.batch: \"%d\"", cfg.Allocator.SessionsMax)) {
+		t.Fatalf("sessions-max = %d, not the quota's count of Jobs (%v)", cfg.Allocator.SessionsMax, err)
 	}
 	// A game nobody claimed and one everybody left wait as long as a place does.
 	if away := parameter.SessionAwayWindow.String(); cfg.Allocator.Workload.FirstJoin != away ||
@@ -77,6 +82,21 @@ func TestParseConfigRejectsUnsafeLogStreamURL(t *testing.T) {
 	}
 }
 
+// requiredVariables are the settings the router starts with none of.
+var requiredVariables = map[string]string{"VIF_ROUTER_IMAGE": "docker.io/library/vif:test",
+	"VIF_ROUTER_JOIN_HOST": "play.example.com", "VIF_ROUTER_LOG_STREAM_URL": "http://127.0.0.1:8081/stream"}
+
+// TestMain clears the shell's VIF_ROUTER_ variables: parseConfig reads them, and a
+// row sets those it names
+func TestMain(m *testing.M) {
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, variablePrefix) {
+			_ = os.Unsetenv(name)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 // TestRequestBoundsFailClosed pins what an unconfigured deployment will accept: the
 // default roster and nothing more verbose than debug, so publishing the API does not
 // hand an anonymous caller the fleet's log rate or a sixteen-player world, and no game
@@ -104,24 +124,37 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 	if cfg.Allocator.HostTarget != "" {
 		t.Fatalf("host-target = %q by default, want none", cfg.Allocator.HostTarget)
 	}
-	for _, extra := range [][]string{
-		{"-players", "8", "-players-max", "4"},
-		{"-players-max", "17"},
-		{"-bots-max", "-1"},
-		{"-bots-max", strconv.Itoa(sessionBotsMax + 1)},
-		{"-log-level-min", "shout"},
-		{"-log-level", "trace"},
-		{"-size", "1x1"},
-		{"-sessions-max", "0"},
-		{"-host-target", "tcp://play.example.com:7777"},
-		{"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
-		{"-host-target", "vifs://play.example.com:7777"},
-		{"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
-		{"-spectate-domain", "guests"},
+	// Each refusal is keyed by what it says, so a row refused for another reason fails.
+	for refusal, extra := range map[string][]string{
+		"-players-max must be between -players (8)":                        {"-players", "8", "-players-max", "4"},
+		"-players-max must be between -players (4)":                        {"-players-max", "17"},
+		"-bots-max must be between":                                        {"-bots-max", "-1"},
+		"-bots-max must be between 0 and " + strconv.Itoa(sessionBotsMax):  {"-bots-max", strconv.Itoa(sessionBotsMax + 1)},
+		"-log-level-min must be one of":                                    {"-log-level-min", "shout"},
+		`-log-level "trace" is more verbose`:                               {"-log-level", "trace"},
+		`-log-level "loud" must be one of`:                                 {"-log-level", "loud"},
+		"-size: size 1x1":                                                  {"-size", "1x1"},
+		"-sessions-max 0":                                                  {"-sessions-max", "0"},
+		`"tcp://play.example.com:7777" must be the front door`:             {"-host-target", "tcp://play.example.com:7777"},
+		`"vif://play.example.com:7777/0123456789abcdef" must be the front`: {"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
+		`"vifs://play.example.com:7777" must be the front door`:            {"-host-target", "vifs://play.example.com:7777"},
+		"which -tunnels 0 publishes none of":                               {"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
+		`"vif://other.example.com:7777" must be the front door`:            {"-host-target", "vif://other.example.com:7777"},
+		`"vif://play.example.com:1234" must be the front door`:             {"-host-target", "vif://play.example.com:1234"},
+		`-spectate-domain "guests"`:                                        {"-spectate-domain", "guests"},
+		`-wad "relative"`:                                                  {"-wad", "relative"},
+		`-ticket-key "ticket.key" must be an absolute path`:                {"-ticket-key", "ticket.key"},
+		"Kubernetes CA and token files are required":                       {"-kube-ca", ""},
+		"-poll-interval must be a second or more":                          {"-poll-interval", "1ns"},
+		"-kube-timeout must be a second or more":                           {"-kube-timeout", "1ns"},
+		"-ready-timeout must be a second or more":                          {"-ready-timeout", "1ns"},
+		"-first-join 30m must end inside -lifetime":                        {"-first-join", "30m", "-lifetime", "1m"},
+		`-listen "x:99999" must name a port`:                               {"-listen", "x:99999"},
+		`-join-host "a b" must be a host name`:                             {"-join-host", "a b", "-host-target", "vif://play.example.com:7777"},
 	} {
 		args := append(append([]string{}, base...), extra...)
-		if _, err := parseConfig(args, io.Discard); err == nil {
-			t.Fatalf("parseConfig accepted %v", extra)
+		if _, err := parseConfig(args, io.Discard); err == nil || !strings.Contains(err.Error(), refusal) {
+			t.Errorf("parseConfig(%v) = %v, want %s", extra, err, refusal)
 		}
 	}
 	target := "vifs://play.example.com:7777"
@@ -131,51 +164,104 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 	}
 }
 
-// TestAnUnsetUnitVariableKeepsTheDefault is the failure mode a unit has and a
-// command line does not. systemd expands a variable the environment file never
-// defined to an empty argument, so every flag the ExecStart names is passed with
-// nothing behind it. A flag with a default must take the default; a numeric one
-// must not fail to parse; a required one must still say which it is.
-func TestAnUnsetUnitVariableKeepsTheDefault(t *testing.T) {
-	required := []string{
-		"-image", "docker.io/library/vif:test",
-		"-join-host", "play.example.com",
-		"-log-stream-url", "http://127.0.0.1:8081/stream",
+// TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken: a setting's one variable is
+// VIF_ROUTER_ and its flag's name, a hyphen as an underscore; an empty one keeps the
+// default and a flag beats it. One no flag reads stops the router by its name, so the
+// shipped file, the node adding the image, holds nothing the router ignores.
+func TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken(t *testing.T) {
+	shipped := map[string]string{}
+	file, err := os.ReadFile(filepath.Join("..", "..", "deploy", "guest", "vif-router.env"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	unset := func(extra ...string) []string { return append(slices.Clone(required), extra...) }
-
-	for _, args := range [][]string{
-		unset(),
-		unset("-scenario", "", "-wad", ""),
-		unset("-scenario=", "-wad="),
-		unset("-listen", "", "-route-listen", "", "-route-max", "", "-players-max", "", "-bots-max", "",
-			"-log-level-min", "", "-scenario", "", "-wad", "", "-carry", "", "-spectate-domain", "",
-			"-client-address-header", "", "-client-joins", "", "-client-creates", ""),
+	for _, line := range strings.Split(string(file), "\n") {
+		if name, value, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+			shipped[name] = value
+		}
+	}
+	for _, row := range []struct {
+		name    string
+		env     map[string]string
+		args    []string
+		holds   func(runtimeConfig) bool
+		refused string // what the refusal names; empty where the settings load
+	}{
+		{"an empty variable keeps the default", map[string]string{"VIF_ROUTER_CARRY": "", "VIF_ROUTER_TUNNELS": "",
+			"VIF_ROUTER_ROUTE_PROXY_FROM": "", "VIF_ROUTER_ROUTE_SELFSIGN": "", "VIF_ROUTER_SCENARIO": ""}, nil,
+			func(c runtimeConfig) bool {
+				return c.Allocator.Carry == 0 && c.Allocator.Tunnels == -1 && c.RouteProxyFrom == nil &&
+					!c.RouteSelfSign && c.Allocator.Workload.Scenario == "fighter"
+			}, ""},
+		{"a flag beats its variable", map[string]string{"VIF_ROUTER_TUNNELS": "3"}, []string{"-tunnels", "5"},
+			func(c runtimeConfig) bool { return c.Allocator.Tunnels == 5 }, ""},
+		{"a hyphen reads as an underscore", map[string]string{"VIF_ROUTER_PLAYERS_MAX": "8"}, nil,
+			func(c runtimeConfig) bool { return c.Allocator.PlayersMax == 8 }, ""},
+		{"-players and -log-level have theirs", map[string]string{"VIF_ROUTER_PLAYERS": "2",
+			"VIF_ROUTER_PLAYERS_MAX": "2", "VIF_ROUTER_LOG_LEVEL": "warn", "VIF_ROUTER_LOG_LEVEL_MIN": "warn"}, nil,
+			func(c runtimeConfig) bool {
+				return c.Allocator.Workload.Players == 2 && c.Allocator.Workload.LogLevel == "warn" &&
+					slices.Equal(c.Allocator.LogLevels, []string{"warn", "error"})
+			}, ""},
+		{"a duration", map[string]string{"VIF_ROUTER_LIFETIME": "30m"}, nil,
+			func(c runtimeConfig) bool { return c.Allocator.Workload.Lifetime == 30*time.Minute }, ""},
+		{"a number reads in decimal", map[string]string{"VIF_ROUTER_SPECTATORS": "010"}, nil,
+			func(c runtimeConfig) bool { return c.Allocator.Spectators == 10 }, ""},
+		{"a misspelled variable", map[string]string{"VIF_ROUTER_TICKT_KEY": "/etc/vif-router/ticket.key"}, nil,
+			nil, "VIF_ROUTER_TICKT_KEY"},
+		{"the shipped file", shipped, nil, func(c runtimeConfig) bool {
+			return c.Allocator.SessionsMax == 12 && c.Allocator.Workload.SpectateDomain == parameter.SpectateDomainPlayer
+		}, ""},
 	} {
+		t.Run(row.name, func(t *testing.T) {
+			for name, value := range requiredVariables {
+				t.Setenv(name, value)
+			}
+			for name, value := range row.env {
+				t.Setenv(name, value)
+			}
+			cfg, err := parseConfig(row.args, io.Discard)
+			switch {
+			case row.refused != "" && (err == nil || !strings.Contains(err.Error(), row.refused)):
+				t.Fatalf("not refused by %s: %v", row.refused, err)
+			case row.refused == "" && (err != nil || !row.holds(cfg)):
+				t.Fatalf("%v: %+v", err, cfg.Allocator)
+			}
+		})
+	}
+}
+
+// TestThePrintNamesEverySettingByItsVariable: vif-router settings writes each setting
+// as run, defaults too, by the variable the router reads, so read back as the whole
+// environment it is the same settings.
+func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
+	for name, value := range requiredVariables {
+		t.Setenv(name, value)
+	}
+	t.Setenv("VIF_ROUTER_TUNNELS", "3")
+	t.Setenv("VIF_ROUTER_SPECTATORS", "010")
+	t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", "1")
+	print := func(args ...string) string {
 		cfg, err := parseConfig(args, io.Discard)
 		if err != nil {
-			t.Fatalf("%v: %v", args, err)
+			t.Fatal(err)
 		}
-		if cfg.Allocator.WadDir != defaultWadDir || cfg.Allocator.Workload.Scenario != "fighter" ||
-			cfg.Listen != ":9080" || cfg.Allocator.RoutePort != 7777 || cfg.Allocator.RouteMax != 8 ||
-			cfg.Allocator.Carry != 0 || cfg.Allocator.Tunnels != -1 || cfg.Allocator.PlayersMax != cfg.Allocator.Workload.Players ||
-			cfg.Allocator.Workload.SpectateDomain != parameter.SpectateDomainShared {
-			t.Errorf("%v: an empty variable overrode a default: %+v", args, cfg.Allocator)
+		var out strings.Builder
+		printSettings(&out, cfg)
+		return out.String()
+	}
+	printed := print("-tunnels", "5")
+	for _, want := range []string{"VIF_ROUTER_TUNNELS=5\n", "VIF_ROUTER_SPECTATORS=10\n",
+		"VIF_ROUTER_ROUTE_PROXY_PROTOCOL=true\n", "VIF_ROUTER_LISTEN=:9080\n", "VIF_ROUTER_PLAYERS_MAX=4\n"} {
+		if !strings.Contains(printed, want) {
+			t.Errorf("the print holds no %q:\n%s", want, printed)
 		}
 	}
-
-	cfg, err := parseConfig(unset("-wad", "/srv/wad", "-scenario", "td", "-spectate-domain", "player"), io.Discard)
-	if err != nil || cfg.Allocator.WadDir != "/srv/wad" || cfg.Allocator.Workload.Scenario != "td" ||
-		cfg.Allocator.Workload.SpectateDomain != parameter.SpectateDomainPlayer {
-		t.Fatalf("a set variable was not honored: %+v, %v", cfg.Allocator, err)
+	for _, line := range strings.Split(strings.TrimSuffix(printed, "\n"), "\n") {
+		name, value, _ := strings.Cut(line, "=")
+		t.Setenv(name, value)
 	}
-	if _, err := parseConfig(unset("-wad", "relative"), io.Discard); err == nil {
-		t.Error("a relative volume was accepted")
-	}
-	if _, err := parseConfig([]string{"-image", "", "-join-host", "h",
-		"-log-stream-url", "http://127.0.0.1:8081/stream"},
-		io.Discard); err == nil {
-		t.Error("an empty required flag was accepted")
+	if again := print(); again != printed {
+		t.Fatalf("read back, the print is\n%s\nnot\n%s", again, printed)
 	}
 }
 
@@ -255,6 +341,12 @@ func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	got, err := parsePrefixes(" 203.0.113.7,2001:db8::1/64 ,")
 	if err != nil || len(got) != 2 || got[0].String() != "203.0.113.7/32" || got[1].String() != "2001:db8::/64" {
 		t.Fatalf("parsed %v, %v", got, err)
+	}
+	// An edge named as a dual-stack socket prints it, ::ffff:a.b.c.d, admits that peer.
+	mapped, err := parsePrefixes("::ffff:203.0.113.7,::ffff:198.51.100.0/120")
+	if peer := (&net.TCPAddr{IP: net.ParseIP("198.51.100.9")}); err != nil || len(mapped) != 2 ||
+		!fromEdge(&net.TCPAddr{IP: net.ParseIP("203.0.113.7")}, mapped[:1]) || !fromEdge(peer, mapped[1:]) {
+		t.Fatalf("parsed %v, %v: the edge's peers are not admitted", mapped, err)
 	}
 	if _, err := parsePrefixes("the-edge"); err == nil {
 		t.Fatal("a name was taken for an address")

@@ -22,7 +22,6 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -41,9 +40,10 @@ func Run(c Config, host Host) error {
 	if host.Rendered != nil {
 		core.Go(func() { hearRendered(host.Rendered) })
 	}
-	// One keeper for every run of the process, so a run that replaces another comes
-	// back to the place that one left.
+	// One keeper of each for every run of the process, so a run that replaces another
+	// comes back to the place that one left and holds the sign-ins it held.
 	cfg.wiring.membership.Places = membership.NewPlaceKeeper(cfg.Membership.PlaceStore)
+	cfg.keepSignIns()
 	cfg.wiring.membership.Subnets, cfg.wiring.membership.Listening = host.Subnets, host.Listening
 	// A host with a player plays from its first tick and opens its door once the
 	// clock runs, as :host does; only a run with nobody to play waits in a lobby.
@@ -122,11 +122,20 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 		a.Close()
 	}()
 	next, err = a.Loop()
+	// What the player changed since the last input tick, a quit's or a restart's, set
+	// for Close to write
+	a.persistPlay()
+	a.persistCell()
 	if next != nil {
+		// Written before the console goes to the next run, which says what it met
+		a.cfg.Settings.Flush()
+		if err := a.cfg.Settings.Unsaved(); err != nil {
+			a.settingsUnsaved(err)
+		}
 		next.Play = a.livePlay()
 		next.Journal = a.scribe.Journaling()
 		next.Console, _ = a.ctx.ConsoleLines(nil)
-		next.Fitted = a.fitted()
+		next.Fitted, next.keys = a.fitted(), a.keys
 		// A seat's journal closes with this run, which is the last its holder hears of it
 		for _, line := range a.seatJournalNotices() {
 			next.Notice = JoinNotice(next.Notice, line)
@@ -323,7 +332,9 @@ func (a *App) Loop() (*restartRequest, error) {
 
 		case away = <-awayChan:
 			a.takeAway(away, menuOps)
-			if away {
+			if away { // what the player set as they left, for a process the system may end
+				a.persistPlay()
+				a.persistCell()
 				sleep()
 			} else {
 				wake()
@@ -981,18 +992,31 @@ func (a *App) terminalTaking() bool {
 // applyMouseMode is the Router's terminal sink for mouse reporting state
 func (a *App) applyMouseMode(enabled, motion bool) { a.pres.SetPointerMode(enabled, motion) }
 
-// persistCell writes back the zoom the player left the presentation at, as
-// persistPlay writes [play]
+// persistCell sets the zoom the player left the presentation at, as persistPlay
+// sets [play], and says a write of the settings that failed: every presenting loop
+// calls it
 func (a *App) persistCell() {
+	s := a.cfg.Settings
+	if err := s.Unsaved(); err != nil {
+		a.settingsUnsaved(err)
+	}
 	z, ok := a.pres.(zoomPresentation)
-	if !ok || a.cfg.Settings == nil {
+	if !ok || s == nil {
 		return
 	}
 	if cell := z.Cell(); cell != a.cell {
 		a.cell = cell
-		if err := paths.SaveCell(a.cfg.Settings, cell); err != nil {
+		if err := s.SetCell(cell); err != nil {
 			a.settingsUnsaved(err)
 		}
+	}
+}
+
+// sayLogFailure shows once what stopped the log or a journal writing, which the
+// screen, the game's, leaves no other place to say until the process ends
+func (a *App) sayLogFailure() {
+	if msg := vlog.Unsaid(); msg != "" {
+		a.ctx.SetStatusMessage("Logging failed: "+msg, parameter.StatusAlert)
 	}
 }
 
@@ -1031,6 +1055,7 @@ func (a *App) keyReported(releases bool) {
 func (a *App) inputTick() bool {
 	a.persistPlay()
 	a.persistCell()
+	a.sayLogFailure()
 	before := a.pushed()
 	if a.processInputTick() || a.pushed() != before {
 		a.scheduler.DispatchEventsImmediately()

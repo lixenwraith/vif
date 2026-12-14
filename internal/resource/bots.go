@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -293,7 +294,7 @@ func createBot(o Options, sc Scenario, dir, name, source string, taking bool) (s
 			return "", err
 		}
 	}
-	if err := (paths.FileStore{Path: path}).Store(text); err != nil {
+	if err := writeBot(path, text); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Bot %s created from %s %s: %s", name, a.g.Name, told, path), nil
@@ -331,7 +332,7 @@ func importBot(o Options, sc Scenario, dir, source, name string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if err := (paths.FileStore{Path: path}).Store(text); err != nil {
+	if err := writeBot(path, text); err != nil {
 		return "", err
 	}
 	told = fmt.Sprintf("Bot %s took %s from %s", name, told, from.g.Name)
@@ -349,6 +350,15 @@ func importBot(o Options, sc Scenario, dir, source, name string) (string, error)
 		told += "; it still fields what it learned, and learns on from that, until cleared: " + strings.Join(still, ", ")
 	}
 	return told, nil
+}
+
+// writeBot writes a bot document to path, a refusal naming the file
+func writeBot(path string, text []byte) error {
+	store := config.FileStore{Path: path, Mode: 0o644}
+	if err := store.Store(text); err != nil {
+		return fmt.Errorf("Bot file %s: %s", path, paths.Refusal(store, err))
+	}
+	return nil
 }
 
 // exportBot writes to file the document of the graph word addresses with what
@@ -377,7 +387,7 @@ func exportBot(o Options, sc Scenario, word, file string) (string, error) {
 			return "", err
 		}
 	}
-	if err := (paths.FileStore{Path: file}).Store(text); err != nil {
+	if err := writeBot(file, text); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Bot %s written to %s: %s", a.g.Name, file, strings.Join(told, "; ")), nil

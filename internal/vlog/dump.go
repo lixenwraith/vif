@@ -25,16 +25,11 @@ func Dump(run, tick uint64, fill func(emit func(sub string, args ...any))) (stri
 	}
 
 	name := snapPrefix + time.Now().Format(fileTimeFormat)
-	l, p, err := buildLogger(dir, name, "trace", false)
+	l, p, err := buildLogger(dir, name, LevelTrace, minDiskFreeMB, false)
 	if err != nil {
 		return "", err
 	}
-	l.SetErrorHandler(recordInternalError)
-	if spawn != nil {
-		l.SetSpawn(spawn)
-	}
-	if err := l.Start(); err != nil {
-		_ = l.Shutdown(time.Second)
+	if err := start(l, spawn); err != nil {
 		return "", err
 	}
 
@@ -82,16 +77,11 @@ func (l *Log) EmitSet(sub string, level int64, run, tick uint64, fill func(emit 
 	}
 
 	name := recPrefix + time.Now().Format(recTimeFormat)
-	f, p, err := buildLogger(dir, name, "trace", false)
+	f, p, err := buildLogger(dir, name, LevelTrace, minDiskFreeMB, false)
 	if err != nil {
 		return "", err
 	}
-	f.SetErrorHandler(recordInternalError)
-	if spawn != nil {
-		f.SetSpawn(spawn)
-	}
-	if err := f.Start(); err != nil {
-		_ = f.Shutdown(time.Second)
+	if err := start(f, spawn); err != nil {
 		return "", err
 	}
 

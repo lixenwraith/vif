@@ -31,6 +31,13 @@ const (
 // AutoFireKinds names each bit of the mask, by its position, as :auto spells it
 var AutoFireKinds = [...]string{"weapon", "special"}
 
+// Chosen marks a [play] key that a pin or a purge also sets as its player's choice:
+// each auto-fire bit its own, ChosenHUD the HUD and ChosenFree the free mouse
+const (
+	ChosenHUD = AutoFireSpecial << (1 + iota)
+	ChosenFree
+)
+
 // NavigationDebugState is one runtime's operator view of navigation internals.
 type NavigationDebugState struct {
 	Flow                 *navigation.FlowFieldCache
@@ -373,6 +380,11 @@ type GameContext struct {
 
 	// OverlayHUD draws pinned metric groups over the game area
 	OverlayHUD atomic.Bool
+	// Chosen marks, by ChosenHUD, ChosenFree and the auto-fire bits, what its player
+	// set since the loop that applies their input last read it
+	Chosen atomic.Uint32
+	// ChosenOn is the value each Chosen key was chosen at
+	ChosenOn atomic.Uint32
 
 	// OverlayMachine labels each instance of a machine species with its state
 	OverlayMachine atomic.Bool

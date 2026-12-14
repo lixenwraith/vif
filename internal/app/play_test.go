@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/status"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // TestReplayViewStopsAtTheMapEdges is the scroll rule: a map the viewer's view holds
@@ -189,7 +191,7 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 	t.Setenv(paths.SystemRootsEnv, "")
 	dir := t.TempDir()
 	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Play: paths.DefaultPlay(), Settings: paths.FileStore{Path: filepath.Join(dir, paths.SettingsFile)}})
+		Play: paths.DefaultPlay(), Settings: settingsAt(t, filepath.Join(dir, paths.SettingsFile))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +207,8 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 	}
 	p := &player{a: a, src: botSource{d}, driven: true, interactive: true, interval: parameter.GameUpdateInterval,
 		scale: engine.ScaleNormal}
-	// As a graph's own intent might turn it: no doing of the viewer's
-	a.ctx.AutoFire.Store(a.ctx.AutoFire.Load() ^ engine.AutoFireSpecial)
+	// As a graph's own intent turns it: no doing of the viewer's
+	a.Inject(&input.Intent{Type: input.IntentToggleSpecialAutoFire})
 	for _, key := range ":fps 24\r" {
 		ev := terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: key}
 		if key == '\r' {
@@ -216,10 +218,49 @@ func TestAWatchedRunKeepsWhatItsViewerChangesOfItsSettings(t *testing.T) {
 			t.Fatal("the viewer quit")
 		}
 	}
-	kept, _, _, err := paths.LoadSettings(dir)
+	a.cfg.Settings.Flush()
+	kept, _, err := paths.LoadSettings(dir, nil)
 	if err != nil || kept.Play.MaxFPS != 24 || kept.Play.AutoSpecial != paths.DefaultPlay().AutoSpecial {
 		t.Fatalf("kept max_fps %d and auto_special %v, %v: want the 24 its viewer set written back, and the auto-fire the stream turned left as it was",
 			kept.Play.MaxFPS, kept.Play.AutoSpecial, err)
+	}
+}
+
+// TestAReplaysViewerKeepsWhatItBrings: what a replay's viewer brings is the replay's,
+// as a player's is the run's: its keymap reads its keys, its sounds and music are the
+// replay's, and a [play] change they make is written to its settings.
+func TestAReplaysViewerKeepsWhatItBrings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(paths.SystemRootsEnv, "")
+	dir := t.TempDir()
+	keymap := filepath.Join(dir, paths.KeymapConfigFile)
+	if err := os.WriteFile(keymap, []byte("[normal]\nh = \"motion_right\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	viewer := Config{Play: paths.DefaultPlay(), Settings: settingsAt(t, filepath.Join(dir, paths.SettingsFile)),
+		Resources: resource.Options{Keymap: keymap, Sounds: "sounds.toml", Music: "music.toml"}}
+	set := botJournalSet(t)
+	cfg, err := watched(viewer, set.Anchors[0])
+	if err != nil || cfg.Resources.Sounds != viewer.Resources.Sounds || cfg.Resources.Music != viewer.Resources.Music {
+		t.Fatalf("the replay plays sounds %q and music %q, not the viewer's: %v", cfg.Resources.Sounds, cfg.Resources.Music, err)
+	}
+	cfg.Resources.Sounds, cfg.Resources.Music = "", "" // a headless copy has no audio to take them
+	p := replayPlayer(t, set, func(c *Config) { *c = cfg })
+	if right, _ := input.ActionEntry("motion_right"); p.a.ctx.KeyTable.NormalRunes['h'] != right {
+		t.Errorf("the replay reads h as %+v, not the viewer's -k motion_right", p.a.ctx.KeyTable.NormalRunes['h'])
+	}
+	for _, key := range ":fps 30\r" {
+		ev := terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: key}
+		if key == '\r' {
+			ev.Key = terminal.KeyEnter
+		}
+		if !p.key(ev) {
+			t.Fatal("the viewer quit")
+		}
+	}
+	p.a.cfg.Settings.Flush()
+	if kept, _, err := paths.LoadSettings(dir, nil); err != nil || kept.Play.MaxFPS != 30 {
+		t.Errorf("kept max_fps %d, %v: want the 30 the replay's viewer set", kept.Play.MaxFPS, err)
 	}
 }
 
@@ -405,6 +446,46 @@ func TestAPresentedRunOpensWithWhatTheStartChanged(t *testing.T) {
 	p.report()
 	if got := a.ctx.GetStatusMessage(); got != notice {
 		t.Fatalf("the bar opened with %q, want %q", got, notice)
+	}
+}
+
+// TestALogThatStopsWritingIsSaidOnceAndByLog: a log whose directory goes mid-run is
+// said on the status line at the next input tick, not again, and :log names why.
+func TestALogThatStopsWritingIsSaidOnceAndByLog(t *testing.T) {
+	if !vlog.Linked {
+		t.Skip("this build carries no logger")
+	}
+	a := mustHeadless(t, fixtureSeed, 120, 40)
+	defer a.Close()
+	dir := filepath.Join(t.TempDir(), "logs")
+	vlog.Configure(vlog.Config{Dir: dir})
+	if _, err := vlog.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(2 * time.Second); vlog.LastError() == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		vlog.Info("app", "msg", "a record the path check meets")
+	}
+	a.inputTick()
+	a.inputTick()
+	a.takeEvent(terminal.Event{Type: terminal.EventPaste, Text: ":log\r"})
+	lines, _ := a.ctx.ConsoleLines(nil)
+	var said, shown []string
+	for _, l := range lines {
+		for range l.Count {
+			if strings.HasPrefix(l.Text, "Logging failed: ") {
+				said = append(said, l.Text)
+			}
+		}
+		if strings.Contains(l.Text, " | failed: ") {
+			shown = append(shown, l.Text)
+		}
+	}
+	if len(said) != 1 || len(shown) != 1 {
+		t.Fatalf("said %q; :log said %q", said, shown)
 	}
 }
 

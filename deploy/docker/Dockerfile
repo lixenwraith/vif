@@ -75,8 +75,9 @@ EXPOSE 7777 7778
 ENTRYPOINT ["/vif"]
 
 # A lone container started with no arguments is still a usable session: allocated
-# lifetime included, so a container run by hand cannot outlive its own emptiness.
-# A workload overrides this with its own args; see deploy/k3s/30-session.yaml.
+# lifetime included, the router's defaults, so a container run by hand cannot
+# outlive its own emptiness. A workload overrides this with its own args; see
+# deploy/k3s/30-session.yaml.
 CMD ["-serve", ":7777", "-probe", ":7778", "-log-stdout", "-lv", "info", \
      "-d", "-size", "120x40", "-players", "4", \
-     "-first-join", "90s", "-empty", "90s", "-drain", "20s"]
+     "-first-join", "2m", "-empty", "2m", "-drain", "20s"]

@@ -6,19 +6,26 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
+	"math"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/manifest"
 	"github.com/lixenwraith/vif/internal/mode"
@@ -39,8 +46,6 @@ const (
 	exitRefused  = 76 // EX_PROTOCOL: a session refused the join, saying whether a retry helps
 )
 
-const logShutdownTimeout = 2 * time.Second
-
 // colorModes are the -color words. Auto is the default and means "ask the
 // terminal", which is what every run that does not care wants.
 const (
@@ -52,7 +57,6 @@ const (
 // CLI flags. helpSections describes every one and flag.Usage prints it, so no
 // registration carries a usage string.
 var (
-	flagColor    = flag.String("color", colorAuto, "")
 	flagMute     = flag.Bool("mute", true, "")
 	flagNoWait   = flag.Bool("nw", true, "")
 	flagCheck    = flag.Bool("check", false, "")
@@ -64,7 +68,6 @@ var (
 	flagCLI      = flag.Bool("cli", false, "")
 	flagMaxim    = flag.Bool("maximized", false, "")
 	flagFull     = flag.Bool("fullscreen", false, "")
-	flagScale    = flag.Int("scale", 1, "")
 	flagReplay   = flag.String("replay", "", "")
 	flagScript   = flag.String("script", "", "")
 	flagHeadless = flag.Bool("headless", false, "")
@@ -81,16 +84,15 @@ var (
 	flagJournal      = newSetFlag(true, parseOutputDirFlag)
 	flagMusicWAV     = newSetFlag(true, parseOutputDirFlag)
 	flagDev          = newSetFlag(true, parseBoolFlag)
+	flagColor        = newSetFlag(false, parseColorFlag)
+	flagScale        = newSetFlag(false, parseScaleFlag)
 
 	// settings is vif.toml as the roots of -config-dir resolved it, brought up to
-	// this build's, settingsFile the file it came from ("" the embedded one), and
-	// settingsStore where the run writes it back as [play] changes; settingsNotes
-	// name what bringing it up to date changes, settingsNotice what writing it and
-	// the keymap back said, and noticeSaid whether stdout has said it.
+	// this build's, and settingsStore the file it came from and where the run writes
+	// it back as [play] changes; settingsNotice is what the start said of it and the
+	// keymap, and noticeSaid whether stdout has said it.
 	settings       paths.Settings
-	settingsFile   string
-	settingsStore  paths.SettingsStore
-	settingsNotes  []string
+	settingsStore  *paths.SettingsStore
 	settingsNotice string
 	noticeSaid     bool
 )
@@ -110,6 +112,8 @@ func init() {
 	flag.Var(&flagMusicWAV, "mw", "")
 	flag.Var(&flagMusicWAV, "music-wav", "")
 	flag.Var(&flagDev, "dev", "")
+	flag.Var(&flagColor, "color", "")
+	flag.Var(&flagScale, "scale", "")
 
 	// The `flag` package writes its own usage to stderr and exits non-zero, which
 	// is right for a mistake and wrong for a question. Asking is handled in main.
@@ -122,6 +126,10 @@ func main() {
 		complain(err.Error())
 		os.Exit(exitUsage)
 	}
+	if flag.NArg() > 0 { // the parse stopped at it, leaving every later flag unread
+		complain(fmt.Sprintf("stray argument %q: vif takes flags alone, and -l, -j, -mw or a true/false flag its value after =, as -l=DIR or -mute=false", flag.Arg(0)))
+		os.Exit(exitUsage)
+	}
 	if *flagHelp {
 		// Asked for, so it is output rather than a diagnostic: stdout, exit zero,
 		// greppable without redirecting stderr.
@@ -132,58 +140,15 @@ func main() {
 		writeVersion(os.Stdout)
 		return
 	}
-	var err error
-	if settings, settingsFile, settingsNotes, err = paths.LoadSettings(flagConfig.Dir); err != nil {
-		complain(err.Error())
-		os.Exit(exitFailure)
-	}
-	settingsStore = paths.SettingsFor(flagConfig.Dir, settingsFile)
-	settingsOwn := paths.OwnSettings(flagConfig.Dir, settingsFile)
-	if pageSettings != nil {
-		settingsStore, settingsNotes = pageSettings(&settings)
-		settingsOwn = true
-	}
-	// -g given either way decides, and -cli over it; unset, vif.toml's
-	// [presentation] or the build does. The window's state follows the same rule.
-	window := windowByDefault || settings.Presentation.Window
-	windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
-	cli, asked := false, "-g" // asked: what asked for the window, named when the build has none
-	if settings.Presentation.Window {
-		asked = cmp.Or(settingsFile, paths.SettingsFile) + ": presentation.window"
-	}
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "g", "gui":
-			window, asked = *flagGUI, "-g"
-		case "cli":
-			cli = *flagCLI
-		case "maximized":
-			windowMaximized = *flagMaxim
-		case "fullscreen":
-			windowFullscreen = *flagFull
-		}
-	})
-	if cli {
-		window, asked = false, "-cli"
-	} else if !window {
-		asked = "-g=false"
-	}
-	switch {
-	case window && openWindow == nil:
-		complain(asked + ": desktop window unavailable in this build")
-		os.Exit(exitFailure)
-	case window:
-		openWindow()
-	case windowOnly:
-		complain(asked + ": terminal unavailable in this build")
-		os.Exit(exitFailure)
-	}
-	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
-	applySettings(settings, settingsOwn)
 
-	setupDiagnostics()
-
-	sessionErr := validateInvocation(*flagSchema, *flagCheck, *flagReplay, *flagScript, *flagWatch, flagSession)
+	// Every rule holds before anything is written, logged or asked of a site: the
+	// flags' own first, which -schema needs alone, then the run's Config once
+	// vif.toml has filled it in.
+	sessionErr := unreadFlag()
+	if sessionErr == nil {
+		sessionErr = validateInvocation(*flagSchema, *flagCheck, *flagReplay, *flagScript, *flagWatch, flagSession)
+	}
+	var announce []string // told once the run is known to start
 	bots := flagSession.botCount()
 	if sessionErr == nil && *flagHeadless && (*flagWatch || bots == 0 && *flagReplay == "" || flagSession.serve != "") {
 		sessionErr = errors.New("-headless requires -bot or -replay and cannot combine with -watch or -serve")
@@ -194,13 +159,16 @@ func main() {
 	if sessionErr == nil && *flagField && !((*flagWatch || *flagHeadless) && bots > 0) {
 		sessionErr = errors.New("-field is how a -watch or -headless -bot run plays what its bot learned, teaching it nothing")
 	}
+	if sessionErr == nil && flagLogs.console && flagLogs.dir.value != "" {
+		sessionErr = errors.New("-log-stdout writes the log to stdout, and -l=DIR to a file there; give one")
+	}
 	if sessionErr == nil && flagSession.cert != "" {
 		sessionTLS, sessionErr = link.LoadTLS(flagSession.cert, flagSession.key)
 	}
 	if sessionErr == nil && flagSession.selfsign {
 		if sessionTLS, sessionErr = link.SelfSignedTLS(flagSession.doorHosts()); sessionErr == nil {
-			fmt.Printf("-selfsign: a wss:// door encrypts with a certificate made for this run, %s; a terminal joins it as it is, or pins it with -ca\n",
-				link.Fingerprint(sessionTLS))
+			announce = append(announce, fmt.Sprintf("-selfsign: a wss:// door encrypts with a certificate made for this run, %s; a terminal joins it as it is, or pins it with -ca",
+				link.Fingerprint(sessionTLS)))
 		}
 	}
 	if sessionErr == nil && flagSession.ca != "" {
@@ -211,9 +179,14 @@ func main() {
 			sessionErr = errors.New("-passphrase new makes a host's passphrase; a joiner gives the host's")
 		} else {
 			flagSession.passphrase = network.GeneratePassphrase()
-			fmt.Printf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>\n", flagSession.passphrase)
+			announce = append(announce, fmt.Sprintf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>", flagSession.passphrase))
 		}
 	}
+	flag.Visit(func(f *flag.Flag) { // given empty, as an unset variable leaves it, it names no file
+		if sessionErr == nil && f.Name == "passphrase-file" {
+			flagSession.passphrase, sessionErr = readPassphrase(flagSession.passphraseFile)
+		}
+	})
 	if sessionErr == nil && flagSession.passphrase != "" {
 		sessionErr = network.CheckPassphrase(flagSession.passphrase)
 	}
@@ -224,55 +197,93 @@ func main() {
 			sessionErr = fmt.Errorf("-admit %q: open, or ticket:<key>", flagSession.admit)
 		}
 	}
-	if sessionErr == nil {
-		sessionErr = requestSiteSession(requested)
+	if sessionErr == nil && *flagSchema { // needs nothing of vif.toml
+		sessionErr = manifest.Schema(os.Stdout)
 	}
-	if sessionErr == nil { // a refused invocation writes nothing
-		if settingsNotice = upgradeOwn(settingsOwn && len(settingsNotes) > 0); settingsNotice != "" {
+	exitOn(sessionErr)
+	if *flagSchema {
+		return
+	}
+
+	// A -bot verb that keeps files reads vif.toml for the scenario and roots it
+	// names. Over one that does not read, a verb that keeps no file of vif's answers
+	// on the flags alone and says so; one that keeps a file is refused.
+	var err error
+	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, pageSettings, flagSettings)
+	if verb, _ := flagSession.botVerb(); err != nil && (verb == "list" || verb == "export") {
+		complain(fmt.Sprintf("%v; -bot %s answers without it", err, verb))
+		settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, new(paths.Held), flagSettings)
+	}
+	exitOn(err)
+	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
+	cfg := buildConfig()             // once: the page answers its ask of a reset identity once
+	if !query() {
+		run := cfg
+		if *flagScript != "" { // the run plays the size its script names (app.RunScript)
+			script, err := journal.LoadScript(*flagScript)
+			exitOn(err)
+			if script.Width != 0 {
+				run.Width, run.Height = script.Width, script.Height
+			}
+		}
+		run.Normalize() // a copy: a run's start tells a size it defaulted by normalizing
+		exitOn(run.Validate())
+	}
+	for _, line := range announce {
+		fmt.Fprintln(say(), line)
+	}
+	if !query() && cfg.Mode.Presents() {
+		window, asked := opensWindow(settings, settingsStore)
+		windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
+		switch {
+		case window && openWindow == nil:
+			exitOn(errors.New(asked + ": desktop window unavailable in this build"))
+		case window:
+			openWindow()
+		case windowOnly:
+			exitOn(errors.New(asked + ": terminal unavailable in this build"))
+		}
+	}
+
+	closeLog := setupDiagnostics()
+
+	if err = requestSiteSession(&cfg.Membership, requested); err == nil { // a refused invocation writes nothing
+		if settingsNotice = upgradeOwn(cfg.Resources); settingsNotice != "" {
 			vlog.Info("app", "msg", "settings upgraded", "notice", settingsNotice)
 		}
+		cfg.Notice = settingsNotice
 	}
 	switch {
-	case sessionErr != nil:
-		err = sessionErr
-	case *flagSchema:
-		err = manifest.Schema(os.Stdout)
+	case err != nil:
 	case *flagCheck:
-		switch {
-		case len(settingsNotes) == 0:
-			fmt.Println("settings ok:", cmp.Or(settingsFile, "embedded default"))
-		case settingsOwn:
-			fmt.Printf("settings %s: %s: %s\n", settingsFile, paths.WriteBack(settingsFile), strings.Join(settingsNotes, "; "))
-		default:
-			fmt.Printf("settings %s: a run reads it up to date: %s\n", settingsFile, strings.Join(settingsNotes, "; "))
-		}
-		err = resource.Check(buildConfig().Resources, os.Stdout)
+		fmt.Fprintln(say(), settingsStore.Checked())
+		err = resource.Check(cfg.Resources, say())
 	case flagSession.botFiles() != nil:
-		err = botFiles(buildConfig().Resources, flagSession.botFiles())
+		err = botFiles(cfg.Resources, flagSession.botFiles())
 	case *flagReplay != "" && *flagHeadless:
 		sayNotice()
-		err = verifyJournal(*flagReplay)
+		err = verifyJournal(cfg, *flagReplay)
 	case *flagReplay != "":
-		err = app.PlayJournal(buildConfig(), *flagReplay)
+		err = app.PlayJournal(cfg, *flagReplay)
 	case *flagScript != "":
-		cfg, host := buildConfig(), platformHost
+		host := platformHost
 		if *flagWatch {
-			cfg.Mode, host = app.ModeScript, presenting()
+			host = presenting()
 		} else {
 			sayNotice()
 		}
 		_, err = app.RunScript(cfg, host, *flagScript)
 	case (*flagWatch || *flagHeadless) && bots > 0:
-		cfg, host := buildConfig(), platformHost
+		host := platformHost
 		graph := cfg.Membership.Bots[0]
 		cfg.Membership.Bots = cfg.Membership.Bots[1:]
 		if *flagWatch {
-			cfg.Mode, host = app.ModeScript, presenting()
+			host = presenting()
 		} else {
 			sayNotice()
 			botNotice(cfg, graph)
 			if *flagField {
-				cfg.Round = func(r bot.Round) { fmt.Println(r) }
+				cfg.Round = func(r bot.Round) { fmt.Fprintln(say(), r) }
 			}
 		}
 		var st bot.Stats
@@ -281,35 +292,36 @@ func main() {
 			if st.Games > 1 {
 				games = fmt.Sprintf("%d games, ", st.Games)
 			}
-			fmt.Printf("Bot stopped: %s%d ticks, %d actions, %d rounds, score %.0f\n", games, st.Ticks, st.Injected, st.Rounds, st.Score)
+			fmt.Fprintf(say(), "Bot stopped: %s%d ticks, %d actions, %d rounds, score %.0f\n", games, st.Ticks, st.Injected, st.Rounds, st.Score)
 			for _, l := range st.Learn {
 				switch {
 				case l.Scored > 0:
-					fmt.Printf("Bot learned %s: rounds %d of %d, recent %.0f, fielding %.0f over %d\n",
+					fmt.Fprintf(say(), "Bot learned %s: rounds %d of %d, recent %.0f, fielding %.0f over %d\n",
 						l.Network, l.Scored, l.Rounds, l.Recent, l.Fielded, l.FieldedRounds)
 				case l.Kept:
-					fmt.Printf("Bot fielded %s: rounds %d, recent %.0f, fielding %.0f over %d\n",
+					fmt.Fprintf(say(), "Bot fielded %s: rounds %d, recent %.0f, fielding %.0f over %d\n",
 						l.Network, l.Rounds, l.Recent, l.Fielded, l.FieldedRounds)
 				}
 			}
 		}
 	case flagSession.serve != "":
 		sayNotice()
-		err = app.RunServer(buildConfig())
+		err = app.RunServer(cfg)
 	default:
-		err = app.Run(buildConfig(), presenting())
+		err = app.Run(cfg, presenting())
 	}
 	if speakersOff != nil {
 		speakersOff()
 	}
 
-	shutdownDiagnostics()
+	shutdownDiagnostics(closeLog)
 
 	if err != nil {
+		msg := err.Error()
 		if settingsNotice != "" && !noticeSaid {
-			fmt.Fprintln(os.Stderr, settingsNotice) // the run may have ended before showing it
+			msg = settingsNotice + "\n" + msg // the run may have ended before showing it
 		}
-		complain(err.Error())
+		complain(msg)
 		os.Exit(exitCode(err))
 	}
 }
@@ -323,9 +335,66 @@ func botFiles(o resource.Options, words []string) error {
 	}
 	lines, err := resource.BotFiles(o, sc, words)
 	for _, line := range lines {
-		fmt.Println(line)
+		fmt.Fprintln(say(), line)
 	}
 	return err
+}
+
+// exitOn ends an invocation err refuses before it has started anything, a log or a
+// window, that would need closing.
+func exitOn(err error) {
+	if err != nil {
+		complain(err.Error())
+		os.Exit(exitFailure)
+	}
+}
+
+// query reports an invocation that answers and exits, running nothing: -check,
+// -schema, or a -bot verb that keeps files.
+func query() bool {
+	return *flagCheck || *flagSchema || flagSession.botFiles() != nil
+}
+
+// unreadFlag refuses a flag given that the invocation never reads: a query reads
+// its own and, but -schema, the configuration flags, the log's and -dev; a replay
+// plays its journal's session alone, so reads no session flag.
+func unreadFlag() error {
+	var group flag.FlagSet
+	asked, own := "", ""
+	switch {
+	case *flagSchema:
+		asked, own = "-schema", "schema"
+	case *flagCheck:
+		asked, own = "-check", "check"
+	case flagSession.botFiles() != nil:
+		asked, own = "-bot "+flagSession.botFiles()[0], "bot"
+	case *flagReplay != "":
+		new(sessionFlags).register(&group)
+	default:
+		return nil
+	}
+	if own != "" && own != "schema" {
+		newConfigFlags().register(&group)
+		newLogFlags().register(&group)
+		group.Bool("dev", false, "")
+	}
+	unread := ""
+	flag.Visit(func(f *flag.Flag) {
+		reads := f.Name == own || group.Lookup(f.Name) != nil
+		if own == "" { // a replay's group is what it does not read
+			reads = group.Lookup(f.Name) == nil
+		}
+		if unread == "" && !reads {
+			unread = f.Name
+		}
+	})
+	switch {
+	case unread == "":
+		return nil
+	case own == "":
+		return fmt.Errorf("-replay plays its journal's session alone, reading no -%s", unread)
+	}
+	return fmt.Errorf("%s answers and exits, reading no -%s", asked, unread)
 }
 
 // exitCode is a returned error's code. A refused join has its own: its reason
@@ -339,35 +408,31 @@ func exitCode(err error) int {
 }
 
 // verifyJournal reports what a headless replay reproduced; leaving the run is the error.
-func verifyJournal(path string) error {
-	st, err := app.VerifyJournal(buildConfig(), path)
+func verifyJournal(cfg app.Config, path string) error {
+	st, err := app.VerifyJournal(cfg, path)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Replay verified to run %d tick %d: %d records, %d worlds written, %d digests reproduced\n",
+	fmt.Fprintf(say(), "Replay verified to run %d tick %d: %d records, %d worlds written, %d digests reproduced\n",
 		st.End.Run, st.End.Tick, st.Injected, st.Installed, st.Digests)
 	return nil
 }
 
-// upgradeOwn writes the player's own vif.toml back brought up to this build's when
-// settings says it is not, and their own keymap so, once, unless the run only reads
-// them (-check, -schema); it returns the status line naming the changes.
-func upgradeOwn(settings bool) string {
-	if *flagCheck || *flagSchema {
+// upgradeOwn brings the player's own vif.toml and their keymap in o up to this
+// build's, once, unless the invocation is a query, and returns the status line
+// saying what the start found of them (paths.SettingsStore.Upgrade).
+func upgradeOwn(o resource.Options) string {
+	if query() {
 		return ""
 	}
-	notice := ""
-	if settings {
-		notice = paths.UpgradeStore(settingsStore)
-	}
-	return app.JoinNotice(notice, resource.UpgradeKeymap(flagConfig.Options))
+	return app.JoinNotice(app.JoinNotice(pageNotice, settingsStore.Upgrade()), resource.UpgradeKeymap(o))
 }
 
 // sayNotice prints what the start changed for a run that draws nothing, which has
 // no status line to open with it
 func sayNotice() {
 	if settingsNotice != "" {
-		fmt.Println(settingsNotice)
+		fmt.Fprintln(say(), settingsNotice)
 		noticeSaid = true
 	}
 }
@@ -382,27 +447,27 @@ func botNotice(cfg app.Config, spec string) {
 	switch {
 	case err != nil: // RunBot refuses the graph or the count, and says so
 	case cfg.Membership.HostAddress != "":
-		fmt.Printf("%s hosting %s (headless); Ctrl-C stops it\n", who, cfg.Membership.HostAddress)
+		fmt.Fprintf(say(), "%s hosting %s (headless); Ctrl-C stops it\n", who, cfg.Membership.HostAddress)
 	case cfg.Membership.JoinAddress != "":
-		fmt.Printf("%s joining %s (headless); Ctrl-C stops it\n", who, cfg.Membership.JoinAddress)
+		fmt.Fprintf(say(), "%s joining %s (headless); Ctrl-C stops it\n", who, cfg.Membership.JoinAddress)
 	case games > 1:
-		fmt.Printf("%s running headless in %d games; Ctrl-C stops it\n", who, games)
+		fmt.Fprintf(say(), "%s running headless in %d games; Ctrl-C stops it\n", who, games)
 	default:
-		fmt.Printf("%s running headless; Ctrl-C stops it\n", who)
+		fmt.Fprintf(say(), "%s running headless; Ctrl-C stops it\n", who)
 	}
 }
 
-// requestSiteSession replaces a -join naming a site with the link of a session that
-// site creates for this player, before anything is built from the flags.
-func requestSiteSession(scenario string) error {
+// requestSiteSession has m join, in place of a -join naming a site, the link of a
+// session that site creates for this player.
+func requestSiteSession(m *app.Membership, scenario string) error {
 	site, err := link.ParseEndpoint(flagSession.join)
 	if err != nil || site.Scheme != link.SchemeSite {
 		return nil
 	}
-	fmt.Printf("requesting a session from %s\n", site.Addr)
+	fmt.Fprintf(say(), "requesting a session from %s\n", site.Addr)
 	var signIn string
 	if paths.ExternalFiles() {
-		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr)
+		signIn, _ = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
 	target, fingerprint, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
@@ -411,95 +476,74 @@ func requestSiteSession(scenario string) error {
 	}
 	// A front door the router made its own certificate for is pinned by the
 	// fingerprint the site handed out with the link, as -ca would pin it.
-	if fingerprint != "" && sessionTrust == nil {
-		if sessionTrust, err = link.TrustTLS(fingerprint); err != nil {
+	if fingerprint != "" && m.Trust == nil {
+		if m.Trust, err = link.TrustTLS(fingerprint); err != nil {
 			return fmt.Errorf("-join %s: the door's fingerprint %q: %w", site.Addr, fingerprint, err)
 		}
 	}
-	fmt.Printf("joining %s, the link others join by\n", target)
-	flagSession.join, flagSession.players = target, 0
+	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
+	join := endpoint(target)
+	m.JoinAddress, m.SessionName = join.Dialable(), join.Name
 	return nil
 }
 
-// setupDiagnostics installs the crash hook and session defaults, starts a log
-// session if any log flag was given and runtime capture if enabled, before the
-// terminal enters the alternate screen. A log session asked for that cannot start
-// is fatal here: reported at exit, a supervised process would have played a whole
-// session unlogged.
-func setupDiagnostics() {
-	core.SetCrashHook(vlog.CrashHook)
-	vlog.SetCrashFlush(status.CrashFlush) // drains while the sink is still live
-
-	logDir := flagLogs.dir.value
-	if logDir == "" {
-		logDir = paths.DefaultLogDir()
-	}
-	journalDir := flagJournal.value
-	if journalDir == "" {
-		journalDir = paths.DefaultJournalDir()
-	}
-	vlog.Configure(vlog.Config{
-		Dir:        logDir,
-		JournalDir: journalDir,
-		Level:      flagLogs.level.value,
-		Scope:      flagLogs.scope.value,
-		SessionID:  flagLogs.session.value,
-		Console:    flagLogs.console,
-		Spawn:      core.Go, // processor panics reach HandleCrash, terminal restored
-	})
-
-	// -l and -j are boolean flags, so the space form leaves a path unparsed.
-	if flag.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "ignoring arguments %v; use -l=DIR or -j=DIR\n", flag.Args())
-	}
+// setupDiagnostics sets up the log as every host does, starts a log session if any
+// log flag was given and runtime capture if enabled, before the terminal enters the
+// alternate screen, and returns what closes the log. A log session asked for that
+// cannot start is fatal here: reported at exit, a supervised process would have
+// played a whole session unlogged.
+func setupDiagnostics() (closeLog func()) {
+	closeLog = app.SetupDiagnostics(settings, vlog.Config{Level: flagLogs.level.value,
+		Scope: flagLogs.scope.value, SessionID: flagLogs.session.value, Console: flagLogs.console})
 
 	if flagLogs.enabled() {
 		path, err := vlog.Start()
 		if err != nil {
 			// Fatal rather than degraded: logging was asked for, and a run that
 			// cannot write it has no way to say so afterwards.
-			fmt.Fprintf(os.Stderr, "-l: %v\n", err)
+			complain("-l: " + err.Error())
 			os.Exit(exitLogSetup)
 		}
-		fmt.Printf("logging enabled: %s (level %s, scope %s)\n",
+		fmt.Fprintf(say(), "logging enabled: %s (level %s, scope %s)\n",
 			path, vlog.LevelName(), vlog.ScopeString(vlog.Scopes()))
 	}
 
-	// -schema runs nothing to capture, and a tool reads its stdout as JSON
-	if flagDev.valueOr(core.RaceEnabled) && !*flagSchema {
-		path, err := core.CaptureStderr(logDir)
+	if flagDev.valueOr(core.RaceEnabled) {
+		path, err := core.CaptureStderr(settings.LogDir())
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "runtime capture disabled: %v\n", err)
-			return
+			complain("runtime capture disabled: " + err.Error())
+			return closeLog
 		}
 		reason := "-dev"
 		if !flagDev.set {
 			reason = "race build"
 		}
-		fmt.Printf("runtime capture: %s (%s)\n", path, reason)
+		fmt.Fprintf(say(), "runtime capture: %s (%s)\n", path, reason)
 		vlog.Info("app", "msg", "runtime capture started",
 			"path", path, "reason", reason, "race", core.RaceEnabled)
 		core.StartStderrDrain(parameter.DevDrainInterval, logRuntimeReport)
 	}
-
+	return closeLog
 }
 
 // shutdownDiagnostics drains what the runtime wrote, closes the logger, then
-// hands fd 2 back so late runtime output reaches the restored terminal
-// Journal paths go to stdout like the launch notices: fd 2 still feeds the
-// capture file here, and a path line would also keep an empty capture on disk
-func shutdownDiagnostics() {
+// hands fd 2 back so late runtime output reaches the restored terminal. Journal
+// paths go where the launch notices do (say), never into the capture fd 2 still
+// feeds here.
+func shutdownDiagnostics(closeLog func()) {
 	core.StopStderrDrain()
 	core.DrainStderr(logRuntimeReport) // last blocks, while the sink lives
 
-	vlog.Shutdown(logShutdownTimeout)
+	closeLog()
 
 	for _, path := range vlog.JournalPaths() {
-		fmt.Printf("replay journal: %s\n", path)
+		if n := vlog.JournalLost(path); n > 0 {
+			path += fmt.Sprintf(" (records lost: %d)", n)
+		}
+		fmt.Fprintf(say(), "replay journal: %s\n", path)
 	}
 	if path := core.CloseCapture(); path != "" && core.CaptureCount() > 0 {
-		fmt.Fprintf(os.Stderr, "runtime output captured: %s (%d report(s))\n",
-			path, core.CaptureCount())
+		complain(fmt.Sprintf("runtime output captured: %s (%d report(s))", path, core.CaptureCount()))
 	}
 }
 
@@ -518,18 +562,17 @@ func logRuntimeReport(r core.RuntimeReport) {
 }
 
 // platformHost is the build's platform host, empty on the terminal: openWindow makes
-// it the desktop window, nil without one, which windowByDefault opens unless -g=false
-// and windowOnly marks a build with no terminal to play in; it opens maximized or full
-// screen as asked. A browser, with no vif.toml, keeps its settings, its runs' places
-// and its bots' learning in pageSettings, pagePlaces and pagePopulations, shows a
-// scenario link's files as they arrive by pageProgress, and says by pageJoinsNew
-// whether its start screen reset the identity the join takes.
+// it the desktop window (nil for none, where windowByDefault the window is auto's,
+// windowOnly with no terminal), maximized or full screen as asked. A browser keeps its
+// settings, places and bots' learning in pageSettings, pagePlaces and pagePopulations;
+// pageNotice, pageProgress and pageJoinsNew say what its start and its page show.
 var (
 	platformHost                      app.Host
 	openWindow                        func()
 	windowByDefault, windowOnly       bool
 	windowMaximized, windowFullscreen bool
-	pageSettings                      func(*paths.Settings) (paths.SettingsStore, []string)
+	pageSettings                      config.Store
+	pageNotice                        string
 	pagePlaces                        app.PlaceStore
 	pageJoinsNew                      func() bool
 	pagePopulations                   resource.Populations
@@ -541,6 +584,15 @@ var (
 // complain says why the run ends before or after its screen: on stderr, or in a
 // box where a build has no console to say it on
 var complain = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+
+// say is where the program's own lines go: stdout, but stderr where stdout carries
+// the log (-log-stdout), so each stream holds one kind of thing
+func say() io.Writer {
+	if flagLogs.console {
+		return core.Stderr()
+	}
+	return os.Stdout
+}
 
 // speakersOn gives a presenting run the build's own speakers; speakersOff closes them
 var speakersOn, speakersOff func()
@@ -559,7 +611,6 @@ func buildConfig() app.Config {
 	cfg := app.Config{
 		AudioBackend:  flagAudioBackend,
 		Resources:     flagConfig.Options,
-		LogScope:      flagLogs.scope.value,
 		StatTicks:     flagLogs.stat.value,
 		RecTicks:      flagLogs.rec.value,
 		TimeScaleSpec: *flagSpeed,
@@ -575,6 +626,17 @@ func buildConfig() app.Config {
 	}
 	cfg.Resources.Populations = pagePopulations
 	cfg.Resources.Progress = pageProgress
+	// Each run is validated in the mode it runs.
+	switch {
+	case *flagWatch:
+		cfg.Mode = app.ModeScript
+	case *flagHeadless || *flagScript != "":
+		cfg.Mode = app.ModeHeadless
+	case *flagReplay != "":
+		cfg.Mode = app.ModeReplay
+	case flagSession.serve != "":
+		cfg.Mode = app.ModeServer
+	}
 
 	// Validated in validateInvocation; a link's name overrides nothing, because a
 	// joiner has no -name of its own. A spectator dials as a joiner does.
@@ -588,6 +650,9 @@ func buildConfig() app.Config {
 		if flagSession.place == "" && watched == "" && pageJoinsNew != nil && pageJoinsNew() {
 			cfg.Membership.JoinPlace = app.JoinPlace{New: true}
 		}
+		if join.Scheme == link.SchemeSite {
+			cfg.Membership.Participants = 0 // -players is what the site is asked to seat (requestSiteSession)
+		}
 	}
 	cfg.Membership.Spectators, _ = flagSession.audience()
 	cfg.Membership.HostAddress, cfg.Membership.Listing = doorList(flagSession.host), flagSession.listing
@@ -597,10 +662,9 @@ func buildConfig() app.Config {
 	cfg.Membership.Passphrase = flagSession.passphrase
 	cfg.Membership.TicketKeys = sessionTickets
 
+	cfg.ProbeAddress, cfg.Lifetime = flagSession.probe, flagSession.lifetime() // a -serve run's; Validate refuses them elsewhere
 	if flagSession.serve != "" {
 		cfg.Membership.HostAddress = doorList(flagSession.serve)
-		cfg.ProbeAddress = flagSession.probe
-		cfg.Lifetime = flagSession.lifetime()
 	}
 	// A session ends with its host unless the host asks for it to move: migrating
 	// shares the address of each guest that may take it over, which nobody is
@@ -614,38 +678,13 @@ func buildConfig() app.Config {
 	}
 	cfg.Membership.Bots, _ = app.BotSpecs(flagSession.botSpec())
 
-	cfg.Play, cfg.Settings, cfg.Notice = settings.Play, settingsStore, settingsNotice
-	// A page keeps its places for its tab; a terminal or a window keeps them past the
-	// process in the user's state directory while [session] resume_after_restart says,
-	// and the doors of the routed games it hosts beside them. A dedicated host has no
-	// place to come back to nor a routed game, and a pod's filesystem is read-only.
+	// A page keeps its places for its tab; a terminal or a window keeps them as
+	// Android does (app.ApplySettings)
 	cfg.Membership.PlaceStore = pagePlaces
-	if pagePlaces == nil && paths.ExternalFiles() {
-		cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
-	}
-	if pagePlaces == nil {
-		places := paths.Places() // built with resume off too, for what building it removes
-		if settings.Session.ResumeAfterRestart && flagSession.serve == "" {
-			cfg.Membership.PlaceStore, cfg.Membership.DoorStore = places, paths.PlaceDir{Path: paths.DoorsDir()}
-		}
-	}
-	// -mute either way names both channels for this run, -nw the wait and
-	// -spectate-domain what its spectators are shown; unset, [play] stands, and a
-	// value set here is never written back
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "mute":
-			cfg.Play.Sfx, cfg.Play.Music = !*flagMute, !*flagMute
-		case "nw", "no-wait":
-			cfg.Play.Wait = !*flagNoWait
-		}
-	})
-	cfg.Play.SpectateDomain = cmp.Or(flagSession.domain, cfg.Play.SpectateDomain)
+	app.ApplySettings(&cfg, settings, settingsStore)
 	cfg.MusicWAV = musicWAVDir()
-	cfg.AudioBuffer = time.Duration(settings.Audio.BufferMs) * time.Millisecond
-	cfg.NoTmuxFrameCap = !settings.Presentation.TmuxFrameCap
 
-	switch *flagColor {
+	switch flagColor.value {
 	case colorTrue:
 		cfg.ColorMode, cfg.ColorModeSet = terminal.ColorModeTrueColor, true
 	case color256:
@@ -656,24 +695,71 @@ func buildConfig() app.Config {
 	return cfg
 }
 
-// musicWAVDir is where -mw records the music, "" when it was not asked for.
+// musicWAVDir is where -mw records the music, "" when it was not asked for: the
+// directory vif.toml names, -mw=DIR's over the file's.
 func musicWAVDir() string {
 	if !flagMusicWAV.set {
 		return ""
 	}
-	return cmp.Or(flagMusicWAV.value, paths.DefaultMusicDir())
+	return cmp.Or(settings.Paths.Music, paths.DefaultMusicDir())
 }
 
-// applySettings makes vif.toml the default of each path flag it names
-// (resource.Options.ApplySettings, own false for a vif.toml not the player's own): a
-// flag given on the command line keeps its value, and -l and -j still decide
-// whether a stream is written.
-func applySettings(s paths.Settings, own bool) {
-	flagConfig.ApplySettings(s, own)
-	p := s.Paths
-	flagLogs.dir.value = cmp.Or(flagLogs.dir.value, p.Log)
-	flagJournal.value = cmp.Or(flagJournal.value, p.Journal)
-	flagMusicWAV.value = cmp.Or(flagMusicWAV.value, p.Music)
+// settingsFlags names the key of vif.toml each flag that defaults from it sets, as
+// given; -mute, -nw, -g, -cli, -l, -j and -mw say theirs another way (flagSettings).
+var settingsFlags = map[string]string{"config-dir": "paths.root",
+	"s": "paths.scenario", "config-scenario": "paths.scenario",
+	"f": "paths.content", "config-content": "paths.content",
+	"k": "paths.keymap", "config-keymap": "paths.keymap",
+	"maximized": "presentation.maximized", "fullscreen": "presentation.fullscreen",
+	"spectate-domain": "play.spectate_domain"}
+
+// flagSettings sets each key a flag given names over vif.toml's for this run, never
+// to be written: settingsFlags' as given, then -mute both channels off, -nw no wait,
+// -g the window or the terminal and -cli the terminal, and the directory -l, -j or
+// -mw names. Binding goes first, as it replaces what the command line set.
+func flagSettings(c *config.Config) error {
+	if err := c.BindFlags(flag.CommandLine, settingsFlags); err != nil {
+		return err
+	}
+	values := make(map[string]any)
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "mute":
+			values["play.sfx"], values["play.music"] = !*flagMute, !*flagMute
+		case "nw", "no-wait":
+			values["play.wait"] = !*flagNoWait
+		case "g", "gui":
+			values["presentation.window"] = paths.WindowTerminal
+			if *flagGUI {
+				values["presentation.window"] = paths.WindowDesktop
+			}
+		}
+	})
+	if *flagCLI {
+		values["presentation.window"] = paths.WindowTerminal
+	}
+	for key, dir := range map[string]string{"paths.log": flagLogs.dir.value, "paths.journal": flagJournal.value, "paths.music": flagMusicWAV.value} {
+		if dir != "" {
+			values[key] = dir
+		}
+	}
+	return c.SetAll(config.SourceCLI, values)
+}
+
+// opensWindow is whether a run that presents opens the desktop window, as the
+// settings s, read into h, say in [presentation] window, auto where the build draws
+// by default, and what asked for the place, which a build without it names.
+func opensWindow(s paths.Settings, h *paths.SettingsStore) (bool, string) {
+	word, asked := s.Presentation.Window, cmp.Or(h.File, paths.SettingsFile)+": presentation.window"
+	if from, _ := h.Config.SourceOf("presentation.window"); from == config.SourceCLI { // -g given, or -cli
+		asked = "-g=false"
+		if *flagCLI {
+			asked = "-cli"
+		} else if word == paths.WindowDesktop {
+			asked = "-g"
+		}
+	}
+	return word == paths.WindowDesktop || word == paths.WindowAuto && windowByDefault, asked
 }
 
 // configFlags groups every runtime file override. Short flags remain for
@@ -723,14 +809,18 @@ type sessionFlags struct {
 	passphrase string
 	admit      string
 
+	// passphraseFile names the file holding a host's passphrase, kept off the
+	// command line; main reads it into passphrase once the flags hold
+	passphraseFile string
+
 	// spectate is the session a run only watches and, after a space, the slot it
 	// looks from first, as :spectate takes them; spectators is how many a hosted
 	// session feeds at once, a count kept as given so that none given is the default,
-	// and domain what it shows them, a parameter.SpectateDomains word or [play]'s.
+	// and domain what it shows them over [play]'s (flagSettings).
 	spectate   string
 	place      string
 	spectators string
-	domain     string
+	domain     spectateDomain
 
 	// slow is the eviction policy a host applies to a participant that cannot keep
 	// up, and shed what it drops when it cannot keep its own tick; see
@@ -763,7 +853,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.spectate, "spectate", "", "")
 	fs.StringVar(&f.place, "place", "", "")
 	fs.StringVar(&f.spectators, "spectators", "", "")
-	fs.StringVar(&f.domain, "spectate-domain", "", "")
+	fs.Var(&f.domain, "spectate-domain", "")
 	fs.StringVar(&f.name, "name", "", "")
 	fs.StringVar(&f.serve, "serve", "", "")
 	fs.StringVar(&f.cert, "cert", "", "")
@@ -771,6 +861,7 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.selfsign, "selfsign", false, "")
 	fs.StringVar(&f.ca, "ca", "", "")
 	fs.StringVar(&f.passphrase, "passphrase", "", "")
+	fs.StringVar(&f.passphraseFile, "passphrase-file", "", "")
 	fs.StringVar(&f.admit, "admit", "", "")
 	fs.StringVar(&f.probe, "probe", "", "")
 	fs.StringVar(&f.size, "size", "", "")
@@ -791,6 +882,20 @@ func (f *sessionFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.noCheats, "no-cheats", false, "")
 }
 
+// spectateDomain is -spectate-domain, a parameter.SpectateDomains word, refused at
+// parse where it is none, so the refusal names the flag
+type spectateDomain string
+
+func (d *spectateDomain) String() string { return string(*d) }
+
+func (d *spectateDomain) Set(word string) error {
+	if !slices.Contains(parameter.SpectateDomains[:], word) {
+		return fmt.Errorf("not %q or %q", parameter.SpectateDomainShared, parameter.SpectateDomainPlayer)
+	}
+	*d = spectateDomain(word)
+	return nil
+}
+
 // authorityMigrate and authorityHost are the two -authority words, the ones
 // :host takes.
 const (
@@ -798,20 +903,12 @@ const (
 	authorityHost    = app.AuthorityHost
 )
 
-func (f sessionFlags) validateInvocation(schema, check bool, replay string) error {
+func (f sessionFlags) validateInvocation() error {
 	if f.authority != "" && f.authority != authorityMigrate && f.authority != authorityHost {
 		return fmt.Errorf("-authority %q is not %q or %q", f.authority, authorityMigrate, authorityHost)
 	}
 	if f.authority != "" && f.host == "" && f.serve == "" {
 		return fmt.Errorf("-authority is the policy a host sets for its session; a guest adopts the one it is offered")
-	}
-	if (f.host != "" || f.join != "" || f.serve != "" || f.probe != "" || f.players != 0 || f.bot != "" ||
-		f.authority != "" || f.listen != "" || f.relay != "" || f.listing != "" || f.name != "" || f.cert != "" || f.key != "" ||
-		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.domain != "" || f.lifetime().Bounded()) && (schema || check || replay != "") {
-		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -spectate-domain, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
-	}
-	if f.domain != "" && !slices.Contains(parameter.SpectateDomains[:], f.domain) {
-		return fmt.Errorf("-spectate-domain %q is not %q or %q", f.domain, parameter.SpectateDomainShared, parameter.SpectateDomainPlayer)
 	}
 	if f.spectate != "" && (f.host != "" || f.join != "" || f.serve != "") {
 		return fmt.Errorf("-spectate only watches a session; it does not combine with -host, -join or -serve")
@@ -839,17 +936,32 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		return errors.New("-bot drop takes a bot out of a run: :bot drop <slot> there")
 	case verb == "add" && len(rest) > 1:
 		return errors.New("usage: -bot " + engine.BotUsage(verb))
-	case f.botFiles() != nil && (f.host != "" || f.join != "" || f.serve != "" || f.spectate != ""):
-		return fmt.Errorf("-bot %s keeps bot files and exits; it takes no run", verb)
 	}
 	if _, err := app.BotSpecs(f.botSpec()); err != nil {
 		return err
 	}
-	if e, err := link.ParseEndpoint(f.join); f.players != 0 && f.join != "" && err == nil && e.Scheme != link.SchemeSite {
-		return fmt.Errorf("-players configures a host, or the session a -join site creates")
-	}
 	if f.name != "" && (f.join != "" || (f.host == "" && f.serve == "")) {
 		return fmt.Errorf("-name is what a host answers to; a joiner names the session in its -join target")
+	}
+	if err := validSessionName(f.name); err != nil {
+		return fmt.Errorf("-name: %w", err)
+	}
+	if f.passphrase != "" && f.passphraseFile != "" {
+		return errors.New("-passphrase and -passphrase-file each give the passphrase; give one")
+	}
+	if f.passphraseFile != "" && f.host == "" && f.serve == "" {
+		return errors.New("-passphrase-file gives the passphrase a -host or -serve door takes; a joiner gives the host's with -passphrase")
+	}
+	if (f.passphrase != "" || f.passphraseFile != "") && strings.HasPrefix(f.admit, "ticket:") {
+		return errors.New("-passphrase and -admit ticket: are two ways in, either admitting alone; a door takes one")
+	}
+	for _, n := range []struct {
+		flag  string
+		value float64
+	}{{"-slow-window", f.slow.Window.Seconds()}, {"-slow-late", f.slow.LatePerSecond}, {"-slow-bytes", f.slow.BytesPerSecond}, {"-shed-window", f.shed.Window.Seconds()}} {
+		if !(n.value >= 0 && n.value <= math.MaxFloat64) {
+			return fmt.Errorf("%s takes a finite number, 0 or more", n.flag)
+		}
 	}
 	router := ""
 	for _, a := range []struct{ flag, target string }{{"-host", f.host}, {"-serve", f.serve}} {
@@ -857,9 +969,6 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 			continue
 		}
 		doors, routes, err := app.HostDoors(a.target)
-		if err == nil && routes != "" && a.flag == "-serve" {
-			err = errors.New("a dedicated host binds its doors; a router routes the game a player hosts with -host")
-		}
 		for _, d := range doors {
 			if d.Secure() && f.cert == "" && !f.selfsign {
 				err = errors.New("a wss:// door serves a certificate; give one with -cert or make one with -selfsign")
@@ -870,10 +979,7 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		}
 		router = cmp.Or(router, routes)
 	}
-	switch {
-	case f.listing != "" && f.listing != app.ListingPublic && f.listing != app.ListingPrivate:
-		return fmt.Errorf("-listing %q is not %q or %q", f.listing, app.ListingPublic, app.ListingPrivate)
-	case f.listing != "" && router == "":
+	if f.listing != "" && router == "" {
 		return errors.New("-listing lists the game a router routes, and -host names no router, vif:// or vifs://")
 	}
 	watched, _, _ := f.spectated()
@@ -913,24 +1019,54 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 	if f.serve != "" && (f.host != "" || f.join != "") {
 		return fmt.Errorf("-serve is a host of its own; it does not combine with -host or -join")
 	}
-	if f.probe != "" && f.serve == "" {
-		return fmt.Errorf("-probe answers for a -serve run; nothing else has a supervisor to answer")
-	}
-	if f.serve == "" && f.lifetime().Bounded() {
-		return fmt.Errorf("-first-join, -empty and -drain bound an allocated -serve session; an interactive run is ended by its operator")
-	}
-	if err := f.lifetime().Validate(); err != nil {
-		return err
-	}
 	if f.size != "" && f.size != sizeFit {
 		if _, _, err := parseSize(f.size); err != nil {
 			return err
 		}
 	}
-	if f.size != "" && (replay != "" || f.spectate != "") {
-		return errors.New("-size sizes the map a run plays; a replay plays its journal's and a spectator watches its session's")
+	if f.size != "" && f.spectate != "" {
+		return errors.New("-size sizes the map a run plays; a spectator watches its session's")
 	}
 	return nil
+}
+
+// passphraseFileMax bounds a -passphrase-file, which holds one line.
+const passphraseFileMax = 4 << 10
+
+// readPassphrase is the passphrase the file at path holds, its one line, read as
+// the router reads a key file: a regular file of root or this user that no group
+// or other may write (config's FileStore checks) and no other may read, where its
+// modes say who may (not on Windows).
+func readPassphrase(path string) (string, error) {
+	if path == "" {
+		return "", errors.New("-passphrase-file names no file")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("-passphrase-file: %w", err)
+	}
+	if info, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o004 != 0 {
+		return "", fmt.Errorf("-passphrase-file %s: other users may read it", path)
+	}
+	store := config.FileStore{Path: path, Security: config.SecurityOptions{EnforceFileOwnership: true, MaxFileSize: passphraseFileMax}}
+	data, err := store.Load()
+	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == path {
+		err = pe.Err // the path named once
+	}
+	if err != nil {
+		return "", fmt.Errorf("-passphrase-file %s: %w", path, err)
+	}
+	phrase, ended := strings.CutSuffix(string(data), "\n")
+	if ended {
+		phrase = strings.TrimSuffix(phrase, "\r")
+	}
+	switch {
+	case phrase == "":
+		return "", fmt.Errorf("-passphrase-file %s: holds no passphrase", path)
+	case strings.ContainsAny(phrase, "\r\n"):
+		return "", fmt.Errorf("-passphrase-file %s: a passphrase is one line", path)
+	}
+	return phrase, nil
 }
 
 // joinPlace is the place -place has a -join ask its session for: new, a new
@@ -1065,11 +1201,8 @@ func validateInvocation(schema, check bool, replay, script string, watch bool, s
 	if modes > 1 {
 		return fmt.Errorf("-schema, -check, -replay and -script are mutually exclusive")
 	}
-	if err := session.validateInvocation(schema, check, replay); err != nil {
+	if err := session.validateInvocation(); err != nil {
 		return err
-	}
-	if files := session.botFiles(); files != nil && (script != "" || watch) {
-		return fmt.Errorf("-bot %s keeps bot files and exits; it takes no run", files[0])
 	}
 	if watch && script == "" && session.botCount() == 0 {
 		return fmt.Errorf("-watch presents a -script or -bot run and has no other subject")
@@ -1129,9 +1262,12 @@ func botArgs(fs *flag.FlagSet, args []string) []string {
 		if arg == "--" || !strings.HasPrefix(arg, "-") {
 			return append(out, args[i:]...)
 		}
-		name := strings.TrimLeft(arg, "-")
+		name := strings.TrimPrefix(arg[1:], "-") // one dash or two, as the parser reads them
 		if flag, value, given := strings.Cut(name, "="); flag == "spectate" {
-			if !given && i+1 < len(args) {
+			if !given {
+				if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
+					return append(out, arg) // no address, which the parser refuses
+				}
 				i++
 				value = args[i]
 			}
@@ -1225,7 +1361,7 @@ type logFlags struct {
 func newLogFlags() *logFlags {
 	return &logFlags{
 		dir:     newSetFlag(true, parseOutputDirFlag),
-		level:   newSetFlag(false, parseStringFlag),
+		level:   newSetFlag(false, parseLevelFlag),
 		scope:   newSetFlag(false, parseScopeFlag),
 		stat:    newSetFlag(false, parseTicksFlag),
 		rec:     newSetFlag(false, parseTicksFlag),
@@ -1270,7 +1406,10 @@ func parseOutputDirFlag(s, current string) (string, bool, error) {
 	}
 }
 
-func parseStringFlag(s, _ string) (string, bool, error) {
+func parseLevelFlag(s, _ string) (string, bool, error) {
+	if _, err := vlog.ParseLevel(s); err != nil {
+		return "", false, err
+	}
 	return s, true, nil
 }
 
@@ -1302,6 +1441,21 @@ func parseTicksFlag(s string, _ int) (int, bool, error) {
 	}
 	if n == 0 {
 		n = -1
+	}
+	return n, true, nil
+}
+
+func parseColorFlag(s, _ string) (string, bool, error) {
+	if s != colorAuto && s != color256 && s != colorTrue {
+		return "", false, fmt.Errorf("must be %s, %s or %s", colorAuto, color256, colorTrue)
+	}
+	return s, true, nil
+}
+
+func parseScaleFlag(s string, _ int) (int, bool, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return 0, false, errors.New("must be a whole number, 1 or more")
 	}
 	return n, true, nil
 }

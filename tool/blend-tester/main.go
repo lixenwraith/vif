@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"strconv"
@@ -133,14 +134,19 @@ var bgPresets = []struct {
 }
 
 func main() {
-	// Detect color mode from env, allow override
+	c256 := flag.Bool("256", false, "draw in 256 colors, whatever the terminal says")
+	truecolor := flag.Bool("truecolor", false, "draw in 24-bit color, whatever the terminal says")
+	flag.BoolVar(truecolor, "tc", false, "short for -truecolor")
+	flag.Parse()
 	colorMode := terminal.DetectColorMode()
-	for _, arg := range os.Args[1:] {
-		if arg == "--256" {
-			colorMode = terminal.ColorMode256
-		} else if arg == "--tc" || arg == "--truecolor" {
-			colorMode = terminal.ColorModeTrueColor
-		}
+	switch {
+	case flag.NArg() > 0 || *c256 && *truecolor:
+		flag.Usage()
+		os.Exit(2)
+	case *c256:
+		colorMode = terminal.ColorMode256
+	case *truecolor:
+		colorMode = terminal.ColorModeTrueColor
 	}
 
 	term = terminal.New(colorMode)

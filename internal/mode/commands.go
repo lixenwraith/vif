@@ -404,12 +404,16 @@ func reportLogState(ctx *engine.GameContext) {
 	if vlog.Enabled() {
 		target = vlog.Path()
 	}
-	ctx.SetStatusMessage(fmt.Sprintf("log %s | level %s | scope %s | stat %d | rec %d",
+	state := fmt.Sprintf("log %s | level %s | scope %s | stat %d | rec %d",
 		target,
 		vlog.LevelName(),
 		vlog.ScopeString(vlog.Scopes()),
 		ctx.World.Resources.Status.SnapshotInterval(),
-		ctx.World.Resources.Status.RecorderDepth()), parameter.StatusNotice)
+		ctx.World.Resources.Status.RecorderDepth())
+	if failed := vlog.LastError(); failed != "" {
+		state += " | failed: " + failed
+	}
+	ctx.SetStatusMessage(state, parameter.StatusNotice)
 }
 
 func setCommandError(ctx *engine.GameContext, message string) {
@@ -622,9 +626,12 @@ func handleAutoCommand(ctx *engine.GameContext, args []string) CommandResult {
 	}
 	if on {
 		ctx.AutoFire.Or(bit)
+		ctx.ChosenOn.Or(bit)
 	} else {
 		ctx.AutoFire.And(^bit)
+		ctx.ChosenOn.And(^bit)
 	}
+	ctx.Chosen.Or(bit)
 	name := engine.AutoFireKinds[kind]
 	ctx.SetStatusMessage(strings.ToUpper(name[:1])+name[1:]+" auto-fire "+toggleWord(on), parameter.StatusNotice)
 	return CommandResult{Continue: true}
@@ -641,6 +648,19 @@ func applyToggle(ctx *engine.GameContext, flag *atomic.Bool, args []string, cmd,
 		desired = !flag.Load()
 	}
 	flag.Store(desired)
+	var bit uint32
+	switch flag { // a key a pin or a purge also sets is written back only as chosen
+	case &ctx.OverlayHUD:
+		bit = engine.ChosenHUD
+	case &ctx.MouseFreeMode:
+		bit = engine.ChosenFree
+	}
+	ctx.Chosen.Or(bit)
+	if desired {
+		ctx.ChosenOn.Or(bit)
+	} else {
+		ctx.ChosenOn.And(^bit)
+	}
 
 	state := "disabled"
 	if desired {

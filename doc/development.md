@@ -20,6 +20,10 @@ The modules it requires:
   `vif.toml`, script and journal-payload parsing.
 - `github.com/lixenwraith/log`: asynchronous structured file logger behind
   `internal/vlog`.
+- `github.com/lixenwraith/config`: `vif.toml` read up to date, judged and saved
+  (`internal/paths`), the keymap's and bot files' stores (`internal/resource`), the
+  sign-ins and bot populations (`paths.PrivateFile`), and the router's `VIF_ROUTER_`
+  variables.
 - `github.com/lixenwraith/audio`: synthesis, mixing, the sequencer, MIDI, the rip
   and the instruments.
 - `github.com/lixenwraith/genetic`: the streaming engines and the registry that
@@ -27,7 +31,9 @@ The modules it requires:
 - `github.com/lixenwraith/ascimage`: dual-mode cell images: a wall pattern's
   `.aimg`, the logo's quadrant fit, and `bin/ascimage` from `make tools`.
 - `github.com/lixenwraith/auth`: Argon2id-SCRAM for a passphrase door and an
-  account sign-in: the credential a player derives, the exchange both ends run.
+  account sign-in: the credential a player derives, the exchange both ends run;
+  `signed` for a session's tickets, `token` and `bearer` for the router's sign-in
+  cookie.
 - `github.com/lixenwraith/vmath`: the float64 cells, vectors, table trigonometry,
   shapes, walks and seeded streams, and in `physics` the kinetic state the species
   move by.
@@ -74,7 +80,8 @@ make dev       # generated code + race-enabled debug build
 - `headless`: build `bin/vif-headless` without terminal presentation, renderers, or
   audio.
 - `gui`: build `bin/vif-gui`, the release binary opening the desktop window by
-  default (`vif_gui`); `-g=false` is its terminal.
+  default (`vif_gui`); `-g=false`, `-cli` or `[presentation] window = "terminal"`
+  is its terminal.
 - `cli`: build `bin/vif-cli`, the terminal alone, no desktop window (`vif_nogui`),
   for Termux or a machine without X.
 - `nolog`: release-style build with the `novlog` tag.
@@ -104,7 +111,8 @@ make dev       # generated code + race-enabled debug build
 - `tools`: build every `tool/*` command, and `bin/ascimage` from the
   `lixenwraith/ascimage` version `go.mod` requires.
 - `router`: build the website-to-K3s session router as `bin/vif-router`.
-- `serve`: build WASM and the small HTTP server, then serve `web/`.
+- `serve`: build WASM and the small HTTP server, then serve `web/` on this
+  machine's loopback alone.
 - `install-config`: copy `wad/`, bot graphs, the audio bank, keymaps and `vif.toml` into the user
   config root, an `input/keymap.toml` or `vif.toml` already there brought up to
   date with its lines kept ([Filesystem §4](filesystem-layout.md#4-installation)).
@@ -225,110 +233,136 @@ a usage error. Short and long forms of the same option share one line here and
 one line in the program's own help; they are the same flag, not aliases, so
 `-s` and `-config-scenario` write the same field and the last one on the command
 line wins. That help is `helpSections` in `cmd/vif/usage.go`, which also renders
-`doc/vif.6` and the shell completions in `deploy/package/`. A flag sets its value
+`doc/vif.6`, the shell completions in `deploy/package/` and the flag lists below. A flag sets its value
 for that run alone and is never written back; `vif.toml` holds the defaults
 ([Filesystem layout §3](filesystem-layout.md#3-resolution-policy)).
 
-With `-l` the game prints `logging enabled: <file> (level …, scope …)` on stdout
-before it takes the screen, and a mistyped flag prints its error first and the
+With `-l` the game prints `logging enabled: <file> (level …, scope …)` before it
+takes the screen, on stdout, or on stderr under `-log-stdout`, where every line the
+program says goes, stdout then carrying the log's records alone; and a mistyped flag prints its error first and the
 usage after it, so what a wrapper shows of an exit is the whole main screen, not its
 last line.
 
+<!-- Generated from cmd/vif/usage.go by TestGeneratedFilesAreTheHelpTable; do not edit. -->
+
 ### Session
 
-| Flag | Purpose |
-|---|---|
-| `-host <doors>` | Play at once and open the run to participants at one or more doors, comma-separated: `:7777` for tcp, `ws://:7777` or `wss://:7777` for WebSocket. |
-| `-serve <doors>` | Bind a headless session with no local cursor, a dedicated host, at one or more doors, as `-host` takes them. |
-| `-cert <file>`, `-key <file>`, `-selfsign` | The certificate chain a `wss://` door serves and its key, PEM, the key defaulting to the `-cert` file; or a certificate made for this run, encrypted and taken as it is by a terminal that joins. For `-host`, `-serve` or `:host`. |
-| `-join <addr>` | Join `[tcp://\|vif://\|vifs://]host:port[/name]` or a `ws(s)://` URL, or a new session an `http(s)://` site creates; the host supplies the seed and the scenario, and the joiner keeps its own typing corpus. Grammar in [Services and networking](services-and-networking.md) §6. |
-| `-ca <file\|sha256:hex>` | With `-join` or `-spectate`, what a `wss://` host's certificate is trusted by beyond the system's roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate's own fingerprint. |
-| `-spectate <addr>` | Watch a session at an address `-join` takes, from one of its players and taking no place in it; a slot after the address names the player looked from first. It only watches, so it takes no `-host`, `-join`, `-serve`, `-bot`, `-listen`, `-relay` or `-j` ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
-| `-spectators <n>` | How many spectators a session this run hosts feeds at once, `0`..`parameter.FeedAudienceMax`; `0` takes none, unset `parameter.FeedAudience`. |
-| `-spectate-domain shared\|player` | What a session this run hosts shows its spectators, for this run: `shared` the world its players share, `player` with it the player domain of each cursor the run's own process plays. Unset, `[play] spectate_domain` stands, `shared` as shipped ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
-| `-name <name>` | With `-host` or `-serve`, the session name this host answers to, so one address serves several. |
-| `-players <n>` | Roster ceiling including self, `2`..`parameter.MaxPlayers`, beside the scenario's `max_players`, the lower holding; with a `-join` site, the size requested. Unset holds the whole roster; under the scenario's `min_players` it is refused. With `-serve` it counts guests from `1`, because the server is not one of them, and the session starts on its first guest and admits the rest as they arrive. |
-| `-bot [N[:graph]\|graph\|verb ...]` | Add bots beside this run's participant, which under `-headless` or `-watch` is the first bot; no count is one and no graph the scenario's own bot, `default` where it carries none, and a count of 0 adds none. With `-serve`, bots keep the session occupied. A verb of `:bot` that keeps bot files (`list`, `create`, `import`, `export`, `clear`) acts and exits ([Bots](bots.md#a-players-bot-files)). |
-| `-authority host\|migrate` | With `-host` or `-serve`, where authorship goes when the authoring participant leaves; a guest adopts the host's policy. `host`, the default, keeps it with the starting machine, so losing that machine leaves each survivor playing alone; `migrate` walks the succession chain, each surviving member that declared a port taking a term of its own in its turn, never a bot. |
-| `-no-cheats` | Refuse the grants, `:god`, `:demon`, `:energy`, `:heat`, `:boost` and `:w`, in this run and to every participant of a session it hosts, which a successor keeps; a fleet pod's Job sets it ([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)). |
-| `-slow-window <dur>`, `-slow-late <n>`, `-slow-bytes <n>` | A host's eviction policy for a participant that cannot keep up: this many late epochs per second of game time over the window, on a link carrying at least this many bytes per second of it. A zero window never evicts; a zero rate drops its condition. See [Multiplayer](multi-player.md) §3.5. |
-| `-shed-window <dur>` | A host's shedding when it cannot keep its own tick: past a tenth of the ticks it owed dropped over each of two windows running, it dismisses its newest bot, then its newest player, one every two windows. `0` never sheds. See [Multiplayer](multi-player.md) §3.5. |
-| `-listen <addr>` | With `-join`, the address the other participants reach this one at in a migrate session, which makes it a candidate whatever `[play] takeover` says; a guest with neither is a leaf, never a candidate ([Multiplayer](multi-player.md) §5.3). |
-| `-relay <addr>` | With `-join`, admit participants that cannot reach the host here and carry their traffic, or at a door published through `vif://<router>`, `vifs://` under TLS ([Multiplayer](multi-player.md) §5.6). |
-| `-passphrase <phrase\|new>` | With `-host` or `-serve`, the passphrase the doors take through an Argon2-SCRAM exchange, or `new` for one made and printed; with `-join`, the one shown to a door that asks. Eight bytes at least; `:session` shows a host's ([Multiplayer](multi-player.md) §5.4). |
-| `-admit <open\|ticket:key>` | What a `-host` or `-serve` door admits beside a pass: `open`, any key; or the site's tickets under the router's public key(s), comma-separated, and no bare key, which a fleet pod's Job sets ([fleet design §4](kubernetes-fleet.md#4-security-posture)). |
-| `-size <WxH\|fit>` | The size a run's map is fixed at, or `fit` for its screen's as it starts ([Runtime §1](runtime.md#1-process-modes)). A player's map keeps it however their terminal or window is resized and through each new game, a window opens at it, and their guests play on it. Omitted, a player's map follows their screen and a bot alone or a script plays 120x40, watched or not; on a server, the first person's terminal, or the size they name, sizes the session, or a bot's 120x40 when the server seats bots of its own. Refused with `-spectate` and `-replay`. |
-| `-probe <addr>` | Serve `/health` and `/metrics`; `-serve` only. |
-| `-first-join <dur>` | End a `-serve` run if no guest has connected within `dur`; zero waits forever. |
-| `-empty <dur>` | End a `-serve` run `dur` after the last guest here leaves; zero keeps the session. A dropped guest's place waits beside it, the away window of game time. |
-| `-drain <dur>` | How long a termination signal waits for a `-serve` roster to empty before exiting anyway; zero exits at once, and a second signal always does. |
+- `-host <doors>`: Play at once and open the game to participants at one or more doors, comma-separated: :7777 for tcp, ws://:7777 or wss://:7777 for WebSocket, or a site's router, vif(s)://\<site>:7777, which routes them to this game wherever it runs and names the link they join at
+- `-listing public|private`: How the site lists a game -host routes through its router: public in its lobby; private, the default, reached by its link alone
+- `-serve <doors>`: Bind a headless session with no local cursor at one or more doors, e.g. :7777 or :7777,wss://:7778
+- `-cert <file>`: Certificate chain a wss:// door serves, PEM; for -host, -serve or :host
+- `-key <file>`: The certificate's private key, PEM; default the -cert file
+- `-selfsign`: Serve wss:// with a certificate made for this run, in place of -cert: encrypted, and taken as it is by a terminal that joins
+- `-passphrase <phrase|new>`: Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join, the one shown to a door that asks
+- `-passphrase-file <file>`: Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for -host or -serve
+- `-admit <open|ticket:key>`: What a -host or -serve door admits beside a pass: open, or the site's tickets under the router's public key(s), comma-separated, and no bare key
+- `-ca <file|sha256:hex>`: What a wss:// host's certificate is trusted by when joining, beyond the system's roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate's own fingerprint
+- `-join <addr>`: Join a session at [tcp://|vif://|vifs://]host:port[/name] or a ws(s):// URL, or a new one an http(s):// site creates; tcp when no scheme is given
+- `-place <slot|new>`: With -join, the place to come back to in the session: the slot of one this user left there, or new to join under a new identity, giving up each place kept there
+- `-spectate <addr>`: Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first
+- `-spectators <n>`: How many spectators a session this run hosts feeds at once, 0..1024; 0 takes none (default 8)
+- `-spectate-domain shared|player`: What a session this run hosts shows its spectators: shared, the world its players share; player, with it what each player this run itself plays sees alone, its bots among them, at several times the feed's bytes. Never a player who joined, nor through a site's router; unset, [play] spectate_domain, shared by default
+- `-name <name>`: Name this host answers to, so one address can serve several sessions
+- `-players <n>`: Roster ceiling including self, 2..16 (with -serve, guests only, 1..16); unset holds the whole roster; with a -join site, the one requested
+- `-bot [N[:graph]|graph|verb ...]`: Add bots alongside you: one where no count is given, the scenario's own bot where no graph is, default where it carries none; -host/-join keep your player. Or a verb of :bot that keeps bot files, which acts and exits: list, create, import, export, clear
+- `-authority host|migrate`: What a session does when its host goes: host ends it, the default; migrate moves it to a guest that allowed taking over, whose address the session shares
+- `-no-cheats`: Refuse :god, :demon, :energy, :heat, :boost and :w in this run and to every player of a session it hosts, a successor's included; the menu's Cheats read unavailable
+- `-slow-window <dur>`: Window a participant's lateness is judged over; host only, 0 never evicts (default 20s)
+- `-slow-late <n>`: Evict at this many late epochs per second of game time over the window; 0 ignores lateness (default 5)
+- `-slow-bytes <n>`: ...and at least this many bytes per second of it on its link; 0 ignores throughput (default 8192)
+- `-shed-window <dur>`: Window the host's own tick keeping is judged over; past 10% of its ticks dropped over two running, it drops its newest bot, then player; host only, 0 never sheds (default 10s)
+- `-listen <addr>`: Listen here so this run can take a migrate session over, whatever [play] takeover says; -join only, and the session shares the address
+- `-relay <addr>`: Admit participants that cannot reach the host here and carry their traffic, or at a door published through vif://\<router> (vifs:// under TLS); -join only
+- `-size <WxH|fit>`: Size a run's map is fixed at, WxH or fit for its screen's as it starts: a player's keeps it however their screen is resized, and a desktop window opens at it. Without it a player's map follows their screen, a run no player sits at plays 120x40, and a -serve session its first player's
+- `-probe <addr>`: Health and metrics endpoint; -serve only
+- `-first-join <dur>`: Exit if no guest connects within this; -serve only, 0 waits forever
+- `-empty <dur>`: Exit this long after the last guest leaves; -serve only, 0 keeps the session
+- `-drain <dur>`: How long a termination signal waits for an empty roster; -serve only, 0 exits at once
 
 ### Configuration
 
-| Flag | Purpose |
-|---|---|
-| `-d`, `-config-embedded` | Use the embedded scenario and content, over `vif.toml`'s; mutually exclusive with `-s` and `-f`. |
-| `-config-dir <dir>` | Search one categorized config root (`scenario/ input/ audio/ content/ image/ bot/`) before the user and system roots. |
-| `-s`, `-config-scenario <name-or-path>` | Installed scenario name or path below `scenario/`, a `scenario.toml`, a directory containing one, or a web link to either. |
-| `-f`, `-config-content <path>` | Content directory, or a single pinned `.txt`/`.toml` file. |
-| `-k`, `-config-keymap <name-or-path>` | Keymap override TOML, or the name of one in a root's `input/` or embedded, as `vim` ([Input §10](input-and-modes.md#10-keymap-override-files)). |
-| `-config-music <path>` | Music pattern override TOML; strict optional. |
-| `-config-sounds <path>` | Sound definition override TOML; strict optional. |
-
-The first config root holding a `vif.toml` supplies the defaults of the path flags
-and the audio buffer; a flag on the command line wins
-([Filesystem layout](filesystem-layout.md#3-resolution-policy)).
+- `-d, -config-embedded`: Use the embedded scenario and content; refuses -s and -f and ignores vif.toml's scenario and content
+- `-config-dir <dir>`: Configuration root holding scenario/ input/ audio/ content/ image/ bot/
+- `-s, -config-scenario <name|path|link>`: Installed scenario name or path below scenario/, scenario.toml, a scenario directory, or a web link to either
+- `-f, -config-content <path>`: Content directory, or a single content file
+- `-k, -config-keymap <name|path>`: Keymap TOML, or the name of one in input/ or built in, as vim
+- `-config-music <path>`: Music pattern override TOML
+- `-config-sounds <path>`: Sound definition override TOML
 
 ### Presentation and audio
 
-| Flag | Purpose |
-|---|---|
-| `-color auto\|256\|true` | Color depth. `auto` (the default) detects the terminal; `256` draws for a text console's sixteen colors; `true` forces truecolor. |
-| `-g`, `-gui[=false]` | Open the game in a desktop window (Xlib, EGL and GLES 2 or desktop OpenGL loaded at run time on Linux and FreeBSD, a Win32 window on Windows) instead of the terminal. The default of a `vif-gui` build or with `vif.toml`'s `[presentation] window = true`, which `-g=false` turns off; a `vif_nogui` build refuses it. |
-| `-cli` | Play in the terminal whatever `vif.toml` or a `vif-gui` build says; wins over `-g`. The Windows window build, which has no console, refuses it and `-g=false`. |
-| `-maximized[=false]`, `-fullscreen[=false]` | The state the desktop window opens in, asked of the window manager (`_NET_WM_STATE`); `vif.toml`'s `[presentation] maximized` and `fullscreen` set the default, and a terminal run ignores both. |
-| `-scale <n>` | With `-g`: draw the window's font at `n` times its pixels each way, for a HiDPI screen; default 1. Ctrl with `=` or `-`, or with the wheel, zooms the window from there and Ctrl-0 puts its font back ([Build profiles §8](multi-platform.md#8-adding-another-renderer-or-android-host)). |
-| `-mute[=false]` | Start muted; `-mute=false` starts with sound. Unset, `vif.toml`'s `[play]` channels stand, sound on by default. |
-| `-ab`, `-audio-backend <name>` | Play through one output alone: the build's own `pulse`, `alsa` or `wasapi`, a player, `pacat`, `pw-cat`, `aplay`, `sox`, `ffplay` or `oss`, or `null` or `wav:path`. |
+- `-color auto|256|true`: Color depth; auto detects the terminal
+- `-g, -gui[=false]`: Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml's [presentation] window = "window" asks for it, "auto" is the build's own (a vif-gui build's window), and -g=false turns it off
+- `-cli`: Play in the terminal whatever vif.toml's [presentation] or a vif-gui build says; wins over -g
+- `-maximized[=false]`: Open the desktop window maximized; vif.toml's [presentation] maximized is the default, and a terminal run ignores it
+- `-fullscreen[=false]`: Open the desktop window full screen; vif.toml's [presentation] fullscreen is the default, and a terminal run ignores it
+- `-scale <n>`: Draw the desktop window's font n times its pixels, for a HiDPI screen; with -g (default 1). Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal's own keys zoom a terminal, and Ctrl-0 puts its font back
+- `-mute[=false]`: Start muted, or with sound as -mute=false; unset, vif.toml's [play] channels stand, sound on by default
+- `-ab, -audio-backend <name>`: Play through one output alone: pulse, alsa or wasapi, a player such as pw-cat, null, or wav:path
 
 ### Run
 
-| Flag | Purpose |
-|---|---|
-| `-nw`, `-no-wait[=false]` | Start each new game, and seat each join, at once rather than at its player's key, click or tap; `-nw=false` waits. Unset, `vif.toml`'s `[play] wait` stands, waiting by default. |
-| `-seed <n>` | Root RNG seed; zero draws one and logs it. |
-| `-speed <rate>` | Initial play-mode rate: `1/8`, `1/4`, `1/2`, `1`, `2`, `4`, `8`. With `-script` or autonomous bots it is the run's wall pace instead and additionally accepts `max`. |
-| `-tick <dur>` | Game time one tick advances, 10 to 100 ms, default 50 ms. A host's is its session's, which every joiner adopts; tick-counted rules play faster at a shorter tick. |
-| `-script <path>` | Run a bounded authored TOML tick schedule; may be combined with `-host` or `-join`. |
-| `-headless` | With bots, run without a human or terminal; solo runs are unpaced. With `-replay`, verify the journal's digests unattended. |
-| `-games <n>` | With `-headless`, how many games a bot alone whose graph learns plays at once, one more than the cores unless given ([Bots](bots.md#learning)). |
-| `-field` | With `-watch` or `-headless`, a bot alone whose graph learns plays what its populations field and teaches them nothing; headless it prints a line a round, its score, how it ended and what paid ([Bots](bots.md#learning)). |
-| `-watch` | Present a script or the first bot, with no human player. |
-| `-r`, `-replay <path>` | Present a recorded journal instead of starting interactive play. |
-| `-check` | Resolve and validate `vif.toml`, the scenario and its behavior programs, keymap, audio, content and bot graphs; print the result and exit. |
-| `-schema` | Print the FSM and event schema as JSON, then exit. |
+- `-nw, -no-wait[=false]`: Start each new game and seat each join at once, or at a key, click or tap as -nw=false; unset, vif.toml's [play] wait stands, waiting by default
+- `-seed <n>`: Root RNG seed; 0 draws one and logs it
+- `-speed <rate>`: Simulation rate 1/8 1/4 1/2 1 2 4 8; with -script or autonomous bots also "max" for no wall pacing
+- `-tick <dur>`: Game time one tick advances, 10ms to 100ms; a host's is its session's, which joiners take (default 50ms)
+- `-script <path>`: Run an authored deterministic TOML tick script
+- `-headless`: With -bot, run bots without a human player or terminal; solo runs are unpaced. With -replay, verify the journal's digests unattended
+- `-games <n>`: With -headless, how many games a bot alone whose graph learns plays at once, all teaching its learners, or with -field only fielding (default one more than the cores)
+- `-field`: With -watch or -headless, a bot alone whose graph learns plays what its populations field and teaches them nothing: no round is scored and no population written, each round still ends at the graph's round_seconds, and a headless run prints each round's score, how it ended and what paid
+- `-watch`: Watch the first bot or a script on this terminal, with no human player
+- `-r, -replay <path>`: Replay a recorded journal instead of playing
+- `-check`: Validate the resolved settings, scenario, keymap, audio, content and bot graphs, then exit
+- `-schema`: Print the FSM schema as JSON, then exit
 
 ### Diagnostics
 
-| Flag | Purpose |
-|---|---|
-| `-l`, `-log[=DIR]` | Enable structured logging; `DIR` overrides the user-state log directory. |
-| `-lv`, `-log-level <level>` | `trace`, `debug`, `info`, `warn` or `error`; implies `-l`. |
-| `-ls`, `-log-scope <spec>` | Which subsystems log (see below); implies `-l`. |
-| `-lt`, `-log-stat <ticks>` | Status snapshot period in game ticks; zero disables; implies `-l`. |
-| `-lr`, `-log-recorder <ticks>` | Flight recorder depth in game ticks; zero disables; implies `-l`. |
-| `-log-session-id <id>` | Stamp every record with a deployment session ID and name the file after it (§8); implies `-l`. |
-| `-log-stdout` | Write the log to stdout as JSON instead of to a file; implies `-l`. |
-| `-j`, `-journal[=DIR]` | Record every journaled-origin event (all but system and device) and every own crossing to a replay journal (§8); `DIR` overrides the user-state journal directory. |
-| `-mw`, `-music-wav[=DIR]` | Record the music alone to a WAV file; `DIR` overrides the user-state music directory ([Audio](audio.md)). Refused by a run with no audio service: a headless script or bot, `-serve`. |
-| `-dev[=false]` | Capture runtime stderr to a file; on by default for `-race` builds. |
+- `-l, -log[=DIR]`: Enable logging, to DIR, else vif.toml's [paths] log, else $XDG_STATE_HOME/vif/log
+- `-lv, -log-level <level>`: trace, debug, info, warn or error; implies -l
+- `-ls, -log-scope <spec>`: Which subsystems log; see Scopes below; implies -l
+- `-lt, -log-stat <ticks>`: Status snapshot period in game ticks, 0 disables; implies -l
+- `-lr, -log-recorder <ticks>`: Flight recorder depth in game ticks, 0 disables; implies -l
+- `-log-session-id <id>`: Tag every application log record with this ID and name the log file after it, as a deployment's: rotated at 8 MB, kept with no total or age limit, readable by the file's group; implies -l
+- `-log-stdout`: Write the log to stdout as JSON instead of to a file; implies -l
+- `-j, -journal[=DIR]`: Record a replay journal, to DIR, else vif.toml's [paths] journal, else $XDG_STATE_HOME/vif/journal
+- `-mw, -music-wav[=DIR]`: Record the music alone, as it plays, to a WAV file, in DIR, else vif.toml's [paths] music, else $XDG_STATE_HOME/vif/music
+- `-dev[=false]`: Capture runtime stderr to a file; on by default for -race builds
 
 ### Help
 
-| Flag | Purpose |
-|---|---|
-| `-h`, `-help` | Print the help and exit. |
-| `-version` | Print the module version and commit a package should report. |
+- `-h, -help`: Print this and exit
+- `-version`: Print the module version and commit a package should report
+
+<!-- End of the generated flag lists. -->
+
+### What the help lines leave out
+
+- Where each flag's rule is told:
+  - `-spectate`, `-spectate-domain`: [Multiplayer §5.8](multi-player.md#58-watching-a-session).
+  - `-listen`: [§5.3](multi-player.md#53-reachability-under--authority-migrate);
+    `-passphrase`, `-passphrase-file`: [§5.4](multi-player.md#54-wraiths);
+    `-relay`: [§5.6](multi-player.md#56-relay-doors-and-the-router); `-slow-*`,
+    `-shed-window`: [§3.5](multi-player.md#35-command-frames-the-commit-and-pacing).
+  - `-admit`: [Fleet §4](kubernetes-fleet.md#4-security-posture); `-size`:
+    [Runtime §1](runtime.md#1-process-modes); `-k`:
+    [Input §10](input-and-modes.md#10-keymap-override-files); `-bot`, `-games`,
+    `-field`: [Bots](bots.md); `-mw`: [Audio](audio.md); `-j`, `-log-session-id`:
+    [§8](#8-structured-logging).
+- Rules a line has no room for:
+  - `-spectate` takes no `-host`, `-join`, `-serve`, `-bot`, `-listen`, `-relay` or
+    `-j`.
+  - `-players` with `-serve` counts guests from 1, starts on the first guest, and is
+    refused under `min_players`; `-authority migrate` walks the succession chain.
+  - `-size` on a server sizes its map; under `-empty` a dropped guest's place waits
+    beside the session for the away window of game time; a second termination
+    signal ends a `-drain` at once.
+  - `-g` loads Xlib, EGL and GLES 2 or desktop OpenGL at run time, and a `vif_nogui`
+    build refuses it; the Windows window build refuses `-cli`.
+  - `-color 256` suits a text console; `-mw` is refused by a run with no audio
+    service; `-script` combines with `-host` or `-join`; `-config-music` and
+    `-config-sounds` may be left out, and a file they name must read whole.
+  - The first configuration root holding a `vif.toml` supplies the path flags'
+    defaults and the audio buffer; a flag given wins for its run.
 
 ### Log scopes
 
@@ -350,8 +384,8 @@ silences taps. `-ls all+dispatch` is `all` said twice.
 `-mw` and `-dev` do not. `-ls` is parsed through `vlog.ParseScopes`
 during flag parsing, before terminal startup, so a bad spec fails before the
 screen is taken. A bare `-l`, `-j` or `-mw` remains boolean, so a directory
-requires `-l=DIR`, `-j=DIR` or `-mw=DIR`, not a space; a leftover argument is
-reported and ignored.
+requires `-l=DIR`, `-j=DIR` or `-mw=DIR`, not a space; a leftover word is
+refused, exit 2, naming it.
 
 `-schema`, `-check`, `-replay` and `-script` are mutually exclusive; a script seats
 `-bot`'s bots beside its own run. `-watch` needs a script or a bot, and `-headless`
@@ -365,8 +399,13 @@ that ends a process must not silently do nothing.
 and `-join` are mutually exclusive and available on interactive play and on driven
 `-script` and bot runs. They, `-serve`, `-spectate`, `-probe`, `-players`,
 `-spectators`, `-spectate-domain`, `-bot`, `-authority`, `-listen`, `-relay`, `-name`, `-cert`, `-key`,
-`-selfsign`, `-ca` and the lifetime bounds are an error beside `-check`, `-schema`
-or `-replay`. An interactive `-host` plays at once and opens its
+`-selfsign`, `-ca` and the lifetime bounds are refused, naming the flag, by a mode
+that would leave them unread: a query (`-check`, `-schema`, a `-bot` verb that
+keeps files) takes only its own flag, the configuration flags, the log's and
+`-dev`, `-schema` none of them, and `-replay` takes no session flag. `-name`
+follows a `-join` target's name rule (lowercase letters, digits and `-`);
+`-passphrase` is refused beside `-admit ticket:`, `-l=DIR` beside `-log-stdout`,
+and the `-slow-*` and `-shed-*` bounds take a finite number, 0 or more. An interactive `-host` plays at once and opens its
 port once the clock runs; `:host <addr> [host|migrate]` does the same on a run that
 is **already playing**, at whatever tick it has reached — same acceptor, same
 identity allocation, same capture. The joiner dials before constructing its `App`,
@@ -802,7 +841,7 @@ Before launch it maps `window.VIF_ARGS` and repeated `arg` query parameters into
 program's argv; a site that renames the files says so with `data-wasm`,
 `data-worker`, `data-exec` and `data-audio` on the script element
 ([Build profiles](multi-platform.md#6-browser-launch-arguments)). `make serve`
-builds `web/vif.wasm` and serves this directory.
+builds `web/vif.wasm` and serves this directory, on this machine's loopback alone.
 
 `web/` is the deployed launcher, not a harness that resembles one. Its files are
 relative to the page, so the directory works at whatever path a site installs it.
@@ -893,7 +932,8 @@ Application goroutines should start through `core.Go`, which recovers panics,
 invokes the logging crash hook, restores/finalizes the terminal, prints the
 stack, and exits according to platform behavior. The crash hook first runs a
 registered flush callback, so the flight-recorder window reaches disk ahead of
-the panic record. The terminal poll goroutine has an additional emergency reset
+the panic record. Every host installs both through `app.SetupDiagnostics`,
+Android's included. The terminal poll goroutine has an additional emergency reset
 because its blocking loop is especially capable of stranding raw mode.
 
 On a Linux or FreeBSD text console, a capture with `releases` switches the
@@ -1035,9 +1075,8 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
 - Give each run a scratch config and state root (`XDG_CONFIG_HOME`,
   `XDG_STATE_HOME`), so it reads and writes no file of the player's and a setting it
   writes back never reaches their `vif.toml`. Both paths are absolute: a relative
-  `XDG_CONFIG_HOME` is no root, and a run under it reads and keeps nothing, saying
-  nothing, while under a relative `XDG_STATE_HOME` a run writes its state to
-  `~/.local/state`, the player's own. `-mute`
+  `XDG_CONFIG_HOME` is passed over for `$HOME/.config/vif`, the player's own, saying
+  so at the start, and a relative `XDG_STATE_HOME` for `~/.local/state`. `-mute`
   keeps a run silent, and a tmux server of its own (`tmux -L <name>`) keeps it out
   of the player's sessions. A scenario copied to `<dir>/scenario/base/<name>` runs
   as `-config-dir <dir> -s <name>`.
@@ -1171,7 +1210,7 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   lists and places a real `-join vif://127.0.0.1:<port>/<session-id>` on. Objects edited
   between two requests play a deletion: a `deletionTimestamp` on the Job and the pod,
   then the signal.
-- The node's scripts take the router in `VIF_ROUTER_URL`, and `session.sh` a
+- The node's scripts take the router in `VIF_SCRIPT_ROUTER_URL`, and `session.sh` a
   stand-in for kubectl in `KUBECTL`.
 - `pkill -f` matches the tmux command a run was started by as well, and the pane's
   end is that run's second signal, which ends its drain at once: signal the pid
@@ -1522,7 +1561,7 @@ A change made for performance reports its reading before and after
   Keep the server's code alone in its process, its stand-ins and clients in others,
   and divide the change in `runtime.MemStats` (`Sys` less `HeapReleased`) after a
   collection by a thousand of each ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)).
-  The router's reading is kept: `VIF_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+  The router's reading is kept: `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
   TestWhatTheRouterHoldsOfWhatItCarries -v` starts its code in a process of its own
   for each kind and fails where one holds a sixteenth more than the ceiling charges
   it. Against a running router, `vif-router load` plays the same stand-ins a level

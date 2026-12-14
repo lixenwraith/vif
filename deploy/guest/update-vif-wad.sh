@@ -7,9 +7,9 @@
 #   ./deploy/guest/update-vif-wad.sh /path/to/wad # an explicit tree
 #
 # Unlike update-vif-image.sh this does **not** require an idle fleet, and that is
-# the point. The swap is a rename: a running match keeps the directory inode its
-# pod already mounted, and the next pod mounts the new one. Nothing reloads, and
-# nothing has to.
+# the point. The swap is one exchange of names: a running match keeps the directory
+# inode its pod already mounted, and the next pod mounts the new one. Nothing
+# reloads, and nothing has to.
 #
 # It installs the categories the fleet serves — scenario/ and image/ — and not the
 # rest of wad/: a corpus is read on each player's own machine, never the host's.
@@ -95,14 +95,18 @@ done
 sudo chown -R root:root "$staging"
 sudo chmod -R u=rwX,go=rX "$staging"
 
-# The swap. A running pod's bind mount resolves the inode it was given, so it
-# keeps the tree it started on; the next pod mounts what is at the path now.
+# The swap, one exchange of the two names, so the path never stands empty. A running
+# pod's bind mount resolves the inode it was given, so it keeps the tree it started
+# on; the next pod mounts what is at the path now.
 note "swapping $wad_root"
-sudo rm -rf "$previous"
 if [ -d "$wad_root" ]; then
-	sudo mv "$wad_root" "$previous"
+	# coreutils 9.5's exchange; an older mv refuses it before anything has moved.
+	sudo mv -T --exchange "$staging" "$wad_root"
+	sudo rm -rf "$previous"
+	sudo mv -T "$staging" "$previous"
+else
+	sudo mv -T "$staging" "$wad_root"
 fi
-sudo mv "$staging" "$wad_root"
 
 note "installed:"
 scenarios_in "$wad_root/scenario" | sed "s|^|  $wad_root/scenario/|"

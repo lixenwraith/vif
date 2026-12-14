@@ -10,9 +10,11 @@ set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
-router=${VIF_ROUTER_URL:-http://127.0.0.1:9080}
-door=${VIF_ROUTER_DOOR:-127.0.0.1:7777}
-made=${VIF_FLEET_TEST_STATE:-${XDG_RUNTIME_DIR:-/tmp}/vif-fleet-test.ids}
+router=${VIF_SCRIPT_ROUTER_URL:-http://127.0.0.1:9080}
+door=${VIF_SCRIPT_ROUTER_DOOR:-127.0.0.1:7777}
+# The ids it made, which clear deletes: in a directory of this user's alone.
+made=${VIF_FLEET_TEST_STATE:-${XDG_RUNTIME_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vif}/vif-fleet-test.ids}
+mkdir -p -m 0700 "$(dirname -- "$made")"
 namespace=vif
 session_label=vif.lixenwraith.dev/session
 
@@ -98,9 +100,13 @@ case $command in
 		echo "building the headless client..."
 		go -C "$repo_root" build -tags vif_headless -o "$vif" ./cmd/vif || die "the client did not build"
 
-		# The front door takes a dial only behind a PROXY header, the edge's: this one
-		# gives each game's joiner an address of its own (192.0.2.0/24, for examples), so
-		# no two share a join budget.
+		# Behind the edge the front door takes a dial only after its PROXY header: this
+		# shim writes one giving each game's joiner an address of its own (192.0.2.0/24,
+		# for examples), so no two share a join budget. The switch is the router's own.
+		sudo cat /etc/vif-router/router.env >"$work/router.env"
+		proxy=$(env -i /bin/sh -c 'set -a; . "$1"; exec /usr/local/bin/vif-router settings' _ "$work/router.env" |
+			sed -n 's/^VIF_ROUTER_ROUTE_PROXY_PROTOCOL=//p')
+		[ -n "$proxy" ] || die "vif-router settings did not read the router's settings"
 		cat >"$work/shim.py" <<'EOF'
 import asyncio, sys
 
@@ -114,20 +120,22 @@ async def pipe(reader, writer):
     finally:
         writer.close()
 
-def serve(host, port, source):
+def serve(host, port, source, proxy):
     async def handle(reader, writer):
         try:
             up_reader, up_writer = await asyncio.open_connection(host, port)
         except OSError:
             writer.close()
             return
-        up_writer.write(f"PROXY TCP4 {source} 127.0.0.1 40000 {port}\r\n".encode())
+        if proxy:
+            up_writer.write(f"PROXY TCP4 {source} 127.0.0.1 40000 {port}\r\n".encode())
         await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer))
     return handle
 
 async def main():
     host, port, base, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
-    servers = [await asyncio.start_server(serve(host, port, f"192.0.2.{i + 1}"), "127.0.0.1", base + i)
+    proxy = sys.argv[5] == "true"
+    servers = [await asyncio.start_server(serve(host, port, f"192.0.2.{i + 1}", proxy), "127.0.0.1", base + i)
                for i in range(count)]
     print("ready", flush=True)
     await asyncio.gather(*(s.serve_forever() for s in servers))
@@ -135,7 +143,7 @@ async def main():
 asyncio.run(main())
 EOF
 		base=${VIF_FLEET_TEST_PORT:-17100}
-		python3 "$work/shim.py" "${door%:*}" "${door##*:}" "$base" "$games" >"$work/shim.out" 2>&1 &
+		python3 "$work/shim.py" "${door%:*}" "${door##*:}" "$base" "$games" "$proxy" >"$work/shim.out" 2>&1 &
 		pids="$pids $!"
 		tries=0
 		until grep -q ready "$work/shim.out" 2>/dev/null; do

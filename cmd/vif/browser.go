@@ -3,19 +3,20 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall/js"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/atlas"
+	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/app"
-	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -24,13 +25,11 @@ import (
 	"github.com/lixenwraith/vmath"
 )
 
-// What crosses the page's bridge that is vif's own, as web/vif.js names it: the
-// menu's snapshot out and its ops back, the mixer's PCM out, the player leaving for
-// the start screen and returning, a scenario link's files as they arrive and how far
-// the sounds rendered, the places asked for and answered, and the documents the page
-// keeps: the settings, and under docBot each population, which docBots names, a line
-// each. kindIdentity is a feature alone: a page that has it answers the places' ask
-// of an identity reset.
+// What crosses the page's bridge that is vif's own, as web/vif.js names it: the menu's
+// snapshot and ops, the mixer's PCM, the player leaving and returning, a scenario
+// link's files and the sounds rendered, the places and the settings' lock asked and
+// answered, and the documents kept: the settings, each population under docBot,
+// docBots naming them. A page with kindIdentity, a feature alone, answers a reset's ask.
 const (
 	kindMenu     = "menu"
 	kindAudio    = "audio"
@@ -38,6 +37,7 @@ const (
 	kindFetch    = "fetch"
 	kindSounds   = "sounds"
 	kindPlace    = "place"
+	kindSettings = "settings"
 	kindIdentity = "identity"
 	docSettings  = "settings"
 	docBots      = "bots"
@@ -55,10 +55,9 @@ func init() {
 		pres = &menuHost{browserHost: host, ops: make(chan mode.MenuOp, pageQueue)}
 	}
 	platformHost = app.Host{Presentation: pres, Audio: speaker(), Pressed: true, StartScreen: true}
-	pageSettings = func(s *paths.Settings) (paths.SettingsStore, []string) {
-		return keptSettings(terminal.PageKept(docSettings), s)
-	}
-	places := &tabPlaces{open: host.open}
+	asks := &pageAsks{open: host.open}
+	pageSettings, pageNotice = keptSettings(terminal.PageKept(docSettings), asks)
+	places := tabPlaces{asks}
 	pagePlaces = places
 	if terminal.PageHas(kindIdentity) { // an older page answers no such ask, and is not waited on
 		pageJoinsNew = places.joinsNew
@@ -80,111 +79,128 @@ func (pageFetch) Fetched(scenario string, files, bytes int) {
 	terminal.PagePost(kindFetch, map[string]any{"scenario": scenario, "files": files, "bytes": bytes})
 }
 
-// keptSettings reads doc, the settings document the page kept from an earlier visit,
-// over s, as this build brings it up to date (paths.UpgradeSettings), naming the
-// changes; one it cannot bring up to date is read as it stands, for writing it back
-// to say why, and one this build cannot read at all is replaced at the first change.
-func keptSettings(doc []byte, s *paths.Settings) (paths.SettingsStore, []string) {
-	kept := &pageStore{doc: doc}
-	if len(kept.doc) == 0 {
-		return kept, nil
-	}
-	doc, notes, err := paths.UpgradeSettings(kept.doc)
+// keptSettings is the settings document the page kept from an earlier visit as
+// the store a run reads it from (paths.LoadSettings) and writes it back to, and
+// what the start says of one it could not read
+func keptSettings(doc []byte, asks *pageAsks) (*pageStore, string) {
+	read, err := readable(doc)
+	store := &pageStore{Held: paths.Held{Doc: read}, asks: asks}
 	if err != nil {
-		doc, notes = kept.doc, []string{err.Error()}
+		return store, "Settings this browser kept not read: " + err.Error() + "; the first change replaces them"
 	}
-	parsed, err := paths.ParseSettings(doc)
-	if err != nil && !errors.As(err, new(paths.UnknownKeys)) {
-		kept.doc = nil
-		return kept, nil
+	return store, ""
+}
+
+// readable is a document the page kept as a run reads it: one this build cannot
+// parse is none, which the next write replaces, and the reason
+func readable(doc []byte) ([]byte, error) {
+	if _, err := toml.ParseDocument(doc); err != nil {
+		return nil, err
 	}
-	*s = parsed
-	return kept, notes
+	return doc, nil
 }
 
 // pageStore is the settings document as the page keeps it, in the browser's
-// storage for this site; until the first change, the embedded one, as a vif.toml
-// not there yet starts (paths.FileStore)
-type pageStore struct{ doc []byte }
-
-func (p *pageStore) Load() ([]byte, error) {
-	if len(p.doc) == 0 {
-		return asset.DefaultSettings, nil
-	}
-	return p.doc, nil
+// storage for this site, which each of its tabs writes; until the first change,
+// none, as a vif.toml not there yet
+type pageStore struct {
+	paths.Held
+	asks  *pageAsks
+	locks int // the locks asked, each named by its count
 }
 
 func (p *pageStore) Store(doc []byte) error {
-	p.doc = doc
+	p.Doc = doc
 	terminal.PageKeep(docSettings, doc)
 	return nil
 }
 
-// tabPlaces is the places as the page keeps them, an entry a place under a lock of its
-// own name that the tab holds while it plays under it or a dial proves it, which the
-// page answers each ask of in turn (web/vif.js onPlace). A run asks one at a time, as
-// its PlaceKeeper does, from no callback of the page's. Without a page none is kept.
-type tabPlaces struct {
+// Lock holds the page's lock on the settings across an update's read and write, the
+// document read as the page keeps it once held (readable): what another tab kept
+// since is written on, not over. Not held in time, the write waits; a page that
+// shares no lock reads as this run left it.
+func (p *pageStore) Lock() (func(), error) {
+	if p.asks == nil || !terminal.PageHas(kindSettings) {
+		return func() {}, nil
+	}
+	p.locks++
+	name := strconv.Itoa(p.locks)
+	release := func() { p.asks.ask(kindSettings, "release", name, nil) }
+	a, ok := p.asks.ask(kindSettings, "lock", name, nil)
+	if !ok {
+		release()
+		return nil, config.ErrStoreBusy
+	}
+	p.Doc, _ = readable(a.doc)
+	return release, nil
+}
+
+// pageAsks is what a run asks the page and waits on, from no callback of the page's:
+// an ask a message of its kind, which the page answers in turn with one of that kind
+// carrying the ask's id (web/vif.js onPlace, onSettings)
+type pageAsks struct {
 	open func() (*terminal.Page, error)
 
 	mu      sync.Mutex
 	opened  bool
 	asked   int
-	waiting map[int]chan placeAnswer
+	waiting map[int]chan pageAnswer
 }
 
-// placeAnswer is the page's answer to one ask: the place held and its document, the
-// places kept, the longest unwritten first, or whether its join's identity was reset.
-type placeAnswer struct {
+// pageAnswer is the page's answer to one ask: a place held and its document, the
+// places kept, the longest unwritten first, whether its join's identity was reset,
+// or the settings as the page keeps them once their lock is held.
+type pageAnswer struct {
 	held  bool
 	fresh bool
 	doc   []byte
 	names []string
 }
 
-// placeWait bounds an ask the page answers in a task or two, as its lock is granted.
-const placeWait = 5 * time.Second
+// askWait bounds an ask the page answers in a task or two, as its lock is granted.
+const askWait = 5 * time.Second
 
 // ask posts op on name and waits for the page's answer; false with no page to ask,
 // none in time, or a release, which is answered by nothing.
-func (t *tabPlaces) ask(op, name string, doc []byte) (placeAnswer, bool) {
-	if !terminal.PageHas(kindPlace) {
-		return placeAnswer{}, false
+func (t *pageAsks) ask(kind, op, name string, doc []byte) (pageAnswer, bool) {
+	if !terminal.PageHas(kind) {
+		return pageAnswer{}, false
 	}
 	t.mu.Lock()
 	if !t.opened {
 		page, err := t.open()
 		if err != nil {
 			t.mu.Unlock()
-			return placeAnswer{}, false
+			return pageAnswer{}, false
 		}
-		t.opened, t.waiting = true, map[int]chan placeAnswer{}
+		t.opened, t.waiting = true, map[int]chan pageAnswer{}
 		page.Handle(kindPlace, t.answered)
+		page.Handle(kindSettings, t.answered)
 	}
 	t.asked++
-	id, answer := t.asked, make(chan placeAnswer, 1)
+	id, answer := t.asked, make(chan pageAnswer, 1)
 	if op != "release" {
 		t.waiting[id] = answer
 	}
 	t.mu.Unlock()
-	terminal.PagePost(kindPlace, map[string]any{"op": op, "id": id, "name": name, "text": string(doc)})
+	terminal.PagePost(kind, map[string]any{"op": op, "id": id, "name": name, "text": string(doc)})
 	if op == "release" {
-		return placeAnswer{}, false
+		return pageAnswer{}, false
 	}
 	select {
 	case a := <-answer:
 		return a, true
-	case <-time.After(placeWait):
+	case <-time.After(askWait):
 		t.mu.Lock()
 		delete(t.waiting, id)
 		t.mu.Unlock()
-		return placeAnswer{}, false
+		return pageAnswer{}, false
 	}
 }
 
 // answered takes the page's answer on the worker's event loop, which it never holds.
-func (t *tabPlaces) answered(msg js.Value) {
-	a := placeAnswer{held: msg.Get("held").Truthy(), fresh: msg.Get("fresh").Truthy()}
+func (t *pageAsks) answered(msg js.Value) {
+	a := pageAnswer{held: msg.Get("held").Truthy(), fresh: msg.Get("fresh").Truthy()}
 	if text := msg.Get("text"); text.Type() == js.TypeString {
 		a.doc = []byte(text.String())
 	}
@@ -202,37 +218,42 @@ func (t *tabPlaces) answered(msg js.Value) {
 	}
 }
 
-func (t *tabPlaces) Names() ([]string, error) {
-	a, _ := t.ask("names", "", nil)
+// tabPlaces is the places as the page keeps them, an entry a place under a lock of its
+// own name that the tab holds while it plays under it or a dial proves it. A run asks
+// one at a time, as its PlaceKeeper does. Without a page none is kept.
+type tabPlaces struct{ *pageAsks }
+
+func (t tabPlaces) Names() ([]string, error) {
+	a, _ := t.ask(kindPlace, "names", "", nil)
 	return a.names, nil
 }
 
-func (t *tabPlaces) Hold(name string) ([]byte, bool, error) {
-	a, _ := t.ask("hold", name, nil)
+func (t tabPlaces) Hold(name string) ([]byte, bool, error) {
+	a, _ := t.ask(kindPlace, "hold", name, nil)
 	return a.doc, a.held, nil
 }
 
-func (t *tabPlaces) Store(name string, doc []byte) error {
-	if a, ok := t.ask("store", name, doc); !ok || !a.held {
+func (t tabPlaces) Store(name string, doc []byte) error {
+	if a, ok := t.ask(kindPlace, "store", name, doc); !ok || !a.held {
 		return fmt.Errorf("place %s is not kept", name)
 	}
 	return nil
 }
 
-func (t *tabPlaces) Remove(name string) error {
-	if a, ok := t.ask("remove", name, nil); !ok || !a.held {
+func (t tabPlaces) Remove(name string) error {
+	if a, ok := t.ask(kindPlace, "remove", name, nil); !ok || !a.held {
 		return fmt.Errorf("place %s is not held", name)
 	}
 	return nil
 }
 
-func (t *tabPlaces) Release(name string) { t.ask("release", name, nil) }
+func (t tabPlaces) Release(name string) { t.ask(kindPlace, "release", name, nil) }
 
 // joinsNew reports whether the page's player reset the identity its join takes, at
 // the page's start screen (web/vif.js askIdentity): the page says so once, to the
 // run that reads its join.
-func (t *tabPlaces) joinsNew() bool {
-	a, _ := t.ask("choice", "", nil)
+func (t tabPlaces) joinsNew() bool {
+	a, _ := t.ask(kindPlace, "choice", "", nil)
 	return a.fresh
 }
 

@@ -1,8 +1,11 @@
 # vif.toml: what a flag would otherwise say on every run. A flag given on the
 # command line wins. The first configuration root holding this file supplies it
 # (-config-dir, the user root, a checkout's wad, then the system roots); a key it
-# leaves out keeps the default written here. A relative path is relative to this file, and
-# "~/" is the home directory; an empty path is the platform default.
+# leaves out keeps the default written here. A relative path is relative to this
+# file, and "~/" is the home directory; an empty path is the platform default. A
+# path is in double quotes, its \ written \\ or /, as "C:\\vif" or "C:/vif": single
+# quotes refuse the file, and a lone \ starts an escape ("\t" is a tab). Save this
+# file as UTF-8 without a byte order mark: a file that starts with one is refused.
 
 [paths]
 # A configuration root searched before the user root, as -config-dir names one.
@@ -28,11 +31,12 @@ downloads = ""
 buffer_ms = 50
 
 [presentation]
-# Where the game is drawn when no flag says: the terminal, or with window = true
-# the desktop window -g opens (Linux, FreeBSD and Windows; a build without one refuses).
-# -g, -g=false and -cli win for that run. The window opens maximized or full
-# screen when asked, as -maximized and -fullscreen ask; a terminal run ignores both.
-window = false
+# Where the game is drawn when no flag says: "auto" where this build draws by
+# default, "terminal", or "window", the desktop window -g opens (Linux, FreeBSD and
+# Windows; a build without the one asked for refuses). -g, -g=false and -cli win
+# for that run. The window opens maximized or full screen when asked, as
+# -maximized and -fullscreen ask; a terminal run ignores both.
+window = "auto"
 maximized = false
 fullscreen = false
 # A cell's height in dp, a CSS pixel in a browser and -scale pixels in the desktop
@@ -62,11 +66,13 @@ tmux_frame_cap = true
 # below), the camera's edge (camera_edge, below), the binaural beat under the
 # music (binaural and the binaural_ keys, below) and what the spectators of a
 # session this run hosts are shown (spectate_domain, below).
-# A run writes this file when it is in the user root or the
-# -config-dir root, and otherwise the user root's, made from this one at the first
-# change. A flag naming one of these, -mute for both channels, -nw for the wait or
-# -spectate-domain for what spectators are shown, sets it for that run alone; only
-# what the player changes in the run is written.
+# A run writes this file when it is in the user root or the -config-dir root,
+# and otherwise the user root's, made from this one at the first change; with no
+# user root, or for this file in a shared root -config-dir names, it writes none
+# and says so as it starts. A flag naming one of these, -mute for both channels,
+# -nw for the wait or -spectate-domain for what spectators are shown, sets it for
+# that run alone; only what the player changes in the run is written, not the HUD
+# a pin shows nor the HUD, free mouse and auto-fire :new! puts back.
 [play]
 sfx = true
 music = true

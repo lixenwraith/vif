@@ -66,6 +66,9 @@ type restartRequest struct {
 	// Fitted is the screen this run fixed its map at as it fitted it (-size fit),
 	// which the next one keeps as the size named, zeros where it fitted none
 	Fitted screen
+
+	// keys is this run's keymap (App.keys), which the next keeps where its own fails
+	keys *input.KeyTable
 }
 
 // replaceWith latches req as the run to build next, and is the only thing that
@@ -103,6 +106,9 @@ type App struct {
 	gate         atomic.Bool
 	inputMachine *input.Machine
 	router       *mode.Router
+	// keys is the built-in table with this run's keymap over it, the scenario's keys
+	// not: what a restart whose keymap no longer reads keeps (loadKeymap)
+	keys *input.KeyTable
 
 	// seatScreen is this run's terminal as its seats follow it, published on each
 	// resize by a run whose terminal is its geometry; nil until the first. seatRuns
@@ -229,15 +235,6 @@ func (a *App) init() error {
 		a.cfg.Seed = uint64(time.Now().UnixNano()) // [wall] once per process
 	}
 	a.log.Info("app", "msg", "seed resolved", "seed", a.cfg.Seed)
-
-	// Embedders never call vlog.Configure, so the scope is applied here.
-	// The CLI reaches this too and applies it twice; both resolve the spec
-	// against ScopeAll, so the second application is a no-op.
-	if a.cfg.LogScope != "" {
-		if s, err := vlog.ParseScopes(a.cfg.LogScope, vlog.ScopeAll); err == nil {
-			vlog.SetScopes(s)
-		}
-	}
 
 	// Before the services, so a scenario that does not resolve fails before anything
 	// is built for it, and before the journal anchor, which names what this run
@@ -514,27 +511,55 @@ func (a *App) livePlay() paths.Play {
 	return p
 }
 
-// persistPlay writes back each [play] value the player changed; a write that
-// fails is reported once and the settings left alone.
+// persistPlay sets each [play] value the player changed on the process's settings,
+// which their save goroutine writes back
 func (a *App) persistPlay() {
-	if a.cfg.Settings == nil {
+	s := a.cfg.Settings
+	if s == nil || a.livePlay() == a.cfg.Play && a.ctx.Chosen.Load() == 0 {
 		return
 	}
-	p, was := a.livePlay(), a.cfg.Play
-	if p == was {
-		return
-	}
-	a.world.RunSafe(func() { a.cfg.Play = p }) // a redial copies the config under the lock
-	if err := paths.SavePlay(a.cfg.Settings, was, p); err != nil {
+	var was, now paths.Play
+	a.world.RunSafe(func() { // as a choice marks what it sets, and a redial copies the config
+		live := a.livePlay()
+		was, now = a.chosen(a.cfg.Play, live)
+		a.cfg.Play = live
+	})
+	if err := s.SetPlay(was, now); err != nil {
 		a.settingsUnsaved(err)
 	}
 }
 
-// settingsUnsaved reports a write back that failed, once: the run writes no more
+// chosen is was and now as SetPlay takes them: of the keys a pin or a purge also
+// sets, what its player chose since the last call is set, changed or not, and no
+// other change, which the run keeps but never writes back
+func (a *App) chosen(was, now paths.Play) (paths.Play, paths.Play) {
+	marks, on := a.ctx.Chosen.Swap(0), a.ctx.ChosenOn.Load()
+	for _, key := range []struct {
+		chosen   uint32
+		was, now *bool
+	}{
+		{engine.AutoFireWeapon, &was.AutoWeapon, &now.AutoWeapon},
+		{engine.AutoFireSpecial, &was.AutoSpecial, &now.AutoSpecial},
+		{engine.ChosenHUD, &was.HUD, &now.HUD},
+		{engine.ChosenFree, &was.FollowMouse, &now.FollowMouse},
+	} {
+		if marks&key.chosen != 0 {
+			*key.now = on&key.chosen != 0 // as chosen, whatever a pin or a purge set since
+			*key.was = !*key.now
+		} else {
+			*key.now = *key.was
+		}
+	}
+	return was, now
+}
+
+// settingsUnsaved reports a change the settings refused, or a write of them that
+// failed, which the next change or the run's end tries again
 func (a *App) settingsUnsaved(err error) {
 	a.log.Warn("app", "msg", "settings not saved", "error", err.Error())
-	a.ctx.SetStatusMessage("Settings not saved: "+err.Error(), parameter.StatusAlert)
-	a.world.RunSafe(func() { a.cfg.Settings = nil })
+	if a.ctx != nil {
+		a.ctx.SetStatusMessage("Settings not saved: "+err.Error(), parameter.StatusAlert)
+	}
 }
 
 // applyMapLatch installs this run's D-14 position before any system is built and
@@ -675,6 +700,12 @@ func (a *App) Close() {
 	a.membership.CloseDoor(req != nil && req.Host != "")
 	a.membership.ClosePassphraseDoor()
 	a.scribe.CloseAtExit()
+	// What the process's runs set of the settings, written before it may end; a writer
+	// holding their store holds the end no longer than a lock is waited for
+	a.cfg.Settings.Flush()
+	if err := a.cfg.Settings.Unsaved(); err != nil {
+		a.settingsUnsaved(err)
+	}
 
 	a.log.Info("app", "msg", "shutdown completed", "us", time.Since(begin).Microseconds())
 }
@@ -682,29 +713,44 @@ func (a *App) Close() {
 // loadKeymap merges an external key table, read as this build brings it up to date
 // (input.UpgradeKeymap), over the embedded default document, and the scenario's own
 // keys over both for its run. It writes nothing: the process writes the player's
-// own back once, at its start (resource.UpgradeKeymap).
+// own back once, at its start (resource.UpgradeKeymap). A restart whose keymap no
+// longer reads, edited while the game ran, keeps the one the run before read.
 func (a *App) loadKeymap() error {
-	kt := input.DefaultKeyTable()
-	data, path, err := resource.Keymap(a.cfg.Resources)
-	if err != nil {
-		return fmt.Errorf("keymap load: %w", err)
+	kt, err := readKeymap(a.cfg.Resources)
+	switch {
+	case err != nil && a.cfg.wiring.keys == nil:
+		return fmt.Errorf("keymap %w", err)
+	case err != nil:
+		kt = a.cfg.wiring.keys
+		a.cfg.Notice = JoinNotice(a.cfg.Notice, fmt.Sprintf("Keymap %v; the last one read is kept", err))
 	}
-	if data != nil {
-		if data, _, err = input.UpgradeKeymap(data); err != nil {
-			return fmt.Errorf("keymap config %s: %w", path, err)
-		}
-		override, err := input.LoadKeyConfig(data)
-		if err != nil {
-			return fmt.Errorf("keymap config %s: %w", path, err)
-		}
-		kt = input.MergeKeyTable(kt, override)
-	}
+	a.keys = kt
 	if a.scenario.Keys != nil {
 		kt = input.MergeKeyTable(kt, a.scenario.Keys)
 	}
 	a.inputMachine.SetKeyTable(kt)
 	a.ctx.KeyTable = kt
 	return nil
+}
+
+// readKeymap is the built-in key table with the keymap o names over it, read up to
+// date; an error names what failed, for "keymap" to lead
+func readKeymap(o resource.Options) (*input.KeyTable, error) {
+	kt := input.DefaultKeyTable()
+	data, path, err := resource.Keymap(o)
+	if err != nil {
+		return nil, fmt.Errorf("load: %w", err)
+	}
+	if data == nil {
+		return kt, nil
+	}
+	if data, _, err = input.UpgradeKeymap(data); err == nil {
+		var override *input.KeyTable
+		if override, err = input.LoadKeyConfig(data); err == nil {
+			return input.MergeKeyTable(kt, override), nil
+		}
+	}
+	return nil, fmt.Errorf("config %s: %w", path, err)
 }
 
 // readScenario reads this run's scenario whole. Reading it rather than pointing the

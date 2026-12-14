@@ -235,8 +235,10 @@ findmnt -no TARGET,FSTYPE,SIZE,OPTIONS /var/log/vif/fleet
 
 Expected: `tmpfs`, about `256M`, `nodev,nosuid,noexec`, mode `770`, owner `65532`.
 The cleanup timer owns retention: each session's two newest rotations (an older
-one goes once it is five minutes old), and no file untouched for 75 minutes, past
-any session's lifetime, so the tmpfs holds live sessions and the ones
+one goes once it is five minutes old), and no file untouched for 15 minutes past
+the session lifetime, the router's `-lifetime` read from `vif-router settings` (30
+minutes at the shipped 15m; none by age where it is 0, nor while the router's binary
+gives none), so the tmpfs holds live sessions and the ones
 that just ended rather than hours of finished ones. A standing session's file is
 never that quiet, so its live file and those two rotations bound it. The node's
 journal, which holds the router's records, keeps none past two weeks
@@ -385,8 +387,10 @@ The image line names the tag §8 imported, and the key is the ticket seed
 `VIF_ROUTER_TICKET_KEY` names, without which the router does not start. From then
 on, `./deploy/update.sh router` rebuilds once a package the router builds from
 (`go list -deps ./tool/vif-router`), `go.mod` or `go.sum` changed since the installed
-binary's revision, installs the env file and unit, restarts behind an empty-fleet
-gate, and keeps one `.previous` set to roll back to. The router makes the standing
+binary's revision, or the settings the env file sets as `vif-router settings` reads
+them, or the unit's directives, differ (a comment or a spelling changes neither),
+installs the env file and unit, restarts behind an empty-fleet gate, and keeps one
+`.previous` set to roll back to. The router makes the standing
 sessions `VIF_ROUTER_STANDING` names as it starts and removes them as it stops, so
 an update that stops it meets an empty fleet and they come back on the new revision
 ([fleet design §9](kubernetes-fleet.md#9-the-session-routes)).

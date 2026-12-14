@@ -1,6 +1,7 @@
 package com.lixen.vif;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -208,13 +209,28 @@ public final class MainActivity extends Activity {
         return out.toString();
     }
 
-    /** The run ended: by the player's :q, or by an error worth the log. */
+    /** The run ended: by the player's :q, or by an error, said as the page says it. */
     void exited(String err) {
-        if (!err.isEmpty()) {
-            Log.e(TAG, "game ended: " + err);
-        }
         menu("");
-        finish();
+        if (err.isEmpty()) {
+            finish();
+            return;
+        }
+        Log.e(TAG, "game ended: " + err);
+        stopped("vif stopped: " + err.replaceFirst("\\.$", "") + ".");
+    }
+
+    /** Says why the game ended, or never started, in a dialog the app closes behind. */
+    void stopped(String why) {
+        if (isFinishing() || isDestroyed()) {
+            finish(); // no window left to show a dialog on
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setMessage(why)
+                .setPositiveButton(android.R.string.ok, null)
+                .setOnDismissListener(dialog -> finish())
+                .show();
     }
 
     /**

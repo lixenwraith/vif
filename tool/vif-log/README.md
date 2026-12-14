@@ -62,7 +62,8 @@ The terminal must be at least 80x24.
 ## Usage
 
 ```bash
-# Open files, or one directory in the file browser (no argument: the working directory)
+# Open files, or one directory in the file browser (no argument: the game's logs,
+# [paths] log, else the platform's state directory's vif/log; journals are kept apart)
 vif-log path/to/run.jsonl
 vif-log ./logs/
 

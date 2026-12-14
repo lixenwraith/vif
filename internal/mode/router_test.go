@@ -1,7 +1,9 @@
 package mode
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // TestASecondPressOnACellFiresSpecial: two left presses on one cell within the
@@ -970,5 +973,59 @@ func TestAFireRepeatSaysItIsOne(t *testing.T) {
 	r.ProcessInputTick()
 	if got := repeats(); !slices.Equal(got, []bool{true}) {
 		t.Fatalf("auto-fire asked for special fire as repeats %v, want one repeat", got)
+	}
+}
+
+// TestTheInputRecordHoldsNoTypedText: with the input records on, a key typed into the
+// command line or a search leaves no character in the log, so a password or a
+// passphrase is never read back from it.
+func TestTheInputRecordHoldsNoTypedText(t *testing.T) {
+	if !vlog.Linked {
+		t.Skip("this build carries no log")
+	}
+	for _, row := range []struct{ name, keys, secret string }{
+		{"a password after :login", ":login https://example.com alice ", "hunter2"},
+		{"a passphrase after :join", ":join example.com:7777 ", "s3cret"},
+		{"a search", "/", "needle"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			vlog.Configure(vlog.Config{Dir: t.TempDir()})
+			path, err := vlog.Start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+			_, keys := lineWorld(t, "", 0)
+			keys(row.keys + row.secret + "\x1b")
+			vlog.Shutdown(time.Second)
+			text, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var typed []rune
+			records := 0
+			for _, line := range strings.Split(string(text), "\n") {
+				var r struct {
+					Sub    string         `json:"sub"`
+					Fields map[string]any `json:"fields"`
+				}
+				if json.Unmarshal([]byte(line), &r) != nil || r.Sub != "input" || r.Fields["type"] != "IntentTextChar" {
+					continue
+				}
+				records++
+				if c, ok := r.Fields["char"].(float64); ok {
+					typed = append(typed, rune(c))
+				}
+				if cmd, _ := r.Fields["cmd"].(string); cmd != "" {
+					typed = append(typed, []rune(cmd)...)
+				}
+			}
+			if records < len(row.keys)+len(row.secret)-1 {
+				t.Fatalf("%d typed keys recorded, want every one: %s", records, text)
+			}
+			if strings.Contains(string(typed), row.secret) {
+				t.Fatalf("the input records hold %q", string(typed))
+			}
+		})
 	}
 }

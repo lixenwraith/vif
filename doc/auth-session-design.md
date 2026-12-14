@@ -96,7 +96,9 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   at most, so the one that ends is the one least recently used, to a day. A page
   holds it in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/vif/`, kept
   for the 90 days, so the browser route's upgrade at `/vif/ws/` carries it; a terminal
-  in a 0600 file, refused wider; Android in private storage.
+  in a file its owner alone may read or write (made 0600 in a directory made 0700),
+  refused otherwise, the refusal said once a game at its first run's start, a sign-in
+  the file cannot keep lasting until the game is quit; Android in private storage.
 - **D12. Anonymous play stays.** An account adds to what a player can do and its
   absence refuses nothing by default; an anonymous ticket names the dialer's address.
   An account is required only for what needs a lasting name: a roster name, keep-out
@@ -520,8 +522,17 @@ read by auth's `bearer.Token`, a Bearer credential never passed over for the coo
 and neither taken twice, and the service is asked only about a token of the shape it
 issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
 signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
-`:logout`, run in goroutines that report on the status line), keeps the sign-in per
-site (`SignInKeeper`, `signins.json`, 0600; a page's is its cookie), and sends it as
+`:logout`, run in goroutines that report on the status line, each taking an
+`https://` site or a session link whose host's https site is meant: an `http://`
+site is refused, so a page served over http has no account commands), keeps the sign-in per
+site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
+resume_after_restart` says; a page's is its cookie). One keeper serves a game's
+every run: a run that replaces another holds its sign-ins and reads no file again.
+Each `:login` and `:logout` edits its own site alone under the state directory's
+lock, a save that fails is said on the command's line, and a `:login`'s line comes
+after a `:logout` of the same site made before it; a `:logout` in a run holding
+none signs out the sign-in the file holds, another run's newer one staying. It sends
+the sign-in as
 a bearer with a session request to an https site. The coordinator copies the
 account's id and name onto the roster entry, the cursor and the pass (D15), a drop
 keeps the account out beside its keys, and a revoked sign-in stops new tickets.
@@ -682,7 +693,9 @@ The threats, and the part that meets each:
 
 ## 6. `lixenwraith/auth`, and logwisp as its consumer
 
-v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
+v0.8.0: SCRAM and Argon2id over `golang.org/x/crypto` in the root package, with
+`signed` (tickets, D4), `token` and `bearer` (the router's sign-in cookie). What vif
+takes of the root package:
 
 - **Argon2-SCRAM**: the package's own JSON challenge and response over Argon2id, not
   SASL's SCRAM-SHA-256. `NewCredential` provisions in one KDF pass on the client;
@@ -694,8 +707,10 @@ v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
   restarts, so a probe cannot tell an account from none.
   `ScramClient` refuses a cost below 64 MiB and 3 passes unless `WithMinArgonCost`
   says otherwise: the client's floor, never the challenge's. It follows a challenge
-  up to 256 MiB and 16 passes unless `WithMaxArgonCost` says less, and vif's dials
-  say twice their floor (`dialCost`), since a door or a site names what a phone runs. `WithChannelBinding`
+  up to twice its floor unless `WithMaxArgonCost` says otherwise, and vif's dials
+  keep that ceiling (`dialCost`), since a door or a site names what a phone runs. An
+  account's credential is made at the site's pinned cost (`auth.WithCost`), not
+  auth's default, so a later default cannot move it. `WithChannelBinding`
   (1–64 bytes at both ends) commits the proof to the TLS channel, and a bound and an
   unbound peer never agree. Only a verified server final authenticates, and its
   `Username` is the identity. Every bound is per operation; the caller rate-limits by
@@ -706,9 +721,6 @@ v0.6.0: one package over `golang.org/x/crypto`. What vif takes:
 - **Argon2id PHC** (`HashPassword`, `VerifyPassword`): 64 MiB a verification.
   Nothing in vif stores a password hash (D10); the operator's CLI derives a SCRAM
   credential instead.
-
-What vif does not take: `SimpleTokenValidator` (a sign-in has an expiry and a
-store).
 
 logwisp v0.39 is the consumer vif copied, not chess: `internal/authz/scram.go` runs
 the whole exchange on TCP (a hello carrying the client first, one JSON line a step)

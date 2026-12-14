@@ -2,7 +2,7 @@
 
 // Package vlog is the process's log facade. This build carries no logger: every
 // entry point is a no-op, a start, file write or level change reports ErrDisabled,
-// a scope spec parses as in the logging build but selects nothing, and
+// a level or scope spec parses as in the logging build but selects nothing, and
 // lixenwraith/log is not linked.
 package vlog
 
@@ -52,6 +52,8 @@ func Path() string              { return "" }
 func Dir() string               { return "" }
 func LevelName() string         { return "OFF" }
 func SetLevelName(string) error { return ErrDisabled }
+func LastError() string         { return "" }
+func Unsaid() string            { return "" }
 func Info(string, ...any)       {}
 func Warn(string, ...any)       {}
 func Error(string, ...any)      {}
@@ -65,9 +67,11 @@ type JournalFile struct{}
 func OpenJournal() (*JournalFile, error)        { return nil, ErrDisabled }
 func JournalUnavailable() error                 { return ErrDisabled }
 func (*JournalFile) Path() string               { return "" }
+func (*JournalFile) Dropped() uint64            { return 0 }
 func (*JournalFile) Close() error               { return nil }
 func (*JournalFile) Write(*Log, string, ...any) {}
 func JournalPaths() []string                    { return nil }
+func JournalLost(string) uint64                 { return 0 }
 
 func ScopeOf(string) Scope { return ScopeTap }
 func Scopes() Scope        { return ScopeNone }

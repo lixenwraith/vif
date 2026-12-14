@@ -131,7 +131,7 @@ func (r membershipRun) PlaySeat(p membership.SeatPlay, seated func(run *membersh
 		played   *seatRun
 		learners []*bot.Learner
 	)
-	cfg := runConfig{Config: p.Config, wiring: wiring{log: p.Log, membership: p.Wiring}}
+	cfg := runConfig{Config: p.Config, wiring: wiring{log: p.Log, membership: p.Wiring, keys: r.a.keys}}
 	cfg.Play = botPlay(cfg.Play, p.Graph)
 	finished, err = drive(cfg, "bot", p.Graph.Name, p.Stop, p.Hold, func(b *App) (pacedSource, error) {
 		d, err := bot.NewDriver(b, b.ctx, p.Graph, b.Seed(), b.membership.LocalParticipant())

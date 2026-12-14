@@ -7,6 +7,7 @@ package paths
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lixenwraith/config"
 )
 
 const (
@@ -80,20 +83,46 @@ func ConfigRoots(override string) []string {
 	add(override)
 	add(UserRoot())
 	add(checkoutRoot())
-	for _, root := range systemRoots() {
+	system, _ := systemRoots()
+	for _, root := range system {
 		add(root)
 	}
 	return roots
 }
 
-// UserRoot is the player's own configuration root: os.UserConfigDir plus vif, ""
-// where the platform names none or a build has no host filesystem.
+// passedOver words what finding override's roots passed over, each once: a relative
+// VIF_SYSTEM_ROOTS entry or XDG_CONFIG_HOME, which would name the working directory's,
+// and a root whose settings file cannot be looked for, by why.
+func passedOver(override string) []string {
+	var said []string
+	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" && !filepath.IsAbs(v) && isUnixLike() && ExternalFiles() {
+		said = append(said, fmt.Sprintf("XDG_CONFIG_HOME %q (not absolute)", v))
+	}
+	_, relative := systemRoots()
+	for _, root := range relative {
+		said = append(said, fmt.Sprintf("%s entry %q (not absolute)", SystemRootsEnv, root))
+	}
+	for _, root := range ConfigRoots(override) {
+		_, err := os.Stat(filepath.Join(root, SettingsFile))
+		if pe, ok := errors.AsType[*fs.PathError](err); ok && !errors.Is(err, fs.ErrNotExist) {
+			said = append(said, fmt.Sprintf("root %s (%v)", root, pe.Err))
+		}
+	}
+	return said
+}
+
+// UserRoot is the player's own configuration root: os.UserConfigDir plus vif, or
+// $HOME/.config's for a relative XDG_CONFIG_HOME, as XDG and config's discovery take
+// one; "" where neither is absolute or a build has no host filesystem.
 func UserRoot() string {
 	if !ExternalFiles() {
 		return ""
 	}
 	base, err := os.UserConfigDir()
-	if err != nil {
+	if err != nil && isUnixLike() {
+		base = filepath.Join(os.Getenv("HOME"), ".config")
+	}
+	if !filepath.IsAbs(base) {
 		return ""
 	}
 	return filepath.Join(base, AppDirName)
@@ -248,57 +277,109 @@ func DefaultJournalDir() string { return stateDir(JournalDirName) }
 func DefaultMusicDir() string { return stateDir(MusicDirName) }
 
 // PlacesDir is where a run keeps the places it comes back to its sessions with, the
-// key each is held under, beside its logs; a file each, for the user alone.
-func PlacesDir() string { return filepath.Join(stateDir(""), PlacesDirName) }
+// key each is held under (private); a file each, for the user alone.
+func PlacesDir() string { return private(PlacesDirName) }
 
 // DoorsDir is where a run keeps the name and token of each routed game it hosts, beside
 // its places and as they are, a file each for the user alone, so a host restarted
 // within its router's window resumes the game's name and the link it was shared by.
-func DoorsDir() string { return filepath.Join(stateDir(""), DoorsDirName) }
+func DoorsDir() string { return private(DoorsDirName) }
 
 // placesFileBefore is the one document builds before PlaceDir kept every place's key
-// in, beside the directory.
+// in, in the state root's vif.
 const placesFileBefore = "places.json"
-
-// Places is the user's place store. Building it removes the document older builds
-// kept, which holds private keys and which nothing reads.
-func Places() PlaceDir {
-	_ = os.Remove(filepath.Join(stateDir(""), placesFileBefore))
-	return PlaceDir{Path: PlacesDir()}
-}
 
 // SignInsFile is where a run keeps the sign-ins it holds, one a site, beside its
 // places; a file for the user alone, since each is the account until it is revoked.
-func SignInsFile() string { return filepath.Join(stateDir(""), SignInsFileName) }
+func SignInsFile() string { return private(SignInsFileName) }
+
+// private names a file in what a run keeps for the user alone: the state root's vif,
+// or on macOS, whose state root is a cache the system clears, the user root; "" with
+// neither, so no such file is kept where the run was started.
+func private(name string) string {
+	var dir string
+	switch base := stateBase(); {
+	case runtime.GOOS == "darwin":
+		dir = UserRoot()
+	case base != "" && ExternalFiles():
+		dir = filepath.Join(base, AppDirName)
+	}
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, name)
+}
 
 // PrivateFile is a document at Path for the user alone, the sign-ins or what a bot
-// learned: one not there yet reads as none, and a write replaces it whole by rename.
+// learned, read and written as config's FileStore: one not there yet reads as none,
+// one others than its owner may use is refused, and a new one is 0600 in a directory
+// made 0700. An error names the file.
 type PrivateFile struct{ Path string }
 
 func (f PrivateFile) Load() ([]byte, error) {
-	data, err := os.ReadFile(f.Path)
-	if errors.Is(err, fs.ErrNotExist) {
+	var data []byte
+	err := f.private()
+	if err == nil {
+		data, err = f.store().Load()
+	}
+	if errors.Is(err, config.ErrConfigNotFound) {
 		return nil, nil
 	}
-	return data, err
+	if err != nil {
+		return nil, f.named(err)
+	}
+	return data, nil
 }
 
+// Store replaces the document whole.
 func (f PrivateFile) Store(data []byte) error {
-	dir := filepath.Dir(f.Path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+	return f.Update(func([]byte) ([]byte, error) { return data, nil })
+}
+
+// Update replaces the document with what edit makes of it as it stands under the
+// store's lock, nil for none, so two runs editing it keep each other's change.
+func (f PrivateFile) Update(edit func(old []byte) ([]byte, error)) error {
+	if f.Path == "" {
+		return ErrNoHome
 	}
-	// A temporary file of its own, as FileStore's, so two runs never tear one another's
-	tmp, err := os.CreateTemp(dir, filepath.Base(f.Path)+".*.tmp")
+	err := os.MkdirAll(filepath.Dir(f.Path), 0o700) // config makes a missing directory 0755
+	if err == nil {
+		err = f.private()
+	}
+	if err == nil {
+		err = config.Update(f.store(), edit)
+	}
 	if err != nil {
-		return err
+		return f.named(err)
 	}
-	defer os.Remove(tmp.Name()) // nothing once renamed
-	_, err = tmp.Write(data)
-	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
-		return err
+	return nil
+}
+
+// ErrNoHome is a private file's refusal where no home directory names one
+var ErrNoHome = errors.New("no home directory to keep it in")
+
+func (f PrivateFile) store() config.FileStore { return config.FileStore{Path: f.Path, Mode: 0o600} }
+
+// private refuses a file others than its owner may use, where the host's files keep
+// such modes, as Windows' do not
+func (f PrivateFile) private() error {
+	info, err := os.Stat(f.Path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows":
+		return errors.New("the file's group or others may read or write it")
 	}
-	return os.Rename(tmp.Name(), f.Path)
+	return err
+}
+
+// named is err naming the file once: an os error on the file by its reason alone,
+// one on another path as the system words it
+func (f PrivateFile) named(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == f.Path {
+		err = pe.Err
+	}
+	return fmt.Errorf("%s: %w", f.Path, err)
 }
 
 // PlaceDir keeps a process's places in the directory at Path, a file a place named
@@ -372,11 +453,12 @@ func (d PlaceDir) Hold(name string) ([]byte, bool, error) {
 		placeHolds.files[at] = h
 	}
 	doc, err := readPlace(h.f)
-	if err != nil && h.holds == 0 {
+	broken := err == nil && !json.Valid(doc) // a write a stop cut short: no place
+	if (err != nil || broken) && h.holds == 0 {
 		delete(placeHolds.files, at)
-		_ = h.f.Close()
+		_ = h.end(at, broken)
 	}
-	if err != nil {
+	if err != nil || broken {
 		return nil, false, err
 	}
 	h.holds++
@@ -421,10 +503,19 @@ func (d PlaceDir) Remove(name string) error {
 		return fmt.Errorf("place %s is not held", name)
 	}
 	delete(placeHolds.files, at)
-	err := os.Remove(at)
+	return h.end(at, true)
+}
+
+// end closes the hold's file at path, removing it first where gone, and again once
+// closed where no file held open is removed
+func (h *placeHold) end(path string, gone bool) error {
+	var err error
+	if gone {
+		err = os.Remove(path)
+	}
 	closed := h.f.Close()
-	if err != nil {
-		err = os.Remove(at) // where no file held open is removed
+	if gone && err != nil {
+		err = os.Remove(path)
 	}
 	return errors.Join(err, closed)
 }
@@ -519,40 +610,41 @@ func stateBase() string {
 		if base := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(base) {
 			return base
 		}
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 			return filepath.Join(home, ".local", "state")
 		}
 	}
-	if base, err := os.UserCacheDir(); err == nil {
+	if base, err := os.UserCacheDir(); err == nil && filepath.IsAbs(base) {
 		return base
 	}
 	return ""
 }
 
-func systemRoots() []string {
+// systemRoots are the system roots, and the relative entries VIF_SYSTEM_ROOTS names,
+// which none is
+func systemRoots() (roots, relative []string) {
 	if !isUnixLike() {
-		return nil
+		return nil, nil
 	}
 	spec, ok := os.LookupEnv(SystemRootsEnv)
 	if !ok {
 		// A source install's /usr/local shadows a distribution package's /etc.
 		spec = "/usr/local/etc/vif:/etc/vif"
 	}
-
-	var out []string
 	for _, root := range filepath.SplitList(spec) {
-		root = strings.TrimSpace(root)
-		if filepath.IsAbs(root) {
-			out = append(out, filepath.Clean(root))
+		switch root = strings.TrimSpace(root); {
+		case filepath.IsAbs(root):
+			roots = append(roots, filepath.Clean(root))
+		case root != "" && !slices.Contains(relative, root):
+			relative = append(relative, root)
 		}
 	}
-	return out
+	return roots, relative
 }
 
 func isUnixLike() bool {
 	switch runtime.GOOS {
-	case "aix", "android", "dragonfly", "freebsd", "illumos", "linux",
-		"netbsd", "openbsd", "solaris":
+	case "aix", "android", "dragonfly", "freebsd", "linux", "netbsd", "openbsd":
 		return true
 	default:
 		return false

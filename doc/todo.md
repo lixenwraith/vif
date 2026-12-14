@@ -895,7 +895,7 @@ Laying a large map costs what td's maze does at a reset, tens of milliseconds
   [§3](filesystem-layout.md#3-resolution-policy)
 
 An edit goes into the author's file through `toml.Document`, as a setting goes
-into `vif.toml` (`saveTable`), and the library writes only what then reads
+into `vif.toml` (config's `Persist`), and the library writes only what then reads
 otherwise: the editor changes the tree it read and sets it. Run against the
 shipped scenarios, one action changed in the 40 lines of td's `TdSetup.on_enter`
 changes that line alone, its 10 comments kept; an argument of an invocation is
@@ -911,8 +911,8 @@ set. The rest is vif's:
 - **Nothing the author did not say.** A store writes the edit and adds no
   default: a key left out stays out, and a scenario's `[keymap]` is never filled
   as a player's keymap is, only held to what this build reads.
-- **Never stored broken.** What is stored validates, as `saveTable` reads its
-  document again, and a save over several files lands whole or not at all, as
+- **Never stored broken.** What is stored validates, as `Persist` judges the
+  document it writes, and a save over several files lands whole or not at all, as
   `SaveDownload`'s does. To decide: what becomes of edits that do not validate
   yet.
 - **A test play before a save.** `Options.Provided` already runs a scenario held
@@ -1393,7 +1393,7 @@ partner site takes a native arm64 Linux depot.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths` (`SaveCell`), `doc/packaging.md` §9
+- Affected files: `internal/paths` (`SettingsStore.SetCell`), `doc/packaging.md` §9
 
 Auto-Cloud syncs `vif.toml` whole, so the zoom a player left on a Steam Deck
 (`[presentation] cell`) opens their desktop at it. Closes with the cell kept in
@@ -3164,8 +3164,8 @@ The options not taken, each with what would reopen it:
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/mode/config_menu.go`, `internal/paths/settings.go`
-- `[play]` persists the audio channels and their volumes, auto-fire, mouse,
-  pointer following and the HUD, and a scenario change carries them over. What
+- `[play]` persists every key the shipped file lists ([Filesystem §3](filesystem-layout.md#3-resolution-policy)),
+  and a scenario change carries them over. What
   `:new` keeps beyond those (rate, pins, standing breakpoints) a restart or
   scenario change still drops. Keymap, backend, paths and
   color depth remain startup settings; `:d break` stays on the command line,
@@ -3215,12 +3215,14 @@ The options not taken, each with what would reopen it:
 - Priority: P3
 - Status: backlog
 - Affected files: `lixenwraith/toml` (`Document.Delete`, `Document.Set`),
-  `internal/paths/settings.go` (`UpgradeSettings`), `internal/input/keyconfig.go`
+  `lixenwraith/config` (the edit budget), `internal/input/keyconfig.go`
   (`UpgradeKeymap`)
 - Each `Delete` reads the document again, so an upgrade dropping n keys costs n
-  reads: a `vif.toml` or keymap holding 3000 unknown keys takes seconds to start.
-  A `Delete` of many keys in one edit makes it one read. No file vif writes comes
-  near; one a player pastes another program's settings into could. A `Set` over
+  reads. config charges each such read to its edit budget, so a `vif.toml` with
+  some 1,900 unknown keys in one table is read as it stands, never written back,
+  its start saying so; a keymap holding 3000 takes seconds to start. A `Delete` of
+  many keys in one edit makes it one read. No file vif writes comes near; one a
+  player pastes another program's settings into could. A `Set` over
   tables written under headers costs the same, a read a statement it sets: 300
   of 3,000 tables changed in one array took 2.7 s.
 
@@ -3228,7 +3230,7 @@ The options not taken, each with what would reopen it:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths/settings.go` (`FileStore.Store`)
+- Affected files: `lixenwraith/config` (`FileStore.Store`)
 - A store replaces `vif.toml` or a keymap by rename, which leaves a hard link's
   other names on the old file. Writing in place keeps every name but tears the
   file for a run reading it, or for good when the write is cut short; a link count
@@ -3239,7 +3241,7 @@ The options not taken, each with what would reopen it:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths/settings.go` (`FileStore.Load`),
+- Affected files: `internal/paths/settings.go` (`SettingsStore.seeded`),
   `internal/resource/resolve.go` (`Options.ApplySettings`)
 - A system root's `vif.toml` naming a `[paths] root` or `keymap` outside the
   system roots makes it another's, read and never written. The user root's copy
@@ -3248,37 +3250,62 @@ The options not taken, each with what would reopen it:
   seed's `[paths]` names, or mark it; one inside a system root stays shared
   (`paths.Shared`).
 
-### Let a run on a shared config root keep its changes
+### Remove the temporary file a crashed save leaves
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths/settings.go` (`SettingsFor`, `LoadSettings`)
-- A `-config-dir` naming the checkout's `wad/` or a system root reads that root's
-  `vif.toml` before the user root's, while the copy the first change makes in the
-  user root takes every later one, so such a run starts from the shared file each
-  time. Reading the user root's copy first when there is one would keep them, at
-  the price of the copy shadowing what `-config-dir` names; the shared file stays
-  unwritten.
+- Affected files: `lixenwraith/config` (`FileStore.Store`)
+- Every write of `vif.toml`, a keymap, a bot file or the sign-ins goes through
+  config's `FileStore`, whose walk, identity check and lock were reviewed with
+  config v0.5.0. What stays: a crash between the temporary file and the rename
+  leaves a `.tmp` beside the file, which nothing removes (config's todo).
 
-### Review the settings store's write path
+### Say a start notice a run never posted
 
-- Priority: P1
-- Status: planned
-- Affected files: `internal/paths/settings.go` (`FileStore.Store`, `storeTarget`),
-  `internal/paths/owner_unix.go` (`keepOwner`), `tool/vif-settings`
-- A start rewrites the player's own `vif.toml` and keymap, and `make install` the
-  installed ones through `tool/vif-settings`, as root under `sudo`: by rename,
-  through a link, keeping the file's mode and owner. No review of that path's
-  safety has been finished. One reading the code, with tests only in temporary
-  directories, closes it, asking whether the file a link names can change between
-  `storeTarget`'s stat and the rename, what mode and owner the temporary file has
-  before its `Chmod`, what `keepOwner` does in a run as root, and what a link into
-  a directory other users may write leads to.
-- Seen in an audit, read in code alone: `-check` says a run writes a file back by
-  the file's type and mode (`WriteBack`), where `Store` also needs its directory
-  writable, so on a read-only mount the two disagree; two runs saving at once each
-  rename over the other's key, `saving` being one process's; and a crash between
-  `CreateTemp` and the rename leaves a `vif.toml.<n>.tmp` nothing removes.
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/loop.go` (`runScenario`, `Loop`), `internal/app/config.go`
+  (`restarted`)
+- A first run that ends before its start, at a join press, never posts its notice,
+  and the run that replaces it takes its own notice alone, so what the settings and
+  the sign-ins file said at the start goes unsaid for the game. `runScenario` could
+  join a notice its run never posted into the next. No test holds Run's own
+  `keepSignIns` call either: building Run's first run config in one function the
+  test calls too would.
+
+### Order a site's account lines
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/internal/membership` (`SignInKeeper`, `Control.Login`,
+  `Control.Logout`)
+- A `:login`'s line waits for a `:logout` of its site made before it, but a second
+  `:logout` made after the `:login` waits for nothing: against a slow site, two
+  sign-outs in flight can leave the bar on "Signed in" while the run holds none.
+  Each site's lines in one order, each command taking the last one's channel under
+  the keeper's lock, would close it.
+
+### Keep the page's settings in IndexedDB
+
+- Priority: P3
+- Status: backlog
+- Affected files: `web/vif.js`, `cmd/vif/browser.go` (`pageStore`)
+- A tab reads, changes and writes `localStorage` under a Web Lock, but each tab's
+  renderer caches the store and learns of another tab's write later than the lock's
+  grant: in Chrome two tabs saving almost together lost writes (700 and 854 of 1000
+  in a probe), where saves made apart all land. An IndexedDB readwrite transaction is
+  ordered across tabs.
+
+### Read a key file through one reader
+
+- Priority: P3
+- Status: backlog
+- Affected files: `cmd/vif/main.go` (`readPassphrase`), `tool/vif-router/kube.go`
+  (`readKeyFile`), `internal/paths`
+- `-passphrase-file` and the router's key files hold one rule, a regular file of the
+  user's no other user may read, read through config's `FileStore` with ownership
+  enforced and a size cap, in two copies. One reader in `internal/` would serve both,
+  keeping Windows' exception (no other-read check there).
 
 ### Review when a start writes the settings and what it shows
 

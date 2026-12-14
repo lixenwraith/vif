@@ -9,7 +9,8 @@ vif \- a modal\-motion arcade game
 Without flags,
 .B vif
 starts a solo game in the terminal, or in a desktop window when a vif-gui build
-or the window key of vif.toml's [presentation] asks for one.
+or the window key of vif.toml's [presentation] asks for one, unless the key
+says "terminal".
 The flags below also host, join or serve a networked session,
 replay or script a run, play a bot, and validate the installed configuration.
 .PP
@@ -48,6 +49,9 @@ Serve wss:// with a certificate made for this run, in place of \-cert: encrypted
 .TP
 .B \-passphrase <phrase|new>
 Doors take this passphrase (Argon2\-SCRAM), or one made now and printed; with \-join, the one shown to a door that asks
+.TP
+.B \-passphrase\-file <file>
+Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for \-host or \-serve
 .TP
 .B \-admit <open|ticket:key>
 What a \-host or \-serve door admits beside a pass: open, or the site's tickets under the router's public key(s), comma\-separated, and no bare key
@@ -145,7 +149,7 @@ Sound definition override TOML
 Color depth; auto detects the terminal
 .TP
 .B \-g, \-gui[=false]
-Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; the default of a vif\-gui build or with vif.toml's [presentation] window = true, which \-g=false turns off
+Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml's [presentation] window = "window" asks for it, "auto" is the build's own (a vif\-gui build's window), and \-g=false turns it off
 .TP
 .B \-cli
 Play in the terminal whatever vif.toml's [presentation] or a vif\-gui build says; wins over \-g
@@ -204,7 +208,7 @@ Print the FSM schema as JSON, then exit
 .SS Diagnostics
 .TP
 .B \-l, \-log[=DIR]
-Enable logging; DIR overrides $XDG_STATE_HOME/vif/log
+Enable logging, to DIR, else vif.toml's [paths] log, else $XDG_STATE_HOME/vif/log
 .TP
 .B \-lv, \-log\-level <level>
 trace, debug, info, warn or error; implies \-l
@@ -219,16 +223,16 @@ Status snapshot period in game ticks, 0 disables; implies \-l
 Flight recorder depth in game ticks, 0 disables; implies \-l
 .TP
 .B \-log\-session\-id <id>
-Attach a session ID to every application log record; implies \-l
+Tag every application log record with this ID and name the log file after it, as a deployment's: rotated at 8 MB, kept with no total or age limit, readable by the file's group; implies \-l
 .TP
 .B \-log\-stdout
 Write the log to stdout as JSON instead of to a file; implies \-l
 .TP
 .B \-j, \-journal[=DIR]
-Record a replay journal; DIR overrides $XDG_STATE_HOME/vif/journal
+Record a replay journal, to DIR, else vif.toml's [paths] journal, else $XDG_STATE_HOME/vif/journal
 .TP
 .B \-mw, \-music\-wav[=DIR]
-Record the music alone, as it plays, to a WAV file; DIR overrides $XDG_STATE_HOME/vif/music
+Record the music alone, as it plays, to a WAV file, in DIR, else vif.toml's [paths] music, else $XDG_STATE_HOME/vif/music
 .TP
 .B \-dev[=false]
 Capture runtime stderr to a file; on by default for \-race builds

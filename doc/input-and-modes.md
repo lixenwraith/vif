@@ -514,7 +514,7 @@ The command dispatcher recognizes aliases shown in the first column.
 | `:quit`, `:q` | Exit. |
 | `:pause [on\|off]`, `:p`; `:pause menu\|command [on\|off]` | Hold the game until the next `:pause`; in a live session only the host may, every participant stops at the same tick, and a joiner lands held. A hold takes the place of a step's pause; `:step` ends a solo hold, `:new` any. `menu` and `command` set whether an overlay or the command line pauses a game that can pause (§2), kept as `[play] pause_menu` and `pause_command`. |
 | `:new`, `:n` | Reset simulation state; in a live session only the host may request it, and every participant resets. |
-| `:new!`, `:n!` | Reset, clear the initiating operator's telemetry HUD, pins and breakpoints, and return free mouse, auto-fire and speed to their startup values; a live session keeps its host's speed. |
+| `:new!`, `:n!` | Reset, clear the initiating operator's telemetry HUD, pins and breakpoints, and return free mouse, auto-fire and speed to their startup values, for the run alone (`vif.toml` keeps the player's choices); a live session keeps its host's speed. |
 | `:n <scenario>` | Rebuild the run on another scenario, by installed name or path. A scenario declares its own regions, so a different one needs a run of its own; naming the one already loaded resets in place instead. In a live session only the host may ask, and every guest rebuilds and rejoins with it. |
 | `:wait [on\|off]` | Toggle or set whether a new game, and a join, waits for its player's press (§2): on by default, `-nw` off for a run. Saved in `[play]`. |
 | `:help`, `:h`, `:?`; `:about` | Open overlays. |
@@ -620,7 +620,9 @@ issuing instance's macros, and every instance's captured keys and status text.
 `:new!` additionally clears the issuing instance's HUD, pins and breakpoints and
 returns its two preferences and the time scale to their startup values (`[play]`'s
 free mouse and both auto-fire switches, on by default, and the `-speed` rate);
-peers retain their own operator state when the shared reset arrives. Logging state
+peers retain their own operator state when the shared reset arrives. That return,
+like a pin's HUD, is not saved: a later `:hud`, `:free` or `:auto` is, even when it
+sets the value already held. Logging state
 is process diagnostic configuration and survives both forms.
 
 Telemetry cards contain at most 15 metrics. Empty player slots are omitted until
@@ -681,6 +683,14 @@ player's bindings; vim's append and substitute are `mode_append` and
 `special_substitute_char`, which no default key binds, `a` and `s` turning
 auto-fire. See [External filesystem
 layout](filesystem-layout.md) for the shared root policy.
+
+A keymap edited into an error mid-game is refused at the next restart in the
+process (`:n`, a join, a host's restart), which keeps the run before's table and says
+why; every world the run builds (a journal's twin, a correction's staging world, a
+seat's run, a replay copy) takes the run's table too. A first start still refuses
+it. A keymap the run does not own is named once at the start, `Keymap <file> read up
+to date: ...`, only when this build reads it differently (a reset or a dropped
+entry; bindings filled from the built-in table go unsaid), and is never written.
 
 A file is merged over the built-in table, and a run fills the player's own with
 each built-in binding it lacks unless it says `fill = false` (below), so every

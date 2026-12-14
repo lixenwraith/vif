@@ -289,10 +289,9 @@ func VerifyProof(key, proof []byte, nonce string, binding []byte) bool {
 }
 
 // dialCost bounds the KDF a dial runs at the cost its peer names, a door or a site:
-// no lower than the profile and no higher than twice it, in passes and in memory,
-// where the library alone would follow a challenge to 256 MiB on a phone.
+// no lower than the profile and, auth's ceiling, no higher than twice it.
 func dialCost(time, memory uint32) []auth.ScramClientOption {
-	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory), auth.WithMaxArgonCost(2*time, 2*memory)}
+	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory)}
 }
 
 // doorUser is the SCRAM name a passphrase door's one credential is under: the
@@ -500,12 +499,12 @@ func rawJSON(v any) json.RawMessage {
 	return b
 }
 
-// CheckPassphrase refuses a phrase under eight bytes, as auth does, or past its
-// bound, before a door is derived from it or a dial shows it.
+// CheckPassphrase refuses a phrase under auth's floor or past its bound, before a
+// door is derived from it or a dial shows it.
 func CheckPassphrase(phrase string) error {
 	switch {
-	case len(phrase) < 8:
-		return errors.New("a passphrase is at least 8 bytes; new makes one")
+	case len(phrase) < auth.MinPasswordLen:
+		return fmt.Errorf("a passphrase is at least %d bytes; new makes one", auth.MinPasswordLen)
 	case len(phrase) > auth.MaxPasswordLen:
 		return fmt.Errorf("a passphrase is at most %d bytes", auth.MaxPasswordLen)
 	}
@@ -778,12 +777,13 @@ func SignTicket(router Key, body TicketBody, now time.Time) (*Signed, error) {
 	return sign("ticket", router, body)
 }
 
-// VerifyTicket checks a ticket against the router's public key and the clock, and
-// returns its body; the door then checks the session, spends the id and checks the
-// dialer's proof over Body.Key.
-func VerifyTicket(s *Signed, routerKey []byte, now time.Time) (TicketBody, error) {
+// VerifyTicket checks a ticket against the router's public keys at once, so its
+// window is read under the key that signed it, and the clock, and returns its body;
+// the door then checks the session, spends the id and checks the dialer's proof
+// over Body.Key.
+func VerifyTicket(s *Signed, now time.Time, routerKeys ...[]byte) (TicketBody, error) {
 	var body TicketBody
-	if err := tokens("ticket", parameter.TicketLifetime, routerKey).Open(s, &body, now); err != nil {
+	if err := tokens("ticket", parameter.TicketLifetime, routerKeys...).Open(s, &body, now); err != nil {
 		return TicketBody{}, refusalOf("ticket", err)
 	}
 	if body.ID == "" || body.Subject == "" || !body.Kind.Valid() || (body.Key != nil && !ValidPublicKey(body.Key)) {
@@ -808,13 +808,7 @@ type TicketGate struct {
 // the dial showed.
 func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*TicketBody, error) {
 	now := time.Now() // [wall] the ticket's window
-	var body TicketBody
-	err := errors.New("the door holds no key to check it against")
-	for _, key := range g.Keys {
-		if body, err = VerifyTicket(shown, key, now); err == nil {
-			break
-		}
-	}
+	body, err := VerifyTicket(shown, now, g.Keys...)
 	switch {
 	case err != nil:
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket was refused: " + err.Error()}

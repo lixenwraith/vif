@@ -2,5 +2,6 @@
 
 package main
 
-// A vif_gui build is the desktop's: it opens the window unless -g=false
+// A vif_gui build is the desktop's: it opens the window unless -g=false, -cli or
+// [presentation] window = "terminal"
 func init() { windowByDefault = true }

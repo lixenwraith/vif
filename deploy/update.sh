@@ -217,13 +217,24 @@ router_sources() {
 		printf '%s\n' "$packages" | sed -n "s|^$module/||p"
 }
 
+# router_settings FILE: what FILE sets the router to, as the installed binary reads
+# it (vif-router settings), and directives FILE a unit's lines but comments and blank
+# ones: a router update drains the fleet, which a comment or a spelling never asks.
+router_settings() {
+	env -i /bin/sh -c 'set -a; . "$1"; exec /usr/local/bin/vif-router settings' _ "$1" 2>&1 || :
+}
+directives() { sed -e '/^[[:space:]]*[#;]/d' -e '/^[[:space:]]*$/d' "$1" 2>/dev/null || :; }
+
 check_router() {
 	status=0
 	"$guest/update-vif-router.sh" --render >"$work/router.env.next" || return 2
 	sudo_copy /etc/vif-router/router.env "$work/router.env"
-	show router.env "$work/router.env" "$work/router.env.next" || status=1
-	show vif-router.service /etc/systemd/system/vif-router.service \
-		"$guest/vif-router.service" || status=1
+	router_settings "$work/router.env" >"$work/settings"
+	router_settings "$work/router.env.next" >"$work/settings.next"
+	show settings "$work/settings" "$work/settings.next" || status=1
+	directives /etc/systemd/system/vif-router.service >"$work/unit"
+	directives "$guest/vif-router.service" >"$work/unit.next"
+	show vif-router.service "$work/unit" "$work/unit.next" || status=1
 	revision=$(go version -m /usr/local/bin/vif-router 2>/dev/null |
 		awk '$1 == "build" && $2 ~ /^vcs\.revision=/ { sub(/^vcs\.revision=/, "", $2); print $2 }')
 	sources=$(router_sources) || sources=

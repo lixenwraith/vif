@@ -265,8 +265,8 @@ func startupValue(*engine.GameContext) string { return "info" }
 // options rows name, by GOOS; a terminal or desktop run takes the flags and vif.toml
 // as named
 var startupNotes = map[string]string{
-	"js":      "Settings fixed when the page loaded. A browser reads no files: launch arguments (?arg=) carry the flags these rows name, and the embedded scenario, keymap and content stand.",
-	"android": "Settings fixed when the app started. Android has no command line: vif.toml in the app's files directory sets what these rows name.",
+	"js":      "Settings fixed when the page loaded. A browser reads no files: launch arguments (?arg=) carry the flags these rows name, a scenario by its web link and a keymap by an embedded one's name; otherwise the embedded fighter scenario and content stand.",
+	"android": "Settings fixed when the app started. Android has no command line: vif.toml in the app's files directory sets the paths, scenario, keymap and audio buffer; color depth, the audio device, identity and seed have no key and stay the app's own.",
 }
 
 // commandAction is a row that runs command when activated, leaving the menu

@@ -50,6 +50,8 @@ spec:
       defaultRequest:
         cpu: 100m
         memory: 96Mi
+      # The router's six-bot ceiling is what fits under this (tool/vif-router
+      # limitRangeMemoryMi, which its test reads here).
       max:
         cpu: "1"
         memory: 672Mi

@@ -175,6 +175,35 @@
         }
     }
 
+    /* Every tab of this site writes the one document: a run holds its lock across its
+       read of what is kept and its write, so a change another tab kept since is
+       written on, not over; without locks the read is what is kept as it asks. Each
+       lock is the run's by name until it lets it go. */
+    const settingsLocks = new Map();   // name → its release once held
+
+    function onSettings(msg) {
+        if (msg.op === 'release') {
+            const release = settingsLocks.get(msg.name);
+            settingsLocks.delete(msg.name);
+            if (release) release();
+            return;
+        }
+        const read = function() { page.send({ type: 'settings', id: msg.id, text: keptSettings() }); };
+        if (!locked) return read();
+        settingsLocks.set(msg.name, null);
+        navigator.locks.request(SETTINGS_KEY, function() {
+            if (!settingsLocks.has(msg.name)) return undefined;   // let go before it was held
+            read();
+            return new Promise(function(release) { settingsLocks.set(msg.name, release); });
+        }).catch(read);
+    }
+
+    // An ended run cannot let go of the lock it held or waited for: the page does
+    function letSettingsGo() {
+        for (const release of settingsLocks.values()) if (release) release();
+        settingsLocks.clear();
+    }
+
     /* The places a run comes back to its session with, an entry a place in this site's
        storage, each held under a lock of its own name by the tab that plays under it or
        dials to prove it and let go as that tab closes, so any tab takes a closed one's
@@ -540,13 +569,31 @@
         return b;
     }
 
+    // soloArguments is args without the session they join or spectate, read as the
+    // game's parser reads them (cmd/vif botArgs): a flag of one dash or two, its value
+    // after = or as the next word, after -spectate's address a word not led by a dash
+    // its slot, and -place, the place a join comes back to, with them.
+    const sessionFlag = /^--?(join|spectate|place)(?:=(.*))?$/;
+    function soloArguments(args) {
+        const solo = [];
+        for (let i = 0; i < args.length; i++) {
+            const session = sessionFlag.exec(args[i]);
+            if (!session) {
+                solo.push(args[i]);
+                continue;
+            }
+            if (session[2] === undefined) i++;
+            if (session[1] === 'spectate' && i + 1 < args.length && !args[i + 1].startsWith('-')) i++;
+        }
+        return solo;
+    }
+
     // === Back ===
     /* Back is the game's Escape, as on Android, which in Normal opens the menu, and
        a second back the start screen again over the game kept as it was, the menu
        closed on the way: a solo game waits for its player (away), a shared one goes
        on. A tap or key there returns to it, and back from there leaves the page. A
        browser passes over entries pushed without a gesture, so one press pushes both. */
-    const sessionArg = /^-(join|spectate)(=|$)/;   // a session played in, or only spectated
     const launched = (function() {
         try {
             return launchArguments().slice(1);
@@ -554,7 +601,7 @@
             return [];   // refused as the load starts, which says so
         }
     })();
-    const joined = launched.some(function(arg) { return sessionArg.test(arg); });
+    const joined = soloArguments(launched).length < launched.length;   // a session played in, or only spectated
     let playing = false;   // the first frame came
     let away = false;      // the start screen is up over the game
     let traps = 0;         // entries above the page's own for back to land on
@@ -615,18 +662,9 @@
     // playSolo opens this page without its session, in its place: the same build alone
     function playSolo() {
         const url = new URL(location.href);
-        const args = url.searchParams.getAll('arg');
+        const args = soloArguments(url.searchParams.getAll('arg'));
         url.searchParams.delete('arg');
-        for (let i = 0; i < args.length; i++) {
-            const session = sessionArg.exec(args[i]);
-            if (!session) {
-                url.searchParams.append('arg', args[i]);
-                continue;
-            }
-            if (!session[2]) i++;   // the address as the next argument
-            // The slot a spectator looks from may follow its address
-            if (session[1] === 'spectate' && /^[0-9a-fA-F]{1,2}$/.test(args[i + 1] || '')) i++;
-        }
+        for (const arg of args) url.searchParams.append('arg', arg);
         url.hash = '';
         location.replace(url.href);
     }
@@ -656,10 +694,10 @@
     // joinLink is the link this page's -join names, '' where it joins nothing or names
     // its place itself (-place).
     function joinLink() {
-        if (launched.some(function(arg) { return /^-place(=|$)/.test(arg); })) return '';
+        if (launched.some(function(arg) { return (sessionFlag.exec(arg) || [])[1] === 'place'; })) return '';
         for (let i = 0; i < launched.length; i++) {
-            const join = /^-join(?:=(.*))?$/.exec(launched[i]);
-            if (join) return join[1] === undefined ? launched[i + 1] || '' : join[1];
+            const join = sessionFlag.exec(launched[i]);
+            if (join && join[1] === 'join') return join[2] === undefined ? launched[i + 1] || '' : join[2];
         }
         return '';
     }
@@ -1402,7 +1440,7 @@
             exec: EXEC_PATH,
             argv: argv,
             kept: Object.assign({ settings: keptSettings() }, keptBots()),
-            features: ['menu', 'audio', 'fetch', 'sounds', 'place', 'identity'],
+            features: ['menu', 'audio', 'fetch', 'sounds', 'place', 'settings', 'identity'],
             hold: true,
             cell: CELL,
             on: {
@@ -1433,6 +1471,7 @@
                     else if (msg.type === 'fetch') showStep('fetch', fmtFetched(msg));
                     else if (msg.type === 'sounds') showStep('sounds', fmtSounds(msg));
                     else if (msg.type === 'place') onPlace(msg);
+                    else if (msg.type === 'settings') onSettings(msg);
                 },
                 keep: function(name, text) {
                     if (name === 'settings') keepSettings(text);
@@ -1442,10 +1481,12 @@
                 keyboard: keyboardShown,
                 notice: notice,
                 exit: function(code, reason) {
+                    letSettingsGo();
                     showExit(code, reason);
                     closeAudio();
                 },
                 failed: function(reason, stage) {
+                    letSettingsGo();
                     showMessage(FAILED[stage](reason), true);
                     if (stage === 'load') closeAudio();
                 },

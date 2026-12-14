@@ -71,7 +71,10 @@ none.
 the vif logging facade. The key is absent when the flag is absent. IDs
 use the DNS-safe lowercase alphanumeric-and-hyphen subset of multiplayer session
 names. With file output, the active file is `<session-id>.jsonl`, so concurrent fleet
-sessions cannot collide on the ordinary timestamp-derived filename.
+sessions cannot collide on the ordinary timestamp-derived filename; a commissioned
+session's file is its own, reopened by its next log. Every other log, journal,
+snapshot and recorder file is created exclusively: a name another run, in this
+process or another, took gets `-2`, `-3`.
 `session_id` is distinct from the RNG/replay field named `session`. The deployment
 field stays in the payload because `sub`, `run`, and `tick` are the stable
 envelope consumed by `vif-log`; deployment components forward the JSON line
@@ -148,8 +151,11 @@ leaves them out. `ERROR` and above **bypass the
 scope mask** — a scope can silence noise but never a failure. Level still
 applies to errors.
 
-Set with `-lv <level>` at startup or `:log level <level>` at runtime. The
-default when logging is enabled without an explicit level is `debug`.
+Set with `-lv <level>` at startup or `:log level <level>` at runtime, either
+taking these five names alone, in any case (`vlog.ParseLevel`): the logger's
+heartbeat levels (`proc`, `disk`, `sys`) are no threshold and are refused, `-lv`'s
+at parse (exit 2). The default when logging is enabled without an explicit level
+is `debug`.
 
 ## 4. Scopes
 
@@ -194,14 +200,15 @@ is a long name, `all`, `none`/`off`, or a run of short letters.
 | `-event,push` | remove both from the current mask |
 | `-event+push` | remove both from the current mask |
 
-Set with `-ls <spec>` at startup or `:log scope <spec>` at runtime.
+Set with `-ls <spec>` at startup or `:log scope <spec>` at runtime. `-ls` is applied
+once, at the process's start, as `-lv` is, and `:log scope` lasts across restarts.
 
 ### Recommended masks
 
 | Goal | Mask |
 |---|---|
 | Follow the FSM path | `-ls afs` |
-| Diagnose an event that never arrives | `-ls +d -lv trace` |
+| Diagnose an event that never arrives | `-ls dp -lv trace` |
 | Watch input translation | `-ls ai` |
 | Quiet run with snapshots and recorder only | `-ls asr` |
 | Lock contention | `-ls al -lv debug` |
@@ -325,7 +332,7 @@ file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 
 | `msg` | Level | Fields | Emitted by |
 |---|---|---|---|
-| `journal opened` / `journal closed` | INFO | `path`, plus `run`, `tick` on a mid-run opening, `records`, `encode_failed` on a close | `Scribe.InitJournal` and `:journal start`; `App.Close` and `:journal stop` |
+| `journal opened` / `journal closed` | INFO | `path`, plus `run`, `tick` on a mid-run opening, `records`, `encode_failed`, `dropped` on a close | `Scribe.InitJournal` and `:journal start`; `App.Close` and `:journal stop` |
 | `journal not opened` / `journal not reopened` | WARN | `error` | a `:journal start` the run refused or could not open (§9); a journal a replaced run carried that the next run could not open |
 | `run may hold part of an opening it does not match` | ERROR | `error` | a `:journal start` whose adoption of the opening failed after it wrote: a defect |
 | `seat journal opened` / `seat journal closed` / `seat journal not changed` / `seat journal not closed` | INFO / INFO / WARN / WARN | `slot`, plus `path`, or `start` and `error`; `reason` on a close as the bot leaves | the holder, for a `:journal start\|stop <slot>` its bot seat served, and for a seat whose bot left |
@@ -461,7 +468,9 @@ stack trace, so the record identifies the producing system. Separate from
 | `capture refused keys` | WARN | `keys` |
 
 One `intent` record per semantic intent produced by the input machine. `macro`
-distinguishes replayed intents from physical input. `capture refused keys` names
+distinguishes replayed intents from physical input. `char` and `cmd` are left out
+while the command line, a search or an overlay (a menu form, a filter) is up, so
+no typed text reaches the record. `capture refused keys` names
 the keys a scenario's key-capture request asked for outside printable ASCII,
 which no capture takes.
 
@@ -1177,7 +1186,8 @@ immediately with `73` (`EX_CANTCREAT`): a supervised process that played on
 unlogged would lose the very record it was started to produce.
 
 `-log-stdout` writes the session log to stdout as JSON instead of to a file, and
-implies `-l`. The two sinks are exclusive: a run that wants its log on stdout is
+implies `-l`; every line the program says then goes to stderr, the fd 2 the process
+was given, never into a runtime capture, so stdout holds the log's records alone. The two sinks are exclusive: a run that wants its log on stdout is
 one whose filesystem is not where anybody will look, and a console write into a
 run that owns the alternate screen is corruption rather than output — so it stays
 off by default and belongs to runs with no terminal.
@@ -1242,28 +1252,44 @@ so a command handler never waits on disk while holding the lock.
 | Minimum free disk | 100 MB |
 | Retention | 24 hours |
 | Heartbeat | 60 s, level 1: a `PROC` record of processed and dropped counts |
-| Process-exit drain | 2 s |
+| Process-exit drain (and an Android run's end) | 2 s |
 | Panic flush | 200 ms |
 | Snapshot, recorder sidecar and journal close drain | 3 s |
 
 Every file-writing logger instance — the session log, a journal, a snapshot or a
 recorder sidecar — applies this policy to the directory it writes in, not to its
-own file. Its hourly retention check deletes every other `*.jsonl` there older
-than 24 hours, and its disk check deletes the oldest of them first while the
-directory is over 512 MB or the disk under 100 MB free. A rotation renames the
+own file. Its hourly retention check deletes every other `vif-*.jsonl` there
+older than 24 hours, and its disk check deletes the oldest of them first while
+the directory is over 512 MB or the disk under 100 MB free; another program's
+files there are never touched. A rotation renames the
 active file to `<name>_<yymmdd_hhmmss>.jsonl` and opens a fresh file under the
 active name. The journal directory is therefore pruned by whichever journal is
 recording: copy a journal worth keeping out of it. Stderr captures (`.log`) and
-profiles (`.pprof`, `.out`) are never pruned.
+profiles (`.pprof`, `.out`) are never pruned. A link at the active file's path
+is refused, never written through: the run stops before it starts, naming the
+file.
 
-Commissioned `-log-session-id` processes use an 8 MB per-file rotation cap and
-disable the logger's directory-wide total-size, minimum-free-space cleanup, and
-age retention. The fleet's capped tmpfs and node cleanup unit own those shared
+Commissioned `-log-session-id` processes use an 8 MB per-file rotation cap,
+write their files 0640 in directories made 0750, and disable the logger's
+directory-wide total-size, minimum-free-space cleanup, and age retention. The fleet's capped tmpfs and node cleanup unit own those shared
 directory limits; ordinary desktop logging keeps the policy above.
 
 The sink **drops** records when the queue is full rather than blocking a game
-goroutine. Drops are counted and reported only by the next `PROC` heartbeat,
-total and since the last one. A dropped record is lost; there is no retry.
+goroutine. Drops are counted by the next `PROC` heartbeat, total and since the
+last one, and as the log closes by an error record `records dropped` (`dropped`)
+when any was lost. A dropped record is lost; there is no retry. A journal has no
+heartbeat: one that lost records closes `<path> closed incomplete: records lost:
+N`, said on `:journal stop` and a seat's leave, and the exit line reads
+`replay journal: <path> (records lost: N)`.
+
+The 100 MB floor stops a log from starting (`-l` exits 73 naming it, `:log on` says
+`Logging failed: ...`) and a snapshot or a recorder sidecar from being written, and
+the refused file is removed; a warning the first disk check gets past, an old log it
+cannot remove, does not stop the log and is said as any failure. Journals have no
+floor. A log that stops writing mid-run is said once on the status line,
+`Logging failed: <reason>`, in the player's words, printed at exit, and `:log`'s
+report ends ` | failed: <reason>` until the next log starts (`vlog.LastError`,
+`vlog.Unsaid`).
 
 The 50 ms flush interval matches the simulation tick, so a crash loses at most
 one tick of buffered records.
@@ -1359,10 +1385,10 @@ verification; only presentation goes, so a bare `-replay` there fails with
 chains, background regions, and region lifecycle. `via` identifies the cause of
 each step; a step with `via=Tick` means a guard passed.
 
-**"My event does nothing."** `-ls +d -lv trace`. Filter `sub=dispatch` and the
+**"My event does nothing."** `-ls dp -lv trace`. Filter `sub=dispatch` and the
 event name. `sys:0 fsm:false` means nothing consumed it — check the router
 registration and the active region's triggers. Absent entirely means it was
-never pushed: add `-ls +p` to see the producer side.
+never pushed: `sub=push` shows the producer side.
 
 **"The game stutters."** `-ls al -lv debug`. `sub=lock msg="long hold"` records
 carry the holder's call chain. Each one also triggers a recorder flush, so the
@@ -1394,7 +1420,8 @@ both the snapshot and the recorder.
 |---|---|
 | Facade, levels, sink lifecycle | `internal/vlog/vlog.go` |
 | Per-runtime handles: stamp, instance tag, mute | `internal/vlog/handle.go` |
-| Scopes and spec parsing | `internal/vlog/scope.go` |
+| Scopes, level names and spec parsing | `internal/vlog/scope.go` |
+| The diagnostics setup every host makes: crash hook and flush, `Configure`, the log's close | `internal/app/config.go` (`SetupDiagnostics`) |
 | Standalone files, correlated sets | `internal/vlog/dump.go` |
 | WASM/`novlog` stub | `internal/vlog/stub.go` |
 | Metric maps, freeze, late counting | `internal/status/metric_map.go`, `registry.go` |

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -46,6 +47,10 @@ type Options struct {
 	// not the player's own, a checkout's or a system root's: a keymap found through
 	// one is read up to date, never written back.
 	ForeignDir, ForeignKeymap bool
+
+	// settingsScenario and settingsKeymap are what a vif.toml named Scenario and Keymap:
+	// while they stand, a name is found in the roots alone, never where the run started.
+	settingsScenario, settingsKeymap string
 
 	// Embedded forces the built-in scenario and corpus.
 	Embedded bool
@@ -118,7 +123,11 @@ func ScenarioPath(o Options) (string, error) {
 		return o.Scenario, nil
 	}
 	if o.Scenario != "" {
-		info, err := os.Stat(o.Scenario)
+		var info fs.FileInfo
+		err := fs.ErrNotExist
+		if o.Scenario != o.settingsScenario || !paths.IsScenarioName(o.Scenario) {
+			info, err = os.Stat(o.Scenario)
+		}
 		if err == nil {
 			if info.IsDir() {
 				p := filepath.Join(o.Scenario, paths.ScenarioFile)
@@ -199,7 +208,12 @@ func Keymap(o Options) ([]byte, string, error) {
 // theirs named it, and never a shared (paths.Shared) or special (paths.Special) one.
 func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 	roots, file := newResolver(o).roots, paths.KeymapConfigFile
-	switch info, err := os.Stat(o.Keymap); {
+	var info fs.FileInfo
+	err = fs.ErrNotExist
+	if o.Keymap != o.settingsKeymap || !paths.IsKeymapName(o.Keymap) {
+		info, err = os.Stat(o.Keymap)
+	}
+	switch {
 	case o.Keymap == "":
 	case err == nil && !info.IsDir():
 		path = o.Keymap
@@ -237,47 +251,67 @@ func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 	return path, nil, own && !paths.Special(path) && !paths.Shared(path), nil
 }
 
-// ApplySettings gives each of Dir, Scenario, Content and Keymap a flag left empty
-// what vif.toml's [paths] names, Scenario and Content not under Embedded, and its
-// downloads; a Dir or Keymap a vif.toml not the player's own (own false) names is
-// foreign, read and never written back. Every host builds its Options so.
-func (o *Options) ApplySettings(s paths.Settings, own bool) {
-	fill := func(v *string, named string) bool {
-		if *v != "" || named == "" {
-			return false
+// ApplySettings gives Dir, Scenario, Content and Keymap what the settings s, read
+// into store, hold in [paths], a flag's over vif.toml's, Scenario and Content not
+// under Embedded, and its downloads; a Dir or Keymap a vif.toml not the player's own
+// names is foreign, read and never written back, and a scenario or keymap name any
+// vif.toml gives is the roots'. Every host builds its Options so.
+func (o *Options) ApplySettings(s paths.Settings, store *paths.SettingsStore) {
+	named := func(key, v string) string { // v where a file named it: settings no Config holds are a file's
+		if store != nil && store.Config != nil {
+			if from, _ := store.Config.SourceOf(key); from != config.SourceFile {
+				return ""
+			}
 		}
-		*v = named
-		return true
+		return v
 	}
-	p := s.Paths
-	o.ForeignDir = fill(&o.Dir, p.Root) && !own || o.ForeignDir
-	o.ForeignKeymap = fill(&o.Keymap, p.Keymap) && !own || o.ForeignKeymap
+	mine, p := store != nil && store.Own, s.Paths
+	o.Dir, o.ForeignDir = p.Root, named("paths.root", p.Root) != "" && !mine
+	o.Keymap, o.settingsKeymap = p.Keymap, named("paths.keymap", p.Keymap)
+	o.ForeignKeymap = o.settingsKeymap != "" && !mine
 	if !o.Embedded {
-		fill(&o.Scenario, p.Scenario)
-		fill(&o.Content, p.Content)
+		o.Scenario, o.Content, o.settingsScenario = p.Scenario, p.Content, named("paths.scenario", p.Scenario)
 	}
 	o.Downloads, o.SaveDownloads = cmp.Or(p.Downloads, paths.DefaultDownloadsDir()), s.Session.SaveDownloads
 }
 
 // UpgradeKeymap brings the player's own keymap up to this build's in place
-// (input.UpgradeKeymap), as paths.UpgradeStore does vif.toml, and returns the status
-// line naming the changes, "" when there were none; another's is left as it is, and
-// one that does not read is for the run to refuse.
+// (input.UpgradeKeymap), as paths.SettingsStore.Upgrade does vif.toml, and returns
+// the status line naming the changes, "" when there were none; another's is left as
+// it is, the line naming what the run reads differently, and one that does not read
+// is for the run to refuse.
 func UpgradeKeymap(o Options) string {
 	path, _, own, err := keymap(o)
-	if err != nil || !own {
+	switch {
+	case err != nil || path == "" || paths.Special(path): // a pipe is the run's to read
+		return ""
+	case !own: // a binding filled from the default reads the same, so goes unsaid
+		data, err := os.ReadFile(path)
+		_, notes, uerr := input.UpgradeKeymap(data)
+		notes = slices.DeleteFunc(notes, func(n string) bool { return strings.HasPrefix(n, "added ") })
+		if err == nil && uerr == nil && len(notes) > 0 {
+			return fmt.Sprintf("Keymap %s read up to date: %s", path, strings.Join(notes, "; "))
+		}
 		return ""
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	store := config.FileStore{Path: path, Mode: 0o644}
+	var notes []string
+	err = config.Update(store, func(old []byte) ([]byte, error) {
+		if old == nil {
+			return nil, nil
+		}
+		out, said, err := input.UpgradeKeymap(old)
+		if err != nil || len(said) == 0 {
+			return old, nil
+		}
+		notes = said
+		return out, nil
+	})
+	switch {
+	case len(notes) == 0:
 		return ""
-	}
-	out, notes, err := input.UpgradeKeymap(data)
-	if err != nil || len(notes) == 0 {
-		return ""
-	}
-	if err := (paths.FileStore{Path: path}).Store(out); err != nil {
-		return "Keymap not brought up to date: " + err.Error()
+	case err != nil:
+		return fmt.Sprintf("Keymap %s not brought up to date: %s", path, paths.Refusal(store, err))
 	}
 	return "Keymap brought up to date: " + strings.Join(notes, "; ")
 }

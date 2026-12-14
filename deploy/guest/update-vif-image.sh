@@ -41,8 +41,8 @@ image_name=${VIF_IMAGE_NAME:-vif}
 runtime_repository=${VIF_RUNTIME_REPOSITORY:-docker.io/library/vif}
 local_image=$image_name:$tag
 runtime_image=$runtime_repository:$tag
-router_env=${VIF_ROUTER_ENV:-/etc/vif-router/router.env}
-router_group=${VIF_ROUTER_GROUP:-vif-router}
+router_env=${VIF_SCRIPT_ROUTER_ENV:-/etc/vif-router/router.env}
+router_group=${VIF_SCRIPT_ROUTER_GROUP:-vif-router}
 build_cache_limit=${VIF_BUILD_CACHE_LIMIT:-3gb}
 
 archive=$(mktemp "${TMPDIR:-/tmp}/vif-image.XXXXXX.tar")

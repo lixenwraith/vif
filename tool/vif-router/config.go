@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,13 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
-	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 var (
 	dnsLabelPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	hostNamePattern = regexp.MustCompile(`^(?i)[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`)
 	headerPattern   = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9]*$`)
 	sizePattern     = regexp.MustCompile(`^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$`)
 	// A scenario name is one path element the game looks up at any depth under
@@ -30,6 +32,9 @@ var (
 	// An extension page's Origin, as Chrome sends it: the id is 32 letters a to p.
 	extensionOriginPattern = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
 )
+
+// variablePrefix names the environment's settings: VIF_ROUTER_PLAYERS_MAX is -players-max.
+const variablePrefix = "VIF_ROUTER_"
 
 // defaultWadDir is where deploy/guest/update-vif-wad.sh installs the volume.
 const defaultWadDir = "/var/db/vif/wad"
@@ -84,6 +89,7 @@ type runtimeConfig struct {
 	LogStreamURL               string
 	RequestTimeout             time.Duration
 	Allocator                  allocatorConfig
+	settings                   *flag.FlagSet // every setting as run, which printSettings lists
 }
 
 func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
@@ -97,7 +103,6 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	var proxyFrom string
 
 	set := flag.NewFlagSet("vif-router", flag.ContinueOnError)
-	set.SetOutput(output)
 	set.StringVar(&cfg.Listen, "listen", ":9080", "the HTTP API and probes")
 	set.StringVar(&cfg.RouteListen, "route-listen", ":7777",
 		"native front door: one TCP port for every session, whose port join_target names")
@@ -172,7 +177,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		"sessions one player address may create per -first-join window; a refused or full-fleet request spends none")
 	set.IntVar(&cfg.Allocator.AccountCreates, "account-creates", 4,
 		"sessions one signed-in account may create per -first-join window, in place of its address's budget; 0 budgets the address")
-	set.IntVar(&cfg.Allocator.SessionsMax, "sessions-max", 10,
+	set.IntVar(&cfg.Allocator.SessionsMax, "sessions-max", 12,
 		"sessions the fleet holds at once, counted as its quota counts them (1 to 64)")
 	set.StringVar(&standing, "standing", "",
 		"sessions kept for the lobby, comma-separated scenario:bots, e.g. fighter:2,cave:1: each watch-only, its bots in every seat, made at start and whenever it is gone under the name its scenario gives it, and removed as the router stops; empty keeps none")
@@ -180,11 +185,11 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.DurationVar(&cfg.Allocator.PollInterval, "poll-interval", time.Second, "session readiness polling interval")
 	cfg.Allocator.CleanupTimeout = 10 * time.Second
 
-	if err := set.Parse(dropEmptyFlags(args)); err != nil {
+	if err := parseFlags(set, args, output); err != nil {
 		return runtimeConfig{}, err
 	}
-	if set.NArg() != 0 {
-		return runtimeConfig{}, fmt.Errorf("unexpected argument %q", set.Arg(0))
+	if err := readVariables(set); err != nil {
+		return runtimeConfig{}, err
 	}
 	var err error
 	if cfg.Allocator.Standing, err = parseStanding(standing); err != nil {
@@ -206,9 +211,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	if cfg.Allocator.PlayersMax == 0 {
 		cfg.Allocator.PlayersMax = cfg.Allocator.Workload.Players
 	}
-	if _, port, err := net.SplitHostPort(cfg.RouteListen); err == nil {
-		cfg.Allocator.RoutePort, _ = strconv.Atoi(port)
-	}
+	cfg.Allocator.RoutePort = listenPort(cfg.RouteListen)
 	floor := slices.Index(sessionLogLevels, logLevelMin)
 	if floor < 0 {
 		return runtimeConfig{}, fmt.Errorf("-log-level-min must be one of %s",
@@ -218,7 +221,41 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	if err := validateConfig(cfg); err != nil {
 		return runtimeConfig{}, err
 	}
+	cfg.settings = set
 	return cfg, nil
+}
+
+// printSettings writes every setting as run, a VIF_ROUTER_ variable a line as the
+// router reads it back, defaults included: the deploy scripts read these, not router.env.
+func printSettings(w io.Writer, cfg runtimeConfig) {
+	cfg.settings.VisitAll(func(f *flag.Flag) {
+		fmt.Fprintf(w, "%s=%s\n", config.EnvName(variablePrefix, f.Name), f.Value)
+	})
+}
+
+// parseFlags reads args into set, printing its usage to help where they ask for it;
+// any other refusal is the error alone, with no usage after it.
+func parseFlags(set *flag.FlagSet, args []string, help io.Writer) error {
+	set.SetOutput(io.Discard)
+	err := set.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		set.SetOutput(help)
+		set.Usage()
+	case err == nil && set.NArg() != 0:
+		err = fmt.Errorf("unexpected argument %q", set.Arg(0))
+	}
+	return err
+}
+
+// listenPort is the port a listen address names, or 0 where it names none.
+func listenPort(address string) int {
+	_, port, err := net.SplitHostPort(address)
+	n, numErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || numErr != nil {
+		return 0
+	}
+	return int(n)
 }
 
 // parsePrefixes reads a comma-separated list of addresses and prefixes, an address
@@ -238,7 +275,11 @@ func parsePrefixes(list string) ([]netip.Prefix, error) {
 			}
 			prefix = netip.PrefixFrom(addr, addr.BitLen())
 		}
-		out = append(out, prefix.Masked())
+		// A dual-stack socket names an IPv4 peer ::ffff:a.b.c.d, which the proxy unmaps.
+		if prefix = prefix.Masked(); prefix.Addr().Is4In6() {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		out = append(out, prefix)
 	}
 	return out, nil
 }
@@ -250,30 +291,46 @@ func createDeadline(cfg runtimeConfig) time.Duration {
 	return cfg.Allocator.ReadyTimeout + 4*cfg.RequestTimeout + 10*time.Second
 }
 
-// dropEmptyFlags removes flags whose value is empty, so the flag's own default
-// applies instead. systemd expands a variable the environment file does not define
-// to an empty argument, and a unit naming one would otherwise override a default
-// with nothing — or fail to parse at all, since an empty numeric flag is an error
-// rather than an omission. A flag that is genuinely required still fails, by name.
-func dropEmptyFlags(args []string) []string {
-	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		switch {
-		case strings.HasSuffix(args[i], "=") && strings.HasPrefix(args[i], "-"):
-		case strings.HasPrefix(args[i], "-") && i+1 < len(args) && args[i+1] == "":
-			i++
-		default:
-			out = append(out, args[i])
-		}
+// readVariables gives each flag the command line leaves out its variable,
+// EnvName(variablePrefix, flag), an empty one keeping the default. A variable under
+// the prefix that names no flag is refused: a misspelled line would leave its
+// setting at the default in silence.
+func readVariables(set *flag.FlagSet) error {
+	settings := config.New()
+	var err error
+	set.VisitAll(func(f *flag.Flag) {
+		err = errors.Join(err, settings.Register(f.Name, f.Value.(flag.Getter).Get()))
+	})
+	if err == nil {
+		err = settings.LoadEnv(variablePrefix)
 	}
-	return out
+	if err == nil {
+		err = settings.BindFlags(set, nil)
+	}
+	if err != nil {
+		return err
+	}
+	if unknown := settings.UnknownKeys(config.SourceEnv); len(unknown) > 0 {
+		return fmt.Errorf("no setting reads %s", strings.Join(unknown, ", "))
+	}
+	set.VisitAll(func(f *flag.Flag) {
+		value, _ := settings.Get(f.Name)
+		if _, number := f.Value.(flag.Getter).Get().(int); number && err == nil {
+			// config reads 010 as ten and a flag as eight: the flag takes config's number.
+			value, err = config.GetTyped[int](settings, f.Name)
+		}
+		if err == nil {
+			err = f.Value.Set(fmt.Sprint(value))
+		}
+	})
+	return err
 }
 
 func validateConfig(cfg runtimeConfig) error {
-	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
-		return fmt.Errorf("invalid -listen: %w", err)
+	if listenPort(cfg.Listen) == 0 {
+		return fmt.Errorf("-listen %q must name a port, e.g. :9080", cfg.Listen)
 	}
-	if port := cfg.Allocator.RoutePort; port < 1 || port > 65535 {
+	if cfg.Allocator.RoutePort == 0 {
 		return fmt.Errorf("-route-listen %q must name a port, e.g. :7777", cfg.RouteListen)
 	}
 	if cfg.RouteKey != "" && cfg.RouteCert == "" {
@@ -301,6 +358,9 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if n := cfg.Allocator.DoorsPerAddress; n < 0 || n > 64 {
 		return fmt.Errorf("-doors-per-address %d must be 0 to 64", n)
+	}
+	if host := cfg.Allocator.JoinHost; net.ParseIP(host) == nil && !hostNamePattern.MatchString(host) {
+		return fmt.Errorf("-join-host %q must be a host name or an address, with no scheme or port", host)
 	}
 	if err := validateHostTarget(cfg.Allocator); err != nil {
 		return err
@@ -351,9 +411,11 @@ func validateConfig(cfg runtimeConfig) error {
 	if cfg.Allocator.BotsMax < 0 || cfg.Allocator.BotsMax > sessionBotsMax {
 		return fmt.Errorf("-bots-max must be between 0 and %d", sessionBotsMax)
 	}
-	if !slices.Contains(cfg.Allocator.LogLevels, cfg.Allocator.Workload.LogLevel) {
-		return fmt.Errorf("-log-level %q is more verbose than -log-level-min allows",
-			cfg.Allocator.Workload.LogLevel)
+	switch level := cfg.Allocator.Workload.LogLevel; {
+	case !slices.Contains(sessionLogLevels, level):
+		return fmt.Errorf("-log-level %q must be one of %s", level, strings.Join(sessionLogLevels, ", "))
+	case !slices.Contains(cfg.Allocator.LogLevels, level):
+		return fmt.Errorf("-log-level %q is more verbose than -log-level-min allows", level)
 	}
 	if err := checkSize(cfg.Allocator.Workload.Size); err != nil {
 		return fmt.Errorf("-size: %w", err)
@@ -364,24 +426,30 @@ func validateConfig(cfg runtimeConfig) error {
 	if !filepath.IsAbs(cfg.Allocator.WadDir) {
 		return fmt.Errorf("-wad %q must be an absolute path", cfg.Allocator.WadDir)
 	}
-	for name, value := range map[string]string{
-		"-first-join": cfg.Allocator.Workload.FirstJoin,
-		"-empty":      cfg.Allocator.Workload.Empty,
-		"-drain":      cfg.Allocator.Workload.Drain,
-	} {
-		duration, err := time.ParseDuration(value)
-		if err != nil || duration <= 0 {
-			return fmt.Errorf("%s must be a positive duration", name)
+	for name, path := range map[string]string{"-ticket-key": cfg.TicketKeyFile, "-route-cert": cfg.RouteCert,
+		"-route-key": cfg.RouteKey, "-kube-ca": cfg.KubeCAFile, "-kube-token": cfg.KubeTokenFile} {
+		if path != "" && !filepath.IsAbs(path) {
+			return fmt.Errorf("%s %q must be an absolute path", name, path)
 		}
 	}
-	if life := cfg.Allocator.Workload.Lifetime; life != 0 && life < time.Minute {
+	for name, value := range map[string]string{
+		"-first-join":    cfg.Allocator.Workload.FirstJoin,
+		"-empty":         cfg.Allocator.Workload.Empty,
+		"-drain":         cfg.Allocator.Workload.Drain,
+		"-kube-timeout":  cfg.RequestTimeout.String(),
+		"-ready-timeout": cfg.Allocator.ReadyTimeout.String(),
+		"-poll-interval": cfg.Allocator.PollInterval.String(),
+	} {
+		if duration, err := time.ParseDuration(value); err != nil || duration < time.Second {
+			return fmt.Errorf("%s must be a second or more", name)
+		}
+	}
+	firstJoin, _ := time.ParseDuration(cfg.Allocator.Workload.FirstJoin)
+	switch life := cfg.Allocator.Workload.Lifetime; {
+	case life != 0 && life < time.Minute:
 		return fmt.Errorf("-lifetime must be 0 or at least a minute")
-	}
-	if cfg.Allocator.JoinHost == "" || strings.Contains(cfg.Allocator.JoinHost, "/") {
-		return fmt.Errorf("-join-host must be a host without a scheme or port")
-	}
-	if net.ParseIP(cfg.Allocator.JoinHost) == nil && strings.Contains(cfg.Allocator.JoinHost, ":") {
-		return fmt.Errorf("-join-host must not include a port")
+	case life != 0 && firstJoin > life:
+		return fmt.Errorf("-first-join %s must end inside -lifetime %s", cfg.Allocator.Workload.FirstJoin, life)
 	}
 	if err := validateWebRoute(cfg.Allocator); err != nil {
 		return err
@@ -391,9 +459,6 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if n := len(cfg.Allocator.Standing); n >= cfg.Allocator.SessionsMax {
 		return fmt.Errorf("-standing keeps %d session(s), which leaves players none of -sessions-max %d", n, cfg.Allocator.SessionsMax)
-	}
-	if cfg.RequestTimeout <= 0 || cfg.Allocator.ReadyTimeout <= 0 || cfg.Allocator.PollInterval <= 0 {
-		return fmt.Errorf("timeouts and poll interval must be positive")
 	}
 	if cfg.KubeCAFile == "" || cfg.KubeTokenFile == "" {
 		return fmt.Errorf("Kubernetes CA and token files are required")
@@ -422,20 +487,15 @@ func validateWebRoute(cfg allocatorConfig) error {
 	return nil
 }
 
-// validateHostTarget: -host-target is the front door a host publishes at, vifs://
-// where the front door is under TLS and vif:// where not, naming no game, since the
-// router names each; empty routes none.
+// validateHostTarget: -host-target is the front door a host publishes at, the link a
+// player is handed less a game's name, since the router names each; empty routes none.
 func validateHostTarget(cfg allocatorConfig) error {
-	target := cfg.HostTarget
-	if target == "" {
-		return nil
-	}
-	e, err := link.ParseEndpoint(target)
+	door := strings.TrimSuffix(cfg.joinTarget(""), "/")
 	switch {
-	case err != nil || e.Name != "" || !strings.HasPrefix(target, "vif://") && !strings.HasPrefix(target, "vifs://"):
-		return fmt.Errorf("-host-target %q must be vif://host:port or vifs://host:port, naming no game", target)
-	case e.TLS != cfg.RouteSecure:
-		return fmt.Errorf("-host-target %q must read vifs:// where the front door is under TLS (-route-secure), vif:// where not", target)
+	case cfg.HostTarget == "":
+		return nil
+	case cfg.HostTarget != door:
+		return fmt.Errorf("-host-target %q must be the front door, %s", cfg.HostTarget, door)
 	case cfg.Tunnels == 0:
 		return fmt.Errorf("-host-target routes games through doors, which -tunnels 0 publishes none of")
 	}

@@ -10,9 +10,11 @@ package vlog
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,7 +95,7 @@ func scopeEnabled(sub string) bool { return Scope(scopes.Load())&ScopeOf(sub) !=
 
 // journalLevel is the threshold the journal instance is built with; records
 // emit at LevelInfo, so the level field never collides with trace tooling
-const journalLevel = "info"
+const journalLevel = LevelInfo
 
 // Ordinary policy is measured; the commissioned cap stays provisional until a full
 // fleet roster is measured (doc/kubernetes-fleet.md).
@@ -129,7 +131,7 @@ type Config struct {
 	Spawn      func(func()) // goroutine launcher owning panic recovery
 	Dir        string
 	JournalDir string
-	Level      string // debug, info, warn, error; empty means debug
+	Level      string // a ParseLevel name; empty means debug
 	Scope      string // scope spec; empty means all. Pre-validate with ParseScopes
 	SessionID  string // optional deployment identity added to every application record
 
@@ -147,13 +149,14 @@ var (
 	// Journal files: a logger instance each, deliberately outside the session's
 	// level and scope so a replay capture cannot be silenced by a debug command.
 	// journals is replaced whole under mu, so a crash flushes without taking it;
-	// written is every path this process opened, in order.
+	// written is every journal this process opened, in order.
 	journals atomic.Pointer[[]*JournalFile]
-	written  atomic.Pointer[[]string]
+	written  atomic.Pointer[[]*JournalFile]
 
-	// lastErr holds the most recent internal diagnostic; the terminal belongs
-	// to the game, so it is reported on shutdown instead
-	lastErr atomic.Pointer[string]
+	// lastErr holds the most recent internal diagnostic; the terminal belongs to
+	// the game, so the status line says it (Unsaid) and shutdown prints it
+	lastErr, said atomic.Pointer[string]
+	logFailed     atomic.Pointer[string] // the session log's own, which the next log clears
 
 	// sessionID is immutable for one configured process. It is separate from cfg
 	// so the hot emit path does not take the configuration mutex.
@@ -184,7 +187,7 @@ func Configure(c Config) {
 		id := c.SessionID
 		sessionID.Store(&id)
 	}
-	if lv, err := log.Level(c.Level); err == nil {
+	if lv, err := ParseLevel(c.Level); err == nil {
 		level.Store(lv)
 	}
 	if c.Scope != "" {
@@ -197,12 +200,19 @@ func Configure(c Config) {
 // buildLogger constructs a configured, unstarted logger and its resolved path.
 // console selects stdout over a file; the two are exclusive, because a run that
 // wants its log on stdout is one whose filesystem is not where anybody will look.
-func buildLogger(dir, name, levelName string, console bool) (*log.Logger, string, error) {
+func buildLogger(dir, name string, level, minFree int64, console bool) (*log.Logger, string, error) {
 	fileLimit, directoryLimit := int64(maxSizeMB), int64(maxTotalSizeMB)
-	minFree, retention, mode := int64(minDiskFreeMB), retentionHrs, int64(fileMode)
-	if sessionID.Load() != nil {
+	retention, mode := retentionHrs, int64(fileMode)
+	id := sessionID.Load()
+	if id != nil {
 		fileLimit, directoryLimit = commissionedMaxSizeMB, 0
 		minFree, retention, mode = 0, 0, commissionedFileMode
+	}
+	if !console && (id == nil || name != *id) { // a commissioned session's own file is its id's
+		var err error
+		if name, err = reserve(dir, name, os.FileMode(mode)); err != nil {
+			return nil, "", err
+		}
 	}
 
 	l, err := log.NewBuilder().
@@ -211,11 +221,16 @@ func buildLogger(dir, name, levelName string, console bool) (*log.Logger, string
 		Extension(fileExtension).
 		Format("json").
 		Sanitization(log.PolicyRaw). // json transport escaping is unconditional
-		LevelString(levelName).
+		Level(level).
 		EnableFile(!console).
 		ConsoleTarget("stdout").
 		EnableConsole(console). // a file run keeps it off: console writes corrupt the alternate screen
 		InternalErrorsToStderr(false).
+		ShowTimestamp(true). // the record envelope the feed reads, named so a log default cannot move it
+		ShowLevel(true).
+		TimestampFormat(time.RFC3339Nano).
+		CleanupScope("prefix"). // per-run names: earlier runs are pruned, other programs' files kept
+		CleanupPrefix("vif-").
 		BufferSize(bufferSize).
 		FileMode(mode).
 		MaxSizeMB(fileLimit).
@@ -237,6 +252,25 @@ func buildLogger(dir, name, levelName string, console bool) (*log.Logger, string
 		p = abs
 	}
 	return l, p, nil
+}
+
+// reserve creates name's file in dir, or name-2's, name-3's where a run of this
+// process or another took it, before the logger opens it: two runs in one second
+// never append to one file, where a journal's reader keeps one record per jseq.
+func reserve(dir, name string, mode os.FileMode) (string, error) {
+	if err := os.MkdirAll(dir, mode|(mode&0o444)>>2); err != nil { // as log makes it
+		return "", err
+	}
+	for n, base := 2, name; ; n++ {
+		f, err := os.OpenFile(filepath.Join(dir, name+"."+fileExtension), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if err == nil {
+			return name, f.Close()
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
 }
 
 // Start opens a log file and begins processing, returning its path. Ordinary
@@ -261,22 +295,17 @@ func Start() (string, error) {
 	if id := sessionID.Load(); id != nil {
 		name = *id
 	}
-	l, p, err := buildLogger(cfg.Dir, name, cfg.Level, cfg.Console)
+	l, p, err := buildLogger(cfg.Dir, name, level.Load(), minDiskFreeMB, cfg.Console)
 	if err != nil {
 		return "", err
 	}
-
-	l.SetErrorHandler(recordInternalError)
-	if cfg.Spawn != nil {
-		l.SetSpawn(cfg.Spawn)
+	if p := logFailed.Swap(nil); p != nil && lastErr.CompareAndSwap(p, nil) { // a stopped log's, not a journal's
+		said.Store(nil)
 	}
-	if err := l.Start(); err != nil {
-		_ = l.Shutdown(time.Second)
+	if err := start(l, cfg.Spawn); err != nil {
 		return "", err
 	}
-
-	// A level set while stopped is honored by the new session
-	l.SetLevel(level.Load())
+	l.SetErrorHandler(func(msg string) { recordInternalError(msg); logFailed.Store(lastErr.Load()) })
 
 	if cfg.Console {
 		p = "stdout"
@@ -300,7 +329,7 @@ func Stop() {
 	closing.Store(true)
 
 	drain := func() {
-		if err := l.Shutdown(stopTimeout); err != nil {
+		if err := closeSink(l, stopTimeout); err != nil {
 			recordInternalError("shutdown: " + err.Error())
 		}
 		closing.Store(false)
@@ -345,7 +374,7 @@ func SetLevel(lv int64) {
 
 // SetLevelName parses and applies a threshold by name
 func SetLevelName(name string) error {
-	lv, err := log.Level(name)
+	lv, err := ParseLevel(name)
 	if err != nil {
 		return err
 	}
@@ -353,7 +382,8 @@ func SetLevelName(name string) error {
 	return nil
 }
 
-// Shutdown drains and closes synchronously; for process exit only
+// Shutdown drains and closes the log and journals synchronously, once a host's runs
+// have ended
 func Shutdown(timeout time.Duration) {
 	mu.Lock()
 	l := sink.Swap(nil)
@@ -370,7 +400,7 @@ func Shutdown(timeout time.Duration) {
 		}
 	}
 	if l != nil {
-		if err := l.Shutdown(timeout); err != nil {
+		if err := closeSink(l, timeout); err != nil {
 			fmt.Fprintf(os.Stderr, "log shutdown: %v\n", err)
 		}
 	}
@@ -381,9 +411,74 @@ func Shutdown(timeout time.Duration) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if p := lastErr.Load(); p != nil {
+	if p := lastErr.Swap(nil); p != nil {
 		fmt.Fprintf(os.Stderr, "log: last internal error: %s\n", *p)
 	}
+	said.Store(nil)
+}
+
+// start runs l, failing as the first check of its disk does: under the free-space
+// floor a log would name its file and write nothing to it
+func start(l *log.Logger, spawn func(func())) error {
+	var failed atomic.Pointer[string]
+	l.SetErrorHandler(func(msg string) { failed.CompareAndSwap(nil, &msg) })
+	if spawn != nil {
+		l.SetSpawn(spawn)
+	}
+	err := l.Start()
+	if err == nil {
+		err = l.Flush(stopTimeout) // the processor takes it after that check
+	}
+	p := failed.Load()
+	if err == nil && p != nil && l.Dropped() > 0 { // the first heartbeat, which that check stopped
+		err = errors.New(plain(*p))
+	}
+	if err != nil {
+		_ = l.Shutdown(time.Second)
+		c := l.GetConfig()
+		file := filepath.Join(c.Directory, c.Name+"."+c.Extension)
+		if info, serr := os.Stat(file); c.EnableFile && serr == nil && info.Size() == 0 { // a refused log leaves no file
+			_ = os.Remove(file)
+		}
+		return err
+	}
+	l.SetErrorHandler(recordInternalError)
+	if p != nil { // a warning the check got past, as an old log it could not remove
+		recordInternalError(*p)
+	}
+	return nil
+}
+
+// closeSink closes the session log, its last record the count of records it lost,
+// which the heartbeat would otherwise say up to a minute later or never
+func closeSink(l *log.Logger, timeout time.Duration) error {
+	if l.Dropped() > 0 {
+		_ = l.Flush(timeout) // room in the queue for the count
+		n := l.Dropped()
+		l.LogContext(defaultLog.context("app"), l.Flags()|log.FlagKV, LevelError, 0,
+			sessionArgs([]any{"msg", "records dropped", "dropped", n})...)
+	}
+	return l.Shutdown(timeout)
+}
+
+// LastError is the logger's last internal error, "" with none
+func LastError() string {
+	if p := lastErr.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// Unsaid is LastError once: "" until another error
+func Unsaid() string {
+	p := lastErr.Load()
+	if p == nil {
+		return ""
+	}
+	if q := said.Swap(p); q != nil && *q == *p {
+		return ""
+	}
+	return *p
 }
 
 // The process's own records; a runtime writes through its own handle.
@@ -488,8 +583,16 @@ var crashFlush atomic.Pointer[func()]
 // live, so a flight recorder reaches disk ahead of the panic record.
 func SetCrashFlush(fn func()) { crashFlush.Store(&fn) }
 
-// recordInternalError holds logger diagnostics until shutdown
-func recordInternalError(msg string) { lastErr.Store(&msg) }
+// recordInternalError holds the logger's last diagnostic
+func recordInternalError(msg string) {
+	msg = plain(msg)
+	lastErr.Store(&msg)
+}
+
+// plain is a diagnostic of log's without the prefixes it writes for its stderr
+func plain(msg string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(msg, "log: "), "warning - ")
+}
 
 // === Journal ===
 
@@ -526,24 +629,13 @@ func OpenJournal() (*JournalFile, error) {
 		return nil, errNoJournalDir
 	}
 
-	// A journal opened inside the second another was must not append to its file:
-	// a reader keeps one record per jseq, so the second one's would be dropped.
-	base := journalPrefix + time.Now().Format(fileTimeFormat)
-	name := base
-	for n := 2; journalTaken(name); n++ {
-		name = fmt.Sprintf("%s-%d", base, n)
-	}
-	l, p, err := buildLogger(cfg.JournalDir, name, journalLevel, false)
+	// No free-space floor: a replay capture is written while the disk takes it
+	name := journalPrefix + time.Now().Format(fileTimeFormat)
+	l, p, err := buildLogger(cfg.JournalDir, name, journalLevel, 0, false)
 	if err != nil {
 		return nil, err
 	}
-
-	l.SetErrorHandler(recordInternalError)
-	if cfg.Spawn != nil {
-		l.SetSpawn(cfg.Spawn)
-	}
-	if err := l.Start(); err != nil {
-		_ = l.Shutdown(time.Second)
+	if err := start(l, cfg.Spawn); err != nil {
 		return nil, err
 	}
 
@@ -554,31 +646,25 @@ func OpenJournal() (*JournalFile, error) {
 	}
 	open = append(open, f)
 	journals.Store(&open)
-	var paths []string
+	var all []*JournalFile
 	if cur := written.Load(); cur != nil {
-		paths = slices.Clone(*cur)
+		all = slices.Clone(*cur)
 	}
-	paths = append(paths, p)
-	written.Store(&paths)
+	all = append(all, f)
+	written.Store(&all)
 	return f, nil
-}
-
-// journalTaken reports whether a journal named name already exists, on disk or as
-// a file this process opened. Caller MUST hold mu.
-func journalTaken(name string) bool {
-	p, err := filepath.Abs(filepath.Join(cfg.JournalDir, name+"."+fileExtension))
-	if err != nil {
-		return false
-	}
-	if cur := written.Load(); cur != nil && slices.Contains(*cur, p) {
-		return true
-	}
-	_, err = os.Stat(p)
-	return err == nil
 }
 
 // Path is the file this journal writes.
 func (f *JournalFile) Path() string { return f.path }
+
+// Dropped is how many records this journal lost, to a full queue or a failed write
+func (f *JournalFile) Dropped() uint64 {
+	if f == nil {
+		return 0
+	}
+	return f.l.Dropped()
+}
 
 // Close drains and closes the file; a second Close does nothing.
 func (f *JournalFile) Close() error {
@@ -604,11 +690,26 @@ func (f *JournalFile) Write(l *Log, sub string, args ...any) {
 	f.l.LogContext(l.context(sub), f.l.Flags()|log.FlagKV, LevelInfo, 0, sessionArgs(args)...)
 }
 
-// JournalPaths returns every journal file this process opened, open or closed, in
-// the order it opened them.
+// JournalPaths names every journal file this process opened, open or closed, in the
+// order it opened them.
 func JournalPaths() []string {
+	var paths []string
 	if cur := written.Load(); cur != nil {
-		return slices.Clone(*cur)
+		for _, f := range *cur {
+			paths = append(paths, f.path)
+		}
 	}
-	return nil
+	return paths
+}
+
+// JournalLost is how many records the journal at path lost, 0 for one kept whole
+func JournalLost(path string) uint64 {
+	if cur := written.Load(); cur != nil {
+		for _, f := range *cur {
+			if f.path == path {
+				return f.Dropped()
+			}
+		}
+	}
+	return 0
 }

@@ -531,6 +531,13 @@ const (
 	DoorArgonTime    = 3
 	DoorArgonThreads = 1
 
+	// SiteArgonMemory (KiB), SiteArgonTime and SiteArgonThreads are an account's
+	// Argon2id cost and the least a sign-in accepts: auth's defaults, named so a
+	// release that raises them changes no record and no dial's floor unseen.
+	SiteArgonMemory  = 64 * 1024
+	SiteArgonTime    = 3
+	SiteArgonThreads = 4
+
 	// NetworkStreamLevel is the deflate level each link's stream runs at. Levels 1-6
 	// drop their history on any flushed block under 128 bytes, which is most bursts;
 	// 7 is the cheapest that keeps it, a third of level 1's bytes on recorded traffic.

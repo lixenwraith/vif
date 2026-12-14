@@ -80,7 +80,8 @@ newer, published under the repository's `nightly` release. Its `versionCode` is
 the workflow's run number, so each build installs over the one before it. It is
 signed with the release key; `make android` signs with the machine's own debug
 key, so a local build and a nightly do not install over each other: uninstall
-one first.
+one first, which erases the app's `vif.toml`, keymap, sign-ins, places and journals
+for good (the app allows no backup).
 `adb install -r vif-nightly-android-arm64.apk` installs it on a phone, as does the
 phone's browser once it may install apps; an emulator takes the x86_64 one.
 

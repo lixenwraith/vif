@@ -14,27 +14,26 @@ import (
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/system"
 	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 // PlayJournal replays a recorded run on the terminal; several paths reassemble a
 // rotated set. The anchor decides everything simulated; viewer supplies what is the
-// watcher's: where the scenario it names is found, as the run's -config-dir did,
-// the speakers, color and music recording, and what its start changed (Notice).
+// watcher's (watched).
 func PlayJournal(viewer Config, paths ...string) error {
-	set, cfg, err := loadJournal(viewer, paths)
+	set, err := loadJournal(paths)
+	if err != nil {
+		return err
+	}
+	an := set.Anchors[0]
+	cfg, err := watched(viewer, an)
 	if err != nil {
 		return err
 	}
 	if err := set.CheckDense(); err != nil {
 		vlog.Warn("journal", "msg", "journal incomplete", "error", err.Error())
 	}
-	an := set.Anchors[0]
-	cfg.Play, cfg.AudioBackend, cfg.AudioBuffer = viewer.Play, viewer.AudioBackend, viewer.AudioBuffer
-	cfg.MusicWAV, cfg.ColorMode, cfg.ColorModeSet = viewer.MusicWAV, viewer.ColorMode, viewer.ColorModeSet
-	cfg.NoTmuxFrameCap, cfg.Notice = viewer.NoTmuxFrameCap, viewer.Notice
 	// A replay's clock opens at the rate its journal did, and its records move it as
 	// the run's moved, which is the rate it is presented at.
 	rate := parseSpeed(an.Speed)
@@ -81,13 +80,28 @@ func PlayJournal(viewer Config, paths ...string) error {
 	return p.run()
 }
 
+// watched is the Config the run an anchors replays under, with what is its viewer's:
+// the roots the scenario it names is found in, as the run's -config-dir did, the
+// keymap and audio configs, the speakers, color and music recording, [play] and the
+// settings a change to it is written to, and what its start changed (Notice).
+func watched(viewer Config, an event.JournalAnchor) (Config, error) {
+	cfg, err := ConfigFromAnchor(an)
+	cfg.Play, cfg.Settings, cfg.AudioBackend, cfg.AudioBuffer = viewer.Play, viewer.Settings, viewer.AudioBackend, viewer.AudioBuffer
+	cfg.MusicWAV, cfg.ColorMode, cfg.ColorModeSet = viewer.MusicWAV, viewer.ColorMode, viewer.ColorModeSet
+	cfg.NoTmuxFrameCap, cfg.Notice = viewer.NoTmuxFrameCap, viewer.Notice
+	res := viewer.Resources // the anchor's scenario and corpus, the viewer's all else
+	res.Scenario, res.Content, res.Embedded = cfg.Resources.Scenario, cfg.Resources.Content, cfg.Resources.Embedded
+	cfg.Resources = res
+	return cfg, err
+}
+
 // replayCopies builds copies of lender's run for going back. A copy replays ticks
 // the log already holds, so it writes once presented, and holds no flight recorder:
 // the process has one, and adopt hands it to the copy presented.
 func replayCopies(lender *App, cfg Config, stream *journal.Stream, build func(runConfig) (*App, error)) func() (*App, pacedSource, error) {
 	return func() (*App, pacedSource, error) {
 		rc := runConfig{Config: cfg}
-		rc.wiring.borrow, rc.wiring.log, rc.RecTicks = &lender.presentationState, vlog.NewLog(""), -1
+		rc.wiring.borrow, rc.wiring.log, rc.wiring.keys, rc.RecTicks = &lender.presentationState, vlog.NewLog(""), lender.keys, -1
 		rc.wiring.log.Mute(true)
 		twin, err := build(rc)
 		if err != nil {
@@ -192,6 +206,7 @@ type viewerCommand struct {
 // run drives the presentation loop until the viewer quits. PlayJournal has already
 // started the replay's services through newDriven.
 func (p *player) run() error {
+	defer p.a.persistCell() // the zoom left since the last frame, for Close to write
 	interval := p.a.frameInterval()
 	frameTicker := time.NewTicker(interval)
 	defer frameTicker.Stop()
@@ -248,6 +263,7 @@ func (p *player) run() error {
 				p.frame()
 			}
 			p.a.persistCell() // the zoom is its viewer's, whatever the run presents
+			p.a.sayLogFailure()
 			if p.done && p.err != nil {
 				return p.err
 			}
@@ -795,6 +811,7 @@ func (p *player) holdMixer() { p.a.holdMixer(p.paused || p.done || p.seek != nil
 // out-of-band control rather than the recorded player, so none of it is effort.
 func (p *player) route(intent *input.Intent) bool {
 	a := p.a
+	a.ctx.Chosen.Store(0) // what was chosen before this intent is not its viewer's
 	was, cont := a.livePlay(), true
 	if p.interactive {
 		cont = a.Inject(intent)
@@ -806,8 +823,8 @@ func (p *player) route(intent *input.Intent) bool {
 	}
 	// What its viewer's own input changed of [play] is theirs to keep, as a player's
 	// is; what the stream presented changes is the run's and is never written
-	if now := a.livePlay(); now != was && a.cfg.Settings != nil {
-		if err := paths.SavePlay(a.cfg.Settings, was, now); err != nil {
+	if now := a.livePlay(); now != was || a.ctx.Chosen.Load() != 0 {
+		if err := a.cfg.Settings.SetPlay(a.chosen(was, now)); err != nil {
 			a.settingsUnsaved(err)
 		}
 	}

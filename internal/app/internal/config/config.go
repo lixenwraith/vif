@@ -5,6 +5,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"runtime"
@@ -18,7 +19,6 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
-	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vmath"
 )
@@ -123,10 +123,11 @@ type Config struct {
 
 	// Play is how the run starts: the audio channels, the sfx volume, auto-fire,
 	// the mouse and the HUD, vif.toml's [play] as a flag amended it; one naming no
-	// auto-fire word takes the embedded table. Settings is where a change the player
-	// makes is written back; nil keeps it to this run.
+	// auto-fire word takes the embedded table. Settings is the process's settings, a
+	// change the player makes written back through them; nil, or no store, keeps it
+	// to this run.
 	Play     paths.Play
-	Settings paths.SettingsStore
+	Settings *paths.SettingsStore
 
 	// Notice is what the run's status line opens with: what the host's start found,
 	// such as the settings or keymap it brought up to date, or the failure of the
@@ -138,9 +139,6 @@ type Config struct {
 
 	// AudioBuffer is the mixer period; zero is the audio package's default
 	AudioBuffer time.Duration
-
-	// LogScope is the initial scope spec; "" = all
-	LogScope string
 
 	// StatTicks overrides the status snapshot period in game ticks;
 	// 0 = parameter default, negative = disabled
@@ -257,6 +255,14 @@ func (c Config) Validate() error {
 	if c.TickInterval != 0 && (c.TickInterval < parameter.TickIntervalMin || c.TickInterval > parameter.TickIntervalMax) {
 		return fmt.Errorf("-tick %s is outside %s to %s", c.TickInterval, parameter.TickIntervalMin, parameter.TickIntervalMax)
 	}
+	// A zero Play is the embedded one (Normalize); settings built in code are held
+	// to the rule vif.toml's are, a Config holding no window word
+	settings := paths.Settings{Play: cmp.Or(c.Play, paths.DefaultPlay())}
+	settings.Audio.BufferMs = int(c.AudioBuffer / time.Millisecond)
+	settings.Presentation.Window = paths.WindowAuto
+	if err := settings.Check(); err != nil {
+		return err
+	}
 	if err := validateBuildConfig(c); err != nil {
 		return err
 	}
@@ -359,11 +365,6 @@ func (c Config) Validate() error {
 	}
 	if len(c.Membership.Bots) > parameter.MaxPlayers {
 		return fmt.Errorf("-bot %d is more than the %d a session holds", len(c.Membership.Bots), parameter.MaxPlayers)
-	}
-	if c.LogScope != "" {
-		if _, err := vlog.ParseScopes(c.LogScope, vlog.ScopeAll); err != nil {
-			return err
-		}
 	}
 	if c.Mode.OwnsGeometry() {
 		if (c.Width != 0 || c.Height != 0) && !engine.ViewportFits(c.Width, c.Height) {

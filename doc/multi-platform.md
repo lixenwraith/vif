@@ -242,7 +242,9 @@ leave with it:
   delivers whole.
 
 A Windows console reports no key releases, Windows Terminal included, so a held
-key there is a run of taps.
+key there is a run of taps. On Windows a `-passphrase-file` is read with no check of
+who else may read it: a file mode there says nothing of other users, and the owner
+check is Unix's alone.
 
 The simulation uses `float64` and live sessions include concurrent scheduling.
 Different targets are not promised bit-exact lockstep even when their manifest
@@ -535,11 +537,13 @@ resize or visibility change cannot replace that reason.
 A browser has no config root: solo, it plays the embedded scenario and content on
 the built-in keymap or an embedded one `-k` names (`?arg=-k%3Dvim`), and CLI
 arguments alone cannot give it the editable `wad/` tree a native build resolves. What a native run writes back to `vif.toml`'s `[play]` the page
-keeps in the site's storage (`localStorage`, handed to the Worker at the start,
-since a Worker has none), so each visit starts as the last was left: a settings
+keeps in the site's storage (`localStorage`, read again under the page's Web Lock at
+each write, since a Worker has none), so each visit starts as the last was left,
+and two tabs' changes both land when they are made apart: a settings
 document made from the embedded one at the first change and brought up to date at
 each visit, as a `vif.toml` is ([Filesystem §3](filesystem-layout.md#3-resolution-policy)).
-A private window, or a site whose storage is blocked, keeps them to the run. The participant
+A kept document this build cannot parse opens the run with `Settings this browser
+kept not read: <reason>; the first change replaces them`. A private window, or a site whose storage is blocked, keeps them to the run. The participant
 keys a run comes back to its session with live in the site's storage
 (`localStorage`), an entry a place, each held under a Web Lock of its own name by
 the tab that plays under it or dials to prove it and let go as that tab closes, so a
@@ -591,7 +595,9 @@ runs, the `render.Surface` frames are flushed to, its size, how long it has held
 a frame, the events it reports in the terminal's vocabulary (`terminal.Event`,
 which a host posts for the keys and pointer cells it maps), and the pointer mode.
 One the player can leave without quitting also reports that on `Away`, and a solo
-run pauses until they return, drawn undimmed: the pause is not theirs. The terminal
+run pauses until they return, drawn undimmed: the pause is not theirs. What the
+player set as they left is set before the run sleeps, so a process the system ends
+while they are away has it written. The terminal
 is one (`terminalHost`); it is the default when the `app.Host` a run is handed
 names none. A host also supplies its speakers as `Host.Audio`, a writer the mixer
 streams PCM to in place of a backend found by name. Adding a graphical host is
@@ -644,8 +650,9 @@ browser draws the same face at any size, from a web font inside `vif.wasm`
 
 The desktop window is one such host: `cmd/vif/gui.go`, in every Linux, FreeBSD and
 Windows build but `vif_nogui`, sets `Host.Presentation` to a `terminal/window` window, a
-module nested in terminal's repository, when `-g` asks for it, as a `vif_gui` build
-or `vif.toml`'s `[presentation] window` does by default and `-cli` refuses. It opens
+module nested in terminal's repository, when `-g` asks for it, as `vif.toml`'s
+`[presentation] window = "window"` does and `"auto"` does in a `vif_gui` build;
+`"terminal"` and `-cli` refuse it. It opens
 holding the grid `-size` names, 120x40 with none, or maximized or full screen on
 `-maximized` or `-fullscreen`, and `window.Open` returns once the window manager
 has placed it, a second at most, so a run starts at the grid on screen, as a
@@ -869,7 +876,7 @@ a 420 dpi phone, aspect 0.5), which a pinch zooms when its fingers lift: from
 `parameter.CellLeast` to `CellMost` (4 to 40 dp, the page's range too) in
 `CellStep` steps, never under the smallest strike (5 dp on that phone), and the
 run keeps it in `vif.toml`'s `[presentation] cell` as it keeps `[play]`
-(`paths.SaveCell`), so the next run opens at it. A Java render thread takes the
+(`SettingsStore.SetCell`), so the next run opens at it. A Java render thread takes the
 newest frame at each vsync as the cells changed since the one it holds
 (`terminal.Frames`), and while the activity is paused stops asking once it has
 painted the last one flushed (`GameView.away`). `CellDrawer.OnCanvas` paints a
@@ -891,7 +898,12 @@ shows, not its Graphics line, which rose 54 MB over eight swaps on a Pixel 8 Pro
 and fell most of the way back within 24 s; `dumpsys meminfo` itself makes the app
 collect. `FromRaster`, Go's raster as pixels, is the fallback. The APK's `wad/` is
 copied to the app's files directory as the system root (`VIF_SYSTEM_ROOTS`); the
-user root, logs and journals live beside it through the XDG variables. `onPause`
+user root, logs and journals live beside it through the XDG variables, the log set
+up as a terminal run's (`app.SetupDiagnostics`: the crash hook and the recorder's
+flush) and closed when the run ends. A start that fails, a `vif.toml` that does
+not parse among them, shows its reason in a dialog and closes the app on OK
+(`Failed to start vif (...)`, and `vif stopped: ...` for a run that ends in an
+error). `onPause`
 reaches the run as `Away`, `onResume` hands the drawer the whole grid. Nearby
 games ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)) take two
 things of the app, both the `Listener`'s: `Subnets`, the device's IPv4 networks as

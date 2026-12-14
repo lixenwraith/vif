@@ -170,6 +170,17 @@ Tests · Locks · Docs · Git and branches.
 
 ## Tests
 
+- A start's settings write (`SettingsStore.Upgrade`) removes the state root's older
+  `places.json`, and a saved setting lands from a goroutine: a test that starts a run
+  sets `XDG_STATE_HOME` to a directory of its own, and one that reads `vif.toml`
+  after a change calls `SettingsStore.Flush` first.
+- A status line of a lower kind is dropped while a higher one holds its minimum:
+  on `NewManualClock`, which never moves by itself, step the clock past the hold
+  before the next command whose line a test reads.
+- A test that evaluates part of `web/vif.js` in Node cannot see the order of the
+  page's top-level declarations: after moving a `const` the page reads as it loads,
+  load the page with a `?arg=` in a real browser (Playwright's Chromium).
+
 - A run's wiring and the platform's `Host` reach it only in its `runConfig`
   (`wiring`, `host`), never in a `Config`: `NewHeadless` on a `Config` drops a
   session's `-players`, and a presenting entry point built on a `Config` alone draws
@@ -283,6 +294,11 @@ Tests · Locks · Docs · Git and branches.
   elsewhere holds either: a handshake reads an offer under `sessionMu` alone
   (`offerLocked`), and a redial copies the whole config under the world lock
   (`JoinBase`), where `persistPlay` writes too.
+- config's `Update` runs one at a time in a process, Persist and WriteUpgrade
+  among them: while another process holds the settings' lock, the save goroutine's
+  retries hold every other store's write (sign-ins, bot files) up to `LockWait`
+  each, all off the loop. A test that reads a file a run saves calls
+  `SettingsStore.Flush` first: the write is the goroutine's.
 - A flag a goroutine reads as it starts is raised before the call that starts it,
   and lowered again if nothing started: `beginSuccession` and `redialRelay` raise
   `Authority.Redialing` before `Instance.Redial`, whose dial loop reads it.

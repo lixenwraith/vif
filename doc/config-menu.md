@@ -4,8 +4,8 @@ Press **Ctrl-G**, **F10** or, in Normal mode, **Escape**, hold a left press (a
 finger) on the status bar, tap the menu button on a browser's key strip, or enter
 **`:menu`** (`:g`, `:config`) during play. A **scenario** is the set of
 regions that defines a game; a **game** is a scenario running in the engine. The
-Settings page, Relay for others, Take over as host and Visible on this network
-are `vif.toml`'s `[play]`: a run writes them
+Settings page, Spectate domain, Relay for others, Take over as host and Visible
+on this network are `vif.toml`'s `[play]`: a run writes them
 back as they change, and the next run starts as this one was left; the rest
 changes this run alone, and the menu never changes the keymap. The terminal and the
 desktop window draw the menu as the overlay below; Android and the browser draw
@@ -309,13 +309,22 @@ and the like), `:step`, `:d break`, `:emit`, `:system`, `:region` and
 
 Use CLI arguments and `vif.toml` for launch defaults. `[play]` is written back as
 it changes, from the menu or the command line, and a scenario change carries it
-into the next run. A flag (`-mute`, `-nw`) sets its value for its run alone and is
-never written. Every platform writes it the same way: the `vif.toml` the run read
+into the next run. A flag (`-mute`, `-nw`, `-spectate-domain`) sets its value for its
+run alone and is never written. Every platform writes it the same way: the `vif.toml` the run read
 when it is the player's own, else the user root's, created at the first change; a
 browser keeps it in the site's storage
 ([Filesystem layout §3](filesystem-layout.md#3-resolution-policy)). Only a run
-with no user root, or whose `vif.toml` in the player's own root is a special file
-such as a link to `/dev/null` or is a link into a shared root, or a browser
-refused its storage, keeps it to itself. The game speed, HUD pins and standing
+with no user root, or whose `vif.toml` in the player's own root or `-config-dir` is
+a special file such as a link to `/dev/null`, a link into a shared root, or a shared
+root's own (a `-config-dir` naming the checkout's `wad/` or a system root), or a
+browser refused its storage, keeps it to itself; its start says so once
+(`Settings changes last this run: a run never writes <file>`, or `this run has no
+user root`), but for a special file, which a player links on purpose. A save the
+file refuses names it on the status line once (`Settings not saved: <file>: ...`),
+and what it held is written with the next change or at the run's end. Saves run off
+the frame loop, the last change written as a run quits, restarts or is left. A HUD
+pin and `:new!`'s return of the HUD, the free mouse and auto-fire change the run
+alone; `:hud`, `:free`, `:auto` or their rows after them write even an unchanged
+value. The game speed, HUD pins and standing
 breakpoints stay this run's. Exact values outside menu presets remain available
 through commands such as `:log stat N`.

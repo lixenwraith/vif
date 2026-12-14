@@ -2,7 +2,7 @@
 // band for each stone art, its types weakest rank first between a ceiling and a
 // floor of that art's rock, in their programs' colors or one hue a slider picks,
 // on the game's truecolor tier or its console tier as a VGA or FreeBSD console
-// shows it. Run it from the repository root, or give -s the scenario's directory.
+// shows it. -s names the scenario's directory, e.g. wad/scenario/base/cave.
 package main
 
 import (
@@ -128,8 +128,12 @@ type app struct {
 }
 
 func main() {
-	dir := flag.String("s", "wad/scenario/base/cave", "the scenario directory whose raiders to show")
+	dir := flag.String("s", "", "the scenario directory whose raiders to show, e.g. wad/scenario/base/cave (required)")
 	flag.Parse()
+	if *dir == "" {
+		fmt.Fprintln(os.Stderr, "usage: raider -s <scenario directory>")
+		os.Exit(2)
+	}
 	caves, err := load(*dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raider:", err)

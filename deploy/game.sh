@@ -5,7 +5,7 @@
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-router=${VIF_ROUTER_URL:-http://127.0.0.1:9080}
+router=${VIF_SCRIPT_ROUTER_URL:-http://127.0.0.1:9080}
 session=$script_dir/k3s/session.sh
 # How long a hosted game's players have TEXT before its server says it is closing
 notice=${VIF_DROP_NOTICE:-5}

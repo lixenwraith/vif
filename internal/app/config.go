@@ -1,15 +1,21 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -90,8 +96,10 @@ type wiring struct {
 	// unjournaled, not unstarted.
 	journalCarried bool
 
-	// console is the console's lines the run this one replaces listed
+	// console is the console's lines the run this one replaces listed, and keys the
+	// keymap it read (App.keys)
 	console []engine.ConsoleLine
+	keys    *input.KeyTable
 
 	// log is a secondary runtime's handle: a seat's or a staging world's is tagged,
 	// a replay copy's muted until presented. Nil takes the process's or, driven, its own.
@@ -182,6 +190,40 @@ func (c runConfig) Prepare(s Membership, pending *network.PendingJoin, preview n
 	return c.Resources, scenario, err
 }
 
+// ApplySettings gives cfg what the settings s, read into store, set of a run, as
+// every host starts one: [play] and where a change to it goes, the mixer's period,
+// the frame cap in tmux, the files [paths] names, a flag's over vif.toml's, and where a
+// process with files keeps its sign-ins and, while [session] says, its places and
+// the doors it hosts by, which a dedicated host has none to come back to.
+func ApplySettings(cfg *Config, s paths.Settings, store *paths.SettingsStore) {
+	cfg.Play, cfg.Settings = s.Play, store
+	cfg.AudioBuffer = time.Duration(s.Audio.BufferMs) * time.Millisecond
+	cfg.NoTmuxFrameCap = !s.Presentation.TmuxFrameCap
+	cfg.Resources.ApplySettings(s, store)
+	if !paths.ExternalFiles() {
+		return
+	}
+	cfg.Membership.SignInStore = paths.PrivateFile{Path: paths.SignInsFile()}
+	if places := paths.PlacesDir(); s.Session.ResumeAfterRestart && !cfg.Mode.Serves() && places != "" {
+		cfg.Membership.PlaceStore, cfg.Membership.DoorStore = paths.PlaceDir{Path: places}, paths.PlaceDir{Path: paths.DoorsDir()}
+	}
+}
+
+const logShutdownTimeout = 2 * time.Second
+
+// SetupDiagnostics configures the process's log as c says, in the directories the
+// settings s name or the state root's, and has a panic write the flight recorder and
+// the log before the process ends. Every host calls it, and the shutdown it returns
+// once its runs have ended, after App.Close logged what their settings' write met.
+func SetupDiagnostics(s paths.Settings, c vlog.Config) (shutdown func()) {
+	core.SetCrashHook(vlog.CrashHook)
+	vlog.SetCrashFlush(status.CrashFlush) // drains while the sink is still live
+	c.Dir, c.JournalDir = s.LogDir(), cmp.Or(s.Paths.Journal, paths.DefaultJournalDir())
+	c.Spawn = core.Go // the logger's own panics reach HandleCrash
+	vlog.Configure(c)
+	return func() { vlog.Shutdown(logShutdownTimeout) }
+}
+
 // JoinNotice adds one line, "" for none, to what a run's status line opens with.
 func JoinNotice(notice, line string) string {
 	switch {
@@ -203,7 +245,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.wiring.membership.BotsCarried = c.wiring.membership.BotsCarried || next.Seated
 	c.Membership.Passphrase, c.wiring.membership.Door = next.Passphrase, next.Door
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
-	c.wiring.console = next.Console
+	c.wiring.console, c.wiring.keys = next.Console, next.keys
 	if next.Fitted != (screen{}) { // a map fixed to fit keeps its size, whatever the screen is by now
 		c.Width, c.Height, c.FitSize = next.Fitted.w, next.Fitted.h, false
 	}
@@ -261,9 +303,19 @@ func (c runConfig) alone() *runConfig {
 }
 
 // SignInFor is the sign-in the process keeps for target's site, read from store as a
-// run's keeper reads it, for a request made before any run is built.
-func SignInFor(store config.DocumentStore, target string) string {
-	return membership.NewSignInKeeper(store).Token(target)
+// run's keeper reads it, for a request made before any run is built, and why the
+// store could not be read, which that run's start says.
+func SignInFor(store config.DocumentStore, target string) (string, error) {
+	k := membership.NewSignInKeeper(store)
+	return k.Token(target), k.Unread()
+}
+
+// keepSignIns gives the run a sign-in keeper, its start saying sign-ins it could not read.
+func (c *runConfig) keepSignIns() {
+	c.wiring.membership.SignIns = membership.NewSignInKeeper(c.Membership.SignInStore)
+	if err := c.wiring.membership.SignIns.Unread(); err != nil {
+		c.Notice = JoinNotice(c.Notice, "Sign-ins not read: "+err.Error())
+	}
 }
 
 // Normalize is Config's, noting a size it supplied (geometryDefaulted), and gives a
@@ -277,7 +329,7 @@ func (c *runConfig) Normalize() {
 		c.wiring.membership.Links = &converge.PeerLinkGate{}
 	}
 	if c.wiring.membership.SignIns == nil {
-		c.wiring.membership.SignIns = membership.NewSignInKeeper(c.Membership.SignInStore)
+		c.keepSignIns()
 	}
 	width, height := c.Width, c.Height
 	if c.Config.Normalize(); c.Width != width || c.Height != height {

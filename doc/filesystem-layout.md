@@ -118,6 +118,13 @@ The first root holding the categorized path wins, so an older user layout still
 overrides a newer system installation, a copy in the user root shadows the
 checkout's, and the checkout's shadows a system install; `-config-dir wad` puts
 the checkout first. A resource absent from every root uses the embedded fallback.
+A relative `XDG_CONFIG_HOME` is passed over for `$HOME/.config/vif`; it, a relative
+`VIF_SYSTEM_ROOTS` entry (each once), a root that cannot be examined and a `[paths]`
+`~/` value with no home are each said once: the start's status line opens `Passed
+over: ...`, and `-check` prints `passed over: ...` before its `settings` line. A
+scenario or keymap name `vif.toml` gives is looked up in the roots, then embedded,
+never in the working directory; a flag's (`-s`, `-k`) is a file there first, and so
+is a restart's (`:n td`), unless `vif.toml` named the same.
 
 | Resource | Path in each root | Final fallback |
 |---|---|---|
@@ -164,8 +171,9 @@ journal and music directories, the scenario, content and keymap `-s`, `-f` and `
 take, and the downloads (`downloads`, default the user root's
 `scenario/downloads`); `[session]` what a run keeps of its sessions past the
 process, its places (§5) and with `save_downloads` the scenarios hosts send;
-`[audio] buffer_ms` sets the mixer period; `[presentation] window = true` opens
-the desktop window by default, as `-g` does, and `maximized` or `fullscreen` the
+`[audio] buffer_ms` sets the mixer period; `[presentation] window` is `"auto"`, the
+build's own (a `vif_gui` build's window), `"window"`, the desktop window as `-g`
+opens it, or `"terminal"`, as `-cli` keeps it, and `maximized` or `fullscreen` the
 state it opens in, `cell` is the zoom it, Android and a browser open at, and
 `tmux_frame_cap` (true) draws the terminal at most 24 frames a second inside tmux
 or screen ([Rendering §1](rendering.md#1-frame-pipeline)); `[play]` is
@@ -189,15 +197,23 @@ default, and the `vif.toml` inside its own `root` is not read. Every key is a de
 still takes the embedded scenario and content. A relative path is relative to the
 file (a scenario name, or a path below `scenario/` such as `base/td`, and a keymap
 name such as `vim` stay names the roots resolve, as `-s` and `-k` take them; `./`
-makes one a path), `~/` is the home directory. Music and sound overrides stay out of it, because a run that creates no
+makes one a path), `~/` is the home directory. A value holding a control character
+is reset to its default with a note naming the key (`in vif.toml write \ as \\ or
+/`): a Windows path takes `\\` or `/`, and single quotes refuse the file, as a byte
+order mark does. Music and sound overrides stay out of it, because a run that creates no
 audio refuses them and a default must not break `-serve`.
 
 Every run, on every host, reads `vif.toml` as this build brings it up to date
-(`paths.UpgradeSettings`). A key this build does not take, or whose value it
+(`paths.LoadSettings`: config's `LoadUpgraded`, the shipped file its template and
+`Settings.Check` its rule). A key this build does not take, or whose value it
 refuses (a `buffer_ms` the mixer cannot run at among them), goes with the comments
 that are its own (a comment group belongs to the side fewer blank lines part it
 from, below on a tie), so a build older than the file drops the newer keys and a
-refused value starts at its default. Each key the shipped file sets that it lacks
+refused value starts at its default, its note naming the key and why
+(`reset to the default: play.max_fps: ...`; a value of another type by what its
+key takes, `play.hud: takes true or false`). A pair refused only together
+(`binaural_slowest` above `binaural_fastest`) starts both at their defaults with one
+note; it is judged on the file's own values, so a pair the menu saved stays. Each key the shipped file sets that it lacks
 then comes with its own comments after the key the shipped file puts before it, a
 table it lacks where the shipped file heads it (toml `Document.Fill`). Every other
 line, comment and value stays, one equal to its default included, so a default a
@@ -205,12 +221,19 @@ later build changes reaches only a file that lacks the key: a default every play
 must get takes a new key name, dropping the old. A table written inline
 (`play = { mouse = false }`) is edited where it stands: a key dropped goes from
 it, the rest of its line as written, and a key it lacks joins it, without the
-shipped file's comments, which a line has no room for.
+shipped file's comments, which a line has no room for. A file that needs more
+edits than its size allows (config's edit budget: some 1,900 stray keys in one table)
+is read as it stands and never written back, the start saying so (`Settings <file>
+read as it stands: ...`); one that then holds a value the rule refuses is not read
+at all, the run starting from the embedded settings and naming each refused key
+(`Settings <file> not read: ...`). A file that does not parse stops the start:
+`Settings <file>: failed to parse TOML: ...`.
 Starting, vif writes the result back to the player's own file (below), once, and
 names the changes on its status line, a watched replay's, script's or bot's too, or
 on standard output for a run that draws nothing (a headless bot or replay,
 `-script` without `-watch`, `-serve`), counting the added keys past five
-(`parameter.UpgradeNamed`). It writes once it has taken the command line: a run its
+(`parameter.UpgradeNamed`). A file not the player's own is named once, as read
+(`Settings <file> read up to date: ...`), and left as it is. It writes once it has taken the command line: a run its
 flags refuse writes nothing, and one that fails after writing names the changes on
 standard error beside its error. `-check` names them, writes
 nothing, and says of the file it read whether a run writes it back, or reads it up
@@ -233,31 +256,49 @@ back as the player changes it, through a menu row or the command behind it, so t
 next starts the same: into the `vif.toml` it read when that is the player's own, in
 the user root or the `-config-dir` root, else into the user root's, created at the
 first change as a copy of the one it read, brought up to date with its relative
-paths made absolute, which every later run reads in its place but one whose
-`-config-dir` holds the file it copied
-([TODO](todo.md#let-a-run-on-a-shared-config-root-keep-its-changes)). A file in
+paths made absolute, which every later run reads in its place. A file in
 the `wad/` beside the binary's `bin/` or in a system root is never written, whatever names it,
-`-config-dir` included, and neither is a special file such as a link to
-`/dev/null` or a pipe: a run reads it brought up to date and leaves it as it is,
-and only an install brings a system root's up to date (§4). A write replaces the
-file whole by rename, through a link to the file it names, keeping its mode and,
-as far as the writer may, its owner; a new file is made 0644. One no one may
-write, or a link to nothing, is refused, and the status line says so. A rename
+and only an install brings a system root's up to date (§4). A run whose file is
+not its own yet lies in the user root or the `-config-dir` (a link into a system
+root, or a `-config-dir` that is the checkout's `wad/` or a system root), and a
+run with no user root, writes no change anywhere, since the next run reads the
+same file again over any copy: its start says so once (`Settings changes last this
+run: a run never writes <file>`, or `this run has no user root`). A special file
+such as a link to `/dev/null` or a pipe is read as it stands, silently, up to as
+much as config reads of a file (`exceeds maximum size 10485760` past it), a pipe
+without waiting for a writer to open it and then as written until its writer closes
+it, and left as it is. A write replaces the file whole by rename (config's
+`FileStore`), through a link to the file it names, keeping its mode, its owner and,
+as far as the writer may, its group; a new file is made 0644 in directories made
+0755. A run holds the file's lock across each write where the host locks files
+(Linux, macOS, the BSDs). One no one may write, a link to nothing, or anything but
+a regular file is refused, and the status line names the file (`Settings not
+saved: <file>: the file is read-only`). A rename
 leaves a hard link's other names on the old file
-([TODO](todo.md#write-a-hard-linked-settings-file-in-place)). Only a value changed in the run is written,
+([TODO](todo.md#write-a-hard-linked-settings-file-in-place)). Only what the player sets in the run is written,
 so one a flag set (`-mute`'s channels, `-nw`'s wait) stays out unless the player
-then changes it. No flag saves the others: a flag is what an alias, a script or a
+then sets it, and a HUD pin's or `:new!`'s return of the HUD, the free mouse and
+auto-fire changes the run alone; a command or row setting one of those after them
+writes it, even to the value it holds. One save goroutine writes off the frame
+loop: a store another writer holds is waited out and a file replaced as it was
+checked tried again, unsaid; a lasting failure is said once, what it held written
+with the next change or at the run's end. A quit, a signal, a restart or the player
+leaving (Android hidden) sets the last change, written within the lock wait (1 s),
+a restart's failure said on the next run's status line. A replay's viewer keeps its
+settings as a player does, its `[play]` changes and zoom written back, and `-k`,
+`-config-sounds` and `-config-music` apply to the replay; `-replay -headless` reads
+none of them. No flag saves the others: a flag is what an alias, a script or a
 link repeats, and writing it back would let the last command line decide every
 later run. A browser keeps them in the site's storage
 ([Multi-platform §7](multi-platform.md#7-external-maps-and-assets)).
 
 Which file is the player's own is one answer on every host (`paths.OwnRoot`,
-`paths.Shared`, `paths.Special`), and every host builds its `resource.Options` from
-`vif.toml` with `Options.ApplySettings`, which marks a root or keymap another's
-`vif.toml` names foreign: a host never decides it alone. Only a settings file goes
-through `Play.check`, so a test's `paths.Play` built by hand leaves a word key empty,
-and the run reads an unknown word as its first (`initAudioService`'s bed) rather
-than refusing it.
+`paths.Shared`, `paths.Special`, and `paths.SettingsFor` for where a change goes),
+and every host copies `vif.toml` into its run with `app.ApplySettings`, whose
+`Options.ApplySettings` marks a root or keymap another's `vif.toml` names foreign:
+a host never decides it alone. `Config.Validate` holds a run built in code to the
+file's rule (`Settings.Check` over its `[play]`, a zero one being the embedded, and
+its audio buffer).
 
 ## 4. Installation
 
@@ -316,13 +357,18 @@ separate:
 | Session logs, snapshots, recorder files, runtime stderr capture, profiles and traces | `$XDG_STATE_HOME/vif/log/` | `-l=DIR`, `paths.log` |
 | Replay journals | `$XDG_STATE_HOME/vif/journal/` | `-j=DIR`, `paths.journal` |
 | Music recordings | `$XDG_STATE_HOME/vif/music/` | `-mw=DIR`, `paths.music` |
-| The places a run comes back to its sessions with, the key each is held under, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/places/` | `[session] resume_after_restart = false` keeps none. A `places.json` beside it is an older build's, every key in one file: a run removes it as it starts (`paths.Places`), whatever the setting |
+| The places a run comes back to its sessions with, the key each is held under, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/places/` | `[session] resume_after_restart = false` keeps none. A place file left empty or broken reads as no place and is removed. A `places.json` beside it is an older build's, every key in one file: a run removes it with its start's one write, once its invocation is validated (`SettingsStore.Upgrade`), whatever the setting; `-check`, a query and a refused invocation leave it |
 | The doors of the routed games a run hosts, each game's name at its router and the token that resumes it, a file each for the user alone (mode 0600), locked by the process holding it | `$XDG_STATE_HOME/vif/doors/` | `[session] resume_after_restart = false` keeps none; a game its host ends leaves none |
-| The sign-ins a run holds, one a site, for the user alone (mode 0600) | `$XDG_STATE_HOME/vif/signins.json` | `:logout <site>` forgets one |
+| The sign-ins a run holds, one a site, for the user alone (mode 0600 in a directory made 0700; refused when others than its owner may read or write it, `Sign-ins not read: <file>: <reason>` at the game's first start) | `$XDG_STATE_HOME/vif/signins.json` | `:logout <site>` forgets one |
 
-On macOS and Windows the platform user-cache directory is the base. Only when no
-user location can be resolved does a stream fall back to `./vif/<stream>/` in the
-working directory. `/var/log` is never assumed.
+On macOS and Windows the platform user-cache directory is the base. On macOS, whose
+cache the system clears, places, doors and sign-ins are kept beside the settings in
+the user root instead, nothing carried over from an earlier build's cache (sign in
+again). A relative `HOME` or `XDG_STATE_HOME` is no base. Only when no user
+location can be resolved does a stream fall back to `./vif/<stream>/` in the
+working directory; places, doors and sign-ins then last the run, nothing kept or
+removed where it started, and `:login` says so (`... for this run alone: no home
+directory to keep it in`). `/var/log` is never assumed.
 
 Bare `-l`, `-j` and `-mw` enable their streams at the defaults. Because they are
 Go boolean-style flags, a directory must use the equals form.

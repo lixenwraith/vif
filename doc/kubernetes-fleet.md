@@ -17,13 +17,13 @@ in [`script/`](../script/README.md).
 | Concurrency ceiling | 12, the router's two standing sessions among them (§9), enforced by namespace `ResourceQuota`; the router's `-sessions-max` refuses before attempting a thirteenth. |
 | First-guest window | 2 min, the away window (`parameter.SessionAwayWindow`). A session nobody reaches exits 0 and is removed. |
 | Empty grace | 2 min, the away window, counted from the last player's departure, beside the wait of the place it left: a session ends two minutes after its last player went, and a return inside them takes the place back. |
-| Drain | 20 s on `SIGTERM`, inside a 30 s termination grace period. A second signal exits at once. |
+| Drain | 20 s on `SIGTERM`, inside a termination grace period of the drain and 10 s, 30 s at the default. A second signal exits at once. |
 | Trigger | `tool/vif-router`, a hardened node service, is the website-facing control-plane boundary. A caller selects roster size, the session's own bots, log level and scenario from what it advertises in `limits`, and the screen size; everything else in the workload is the deployment's. `deploy/k3s/session.sh` drives it from a shell and can also render the template directly. No session pod runs between requests but the router's standing ones (§9). |
 | Image | `scratch` plus the static `vif_headless` binary (about 14 MiB), non-root, read-only root filesystem, no shell. Its one scenario is the embedded `fighter` fallback; the rest come off a node volume, so what else the fleet serves changes without a rebuild. |
 | Scenario | Chosen per session from the router's advertised list, served from a read-only node directory (`/var/db/vif/wad`) mounted `scenario/` and `image/` only. The corpus and keymap are the image's embedded ones, player domain that is never compared with a guest's; a guest is served the session's scenario at the join, so it needs none of the node's files. |
 | Transport | Framed TCP, not HTTP, for every participant, the front door's under TLS to the site's edge (`vifs://`). A WebSocket route carries the same bytes for a browser, or for a terminal whose network blocks 7777: the router terminates it with the repository's standard-library `pkg/websocket` and splices it to the pod (§9). Admitted by the router's ticket (§4). |
 | Reached by | Its name, through the router alone, on two routes (§9): `vif://<site>:7777/<session-id>` at the front door, `vifs://` where the edge ends TLS for it, and `wss://<site>/vif/ws/<session-id>` through the site's edge; both reach the pod from the node, the only source its game port admits. |
-| Logs and metrics | Each Job writes `<session-id>.jsonl` through a Bound local PVC onto a 256 MiB node tmpfs, which holds it in memory until the cleanup removes it 75 minutes after its last record, or a reboot. One standalone LogWisp node service, built from upstream LogWisp `main`, has a read-only view and a loopback-only listener; the router reverse-proxies its SSE bytes at `/vif/api/logs` without parsing a record. A record names players by peer and slot; where a dial came from and the doors players declare are the `admit` sub's, which the stream leaves out with `TRACE` ([Logging §2](logging-and-diagnostics.md#naming-a-peer-counting-participants)). The router's own records, in the node's journal for at most two weeks (`deploy/guest/journald-retention.conf`), name a pod's session, a door by its number and a dialer's address only where a connection is refused. |
+| Logs and metrics | Each Job writes `<session-id>.jsonl` through a Bound local PVC onto a 256 MiB node tmpfs, which holds it in memory until the cleanup removes it 15 minutes past the session lifetime after its last record (30 minutes at the shipped `-lifetime` of 15m), or a reboot. One standalone LogWisp node service, built from upstream LogWisp `main`, has a read-only view and a loopback-only listener; the router reverse-proxies its SSE bytes at `/vif/api/logs` without parsing a record. A record names players by peer and slot; where a dial came from and the doors players declare are the `admit` sub's, which the stream leaves out with `TRACE` ([Logging §2](logging-and-diagnostics.md#naming-a-peer-counting-participants)). The router's own records, in the node's journal for at most two weeks (`deploy/guest/journald-retention.conf`), name a pod's session, a door by its number and a dialer's address only where a connection is refused. |
 | Public API | Exactly `/vif/api/sessions`, `/vif/api/logs`, `/vif/api/keys`, `/vif/api/auth/*` (the identity service's, forwarded) and `/vif/ws/<session-id>`, over TLS through the site's edge. `/healthz`, `/readyz` and every node port but the front door's stay unreachable from outside. |
 
 ```mermaid
@@ -221,7 +221,7 @@ What the manifest asks for:
 | `GOMEMLIMIT` | 448 MiB | 32 MiB under the limit, an earlier collection target, so the runtime collects instead of the kernel killing. |
 | CPU request / limit | 100m / 500m | One guest was about 0.05 core in early measurement; the ceiling is wide until a storm is measured. |
 | per bot | +32 MiB memory request, limit and `GOMEMLIMIT`; +64m CPU request and limit | A seat at 120×40 measured about 28 MB resident and 60 ms of CPU a second (`vif_headless`, a sandbox, not the node). `-bots-max` stops at 6, where the limit meets the `LimitRange`'s 672 MiB, under its one core. A seat is a world of its own, so a request for bots is refused on a map past that screen's 4,800 cells, a scenario's fixed one or the screen asked for (`botMapCells`). |
-| termination grace | 30 s | Above the 20 s drain, so the process decides when the match ends. |
+| termination grace | `-drain` and 10 s, 30 s at the default | Above the drain, so the process decides when the match ends. |
 
 What one session actually cost, measured on the node with one guest on `wad`
 defaults:
@@ -234,14 +234,16 @@ defaults:
 | Log rate | 89 KiB in 30 s, about 3 KiB/s |
 
 Ten of these is roughly 30 KiB/s into the 256 MiB tmpfs, which the 8 MB rotation and
-the cleanup timer carry: a file untouched for 75 minutes, past the Job's deadline,
-is an ended session's and goes. A fleet kept full so holds its last 75 minutes and
-up to a rotation more for each of its ten, 130 to 210 MiB, where with no cleanup it
+the cleanup timer carry: a file untouched for 15 minutes past the session lifetime,
+the router's `-lifetime` (30 minutes at the shipped 15m), is past its Job's deadline,
+an ended session's, and goes; a lifetime of 0 sets no deadline, so no file goes by
+age. A fleet kept full so holds its last 30 minutes and up to a rotation more for
+each of its ten, 52 to 132 MiB, where with no cleanup it
 would fill the tmpfs in two and a half hours. A standing session's file is never
 that quiet: its live file and the two newest rotations the timer keeps bound it, at
 24 MB, which its pod's memory carries too, since a session's log pages on the tmpfs
 are charged to the pod that wrote them. The two of them and a full fleet at its
-most take 254 MiB of the 256. The two standing sessions, read on the node by
+most take 176 MiB of the 256. The two standing sessions, read on the node by
 `kubectl top` with nobody watching:
 
 ```
@@ -250,7 +252,7 @@ cave, 1 bot        62m CPU of a 164m request    77 MiB of a 128 MiB request
 ```
 
 Their logs, read over an hour on the node (2026-11-28), run at 9.4 and 4.0 KiB/s,
-so the two newest rotations, not the 75 minutes, bound both, fighter rotating every
+so the two newest rotations, not the 30 minutes, bound both, fighter rotating every
 14 minutes; a debug session of one player on `fighter` logs 4.9. LogWisp lets go
 of each file the timer removes: the tmpfs's used bytes were exactly its files'.
 

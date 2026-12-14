@@ -421,7 +421,7 @@ the machine, the router carries nothing new until memory is given back. The
 descriptors the process may hold open, less 256 of the router's own and the waiting
 room's places, bound it beside the bytes: a player on a pod holds two, and one on a
 door, a spectator and a door's control connection one each. The charges are readings,
-taken again with `VIF_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
 TestWhatTheRouterHoldsOfWhatItCarries -v`, which fails where one holds a sixteenth
 more than it is charged. A change of an eighth of the ceiling is recorded (`router
 limits`), and one of what bounds it once a minute at most.
@@ -528,39 +528,59 @@ cost. Its verdict is one of:
 A hold ends early once a connection is lost or the node runs short. `-auto` raises
 unasked while a level is healthy or strained and stops at the first that is not.
 
+Load measures the router its `VIF_ROUTER_` variables set: `-door`, `-api` and
+`-proxy` default to its `-route-listen`, `-listen` (on loopback where it listens on
+every interface) and `-route-proxy-protocol`, so it runs with router.env's variables,
+`sudo sh -c 'set -a; . /etc/vif-router/router.env; exec vif-router load'`. Without
+them it runs only where all three are given. A refusal is one sentence on stderr,
+exit 78.
+
 | Flag | Default | Meaning |
 |---|---|---|
-| `-door` | `127.0.0.1:7777` | the router's front door |
-| `-api` | `http://127.0.0.1:9080` | the router's API, whose listing is read |
-| `-proxy` | `true` | write the PROXY header an edge writes; `false` where the router reads none, and one address's budgets then bound the run |
+| `-door` | the router's `-route-listen` | the router's front door |
+| `-api` | `http://` and the router's `-listen` | the router's API, whose listing is read |
+| `-proxy` | the router's `-route-proxy-protocol` | write the PROXY header an edge writes; `false` where the router reads none, and one address's budgets then bound the run |
 | `-games` | `10,30,100,300,1000,2000,3000,5000` | games held at each level |
 | `-players`, `-spectators` | `2`, `2` | joined to each game |
 | `-hold` | `30s` | how long a level is held and read |
 | `-rate` | `200` | dials a second while a level fills |
 | `-latency` | `250ms` | the 99th percentile that breaks a level |
-| `-unit` | `vif-router.service` | the unit whose cgroup is read; empty reads none |
+| `-unit` | `vif-router.service` | the unit whose cgroup is read, refused where it has none; empty reads none |
 | `-out` | empty | a file each reading is appended to, a JSON line each |
 | `-auto`, `-public` | `false` | raise unasked; list the games |
 
 ## Settings
 
-The production unit sets the flags it names from the installed copy of
+Every flag reads a variable, `VIF_ROUTER_` and its name in capitals, a hyphen as
+`_` (`-join-host` is `VIF_ROUTER_JOIN_HOST`); a flag given beats it, and a variable
+left empty keeps the default. The production unit passes the installed copy of
 `deploy/guest/vif-router.env`, which `update-vif-image.sh` gives the
-`VIF_ROUTER_IMAGE` line; a variable left empty keeps the flag's default. The
-others, the Kubernetes endpoint, namespace and credential files among them, keep
-their defaults; `vif-router -h` lists every flag.
+`VIF_ROUTER_IMAGE` line. A `VIF_ROUTER_` variable no flag reads stops the router,
+named, so the file holds nothing the router ignores; the scripts' own knobs are
+`VIF_SCRIPT_ROUTER_`.
+
+- `vif-router -h` prints every flag to stdout and exits 0.
+- `vif-router settings` prints every setting as the router would run with it, a
+  `VIF_ROUTER_NAME=value` line each, defaults included, refusing what the router
+  refuses; the deploy scripts read it, not router.env.
+- A refused flag or variable stops the router with one record and exit 78, which its
+  unit does not restart on (`RestartPreventExitStatus=78`).
+- `-ticket-key`, `-route-cert`, `-route-key`, `-kube-ca` and `-kube-token` are
+  absolute paths. A key file, the ticket seed, the route key and the Kubernetes token,
+  is read only when it is a regular file of at most 64 KiB, owned by root or the
+  router's user, that no group or other may write and no other may read.
 
 | Flag | Default | What it sets |
 |---|---|---|
 | `-listen`, `-route-listen` | `:9080`, `:7777` | the HTTP API and probes; the front door |
 | `-route-proxy-protocol` | off | the front door is reached through an edge that writes a PROXY header, version 1 or 2, before each dial, whose address then keys the budgets and the tickets; a dial without one is closed |
-| `-route-proxy-from` | empty | the edge's addresses or prefixes, comma-separated: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; empty takes any peer's header, safe only while nothing but the edge reaches the front door |
+| `-route-proxy-from` | empty | the edge's addresses or prefixes, comma-separated, an IPv4 one in `::ffff:` form read as IPv4: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; empty takes any peer's header, safe only while nothing but the edge reaches the front door |
 | `-route-cert`, `-route-key` | empty | end TLS on the front door here, for a deployment with no edge to; the key defaults to the certificate's file |
 | `-route-secure` | off, on with `-route-cert` or `-route-selfsign` | the front door is reached over TLS, so `join_target` and door links read `vifs://` |
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |
 | `-route-selfsign` | off | end TLS on the front door with a certificate made for this run, in place of `-route-cert`; the sessions API carries its fingerprint (`door_fingerprint`), which a dial pins |
 | `-identity-url`, `-introspect-url` | empty | the identity service's two loopback listeners: `/vif/api/auth/` is forwarded to the first byte for byte, the second is asked which account a sign-in names; empty publishes no accounts |
-| `-join-host` | required | the host every `join_target` and door link names |
+| `-join-host` | required | the host every `join_target` and door link names, a host name or an address, with no scheme or port |
 | `-web-origin` | empty | the origins the browser route answers, comma-separated: the site's first, which `ws_url` is built from and whose page alone signs in by its cookie, then any other site's or an extension's `chrome-extension://<id>`; empty publishes no browser route |
 | `-image` | required | the session image; `update-vif-image.sh` writes it on the node |
 | `-log-stream-url` | required | the loopback LogWisp stream `/vif/api/logs` proxies |
@@ -569,12 +589,12 @@ their defaults; `vif-router -h` lists every flag.
 | `-log-level`, `-log-level-min` | `info`, `debug` | the default session level and the most verbose a request may select |
 | `-scenario`, `-wad` | `fighter`, `/var/db/vif/wad` | the scenario a request runs when it names none, and the volume scanned for the others |
 | `-size` | `first` | the default session screen, the host's `-size`: `WxH`, or `first` for the first person's terminal, which a session seating bots plays at 120x40 instead; a scenario may or may not make it its map |
-| `-first-join`, `-empty`, `-drain` | `2m0s`, `2m0s`, `20s` | the session's lifetime bounds, passed to its pod; the first two default to the away window (`parameter.SessionAwayWindow`) |
+| `-first-join`, `-empty`, `-drain` | `2m0s`, `2m0s`, `20s` | the session's lifetime bounds, passed to its pod, each a second or more, `-first-join` inside `-lifetime`; the first two default to the away window (`parameter.SessionAwayWindow`); the pod's termination grace is `-drain` and 10 s |
 | `-lifetime` | `15m0s` | how long a session runs at most, its Job's deadline, which its players are told ahead of (Announcements, above); 0 sets none |
 | `-route-max` | `8` | connections a pod's session or a relay's door may hold over both proxied routes (1–16); a routed game holds its roster's places, under `-carry` and `-tunnels` |
 | `-tunnels` | `-1` | doors runs may publish through this router at once at most; 0 publishes none, and `-1` as many as the ceiling could carry one guest of each (Ceiling, above) |
 | `-doors-per-address` | `4` | doors one address, an IPv6 one's /64, may publish at once (0–64); 0 leaves it to `-tunnels` |
-| `-host-target` | empty | where a player's own host publishes a routed game, `vif://host:port`, or `vifs://` under `-route-secure`, listed as `limits.host_target`; empty refuses a host's publication |
+| `-host-target` | empty | where a player's own host publishes a routed game, listed as `limits.host_target`: the front door, `vif://` and `-join-host` and `-route-listen`'s port, or `vifs://` under `-route-secure`; empty refuses a host's publication |
 | `-spectators` | `256` | spectators one session is shown to at once through this router, a routed game at most its host's, each sent a copy of the one feed the session writes (0–1024); 0 shows no session |
 | `-spectators-per-address` | `4` | spectators one address, an IPv6 one's /64, may be in one session at once (0–1024); 0 leaves it to `-spectators` |
 | `-spectate-domain` | `shared` | what the sessions this router makes show their spectators, each pod's `-spectate-domain`: `shared`, the world its players share, or `player`, with it what each bot the pod seats sees alone; a routed game's spectators are sent the shared domain whatever its host shows |
@@ -582,6 +602,6 @@ their defaults; `vif-router -h` lists every flag.
 | `-client-address-header` | empty | the header the site's edge overwrites with the player's address; empty charges no budget on the API or the browser route |
 | `-client-joins`, `-client-creates` | `20`, `1` | joins per address per minute over both proxied routes; sessions per address per `-first-join` window |
 | `-account-creates` | `4` | sessions per signed-in account per `-first-join` window, charged in place of the address's budget; an account's joins count under the account at `-client-joins`; 0 budgets every create by address |
-| `-sessions-max` | `10` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
+| `-sessions-max` | `12` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |
-| `-ready-timeout`, `-poll-interval` | `75s`, `1s` | how long a create waits for readiness, and how often it looks |
+| `-ready-timeout`, `-poll-interval` | `75s`, `1s` | how long a create waits for readiness, and how often it looks, each a second or more |

@@ -81,7 +81,7 @@ func (a *App) newStagingApp(cap snapshot.SharedCapture) (*App, error) {
 	// A live run owns the terminal; the staging world only needs a viewport large
 	// enough to hold the latched map, which is what the live instance already runs.
 	cfg.Width, cfg.Height = a.ctx.Width, a.ctx.Height
-	staging, err := newDriven(runConfig{Config: cfg, wiring: wiring{log: vlog.NewLog("staging")}})
+	staging, err := newDriven(runConfig{Config: cfg, wiring: wiring{log: vlog.NewLog("staging"), keys: a.keys}})
 	if err == nil {
 		staging.world.Project()
 	}

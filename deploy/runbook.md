@@ -155,17 +155,22 @@ phase, players and ticks a second, its pod's dropped ticks and digest mismatches
 and `kubectl top pods` where the cluster serves metrics; Ctrl-C ends it and removes
 its sessions. The bots are worlds in the joining runs, outside the pods and their
 quota: a large map costs the node that memory a bot, which the script prints
-before it starts. A session's own bots stay closed (`VIF_ROUTER_BOTS_MAX`).
+before it starts. A session's own bots stay closed (`VIF_ROUTER_BOTS_MAX`). The
+ids `clear` removes are kept in `$XDG_RUNTIME_DIR`, else `~/.local/state/vif`, in a
+directory only you may read, never `/tmp`.
 
 ## Load the router
 
 Routed games stood in for, raised a level at a time against the running router
 ([Router: Load](../tool/vif-router/README.md#load)):
 
+Load reads the router's door, API and PROXY switch from its variables, so it runs
+with router.env's:
+
 ```sh
-vif-router load                                  # ten games, then it asks at each level
-vif-router load -games 100,300,1000 -out load.jsonl
-vif-router load -auto -hold 60s                  # unasked, to the first level not healthy
+sudo sh -c 'set -a; . /etc/vif-router/router.env; exec vif-router load'    # ten games, then it asks at each level
+sudo sh -c 'set -a; . /etc/vif-router/router.env; exec vif-router load -games 100,300,1000 -out load.jsonl'
+sudo sh -c 'set -a; . /etc/vif-router/router.env; exec vif-router load -auto -hold 60s'    # unasked, to the first level not healthy
 ```
 
 It prints each level's reading and verdict, gives a level that breaks back by itself,
@@ -191,7 +196,10 @@ are held: a player's own dial is turned away where the load has filled either.
 | `refusing to replace existing path: …` | `install-logwisp.sh` is the first install only, and LogWisp is already there. | `./deploy/update.sh logwisp` |
 | `the vif-fleet identity is missing; install the log tmpfs first` | `install-logwisp.sh` reads the session logs through the `vif-fleet` group, which the log tmpfs install creates. | Install the log tmpfs ([§7](../doc/kube-docker-deploy.md#7-the-nodes-log-tmpfs)) first. |
 | `the served stream bounds are not {...}` | The restarted LogWisp is not serving the queue, connection and timeout bounds in `deploy/logwisp/aggregator.toml`, so the install did not take. The previous build is already back. | Compare the message against `curl -fsS http://127.0.0.1:8081/status \| jq .server`. A LogWisp revision that lacks a setting is the usual cause. |
-| `cannot read the sink bounds from ...aggregator.toml` | The HTTP sink block lost one of `client_buffer_size`, `max_connections` or `write_timeout_ms`, which the verification reads from it. | Restore the setting; the updater will not install a configuration it cannot check. |
+| `the staged LogWisp reads no sink bounds from ...aggregator.toml` | The HTTP sink block lost one of `client_buffer_size`, `max_connections` or `write_timeout_ms`, which the staged binary's `--dump` must show before anything is installed or stopped. | Restore the setting; the updater will not install a configuration it cannot check. |
+| `Error: Failed to load config: …` | The staged LogWisp's `--check` refused `deploy/logwisp/aggregator.toml`; nothing is installed and the running LogWisp is untouched. | Fix the configuration the message names. |
+| `vif-router.service` stopped with status 78 | The router refused a flag or a `VIF_ROUTER_` variable, named in its one stop record (`journalctl -u vif-router`); the unit does not restart it. `vif-router settings` under the same variables shows the refusal without starting. | Fix router.env or the flag it names, then `sudo systemctl restart vif-router`. |
+| `mv: unrecognized option '--exchange'` | `update-vif-wad.sh` swaps the wad in one exchange of names, which needs coreutils 9.5; an older `mv` refuses it before anything moves. | Update coreutils. |
 | `… must be disabled before the temporary build`, `containerd.service must be inactive …` | Docker is stopped, but a unit the build's cleanup would disable is enabled, or the distribution containerd runs without it. The node baseline keeps all three disabled. | `sudo systemctl disable --now docker.service docker.socket containerd.service` |
 | `Docker has no buildx plugin, which this build needs` | The session image and LogWisp builds need BuildKit (cache mounts, a build secret); without the plugin, `docker build` falls back to the legacy builder, which rejects them. Checked before Docker starts. | `sudo pacman -S --needed docker-buildx` |
 

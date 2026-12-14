@@ -56,6 +56,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Chor
     private boolean scaling; // a pinch is in progress: its fingers are no taps
 
     private boolean started;
+    private boolean failed; // the run did not start and its dialog is up: a later surface starts none
     private HandlerThread thread;
     private Handler handler;
     private boolean looping; // a frame callback is posted on the render thread
@@ -123,6 +124,9 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Chor
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (failed) {
+            return;
+        }
         if (!started) {
             try {
                 Game.zone(java.util.TimeZone.getDefault().getID());
@@ -150,7 +154,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Chor
                         });
             } catch (Exception e) {
                 Log.e(MainActivity.TAG, "game not started", e);
-                activity.finish();
+                failed = true;
+                activity.stopped("Failed to start vif (" + e.getMessage() + ").");
                 return;
             }
             started = true;

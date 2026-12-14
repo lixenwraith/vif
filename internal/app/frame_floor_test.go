@@ -3,9 +3,11 @@
 package app
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -40,7 +42,7 @@ func TestFrameFloorNamesMultiplexers(t *testing.T) {
 // vif.toml leaves true.
 func TestTmuxFrameCapTurnsTheFloorOff(t *testing.T) {
 	t.Setenv(multiplexerEnv, "/tmp/tmux-1000/default,1234,0")
-	if s, err := paths.ParseSettings(nil); err != nil || !s.Presentation.TmuxFrameCap {
+	if s, _, err := paths.LoadSettings("", config.FileStore{Path: filepath.Join(t.TempDir(), paths.SettingsFile)}); err != nil || !s.Presentation.TmuxFrameCap {
 		t.Fatalf("embedded tmux_frame_cap = %v, %v; want true", s.Presentation.TmuxFrameCap, err)
 	}
 	if got := newTerminal(Config{}).FrameFloor(); got != parameter.MultiplexerFrameInterval {
