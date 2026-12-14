@@ -177,7 +177,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		"sessions one player address may create per -first-join window; a refused or full-fleet request spends none")
 	set.IntVar(&cfg.Allocator.AccountCreates, "account-creates", 4,
 		"sessions one signed-in account may create per -first-join window, in place of its address's budget; 0 budgets the address")
-	set.IntVar(&cfg.Allocator.SessionsMax, "sessions-max", 10,
+	set.IntVar(&cfg.Allocator.SessionsMax, "sessions-max", 12,
 		"sessions the fleet holds at once, counted as its quota counts them (1 to 64)")
 	set.StringVar(&standing, "standing", "",
 		"sessions kept for the lobby, comma-separated scenario:bots, e.g. fighter:2,cave:1: each watch-only, its bots in every seat, made at start and whenever it is gone under the name its scenario gives it, and removed as the router stops; empty keeps none")

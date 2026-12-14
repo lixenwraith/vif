@@ -32,6 +32,7 @@ func TestBuildJobUsesFixedSessionShape(t *testing.T) {
 		`"backoffLimit":0`,
 		`"activeDeadlineSeconds":900`,
 		`"ttlSecondsAfterFinished":120`,
+		`"terminationGracePeriodSeconds":30`,
 		`"-name","abc123"`,
 		`"-authority","host","-no-cheats"`,
 		`"-l=/var/log/vif-fleet","-log-session-id=abc123"`,
@@ -76,6 +77,13 @@ func TestBuildJobUsesFixedSessionShape(t *testing.T) {
 	if encoded, err := json.Marshal(buildJob("abc123", shown)); err != nil || strings.Contains(text, `"-spectate-domain"`) ||
 		!strings.Contains(string(encoded), `"-spectate-domain","player"`) {
 		t.Errorf("a Job asks its pod for the player domain only where its router does (err %v)", err)
+	}
+	// The pod's grace follows its drain, so a longer drain is never cut short.
+	long := cfg
+	long.Drain = "45s"
+	if encoded, err := json.Marshal(buildJob("abc123", long)); err != nil ||
+		!strings.Contains(string(encoded), `"terminationGracePeriodSeconds":55`) {
+		t.Errorf("a 45s drain's pod is not given 55s to end in (err %v)", err)
 	}
 	// A bot grows the session container by a seat's cost; none leaves it as it was.
 	for bots, want := range map[int][]string{

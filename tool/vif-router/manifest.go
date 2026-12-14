@@ -21,6 +21,9 @@ const (
 	sessionMemoryRequestMi, sessionMemoryMi = 96, 480
 	// The most bots whose limits fit the LimitRange's 672Mi and one core.
 	sessionBotsMax = (672 - sessionMemoryMi) / botMemoryMi
+	// The pod's grace past its -drain, so the drain ends the match and the kubelet's
+	// SIGKILL is a backstop it never reaches.
+	drainMargin = 10 * time.Second
 )
 
 // envelope is what a session's container asks of the node and may take of it, in
@@ -127,6 +130,7 @@ func buildJob(id string, cfg workloadConfig) map[string]any {
 		args = append(args, "-spectate-domain", cfg.SpectateDomain)
 	}
 	needs := cfg.envelope()
+	drain, _ := time.ParseDuration(cfg.Drain) // validateConfig refuses one that does not parse
 	containerSecurity := map[string]any{
 		"allowPrivilegeEscalation": false,
 		"privileged":               false,
@@ -179,7 +183,7 @@ func buildJob(id string, cfg workloadConfig) map[string]any {
 					"serviceAccountName":            "vif-session",
 					"automountServiceAccountToken":  false,
 					"enableServiceLinks":            false,
-					"terminationGracePeriodSeconds": 30,
+					"terminationGracePeriodSeconds": int64((drain + drainMargin) / time.Second),
 					"securityContext": map[string]any{
 						"runAsNonRoot": true,
 						"runAsUser":    65532,

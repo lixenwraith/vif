@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,8 +27,9 @@ func TestParseConfigUsesFleetDefaults(t *testing.T) {
 		cfg.RouteListen != ":7777" || cfg.Allocator.RoutePort != 7777 {
 		t.Fatalf("unexpected listener configuration: %+v", cfg)
 	}
-	if cfg.Allocator.SessionsMax != 10 {
-		t.Fatalf("sessions-max = %d, want the quota's ten", cfg.Allocator.SessionsMax)
+	quota, err := os.ReadFile(filepath.Join("..", "..", "deploy", "k3s", "10-quota.yaml"))
+	if err != nil || !strings.Contains(string(quota), fmt.Sprintf("count/jobs.batch: \"%d\"", cfg.Allocator.SessionsMax)) {
+		t.Fatalf("sessions-max = %d, not the quota's count of Jobs (%v)", cfg.Allocator.SessionsMax, err)
 	}
 	// A game nobody claimed and one everybody left wait as long as a place does.
 	if away := parameter.SessionAwayWindow.String(); cfg.Allocator.Workload.FirstJoin != away ||
