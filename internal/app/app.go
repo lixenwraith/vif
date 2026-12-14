@@ -236,15 +236,6 @@ func (a *App) init() error {
 	}
 	a.log.Info("app", "msg", "seed resolved", "seed", a.cfg.Seed)
 
-	// Embedders never call vlog.Configure, so the scope is applied here.
-	// The CLI reaches this too and applies it twice; both resolve the spec
-	// against ScopeAll, so the second application is a no-op.
-	if a.cfg.LogScope != "" {
-		if s, err := vlog.ParseScopes(a.cfg.LogScope, vlog.ScopeAll); err == nil {
-			vlog.SetScopes(s)
-		}
-	}
-
 	// Before the services, so a scenario that does not resolve fails before anything
 	// is built for it, and before the journal anchor, which names what this run
 	// turned out to be reading.

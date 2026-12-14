@@ -21,6 +21,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 func TestConfigMenuChangesStayAppliedAfterClose(t *testing.T) {
@@ -212,10 +213,10 @@ func TestNetworkSessionConfigValidation(t *testing.T) {
 }
 
 // TestARestartKeepsTheCommandLineAndTakesWhatItNames: the next run is the command
-// line with what the restart named, keeping a pinned seed and the console's lines.
-// A :join drops the -players and -authority of a session it no longer hosts and
-// falls back to that run alone; a run following nobody keeps its session's ceiling,
-// a door reopens under its session's policy, and a size fitted is kept as named.
+// line with what the restart named, keeping a pinned seed, the console's lines and
+// the scope :log set. A :join drops the -players and -authority of a session it no
+// longer hosts and falls back to that run alone; a run following nobody keeps its
+// session's ceiling, a door reopens under its policy, and a fitted size is kept.
 func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	t.Parallel()
 	line := runConfig{Config: Config{Seed: 7, Resources: resource.Options{Scenario: "fighter", Embedded: true},
@@ -269,6 +270,20 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	line.Membership.Migrate = false
 	if moving, _ := line.restarted(&restartRequest{Scenario: "duel", Host: "127.0.0.1:7001", Migrate: true}); !moving.Membership.Migrate {
 		t.Fatal("a door reopened for a migrating session ends with its host, as the command line's default would")
+	}
+	if vlog.Linked {
+		was := vlog.Scopes()
+		defer vlog.SetScopes(was)
+		vlog.SetScopes(vlog.ScopeNet) // as :log scope net
+		scoped, _ := runConfig{Config: Config{Seed: 7, LogScope: "app", Resources: resource.Options{Embedded: true}}}.restarted(&restartRequest{})
+		a, err := NewHeadless(scoped.Config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Close()
+		if got := vlog.Scopes(); got != vlog.ScopeNet {
+			t.Fatalf("the run after a restart logs scope %s; want the net :log set, not -ls's app", vlog.ScopeString(got))
+		}
 	}
 }
 
