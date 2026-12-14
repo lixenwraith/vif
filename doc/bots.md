@@ -1352,8 +1352,7 @@ unattended.
   ways only: its defeat ends a game only where no person holds a place, and
   beside a person, one who is away included, it comes back a second of game
   time later ([Ownership and leaving](#ownership-and-leaving)). No other
-  mechanic, event or engine path is made for a bot, and none is to be added
-  (Lixen, 2026-11-20).
+  mechanic, event or engine path is made for a bot, and none is to be added.
 - A solo bot run is reproducible from its seed, and a learning one from its
   seed, its count of games and the population it started with. In a session only
   a journal reproduces a run: the front instance's, or a seat's this process

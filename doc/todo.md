@@ -346,8 +346,8 @@ What `cave` met in the machine and is still open.
 A prototype's `entrance = "materialize"` plays its own materialize style over the
 footprint for its `entrance_ms`, the style's whole when that is 0, and lands the body
 as it ends, beside any rock that came over it, and nothing of it reaches the machine,
-which starts in `initial` the tick the body stands. Lixen expects entrances to grow for machines (2026-10-27).
-What a program would declare next:
+which starts in `initial` the tick the body stands. Entrances are to grow for
+machines. What a program would declare next:
 
 - Whether a countdown shows over the materialize.
 - An entering state the machine runs while the materialize holds, so a program can
@@ -556,7 +556,7 @@ kick. The headless survival table Gameplay §10 carried went
 with strikes by turn across the map: a probe's figures under strikes each cooldown
 within reach, and the middle lines firing, replace it.
 
-The options Lixen did not take (2026-11-25), each with what would reopen it:
+The options not taken, each with what would reopen it:
 
 - An attack striking once per line formed, struck again only by breaking and
   forming the line, two turns a strike: the hardest of the three. Reopen if strikes
@@ -618,8 +618,8 @@ none went.
 
 ## Bots
 
-What ships, and what was tried and not built, is in [Bots](bots.md). Decisions
-of Lixen's that bind, as they stood on 2026-11-20:
+What ships, and what was tried and not built, is in [Bots](bots.md). These
+decisions bind:
 
 - No trainer for the embedded scenario or `armada`: a typing bot cannot lose
   there, and armada's design is not final.
@@ -735,9 +735,8 @@ its row to `sources`.
 - Affected files: `internal/bot`, `internal/app` (`replay.go`, `loop.go`),
   `internal/engine/scheduler.go`
 
-Wanted (Lixen, 2026-11-18), not to be built yet: a bot that learns to play as
-its player does, and an auto-pilot that flies the player's ship until they take
-it back. Decided 2026-11-20:
+Wanted, not to be built yet: a bot that learns to play as its player does, and
+an auto-pilot that flies the player's ship until they take it back. Decided:
 
 - The auto-pilot is the player's own cursor with its control handed to a
   trained bot, as one key's very long macro. The cursor stays the player's, so
@@ -1698,8 +1697,8 @@ it with its pod ([Session fleet §9](kubernetes-fleet.md#9-the-session-routes)).
 Kept across pods: a writable store at the root the learner saves under, as a
 setting's root is; a session pod has a read-only root and two claims, its log and
 the wad, so a third, on the node, beside the log's directory or in one of its own,
-chosen with the node's setup (Lixen, 2026-11-28). One writer at a time, since two
-pods of one population would each lose the other's rounds.
+chosen with the node's setup. One writer at a time, since two pods of one
+population would each lose the other's rounds.
 
 ### Install LogWisp's published build on the node
 
@@ -2516,13 +2515,13 @@ link to: a relay can ask as any participant behind another.
   [§5.6](multi-player.md#56-relay-doors-and-the-router); Tighten what a relay and a
   successor are trusted with, above
 
-The concern, Lixen's: a relay in a session pinned to its host, which never chose to
-be a candidate to host the whole game, now goes on hosting one for the people it
-relays once that host is gone. That is fine in general, since running `-relay` already
+The concern: a relay in a session pinned to its host, which never chose to be a
+candidate to host the whole game, now goes on hosting one for the people it relays
+once that host is gone. That is fine in general, since running `-relay` already
 shared its resources, and what passes through it, with those people, in a limited
 scope; but it needs a second look that the boundaries hold. And the words no longer
-fit what is built (2026-11-16): a relay acts as the authority of what is behind it,
-its bots, the people it relays and theirs, without advertising it to anyone, where a
+fit what is built: a relay acts as the authority of what is behind it, its bots,
+the people it relays and theirs, without advertising it to anyone, where a
 take-over is advertised to every participant and asked for at both ends.
 
 What to decide first, as one definition in place of the cases: every run is the
@@ -3140,7 +3139,7 @@ The console landed ([Input §9](input-and-modes.md#9-command-mode)). Open:
   console asked again. Closes with the reset asking it once more after its entry
   actions settle, while an overlay or the command line that pauses stands open.
 
-The options Lixen did not take (2026-11-14), each with what would reopen it:
+The options not taken, each with what would reopen it:
 
 - Placement: a drop-down from the top, as Quake's, or help's centered window. The band
   at the foot keeps the newest line beside the status bar it came from and leaves the
@@ -3182,7 +3181,7 @@ The options Lixen did not take (2026-11-14), each with what would reopen it:
   `internal/engine/world.go` (`PushPointerMove`)
 
 One `[play] camera_edge` holds for every input ([Rendering §2](rendering.md#2-render-context-and-coordinates)).
-The options Lixen did not take (2026-11-14), each with what would reopen it:
+The options not taken, each with what would reopen it:
 
 - The edge as a share of the shorter side, as far from every side: a wide screen's
   long sides get the short side's distance, so the view looks less far ahead there
