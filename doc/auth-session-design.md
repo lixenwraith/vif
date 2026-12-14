@@ -96,7 +96,9 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   at most, so the one that ends is the one least recently used, to a day. A page
   holds it in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/vif/`, kept
   for the 90 days, so the browser route's upgrade at `/vif/ws/` carries it; a terminal
-  in a 0600 file, refused wider; Android in private storage.
+  in a file its owner alone may read or write (made 0600 in a directory made 0700),
+  refused otherwise, the refusal said once a game at its first run's start, a sign-in
+  the file cannot keep lasting until the game is quit; Android in private storage.
 - **D12. Anonymous play stays.** An account adds to what a player can do and its
   absence refuses nothing by default; an anonymous ticket names the dialer's address.
   An account is required only for what needs a lasting name: a roster name, keep-out
@@ -522,7 +524,13 @@ issues (`token.Valid`), so a dial's arbitrary string costs it no question. The g
 signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
 `:logout`, run in goroutines that report on the status line), keeps the sign-in per
 site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
-resume_after_restart` says; a page's is its cookie), and sends it as
+resume_after_restart` says; a page's is its cookie). One keeper serves a game's
+every run: a run that replaces another holds its sign-ins and reads no file again.
+Each `:login` and `:logout` edits its own site alone under the state directory's
+lock, a save that fails is said on the command's line, and a `:login`'s line comes
+after a `:logout` of the same site made before it; a `:logout` in a run holding
+none signs out the sign-in the file holds, another run's newer one staying. It sends
+the sign-in as
 a bearer with a session request to an https site. The coordinator copies the
 account's id and name onto the roster entry, the cursor and the pass (D15), a drop
 keeps the account out beside its keys, and a revoked sign-in stops new tickets.

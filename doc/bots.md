@@ -745,7 +745,10 @@ as the run stops. A browser keeps it as a document of its page, in the
 browser's storage for the site, as it keeps the settings
 ([Platforms](multi-platform.md)). The learner lives beside the driver, outside
 the world and its captures. The file is JSON because one cut short never
-parses, where a TOML one could read as fewer members.
+parses, where a TOML one could read as fewer members. It is for the user alone,
+as the sign-ins are (made 0600, refused when others than its owner may read or
+write it), written under `bot/`'s lock, and at most 10 MiB, which even 32 hidden
+units in each of 32 members stay far below.
 
 An install asked to purge (`make install-config purge`) removes
 the user root's `bot/` whole, a player's graphs and populations with it: copy

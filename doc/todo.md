@@ -3255,10 +3255,35 @@ The options not taken, each with what would reopen it:
 - Priority: P3
 - Status: backlog
 - Affected files: `lixenwraith/config` (`FileStore.Store`)
-- Every write of `vif.toml`, a keymap or a bot file goes through
+- Every write of `vif.toml`, a keymap, a bot file or the sign-ins goes through
   config's `FileStore`, whose walk, identity check and lock were reviewed with
   config v0.5.0. What stays: a crash between the temporary file and the rename
   leaves a `.tmp` beside the file, which nothing removes (config's todo).
+
+### Say a start notice a run never posted
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/loop.go` (`runScenario`, `Loop`), `internal/app/config.go`
+  (`restarted`)
+- A first run that ends before its start, at a join press, never posts its notice,
+  and the run that replaces it takes its own notice alone, so what the settings and
+  the sign-ins file said at the start goes unsaid for the game. `runScenario` could
+  join a notice its run never posted into the next. No test holds Run's own
+  `keepSignIns` call either: building Run's first run config in one function the
+  test calls too would.
+
+### Order a site's account lines
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/internal/membership` (`SignInKeeper`, `Control.Login`,
+  `Control.Logout`)
+- A `:login`'s line waits for a `:logout` of its site made before it, but a second
+  `:logout` made after the `:login` waits for nothing: against a slow site, two
+  sign-outs in flight can leave the bar on "Signed in" while the run holds none.
+  Each site's lines in one order, each command taking the last one's channel under
+  the keeper's lock, would close it.
 
 ### Review when a start writes the settings and what it shows
 
