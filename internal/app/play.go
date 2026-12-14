@@ -101,7 +101,7 @@ func watched(viewer Config, an event.JournalAnchor) (Config, error) {
 func replayCopies(lender *App, cfg Config, stream *journal.Stream, build func(runConfig) (*App, error)) func() (*App, pacedSource, error) {
 	return func() (*App, pacedSource, error) {
 		rc := runConfig{Config: cfg}
-		rc.wiring.borrow, rc.wiring.log, rc.RecTicks = &lender.presentationState, vlog.NewLog(""), -1
+		rc.wiring.borrow, rc.wiring.log, rc.wiring.keys, rc.RecTicks = &lender.presentationState, vlog.NewLog(""), lender.keys, -1
 		rc.wiring.log.Mute(true)
 		twin, err := build(rc)
 		if err != nil {

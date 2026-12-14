@@ -16,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -290,6 +291,56 @@ func TestSignInsNotReadAreSaidOnceAProcess(t *testing.T) {
 	next.Normalize()
 	if want := "Sign-ins not read: " + file.Path + ": "; strings.Count(first.Notice, want) != 1 || strings.Contains(next.Notice, "Sign-ins") {
 		t.Fatalf("the first run says %q and the next %q; want the first alone to say %q", first.Notice, next.Notice, want)
+	}
+}
+
+// TestAKeymapBrokenMidGameKeepsTheLastOne: each run of a process reads its keymap
+// again, and one edited into an error while the game ran leaves the run before's in
+// force, said as the next opens, and in a world the run builds, as a journal's; a
+// first run has none to keep, and is refused.
+func TestAKeymapBrokenMidGameKeepsTheLastOne(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(paths.SystemRootsEnv, "")
+	root := t.TempDir()
+	keymap := filepath.Join(root, paths.InputDirName, paths.KeymapConfigFile)
+	writeScenario(t, root, "other", "A scenario to change to.")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(keymap), 0o755), os.WriteFile(keymap, []byte("[normal]\nh = \"motion_right\"\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	start := paths.DefaultPlay()
+	start.Wait = false
+	screen := &pressPresentation{framePresentation: framePresentation{w: 120, h: 40}, events: make(chan terminal.Event, 1)}
+	screen.events <- terminal.Event{Type: terminal.EventPaste, Text: ":n other\r"}
+	line := runConfig{Config: Config{Mode: ModePlay, Seed: 1, Play: start, AudioBackend: "null",
+		Resources: resource.Options{Embedded: true, Dir: root}}, host: Host{Presentation: screen}}
+	next, err := runScenario(line, false)
+	if err != nil || next == nil {
+		t.Fatalf("the first run asked for %+v, %v; want the restart :n asked for", next, err)
+	}
+	if err := os.WriteFile(keymap, []byte("[normal\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := line.restarted(next)
+	a, err := openRun(again, false)
+	if err != nil {
+		t.Fatalf("a keymap broken mid-game ended the game: %v", err)
+	}
+	defer a.Close()
+	right, _ := input.ActionEntry("motion_right")
+	if a.ctx.KeyTable.NormalRunes['h'] != right || !strings.HasPrefix(a.cfg.Notice, "Keymap config "+keymap+": ") ||
+		!strings.HasSuffix(a.cfg.Notice, "; the last one read is kept") {
+		t.Errorf("the next run reads h as %+v and opens with %q; want the last keymap kept and said", a.ctx.KeyTable.NormalRunes['h'], a.cfg.Notice)
+	}
+	var an event.JournalAnchor
+	a.world.RunSafe(func() { an = a.buildAnchor() })
+	if twin, err := a.journalTwin(an); err != nil {
+		t.Errorf("a journal started after the keymap broke: %v", err)
+	} else {
+		twin.Close()
+	}
+	if b, err := NewHeadless(Config{Seed: 1, Resources: resource.Options{Embedded: true, Dir: root}}); err == nil {
+		b.Close()
+		t.Error("a first run read a broken keymap")
 	}
 }
 

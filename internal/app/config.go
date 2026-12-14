@@ -11,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -95,8 +96,10 @@ type wiring struct {
 	// unjournaled, not unstarted.
 	journalCarried bool
 
-	// console is the console's lines the run this one replaces listed
+	// console is the console's lines the run this one replaces listed, and keys the
+	// keymap it read (App.keys)
 	console []engine.ConsoleLine
+	keys    *input.KeyTable
 
 	// log is a secondary runtime's handle: a seat's or a staging world's is tagged,
 	// a replay copy's muted until presented. Nil takes the process's or, driven, its own.
@@ -242,7 +245,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.wiring.membership.BotsCarried = c.wiring.membership.BotsCarried || next.Seated
 	c.Membership.Passphrase, c.wiring.membership.Door = next.Passphrase, next.Door
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
-	c.wiring.console = next.Console
+	c.wiring.console, c.wiring.keys = next.Console, next.keys
 	if next.Fitted != (screen{}) { // a map fixed to fit keeps its size, whatever the screen is by now
 		c.Width, c.Height, c.FitSize = next.Fitted.w, next.Fitted.h, false
 	}

@@ -66,6 +66,9 @@ type restartRequest struct {
 	// Fitted is the screen this run fixed its map at as it fitted it (-size fit),
 	// which the next one keeps as the size named, zeros where it fitted none
 	Fitted screen
+
+	// keys is this run's keymap (App.keys), which the next keeps where its own fails
+	keys *input.KeyTable
 }
 
 // replaceWith latches req as the run to build next, and is the only thing that
@@ -103,6 +106,9 @@ type App struct {
 	gate         atomic.Bool
 	inputMachine *input.Machine
 	router       *mode.Router
+	// keys is the built-in table with this run's keymap over it, the scenario's keys
+	// not: what a restart whose keymap no longer reads keeps (loadKeymap)
+	keys *input.KeyTable
 
 	// seatScreen is this run's terminal as its seats follow it, published on each
 	// resize by a run whose terminal is its geometry; nil until the first. seatRuns
@@ -716,29 +722,44 @@ func (a *App) Close() {
 // loadKeymap merges an external key table, read as this build brings it up to date
 // (input.UpgradeKeymap), over the embedded default document, and the scenario's own
 // keys over both for its run. It writes nothing: the process writes the player's
-// own back once, at its start (resource.UpgradeKeymap).
+// own back once, at its start (resource.UpgradeKeymap). A restart whose keymap no
+// longer reads, edited while the game ran, keeps the one the run before read.
 func (a *App) loadKeymap() error {
-	kt := input.DefaultKeyTable()
-	data, path, err := resource.Keymap(a.cfg.Resources)
-	if err != nil {
-		return fmt.Errorf("keymap load: %w", err)
+	kt, err := readKeymap(a.cfg.Resources)
+	switch {
+	case err != nil && a.cfg.wiring.keys == nil:
+		return fmt.Errorf("keymap %w", err)
+	case err != nil:
+		kt = a.cfg.wiring.keys
+		a.cfg.Notice = JoinNotice(a.cfg.Notice, fmt.Sprintf("Keymap %v; the last one read is kept", err))
 	}
-	if data != nil {
-		if data, _, err = input.UpgradeKeymap(data); err != nil {
-			return fmt.Errorf("keymap config %s: %w", path, err)
-		}
-		override, err := input.LoadKeyConfig(data)
-		if err != nil {
-			return fmt.Errorf("keymap config %s: %w", path, err)
-		}
-		kt = input.MergeKeyTable(kt, override)
-	}
+	a.keys = kt
 	if a.scenario.Keys != nil {
 		kt = input.MergeKeyTable(kt, a.scenario.Keys)
 	}
 	a.inputMachine.SetKeyTable(kt)
 	a.ctx.KeyTable = kt
 	return nil
+}
+
+// readKeymap is the built-in key table with the keymap o names over it, read up to
+// date; an error names what failed, for "keymap" to lead
+func readKeymap(o resource.Options) (*input.KeyTable, error) {
+	kt := input.DefaultKeyTable()
+	data, path, err := resource.Keymap(o)
+	if err != nil {
+		return nil, fmt.Errorf("load: %w", err)
+	}
+	if data == nil {
+		return kt, nil
+	}
+	if data, _, err = input.UpgradeKeymap(data); err == nil {
+		var override *input.KeyTable
+		if override, err = input.LoadKeyConfig(data); err == nil {
+			return input.MergeKeyTable(kt, override), nil
+		}
+	}
+	return nil, fmt.Errorf("config %s: %w", path, err)
 }
 
 // readScenario reads this run's scenario whole. Reading it rather than pointing the

@@ -56,7 +56,7 @@ func (a *App) journalTwin(an event.JournalAnchor) (*App, error) {
 	cfg.RecTicks, cfg.StatTicks = -1, -1
 	log := vlog.NewLog("journal")
 	log.Mute(true)
-	twin, err := newDriven(runConfig{Config: cfg, wiring: wiring{log: log}})
+	twin, err := newDriven(runConfig{Config: cfg, wiring: wiring{log: log, keys: a.keys}})
 	if err != nil {
 		return nil, err
 	}

@@ -92,11 +92,11 @@ func TestResolutionPrecedence(t *testing.T) {
 	}
 }
 
-// TestARunWritesBackOnlyThePlayersOwnKeymap: a keymap an older build left is
-// written back brought up to date, the status line naming the changes, when it is
-// the player's own: in the user or -config-dir root, or named by -k. One in a system
-// root however named, one a vif.toml not the player's own names, a special file such
-// as /dev/null, and a file that is no keymap are left as they are; a refusal names it.
+// TestARunWritesBackOnlyThePlayersOwnKeymap: a keymap an older build left is written
+// back up to date, the status line naming the changes, when it is the player's own:
+// in the user or -config-dir root, or named by -k. A system root's, one a foreign
+// vif.toml names, a special file and a file that is no keymap stay as they are, the
+// line naming what a run reads differently but of a special file; a refusal names it.
 func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 	doc := "# mine\n[normal]\na = \"unknown_action\"\nh = \"motion_right\" # mine\n"
 	dir, system, named, home := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "mine.toml"), t.TempDir()
@@ -138,13 +138,21 @@ func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 		said := UpgradeKeymap(c.o)
 		got, _ := os.ReadFile(path)
 		switch {
-		case !c.own && (said != "" || string(got) != string(before)):
-			t.Errorf("%+v, not the player's: %q, written:\n%s", c.o, said, got)
+		case !c.own && string(got) != string(before):
+			t.Errorf("%+v, not the player's, written:\n%s", c.o, got)
+		case !c.own && paths.Special(path) && said != "":
+			t.Errorf("%+v, a special file read at the start: %q", c.o, said)
+		case !c.own && !paths.Special(path) && !strings.HasPrefix(said, "Keymap "+path+` read up to date: reset to the default: [normal] key "a"`):
+			t.Errorf("%+v, not the player's: %q", c.o, said)
 		case c.own && (!strings.HasPrefix(said, `Keymap brought up to date: reset to the default: [normal] key "a"`) ||
 			!strings.Contains(string(got), "# mine\n[normal]\n") || !strings.Contains(string(got), `h = "motion_right" # mine`) ||
 			strings.Contains(string(got), "unknown_action")):
 			t.Errorf("%+v, the player's own: %q, written:\n%s", c.o, said, got)
 		}
+	}
+	writeKeymap(t, site, "[normal]\nh = \"motion_right\"\n") // the rest filled from the default
+	if said := UpgradeKeymap(Options{Keymap: site}); said != "" {
+		t.Errorf("a system root's keymap a run reads as written: %q", said)
 	}
 	settings := "schema = 1\n[map]\nwidth = 80\n"
 	writeKeymap(t, named, settings)

@@ -278,10 +278,20 @@ func (o *Options) ApplySettings(s paths.Settings, store *paths.SettingsStore) {
 // UpgradeKeymap brings the player's own keymap up to this build's in place
 // (input.UpgradeKeymap), as paths.SettingsStore.Upgrade does vif.toml, and returns
 // the status line naming the changes, "" when there were none; another's is left as
-// it is, and one that does not read is for the run to refuse.
+// it is, the line naming what the run reads differently, and one that does not read
+// is for the run to refuse.
 func UpgradeKeymap(o Options) string {
 	path, _, own, err := keymap(o)
-	if err != nil || !own {
+	switch {
+	case err != nil || path == "" || paths.Special(path): // a pipe is the run's to read
+		return ""
+	case !own: // a binding filled from the default reads the same, so goes unsaid
+		data, err := os.ReadFile(path)
+		_, notes, uerr := input.UpgradeKeymap(data)
+		notes = slices.DeleteFunc(notes, func(n string) bool { return strings.HasPrefix(n, "added ") })
+		if err == nil && uerr == nil && len(notes) > 0 {
+			return fmt.Sprintf("Keymap %s read up to date: %s", path, strings.Join(notes, "; "))
+		}
 		return ""
 	}
 	store := config.FileStore{Path: path, Mode: 0o644}
