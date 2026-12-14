@@ -688,6 +688,9 @@ func TestTheRouterExitsByWhatItWasGiven(t *testing.T) {
 	if err != nil || !strings.Contains(string(unit), fmt.Sprintf("\nRestartPreventExitStatus=%d\n", exitRefused)) {
 		t.Fatalf("the unit restarts a refused router: %v", err)
 	}
+	for name, value := range requiredVariables {
+		t.Setenv(name, value)
+	}
 	for _, row := range []struct {
 		args           []string
 		status         int
@@ -696,11 +699,12 @@ func TestTheRouterExitsByWhatItWasGiven(t *testing.T) {
 		{[]string{"-h"}, 0, "Usage of vif-router:", ""},
 		{[]string{"load", "-h"}, 0, "Usage of vif-router load:", ""},
 		{[]string{"-bogus"}, exitRefused, `"msg":"router stopped","error":"flag provided but not defined: -bogus"`, ""},
-		{[]string{"settings", "-image", "vif:test", "-join-host", "play.example.com", "-log-stream-url", "http://127.0.0.1:8081/stream"},
-			0, "\nVIF_ROUTER_LISTEN=:9080\n", ""},
+		{[]string{"settings"}, 0, "\nVIF_ROUTER_LISTEN=:9080\n", ""},
 		{[]string{"settings", "-bogus"}, exitRefused, `"msg":"router stopped","error":"flag provided but not defined: -bogus"`, ""},
 		{[]string{"load", "-hold", "0s"}, exitRefused, "", "vif-router load: -hold 0s must be a second or more\n"},
 		{[]string{"load", "extra"}, exitRefused, "", "vif-router load: unexpected argument \"extra\"\n"},
+		{[]string{"load", "-unit", "nosuch.service"}, exitRefused, "",
+			"vif-router load: -unit \"nosuch.service\" has no cgroup at /sys/fs/cgroup/system.slice/nosuch.service\n"},
 	} {
 		var stdout, stderr strings.Builder
 		status := exitStatus(row.args, &stdout, &stderr)
@@ -708,6 +712,32 @@ func TestTheRouterExitsByWhatItWasGiven(t *testing.T) {
 			!strings.Contains(out, row.stdout) || row.stdout == "" && out != "" ||
 			status == 0 && strings.Contains(out, "stopped") || status != 0 && strings.Count(out, "\n") > 1 {
 			t.Errorf("%q exits %d, stdout %q, stderr %q", row.args, status, out, stderr.String())
+		}
+	}
+}
+
+// TestTheLoadMeasuresTheRouterItsVariablesSet: load's door, API and PROXY switch are
+// those of the router its variables set, a listener on every interface dialed on
+// loopback; with no router's settings it measures only a router all three name.
+func TestTheLoadMeasuresTheRouterItsVariablesSet(t *testing.T) {
+	if _, err := parseLoad([]string{"-unit", "", "-door", "127.0.0.1:1", "-api", "http://127.0.0.1:1"}, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "the router's settings") {
+		t.Fatalf("load ran with no router's settings: %v", err)
+	}
+	if _, err := parseLoad([]string{"-unit", "", "-door", "127.0.0.1:1", "-api", "http://127.0.0.1:1", "-proxy=false"}, io.Discard); err != nil {
+		t.Fatalf("load refused a router its flags name whole: %v", err)
+	}
+	for name, value := range requiredVariables {
+		t.Setenv(name, value)
+	}
+	t.Setenv("VIF_ROUTER_LISTEN", "0.0.0.0:9081")
+	t.Setenv("VIF_ROUTER_ROUTE_LISTEN", ":7778")
+	for _, proxy := range []string{"", "true"} {
+		t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", proxy)
+		cfg, err := parseLoad([]string{"-unit", ""}, io.Discard)
+		if err != nil || cfg.Door != "127.0.0.1:7778" || cfg.API != "http://127.0.0.1:9081" || cfg.Proxy != (proxy == "true") {
+			t.Errorf("under -route-proxy-protocol %q load dials %s, reads %s, writes a PROXY header %t (%v)",
+				proxy, cfg.Door, cfg.API, cfg.Proxy, err)
 		}
 	}
 }

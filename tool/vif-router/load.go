@@ -47,14 +47,21 @@ type loadConfig struct {
 	Out        string
 }
 
+// parseLoad reads load's flags, its door, API and PROXY switch by default those of the
+// router its VIF_ROUTER_ variables set, read as the router reads them.
 func parseLoad(args []string, output io.Writer) (loadConfig, error) {
 	var cfg loadConfig
 	var levels string
+	router, routerErr := parseConfig(nil, io.Discard)
+	api := reachable(router.Listen)
+	if api != "" {
+		api = "http://" + api
+	}
 	set := flag.NewFlagSet("vif-router load", flag.ContinueOnError)
-	set.StringVar(&cfg.Door, "door", "127.0.0.1:7777", "the router's front door, dialed past the edge")
-	set.StringVar(&cfg.API, "api", "http://127.0.0.1:9080", "the router's API, whose listing is read")
-	set.BoolVar(&cfg.Proxy, "proxy", true,
-		"write the PROXY header an edge writes, each stand-in from an address of its own; false where the router reads none, and then one address's budgets bound the run")
+	set.StringVar(&cfg.Door, "door", reachable(router.RouteListen), "the router's front door, dialed past the edge (its -route-listen)")
+	set.StringVar(&cfg.API, "api", api, "the router's API, whose listing is read (its -listen)")
+	set.BoolVar(&cfg.Proxy, "proxy", router.RouteProxyProtocol,
+		"write the PROXY header an edge writes, each stand-in from an address of its own (the router's -route-proxy-protocol); without it one address's budgets bound the run")
 	set.StringVar(&levels, "games", "10,30,100,300,1000,2000,3000,5000", "routed games held at each level, rising")
 	set.IntVar(&cfg.Players, "players", 2, "players joined to each game (0 to 15)")
 	set.IntVar(&cfg.Spectators, "spectators", 2, "spectators watching each game")
@@ -68,6 +75,15 @@ func parseLoad(args []string, output io.Writer) (loadConfig, error) {
 	set.StringVar(&cfg.Out, "out", "", "file each level's reading is appended to, a JSON line each")
 	if err := parseFlags(set, args, output); err != nil {
 		return cfg, err
+	}
+	given := 0
+	set.Visit(func(f *flag.Flag) {
+		if f.Name == "door" || f.Name == "api" || f.Name == "proxy" {
+			given++
+		}
+	})
+	if routerErr != nil && given < 3 { // a default left is read from the router's settings
+		return cfg, fmt.Errorf("the router's settings, read from its VIF_ROUTER_ variables: %w", routerErr)
 	}
 	for _, field := range strings.Split(levels, ",") {
 		n, err := strconv.Atoi(strings.TrimSpace(field))
@@ -91,7 +107,23 @@ func parseLoad(args []string, output io.Writer) (loadConfig, error) {
 	if _, _, err := net.SplitHostPort(cfg.Door); err != nil {
 		return cfg, fmt.Errorf("-door: %w", err)
 	}
+	if _, err := os.Stat(filepath.Join(unitDir(cfg.Unit), "cgroup.procs")); cfg.Unit != "" && err != nil {
+		return cfg, fmt.Errorf("-unit %q has no cgroup at %s", cfg.Unit, unitDir(cfg.Unit))
+	}
 	return cfg, nil
+}
+
+// reachable is where this machine dials a listener bound at address: loopback for
+// one on every interface; empty for no address.
+func reachable(address string) string {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return ""
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
 }
 
 // spread counts durations by size, so many goroutines add to it without a lock: 8

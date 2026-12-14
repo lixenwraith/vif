@@ -82,6 +82,10 @@ func TestParseConfigRejectsUnsafeLogStreamURL(t *testing.T) {
 	}
 }
 
+// requiredVariables are the settings the router starts with none of.
+var requiredVariables = map[string]string{"VIF_ROUTER_IMAGE": "docker.io/library/vif:test",
+	"VIF_ROUTER_JOIN_HOST": "play.example.com", "VIF_ROUTER_LOG_STREAM_URL": "http://127.0.0.1:8081/stream"}
+
 // TestMain clears the shell's VIF_ROUTER_ variables: parseConfig reads them, and a
 // row sets those it names
 func TestMain(m *testing.M) {
@@ -164,8 +168,6 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 // default and a flag beats it. One no flag reads stops the router by its name, so the
 // shipped file, the node adding the image, holds nothing the router ignores.
 func TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken(t *testing.T) {
-	required := map[string]string{"VIF_ROUTER_IMAGE": "docker.io/library/vif:test",
-		"VIF_ROUTER_JOIN_HOST": "play.example.com", "VIF_ROUTER_LOG_STREAM_URL": "http://127.0.0.1:8081/stream"}
 	shipped := map[string]string{}
 	file, err := os.ReadFile(filepath.Join("..", "..", "deploy", "guest", "vif-router.env"))
 	if err != nil {
@@ -210,7 +212,7 @@ func TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken(t *testing.T) {
 		}, ""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			for name, value := range required {
+			for name, value := range requiredVariables {
 				t.Setenv(name, value)
 			}
 			for name, value := range row.env {
@@ -231,11 +233,12 @@ func TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken(t *testing.T) {
 // as run, defaults too, by the variable the router reads, so read back as the whole
 // environment it is the same settings.
 func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
-	for name, value := range map[string]string{"VIF_ROUTER_IMAGE": "docker.io/library/vif:test",
-		"VIF_ROUTER_JOIN_HOST": "play.example.com", "VIF_ROUTER_LOG_STREAM_URL": "http://127.0.0.1:8081/stream",
-		"VIF_ROUTER_TUNNELS": "3", "VIF_ROUTER_SPECTATORS": "010", "VIF_ROUTER_ROUTE_PROXY_PROTOCOL": "1"} {
+	for name, value := range requiredVariables {
 		t.Setenv(name, value)
 	}
+	t.Setenv("VIF_ROUTER_TUNNELS", "3")
+	t.Setenv("VIF_ROUTER_SPECTATORS", "010")
+	t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", "1")
 	print := func(args ...string) string {
 		cfg, err := parseConfig(args, io.Discard)
 		if err != nil {
