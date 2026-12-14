@@ -26,7 +26,8 @@ func writeFixture(t *testing.T, path string) {
 }
 
 // TestResolutionPrecedence pins the ordering rule: an earlier root wins over a
-// later one, for files and for directories alike.
+// later one, for files and for directories alike, and a flag's name is first a file
+// where the run started, which a scenario or keymap name vif.toml gives never is.
 func TestResolutionPrecedence(t *testing.T) {
 	base := t.TempDir()
 	user, system := filepath.Join(base, "user"), filepath.Join(base, "system")
@@ -57,6 +58,37 @@ func TestResolutionPrecedence(t *testing.T) {
 	}
 	if got := r.dir(paths.ContentDirName); got != userContent {
 		t.Fatalf("content dir = %q, want the user root %q", got, userContent)
+	}
+
+	home, cwd := t.TempDir(), t.TempDir()
+	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "AppData", "home"} {
+		t.Setenv(name, home)
+	}
+	t.Setenv(paths.SystemRootsEnv, "")
+	t.Chdir(cwd)
+	writeFixture(t, filepath.Join(cwd, "td", paths.ScenarioFile))
+	writeFixture(t, filepath.Join(cwd, "vim"))
+	rootScenario := filepath.Join(user, paths.ScenarioDirName, "td", paths.ScenarioFile)
+	writeFixture(t, rootScenario)
+	writeKeymap(t, filepath.Join(user, paths.SettingsFile), "[paths]\nscenario = \"td\"\nkeymap = \"vim\"\n")
+	for _, c := range []struct {
+		args             []string
+		scenario, keymap string
+	}{
+		{nil, rootScenario, ""},
+		{[]string{"-s", "td", "-k", "vim"}, filepath.Join("td", paths.ScenarioFile), "vim"},
+	} {
+		s, h, err := paths.LoadSettings(user, nil, flags(append([]string{"-config-dir", user}, c.args...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var o Options
+		o.ApplySettings(s, h)
+		scenario, err := ScenarioPath(o)
+		file, _, _, kerr := keymap(o)
+		if err != nil || kerr != nil || scenario != c.scenario || file != c.keymap {
+			t.Errorf("%q: scenario %q, keymap %q, %v, %v; want %q and %q", c.args, scenario, file, err, kerr, c.scenario, c.keymap)
+		}
 	}
 }
 
@@ -171,16 +203,17 @@ func TestAKeymapIsNamedByItsFileOrItsName(t *testing.T) {
 // TestApplySettingsFillsWhatNoFlagNamed: vif.toml's [paths] gives each of the root,
 // scenario, content and keymap no flag named its value, a flag's standing as given,
 // even empty, scenario and content not under -d; a root or keymap that a vif.toml
-// not the player's own names is foreign. Its downloads directory, or the default
-// one, and switch are taken.
+// not the player's own names is foreign, and the scenario and keymap any names its.
+// Its downloads directory, or the default one, and switch are taken.
 func TestApplySettingsFillsWhatNoFlagNamed(t *testing.T) {
 	dir := t.TempDir()
 	writeKeymap(t, filepath.Join(dir, paths.SettingsFile), "[paths]\nroot = \"/r\"\nscenario = \"td\"\ncontent = \"/c\"\n"+
 		"keymap = \"/k.toml\"\ndownloads = \"/dl\"\n[session]\nsave_downloads = true\n")
-	named := Options{Dir: "/r", Scenario: "td", Content: "/c", Keymap: "/k.toml", Downloads: "/dl", SaveDownloads: true}
+	named := Options{Dir: "/r", Scenario: "td", Content: "/c", Keymap: "/k.toml", Downloads: "/dl", SaveDownloads: true,
+		settingsScenario: "td", settingsKeymap: "/k.toml"}
 	foreign, unnamed := named, named
 	foreign.ForeignDir, foreign.ForeignKeymap = true, true
-	unnamed.Scenario = ""
+	unnamed.Scenario, unnamed.settingsScenario = "", ""
 	for _, c := range []struct {
 		name    string
 		args    []string
@@ -193,7 +226,7 @@ func TestApplySettingsFillsWhatNoFlagNamed(t *testing.T) {
 			Options{Dir: "/f", Keymap: "f.toml", Scenario: "s", Content: "/c", Downloads: "/dl", SaveDownloads: true}, false},
 		{"-s= given empty", []string{"-s="}, Options{}, unnamed, true},
 		{"embedded", nil, Options{Embedded: true},
-			Options{Embedded: true, Dir: "/r", Keymap: "/k.toml", Downloads: "/dl", SaveDownloads: true}, true},
+			Options{Embedded: true, Dir: "/r", Keymap: "/k.toml", Downloads: "/dl", SaveDownloads: true, settingsKeymap: "/k.toml"}, true},
 	} {
 		s, h, err := paths.LoadSettings(dir, nil, flags(c.args...))
 		if err != nil {

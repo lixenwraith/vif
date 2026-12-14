@@ -48,6 +48,10 @@ type Options struct {
 	// one is read up to date, never written back.
 	ForeignDir, ForeignKeymap bool
 
+	// settingsScenario and settingsKeymap are what a vif.toml named Scenario and Keymap:
+	// while they stand, a name is found in the roots alone, never where the run started.
+	settingsScenario, settingsKeymap string
+
 	// Embedded forces the built-in scenario and corpus.
 	Embedded bool
 
@@ -119,7 +123,11 @@ func ScenarioPath(o Options) (string, error) {
 		return o.Scenario, nil
 	}
 	if o.Scenario != "" {
-		info, err := os.Stat(o.Scenario)
+		var info fs.FileInfo
+		err := fs.ErrNotExist
+		if o.Scenario != o.settingsScenario || !paths.IsScenarioName(o.Scenario) {
+			info, err = os.Stat(o.Scenario)
+		}
 		if err == nil {
 			if info.IsDir() {
 				p := filepath.Join(o.Scenario, paths.ScenarioFile)
@@ -200,7 +208,12 @@ func Keymap(o Options) ([]byte, string, error) {
 // theirs named it, and never a shared (paths.Shared) or special (paths.Special) one.
 func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 	roots, file := newResolver(o).roots, paths.KeymapConfigFile
-	switch info, err := os.Stat(o.Keymap); {
+	var info fs.FileInfo
+	err = fs.ErrNotExist
+	if o.Keymap != o.settingsKeymap || !paths.IsKeymapName(o.Keymap) {
+		info, err = os.Stat(o.Keymap)
+	}
+	switch {
 	case o.Keymap == "":
 	case err == nil && !info.IsDir():
 		path = o.Keymap
@@ -241,20 +254,23 @@ func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 // ApplySettings gives Dir, Scenario, Content and Keymap what the settings s, read
 // into store, hold in [paths], a flag's over vif.toml's, Scenario and Content not
 // under Embedded, and its downloads; a Dir or Keymap a vif.toml not the player's own
-// names is foreign, read and never written back. Every host builds its Options so.
+// names is foreign, read and never written back, and a scenario or keymap name any
+// vif.toml gives is the roots'. Every host builds its Options so.
 func (o *Options) ApplySettings(s paths.Settings, store *paths.SettingsStore) {
-	foreign := func(key string) bool { // settings no Config holds are a file's
-		from := config.SourceFile
+	named := func(key, v string) string { // v where a file named it: settings no Config holds are a file's
 		if store != nil && store.Config != nil {
-			from, _ = store.Config.SourceOf(key)
+			if from, _ := store.Config.SourceOf(key); from != config.SourceFile {
+				return ""
+			}
 		}
-		return from == config.SourceFile && (store == nil || !store.Own)
+		return v
 	}
-	p := s.Paths
-	o.Dir, o.ForeignDir = p.Root, p.Root != "" && foreign("paths.root")
-	o.Keymap, o.ForeignKeymap = p.Keymap, p.Keymap != "" && foreign("paths.keymap")
+	mine, p := store != nil && store.Own, s.Paths
+	o.Dir, o.ForeignDir = p.Root, named("paths.root", p.Root) != "" && !mine
+	o.Keymap, o.settingsKeymap = p.Keymap, named("paths.keymap", p.Keymap)
+	o.ForeignKeymap = o.settingsKeymap != "" && !mine
 	if !o.Embedded {
-		o.Scenario, o.Content = p.Scenario, p.Content
+		o.Scenario, o.Content, o.settingsScenario = p.Scenario, p.Content, named("paths.scenario", p.Scenario)
 	}
 	o.Downloads, o.SaveDownloads = cmp.Or(p.Downloads, paths.DefaultDownloadsDir()), s.Session.SaveDownloads
 }
