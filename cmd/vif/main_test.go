@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -441,6 +442,50 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 	}
 }
 
+// TestDataOnStdoutIsDataAlone: where stdout carries data, under -log-stdout the log's
+// records, every line the program says goes to stderr: the log's start, a made
+// certificate and passphrase, and what a query answers.
+func TestDataOnStdoutIsDataAlone(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser runs no command line")
+	}
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		args []string
+		said []string // on stderr
+	}{
+		{[]string{"-log-stdout", "-check"}, []string{"logging enabled: stdout", "scenario ok: "}},
+		{[]string{"-log-stdout", "-lv", "info", "-serve", "wss://127.0.0.1:0", "-selfsign", "-passphrase", "new", "-first-join", "1ms"},
+			[]string{"-selfsign: a wss:// door encrypts", "-passphrase: the doors take ", "logging enabled: stdout"}},
+	} {
+		out, complaint, ok := invoke(dir, tt.args...)
+		notJSON := slices.ContainsFunc(strings.Split(strings.TrimSpace(out), "\n"), func(line string) bool { return !json.Valid([]byte(line)) })
+		if !ok || notJSON || slices.ContainsFunc(tt.said, func(s string) bool { return !strings.Contains(complaint, s) }) {
+			t.Errorf("%q, exit zero %t; stdout:\n%s\nstderr:\n%s", tt.args, ok, out, complaint)
+		}
+	}
+}
+
+// complained marks a line invoke's run said through complain, the box of a build
+// with no console
+const complained = "complain: "
+
+// TestAnEndingIsSaidThroughComplain: a log asked for that cannot start ends the run
+// through complain, as every line said before or after the screen does.
+func TestAnEndingIsSaidThroughComplain(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser runs no command line")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, complaint, ok := invoke(dir, "-l="+filepath.Join(file, "log"), "-check"); ok || !strings.HasPrefix(complaint, complained+"-l: ") {
+		t.Errorf("a log that cannot start, exit zero %t:\n%s", ok, complaint)
+	}
+}
+
 // TestColorAndScaleTakeOnlyWhatTheyName: -color is one of its three words and
 // -scale a whole number, 1 or more; anything else is refused at parse.
 func TestColorAndScaleTakeOnlyWhatTheyName(t *testing.T) {
@@ -703,6 +748,7 @@ const vifArgs = "VIF_TEST_ARGS"
 func TestMain(m *testing.M) {
 	if args, ok := os.LookupEnv(vifArgs); ok {
 		os.Args, openWindow = append(os.Args[:1], strings.Split(args, "\n")...), nil
+		complain = func(msg string) { fmt.Fprintln(os.Stderr, complained+msg) }
 		main()
 		os.Exit(0)
 	}

@@ -32,7 +32,8 @@ var (
 	capWrite *os.File
 	capRead  *os.File
 	capOff   int64
-	capOrig  = -1 // dup of the original fd 2, -1 when inactive
+	capOrig  = -1     // dup of the original fd 2, -1 when inactive
+	capErr   *os.File // capOrig as a file, which Stderr hands out
 	capStop  chan struct{}
 	capSeen  int
 )
@@ -78,7 +79,19 @@ func CaptureStderr(dir string) (string, error) {
 	}
 
 	capWrite, capRead, capOrig, capOff, capSeen = w, r, orig, 0, 0
+	capErr = os.NewFile(uintptr(orig), "stderr")
 	return path, nil
+}
+
+// Stderr is where a line meant for the person goes: fd 2 as the process was given
+// it, kept apart while a capture holds fd 2
+func Stderr() *os.File {
+	capMu.Lock()
+	defer capMu.Unlock()
+	if capErr != nil {
+		return capErr
+	}
+	return os.Stderr
 }
 
 // RestoreStderr points fd 2 back at its original destination
@@ -102,7 +115,8 @@ func CloseCapture() string {
 	}
 	if capOrig >= 0 {
 		_ = dupToStderr(capOrig)
-		capOrig = -1
+		capErr.Close()
+		capOrig, capErr = -1, nil
 	}
 
 	path := capWrite.Name()

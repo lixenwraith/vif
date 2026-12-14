@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"net/url"
 	"os"
@@ -221,7 +222,7 @@ func main() {
 		exitOn(run.Validate())
 	}
 	for _, line := range announce {
-		fmt.Println(line)
+		fmt.Fprintln(say(), line)
 	}
 	if !query() && cfg.Mode.Presents() {
 		window, asked := opensWindow(settings, settingsStore)
@@ -247,8 +248,8 @@ func main() {
 	switch {
 	case err != nil:
 	case *flagCheck:
-		fmt.Println(settingsStore.Checked())
-		err = resource.Check(cfg.Resources, os.Stdout)
+		fmt.Fprintln(say(), settingsStore.Checked())
+		err = resource.Check(cfg.Resources, say())
 	case flagSession.botFiles() != nil:
 		err = botFiles(cfg.Resources, flagSession.botFiles())
 	case *flagReplay != "" && *flagHeadless:
@@ -274,7 +275,7 @@ func main() {
 			sayNotice()
 			botNotice(cfg, graph)
 			if *flagField {
-				cfg.Round = func(r bot.Round) { fmt.Println(r) }
+				cfg.Round = func(r bot.Round) { fmt.Fprintln(say(), r) }
 			}
 		}
 		var st bot.Stats
@@ -283,14 +284,14 @@ func main() {
 			if st.Games > 1 {
 				games = fmt.Sprintf("%d games, ", st.Games)
 			}
-			fmt.Printf("Bot stopped: %s%d ticks, %d actions, %d rounds, score %.0f\n", games, st.Ticks, st.Injected, st.Rounds, st.Score)
+			fmt.Fprintf(say(), "Bot stopped: %s%d ticks, %d actions, %d rounds, score %.0f\n", games, st.Ticks, st.Injected, st.Rounds, st.Score)
 			for _, l := range st.Learn {
 				switch {
 				case l.Scored > 0:
-					fmt.Printf("Bot learned %s: rounds %d of %d, recent %.0f, fielding %.0f over %d\n",
+					fmt.Fprintf(say(), "Bot learned %s: rounds %d of %d, recent %.0f, fielding %.0f over %d\n",
 						l.Network, l.Scored, l.Rounds, l.Recent, l.Fielded, l.FieldedRounds)
 				case l.Kept:
-					fmt.Printf("Bot fielded %s: rounds %d, recent %.0f, fielding %.0f over %d\n",
+					fmt.Fprintf(say(), "Bot fielded %s: rounds %d, recent %.0f, fielding %.0f over %d\n",
 						l.Network, l.Rounds, l.Recent, l.Fielded, l.FieldedRounds)
 				}
 			}
@@ -308,10 +309,11 @@ func main() {
 	shutdownDiagnostics(closeLog)
 
 	if err != nil {
+		msg := err.Error()
 		if settingsNotice != "" && !noticeSaid {
-			fmt.Fprintln(os.Stderr, settingsNotice) // the run may have ended before showing it
+			msg = settingsNotice + "\n" + msg // the run may have ended before showing it
 		}
-		complain(err.Error())
+		complain(msg)
 		os.Exit(exitCode(err))
 	}
 }
@@ -325,7 +327,7 @@ func botFiles(o resource.Options, words []string) error {
 	}
 	lines, err := resource.BotFiles(o, sc, words)
 	for _, line := range lines {
-		fmt.Println(line)
+		fmt.Fprintln(say(), line)
 	}
 	return err
 }
@@ -403,7 +405,7 @@ func verifyJournal(cfg app.Config, path string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Replay verified to run %d tick %d: %d records, %d worlds written, %d digests reproduced\n",
+	fmt.Fprintf(say(), "Replay verified to run %d tick %d: %d records, %d worlds written, %d digests reproduced\n",
 		st.End.Run, st.End.Tick, st.Injected, st.Installed, st.Digests)
 	return nil
 }
@@ -422,7 +424,7 @@ func upgradeOwn(o resource.Options) string {
 // no status line to open with it
 func sayNotice() {
 	if settingsNotice != "" {
-		fmt.Println(settingsNotice)
+		fmt.Fprintln(say(), settingsNotice)
 		noticeSaid = true
 	}
 }
@@ -437,13 +439,13 @@ func botNotice(cfg app.Config, spec string) {
 	switch {
 	case err != nil: // RunBot refuses the graph or the count, and says so
 	case cfg.Membership.HostAddress != "":
-		fmt.Printf("%s hosting %s (headless); Ctrl-C stops it\n", who, cfg.Membership.HostAddress)
+		fmt.Fprintf(say(), "%s hosting %s (headless); Ctrl-C stops it\n", who, cfg.Membership.HostAddress)
 	case cfg.Membership.JoinAddress != "":
-		fmt.Printf("%s joining %s (headless); Ctrl-C stops it\n", who, cfg.Membership.JoinAddress)
+		fmt.Fprintf(say(), "%s joining %s (headless); Ctrl-C stops it\n", who, cfg.Membership.JoinAddress)
 	case games > 1:
-		fmt.Printf("%s running headless in %d games; Ctrl-C stops it\n", who, games)
+		fmt.Fprintf(say(), "%s running headless in %d games; Ctrl-C stops it\n", who, games)
 	default:
-		fmt.Printf("%s running headless; Ctrl-C stops it\n", who)
+		fmt.Fprintf(say(), "%s running headless; Ctrl-C stops it\n", who)
 	}
 }
 
@@ -454,7 +456,7 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 	if err != nil || site.Scheme != link.SchemeSite {
 		return nil
 	}
-	fmt.Printf("requesting a session from %s\n", site.Addr)
+	fmt.Fprintf(say(), "requesting a session from %s\n", site.Addr)
 	var signIn string
 	if paths.ExternalFiles() {
 		signIn, _ = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
@@ -471,7 +473,7 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 			return fmt.Errorf("-join %s: the door's fingerprint %q: %w", site.Addr, fingerprint, err)
 		}
 	}
-	fmt.Printf("joining %s, the link others join by\n", target)
+	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
 	join := endpoint(target)
 	m.JoinAddress, m.SessionName = join.Dialable(), join.Name
 	return nil
@@ -491,24 +493,24 @@ func setupDiagnostics() (closeLog func()) {
 		if err != nil {
 			// Fatal rather than degraded: logging was asked for, and a run that
 			// cannot write it has no way to say so afterwards.
-			fmt.Fprintf(os.Stderr, "-l: %v\n", err)
+			complain("-l: " + err.Error())
 			os.Exit(exitLogSetup)
 		}
-		fmt.Printf("logging enabled: %s (level %s, scope %s)\n",
+		fmt.Fprintf(say(), "logging enabled: %s (level %s, scope %s)\n",
 			path, vlog.LevelName(), vlog.ScopeString(vlog.Scopes()))
 	}
 
 	if flagDev.valueOr(core.RaceEnabled) {
 		path, err := core.CaptureStderr(cmp.Or(settings.Paths.Log, paths.DefaultLogDir()))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "runtime capture disabled: %v\n", err)
+			complain("runtime capture disabled: " + err.Error())
 			return closeLog
 		}
 		reason := "-dev"
 		if !flagDev.set {
 			reason = "race build"
 		}
-		fmt.Printf("runtime capture: %s (%s)\n", path, reason)
+		fmt.Fprintf(say(), "runtime capture: %s (%s)\n", path, reason)
 		vlog.Info("app", "msg", "runtime capture started",
 			"path", path, "reason", reason, "race", core.RaceEnabled)
 		core.StartStderrDrain(parameter.DevDrainInterval, logRuntimeReport)
@@ -517,9 +519,9 @@ func setupDiagnostics() (closeLog func()) {
 }
 
 // shutdownDiagnostics drains what the runtime wrote, closes the logger, then
-// hands fd 2 back so late runtime output reaches the restored terminal
-// Journal paths go to stdout like the launch notices: fd 2 still feeds the
-// capture file here, and a path line would also keep an empty capture on disk
+// hands fd 2 back so late runtime output reaches the restored terminal. Journal
+// paths go where the launch notices do (say), never into the capture fd 2 still
+// feeds here.
 func shutdownDiagnostics(closeLog func()) {
 	core.StopStderrDrain()
 	core.DrainStderr(logRuntimeReport) // last blocks, while the sink lives
@@ -527,11 +529,10 @@ func shutdownDiagnostics(closeLog func()) {
 	closeLog()
 
 	for _, path := range vlog.JournalPaths() {
-		fmt.Printf("replay journal: %s\n", path)
+		fmt.Fprintf(say(), "replay journal: %s\n", path)
 	}
 	if path := core.CloseCapture(); path != "" && core.CaptureCount() > 0 {
-		fmt.Fprintf(os.Stderr, "runtime output captured: %s (%d report(s))\n",
-			path, core.CaptureCount())
+		complain(fmt.Sprintf("runtime output captured: %s (%d report(s))", path, core.CaptureCount()))
 	}
 }
 
@@ -571,6 +572,15 @@ var (
 // complain says why the run ends before or after its screen: on stderr, or in a
 // box where a build has no console to say it on
 var complain = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+
+// say is where the program's own lines go: stdout, but stderr where stdout carries
+// the log (-log-stdout), so each stream holds one kind of thing
+func say() io.Writer {
+	if flagLogs.console {
+		return core.Stderr()
+	}
+	return os.Stdout
+}
 
 // speakersOn gives a presenting run the build's own speakers; speakersOff closes them
 var speakersOn, speakersOff func()
