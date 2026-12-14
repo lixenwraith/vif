@@ -80,7 +80,8 @@ make dev       # generated code + race-enabled debug build
 - `headless`: build `bin/vif-headless` without terminal presentation, renderers, or
   audio.
 - `gui`: build `bin/vif-gui`, the release binary opening the desktop window by
-  default (`vif_gui`); `-g=false` is its terminal.
+  default (`vif_gui`); `-g=false`, `-cli` or `[presentation] window = "terminal"`
+  is its terminal.
 - `cli`: build `bin/vif-cli`, the terminal alone, no desktop window (`vif_nogui`),
   for Termux or a machine without X.
 - `nolog`: release-style build with the `novlog` tag.
@@ -251,7 +252,7 @@ last line.
 | `-ca <file\|sha256:hex>` | With `-join` or `-spectate`, what a `wss://` host's certificate is trusted by beyond the system's roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate's own fingerprint. |
 | `-spectate <addr>` | Watch a session at an address `-join` takes, from one of its players and taking no place in it; a slot after the address names the player looked from first. It only watches, so it takes no `-host`, `-join`, `-serve`, `-bot`, `-listen`, `-relay` or `-j` ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
 | `-spectators <n>` | How many spectators a session this run hosts feeds at once, `0`..`parameter.FeedAudienceMax`; `0` takes none, unset `parameter.FeedAudience`. |
-| `-spectate-domain shared\|player` | What a session this run hosts shows its spectators, for this run: `shared` the world its players share, `player` with it the player domain of each cursor the run's own process plays. Unset, `[play] spectate_domain` stands, `shared` as shipped ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
+| `-spectate-domain shared\|player` | What a session this run hosts shows its spectators, for this run: `shared` the world its players share, `player` with it the player domain of each cursor the run's own process plays. Unset, `[play] spectate_domain` stands, `shared` as shipped; another word, or none given, is refused at parse ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
 | `-name <name>` | With `-host` or `-serve`, the session name this host answers to, so one address serves several. |
 | `-players <n>` | Roster ceiling including self, `2`..`parameter.MaxPlayers`, beside the scenario's `max_players`, the lower holding; with a `-join` site, the size requested. Unset holds the whole roster; under the scenario's `min_players` it is refused. With `-serve` it counts guests from `1`, because the server is not one of them, and the session starts on its first guest and admits the rest as they arrive. |
 | `-bot [N[:graph]\|graph\|verb ...]` | Add bots beside this run's participant, which under `-headless` or `-watch` is the first bot; no count is one and no graph the scenario's own bot, `default` where it carries none, and a count of 0 adds none. With `-serve`, bots keep the session occupied. A verb of `:bot` that keeps bot files (`list`, `create`, `import`, `export`, `clear`) acts and exits ([Bots](bots.md#a-players-bot-files)). |
@@ -290,7 +291,7 @@ and the audio buffer; a flag on the command line wins
 | Flag | Purpose |
 |---|---|
 | `-color auto\|256\|true` | Color depth. `auto` (the default) detects the terminal; `256` draws for a text console's sixteen colors; `true` forces truecolor. |
-| `-g`, `-gui[=false]` | Open the game in a desktop window (Xlib, EGL and GLES 2 or desktop OpenGL loaded at run time on Linux and FreeBSD, a Win32 window on Windows) instead of the terminal. The default of a `vif-gui` build or with `vif.toml`'s `[presentation] window = true`, which `-g=false` turns off; a `vif_nogui` build refuses it. |
+| `-g`, `-gui[=false]` | Open the game in a desktop window (Xlib, EGL and GLES 2 or desktop OpenGL loaded at run time on Linux and FreeBSD, a Win32 window on Windows) instead of the terminal. The default of a `vif-gui` build; `vif.toml`'s `[presentation] window = "window"` asks for it, `"auto"` is the build's own and `"terminal"` refuses it, and `-g=false` turns it off; a `vif_nogui` build refuses it. |
 | `-cli` | Play in the terminal whatever `vif.toml` or a `vif-gui` build says; wins over `-g`. The Windows window build, which has no console, refuses it and `-g=false`. |
 | `-maximized[=false]`, `-fullscreen[=false]` | The state the desktop window opens in, asked of the window manager (`_NET_WM_STATE`); `vif.toml`'s `[presentation] maximized` and `fullscreen` set the default, and a terminal run ignores both. |
 | `-scale <n>` | With `-g`: draw the window's font at `n` times its pixels each way, for a HiDPI screen; default 1. Ctrl with `=` or `-`, or with the wheel, zooms the window from there and Ctrl-0 puts its font back ([Build profiles §8](multi-platform.md#8-adding-another-renderer-or-android-host)). |

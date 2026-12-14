@@ -164,8 +164,9 @@ journal and music directories, the scenario, content and keymap `-s`, `-f` and `
 take, and the downloads (`downloads`, default the user root's
 `scenario/downloads`); `[session]` what a run keeps of its sessions past the
 process, its places (§5) and with `save_downloads` the scenarios hosts send;
-`[audio] buffer_ms` sets the mixer period; `[presentation] window = true` opens
-the desktop window by default, as `-g` does, and `maximized` or `fullscreen` the
+`[audio] buffer_ms` sets the mixer period; `[presentation] window` is `"auto"`, the
+build's own (a `vif_gui` build's window), `"window"`, the desktop window as `-g`
+opens it, or `"terminal"`, as `-cli` keeps it, and `maximized` or `fullscreen` the
 state it opens in, `cell` is the zoom it, Android and a browser open at, and
 `tmux_frame_cap` (true) draws the terminal at most 24 frames a second inside tmux
 or screen ([Rendering §1](rendering.md#1-frame-pipeline)); `[play]` is
@@ -264,9 +265,16 @@ as far as the writer may, its group; a new file is made 0644 in directories made
 a regular file is refused, and the status line names the file (`Settings not
 saved: <file>: the file is read-only`). A rename
 leaves a hard link's other names on the old file
-([TODO](todo.md#write-a-hard-linked-settings-file-in-place)). Only a value changed in the run is written,
+([TODO](todo.md#write-a-hard-linked-settings-file-in-place)). Only what the player sets in the run is written,
 so one a flag set (`-mute`'s channels, `-nw`'s wait) stays out unless the player
-then changes it. No flag saves the others: a flag is what an alias, a script or a
+then sets it, and a HUD pin's or `:new!`'s return of the HUD, the free mouse and
+auto-fire changes the run alone; a command or row setting one of those after them
+writes it, even to the value it holds. One save goroutine writes off the frame
+loop: a store another writer holds is waited out and a file replaced as it was
+checked tried again, unsaid; a lasting failure is said once, what it held written
+with the next change or at the run's end. A quit, a signal, a restart or the player
+leaving (Android hidden) sets the last change, written within the lock wait (1 s),
+a restart's failure said on the next run's status line. No flag saves the others: a flag is what an alias, a script or a
 link repeats, and writing it back would let the last command line decide every
 later run. A browser keeps them in the site's storage
 ([Multi-platform §7](multi-platform.md#7-external-maps-and-assets)).

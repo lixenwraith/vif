@@ -283,6 +283,11 @@ Tests · Locks · Docs · Git and branches.
   elsewhere holds either: a handshake reads an offer under `sessionMu` alone
   (`offerLocked`), and a redial copies the whole config under the world lock
   (`JoinBase`), where `persistPlay` writes too.
+- config's `Update` runs one at a time in a process, Persist and WriteUpgrade
+  among them: while another process holds the settings' lock, the save goroutine's
+  retries hold every other store's write (sign-ins, bot files) up to `LockWait`
+  each, all off the loop. A test that reads a file a run saves calls
+  `SettingsStore.Flush` first: the write is the goroutine's.
 - A flag a goroutine reads as it starts is raised before the call that starts it,
   and lowered again if nothing started: `beginSuccession` and `redialRelay` raise
   `Authority.Redialing` before `Instance.Redial`, whose dial loop reads it.

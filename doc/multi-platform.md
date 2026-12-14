@@ -591,7 +591,9 @@ runs, the `render.Surface` frames are flushed to, its size, how long it has held
 a frame, the events it reports in the terminal's vocabulary (`terminal.Event`,
 which a host posts for the keys and pointer cells it maps), and the pointer mode.
 One the player can leave without quitting also reports that on `Away`, and a solo
-run pauses until they return, drawn undimmed: the pause is not theirs. The terminal
+run pauses until they return, drawn undimmed: the pause is not theirs. What the
+player set as they left is set before the run sleeps, so a process the system ends
+while they are away has it written. The terminal
 is one (`terminalHost`); it is the default when the `app.Host` a run is handed
 names none. A host also supplies its speakers as `Host.Audio`, a writer the mixer
 streams PCM to in place of a backend found by name. Adding a graphical host is
@@ -644,8 +646,9 @@ browser draws the same face at any size, from a web font inside `vif.wasm`
 
 The desktop window is one such host: `cmd/vif/gui.go`, in every Linux, FreeBSD and
 Windows build but `vif_nogui`, sets `Host.Presentation` to a `terminal/window` window, a
-module nested in terminal's repository, when `-g` asks for it, as a `vif_gui` build
-or `vif.toml`'s `[presentation] window` does by default and `-cli` refuses. It opens
+module nested in terminal's repository, when `-g` asks for it, as `vif.toml`'s
+`[presentation] window = "window"` does and `"auto"` does in a `vif_gui` build;
+`"terminal"` and `-cli` refuse it. It opens
 holding the grid `-size` names, 120x40 with none, or maximized or full screen on
 `-maximized` or `-fullscreen`, and `window.Open` returns once the window manager
 has placed it, a second at most, so a run starts at the grid on screen, as a
@@ -869,7 +872,7 @@ a 420 dpi phone, aspect 0.5), which a pinch zooms when its fingers lift: from
 `parameter.CellLeast` to `CellMost` (4 to 40 dp, the page's range too) in
 `CellStep` steps, never under the smallest strike (5 dp on that phone), and the
 run keeps it in `vif.toml`'s `[presentation] cell` as it keeps `[play]`
-(`paths.SaveCell`), so the next run opens at it. A Java render thread takes the
+(`SettingsStore.SetCell`), so the next run opens at it. A Java render thread takes the
 newest frame at each vsync as the cells changed since the one it holds
 (`terminal.Frames`), and while the activity is paused stops asking once it has
 painted the last one flushed (`GameView.away`). `CellDrawer.OnCanvas` paints a

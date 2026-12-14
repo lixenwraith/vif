@@ -320,6 +320,11 @@ root's own (a `-config-dir` naming the checkout's `wad/` or a system root), or a
 browser refused its storage, keeps it to itself; its start says so once
 (`Settings changes last this run: a run never writes <file>`, or `this run has no
 user root`), but for a special file, which a player links on purpose. A save the
-file refuses names it on the status line (`Settings not saved: <file>: ...`). The game speed, HUD pins and standing
+file refuses names it on the status line once (`Settings not saved: <file>: ...`),
+and what it held is written with the next change or at the run's end. Saves run off
+the frame loop, the last change written as a run quits, restarts or is left. A HUD
+pin and `:new!`'s return of the HUD, the free mouse and auto-fire change the run
+alone; `:hud`, `:free`, `:auto` or their rows after them write even an unchanged
+value. The game speed, HUD pins and standing
 breakpoints stay this run's. Exact values outside menu presets remain available
 through commands such as `:log stat N`.

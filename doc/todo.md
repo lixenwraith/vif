@@ -1393,7 +1393,7 @@ partner site takes a native arm64 Linux depot.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/paths` (`SaveCell`), `doc/packaging.md` §9
+- Affected files: `internal/paths` (`SettingsStore.SetCell`), `doc/packaging.md` §9
 
 Auto-Cloud syncs `vif.toml` whole, so the zoom a player left on a Steam Deck
 (`[presentation] cell`) opens their desktop at it. Closes with the cell kept in
