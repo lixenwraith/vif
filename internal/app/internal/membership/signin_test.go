@@ -203,8 +203,9 @@ func signInSite(t *testing.T, answer <-chan struct{}) string {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	site := httptest.NewServer(mux)
-	t.Cleanup(site.Close)
+	site, plain := httptest.NewTLSServer(mux), http.DefaultTransport
+	http.DefaultTransport = site.Client().Transport // the run's requests trust it
+	t.Cleanup(func() { http.DefaultTransport = plain; site.Close() })
 	return site.URL
 }
 
@@ -240,6 +241,30 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 		if k.Token("https://example.com") != "" || !refused(k.Unread()) || !refused(err) || strings.Contains(string(doc), "other") {
 			t.Fatalf("a file %v is read for %q (%v) and written with %v: %s; want both refused", mode, k.Token("https://example.com"), k.Unread(), err, doc)
 		}
+	}
+}
+
+// TestAnAccountCommandTakesAnHTTPSSiteAlone: an http:// site is refused at once by
+// :register, :login and :logout, and the sign-in its host's https site holds is
+// neither forgotten nor sent there.
+func TestAnAccountCommandTakesAnHTTPSSiteAlone(t *testing.T) {
+	k := NewSignInKeeper(&memoryDoc{doc: []byte("null")})
+	if err := k.Set("https://example.com", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
+	c := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: k}}}
+	for name, err := range map[string]error{
+		":register": c.Register("http://example.com", "alice", "correct horse battery"),
+		":login":    c.Login("http://example.com", "alice", "correct horse battery"),
+		":logout":   c.Logout("http://example.com"),
+	} {
+		if err == nil {
+			t.Errorf("%s http://example.com was taken", name)
+		}
+	}
+	if got := k.Token("https://example.com"); got != "tok" {
+		t.Fatalf("the https site's sign-in reads %q after them", got)
 	}
 }
 

@@ -306,16 +306,17 @@ func unchanged(err error) string {
 }
 
 // accountSite is the site an account command names, as an https origin: a bare
-// host is one, and a link to one of its sessions names it too.
+// host is one, and a link to one of its sessions names it too. An http:// one is
+// none: a sign-in is kept by host, and would go to it in the clear.
 func accountSite(target string) (string, error) {
 	e, err := link.ParseEndpoint(target)
 	if err != nil {
 		return "", err
 	}
-	if e.Scheme == link.SchemeSite {
+	switch host := siteHost(target); {
+	case e.Scheme == link.SchemeSite && strings.HasPrefix(e.Addr, "https://"):
 		return e.Addr, nil
-	}
-	if host := siteHost(target); host != "" {
+	case e.Scheme != link.SchemeSite && host != "":
 		return "https://" + host, nil
 	}
 	return "", errors.New("a site is an https:// origin or its host")
