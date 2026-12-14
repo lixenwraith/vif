@@ -216,6 +216,11 @@ func buildLogger(dir, name, levelName string, console bool) (*log.Logger, string
 		ConsoleTarget("stdout").
 		EnableConsole(console). // a file run keeps it off: console writes corrupt the alternate screen
 		InternalErrorsToStderr(false).
+		ShowTimestamp(true). // the record envelope the feed reads, named so a log default cannot move it
+		ShowLevel(true).
+		TimestampFormat(time.RFC3339Nano).
+		CleanupScope("prefix"). // per-run names: earlier runs are pruned, other programs' files kept
+		CleanupPrefix("vif-").
 		BufferSize(bufferSize).
 		FileMode(mode).
 		MaxSizeMB(fileLimit).

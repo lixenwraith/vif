@@ -9,7 +9,7 @@ require (
 	github.com/lixenwraith/auth v0.7.2
 	github.com/lixenwraith/color v0.1.9
 	github.com/lixenwraith/genetic v0.4.1
-	github.com/lixenwraith/log v0.4.2
+	github.com/lixenwraith/log v0.5.1
 	github.com/lixenwraith/qr v0.3.1
 	github.com/lixenwraith/terminal v0.12.0
 	github.com/lixenwraith/terminal/window v0.12.0

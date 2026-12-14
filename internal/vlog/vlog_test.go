@@ -5,7 +5,9 @@ package vlog
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -238,6 +240,51 @@ func TestCommissionedLoggersRotateOnlyTheirOwnFiles(t *testing.T) {
 		if !found {
 			t.Errorf("%s did not rotate its own file", id)
 		}
+	}
+}
+
+// TestPruningTakesOnlyVifsOwnFiles: a run's cleanup removes earlier runs' files and
+// leaves what other programs keep in the directory a player named
+func TestPruningTakesOnlyVifsOwnFiles(t *testing.T) {
+	dir := t.TempDir()
+	Configure(Config{Dir: dir, Level: "info"})
+	earlier, theirs := filepath.Join(dir, "vif-log-000101-000000.jsonl"), filepath.Join(dir, "notes.jsonl")
+	old := time.Now().Add(-time.Hour)
+	for _, path := range []string{earlier, theirs} {
+		if err := os.WriteFile(path, bytes.Repeat([]byte("x"), 8000), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logger, _, err := buildLogger(dir, "vif-log-000102-000000", "info", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loggerConfig := logger.GetConfig()
+	loggerConfig.MaxSizeKB, loggerConfig.MaxTotalSizeKB, loggerConfig.HeartbeatLevel = 1, 4, 0
+	if err := logger.ApplyConfig(loggerConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := logger.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = logger.Shutdown(time.Second) })
+	logger.Info("run")
+	if err := logger.Flush(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(earlier); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
+	if _, err := os.Stat(earlier); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("an earlier run's log past the total stayed: %v", err)
+	}
+	if _, err := os.Stat(theirs); err != nil {
+		t.Errorf("another program's file in the directory: %v", err)
 	}
 }
 
