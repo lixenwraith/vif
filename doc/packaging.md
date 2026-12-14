@@ -106,12 +106,9 @@ written for its platform: `make release-readme` renders
   `android/toolchain.sh gradlew assembleRelease` on the runner's SDK, their
   `versionCode` the workflow's run number, which climbs across nightlies and tags,
   so a device takes each build as an update of the one before. They are signed
-  with the release key the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets hold, and with the build
-  machine's own debug key without them
-  ([todo](todo.md#sign-the-android-build-with-a-release-key)). Each holds
-  `LICENSE`, `LICENSE.font`, `NOTICES` and `fonts/LICENSE` as assets. A store
-  listing is not on this path.
+  with the release key, and with the build machine's own debug key without it.
+  Each holds `LICENSE`, `LICENSE.font`, `NOTICES` and `fonts/LICENSE` as assets.
+  A store listing is not on this path.
 
 A tag adds `vif-X.Y.Z.tar.gz`, a `git archive` of the tag and the byte-stable
 source archive a distribution hashes. It pushes no image, moves nothing, and

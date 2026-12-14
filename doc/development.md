@@ -757,7 +757,7 @@ terminal/audio smoke tests.
   release's zip, which adds the terminal build (`vif_nogui`, sound through WASAPI
   too) as `bin\vif-cli.exe`, for Windows Terminal and Windows 11's own console
   ([Build profiles §4](multi-platform.md#4-platform-matrix)).
-- **Android**, a native target, a debug-signed APK: `android/`, its own module:
+- **Android**, a native target, an APK: `android/`, its own module:
   `gomobile bind` around `app.Run`, a `SurfaceView` cell drawer over
   `terminal/android`'s view and `AudioTrack`; the wad as its system root
   ([android/README.md](../android/README.md)).

@@ -829,8 +829,7 @@ Each in [the todo list](todo.md), with what it needs from here:
   door it names only once that door's authority admits it.
 
 Adjacent, and out of scope: [Fetch a scenario by its digest](todo.md#fetch-a-scenario-by-its-digest)
-(P2), [Promote verified images to the node](todo.md#promote-verified-images-to-the-node)
-(P2) and [Sign the Android build with a release key](todo.md#sign-the-android-build-with-a-release-key)
+(P2) and [Promote verified images to the node](todo.md#promote-verified-images-to-the-node)
 (P2) sign content and builds, not people; a publisher's key can reuse the Ed25519
 code here. The identity service's own open items are in its repository's todo.
 

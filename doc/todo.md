@@ -1313,22 +1313,6 @@ The About window neither wraps a value nor scrolls, so at 80x24 it stops above
 its `license` and `notices` rows; once it does both it can name what the build
 links, from its build info.
 
-### Sign the Android build with a release key
-
-- Priority: P2
-- Status: backlog
-- Affected files: none; the four `ANDROID_KEY*` secrets
-
-The nightly and a tagged build are signed with a temporary key those secrets
-hold. Before a release a device should trust: generate the release keystore
-(`keytool -genkeypair -keyalg RSA -keysize 4096 -validity 10000`), put it
-base64-encoded in `ANDROID_KEYSTORE_BASE64` and its passwords and alias in the
-three other secrets, and keep it out of the repository; a key once published
-cannot be rotated for installed apps. A build under a new key will not install
-over one under the old: uninstall first, which drops the app's settings.
-A store listing (Play wants an AAB and a `targetSdk` within a year of the newest
-release) is a separate decision.
-
 ### Check the Windows builds on Windows 10 and across devices
 
 - Priority: P1
