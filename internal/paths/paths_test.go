@@ -315,6 +315,26 @@ func TestSettingsTakeNumbersInRange(t *testing.T) {
 	}
 }
 
+// TestAPathsValueHoldsNoControlCharacter: a [paths] value holding a control character,
+// as a Windows path in a basic string reads "\temp" with a tab, fails at its key saying
+// how vif.toml writes a \, so an upgrade resets it rather than a run naming what no one
+// wrote; \\ and / are read.
+func TestAPathsValueHoldsNoControlCharacter(t *testing.T) {
+	for doc, ok := range map[string]bool{
+		`log = "C:\temp"`:  false,
+		`keymap = "a\nb"`:  false,
+		`log = "C:\\temp"`: true,
+		`log = "C:/temp"`:  true,
+	} {
+		key, _, _ := strings.Cut(doc, " ")
+		_, err := read("[paths]\n" + doc + "\n")
+		if (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "paths."+key+": ") ||
+			err != nil && !strings.HasSuffix(err.Error(), `in vif.toml write \ as \\ or /`) {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
 // TestSettingsTakeABinauralBed: [play] binaural is one of the bed's modes,
 // binaural_preset a row of parameter.BinauralPresets by name and binaural_pitch a
 // note the bed plays, as shipped off on the first row at E3, a dynamic bed spanning

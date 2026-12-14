@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/toml"
@@ -132,6 +133,12 @@ func (s *Settings) Check() error {
 	var errs []error
 	refuse := func(path string, format string, v ...any) {
 		errs = append(errs, &config.KeyError{Path: path, Err: rule{fmt.Errorf(format, v...)}})
+	}
+	paths := reflect.ValueOf(s.Paths) // a Windows path's \t in a basic string is a tab
+	for i := range paths.NumField() {
+		if v := paths.Field(i).String(); strings.ContainsFunc(v, unicode.IsControl) {
+			refuse("paths."+paths.Type().Field(i).Tag.Get("toml"), "%q holds a control character: in vif.toml write \\ as \\\\ or /", v)
+		}
 	}
 	if w := s.Presentation.Window; !slices.Contains(WindowWords[:], w) {
 		refuse("presentation.window", "%q is not %s", w, oneOf(WindowWords[:]))
