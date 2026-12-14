@@ -5,13 +5,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/network"
@@ -211,46 +215,225 @@ func TestThePageAsksToResetAnIdentityInTheGamesWords(t *testing.T) {
 	}
 }
 
-// TestOnlyARunThatWritesBringsTheFilesUpToDate: -check and -schema read the player's
-// own vif.toml and keymap and leave them as they are; any other run writes each back
-// brought up to date, once, the status line naming the changes.
+// TestOnlyARunThatWritesBringsTheFilesUpToDate: -check, -schema and a -bot verb that
+// keeps files read the player's own vif.toml and keymap and leave them as they are;
+// any other run writes each back brought up to date, once, the status line naming
+// the changes.
 func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
 	if !paths.ExternalFiles() {
 		t.Skip("a browser has no configuration root")
 	}
 	t.Setenv(paths.SystemRootsEnv, "")
-	was, wasOptions, wasCheck, wasSchema := settingsStore, flagConfig.Options, *flagCheck, *flagSchema
+	was, wasOptions, wasCheck, wasSchema, wasSession := settingsStore, flagConfig.Options, *flagCheck, *flagSchema, flagSession
 	t.Cleanup(func() {
-		settingsStore, flagConfig.Options, *flagCheck, *flagSchema = was, wasOptions, wasCheck, wasSchema
+		settingsStore, flagConfig.Options, *flagCheck, *flagSchema, flagSession = was, wasOptions, wasCheck, wasSchema, wasSession
 	})
 	dir := t.TempDir() // a -config-dir root, which holds the player's own files
-	settings := filepath.Join(dir, paths.SettingsFile)
-	keymap := filepath.Join(dir, paths.InputDirName, paths.KeymapConfigFile)
-	docs := map[string]string{settings: "[play]\neffects = false\n", keymap: "[normal]\na = \"unknown_action\"\n"}
-	for _, only := range []*bool{flagCheck, flagSchema, nil} {
-		for path, doc := range docs {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		*flagCheck, *flagSchema = only == flagCheck, only == flagSchema
-		settingsStore, flagConfig.Options = paths.SettingsFor(dir, settings), resource.Options{Dir: dir}
-		readOnly, said := only != nil, upgradeOwn(true)
+	for _, run := range []struct {
+		name, bot     string
+		check, schema bool
+	}{{name: "-check", check: true}, {name: "-schema", schema: true}, {name: "-bot list", bot: "list"}, {name: "a run"}} {
+		docs := ownFiles(t, dir)
+		*flagCheck, *flagSchema, flagSession.bot = run.check, run.schema, run.bot
+		settingsStore, flagConfig.Options = paths.SettingsFor(dir, filepath.Join(dir, paths.SettingsFile)), resource.Options{Dir: dir}
+		readOnly, said := run.check || run.schema || run.bot != "", upgradeOwn(true)
 		for path, doc := range docs {
 			if got, _ := os.ReadFile(path); (string(got) == doc) != readOnly {
-				t.Errorf("-check %v, -schema %v: %s now:\n%s", *flagCheck, *flagSchema, path, got)
+				t.Errorf("%s: %s now:\n%s", run.name, path, got)
 			}
 		}
 		if readOnly && said != "" || !readOnly && (!strings.HasPrefix(said, "Settings brought up to date: ") || !strings.Contains(said, "; Keymap brought up to date: ")) {
-			t.Errorf("-check %v, -schema %v: %q", *flagCheck, *flagSchema, said)
+			t.Errorf("%s: %q", run.name, said)
 		}
 		if again := upgradeOwn(true); !readOnly && again != "" {
 			t.Errorf("an up-to-date start said %q", again)
 		}
 	}
+}
+
+// ownFiles writes a vif.toml and a keymap older than this build's into the root dir,
+// where they are the player's own, and returns each path with what it holds.
+func ownFiles(t *testing.T, dir string) map[string]string {
+	docs := map[string]string{filepath.Join(dir, paths.SettingsFile): "[play]\neffects = false\n",
+		filepath.Join(dir, paths.InputDirName, paths.KeymapConfigFile): "[normal]\na = \"unknown_action\"\n"}
+	for path, doc := range docs {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return docs
+}
+
+// TestARefusedInvocationChangesNothing: an invocation its flags, the Config they
+// build or the site it joins through refuse leaves the player's own vif.toml and
+// keymap as they were, starts no log and announces nothing, and the site is asked
+// only for a run that holds, for the players the run asks it to seat.
+func TestARefusedInvocationChangesNothing(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser has no configuration root")
+	}
+	asked := make(chan string, 8)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked <- r.URL.Path + " " + string(body)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, `{"error":{"message":"no room"}}`)
+	}))
+	defer site.Close()
+	dir := t.TempDir()
+	root, logs := filepath.Join(dir, "root"), filepath.Join(dir, "log")
+	for _, tt := range []struct {
+		args  []string
+		asked string // the site's one request, "" for none
+	}{
+		{args: []string{"-l=" + logs, "-tick", "5h", "-headless", "-bot"}},
+		{args: []string{"-l=" + logs, "-watch"}},
+		{args: []string{"-color", "256", "-serve", "127.0.0.1:0"}},
+		{args: []string{"-headless", "-bot", "-host", "127.0.0.1:0", "-passphrase", "new", "-probe", ":7778"}},
+		{args: []string{"-script", filepath.Join(dir, "none.toml")}},
+		{args: []string{"-join", site.URL, "-tick", "5h"}},
+		{args: []string{"-join", site.URL, "-players", "2", "-headless", "-bot"}, asked: `/vif/api/sessions {"players":2}`},
+	} {
+		docs := ownFiles(t, root)
+		if out, complaint, ok := invoke(dir, append([]string{"-config-dir=" + root}, tt.args...)...); ok || out != "" && tt.asked == "" {
+			t.Errorf("%v was taken or told its run, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
+		}
+		for path, doc := range docs {
+			if got, _ := os.ReadFile(path); string(got) != doc {
+				t.Errorf("%v: %s now:\n%s", tt.args, path, got)
+			}
+		}
+		if written, _ := os.ReadDir(logs); len(written) > 0 {
+			t.Errorf("%v logged to %s", tt.args, written[0].Name())
+		}
+		var requests []string
+		for len(asked) > 0 {
+			requests = append(requests, <-asked)
+		}
+		if got := strings.Join(requests, "\n"); got != tt.asked {
+			t.Errorf("%v asked the site %q, want %q", tt.args, got, tt.asked)
+		}
+	}
+}
+
+// TestAQueryAnswersWhateverTheSettingsHold: -schema and a -bot verb that only reads
+// answer over a vif.toml that does not read, the verb naming it, and a -bot verb
+// that writes is refused by it; a query and a -script run, which present nothing,
+// answer over one asking for the window a build has none of, the script at its size.
+func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser has no configuration root")
+	}
+	dir := t.TempDir()
+	root, script := filepath.Join(dir, "root"), filepath.Join(dir, "s.toml")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("schema = 1\nticks = 40\nwidth = 80\nheight = 24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	broken, window := "[paths\n", "[presentation]\nwindow = true\n"
+	for _, tt := range []struct {
+		doc   string
+		args  []string
+		opens string // what the answer opens with
+		taken bool
+	}{
+		{broken, []string{"-schema"}, "{", true},
+		{broken, []string{"-bot", "list"}, "default", true},
+		{broken, []string{"-bot", "export", "default", filepath.Join(dir, "out.toml")}, "", true},
+		{broken, []string{"-bot", "create", "mine"}, "", false},
+		{window, []string{"-schema"}, "{", true},
+		{window, []string{"-bot", "list"}, "default", true},
+		{window, []string{"-script", script, "-size", "1x1"}, "", true},
+	} {
+		if err := os.WriteFile(filepath.Join(root, paths.SettingsFile), []byte(tt.doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, complaint, ok := invoke(dir, append([]string{"-config-dir=" + root}, tt.args...)...)
+		named := strings.Contains(complaint, paths.SettingsFile) // a -bot verb reads vif.toml; -schema does not
+		if ok != tt.taken || !strings.HasPrefix(out, tt.opens) || named != (tt.doc == broken && tt.args[0] == "-bot") {
+			t.Errorf("%v over %q, exit zero %t:\n%s%s", tt.args, tt.doc, ok, out, complaint)
+		}
+	}
+}
+
+// TestEachRunIsValidatedInTheModeItRuns: buildConfig gives an invocation the Mode
+// main dispatches it in, so Config.Validate holds it to that mode's rules with
+// every flag they read: the fleet's pod start loads as a dedicated host, and what
+// only a dedicated host or a host honors is refused elsewhere.
+func TestEachRunIsValidatedInTheModeItRuns(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser serves nothing")
+	}
+	saved, watch, headless, script, replay := flagSession, *flagWatch, *flagHeadless, *flagScript, *flagReplay
+	t.Cleanup(func() {
+		flagSession, *flagWatch, *flagHeadless, *flagScript, *flagReplay = saved, watch, headless, script, replay
+	})
+	bot := func(f sessionFlags) func() { return func() { *flagHeadless, flagSession = true, f } }
+	for _, tt := range []struct {
+		name    string
+		set     func()
+		mode    app.Mode
+		refused string // what Validate says; "" for a run that loads, checked where it presents nothing
+	}{
+		{"vif", func() {}, app.ModePlay, ""},
+		{"-watch -bot", func() { *flagWatch, flagSession.bot = true, "1" }, app.ModeScript, ""},
+		{"-headless -bot", bot(sessionFlags{bot: "1"}), app.ModeHeadless, ""},
+		{"-script", func() { *flagScript = "s.toml" }, app.ModeHeadless, ""},
+		{"-replay", func() { *flagReplay = "j.jsonl" }, app.ModeReplay, ""},
+		{"-replay -headless", func() { *flagReplay, *flagHeadless = "j.jsonl", true }, app.ModeHeadless, ""},
+		{"the Dockerfile's -serve", func() {
+			flagSession = sessionFlags{serve: ":7777", probe: ":7778", size: "120x40", players: 4,
+				firstJoin: 90 * time.Second, empty: 90 * time.Second, drain: 20 * time.Second}
+		}, app.ModeServer, ""},
+		{"-headless -bot -join <site> -players 2", bot(sessionFlags{bot: "1", join: "https://site.example", players: 2}), app.ModeHeadless, ""},
+		{"-headless -bot -join -players 2", bot(sessionFlags{bot: "1", join: "host.example:7777", players: 2}), app.ModeHeadless, "not a joining guest"},
+		{"-headless -bot -probe", bot(sessionFlags{bot: "1", probe: ":7778"}), app.ModeHeadless, "-probe serves a dedicated host"},
+		{"-headless -bot -drain", bot(sessionFlags{bot: "1", drain: time.Second}), app.ModeHeadless, "session lifetime bounds"},
+		{"-headless -bot -host -listing", bot(sessionFlags{bot: "1", host: ":7777", listing: "everyone"}), app.ModeHeadless, `-listing "everyone"`},
+		{"-serve <router>", func() { flagSession = sessionFlags{serve: "vifs://lixen.com:7777"} }, app.ModeServer, "routed through a router"},
+	} {
+		*flagWatch, *flagHeadless, *flagScript, *flagReplay, flagSession = false, false, "", "", sessionFlags{}
+		tt.set()
+		cfg := buildConfig()
+		cfg.Normalize()
+		err := cfg.Validate()
+		if cfg.Mode != tt.mode || (tt.refused != "" || !cfg.Mode.Presents()) &&
+			(err == nil) != (tt.refused == "") || err != nil && !strings.Contains(err.Error(), tt.refused) {
+			t.Errorf("%s runs as %s: %v", tt.name, cfg.Mode, err)
+		}
+	}
+}
+
+// vifArgs, set in its environment, has the test binary run as vif with those
+// arguments, a line each (TestMain).
+const vifArgs = "VIF_TEST_ARGS"
+
+// TestMain runs the binary as vif built with no window where vifArgs is set, so a
+// test reads what a whole invocation leaves behind.
+func TestMain(m *testing.M) {
+	if args, ok := os.LookupEnv(vifArgs); ok {
+		os.Args, openWindow = append(os.Args[:1], strings.Split(args, "\n")...), nil
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// invoke runs vif with args, the player's roots and state under dir, and returns
+// what it printed on stdout and on stderr and whether it exited zero.
+func invoke(dir string, args ...string) (string, string, bool) {
+	var out, complaint strings.Builder
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), vifArgs+"="+strings.Join(args, "\n"), paths.SystemRootsEnv+"=",
+		"HOME="+dir, "AppData="+dir, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "XDG_CACHE_HOME="+dir)
+	cmd.Stdout, cmd.Stderr = &out, &complaint
+	err := cmd.Run()
+	return out.String(), complaint.String(), err == nil
 }
 
 func TestScopeFlagValidatesDuringParse(t *testing.T) {
@@ -313,11 +496,14 @@ func TestSessionFlags(t *testing.T) {
 	if err := session.validateInvocation(false, true, ""); err == nil {
 		t.Fatal("session flags accepted -check")
 	}
+	if err := (sessionFlags{drain: -time.Second}).validateInvocation(false, true, ""); err == nil {
+		t.Fatal("-check, which no Config.Validate holds, took a negative -drain")
+	}
+	if err := (sessionFlags{probe: ":7778"}).validateInvocation(true, false, ""); err == nil {
+		t.Fatal("-schema, which no Config.Validate holds, took -probe")
+	}
 	if err := (sessionFlags{players: 4}).validateInvocation(false, false, ""); err != nil {
 		t.Fatalf("a solo run rejected its later host cap: %v", err)
-	}
-	if err := (sessionFlags{join: "host.example:7777", players: 4}).validateInvocation(false, false, ""); err == nil {
-		t.Fatal("a joining guest accepted a host lobby cap")
 	}
 	if bots, err := app.BotSpecs("2"); err != nil || !slices.Equal(bots, []string{"", ""}) {
 		t.Fatalf("-bot 2 seats %q, %v; want two seats naming no graph, each its scenario's own bot", bots, err)
@@ -383,8 +569,7 @@ func TestSpectateFlags(t *testing.T) {
 
 // TestHostTakesARouterAndItsListing: -host names a router, vif:// or vifs://, beside
 // doors of its own, to publish its game through, and -listing how the site lists it:
-// refused without a router, as a second router, a router naming a game and a router
-// for -serve are.
+// refused without a router, as a second router and a router naming a game are.
 func TestHostTakesARouterAndItsListing(t *testing.T) {
 	saved := flagSession
 	t.Cleanup(func() { flagSession = saved })
@@ -395,8 +580,7 @@ func TestHostTakesARouterAndItsListing(t *testing.T) {
 		}
 	}
 	for _, bad := range []sessionFlags{{host: ":7777", listing: "public"}, {listing: "public"},
-		{host: "vifs://lixen.com:7777", listing: "everyone"}, {host: "vifs://lixen.com:7777/0123456789abcdef"},
-		{host: "vif://a.example:7777,vifs://b.example:7777"}, {serve: "vifs://lixen.com:7777"}} {
+		{host: "vifs://lixen.com:7777/0123456789abcdef"}, {host: "vif://a.example:7777,vifs://b.example:7777"}} {
 		if err := bad.validateInvocation(false, false, ""); err == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
@@ -730,8 +914,10 @@ func TestTheBotFlagReadsTheWordsOfTheBotCommand(t *testing.T) {
 			t.Errorf("-bot %s seats by %q and keeps files by %v, %v", tt.bot, f.botSpec(), f.botFiles(), err)
 		}
 	}
-	if err := (sessionFlags{bot: "list", host: ":7777"}).validateInvocation(false, false, ""); err == nil {
-		t.Error("-bot list was taken beside -host")
+	for _, run := range []sessionFlags{{bot: "list", host: ":7777"}, {bot: "list", probe: ":7778"}, {bot: "list", drain: -time.Second}} {
+		if err := run.validateInvocation(false, false, ""); err == nil {
+			t.Errorf("-bot list was taken beside a run's flag: %+v", run)
+		}
 	}
 	if err := validateInvocation(false, false, "", "scenario.toml", false, sessionFlags{bot: "list"}); err == nil {
 		t.Error("-bot list was taken beside -script")

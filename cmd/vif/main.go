@@ -19,6 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/manifest"
 	"github.com/lixenwraith/vif/internal/mode"
@@ -132,58 +133,16 @@ func main() {
 		writeVersion(os.Stdout)
 		return
 	}
-	var err error
-	if settings, settingsFile, settingsNotes, err = paths.LoadSettings(flagConfig.Dir); err != nil {
-		complain(err.Error())
-		os.Exit(exitFailure)
+	// -l and -j are boolean flags, so the space form leaves a path unparsed.
+	if flag.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "ignoring arguments %v; use -l=DIR or -j=DIR\n", flag.Args())
 	}
-	settingsStore = paths.SettingsFor(flagConfig.Dir, settingsFile)
-	settingsOwn := paths.OwnSettings(flagConfig.Dir, settingsFile)
-	if pageSettings != nil {
-		settingsStore, settingsNotes = pageSettings(&settings)
-		settingsOwn = true
-	}
-	// -g given either way decides, and -cli over it; unset, vif.toml's
-	// [presentation] or the build does. The window's state follows the same rule.
-	window := windowByDefault || settings.Presentation.Window
-	windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
-	cli, asked := false, "-g" // asked: what asked for the window, named when the build has none
-	if settings.Presentation.Window {
-		asked = cmp.Or(settingsFile, paths.SettingsFile) + ": presentation.window"
-	}
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "g", "gui":
-			window, asked = *flagGUI, "-g"
-		case "cli":
-			cli = *flagCLI
-		case "maximized":
-			windowMaximized = *flagMaxim
-		case "fullscreen":
-			windowFullscreen = *flagFull
-		}
-	})
-	if cli {
-		window, asked = false, "-cli"
-	} else if !window {
-		asked = "-g=false"
-	}
-	switch {
-	case window && openWindow == nil:
-		complain(asked + ": desktop window unavailable in this build")
-		os.Exit(exitFailure)
-	case window:
-		openWindow()
-	case windowOnly:
-		complain(asked + ": terminal unavailable in this build")
-		os.Exit(exitFailure)
-	}
-	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
-	applySettings(settings, settingsOwn)
 
-	setupDiagnostics()
-
+	// Every rule holds before anything is written, logged or asked of a site: the
+	// flags' own first, which -schema needs alone, then the run's Config once
+	// vif.toml has filled it in.
 	sessionErr := validateInvocation(*flagSchema, *flagCheck, *flagReplay, *flagScript, *flagWatch, flagSession)
+	var announce []string // told once the run is known to start
 	bots := flagSession.botCount()
 	if sessionErr == nil && *flagHeadless && (*flagWatch || bots == 0 && *flagReplay == "" || flagSession.serve != "") {
 		sessionErr = errors.New("-headless requires -bot or -replay and cannot combine with -watch or -serve")
@@ -199,8 +158,8 @@ func main() {
 	}
 	if sessionErr == nil && flagSession.selfsign {
 		if sessionTLS, sessionErr = link.SelfSignedTLS(flagSession.doorHosts()); sessionErr == nil {
-			fmt.Printf("-selfsign: a wss:// door encrypts with a certificate made for this run, %s; a terminal joins it as it is, or pins it with -ca\n",
-				link.Fingerprint(sessionTLS))
+			announce = append(announce, fmt.Sprintf("-selfsign: a wss:// door encrypts with a certificate made for this run, %s; a terminal joins it as it is, or pins it with -ca",
+				link.Fingerprint(sessionTLS)))
 		}
 	}
 	if sessionErr == nil && flagSession.ca != "" {
@@ -211,7 +170,7 @@ func main() {
 			sessionErr = errors.New("-passphrase new makes a host's passphrase; a joiner gives the host's")
 		} else {
 			flagSession.passphrase = network.GeneratePassphrase()
-			fmt.Printf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>\n", flagSession.passphrase)
+			announce = append(announce, fmt.Sprintf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>", flagSession.passphrase))
 		}
 	}
 	if sessionErr == nil && flagSession.passphrase != "" {
@@ -224,19 +183,94 @@ func main() {
 			sessionErr = fmt.Errorf("-admit %q: open, or ticket:<key>", flagSession.admit)
 		}
 	}
-	if sessionErr == nil {
-		sessionErr = requestSiteSession(requested)
+	if sessionErr == nil && *flagSchema { // needs nothing of vif.toml
+		sessionErr = manifest.Schema(os.Stdout)
 	}
-	if sessionErr == nil { // a refused invocation writes nothing
+	exitOn(sessionErr)
+	if *flagSchema {
+		return
+	}
+
+	// A -bot verb that keeps files reads vif.toml for the scenario and roots it
+	// names. Over one that does not read, a verb that keeps no file of vif's answers
+	// on the flags alone and says so; one that keeps a file is refused.
+	var err error
+	settings, settingsFile, settingsNotes, err = paths.LoadSettings(flagConfig.Dir)
+	if verb, _ := flagSession.botVerb(); err != nil && (verb == "list" || verb == "export") {
+		complain(fmt.Sprintf("%v; -bot %s answers without it", err, verb))
+	} else {
+		exitOn(err)
+	}
+	settingsStore = paths.SettingsFor(flagConfig.Dir, settingsFile)
+	settingsOwn := paths.OwnSettings(flagConfig.Dir, settingsFile)
+	if pageSettings != nil {
+		settingsStore, settingsNotes = pageSettings(&settings)
+		settingsOwn = true
+	}
+	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
+	applySettings(settings, settingsOwn)
+	cfg := buildConfig() // once: the page answers its ask of a reset identity once
+	if !query() {
+		run := cfg
+		if *flagScript != "" { // the run plays the size its script names (app.RunScript)
+			script, err := journal.LoadScript(*flagScript)
+			exitOn(err)
+			if script.Width != 0 {
+				run.Width, run.Height = script.Width, script.Height
+			}
+		}
+		run.Normalize() // a copy: a run's start tells a size it defaulted by normalizing
+		exitOn(run.Validate())
+	}
+	for _, line := range announce {
+		fmt.Println(line)
+	}
+	if !query() && cfg.Mode.Presents() {
+		// -g given either way decides, and -cli over it; unset, vif.toml's
+		// [presentation] or the build does. The window's state follows the same rule.
+		window := windowByDefault || settings.Presentation.Window
+		windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
+		cli, asked := false, "-g" // asked: what asked for the window, named when the build has none
+		if settings.Presentation.Window {
+			asked = cmp.Or(settingsFile, paths.SettingsFile) + ": presentation.window"
+		}
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "g", "gui":
+				window, asked = *flagGUI, "-g"
+			case "cli":
+				cli = *flagCLI
+			case "maximized":
+				windowMaximized = *flagMaxim
+			case "fullscreen":
+				windowFullscreen = *flagFull
+			}
+		})
+		if cli {
+			window, asked = false, "-cli"
+		} else if !window {
+			asked = "-g=false"
+		}
+		switch {
+		case window && openWindow == nil:
+			exitOn(errors.New(asked + ": desktop window unavailable in this build"))
+		case window:
+			openWindow()
+		case windowOnly:
+			exitOn(errors.New(asked + ": terminal unavailable in this build"))
+		}
+	}
+
+	setupDiagnostics()
+
+	if err = requestSiteSession(&cfg.Membership, requested); err == nil { // a refused invocation writes nothing
 		if settingsNotice = upgradeOwn(settingsOwn && len(settingsNotes) > 0); settingsNotice != "" {
 			vlog.Info("app", "msg", "settings upgraded", "notice", settingsNotice)
 		}
+		cfg.Notice = settingsNotice
 	}
 	switch {
-	case sessionErr != nil:
-		err = sessionErr
-	case *flagSchema:
-		err = manifest.Schema(os.Stdout)
+	case err != nil:
 	case *flagCheck:
 		switch {
 		case len(settingsNotes) == 0:
@@ -246,28 +280,28 @@ func main() {
 		default:
 			fmt.Printf("settings %s: a run reads it up to date: %s\n", settingsFile, strings.Join(settingsNotes, "; "))
 		}
-		err = resource.Check(buildConfig().Resources, os.Stdout)
+		err = resource.Check(cfg.Resources, os.Stdout)
 	case flagSession.botFiles() != nil:
-		err = botFiles(buildConfig().Resources, flagSession.botFiles())
+		err = botFiles(cfg.Resources, flagSession.botFiles())
 	case *flagReplay != "" && *flagHeadless:
 		sayNotice()
-		err = verifyJournal(*flagReplay)
+		err = verifyJournal(cfg, *flagReplay)
 	case *flagReplay != "":
-		err = app.PlayJournal(buildConfig(), *flagReplay)
+		err = app.PlayJournal(cfg, *flagReplay)
 	case *flagScript != "":
-		cfg, host := buildConfig(), platformHost
+		host := platformHost
 		if *flagWatch {
-			cfg.Mode, host = app.ModeScript, presenting()
+			host = presenting()
 		} else {
 			sayNotice()
 		}
 		_, err = app.RunScript(cfg, host, *flagScript)
 	case (*flagWatch || *flagHeadless) && bots > 0:
-		cfg, host := buildConfig(), platformHost
+		host := platformHost
 		graph := cfg.Membership.Bots[0]
 		cfg.Membership.Bots = cfg.Membership.Bots[1:]
 		if *flagWatch {
-			cfg.Mode, host = app.ModeScript, presenting()
+			host = presenting()
 		} else {
 			sayNotice()
 			botNotice(cfg, graph)
@@ -295,9 +329,9 @@ func main() {
 		}
 	case flagSession.serve != "":
 		sayNotice()
-		err = app.RunServer(buildConfig())
+		err = app.RunServer(cfg)
 	default:
-		err = app.Run(buildConfig(), presenting())
+		err = app.Run(cfg, presenting())
 	}
 	if speakersOff != nil {
 		speakersOff()
@@ -328,6 +362,21 @@ func botFiles(o resource.Options, words []string) error {
 	return err
 }
 
+// exitOn ends an invocation err refuses before it has started anything, a log or a
+// window, that would need closing.
+func exitOn(err error) {
+	if err != nil {
+		complain(err.Error())
+		os.Exit(exitFailure)
+	}
+}
+
+// query reports an invocation that answers and exits, running nothing: -check,
+// -schema, or a -bot verb that keeps files.
+func query() bool {
+	return *flagCheck || *flagSchema || flagSession.botFiles() != nil
+}
+
 // exitCode is a returned error's code. A refused join has its own: its reason
 // already says whether a retry helps, so a launcher shows it without offering one.
 func exitCode(err error) int {
@@ -339,8 +388,8 @@ func exitCode(err error) int {
 }
 
 // verifyJournal reports what a headless replay reproduced; leaving the run is the error.
-func verifyJournal(path string) error {
-	st, err := app.VerifyJournal(buildConfig(), path)
+func verifyJournal(cfg app.Config, path string) error {
+	st, err := app.VerifyJournal(cfg, path)
 	if err != nil {
 		return err
 	}
@@ -350,10 +399,10 @@ func verifyJournal(path string) error {
 }
 
 // upgradeOwn writes the player's own vif.toml back brought up to this build's when
-// settings says it is not, and their own keymap so, once, unless the run only reads
-// them (-check, -schema); it returns the status line naming the changes.
+// settings says it is not, and their own keymap so, once, unless the invocation is
+// a query; it returns the status line naming the changes.
 func upgradeOwn(settings bool) string {
-	if *flagCheck || *flagSchema {
+	if query() {
 		return ""
 	}
 	notice := ""
@@ -392,9 +441,9 @@ func botNotice(cfg app.Config, spec string) {
 	}
 }
 
-// requestSiteSession replaces a -join naming a site with the link of a session that
-// site creates for this player, before anything is built from the flags.
-func requestSiteSession(scenario string) error {
+// requestSiteSession has m join, in place of a -join naming a site, the link of a
+// session that site creates for this player.
+func requestSiteSession(m *app.Membership, scenario string) error {
 	site, err := link.ParseEndpoint(flagSession.join)
 	if err != nil || site.Scheme != link.SchemeSite {
 		return nil
@@ -411,13 +460,14 @@ func requestSiteSession(scenario string) error {
 	}
 	// A front door the router made its own certificate for is pinned by the
 	// fingerprint the site handed out with the link, as -ca would pin it.
-	if fingerprint != "" && sessionTrust == nil {
-		if sessionTrust, err = link.TrustTLS(fingerprint); err != nil {
+	if fingerprint != "" && m.Trust == nil {
+		if m.Trust, err = link.TrustTLS(fingerprint); err != nil {
 			return fmt.Errorf("-join %s: the door's fingerprint %q: %w", site.Addr, fingerprint, err)
 		}
 	}
 	fmt.Printf("joining %s, the link others join by\n", target)
-	flagSession.join, flagSession.players = target, 0
+	join := endpoint(target)
+	m.JoinAddress, m.SessionName = join.Dialable(), join.Name
 	return nil
 }
 
@@ -448,11 +498,6 @@ func setupDiagnostics() {
 		Spawn:      core.Go, // processor panics reach HandleCrash, terminal restored
 	})
 
-	// -l and -j are boolean flags, so the space form leaves a path unparsed.
-	if flag.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "ignoring arguments %v; use -l=DIR or -j=DIR\n", flag.Args())
-	}
-
 	if flagLogs.enabled() {
 		path, err := vlog.Start()
 		if err != nil {
@@ -465,8 +510,7 @@ func setupDiagnostics() {
 			path, vlog.LevelName(), vlog.ScopeString(vlog.Scopes()))
 	}
 
-	// -schema runs nothing to capture, and a tool reads its stdout as JSON
-	if flagDev.valueOr(core.RaceEnabled) && !*flagSchema {
+	if flagDev.valueOr(core.RaceEnabled) {
 		path, err := core.CaptureStderr(logDir)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "runtime capture disabled: %v\n", err)
@@ -575,6 +619,17 @@ func buildConfig() app.Config {
 	}
 	cfg.Resources.Populations = pagePopulations
 	cfg.Resources.Progress = pageProgress
+	// Each run is validated in the mode it runs.
+	switch {
+	case *flagWatch:
+		cfg.Mode = app.ModeScript
+	case *flagHeadless || *flagScript != "":
+		cfg.Mode = app.ModeHeadless
+	case *flagReplay != "":
+		cfg.Mode = app.ModeReplay
+	case flagSession.serve != "":
+		cfg.Mode = app.ModeServer
+	}
 
 	// Validated in validateInvocation; a link's name overrides nothing, because a
 	// joiner has no -name of its own. A spectator dials as a joiner does.
@@ -588,6 +643,9 @@ func buildConfig() app.Config {
 		if flagSession.place == "" && watched == "" && pageJoinsNew != nil && pageJoinsNew() {
 			cfg.Membership.JoinPlace = app.JoinPlace{New: true}
 		}
+		if join.Scheme == link.SchemeSite {
+			cfg.Membership.Participants = 0 // -players is what the site is asked to seat (requestSiteSession)
+		}
 	}
 	cfg.Membership.Spectators, _ = flagSession.audience()
 	cfg.Membership.HostAddress, cfg.Membership.Listing = doorList(flagSession.host), flagSession.listing
@@ -597,10 +655,9 @@ func buildConfig() app.Config {
 	cfg.Membership.Passphrase = flagSession.passphrase
 	cfg.Membership.TicketKeys = sessionTickets
 
+	cfg.ProbeAddress, cfg.Lifetime = flagSession.probe, flagSession.lifetime() // a -serve run's; Validate refuses them elsewhere
 	if flagSession.serve != "" {
 		cfg.Membership.HostAddress = doorList(flagSession.serve)
-		cfg.ProbeAddress = flagSession.probe
-		cfg.Lifetime = flagSession.lifetime()
 	}
 	// A session ends with its host unless the host asks for it to move: migrating
 	// shares the address of each guest that may take it over, which nobody is
@@ -614,7 +671,7 @@ func buildConfig() app.Config {
 	}
 	cfg.Membership.Bots, _ = app.BotSpecs(flagSession.botSpec())
 
-	cfg.Play, cfg.Settings, cfg.Notice = settings.Play, settingsStore, settingsNotice
+	cfg.Play, cfg.Settings = settings.Play, settingsStore
 	// A page keeps its places for its tab; a terminal or a window keeps them past the
 	// process in the user's state directory while [session] resume_after_restart says,
 	// and the doors of the routed games it hosts beside them. A dedicated host has no
@@ -807,7 +864,7 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 	}
 	if (f.host != "" || f.join != "" || f.serve != "" || f.probe != "" || f.players != 0 || f.bot != "" ||
 		f.authority != "" || f.listen != "" || f.relay != "" || f.listing != "" || f.name != "" || f.cert != "" || f.key != "" ||
-		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.domain != "" || f.lifetime().Bounded()) && (schema || check || replay != "") {
+		f.selfsign || f.ca != "" || f.spectate != "" || f.spectators != "" || f.domain != "" || f.lifetime() != lifecycle.Policy{}) && (schema || check || replay != "") {
 		return fmt.Errorf("-host, -join, -spectate, -serve, -probe, -players, -spectators, -spectate-domain, -bot, -authority, -listen, -relay, -listing, -name, -cert, -key, -selfsign, -ca and the session lifetime bounds are available only in interactive play")
 	}
 	if f.domain != "" && !slices.Contains(parameter.SpectateDomains[:], f.domain) {
@@ -839,14 +896,11 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		return errors.New("-bot drop takes a bot out of a run: :bot drop <slot> there")
 	case verb == "add" && len(rest) > 1:
 		return errors.New("usage: -bot " + engine.BotUsage(verb))
-	case f.botFiles() != nil && (f.host != "" || f.join != "" || f.serve != "" || f.spectate != ""):
+	case f.botFiles() != nil && (f.host != "" || f.join != "" || f.serve != "" || f.spectate != "" || f.probe != "" || f.lifetime() != lifecycle.Policy{}):
 		return fmt.Errorf("-bot %s keeps bot files and exits; it takes no run", verb)
 	}
 	if _, err := app.BotSpecs(f.botSpec()); err != nil {
 		return err
-	}
-	if e, err := link.ParseEndpoint(f.join); f.players != 0 && f.join != "" && err == nil && e.Scheme != link.SchemeSite {
-		return fmt.Errorf("-players configures a host, or the session a -join site creates")
 	}
 	if f.name != "" && (f.join != "" || (f.host == "" && f.serve == "")) {
 		return fmt.Errorf("-name is what a host answers to; a joiner names the session in its -join target")
@@ -857,9 +911,6 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 			continue
 		}
 		doors, routes, err := app.HostDoors(a.target)
-		if err == nil && routes != "" && a.flag == "-serve" {
-			err = errors.New("a dedicated host binds its doors; a router routes the game a player hosts with -host")
-		}
 		for _, d := range doors {
 			if d.Secure() && f.cert == "" && !f.selfsign {
 				err = errors.New("a wss:// door serves a certificate; give one with -cert or make one with -selfsign")
@@ -870,10 +921,7 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 		}
 		router = cmp.Or(router, routes)
 	}
-	switch {
-	case f.listing != "" && f.listing != app.ListingPublic && f.listing != app.ListingPrivate:
-		return fmt.Errorf("-listing %q is not %q or %q", f.listing, app.ListingPublic, app.ListingPrivate)
-	case f.listing != "" && router == "":
+	if f.listing != "" && router == "" {
 		return errors.New("-listing lists the game a router routes, and -host names no router, vif:// or vifs://")
 	}
 	watched, _, _ := f.spectated()
@@ -912,15 +960,6 @@ func (f sessionFlags) validateInvocation(schema, check bool, replay string) erro
 	}
 	if f.serve != "" && (f.host != "" || f.join != "") {
 		return fmt.Errorf("-serve is a host of its own; it does not combine with -host or -join")
-	}
-	if f.probe != "" && f.serve == "" {
-		return fmt.Errorf("-probe answers for a -serve run; nothing else has a supervisor to answer")
-	}
-	if f.serve == "" && f.lifetime().Bounded() {
-		return fmt.Errorf("-first-join, -empty and -drain bound an allocated -serve session; an interactive run is ended by its operator")
-	}
-	if err := f.lifetime().Validate(); err != nil {
-		return err
 	}
 	if f.size != "" && f.size != sizeFit {
 		if _, _, err := parseSize(f.size); err != nil {
