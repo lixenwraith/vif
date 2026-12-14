@@ -38,6 +38,7 @@ func TestLogFlags(t *testing.T) {
 		dir, level, scope   string
 		session             string
 		statTicks, recTicks int
+		refused             bool
 	}{
 		{name: "unset"},
 		{name: "bare log", args: []string{"-l"}, enabled: true},
@@ -63,13 +64,15 @@ func TestLogFlags(t *testing.T) {
 			args:    []string{"-lv", "info", "-l=false"},
 			enabled: true, level: "info",
 		},
+		{name: "heartbeat level refused", args: []string{"-lv", "sys"}, refused: true},
+		{name: "unknown level refused", args: []string{"-lv", "bogus"}, refused: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fs, logs, _ := newDiagnosticFlagSet()
-			if err := fs.Parse(tt.args); err != nil {
-				t.Fatalf("Parse() error = %v", err)
+			if err := fs.Parse(tt.args); (err != nil) != tt.refused {
+				t.Fatalf("Parse() error = %v, want refused %t", err, tt.refused)
 			}
 			if got := logs.enabled(); got != tt.enabled {
 				t.Errorf("enabled() = %v, want %v", got, tt.enabled)

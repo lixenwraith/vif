@@ -143,3 +143,22 @@ func parseScopeToken(tok string) (Scope, error) {
 	}
 	return s, nil
 }
+
+// ParseLevel reads a threshold by the name of a level a record carries, alike in
+// every build as a scope is. The logger's heartbeat levels (proc, disk, sys) sit
+// above error and name its own records alone: as a threshold, one silences the run's.
+func ParseLevel(name string) (int64, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "trace":
+		return LevelTrace, nil
+	case "debug":
+		return LevelDebug, nil
+	case "info":
+		return LevelInfo, nil
+	case "warn":
+		return LevelWarn, nil
+	case "error":
+		return LevelError, nil
+	}
+	return 0, fmt.Errorf("unknown log level %q: trace, debug, info, warn or error", name)
+}

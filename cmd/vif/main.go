@@ -1232,7 +1232,7 @@ type logFlags struct {
 func newLogFlags() *logFlags {
 	return &logFlags{
 		dir:     newSetFlag(true, parseOutputDirFlag),
-		level:   newSetFlag(false, parseStringFlag),
+		level:   newSetFlag(false, parseLevelFlag),
 		scope:   newSetFlag(false, parseScopeFlag),
 		stat:    newSetFlag(false, parseTicksFlag),
 		rec:     newSetFlag(false, parseTicksFlag),
@@ -1277,7 +1277,10 @@ func parseOutputDirFlag(s, current string) (string, bool, error) {
 	}
 }
 
-func parseStringFlag(s, _ string) (string, bool, error) {
+func parseLevelFlag(s, _ string) (string, bool, error) {
+	if _, err := vlog.ParseLevel(s); err != nil {
+		return "", false, err
+	}
 	return s, true, nil
 }
 

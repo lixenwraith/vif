@@ -129,7 +129,7 @@ type Config struct {
 	Spawn      func(func()) // goroutine launcher owning panic recovery
 	Dir        string
 	JournalDir string
-	Level      string // debug, info, warn, error; empty means debug
+	Level      string // a ParseLevel name; empty means debug
 	Scope      string // scope spec; empty means all. Pre-validate with ParseScopes
 	SessionID  string // optional deployment identity added to every application record
 
@@ -184,7 +184,7 @@ func Configure(c Config) {
 		id := c.SessionID
 		sessionID.Store(&id)
 	}
-	if lv, err := log.Level(c.Level); err == nil {
+	if lv, err := ParseLevel(c.Level); err == nil {
 		level.Store(lv)
 	}
 	if c.Scope != "" {
@@ -350,7 +350,7 @@ func SetLevel(lv int64) {
 
 // SetLevelName parses and applies a threshold by name
 func SetLevelName(name string) error {
-	lv, err := log.Level(name)
+	lv, err := ParseLevel(name)
 	if err != nil {
 		return err
 	}

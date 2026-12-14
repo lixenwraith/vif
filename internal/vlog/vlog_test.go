@@ -398,3 +398,23 @@ func TestJournalRecordsCarryTheHandlesStamp(t *testing.T) {
 	}
 	t.Fatal("journal record not found")
 }
+
+// TestAThresholdIsALevelARecordCarries: SetLevelName, which :log level calls, takes the
+// five record levels in any case and refuses the logger's heartbeat levels and an
+// unknown word, keeping the threshold it had.
+func TestAThresholdIsALevelARecordCarries(t *testing.T) {
+	was := level.Load()
+	t.Cleanup(func() { SetLevel(was) })
+	for _, tt := range []struct {
+		word    string
+		want    int64
+		refused bool
+	}{{"trace", LevelTrace, false}, {"Debug", LevelDebug, false}, {"INFO", LevelInfo, false},
+		{"warn", LevelWarn, false}, {"error", LevelError, false}, {"sys", LevelWarn, true},
+		{"proc", LevelWarn, true}, {"bogus", LevelWarn, true}} {
+		SetLevel(LevelWarn)
+		if err := SetLevelName(tt.word); (err != nil) != tt.refused || level.Load() != tt.want {
+			t.Errorf("SetLevelName(%q) = %v, threshold %s", tt.word, err, LevelName())
+		}
+	}
+}

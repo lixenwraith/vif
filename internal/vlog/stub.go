@@ -2,7 +2,7 @@
 
 // Package vlog is the process's log facade. This build carries no logger: every
 // entry point is a no-op, a start, file write or level change reports ErrDisabled,
-// a scope spec parses as in the logging build but selects nothing, and
+// a level or scope spec parses as in the logging build but selects nothing, and
 // lixenwraith/log is not linked.
 package vlog
 
