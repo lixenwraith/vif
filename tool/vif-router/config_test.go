@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,26 +120,36 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 	if cfg.Allocator.HostTarget != "" {
 		t.Fatalf("host-target = %q by default, want none", cfg.Allocator.HostTarget)
 	}
-	for _, extra := range [][]string{
-		{"-players", "8", "-players-max", "4"},
-		{"-players-max", "17"},
-		{"-bots-max", "-1"},
-		{"-bots-max", strconv.Itoa(sessionBotsMax + 1)},
-		{"-log-level-min", "shout"},
-		{"-log-level", "trace"},
-		{"-size", "1x1"},
-		{"-sessions-max", "0"},
-		{"-host-target", "tcp://play.example.com:7777"},
-		{"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
-		{"-host-target", "vifs://play.example.com:7777"},
-		{"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
-		{"-spectate-domain", "guests"},
-		{"-wad", "relative"},
-		{"-kube-ca", ""},
+	// Each refusal is keyed by what it says, so a row refused for another reason fails.
+	for refusal, extra := range map[string][]string{
+		"-players-max must be between -players (8)":                        {"-players", "8", "-players-max", "4"},
+		"-players-max must be between -players (4)":                        {"-players-max", "17"},
+		"-bots-max must be between":                                        {"-bots-max", "-1"},
+		"-bots-max must be between 0 and " + strconv.Itoa(sessionBotsMax):  {"-bots-max", strconv.Itoa(sessionBotsMax + 1)},
+		"-log-level-min must be one of":                                    {"-log-level-min", "shout"},
+		`-log-level "trace" is more verbose`:                               {"-log-level", "trace"},
+		`-log-level "loud" must be one of`:                                 {"-log-level", "loud"},
+		"-size: size 1x1":                                                  {"-size", "1x1"},
+		"-sessions-max 0":                                                  {"-sessions-max", "0"},
+		`"tcp://play.example.com:7777" must be the front door`:             {"-host-target", "tcp://play.example.com:7777"},
+		`"vif://play.example.com:7777/0123456789abcdef" must be the front`: {"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
+		`"vifs://play.example.com:7777" must be the front door`:            {"-host-target", "vifs://play.example.com:7777"},
+		"which -tunnels 0 publishes none of":                               {"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
+		`"vif://other.example.com:7777" must be the front door`:            {"-host-target", "vif://other.example.com:7777"},
+		`"vif://play.example.com:1234" must be the front door`:             {"-host-target", "vif://play.example.com:1234"},
+		`-spectate-domain "guests"`:                                        {"-spectate-domain", "guests"},
+		`-wad "relative"`:                                                  {"-wad", "relative"},
+		"Kubernetes CA and token files are required":                       {"-kube-ca", ""},
+		"-poll-interval must be a second or more":                          {"-poll-interval", "1ns"},
+		"-kube-timeout must be a second or more":                           {"-kube-timeout", "1ns"},
+		"-ready-timeout must be a second or more":                          {"-ready-timeout", "1ns"},
+		"-first-join 30m must end inside -lifetime":                        {"-first-join", "30m", "-lifetime", "1m"},
+		`-listen "x:99999" must name a port`:                               {"-listen", "x:99999"},
+		`-join-host "a b" must be a host name`:                             {"-join-host", "a b", "-host-target", "vif://play.example.com:7777"},
 	} {
 		args := append(append([]string{}, base...), extra...)
-		if _, err := parseConfig(args, io.Discard); err == nil {
-			t.Fatalf("parseConfig accepted %v", extra)
+		if _, err := parseConfig(args, io.Discard); err == nil || !strings.Contains(err.Error(), refusal) {
+			t.Errorf("parseConfig(%v) = %v, want %s", extra, err, refusal)
 		}
 	}
 	target := "vifs://play.example.com:7777"
@@ -292,6 +303,12 @@ func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	got, err := parsePrefixes(" 203.0.113.7,2001:db8::1/64 ,")
 	if err != nil || len(got) != 2 || got[0].String() != "203.0.113.7/32" || got[1].String() != "2001:db8::/64" {
 		t.Fatalf("parsed %v, %v", got, err)
+	}
+	// An edge named as a dual-stack socket prints it, ::ffff:a.b.c.d, admits that peer.
+	mapped, err := parsePrefixes("::ffff:203.0.113.7,::ffff:198.51.100.0/120")
+	if peer := (&net.TCPAddr{IP: net.ParseIP("198.51.100.9")}); err != nil || len(mapped) != 2 ||
+		!fromEdge(&net.TCPAddr{IP: net.ParseIP("203.0.113.7")}, mapped[:1]) || !fromEdge(peer, mapped[1:]) {
+		t.Fatalf("parsed %v, %v: the edge's peers are not admitted", mapped, err)
 	}
 	if _, err := parsePrefixes("the-edge"); err == nil {
 		t.Fatal("a name was taken for an address")

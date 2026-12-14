@@ -18,11 +18,11 @@ import (
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
-	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 var (
 	dnsLabelPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	hostNamePattern = regexp.MustCompile(`^(?i)[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$`)
 	headerPattern   = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9]*$`)
 	sizePattern     = regexp.MustCompile(`^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$`)
 	// A scenario name is one path element the game looks up at any depth under
@@ -214,9 +214,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	if cfg.Allocator.PlayersMax == 0 {
 		cfg.Allocator.PlayersMax = cfg.Allocator.Workload.Players
 	}
-	if _, port, err := net.SplitHostPort(cfg.RouteListen); err == nil {
-		cfg.Allocator.RoutePort, _ = strconv.Atoi(port)
-	}
+	cfg.Allocator.RoutePort = listenPort(cfg.RouteListen)
 	floor := slices.Index(sessionLogLevels, logLevelMin)
 	if floor < 0 {
 		return runtimeConfig{}, fmt.Errorf("-log-level-min must be one of %s",
@@ -227,6 +225,16 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		return runtimeConfig{}, err
 	}
 	return cfg, nil
+}
+
+// listenPort is the port a listen address names, or 0 where it names none.
+func listenPort(address string) int {
+	_, port, err := net.SplitHostPort(address)
+	n, numErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || numErr != nil {
+		return 0
+	}
+	return int(n)
 }
 
 // parsePrefixes reads a comma-separated list of addresses and prefixes, an address
@@ -246,7 +254,11 @@ func parsePrefixes(list string) ([]netip.Prefix, error) {
 			}
 			prefix = netip.PrefixFrom(addr, addr.BitLen())
 		}
-		out = append(out, prefix.Masked())
+		// A dual-stack socket names an IPv4 peer ::ffff:a.b.c.d, which the proxy unmaps.
+		if prefix = prefix.Masked(); prefix.Addr().Is4In6() {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		out = append(out, prefix)
 	}
 	return out, nil
 }
@@ -294,10 +306,10 @@ func readVariables(set *flag.FlagSet) error {
 }
 
 func validateConfig(cfg runtimeConfig) error {
-	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
-		return fmt.Errorf("invalid -listen: %w", err)
+	if listenPort(cfg.Listen) == 0 {
+		return fmt.Errorf("-listen %q must name a port, e.g. :9080", cfg.Listen)
 	}
-	if port := cfg.Allocator.RoutePort; port < 1 || port > 65535 {
+	if cfg.Allocator.RoutePort == 0 {
 		return fmt.Errorf("-route-listen %q must name a port, e.g. :7777", cfg.RouteListen)
 	}
 	if cfg.RouteKey != "" && cfg.RouteCert == "" {
@@ -325,6 +337,9 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if n := cfg.Allocator.DoorsPerAddress; n < 0 || n > 64 {
 		return fmt.Errorf("-doors-per-address %d must be 0 to 64", n)
+	}
+	if host := cfg.Allocator.JoinHost; net.ParseIP(host) == nil && !hostNamePattern.MatchString(host) {
+		return fmt.Errorf("-join-host %q must be a host name or an address, with no scheme or port", host)
 	}
 	if err := validateHostTarget(cfg.Allocator); err != nil {
 		return err
@@ -375,9 +390,11 @@ func validateConfig(cfg runtimeConfig) error {
 	if cfg.Allocator.BotsMax < 0 || cfg.Allocator.BotsMax > sessionBotsMax {
 		return fmt.Errorf("-bots-max must be between 0 and %d", sessionBotsMax)
 	}
-	if !slices.Contains(cfg.Allocator.LogLevels, cfg.Allocator.Workload.LogLevel) {
-		return fmt.Errorf("-log-level %q is more verbose than -log-level-min allows",
-			cfg.Allocator.Workload.LogLevel)
+	switch level := cfg.Allocator.Workload.LogLevel; {
+	case !slices.Contains(sessionLogLevels, level):
+		return fmt.Errorf("-log-level %q must be one of %s", level, strings.Join(sessionLogLevels, ", "))
+	case !slices.Contains(cfg.Allocator.LogLevels, level):
+		return fmt.Errorf("-log-level %q is more verbose than -log-level-min allows", level)
 	}
 	if err := checkSize(cfg.Allocator.Workload.Size); err != nil {
 		return fmt.Errorf("-size: %w", err)
@@ -389,23 +406,23 @@ func validateConfig(cfg runtimeConfig) error {
 		return fmt.Errorf("-wad %q must be an absolute path", cfg.Allocator.WadDir)
 	}
 	for name, value := range map[string]string{
-		"-first-join": cfg.Allocator.Workload.FirstJoin,
-		"-empty":      cfg.Allocator.Workload.Empty,
-		"-drain":      cfg.Allocator.Workload.Drain,
+		"-first-join":    cfg.Allocator.Workload.FirstJoin,
+		"-empty":         cfg.Allocator.Workload.Empty,
+		"-drain":         cfg.Allocator.Workload.Drain,
+		"-kube-timeout":  cfg.RequestTimeout.String(),
+		"-ready-timeout": cfg.Allocator.ReadyTimeout.String(),
+		"-poll-interval": cfg.Allocator.PollInterval.String(),
 	} {
-		duration, err := time.ParseDuration(value)
-		if err != nil || duration <= 0 {
-			return fmt.Errorf("%s must be a positive duration", name)
+		if duration, err := time.ParseDuration(value); err != nil || duration < time.Second {
+			return fmt.Errorf("%s must be a second or more", name)
 		}
 	}
-	if life := cfg.Allocator.Workload.Lifetime; life != 0 && life < time.Minute {
+	firstJoin, _ := time.ParseDuration(cfg.Allocator.Workload.FirstJoin)
+	switch life := cfg.Allocator.Workload.Lifetime; {
+	case life != 0 && life < time.Minute:
 		return fmt.Errorf("-lifetime must be 0 or at least a minute")
-	}
-	if cfg.Allocator.JoinHost == "" || strings.Contains(cfg.Allocator.JoinHost, "/") {
-		return fmt.Errorf("-join-host must be a host without a scheme or port")
-	}
-	if net.ParseIP(cfg.Allocator.JoinHost) == nil && strings.Contains(cfg.Allocator.JoinHost, ":") {
-		return fmt.Errorf("-join-host must not include a port")
+	case life != 0 && firstJoin > life:
+		return fmt.Errorf("-first-join %s must end inside -lifetime %s", cfg.Allocator.Workload.FirstJoin, life)
 	}
 	if err := validateWebRoute(cfg.Allocator); err != nil {
 		return err
@@ -415,9 +432,6 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if n := len(cfg.Allocator.Standing); n >= cfg.Allocator.SessionsMax {
 		return fmt.Errorf("-standing keeps %d session(s), which leaves players none of -sessions-max %d", n, cfg.Allocator.SessionsMax)
-	}
-	if cfg.RequestTimeout <= 0 || cfg.Allocator.ReadyTimeout <= 0 || cfg.Allocator.PollInterval <= 0 {
-		return fmt.Errorf("timeouts and poll interval must be positive")
 	}
 	if cfg.KubeCAFile == "" || cfg.KubeTokenFile == "" {
 		return fmt.Errorf("Kubernetes CA and token files are required")
@@ -446,20 +460,15 @@ func validateWebRoute(cfg allocatorConfig) error {
 	return nil
 }
 
-// validateHostTarget: -host-target is the front door a host publishes at, vifs://
-// where the front door is under TLS and vif:// where not, naming no game, since the
-// router names each; empty routes none.
+// validateHostTarget: -host-target is the front door a host publishes at, the link a
+// player is handed less a game's name, since the router names each; empty routes none.
 func validateHostTarget(cfg allocatorConfig) error {
-	target := cfg.HostTarget
-	if target == "" {
-		return nil
-	}
-	e, err := link.ParseEndpoint(target)
+	door := strings.TrimSuffix(cfg.joinTarget(""), "/")
 	switch {
-	case err != nil || e.Name != "" || !strings.HasPrefix(target, "vif://") && !strings.HasPrefix(target, "vifs://"):
-		return fmt.Errorf("-host-target %q must be vif://host:port or vifs://host:port, naming no game", target)
-	case e.TLS != cfg.RouteSecure:
-		return fmt.Errorf("-host-target %q must read vifs:// where the front door is under TLS (-route-secure), vif:// where not", target)
+	case cfg.HostTarget == "":
+		return nil
+	case cfg.HostTarget != door:
+		return fmt.Errorf("-host-target %q must be the front door, %s", cfg.HostTarget, door)
 	case cfg.Tunnels == 0:
 		return fmt.Errorf("-host-target routes games through doors, which -tunnels 0 publishes none of")
 	}
