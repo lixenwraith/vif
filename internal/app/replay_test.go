@@ -20,6 +20,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/vlog"
 	"github.com/lixenwraith/vmath"
 )
 
@@ -1561,6 +1562,28 @@ func TestJournalAsksApplyInTheOrderAsked(t *testing.T) {
 	}
 	if ask(start, stop) != nil {
 		t.Fatal("a start the stop overtook opened a journal")
+	}
+}
+
+// TestAJournalThatLostRecordsSaysSoAsItCloses: a journal whose queue dropped records
+// closes saying how many, as a stop and a seat's leave report it.
+func TestAJournalThatLostRecordsSaysSoAsItCloses(t *testing.T) {
+	if !vlog.Linked {
+		t.Skip("this build carries no journal file")
+	}
+	vlog.Configure(vlog.Config{Dir: t.TempDir()})
+	t.Cleanup(func() { vlog.Configure(vlog.Config{}) })
+	a := mustHeadless(t, 7, 80, 24)
+	defer a.Close()
+	if _, err := a.scribe.OpenJournal(); err != nil {
+		t.Fatal(err)
+	}
+	q := a.world.Resources.Event.Queue
+	for i := 0; a.scribe.Recorder().Stats().Dropped == 0 && i < 1<<20; i++ {
+		q.Push(event.GameEvent{Type: event.EventGameResetRequest, Origin: event.OriginDebug})
+	}
+	if _, err := a.scribe.CloseJournal(); err == nil || !strings.Contains(err.Error(), "records lost") {
+		t.Fatalf("a journal that lost records closed with %v", err)
 	}
 }
 

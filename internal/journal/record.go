@@ -13,6 +13,7 @@ import (
 type RecordStats struct {
 	Emitted      uint64
 	EncodeFailed uint64
+	Dropped      uint64 // records the file lost, which its replay finds as a gap
 	Path         string
 }
 
@@ -84,7 +85,7 @@ func (r *Recorder) Stats() RecordStats {
 		return r.stats
 	}
 	emitted, failed := r.journal.Stats()
-	return RecordStats{Emitted: emitted, EncodeFailed: failed, Path: r.path}
+	return RecordStats{Emitted: emitted, EncodeFailed: failed, Dropped: r.file.Dropped(), Path: r.path}
 }
 
 // Close detaches capture before draining a file. Call it after queue producers
@@ -106,8 +107,10 @@ func (r *Recorder) Close() (RecordStats, error) {
 	r.stats.Emitted, r.stats.EncodeFailed = r.journal.Stats()
 	r.stats.Path = r.path
 	r.closed = true
+	var err error
 	if r.file != nil {
-		return r.stats, r.file.Close()
+		err = r.file.Close()
 	}
-	return r.stats, nil
+	r.stats.Dropped = r.file.Dropped() // after the drain, which can lose more
+	return r.stats, err
 }

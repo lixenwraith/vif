@@ -148,9 +148,9 @@ var (
 	// Journal files: a logger instance each, deliberately outside the session's
 	// level and scope so a replay capture cannot be silenced by a debug command.
 	// journals is replaced whole under mu, so a crash flushes without taking it;
-	// written is every path this process opened, in order.
+	// written is every journal this process opened, in order.
 	journals atomic.Pointer[[]*JournalFile]
-	written  atomic.Pointer[[]string]
+	written  atomic.Pointer[[]*JournalFile]
 
 	// lastErr holds the most recent internal diagnostic; the terminal belongs to
 	// the game, so the status line says it (Unsaid) and shutdown prints it
@@ -622,12 +622,12 @@ func OpenJournal() (*JournalFile, error) {
 	}
 	open = append(open, f)
 	journals.Store(&open)
-	var paths []string
+	var all []*JournalFile
 	if cur := written.Load(); cur != nil {
-		paths = slices.Clone(*cur)
+		all = slices.Clone(*cur)
 	}
-	paths = append(paths, p)
-	written.Store(&paths)
+	all = append(all, f)
+	written.Store(&all)
 	return f, nil
 }
 
@@ -638,7 +638,7 @@ func journalTaken(name string) bool {
 	if err != nil {
 		return false
 	}
-	if cur := written.Load(); cur != nil && slices.Contains(*cur, p) {
+	if cur := written.Load(); cur != nil && slices.ContainsFunc(*cur, func(f *JournalFile) bool { return f.path == p }) {
 		return true
 	}
 	_, err = os.Stat(p)
@@ -647,6 +647,14 @@ func journalTaken(name string) bool {
 
 // Path is the file this journal writes.
 func (f *JournalFile) Path() string { return f.path }
+
+// Dropped is how many records this journal lost, to a full queue or a failed write
+func (f *JournalFile) Dropped() uint64 {
+	if f == nil {
+		return 0
+	}
+	return f.l.Dropped()
+}
 
 // Close drains and closes the file; a second Close does nothing.
 func (f *JournalFile) Close() error {
@@ -672,11 +680,17 @@ func (f *JournalFile) Write(l *Log, sub string, args ...any) {
 	f.l.LogContext(l.context(sub), f.l.Flags()|log.FlagKV, LevelInfo, 0, sessionArgs(args)...)
 }
 
-// JournalPaths returns every journal file this process opened, open or closed, in
-// the order it opened them.
+// JournalPaths names every journal file this process opened, open or closed, in the
+// order it opened them, as the exit line does: with the records it lost, if any.
 func JournalPaths() []string {
+	var paths []string
 	if cur := written.Load(); cur != nil {
-		return slices.Clone(*cur)
+		for _, f := range *cur {
+			paths = append(paths, f.path)
+			if n := f.Dropped(); n > 0 {
+				paths[len(paths)-1] += fmt.Sprintf(" (%d records lost)", n)
+			}
+		}
 	}
-	return nil
+	return paths
 }

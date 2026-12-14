@@ -67,6 +67,7 @@ type JournalFile struct{}
 func OpenJournal() (*JournalFile, error)        { return nil, ErrDisabled }
 func JournalUnavailable() error                 { return ErrDisabled }
 func (*JournalFile) Path() string               { return "" }
+func (*JournalFile) Dropped() uint64            { return 0 }
 func (*JournalFile) Close() error               { return nil }
 func (*JournalFile) Write(*Log, string, ...any) {}
 func JournalPaths() []string                    { return nil }

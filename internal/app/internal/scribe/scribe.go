@@ -33,8 +33,8 @@ type Scribe struct {
 	// recorder is the journal this run keeps, nil when it keeps none; atomic, as a
 	// holder reads its seats' from its own goroutine. journalAsk is a start or stop
 	// the command line asked for that the run's loop has not served yet. closedAtExit
-	// is the journal Close shut and why its tail may be lost, which a seat's holder
-	// reports on the same goroutine.
+	// is the journal Close shut and why it may not hold the whole run, which a seat's
+	// holder reports on the same goroutine.
 	recorder       atomic.Pointer[journal.Recorder]
 	journalAsk     atomic.Pointer[journalAsk]
 	closedAtExit   string
@@ -83,6 +83,6 @@ func (sc *Scribe) Recorder() *journal.Recorder { return sc.recorder.Load() }
 // CloseAtExit closes the journal as the run closes, keeping what ClosedAtExit says.
 func (sc *Scribe) CloseAtExit() { sc.closedAtExit, sc.closedAtExitAs = sc.CloseJournal() }
 
-// ClosedAtExit is the journal CloseAtExit shut, "" with none, and why its tail may
-// not have reached it.
+// ClosedAtExit is the journal CloseAtExit shut, "" with none, and why it may not
+// hold the whole run.
 func (sc *Scribe) ClosedAtExit() (string, error) { return sc.closedAtExit, sc.closedAtExitAs }

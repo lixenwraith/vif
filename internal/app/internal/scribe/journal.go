@@ -213,19 +213,23 @@ func (sc *Scribe) CancelJournalStart() bool {
 }
 
 // CloseJournal writes the end record and releases the file, returning its path, or
-// "" with none open, and why its tail may not have reached it. Call it with queue
-// producers quiescent: under updateMutex, or once the scheduler has stopped.
+// "" with none open, and why it may not hold all the run recorded: its tail not
+// reached, or records lost. Call it with queue producers quiescent: under
+// updateMutex, or once the scheduler has stopped.
 func (sc *Scribe) CloseJournal() (string, error) {
 	r := sc.recorder.Swap(nil)
 	if r == nil {
 		return "", nil
 	}
 	stats, err := r.Close()
-	sc.log.Info("journal", "msg", "journal closed",
-		"path", stats.Path, "records", stats.Emitted, "encode_failed", stats.EncodeFailed)
+	sc.log.Info("journal", "msg", "journal closed", "path", stats.Path,
+		"records", stats.Emitted, "encode_failed", stats.EncodeFailed, "dropped", stats.Dropped)
 	if err != nil {
 		sc.log.Error("journal", "msg", "journal not closed", "error", err.Error())
 		return stats.Path, fmt.Errorf("%s closed incomplete: %w", stats.Path, err)
+	}
+	if stats.Dropped > 0 {
+		return stats.Path, fmt.Errorf("%s closed incomplete: %d records lost", stats.Path, stats.Dropped)
 	}
 	return stats.Path, nil
 }
