@@ -1,11 +1,13 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -367,6 +369,7 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 			ctx.AutoFire.Load(), ctx.MouseDisabled.Load(), ctx.MouseFreeMode.Load(), ctx.OverlayHUD.Load(), a.world.CameraEdge(), ctx.SpectateDomain())
 	}
 	a.persistPlay()
+	a.cfg.Settings.Flush()
 	if _, err := os.Stat(file); err == nil {
 		t.Fatal("nothing changed, yet the settings file was written")
 	}
@@ -381,6 +384,7 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	ctx.SpectatePlayer.Store(false)
 	a.world.SetCameraEdge(25)
 	a.persistPlay()
+	a.cfg.Settings.Flush()
 	if got := a.cfg.Play.SpectateDomain; got != parameter.SpectateDomainShared {
 		t.Fatalf("the domain its player turned to shared is kept as %q", got)
 	}
@@ -419,14 +423,262 @@ func TestAZoomIsWrittenBackAsLeft(t *testing.T) {
 	z := &zoomed{cell: 12}
 	a.pres, a.cell = z, z.cell
 	a.persistCell()
+	a.cfg.Settings.Flush()
 	if _, err := os.Stat(file); err == nil {
 		t.Fatal("the zoom did not move, yet the settings file was written")
 	}
 	z.cell = 9.5
 	a.persistCell()
+	a.cfg.Settings.Flush()
 	if s, _, err := paths.LoadSettings(dir, nil); err != nil || s.Presentation.Cell != 9.5 || s.Play != paths.DefaultPlay() {
 		t.Fatalf("written back: cell %g, play %+v, %v", s.Presentation.Cell, s.Play, err)
 	}
+}
+
+// TestAPlayersChangeIsWrittenOnceTheStoreTakesIt: what the player changes of their
+// settings is written off the loop that took it, once the store takes it: after
+// another writer frees it, through a run replaced or quit before its next input tick,
+// and past a failure said once; what they left alone is never written, nor what a
+// pin or a purge set, which the run keeps, unless they chose it.
+func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(paths.SystemRootsEnv, "")
+	start := paths.DefaultPlay()
+	start.Wait, start.MaxFPS, start.HUD, start.AutoWeapon, start.AutoSpecial = false, 0, false, true, true
+	headless := func(t *testing.T, store *paths.SettingsStore, play paths.Play) *App {
+		a, err := NewHeadless(Config{Seed: 1, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
+			Play: play, Settings: store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.Close)
+		return a
+	}
+	typed := func(t *testing.T, store *paths.SettingsStore, text string) *restartRequest { // its player's paste, played to the run's end
+		root := t.TempDir()
+		writeScenario(t, root, "other", "A scenario to change to.")
+		screen := &pressPresentation{framePresentation: framePresentation{w: 120, h: 40}, events: make(chan terminal.Event, 1)}
+		screen.events <- terminal.Event{Type: terminal.EventPaste, Text: text}
+		next, err := runScenario(runConfig{Config: Config{Mode: ModePlay, Seed: 1, Resources: resource.Options{Embedded: true, Dir: root},
+			Play: start, Settings: store, AudioBackend: "null"}, host: Host{Presentation: screen}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	text := func(file string) string { got, _ := os.ReadFile(file); return string(got) }
+	keys := func(a *App, pastes ...string) { // its player's, each taken in an input tick of its own
+		for _, paste := range pastes {
+			a.takeEvent(terminal.Event{Type: terminal.EventPaste, Text: paste})
+			a.persistPlay()
+		}
+	}
+	for _, row := range []struct {
+		name, doc string // the file the run starts with, none where ""
+		play      func(t *testing.T, store *paths.SettingsStore, file string)
+		want      string // what the file holds after, a line of it where doc is ""
+	}{
+		{"a store another writer holds at the first save", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			const wait = 200 * time.Millisecond
+			_, store, err := paths.LoadSettings("", config.FileStore{Path: file, Mode: 0o644, LockWait: wait})
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock, err := config.FileStore{Path: file}.Lock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := headless(t, store, start)
+			a.ctx.MaxFPS.Store(24)
+			begun := time.Now()
+			a.persistPlay() // as an input tick does: no wait for the store
+			if held := time.Since(begun); held > wait/4 {
+				t.Fatalf("a held store held the input tick %v", held)
+			}
+			begun = time.Now()
+			store.Flush() // as a run's end waits, no longer than the store waits for its lock
+			if held := time.Since(begun); held > wait+wait/2 {
+				t.Fatalf("a held store held the run's end %v", held)
+			}
+			time.Sleep(5 * wait) // tries that find it busy
+			unlock()
+			waitUntil(t, func() bool { return strings.Contains(text(file), "max_fps") }, "the change written")
+			if err := store.Unsaved(); err != nil {
+				t.Fatalf("a held store said: %v", err)
+			}
+		}, "[play]\nmax_fps = 24\n"},
+		{"a file replaced as it was written", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			replaced := &replacedOnce{FileStore: config.FileStore{Path: file, Mode: 0o644}}
+			_, store, err := paths.LoadSettings("", replaced)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := headless(t, store, start)
+			a.ctx.MaxFPS.Store(24)
+			a.persistPlay()
+			store.Flush()
+			if err := store.Unsaved(); err != nil || !replaced.done {
+				t.Fatalf("a write that found the file replaced said %v, tried %v", err, replaced.done)
+			}
+		}, "[play]\nmax_fps = 24\n"},
+		{"a run's end, another writer holding the store a moment", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			unlock, err := config.FileStore{Path: file}.Lock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := NewHeadless(Config{Seed: 1, Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
+				Play: start, Settings: store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.ctx.MaxFPS.Store(24)
+			a.persistPlay()
+			time.AfterFunc(100*time.Millisecond, unlock)
+			a.Close()
+		}, "[play]\nmax_fps = 24\n"},
+		{"a change made while the last is written", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			slow := &slowOnce{FileStore: config.FileStore{Path: file, Mode: 0o644}, in: make(chan struct{}), out: make(chan struct{})}
+			_, store, err := paths.LoadSettings("", slow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := headless(t, store, start)
+			a.ctx.MaxFPS.Store(24)
+			a.persistPlay()
+			<-slow.in
+			a.ctx.MaxFPS.Store(30)
+			a.persistPlay()
+			close(slow.out)
+			store.Flush()
+		}, "[play]\nmax_fps = 30\n"},
+		{"a run replaced before its next input tick", "", func(t *testing.T, store *paths.SettingsStore, file string) {
+			if next := typed(t, store, ":fps 24\r:n other\r"); next == nil || next.Scenario != "other" || next.Play.MaxFPS != 24 {
+				t.Fatalf("the run was replaced by %+v", next)
+			}
+		}, "\nmax_fps = 24\n"},
+		{"a run quit before its next input tick", "", func(t *testing.T, store *paths.SettingsStore, file string) {
+			if next := typed(t, store, ":fps 24\r:q\r"); next != nil {
+				t.Fatalf("the quit was replaced by %+v", next)
+			}
+			if !strings.HasPrefix(text(file), "# vif.toml") {
+				t.Fatalf("a file not there yet did not start as the embedded one:\n%s", text(file))
+			}
+		}, "\nmax_fps = 24\n"},
+		{"a value the player left alone", "[play]\nsfx = true # mine\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			muted := start
+			muted.Sfx = false // as -mute starts one run
+			a := headless(t, store, muted)
+			a.ctx.MaxFPS.Store(24)
+			a.persistPlay()
+			store.Flush()
+		}, "[play]\nsfx = true # mine\nmax_fps = 24\n"},
+		{"a pin and a purge", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			a := headless(t, store, start)
+			ctx := a.ctx
+			keys(a, ":auto weapon off\r:auto special off\r:free off\r", ":new!\r")
+			ctx.ToggleOverlayPin("fps")
+			a.persistPlay()
+			store.Flush()
+			if want := "[play]\nauto_special = false\nauto_weapon = false\nfollow_mouse = false\n"; ctx.AutoFire.Load() != engine.AutoFireBoth ||
+				!ctx.MouseFreeMode.Load() || !ctx.OverlayHUD.Load() || text(file) != want {
+				t.Fatalf("the run left auto-fire %d, the free mouse %v, the HUD %v, writing:\n%s", ctx.AutoFire.Load(),
+					ctx.MouseFreeMode.Load(), ctx.OverlayHUD.Load(), text(file))
+			}
+			keys(a, ":hud off\r")
+			viewer := &player{a: a, interval: parameter.GameUpdateInterval, scale: engine.ScaleNormal} // a watched run's
+			pinned := pasteKeys(":d prof on\r", viewer.key) && ctx.OverlayHUD.Load()
+			if store.Flush(); !pinned || !strings.HasSuffix(text(file), "hud = false\n") {
+				t.Fatalf("the viewer's :d prof on pinned %v, writing:\n%s", pinned, text(file))
+			}
+			if !pasteKeys(":hud on\r", viewer.key) { // as its pin left it, chosen
+				t.Fatal("the viewer quit")
+			}
+			store.Flush()
+		}, "[play]\nauto_special = false\nauto_weapon = false\nfollow_mouse = false\nhud = true\n"},
+		{"a choice a purge or a pin had made already", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			keys(headless(t, store, start), ":auto weapon off\r", ":new!\r", ":auto weapon on\r", ":d prof on\r", ":hud on\r")
+			store.Flush()
+		}, "[play]\nauto_weapon = true\nhud = true\n"},
+		{"a choice and a pin in one paste", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			keys(headless(t, store, start), ":hud on\r:d prof on\r")
+			store.Flush()
+		}, "[play]\nhud = true\n"},
+		{"a failure that stays, said once", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
+			a := headless(t, store, start)
+			step := func(change func()) {
+				change()
+				a.persistPlay()
+				store.Flush()
+				a.persistCell() // where a presenting loop says what the save goroutine could not write
+			}
+			if err := os.Chmod(file, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			step(func() { a.ctx.MaxFPS.Store(24) })
+			step(func() { a.world.SetCameraEdge(25) })
+			if err := errors.Join(os.Chmod(file, 0o644), os.WriteFile(file, []byte("[play]\nhud = 3\n"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+			step(func() { a.ctx.Takeover.Store(true) })
+			if err := os.WriteFile(file, []byte("[play]\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			store.Flush() // as a run's end does, a write that failed tried again
+			lines, _ := a.ctx.ConsoleLines(nil)
+			var said []string
+			for _, line := range lines {
+				for range line.Count {
+					if strings.HasPrefix(line.Text, "Settings not saved") {
+						said = append(said, line.Text)
+					}
+				}
+			}
+			if want := []string{"Settings not saved: " + file + ": the file is read-only",
+				"Settings not saved: " + file + ": play.hud: takes true or false"}; !slices.Equal(said, want) {
+				t.Fatalf("said %q, want %q", said, want)
+			}
+		}, "[play]\ncamera_edge = 25\nmax_fps = 24\ntakeover = true\n"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), paths.SettingsFile)
+			if row.doc != "" {
+				if err := os.WriteFile(file, []byte(row.doc), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			row.play(t, settingsAt(t, file), file)
+			if got := text(file); row.doc == "" && !strings.Contains(got, row.want) || row.doc != "" && got != row.want {
+				t.Fatalf("the file holds:\n%s\nwant:\n%s", got, row.want)
+			}
+		})
+	}
+}
+
+// replacedOnce is a file store whose first write finds the file replaced while it
+// was checked, as another writer's rename between its read and its write leaves it
+type replacedOnce struct {
+	config.FileStore
+	done bool
+}
+
+func (r *replacedOnce) Store(data []byte) error {
+	if !r.done {
+		r.done = true
+		return errors.New("the file was replaced while it was checked")
+	}
+	return r.FileStore.Store(data)
+}
+
+// slowOnce is a file store whose first write waits until out closes, in closed as it starts
+type slowOnce struct {
+	config.FileStore
+	in, out chan struct{}
+	once    sync.Once
+}
+
+func (s *slowOnce) Store(data []byte) error {
+	s.once.Do(func() { close(s.in); <-s.out })
+	return s.FileStore.Store(data)
 }
 
 // settingsAt is the settings a run writes to the vif.toml at file, as a run that

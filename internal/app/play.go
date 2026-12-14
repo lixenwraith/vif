@@ -14,7 +14,6 @@ import (
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/system"
 	"github.com/lixenwraith/vif/internal/vlog"
 )
@@ -192,6 +191,7 @@ type viewerCommand struct {
 // run drives the presentation loop until the viewer quits. PlayJournal has already
 // started the replay's services through newDriven.
 func (p *player) run() error {
+	defer p.a.persistCell() // the zoom left since the last frame, for Close to write
 	interval := p.a.frameInterval()
 	frameTicker := time.NewTicker(interval)
 	defer frameTicker.Stop()
@@ -795,6 +795,7 @@ func (p *player) holdMixer() { p.a.holdMixer(p.paused || p.done || p.seek != nil
 // out-of-band control rather than the recorded player, so none of it is effort.
 func (p *player) route(intent *input.Intent) bool {
 	a := p.a
+	a.ctx.Chosen.Store(0) // what was chosen before this intent is not its viewer's
 	was, cont := a.livePlay(), true
 	if p.interactive {
 		cont = a.Inject(intent)
@@ -806,8 +807,8 @@ func (p *player) route(intent *input.Intent) bool {
 	}
 	// What its viewer's own input changed of [play] is theirs to keep, as a player's
 	// is; what the stream presented changes is the run's and is never written
-	if now := a.livePlay(); now != was && a.cfg.Settings != nil {
-		if err := paths.SavePlay(a.cfg.Settings, was, now); err != nil {
+	if now := a.livePlay(); now != was || a.ctx.Chosen.Load() != 0 {
+		if err := a.cfg.Settings.SetPlay(a.chosen(was, now)); err != nil {
 			a.settingsUnsaved(err)
 		}
 	}

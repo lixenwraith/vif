@@ -514,27 +514,55 @@ func (a *App) livePlay() paths.Play {
 	return p
 }
 
-// persistPlay writes back each [play] value the player changed; a write that
-// fails is reported once and the settings left alone.
+// persistPlay sets each [play] value the player changed on the process's settings,
+// which their save goroutine writes back
 func (a *App) persistPlay() {
-	if a.cfg.Settings == nil {
+	s := a.cfg.Settings
+	if s == nil || a.livePlay() == a.cfg.Play && a.ctx.Chosen.Load() == 0 {
 		return
 	}
-	p, was := a.livePlay(), a.cfg.Play
-	if p == was {
-		return
-	}
-	a.world.RunSafe(func() { a.cfg.Play = p }) // a redial copies the config under the lock
-	if err := paths.SavePlay(a.cfg.Settings, was, p); err != nil {
+	var was, now paths.Play
+	a.world.RunSafe(func() { // as a choice marks what it sets, and a redial copies the config
+		live := a.livePlay()
+		was, now = a.chosen(a.cfg.Play, live)
+		a.cfg.Play = live
+	})
+	if err := s.SetPlay(was, now); err != nil {
 		a.settingsUnsaved(err)
 	}
 }
 
-// settingsUnsaved reports a write back that failed, once: the run writes no more
+// chosen is was and now as SetPlay takes them: of the keys a pin or a purge also
+// sets, what its player chose since the last call is set, changed or not, and no
+// other change, which the run keeps but never writes back
+func (a *App) chosen(was, now paths.Play) (paths.Play, paths.Play) {
+	marks, on := a.ctx.Chosen.Swap(0), a.ctx.ChosenOn.Load()
+	for _, key := range []struct {
+		chosen   uint32
+		was, now *bool
+	}{
+		{engine.AutoFireWeapon, &was.AutoWeapon, &now.AutoWeapon},
+		{engine.AutoFireSpecial, &was.AutoSpecial, &now.AutoSpecial},
+		{engine.ChosenHUD, &was.HUD, &now.HUD},
+		{engine.ChosenFree, &was.FollowMouse, &now.FollowMouse},
+	} {
+		if marks&key.chosen != 0 {
+			*key.now = on&key.chosen != 0 // as chosen, whatever a pin or a purge set since
+			*key.was = !*key.now
+		} else {
+			*key.now = *key.was
+		}
+	}
+	return was, now
+}
+
+// settingsUnsaved reports a change the settings refused, or a write of them that
+// failed, which the next change or the run's end tries again
 func (a *App) settingsUnsaved(err error) {
 	a.log.Warn("app", "msg", "settings not saved", "error", err.Error())
-	a.ctx.SetStatusMessage("Settings not saved: "+err.Error(), parameter.StatusAlert)
-	a.world.RunSafe(func() { a.cfg.Settings = nil })
+	if a.ctx != nil {
+		a.ctx.SetStatusMessage("Settings not saved: "+err.Error(), parameter.StatusAlert)
+	}
 }
 
 // applyMapLatch installs this run's D-14 position before any system is built and
@@ -675,6 +703,12 @@ func (a *App) Close() {
 	a.membership.CloseDoor(req != nil && req.Host != "")
 	a.membership.ClosePassphraseDoor()
 	a.scribe.CloseAtExit()
+	// What the process's runs set of the settings, written before it may end; a writer
+	// holding their store holds the end no longer than a lock is waited for
+	a.cfg.Settings.Flush()
+	if err := a.cfg.Settings.Unsaved(); err != nil {
+		a.settingsUnsaved(err)
+	}
 
 	a.log.Info("app", "msg", "shutdown completed", "us", time.Since(begin).Microseconds())
 }

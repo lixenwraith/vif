@@ -12,10 +12,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/asset"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -253,6 +255,18 @@ type SettingsStore struct {
 	notes []string // what reading it up to date changed
 	stale string   // what the start says of a file read as it stands, or not read, and why
 	seed  string   // the file a Store not there yet starts as
+	saver
+}
+
+// saver is the goroutine a handle's changes are written by, off the loops that set
+// them: at most one runs, while a write is owed
+type saver struct {
+	mu      sync.Mutex
+	running chan struct{} // closed as the goroutine ends, nil while none runs
+	owed    bool          // a write it has not begun
+	failed  error         // a failure Unsaved has not said
+	said    string        // the failure last kept to say, "" since a write landed
+	waited  chan struct{} // the run a Flush gave up on: a later Flush waits on it no more
 }
 
 // Held is a settings document held in memory, none until the first Store: what a
@@ -574,10 +588,11 @@ func WriteBack(path string) string {
 	return "a run writes it back up to date"
 }
 
-// SavePlay sets what changed from was to now in [play] as the run's and writes it
-// to the store: each such key's value where it stands, every other byte kept, so a
-// value a flag set for one run and the player left alone is never written.
-func SavePlay(s *SettingsStore, was, now Play) error {
+// SetPlay sets what changed from was to now in [play] as the run's, owed to the
+// store until the save goroutine writes it: each such key's value where it stands,
+// every other byte kept, so a value a flag set for one run and the player left
+// alone is never written. A handle with no store keeps them to the process.
+func (h *SettingsStore) SetPlay(was, now Play) error {
 	changed := make(map[string]any)
 	a, b := reflect.ValueOf(was), reflect.ValueOf(now)
 	for i := range b.NumField() {
@@ -585,47 +600,142 @@ func SavePlay(s *SettingsStore, was, now Play) error {
 			changed["play."+b.Type().Field(i).Tag.Get("toml")] = b.Field(i).Interface()
 		}
 	}
-	return s.save(changed)
+	return h.set(changed)
 }
 
-// SaveCell writes the zoom a host was left at into [presentation] as SavePlay
-// writes a [play] value
-func SaveCell(s *SettingsStore, cell float64) error {
-	return s.save(map[string]any{"presentation.cell": cell})
+// SetCell sets the zoom a host was left at in [presentation] as SetPlay sets a
+// [play] value
+func (h *SettingsStore) SetCell(cell float64) error {
+	return h.set(map[string]any{"presentation.cell": cell})
 }
 
-// save sets values as the run's and persists them; a store not there yet starts
-// as the file read, if another, by one update of the file itself
-func (h *SettingsStore) save(values map[string]any) error {
+// set gives values to the run and owes the store a write of them
+func (h *SettingsStore) set(values map[string]any) error {
 	if h == nil || h.Store == nil || len(values) == 0 {
 		return nil
 	}
 	if err := h.Config.SetAll(config.SourceRuntime, values); err != nil {
 		return err
 	}
-	var err error
-	if h.seed != "" {
-		if err = config.Update(h.Store, h.seeded); err == nil {
-			h.seed = "" // the store holds a document now, which no later change reseeds
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.owe()
+	return nil
+}
+
+// owe starts the save goroutine where none runs, a write owed it; h.mu is held
+func (h *SettingsStore) owe() {
+	h.owed = true
+	if h.running == nil {
+		done := make(chan struct{})
+		h.running = done
+		core.Go(func() { h.write(done) })
+	}
+}
+
+// write is the save goroutine: it writes what is owed until nothing is, the latest
+// of each value. A held lock is waited out and another failure tried again at once,
+// as a file replaced while it was checked passes; one that stays is kept for
+// Unsaved to say once, and what it held is written with the next change.
+func (h *SettingsStore) write(done chan struct{}) {
+	defer close(done)
+	again := false
+	for {
+		h.mu.Lock()
+		if !h.owed {
+			h.running = nil
+			h.mu.Unlock()
+			return
 		}
+		h.owed = false
+		h.mu.Unlock()
+		err := h.persist()
+		h.mu.Lock()
+		switch {
+		case err == nil:
+			h.failed, h.said, again = nil, "", false
+		case errors.Is(err, config.ErrStoreBusy):
+			h.owed = true
+		case !again: // config marks no replaced file apart from a lasting failure
+			h.owed, again = true, true
+		default:
+			if why := h.unsaved(err); why.Error() != h.said {
+				h.failed, h.said = why, why.Error()
+			}
+			again = false
+		}
+		h.mu.Unlock()
 	}
-	if err == nil {
-		err = h.Config.Persist(h.Store)
+}
+
+// persist writes what the run set and the store does not hold; a store not there
+// yet starts as the file read, if another, by one update of the file itself
+func (h *SettingsStore) persist() error {
+	if h.seed != "" {
+		if err := config.Update(h.Store, h.seeded); err != nil {
+			return err
+		}
+		h.seed = "" // the store holds a document now, which no later change reseeds
 	}
-	if err == nil {
-		return nil
-	}
+	return h.Config.Persist(h.Store)
+}
+
+// unsaved words a failure to write the store as the status line says it: the file
+// written, which may not be the one read, then why
+func (h *SettingsStore) unsaved(err error) error {
 	why := Refusal(h.Store, err)
 	if each := refused(err); len(each) > 0 {
 		why = strings.Join(each, "; ")
 	}
-	if f, ok := h.Store.(config.FileStore); ok { // the file written, which may not be the one read
+	if f, ok := h.Store.(config.FileStore); ok {
 		if pe := new(fs.PathError); errors.As(err, &pe) && pe.Path == f.Path {
 			why = pe.Err.Error()
 		}
 		why = f.Path + ": " + why
 	}
 	return errors.New(why)
+}
+
+// Flush waits for what the run set to be written, a write that failed tried once
+// more, no longer than the store waits for a held lock: a writer holding it keeps a
+// program from ending no longer than that
+func (h *SettingsStore) Flush() {
+	if h == nil || h.Store == nil {
+		return
+	}
+	wait := time.Second // a FileStore's when its LockWait is zero
+	if f, ok := h.Store.(config.FileStore); ok && f.LockWait > 0 {
+		wait = f.LockWait
+	}
+	h.mu.Lock()
+	if h.said != "" { // what a failure left owed
+		h.owe()
+	}
+	done, waited := h.running, h.waited
+	h.mu.Unlock()
+	if done == nil || done == waited {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(wait):
+		h.mu.Lock()
+		h.waited = done
+		h.mu.Unlock()
+	}
+}
+
+// Unsaved is the failure to write what a run set that no later write mended, once:
+// what it held stays owed
+func (h *SettingsStore) Unsaved() error {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	err := h.failed
+	h.failed = nil
+	return err
 }
 
 // seeded is the document the store starts as where it holds none: the one read,

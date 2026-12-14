@@ -622,9 +622,12 @@ func handleAutoCommand(ctx *engine.GameContext, args []string) CommandResult {
 	}
 	if on {
 		ctx.AutoFire.Or(bit)
+		ctx.ChosenOn.Or(bit)
 	} else {
 		ctx.AutoFire.And(^bit)
+		ctx.ChosenOn.And(^bit)
 	}
+	ctx.Chosen.Or(bit)
 	name := engine.AutoFireKinds[kind]
 	ctx.SetStatusMessage(strings.ToUpper(name[:1])+name[1:]+" auto-fire "+toggleWord(on), parameter.StatusNotice)
 	return CommandResult{Continue: true}
@@ -641,6 +644,19 @@ func applyToggle(ctx *engine.GameContext, flag *atomic.Bool, args []string, cmd,
 		desired = !flag.Load()
 	}
 	flag.Store(desired)
+	var bit uint32
+	switch flag { // a key a pin or a purge also sets is written back only as chosen
+	case &ctx.OverlayHUD:
+		bit = engine.ChosenHUD
+	case &ctx.MouseFreeMode:
+		bit = engine.ChosenFree
+	}
+	ctx.Chosen.Or(bit)
+	if desired {
+		ctx.ChosenOn.Or(bit)
+	} else {
+		ctx.ChosenOn.And(^bit)
+	}
 
 	state := "disabled"
 	if desired {

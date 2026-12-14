@@ -22,7 +22,6 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -123,7 +122,16 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 		a.Close()
 	}()
 	next, err = a.Loop()
+	// What the player changed since the last input tick, a quit's or a restart's, set
+	// for Close to write
+	a.persistPlay()
+	a.persistCell()
 	if next != nil {
+		// Written before the console goes to the next run, which says what it met
+		a.cfg.Settings.Flush()
+		if err := a.cfg.Settings.Unsaved(); err != nil {
+			a.settingsUnsaved(err)
+		}
 		next.Play = a.livePlay()
 		next.Journal = a.scribe.Journaling()
 		next.Console, _ = a.ctx.ConsoleLines(nil)
@@ -324,7 +332,9 @@ func (a *App) Loop() (*restartRequest, error) {
 
 		case away = <-awayChan:
 			a.takeAway(away, menuOps)
-			if away {
+			if away { // what the player set as they left, for a process the system may end
+				a.persistPlay()
+				a.persistCell()
 				sleep()
 			} else {
 				wake()
@@ -982,16 +992,21 @@ func (a *App) terminalTaking() bool {
 // applyMouseMode is the Router's terminal sink for mouse reporting state
 func (a *App) applyMouseMode(enabled, motion bool) { a.pres.SetPointerMode(enabled, motion) }
 
-// persistCell writes back the zoom the player left the presentation at, as
-// persistPlay writes [play]
+// persistCell sets the zoom the player left the presentation at, as persistPlay
+// sets [play], and says a write of the settings that failed: every presenting loop
+// calls it
 func (a *App) persistCell() {
+	s := a.cfg.Settings
+	if err := s.Unsaved(); err != nil {
+		a.settingsUnsaved(err)
+	}
 	z, ok := a.pres.(zoomPresentation)
-	if !ok || a.cfg.Settings == nil {
+	if !ok || s == nil {
 		return
 	}
 	if cell := z.Cell(); cell != a.cell {
 		a.cell = cell
-		if err := paths.SaveCell(a.cfg.Settings, cell); err != nil {
+		if err := s.SetCell(cell); err != nil {
 			a.settingsUnsaved(err)
 		}
 	}

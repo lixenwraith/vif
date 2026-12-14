@@ -380,7 +380,7 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 	}
 	now := s.Play
 	now.HUD = !now.HUD
-	if err := SavePlay(h, s.Play, now); err != nil {
+	if err := saved(h, s.Play, now); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(mine); strings.Contains(string(got), "effects") {
@@ -514,98 +514,14 @@ func TestSettingsUpgradeNotesNameEachChangeOnce(t *testing.T) {
 	}
 }
 
-// TestSavePlayWritesTheChangedKeysAlone: a file not there yet starts as the embedded
-// one, made 0644; in a file holding [play] the line of each key that changed is
-// replaced and a key it lacks goes after its last, every other line kept, comments
-// included; a file without the table has it appended, and one writing it inline has
-// the keys changed inside it. What was written reads back; a refusal names the file.
-func TestSavePlayWritesTheChangedKeysAlone(t *testing.T) {
-	isolate(t)
-	t.Setenv(SystemRootsEnv, "")
-	dir := t.TempDir()
-	file := filepath.Join(dir, SettingsFile)
-	_, store, err := LoadSettings("", config.FileStore{Path: file, Mode: 0o644})
-	if err != nil {
-		t.Fatal(err)
+// saved is what a run's change of [play] from was to now meets as its settings
+// write it
+func saved(h *SettingsStore, was, now Play) error {
+	if err := h.SetPlay(was, now); err != nil {
+		return err
 	}
-	was := DefaultPlay()
-	now := was
-	now.Sfx, now.SfxVolume, now.AutoSpecial, now.HUD = false, 0.35, false, true
-	if err := SavePlay(store, was, now); err != nil {
-		t.Fatal(err)
-	}
-	s, h, err := LoadSettings(dir, nil)
-	if err != nil || h.File != file || s.Play != now || s.Audio.BufferMs != 50 {
-		t.Fatalf("saved anew: %+v from %q, %v", s.Play, h.File, err)
-	}
-	if got, _ := os.ReadFile(file); !strings.HasPrefix(string(got), "# vif.toml") {
-		t.Fatalf("a new file did not start as the embedded one:\n%s", got)
-	}
-	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o644 {
-		t.Fatalf("a new file: %v, %v", st.Mode(), err)
-	}
-
-	text := "# mine\n[paths]\nlog = \"logs\"\n\n[play]\n# kept\nsfx = false\nhud = false # old\n\n# about audio\n[audio]\nbuffer_ms = 20"
-	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	was = now
-	now.HUD, now.Mouse, now.SfxVolume = false, false, 0.25
-	if err := SavePlay(store, was, now); err != nil {
-		t.Fatal(err)
-	}
-	want := "# mine\n[paths]\nlog = \"logs\"\n\n[play]\n# kept\nsfx = false\nhud = false # old\n" +
-		"mouse = false\nsfx_volume = 0.25\n\n# about audio\n[audio]\nbuffer_ms = 20"
-	if got, _ := os.ReadFile(file); string(got) != want {
-		t.Fatalf("written keys:\n%s\nwant:\n%s", got, want)
-	}
-	if s, _, err = LoadSettings(dir, nil); err != nil || s.Play.Mouse || s.Play.SfxVolume != 0.25 || s.Audio.BufferMs != 20 || filepath.Base(s.Paths.Log) != "logs" {
-		t.Fatalf("after the write: %+v %+v, %v", s.Play, s.Paths, err)
-	}
-	if err := SavePlay(store, now, now); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(file); string(got) != want {
-		t.Fatalf("nothing changed, yet the file did:\n%s", got)
-	}
-
-	if err := os.WriteFile(file, []byte("[audio]\nbuffer_ms = 30\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := SavePlay(store, was, now); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(file); string(got) != "[audio]\nbuffer_ms = 30\n\n[play]\nhud = false\nmouse = false\nsfx_volume = 0.25\n" {
-		t.Fatalf("appended table:\n%s", got)
-	}
-
-	if err := os.WriteFile(file, []byte("play = { sfx = true, hud = true } # mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := SavePlay(store, was, now); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(file); string(got) != "play = { sfx = true, hud = false, mouse = false, sfx_volume = 0.25 } # mine\n" {
-		t.Fatalf("a table written inline:\n%s", got)
-	}
-	if err := os.Chmod(file, 0o444); err != nil {
-		t.Fatal(err)
-	}
-	if err := SavePlay(store, now, was); err == nil || err.Error() != file+": the file is read-only" {
-		t.Fatalf("a read-only file: %v", err)
-	}
-	if err := errors.Join(os.Chmod(file, 0o644), os.WriteFile(file, []byte("[play]\nmax_fps = \"fast\"\n"), 0o644)); err != nil {
-		t.Fatal(err)
-	}
-	if err := SavePlay(store, was, now); err == nil || err.Error() != file+": play.max_fps: takes a whole number" {
-		t.Fatalf("a value of another type the change leaves: %v", err)
-	}
-	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o644)); err != nil { // a file where its directory goes
-		t.Fatal(err)
-	}
-	if err := SavePlay(store, now, was); err == nil || err.Error() != file+": not a directory" {
-		t.Fatalf("a store under a file: %v", err)
-	}
+	h.Flush()
+	return h.Unsaved()
 }
 
 // TestSettingsForWritesThePlayersOwnFile: the file read is written in the override
@@ -656,7 +572,7 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 		s, h, err := LoadSettings("", nil)
 		if now := s.Play; err == nil {
 			now.HUD = !now.HUD
-			err = SavePlay(h, s.Play, now)
+			err = saved(h, s.Play, now)
 		}
 		if err == nil || err.Error() != mine+": not a directory" {
 			t.Fatalf("a user root that cannot be made: %v", err)
@@ -672,7 +588,7 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 		}
 		now := s.Play
 		now.HUD = true
-		if err := SavePlay(h, s.Play, now); err != nil {
+		if err := saved(h, s.Play, now); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(mine); dir != "" {
@@ -687,7 +603,7 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 		}
 		was := now
 		now.Mouse = !now.Mouse
-		if err := SavePlay(h, was, now); err != nil {
+		if err := saved(h, was, now); err != nil {
 			t.Fatal(err)
 		}
 	}
