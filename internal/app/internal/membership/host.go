@@ -233,63 +233,64 @@ func (m *Membership) doorVerifierLocked() *network.DoorVerifier {
 // says how it went. A native run keeps the sign-in for the site's front door; a page
 // asks for the cookie its browser keeps, and the router reads it on the upgrade.
 func (c Control) Register(site, name, password string) error {
-	site, err := accountSite(site)
-	if err != nil {
-		return err
-	}
-	go func() {
+	return c.account(site, func(site string) (string, parameter.StatusKind) {
 		if err := network.Register(site, name, password, parameter.NetworkSessionRequestTimeout); err != nil {
-			c.m.ctx.SetStatusMessage("Registration at "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert)
-			return
+			return "Registration at " + siteHost(site) + " failed: " + err.Error(), parameter.StatusError
 		}
-		c.m.ctx.SetStatusMessage("Registered "+name+" at "+siteHost(site)+"; :login signs in", parameter.StatusNotice)
-	}()
-	return nil
+		return "Registered " + name + " at " + siteHost(site) + "; :login signs in", parameter.StatusNotice
+	})
 }
 
 func (c Control) Login(site, name, password string) error {
-	site, err := accountSite(site)
-	if err != nil {
-		return err
-	}
 	cookie := !paths.ExternalFiles()
-	go func() {
+	return c.account(site, func(site string) (string, parameter.StatusKind) {
 		token, err := network.SignIn(site, name, password, deviceName(), cookie, parameter.NetworkSessionRequestTimeout)
 		if err != nil {
-			c.m.ctx.SetStatusMessage("Sign-in to "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert)
-			return
+			return "Sign-in to " + siteHost(site) + " failed: " + err.Error(), parameter.StatusError
 		}
-		said, kind := "Signed in to "+siteHost(site)+" as "+name, parameter.StatusNotice
+		said := "Signed in to " + siteHost(site) + " as " + name
 		if !cookie {
 			if err := c.m.wiring.SignIns.Set(site, token); err != nil {
-				said, kind = said+" for this run alone: "+err.Error(), parameter.StatusAlert
+				return said + " for this run alone: " + err.Error(), parameter.StatusError
 			}
 		}
-		c.m.ctx.SetStatusMessage(said, kind)
-	}()
-	return nil
+		return said, parameter.StatusNotice
+	})
 }
 
+// Logout signs the run out even when the site cannot revoke the sign-in, which its
+// line then says: the token leaves this machine either way.
 func (c Control) Logout(site string) error {
-	site, err := accountSite(site)
+	return c.account(site, func(site string) (string, parameter.StatusKind) {
+		token, unkept := c.m.wiring.SignIns.Forget(site)
+		if token == "" && paths.ExternalFiles() {
+			return "Not signed in to " + siteHost(site), parameter.StatusError
+		}
+		said, kind := "Signed out from "+siteHost(site), parameter.StatusNotice
+		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); err != nil {
+			said, kind = "Signed out; "+siteHost(site)+" did not revoke the sign-in: "+err.Error(), parameter.StatusError
+		}
+		if unkept != nil && !errors.Is(unkept, paths.ErrNoHome) { // none was kept to change
+			said, kind = said+"; sign-ins not changed: "+unkept.Error(), parameter.StatusError
+		}
+		return said, kind
+	})
+}
+
+// account runs exchange for target's site in the command's turn, once the site's
+// commands made before it have said how they went, and posts the line it returns.
+// "Asking" is posted before the goroutine starts, so it comes before that line.
+func (c Control) account(target string, exchange func(site string) (string, parameter.StatusKind)) error {
+	site, err := accountSite(target)
 	if err != nil {
 		return err
 	}
-	token, done := c.m.wiring.SignIns.Forget(site)
-	if token == "" && paths.ExternalFiles() {
-		return errors.New("not signed in to " + siteHost(site))
-	}
+	wait, said := c.m.wiring.SignIns.turn(site)
+	c.m.ctx.SetStatusMessage("Asking "+siteHost(site)+"...", parameter.StatusNotice)
 	go func() {
-		defer done() // a :login made since says its line after this one
-		unkept := c.m.wiring.SignIns.Unkeep(site, token)
-		said, kind := "Signed out from "+siteHost(site), parameter.StatusNotice
-		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); err != nil {
-			said, kind = "Sign-out from "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert
-		}
-		if unkept != nil && !errors.Is(unkept, paths.ErrNoHome) { // none was kept to change
-			said, kind = said+"; sign-ins not changed: "+unkept.Error(), parameter.StatusAlert
-		}
-		c.m.ctx.SetStatusMessage(said, kind)
+		defer said()
+		wait()
+		c.m.ctx.SetStatusMessage(exchange(site))
 	}()
 	return nil
 }

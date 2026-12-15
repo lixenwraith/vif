@@ -240,12 +240,24 @@ Tests · Locks · Docs · Git and branches.
   the whole package. A check of an order among values a rule sets apart survives
   the rule undone one seed in several: assert the margin the rule gives, not the
   order.
+- Goroutines that wait on a site or a file are ordered by a test, with no sleep, in
+  a `testing/synctest` bubble against doubles in memory (`heldAccounts`), where a
+  client's timeout passes on the bubble's clock. `synctest.Wait` returns once every
+  goroutine is blocked on the bubble's channels or clock, which a socket read or a
+  mutex is not: a request an `httptest` server holds for the test stalls it. A test
+  that fails while a double holds something answers it first (`t.Errorf`, not
+  `Fatalf`), or the bubble panics on the goroutines left.
 - A step a test takes a fixed count of ticks, or a sleep, after starting a run on
   another goroutine holds only while that run builds slower: a viewer's first tick
   came 9 host ticks after its join, 19 under `-race`, 45 to 60 under load. Wait on
   the state the step needs (`Session().SeatsOnly`, the run past the tick its world
   was installed at), and rerun the package under `-race` after any change to what
   an App costs.
+- A test that judges what it measured by the whole machine's readings (`/proc/stat`'s
+  idle share) fails whenever other packages' tests keep the runner busy: it excuses
+  that reason alone and leaves the rule to a test on a reading built by hand
+  (`healthy` in `tool/vif-router`'s load test). Both trees' binaries run with every
+  core spun (`sh -c 'while :; do :; done' &`, one a core) tell such a flake.
 - A few `internal/app` tests over real sockets fail on main alone, rarely, more
   under `-race` or load, a 15 s socket wait running out
   (`TestAJoinerLandsInAGameWaitingForItsHostsStart`). Before calling one a

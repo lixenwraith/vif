@@ -1654,9 +1654,7 @@ func handleAccountCommand(ctx *engine.GameContext, cmd string, args []string) Co
 	}
 	if err != nil {
 		setCommandError(ctx, sentence(err))
-		return result
 	}
-	ctx.SetStatusMessage("Asking "+args[0]+"...", parameter.StatusNotice)
 	return result
 }
 

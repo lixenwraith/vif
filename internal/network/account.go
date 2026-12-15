@@ -102,6 +102,9 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 		Token string                   `json:"token"`
 	}
 	if err := post(site+authRoute+"login", step, "", fetch.StatusOK, &final, timeout); err != nil {
+		if errors.Is(err, errUnauthorized) { // a wrong password, an unknown or a disabled name alike
+			err = errors.New("the site refused this name and password")
+		}
 		return "", err
 	}
 	if final.Final == nil || client.VerifyServerFinalMessage(*final.Final) != nil {
