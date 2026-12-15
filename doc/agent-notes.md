@@ -183,6 +183,11 @@ Tests · Locks · Docs · Git and branches.
 - A test that evaluates part of `web/vif.js` in Node cannot see the order of the
   page's top-level declarations: after moving a `const` the page reads as it loads,
   load the page with a `?arg=` in a real browser (Playwright's Chromium).
+- A cloud session's shell is root and CI's is not, and root opens a file its
+  owner may not: a test that sets a file's mode can pass in one and fail in the
+  other. Build such a package's test binary (`go test -c`) and run it as another
+  user too (`setpriv --reuid 65534 --regid 65534 --clear-groups`), from a directory
+  that user can reach.
 
 - A run's wiring and the platform's `Host` reach it only in its `runConfig`
   (`wiring`, `host`), never in a `Config`: `NewHeadless` on a `Config` drops a
