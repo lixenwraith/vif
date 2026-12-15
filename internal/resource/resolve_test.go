@@ -246,7 +246,9 @@ func TestApplySettingsFillsWhatNoFlagNamed(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", c.name, o, c.want)
 		}
 	}
-	s, h, err := paths.LoadSettings("", &paths.Held{Doc: []byte("[paths]\nroot = \"\"\nkeymap = \"\"\n")})
+	var kept config.Memory
+	kept.Store([]byte("[paths]\nroot = \"\"\nkeymap = \"\"\n"))
+	s, h, err := paths.LoadSettings("", &kept)
 	if err != nil {
 		t.Fatal(err)
 	}

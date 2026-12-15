@@ -7,12 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -212,7 +210,7 @@ func main() {
 	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, pageSettings, flagSettings)
 	if verb, _ := flagSession.botVerb(); err != nil && (verb == "list" || verb == "export") {
 		complain(fmt.Sprintf("%v; -bot %s answers without it", err, verb))
-		settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, new(paths.Held), flagSettings)
+		settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, new(config.Memory), flagSettings)
 	}
 	exitOn(err)
 	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
@@ -1034,9 +1032,7 @@ func (f sessionFlags) validateInvocation() error {
 const passphraseFileMax = 4 << 10
 
 // readPassphrase is the passphrase the file at path holds, its one line, read as
-// the router reads a key file: a regular file of root or this user that no group
-// or other may write (config's FileStore checks) and no other may read, where its
-// modes say who may (not on Windows).
+// the router reads a key file (paths.ReadSecret)
 func readPassphrase(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("-passphrase-file names no file")
@@ -1045,16 +1041,9 @@ func readPassphrase(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("-passphrase-file: %w", err)
 	}
-	if info, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o004 != 0 {
-		return "", fmt.Errorf("-passphrase-file %s: other users may read it", path)
-	}
-	store := config.FileStore{Path: path, Security: config.SecurityOptions{EnforceFileOwnership: true, MaxFileSize: passphraseFileMax}}
-	data, err := store.Load()
-	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == path {
-		err = pe.Err // the path named once
-	}
+	data, err := paths.ReadSecret(path, passphraseFileMax)
 	if err != nil {
-		return "", fmt.Errorf("-passphrase-file %s: %w", path, err)
+		return "", fmt.Errorf("-passphrase-file %w", err)
 	}
 	phrase, ended := strings.CutSuffix(string(data), "\n")
 	if ended {

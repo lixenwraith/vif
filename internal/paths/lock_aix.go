@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-func openHeld(path string) (*os.File, error) { return os.Open(path) }
-
 // tryLock takes f's lock for this process without waiting, false while another holds
 // it: a record lock over the whole file, aix having no flock, which the system lets go
 // when the process closes any descriptor of the file or ends.

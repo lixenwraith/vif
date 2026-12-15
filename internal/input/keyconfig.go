@@ -1,15 +1,18 @@
 package input
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 )
 
 // Rune aliases for keys that can't be bare single-char TOML keys
@@ -208,6 +211,28 @@ func UpgradeKeymap(data []byte) ([]byte, []string, error) {
 		return nil, nil, err
 	}
 	return doc.Bytes(), notes, nil
+}
+
+// UpgradeKeymapFile brings the keymap at path up to this build's in place, under its
+// file's lock, as a run does its player's own and an install the one it finds, and
+// names the changes. invalid is why the file is no keymap this build reads, which
+// leaves it as it is; err is the store's refusal, less the file's name.
+func UpgradeKeymapFile(path string) (notes []string, invalid, err error) {
+	store := config.FileStore{Path: path, Mode: 0o644}
+	err = config.Update(store, func(old []byte) ([]byte, error) {
+		if old == nil {
+			return nil, nil
+		}
+		out, said, refused := UpgradeKeymap(old)
+		if notes, invalid = said, refused; refused != nil {
+			return old, nil
+		}
+		return out, nil
+	})
+	if err != nil {
+		err = errors.New(paths.Refusal(store, err))
+	}
+	return notes, invalid, err
 }
 
 // fillKey is the key a keymap sets false at its top to gain no embedded binding

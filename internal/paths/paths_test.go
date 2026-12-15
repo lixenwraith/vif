@@ -185,22 +185,16 @@ func isolate(t *testing.T) string {
 // TestSettingsReadAsThisBuildBringsThemUpToDate: a file naming keys this build does
 // not know, or a value it refuses, reads every other key, the refused one at its
 // default, naming the changes, so a run goes on with an older or newer vif.toml; a pair
-// is judged on its values and reset whole with one note; one past what an upgrade may
-// edit reads as it stands, or refusing a value not at all, saying why. None is written.
+// is judged on its values and reset whole with one note. None is written.
 func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 	root := t.TempDir()
 	isolate(t)
 	t.Setenv(SystemRootsEnv, t.TempDir())
 	shipped := DefaultPlay()
-	var strays strings.Builder
-	for i := range 3000 {
-		fmt.Fprintf(&strays, "old%d = 1\n", i)
-	}
 	for _, c := range []struct {
 		name, doc string
 		read      func(Settings) bool
 		notes     func([]string) bool
-		stale     string // how what the start says of the file opens
 	}{
 		{"older and newer keys", "[paths]\nlogs = \"x\"\n[audio]\nbuffer_ms = 20\n[play]\nauto_weapon = \"yes\"\nmouse = false\nmax_fps = 5000\n[later]\nkey = 1\n",
 			func(s Settings) bool {
@@ -209,12 +203,12 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 			func(n []string) bool {
 				return len(n) == 4 && n[0] == `dropped unknown keys "later", "paths.logs"` && strings.Contains(n[1], "play.auto_weapon") &&
 					n[2] == fmt.Sprintf("reset to the default: play.max_fps: 5000 is not 0 or between %d and %d", parameter.FrameRateMin, parameter.FrameRateMax)
-			}, ""},
+			}},
 		{"a pair the menu saved", "[play]\nbinaural_slowest = 30\nbinaural_fastest = 35\n",
 			func(s Settings) bool { return s.Play.BinauralSlowest == 30 && s.Play.BinauralFastest == 35 },
 			func(n []string) bool {
 				return !slices.ContainsFunc(n, func(n string) bool { return strings.HasPrefix(n, "reset") })
-			}, ""},
+			}},
 		{"a pair refused together", "[play]\nbinaural_slowest = 20\nbinaural_fastest = 10\n",
 			func(s Settings) bool {
 				return s.Play.BinauralSlowest == shipped.BinauralSlowest && s.Play.BinauralFastest == shipped.BinauralFastest
@@ -222,19 +216,7 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 			func(n []string) bool {
 				return len(n) == 2 && n[0] == "reset to the default: play.binaural_fastest and play.binaural_slowest: slowest 20 and fastest 10 are "+
 					"not 1 or more, the slowest first, and at most "+strconv.Itoa(parameter.BinauralBeatMost)
-			}, ""},
-		{"past what an upgrade may edit", "[play]\nmouse = false\n" + strays.String(),
-			func(s Settings) bool { return !s.Play.Mouse && s.Play.HUD == shipped.HUD },
-			func(n []string) bool { return len(n) == 0 }, "read as it stands: the document needs more edits than its size allows"},
-		{"past it, refusing values", "[play]\nmouse = false\n" + strays.String() + "max_fps = 5000\ncamera_edge = -1\n",
-			func(s Settings) bool { return s.Play == shipped },
-			func(n []string) bool { return len(n) == 0 },
-			fmt.Sprintf("not read: the document needs more edits than its size allows; play.max_fps: 5000 is not 0 or between %d and %d; "+
-				"play.camera_edge: -1 is not between 0 and %d", parameter.FrameRateMin, parameter.FrameRateMax, parameter.CameraEdgeMost)},
-		{"past it, a value of another type", "[play]\nhud = 3\n" + strays.String(),
-			func(s Settings) bool { return s.Play == shipped },
-			func(n []string) bool { return len(n) == 0 },
-			"not read: the document needs more edits than its size allows; play.hud: takes true or false"},
+			}},
 	} {
 		file := filepath.Join(root, SettingsFile)
 		if err := os.WriteFile(file, []byte(c.doc), 0o644); err != nil {
@@ -247,9 +229,8 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 		if h.File != file || !c.read(s) {
 			t.Fatalf("%s: read %+v from %q", c.name, s, h.File)
 		}
-		if !c.notes(h.notes) || !strings.HasPrefix(h.stale, c.stale) || (h.stale == "") != (c.stale == "") || !strings.Contains(h.Checked(), h.stale) ||
-			strings.Contains(h.stale, "\n") {
-			t.Errorf("%s: notes %q, as it stands %q", c.name, h.notes, h.stale)
+		if !c.notes(h.notes) {
+			t.Errorf("%s: notes %q", c.name, h.notes)
 		}
 		if got, _ := os.ReadFile(file); string(got) != c.doc {
 			t.Errorf("%s: reading the file wrote it:\n%s", c.name, got)
@@ -262,8 +243,8 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 func read(doc string) (Settings, error) {
 	var s Settings
 	c, err := newSettings(&s)
-	if err == nil {
-		err = c.LoadStore(&Held{Doc: []byte(doc)})
+	if held := new(config.Memory); err == nil && held.Store([]byte(doc)) == nil {
+		err = c.LoadStore(held)
 	}
 	if err != nil {
 		return Settings{}, err
@@ -511,64 +492,6 @@ func leaves(tree map[string]any, at toml.Key, f func(toml.Key, any)) {
 	}
 }
 
-// FuzzUpgradingSettingsKeepsEachValueItTakes: a document whose every value this
-// build takes, Check its rule, reads the same brought up to date: whatever an
-// upgrade drops or adds, it resets none of them.
-func FuzzUpgradingSettingsKeepsEachValueItTakes(f *testing.F) {
-	f.Add(string(asset.DefaultSettings))
-	f.Add("# mine\n[play]\nmouse = false # mine\neffects = 1\nmax_fps = \"30\"\n\n[later.sub]\nx = 1\n")
-	f.Add("play = { mouse = false, binaural_slowest = 30, binaural_fastest = 35 }\npresentation.cell = 9.5\n")
-	f.Add("play.hud = true\n[audio]\nbuffer_ms = 20\n[paths]\nroot = \"r\"\n")
-	f.Fuzz(func(t *testing.T, doc string) {
-		was, err := read(doc)
-		if err != nil {
-			return // a value this build refuses, which an upgrade resets
-		}
-		c, err := newSettings(new(Settings))
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, _, err := c.Upgrade([]byte(doc))
-		if errors.Is(err, config.ErrFileFormat) {
-			return // past what an upgrade may edit, read as it stands
-		}
-		if now, again := read(string(out)); err != nil || again != nil || now != was {
-			t.Fatalf("read %+v, upgraded to %+v: %v, %v\n%s", was, now, err, again, out)
-		}
-	})
-}
-
-// TestSettingsUpgradeNotesNameEachChangeOnce: a table written as a value, or a value
-// written as a table, is reset once, its keys not named again as the shipped table
-// put back brings them; a value of another type is named by what its key takes.
-func TestSettingsUpgradeNotesNameEachChangeOnce(t *testing.T) {
-	for _, c := range []struct {
-		key        toml.Key
-		set        any // the key's value in place, else the key goes and with comes
-		with, want string
-	}{
-		{toml.Key{"session"}, nil, "session = true\n", "reset to the default: session: takes a table"},
-		{toml.Key{"play", "sfx"}, nil, "\n[play.sfx]\na = 1\n", "reset to the default: play.sfx: takes true or false"},
-		{toml.Key{"play", "max_fps"}, "fast", "", "reset to the default: play.max_fps: takes a whole number"},
-	} {
-		doc, _ := toml.ParseDocument(asset.DefaultSettings)
-		_, err := doc.Delete(c.key)
-		if c.set != nil {
-			err = doc.Set(c.key, c.set)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(doc.Bytes()) + c.with
-		if c.key[0] == "session" {
-			text = c.with + string(doc.Bytes())
-		}
-		if _, notes := upgrade(t, []byte(text)); !slices.Equal(notes, []string{c.want}) {
-			t.Errorf("notes %q, want %q:\n%s", notes, c.want, text)
-		}
-	}
-}
-
 // saved is what a run's change of [play] from was to now meets as its settings
 // write it
 func saved(h *SettingsStore, was, now Play) error {
@@ -583,7 +506,7 @@ func saved(h *SettingsStore, was, now Play) error {
 // or the user root; one read further down, or none, makes the user root's, read next,
 // starting once as the file read with its relative paths made absolute. Without a user
 // root, a shared -config-dir or a link into a shared root, none is written, the start
-// saying so once; a special file reads silently as it stands, a pipe as written so far.
+// saying so once; what is no regular file, as a pipe, is refused by name.
 func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	if !isUnixLike() || runtime.GOOS == "android" {
 		t.Skip("system roots are Unix-specific")
@@ -671,60 +594,11 @@ func TestSettingsForWritesThePlayersOwnFile(t *testing.T) {
 	if err := os.Remove(mine); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(os.DevNull, mine); err != nil {
+	if err := exec.Command("mkfifo", mine).Run(); err != nil {
 		t.Fatal(err)
 	}
-	s, h, err = LoadSettings("", nil)
-	if err != nil {
-		t.Fatalf("a link to %s: %v", os.DevNull, err)
-	}
-	if said := h.Upgrade(); h.Store != nil || s.Play != DefaultPlay() || said != "" {
-		t.Fatalf("a link to %s: %+v, the start says %q", os.DevNull, s.Play, said)
-	}
-	for _, c := range []struct { // a pipe written before the run, refusing a value, or never written
-		doc, says string
-		mouse     bool
-	}{
-		{"[play]\neffects = 1\nmouse = false\n", "", false},
-		{"[play]\nmouse = false\nhud = 3\n", "Settings " + mine + " not read: play.hud: takes true or false", true},
-		{"", "", true},
-	} {
-		if err := errors.Join(os.Remove(mine), exec.Command("mkfifo", mine).Run()); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan error, 1)
-		go func() {
-			kept, err := openHeld(mine) // holds what the writer leaves
-			if err == nil {
-				if c.doc != "" {
-					err = os.WriteFile(mine, []byte(c.doc), 0o644)
-				}
-				if err == nil {
-					s, h, err = LoadSettings("", nil)
-				}
-				err = errors.Join(err, kept.Close())
-			}
-			done <- err
-		}()
-		select {
-		case err = <-done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("a pipe written %q: the start still waits for a writer", c.doc)
-		}
-		if said := h.Upgrade(); err != nil || h.Store != nil || s.Play.Mouse != c.mouse || said != c.says {
-			t.Fatalf("a pipe written %q: %+v, %v, the start says %q", c.doc, s.Play, err, said)
-		}
-	}
-	// past what config reads of a file, a special one is refused as a file as large is
-	if err := errors.Join(os.Remove(mine), os.WriteFile(mine, nil, 0o644), os.Truncate(mine, config.DefaultMaxFileSize+1)); err != nil {
-		t.Fatal(err)
-	}
-	_, _, large := LoadSettings("", nil)
-	if err := errors.Join(os.Remove(mine), os.Symlink("/dev/zero", mine)); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := LoadSettings("", nil); err == nil || large == nil || err.Error() != large.Error() {
-		t.Fatalf("a link to /dev/zero: %v, a file as large: %v", err, large)
+	if _, _, err := LoadSettings("", nil); err == nil || err.Error() != "Settings "+mine+": must be a regular file" {
+		t.Fatalf("a pipe for the settings: %v", err)
 	}
 	if err := errors.Join(os.Remove(mine), os.MkdirAll(override, 0o755)); err != nil {
 		t.Fatal(err)

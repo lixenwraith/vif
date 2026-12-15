@@ -1,17 +1,17 @@
 // Command vif-settings brings each settings file it is given, a vif.toml or an
 // input/keymap.toml, up to this build's in place (paths.UpgradeFile,
-// input.UpgradeKeymap), as make install does the ones an earlier install left and a
+// input.UpgradeKeymapFile), as make install does the ones an earlier install left and a
 // run its player's own: what this build does not take goes, what it ships and the
 // file lacks comes with its comments, and every other line stays.
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/paths"
 )
@@ -49,10 +49,6 @@ func upgrade(path string) error {
 	if _, err := os.Stat(path); err != nil { // a file not there, or a link to none, is none to bring up to date
 		return err
 	}
-	if paths.Special(path) { // such as a link to /dev/null, which every run reads as it stands
-		fmt.Println("keep    " + path)
-		return nil
-	}
 	notes, err := up(path)
 	if err != nil || len(notes) == 0 {
 		if err == nil {
@@ -68,20 +64,12 @@ func upgrade(path string) error {
 }
 
 // upgradeKeymap brings the keymap at path up to this build's in place, as a run
-// does its player's own (resource.UpgradeKeymap), and names the changes
+// does its player's own, and names the changes; a special file, such as a link to
+// /dev/null, every run reads as it stands
 func upgradeKeymap(path string) ([]string, error) {
-	var notes []string
-	store := config.FileStore{Path: path, Mode: 0o644}
-	err := config.Update(store, func(old []byte) ([]byte, error) {
-		if old == nil {
-			return nil, nil
-		}
-		out, said, err := input.UpgradeKeymap(old)
-		notes = said
-		return out, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%s", paths.Refusal(store, err))
+	if paths.Special(path) {
+		return nil, nil
 	}
-	return notes, nil
+	notes, invalid, err := input.UpgradeKeymapFile(path)
+	return notes, cmp.Or(err, invalid)
 }

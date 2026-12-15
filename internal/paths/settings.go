@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -129,13 +128,13 @@ type Play struct {
 func (s *Settings) LogDir() string { return cmp.Or(s.Paths.Log, DefaultLogDir()) }
 
 // Check refuses each value outside what its key takes, a config.KeyError at each
-// key whose reason, a rule, names no path of its own, both keys of a pair refused
-// together: the settings' one rule, which a load, a write and a Config built in code
-// are held to.
+// key whose reason names no path of its own, both keys of a pair refused together:
+// the settings' one rule, which a load, a write and a Config built in code are
+// held to.
 func (s *Settings) Check() error {
 	var errs []error
 	refuse := func(path string, format string, v ...any) {
-		errs = append(errs, &config.KeyError{Path: path, Err: rule{fmt.Errorf(format, v...)}})
+		errs = append(errs, &config.KeyError{Path: path, Err: fmt.Errorf(format, v...)})
 	}
 	paths := reflect.ValueOf(s.Paths) // a Windows path's \t in a basic string is a tab
 	for i := range paths.NumField() {
@@ -180,8 +179,8 @@ func (s *Settings) Check() error {
 			parameter.NoteName(parameter.BinauralPitchLowest), parameter.NoteName(parameter.BinauralPitchHighest))
 	}
 	if p.BinauralSlowest < 1 || p.BinauralSlowest > p.BinauralFastest || p.BinauralFastest > parameter.BinauralBeatMost {
-		why := rule{fmt.Errorf("slowest %d and fastest %d are not 1 or more, the slowest first, and at most %d",
-			p.BinauralSlowest, p.BinauralFastest, parameter.BinauralBeatMost)}
+		why := fmt.Errorf("slowest %d and fastest %d are not 1 or more, the slowest first, and at most %d",
+			p.BinauralSlowest, p.BinauralFastest, parameter.BinauralBeatMost)
 		errs = append(errs, &config.KeyError{Path: "play.binaural_slowest", Err: why}, &config.KeyError{Path: "play.binaural_fastest", Err: why})
 	}
 	if !slices.Contains(parameter.SpectateDomains[:], p.SpectateDomain) {
@@ -193,57 +192,6 @@ func (s *Settings) Check() error {
 // oneOf lists the words a key takes as a refusal names them: a, b or c
 func oneOf(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
-}
-
-// rule is Check's reason for refusing a value, which notes tells from config's
-// refusal of a value's type
-type rule struct{ error }
-
-// takes words what a key of each kind holds, as notes names a value of another type
-var takes = map[reflect.Kind]string{reflect.Struct: "a table", reflect.Bool: "true or false",
-	reflect.String: "a word", reflect.Int: "a whole number", reflect.Float64: "a number"}
-
-// reason words why the value at path was refused: Check's rule as it says it, a
-// value of another type by what its key takes
-func reason(path string, err error) string {
-	if what, ok := takes[kindAt(path)]; ok && !errors.As(err, new(rule)) {
-		return "takes " + what
-	}
-	return err.Error()
-}
-
-// refused words each value err refuses at its key, as reason does
-func refused(err error) []string {
-	switch e := err.(type) {
-	case *config.KeyError:
-		return []string{e.Path + ": " + reason(e.Path, e.Err)}
-	case interface{ Unwrap() []error }:
-		var each []string
-		for _, err := range e.Unwrap() {
-			each = append(each, refused(err)...)
-		}
-		return each
-	case interface{ Unwrap() error }:
-		return refused(e.Unwrap())
-	}
-	return nil
-}
-
-// kindAt is the kind of the Settings field at path, its key as the file spells it
-func kindAt(path string) reflect.Kind {
-	t := reflect.TypeFor[Settings]()
-	for name := range strings.SplitSeq(path, ".") {
-		if t.Kind() != reflect.Struct {
-			return reflect.Invalid
-		}
-		fields := reflect.VisibleFields(t)
-		i := slices.IndexFunc(fields, func(f reflect.StructField) bool { return f.Tag.Get("toml") == name })
-		if i < 0 {
-			return reflect.Invalid
-		}
-		t = fields[i].Type
-	}
-	return t.Kind()
 }
 
 // newSettings is a Config of vif.toml filling s: the embedded document is its
@@ -278,7 +226,6 @@ type SettingsStore struct {
 
 	notes  []string // what reading it up to date changed
 	passed []string // what finding and reading it passed over (passedOver, resolve)
-	stale  string   // what the start says of a file read as it stands, or not read, and why
 	seed   string   // the file a Store not there yet starts as
 	saver
 }
@@ -294,42 +241,10 @@ type saver struct {
 	waited  chan struct{} // the run a Flush gave up on: a later Flush waits on it no more
 }
 
-// Held is a settings document held in memory, none until the first Store: what a
-// page keeps, or a special file read once
-type Held struct{ Doc []byte }
-
-func (m *Held) Load() ([]byte, error) {
-	if len(m.Doc) == 0 {
-		return nil, config.ErrConfigNotFound
-	}
-	return m.Doc, nil
-}
-
-func (m *Held) Store(doc []byte) error {
-	m.Doc = doc
-	return nil
-}
-
-// held is the special file at path read whole, up to as much as config reads of a
-// file, opened as config opens one: a pipe with no writer reads empty
-func held(path string) (*Held, error) {
-	f, err := openHeld(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	doc, err := io.ReadAll(io.LimitReader(f, config.DefaultMaxFileSize+1))
-	if err == nil && len(doc) > config.DefaultMaxFileSize {
-		err = fmt.Errorf("exceeds maximum size %d", config.DefaultMaxFileSize)
-	}
-	return &Held{Doc: doc}, err
-}
-
 // LoadSettings reads vif.toml up to this build's, leaving it as it is: kept, a host's
 // own store, else the first file override's roots hold, else the embedded one, then
 // bind's flags over it. It returns the settings, the file's paths resolved against it
-// and a flag's as given, and where a change goes (SettingsFor). A special file, or one
-// past what an upgrade may edit, reads as it stands, or refusing a value not at all.
+// and a flag's as given, and where a change goes (SettingsFor).
 func LoadSettings(override string, kept config.Store, bind ...func(*config.Config) error) (Settings, *SettingsStore, error) {
 	var s Settings
 	c, err := newSettings(&s)
@@ -346,20 +261,8 @@ func LoadSettings(override string, kept config.Store, bind ...func(*config.Confi
 	}
 	h.Config = c
 	var changes []config.Change
-	switch {
-	case kept == nil && Special(h.File): // such as a link to /dev/null: read once, as it stands
-		if from, err = held(h.File); err == nil {
-			err = c.LoadStore(from)
-		}
-	case from != nil:
-		if changes, err = c.LoadUpgraded(from); errors.Is(err, config.ErrFileFormat) {
-			h.stale, err = Refusal(from, err), c.LoadStore(from)
-		}
-	}
-	if why := refused(err); len(why) > 0 {
-		h.stale, err = "not read: "+strings.TrimPrefix(h.stale+"; "+strings.Join(why, "; "), "; "), nil
-	} else if h.stale != "" {
-		h.stale = "read as it stands: " + h.stale
+	if from != nil {
+		changes, err = c.LoadUpgraded(from)
 	}
 	if err != nil && !errors.Is(err, config.ErrConfigNotFound) {
 		return Settings{}, nil, fmt.Errorf("Settings %s: %s", cmp.Or(h.File, "this browser kept"), Refusal(from, err))
@@ -404,9 +307,8 @@ func Refusal(s config.Store, err error) string {
 }
 
 // notes words what an upgrade did as the status line names it: the keys dropped,
-// each value reset with its reason, a value of another type by what its key takes
-// and a pair refused together once, and the keys added, counted past
-// parameter.UpgradeNamed
+// each value reset with its reason, a pair refused together once, and the keys
+// added, counted past parameter.UpgradeNamed
 func notes(changes []config.Change) []string {
 	var said, dropped, added, why []string
 	reset := make(map[string][]string)
@@ -417,7 +319,7 @@ func notes(changes []config.Change) []string {
 		case config.ChangeAdded:
 			added = append(added, c.Path)
 		case config.ChangeReset:
-			text := reason(c.Path, c.Err)
+			text := c.Err.Error()
 			if reset[text] == nil {
 				why = append(why, text)
 			}
@@ -443,7 +345,7 @@ func notes(changes []config.Change) []string {
 // settings brought up to this build's in the store holding what was read, and the
 // places document older builds kept removed. It returns the status line saying what
 // the start found, "" for nothing: the changes written, those a file not the player's
-// own reads with, a file read as it stands or not at all, or that none is written.
+// own reads with, or that none is written.
 func (h *SettingsStore) Upgrade() string {
 	if base := stateBase(); base != "" && ExternalFiles() { // private keys nothing reads
 		_ = os.Remove(filepath.Join(base, AppDirName, placesFileBefore))
@@ -451,8 +353,6 @@ func (h *SettingsStore) Upgrade() string {
 	var said string
 	named := strings.TrimSuffix("Settings "+h.File, " ")
 	switch {
-	case h.stale != "":
-		said = named + " " + h.stale
 	case h.Own && len(h.notes) > 0:
 		changes, err := h.Config.WriteUpgrade(h.Store)
 		switch {
@@ -464,7 +364,7 @@ func (h *SettingsStore) Upgrade() string {
 	case len(h.notes) > 0:
 		said = fmt.Sprintf("Settings %s read up to date: %s", h.File, strings.Join(h.notes, "; "))
 	}
-	if h.Store == nil && !Special(h.File) {
+	if h.Store == nil {
 		never := "a run never writes " + h.File
 		if h.File == "" {
 			never = "this run has no user root"
@@ -496,8 +396,6 @@ func UpgradeFile(path string) ([]string, error) {
 func (h *SettingsStore) Checked() string {
 	said := fmt.Sprintf("settings %s: a run reads it up to date: %s", h.File, strings.Join(h.notes, "; "))
 	switch {
-	case h.stale != "":
-		said = fmt.Sprintf("settings %s: %s", h.File, h.stale)
 	case len(h.notes) == 0:
 		said = "settings ok: " + cmp.Or(h.File, "embedded default")
 	case h.Own:
@@ -617,17 +515,18 @@ func within(root, path string) bool {
 }
 
 // Special reports whether path names, through any link, something that is no regular
-// file, such as /dev/null or a pipe: a run reads it as it stands, never writing it back
+// file, such as /dev/null or a pipe: a keymap a run reads as it stands, never writing
+// it back, and no vif.toml, which is refused
 func Special(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.Mode().IsRegular()
 }
 
 // OwnSettings reports whether the vif.toml read ("" for the embedded one) is the
-// player's own, at the top of one of their roots and neither a special file nor a
-// link into a shared root, which a run writes back
+// player's own, at the top of one of their roots and no link into a shared root,
+// which a run writes back
 func OwnSettings(override, read string) bool {
-	return read != "" && OwnRoot(override, filepath.Dir(read)) && !Special(read) && !Shared(read)
+	return read != "" && OwnRoot(override, filepath.Dir(read)) && !Shared(read)
 }
 
 // WriteBack is what -check says a run does with the player's own file at path when
@@ -686,12 +585,11 @@ func (h *SettingsStore) owe() {
 }
 
 // write is the save goroutine: it writes what is owed until nothing is, the latest
-// of each value. A held lock is waited out and another failure tried again at once,
-// as a file replaced while it was checked passes; one that stays is kept for
-// Unsaved to say once, and what it held is written with the next change.
+// of each value. A held lock is waited out, and a file replaced as it was written is
+// config's to read again; a failure is kept for Unsaved to say once, and what it
+// held is written with the next change.
 func (h *SettingsStore) write(done chan struct{}) {
 	defer close(done)
-	again := false
 	for {
 		h.mu.Lock()
 		if !h.owed {
@@ -705,16 +603,13 @@ func (h *SettingsStore) write(done chan struct{}) {
 		h.mu.Lock()
 		switch {
 		case err == nil:
-			h.failed, h.said, again = nil, "", false
+			h.failed, h.said = nil, ""
 		case errors.Is(err, config.ErrStoreBusy):
 			h.owed = true
-		case !again: // config marks no replaced file apart from a lasting failure
-			h.owed, again = true, true
 		default:
 			if why := h.unsaved(err); why.Error() != h.said {
 				h.failed, h.said = why, why.Error()
 			}
-			again = false
 		}
 		h.mu.Unlock()
 	}
@@ -736,9 +631,6 @@ func (h *SettingsStore) persist() error {
 // written, which may not be the one read, then why
 func (h *SettingsStore) unsaved(err error) error {
 	why := Refusal(h.Store, err)
-	if each := refused(err); len(each) > 0 {
-		why = strings.Join(each, "; ")
-	}
 	if f, ok := h.Store.(config.FileStore); ok {
 		if pe := new(fs.PathError); errors.As(err, &pe) && pe.Path == f.Path {
 			why = pe.Err.Error()

@@ -240,9 +240,7 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 			t.Fatalf("%s is %v, %v; want %v", at, info.Mode().Perm(), err, want)
 		}
 	}
-	refused := func(err error) bool {
-		return err != nil && strings.Contains(err.Error(), "group or others may read or write")
-	}
+	refused := func(err error) bool { return errors.Is(err, lconfig.ErrFileMode) }
 	for _, mode := range []fs.FileMode{0o644, 0o620, 0o044} {
 		if err := os.Chmod(file.Path, mode); err != nil {
 			t.Fatal(err)

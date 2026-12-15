@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lixenwraith/config"
+	"github.com/lixenwraith/vif/internal/paths"
 )
 
 const maxKubeResponse = 4 << 20
@@ -27,18 +27,8 @@ const keyFileMax = 64 << 10
 
 // readKeyFile reads a file holding a secret, at the absolute path validateConfig
 // requires: a regular file within keyFileMax, of root or this user, that no group or
-// other may write (FileStore's checks) and no other may read.
-func readKeyFile(path string) ([]byte, error) {
-	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o004 != 0 {
-		return nil, fmt.Errorf("%s: other users may read it", path)
-	}
-	store := config.FileStore{Path: path, Security: config.SecurityOptions{EnforceFileOwnership: true, MaxFileSize: keyFileMax}}
-	data, err := store.Load()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return data, nil
-}
+// other may write and no other may read (paths.ReadSecret).
+func readKeyFile(path string) ([]byte, error) { return paths.ReadSecret(path, keyFileMax) }
 
 type kubeAPI interface {
 	listJobs(context.Context) ([]job, error)

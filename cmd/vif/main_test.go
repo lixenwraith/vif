@@ -230,7 +230,7 @@ func TestThePageAsksToResetAnIdentityInTheGamesWords(t *testing.T) {
 // keeps files leave the player's own vif.toml and keymap as they are, -check saying
 // first what it found; any other run writes each back up to date, once, the status
 // line naming the changes; a system root's vif.toml is left as it is, the line naming
-// once what reading it changed, or for either past what an upgrade may edit, that.
+// once what reading it changed.
 func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
 	if !paths.ExternalFiles() {
 		t.Skip("a browser has no configuration root")
@@ -275,27 +275,6 @@ func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
 		if again := upgradeOwn(resource.Options{Dir: dir}); !readOnly && again != "" {
 			t.Errorf("an up-to-date start said %q", again)
 		}
-	}
-	past := "[play]\n"
-	for i := range 3000 {
-		past += fmt.Sprintf("old%d = 1\n", i)
-	}
-	files := map[string]string{dir: filepath.Join(dir, paths.SettingsFile)}
-	if slices.Contains(paths.ConfigRoots(""), system) {
-		files[""] = filepath.Join(system, paths.SettingsFile)
-	}
-	for override, file := range files {
-		if err := os.WriteFile(file, []byte(past), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, settingsStore, err = paths.LoadSettings(override, nil); err != nil {
-			t.Fatal(err)
-		}
-		said := upgradeOwn(resource.Options{Dir: override})
-		if got, _ := os.ReadFile(file); string(got) != past || said != "Settings "+file+" read as it stands: the document needs more edits than its size allows" {
-			t.Errorf("%s past what an upgrade may edit: %q, written %v", file, said, string(got) != past)
-		}
-		os.Remove(file)
 	}
 	if !slices.Contains(paths.ConfigRoots(""), system) {
 		return // no system roots on this platform
@@ -601,7 +580,9 @@ func TestEveryBoundFlagNamesAKey(t *testing.T) {
 		if err := flag.CommandLine.Parse(args); err != nil {
 			t.Fatal(err)
 		}
-		s, h, err := paths.LoadSettings("", &paths.Held{Doc: asset.DefaultSettings}, flagSettings)
+		var held config.Memory
+		held.Store(asset.DefaultSettings)
+		s, h, err := paths.LoadSettings("", &held, flagSettings)
 		if err != nil {
 			t.Fatal(err)
 		}
