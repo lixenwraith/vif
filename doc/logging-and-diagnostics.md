@@ -1266,8 +1266,9 @@ active file to `<name>_<yymmdd_hhmmss>.jsonl` and opens a fresh file under the
 active name. The journal directory is therefore pruned by whichever journal is
 recording: copy a journal worth keeping out of it. Stderr captures (`.log`) and
 profiles (`.pprof`, `.out`) are never pruned. A link at the active file's path
-is refused, never written through: the run stops before it starts, naming the
-file.
+is never written through: a log or a journal takes the next free name
+(`<name>-2`), and a commissioned session's own file, which takes no other, stops
+the run before it starts.
 
 Commissioned `-log-session-id` processes use an 8 MB per-file rotation cap,
 write their files 0640 in directories made 0750, and disable the logger's
@@ -1277,10 +1278,10 @@ directory limits; ordinary desktop logging keeps the policy above.
 The sink **drops** records when the queue is full rather than blocking a game
 goroutine. Drops are counted by the next `PROC` heartbeat, total and since the
 last one, and as the log closes by an error record `records dropped` (`dropped`)
-when any was lost. A dropped record is lost; there is no retry. A journal has no
-heartbeat: one that lost records closes `<path> closed incomplete: records lost:
-N`, said on `:journal stop` and a seat's leave, and the exit line reads
-`replay journal: <path> (records lost: N)`.
+when any was lost. A dropped record is lost; there is no retry. A journal's
+heartbeat counts them in the journal alone: one that lost records closes `<path>
+closed incomplete: records lost: N`, said on `:journal stop` and a seat's leave,
+and the exit line reads `replay journal: <path> (records lost: N)`.
 
 The 100 MB floor stops a log from starting (`-l` exits 73 naming it, `:log on` says
 `Logging failed: ...`) and a snapshot or a recorder sidecar from being written, and

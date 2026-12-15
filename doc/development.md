@@ -227,9 +227,9 @@ does not check.
 ## 4. CLI reference
 
 `-h`, `-help` and `--help` print the table below to **stdout** and exit zero, so
-`./bin/vif -h | grep authority` works without redirecting stderr. A malformed
-flag still goes to stderr with exit 2, which is the `flag` package's contract for
-a usage error. Short and long forms of the same option share one line here and
+`./bin/vif -h | grep authority` works without redirecting stderr. A flag the
+parser refuses is said on stderr in one line, with no help after it, and exits 2,
+the `flag` package's code for a usage error. Short and long forms of the same option share one line here and
 one line in the program's own help; they are the same flag, not aliases, so
 `-s` and `-config-scenario` write the same field and the last one on the command
 line wins. That help is `helpSections` in `cmd/vif/usage.go`, which also renders
@@ -403,7 +403,10 @@ and `-join` are mutually exclusive and available on interactive play and on driv
 `-selfsign`, `-ca` and the lifetime bounds are refused, naming the flag, by a mode
 that would leave them unread: a query (`-check`, `-schema`, a `-bot` verb that
 keeps files) takes only its own flag, the configuration flags, the log's and
-`-dev`, `-schema` none of them, and `-replay` takes no session flag. `-name`
+`-dev`, `-schema` none of them, and `-replay` takes no session flag. A run that
+draws nothing, `-headless`, `-serve` or a `-script` with no `-watch`, refuses `-g`,
+`-gui`, `-cli`, `-maximized`, `-fullscreen`, `-scale` and `-mute` the same way
+(`-serve draws nothing, reading no -mute`). `-name`
 follows a `-join` target's name rule (lowercase letters, digits and `-`);
 `-passphrase` is refused beside `-admit ticket:`, `-l=DIR` beside `-log-stdout`,
 and the `-slow-*` and `-shed-*` bounds take a finite number, 0 or more. An interactive `-host` plays at once and opens its
