@@ -13,7 +13,6 @@ import (
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/asset"
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // TestActionEntriesUnique guards the KeyEntry inversion: two action names
@@ -98,7 +97,7 @@ func TestUpgradingAKeymapKeepsThePlayersBindings(t *testing.T) {
 // TestAnUpgradePutsBackEachShippedBindingAsShipped: the embedded keymap lacking any
 // one binding or section upgrades to itself byte for byte, so what a build adds
 // reaches an older keymap where and as the embedded one has it, each binding named
-// up to parameter.UpgradeNamed of them and counted past that.
+// as vif.toml's keys are (paths.Notes, which counts them past a few).
 func TestAnUpgradePutsBackEachShippedBindingAsShipped(t *testing.T) {
 	shipped, err := toml.ParseDocument(asset.DefaultKeymap)
 	if err != nil {
@@ -121,31 +120,6 @@ func TestAnUpgradePutsBackEachShippedBindingAsShipped(t *testing.T) {
 			if len(key) == 2 && !slices.Equal(notes, []string{fmt.Sprintf("added key %q", key.String())}) {
 				t.Errorf("without %s: notes %q", key, notes)
 			}
-		}
-	}
-	var keys []toml.Key
-	for section, v := range shipped.Tree() {
-		for k := range v.(map[string]any) {
-			keys = append(keys, toml.Key{section, k})
-		}
-	}
-	slices.SortFunc(keys, slices.Compare)
-	names := make([]string, parameter.UpgradeNamed)
-	for i, k := range keys[:parameter.UpgradeNamed] {
-		names[i] = fmt.Sprintf("%q", k.String())
-	}
-	for n, want := range map[int]string{
-		parameter.UpgradeNamed:     "added keys " + strings.Join(names, ", "),
-		parameter.UpgradeNamed + 1: fmt.Sprintf("added %d keys", parameter.UpgradeNamed+1),
-	} {
-		doc, _ := toml.ParseDocument(asset.DefaultKeymap)
-		for _, k := range keys[:n] {
-			if _, err := doc.Delete(k); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, notes, err := UpgradeKeymap(doc.Bytes()); err != nil || !slices.Equal(notes, []string{want}) {
-			t.Errorf("without %d bindings: notes %q, %v, want %q", n, notes, err, want)
 		}
 	}
 }
