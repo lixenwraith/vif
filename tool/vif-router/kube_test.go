@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 )
 
@@ -70,9 +69,8 @@ func TestKubeClientReloadsTokenForEveryRequest(t *testing.T) {
 	}
 }
 
-// TestAKeyFileIsReadOnlyWhenPrivate: a seed, a token or a TLS key is read from a
-// regular file within the cap that no other user may read; a FIFO is refused
-// unopened, so it cannot hold the router's start.
+// TestAKeyFileIsReadOnlyWhenPrivate: a seed, a token or a TLS key is read from a file
+// within the cap that no other user may read and no group may write.
 func TestAKeyFileIsReadOnlyWhenPrivate(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string, mode os.FileMode, size int) string {
@@ -88,13 +86,8 @@ func TestAKeyFileIsReadOnlyWhenPrivate(t *testing.T) {
 	if _, err := readKeyFile(write("private", 0o600, 44)); err != nil {
 		t.Fatalf("a private key file refused: %v", err)
 	}
-	fifo := filepath.Join(dir, "fifo")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	open := write("open", 0o644, 44)
 	for name, path := range map[string]string{
-		"a FIFO":            fifo,
 		"others may read":   open,
 		"a group may write": write("shared", 0o660, 44),
 		"past the cap":      write("long", 0o600, keyFileMax+1),

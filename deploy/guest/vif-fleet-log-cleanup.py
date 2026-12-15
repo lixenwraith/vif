@@ -24,9 +24,12 @@ ROTATED = re.compile(
 
 def lifetime_seconds() -> float | None:
     """The router's -lifetime as its binary reads the unit's router.env; None unread."""
-    result = subprocess.run(
-        [ROUTER, "settings"], check=False, capture_output=True, text=True
-    )
+    try:
+        result = subprocess.run(
+            [ROUTER, "settings"], check=False, capture_output=True, text=True
+        )
+    except OSError:  # a binary that will not run gives no answer either
+        return None
     for line in result.stdout.splitlines() if result.returncode == 0 else []:
         name, _, value = line.partition("=")
         if name == "VIF_ROUTER_LIFETIME":

@@ -72,9 +72,6 @@ func newKubeClient(apiURL, namespace, caFile, tokenFile string, requestTimeout t
 	if err != nil {
 		return nil, fmt.Errorf("parse Kubernetes API URL: %w", err)
 	}
-	if baseURL.Scheme != "https" || baseURL.Host == "" {
-		return nil, fmt.Errorf("Kubernetes API URL must be an absolute https URL")
-	}
 
 	caPEM, err := os.ReadFile(caFile)
 	if err != nil {
