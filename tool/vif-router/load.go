@@ -673,7 +673,7 @@ func (c *loadClock) fill(r *loadReading, unit string) {
 	r.Total, r.Available = node.total, node.available
 	if whole := c.whole - was.whole; whole > 0 && over > 0 {
 		r.Processors = int(whole/over + 0.5)
-		r.IdleShare = 1 - (c.busy-was.busy)/whole
+		r.IdleShare = max(0, 1-(c.busy-was.busy)/whole) // the idle count can step back
 		r.ToolCores = (c.own - was.own) / over
 	}
 	if f := fields("/proc/loadavg"); len(f) > 0 && len(f[0]) > 0 {

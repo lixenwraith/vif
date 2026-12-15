@@ -249,6 +249,11 @@ Tests · Locks · Docs · Git and branches.
   the state the step needs (`Session().SeatsOnly`, the run past the tick its world
   was installed at), and rerun the package under `-race` after any change to what
   an App costs.
+- A test that judges what it measured by the whole machine's readings (`/proc/stat`'s
+  idle share) fails whenever other packages' tests keep the runner busy: it excuses
+  that reason alone and leaves the rule to a test on a reading built by hand
+  (`healthy` in `tool/vif-router`'s load test). Both trees' binaries run with every
+  core spun (`sh -c 'while :; do :; done' &`, one a core) tell such a flake.
 - A few `internal/app` tests over real sockets fail on main alone, rarely, more
   under `-race` or load, a 15 s socket wait running out
   (`TestAJoinerLandsInAGameWaitingForItsHostsStart`). Before calling one a

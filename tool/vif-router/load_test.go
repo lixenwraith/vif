@@ -426,6 +426,14 @@ func startSite(t *testing.T, whole *ceiling) (door, api string, hub *network.Tun
 	return door, listing.URL, hub
 }
 
+// healthy is whether r read healthy but for the node's processors, which the test
+// packages go test runs at once keep busy, straining a level by themselves; that
+// rule is TestALevelsVerdictIsWhatItsReadingShows's to hold.
+func healthy(r loadReading) bool {
+	return r.Verdict == loadHealthy || r.Verdict == loadStrained && len(r.Why) == 1 &&
+		strings.HasPrefix(r.Why[0], "the node's processors are ")
+}
+
 // loadReadings are the readings a run of the load appended to its -out file.
 func loadReadings(t *testing.T, name string) []loadReading {
 	t.Helper()
@@ -468,7 +476,7 @@ func TestTheLoadHoldsEachLevelAndLeavesNothingBehind(t *testing.T) {
 	}
 	for i, r := range readings {
 		games := cfg.Levels[i]
-		if r.Games != games || r.Players != 2*games || r.Spectators != 2*games || r.Verdict != loadHealthy ||
+		if r.Games != games || r.Players != 2*games || r.Spectators != 2*games || !healthy(r) ||
 			r.Tickets != int64(r.Players) || r.Echo.Count == 0 || r.Feed.Count == 0 || r.DoorsListed != games || r.Carried == 0 {
 			t.Errorf("level %d: %+v\n%s", i+1, r, said.String())
 		}
@@ -480,7 +488,7 @@ func TestTheLoadHoldsEachLevelAndLeavesNothingBehind(t *testing.T) {
 	if err := runLoad(context.Background(), cfg, strings.NewReader(""), &said); err != nil {
 		t.Fatal(err)
 	}
-	if again := loadReadings(t, cfg.Out); len(again) != 1 || again[0].Verdict != loadHealthy || again[0].Games != 2 {
+	if again := loadReadings(t, cfg.Out); len(again) != 1 || !healthy(again[0]) || again[0].Games != 2 {
 		t.Fatalf("a second run straight after the first: %+v\n%s", again, said.String())
 	}
 }
@@ -571,7 +579,7 @@ func TestALevelThatBreaksIsGivenBack(t *testing.T) {
 		t.Fatalf("%d readings, want the first level, the second broken and the first again:\n%s", len(readings), said.String())
 	}
 	if broke, back := readings[1], readings[2]; broke.Verdict != loadBroken || broke.Lost+broke.Failed == 0 ||
-		back.Verdict != loadHealthy || back.Games != 1 || back.Players != 2 {
+		!healthy(back) || back.Games != 1 || back.Players != 2 {
 		t.Fatalf("the broken level %+v\nand the level held after it %+v\n%s", broke, back, said.String())
 	}
 	if !strings.Contains(said.String(), "WARNING: level 2 broke; giving it back to 1 games") {
@@ -594,7 +602,7 @@ func TestTheLoadStopsWhereTheRouterIsFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	readings := loadReadings(t, record)
-	if len(readings) != 2 || readings[0].Verdict != loadHealthy || readings[1].Verdict != loadFull ||
+	if len(readings) != 2 || !healthy(readings[0]) || readings[1].Verdict != loadFull ||
 		readings[1].Games != 1 || readings[1].Players != 2 || readings[1].Lost != 0 || refusals(readings[1].Refused) != 1 {
 		t.Fatalf("readings %+v\n%s", readings, said.String())
 	}
