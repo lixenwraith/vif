@@ -374,6 +374,16 @@ func ReadSecret(path string, max int64) ([]byte, error) {
 	return data, nil
 }
 
+// ReadFile reads the file at path as a store does, a regular file within config's
+// size limit: a keymap, which a pipe or /dev/null is not. Its error names the file.
+func ReadFile(path string) ([]byte, error) {
+	data, err := config.FileStore{Path: path}.Load()
+	if err != nil {
+		return nil, named(path, err)
+	}
+	return data, nil
+}
+
 // named is err naming the file at path once: an os error on the file by its reason
 // alone, one on another path as the system words it
 func named(path string, err error) error {

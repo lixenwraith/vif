@@ -366,7 +366,7 @@ func upgrade(t *testing.T, doc []byte) ([]byte, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return out, notes(changes)
+	return out, Notes(changes)
 }
 
 // TestARunWritesBackOnlyThePlayersOwnSettings: the vif.toml a run read is written

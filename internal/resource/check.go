@@ -53,8 +53,8 @@ func checkKeymap(o Options, w io.Writer) error {
 	}
 	switch {
 	case path != "":
-		if data, err = os.ReadFile(path); err != nil {
-			return fmt.Errorf("keymap %s: %w", path, err)
+		if data, err = paths.ReadFile(path); err != nil {
+			return fmt.Errorf("keymap %w", err)
 		}
 	case data == nil:
 		_ = input.DefaultKeyTable() // parse and validate the embedded document

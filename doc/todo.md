@@ -3358,22 +3358,6 @@ The options not taken, each with what would reopen it:
   in a probe), where saves made apart all land. An IndexedDB readwrite transaction is
   ordered across tabs.
 
-### Move the keymap onto config
-
-- Priority: P2
-- Status: on hold, on config's open tables; a session of its own
-- Affected files: `internal/input/keyconfig.go` (`UpgradeKeymap`),
-  `internal/resource/resolve.go` (`Keymap`, `UpgradeKeymap`), `tool/vif-settings`,
-  `lixenwraith/config` (`Upgrade`)
-- `vif.toml` is read, upgraded and saved by config; the keymap still upgrades by
-  its own 120 lines on toml's `Document` and is read by `os.ReadFile`, unbounded.
-  config cannot take it yet: a validator naming one binding resets its whole
-  table (`[normal] h = "bad"` loses every other key of `[normal]`), an upgrade
-  fills no key of a table one path holds, and two spellings of one key (`" "`
-  and `space`) are vif's to tell. Once config judges and fills a registered
-  table key by key, `UpgradeKeymap` becomes a validator and its notes, the read
-  a `FileStore`'s, and `-k /dev/null` goes the way of `-no-config`.
-
 ### Start Android over a vif.toml it cannot read
 
 - Priority: P2

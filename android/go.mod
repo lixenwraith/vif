@@ -13,7 +13,7 @@ require (
 	github.com/lixenwraith/audio v0.63.1 // indirect
 	github.com/lixenwraith/auth v0.8.0 // indirect
 	github.com/lixenwraith/color v0.1.9 // indirect
-	github.com/lixenwraith/config v0.6.0 // indirect
+	github.com/lixenwraith/config v0.7.0 // indirect
 	github.com/lixenwraith/genetic v0.4.1 // indirect
 	github.com/lixenwraith/log v0.5.1 // indirect
 	github.com/lixenwraith/toml v0.11.0 // indirect
