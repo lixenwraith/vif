@@ -714,8 +714,9 @@ The accepted TOML sections, a rune section's keys one rune, `space`, `backslash`
 Values are canonical action names from `internal/input/actionnames.go`, except
 `press`, which a scenario's capture chooses the keys of. Use `"none"` to unbind a
 default. A run reads the file as this build brings it up to date
-(`input.UpgradeKeymap`), as it does `vif.toml`
-([Filesystem §3](filesystem-layout.md#3-resolution-policy)):
+(`input.UpgradeKeymap`), by config as it does `vif.toml`
+([Filesystem §3](filesystem-layout.md#3-resolution-policy)), each section an open
+table that config judges and fills key by key:
 
 - **What goes.** A section it does not read, a key it cannot name and a binding it
   refuses, each with its own comments, so the built-in binding stands unless
@@ -732,15 +733,16 @@ default. A run reads the file as this build brings it up to date
   is refused by a run, as one that does not parse is, and nothing writes it; an
   empty one, or one of comments alone, binds nothing of its own and is filled.
 
-Starting, vif writes the player's own file back so, once, and names the changes,
-counting the added bindings past five. The player's own is the file `-k` names, or
-the one in the `-config-dir` root or the user root; a `[paths] keymap` or `root`
-counts as `-k` or `-config-dir` only from the player's own `vif.toml`, and a file
-in the checkout's `wad/` or a system root, however named, or a special file such as
-`-k /dev/null`, is never the player's. Any other is read up to date and left as it
-is, an embedded one among them, and `-check` names the changes and writes nothing.
-Under `-no-config` no root's `input/keymap.toml` is read and none is written: the
-built-in keys stand unless `-k` names a keymap.
+Starting, vif writes the player's own file back so, once, and names the changes as
+it names `vif.toml`'s, counting the added keys past five. The player's own is the
+file `-k` names, or the one in the `-config-dir` root or the user root; a `[paths]
+keymap` or `root` counts as `-k` or `-config-dir` only from the player's own
+`vif.toml`, and a file in the checkout's `wad/` or a system root, however named, is
+never the player's. Any other is read up to date and left as it is, an embedded one
+among them, and `-check` names the changes and writes nothing. A keymap that is no
+regular file, a pipe or a link to `/dev/null`, is refused as such a `vif.toml` is
+(`must be a regular file`). Under `-no-config` no root's `input/keymap.toml` is read
+and none is written: the built-in keys stand unless `-k` names a keymap.
 
 ```toml
 fill = false

@@ -61,7 +61,7 @@ func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
 		t.Fatalf("read %+v, %v", s.Play, err)
 	}
 	settingsStore = store
-	if said := upgradeOwn(resource.Options{}); !strings.HasPrefix(said, `Settings brought up to date: dropped unknown key "play.effects"`) {
+	if said := upgradeOwn(resource.Options{}); !strings.HasPrefix(said, "Settings brought up to date: dropped unknown key play.effects") {
 		t.Fatalf("the start said %q", said)
 	}
 	_, again, err := paths.LoadSettings("", kept)

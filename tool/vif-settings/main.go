@@ -64,12 +64,8 @@ func upgrade(path string) error {
 }
 
 // upgradeKeymap brings the keymap at path up to this build's in place, as a run
-// does its player's own, and names the changes; a special file, such as a link to
-// /dev/null, every run reads as it stands
+// does its player's own, and names the changes
 func upgradeKeymap(path string) ([]string, error) {
-	if paths.Special(path) {
-		return nil, nil
-	}
 	notes, invalid, err := input.UpgradeKeymapFile(path)
 	return notes, cmp.Or(err, invalid)
 }

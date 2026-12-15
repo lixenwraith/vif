@@ -267,7 +267,7 @@ func LoadSettings(override string, kept config.Store, bind ...func(*config.Confi
 	if err != nil && !errors.Is(err, config.ErrConfigNotFound) {
 		return Settings{}, nil, fmt.Errorf("Settings %s: %s", cmp.Or(h.File, "this browser kept"), Refusal(from, err))
 	}
-	h.notes = notes(changes)
+	h.notes = Notes(changes)
 	for _, flags := range bind {
 		if err := flags(c); err != nil {
 			return Settings{}, nil, err
@@ -306,19 +306,21 @@ func Refusal(s config.Store, err error) string {
 	return text
 }
 
-// notes words what an upgrade did as the status line names it: the keys dropped,
-// each value reset with its reason, a pair refused together once, and the keys
-// added, counted past parameter.UpgradeNamed
-func notes(changes []config.Change) []string {
-	var said, dropped, added, why []string
+// Notes words what an upgrade did as the status line names it: the keys dropped,
+// a refused one with its reason, each value reset with its reason, a pair refused
+// together once, and the keys added, counted past parameter.UpgradeNamed
+func Notes(changes []config.Change) []string {
+	var said, dropped, refused, added, why []string
 	reset := make(map[string][]string)
 	for _, c := range changes {
-		switch c.Kind {
-		case config.ChangeDropped:
+		switch {
+		case c.Kind == config.ChangeDropped && c.Err != nil:
+			refused = append(refused, "dropped "+c.Path+": "+c.Err.Error())
+		case c.Kind == config.ChangeDropped:
 			dropped = append(dropped, c.Path)
-		case config.ChangeAdded:
+		case c.Kind == config.ChangeAdded:
 			added = append(added, c.Path)
-		case config.ChangeReset:
+		case c.Kind == config.ChangeReset:
 			text := c.Err.Error()
 			if reset[text] == nil {
 				why = append(why, text)
@@ -327,8 +329,9 @@ func notes(changes []config.Change) []string {
 		}
 	}
 	if len(dropped) > 0 {
-		said = append(said, "dropped "+(&config.UnknownKeysError{Keys: dropped}).Error())
+		said = append(said, "dropped "+keyList("unknown key", dropped))
 	}
+	said = append(said, refused...)
 	for _, reason := range why {
 		said = append(said, "reset to the default: "+strings.Join(reset[reason], " and ")+": "+reason)
 	}
@@ -336,9 +339,18 @@ func notes(changes []config.Change) []string {
 	case len(added) > parameter.UpgradeNamed:
 		said = append(said, fmt.Sprintf("added %d keys", len(added)))
 	case len(added) > 0:
-		said = append(said, "added "+strings.TrimPrefix((&config.UnknownKeysError{Keys: added}).Error(), "unknown "))
+		said = append(said, "added "+keyList("key", added))
 	}
 	return said
+}
+
+// keyList names keys as config spells them, which quotes one holding a comma, a
+// space or a quote: "key a" or "keys a, b"
+func keyList(noun string, keys []string) string {
+	if len(keys) > 1 {
+		noun += "s"
+	}
+	return noun + " " + strings.Join(keys, ", ")
 }
 
 // Upgrade is the one write a run that is no query makes as it starts, once: the
@@ -359,7 +371,7 @@ func (h *SettingsStore) Upgrade() string {
 		case err != nil:
 			said = named + " not brought up to date: " + Refusal(h.Store, err)
 		case len(changes) > 0:
-			said = "Settings brought up to date: " + strings.Join(notes(changes), "; ")
+			said = "Settings brought up to date: " + strings.Join(Notes(changes), "; ")
 		}
 	case len(h.notes) > 0:
 		said = fmt.Sprintf("Settings %s read up to date: %s", h.File, strings.Join(h.notes, "; "))
@@ -389,7 +401,7 @@ func UpgradeFile(path string) ([]string, error) {
 	if err != nil {
 		return nil, errors.New(Refusal(store, err))
 	}
-	return notes(changes), nil
+	return Notes(changes), nil
 }
 
 // Checked is what -check says of the settings read, after what finding them passed over
@@ -512,14 +524,6 @@ func resolved(path string) string {
 func within(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return root != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// Special reports whether path names, through any link, something that is no regular
-// file, such as /dev/null or a pipe: a keymap a run reads as it stands, never writing
-// it back, and no vif.toml, which is refused
-func Special(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.Mode().IsRegular()
 }
 
 // OwnSettings reports whether the vif.toml read ("" for the embedded one) is the

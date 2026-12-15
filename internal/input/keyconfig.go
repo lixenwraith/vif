@@ -6,12 +6,12 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/asset"
-	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 )
 
@@ -93,26 +93,17 @@ func LoadKeyConfig(data []byte) (*KeyTable, error) {
 	return kt, nil
 }
 
-// UpgradeKeymap brings a keymap an earlier build left up to this build's, as
-// config's Upgrade does vif.toml (paths.LoadSettings): a section it does not read, a
-// key it cannot name and a binding it refuses go with their own comments, then, unless
-// it says fill = false, each embedded binding of a key bound in no spelling comes with
-// its comments. It names the changes, and refuses a document that is no keymap (errNotKeymap).
+// UpgradeKeymap brings a keymap an earlier build left up to this build's as config's
+// Upgrade does vif.toml (paths.LoadSettings), each section an open table: a section
+// it does not read, a key it cannot name and a binding it refuses go with their own
+// comments, then, unless it says fill = false, each embedded binding of a key bound
+// in no spelling comes. It refuses a document that is no keymap (errNotKeymap).
 func UpgradeKeymap(data []byte) ([]byte, []string, error) {
-	doc, err := toml.ParseDocument(data)
+	tree, err := toml.NewParser(data).Parse()
 	if err != nil {
 		return nil, nil, fmt.Errorf("keymap parse: %w", err)
 	}
-	shipped, err := toml.ParseDocument(asset.DefaultKeymap)
-	if err != nil {
-		return nil, nil, err
-	}
-	var gone, refused []toml.Key
-	var dropped, why []string
-	bound := make(map[string]map[any]string) // per section, the spelling each key is bound under
-	tree := doc.Tree()
 	fill, said := tree[fillKey].(bool) // a keymap of its player's own bindings alone says false
-	fill = fill || !said
 	keymap := len(tree) == 0 || said
 	for name := range tree {
 		_, known := sectionKind(name)
@@ -121,96 +112,54 @@ func UpgradeKeymap(data []byte) ([]byte, []string, error) {
 	if !keymap {
 		return nil, nil, errNotKeymap
 	}
-	for _, name := range slices.Sorted(maps.Keys(tree)) {
-		special, known := sectionKind(name)
-		table, ok := tree[name].(map[string]any)
-		switch {
-		case name == fillKey && said:
-			continue
-		case !known:
-			gone, dropped = append(gone, toml.Key{name}), append(dropped, binding(toml.Key{name}, ok))
-			continue
-		case !ok:
-			refused, why = append(refused, toml.Key{name}), append(why, fmt.Sprintf("section [%s]: expected table, got %T", name, tree[name]))
-			continue
-		}
-		bound[name] = make(map[any]string, len(table))
-		for _, k := range slices.Sorted(maps.Keys(table)) {
-			key, err := keyOf(special, k)
-			if err != nil {
-				gone, dropped = append(gone, toml.Key{name, k}), append(dropped, binding(toml.Key{name, k}, false))
-				continue
-			}
-			if _, err := bindingOf(table[k]); err != nil {
-				refused, why = append(refused, toml.Key{name, k}), append(why, fmt.Sprintf("[%s] key %q: %v", name, k, err))
-				continue
-			}
-			bound[name][key] = k
-		}
+	filled, own := keymaps()
+	if said && !fill {
+		filled = own
 	}
-	var notes []string
-	if len(dropped) > 0 {
-		notes = append(notes, "dropped "+strings.Join(dropped, ", "))
-	}
-	boundAs := func(k toml.Key) string { // the spelling the document binds k's key under
-		key, err := keyOf(isSpecial(k[0]), k[1])
-		if err != nil {
-			return ""
-		}
-		return bound[k[0]][key]
-	}
-	var reset []toml.Key // the refused keys the embedded binding now stands for
-	for i, k := range refused {
-		if len(k) == 2 && boundAs(k) != "" {
-			notes = append(notes, "dropped "+why[i]) // another spelling binds it
-			continue
-		}
-		reset = append(reset, k)
-		notes = append(notes, "reset to the default: "+why[i])
-	}
-	var spelled []toml.Key // the shipped bindings of keys the document binds in another spelling
-	for name, v := range shipped.Tree() {
-		table, _ := v.(map[string]any)
-		for k := range table {
-			if as := boundAs(toml.Key{name, k}); as != "" && as != k {
-				spelled = append(spelled, toml.Key{name, k})
-			}
-		}
-	}
-	for _, k := range slices.Concat(gone, refused) {
-		if _, err := doc.Delete(k); err != nil {
-			return nil, nil, err
-		}
-	}
-	var added []toml.Key
-	if fill {
-		for _, k := range spelled {
-			if _, err := shipped.Delete(k); err != nil {
-				return nil, nil, err
-			}
-		}
-		if added, err = doc.Fill(shipped); err != nil {
-			return nil, nil, err
-		}
-	}
-	added = slices.DeleteFunc(added, func(k toml.Key) bool {
-		return slices.ContainsFunc(reset, func(r toml.Key) bool { return sameKey(k, r) })
-	})
-	slices.SortFunc(added, slices.Compare) // named in order, as the dropped keys are
-	switch {
-	case len(added) > parameter.UpgradeNamed:
-		notes = append(notes, fmt.Sprintf("added %d bindings", len(added)))
-	case len(added) > 0:
-		names := make([]string, len(added))
-		for i, k := range added {
-			names[i] = binding(k, len(k) == 1)
-		}
-		notes = append(notes, "added "+strings.Join(names, ", "))
-	}
-	if _, err := LoadKeyConfig(doc.Bytes()); err != nil {
+	out, changes, err := filled.Upgrade(data)
+	if err != nil {
 		return nil, nil, err
 	}
-	return doc.Bytes(), notes, nil
+	return out, paths.Notes(changes), nil
+}
+
+// keymaps are the Configs a keymap is brought up to date by: one filling it from the
+// embedded keymap, its template, and one for a keymap saying fill = false
+var keymaps = sync.OnceValues(func() (filled, own *config.Config) {
+	b := config.NewBuilder().WithArgs(nil).WithValidator(refuseBindings)
+	for _, d := range sectionDefs {
+		b.WithOpenTable(d.name, func(k string) (string, bool) {
+			key, err := keyOf(d.isSpecial, k)
+			return fmt.Sprint(key), err == nil
+		})
+	}
+	filled, err := b.Build()
+	if err == nil {
+		errs := []error{filled.Register(fillKey, true)}
+		for _, d := range sectionDefs {
+			errs = append(errs, filled.Register(d.name, map[string]string{}))
+		}
+		own = filled.Clone() // before the template, so it fills nothing
+		err = errors.Join(append(errs, filled.SetTemplate(asset.DefaultKeymap))...)
+	}
+	if err != nil {
+		panic(fmt.Sprintf("input: embedded default keymap: %v", err))
+	}
+	return filled, own
+})
+
+// refuseBindings names each binding of a section whose action this build refuses
+func refuseBindings(c *config.Config) error {
+	var refused []error
+	for _, d := range sectionDefs {
+		bindings, _ := config.GetTyped[map[string]string](c, d.name)
+		for _, k := range slices.Sorted(maps.Keys(bindings)) {
+			if _, err := resolveAction(bindings[k]); err != nil {
+				refused = append(refused, &config.KeyError{Path: toml.Key{d.name, k}.String(), Err: err})
+			}
+		}
+	}
+	return errors.Join(refused...)
 }
 
 // UpgradeKeymapFile brings the keymap at path up to this build's in place, under its
@@ -248,40 +197,6 @@ func sectionNames() string {
 		names[i] = "[" + d.name + "]"
 	}
 	return strings.Join(names, ", ")
-}
-
-// binding names a keymap key as a player reads it: [section] for a table, [section]
-// "key" for a binding, "key" for a value outside any section
-func binding(k toml.Key, table bool) string {
-	switch {
-	case len(k) > 1:
-		return fmt.Sprintf("[%s] %q", k[0], k[1])
-	case table:
-		return "[" + k[0] + "]"
-	}
-	return fmt.Sprintf("%q", k[0])
-}
-
-// sameKey reports whether a, a key Fill added, stands for b, a refused one: a key
-// in the section b names, or the key b binds in any spelling
-func sameKey(a, b toml.Key) bool {
-	switch {
-	case a[0] != b[0]:
-		return false
-	case len(b) == 1:
-		return true
-	case len(a) == 1:
-		return false
-	}
-	ka, errA := keyOf(isSpecial(a[0]), a[1])
-	kb, errB := keyOf(isSpecial(b[0]), b[1])
-	return a[1] == b[1] || errA == nil && errB == nil && ka == kb
-}
-
-// isSpecial reports whether section binds special keys rather than runes
-func isSpecial(section string) bool {
-	special, _ := sectionKind(section)
-	return special
 }
 
 // sectionKind reports whether this build reads the section name, and whether it

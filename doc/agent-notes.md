@@ -98,6 +98,10 @@ Tests · Locks · Docs · Git and branches.
   machine already holds. When the dependency's branch moves, zip the version again
   and remove its two copies from the scratch cache; the go command still reads its
   index of the old tree by the directory's path: `GODEBUG=goindex=0`.
+- `zip.CreateFromVCS` refuses a git worktree, whose `.git` is a file: give it the
+  main checkout and the commit's hash. Where the dependency's `go.mod` did not
+  change, its two `go.sum` lines are all that change, in both modules:
+  `dirhash.HashZip` of the zip and `dirhash.Hash1` of the `go.mod`.
 - `gomobile bind` builds `./gobind` in a temporary module that no `go.work` lists,
   so `make android` against a dependency's untagged version takes a `replace`
   appended to `android/go.mod` and reverted before the commit.

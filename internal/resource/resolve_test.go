@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,8 +96,8 @@ func TestResolutionPrecedence(t *testing.T) {
 // TestARunWritesBackOnlyThePlayersOwnKeymap: a keymap an older build left is written
 // back up to date, the status line naming the changes, when it is the player's own:
 // in the user or -config-dir root, or named by -k. A system root's, one a foreign
-// vif.toml names, a special file and a file that is no keymap stay as they are, the
-// line naming what a run reads differently but of a special file; a refusal names it.
+// vif.toml names and a file that is no keymap stay as they are, the line naming what
+// a run reads differently; a refusal names it.
 func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 	doc := "# mine\n[normal]\na = \"unknown_action\"\nh = \"motion_right\" # mine\n"
 	dir, system, named, home := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "mine.toml"), t.TempDir()
@@ -121,7 +122,6 @@ func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 		{Options{Keymap: named, ForeignKeymap: true}, false, false},
 		{Options{Dir: system}, true, false},
 		{Options{Keymap: site}, false, false},
-		{Options{Keymap: os.DevNull}, false, false},
 	} {
 		for _, root := range []string{dir, system} {
 			writeKeymap(t, filepath.Join(root, paths.InputDirName, paths.KeymapConfigFile), doc)
@@ -140,11 +140,9 @@ func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 		switch {
 		case !c.own && string(got) != string(before):
 			t.Errorf("%+v, not the player's, written:\n%s", c.o, got)
-		case !c.own && paths.Special(path) && said != "":
-			t.Errorf("%+v, a special file read at the start: %q", c.o, said)
-		case !c.own && !paths.Special(path) && !strings.HasPrefix(said, "Keymap "+path+` read up to date: reset to the default: [normal] key "a"`):
+		case !c.own && !strings.HasPrefix(said, "Keymap "+path+" read up to date: reset to the default: normal.a: "):
 			t.Errorf("%+v, not the player's: %q", c.o, said)
-		case c.own && (!strings.HasPrefix(said, `Keymap brought up to date: reset to the default: [normal] key "a"`) ||
+		case c.own && (!strings.HasPrefix(said, "Keymap brought up to date: reset to the default: normal.a: ") ||
 			!strings.Contains(string(got), "# mine\n[normal]\n") || !strings.Contains(string(got), `h = "motion_right" # mine`) ||
 			strings.Contains(string(got), "unknown_action")):
 			t.Errorf("%+v, the player's own: %q, written:\n%s", c.o, said, got)
@@ -168,6 +166,23 @@ func TestARunWritesBackOnlyThePlayersOwnKeymap(t *testing.T) {
 	}
 	if said := UpgradeKeymap(Options{Keymap: named}); said != "Keymap "+named+" not brought up to date: the file is read-only" {
 		t.Errorf("a read-only keymap of the player's: %q", said)
+	}
+}
+
+// TestAKeymapThatIsNoRegularFileIsRefused: a pipe, or a link to /dev/null, named as
+// the keymap is refused as a vif.toml that is none is, by a run, by -check and by the
+// start's write; -no-config is how a run reads the built-in keys alone.
+func TestAKeymapThatIsNoRegularFileIsRefused(t *testing.T) {
+	pipe := filepath.Join(t.TempDir(), paths.KeymapConfigFile)
+	if err := exec.Command("mkfifo", pipe).Run(); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Keymap: pipe}
+	if _, _, err := Keymap(o); err == nil || err.Error() != pipe+": must be a regular file" || checkKeymap(o, io.Discard) == nil {
+		t.Errorf("a run reads a pipe for the keymap: %v", err)
+	}
+	if said := UpgradeKeymap(o); said != "Keymap "+pipe+" not brought up to date: must be a regular file" {
+		t.Errorf("the start's write: %q", said)
 	}
 }
 
@@ -298,7 +313,7 @@ func TestCheckSaysWhatARunDoesWithAKeymap(t *testing.T) {
 		if err := checkKeymap(Options{Dir: dir, ForeignDir: c.foreign}, &out); err != nil {
 			t.Fatal(err)
 		}
-		if line := "keymap " + path + ": " + c.want + `: reset to the default: [normal] key "a"`; !strings.HasPrefix(out.String(), line) {
+		if line := "keymap " + path + ": " + c.want + ": reset to the default: normal.a: "; !strings.HasPrefix(out.String(), line) {
 			t.Errorf("-check said %q, want %q", out.String(), line)
 		}
 		if got, _ := os.ReadFile(path); string(got) != doc {

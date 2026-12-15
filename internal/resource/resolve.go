@@ -201,7 +201,7 @@ func Keymap(o Options) ([]byte, string, error) {
 	if err != nil || path == "" {
 		return embedded, o.Keymap, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := paths.ReadFile(path)
 	return data, path, err
 }
 
@@ -209,7 +209,7 @@ func Keymap(o Options) ([]byte, string, error) {
 // the roots and then embedded, else the roots' input/keymap.toml unless NoConfig;
 // none is the built-in table alone. own says a run writes the file back up to date:
 // one the player names or has in the -config-dir or user root, unless a vif.toml not
-// theirs named it; never under NoConfig, nor a shared or special one (paths.Shared).
+// theirs named it; never under NoConfig, nor a shared one (paths.Shared).
 func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 	roots, file := newResolver(o).roots, paths.KeymapConfigFile
 	var info fs.FileInfo
@@ -252,7 +252,7 @@ func keymap(o Options) (path string, embedded []byte, own bool, err error) {
 	if o.Keymap != "" {
 		own = !o.ForeignKeymap
 	}
-	return path, nil, own && !o.NoConfig && !paths.Special(path) && !paths.Shared(path), nil
+	return path, nil, own && !o.NoConfig && !paths.Shared(path), nil
 }
 
 // ApplySettings gives Dir, Scenario, Content and Keymap what the settings s, read
@@ -287,10 +287,10 @@ func (o *Options) ApplySettings(s paths.Settings, store *paths.SettingsStore) {
 func UpgradeKeymap(o Options) string {
 	path, _, own, err := keymap(o)
 	switch {
-	case err != nil || path == "" || paths.Special(path): // a pipe is the run's to read
+	case err != nil || path == "":
 		return ""
 	case !own: // a binding filled from the default reads the same, so goes unsaid
-		data, err := os.ReadFile(path)
+		data, err := paths.ReadFile(path)
 		_, notes, uerr := input.UpgradeKeymap(data)
 		notes = slices.DeleteFunc(notes, func(n string) bool { return strings.HasPrefix(n, "added ") })
 		if err == nil && uerr == nil && len(notes) > 0 {
