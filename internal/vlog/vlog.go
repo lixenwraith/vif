@@ -694,26 +694,11 @@ func (f *JournalFile) Write(l *Log, sub string, args ...any) {
 	f.l.LogContext(l.context(sub), f.l.Flags()|log.FlagKV, LevelInfo, 0, sessionArgs(args)...)
 }
 
-// JournalPaths names every journal file this process opened, open or closed, in the
-// order it opened them.
-func JournalPaths() []string {
-	var paths []string
+// Journals are the journal files this process opened, open or closed, in the order
+// it opened them: what its exit names, each with what it lost.
+func Journals() []*JournalFile {
 	if cur := written.Load(); cur != nil {
-		for _, f := range *cur {
-			paths = append(paths, f.path)
-		}
+		return slices.Clone(*cur)
 	}
-	return paths
-}
-
-// JournalLost is how many records the journal at path lost, 0 for one kept whole
-func JournalLost(path string) uint64 {
-	if cur := written.Load(); cur != nil {
-		for _, f := range *cur {
-			if f.path == path {
-				return f.Dropped()
-			}
-		}
-	}
-	return 0
+	return nil
 }

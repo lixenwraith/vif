@@ -398,7 +398,7 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 		said := h.Upgrade()
 		got, _ := os.ReadFile(h.File)
 		if root == system {
-			if _, err := os.Stat(mine); !strings.Contains(said, `dropped unknown key "play.effects"`) || string(got) != doc || err == nil {
+			if _, err := os.Stat(mine); strings.Count(said, `dropped unknown key "play.effects"`) != 1 || string(got) != doc || err == nil {
 				t.Fatalf("a system root's file: %q, wrote %v:\n%s", said, err == nil, got)
 			}
 			continue

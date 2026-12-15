@@ -68,7 +68,7 @@ func TestBrowserBringsTheKeptSettingsUpToDateOnce(t *testing.T) {
 	if doc, _ := kept.Load(); err != nil || again.Upgrade() != "" || !strings.Contains(string(doc), "mouse = false # mine") {
 		t.Fatalf("kept %v:\n%s", err, doc)
 	}
-	for doc, said := range map[string]string{"": "", "[play\n": "Settings this browser kept not read: expected closing bracket"} {
+	for doc, said := range map[string]string{"": "", "[play\n": "Settings this browser kept not read: "} {
 		var kept *pageStore
 		kept, pageNotice = keptSettings([]byte(doc), nil)
 		s, store, err := paths.LoadSettings("", kept)

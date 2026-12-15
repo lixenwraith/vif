@@ -1584,8 +1584,10 @@ func TestAJournalThatLostRecordsSaysSoAsItCloses(t *testing.T) {
 		q.Push(event.GameEvent{Type: event.EventGameResetRequest, Origin: event.OriginDebug})
 	}
 	path, err := a.scribe.CloseJournal()
-	if lost := vlog.JournalLost(path); err == nil || lost == 0 || !strings.HasSuffix(err.Error(), fmt.Sprintf("records lost: %d", lost)) {
-		t.Fatalf("a journal that lost records closed with %v, the exit counting %d", err, lost)
+	opened := vlog.Journals()
+	i := slices.IndexFunc(opened, func(j *vlog.JournalFile) bool { return j.Path() == path })
+	if i < 0 || err == nil || opened[i].Dropped() == 0 || !strings.HasSuffix(err.Error(), fmt.Sprintf("records lost: %d", opened[i].Dropped())) {
+		t.Fatalf("a journal that lost records closed with %v; the exit names it %v", err, i >= 0)
 	}
 }
 

@@ -311,8 +311,8 @@ func TestALogOrJournalNeverAppendsToAnotherRunsFile(t *testing.T) {
 		if distinct := slices.Compact(slices.Sorted(slices.Values(paths))); len(distinct) != len(paths) {
 			t.Fatalf("journals share a file: %q", paths)
 		}
-		if got := JournalPaths(); len(got) < len(paths) || !slices.Equal(got[len(got)-len(paths):], paths) {
-			t.Fatalf("JournalPaths = %q, want it to end with %q", got, paths)
+		if got := Journals(); len(got) < 3 || !slices.Equal(got[len(got)-3:], []*JournalFile{first, second, third}) {
+			t.Fatalf("Journals ends with %v, want the three as opened: %q", got, paths)
 		}
 	})
 	t.Run("a name a link holds", func(t *testing.T) { // its claim is an exclusive create, which follows no link

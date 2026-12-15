@@ -32,6 +32,7 @@ complete -c vif -o first-join -x -d 'Exit if no guest connects within this; -ser
 complete -c vif -o empty -x -d 'Exit this long after the last guest leaves; -serve only, 0 keeps the session'
 complete -c vif -o drain -x -d 'How long a termination signal waits for an empty roster; -serve only, 0 exits at once'
 complete -c vif -o d -o config-embedded -d 'Use the embedded scenario and content; refuses -s and -f and ignores vif.toml\'s scenario and content'
+complete -c vif -o no-config -d 'Read no vif.toml and no keymap.toml from any root: the embedded settings and the built-in keys stand, a flag over them, and no setting is saved'
 complete -c vif -o config-dir -x -a '(__fish_complete_directories)' -d 'Configuration root holding scenario/ input/ audio/ content/ image/ bot/'
 complete -c vif -o s -o config-scenario -r -F -d 'Installed scenario name or path below scenario/, scenario.toml, a scenario directory, or a web link to either'
 complete -c vif -o f -o config-content -r -F -d 'Content directory, or a single content file'

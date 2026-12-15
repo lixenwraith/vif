@@ -81,6 +81,7 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 		title: "Configuration",
 		lines: []flagLine{
 			{names: []string{"d", "config-embedded"}, hint: "Use the embedded scenario and content; refuses -s and -f and ignores vif.toml's scenario and content"},
+			{names: []string{"no-config"}, hint: "Read no vif.toml and no keymap.toml from any root: the embedded settings and the built-in keys stand, a flag over them, and no setting is saved"},
 			{names: []string{"config-dir"}, arg: "<dir>", hint: "Configuration root holding scenario/ input/ audio/ content/ image/ bot/"},
 			{names: []string{"s", "config-scenario"}, arg: "<name|path|link>", hint: "Installed scenario name or path below scenario/, scenario.toml, a scenario directory, or a web link to either"},
 			{names: []string{"f", "config-content"}, arg: "<path>", hint: "Content directory, or a single content file"},
@@ -178,8 +179,8 @@ func scopeNote() string {
 // summary names the program in the help and in the manual's NAME section.
 const summary = "a modal-motion arcade game"
 
-// writeUsage prints the whole help. The caller decides where: stdout and exit
-// zero when it was asked for, stderr and a failing exit when the flags were wrong.
+// writeUsage prints the whole help, which only -h asks for: a flag refused gets its
+// one line, never this after it.
 func writeUsage(w io.Writer) {
 	fmt.Fprint(w, "vif — "+summary+"\n\nUsage:\n  vif [flags]\n")
 

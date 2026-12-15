@@ -282,6 +282,7 @@ last line.
 ### Configuration
 
 - `-d, -config-embedded`: Use the embedded scenario and content; refuses -s and -f and ignores vif.toml's scenario and content
+- `-no-config`: Read no vif.toml and no keymap.toml from any root: the embedded settings and the built-in keys stand, a flag over them, and no setting is saved
 - `-config-dir <dir>`: Configuration root holding scenario/ input/ audio/ content/ image/ bot/
 - `-s, -config-scenario <name|path|link>`: Installed scenario name or path below scenario/, scenario.toml, a scenario directory, or a web link to either
 - `-f, -config-content <path>`: Content directory, or a single content file
