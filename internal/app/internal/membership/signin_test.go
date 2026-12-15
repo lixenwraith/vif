@@ -219,7 +219,8 @@ func signInSite(t *testing.T, answer <-chan struct{}) string {
 
 // TestTheSignInsFileIsPrivate: the sign-ins are written 0600 in a state directory
 // made 0700, and a file others than its owner may read or write is neither read nor
-// written, the keeper's start saying why as a save does, whoever may read it.
+// written, the keeper's start saying why as a save does: its mode, or the system's
+// refusal of one its owner may not open.
 func TestTheSignInsFileIsPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows' files keep no such modes")
@@ -236,10 +237,12 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 			t.Fatalf("%s is %v, %v; want %v", at, info.Mode().Perm(), err, want)
 		}
 	}
-	refused := func(err error) bool { return errors.Is(err, lconfig.ErrFileMode) }
 	for _, mode := range []fs.FileMode{0o644, 0o620, 0o044} {
 		if err := os.Chmod(file.Path, mode); err != nil {
 			t.Fatal(err)
+		}
+		refused := func(err error) bool { // only root opens the last to judge its mode
+			return errors.Is(err, lconfig.ErrFileMode) || mode&0o400 == 0 && errors.Is(err, fs.ErrPermission)
 		}
 		k := NewSignInKeeper(file)
 		err := k.Set("https://other.example", "other")
