@@ -201,7 +201,7 @@ func TestSettingsReadAsThisBuildBringsThemUpToDate(t *testing.T) {
 				return s.Audio.BufferMs == 20 && !s.Play.Mouse && s.Play.AutoWeapon == shipped.AutoWeapon && s.Play.MaxFPS == shipped.MaxFPS
 			},
 			func(n []string) bool {
-				return len(n) == 4 && n[0] == `dropped unknown keys "later", "paths.logs"` && strings.Contains(n[1], "play.auto_weapon") &&
+				return len(n) == 4 && n[0] == "dropped unknown keys later, paths.logs" && strings.Contains(n[1], "play.auto_weapon") &&
 					n[2] == fmt.Sprintf("reset to the default: play.max_fps: 5000 is not 0 or between %d and %d", parameter.FrameRateMin, parameter.FrameRateMax)
 			}},
 		{"a pair the menu saved", "[play]\nbinaural_slowest = 30\nbinaural_fastest = 35\n",
@@ -398,12 +398,12 @@ func TestARunWritesBackOnlyThePlayersOwnSettings(t *testing.T) {
 		said := h.Upgrade()
 		got, _ := os.ReadFile(h.File)
 		if root == system {
-			if _, err := os.Stat(mine); strings.Count(said, `dropped unknown key "play.effects"`) != 1 || string(got) != doc || err == nil {
+			if _, err := os.Stat(mine); strings.Count(said, "dropped unknown key play.effects") != 1 || string(got) != doc || err == nil {
 				t.Fatalf("a system root's file: %q, wrote %v:\n%s", said, err == nil, got)
 			}
 			continue
 		}
-		if !strings.HasPrefix(said, `Settings brought up to date: dropped unknown key "play.effects"`) || string(got) != string(want) {
+		if !strings.HasPrefix(said, "Settings brought up to date: dropped unknown key play.effects") || string(got) != string(want) {
 			t.Fatalf("the player's own: %q:\n%s", said, got)
 		}
 		if _, h, err := LoadSettings("", nil); err != nil || h.Upgrade() != "" {
@@ -456,7 +456,7 @@ func TestAnUpgradePutsBackEachShippedKeyAsShipped(t *testing.T) {
 			if string(out) != string(asset.DefaultSettings) {
 				t.Errorf("without %s, %q:\n%s", key, notes, out)
 			}
-			if len(key) == 2 && !slices.Equal(notes, []string{fmt.Sprintf("added key %q", key.String())}) {
+			if len(key) == 2 && !slices.Equal(notes, []string{"added key " + key.String()}) {
 				t.Errorf("without %s: notes %q", key, notes)
 			}
 		}
@@ -464,8 +464,12 @@ func TestAnUpgradePutsBackEachShippedKeyAsShipped(t *testing.T) {
 	var keys []toml.Key
 	leaves(shipped.Tree(), nil, func(k toml.Key, _ any) { keys = append(keys, k) })
 	slices.SortFunc(keys, slices.Compare)
+	spelled := make([]string, parameter.UpgradeNamed)
+	for i, k := range keys[:parameter.UpgradeNamed] {
+		spelled[i] = k.String()
+	}
 	for n, want := range map[int]string{
-		parameter.UpgradeNamed:     "added " + strings.TrimPrefix(toml.UnknownKeys(keys[:parameter.UpgradeNamed]).Error(), "unknown "),
+		parameter.UpgradeNamed:     "added keys " + strings.Join(spelled, ", "),
 		parameter.UpgradeNamed + 1: fmt.Sprintf("added %d keys", parameter.UpgradeNamed+1),
 	} {
 		doc, _ := toml.ParseDocument(asset.DefaultSettings)

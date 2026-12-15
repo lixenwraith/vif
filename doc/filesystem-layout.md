@@ -211,8 +211,8 @@ refuses (a `buffer_ms` the mixer cannot run at among them), goes with the commen
 that are its own (a comment group belongs to the side fewer blank lines part it
 from, below on a tie), so a build older than the file drops the newer keys and a
 refused value starts at its default, its note naming the key and why
-(`reset to the default: play.max_fps: ...`; a value of another type by what its
-key takes, `play.hud: takes true or false`). A pair refused only together
+(`reset to the default: play.max_fps: ...`; a value of another TOML type by what
+its key takes, `hud = "true"` as `play.hud: takes true or false`). A pair refused only together
 (`binaural_slowest` above `binaural_fastest`) starts both at their defaults with one
 note; it is judged on the file's own values, so a pair the menu saved stays. Each key the shipped file sets that it lacks
 then comes with its own comments after the key the shipped file puts before it, a

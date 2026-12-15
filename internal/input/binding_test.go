@@ -2,7 +2,6 @@ package input
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"maps"
 	"reflect"
@@ -82,9 +81,9 @@ func TestUpgradingAKeymapKeepsThePlayersBindings(t *testing.T) {
 		kt.NormalRunes['v'].Behavior != BehaviorNone || kt.TextNavKeys[terminal.KeyCtrlQ] != quit || kt.TextNavKeys[terminal.KeyBacktab] != help {
 		t.Errorf("bindings after the upgrade:\n%s", out)
 	}
-	if len(notes) != 4 || notes[0] != `dropped unknown keys "later", "normal.xy", "normal_keys.hyper_q"` ||
+	if len(notes) != 4 || notes[0] != "dropped unknown keys later, normal.xy, normal_keys.hyper_q" ||
 		notes[1] != `reset to the default: normal.q: unknown action: "macro_record"` ||
-		notes[2] != `reset to the default: text_keys.ctrl_q: value must be string, got int64` || !strings.HasSuffix(notes[3], " keys") {
+		notes[2] != "reset to the default: text_keys.ctrl_q: takes text" || !strings.HasSuffix(notes[3], " keys") {
 		t.Errorf("notes %q", notes)
 	}
 	for _, doc := range [][]byte{out, asset.DefaultKeymap} {
@@ -117,7 +116,7 @@ func TestAnUpgradePutsBackEachShippedBindingAsShipped(t *testing.T) {
 			if err != nil || string(out) != string(asset.DefaultKeymap) {
 				t.Errorf("without %s, %q, %v:\n%s", key, notes, err, out)
 			}
-			if len(key) == 2 && !slices.Equal(notes, []string{fmt.Sprintf("added key %q", key.String())}) {
+			if len(key) == 2 && !slices.Equal(notes, []string{"added key " + key.String()}) {
 				t.Errorf("without %s: notes %q", key, notes)
 			}
 		}
@@ -134,7 +133,7 @@ func TestUpgradingAKeymapEditsInlineSections(t *testing.T) {
 	}
 	line, _, _ := strings.Cut(string(out), "\n")
 	if !strings.HasPrefix(line, "normal = { h = \"undo\", ") || !strings.HasSuffix(line, " } # mine") || strings.Contains(line, "zz") ||
-		!strings.Contains(line, " q = ") || strings.Contains(line, "bogus") || len(notes) != 3 || notes[0] != `dropped unknown key "normal.zz"` ||
+		!strings.Contains(line, " q = ") || strings.Contains(line, "bogus") || len(notes) != 3 || notes[0] != "dropped unknown key normal.zz" ||
 		notes[1] != `reset to the default: normal.q: unknown action: "bogus"` {
 		t.Errorf("notes %q:\n%s", notes, out)
 	}
@@ -212,7 +211,7 @@ func TestKeymapUpgradeNotesNameEachChangeOnce(t *testing.T) {
 	for doc, want := range map[string]string{
 		strings.Replace(shipped, line, "\nSPACE = \"bogus\"\n", 1):                        `reset to the default: normal.SPACE: unknown action: "bogus"`,
 		strings.Replace(shipped, line, "\nSPACE = \"fire_main\"\nspace = \"bogus\"\n", 1): `dropped normal.space: unknown action: "bogus"`,
-		"version = 3\n" + shipped: `dropped unknown key "version"`,
+		"version = 3\n" + shipped: "dropped unknown key version",
 	} {
 		if _, notes, err := UpgradeKeymap([]byte(doc)); err != nil || !slices.Equal(notes, []string{want}) {
 			t.Errorf("%s: notes %q, %v", want, notes, err)

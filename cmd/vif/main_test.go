@@ -673,8 +673,7 @@ func TestTheWindowKeySaysWhereARunIsDrawn(t *testing.T) {
 			t.Fatal(err)
 		}
 		said := h.Upgrade()
-		note := fmt.Sprintf(`reset to the default: presentation.window: "%s" is not auto, window or terminal`, strings.Trim(tt.word, `"`))
-		if window, _ := opensWindow(s, h); window != tt.window || strings.Contains(said, note) != tt.reset {
+		if window, _ := opensWindow(s, h); window != tt.window || strings.Contains(said, "reset to the default: presentation.window: takes text") != tt.reset {
 			t.Errorf("window = %s on a build drawing in the window %t: the window %t, said %q", tt.word, tt.byDefault, window, said)
 		}
 	}

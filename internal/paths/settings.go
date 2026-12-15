@@ -329,7 +329,7 @@ func Notes(changes []config.Change) []string {
 		}
 	}
 	if len(dropped) > 0 {
-		said = append(said, "dropped "+(&config.UnknownKeysError{Keys: dropped}).Error())
+		said = append(said, "dropped "+keyList("unknown key", dropped))
 	}
 	said = append(said, refused...)
 	for _, reason := range why {
@@ -339,9 +339,18 @@ func Notes(changes []config.Change) []string {
 	case len(added) > parameter.UpgradeNamed:
 		said = append(said, fmt.Sprintf("added %d keys", len(added)))
 	case len(added) > 0:
-		said = append(said, "added "+strings.TrimPrefix((&config.UnknownKeysError{Keys: added}).Error(), "unknown "))
+		said = append(said, "added "+keyList("key", added))
 	}
 	return said
+}
+
+// keyList names keys as config spells them, which quotes one holding a comma, a
+// space or a quote: "key a" or "keys a, b"
+func keyList(noun string, keys []string) string {
+	if len(keys) > 1 {
+		noun += "s"
+	}
+	return noun + " " + strings.Join(keys, ", ")
 }
 
 // Upgrade is the one write a run that is no query makes as it starts, once: the

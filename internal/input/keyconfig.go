@@ -137,7 +137,7 @@ var keymaps = sync.OnceValues(func() (filled, own *config.Config) {
 	if err == nil {
 		errs := []error{filled.Register(fillKey, true)}
 		for _, d := range sectionDefs {
-			errs = append(errs, filled.Register(d.name, map[string]any{}))
+			errs = append(errs, filled.Register(d.name, map[string]string{}))
 		}
 		own = filled.Clone() // before the template, so it fills nothing
 		err = errors.Join(append(errs, filled.SetTemplate(asset.DefaultKeymap))...)
@@ -152,10 +152,9 @@ var keymaps = sync.OnceValues(func() (filled, own *config.Config) {
 func refuseBindings(c *config.Config) error {
 	var refused []error
 	for _, d := range sectionDefs {
-		table, _ := c.Get(d.name)
-		bindings, _ := table.(map[string]any)
+		bindings, _ := config.GetTyped[map[string]string](c, d.name)
 		for _, k := range slices.Sorted(maps.Keys(bindings)) {
-			if _, err := bindingOf(bindings[k]); err != nil {
+			if _, err := resolveAction(bindings[k]); err != nil {
 				refused = append(refused, &config.KeyError{Path: toml.Key{d.name, k}.String(), Err: err})
 			}
 		}
