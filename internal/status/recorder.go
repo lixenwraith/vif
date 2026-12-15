@@ -298,10 +298,10 @@ func (rc *Recorder) Flush(reason string) {
 	}
 	defer rc.flushing.Store(false)
 
-	// No sink and no directory to open one: the novlog/wasm stub, or an
+	// No logger in this build, or no sink and no directory to open one, as an
 	// embedder that never configured vlog. A window cannot reach disk, so
 	// walking it and counting a flush would report work that did not happen.
-	if !vlog.Enabled() && vlog.Dir() == "" {
+	if !vlog.Linked || !vlog.Enabled() && vlog.Dir() == "" {
 		return
 	}
 

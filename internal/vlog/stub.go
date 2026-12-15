@@ -1,14 +1,16 @@
 //go:build wasm || novlog
 
 // Package vlog is the process's log facade. This build carries no logger: every
-// entry point is a no-op, a start, file write or level change reports ErrDisabled,
-// a level or scope spec parses as in the logging build but selects nothing, and
-// lixenwraith/log is not linked.
+// entry point is a no-op but Configure, which keeps the log directory a capture
+// lands in; a start, file write or level change reports ErrDisabled, a level or scope
+// spec parses as in the logging build but selects nothing, and lixenwraith/log is
+// not linked.
 package vlog
 
 import (
 	"errors"
 	"runtime"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,12 +46,10 @@ type Config struct {
 	Console    bool
 }
 
-func Configure(Config)          {}
 func Start() (string, error)    { return "", ErrDisabled }
 func Stop()                     {}
 func Enabled() bool             { return false }
 func Path() string              { return "" }
-func Dir() string               { return "" }
 func LevelName() string         { return "OFF" }
 func SetLevelName(string) error { return ErrDisabled }
 func LastError() string         { return "" }
@@ -60,6 +60,18 @@ func Error(string, ...any)      {}
 func SetLevel(int64)            {}
 func CrashHook(any, []byte)     {}
 func Shutdown(time.Duration)    {}
+
+// dir is the log directory Configure was given
+var dir atomic.Pointer[string]
+
+func Configure(c Config) { dir.Store(&c.Dir) }
+
+func Dir() string {
+	if p := dir.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
 
 // JournalFile mirrors the real build's open journal; none is ever opened.
 type JournalFile struct{}

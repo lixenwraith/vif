@@ -287,22 +287,11 @@ func (c Control) Logout(site string) error {
 			said, kind = "Sign-out from "+siteHost(site)+" failed: "+err.Error(), parameter.StatusAlert
 		}
 		if unkept != nil && !errors.Is(unkept, paths.ErrNoHome) { // none was kept to change
-			said, kind = said+"; "+unchanged(unkept), parameter.StatusAlert
+			said, kind = said+"; sign-ins not changed: "+unkept.Error(), parameter.StatusAlert
 		}
 		c.m.ctx.SetStatusMessage(said, kind)
 	}()
 	return nil
-}
-
-// unchanged says the file a store's edit failed on is as it stood, as the store's
-// error "<file>: <reason>" names both, the reason wrapped (paths.PrivateFile).
-func unchanged(err error) string {
-	if reason := errors.Unwrap(err); reason != nil {
-		if file, ok := strings.CutSuffix(err.Error(), ": "+reason.Error()); ok {
-			return file + " not changed: " + reason.Error()
-		}
-	}
-	return "sign-ins not changed: " + err.Error()
 }
 
 // accountSite is the site an account command names, as an https origin: a bare

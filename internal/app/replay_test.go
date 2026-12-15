@@ -1566,7 +1566,8 @@ func TestJournalAsksApplyInTheOrderAsked(t *testing.T) {
 }
 
 // TestAJournalThatLostRecordsSaysSoAsItCloses: a journal whose queue dropped records
-// closes saying how many, as a stop and a seat's leave report it.
+// closes saying how many, as a stop and a seat's leave report it, and the exit's line
+// counts the same by its path.
 func TestAJournalThatLostRecordsSaysSoAsItCloses(t *testing.T) {
 	if !vlog.Linked {
 		t.Skip("this build carries no journal file")
@@ -1582,8 +1583,9 @@ func TestAJournalThatLostRecordsSaysSoAsItCloses(t *testing.T) {
 	for i := 0; a.scribe.Recorder().Stats().Dropped == 0 && i < 1<<20; i++ {
 		q.Push(event.GameEvent{Type: event.EventGameResetRequest, Origin: event.OriginDebug})
 	}
-	if _, err := a.scribe.CloseJournal(); err == nil || !strings.Contains(err.Error(), "records lost") {
-		t.Fatalf("a journal that lost records closed with %v", err)
+	path, err := a.scribe.CloseJournal()
+	if lost := vlog.JournalLost(path); err == nil || lost == 0 || !strings.HasSuffix(err.Error(), fmt.Sprintf("records lost: %d", lost)) {
+		t.Fatalf("a journal that lost records closed with %v, the exit counting %d", err, lost)
 	}
 }
 

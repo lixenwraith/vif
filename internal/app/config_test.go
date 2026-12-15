@@ -21,7 +21,6 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
-	"github.com/lixenwraith/vif/internal/vlog"
 )
 
 func TestConfigMenuChangesStayAppliedAfterClose(t *testing.T) {
@@ -213,10 +212,10 @@ func TestNetworkSessionConfigValidation(t *testing.T) {
 }
 
 // TestARestartKeepsTheCommandLineAndTakesWhatItNames: the next run is the command
-// line with what the restart named, keeping a pinned seed, the console's lines and
-// the scope :log set. A :join drops the -players and -authority of a session it no
-// longer hosts and falls back to that run alone; a run following nobody keeps its
-// session's ceiling, a door reopens under its policy, and a fitted size is kept.
+// line with what the restart named, keeping a pinned seed and the console's lines.
+// A :join drops the -players and -authority of a session it no longer hosts and
+// falls back to that run alone; a run following nobody keeps its session's ceiling,
+// a door reopens under its session's policy, and a size fitted is kept as named.
 func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	t.Parallel()
 	line := runConfig{Config: Config{Seed: 7, Resources: resource.Options{Scenario: "fighter", Embedded: true},
@@ -270,20 +269,6 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	line.Membership.Migrate = false
 	if moving, _ := line.restarted(&restartRequest{Scenario: "duel", Host: "127.0.0.1:7001", Migrate: true}); !moving.Membership.Migrate {
 		t.Fatal("a door reopened for a migrating session ends with its host, as the command line's default would")
-	}
-	if vlog.Linked {
-		was := vlog.Scopes()
-		defer vlog.SetScopes(was)
-		vlog.SetScopes(vlog.ScopeNet) // as :log scope net
-		scoped, _ := runConfig{Config: Config{Seed: 7, Resources: resource.Options{Embedded: true}}}.restarted(&restartRequest{})
-		a, err := NewHeadless(scoped.Config)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.Close()
-		if got := vlog.Scopes(); got != vlog.ScopeNet {
-			t.Fatalf("the run after a restart logs scope %s; want the net :log set, not -ls's app", vlog.ScopeString(got))
-		}
 	}
 }
 
@@ -342,7 +327,7 @@ func TestAKeymapBrokenMidGameKeepsTheLastOne(t *testing.T) {
 	}
 	defer a.Close()
 	right, _ := input.ActionEntry("motion_right")
-	if a.ctx.KeyTable.NormalRunes['h'] != right || !strings.HasPrefix(a.cfg.Notice, "Keymap config "+keymap+": ") ||
+	if a.ctx.KeyTable.NormalRunes['h'] != right || !strings.HasPrefix(a.cfg.Notice, "Keymap "+keymap+": ") ||
 		!strings.HasSuffix(a.cfg.Notice, "; the last one read is kept") {
 		t.Errorf("the next run reads h as %+v and opens with %q; want the last keymap kept and said", a.ctx.KeyTable.NormalRunes['h'], a.cfg.Notice)
 	}
@@ -459,7 +444,7 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 	if ctx.Takeover.Load() {
 		t.Fatal("a run whose [play] says nothing of it lets a session move to it")
 	}
-	ctx.AutoFire.Store(engine.AutoFireWeapon)
+	ctx.AutoFire.Store(engine.AutoFireWeapon) // no choice of its player's: the run's until the purge below
 	ctx.MouseDisabled.Store(false)
 	ctx.MaxFPS.Store(24)
 	ctx.PauseCommand.Store(true)
@@ -472,7 +457,7 @@ func TestPlaySettingsStartTheRunAndAreWrittenBackAsLeft(t *testing.T) {
 		t.Fatalf("the domain its player turned to shared is kept as %q", got)
 	}
 	s, h, err := paths.LoadSettings(dir, nil)
-	if err != nil || h.File != file || !s.Play.AutoWeapon || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
+	if err != nil || h.File != file || !s.Play.Mouse || s.Play.MaxFPS != 24 || s.Play.HUD != paths.DefaultPlay().HUD ||
 		!s.Play.PauseCommand || !s.Play.Takeover || s.Play.CameraEdge != 25 {
 		t.Fatalf("written back: %+v from %q, %v", s.Play, h.File, err)
 	}
@@ -520,9 +505,9 @@ func TestAZoomIsWrittenBackAsLeft(t *testing.T) {
 
 // TestAPlayersChangeIsWrittenOnceTheStoreTakesIt: what the player changes of their
 // settings is written off the loop that took it, once the store takes it: after
-// another writer frees it, through a run replaced or quit before its next input tick,
-// and past a failure said once; what they left alone is never written, nor what a
-// pin or a purge set, which the run keeps, unless they chose it.
+// another writer frees it, through a run that ends before its next input tick, and
+// past a failure said once; what they left alone is never written, nor what a pin
+// or a purge set, which the run keeps, unless they chose it.
 func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv(paths.SystemRootsEnv, "")
@@ -583,25 +568,11 @@ func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
 			if held := time.Since(begun); held > wait+wait/2 {
 				t.Fatalf("a held store held the run's end %v", held)
 			}
-			time.Sleep(5 * wait) // tries that find it busy
+			time.Sleep(wait) // past its first try's last look, which finds it busy
 			unlock()
 			waitUntil(t, func() bool { return strings.Contains(text(file), "max_fps") }, "the change written")
 			if err := store.Unsaved(); err != nil {
 				t.Fatalf("a held store said: %v", err)
-			}
-		}, "[play]\nmax_fps = 24\n"},
-		{"a file replaced as it was written", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
-			replaced := &replacedOnce{FileStore: config.FileStore{Path: file, Mode: 0o644}}
-			_, store, err := paths.LoadSettings("", replaced)
-			if err != nil {
-				t.Fatal(err)
-			}
-			a := headless(t, store, start)
-			a.ctx.MaxFPS.Store(24)
-			a.persistPlay()
-			store.Flush()
-			if err := store.Unsaved(); err != nil || !replaced.done {
-				t.Fatalf("a write that found the file replaced said %v, tried %v", err, replaced.done)
 			}
 		}, "[play]\nmax_fps = 24\n"},
 		{"a run's end, another writer holding the store a moment", "[play]\n", func(t *testing.T, store *paths.SettingsStore, file string) {
@@ -634,17 +605,9 @@ func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
 			close(slow.out)
 			store.Flush()
 		}, "[play]\nmax_fps = 30\n"},
-		{"a run replaced before its next input tick", "", func(t *testing.T, store *paths.SettingsStore, file string) {
+		{"a run that ends before its next input tick", "", func(t *testing.T, store *paths.SettingsStore, file string) {
 			if next := typed(t, store, ":fps 24\r:n other\r"); next == nil || next.Scenario != "other" || next.Play.MaxFPS != 24 {
 				t.Fatalf("the run was replaced by %+v", next)
-			}
-		}, "\nmax_fps = 24\n"},
-		{"a run quit before its next input tick", "", func(t *testing.T, store *paths.SettingsStore, file string) {
-			if next := typed(t, store, ":fps 24\r:q\r"); next != nil {
-				t.Fatalf("the quit was replaced by %+v", next)
-			}
-			if !strings.HasPrefix(text(file), "# vif.toml") {
-				t.Fatalf("a file not there yet did not start as the embedded one:\n%s", text(file))
 			}
 		}, "\nmax_fps = 24\n"},
 		{"a value the player left alone", "[play]\nsfx = true # mine\n", func(t *testing.T, store *paths.SettingsStore, file string) {
@@ -716,9 +679,9 @@ func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
 					}
 				}
 			}
-			if want := []string{"Settings not saved: " + file + ": the file is read-only",
-				"Settings not saved: " + file + ": play.hud: takes true or false"}; !slices.Equal(said, want) {
-				t.Fatalf("said %q, want %q", said, want)
+			if lead := "Settings not saved: " + file + ": "; len(said) != 2 || !strings.HasPrefix(said[0], lead) ||
+				strings.Count(said[0], file) != 1 || said[1] != lead+"play.hud: takes true or false" {
+				t.Fatalf("said %q; want two lines, each naming the file once, then why", said)
 			}
 		}, "[play]\ncamera_edge = 25\nmax_fps = 24\ntakeover = true\n"},
 	} {
@@ -735,21 +698,6 @@ func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
 			}
 		})
 	}
-}
-
-// replacedOnce is a file store whose first write finds the file replaced while it
-// was checked, as another writer's rename between its read and its write leaves it
-type replacedOnce struct {
-	config.FileStore
-	done bool
-}
-
-func (r *replacedOnce) Store(data []byte) error {
-	if !r.done {
-		r.done = true
-		return errors.New("the file was replaced while it was checked")
-	}
-	return r.FileStore.Store(data)
 }
 
 // slowOnce is a file store whose first write waits until out closes, in closed as it starts

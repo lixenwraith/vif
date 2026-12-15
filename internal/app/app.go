@@ -524,9 +524,7 @@ func (a *App) persistPlay() {
 		was, now = a.chosen(a.cfg.Play, live)
 		a.cfg.Play = live
 	})
-	if err := s.SetPlay(was, now); err != nil {
-		a.settingsUnsaved(err)
-	}
+	a.sayUnsaved(s.SetPlay(was, now))
 }
 
 // chosen is was and now as SetPlay takes them: of the keys a pin or a purge also
@@ -553,9 +551,12 @@ func (a *App) chosen(was, now paths.Play) (paths.Play, paths.Play) {
 	return was, now
 }
 
-// settingsUnsaved reports a change the settings refused, or a write of them that
-// failed, which the next change or the run's end tries again
-func (a *App) settingsUnsaved(err error) {
+// sayUnsaved reports err, a change the settings refused or a write of them that
+// failed, which the next change or the run's end tries again; nil is none to say
+func (a *App) sayUnsaved(err error) {
+	if err == nil {
+		return
+	}
 	a.log.Warn("app", "msg", "settings not saved", "error", err.Error())
 	if a.ctx != nil {
 		a.ctx.SetStatusMessage("Settings not saved: "+err.Error(), parameter.StatusAlert)
@@ -703,9 +704,7 @@ func (a *App) Close() {
 	// What the process's runs set of the settings, written before it may end; a writer
 	// holding their store holds the end no longer than a lock is waited for
 	a.cfg.Settings.Flush()
-	if err := a.cfg.Settings.Unsaved(); err != nil {
-		a.settingsUnsaved(err)
-	}
+	a.sayUnsaved(a.cfg.Settings.Unsaved())
 
 	a.log.Info("app", "msg", "shutdown completed", "us", time.Since(begin).Microseconds())
 }
@@ -750,7 +749,7 @@ func readKeymap(o resource.Options) (*input.KeyTable, error) {
 			return input.MergeKeyTable(kt, override), nil
 		}
 	}
-	return nil, fmt.Errorf("config %s: %w", path, err)
+	return nil, fmt.Errorf("%s: %w", path, err)
 }
 
 // readScenario reads this run's scenario whole. Reading it rather than pointing the

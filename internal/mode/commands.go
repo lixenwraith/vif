@@ -1034,7 +1034,7 @@ func handleDebugCommand(ctx *engine.GameContext, args []string) CommandResult {
 			setCommandError(ctx, unavailable("Heap profile"))
 			break
 		}
-		dir := diagnosticsDir()
+		dir := vlog.Dir()
 		core.Go(func() {
 			path, err := prof.WriteHeap(dir)
 			reportCapture(ctx, "Heap profile", path, err)
@@ -1301,7 +1301,7 @@ func handleCaptureCommand(ctx *engine.GameContext, kind string, args []string) {
 		setCommandError(ctx, unavailable(label))
 		return
 	}
-	path, err := startCapture(kind, diagnosticsDir(), d, func(path string, err error) { reportCapture(ctx, label, path, err) })
+	path, err := startCapture(kind, vlog.Dir(), d, func(path string, err error) { reportCapture(ctx, label, path, err) })
 	if err != nil {
 		setCommandError(ctx, label+" failed: "+err.Error())
 		return
@@ -1317,15 +1317,6 @@ func reportCapture(ctx *engine.GameContext, label, path string, err error) {
 	}
 	ctx.Log.Info("app", "msg", "capture saved", "kind", label, "path", path)
 	ctx.SetStatusMessage(label+" saved to "+path, parameter.StatusNotice)
-}
-
-// diagnosticsDir is where captures land: the log directory, or the platform
-// default in a build without logging
-func diagnosticsDir() string {
-	if dir := vlog.Dir(); dir != "" {
-		return dir
-	}
-	return paths.DefaultLogDir()
 }
 
 // handleHelpCommand asks for the help overlay in place of any overlay shown

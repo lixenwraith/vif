@@ -129,9 +129,7 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 	if next != nil {
 		// Written before the console goes to the next run, which says what it met
 		a.cfg.Settings.Flush()
-		if err := a.cfg.Settings.Unsaved(); err != nil {
-			a.settingsUnsaved(err)
-		}
+		a.sayUnsaved(a.cfg.Settings.Unsaved())
 		next.Play = a.livePlay()
 		next.Journal = a.scribe.Journaling()
 		next.Console, _ = a.ctx.ConsoleLines(nil)
@@ -997,18 +995,14 @@ func (a *App) applyMouseMode(enabled, motion bool) { a.pres.SetPointerMode(enabl
 // calls it
 func (a *App) persistCell() {
 	s := a.cfg.Settings
-	if err := s.Unsaved(); err != nil {
-		a.settingsUnsaved(err)
-	}
+	a.sayUnsaved(s.Unsaved())
 	z, ok := a.pres.(zoomPresentation)
 	if !ok || s == nil {
 		return
 	}
 	if cell := z.Cell(); cell != a.cell {
 		a.cell = cell
-		if err := s.SetCell(cell); err != nil {
-			a.settingsUnsaved(err)
-		}
+		a.sayUnsaved(s.SetCell(cell))
 	}
 }
 
