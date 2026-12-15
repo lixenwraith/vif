@@ -543,7 +543,7 @@ and two tabs' changes both land when they are made apart: a settings
 document made from the embedded one at the first change and brought up to date at
 each visit, as a `vif.toml` is ([Filesystem §3](filesystem-layout.md#3-resolution-policy)).
 A kept document this build cannot parse opens the run with `Settings this browser
-kept not read: <reason>; the first change replaces them`. A private window, or a site whose storage is blocked, keeps them to the run. The participant
+kept not read: <reason>; the first change replaces them`. A private window, or a site whose storage is blocked, keeps them to the run, as `?arg=-no-config` does on the embedded settings, reading and keeping none. The participant
 keys a run comes back to its session with live in the site's storage
 (`localStorage`), an entry a place, each held under a Web Lock of its own name by
 the tab that plays under it or dials to prove it and let go as that tab closes, so a

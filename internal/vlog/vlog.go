@@ -305,7 +305,7 @@ func Start() (string, error) {
 	if err := start(l, cfg.Spawn); err != nil {
 		return "", err
 	}
-	l.SetErrorHandler(func(msg string) { recordInternalError(msg); logFailed.Store(lastErr.Load()) })
+	l.SetErrorHandler(func(msg string) { logFailed.Store(recordInternalError(msg)) })
 
 	if cfg.Console {
 		p = "stdout"
@@ -442,7 +442,7 @@ func start(l *log.Logger, spawn func(func())) error {
 		}
 		return err
 	}
-	l.SetErrorHandler(recordInternalError)
+	l.SetErrorHandler(func(msg string) { recordInternalError(msg) })
 	if p != nil { // a warning the check got past, as an old log it could not remove
 		recordInternalError(*p)
 	}
@@ -453,10 +453,12 @@ func start(l *log.Logger, spawn func(func())) error {
 // which the heartbeat would otherwise say up to a minute later or never
 func closeSink(l *log.Logger, timeout time.Duration) error {
 	if l.Dropped() > 0 {
-		_ = l.Flush(timeout) // room in the queue for the count
+		end := time.Now().Add(timeout) // one wait for both: a stuck disk holds an exit once
+		_ = l.Flush(timeout)           // room in the queue for the count
 		n := l.Dropped()
 		l.LogContext(defaultLog.context("app"), l.Flags()|log.FlagKV, LevelError, 0,
 			sessionArgs([]any{"msg", "records dropped", "dropped", n})...)
+		timeout = time.Until(end)
 	}
 	return l.Shutdown(timeout)
 }
@@ -583,10 +585,12 @@ var crashFlush atomic.Pointer[func()]
 // live, so a flight recorder reaches disk ahead of the panic record.
 func SetCrashFlush(fn func()) { crashFlush.Store(&fn) }
 
-// recordInternalError holds the logger's last diagnostic
-func recordInternalError(msg string) {
+// recordInternalError holds the logger's last diagnostic, returned as held: the
+// session log marks its own by it
+func recordInternalError(msg string) *string {
 	msg = plain(msg)
 	lastErr.Store(&msg)
+	return &msg
 }
 
 // plain is a diagnostic of log's without the prefixes it writes for its stderr
@@ -690,26 +694,11 @@ func (f *JournalFile) Write(l *Log, sub string, args ...any) {
 	f.l.LogContext(l.context(sub), f.l.Flags()|log.FlagKV, LevelInfo, 0, sessionArgs(args)...)
 }
 
-// JournalPaths names every journal file this process opened, open or closed, in the
-// order it opened them.
-func JournalPaths() []string {
-	var paths []string
+// Journals are the journal files this process opened, open or closed, in the order
+// it opened them: what its exit names, each with what it lost.
+func Journals() []*JournalFile {
 	if cur := written.Load(); cur != nil {
-		for _, f := range *cur {
-			paths = append(paths, f.path)
-		}
+		return slices.Clone(*cur)
 	}
-	return paths
-}
-
-// JournalLost is how many records the journal at path lost, 0 for one kept whole
-func JournalLost(path string) uint64 {
-	if cur := written.Load(); cur != nil {
-		for _, f := range *cur {
-			if f.path == path {
-				return f.Dropped()
-			}
-		}
-	}
-	return 0
+	return nil
 }

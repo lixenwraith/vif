@@ -1715,6 +1715,47 @@ checking its sum would replace the clone and the build in LogWisp's install and
 update. The decision: follow the nightly, which moves daily, or pin a tagged
 release, which each deploy bumps.
 
+### Mend a router stopped on a refused setting one way
+
+- Priority: P2
+- Status: needs decision
+- Affected files: `deploy/guest/vif-router.service`, `deploy/guest/update-vif-router.sh`,
+  `deploy/runbook.md`
+- The unit's comment says to mend `router.env` and run `update-vif-router.sh`,
+  which refuses a unit that is not active, as one stopped at 78 is; the runbook
+  says to edit the node's file and restart, which the deployment facts rule out.
+  One answer in all three: an update that takes a unit stopped at 78.
+
+### Read the route key once
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `tool/vif-router/main.go`, `pkg/network/endpoint.go` (`LoadTLS`)
+- The router checks its route key file private and bounded, drops the bytes,
+  and `LoadTLS` opens the same names again, unbounded and unchecked. `LoadTLS`
+  taking the bytes read (`tls.X509KeyPair`) makes the check the read.
+
+### Keep the router's load tests off the machine's own load
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `tool/vif-router/load.go` (the node's reading), `load_test.go`
+- A level is strained once the node's processors are under 10% idle, read from
+  the machine the tests run on, and three tests want a healthy verdict: each
+  fails on a busy runner (`the node's processors are 1% idle`). The tests
+  setting the node's reading through a package variable closes it.
+
+### Write the fleet scripts' shared steps once
+
+- Priority: P3
+- Status: backlog
+- Affected files: `deploy/guest/install-logwisp.sh`, `update-logwisp.sh`,
+  `script/test.sh` (the rendered session's check)
+- The two LogWisp scripts carry one block of sixteen lines twice, and
+  `script/test.sh` computes again what `manifest_test.go`'s render comparison
+  holds and then runs that test. One helper the two scripts source, and the
+  script's own copy gone; a node proves the first.
+
 ## Multiplayer
 
 ### Hear a participant again once its link reopens
@@ -3275,15 +3316,36 @@ The options not taken, each with what would reopen it:
 
 ### Order a site's account lines
 
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/app/internal/membership` (`SignInKeeper`, `Control.Login`,
-  `Control.Logout`)
-- A `:login`'s line waits for a `:logout` of its site made before it, but a second
-  `:logout` made after the `:login` waits for nothing: against a slow site, two
-  sign-outs in flight can leave the bar on "Signed in" while the run holds none.
-  Each site's lines in one order, each command taking the last one's channel under
-  the keeper's lock, would close it.
+- Priority: P2
+- Status: backlog, a session of its own
+- Affected files: `internal/app/internal/membership/signin.go` (`SignInKeeper`:
+  `leaving`, `Set`, `Forget`, `Unkeep`), `host.go` (`Control.Login`,
+  `Control.Logout`), `signin_test.go` (`TestASignInIsSaidAfterTheSignOutBeforeIt`)
+- A slow link to a site is real: `:login` and `:logout` each answer at once and
+  finish on a goroutine of their own (the site's request, then the file's edit
+  under its lock), so their status lines land as the site and the disk answer,
+  not as typed, and the bar's last line can misstate whether the run is signed in.
+- How it is handled now:
+  - `Forget` records each sign-out under way in `leaving`, by site and token,
+    until its line is posted (`done`, deferred in `Logout`'s goroutine).
+  - `Set` collects the channels of its site's sign-outs before its file edit and
+    waits for them after it, so a `:login`'s line follows a `:logout` typed
+    before it.
+  - `Forget` hands out no token a sign-out under way gave up, so a `:logout`
+    pasted twice revokes once.
+- What that leaves open:
+  - `Set` reads `leaving` before its edit: a `:logout` whose `Forget` lands
+    while the edit runs, up to the store's lock wait, is not waited for, and
+    "Signed in" can follow "Signed out" with the run signed out.
+  - A second `:logout` made after the `:login` waits for nothing: two sign-outs
+    in flight can leave the bar on "Signed in" while the run holds none.
+  - `Forget` falls back to the sign-in the file holds, another run's, reading
+    the file under the world lock on the command's goroutine.
+  - One test holds one interleaving; nothing holds the order of three commands.
+- The smallest thing that would close it: one queue a site in place of
+  `leaving`'s two readers, each account command taking the channel of the one
+  before it under the keeper's lock and posting its line once that one has; its
+  test drives three commands against a site double that answers in reverse.
 
 ### Keep the page's settings in IndexedDB
 
@@ -3296,30 +3358,75 @@ The options not taken, each with what would reopen it:
   in a probe), where saves made apart all land. An IndexedDB readwrite transaction is
   ordered across tabs.
 
-### Read a key file through one reader
+### Move the keymap onto config
+
+- Priority: P2
+- Status: on hold, on config's open tables; a session of its own
+- Affected files: `internal/input/keyconfig.go` (`UpgradeKeymap`),
+  `internal/resource/resolve.go` (`Keymap`, `UpgradeKeymap`), `tool/vif-settings`,
+  `lixenwraith/config` (`Upgrade`)
+- `vif.toml` is read, upgraded and saved by config; the keymap still upgrades by
+  its own 120 lines on toml's `Document` and is read by `os.ReadFile`, unbounded.
+  config cannot take it yet: a validator naming one binding resets its whole
+  table (`[normal] h = "bad"` loses every other key of `[normal]`), an upgrade
+  fills no key of a table one path holds, and two spellings of one key (`" "`
+  and `space`) are vif's to tell. Once config judges and fills a registered
+  table key by key, `UpgradeKeymap` becomes a validator and its notes, the read
+  a `FileStore`'s, and `-k /dev/null` goes the way of `-no-config`.
+
+### Start Android over a vif.toml it cannot read
+
+- Priority: P2
+- Status: needs decision
+- Affected files: `android/game/game.go` (`Start`), `MainActivity.java` (`stopped`)
+- A `vif.toml` that does not parse stops the app at every start with `Failed to
+  start vif (...)`, and the file sits in the app's private directory, which a
+  player cannot reach: only clearing the app's data starts it again, sign-ins
+  and journals lost with it. A page says such a document and replaces it at the
+  first change. The choice: start on the embedded settings and say so, as the
+  page does, or keep the stop and offer to reset the file.
+
+### Count an upgrade's dropped keys past a few
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/paths/settings.go` (`notes`)
+- The start's line names every key an upgrade dropped, and a file of thousands
+  of stray keys upgrades: 3,000 make a status line of 100 KiB. Count them past
+  `parameter.UpgradeNamed`, as the added keys are, `-check` naming each.
+
+### Set a choice where it is made
 
 - Priority: P3
 - Status: backlog
-- Affected files: `cmd/vif/main.go` (`readPassphrase`), `tool/vif-router/kube.go`
-  (`readKeyFile`), `internal/paths`
-- `-passphrase-file` and the router's key files hold one rule, a regular file of the
-  user's no other user may read, read through config's `FileStore` with ownership
-  enforced and a size cap, in two copies. One reader in `internal/` would serve both,
-  keeping Windows' exception (no other-read check there).
+- Affected files: `internal/app/app.go` (`persistPlay`, `chosen`),
+  `internal/mode/commands.go` (`applyToggle`), `internal/paths/settings.go` (`SetPlay`)
+- Two mechanisms find what the player changed: a compare of twenty live values
+  every input tick, and the chosen marks for the four a pin or a purge also
+  sets. config marks what is owed at `Set`, so a choice set where it is made
+  (`applyToggle` holds the key's name at ten call sites) would end the compare,
+  the marks and `SetPlay`'s reflection. `ChosenOn` has no test meanwhile.
 
-### Review when a start writes the settings and what it shows
+### Say a quit's failed save where it is read
 
-- Priority: P2
-- Status: backlog
-- Affected files: `cmd/vif/main.go` (`upgradeOwn`, `sayNotice`),
-  `internal/app/play.go` (`player.begin`), `internal/paths/settings.go` (`Shared`,
-  `resolved`), `internal/parameter/audio.go`
-- The last fixes to the upgrade have tests but no second reader, as their review
-  stopped before it reported: the upgrade runs once the invocation is validated
-  and its site session taken, so a refused run writes nothing; a replay, script or
-  bot shows the notice on the status line; a shared root is found through links;
-  and the `[audio] buffer_ms` bounds sit in `internal/parameter`, keeping headless
-  and audio-free builds off the audio library. An independent reading closes it.
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/app/app.go` (`Close`, `sayUnsaved`), `cmd/vif/main.go`
+- A save that fails in `Close`'s flush, a change made in the quit's own input
+  tick, is set on a status line no frame draws and logged only under `-l`.
+  Returning it from the run for `main` to say through `complain` closes it; a
+  replay copy's `Close` taking the once-only failure (play.go, `replayCopies`)
+  is the same owner's.
+
+### Read vif-log's directory under -config-dir
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `tool/vif-log/cmd/vif-log/main.go` (`gameLogDir`), `tool/vif-log/README.md`
+- `vif-log` with no argument opens `[paths] log` of the default roots' `vif.toml`:
+  a player who runs `vif -config-dir X` gets the platform's directory, and
+  before any log exists it opens the working directory, which the README does
+  not say. A `-config-dir` of its own, and the README's line.
 
 ### Check in CI that a headless build links no audio
 

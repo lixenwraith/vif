@@ -7,12 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,8 +38,8 @@ import (
 
 // Exit codes
 const (
-	exitFailure  = 1
-	exitUsage    = 2  // a flag refused, as the flag package's own exit
+	exitFailure  = 1  // a run that ended in an error, or an invocation a rule refused once parsed
+	exitUsage    = 2  // a command line that did not parse: a flag unknown, its value refused, a stray word
 	exitLogSetup = 73 // EX_CANTCREAT: logging requested but unavailable
 	exitRefused  = 76 // EX_PROTOCOL: a session refused the join, saying whether a retry helps
 )
@@ -54,7 +52,7 @@ const (
 	colorTrue = "true"
 )
 
-// CLI flags. helpSections describes every one and flag.Usage prints it, so no
+// CLI flags. helpSections describes every one and -h prints it, so no
 // registration carries a usage string.
 var (
 	flagMute     = flag.Bool("mute", true, "")
@@ -66,8 +64,6 @@ var (
 	flagSeed     = flag.Uint64("seed", 0, "")
 	flagGUI      = flag.Bool("g", false, "")
 	flagCLI      = flag.Bool("cli", false, "")
-	flagMaxim    = flag.Bool("maximized", false, "")
-	flagFull     = flag.Bool("fullscreen", false, "")
 	flagReplay   = flag.String("replay", "", "")
 	flagScript   = flag.String("script", "", "")
 	flagHeadless = flag.Bool("headless", false, "")
@@ -114,14 +110,14 @@ func init() {
 	flag.Var(&flagDev, "dev", "")
 	flag.Var(&flagColor, "color", "")
 	flag.Var(&flagScale, "scale", "")
-
-	// The `flag` package writes its own usage to stderr and exits non-zero, which
-	// is right for a mistake and wrong for a question. Asking is handled in main.
-	flag.Usage = func() { writeUsage(flag.CommandLine.Output()) }
+	flag.Bool("maximized", false, "") // read as the key settingsFlags binds each to
+	flag.Bool("fullscreen", false, "")
 }
 
 func main() {
-	// Reached only where a build took the parser's own report and exit from it
+	// A flag the parser refuses is complain's to say, in its one line and no help after it
+	flag.CommandLine.Init(os.Args[0], flag.ContinueOnError)
+	flag.CommandLine.SetOutput(io.Discard)
 	if err := flag.CommandLine.Parse(botArgs(flag.CommandLine, os.Args[1:])); err != nil {
 		complain(err.Error())
 		os.Exit(exitUsage)
@@ -146,7 +142,7 @@ func main() {
 	// vif.toml has filled it in.
 	sessionErr := unreadFlag()
 	if sessionErr == nil {
-		sessionErr = validateInvocation(*flagSchema, *flagCheck, *flagReplay, *flagScript, *flagWatch, flagSession)
+		sessionErr = validateInvocation(*flagReplay, *flagScript, *flagWatch, flagSession)
 	}
 	var announce []string // told once the run is known to start
 	bots := flagSession.botCount()
@@ -208,11 +204,10 @@ func main() {
 	// A -bot verb that keeps files reads vif.toml for the scenario and roots it
 	// names. Over one that does not read, a verb that keeps no file of vif's answers
 	// on the flags alone and says so; one that keeps a file is refused.
-	var err error
-	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, pageSettings, flagSettings)
+	err := loadSettings(false)
 	if verb, _ := flagSession.botVerb(); err != nil && (verb == "list" || verb == "export") {
 		complain(fmt.Sprintf("%v; -bot %s answers without it", err, verb))
-		settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, new(paths.Held), flagSettings)
+		err = loadSettings(true)
 	}
 	exitOn(err)
 	requested := flagConfig.Scenario // what a -join site is asked for; vif.toml's is this machine's
@@ -229,12 +224,8 @@ func main() {
 		run.Normalize() // a copy: a run's start tells a size it defaulted by normalizing
 		exitOn(run.Validate())
 	}
-	for _, line := range announce {
-		fmt.Fprintln(say(), line)
-	}
 	if !query() && cfg.Mode.Presents() {
 		window, asked := opensWindow(settings, settingsStore)
-		windowMaximized, windowFullscreen = settings.Presentation.Maximized, settings.Presentation.Fullscreen
 		switch {
 		case window && openWindow == nil:
 			exitOn(errors.New(asked + ": desktop window unavailable in this build"))
@@ -248,6 +239,9 @@ func main() {
 	closeLog := setupDiagnostics()
 
 	if err = requestSiteSession(&cfg.Membership, requested); err == nil { // a refused invocation writes nothing
+		for _, line := range announce {
+			fmt.Fprintln(say(), line)
+		}
 		if settingsNotice = upgradeOwn(cfg.Resources); settingsNotice != "" {
 			vlog.Info("app", "msg", "settings upgraded", "notice", settingsNotice)
 		}
@@ -349,18 +343,35 @@ func exitOn(err error) {
 	}
 }
 
-// query reports an invocation that answers and exits, running nothing: -check,
-// -schema, or a -bot verb that keeps files.
+// query reports an invocation that answers and exits, running nothing: -check or a
+// -bot verb that keeps files. -schema has answered and gone before anything asks.
 func query() bool {
-	return *flagCheck || *flagSchema || flagSession.botFiles() != nil
+	return *flagCheck || flagSession.botFiles() != nil
 }
+
+// loadSettings reads the settings and their store, the flags over them: vif.toml
+// from the roots, or a page's own store; with none, as -no-config asks, an empty
+// one kept in memory, so no file or site storage is read or written.
+func loadSettings(none bool) (err error) {
+	kept := pageSettings
+	if none || flagConfig.NoConfig {
+		kept, pageNotice = new(config.Memory), ""
+	}
+	settings, settingsStore, err = paths.LoadSettings(flagConfig.Dir, kept, flagSettings)
+	return err
+}
+
+// drawnFlags are the flags only a run that draws reads: where it draws, its
+// window's state and scale, and its sound
+var drawnFlags = []string{"g", "gui", "cli", "maximized", "fullscreen", "scale", "mute"}
 
 // unreadFlag refuses a flag given that the invocation never reads: a query reads
 // its own and, but -schema, the configuration flags, the log's and -dev; a replay
-// plays its journal's session alone, so reads no session flag.
+// plays its journal's session alone, so reads no session flag; a run that draws
+// nothing, headless, a dedicated host's or a script's unwatched, no drawnFlags.
 func unreadFlag() error {
-	var group flag.FlagSet
-	asked, own := "", ""
+	var group flag.FlagSet // what a query reads beside its own flag; of a replay, what it does not
+	asked, own, undrawn := "", "", ""
 	switch {
 	case *flagSchema:
 		asked, own = "-schema", "schema"
@@ -368,33 +379,37 @@ func unreadFlag() error {
 		asked, own = "-check", "check"
 	case flagSession.botFiles() != nil:
 		asked, own = "-bot "+flagSession.botFiles()[0], "bot"
-	case *flagReplay != "":
-		new(sessionFlags).register(&group)
-	default:
-		return nil
+	case *flagWatch: // draws, as a replay not headless does
+	case *flagHeadless:
+		undrawn = "-headless"
+	case flagSession.serve != "":
+		undrawn = "-serve"
+	case *flagScript != "":
+		undrawn = "-script without -watch"
 	}
-	if own != "" && own != "schema" {
+	switch {
+	case own == "schema":
+	case own != "":
 		newConfigFlags().register(&group)
 		newLogFlags().register(&group)
 		group.Bool("dev", false, "")
+	case *flagReplay != "":
+		new(sessionFlags).register(&group)
 	}
-	unread := ""
+	var err error
 	flag.Visit(func(f *flag.Flag) {
-		reads := f.Name == own || group.Lookup(f.Name) != nil
-		if own == "" { // a replay's group is what it does not read
-			reads = group.Lookup(f.Name) == nil
-		}
-		if unread == "" && !reads {
-			unread = f.Name
+		listed := group.Lookup(f.Name) != nil
+		switch {
+		case err != nil:
+		case own != "" && f.Name != own && !listed:
+			err = fmt.Errorf("%s answers and exits, reading no -%s", asked, f.Name)
+		case own == "" && listed:
+			err = fmt.Errorf("-replay plays its journal's session alone, reading no -%s", f.Name)
+		case own == "" && undrawn != "" && slices.Contains(drawnFlags, f.Name):
+			err = fmt.Errorf("%s draws nothing, reading no -%s", undrawn, f.Name)
 		}
 	})
-	switch {
-	case unread == "":
-		return nil
-	case own == "":
-		return fmt.Errorf("-replay plays its journal's session alone, reading no -%s", unread)
-	}
-	return fmt.Errorf("%s answers and exits, reading no -%s", asked, unread)
+	return err
 }
 
 // exitCode is a returned error's code. A refused join has its own: its reason
@@ -467,7 +482,7 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 	fmt.Fprintf(say(), "requesting a session from %s\n", site.Addr)
 	var signIn string
 	if paths.ExternalFiles() {
-		signIn, _ = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
+		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
 	target, fingerprint, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
@@ -536,8 +551,9 @@ func shutdownDiagnostics(closeLog func()) {
 
 	closeLog()
 
-	for _, path := range vlog.JournalPaths() {
-		if n := vlog.JournalLost(path); n > 0 {
+	for _, j := range vlog.Journals() {
+		path := j.Path()
+		if n := j.Dropped(); n > 0 {
 			path += fmt.Sprintf(" (records lost: %d)", n)
 		}
 		fmt.Fprintf(say(), "replay journal: %s\n", path)
@@ -563,22 +579,21 @@ func logRuntimeReport(r core.RuntimeReport) {
 
 // platformHost is the build's platform host, empty on the terminal: openWindow makes
 // it the desktop window (nil for none, where windowByDefault the window is auto's,
-// windowOnly with no terminal), maximized or full screen as asked. A browser keeps its
-// settings, places and bots' learning in pageSettings, pagePlaces and pagePopulations;
-// pageNotice, pageProgress and pageJoinsNew say what its start and its page show.
+// windowOnly with no terminal). A browser keeps its settings, places and bots'
+// learning in pageSettings, pagePlaces and pagePopulations; pageNotice, pageProgress
+// and pageJoinsNew say what its start and its page show.
 var (
-	platformHost                      app.Host
-	openWindow                        func()
-	windowByDefault, windowOnly       bool
-	windowMaximized, windowFullscreen bool
-	pageSettings                      config.Store
-	pageNotice                        string
-	pagePlaces                        app.PlaceStore
-	pageJoinsNew                      func() bool
-	pagePopulations                   resource.Populations
-	pageProgress                      resource.Progress
-	sessionTLS, sessionTrust          *tls.Config // -cert and -key or -selfsign, and -ca, read once validated
-	sessionTickets                    [][]byte    // the router's public keys -admit ticket names
+	platformHost                app.Host
+	openWindow                  func()
+	windowByDefault, windowOnly bool
+	pageSettings                config.Store
+	pageNotice                  string
+	pagePlaces                  app.PlaceStore
+	pageJoinsNew                func() bool
+	pagePopulations             resource.Populations
+	pageProgress                resource.Progress
+	sessionTLS, sessionTrust    *tls.Config // -cert and -key or -selfsign, and -ca, read once validated
+	sessionTickets              [][]byte    // the router's public keys -admit ticket names
 )
 
 // complain says why the run ends before or after its screen: on stderr, or in a
@@ -787,6 +802,7 @@ func (f *configFlags) register(fs *flag.FlagSet) {
 
 	fs.BoolVar(&f.Embedded, "d", false, "")
 	fs.BoolVar(&f.Embedded, "config-embedded", false, "")
+	fs.BoolVar(&f.NoConfig, "no-config", false, "")
 }
 
 // sessionFlags expose startup hosting/joining and the cap a later :host inherits.
@@ -1034,9 +1050,7 @@ func (f sessionFlags) validateInvocation() error {
 const passphraseFileMax = 4 << 10
 
 // readPassphrase is the passphrase the file at path holds, its one line, read as
-// the router reads a key file: a regular file of root or this user that no group
-// or other may write (config's FileStore checks) and no other may read, where its
-// modes say who may (not on Windows).
+// the router reads a key file (paths.ReadSecret)
 func readPassphrase(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("-passphrase-file names no file")
@@ -1045,16 +1059,9 @@ func readPassphrase(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("-passphrase-file: %w", err)
 	}
-	if info, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o004 != 0 {
-		return "", fmt.Errorf("-passphrase-file %s: other users may read it", path)
-	}
-	store := config.FileStore{Path: path, Security: config.SecurityOptions{EnforceFileOwnership: true, MaxFileSize: passphraseFileMax}}
-	data, err := store.Load()
-	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == path {
-		err = pe.Err // the path named once
-	}
+	data, err := paths.ReadSecret(path, passphraseFileMax)
 	if err != nil {
-		return "", fmt.Errorf("-passphrase-file %s: %w", path, err)
+		return "", fmt.Errorf("-passphrase-file %w", err)
 	}
 	phrase, ended := strings.CutSuffix(string(data), "\n")
 	if ended {
@@ -1191,15 +1198,9 @@ func parseSize(spec string) (width, height int, err error) {
 	return width, height, nil
 }
 
-func validateInvocation(schema, check bool, replay, script string, watch bool, session sessionFlags) error {
-	modes := 0
-	for _, selected := range []bool{schema, check, replay != "", script != ""} {
-		if selected {
-			modes++
-		}
-	}
-	if modes > 1 {
-		return fmt.Errorf("-schema, -check, -replay and -script are mutually exclusive")
+func validateInvocation(replay, script string, watch bool, session sessionFlags) error {
+	if replay != "" && script != "" { // a query has refused either by now (unreadFlag)
+		return errors.New("-replay and -script are mutually exclusive")
 	}
 	if err := session.validateInvocation(); err != nil {
 		return err

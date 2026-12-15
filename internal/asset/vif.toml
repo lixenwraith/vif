@@ -4,8 +4,7 @@
 # leaves out keeps the default written here. A relative path is relative to this
 # file, and "~/" is the home directory; an empty path is the platform default. A
 # path is in double quotes, its \ written \\ or /, as "C:\\vif" or "C:/vif": single
-# quotes refuse the file, and a lone \ starts an escape ("\t" is a tab). Save this
-# file as UTF-8 without a byte order mark: a file that starts with one is refused.
+# quotes refuse the file, and a lone \ starts an escape ("\t" is a tab).
 
 [paths]
 # A configuration root searched before the user root, as -config-dir names one.

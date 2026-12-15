@@ -248,6 +248,9 @@ func TestARecorderWritesAStringThatVariedAsItsRuns(t *testing.T) {
 // them all within one; a group of zeros only when it fell to them, which a group
 // its gate hides at zero is written at too.
 func TestAPeriodicSnapshotWritesWhatMoved(t *testing.T) {
+	if !vlog.Linked {
+		t.Skip("logging unavailable in this build")
+	}
 	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "debug"})
 	path, err := vlog.Start()
 	if err != nil {

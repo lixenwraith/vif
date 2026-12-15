@@ -605,3 +605,5 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 | `-sessions-max` | `12` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |
 | `-ready-timeout`, `-poll-interval` | `75s`, `1s` | how long a create waits for readiness, and how often it looks, each a second or more |
+| `-kube-api`, `-kube-ca`, `-kube-token` | `https://127.0.0.1:6443`, `/etc/vif-router/server-ca.crt`, `/etc/vif-router/token` | the Kubernetes API, an absolute https URL; its CA certificate; the ServiceAccount token, read again for each request |
+| `-kube-timeout`, `-namespace` | `10s`, `vif` | the timeout of one Kubernetes request, a second or more; the namespace the sessions are made in |

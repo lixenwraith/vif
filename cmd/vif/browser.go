@@ -20,7 +20,6 @@ import (
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/parameter"
-	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vmath"
 )
@@ -84,7 +83,8 @@ func (pageFetch) Fetched(scenario string, files, bytes int) {
 // what the start says of one it could not read
 func keptSettings(doc []byte, asks *pageAsks) (*pageStore, string) {
 	read, err := readable(doc)
-	store := &pageStore{Held: paths.Held{Doc: read}, asks: asks}
+	store := &pageStore{asks: asks}
+	store.Memory.Store(read)
 	if err != nil {
 		return store, "Settings this browser kept not read: " + err.Error() + "; the first change replaces them"
 	}
@@ -104,15 +104,14 @@ func readable(doc []byte) ([]byte, error) {
 // storage for this site, which each of its tabs writes; until the first change,
 // none, as a vif.toml not there yet
 type pageStore struct {
-	paths.Held
+	config.Memory
 	asks  *pageAsks
 	locks int // the locks asked, each named by its count
 }
 
 func (p *pageStore) Store(doc []byte) error {
-	p.Doc = doc
 	terminal.PageKeep(docSettings, doc)
-	return nil
+	return p.Memory.Store(doc)
 }
 
 // Lock holds the page's lock on the settings across an update's read and write, the
@@ -131,7 +130,8 @@ func (p *pageStore) Lock() (func(), error) {
 		release()
 		return nil, config.ErrStoreBusy
 	}
-	p.Doc, _ = readable(a.doc)
+	doc, _ := readable(a.doc)
+	p.Memory.Store(doc)
 	return release, nil
 }
 

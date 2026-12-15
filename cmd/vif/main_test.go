@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -7,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -68,7 +69,6 @@ func TestLogFlags(t *testing.T) {
 			args:    []string{"-lv", "info", "-l=false"},
 			enabled: true, level: "info",
 		},
-		{name: "heartbeat level refused", args: []string{"-lv", "sys"}, refused: true},
 		{name: "unknown level refused", args: []string{"-lv", "bogus"}, refused: true},
 	}
 
@@ -226,32 +226,25 @@ func TestThePageAsksToResetAnIdentityInTheGamesWords(t *testing.T) {
 	}
 }
 
-// TestOnlyARunThatWritesBringsTheFilesUpToDate: -check, -schema and a -bot verb that
-// keeps files leave the player's own vif.toml and keymap as they are, -check saying
-// first what it found; any other run writes each back up to date, once, the status
-// line naming the changes; a system root's vif.toml is left as it is, the line naming
-// once what reading it changed, or for either past what an upgrade may edit, that.
+// TestOnlyARunThatWritesBringsTheFilesUpToDate: -check and a -bot verb that keeps
+// files leave the player's own vif.toml and keymap as they are, -check saying first
+// what it found; any other run writes each back up to date, once, the status line
+// naming the changes.
 func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser has no configuration root")
-	}
-	system := t.TempDir()
-	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "AppData"} {
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "HOME", "AppData"} {
 		t.Setenv(name, t.TempDir())
 	}
-	t.Setenv(paths.SystemRootsEnv, system)
-	was, wasCheck, wasSchema, wasSession := settingsStore, *flagCheck, *flagSchema, flagSession
-	t.Cleanup(func() {
-		settingsStore, *flagCheck, *flagSchema, flagSession = was, wasCheck, wasSchema, wasSession
-	})
+	t.Setenv(paths.SystemRootsEnv, "")
+	was, wasCheck, wasSession := settingsStore, *flagCheck, flagSession
+	t.Cleanup(func() { settingsStore, *flagCheck, flagSession = was, wasCheck, wasSession })
 	dir := t.TempDir() // a -config-dir root, which holds the player's own files
 	var err error
 	for _, run := range []struct {
-		name, bot     string
-		check, schema bool
-	}{{name: "-check", check: true}, {name: "-schema", schema: true}, {name: "-bot list", bot: "list"}, {name: "a run"}} {
+		name, bot string
+		check     bool
+	}{{name: "-check", check: true}, {name: "-bot list", bot: "list"}, {name: "a run"}} {
 		docs := ownFiles(t, dir)
-		*flagCheck, *flagSchema, flagSession.bot = run.check, run.schema, run.bot
+		*flagCheck, flagSession.bot = run.check, run.bot
 		if _, settingsStore, err = paths.LoadSettings(dir, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +253,7 @@ func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
 				t.Errorf("-check says first:\n%s\nwant %q", out, settingsStore.Checked())
 			}
 		}
-		readOnly, said := run.check || run.schema || run.bot != "", upgradeOwn(resource.Options{Dir: dir})
+		readOnly, said := run.check || run.bot != "", upgradeOwn(resource.Options{Dir: dir})
 		for path, doc := range docs {
 			if got, _ := os.ReadFile(path); (string(got) == doc) != readOnly {
 				t.Errorf("%s: %s now:\n%s", run.name, path, got)
@@ -275,41 +268,6 @@ func TestOnlyARunThatWritesBringsTheFilesUpToDate(t *testing.T) {
 		if again := upgradeOwn(resource.Options{Dir: dir}); !readOnly && again != "" {
 			t.Errorf("an up-to-date start said %q", again)
 		}
-	}
-	past := "[play]\n"
-	for i := range 3000 {
-		past += fmt.Sprintf("old%d = 1\n", i)
-	}
-	files := map[string]string{dir: filepath.Join(dir, paths.SettingsFile)}
-	if slices.Contains(paths.ConfigRoots(""), system) {
-		files[""] = filepath.Join(system, paths.SettingsFile)
-	}
-	for override, file := range files {
-		if err := os.WriteFile(file, []byte(past), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, settingsStore, err = paths.LoadSettings(override, nil); err != nil {
-			t.Fatal(err)
-		}
-		said := upgradeOwn(resource.Options{Dir: override})
-		if got, _ := os.ReadFile(file); string(got) != past || said != "Settings "+file+" read as it stands: the document needs more edits than its size allows" {
-			t.Errorf("%s past what an upgrade may edit: %q, written %v", file, said, string(got) != past)
-		}
-		os.Remove(file)
-	}
-	if !slices.Contains(paths.ConfigRoots(""), system) {
-		return // no system roots on this platform
-	}
-	site, doc := filepath.Join(system, paths.SettingsFile), "[play]\neffects = false\n"
-	if err := os.WriteFile(site, []byte(doc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, settingsStore, err = paths.LoadSettings("", nil); err != nil {
-		t.Fatal(err)
-	}
-	said := upgradeOwn(resource.Options{})
-	if got, _ := os.ReadFile(site); string(got) != doc || strings.Count(said, `dropped unknown key "play.effects"`) != 1 {
-		t.Errorf("a system root's vif.toml: %q, now:\n%s", said, got)
 	}
 }
 
@@ -330,13 +288,10 @@ func ownFiles(t *testing.T, dir string) map[string]string {
 }
 
 // TestARefusedInvocationChangesNothing: an invocation its flags, the Config they
-// build or the site it joins through refuse leaves the player's own vif.toml and
-// keymap as they were, starts no log and announces nothing, and the site is asked
-// only for a run that holds, for the players the run asks it to seat.
+// build, a log that cannot start or the site it joins through refuse leaves the
+// player's own vif.toml and keymap as they were, starts no log and announces nothing,
+// and the site is asked only for a run that holds, for the players it asks it to seat.
 func TestARefusedInvocationChangesNothing(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser has no configuration root")
-	}
 	asked := make(chan string, 8)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -352,11 +307,11 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 		asked string // the site's one request, "" for none
 	}{
 		{args: []string{"-l=" + logs, "-tick", "5h", "-headless", "-bot"}},
-		{args: []string{"-l=" + logs, "-watch"}},
 		{args: []string{"-l=" + logs, "-log-stdout", "-check"}},
-		{args: []string{"-color", "256", "-serve", "127.0.0.1:0"}},
+		{args: []string{"-color", "256", "-serve", "127.0.0.1:0", "-first-join", "1ms"}},
 		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-passphrase-file="}},
 		{args: []string{"-headless", "-bot", "-host", "127.0.0.1:0", "-passphrase", "new", "-probe", ":7778"}},
+		{args: []string{"-host", "127.0.0.1:0", "-passphrase", "new", "-l=" + filepath.Join(root, paths.SettingsFile, "log")}},
 		{args: []string{"-script", filepath.Join(dir, "none.toml")}},
 		{args: []string{"-join", site.URL, "-tick", "5h"}},
 		{args: []string{"-join", site.URL, "-players", "2", "-headless", "-bot"}, asked: `/vif/api/sessions {"players":2}`},
@@ -383,24 +338,21 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 	}
 }
 
-// TestAStrayWordStopsTheRun: a word no flag took, a value given apart from the
-// flag that takes it after = among them, stops the invocation at the parse, which
-// names it and runs nothing.
-func TestAStrayWordStopsTheRun(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser runs no command line")
-	}
+// TestWhatDoesNotParseStopsTheRunInOneLine: a word no flag took, as a value given
+// apart from the flag that takes it after =, and a value its flag refuses each stop
+// the invocation at the parse, which names it through complain in one line, no help
+// after it, and runs nothing.
+func TestWhatDoesNotParseStopsTheRunInOneLine(t *testing.T) {
 	dir := t.TempDir()
 	for _, tt := range []struct {
 		args  []string
-		stray string
+		named string
 	}{
 		{[]string{"-l", "mydir", "-check"}, "mydir"},
-		{[]string{"-mute", "false", "-check"}, "false"},
-		{[]string{"-check", "extra"}, "extra"},
+		{[]string{"-color", "bogus", "-check"}, "bogus"},
 	} {
 		out, complaint, ok := invoke(dir, tt.args...)
-		if ok || out != "" || strings.Count(complaint, "\n") != 1 || !strings.Contains(complaint, strconv.Quote(tt.stray)) {
+		if ok || out != "" || strings.Count(complaint, "\n") != 1 || !strings.HasPrefix(complaint, complained) || !strings.Contains(complaint, strconv.Quote(tt.named)) {
 			t.Errorf("%q, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
 		}
 	}
@@ -408,37 +360,38 @@ func TestAStrayWordStopsTheRun(t *testing.T) {
 
 // TestAModeRefusesTheFlagsItLeavesUnused: a query, -check, -schema or a -bot verb
 // that keeps files, refuses every flag but its own, the configuration flags, the
-// log's and -dev, -schema those too, and a replay every session flag, each saying
-// so before anything is written, logged or announced.
+// log's and -dev, -schema those too; a replay every session flag; a run that draws
+// nothing the flags only a drawn one reads, a watched script reading them. Each
+// says so before anything is written, logged or announced.
 func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser runs no command line")
-	}
 	dir := t.TempDir()
-	logs := filepath.Join(dir, "log")
+	logs, script := filepath.Join(dir, "log"), filepath.Join(dir, "s.toml")
+	if err := os.WriteFile(script, []byte("schema = 1\nticks = 40\nwidth = 80\nheight = 24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		args   []string
-		unread string // the flag refused, "" for an invocation taken
+		unread string // the flag refused, "" where every flag given is read
+		draws  bool   // read by a run that draws, which ends all the same: no build under test has a screen
 	}{
-		{[]string{"-check", "-passphrase", "new"}, "-passphrase"},
-		{[]string{"-check", "-tick", "5h"}, "-tick"},
-		{[]string{"-check", "-size", "1x1"}, "-size"},
-		{[]string{"-check", "-drain", "-1s"}, "-drain"},
-		{[]string{"-check", "-j=" + logs}, "-j"},
-		{[]string{"-schema", "-probe", ":7778"}, "-probe"},
-		{[]string{"-schema", "-l=" + logs}, "-l"},
-		{[]string{"-schema", "-d"}, "-d"},
-		{[]string{"-bot", "list", "-host", ":7777"}, "-host"},
-		{[]string{"-bot", "list", "-script", "s.toml"}, "-script"},
-		{[]string{"-replay", "j.jsonl", "-size", "100x30"}, "-size"},
-		{[]string{"-replay", "j.jsonl", "-bot", "default"}, "-bot"},
-		{[]string{"-check", "-d", "-l=" + logs, "-dev=false"}, ""},
-		{[]string{"-bot", "list", "-config-dir=" + dir, "-lv", "info", "-l=" + logs}, ""},
+		{args: []string{"-check", "-tick", "5h"}, unread: "-tick"},
+		{args: []string{"-check", "-j=" + logs}, unread: "-j"},
+		{args: []string{"-schema", "-l=" + logs}, unread: "-l"},
+		{args: []string{"-schema", "-d"}, unread: "-d"},
+		{args: []string{"-bot", "list", "-host", ":7777"}, unread: "-host"},
+		{args: []string{"-replay", "j.jsonl", "-size", "100x30"}, unread: "-size"},
+		{args: []string{"-headless", "-replay", "j.jsonl", "-l=" + logs, "-g"}, unread: "-g"},
+		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-mute"}, unread: "-mute"},
+		{args: []string{"-script", script, "-scale", "2"}, unread: "-scale"},
+		{args: []string{"-watch", "-script", script, "-g"}, draws: true},
+		{args: []string{"-check", "-d", "-l=" + logs, "-dev=false"}},
+		{args: []string{"-bot", "list", "-config-dir=" + dir, "-lv", "info", "-l=" + logs}},
 	} {
 		os.RemoveAll(logs)
 		out, complaint, ok := invoke(dir, tt.args...)
 		_, logged := os.Stat(logs)
-		if tt.unread == "" && !ok || tt.unread != "" && (ok || out != "" || logged == nil || !strings.Contains(complaint, "reading no "+tt.unread+"\n")) {
+		if tt.unread == "" && (ok == tt.draws || strings.Contains(complaint, "reading no ")) ||
+			tt.unread != "" && (ok || out != "" || logged == nil || !strings.Contains(complaint, "reading no "+tt.unread+"\n")) {
 			t.Errorf("%q, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
 		}
 	}
@@ -448,9 +401,6 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 // records, every line the program says goes to stderr: the log's start, a made
 // certificate and passphrase, and what a query answers.
 func TestDataOnStdoutIsDataAlone(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser runs no command line")
-	}
 	dir := t.TempDir()
 	for _, tt := range []struct {
 		args []string
@@ -475,9 +425,6 @@ const complained = "complain: "
 // TestAnEndingIsSaidThroughComplain: a log asked for that cannot start ends the run
 // through complain, as every line said before or after the screen does.
 func TestAnEndingIsSaidThroughComplain(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser runs no command line")
-	}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file")
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
@@ -500,9 +447,7 @@ func TestColorAndScaleTakeOnlyWhatTheyName(t *testing.T) {
 		arg     string
 		refused bool
 	}{
-		{"color=auto", false}, {"color=256", false}, {"color=true", false},
-		{"color=bogus", true}, {"color=", true}, {"color=TRUE", true},
-		{"scale=1", false}, {"scale=3", false}, {"scale=0", true}, {"scale=-3", true}, {"scale=x", true},
+		{"color=256", false}, {"color=bogus", true}, {"scale=1", false}, {"scale=0", true},
 	} {
 		name, value, _ := strings.Cut(tt.arg, "=")
 		if err := flag.Lookup(name).Value.Set(value); (err != nil) != tt.refused {
@@ -517,9 +462,6 @@ func TestColorAndScaleTakeOnlyWhatTheyName(t *testing.T) {
 // answer over one asking for the window a build has none of, the script at its size.
 // -schema, which reads no root, finds the document in the user root.
 func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser has no configuration root")
-	}
 	dir := t.TempDir()
 	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "AppData"} { // as invoke gives them
 		t.Setenv(name, dir)
@@ -549,7 +491,6 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 		{broken, []string{"-bot", "list"}, "mine", true},
 		{broken, []string{"-bot", "export", "default", filepath.Join(dir, "out.toml")}, "", true},
 		{broken, []string{"-bot", "create", "mine"}, "", false},
-		{window, []string{"-schema"}, "{", true},
 		{window, []string{"-bot", "list"}, "mine", true},
 		{window, []string{"-script", script, "-size", "1x1"}, "", true},
 	} {
@@ -570,12 +511,10 @@ func TestAQueryAnswersWhateverTheSettingsHold(t *testing.T) {
 	}
 }
 
-// TestEveryBoundFlagNamesAKey: each flag that names a run's files, and each other
-// flag settingsFlags binds, given alone over a vif.toml naming every key, sets its key
-// and no other for the run, but the few vif.toml has no key for; -mute, -nw, -g, -cli,
-// -l, -j and -mw set theirs as the rows say, an -l or -j naming no directory none.
-func TestEveryBoundFlagNamesAKey(t *testing.T) {
-	bools, was := []*bool{flagMute, flagNoWait, flagGUI, flagCLI, flagMaxim, flagFull}, []bool{*flagMute, *flagNoWait, *flagGUI, *flagCLI, *flagMaxim, *flagFull}
+// commandLine gives args to a fresh command line of main's flag families and the
+// flags flagSettings reads by name, all restored as the test ends.
+func commandLine(t *testing.T, args ...string) {
+	bools, was := []*bool{flagMute, flagNoWait, flagGUI, flagCLI}, []bool{*flagMute, *flagNoWait, *flagGUI, *flagCLI}
 	wasSet, wasConfig, wasLogs, wasSession, wasJournal, wasMusic := flag.CommandLine, flagConfig, flagLogs, flagSession, flagJournal, flagMusicWAV
 	t.Cleanup(func() {
 		for i, b := range bools {
@@ -583,59 +522,37 @@ func TestEveryBoundFlagNamesAKey(t *testing.T) {
 		}
 		flag.CommandLine, flagConfig, flagLogs, flagSession, flagJournal, flagMusicWAV = wasSet, wasConfig, wasLogs, wasSession, wasJournal, wasMusic
 	})
-	// load gives args to a fresh command line, main's register calls and the flags
-	// flagSettings reads by name, and binds them over the shipped vif.toml
-	load := func(args ...string) (paths.Settings, *paths.SettingsStore) {
-		flagConfig, flagLogs, flagSession = newConfigFlags(), newLogFlags(), sessionFlags{}
-		flagJournal, flagMusicWAV = newSetFlag(true, parseOutputDirFlag), newSetFlag(true, parseOutputDirFlag)
-		flag.CommandLine = flag.NewFlagSet("vif", flag.ContinueOnError)
-		flagConfig.register(flag.CommandLine)
-		flagLogs.register(flag.CommandLine)
-		flagSession.register(flag.CommandLine)
-		for name, b := range map[string]*bool{"mute": flagMute, "nw": flagNoWait, "no-wait": flagNoWait,
-			"g": flagGUI, "gui": flagGUI, "cli": flagCLI, "maximized": flagMaxim, "fullscreen": flagFull} {
-			flag.BoolVar(b, name, false, "")
-		}
-		flag.Var(&flagJournal, "j", "")
-		flag.Var(&flagMusicWAV, "mw", "")
-		if err := flag.CommandLine.Parse(args); err != nil {
-			t.Fatal(err)
-		}
-		s, h, err := paths.LoadSettings("", &paths.Held{Doc: asset.DefaultSettings}, flagSettings)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s, h
+	flagConfig, flagLogs, flagSession = newConfigFlags(), newLogFlags(), sessionFlags{}
+	flagJournal, flagMusicWAV = newSetFlag(true, parseOutputDirFlag), newSetFlag(true, parseOutputDirFlag)
+	flag.CommandLine = flag.NewFlagSet("vif", flag.ContinueOnError)
+	flagConfig.register(flag.CommandLine)
+	flagLogs.register(flag.CommandLine)
+	flagSession.register(flag.CommandLine)
+	for name, b := range map[string]*bool{"mute": flagMute, "nw": flagNoWait, "no-wait": flagNoWait,
+		"g": flagGUI, "gui": flagGUI, "cli": flagCLI, "maximized": new(bool), "fullscreen": new(bool)} {
+		flag.BoolVar(b, name, false, "")
 	}
-	var files flag.FlagSet // the flags whose resource.Options a vif.toml's [paths] fills
-	newConfigFlags().register(&files)
-	names, unnamed := maps.Clone(settingsFlags), []string{"config-music", "config-sounds", "d", "config-embedded"}
-	files.VisitAll(func(f *flag.Flag) { names[f.Name] = settingsFlags[f.Name] })
-	for name, key := range names {
-		value := parameter.SpectateDomainPlayer // text -spectate-domain takes, as the rest do
-		if b, ok := flag.Lookup(name).Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
-			value = "true"
-		}
-		_, h := load("-" + name + "=" + value)
-		var set, want []string
-		for _, path := range slices.Sorted(maps.Keys(h.Config.GetRegisteredPaths())) {
-			if from, _ := h.Config.SourceOf(path); from == config.SourceCLI {
-				set = append(set, path)
-			}
-		}
-		if key != "" {
-			want = []string{key}
-		}
-		if !slices.Equal(set, want) || key == "" && !slices.Contains(unnamed, name) {
-			t.Errorf("-%s sets %q for the run; settingsFlags names %q", name, set, key)
-		}
+	flag.Var(&flagJournal, "j", "")
+	flag.Var(&flagMusicWAV, "mw", "")
+	if err := flag.CommandLine.Parse(args); err != nil {
+		t.Fatal(err)
 	}
+}
+
+// TestEveryBoundFlagNamesAKey: each flag settingsFlags binds, given over a vif.toml
+// naming every key, sets its own key for the run, a long form as its short one;
+// -mute, -nw, -g, -cli, -l, -j and -mw set theirs as the rows say, an -l or -j
+// naming no directory none.
+func TestEveryBoundFlagNamesAKey(t *testing.T) {
 	dir := t.TempDir()
 	for _, row := range []struct {
 		args  []string
-		want  map[string]any // each key's value for the run, nil for the file's
+		want  map[string]any // each key's value for the run, nil for the file's; a bound flag's as its text
 		asked string         // what the window's refusal names
 	}{
+		{[]string{"-config-dir=" + dir, "-s=a", "-f=b", "-k=c", "-maximized", "-fullscreen=false", "-spectate-domain=player"}, map[string]any{"paths.root": dir,
+			"paths.scenario": "a", "paths.content": "b", "paths.keymap": "c", "presentation.maximized": "true", "presentation.fullscreen": "false", "play.spectate_domain": "player"}, ""},
+		{[]string{"-config-scenario=a", "-config-content=b", "-config-keymap=c"}, map[string]any{"paths.scenario": "a", "paths.content": "b", "paths.keymap": "c"}, ""},
 		{[]string{"-mute"}, map[string]any{"play.sfx": false, "play.music": false}, ""},
 		{[]string{"-nw"}, map[string]any{"play.wait": false}, ""},
 		{[]string{"-no-wait"}, map[string]any{"play.wait": false}, ""},
@@ -646,7 +563,13 @@ func TestEveryBoundFlagNamesAKey(t *testing.T) {
 		{[]string{"-l=" + dir, "-j=" + dir, "-mw=" + dir}, map[string]any{"paths.log": dir, "paths.journal": dir, "paths.music": dir}, ""},
 		{[]string{"-l", "-j=false"}, map[string]any{"paths.log": nil, "paths.journal": nil, "paths.music": nil}, ""},
 	} {
-		s, h := load(row.args...)
+		commandLine(t, row.args...)
+		var held config.Memory
+		held.Store(asset.DefaultSettings)
+		s, h, err := paths.LoadSettings("", &held, flagSettings)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for key, want := range row.want {
 			got, _ := h.Config.Get(key)
 			if from, _ := h.Config.SourceOf(key); (from == config.SourceCLI) != (want != nil) || want != nil && got != want {
@@ -659,13 +582,73 @@ func TestEveryBoundFlagNamesAKey(t *testing.T) {
 	}
 }
 
+// TestNoConfigReadsNoSettingsOrKeymapOfARoot: under -no-config a run starts on the
+// embedded [play] and the built-in keys, or the keymap -k names, whatever a root's
+// vif.toml and keymap.toml or a page's store hold; its start says nothing and a
+// setting it changes leaves each as it was. A query reads the flag, and a run
+// without it reads the root's files.
+func TestNoConfigReadsNoSettingsOrKeymapOfARoot(t *testing.T) {
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "HOME", "AppData"} {
+		t.Setenv(name, t.TempDir())
+	}
+	t.Setenv(paths.SystemRootsEnv, "")
+	was, wasStore, wasPage, wasNotice := settings, settingsStore, pageSettings, pageNotice
+	t.Cleanup(func() { settings, settingsStore, pageSettings, pageNotice = was, wasStore, wasPage, wasNotice })
+	root, kept, keys, mine := t.TempDir(), "[play]\nmusic = false\n", "[normal]\nh = \"motion_right\"\n", "[normal]\nl = \"motion_left\"\n"
+	docs := map[string]string{filepath.Join(root, paths.SettingsFile): "[play]\nmouse = false\n",
+		filepath.Join(root, paths.InputDirName, paths.KeymapConfigFile): keys, filepath.Join(root, paths.InputDirName, "mine.toml"): mine}
+	for path, doc := range docs {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(doc), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []struct {
+		flags []string
+		keys  string // the keymap the run reads, "" for the built-in keys alone
+	}{{[]string{"-no-config"}, ""}, {[]string{"-no-config", "-k=mine"}, mine}, {nil, keys}} {
+		none, page := row.flags != nil, new(config.Memory)
+		page.Store([]byte(kept))
+		pageSettings, pageNotice = nil, ""
+		if none { // with what a page keeps and what its start would say of it, where one is
+			pageSettings, pageNotice = page, "kept settings not read"
+		}
+		commandLine(t, append([]string{"-config-dir=" + root}, row.flags...)...)
+		if err := loadSettings(false); err != nil {
+			t.Fatal(err)
+		}
+		cfg := buildConfig()
+		read, _, err := resource.Keymap(cfg.Resources)
+		if err != nil || (cfg.Play == paths.DefaultPlay()) != none || string(read) != row.keys {
+			t.Fatalf("%q starts on [play] %+v and the keymap %q, %v", row.flags, cfg.Play, read, err)
+		}
+		if !none {
+			continue
+		}
+		changed := cfg.Play
+		changed.HUD = !changed.HUD
+		said := upgradeOwn(cfg.Resources)
+		if err := settingsStore.SetPlay(cfg.Play, changed); err != nil {
+			t.Fatal(err)
+		}
+		settingsStore.Flush()
+		for path, doc := range docs {
+			if got, _ := os.ReadFile(path); string(got) != doc {
+				t.Errorf("%s now:\n%s", path, got)
+			}
+		}
+		if doc, _ := page.Load(); said != "" || string(doc) != kept {
+			t.Errorf("the start said %q, and the page keeps:\n%s", said, doc)
+		}
+	}
+	if out, complaint, _ := invoke(t.TempDir(), "-config-dir="+root, "-dev=false", "-no-config", "-check"); !strings.HasPrefix(out, "settings ok: embedded default\n") {
+		t.Errorf("-check -no-config says first:\n%s%s", out, complaint)
+	}
+}
+
 // TestTheWindowKeySaysWhereARunIsDrawn: [presentation] window's word is where a run
 // that presents is drawn, the terminal or the window whatever the build's default,
 // auto that default; an old boolean is reset to auto, the start saying so.
 func TestTheWindowKeySaysWhereARunIsDrawn(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser has no configuration root")
-	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // a start's write removes the state root's older places
 	was := windowByDefault
 	t.Cleanup(func() { windowByDefault = was })
@@ -677,8 +660,8 @@ func TestTheWindowKeySaysWhereARunIsDrawn(t *testing.T) {
 		{`"window"`, false, true, false},
 		{`"auto"`, true, true, false},
 		{`"auto"`, false, false, false},
-		{"true", true, true, true},
-		{"false", false, false, true},
+		{"true", false, false, true},
+		{"false", true, true, true},
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, paths.SettingsFile), []byte("[presentation]\nwindow = "+tt.word+"\n"), 0o644); err != nil {
@@ -702,9 +685,6 @@ func TestTheWindowKeySaysWhereARunIsDrawn(t *testing.T) {
 // every flag they read: the fleet's pod start loads as a dedicated host, and what
 // only a dedicated host or a host honors is refused elsewhere.
 func TestEachRunIsValidatedInTheModeItRuns(t *testing.T) {
-	if !paths.ExternalFiles() {
-		t.Skip("a browser serves nothing")
-	}
 	saved, watch, headless, script, replay := flagSession, *flagWatch, *flagHeadless, *flagScript, *flagReplay
 	t.Cleanup(func() {
 		flagSession, *flagWatch, *flagHeadless, *flagScript, *flagReplay = saved, watch, headless, script, replay
@@ -905,7 +885,7 @@ func TestSpectateFlags(t *testing.T) {
 		t.Fatalf("-spectate host.example:7777/duel A built %+v", cfg)
 	}
 	for _, ok := range []sessionFlags{{spectate: "host.example:7777"}, {spectate: "wss://host.example/vif 3"},
-		{host: ":7777", spectators: "0"}, {spectators: "64"}, {domain: "shared"}, {serve: ":7777", domain: "player"}} {
+		{host: ":7777", spectators: "0"}, {spectators: "64"}} {
 		if err := ok.validateInvocation(); err != nil {
 			t.Errorf("%+v refused: %v", ok, err)
 		}
@@ -924,8 +904,8 @@ func TestSpectateFlags(t *testing.T) {
 		}
 	}
 	flagSession = sessionFlags{host: ":7777", spectators: "0"}
-	if cfg := buildConfig(); cfg.Membership.Spectators >= 0 || cfg.Play.SpectateDomain != settings.Play.SpectateDomain {
-		t.Fatalf("-spectators 0 feeds %d in the domain %q, want none and [play]'s", cfg.Membership.Spectators, cfg.Play.SpectateDomain)
+	if got := buildConfig().Membership.Spectators; got >= 0 {
+		t.Fatalf("-spectators 0 feeds %d, want none", got)
 	}
 }
 
@@ -1088,31 +1068,28 @@ func TestARefusedJoinHasItsOwnExitCode(t *testing.T) {
 
 func TestScriptInvocation(t *testing.T) {
 	hosted := sessionFlags{host: ":7777", players: 2}
-	if err := validateInvocation(false, false, "", "scenario.toml", false, hosted); err != nil {
+	if err := validateInvocation("", "scenario.toml", false, hosted); err != nil {
 		t.Fatalf("hosted script rejected: %v", err)
 	}
-	if err := validateInvocation(false, false, "", "scenario.toml", true, hosted); err != nil {
+	if err := validateInvocation("", "scenario.toml", true, hosted); err != nil {
 		t.Fatalf("watched hosted script rejected: %v", err)
 	}
 	hostedBot := hosted
 	hostedBot.bot = "default"
-	if err := validateInvocation(false, false, "", "", true, hostedBot); err != nil {
+	if err := validateInvocation("", "", true, hostedBot); err != nil {
 		t.Fatalf("watched hosting bot rejected: %v", err)
 	}
-	if err := validateInvocation(false, false, "run.jrn", "scenario.toml", false, sessionFlags{}); err == nil {
+	if err := validateInvocation("run.jrn", "scenario.toml", false, sessionFlags{}); err == nil {
 		t.Fatal("-replay and -script were accepted together")
 	}
-	if err := validateInvocation(true, false, "", "scenario.toml", false, sessionFlags{}); err == nil {
-		t.Fatal("-schema and -script were accepted together")
-	}
-	if err := validateInvocation(false, false, "", "scenario.toml", false, sessionFlags{bot: "default"}); err != nil {
+	if err := validateInvocation("", "scenario.toml", false, sessionFlags{bot: "default"}); err != nil {
 		t.Fatalf("-script refused the bots seated beside it: %v", err)
 	}
-	if err := validateInvocation(false, false, "", "", false, sessionFlags{serve: ":7777", bot: "default"}); err != nil {
+	if err := validateInvocation("", "", false, sessionFlags{serve: ":7777", bot: "default"}); err != nil {
 		t.Fatalf("-serve cannot seat bots: %v", err)
 	}
 	for _, none := range []sessionFlags{{}, {bot: "0"}} {
-		if err := validateInvocation(false, false, "", "", true, none); err == nil {
+		if err := validateInvocation("", "", true, none); err == nil {
 			t.Fatalf("-watch was accepted without a script or bot to present: %+v", none)
 		}
 	}

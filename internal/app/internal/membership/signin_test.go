@@ -107,8 +107,8 @@ func TestSignInsSavedAtOnceKeepBoth(t *testing.T) {
 }
 
 // TestASignInThatCannotBeSavedIsSaid: a sign-in the file cannot keep is held for the
-// run; :login's line says so and :logout's that the file is as it stood, each naming
-// the file and why, an os error on it by its reason alone.
+// run; :login's line says so and :logout's that the sign-ins are as they stood, each
+// naming the file and why. With no home to keep one in, :logout's line is no alert.
 func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
 	site := signInSite(t, nil)
 	path := filepath.Join(t.TempDir(), "signins.json")
@@ -119,14 +119,14 @@ func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
 	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, clock)
 	c := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(paths.PrivateFile{Path: path})}}}
 	nohome := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(paths.PrivateFile{})}}}
+	_ = nohome.m.wiring.SignIns.Set(site, "tok") // held for the run, as its :login leaves it
 	for _, step := range []struct {
 		do   func() error
 		want string
 		end  bool // the line ends with want
 	}{
 		{func() error { return c.Login(site, "alice", "correct horse battery") }, " as alice for this run alone: " + path + ": ", false},
-		{func() error { return c.Logout(site) }, "Signed out from 127.0.0.1; " + path + " not changed: ", false},
-		{func() error { return nohome.Login(site, "alice", "correct horse battery") }, " for this run alone: no home directory to keep it in", true},
+		{func() error { return c.Logout(site) }, "Signed out from 127.0.0.1; sign-ins not changed: " + path + ": ", false},
 		{func() error { return nohome.Logout(site) }, "Signed out from 127.0.0.1", true}, // no file was kept to change
 	} {
 		clock.Step(time.Minute) // past the last line's hold, as a player's next command is
@@ -144,10 +144,6 @@ func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
 				t.Fatalf("the line reads %q; want %q in it", ctx.GetStatusMessage(), step.want)
 			}
 		}
-	}
-	long := filepath.Join(t.TempDir(), strings.Repeat("s", 300))
-	if err := NewSignInKeeper(paths.PrivateFile{Path: long}).Set(site, "tok"); err == nil || strings.Count(err.Error(), long) != 1 {
-		t.Fatalf("an os error on the file says %v; want the file named once, by the reason alone", err)
 	}
 }
 
@@ -240,9 +236,7 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 			t.Fatalf("%s is %v, %v; want %v", at, info.Mode().Perm(), err, want)
 		}
 	}
-	refused := func(err error) bool {
-		return err != nil && strings.Contains(err.Error(), "group or others may read or write")
-	}
+	refused := func(err error) bool { return errors.Is(err, lconfig.ErrFileMode) }
 	for _, mode := range []fs.FileMode{0o644, 0o620, 0o044} {
 		if err := os.Chmod(file.Path, mode); err != nil {
 			t.Fatal(err)

@@ -248,7 +248,6 @@ func parseFlags(set *flag.FlagSet, args []string, help io.Writer) error {
 	return err
 }
 
-// listenPort is the port a listen address names, or 0 where it names none.
 func listenPort(address string) int {
 	_, port, err := net.SplitHostPort(address)
 	n, numErr := strconv.ParseUint(port, 10, 16)
@@ -459,6 +458,9 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if n := len(cfg.Allocator.Standing); n >= cfg.Allocator.SessionsMax {
 		return fmt.Errorf("-standing keeps %d session(s), which leaves players none of -sessions-max %d", n, cfg.Allocator.SessionsMax)
+	}
+	if api, err := url.Parse(cfg.KubeAPI); err != nil || api.Scheme != "https" || api.Host == "" {
+		return fmt.Errorf("-kube-api %q must be an absolute https URL", cfg.KubeAPI)
 	}
 	if cfg.KubeCAFile == "" || cfg.KubeTokenFile == "" {
 		return fmt.Errorf("Kubernetes CA and token files are required")

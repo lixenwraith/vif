@@ -303,11 +303,9 @@ func (c runConfig) alone() *runConfig {
 }
 
 // SignInFor is the sign-in the process keeps for target's site, read from store as a
-// run's keeper reads it, for a request made before any run is built, and why the
-// store could not be read, which that run's start says.
-func SignInFor(store config.DocumentStore, target string) (string, error) {
-	k := membership.NewSignInKeeper(store)
-	return k.Token(target), k.Unread()
+// run's keeper reads it, for a request made before any run is built
+func SignInFor(store config.DocumentStore, target string) string {
+	return membership.NewSignInKeeper(store).Token(target)
 }
 
 // keepSignIns gives the run a sign-in keeper, its start saying sign-ins it could not read.

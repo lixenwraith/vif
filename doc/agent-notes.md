@@ -67,6 +67,9 @@ Tests · Locks · Docs · Git and branches.
   nothing reads the `vif_noaudio` one: a package both import takes an audio bound
   from `internal/parameter` (`AudioBufferMsMin`), and only an audio-tagged file
   calls `asset.AudioBank`, or the bank links into every build.
+- Three agents building and testing at once exhaust a 16 GB machine, which
+  restarts the session and every agent with it: give each `-p 2` and one go
+  command at a time, and run no fuzz target beside them.
 - A recipe that removes files is read with `make -n`
   (`make -n install-config purge VIF_CONFIG_DIR=<any path>`), but GNU make's `-n`
   still runs a line that holds `$(MAKE)`, as `WINDOW_PACKAGE`'s does (`steam-linux`,
@@ -295,9 +298,9 @@ Tests · Locks · Docs · Git and branches.
   (`offerLocked`), and a redial copies the whole config under the world lock
   (`JoinBase`), where `persistPlay` writes too.
 - config's `Update` runs one at a time in a process, Persist and WriteUpgrade
-  among them: while another process holds the settings' lock, the save goroutine's
-  retries hold every other store's write (sign-ins, bot files) up to `LockWait`
-  each, all off the loop. A test that reads a file a run saves calls
+  among them, once it holds its store's own lock: a store another process holds
+  delays no other store's write. Its `edit` runs again, up to three times, when
+  the file was replaced under it. A test that reads a file a run saves calls
   `SettingsStore.Flush` first: the write is the goroutine's.
 - A flag a goroutine reads as it starts is raised before the call that starts it,
   and lowered again if nothing started: `beginSuccession` and `redialRelay` raise
@@ -349,3 +352,9 @@ Tests · Locks · Docs · Git and branches.
   it out of commits (`.git/info/exclude`) and out of a search
   (`--exclude-dir=.claude`), and name the checkout in every command, as a `cd` into
   the worktree moves the shell there.
+- Count a subject before committing it (`printf %s "$subject" | wc -c`): a session
+  may be refused the force-push an amend needs, and a PR of one commit lands under
+  that commit's subject. A second commit makes the PR land under its title.
+- An agent's patch against the task's base meets the parent's own edits: apply it
+  with `git apply --3way`, and have the agent's report name where the two meet and
+  which side to take.

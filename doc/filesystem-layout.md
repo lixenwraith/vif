@@ -199,8 +199,9 @@ file (a scenario name, or a path below `scenario/` such as `base/td`, and a keym
 name such as `vim` stay names the roots resolve, as `-s` and `-k` take them; `./`
 makes one a path), `~/` is the home directory. A value holding a control character
 is reset to its default with a note naming the key (`in vif.toml write \ as \\ or
-/`): a Windows path takes `\\` or `/`, and single quotes refuse the file, as a byte
-order mark does. Music and sound overrides stay out of it, because a run that creates no
+/`): a Windows path takes `\\` or `/`, and single quotes refuse the file. A byte
+order mark that opens it is read past, and a write leaves it out and ends every
+line LF. Music and sound overrides stay out of it, because a run that creates no
 audio refuses them and a default must not break `-serve`.
 
 Every run, on every host, reads `vif.toml` as this build brings it up to date
@@ -221,13 +222,10 @@ later build changes reaches only a file that lacks the key: a default every play
 must get takes a new key name, dropping the old. A table written inline
 (`play = { mouse = false }`) is edited where it stands: a key dropped goes from
 it, the rest of its line as written, and a key it lacks joins it, without the
-shipped file's comments, which a line has no room for. A file that needs more
-edits than its size allows (config's edit budget: some 1,900 stray keys in one table)
-is read as it stands and never written back, the start saying so (`Settings <file>
-read as it stands: ...`); one that then holds a value the rule refuses is not read
-at all, the run starting from the embedded settings and naming each refused key
-(`Settings <file> not read: ...`). A file that does not parse stops the start:
-`Settings <file>: failed to parse TOML: ...`.
+shipped file's comments, which a line has no room for. A file that does not
+parse stops the start (`Settings <file>: failed to parse TOML: ...`), as does one
+that is no regular file, a link to `/dev/null` or a pipe among them (`must be a
+regular file`), and one past what config's edit budget lets an upgrade edit.
 Starting, vif writes the result back to the player's own file (below), once, and
 names the changes on its status line, a watched replay's, script's or bot's too, or
 on standard output for a run that draws nothing (a headless bot or replay,
@@ -263,11 +261,12 @@ not its own yet lies in the user root or the `-config-dir` (a link into a system
 root, or a `-config-dir` that is the checkout's `wad/` or a system root), and a
 run with no user root, writes no change anywhere, since the next run reads the
 same file again over any copy: its start says so once (`Settings changes last this
-run: a run never writes <file>`, or `this run has no user root`). A special file
-such as a link to `/dev/null` or a pipe is read as it stands, silently, up to as
-much as config reads of a file (`exceeds maximum size 10485760` past it), a pipe
-without waiting for a writer to open it and then as written until its writer closes
-it, and left as it is. A write replaces the file whole by rename (config's
+run: a run never writes <file>`, or `this run has no user root`). `-no-config`
+reads no `vif.toml` and no `input/keymap.toml` from any root: the embedded
+settings and the built-in keys stand, a flag over them, and no setting is saved,
+the start saying nothing of it; `-k` still names a keymap, read and never written
+back, and a page takes the flag as `?arg=-no-config`, keeping nothing in the
+site's storage for that run. A write replaces the file whole by rename (config's
 `FileStore`), through a link to the file it names, keeping its mode, its owner and,
 as far as the writer may, its group; a new file is made 0644 in directories made
 0755. A run holds the file's lock across each write where the host locks files
@@ -280,9 +279,9 @@ so one a flag set (`-mute`'s channels, `-nw`'s wait) stays out unless the player
 then sets it, and a HUD pin's or `:new!`'s return of the HUD, the free mouse and
 auto-fire changes the run alone; a command or row setting one of those after them
 writes it, even to the value it holds. One save goroutine writes off the frame
-loop: a store another writer holds is waited out and a file replaced as it was
-checked tried again, unsaid; a lasting failure is said once, what it held written
-with the next change or at the run's end. A quit, a signal, a restart or the player
+loop: a store another writer holds is waited out, and a file replaced as it was
+written is read and written again (config's `Update`); a failure is said once,
+what it held written with the next change or at the run's end. A quit, a signal, a restart or the player
 leaving (Android hidden) sets the last change, written within the lock wait (1 s),
 a restart's failure said on the next run's status line. A replay's viewer keeps its
 settings as a player does, its `[play]` changes and zoom written back, and `-k`,
@@ -293,7 +292,7 @@ later run. A browser keeps them in the site's storage
 ([Multi-platform §7](multi-platform.md#7-external-maps-and-assets)).
 
 Which file is the player's own is one answer on every host (`paths.OwnRoot`,
-`paths.Shared`, `paths.Special`, and `paths.SettingsFor` for where a change goes),
+`paths.Shared`, and `paths.SettingsFor` for where a change goes),
 and every host copies `vif.toml` into its run with `app.ApplySettings`, whose
 `Options.ApplySettings` marks a root or keymap another's `vif.toml` names foreign:
 a host never decides it alone. `Config.Validate` holds a run built in code to the
@@ -317,8 +316,8 @@ every shipped file, `input/vim.toml` among them, and keeps files a player added.
 brought up to this build's as a run brings it and written as §3 writes
 (`tool/vif-settings`), and the install names the changes. Without Go on `PATH` it keeps the file as it is, which a run reads
 brought up to date and writes back only when it is the player's own (§3); one that
-does not parse it keeps for the player to fix, as a run refuses it too, and a
-special file or one no one may write it leaves as a run does.
+does not parse, or is no regular file, it keeps for the player to fix, as a run
+refuses it too, and one no one may write it leaves as a run does.
 
 An install removes nothing, so a file a later build renames or stops shipping
 stays where an earlier install put it, and no install looks for one. The goal

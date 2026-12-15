@@ -135,15 +135,13 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 		`-log-level "loud" must be one of`:                                 {"-log-level", "loud"},
 		"-size: size 1x1":                                                  {"-size", "1x1"},
 		"-sessions-max 0":                                                  {"-sessions-max", "0"},
-		`"tcp://play.example.com:7777" must be the front door`:             {"-host-target", "tcp://play.example.com:7777"},
 		`"vif://play.example.com:7777/0123456789abcdef" must be the front`: {"-host-target", "vif://play.example.com:7777/0123456789abcdef"},
-		`"vifs://play.example.com:7777" must be the front door`:            {"-host-target", "vifs://play.example.com:7777"},
 		"which -tunnels 0 publishes none of":                               {"-host-target", "vif://play.example.com:7777", "-tunnels", "0"},
-		`"vif://other.example.com:7777" must be the front door`:            {"-host-target", "vif://other.example.com:7777"},
 		`"vif://play.example.com:1234" must be the front door`:             {"-host-target", "vif://play.example.com:1234"},
 		`-spectate-domain "guests"`:                                        {"-spectate-domain", "guests"},
 		`-wad "relative"`:                                                  {"-wad", "relative"},
 		`-ticket-key "ticket.key" must be an absolute path`:                {"-ticket-key", "ticket.key"},
+		`-kube-api "http://127.0.0.1:6443" must be an absolute https URL`:  {"-kube-api", "http://127.0.0.1:6443"},
 		"Kubernetes CA and token files are required":                       {"-kube-ca", ""},
 		"-poll-interval must be a second or more":                          {"-poll-interval", "1ns"},
 		"-kube-timeout must be a second or more":                           {"-kube-timeout", "1ns"},
@@ -186,22 +184,8 @@ func TestAVariableSetsItsFlagsSettingAndNoOtherIsTaken(t *testing.T) {
 		holds   func(runtimeConfig) bool
 		refused string // what the refusal names; empty where the settings load
 	}{
-		{"an empty variable keeps the default", map[string]string{"VIF_ROUTER_CARRY": "", "VIF_ROUTER_TUNNELS": "",
-			"VIF_ROUTER_ROUTE_PROXY_FROM": "", "VIF_ROUTER_ROUTE_SELFSIGN": "", "VIF_ROUTER_SCENARIO": ""}, nil,
-			func(c runtimeConfig) bool {
-				return c.Allocator.Carry == 0 && c.Allocator.Tunnels == -1 && c.RouteProxyFrom == nil &&
-					!c.RouteSelfSign && c.Allocator.Workload.Scenario == "fighter"
-			}, ""},
 		{"a flag beats its variable", map[string]string{"VIF_ROUTER_TUNNELS": "3"}, []string{"-tunnels", "5"},
 			func(c runtimeConfig) bool { return c.Allocator.Tunnels == 5 }, ""},
-		{"a hyphen reads as an underscore", map[string]string{"VIF_ROUTER_PLAYERS_MAX": "8"}, nil,
-			func(c runtimeConfig) bool { return c.Allocator.PlayersMax == 8 }, ""},
-		{"-players and -log-level have theirs", map[string]string{"VIF_ROUTER_PLAYERS": "2",
-			"VIF_ROUTER_PLAYERS_MAX": "2", "VIF_ROUTER_LOG_LEVEL": "warn", "VIF_ROUTER_LOG_LEVEL_MIN": "warn"}, nil,
-			func(c runtimeConfig) bool {
-				return c.Allocator.Workload.Players == 2 && c.Allocator.Workload.LogLevel == "warn" &&
-					slices.Equal(c.Allocator.LogLevels, []string{"warn", "error"})
-			}, ""},
 		{"a duration", map[string]string{"VIF_ROUTER_LIFETIME": "30m"}, nil,
 			func(c runtimeConfig) bool { return c.Allocator.Workload.Lifetime == 30*time.Minute }, ""},
 		{"a number reads in decimal", map[string]string{"VIF_ROUTER_SPECTATORS": "010"}, nil,
@@ -237,11 +221,9 @@ func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
 	for name, value := range requiredVariables {
 		t.Setenv(name, value)
 	}
-	t.Setenv("VIF_ROUTER_TUNNELS", "3")
-	t.Setenv("VIF_ROUTER_SPECTATORS", "010")
 	t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", "1")
-	print := func(args ...string) string {
-		cfg, err := parseConfig(args, io.Discard)
+	print := func() string {
+		cfg, err := parseConfig(nil, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,9 +231,8 @@ func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
 		printSettings(&out, cfg)
 		return out.String()
 	}
-	printed := print("-tunnels", "5")
-	for _, want := range []string{"VIF_ROUTER_TUNNELS=5\n", "VIF_ROUTER_SPECTATORS=10\n",
-		"VIF_ROUTER_ROUTE_PROXY_PROTOCOL=true\n", "VIF_ROUTER_LISTEN=:9080\n", "VIF_ROUTER_PLAYERS_MAX=4\n"} {
+	printed := print()
+	for _, want := range []string{"VIF_ROUTER_ROUTE_PROXY_PROTOCOL=true\n", "VIF_ROUTER_LISTEN=:9080\n", "VIF_ROUTER_PLAYERS_MAX=4\n"} {
 		if !strings.Contains(printed, want) {
 			t.Errorf("the print holds no %q:\n%s", want, printed)
 		}

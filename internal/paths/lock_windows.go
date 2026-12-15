@@ -7,8 +7,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func openHeld(path string) (*os.File, error) { return os.Open(path) }
-
 // tryLock takes f's lock for this process without waiting, false while another holds
 // it; the system lets it go when f closes or the process ends.
 func tryLock(f *os.File) (bool, error) {

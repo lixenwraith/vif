@@ -206,7 +206,7 @@ type viewerCommand struct {
 // run drives the presentation loop until the viewer quits. PlayJournal has already
 // started the replay's services through newDriven.
 func (p *player) run() error {
-	defer p.a.persistCell() // the zoom left since the last frame, for Close to write
+	defer func() { p.a.persistCell() }() // the zoom left since the last frame, by the run presented at the end
 	interval := p.a.frameInterval()
 	frameTicker := time.NewTicker(interval)
 	defer frameTicker.Stop()
@@ -824,9 +824,7 @@ func (p *player) route(intent *input.Intent) bool {
 	// What its viewer's own input changed of [play] is theirs to keep, as a player's
 	// is; what the stream presented changes is the run's and is never written
 	if now := a.livePlay(); now != was || a.ctx.Chosen.Load() != 0 {
-		if err := a.cfg.Settings.SetPlay(a.chosen(was, now)); err != nil {
-			a.settingsUnsaved(err)
-		}
+		a.sayUnsaved(a.cfg.Settings.SetPlay(a.chosen(was, now)))
 	}
 	return cont
 }

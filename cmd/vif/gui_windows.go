@@ -3,9 +3,7 @@
 package main
 
 import (
-	"flag"
 	"fmt"
-	"io"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -16,8 +14,6 @@ import (
 // there; started from a launcher, which has none, it says why it ended in a box.
 func init() {
 	windowOnly = true
-	flag.CommandLine.Init(os.Args[0], flag.ContinueOnError) // a refused flag is complain's to say
-	flag.CommandLine.SetOutput(io.Discard)
 
 	attach := windows.NewLazySystemDLL("kernel32.dll").NewProc("AttachConsole")
 	if ok, _, _ := attach.Call(uintptr(^uint32(0))); ok != 0 { // ATTACH_PARENT_PROCESS

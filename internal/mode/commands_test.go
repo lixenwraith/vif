@@ -2,6 +2,7 @@ package mode_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
+	"github.com/lixenwraith/vif/internal/vlog"
 
 	"github.com/lixenwraith/vif/internal/help"
 	"github.com/lixenwraith/vif/internal/input"
@@ -113,6 +116,25 @@ func TestAutoFireFiresWhatEachSwitchHasOn(t *testing.T) {
 		if intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: key}); intent == nil || intent.Type != input.IntentTextChar || intent.Char != key {
 			t.Fatalf("insert-mode %c = %+v, want text", key, intent)
 		}
+	}
+}
+
+// TestACaptureLandsInTheLogDirectory: :d heap writes where the process's log directory
+// was set, with a logger in the build or none, and nowhere of its own choosing.
+func TestACaptureLandsInTheLogDirectory(t *testing.T) {
+	if !paths.ExternalFiles() {
+		t.Skip("a browser writes no file")
+	}
+	dir := t.TempDir()
+	vlog.Configure(vlog.Config{Dir: dir})
+	t.Cleanup(func() { vlog.Configure(vlog.Config{}) })
+	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
+	mode.ExecuteCommand(ctx, "d heap")
+	for end := time.Now().Add(5 * time.Second); !strings.HasPrefix(ctx.GetStatusMessage(), "Heap profile ") && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond) // written off the command's goroutine
+	}
+	if want := "Heap profile saved to " + dir + string(filepath.Separator); !strings.HasPrefix(ctx.GetStatusMessage(), want) {
+		t.Fatalf("the bar reads %q; want %q and its file", ctx.GetStatusMessage(), want)
 	}
 }
 

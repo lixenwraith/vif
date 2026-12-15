@@ -48,7 +48,7 @@ func (h *windowHost) Init() error {
 		Cols: cols, Rows: rows, Scale: flagScale.valueOr(1),
 		Cell:      settings.Presentation.Cell,
 		Zoom:      glyph.Zoom{Least: parameter.CellLeast, Most: parameter.CellMost, Step: parameter.CellStep},
-		Maximized: windowMaximized, Fullscreen: windowFullscreen})
+		Maximized: settings.Presentation.Maximized, Fullscreen: settings.Presentation.Fullscreen})
 	if err != nil && !windowOnly {
 		return fmt.Errorf("%w (-cli plays in the terminal)", err)
 	}

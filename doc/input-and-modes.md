@@ -739,6 +739,8 @@ counts as `-k` or `-config-dir` only from the player's own `vif.toml`, and a fil
 in the checkout's `wad/` or a system root, however named, or a special file such as
 `-k /dev/null`, is never the player's. Any other is read up to date and left as it
 is, an embedded one among them, and `-check` names the changes and writes nothing.
+Under `-no-config` no root's `input/keymap.toml` is read and none is written: the
+built-in keys stand unless `-k` names a keymap.
 
 ```toml
 fill = false

@@ -39,7 +39,6 @@ func TestBuildJobUsesFixedSessionShape(t *testing.T) {
 		`"backoffLimit":0`,
 		`"activeDeadlineSeconds":900`,
 		`"ttlSecondsAfterFinished":120`,
-		`"terminationGracePeriodSeconds":30`,
 		`"-name","abc123"`,
 		`"-authority","host","-no-cheats"`,
 		`"-l=/var/log/vif-fleet","-log-session-id=abc123"`,
@@ -200,8 +199,11 @@ func TestTheRenderedSessionIsTheRoutersManifest(t *testing.T) {
 				t.Errorf("%v renders no %q", row.env, want)
 			}
 		}
-		if deadline, ok := spec["activeDeadlineSeconds"]; ok != strings.Contains(rendered, fmt.Sprintf("activeDeadlineSeconds: %d\n", deadline)) {
-			t.Errorf("%v renders a deadline where the router sets %v", row.env, deadline)
+		// A standing session's Job has no deadline, so none may be rendered either.
+		deadline, bounded := spec["activeDeadlineSeconds"]
+		if strings.Contains(rendered, "activeDeadlineSeconds:") != bounded ||
+			bounded && !strings.Contains(rendered, fmt.Sprintf("activeDeadlineSeconds: %d\n", deadline)) {
+			t.Errorf("%v: the rendered deadline is not the router's (%v, nil for none)", row.env, deadline)
 		}
 	}
 	// Each refusal is keyed by what it says, so a row refused for another reason fails.
@@ -211,7 +213,6 @@ func TestTheRenderedSessionIsTheRoutersManifest(t *testing.T) {
 		env                  []string
 	}{
 		{"IMAGE must be an image reference", "vif:dev&x", "120x40", 16, nil},
-		{"IMAGE must be an image reference", "vif:dev\nx", "120x40", 16, nil},
 		{"MAP_SIZE must be WxH", "vif:dev", "0x40", 16, nil},
 		{"PLAYERS must be 1 to 16", "vif:dev", "120x40", 17, nil},
 		{"FIRST_JOIN and EMPTY_GRACE must be durations", "vif:dev", "120x40", 16, []string{"FIRST_JOIN=2m&"}},

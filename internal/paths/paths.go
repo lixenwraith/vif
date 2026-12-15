@@ -317,16 +317,12 @@ func private(name string) string {
 type PrivateFile struct{ Path string }
 
 func (f PrivateFile) Load() ([]byte, error) {
-	var data []byte
-	err := f.private()
-	if err == nil {
-		data, err = f.store().Load()
-	}
+	data, err := f.store().Load()
 	if errors.Is(err, config.ErrConfigNotFound) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, f.named(err)
+		return nil, named(f.Path, err)
 	}
 	return data, nil
 }
@@ -342,15 +338,8 @@ func (f PrivateFile) Update(edit func(old []byte) ([]byte, error)) error {
 	if f.Path == "" {
 		return ErrNoHome
 	}
-	err := os.MkdirAll(filepath.Dir(f.Path), 0o700) // config makes a missing directory 0755
-	if err == nil {
-		err = f.private()
-	}
-	if err == nil {
-		err = config.Update(f.store(), edit)
-	}
-	if err != nil {
-		return f.named(err)
+	if err := config.Update(f.store(), edit); err != nil {
+		return named(f.Path, err)
 	}
 	return nil
 }
@@ -358,28 +347,40 @@ func (f PrivateFile) Update(edit func(old []byte) ([]byte, error)) error {
 // ErrNoHome is a private file's refusal where no home directory names one
 var ErrNoHome = errors.New("no home directory to keep it in")
 
-func (f PrivateFile) store() config.FileStore { return config.FileStore{Path: f.Path, Mode: 0o600} }
-
-// private refuses a file others than its owner may use, where the host's files keep
-// such modes, as Windows' do not
-func (f PrivateFile) private() error {
-	info, err := os.Stat(f.Path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	case err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows":
-		return errors.New("the file's group or others may read or write it")
-	}
-	return err
+func (f PrivateFile) store() config.FileStore {
+	return config.FileStore{Path: f.Path, Mode: 0o600, DirMode: 0o700, Security: closedTo(0o077, 0)}
 }
 
-// named is err naming the file once: an os error on the file by its reason alone,
-// one on another path as the system words it
-func (f PrivateFile) named(err error) error {
-	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == f.Path {
+// closedTo is the checks of a file none of whose group's or others' bits in perm
+// is set, read within max bytes: none of its modes where they say nothing of other
+// users, as Windows' do not
+func closedTo(perm fs.FileMode, max int64) config.SecurityOptions {
+	if runtime.GOOS == "windows" {
+		perm = 0
+	}
+	return config.SecurityOptions{RefusePerm: perm, MaxFileSize: max}
+}
+
+// ReadSecret reads the file at path, one holding a passphrase or a key: a regular
+// file within max bytes that no other user may read and, where a host tells owners,
+// root's or this user's that no group or other may write. Its error names the file.
+func ReadSecret(path string, max int64) ([]byte, error) {
+	security := closedTo(0o004, max)
+	security.EnforceFileOwnership = security.RefusePerm != 0
+	data, err := config.FileStore{Path: path, Security: security}.Load()
+	if err != nil {
+		return nil, named(path, err)
+	}
+	return data, nil
+}
+
+// named is err naming the file at path once: an os error on the file by its reason
+// alone, one on another path as the system words it
+func named(path string, err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok && pe.Path == path {
 		err = pe.Err
 	}
-	return fmt.Errorf("%s: %w", f.Path, err)
+	return fmt.Errorf("%s: %w", path, err)
 }
 
 // PlaceDir keeps a process's places in the directory at Path, a file a place named
