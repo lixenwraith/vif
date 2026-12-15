@@ -1,17 +1,23 @@
 package membership
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/auth"
@@ -37,7 +43,7 @@ func (m *memoryDoc) Update(edit func([]byte) ([]byte, error)) error {
 // TestASignInIsKeptBySiteAndShownToItsDoors: a sign-in is kept under the site's
 // host, which the site's front door, its browser route and its origin share, past
 // the keeper's life, over a document this build cannot parse; a forgotten one is
-// handed back once for the site to revoke, though the store holds it until Unkeep.
+// handed back once, for the site to revoke, and leaves the store.
 func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 	store := &memoryDoc{doc: []byte("null")}
 	k := NewSignInKeeper(store)
@@ -55,12 +61,10 @@ func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 	if got := NewSignInKeeper(store).Token("https://example.com"); got != "tok" {
 		t.Fatal("the sign-in did not outlive the keeper")
 	}
-	first, done := k.Forget("https://example.com")
+	first, err := k.Forget("https://example.com")
 	again, _ := k.Forget("https://example.com")
-	err := k.Unkeep("https://example.com", first)
-	done()
-	if last, _ := k.Forget("https://example.com"); err != nil || first != "tok" || again != "" || last != "" || k.Token("https://example.com") != "" {
-		t.Fatalf("a forgotten sign-in is handed back %q, %q, %q (%v); want once", first, again, last, err)
+	if kept := NewSignInKeeper(store).Token("https://example.com"); err != nil || first != "tok" || again != "" || k.Token("https://example.com") != "" || kept != "" {
+		t.Fatalf("a forgotten sign-in is handed back %q, %q (%v) and kept %q; want once, and gone", first, again, err, kept)
 	}
 	var none *SignInKeeper
 	if none.Token("https://example.com") != "" {
@@ -71,15 +75,14 @@ func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 // TestSignInsSavedAtOnceKeepBoth: two runs that read the sign-ins as they started
 // each change the file, under its lock, at the site they sign in to or out of alone:
 // neither erases the other's sign-in, brings back one the other gave up or gives up
-// a newer one the other kept, and a run holding none gives up the one the file holds.
+// a newer one the other kept, and a run holding none gives up none.
 func TestSignInsSavedAtOnceKeepBoth(t *testing.T) {
 	file := paths.PrivateFile{Path: filepath.Join(t.TempDir(), "signins.json")}
 	if err := NewSignInKeeper(file).Set("https://old.example", "old"); err != nil {
 		t.Fatal(err)
 	}
 	one, two := NewSignInKeeper(file), NewSignInKeeper(file)
-	given, _ := one.Forget("https://old.example")
-	gone := one.Unkeep("https://old.example", given)
+	_, gone := one.Forget("https://old.example")
 	if err := errors.Join(one.Set("https://one.example", "1"), gone, two.Set("https://two.example", "2")); err != nil {
 		t.Fatal(err)
 	}
@@ -88,14 +91,14 @@ func TestSignInsSavedAtOnceKeepBoth(t *testing.T) {
 		t.Fatalf("the file keeps %q for one, two and old; want 1, 2 and none", got)
 	}
 	newer := two.Set("https://one.example", "newer")
-	mine, _ := one.Forget("https://one.example")
-	theirs, _ := one.Forget("https://two.example")
-	if err := errors.Join(newer, one.Unkeep("https://one.example", mine), one.Unkeep("https://two.example", theirs)); err != nil || theirs != "2" {
-		t.Fatalf("a run holding none gave up %q, %v; want the file's", theirs, err)
+	_, mine := one.Forget("https://one.example")
+	theirs, none := one.Forget("https://two.example")
+	if err := errors.Join(newer, mine, none); err != nil || theirs != "" {
+		t.Fatalf("a run holding none gave up %q, %v; want none", theirs, err)
 	}
 	kept = NewSignInKeeper(file)
-	if got := []string{kept.Token("https://one.example"), kept.Token("https://two.example")}; !slices.Equal(got, []string{"newer", ""}) {
-		t.Fatalf("the file keeps %q for one and two; want the newer one and none", got)
+	if got := []string{kept.Token("https://one.example"), kept.Token("https://two.example")}; !slices.Equal(got, []string{"newer", "2"}) {
+		t.Fatalf("the file keeps %q for one and two; want the newer one and two's", got)
 	}
 	busy := file.Update(func(old []byte) ([]byte, error) {
 		_, err := lconfig.FileStore{Path: file.Path, LockWait: 10 * time.Millisecond}.Lock()
@@ -110,7 +113,7 @@ func TestSignInsSavedAtOnceKeepBoth(t *testing.T) {
 // run; :login's line says so and :logout's that the sign-ins are as they stood, each
 // naming the file and why. With no home to keep one in, :logout's line is no alert.
 func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
-	site := signInSite(t, nil)
+	site := signInSite(t)
 	path := filepath.Join(t.TempDir(), "signins.json")
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
@@ -147,49 +150,261 @@ func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
 	}
 }
 
-// TestASignInIsSaidAfterTheSignOutBeforeIt: a :login's line comes after that of a
-// :logout of the same site made before it, however long that one's request takes.
-func TestASignInIsSaidAfterTheSignOutBeforeIt(t *testing.T) {
-	answer := make(chan struct{})
-	site := signInSite(t, answer)
-	k := NewSignInKeeper(paths.PrivateFile{Path: filepath.Join(t.TempDir(), "signins.json")})
-	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
-	c := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: k}}}
-	if err := errors.Join(k.Set(site, "old"), c.Logout(site), c.Login(site, "alice", "correct horse battery")); err != nil {
-		t.Fatal(err)
+// TestASitesAccountCommandsAreSaidInTheOrderTyped: :register, :login and :logout of
+// one site typed at once, in every order, holding a sign-in or none, against a site
+// and a file that answer the newest request first: each acts once the one before has
+// said how it went, so the lines land as typed, the bar shows the last, and the run
+// and the file hold what the lines say.
+func TestASitesAccountCommandsAreSaidInTheOrderTyped(t *testing.T) {
+	commands := []struct {
+		do   func(Control) error
+		said []string // how its line may start
+	}{
+		{func(c Control) error { return c.Register(heldURL, "carol", "correct horse battery") }, []string{"Registered ", "Registration at "}},
+		{func(c Control) error { return c.Login(heldURL, "carol", "correct horse battery") }, []string{"Signed in to ", "Sign-in to "}},
+		{func(c Control) error { return c.Logout(heldURL) }, []string{"Signed out", "Not signed in to "}},
 	}
-	for deadline := time.Now().Add(10 * time.Second); k.Token(site) == "" && time.Now().Before(deadline); {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond) // for a line that does not wait to be posted
-	close(answer)
-	var said []string
-	for deadline := time.Now().Add(10 * time.Second); len(said) < 2 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		lines, _ := ctx.ConsoleLines(nil)
-		said = said[:0]
-		for _, l := range lines {
-			said = append(said, l.Text)
+	for _, signedIn := range []string{"", "tok0"} {
+		for _, order := range orders(len(commands)) {
+			synctest.Test(t, func(t *testing.T) {
+				h, c := newHeldAccounts(t, signedIn)
+				for _, i := range order {
+					if err := commands[i].do(c); err != nil {
+						c.m.ctx.SetStatusMessage(err.Error(), parameter.StatusError) // as the command line says it
+					}
+				}
+				h.settle(func(string) (int, bool) { return 0, true })
+				var lines []string
+				in := signedIn != ""
+				posted, _ := c.m.ctx.ConsoleLines(nil)
+				for _, l := range posted {
+					for range l.Count {
+						if !strings.HasPrefix(l.Text, "Asking ") {
+							lines = append(lines, l.Text)
+						}
+					}
+					in = strings.HasPrefix(l.Text, "Signed in") || in && !strings.HasPrefix(l.Text, "Signed out") && !strings.HasPrefix(l.Text, "Not signed in")
+				}
+				typed := len(lines) == len(order)
+				for at, i := range order {
+					typed = typed && slices.ContainsFunc(commands[i].said, func(said string) bool { return strings.HasPrefix(lines[at], said) })
+				}
+				held := c.m.wiring.SignIns.Token(heldURL)
+				if !typed || c.m.ctx.GetStatusMessage() != lines[len(lines)-1] || in != (held != "") || h.kept() != held {
+					t.Fatalf("typed %v holding %q: the lines read %q and the bar %q; the run holds %q and the file %q",
+						order, signedIn, lines, c.m.ctx.GetStatusMessage(), held, h.kept())
+				}
+			})
 		}
 	}
-	if len(said) != 2 || !strings.HasPrefix(said[0], "Signed out") || !strings.HasPrefix(said[1], "Signed in") {
-		t.Fatalf("the lines read %q; want the sign-out's, then the sign-in's", said)
+}
+
+// TestTwoSitesAccountCommandsDoNotWaitOnEachOther: a :login to one site says how it
+// went while a :logout of another still waits on that site's answer.
+func TestTwoSitesAccountCommandsDoNotWaitOnEachOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, c := newHeldAccounts(t, "tok0", "alice")
+		if err := errors.Join(c.Logout(heldURL), c.Login("https://other.example", "alice", "correct horse battery")); err != nil {
+			t.Fatal(err)
+		}
+		h.settle(func(host string) (int, bool) { return 0, host != heldHost })
+		if said := c.m.ctx.GetStatusMessage(); said != "Signed in to other.example as alice" {
+			t.Errorf("while %s has not answered, the line reads %q; want the other site's sign-in", heldHost, said)
+		}
+		h.settle(func(string) (int, bool) { return 0, true }) // what still waits ends with the bubble
+	})
+}
+
+// TestASignOutTheSiteDoesNotTakeSignsOutHere: a :logout the site refuses, or does not
+// answer within its timeout, still signs the run out and takes the sign-in out of the
+// file, and its line says the site did not revoke it.
+func TestASignOutTheSiteDoesNotTakeSignsOutHere(t *testing.T) {
+	for _, refused := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			h, c := newHeldAccounts(t, "tok0")
+			if err := c.Logout(heldURL); err != nil {
+				t.Fatal(err)
+			}
+			h.settle(func(host string) (int, bool) {
+				if host == "" {
+					return 0, true // the file's edit
+				}
+				return http.StatusInternalServerError, refused
+			})
+			time.Sleep(parameter.NetworkSessionRequestTimeout + time.Second) // on the bubble's clock, past the request's
+			synctest.Wait()
+			said, held := c.m.ctx.GetStatusMessage(), c.m.wiring.SignIns.Token(heldURL)
+			if !strings.HasPrefix(said, "Signed out; "+heldHost+" did not revoke the sign-in: ") || held != "" || h.kept() != "" {
+				t.Fatalf("refused %v: the line reads %q; the run holds %q and the file %q", refused, said, held, h.kept())
+			}
+		})
 	}
+}
+
+// orders are every order of n things, by index.
+func orders(n int) [][]int {
+	if n == 0 {
+		return [][]int{nil}
+	}
+	var all [][]int
+	for _, o := range orders(n - 1) {
+		for at := range n {
+			all = append(all, slices.Insert(slices.Clone(o), at, n-1))
+		}
+	}
+	return all
+}
+
+const heldURL, heldHost = "https://held.example", "held.example"
+
+// heldAccounts is a site's account service on http.DefaultTransport and the sign-ins
+// file, both in memory: each request and edit waits until settle answers it, then
+// acts as the identity service and the file do. An edit answered other than 0 fails.
+type heldAccounts struct {
+	mu      sync.Mutex
+	waiting []*held
+	scram   *auth.ScramServer
+	live    map[string]bool // the tokens the site minted and has not revoked
+	minted  int
+	doc     []byte
+}
+
+// held is a request to host, or an edit ("" for host), waiting for its answer: a
+// status, 0 for the route's own; buffered, so one given up drops it.
+type held struct {
+	host   string
+	answer chan int
+}
+
+// newHeldAccounts is a run whose account commands reach a heldAccounts, which knows
+// the names and holds the sign-in signedIn where it is not empty.
+func newHeldAccounts(t *testing.T, signedIn string, names ...string) (*heldAccounts, Control) {
+	h := &heldAccounts{scram: accounts(t, names...), live: make(map[string]bool), doc: []byte("null")}
+	if signedIn != "" {
+		h.live[signedIn], h.doc = true, []byte(`{"`+heldHost+`":"`+signedIn+`"}`)
+	}
+	plain := http.DefaultTransport
+	http.DefaultTransport = h
+	t.Cleanup(func() { http.DefaultTransport = plain })
+	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
+	return h, Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(h)}}}
+}
+
+// wait holds a request to host, or an edit, until settle answers it or done closes.
+func (h *heldAccounts) wait(host string, done <-chan struct{}) (int, bool) {
+	w := &held{host: host, answer: make(chan int, 1)}
+	h.mu.Lock()
+	h.waiting = append(h.waiting, w)
+	h.mu.Unlock()
+	select {
+	case status := <-w.answer:
+		return status, true
+	case <-done:
+		h.mu.Lock()
+		h.waiting = slices.DeleteFunc(h.waiting, func(o *held) bool { return o == w })
+		h.mu.Unlock()
+		return 0, false
+	}
+}
+
+// settle answers what waits, newest first, as answer says (false leaves it waiting),
+// until nothing it answers is left once every other goroutine has stopped.
+func (h *heldAccounts) settle(answer func(host string) (int, bool)) {
+	for {
+		synctest.Wait()
+		var next *held
+		status := 0
+		h.mu.Lock()
+		for i := len(h.waiting) - 1; i >= 0 && next == nil; i-- {
+			if s, ok := answer(h.waiting[i].host); ok {
+				next, status = h.waiting[i], s
+				h.waiting = slices.Delete(h.waiting, i, i+1)
+			}
+		}
+		h.mu.Unlock()
+		if next == nil {
+			return
+		}
+		next.answer <- status
+	}
+}
+
+// kept is the sign-in the file holds for heldHost.
+func (h *heldAccounts) kept() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return signIns(h.doc)[heldHost]
+}
+
+func (h *heldAccounts) Load() ([]byte, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.doc, nil
+}
+
+func (h *heldAccounts) Update(edit func(old []byte) ([]byte, error)) error {
+	if status, _ := h.wait("", nil); status != 0 {
+		return errors.New("the disk is full")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	doc, err := edit(h.doc)
+	if err == nil {
+		h.doc = doc
+	}
+	return err
+}
+
+func (h *heldAccounts) RoundTrip(r *http.Request) (*http.Response, error) {
+	var step struct {
+		Credential  map[string]any           `json:"credential"`
+		ClientFirst *auth.ClientFirstRequest `json:"client_first"`
+		Proof       *auth.ClientFinalRequest `json:"proof"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&step)
+	status, ok := h.wait(r.URL.Hostname(), r.Context().Done())
+	if !ok {
+		return nil, r.Context().Err()
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var body any
+	switch bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "); {
+	case status != 0:
+	case path.Base(r.URL.Path) == "register":
+		cred, err := auth.ImportCredential(step.Credential)
+		if err == nil {
+			err = h.scram.AddCredential(cred)
+		}
+		if status = http.StatusCreated; err != nil {
+			status = http.StatusBadRequest
+		}
+	case step.ClientFirst != nil:
+		challenge, _ := h.scram.ProcessClientFirstMessage(step.ClientFirst.Username, step.ClientFirst.ClientNonce)
+		status, body = http.StatusOK, map[string]any{"challenge": challenge}
+	case step.Proof != nil:
+		final, err := h.scram.ProcessClientFinalMessage(step.Proof.FullNonce, step.Proof.ClientProof)
+		if status = http.StatusUnauthorized; err == nil {
+			h.minted++
+			token := "tok" + strconv.Itoa(h.minted)
+			h.live[token], status, body = true, http.StatusOK, map[string]any{"final": final, "token": token}
+		}
+	case h.live[bearer]:
+		delete(h.live, bearer)
+		status = http.StatusNoContent
+	default:
+		status = http.StatusUnauthorized
+	}
+	raw, _ := json.Marshal(body)
+	return &http.Response{StatusCode: status, Status: strconv.Itoa(status) + " " + http.StatusText(status),
+		Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(raw)), Request: r}, nil
 }
 
 // signInSite is a site's account service that knows alice, as network's account test
 // has it: a login runs the library's exchange and answers a token; a logout is no
-// error, once answer is closed where there is one.
-func signInSite(t *testing.T, answer <-chan struct{}) string {
-	scram := auth.NewScramServer()
-	t.Cleanup(scram.Stop)
-	cred, err := auth.NewCredential("alice", "correct horse battery", auth.WithCost(auth.Cost{
-		Time: parameter.SiteArgonTime, Memory: parameter.SiteArgonMemory, Threads: parameter.SiteArgonThreads}))
-	if err == nil {
-		err = scram.AddCredential(cred)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+// error.
+func signInSite(t *testing.T) string {
+	scram := accounts(t, "alice")
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /vif/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		var step struct {
@@ -206,15 +421,30 @@ func signInSite(t *testing.T, answer <-chan struct{}) string {
 		_ = json.NewEncoder(w).Encode(map[string]any{"final": final, "token": "tok"})
 	})
 	mux.HandleFunc("POST /vif/api/auth/logout", func(w http.ResponseWriter, _ *http.Request) {
-		if answer != nil {
-			<-answer
-		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	site, plain := httptest.NewTLSServer(mux), http.DefaultTransport
 	http.DefaultTransport = site.Client().Transport // the run's requests trust it
 	t.Cleanup(func() { http.DefaultTransport = plain; site.Close() })
 	return site.URL
+}
+
+// accounts is a site's SCRAM server knowing names, each with the password both
+// account doubles take, at the site's pinned cost.
+func accounts(t *testing.T, names ...string) *auth.ScramServer {
+	scram := auth.NewScramServer()
+	t.Cleanup(scram.Stop)
+	for _, name := range names {
+		cred, err := auth.NewCredential(name, "correct horse battery", auth.WithCost(auth.Cost{
+			Time: parameter.SiteArgonTime, Memory: parameter.SiteArgonMemory, Threads: parameter.SiteArgonThreads}))
+		if err == nil {
+			err = scram.AddCredential(cred)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return scram
 }
 
 // TestTheSignInsFileIsPrivate: the sign-ins are written 0600 in a state directory

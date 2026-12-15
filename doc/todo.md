@@ -3314,38 +3314,31 @@ The options not taken, each with what would reopen it:
   `keepSignIns` call either: building Run's first run config in one function the
   test calls too would.
 
-### Order a site's account lines
+### Say an account command's line in the run that replaces its own
 
 - Priority: P2
-- Status: backlog, a session of its own
-- Affected files: `internal/app/internal/membership/signin.go` (`SignInKeeper`:
-  `leaving`, `Set`, `Forget`, `Unkeep`), `host.go` (`Control.Login`,
-  `Control.Logout`), `signin_test.go` (`TestASignInIsSaidAfterTheSignOutBeforeIt`)
-- A slow link to a site is real: `:login` and `:logout` each answer at once and
-  finish on a goroutine of their own (the site's request, then the file's edit
-  under its lock), so their status lines land as the site and the disk answer,
-  not as typed, and the bar's last line can misstate whether the run is signed in.
-- How it is handled now:
-  - `Forget` records each sign-out under way in `leaving`, by site and token,
-    until its line is posted (`done`, deferred in `Logout`'s goroutine).
-  - `Set` collects the channels of its site's sign-outs before its file edit and
-    waits for them after it, so a `:login`'s line follows a `:logout` typed
-    before it.
-  - `Forget` hands out no token a sign-out under way gave up, so a `:logout`
-    pasted twice revokes once.
-- What that leaves open:
-  - `Set` reads `leaving` before its edit: a `:logout` whose `Forget` lands
-    while the edit runs, up to the store's lock wait, is not waited for, and
-    "Signed in" can follow "Signed out" with the run signed out.
-  - A second `:logout` made after the `:login` waits for nothing: two sign-outs
-    in flight can leave the bar on "Signed in" while the run holds none.
-  - `Forget` falls back to the sign-in the file holds, another run's, reading
-    the file under the world lock on the command's goroutine.
-  - One test holds one interleaving; nothing holds the order of three commands.
-- The smallest thing that would close it: one queue a site in place of
-  `leaving`'s two readers, each account command taking the channel of the one
-  before it under the keeper's lock and posting its line once that one has; its
-  test drives three commands against a site double that answers in reverse.
+- Status: backlog
+- Affected files: `internal/app/internal/membership/host.go` (`Control.account`),
+  `internal/app/loop.go` (`runScenario`)
+- An account command posts its line to the run it was typed in. One that ends
+  meanwhile (`:join`, `:leave`, a scenario change, a rejoin) handed its console to
+  the next, so the line is lost, though the keeper both runs share holds what the
+  command did; a `:join` typed right after `:login` dials with the sign-in held as
+  its run is built, none if the login has not landed.
+- The smallest thing that would close it: the keeper posts a command's line to the
+  run current when it lands, holding it while none is, and a dial to a site waits
+  for that site's turn (`SignInKeeper.turn`).
+
+### Revoke the sign-in a :login replaces
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/internal/membership/host.go` (`Control.Login`)
+- A `:login` to a site the run is signed in to keeps the new sign-in and drops the
+  old one here, which the site keeps live: the identity service ends none of a
+  device's older sign-ins, only the least recently seen past 16 an account.
+- The smallest thing that would close it: `:login` revokes the sign-in it replaced
+  once the new one is kept, its line saying when the site did not.
 
 ### Keep the page's settings in IndexedDB
 

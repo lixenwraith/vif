@@ -528,11 +528,13 @@ site is refused, so a page served over http has no account commands), keeps the 
 site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
 resume_after_restart` says; a page's is its cookie). One keeper serves a game's
 every run: a run that replaces another holds its sign-ins and reads no file again.
-Each `:login` and `:logout` edits its own site alone under the state directory's
-lock, a save that fails is said on the command's line, and a `:login`'s line comes
-after a `:logout` of the same site made before it; a `:logout` in a run holding
-none signs out the sign-in the file holds, another run's newer one staying. It sends
-the sign-in as
+A site's account commands run one at a time in the order typed, each once the one
+before has said how it went, so each acts on the sign-in that one left and the
+lines land as typed; two sites' commands do not wait on each other. Each `:login`
+and `:logout` edits its own site alone under the state directory's lock, and a save
+that fails is said on the command's line. A `:logout` signs out the sign-in its run
+holds, never one only the file holds (another run's), and takes it off the machine
+even when the site cannot revoke it, which its line says. It sends the sign-in as
 a bearer with a session request to an https site. The coordinator copies the
 account's id and name onto the roster entry, the cursor and the pass (D15), a drop
 keeps the account out beside its keys, and a revoked sign-in stops new tickets.

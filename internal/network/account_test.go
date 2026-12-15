@@ -122,8 +122,8 @@ func TestAnAccountIsRegisteredSignedInAndOut(t *testing.T) {
 	if token, err := SignIn(site.URL, "alice", "correct horse battery", "page", true, time.Second); err != nil || token != "" {
 		t.Fatalf("a page's sign-in: %q %v, want the cookie alone", token, err)
 	}
-	if _, err := SignIn(site.URL, "alice", "wrong horse battery", "laptop", false, time.Second); err == nil {
-		t.Fatal("a wrong password signed in")
+	if _, err := SignIn(site.URL, "alice", "wrong horse battery", "laptop", false, time.Second); err == nil || err.Error() != "the site refused this name and password" {
+		t.Fatalf("a wrong password: %v, want it refused as one", err)
 	}
 	if _, err := SignIn(site.URL, "nobody", "correct horse battery", "laptop", false, time.Second); err == nil {
 		t.Fatal("an unknown name signed in")

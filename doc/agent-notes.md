@@ -236,6 +236,13 @@ Tests · Locks · Docs · Git and branches.
   the whole package. A check of an order among values a rule sets apart survives
   the rule undone one seed in several: assert the margin the rule gives, not the
   order.
+- Goroutines that wait on a site or a file are ordered by a test, with no sleep, in
+  a `testing/synctest` bubble against doubles in memory (`heldAccounts`), where a
+  client's timeout passes on the bubble's clock. `synctest.Wait` returns once every
+  goroutine is blocked on the bubble's channels or clock, which a socket read or a
+  mutex is not: a request an `httptest` server holds for the test stalls it. A test
+  that fails while a double holds something answers it first (`t.Errorf`, not
+  `Fatalf`), or the bubble panics on the goroutines left.
 - A step a test takes a fixed count of ticks, or a sleep, after starting a run on
   another goroutine holds only while that run builds slower: a viewer's first tick
   came 9 host ticks after its join, 19 under `-race`, 45 to 60 under load. Wait on
