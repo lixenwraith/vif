@@ -78,13 +78,19 @@ func (p *Panel) Render(root tui.Region, th *Theme) tui.Region {
 
 	content := tui.Center(root, w, h).Modal(tui.ModalOpts{
 		Title: p.Title, Hint: p.Hint, Border: tui.LineDouble,
-		BorderFg: th.Accent, TitleFg: th.HeaderFg, HintFg: th.HintFg, Bg: th.FocusBg,
+		Theme: tui.Theme{
+			Text:   tui.Style{Fg: th.Fg, Bg: th.FocusBg},
+			Raised: tui.Style{Bg: th.FocusBg},
+			Border: tui.Style{Fg: th.Accent},
+			Accent: tui.Style{Fg: th.HeaderFg, Attr: terminal.AttrBold},
+			Muted:  tui.Style{Fg: th.HintFg},
+		},
 	})
 
 	body := content
 	if p.Status != "" && content.H > 3 {
 		body = content.Sub(0, 0, content.W, content.H-2)
-		content.HLine(content.H-2, tui.LineSingle, th.Border)
+		content.HLine(content.H-2, tui.LineSingle, tui.Style{Fg: th.Border})
 		content.TextFit(0, content.H-1, content.W, p.Status, tui.AlignLeft,
 			tui.Style{Fg: th.HintFg, Bg: th.FocusBg, Attr: terminal.AttrDim})
 	}
@@ -92,7 +98,10 @@ func (p *Panel) Render(root tui.Region, th *Theme) tui.Region {
 	p.View = body.H
 	p.clamp()
 	if p.Rows > body.H && body.W > 2 {
-		body.Sub(body.W-1, 0, 1, body.H).ScrollBar(0, p.Scroll, body.H, p.Rows, th.Border)
+		body.Sub(body.W-1, 0, 1, body.H).ScrollBar(0, p.Scroll, body.H, p.Rows, tui.ScrollBarOpts{Theme: tui.Theme{
+			Thumb: tui.Style{Fg: th.Border},
+			Track: tui.Style{Fg: th.Border, Attr: terminal.AttrDim},
+		}})
 		body = body.Sub(0, 0, body.W-1, body.H)
 	}
 	return body

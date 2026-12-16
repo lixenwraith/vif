@@ -780,18 +780,10 @@ func (app *AppState) renderFileViewer(r tui.Region) {
 		hint = "n/N:match " + hint
 	}
 
-	content := r.Modal(tui.ModalOpts{
-		Title:    filepath.Base(v.FilePath),
-		Hint:     hint,
-		Border:   tui.LineDouble,
-		BorderFg: app.Theme.Border,
-		TitleFg:  app.Theme.HeaderFg,
-		HintFg:   app.Theme.StatusFg,
-		Bg:       app.Theme.Bg,
-	})
+	content := r.Modal(app.Theme.modal(filepath.Base(v.FilePath), hint))
 
 	var mainContent, statusBar tui.Region
-	mainContent, statusBar = tui.SplitVFixed(content, content.H-1)
+	statusBar, mainContent = tui.Dock(content, tui.SideBottom, 1)
 
 	// Dynamic gutter width
 	gutterW := 3
@@ -802,7 +794,7 @@ func (app *AppState) renderFileViewer(r tui.Region) {
 		gutterW = 4
 	}
 
-	gutter, textArea := tui.SplitHFixed(mainContent, gutterW+1)
+	gutter, textArea := tui.Dock(mainContent, tui.SideLeft, gutterW+1)
 
 	v.ViewportH = textArea.H
 	visible := v.visibleLines()

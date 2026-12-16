@@ -105,6 +105,10 @@ Tests · Locks · Docs · Git and branches.
 - `gomobile bind` builds `./gobind` in a temporary module that no `go.work` lists,
   so `make android` against a dependency's untagged version takes a `replace`
   appended to `android/go.mod` and reverted before the commit.
+- Since terminal v0.13 space comes only as `KeyRune` `' '`, and a tui widget draws
+  from a `Theme` whose unset roles are `DefaultTheme`'s: a bump sets each role the
+  old colors drew (`OverlayRenderer.theme`, `hierarchy-map`'s `Theme.tui`), and
+  builds `./...`, as the tools and sandboxes break where `./internal/...` builds.
 - A probe of a dependency's API runs from a module of its own outside the tree: its
   `go.mod` on this module's `go` line and requiring this module's versions of what
   the dependency needs (`golang.org/x/crypto` for `lixenwraith/auth`), its `go.sum`

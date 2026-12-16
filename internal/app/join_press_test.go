@@ -829,7 +829,7 @@ func TestOnlyATypingOrMovingKeyOrAClickSeatsAJoin(t *testing.T) {
 	}{
 		{"a letter", key(terminal.KeyRune, 0, terminal.KeyPress), false, true},
 		{"enter", key(terminal.KeyEnter, 0, terminal.KeyPress), false, true},
-		{"space", key(terminal.KeySpace, 0, terminal.KeyPress), false, true},
+		{"space", terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: ' ', Action: terminal.KeyPress}, false, true},
 		{"backspace", key(terminal.KeyBackspace, 0, terminal.KeyPress), false, true},
 		{"an arrow", key(terminal.KeyLeft, 0, terminal.KeyPress), false, true},
 		{"insert", key(terminal.KeyInsert, 0, terminal.KeyPress), false, true},

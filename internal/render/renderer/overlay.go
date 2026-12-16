@@ -172,13 +172,10 @@ func (r *OverlayRenderer) Render(ctx render.RenderContext, buf *render.RenderBuf
 		title = content.Title
 	}
 
-	root.Modal(tui.ModalOpts{
-		Title:    title,
-		Border:   tui.LineDouble,
-		BorderFg: visual.RgbOverlayBorder,
-		TitleFg:  visual.RgbOverlayTitle,
-		Bg:       visual.RgbOverlayBg,
-	})
+	th := r.theme()
+	th.Text = tui.Style{Bg: visual.RgbOverlayBg}
+	th.Accent = tui.Style{Fg: visual.RgbOverlayTitle, Attr: terminal.AttrBold}
+	root.Modal(tui.ModalOpts{Title: title, Border: tui.LineDouble, Theme: th})
 
 	if content != nil {
 		r.renderContent(root, g, content)
@@ -272,24 +269,30 @@ func (r *OverlayRenderer) renderForm(body tui.Region, g engine.OverlayGeometry, 
 		r.renderPick(body, g, form.Pick)
 		return
 	}
-	state := tui.NewFormState()
 	labelW := 0
 	for _, f := range form.Fields {
-		field := tui.NewTextFieldState(f.Value)
-		field.Cursor = f.Cursor
-		state.Fields = append(state.Fields, tui.FormField{Label: f.Label, State: field})
 		labelW = max(labelW, tui.RuneLen(f.Label)+2)
 	}
+	labelW = min(labelW, max(body.W/3, 1))
 	listH := min(len(form.Fields), g.ListH())
 	scroll := tui.NewScrollState(len(form.Fields), listH)
 	scroll.Select(form.Focus)
-	state.Fields = state.Fields[scroll.Offset:min(scroll.Offset+listH, len(state.Fields))]
-	state.Focus = form.Focus - scroll.Offset
-	cursorFg, cursorBg := r.cursorColors(visual.RgbOverlayValue, visual.RgbOverlayScrollTrack)
-	body.Sub(0, 0, body.W, listH).Form(state, tui.FormOpts{LabelWidth: min(labelW, max(body.W/3, 1)), Style: tui.FormStyle{
-		LabelFg: visual.RgbOverlayTitle, FieldFg: visual.RgbOverlayValue, FieldBg: visual.RgbOverlayBg,
-		FocusBg: visual.RgbOverlayScrollTrack, CursorFg: cursorFg, CursorBg: cursorBg, Bg: visual.RgbOverlayBg,
-	}})
+	// Drawn a row at a time, since tui's form marks focus by its label and not by
+	// the field's background
+	th := r.theme()
+	th.Muted = tui.Style{Fg: visual.RgbOverlayTitle, Attr: terminal.AttrDim}
+	for y := range listH {
+		i := scroll.Offset + y
+		f := form.Fields[i]
+		body.Sub(0, y, labelW, 1).Text(0, 0, f.Label+":", visual.RgbOverlayTitle, visual.RgbOverlayBg, terminal.AttrNone)
+		field := th
+		if i != form.Focus {
+			field.Input = tui.Style{Bg: visual.RgbOverlayBg}
+		}
+		state := tui.NewTextFieldState(f.Value)
+		state.Cursor = f.Cursor
+		body.Sub(labelW, y, body.W-labelW, 1).TextField(state, tui.TextFieldOpts{Focused: i == form.Focus, Theme: field})
+	}
 	detail := form.Help
 	if form.Error != "" {
 		detail = "Error: " + form.Error + "\n" + detail
@@ -314,20 +317,7 @@ func (r *OverlayRenderer) renderPick(body tui.Region, g engine.OverlayGeometry, 
 	for _, o := range pick.Options {
 		state.Options = append(state.Options, tui.Option{Name: o.Name})
 	}
-	cursorFg, cursorBg := r.cursorColors(visual.RgbOverlayValue, visual.RgbOverlayScrollTrack)
-	th := tui.Theme{
-		Text:     tui.Style{Fg: visual.RgbOverlayValue, Bg: visual.RgbOverlayBg},
-		Muted:    tui.Style{Fg: visual.RgbOverlayHint},
-		Accent:   tui.Style{Fg: visual.RgbOverlaySelected},
-		Selected: tui.Style{Bg: visual.RgbOverlayScrollTrack},
-		Input:    tui.Style{Bg: visual.RgbOverlayScrollTrack},
-		Cursor:   tui.Style{Fg: cursorFg, Bg: cursorBg},
-		Glyphs:   tui.GlyphsUnicode,
-	}
-	if r.console != nil {
-		th.Glyphs = tui.GlyphsCP437
-	}
-	body.Sub(0, 0, body.W, listH).OptionList(state, th)
+	body.Sub(0, 0, body.W, listH).OptionList(state, r.theme())
 	detail := pick.Note
 	if i, ok := state.Chosen(); ok {
 		detail = pick.Options[i].Hint
@@ -393,25 +383,23 @@ func (r *OverlayRenderer) renderMenu(root, body tui.Region, g engine.OverlayGeom
 			labelW := max(1, body.W-valueW-3)
 			text = tui.PadRight(tui.Truncate(row.Label, labelW), labelW) + " " + tui.Truncate(value, valueW)
 		}
-		items[i] = tui.ListItem{Icon: icon, IconFg: fg, Text: text, TextStyle: tui.Style{Fg: fg, Bg: bg}}
+		items[i] = tui.ListItem{Icon: icon, IconStyle: tui.Style{Fg: fg, Bg: bg}, Text: text, TextStyle: tui.Style{Fg: fg, Bg: bg}}
 	}
 	filled := selected
 	if menu.Rows[selected].Typing {
 		filled = -1
 	}
 	list := body.Sub(0, 0, body.W, listH)
-	list.List(items, filled, scroll.Offset, tui.ListOpts{
-		CursorBg: visual.RgbOverlaySelected, DefaultBg: visual.RgbOverlayBg, IconWidth: 1,
-	})
+	th := r.theme()
+	th.Text, th.Selected = tui.Style{Bg: visual.RgbOverlayBg}, tui.Style{Bg: visual.RgbOverlaySelected}
+	list.List(items, filled, scroll.Offset, tui.ListOpts{IconWidth: 1, Theme: th})
 	for y := range listH {
 		if i := scroll.Offset + y; i < len(menu.Rows) && menu.Rows[i].Text {
 			r.renderMenuTextBox(list.Sub(body.W-boxW, y, boxW, 1), menu.Rows[i])
 		}
 	}
 	if g.ScrollW > 0 {
-		root.Sub(g.ScrollX, g.ContentY, g.ScrollW, listH).ScrollBarStyled(0, scroll.Offset, listH, len(menu.Rows), tui.ScrollBarOpts{
-			ThumbFg: visual.RgbOverlayScrollThumb, TrackFg: visual.RgbOverlayScrollTrack, Bg: visual.RgbOverlayBg,
-		})
+		root.Sub(g.ScrollX, g.ContentY, g.ScrollW, listH).ScrollBar(0, scroll.Offset, listH, len(menu.Rows), tui.ScrollBarOpts{Theme: r.theme()})
 	}
 	row := menu.Rows[selected]
 	detail := row.Description
@@ -436,15 +424,35 @@ func (r *OverlayRenderer) renderMenuTextBox(box tui.Region, row core.OverlayMenu
 	if row.Disabled != "" {
 		placeholder = parameter.OverlayTextUnavailable
 	}
-	cursorFg, cursorBg := r.cursorColors(visual.RgbOverlayValue, visual.RgbOverlayScrollTrack)
-	box.TextField(state, tui.TextFieldOpts{Placeholder: placeholder, Focused: row.Typing, Border: tui.LineNone, Style: tui.TextFieldStyle{
-		TextFg: visual.RgbOverlayValue, TextBg: visual.RgbOverlayScrollTrack, CursorFg: cursorFg,
-		CursorBg: cursorBg, PlaceholderFg: visual.RgbOverlayHint,
-	}})
+	th := r.theme()
+	th.Muted.Attr = terminal.AttrDim
+	box.TextField(state, tui.TextFieldOpts{Placeholder: placeholder, Focused: row.Typing, Theme: th})
 }
 
 // cursorColors are a typing cursor's colors in a field of fg on bg: the cursor's
 // in the shared blink's on half, the field's own in its off half
+// theme is the overlay's colors in tui's roles, the text cursor as it blinks; a
+// widget drawn otherwise takes a copy with its roles changed
+func (r *OverlayRenderer) theme() tui.Theme {
+	cursorFg, cursorBg := r.cursorColors(visual.RgbOverlayValue, visual.RgbOverlayScrollTrack)
+	th := tui.Theme{
+		Text:     tui.Style{Fg: visual.RgbOverlayValue, Bg: visual.RgbOverlayBg},
+		Muted:    tui.Style{Fg: visual.RgbOverlayHint},
+		Accent:   tui.Style{Fg: visual.RgbOverlaySelected},
+		Border:   tui.Style{Fg: visual.RgbOverlayBorder},
+		Thumb:    tui.Style{Fg: visual.RgbOverlayScrollThumb, Bg: visual.RgbOverlayBg},
+		Track:    tui.Style{Fg: visual.RgbOverlayScrollTrack, Bg: visual.RgbOverlayBg, Attr: terminal.AttrDim},
+		Selected: tui.Style{Bg: visual.RgbOverlayScrollTrack},
+		Input:    tui.Style{Bg: visual.RgbOverlayScrollTrack},
+		Cursor:   tui.Style{Fg: cursorFg, Bg: cursorBg},
+		Glyphs:   tui.GlyphsUnicode,
+	}
+	if r.console != nil {
+		th.Glyphs = tui.GlyphsCP437
+	}
+	return th
+}
+
 func (r *OverlayRenderer) cursorColors(fg, bg color.RGB) (color.RGB, color.RGB) {
 	if cursorShown(r.gameCtx) {
 		return visual.RgbOverlayBg, visual.RgbCursor
@@ -582,7 +590,7 @@ func (r *OverlayRenderer) renderCard(region tui.Region, card *core.OverlayCard, 
 	if selected {
 		fg = visual.RgbOverlaySelected
 	}
-	region.BoxClipped(line, fg, totalH, off)
+	region.BoxClipped(line, tui.Style{Fg: fg}, totalH, off)
 
 	// Title sits on the top border row, drawn only when that row is in view
 	if off == 0 && card.Title != "" && region.W > 4 {
@@ -639,12 +647,7 @@ func (r *OverlayRenderer) renderScrollBar(root tui.Region, g engine.OverlayGeome
 		return
 	}
 	bar := root.Sub(g.ScrollX, g.ContentY, g.ScrollW, g.ContentH)
-	bar.ScrollBarStyled(0, v.Offset, v.ViewportH, v.ContentH, tui.ScrollBarOpts{
-		ThumbFg:  visual.RgbOverlayScrollThumb,
-		TrackFg:  visual.RgbOverlayScrollTrack,
-		Bg:       visual.RgbOverlayBg,
-		HideIdle: true,
-	})
+	bar.ScrollBar(0, v.Offset, v.ViewportH, v.ContentH, tui.ScrollBarOpts{HideIdle: true, Theme: r.theme()})
 }
 
 // renderHint draws the widest hint variant that fits, or none at all

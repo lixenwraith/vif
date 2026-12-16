@@ -71,10 +71,7 @@ func (r *OverlayRenderer) renderConsole(buf *render.RenderBuffer, g engine.Overl
 	}
 
 	if g.ScrollW > 0 {
-		root.Sub(g.ScrollX, g.ContentY, g.ScrollW, g.ContentH).ScrollBarStyled(0, offset, visible, total, tui.ScrollBarOpts{
-			ThumbFg: visual.RgbOverlayScrollThumb, TrackFg: visual.RgbOverlayScrollTrack,
-			Bg: visual.RgbOverlayBg, HideIdle: true,
-		})
+		root.Sub(g.ScrollX, g.ContentY, g.ScrollW, g.ContentH).ScrollBar(0, offset, visible, total, tui.ScrollBarOpts{HideIdle: true, Theme: r.theme()})
 	}
 
 	hints := parameter.OverlayHintsConsole
@@ -92,7 +89,7 @@ func (r *OverlayRenderer) renderConsole(buf *render.RenderBuffer, g engine.Overl
 // renderConsoleEdge draws the band's edge toward the map: a rule, the title at its
 // start and the widest hint that fits at its end
 func (r *OverlayRenderer) renderConsoleEdge(root tui.Region, g engine.OverlayGeometry, hints []string) {
-	root.HLine(g.HintY, tui.LineSingle, visual.RgbConsoleEdge)
+	root.HLine(g.HintY, tui.LineSingle, tui.Style{Fg: visual.RgbConsoleEdge})
 	title := " " + parameter.ConsoleTitle + " "
 	root.Text(parameter.ConsoleEdgeInset, g.HintY, title, visual.RgbConsoleTitle, visual.RgbOverlayBg, terminal.AttrBold)
 	free := g.W - 2*parameter.ConsoleEdgeInset - tui.RuneLen(title) - parameter.ConsoleEdgeGap

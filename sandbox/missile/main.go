@@ -119,9 +119,6 @@ func main() {
 				switch ev.Key {
 				case terminal.KeyEscape, terminal.KeyCtrlC:
 					running = false
-				case terminal.KeySpace:
-					m := SpawnMissile(currentType, origin, targets[currentTargetIdx])
-					missiles = append(missiles, m)
 				case terminal.KeyRune:
 					if ev.Rune == ' ' {
 						m := SpawnMissile(currentType, origin, targets[currentTargetIdx])

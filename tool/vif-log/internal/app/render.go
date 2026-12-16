@@ -356,7 +356,10 @@ func (a *App) renderList(r tui.Region) {
 	}
 
 	sb := r.Sub(r.W-1, 1, 1, r.H-1)
-	sb.ScrollBar(0, a.scroll, sb.H, len(rows), a.th.Border)
+	sb.ScrollBar(0, a.scroll, sb.H, len(rows), tui.ScrollBarOpts{Theme: tui.Theme{
+		Thumb: tui.Style{Fg: a.th.Border},
+		Track: tui.Style{Fg: a.th.Border, Attr: terminal.AttrDim},
+	}})
 }
 
 // renderColHeader names the columns and marks the focused one, which is both
@@ -519,7 +522,7 @@ type detailRow struct {
 
 func (a *App) renderDetail(r tui.Region) {
 	r.Fill(a.th.Bg)
-	r.VLine(0, tui.LineSingle, a.th.Border)
+	r.VLine(0, tui.LineSingle, tui.Style{Fg: a.th.Border})
 	c := r.Sub(2, 0, r.W-2, r.H)
 	if c.W < 8 || c.H < 2 {
 		return
@@ -616,7 +619,7 @@ func (a *App) renderDetail(r tui.Region) {
 			break
 		}
 		if rows[i].k == "" {
-			c.HLine(y, tui.LineSingle, a.th.Border)
+			c.HLine(y, tui.LineSingle, tui.Style{Fg: a.th.Border})
 			continue
 		}
 		vs := tui.Style{Fg: a.th.StrFg}
@@ -670,12 +673,14 @@ func (a *App) renderPrompt(r tui.Region) {
 	if r.W < 5 || r.H < 1 || a.prompt == nil {
 		return
 	}
-	st := tui.DefaultTextFieldStyle()
-	st.TextBg, st.PrefixFg, st.TextFg = a.th.InputBg, a.th.Accent, a.th.Fg
-	st.CursorBg, st.CursorFg = a.th.Fg, a.th.Bg
 	r.TextField(a.prompt, tui.TextFieldOpts{
-		Prefix: a.promptKind.prefix(a.col), Border: tui.LineNone,
-		Focused: true, Style: st,
+		Prefix: a.promptKind.prefix(a.col), Border: tui.LineNone, Focused: true,
+		Theme: tui.Theme{
+			Input:  tui.Style{Fg: a.th.Fg, Bg: a.th.InputBg},
+			Accent: tui.Style{Fg: a.th.Accent},
+			Muted:  tui.Style{Fg: color.RGB{R: 100, G: 100, B: 110}},
+			Cursor: tui.Style{Fg: a.th.Bg, Bg: a.th.Fg},
+		},
 	})
 }
 

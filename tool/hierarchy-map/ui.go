@@ -219,8 +219,6 @@ func (app *AppState) handleHierarchyPaneEvent(ev terminal.Event) {
 		ui.TreeState.JumpStart()
 	case terminal.KeyEnd:
 		ui.TreeState.JumpEnd(len(ui.Flat))
-	case terminal.KeySpace:
-		app.toggleHierarchySelection()
 	case terminal.KeyLeft:
 		app.collapseHierarchyItem(ui)
 	case terminal.KeyRight:
@@ -543,8 +541,6 @@ func (app *AppState) handleTreePaneEvent(ev terminal.Event) {
 		app.TreeState.JumpStart()
 	case terminal.KeyEnd:
 		app.TreeState.JumpEnd(len(app.TreeFlat))
-	case terminal.KeySpace:
-		app.toggleTreeSelection()
 	case terminal.KeyLeft:
 		app.collapseTreeNode()
 	case terminal.KeyRight:
@@ -724,8 +720,6 @@ func (app *AppState) handleDetailPaneEvent(ev terminal.Event, state *DetailPaneS
 		state.TreeState.JumpStart()
 	case terminal.KeyEnd:
 		state.TreeState.JumpEnd(len(state.FlatItems))
-	case terminal.KeySpace:
-		app.toggleDetailSelection(state)
 	case terminal.KeyLeft:
 		app.collapseDetailItem(state)
 	case terminal.KeyRight, terminal.KeyEnter:

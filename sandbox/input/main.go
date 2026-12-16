@@ -48,7 +48,7 @@ func main() {
 			color.RGB{R: 200, G: 200, B: 200}, color.RGB{R: 40, G: 40, B: 60}, terminal.AttrBold)
 
 		// Divider
-		region.HLine(1, tui.LineSingle, color.RGB{R: 60, G: 60, B: 80})
+		region.HLine(1, tui.LineSingle, tui.Style{Fg: color.RGB{R: 60, G: 60, B: 80}})
 
 		// Event log
 		for i, entry := range eventLog {
@@ -69,7 +69,7 @@ func main() {
 		}
 
 		// Status bar
-		region.HLine(h-2, tui.LineSingle, color.RGB{R: 60, G: 60, B: 80})
+		region.HLine(h-2, tui.LineSingle, tui.Style{Fg: color.RGB{R: 60, G: 60, B: 80}})
 		status := fmt.Sprintf("Size: %dx%d | Object: (%d,%d) | Dragging: %v", w, h, objX, objY, dragging)
 		region.Text(1, h-1, status, color.RGB{R: 140, G: 140, B: 160}, color.RGB{}, terminal.AttrNone)
 
@@ -196,8 +196,6 @@ func keyToString(k terminal.Key) string {
 		return "Backspace"
 	case terminal.KeyDelete:
 		return "Delete"
-	case terminal.KeySpace:
-		return "Space"
 	case terminal.KeyUp:
 		return "Up"
 	case terminal.KeyDown:

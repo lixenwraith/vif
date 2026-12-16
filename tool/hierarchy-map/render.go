@@ -37,8 +37,8 @@ func (app *AppState) Render() {
 // renderMain draws the main layout: header, content panes, status bar
 func (app *AppState) renderMain(r tui.Region) {
 	// Layout: header (1 row) | content | status (2 rows)
-	header, rest := tui.SplitVFixed(r, 1)
-	content, status := tui.SplitVFixed(rest, rest.H-2)
+	header, rest := tui.Dock(r, tui.SideTop, 1)
+	status, content := tui.Dock(rest, tui.SideBottom, 2)
 
 	app.renderHeader(header)
 	app.renderPanes(content)
@@ -79,7 +79,7 @@ func (app *AppState) renderHeader(r tui.Region) {
 	r.StatusBar(0, sections, tui.BarOpts{
 		Separator: " | ",
 		SepStyle:  tui.Style{Fg: app.Theme.Border},
-		Bg:        app.Theme.HeaderBg,
+		Theme:     app.Theme.tui(app.Theme.HeaderBg),
 		Align:     tui.BarAlignRight,
 		Padding:   1,
 	})
@@ -115,7 +115,7 @@ func (app *AppState) renderPanes(r tui.Region) {
 	panes := tui.SplitHEqual(r, 4, 1)
 
 	for _, x := range tui.DividerPositions(r.W, 4, 1) {
-		r.VLine(x, tui.LineSingle, app.Theme.Border)
+		r.VLine(x, tui.LineSingle, tui.Style{Fg: app.Theme.Border})
 	}
 
 	defs := []struct {
@@ -130,13 +130,11 @@ func (app *AppState) renderPanes(r tui.Region) {
 	}
 
 	for i, d := range defs {
-		content := panes[i].TitledPaneFocused(
-			d.title,
-			app.Theme.StatusFg,
-			app.Theme.Bg,
-			app.Theme.FocusBg,
-			app.FocusPane == d.pane,
-		)
+		bg := app.Theme.Bg
+		if app.FocusPane == d.pane {
+			bg = app.Theme.FocusBg
+		}
+		content := titledPane(panes[i], d.title, app.Theme.StatusFg, bg)
 		d.draw(content)
 	}
 }
@@ -167,8 +165,7 @@ func (app *AppState) renderHierarchyPane(r tui.Region) {
 	}
 
 	r.Tree(ui.Nodes, ui.TreeState.Cursor, ui.TreeState.Scroll, tui.TreeOpts{
-		CursorBg:    app.Theme.CursorBg,
-		DefaultBg:   bg,
+		Theme:       app.Theme.tui(bg),
 		IndentWidth: 2,
 		IconWidth:   2,
 	})
@@ -198,7 +195,7 @@ func (app *AppState) buildHierarchyNodes(ui *CategoryUIState) []tui.TreeNode {
 				Expanded:    ui.Expansion.IsExpanded(key),
 				Depth:       0,
 				Check:       app.toCheckState(selState),
-				CheckFg:     app.checkColor(selState, dimmed),
+				CheckStyle:  tui.Style{Fg: app.checkColor(selState, dimmed)},
 				Style:       tui.Style{Fg: app.categoryColor(dimmed), Attr: terminal.AttrBold},
 				Suffix:      fmt.Sprintf(" (%d)", count),
 				SuffixStyle: tui.Style{Fg: app.suffixColor(dimmed)},
@@ -219,7 +216,7 @@ func (app *AppState) buildHierarchyNodes(ui *CategoryUIState) []tui.TreeNode {
 				Expanded:    ui.Expansion.IsExpanded(key),
 				Depth:       1,
 				Check:       app.toCheckState(selState),
-				CheckFg:     app.checkColor(selState, dimmed),
+				CheckStyle:  tui.Style{Fg: app.checkColor(selState, dimmed)},
 				Style:       app.groupStyle(dimmed),
 				Suffix:      fmt.Sprintf(" (%d)", count),
 				SuffixStyle: tui.Style{Fg: app.suffixColor(dimmed)},
@@ -240,7 +237,7 @@ func (app *AppState) buildHierarchyNodes(ui *CategoryUIState) []tui.TreeNode {
 				Expanded:    ui.Expansion.IsExpanded(key),
 				Depth:       2,
 				Check:       app.toCheckState(selState),
-				CheckFg:     app.checkColor(selState, dimmed),
+				CheckStyle:  tui.Style{Fg: app.checkColor(selState, dimmed)},
 				Style:       app.moduleStyle(dimmed),
 				Suffix:      fmt.Sprintf(" (%d)", count),
 				SuffixStyle: tui.Style{Fg: app.suffixColor(dimmed)},
@@ -266,7 +263,7 @@ func (app *AppState) buildHierarchyNodes(ui *CategoryUIState) []tui.TreeNode {
 				Label:       item.Tag,
 				Depth:       depth,
 				Check:       app.toCheckState(selState),
-				CheckFg:     app.checkColor(selState, dimmed),
+				CheckStyle:  tui.Style{Fg: app.checkColor(selState, dimmed)},
 				Style:       app.tagStyle(dimmed),
 				Suffix:      fmt.Sprintf(" (%d)", count),
 				SuffixStyle: tui.Style{Fg: app.suffixColor(dimmed)},
@@ -340,8 +337,7 @@ func (app *AppState) renderTreePane(r tui.Region) {
 	}
 
 	r.Tree(nodes, app.TreeState.Cursor, app.TreeState.Scroll, tui.TreeOpts{
-		CursorBg:    app.Theme.CursorBg,
-		DefaultBg:   bg,
+		Theme:       app.Theme.tui(bg),
 		IndentWidth: 2,
 		IconWidth:   2,
 	})
@@ -381,7 +377,7 @@ func (app *AppState) buildTreeNodes() []tui.TreeNode {
 				Expanded:    tn.Expanded,
 				Depth:       tn.Depth,
 				Check:       app.dirCheckState(selCount, totalCount),
-				CheckFg:     app.dirCheckColor(selCount, totalCount, dimmed),
+				CheckStyle:  tui.Style{Fg: app.dirCheckColor(selCount, totalCount, dimmed)},
 				Style:       app.dirStyle(dimmed),
 				Suffix:      suffix,
 				SuffixStyle: tui.Style{Fg: app.suffixColor(dimmed)},
@@ -428,7 +424,7 @@ func (app *AppState) buildTreeNodes() []tui.TreeNode {
 				Label:       tn.Name,
 				Depth:       tn.Depth,
 				Check:       check,
-				CheckFg:     checkFg,
+				CheckStyle:  tui.Style{Fg: checkFg},
 				Style:       tui.Style{Fg: fg},
 				Suffix:      suffix,
 				SuffixStyle: tui.Style{Fg: app.Theme.HintFg, Attr: terminal.AttrDim},
@@ -464,8 +460,7 @@ func (app *AppState) renderDepByPane(r tui.Region) {
 	}
 
 	r.Tree(nodes, state.TreeState.Cursor, state.TreeState.Scroll, tui.TreeOpts{
-		CursorBg:    app.Theme.CursorBg,
-		DefaultBg:   bg,
+		Theme:       app.Theme.tui(bg),
 		IndentWidth: 2,
 		IconWidth:   2,
 	})
@@ -494,8 +489,7 @@ func (app *AppState) renderDepOnPane(r tui.Region) {
 	}
 
 	r.Tree(nodes, state.TreeState.Cursor, state.TreeState.Scroll, tui.TreeOpts{
-		CursorBg:    app.Theme.CursorBg,
-		DefaultBg:   bg,
+		Theme:       app.Theme.tui(bg),
 		IndentWidth: 2,
 		IconWidth:   2,
 	})
@@ -516,7 +510,7 @@ func (app *AppState) buildDetailNodes(state *DetailPaneState) []tui.TreeNode {
 			}
 
 			// Checkbox for local packages only
-			check := tui.CheckNone
+			check := tui.CheckHidden
 			checkFg := color.RGB{}
 			if item.IsLocal && item.PkgDir != "" {
 				check, checkFg = app.getHeaderSelectionState(item.PkgDir)
@@ -529,18 +523,18 @@ func (app *AppState) buildDetailNodes(state *DetailPaneState) []tui.TreeNode {
 				Expanded:   state.Expansion.IsExpanded(item.Key),
 				Depth:      item.Level,
 				Check:      check,
-				CheckFg:    checkFg,
+				CheckStyle: tui.Style{Fg: checkFg},
 				Style:      tui.Style{Fg: fg, Attr: terminal.AttrBold},
 			}
 		} else if item.IsSymbol {
 			// Symbol row (used in DepOn pane)
 			node = tui.TreeNode{
-				Key:    "s:" + item.Key,
-				Label:  item.Label,
-				Icon:   '•',
-				IconFg: app.Theme.SymbolFg,
-				Depth:  item.Level,
-				Style:  tui.Style{Fg: app.Theme.SymbolFg},
+				Key:       "s:" + item.Key,
+				Label:     item.Label,
+				Icon:      '•',
+				IconStyle: tui.Style{Fg: app.Theme.SymbolFg},
+				Depth:     item.Level,
+				Style:     tui.Style{Fg: app.Theme.SymbolFg},
 			}
 		} else if item.IsFile {
 			// File row
@@ -567,14 +561,14 @@ func (app *AppState) buildDetailNodes(state *DetailPaneState) []tui.TreeNode {
 			}
 
 			node = tui.TreeNode{
-				Key:     "f:" + item.Key,
-				Label:   item.Label,
-				Depth:   item.Level,
-				Check:   check,
-				CheckFg: checkFg,
-				Style:   tui.Style{Fg: fg, Attr: attr},
-				Badge:   badge,
-				BadgeFg: badgeFg,
+				Key:        "f:" + item.Key,
+				Label:      item.Label,
+				Depth:      item.Level,
+				Check:      check,
+				CheckStyle: tui.Style{Fg: checkFg},
+				Style:      tui.Style{Fg: fg, Attr: attr},
+				Badge:      badge,
+				BadgeStyle: tui.Style{Fg: badgeFg},
 			}
 		}
 
@@ -586,11 +580,7 @@ func (app *AppState) buildDetailNodes(state *DetailPaneState) []tui.TreeNode {
 
 // inputOpts are a prompt's field: on the input background, its cursor reversed
 func (app *AppState) inputOpts(prefix string) tui.TextFieldOpts {
-	t := app.Theme
-	return tui.TextFieldOpts{Prefix: prefix, Border: tui.LineNone, Focused: true, Style: tui.TextFieldStyle{
-		TextFg: t.HeaderFg, TextBg: t.InputBg, CursorFg: t.InputBg, CursorBg: t.HeaderFg,
-		PlaceholderFg: t.StatusFg, PrefixFg: t.StatusFg,
-	}}
+	return app.Theme.input(prefix)
 }
 
 // renderStatus draws the status bar at the bottom

@@ -209,9 +209,6 @@ func (e *Editor) handleEvent(ev terminal.Event) {
 	case terminal.KeyRight:
 		e.moveCursor(1, 0)
 
-	case terminal.KeySpace:
-		e.toggleBit(e.cursorY, e.cursorX)
-		e.modified = true
 	case terminal.KeyEnter:
 		e.setBit(e.cursorY, e.cursorX, true)
 		e.modified = true
@@ -226,6 +223,10 @@ func (e *Editor) handleEvent(ev terminal.Event) {
 
 func (e *Editor) handleRuneInput(r rune) {
 	switch r {
+	case ' ':
+		e.toggleBit(e.cursorY, e.cursorX)
+		e.modified = true
+
 	// Navigation (WASD + HJKL)
 	case 'w', 'k':
 		e.moveCursor(0, -1)

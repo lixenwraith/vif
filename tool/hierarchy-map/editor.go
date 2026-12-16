@@ -433,7 +433,7 @@ func (app *AppState) buildEditorTreeNodes() []tui.TreeNode {
 			Expanded:    e.TagExpansion.IsExpanded(key),
 			Depth:       item.Depth,
 			Check:       check,
-			CheckFg:     checkFg,
+			CheckStyle:  tui.Style{Fg: checkFg},
 			Style:       tui.Style{Fg: fg, Attr: attr},
 			Suffix:      suffixText,
 			SuffixStyle: tui.Style{Fg: app.Theme.StatusFg},
@@ -543,8 +543,6 @@ func (app *AppState) handleEditorTagsEvent(ev terminal.Event) {
 		app.collapseEditorNode()
 	case terminal.KeyRight:
 		app.expandEditorNode()
-	case terminal.KeySpace:
-		app.toggleEditorDeletion()
 	case terminal.KeyRune:
 		switch ev.Rune {
 		case 'j':
@@ -1209,22 +1207,14 @@ func (app *AppState) renderEditor(r tui.Region) {
 	title := fmt.Sprintf("TAG EDITOR (%d files)", len(e.SelectedFiles))
 	hint := "Tab:pane  Space:delete  Ctrl+S:save  Esc:cancel"
 
-	content := r.Modal(tui.ModalOpts{
-		Title:    title,
-		Hint:     hint,
-		Border:   tui.LineDouble,
-		BorderFg: app.Theme.Border,
-		TitleFg:  app.Theme.HeaderFg,
-		HintFg:   app.Theme.StatusFg,
-		Bg:       app.Theme.Bg,
-	})
+	content := r.Modal(app.Theme.modal(title, hint))
 
-	mainArea, inputPane := tui.SplitVFixed(content, content.H-4)
+	inputPane, mainArea := tui.Dock(content, tui.SideBottom, 4)
 	statusBar := inputPane.Sub(0, inputPane.H-1, inputPane.W, 1)
 	inputPane = inputPane.Sub(0, 0, inputPane.W, inputPane.H-1)
 
-	leftPane, rightPane := tui.SplitHFixed(mainArea, mainArea.W/3)
-	rightPane.VLine(0, tui.LineSingle, app.Theme.Border)
+	leftPane, rightPane := tui.Dock(mainArea, tui.SideLeft, mainArea.W/3)
+	rightPane.VLine(0, tui.LineSingle, tui.Style{Fg: app.Theme.Border})
 	rightContent := rightPane.Sub(1, 0, rightPane.W-1, rightPane.H)
 
 	app.renderEditorFiles(leftPane)
@@ -1257,7 +1247,7 @@ func (app *AppState) renderEditorFiles(r tui.Region) {
 			Label:       filepath.Base(path),
 			Depth:       0,
 			Check:       tui.CheckFull,
-			CheckFg:     app.Theme.Selected,
+			CheckStyle:  tui.Style{Fg: app.Theme.Selected},
 			Style:       tui.Style{Fg: app.Theme.FileFg},
 			Suffix:      " " + filepath.Dir(path),
 			SuffixStyle: tui.Style{Fg: app.Theme.StatusFg, Attr: terminal.AttrDim},
@@ -1270,8 +1260,7 @@ func (app *AppState) renderEditorFiles(r tui.Region) {
 	}
 
 	listArea.Tree(nodes, e.FileState.Cursor, e.FileState.Scroll, tui.TreeOpts{
-		CursorBg:  app.Theme.CursorBg,
-		DefaultBg: bg,
+		Theme:     app.Theme.tui(bg),
 		IconWidth: 0,
 	})
 }
@@ -1300,8 +1289,7 @@ func (app *AppState) renderEditorTags(r tui.Region) {
 	}
 
 	treeArea.Tree(e.TagNodes, e.TagState.Cursor, e.TagState.Scroll, tui.TreeOpts{
-		CursorBg:    app.Theme.CursorBg,
-		DefaultBg:   bg,
+		Theme:       app.Theme.tui(bg),
 		IndentWidth: 2,
 		IconWidth:   2,
 	})
@@ -1310,7 +1298,7 @@ func (app *AppState) renderEditorTags(r tui.Region) {
 func (app *AppState) renderEditorInput(r tui.Region) {
 	e := app.Editor
 
-	r.HLine(0, tui.LineSingle, app.Theme.Border)
+	r.HLine(0, tui.LineSingle, tui.Style{Fg: app.Theme.Border})
 
 	titleFg := app.Theme.StatusFg
 	if e.FocusPane == EditorFocusRaw {
