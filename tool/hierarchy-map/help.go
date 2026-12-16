@@ -122,15 +122,7 @@ func (app *AppState) renderHelp(r tui.Region) {
 		return
 	}
 
-	content := r.Modal(tui.ModalOpts{
-		Title:    "KEYBOARD SHORTCUTS",
-		Hint:     "Esc/q/?:close  j/k:scroll",
-		Border:   tui.LineDouble,
-		BorderFg: app.Theme.Border,
-		TitleFg:  app.Theme.HeaderFg,
-		HintFg:   app.Theme.StatusFg,
-		Bg:       app.Theme.Bg,
-	})
+	content := r.Modal(app.Theme.modal("KEYBOARD SHORTCUTS", "Esc/q/?:close  j/k:scroll"))
 
 	columns := []HelpColumn{helpMain, helpViewer, helpEditor}
 	colW := content.W / 3

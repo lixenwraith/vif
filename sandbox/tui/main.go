@@ -45,6 +45,18 @@ var defaultPalette = palette{
 	FileFg: color.RGB{R: 200, G: 200, B: 200}, SymbolFg: color.RGB{R: 180, G: 220, B: 220},
 }
 
+// ui is the palette in tui's roles, with accent drawing a widget's marks
+func (p palette) ui(accent color.RGB) tui.Theme {
+	return tui.Theme{
+		Text:     tui.Style{Fg: p.Fg, Bg: p.Bg},
+		Muted:    tui.Style{Fg: p.HintFg},
+		Accent:   tui.Style{Fg: accent, Attr: terminal.AttrBold},
+		Border:   tui.Style{Fg: p.Border},
+		Selected: tui.Style{Bg: p.CursorBg},
+		Bar:      tui.Style{Fg: p.HeaderFg, Bg: p.HeaderBg},
+	}
+}
+
 type appState struct {
 	view   DemoView
 	frame  int
@@ -137,14 +149,14 @@ func (app *appState) initDemos() {
 
 	// List
 	app.listItems = []tui.ListItem{
-		{Icon: tui.IconBullet, Text: "First item", TextStyle: tui.Style{Fg: app.theme.Fg}},
-		{Icon: tui.IconBullet, Text: "Second item", TextStyle: tui.Style{Fg: app.theme.Fg}},
-		{Icon: tui.IconBullet, Check: tui.CheckFull, CheckFg: app.theme.Selected, Text: "Selected item", TextStyle: tui.Style{Fg: app.theme.Selected}},
-		{Icon: tui.IconBullet, Check: tui.CheckPartial, CheckFg: app.theme.Warning, Text: "Partial item", TextStyle: tui.Style{Fg: app.theme.Warning}},
-		{Icon: tui.IconBullet, Text: "Fifth item", TextStyle: tui.Style{Fg: app.theme.Fg}},
-		{Indent: 2, Icon: tui.IconBullet, Text: "Indented child", TextStyle: tui.Style{Fg: app.theme.HintFg}},
-		{Indent: 2, Icon: tui.IconBullet, Text: "Another child", TextStyle: tui.Style{Fg: app.theme.HintFg}},
-		{Icon: tui.IconBullet, Text: "Back to root level", TextStyle: tui.Style{Fg: app.theme.Fg}},
+		{Icon: '•', Text: "First item", TextStyle: tui.Style{Fg: app.theme.Fg}},
+		{Icon: '•', Text: "Second item", TextStyle: tui.Style{Fg: app.theme.Fg}},
+		{Icon: '•', Check: tui.CheckFull, CheckStyle: tui.Style{Fg: app.theme.Selected}, Text: "Selected item", TextStyle: tui.Style{Fg: app.theme.Selected}},
+		{Icon: '•', Check: tui.CheckPartial, CheckStyle: tui.Style{Fg: app.theme.Warning}, Text: "Partial item", TextStyle: tui.Style{Fg: app.theme.Warning}},
+		{Icon: '•', Text: "Fifth item", TextStyle: tui.Style{Fg: app.theme.Fg}},
+		{Indent: 2, Icon: '•', Text: "Indented child", TextStyle: tui.Style{Fg: app.theme.HintFg}},
+		{Indent: 2, Icon: '•', Text: "Another child", TextStyle: tui.Style{Fg: app.theme.HintFg}},
+		{Icon: '•', Text: "Back to root level", TextStyle: tui.Style{Fg: app.theme.Fg}},
 	}
 
 	// Dialog
@@ -213,11 +225,11 @@ func (app *appState) render() {
 	root := tui.NewRegion(cells, w, 0, 0, w, h)
 
 	// Header with status bar
-	header, body := tui.SplitVFixed(root, 1)
+	header, body := tui.Dock(root, tui.SideTop, 1)
 	app.renderStatusBar(header)
 
 	// Main content with footer
-	content, footer := tui.SplitVFixed(body, body.H-1)
+	footer, content := tui.Dock(body, tui.SideBottom, 1)
 	app.renderFooter(footer)
 
 	// Render current view
@@ -266,8 +278,8 @@ func (app *appState) renderStatusBar(r tui.Region) {
 
 	r.Fill(app.theme.HeaderBg)
 	r.StatusBar(0, sections, tui.BarOpts{
-		Bg:    app.theme.HeaderBg,
 		Align: tui.BarAlignRight,
+		Theme: app.theme.ui(app.theme.HeaderFg),
 	})
 
 	// Title on left
@@ -282,11 +294,9 @@ func (app *appState) renderFooter(r tui.Region) {
 
 func (app *appState) renderTextFieldDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "TextField Components",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "TextField Components",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	y := 1
@@ -300,7 +310,6 @@ func (app *appState) renderTextFieldDemo(r tui.Region) {
 	fieldRegion.TextField(app.textField, tui.TextFieldOpts{
 		Border:  tui.LineSingle,
 		Focused: true,
-		Style:   tui.DefaultTextFieldStyle(),
 	})
 	y += 4
 
@@ -313,7 +322,6 @@ func (app *appState) renderTextFieldDemo(r tui.Region) {
 		Placeholder: "Type to search...",
 		Border:      tui.LineRounded,
 		Focused:     false,
-		Style:       tui.DefaultTextFieldStyle(),
 	})
 	y += 4
 
@@ -323,11 +331,9 @@ func (app *appState) renderTextFieldDemo(r tui.Region) {
 
 func (app *appState) renderEditorDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "MultiLine Editor",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "MultiLine Editor",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	// Editor takes most of the space
@@ -341,7 +347,6 @@ func (app *appState) renderEditorDemo(r tui.Region) {
 		LineNumbers: true,
 		Border:      tui.LineSingle,
 		Focused:     true,
-		Style:       tui.DefaultEditorStyle(),
 	})
 
 	// Status line
@@ -355,29 +360,23 @@ func (app *appState) renderTreeDemo(r tui.Region) {
 
 	// Tree pane
 	treeContent := panes[0].Pane(tui.PaneOpts{
-		Title:    "Tree Components",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "Tree Components",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	app.treeState.SetVisible(treeContent.H - 2)
 	treeRegion := treeContent.Sub(1, 1, treeContent.W-2, treeContent.H-2)
 	treeRegion.Tree(app.treeNodes, app.treeState.Cursor, app.treeState.Scroll, tui.TreeOpts{
-		CursorBg:  app.theme.CursorBg,
-		DefaultBg: app.theme.Bg,
-		LineMode:  tui.TreeLinesSimple,
-		LineFg:    app.theme.Border,
+		LineMode: tui.TreeLinesSimple,
+		Theme:    app.theme.ui(app.theme.HeaderFg),
 	})
 
 	// Info pane
 	infoContent := panes[1].Pane(tui.PaneOpts{
-		Title:    "Selected Node",
-		Border:   tui.LineSingle,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "Selected Node",
+		Border: tui.LineSingle,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	y := 1
@@ -402,21 +401,16 @@ func (app *appState) renderTreeDemo(r tui.Region) {
 
 func (app *appState) renderListDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "List Components",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "List Components",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	listRegion := content.Sub(1, 1, content.W-2, content.H-4)
-	listRegion.List(app.listItems, app.listCursor, app.listScroll, tui.ListOpts{
-		CursorBg:  app.theme.CursorBg,
-		DefaultBg: app.theme.Bg,
-	})
+	listRegion.List(app.listItems, app.listCursor, app.listScroll, tui.ListOpts{Theme: app.theme.ui(app.theme.HeaderFg)})
 
 	// Scroll bar
-	listRegion.ScrollBar(0, app.listScroll, content.H-4, len(app.listItems), app.theme.Border)
+	listRegion.ScrollBar(0, app.listScroll, content.H-4, len(app.listItems), tui.ScrollBarOpts{Theme: app.theme.ui(app.theme.HeaderFg)})
 	// ScrollBar(content.Sub(content.W-2, 1, 1, content.H-4), 0, app.listScroll, content.H-4, len(app.listItems), app.theme.Border)
 
 	y := content.H - 2
@@ -425,11 +419,9 @@ func (app *appState) renderListDemo(r tui.Region) {
 
 func (app *appState) renderDialogDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "Dialog Components",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "Dialog Components",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	y := 2
@@ -453,11 +445,9 @@ func (app *appState) renderDialogDemo(r tui.Region) {
 
 func (app *appState) renderToastDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "Toast Notifications",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "Toast Notifications",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	y := 2
@@ -477,11 +467,9 @@ func (app *appState) renderToastDemo(r tui.Region) {
 
 func (app *appState) renderProgressDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "Progress Components",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "Progress Components",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	y := 2
@@ -489,19 +477,19 @@ func (app *appState) renderProgressDemo(r tui.Region) {
 	// Determinate progress bars
 	content.Text(2, y, "Determinate Progress:", app.theme.Fg, app.theme.Bg, terminal.AttrBold)
 	y += 2
-	content.Progress(4, y, 30, app.progressValue, app.theme.Selected, app.theme.Bg)
+	content.Progress(4, y, 30, app.progressValue, app.theme.ui(app.theme.Selected))
 	content.Text(36, y, fmt.Sprintf("%.0f%%", app.progressValue*100), app.theme.Fg, app.theme.Bg, terminal.AttrNone)
 	y += 2
 
 	// Gauge
 	content.Text(2, y, "Gauge:", app.theme.Fg, app.theme.Bg, terminal.AttrBold)
 	y++
-	content.Gauge(4, y, 40, int(app.progressValue*100), 100, app.theme.DirFg, app.theme.Bg)
+	content.Gauge(4, y, 40, int(app.progressValue*100), 100, app.theme.ui(app.theme.DirFg))
 	y += 2
 
 	// Spinner
 	content.Text(2, y, "Spinner:", app.theme.Fg, app.theme.Bg, terminal.AttrBold)
-	content.Spinner(12, y, app.frame, app.theme.SymbolFg)
+	content.Spinner(12, y, app.frame, app.theme.ui(app.theme.SymbolFg))
 	y += 2
 
 	// Sparkline
@@ -520,11 +508,9 @@ func (app *appState) renderProgressDemo(r tui.Region) {
 
 func (app *appState) renderTableDemo(r tui.Region) {
 	content := r.Pane(tui.PaneOpts{
-		Title:    "Table Components",
-		Border:   tui.LineDouble,
-		BorderFg: app.theme.Border,
-		TitleFg:  app.theme.HeaderFg,
-		Bg:       app.theme.Bg,
+		Title:  "Table Components",
+		Border: tui.LineDouble,
+		Theme:  app.theme.ui(app.theme.HeaderFg),
 	})
 
 	headers := []string{"Name", "Type", "Size", "Modified"}
@@ -685,15 +671,12 @@ func (app *appState) handleListEvent(ev terminal.Event) {
 			// Toggle checkbox
 			item := &app.listItems[app.listCursor]
 			switch item.Check {
-			case tui.CheckNone:
+			case tui.CheckHidden, tui.CheckNone, tui.CheckPartial:
 				item.Check = tui.CheckFull
-				item.CheckFg = app.theme.Selected
+				item.CheckStyle = tui.Style{Fg: app.theme.Selected}
 			case tui.CheckFull:
-				item.Check = tui.CheckNone
-				item.CheckFg = color.RGB{}
-			case tui.CheckPartial:
-				item.Check = tui.CheckFull
-				item.CheckFg = app.theme.Selected
+				item.Check = tui.CheckHidden
+				item.CheckStyle = tui.Style{}
 			}
 		}
 	}

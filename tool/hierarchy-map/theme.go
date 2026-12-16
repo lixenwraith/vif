@@ -1,6 +1,10 @@
 package main
 
-import "github.com/lixenwraith/color"
+import (
+	"github.com/lixenwraith/color"
+	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/terminal/tui"
+)
 
 // Theme is the map's colors by role
 type Theme struct {
@@ -68,4 +72,44 @@ var DefaultTheme = Theme{
 	ViewerDefinition: color.RGB{R: 220, G: 180, B: 80},
 	ViewerFold:       color.RGB{R: 100, G: 140, B: 180},
 	ViewerMatch:      color.RGB{R: 80, G: 120, B: 60},
+}
+
+// tui is the map's colors in tui's roles, its panes on bg: the tree's icons
+// in the border's color and its fold marks the ones the map has always drawn
+func (t Theme) tui(bg color.RGB) tui.Theme {
+	g := tui.GlyphsUnicode
+	g.Folded, g.Unfolded = '▶', '▼'
+	return tui.Theme{
+		Text:     tui.Style{Fg: t.Fg, Bg: bg},
+		Muted:    tui.Style{Fg: t.Border},
+		Accent:   tui.Style{Fg: t.HeaderFg, Attr: terminal.AttrBold},
+		Border:   tui.Style{Fg: t.Border},
+		Selected: tui.Style{Bg: t.CursorBg},
+		Input:    tui.Style{Fg: t.HeaderFg, Bg: t.InputBg},
+		Raised:   tui.Style{Bg: bg},
+		Bar:      tui.Style{Fg: t.HeaderFg, Bg: bg},
+		Cursor:   tui.Style{Fg: t.InputBg, Bg: t.HeaderFg},
+		Glyphs:   g,
+	}
+}
+
+// modal is a modal's options in the map's colors, its hint in the status color
+func (t Theme) modal(title, hint string) tui.ModalOpts {
+	th := t.tui(t.Bg)
+	th.Muted = tui.Style{Fg: t.StatusFg}
+	return tui.ModalOpts{Title: title, Hint: hint, Border: tui.LineDouble, Theme: th}
+}
+
+// input is a prompt field's options, its prefix and placeholder in the status color
+func (t Theme) input(prefix string) tui.TextFieldOpts {
+	th := t.tui(t.Bg)
+	th.Accent, th.Muted = tui.Style{Fg: t.StatusFg}, tui.Style{Fg: t.StatusFg}
+	return tui.TextFieldOpts{Prefix: prefix, Border: tui.LineNone, Focused: true, Theme: th}
+}
+
+// titledPane fills r on bg under its title, centered and bold, and returns the rows below
+func titledPane(r tui.Region, title string, fg, bg color.RGB) tui.Region {
+	r.Fill(bg)
+	r.TextCenter(0, title, fg, bg, terminal.AttrBold)
+	return r.Sub(0, 1, r.W, r.H-1)
 }
