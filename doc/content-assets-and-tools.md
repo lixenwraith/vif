@@ -296,11 +296,14 @@ the world, so `WallSystem` neither discovers roots nor opens host paths itself.
 
 ## 9. Ascimage tool
 
-Ascimage converts, prints and previews assets; `make tools` builds it as
-`bin/ascimage`, at the version vif's `go.mod` requires, and
-[its README](https://github.com/lixenwraith/ascimage) is the full reference:
+Ascimage converts, prints and previews assets, and
+[its README](https://github.com/lixenwraith/ascimage) is the full reference.
+Installed from a checkout at the version vif's `go.mod` requires, it writes the
+`.aimg` this vif reads:
 
 ```bash
+go install github.com/lixenwraith/ascimage/cmd/ascimage@$(go list -m -f '{{.Version}}' github.com/lixenwraith/ascimage)
+
 # One asset holding both color modes, plain or gzipped
 ascimage convert -w 140 -m quadrant source.png backdrop.aimg
 ascimage convert -w 140 source.png backdrop.aimgz

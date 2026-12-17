@@ -1,8 +1,8 @@
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
-github.com/lixenwraith/ascimage v0.1.5 h1:OpGtamo88WcYaVCFsaM8acct7iGqN3uhmM7fXq+7h9E=
-github.com/lixenwraith/ascimage v0.1.5/go.mod h1:qqw3Bam476VB0cCgF1k6M+qhHrLfBNlDbP5kMaSFooc=
-github.com/lixenwraith/audio v0.66.3 h1:ny+qRLajWyGrEw0JJ5Dve98c+K8i2O5y4S597PiDkCE=
+github.com/lixenwraith/ascimage v0.1.9 h1:FlvzyKimVaJYocTMe2SKA9WFimnIs+0CkUXfOnZbgzY=
+github.com/lixenwraith/ascimage v0.1.9/go.mod h1:0/fLa1Bb9pLJJtxjX4IwyeME/3Gp5ZcFpPnKJPnbHGY=
+github.com/lixenwraith/audio v0.66.3 h1:wDEYFczu6sBlGVOrTU+/T2lejn+Zb/amfy1FR/MdLUI=
 github.com/lixenwraith/audio v0.66.3/go.mod h1:Iolj/FeccWLYsz283GO4uDdEUi/GbrTqCNDA/ZjZjEg=
 github.com/lixenwraith/auth v0.8.0 h1:VOqo16ocTz0M1aCyGWdn+IiBswpBjDoILE/FLe9Bu8o=
 github.com/lixenwraith/auth v0.8.0/go.mod h1:BRktmpURDiOwu1fNz6U0k39heUZgyMr942lEn2QA6bI=
