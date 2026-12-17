@@ -32,18 +32,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Name the blend tester's additive row Add
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `tool/blend-tester/main.go`, `tool/blend-tester/blend.go`
-
-`blendOps` (`main.go:117`) labels `render.BlendAdd` (formula `min(Dst + Src, 255)`)
-as "Set". Every other row is named for its mode, and Rendering §4 calls this
-operation Add. The blend screen shows `OP: Set`, and the result switch repeats the
-name in `case 2: // Set` above `color.Add` (`blend.go:119`). Smallest fix: rename
-the label to `"Add"` and the comment to `// Add`.
-
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
 - Priority: P2, to review

@@ -116,7 +116,7 @@ func drawBlendMode() {
 		result = srcColor
 	case 1: // Alpha
 		result = color.Blend(dstColor, srcColor, state.blendAlpha)
-	case 2: // Set
+	case 2: // Add
 		result = color.Add(dstColor, srcColor, state.blendAlpha)
 	case 3: // Max
 		result = color.Max(dstColor, srcColor, state.blendAlpha)
