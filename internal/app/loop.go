@@ -935,7 +935,7 @@ func (a *App) frame() bool {
 	draw := !pageHidden() && a.terminalTaking()
 	var renderCtx render.RenderContext
 	if draw {
-		renderCtx = a.renderContext()
+		renderCtx = a.screenContext()
 	}
 
 	paused := a.ctx.TimeCtl.IsPaused()

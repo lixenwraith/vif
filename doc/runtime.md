@@ -162,9 +162,10 @@ rebases it back to the authority's tick.
 window (the platform's `Host`), instead of running it headlessly. The
 simulation is unchanged — the same manual clock, the same script geometry, the
 same driver — so a presented run and a headless one of the same script produce
-the same world. Only pan and quit are offered while a presented script is in a
-session: step is instance-local, the rate is the host's, and a session stops only by
-its host's hold (§8), which a watched bot's `p` asks for as `:pause` does.
+the same world. Each frame, a lobby's wait among them, is laid out for that screen,
+whatever the run's own size. Only pan and quit are offered while a presented script
+is in a session: step is instance-local, the rate is the host's, and a session stops
+only by its host's hold (§8), which a watched bot's `p` asks for as `:pause` does.
 
 A watched run's viewer's input never passes the interactive loop's `inputTick`:
 `player.route` hands it to the router, so what a player's input does besides, as

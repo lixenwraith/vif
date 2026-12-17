@@ -633,19 +633,6 @@ A graph's guards read the scenario's variables and its regions' states by name
 pays for none of them, as `cave`'s `raid_rank`. An input over one needs a scale its
 scenario declares, and a bot listing it plays only such scenarios.
 
-### Draw a watched run's wait on its screen
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/app/presentation_terminal.go` (`showStartupStatus`),
-  `internal/app/play.go` (`player.frame`)
-- Guide: [Runtime §1.1](runtime.md#11-script-pacing-and-presentation)
-
-A watched script or bot that hosts or joins waits in its lobby drawn at its
-run's size, in the screen's top left corner: the wait's frame is laid out for
-the simulated screen (`App.frame`), where each frame after it is laid out for
-the viewer's. Lay the wait out as `player.frame` does.
-
 ### Train bot graphs offline
 
 - Priority: P3

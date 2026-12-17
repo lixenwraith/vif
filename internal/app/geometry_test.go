@@ -399,6 +399,56 @@ func TestAJoinerDrawsNoWorldBeforeItsSessions(t *testing.T) {
 	}
 }
 
+// TestAWatchedRunWaitsOnItsWholeScreen: a watched run that hosts or joins waits laid
+// out for the screen it is watched on, as each frame after the wait is, not at its
+// own smaller size in the screen's corner: the wait's line is the screen's last row.
+func TestAWatchedRunWaitsOnItsWholeScreen(t *testing.T) {
+	// Not parallel: this binds a real socket.
+	const w, h = 200, 60
+	watched := func(m Membership, screen *framePresentation) runConfig {
+		return runConfig{Config: Config{Mode: ModeScript, AudioBackend: "null", Seed: fixtureSeed,
+			Resources: resource.Options{Embedded: true}, Membership: m}, host: Host{Presentation: screen},
+			wiring: wiring{scriptedSession: true}}
+	}
+	hostScreen, guestScreen := &framePresentation{w: w, h: h}, &framePresentation{w: w, h: h}
+	host, addr, gate := lobbyRun(t, watched(Membership{Participants: 2}, hostScreen))
+	guest, err := newSessionApp(watched(Membership{JoinAddress: addr}, guestScreen))
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	t.Cleanup(guest.Close)
+	if err := guest.membership.StartJoinSession(nil); err != nil {
+		t.Fatalf("join gate: %v", err)
+	}
+	if err := <-gate; err != nil {
+		t.Fatalf("host gate: %v", err)
+	}
+	if host.ctx.Height >= h || guest.ctx.Height >= h {
+		t.Fatalf("the runs are %d and %d high, not smaller than the %d-row screen", host.ctx.Height, guest.ctx.Height, h)
+	}
+	for name, wait := range map[string]struct {
+		screen *framePresentation
+		says   string
+	}{"the host": {hostScreen, "Hosting on "}, "the joiner": {guestScreen, "Join accepted"}} {
+		if len(wait.screen.frames) == 0 {
+			t.Fatalf("%s drew no wait", name)
+		}
+		var said []int
+		for y := range h {
+			var row strings.Builder
+			for _, c := range wait.screen.frames[0][y*w : (y+1)*w] {
+				row.WriteRune(c.Rune)
+			}
+			if strings.Contains(row.String(), wait.says) {
+				said = append(said, y)
+			}
+		}
+		if !slices.Equal(said, []int{h - 1}) {
+			t.Errorf("%s's wait says %q on rows %v, want the screen's last, %d", name, wait.says, said, h-1)
+		}
+	}
+}
+
 // TestASizingHostIsNotRefusedByItsOwnLiveSession: the guest a host sizes from is on
 // the link, so the session is live when the map setup is pushed. That push is the
 // host authoring the bounds before the roster closes, not an operator request, and

@@ -189,6 +189,18 @@ func (a *App) showStartupStatus(message string) {
 	}
 }
 
+// screenContext is renderContext laid out for the screen that shows the run, which
+// a watched script's or bot's own size need not fit: its wait is laid out as each
+// frame after the wait is (player.frame).
+func (a *App) screenContext() render.RenderContext {
+	rc := a.renderContext()
+	if !a.cfg.Mode.OwnsGeometry() {
+		w, h := a.orchestrator.Size()
+		viewOn(&rc, w, h, 0, 0)
+	}
+	return rc
+}
+
 // showJoinAsk asks for the press that seats a waiting join on the start screen's
 // button (joinScreen), on every host and every run, drawing the command line or
 // overlay the operator opened over the wait.
@@ -205,7 +217,7 @@ func (a *App) showJoinAsk() {
 // left out where it stood. Under it, what the session plays and where its scenario
 // came from (Membership.JoinSteps); the status line says what the join is at.
 func (a *App) joinScreen(asks bool) render.RenderContext {
-	ctx := a.renderContext()
+	ctx := a.screenContext()
 	ctx.StartScreen, ctx.StartBoot, ctx.StartHelp, ctx.Prompt = true, !asks, "", a.joinPrompt()
 	ctx.StartIdentity, ctx.StartAsk = asks && a.identityOffered(), asks && a.asking
 	ctx.StartSteps = nil
