@@ -667,14 +667,12 @@ decisions bind:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/bot/catalog.go`, `internal/engine/resource.go`
+- Affected files: `internal/bot/catalog.go`, `internal/resource/scenario.go`
 
-A network reads the world, and a guard the bot's status rows, among them whether
-a region of the scenario runs (`fsm.<region>.index`). Neither reads a state of
-the scenario by name or a variable of its own, as `cave`'s `raid_rank`, though
-`ScenarioResource` lends variables to behavior programs. An input over one needs
-a scale its scenario declares, and a bot listing it plays only such scenarios.
-Nor does a score pay for one.
+A graph's guards read the scenario's variables and its regions' states by name
+(`ScenarioVar`, `ScenarioState`), but a network reads the world alone and a score
+pays for none of them, as `cave`'s `raid_rank`. An input over one needs a scale its
+scenario declares, and a bot listing it plays only such scenarios.
 
 ### Draw a watched run's wait on its screen
 
