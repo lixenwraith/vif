@@ -85,6 +85,17 @@ func (o *comObject) release() {
 // ok is whether a COM call succeeded: an HRESULT is negative on failure
 func ok(hr, _ uintptr, _ syscall.Errno) bool { return int32(hr) >= 0 }
 
+// initialize opens the client as a shared stream fed by event, in format, its
+// buffer and period left to the system: two REFERENCE_TIMEs, zero, passed by value
+// as a word each, or as two on 386, where an int64 is two words of the stack.
+func (o *comObject) initialize(format *waveFormat) bool {
+	const flags = streamByEvent | streamAutoConvert | streamConvertRate
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		return ok(syscall.SyscallN(o.table[clientInitialize], uintptr(unsafe.Pointer(o)), 0, flags, 0, 0, 0, 0, uintptr(unsafe.Pointer(format)), 0))
+	}
+	return ok(syscall.SyscallN(o.table[clientInitialize], uintptr(unsafe.Pointer(o)), 0, flags, 0, 0, uintptr(unsafe.Pointer(format)), 0))
+}
+
 // waveFormat is WAVEFORMATEX, which Go lays out as the header packs it
 type waveFormat struct {
 	tag, channels     uint16
@@ -190,8 +201,7 @@ func (s *wasapiSpeaker) open() bool {
 	var period int64 // in 100 ns
 	var size uint32
 	if !ok(syscall.SyscallN(c.table[clientGetDevicePeriod], uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(&period)), 0)) || period <= 0 ||
-		!ok(syscall.SyscallN(c.table[clientInitialize], uintptr(unsafe.Pointer(c)), 0, streamByEvent|streamAutoConvert|streamConvertRate,
-			0, 0, uintptr(unsafe.Pointer(&format)), 0)) ||
+		!c.initialize(&format) ||
 		!ok(syscall.SyscallN(c.table[clientSetEventHandle], uintptr(unsafe.Pointer(c)), uintptr(s.event))) ||
 		!ok(syscall.SyscallN(c.table[clientGetBufferSize], uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(&size)))) ||
 		!ok(syscall.SyscallN(c.table[clientGetService], uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(&iidIAudioRenderClient)), uintptr(unsafe.Pointer(&s.render)))) ||

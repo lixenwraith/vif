@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -808,6 +809,21 @@ func TestABatchFromAnotherRunIsRefused(t *testing.T) {
 	authority.mu.Unlock()
 	if len(got) != 1 || got[0].applyTick != 4 {
 		t.Fatalf("the authority scheduled %+v, want the new run's crossing at tick 4 alone", got)
+	}
+}
+
+// TestASourcePastTheRosterIsDropped: an epoch or a sync naming an identity no slot
+// holds is dropped, one past 2^31 too, which a 32-bit int would read as negative.
+func TestASourcePastTheRosterIsDropped(t *testing.T) {
+	t.Parallel()
+	s := sessionSystem(t, 1, 100, &linkedPort{peers: []uint32{2}})
+	for _, source := range []uint32{participantSlots, 1 << 31, math.MaxUint32} {
+		dropped := s.statDrop.Load()
+		s.scheduleCrossings(2, rawBatch(t, source, 95, 101))
+		s.scheduleCursorState(2, stateBatch(t, source, 1, 0, false))
+		if got := s.statDrop.Load() - dropped; got != 2 {
+			t.Errorf("from %d, %d of an epoch and a sync dropped, want both", source, got)
+		}
 	}
 }
 

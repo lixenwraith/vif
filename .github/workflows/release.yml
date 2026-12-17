@@ -57,7 +57,7 @@ jobs:
           label=nightly
           if [ "$GITHUB_REF_TYPE" = tag ]; then label=${GITHUB_REF_NAME#v}; fi
           p="vif-$label"
-          targets="linux-amd64 linux-arm64 linux-amd64-headless freebsd-amd64 windows-amd64 web"
+          targets="linux-amd64 linux-arm64 linux-386 linux-armv7 linux-amd64-headless freebsd-amd64 windows-amd64 windows-386 web"
           for target in $targets; do mkdir -p "stage/$p-$target"; done
           mkdir -p dist
 
@@ -69,6 +69,14 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
             go build -trimpath -ldflags='-s -w' -o "stage/$p-linux-arm64/vif" ./cmd/vif
           GOOS=linux GOARCH=arm64 make -s notices NOTICES="stage/$p-linux-arm64/NOTICES"
+          # A 32-bit Linux build is the terminal alone, static: the window's X11
+          # bindings are 64-bit only (doc/multi-platform.md §4).
+          CGO_ENABLED=0 GOOS=linux GOARCH=386 \
+            go build -trimpath -tags=vif_nogui -ldflags='-s -w' -o "stage/$p-linux-386/vif" ./cmd/vif
+          GOOS=linux GOARCH=386 make -s notices TAGS=vif_nogui NOTICES="stage/$p-linux-386/NOTICES"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+            go build -trimpath -tags=vif_nogui -ldflags='-s -w' -o "stage/$p-linux-armv7/vif" ./cmd/vif
+          GOOS=linux GOARCH=arm make -s notices TAGS=vif_nogui NOTICES="stage/$p-linux-armv7/NOTICES"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
             go build -trimpath -tags=vif_headless -ldflags='-s -w' \
             -o "stage/$p-linux-amd64-headless/vif" ./cmd/vif
@@ -83,6 +91,7 @@ jobs:
           # bin/vif.exe and bin/vif-cli.exe with the wad beside their bin/, the licenses
           # and README (make windows-package).
           make -s windows-package WINDOWS_DIR="stage/$p-windows-amd64" RELEASE_LABEL="$label"
+          make -s windows-package WINDOWS_ARCH=386 WINDOWS_DIR="stage/$p-windows-386" RELEASE_LABEL="$label"
           GOOS=js GOARCH=wasm \
             go build -trimpath -ldflags='-s -w' \
             -o "stage/$p-web/vif.wasm" ./cmd/vif
@@ -108,11 +117,13 @@ jobs:
 
           # Each archive unpacks into one directory named for it, and root extracting
           # one gets root's files rather than the runner's uid.
-          for target in linux-amd64 linux-arm64 linux-amd64-headless freebsd-amd64 web; do
+          for target in linux-amd64 linux-arm64 linux-386 linux-armv7 linux-amd64-headless freebsd-amd64 web; do
             tar -C stage --owner=0 --group=0 --numeric-owner \
               -czf "dist/$p-$target.tar.gz" "$p-$target"
           done
-          (cd stage && zip -qrX "../dist/$p-windows-amd64.zip" "$p-windows-amd64")
+          for target in windows-amd64 windows-386; do
+            (cd stage && zip -qrX "../dist/$p-$target.zip" "$p-$target")
+          done
 
           # One archive rather than a copy in each target's: the wad is the same
           # bytes on every platform. The Makefile owns what is in it, so the
@@ -308,7 +319,7 @@ jobs:
           set -euo pipefail
           version=${GITHUB_REF_NAME#v}
           flags=(--draft --verify-tag)
-          notes="Built from ${GITHUB_SHA}. vif-$version.tar.gz is the source archive; SHA256SUMS covers every asset. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and the windows-amd64 zip plays in a window of its own or a terminal: unzip it and open vif.exe in its bin folder, or run vif-cli.exe there from Windows Terminal. Each archive's README.md says how to start it. The Android APKs, arm64 for a phone and x86_64 for an emulator, install over a nightly or a local debug build (android/README.md). The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
+          notes="Built from ${GITHUB_SHA}. vif-$version.tar.gz is the source archive; SHA256SUMS covers every asset. The linux-amd64, linux-arm64 and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc; the linux-386 and linux-armv7 binaries, for 32-bit systems, play in a terminal alone and need no libc. The windows-amd64 and windows-386 zips play in a window of their own or a terminal: unzip one and open vif.exe in its bin folder, or run vif-cli.exe there from Windows Terminal. Each archive's README.md says how to start it. The Android APKs, arm64 for a phone and x86_64 for an emulator, install over a nightly or a local debug build (android/README.md). The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
           case $version in
           *-*)
             flags+=(--prerelease)
@@ -329,7 +340,7 @@ jobs:
           git push origin refs/tags/nightly --force
 
           title='Nightly development build (not a release)'
-          notes="Not a release: an automated development build of ${GITHUB_SHA}, replaced every night. Flags, files and formats may change without notice. The Linux and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc, and the windows-amd64 zip plays in a window of its own or a terminal: unzip it and open vif.exe in its bin folder, or run vif-cli.exe there from Windows Terminal. Each archive's README.md says how to start it; the Linux server archive and GHCR image use the vif_headless profile. The Android APKs (Android 11 and newer), arm64 for a phone and x86_64 for an emulator, are signed with the release key and install over the night before. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
+          notes="Not a release: an automated development build of ${GITHUB_SHA}, replaced every night. Flags, files and formats may change without notice. The linux-amd64, linux-arm64 and FreeBSD binaries play in a terminal or, with -g, a desktop window, the Linux ones on glibc; the linux-386 and linux-armv7 binaries, for 32-bit systems, play in a terminal alone and need no libc. The windows-amd64 and windows-386 zips play in a window of their own or a terminal: unzip one and open vif.exe in its bin folder, or run vif-cli.exe there from Windows Terminal. Each archive's README.md says how to start it; the Linux server archive and GHCR image use the vif_headless profile. The Android APKs (Android 11 and newer), arm64 for a phone and x86_64 for an emulator, are signed with the release key and install over the night before. The chrome zip is the browser page as a Chrome extension, loaded unpacked from chrome://extensions."
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly dist/* --clobber
             # The release carries exactly this build, not a renamed or dropped asset.

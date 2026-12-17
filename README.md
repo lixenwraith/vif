@@ -81,8 +81,9 @@ make release
 
 `make release` builds the terminal game with the desktop window `-g` opens on
 Linux and FreeBSD; where the window cannot build (Termux) it says so and names
-`make cli`, the terminal alone. For Windows, `make windows-package` builds the
-folder the release's zip holds, and `make windows` the terminal build.
+`make cli`, the terminal alone, as it does on a 32-bit system. For Windows,
+`make windows-package` builds the folder the release's zip holds, and
+`make windows` the terminal build; `WINDOWS_ARCH=386` builds them for 32-bit Windows.
 `make release install` builds and installs:
 
 | | `sudo make install` | `make install` as a user | Linux package |

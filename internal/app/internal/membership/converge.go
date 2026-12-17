@@ -208,7 +208,7 @@ func (m *Membership) ShedParticipant(id uint32) (shed bool) {
 
 func (m *Membership) CommitLate(id uint32) (n uint64) {
 	m.world.RunSafe(func() {
-		if r := m.world.Resources.Network; r != nil && int(id) < len(r.CommitLate) {
+		if r := m.world.Resources.Network; r != nil && int(id) >= 0 && int(id) < len(r.CommitLate) {
 			n = r.CommitLate[id].Load()
 		}
 	})
@@ -217,7 +217,7 @@ func (m *Membership) CommitLate(id uint32) (n uint64) {
 
 func (m *Membership) Heard(id uint32) (n uint64) {
 	m.world.RunSafe(func() {
-		if r := m.world.Resources.Network; r != nil && int(id) < len(r.Heard) {
+		if r := m.world.Resources.Network; r != nil && int(id) >= 0 && int(id) < len(r.Heard) {
 			n = r.Heard[id].Load()
 		}
 	})
@@ -226,7 +226,7 @@ func (m *Membership) Heard(id uint32) (n uint64) {
 
 func (m *Membership) Ingress(id uint32) (n uint64) {
 	m.world.RunSafe(func() {
-		if r := m.world.Resources.Network; r != nil && int(id) < len(r.Ingress) {
+		if r := m.world.Resources.Network; r != nil && int(id) >= 0 && int(id) < len(r.Ingress) {
 			n = r.Ingress[id].Load()
 		}
 	})

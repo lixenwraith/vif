@@ -53,6 +53,7 @@ make extension               # bin/vif-chrome to load unpacked, bin/vif-chrome.z
 make windows                 # bin/vif.exe, the terminal alone
 make windows-gui             # bin/vif-gui.exe, the window alone
 make windows-package         # bin/vif-windows-amd64, as a release's zip holds it
+make windows-package WINDOWS_ARCH=386  # bin/vif-windows-386, the same for 32-bit Windows
 
 go build -tags=vif_noaudio ./cmd/vif
 go build -tags='vif_headless novlog' ./cmd/vif
@@ -185,7 +186,7 @@ much as its code.
 | `js/wasm` | Solo play, session join and spectating; a hidden tab leaves after the away window, two minutes, and joins again on return (§5) | The page draws the cell grid on a WebGL canvas, plays the mixer's PCM and keeps `[play]` and what its bots learned in its storage (`terminal.Page`, `web/vif.js`); no filesystem discovery, process execution, logging sink, raw sockets or nearby games ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)), each `unavailable in a browser` where a command asks. A session is joined over a browser WebSocket (§5), never a socket |
 | Chrome extension | A zip in every nightly and release ([Packaging §8](packaging.md#8-chrome-web-store)) | The `js/wasm` bundle byte for byte, so that row holds; what an extension's origin changes is in §5 |
 | Other 64-bit native Go targets | No support claim | May compile through generic files, but are not in the verification matrix |
-| 32-bit targets | Not supported | `internal/core/arch32.go` stops the build on `386`, `arm`, `mips` and `mipsle`; the code assumes a 64-bit `int`. A fork that needs one can likely drop that file and build the terminal client with `vif_nogui`, since `terminal/window` lays out Xlib for 64-bit only and purego has no FreeBSD 32-bit port; that work is left to the fork |
+| 32-bit targets | `linux/386` and `linux/arm` (ARMv7) as the terminal build alone and `windows/386` as both builds, in every nightly and release; CI vets and tests the terminal build on 386, the Windows builds play under Wine, sound included, and a journal recorded on amd64 replays on 386 and arm with every digest reproduced | `terminal/window` reads X11 as 64-bit systems lay it out, so a 32-bit Linux or FreeBSD build is `vif_nogui`, static (`make cli`), as FreeBSD's must be anyway, purego having no 32-bit port there; `mips` and `mipsle` stop in the terminal module. A whole number past 2^31−1 in a scenario, a command or a bot graph is refused there where a 64-bit build takes it |
 
 A text console (Linux's or FreeBSD vt's, 256 colors, `Config.TextConsole`) draws
 with fonts that lack the half blocks, so the small splash face, which packs two

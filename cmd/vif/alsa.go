@@ -91,7 +91,7 @@ type pcm struct {
 	out     []byte     // a write as the card takes it
 }
 
-// pcmParams is struct snd_pcm_hw_params as asound.h lays it out on 64-bit Linux:
+// pcmParams is struct snd_pcm_hw_params as asound.h lays it out on Linux:
 // a mask a parameter, from access, then an interval a parameter, from sample bits
 type pcmParams struct {
 	flags     uint32
@@ -103,7 +103,7 @@ type pcmParams struct {
 	cmask     uint32
 	info      uint32
 	_         [3]uint32 // msbits and the rate, as the kernel reports them
-	_         uint64    // the chip's FIFO
+	_         uintptr   // the chip's FIFO, an unsigned long, a word wide
 	_         [64]byte
 }
 
@@ -129,7 +129,7 @@ const ioHwParams = 3<<30 | uintptr(unsafe.Sizeof(pcmParams{}))<<16 | 'A'<<8 | 0x
 // half writes woken twice to four times a write, then a looser one where the card
 // holds no such ring. The ring bounds what a slow device clock queues.
 func (p *pcm) size(frames int) error {
-	us := uint32(frames * 1e6 / audio.AudioSampleRate)
+	us := uint32(int64(frames) * 1e6 / audio.AudioSampleRate)
 	var hw pcmParams
 	var err error
 	for _, ring := range [][4]uint32{{us / 4, us / 2, 2 * us, 5 * us / 2}, {us / 8, us, 2 * us, 8 * us}} {

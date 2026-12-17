@@ -15,11 +15,12 @@ func mk(c Class, id uint64) entity { return entity(uint64(c)<<56 | id) }
 
 func (e entity) class() Class { return Class(e >> 56) }
 
-// TestACellOfEightByteEntitiesIsSixteenBytes pins the layout the grid's cost is
-// read from: four cells a cache line, and a crowd four lines.
-func TestACellOfEightByteEntitiesIsSixteenBytes(t *testing.T) {
-	if cell, crowd := unsafe.Sizeof(cell[entity]{}), unsafe.Sizeof(crowd[entity]{}); cell != 16 || crowd != 256 {
-		t.Fatalf("a cell is %d bytes and a crowd %d, want 16 and 256", cell, crowd)
+// TestACellOfEightByteEntitiesFitsSixteenBytes pins the layout the grid's cost is
+// read from: four cells a cache line, more where an int64 aligns to four bytes, and
+// a crowd four lines.
+func TestACellOfEightByteEntitiesFitsSixteenBytes(t *testing.T) {
+	if cell, crowd := unsafe.Sizeof(cell[entity]{}), unsafe.Sizeof(crowd[entity]{}); cell > 16 || crowd != 256 {
+		t.Fatalf("a cell is %d bytes and a crowd %d, want at most 16 and 256", cell, crowd)
 	}
 }
 
@@ -260,7 +261,6 @@ func TestTheGridSurvivesAHostileResize(t *testing.T) {
 	for _, tt := range [][2]int{
 		{math.MaxInt32, math.MaxInt32},
 		{math.MaxInt, math.MaxInt},
-		{1 << 31, 1 << 31},
 		{-1, -1},
 		{0, 0},
 		{MaxWidth * 100, MaxHeight * 100},

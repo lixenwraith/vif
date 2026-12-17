@@ -79,8 +79,9 @@ These hold regardless of which repository is targeted first.
 ## 2. Release surface
 
 `.github/workflows/release.yml` builds one set of archives: Linux amd64 and arm64
-clients and the amd64 headless server, FreeBSD amd64 client, a Windows amd64 zip
-of the window and terminal builds (`make windows-package`, §9), the browser bundle, the Chrome
+clients, 32-bit x86 and ARMv7 terminal builds and the amd64 headless server, FreeBSD
+amd64 client, Windows amd64 and 32-bit zips of the window and terminal builds
+(`make windows-package`, §9), the browser bundle, the Chrome
 extension's zip, the wad, the Android APKs, and `SHA256SUMS` over all of them. A
 build that fails `go vet ./...` or `go test ./...` publishes nothing. Each binary
 and browser archive unpacks into one directory named for it, and every tarball's

@@ -565,7 +565,7 @@ func (c *Corrections) recordPublicationLocked(
 	m.EncodeUS.Store(took.Microseconds())
 	m.Bytes.Store(int64(len(body)))
 	m.Sent.Add(1)
-	m.SentBytes.Add(int64(len(body) * bodies))
+	m.SentBytes.Add(int64(len(body)) * int64(bodies))
 	if keyframe {
 		m.Keyframes.Add(1)
 	}
