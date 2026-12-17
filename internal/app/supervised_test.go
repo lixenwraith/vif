@@ -41,28 +41,30 @@ func leaveLobby(t *testing.T, a *App, left int, dials ...*network.PendingJoin) {
 // exists: a session the player never reaches must cost the fleet one window rather
 // than one pod. It ends cleanly rather than as a failure — the run did what it was
 // told to do with a slot nobody claimed, and a supervisor reading a non-zero exit
-// would restart it.
+// would restart it. A window that closed before the lobby opened ends it too.
 func TestAnUnclaimedSessionEndsItsOwnLobby(t *testing.T) {
 	t.Parallel()
-	cfg := Config{
-		Mode: ModeServer, Membership: Membership{HostAddress: "127.0.0.1:0"},
-		Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
-		Seed: 0x11FF, Lifetime: lifecycle.Policy{FirstJoin: 150 * time.Millisecond},
-	}
-	done := make(chan error, 1)
-	started := time.Now()
-	go func() { done <- RunServer(cfg) }()
+	for _, window := range []time.Duration{time.Nanosecond, 150 * time.Millisecond} {
+		cfg := Config{
+			Mode: ModeServer, Membership: Membership{HostAddress: "127.0.0.1:0"},
+			Width: 120, Height: 40, Resources: resource.Options{Embedded: true},
+			Seed: 0x11FF, Lifetime: lifecycle.Policy{FirstJoin: window},
+		}
+		done := make(chan error, 1)
+		started := time.Now()
+		go func() { done <- RunServer(cfg) }()
 
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("an expired lobby reported a failure: %v", err)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("an expired lobby reported a failure: %v", err)
+			}
+			if waited := time.Since(started); waited < window {
+				t.Fatalf("the lobby ended after %s, before its own window closed", waited)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("a lobby nobody dialed in %s never ended itself", window)
 		}
-		if waited := time.Since(started); waited < 150*time.Millisecond {
-			t.Fatalf("the lobby ended after %s, before its own window closed", waited)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("a lobby nobody dialed never ended itself")
 	}
 }
 

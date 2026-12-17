@@ -1687,9 +1687,14 @@ func (m *Membership) startHostSessionOn(port *link.SocketPort, signals <-chan os
 
 	// The lobby is the one wait the first-guest window covers, so it is the one
 	// wait that carries its deadline. Zero on an unbounded policy, and zero again
-	// on the ready gate below — see the comment there.
+	// on the ready gate below — see the comment there. A window that closed before
+	// the lobby opened leaves no deadline to wait on: the session ends here.
+	life := m.life.State(time.Now())
+	if life.Expired {
+		return ErrSessionExpired
+	}
 	if err := m.waitForStartup(port, signals,
-		m.life.State(time.Now()).Deadline,
+		life.Deadline,
 		func(now time.Time) error {
 			m.life.State(now) // settles the deadline so the reason is recorded once
 			return ErrSessionExpired
