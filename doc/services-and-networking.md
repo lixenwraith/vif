@@ -92,7 +92,7 @@ its site's route `wss://<site>/vif/ws/<session-id>`, or a session's `vif://` or
 `-serve` and a bare `host:port`, none of which it could bind or dial. The router
 terminates the route and splices it to the session's game port; a native client
 may dial it too, and otherwise keeps TCP, under TLS at a `vifs://` front door.
-Replay input controls playback rather than the mode router, and its terminal resize
+Replay input controls playback rather than the mode router, and its screen's resize
 affects presentation rather than recorded geometry.
 
 Content and audio details are covered in

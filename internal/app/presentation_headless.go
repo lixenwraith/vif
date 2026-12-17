@@ -50,7 +50,7 @@ func Run(Config, Host) error {
 	return errors.New("interactive play unavailable in this build; use -serve")
 }
 
-func PlayJournal(Config, ...string) error {
+func PlayJournal(Config, Host, ...string) error {
 	return errors.New("journal presentation unavailable in this build")
 }
 

@@ -610,7 +610,8 @@ therefore composition, not a simulation fork:
    own drawn with a `terminal/glyph` font: its `Raster` is the software drawer,
    a `Surface` to start from;
 2. call `app.Run` with a `Config` and that `Host` beside it, as `app.RunScript`
-   and `app.RunBot` take one for a watched run; a library binding wraps that call;
+   and `app.RunBot` take one for a watched run and `app.PlayJournal` for a replay;
+   a library binding wraps that call;
 3. keep graphical assets and renderer construction out of the common manifest
    builder, and leave components, systems, events, scheduler and the manifest
    fingerprint common.

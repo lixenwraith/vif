@@ -18,10 +18,11 @@ import (
 	"github.com/lixenwraith/vif/internal/vlog"
 )
 
-// PlayJournal replays a recorded run on the terminal; several paths reassemble a
-// rotated set. The anchor decides everything simulated; viewer supplies what is the
+// PlayJournal replays a recorded run on the platform's Host, as a watched run plays,
+// or the terminal where it names no presentation; several paths reassemble a rotated
+// set. The anchor decides everything simulated; viewer supplies what is the
 // watcher's (watched).
-func PlayJournal(viewer Config, paths ...string) error {
+func PlayJournal(viewer Config, host Host, paths ...string) error {
 	set, err := loadJournal(paths)
 	if err != nil {
 		return err
@@ -45,7 +46,7 @@ func PlayJournal(viewer Config, paths ...string) error {
 		}
 		return r, err
 	}
-	a, err := newReplay(runConfig{Config: cfg})
+	a, err := newReplay(runConfig{Config: cfg, host: host}) // its copies borrow its presentation
 	if err != nil {
 		return err
 	}

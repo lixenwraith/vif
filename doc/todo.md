@@ -32,21 +32,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Present a replay on the platform's host, as -watch does
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `cmd/vif/main.go`, `internal/app/play.go`,
-  `internal/app/presentation_headless.go`
-
-`-replay` calls `app.PlayJournal` with no host and no `presenting()`
-(`cmd/vif/main.go:258`), and its lender is `runConfig{Config: cfg}`
-(`internal/app/play.go:49`), so it presents on `newTerminal`: `-g` or a `vif_gui`
-build replays in the terminal, the Windows window build has none, and the build's
-own speakers go untried (multi-platform §8). Fix: both builds' `PlayJournal` take a
-`Host` after `viewer`, the lender's `runConfig` carries it (its copies borrow its
-presentation), and `-replay` passes `presenting()`.
-
 ### Name the blend tester's additive row Add
 
 - Priority: P2, to review
