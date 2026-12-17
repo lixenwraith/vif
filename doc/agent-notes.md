@@ -75,6 +75,10 @@ Tests · Locks · Docs · Git and branches.
   still runs a line that holds `$(MAKE)`, as `WINDOW_PACKAGE`'s does (`steam-linux`,
   `steam-windows`, `windows-package`), which `bmake -n` only prints. Run a purge
   only on a root made for it.
+- A cloud session's environment is too large for Node, which `go_js_wasm_exec`
+  runs: a `js/wasm` test or binary stops before it starts ("total length of
+  command line and environment variables exceeds limit"). Run it under `env -i`
+  with `PATH` (holding `$(go env GOROOT)/lib/wasm`), `HOME` and `GOCACHE`.
 
 ## Dependencies
 

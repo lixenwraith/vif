@@ -86,6 +86,8 @@ Focused references:
 - [vif-router](../tool/vif-router/README.md) covers the website-to-K3s
   session router and its routes.
 - [vif-log](../tool/vif-log/README.md) covers the session log and journal viewer.
+- [go-findfunctab](../tool/go-findfunctab/README.md) covers a Go toolchain whose
+  browser build leaves out Go's function lookup table.
 
 ## Source-of-truth map
 

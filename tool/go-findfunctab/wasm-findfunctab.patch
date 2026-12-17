@@ -1,0 +1,66 @@
+cmd/link, runtime: omit findfunctab on wasm
+
+The fix for golang/go#83693 on release-branch.go1.27, for go1.27.4 and
+go1.27.5: master's change but for the findfunc comment its runtime hunk
+replaces. Go 1.27 has no GOARCH=wasm32, so the linker's PtrSize == 8
+guard always holds; it stays so the hunk matches master's.
+
+diff --git a/src/cmd/link/internal/ld/pcln.go b/src/cmd/link/internal/ld/pcln.go
+index 08c4d4db..a2f3be36 100644
+--- a/src/cmd/link/internal/ld/pcln.go
++++ b/src/cmd/link/internal/ld/pcln.go
+@@ -1010,6 +1010,17 @@ const (
+ func (ctxt *Link) findfunctab(state *pclntab, container loader.Bitmap) {
+ 	ldr := ctxt.loader
+ 
++	if ctxt.IsWasm() && ctxt.Arch.PtrSize == 8 {
++		// On GOARCH=wasm a PC is its function index << 16, so a bucket
++		// table over that space costs 320 bytes per function. findfunc
++		// indexes ftab instead.
++		state.findfunctab = ctxt.createGeneratorSymbol("runtime.findfunctab", 0, sym.SPCLNTAB, 0, func(*Link, loader.Sym) {})
++		ldr.SetSymAlign(state.findfunctab, 4)
++		ldr.SetAttrReachable(state.findfunctab, true)
++		ldr.SetAttrLocal(state.findfunctab, true)
++		return
++	}
++
+ 	// find min and max address
+ 	min := ldr.SymValue(ctxt.Textp[0])
+ 	lastp := ctxt.Textp[len(ctxt.Textp)-1]
+diff --git a/src/runtime/symtab.go b/src/runtime/symtab.go
+index aa84a6f9..e9f0e9fc 100644
+--- a/src/runtime/symtab.go
++++ b/src/runtime/symtab.go
+@@ -931,12 +931,28 @@ func findfunc(pc uintptr) funcInfo {
+ 		return funcInfo{}
+ 	}
+ 
+-	x := uintptr(pcOff) + datap.text - datap.minpc // TODO: are datap.text and datap.minpc always equal?
+ 	if GOARCH == "wasm" {
+-		// On Wasm, pcOff is the function index, whereas
+-		// the "PC" is function index << 16 + block index.
+-		x = uintptr(pcOff)<<16 + datap.text - datap.minpc
++		// On Wasm, pcOff is the function index and the linker writes no
++		// findfunctab. ftab has one entry per function in index order, so
++		// pcOff indexes it, with a binary search over ftab as the fallback.
++		lo, hi := int(pcOff-datap.ftab[0].entryoff), len(datap.ftab)-2
++		if lo <= hi && datap.ftab[lo].entryoff == pcOff {
++			hi = lo
++		} else {
++			lo = 0
++		}
++		for lo < hi {
++			m := int(uint(lo+hi+1) >> 1)
++			if datap.ftab[m].entryoff <= pcOff {
++				lo = m
++			} else {
++				hi = m - 1
++			}
++		}
++		funcoff := datap.ftab[lo].funcoff
++		return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[funcoff])), datap}
+ 	}
++	x := uintptr(pcOff) + datap.text - datap.minpc // TODO: are datap.text and datap.minpc always equal?
+ 	b := x / abi.FuncTabBucketSize
+ 	i := x % abi.FuncTabBucketSize / (abi.FuncTabBucketSize / nsub)
+ 

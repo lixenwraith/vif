@@ -1510,24 +1510,17 @@ Publish `vif-git` alongside the release-based AUR package.
 ### Drop Go's function lookup table from Wasm builds
 
 - Priority: P2
-- Status: backlog
-- Affected files: none here: Go's `cmd/link/internal/ld/pcln.go` (`findfunctab`)
-  and `runtime/symtab.go` (`findfunc`)
+- Status: on hold
+- Affected files: `tool/go-findfunctab`, and the docs that link it
+- Prerequisite: a Go release that carries the fix offered in
+  [golang/go#83693](https://github.com/golang/go/issues/83693)
 - Guide: [Multi-platform](multi-platform.md) §3
 
-Go's linker writes `runtime.findfunctab`, buckets that map a code address to its
-function, for every target. A Wasm address is its function's index shifted left
-16 bits, so the table costs 320 bytes a function whatever the function's size:
-6.33 MB of the browser build, against 58 KB of the `linux/amd64` one. Two hunks
-in the toolchain drop it: the linker writes the table empty for Wasm, and
-`findfunc` reads a function's `ftab` entry at its index, since `ftab` holds one
-entry a function, with a binary search over `ftab` as the fallback. The browser
-build loses 5.75 MB raw, 0.17 MB under gzip and 0.09 MB under brotli, with the
-same tracebacks and the same `runtime.Callers` and garbage collection times. A
-development machine builds with the patch applied to its toolchain meanwhile,
-which the Makefile needs no change for; the release workflow builds with stock
-Go. Closes once a Go release carries the change: an issue with these figures
-first, then the change.
+Go's linker writes `runtime.findfunctab` at 320 bytes a function on Wasm, 4.96 MB
+of the browser build. A development machine leaves it out with the patched
+toolchain [go-findfunctab](../tool/go-findfunctab/README.md) builds; the release
+workflow builds with stock Go. Closes with that release: delete the tool and the
+links to it.
 
 ### Build the page with TinyGo
 

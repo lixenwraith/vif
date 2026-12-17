@@ -147,9 +147,10 @@ switch.
 Measured and not taken: building without inlining (`-gcflags=all=-l`) is 15%
 smaller under brotli and ticks 1.55 times slower; `wasm-opt -Oz` saves nothing
 once compressed; the `GOWASM` options change nothing. A toolchain that drops the
-lookup table builds 31,453,174 bytes, 7,495,918 under gzip and 5,143,361 under
-brotli ([todo](todo.md#drop-gos-function-lookup-table-from-wasm-builds)), and
-TinyGo 15.9 MB ([todo](todo.md#build-the-page-with-tinygo)).
+lookup table ([go-findfunctab](../tool/go-findfunctab/README.md)) builds
+31,453,174 bytes, 7,495,918 under gzip and 5,143,361 under brotli
+([todo](todo.md#drop-gos-function-lookup-table-from-wasm-builds)), and TinyGo
+15.9 MB ([todo](todo.md#build-the-page-with-tinygo)).
 
 Size is the visible result, not the primary invariant. The stronger checks are
 that this command prints no renderer or audio-engine package:
