@@ -1142,20 +1142,6 @@ QR code beside each running game. The app takes none of them short of typing
 
 Unchecked without an emulator or a phone, so not built yet.
 
-### Warn in the site's lobby when a session runs another build
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/probe.go`, `internal/network/tunnel.go`
-  (`GameState`), `Makefile` (`wasm`), the Hugo site's `vif-lobby.js`
-
-A join is refused by what its identity compares, the protocol, the simulation's
-fingerprint and the capture and journal schemas (`network.PeerIdentity`), never by
-the build string, which only names the two builds in the refusal. A fleet row names
-that string (`state.build`), a routed row nothing (`GameState`), and the page names
-neither of itself. Closes with a row and the release's web bundle each naming what
-is compared, and the site's lobby warning before a Play that would be refused.
-
 ### Sign in from the extension
 
 - Priority: P2
