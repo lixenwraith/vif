@@ -52,7 +52,7 @@ var allowedMapRanges = map[string]string{
 
 	// --- Writes target a map or distinct keys; order cannot change the result ---
 	"Machine.CompilePaths:nodes":                 "writes each node's own Path",
-	"Machine.LoadScenarioFromMap:Regions":        "writes regionConfigs/regionInitials by key",
+	"Machine.LoadScenarioFromMap:Regions":        "writes regionConfigs by key",
 	"loadAndResolve:regions":                     "load-time include resolution; merges into a map",
 	"mergeStates:addition":                       "load-time; merges into a map",
 	"Machine.GetStateID:nodes":                   "returns first name match; names are unique",

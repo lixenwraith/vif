@@ -99,18 +99,6 @@ at `key.go:163` and drop "`repair_sections` in `snapshot`" from
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Report a bad region initial state in name order
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/fsm/loader.go`, `internal/system/maprange_test.go`
-
-`LoadScenarioFromMap` step 8 (`loader.go:187`) ranges over the `config.Regions` map
-and returns at the first region whose `initial` names no state, so with two such
-regions the error names either, run to run, where the region check at `loader.go:50`
-goes in name order. Range over `slices.Sorted(maps.Keys(config.Regions))` as it
-does, and drop `regionInitials` from the loop's reason at `maprange_test.go:55`.
-
 ### Delete the route weight floor that never binds
 
 - Priority: P2, to review

@@ -183,8 +183,9 @@ func (m *Machine[T]) LoadScenarioFromMap(doc map[string]any) error {
 		}
 	}
 
-	// 8. Handle regions initial state and store configs
-	for regionName, regionCfg := range config.Regions {
+	// 8. Resolve each region's initial state, in name order so a fault names the first
+	for _, regionName := range slices.Sorted(maps.Keys(config.Regions)) {
+		regionCfg := config.Regions[regionName]
 		// Skip regions without initial (states-only, spawned dynamically)
 		if regionCfg.Initial == "" {
 			continue

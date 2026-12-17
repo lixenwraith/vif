@@ -34,10 +34,14 @@ func TestLoadRefusesParentCycle(t *testing.T) {
 	}
 }
 
-func TestLoadFailsWithoutStates(t *testing.T) {
-	_, _, err := loadMachine(t, "[regions.r]\ninitial = \"A\"\n")
-	if err == nil || !strings.Contains(err.Error(), "'A'") {
-		t.Fatalf("load error = %v, want unknown initial state A", err)
+// TestLoadNamesTheFirstRegionWithAnUnknownInitial: of two regions whose initial
+// state the document lacks, the load fails naming the first by name, every time
+func TestLoadNamesTheFirstRegionWithAnUnknownInitial(t *testing.T) {
+	for range 16 {
+		_, _, err := loadMachine(t, "[regions.a]\ninitial = \"A\"\n[regions.b]\ninitial = \"B\"\n")
+		if err == nil || !strings.Contains(err.Error(), "region 'a' references unknown initial state 'A'") {
+			t.Fatalf("load error = %v, want region a's unknown initial state A", err)
+		}
 	}
 }
 
