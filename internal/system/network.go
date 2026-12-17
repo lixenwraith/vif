@@ -396,7 +396,8 @@ func (w *window) newest() uint64 { return w.high }
 // participantSlots sizes every array this system indexes by participant identity.
 // The coordinator hands out 1..MaxPlayers+1 and never zero; one name for every
 // declaration keeps a short array from silently dropping the epochs, corrections
-// and departure of the identity at the top of the range.
+// and departure of the identity at the top of the range. A peer's uint32 identity
+// is negative as a 32-bit int, so a bound on one tests below zero too.
 const participantSlots = parameter.MaxPlayers + 2
 
 // settlingDefeat is a defeat held until settleAt, the apply tick of the newest
@@ -611,12 +612,12 @@ func (s *NetworkSystem) keepLost() {
 			}
 			switch v, _ := a.frame.Decode(); p := v.(type) {
 			case *event.ParticipantJoinedPayload: // one applied is in the roster the reset rebuilds
-				if int(p.Participant) < len(s.lost) && !applied {
+				if int(p.Participant) >= 0 && int(p.Participant) < len(s.lost) && !applied {
 					l := &s.lost[p.Participant]
 					l.arrival, l.arrived, l.crossed = *p, true, false
 				}
 			case *event.ParticipantDepartedPayload:
-				if int(p.Participant) < len(s.lost) && (!applied || s.departed[p.Participant]) {
+				if int(p.Participant) >= 0 && int(p.Participant) < len(s.lost) && (!applied || s.departed[p.Participant]) {
 					s.lost[p.Participant].how, s.lost[p.Participant].crossed = *p, true
 				}
 			}
@@ -714,7 +715,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	}
 	s.dueFor(p.Participant).spawning = true
 	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
-	if int(p.Participant) < len(s.departed) {
+	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant] = false, false
 	}
 }
@@ -796,7 +797,7 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 		s.removeParticipant(&children[i])
 	}
 	s.forgetParticipant(p.Participant)
-	if int(p.Participant) < len(s.departed) {
+	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant] = true, false
 	}
 	var cursor core.Entity
@@ -835,7 +836,7 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
 	}
 	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
-		int(p.Participant) < len(s.closed) {
+		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
 		s.closed[p.Participant] = true // the loss it reports is this departure's, and no other
 	}
 	if !held || s.world.SimulatesLocally(cursor) {
@@ -867,7 +868,7 @@ func (c *dueCount) take() {
 
 // dueFor is participant's count, or a scratch one for an identity out of range.
 func (s *NetworkSystem) dueFor(participant uint32) *rosterDue {
-	if int(participant) >= len(s.rosterDue) {
+	if int(participant) < 0 || int(participant) >= len(s.rosterDue) {
 		return &rosterDue{}
 	}
 	return &s.rosterDue[participant]
@@ -942,7 +943,7 @@ func (s *NetworkSystem) eachRosterScheduled(visit func(participant uint32, slot 
 // crossings read as applied (multi-player.md §3.2). Committed copies precede the
 // departure on every link, so all instances drop alike.
 func (s *NetworkSystem) forgetParticipant(participant uint32) {
-	if participant == 0 || int(participant) >= len(s.appliedPeerSeq) {
+	if participant == 0 || int(participant) < 0 || int(participant) >= len(s.appliedPeerSeq) {
 		return
 	}
 	s.mu.Lock()
@@ -1123,7 +1124,7 @@ func (s *NetworkSystem) crossSettled(completedTick uint64, active bool) {
 // heard counts the authority's news of a participant: an epoch of its admitted, or a
 // roster change of its crossed, which speaks for it until it applies.
 func (s *NetworkSystem) heard(participant uint32) {
-	if r := s.world.Resources.Network; r != nil && int(participant) < len(r.Heard) {
+	if r := s.world.Resources.Network; r != nil && int(participant) >= 0 && int(participant) < len(r.Heard) {
 		r.Heard[participant].Add(1)
 	}
 }
@@ -1256,7 +1257,7 @@ func (s *NetworkSystem) closeAppliedCrossingLocked(sequence uint64) {
 // Remote fences use a maximum so a refused frame cannot stall replay forever.
 // A lower frame overtaken across a relay is recovered by the next correction.
 func (s *NetworkSystem) noteAppliedFrom(source uint32, seq uint64) {
-	if seq == 0 || source == 0 || int(source) >= len(s.appliedPeerSeq) {
+	if seq == 0 || source == 0 || int(source) < 0 || int(source) >= len(s.appliedPeerSeq) {
 		return
 	}
 	s.mu.Lock()
@@ -1803,7 +1804,7 @@ func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 		return false
 	}
 	var last uint64
-	if authority := s.authorityParticipant(); int(authority) < len(s.epochs) {
+	if authority := s.authorityParticipant(); int(authority) >= 0 && int(authority) < len(s.epochs) {
 		s.mu.Lock()
 		last = s.epochs[authority].newest()
 		s.mu.Unlock()
@@ -1958,7 +1959,7 @@ func (s *NetworkSystem) expireWraiths() {
 	s.world.Components.Wraith.Each(func(e core.Entity, w *component.WraithComponent) bool {
 		c, ok := cursors.GetComponent(e)
 		waited := w.Waited >= parameter.WraithTimeout && (!held || c.Holder != 0)
-		if !ok || c.PeerID == 0 || int(c.PeerID) >= len(s.expiring) || s.expiring[c.PeerID] ||
+		if !ok || c.PeerID == 0 || int(c.PeerID) < 0 || int(c.PeerID) >= len(s.expiring) || s.expiring[c.PeerID] ||
 			!waited && c.PeerID != yield || c.Holder != 0 && s.away(c.Holder) || kept(c.PeerID) {
 			return true
 		}
@@ -2100,7 +2101,7 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 		in := &s.buf[i]
 		switch in.Kind {
 		case link.InboundConnect:
-			if in.Served && int(in.Peer) < len(s.served) {
+			if in.Served && int(in.Peer) >= 0 && int(in.Peer) < len(s.served) {
 				s.served[in.Peer] = true
 				s.noteDown(uint32(in.Peer))
 				// The arrival that clears a guest's mark is the authority's to send, and a
@@ -2109,20 +2110,20 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 					s.departed[in.Peer] = false
 				}
 			}
-			if int(in.Peer) < len(s.closed) {
+			if int(in.Peer) >= 0 && int(in.Peer) < len(s.closed) {
 				s.closed[in.Peer] = false
 			}
 			s.world.PushLocal(event.EventNetworkConnect, &event.NetworkConnectPayload{PeerID: uint32(in.Peer)})
 			s.world.LatchSession()
 		case link.InboundDisconnect:
 			down := s.down(uint32(in.Peer)) // read before the link is forgotten
-			if int(in.Peer) < len(s.served) {
+			if int(in.Peer) >= 0 && int(in.Peer) < len(s.served) {
 				s.served[in.Peer] = false
 			}
 			s.world.LatchSession()
 			s.world.PushLocal(event.EventNetworkDisconnect, &event.NetworkDisconnectPayload{PeerID: uint32(in.Peer)})
 			dropped := s.reportDisconnect(uint32(in.Peer), p.PeerCount())
-			if int(in.Peer) < len(s.closed) && s.closed[in.Peer] {
+			if int(in.Peer) >= 0 && int(in.Peer) < len(s.closed) && s.closed[in.Peer] {
 				continue // closed here as its departure applied: no departure of another
 			}
 			// Only the instance a participant is behind speaks for its link: another
@@ -2131,7 +2132,7 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 				s.noticeDeparture(uint32(in.Peer), dropped)
 			}
 		case link.InboundMessage:
-			if r := s.world.Resources.Network; r != nil && in.Msg != nil && int(in.Peer) < len(r.Ingress) {
+			if r := s.world.Resources.Network; r != nil && in.Msg != nil && int(in.Peer) >= 0 && int(in.Peer) < len(r.Ingress) {
 				r.Ingress[in.Peer].Add(uint64(link.HeaderSize + len(in.Msg.Payload)))
 			}
 			s.dispatchMessage(uint32(in.Peer), in.Msg)
@@ -2173,7 +2174,7 @@ func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped 
 	if r := s.world.Resources.Network; r != nil && r.OnPeerLost != nil {
 		dropped = r.OnPeerLost(peerID)
 	}
-	if dropped || int(peerID) < len(s.departed) && s.departed[peerID] {
+	if dropped || int(peerID) >= 0 && int(peerID) < len(s.departed) && s.departed[peerID] {
 		s.world.Log().Info("net", "msg", "departed link closed", "peer", peerID, "remaining_peers", remaining)
 		return dropped
 	}
@@ -2229,7 +2230,7 @@ func (s *NetworkSystem) CrossedIn(participant uint32) bool {
 // cursor yet: one it is about to rebuild, or whose arrival it kept to cross again.
 func (s *NetworkSystem) rebuilds(participant uint32) bool {
 	return s.world.Resources.Player.Restores(participant) ||
-		int(participant) < len(s.lost) && s.lost[participant].arrived
+		int(participant) >= 0 && int(participant) < len(s.lost) && s.lost[participant].arrived
 }
 
 // announceDeparture crosses or forwards one departure, once for each time its
@@ -2238,7 +2239,7 @@ func (s *NetworkSystem) rebuilds(participant uint32) bool {
 // link a notice arrived on, or zero when this instance observed the disconnect itself.
 func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed bool) bool {
 	into, arriving := s.arrivalScheduled(peerID)
-	if peerID == 0 || int(peerID) >= len(s.departed) || s.departed[peerID] && !arriving {
+	if peerID == 0 || int(peerID) < 0 || int(peerID) >= len(s.departed) || s.departed[peerID] && !arriving {
 		return false
 	}
 	s.departed[peerID] = true
@@ -2277,7 +2278,7 @@ func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed 
 // receiveDeparture handles a neighbor's notice: the coordinator turns it into the
 // crossing, anyone else passes it on.
 func (s *NetworkSystem) receiveDeparture(from uint32, body []byte) {
-	if from == 0 || int(from) >= len(s.departed) || s.departed[from] {
+	if from == 0 || int(from) < 0 || int(from) >= len(s.departed) || s.departed[from] {
 		return
 	}
 	var p event.ParticipantDepartedPayload
@@ -2447,7 +2448,7 @@ func (s *NetworkSystem) dispatchMessage(from uint32, msg *link.Message) {
 // transfer resets the assembly, because every keyframe is self-sufficient and the
 // recovery is the next one.
 func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
-	if from == 0 || int(from) >= participantSlots {
+	if from == 0 || int(from) < 0 || int(from) >= participantSlots {
 		s.statDrop.Add(1)
 		return
 	}
@@ -2499,7 +2500,7 @@ func (s *NetworkSystem) receiveSelective(kind link.MessageType, from uint32, bod
 // by term and participant and decides what to relay. These flood: a survivor two
 // links from the lost authority learns of the loss only from reports crossing it.
 func (s *NetworkSystem) receiveAuthority(kind link.MessageType, from uint32, body []byte) {
-	if from == 0 || int(from) >= len(s.departed) || s.departed[from] {
+	if from == 0 || int(from) < 0 || int(from) >= len(s.departed) || s.departed[from] {
 		s.statDrop.Add(1)
 		return
 	}
@@ -2660,7 +2661,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.world.Log().Warn("net", "msg", "frame not decoded", "error", err.Error())
 		return
 	}
-	if batch.Source == 0 || int(batch.Source) >= len(s.epochs) {
+	if batch.Source == 0 || int(batch.Source) < 0 || int(batch.Source) >= len(s.epochs) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
@@ -2875,7 +2876,7 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 // noteDown records that a raw artifact arrived on from, or a participant joined
 // through it: it is behind this instance until the epoch window passes in silence.
 func (s *NetworkSystem) noteDown(from uint32) {
-	if from != 0 && int(from) < len(s.downAt) {
+	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
 		s.downAt[from] = max(1, s.localTick())
 	}
 }
@@ -2889,7 +2890,7 @@ func (s *NetworkSystem) behind(id uint32, tick uint64) bool {
 // down reports a down link: every link at the authority, else one that joined
 // through this instance or is behind it.
 func (s *NetworkSystem) down(id uint32) bool {
-	return s.isCoordinator() || int(id) < len(s.served) && (s.served[id] || s.behind(id, s.localTick()))
+	return s.isCoordinator() || int(id) >= 0 && int(id) < len(s.served) && (s.served[id] || s.behind(id, s.localTick()))
 }
 
 // carries reports whether this instance passes a participant's raw artifacts on
@@ -2897,7 +2898,7 @@ func (s *NetworkSystem) down(id uint32) bool {
 // once its player turned relaying on, so nobody's traffic lands on a participant
 // that did not offer to carry it.
 func (s *NetworkSystem) carries(from uint32) bool {
-	if from == 0 || int(from) >= len(s.served) {
+	if from == 0 || int(from) < 0 || int(from) >= len(s.served) {
 		return false
 	}
 	r := s.world.Resources.Network
@@ -2925,7 +2926,7 @@ func (s *NetworkSystem) Up() uint32 { return s.up() }
 // the authority within the epoch window: one behind it, on a link of its own or of
 // any relay behind it. Caller holds the world lock.
 func (s *NetworkSystem) Relays(id uint32) bool {
-	if id == 0 || int(id) >= len(s.rawEpochs) {
+	if id == 0 || int(id) < 0 || int(id) >= len(s.rawEpochs) {
 		return false
 	}
 	s.mu.Lock()
@@ -3330,7 +3331,7 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 		var over []barrierArtifact
 		n := 0
 		for _, a := range due {
-			if !a.void && int(a.source) < len(landed) {
+			if !a.void && int(a.source) >= 0 && int(a.source) < len(landed) {
 				if landed[a.source] >= parameter.NetworkScheduledPerTick {
 					over = append(over, a)
 					held += frameBytes(a.frame)
@@ -3714,7 +3715,7 @@ type pendingState struct {
 // a stalled owner sends late lands on one tick everywhere.
 func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 	batch, err := event.DecodeWireBatch(body)
-	if err != nil || batch.Source == 0 || int(batch.Source) >= participantSlots {
+	if err != nil || batch.Source == 0 || int(batch.Source) < 0 || int(batch.Source) >= participantSlots {
 		s.statDrop.Add(1)
 		return
 	}
