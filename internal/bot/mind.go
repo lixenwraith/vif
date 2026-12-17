@@ -3,6 +3,7 @@ package bot
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"unicode/utf8"
 
@@ -631,7 +632,7 @@ func intentFor(name string, count int, char string) (input.Intent, error) {
 func intValue(v any) (int, bool) {
 	switch n := v.(type) {
 	case int64:
-		return int(n), true
+		return int(n), math.MinInt <= n && n <= math.MaxInt
 	case int:
 		return n, true
 	case float64:

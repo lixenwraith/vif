@@ -53,7 +53,7 @@ func (c *Corrections) forwardManifest(body []byte, from uint32, tick uint64) {
 	if sent == 0 {
 		return
 	}
-	c.tel.RelayBytesSent.Add(int64(len(body) * sent))
+	c.tel.RelayBytesSent.Add(int64(len(body)) * int64(sent))
 	if c.log.On("converge", vlog.LevelDebug) {
 		c.log.Debug("converge", "msg", "manifest relayed", "tick", tick, "from", from, "to", sent)
 	}
