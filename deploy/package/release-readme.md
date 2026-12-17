@@ -12,7 +12,7 @@ This is a nightly build: a development build of one commit, replaced every night
 whose flags, files and formats may change without notice.
 
 <!-- end -->
-<!-- if client headless web -->
+<!-- if client cli headless web -->
 ## In this archive
 
 <!-- end -->
@@ -22,6 +22,9 @@ whose flags, files and formats may change without notice.
 <!-- end -->
 <!-- if client -->
 - `vif`: the game, in a terminal or, with `-g`, in a desktop window
+<!-- end -->
+<!-- if cli -->
+- `vif`: the game, in the terminal it is run from
 <!-- end -->
 <!-- if steamlinux -->
 - `bin/vif`: the game, in a window of its own
@@ -56,7 +59,7 @@ whose flags, files and formats may change without notice.
   `vif.wasm` carries: MIT, with Bitstream Vera's
 <!-- end -->
 
-<!-- if client web steam zip -->
+<!-- if client cli web steam zip -->
 ## Play
 
 <!-- end -->
@@ -96,7 +99,7 @@ same settings, and `bin\vif-cli.exe -h` prints every flag.
 menu, and `:q` quits.
 
 <!-- end -->
-<!-- if client -->
+<!-- if client cli -->
 ```sh
 tar -xzf vif-@LABEL@-@TARGET@.tar.gz
 cd vif-@LABEL@-@TARGET@
@@ -104,6 +107,11 @@ cd vif-@LABEL@-@TARGET@
 ```
 
 To keep it, copy `vif` onto your `PATH`, as in `install -m 0755 vif ~/.local/bin/`.
+
+<!-- end -->
+<!-- if cli -->
+It plays in the terminal alone: the desktop window is in the 64-bit builds only.
+It is a static binary, so it needs no libc and runs on musl (Alpine) as well.
 
 <!-- end -->
 <!-- if linux -->
@@ -135,7 +143,7 @@ or a key starts the game and `?` lists the mouse and keyboard controls; the game
 plays with the scenario and typing corpus it carries.
 
 <!-- end -->
-<!-- if client -->
+<!-- if client cli -->
 `F1` (or `:help`) lists the keys, `Ctrl-G` or `F10` (or `:g`) opens the settings
 menu, `:q` quits, and `vif -h` prints every flag.
 
@@ -150,6 +158,13 @@ Sound is on: `Ctrl-S` cycles through the channels, and `-mute` starts muted. It
 plays to PulseAudio or PipeWire itself, or with no sound server to the sound
 card, and else through the first of `pacat`, `pw-cat`, `aplay`, SoX's `play` or
 `ffplay` on `PATH`; with none, the game is silent.
+
+<!-- end -->
+<!-- if cli -->
+Sound is on: `Ctrl-S` cycles through the channels, and `-mute` starts muted. It
+plays to the sound card where no sound server holds it, and else through the first
+of `pacat`, `pw-cat`, `aplay`, SoX's `play` or `ffplay` on `PATH`; with none, the
+game is silent.
 
 <!-- end -->
 <!-- if freebsd -->
@@ -190,7 +205,7 @@ Nightly builds of this binary are also the container image
 `ghcr.io/lixenwraith/vif:nightly`. `./vif -h` prints every flag.
 
 <!-- end -->
-<!-- if client headless steam zip -->
+<!-- if client cli headless steam zip -->
 ## Scenarios and settings
 
 <!-- end -->
@@ -226,7 +241,7 @@ is kept in `~/.config/vif/bot/`. Logs (`-l`), replay journals (`-j`) and recorde
 music (`-mw`) go under `~/.local/state/vif/`.
 
 <!-- end -->
-<!-- if client -->
+<!-- if client cli -->
 The binary carries the `fighter` scenario and a tutorial typing corpus. The `td`,
 `recall`, `blank`, `cave`, `armada`, `magic`, `dummy`, `tutorial` and `shadows`
 scenarios, the full corpus, wall images and editable copies of the keymaps, bot
@@ -241,14 +256,14 @@ images are in the wad, `vif-@LABEL@-wad.tar.gz` in the same release, which unpac
 as the `vif/` configuration directory:
 
 <!-- end -->
-<!-- if client headless -->
+<!-- if client cli headless -->
 ```sh
 tar -xzf vif-@LABEL@-wad.tar.gz -C ~/.config          # for you
 tar -xzf vif-@LABEL@-wad.tar.gz -C /usr/local/etc     # for everyone, as root
 ```
 
 <!-- end -->
-<!-- if client -->
+<!-- if client cli -->
 Then `-s td` plays the tower defense map, and the settings menu saves its sound,
 mouse and HUD choices to `~/.config/vif/vif.toml`, created at the first change
 from the one installed under `/usr/local/etc`, if any, which stays as it is. Logs
@@ -265,7 +280,7 @@ sent it on joining. Logs (`-l`) go under `~/.local/state/vif/log/`.
 
 <!-- end -->
 
-<!-- if client web steam zip -->
+<!-- if client cli web steam zip -->
 ## Play with others
 
 <!-- end -->
@@ -281,7 +296,7 @@ from the menu's Nearby games. `:bot add` seats a bot beside you, and
 `:spectate <link>` watches a game and takes no seat in it.
 
 <!-- end -->
-<!-- if client -->
+<!-- if client cli -->
 The lobby at https://lixen.com/vif/lobby/ hosts games on demand and lists the
 running ones, each with a link to join it by:
 

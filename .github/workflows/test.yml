@@ -51,6 +51,10 @@ jobs:
         GOOS=js GOARCH=wasm go build ./...
         CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags vif_nogui ./...
         CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags vif_gui -ldflags=-H=windowsgui -o /dev/null ./cmd/vif
+        CGO_ENABLED=0 GOOS=linux GOARCH=386 go build -tags vif_nogui -o /dev/null ./cmd/vif
+        CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -tags vif_nogui -o /dev/null ./cmd/vif
+        CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -tags vif_nogui ./...
+        CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -tags vif_gui -ldflags=-H=windowsgui -o /dev/null ./cmd/vif
 
     # A passing package says nothing: the log keeps a failure's output, what a step
     # prints on its own and the race detector's reports.
@@ -70,6 +74,11 @@ jobs:
     - name: Vet and test the Android host module
       working-directory: android
       run: go vet ./... && go test ./... 2>&1 | { grep -Ev '^(ok|\?) ' || true; }
+
+    # The 32-bit build as the release ships it, the terminal alone: an int is 32
+    # bits there, and the runner runs its static test binaries as they are.
+    - name: Vet and test the 32-bit build
+      run: GOARCH=386 go vet -tags vif_nogui ./... && GOARCH=386 go test -tags vif_nogui ./... 2>&1 | { grep -Ev '^(ok|\?) ' || true; }
 
     - name: Run tests with race detector
       run: go test -race ./... 2>&1 | { grep -Ev '^(ok|\?) ' || true; }

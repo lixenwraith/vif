@@ -48,8 +48,10 @@ STEAM_APP ?=
 STEAM_DEPOT_LINUX ?=
 STEAM_DEPOT_WINDOWS ?=
 STEAM_USER ?=
-# The Windows builds as a release's zip holds them, assembled by windows-package
-WINDOWS_DIR ?= $(BIN_DIR)/vif-windows-amd64
+# The Windows builds, of WINDOWS_ARCH, amd64 or 386, as a release's zip holds them,
+# assembled by windows-package
+WINDOWS_ARCH ?= amd64
+WINDOWS_DIR ?= $(BIN_DIR)/vif-windows-$(WINDOWS_ARCH)
 STEAMCMD ?= steamcmd
 # Keeps each if-to-end block of the README source one of whose tags is the target's,
 # drops other comments, squeezes blank lines and fills in the target's names.
@@ -102,10 +104,12 @@ GOEXP != case '$(SIMD)' in 1) ;; auto) PATH='$(GO_PATH)' GOEXPERIMENT=simd $(GO)
 GUI_GCFLAGS != goos=$$(PATH='$(GO_PATH)' $(GO) env GOOS 2>/dev/null || uname -s | tr '[:upper:]' '[:lower:]'); \
 	[ "$$goos" != freebsd ] || echo '-gcflags=github.com/ebitengine/purego/internal/fakecgo=-std'
 # purego, which the desktop window links, builds with cgo off on fewer platforms
-# than the terminal does (not under Termux), so a client build tries it first and
-# names the terminal-only builds rather than leaving purego's errors to explain it.
+# than the terminal does (not under Termux), and the window reads X11 as 64-bit
+# systems lay it out, so a client build tries it first and names the
+# terminal-only builds rather than leaving purego's errors to explain it.
 WINDOW_CHECK = if $(GO) list -e -deps -tags "$(TAGS)" $(SRC) 2>/dev/null | grep -qx 'github.com/lixenwraith/terminal/window' && \
-	! err=$$(CGO_ENABLED=0 $(GO) build $(GO_BUILDFLAGS) $(GUI_GCFLAGS) github.com/lixenwraith/terminal/window 2>&1); then \
+	! err=$$(case "$$($(GO) env GOOS)/$$($(GO) env GOARCH)" in windows/*) ;; */386|*/arm|*/mips|*/mipsle) echo 'X11 is read as 64-bit systems lay it out'; exit 1 ;; esac; \
+		CGO_ENABLED=0 $(GO) build $(GO_BUILDFLAGS) $(GUI_GCFLAGS) github.com/lixenwraith/terminal/window 2>&1); then \
 	printf '%s\n' "The desktop window does not build for $$($(GO) env GOOS)/$$($(GO) env GOARCH) with cgo off:" \
 		"  $$(printf '%s\n' "$$err" | grep -v '^\#' | head -n 1)" "Build the terminal alone instead:" \
 		"  make cli                     bin/vif-cli" \
@@ -303,10 +307,10 @@ extension: wasm $(BIN_DIR)
 # windows is the terminal alone, in a console; windows-gui is the window alone,
 # linked with no console. doc/multi-platform.md §4 lists what each lacks.
 windows: check-go $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
+	CGO_ENABLED=0 GOOS=windows GOARCH=$(WINDOWS_ARCH) $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY).exe $(SRC)
 
 windows-gui: check-go $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="-H=windowsgui $(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-gui.exe $(SRC)
+	CGO_ENABLED=0 GOOS=windows GOARCH=$(WINDOWS_ARCH) $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="-H=windowsgui $(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-gui.exe $(SRC)
 
 # ascimage, the image tool, is built from the module go.mod requires, so it reads
 # and writes the .aimg this vif loads
@@ -336,6 +340,10 @@ verify: generate test
 	GOOS=js GOARCH=wasm GOEXPERIMENT=simd $(GO) build ./...
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags vif_nogui ./...
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -tags vif_gui ./...
+	CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) build -tags vif_nogui ./...
+	CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) build -tags vif_gui ./...
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 $(GO) build -tags vif_nogui ./...
+	GOOS=linux GOARCH=386 $(GO) vet -tags vif_nogui ./...
 	@if $(GO) list -deps -tags vif_headless $(SRC) | grep -Eq '/internal/render($$|/)|lixenwraith/audio$$'; then \
 		echo "FAIL: vif_headless imports presentation or audio implementation"; exit 1; \
 	fi
@@ -423,16 +431,16 @@ wad-archive: $(BIN_DIR)
 # directory, to run where it lies: bin/vif with the wad beside that bin/, where the
 # binary finds it as a checkout's does (doc/filesystem-layout.md §3), the licenses
 # and the README of $$readme; with cli set, the terminal build beside it as
-# bin/vif-cli. amd64 whatever the host, which needs no GUI_GCFLAGS.
+# bin/vif-cli. $$arch, else amd64, whatever the host, which needs no GUI_GCFLAGS.
 WINDOW_PACKAGE = set -eu; $(INSTALL_FUNCS); \
 	[ -n "$${out%/*}" ] || { echo "$@: no directory to assemble in" >&2; exit 1; }; \
-	exe=; ld=; case "$$os" in windows) exe=.exe; ld=-H=windowsgui ;; esac; \
+	exe=; ld=; case "$$os" in windows) exe=.exe; ld=-H=windowsgui ;; esac; arch=$${arch:-amd64}; \
 	rm -rf "$$out"; install -d -m 0755 "$$out/bin"; \
-	CGO_ENABLED=0 GOOS=$$os GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="$$ld $(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)$$exe" $(SRC); \
-	[ -z "$${cli:-}" ] || CGO_ENABLED=0 GOOS=$$os GOARCH=amd64 $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)-cli$$exe" $(SRC); \
+	CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="$$ld $(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)$$exe" $(SRC); \
+	[ -z "$${cli:-}" ] || CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_nogui $(TAGS)" -ldflags="$(GO_LDFLAGS)" -o "$$out/bin/$(BINARY)-cli$$exe" $(SRC); \
 	root="$$out/wad"; { $(INSTALL_ROOT); } >/dev/null; \
 	install -m 0644 LICENSE "$$out/LICENSE"; \
-	GOOS=$$os GOARCH=amd64 $(MAKE) -s notices TAGS="vif_gui $(TAGS)" NOTICES="$$out/NOTICES" >/dev/null; \
+	GOOS=$$os GOARCH=$$arch $(MAKE) -s notices TAGS="vif_gui $(TAGS)" NOTICES="$$out/NOTICES" >/dev/null; \
 	dir=$$($(GO) list -m -f '{{.Dir}}' github.com/lixenwraith/terminal); \
 	install -m 0644 "$${dir:-vendor/github.com/lixenwraith/terminal}/atlas/LICENSE" "$$out/LICENSE.font"; \
 	$(MAKE) -s release-readme RELEASE_TARGET="$$readme" >"$$out/README.md"; \
@@ -448,7 +456,7 @@ steam-windows: check-go
 # windows-package is the same layout as a release's Windows zip holds it, the
 # terminal build beside the window's
 windows-package: check-go
-	@out='$(WINDOWS_DIR)' os=windows readme=windows-amd64 cli=1; $(WINDOW_PACKAGE)
+	@out='$(WINDOWS_DIR)' os=windows arch='$(WINDOWS_ARCH)' readme=windows-$(WINDOWS_ARCH) cli=1; $(WINDOW_PACKAGE)
 
 # steam-upload hands steamcmd (STEAMCMD) the depots assembled, as the builder
 # account STEAM_USER, with the build scripts of deploy/package/steam filled in: the
@@ -480,9 +488,12 @@ release-readme:
 	@case '$(RELEASE_TARGET)' in \
 	linux-amd64) tags='linux client' name='Linux amd64' ;; \
 	linux-arm64) tags='linux client' name='Linux arm64' ;; \
+	linux-386) tags=cli name='Linux 32-bit x86' ;; \
+	linux-armv7) tags=cli name='Linux 32-bit ARM, ARMv7 and later' ;; \
 	linux-amd64-headless) tags=headless name='Linux amd64, the game server' ;; \
 	freebsd-amd64) tags='freebsd client' name='FreeBSD amd64' ;; \
 	windows-amd64) tags='zip winfolder' name='Windows amd64' ;; \
+	windows-386) tags='zip winfolder' name='Windows 32-bit' ;; \
 	steam-linux) tags='steam steamlinux' name='Steam on Linux' ;; \
 	steam-windows) tags='steam winfolder' name='Steam on Windows' ;; \
 	web) tags=web name='the browser' ;; \
