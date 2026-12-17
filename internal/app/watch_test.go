@@ -434,7 +434,7 @@ func TestAViewersClockKeepsStepWithItsFeed(t *testing.T) {
 	t.Cleanup(halt)
 
 	screen := &pressPresentation{framePresentation: framePresentation{w: 120, h: 40}, events: make(chan terminal.Event, 1)}
-	viewer, err := newSessionApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true},
+	viewer, err := newSessionApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, AudioBackend: "null",
 		Membership: Membership{JoinAddress: host.HostAddr(), Watch: true}}, host: Host{Presentation: screen}})
 	if err != nil {
 		t.Fatalf("watch: %v", err)
