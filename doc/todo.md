@@ -44,32 +44,6 @@ operation Add. The blend screen shows `OP: Set`, and the result switch repeats t
 name in `case 2: // Set` above `color.Add` (`blend.go:119`). Smallest fix: rename
 the label to `"Add"` and the comment to `// Add`.
 
-### Group `network.shed` with the authority card
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/status/key.go`, `doc/services-and-networking.md`
-
-`splitKey` (`internal/status/key.go:109-112`) puts `network.evicted` in the
-`network.authority` card but leaves its sibling `network.shed`
-(`Authority.driveShedding`) in the catch-all `network` card, though the reset test's
-"whole authority card" (`internal/app/telemetry_test.go:82-90`) counts it there. Add
-`name == "shed"` to that case, and name shedding beside eviction in
-`doc/services-and-networking.md`'s card list.
-
-### Group `snapshot.repair_sections` with the repair card
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/status/key.go`, `doc/telemetry-reference.md`
-
-`snapshotSelectiveGroup` (`internal/status/key.go:158`) routes the repair card's
-keys but not `repair_sections` (`internal/snapshot/telemetry.go:133`), so the
-sections a repair moved land on the plain `snapshot` card among the capture costs,
-against the card comment at `key.go:127`. Fix: add `"repair_sections"` to the case
-at `key.go:163` and drop "`repair_sections` in `snapshot`" from
-`doc/telemetry-reference.md:136`.
-
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
 - Priority: P2, to review

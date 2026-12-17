@@ -116,12 +116,14 @@ func splitKey(key string) (group, name, playerSlot string) {
 		switch {
 		case name == "state", name == "peers", name == "connected", name == "map_latched":
 			return "network.session", name, ""
-		// Who is authoring and under which generation, plus the two facts that
-		// only mean anything beside it: how many handoffs this session has run,
-		// and whether this instance is a local fork of it rather than part of it.
+		// Who is authoring and under which generation, plus the facts that only
+		// mean anything beside it: how many handoffs this session has run, whether
+		// this instance is a local fork of it rather than part of it, and whom its
+		// authority evicted or shed.
 		case name == "term", name == "authority", name == "migrations",
 			name == "fork", name == "host_lost", name == "migrating",
-			name == "term_refused", name == "term_stale", name == "handoff_bytes", name == "evicted":
+			name == "term_refused", name == "term_stale", name == "handoff_bytes",
+			name == "evicted", name == "shed":
 			return "network.authority", name, ""
 		case strings.HasPrefix(name, "barrier_"):
 			return "network.barrier", strings.TrimPrefix(name, "barrier_"), ""
@@ -200,7 +202,7 @@ func snapshotSelectiveGroup(name string) (string, bool) {
 	case "corrections_hash_only", "hash_us", "selective_bytes",
 		"sections_compared", "pages_compared":
 		return "snapshot.index", true
-	case "request_bytes", "keyframe_fallbacks", "proof_failures", "baseline_refusals":
+	case "request_bytes", "keyframe_fallbacks", "proof_failures", "baseline_refusals", "repair_sections":
 		return "snapshot.repair", true
 	}
 	switch {
