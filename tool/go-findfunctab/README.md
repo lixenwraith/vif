@@ -11,7 +11,8 @@ kept here until a Go release carries it
 ([todo](../../doc/todo.md#drop-gos-function-lookup-table-from-wasm-builds)).
 
 - `wasm-findfunctab.patch`: the change, for Go 1.27.4 and 1.27.5.
-- `build.sh`: builds a patched toolchain from go.dev's source, on Linux or FreeBSD.
+- `build-go.sh`: builds a patched toolchain from go.dev's source, on Linux or
+  FreeBSD.
 - `PKGBUILD`: Arch's `go` package with the patch.
 
 Both set `GOTOOLCHAIN=local` in the toolchain's `go.env`: a `go.mod` asking for a
@@ -45,7 +46,7 @@ optional, and without one the toolchain builds with cgo off.
 Tested. Needs curl or wget, patch and tar.
 
 ```bash
-tool/go-findfunctab/build.sh    # into ~/sdk/go1.27.5-ftab, or the directory named
+tool/go-findfunctab/build-go.sh    # into ~/sdk/go1.27.5-ftab, or the directory named
 ```
 
 It bootstraps from `GOROOT_BOOTSTRAP`, else from the `go` on `PATH` (`GO` names
@@ -88,11 +89,15 @@ base's `fetch` downloads:
 
 ```sh
 pkg install bash go
-tool/go-findfunctab/build.sh
+tool/go-findfunctab/build-go.sh
 ```
 
 Leave the package's tree alone: put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or
-name the toolchain to vif's Makefile, `make wasm GO=$HOME/sdk/go1.27.5-ftab/bin/go`.
+name the toolchain to vif's Makefile:
+
+```sh
+make wasm GO=$HOME/sdk/go1.27.5-ftab/bin/go
+```
 
 ## Check
 
@@ -116,7 +121,8 @@ environment variables exceeds limit"): run the test under
 ## A new Go release
 
 The patch touches `src/cmd/link/internal/ld/pcln.go` and `src/runtime/symtab.go`.
-Set `ver` and `sum` in `build.sh` from go.dev's list, try the patch on the new
-source (`patch -d go -p1 -N --dry-run`), and rebuild. For Arch, start from that
-release's Arch PKGBUILD and carry over the changes `diff` shows against this one.
+Set `ver` and `sum` in `build-go.sh` from go.dev's list, try the patch on the
+new source (`patch -d go -p1 -N --dry-run`), and rebuild. For Arch, start from
+that release's Arch PKGBUILD and carry over the changes `diff` shows against this
+one.
 Once a Go release carries the fix, delete this directory with its todo item.

@@ -381,6 +381,9 @@ Tests · Locks · Docs · Git and branches.
   it out of commits (`.git/info/exclude`) and out of a search
   (`--exclude-dir=.claude`), and name the checkout in every command, as a `cd` into
   the worktree moves the shell there.
+- `.gitignore` holds every file named `build.sh`, and `git add` of its directory
+  skips one without a word: read `git status` for each new file before
+  committing, and name a script otherwise.
 - Count a subject before committing it (`printf %s "$subject" | wc -c`): a session
   may be refused the force-push an amend needs, and a PR of one commit lands under
   that commit's subject. A second commit makes the PR land under its title.
