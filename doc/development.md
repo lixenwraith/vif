@@ -6,7 +6,7 @@ responsibility map is in [Package map](package-map.md).
 
 ## 1. Toolchain and dependencies
 
-`go.mod` declares Go `1.27.4`; use that version or a compatible newer toolchain.
+`go.mod` declares Go `1.27.5`; use that version or a compatible newer toolchain.
 The application has no CGO requirement, but it is not standard-library-only.
 The modules it requires:
 
@@ -1057,7 +1057,7 @@ that way.
 - `go install golang.org/x/tools/cmd/deadcode@latest` outside the module builds
   with the tool's own minimum Go (1.26), which refuses this module ("package
   requires newer Go version go1.27"): install it, and staticcheck, under
-  `GOTOOLCHAIN=go1.27.4`. deadcode asks the Go version with `GO111MODULE=off go
+  `GOTOOLCHAIN=go1.27.5`. deadcode asks the Go version with `GO111MODULE=off go
   list`, which follows neither `go.mod`'s toolchain line nor `GOTOOLCHAIN`, so on a
   container whose base Go is older it stops on "requires go1.26 or later": put the
   module's toolchain first on `PATH` (`$(go env GOROOT)/bin`).
