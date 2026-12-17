@@ -950,15 +950,14 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	return at
 }
 
-// KeyframeAt returns a keyframe describing the world at or after minTick, taking
-// one if the newest is older than that. minTick is not a preference: an epoch
-// flushed just before the admission is in no capture taken at the admission tick,
-// so the caller asks far enough ahead that every such artifact has applied. It
-// counts this run's ticks: a new game under the wait ends it (errRunEnded).
-func (c *Corrections) KeyframeAt(minTick uint64, deadline time.Time) ([]byte, uint64, error) {
+// KeyframeAt returns a keyframe describing the world at or after minTick of run,
+// the run its caller counted it in, taking one if the newest is older. minTick is
+// not a preference: an epoch flushed just before the admission is in no capture
+// taken at the admission tick, so the caller asks far enough ahead that every such
+// artifact has applied. A new game, under the wait or before it, ends it (errRunEnded).
+func (c *Corrections) KeyframeAt(run, minTick uint64, deadline time.Time) ([]byte, uint64, error) {
 	poll := time.NewTimer(keyframePoll)
 	defer poll.Stop()
-	run := c.inst.Position().Run
 	for {
 		c.publishMu.Lock()
 		at := c.followRunLocked()
@@ -1403,12 +1402,14 @@ type provedWait struct {
 
 // ProvedWorld encodes the first world this instance proves the authority's at or
 // past minTick (installed whole, repaired, or matched by an index's root) and names
-// its tick, waiting as KeyframeAt does, within one run: it is what a relay serves a
+// its tick, waiting as KeyframeAt does, within run: it is what a relay serves a
 // participant joining through it. The header is the authority's and the seal this
 // instance's own, since owner-authored cursor cells sit outside the root.
-func (c *Corrections) ProvedWorld(minTick uint64, deadline time.Time) ([]byte, uint64, error) {
+func (c *Corrections) ProvedWorld(run, minTick uint64, deadline time.Time) ([]byte, uint64, error) {
+	if c.inst.Position().Run != run {
+		return nil, 0, errRunEnded
+	}
 	w := provedWait{tick: minTick, ch: make(chan snapshot.SharedCapture, 1)}
-	run := c.inst.Position().Run
 	c.installedMu.Lock()
 	if cap, ok := c.lastProvedLocked(minTick); ok {
 		c.installedMu.Unlock()

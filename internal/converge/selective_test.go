@@ -46,7 +46,7 @@ func TestBaselineBytesFollowTheirBaseline(t *testing.T) {
 				t.Fatalf("fallback differs from its current baseline: complete=%t err=%v", done, err)
 			}
 		}
-		join, tick, err := host.c.KeyframeAt(host.c.baseline.Header.Tick, time.Now())
+		join, tick, err := host.c.KeyframeAt(host.world.Position().Run, host.c.baseline.Header.Tick, time.Now())
 		want, wantErr := snapshot.EncodeCapture(host.c.baseline)
 		if err != nil || wantErr != nil || tick != host.c.baseline.Header.Tick || !bytes.Equal(join, want) {
 			t.Fatalf("join body differs from its current baseline: err=%v", err)
