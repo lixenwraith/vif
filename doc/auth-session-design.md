@@ -789,8 +789,8 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   loopback request, 170 a second at that rate and nothing at steady state, since a
   sign-in lasts 30 days.
 - **Splices.** Each placed connection costs three goroutines and two 4 KiB copy
-  buffers (`spliceBuffer`), 22 KiB on the front door and 42 on the browser route as
-  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 220 to 420 MiB at
+  buffers (`spliceBuffer`), 21 KiB on the front door and 42 on the browser route as
+  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 210 to 420 MiB at
   10,000; through 32 KiB buffers it held 81 and 97. The `stallBounded` wrapper keeps
   Go from its kernel `splice(2)` path between two TCP sockets: moving the stall
   deadline off the writer would run a pod's copies in the kernel with no user buffer,

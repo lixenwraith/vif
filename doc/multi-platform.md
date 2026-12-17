@@ -110,33 +110,34 @@ gameplay code by platform.
 
 ## 3. Reference artifact measurements
 
-Measured on 2026-12-03 with Go 1.27.4 and the release workflow's flags:
+Measured on 2026-12-17 with Go 1.27.5 and the release workflow's flags:
 `CGO_ENABLED=0`, `-trimpath`, `-ldflags='-s -w'`, `linux/amd64` for the native
 profiles, and compressed with `gzip -9` and `brotli -q 11`. They are not release
 budgets; toolchain and source changes move them.
 
 ```text
 Artifact                                       Bytes     MiB  Against full
-Full native, and vif_gui                  24,912,135   23.76  baseline
-vif_nogui native                          24,592,544   23.45  1.28% smaller
-vif_noaudio native                        24,264,967   23.14  2.60% smaller
-vif_headless native                       22,548,640   21.50  9.49% smaller
-Windows window (vif_gui, amd64)           25,367,552   24.19
-Windows terminal (vif_nogui, amd64)       25,125,376   23.96
-Browser (js/wasm)                         36,167,576   34.49
-Browser under gzip -9                      7,659,464    7.30
-Browser under brotli 11                    5,232,869    4.99
+Full native, and vif_gui                  25,932,039   24.73  baseline
+vif_nogui native                          25,591,968   24.41  1.31% smaller
+vif_noaudio native                        25,145,607   23.98  3.03% smaller
+vif_headless native                       23,335,072   22.25  10.01% smaller
+Windows window (vif_gui, amd64)           26,402,304   25.18
+Windows terminal (vif_nogui, amd64)       26,156,032   24.94
+Browser (js/wasm)                         38,016,423   36.26
+Browser under gzip -9                      8,081,666    7.71
+Browser under brotli 11                    5,517,373    5.26
 ```
 
 The browser build is the largest: Go's Wasm code is about 2.4 times its `amd64`
 code for the same function, and the linker's function lookup table
-(`runtime.findfunctab`) costs 320 bytes a function on Wasm, 4.71 MB of this file
-against 58 KB of the native one. It leaves out what no page can use: the probe's
+(`runtime.findfunctab`) costs 320 bytes a function on Wasm, 4.96 MB of this file
+against 61 KB of the native one. It leaves out what no page can use: the probe's
 HTTP endpoint, a door's certificate and dial pinning, the profilers' timed
 captures, the local network's discovery, and Go's HTTP client, a site's requests
 going through the page's `fetch` (§5). That took it from 42,475,665 bytes,
-9,034,991 under gzip and 6,209,331 under brotli. It keeps the host side, `Listen`
-and admission among it, for a page that hosts through the router
+9,034,991 under gzip and 6,209,331 under brotli, to 36,167,576, 7,659,464 and
+5,232,869 on 2026-12-03. It keeps the host side, `Listen` and admission among it,
+for a page that hosts through the router
 ([todo](todo.md#host-a-routed-game-from-a-page)); cutting `Listen` saved nothing.
 A build tag leaves out what an import would link (`net/http` behind `pkg/fetch`,
 `internal/probe`), and a constant tested before the call leaves out the rest
@@ -147,9 +148,10 @@ switch.
 Measured and not taken: building without inlining (`-gcflags=all=-l`) is 15%
 smaller under brotli and ticks 1.55 times slower; `wasm-opt -Oz` saves nothing
 once compressed; the `GOWASM` options change nothing. A toolchain that drops the
-lookup table builds 31,453,174 bytes, 7,495,918 under gzip and 5,143,361 under
-brotli ([todo](todo.md#drop-gos-function-lookup-table-from-wasm-builds)), and
-TinyGo 15.9 MB ([todo](todo.md#build-the-page-with-tinygo)).
+lookup table ([go-findfunctab](../tool/go-findfunctab/README.md)) builds
+33,060,799 bytes, 7,916,907 under gzip and 5,425,630 under brotli
+([todo](todo.md#drop-gos-function-lookup-table-from-wasm-builds)), and TinyGo
+15.9 MB ([todo](todo.md#build-the-page-with-tinygo)).
 
 Size is the visible result, not the primary invariant. The stronger checks are
 that this command prints no renderer or audio-engine package:
