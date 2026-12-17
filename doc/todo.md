@@ -1466,8 +1466,7 @@ links to it.
 - Status: on hold
 - Affected files: `Makefile` (`wasm`), `internal/network`, `internal/paths` and
   `internal/resource` (stubs), the terminal module's `web/worker.js`
-- Prerequisite: a TinyGo release that compiles vif's Go version unpatched, and a
-  32-bit `int` checked (below)
+- Prerequisite: a TinyGo release that compiles vif's Go version unpatched
 
 TinyGo 0.45.0 (2026-12-01, for Go 1.26 and 1.27) built the trimmed browser build
 as a 15.9 MB `vif.wasm`, 3.32 MB under brotli, that boots and plays in Chromium,
@@ -1490,23 +1489,6 @@ It compiles an interface call to a switch over every type that implements the
 interface, 1.0 MB of that file. Wait for TinyGo to compile vif's Go version, its
 generic methods and its interface calls as Go does, rather than patch its
 compiler.
-
-### Check vif with a 32-bit int
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/core/arch32.go`
-- Guide: [Multi-platform](multi-platform.md) §4
-
-`internal/core/arch32.go` stops the build on `386`, `arm`, `mips` and `mipsle`,
-since the code assumes a 64-bit `int`, and a compiler whose `int` is 32 bits on
-another architecture passes it: TinyGo's Wasm, above. That build matched a native
-run's world digest over 18,100 ticks, so most of the code holds; what is left are
-the few values an `int` holds past 2^31: nanoseconds, products of ticks, sizes
-multiplied before a bound is checked, hashes folded into an `int`. Closes with
-`go vet` and the tests passing under `GOARCH=386`, and `arm` under qemu-user, with
-that file dropped and each overflow fixed, and the guard keyed on the size of
-`int` (`strconv.IntSize`) rather than on architectures, or gone.
 
 ## Fleet
 

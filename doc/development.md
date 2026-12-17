@@ -95,19 +95,21 @@ make dev       # generated code + race-enabled debug build
 - `extension`: build `wasm`, then pack the page as a Chrome extension:
   `bin/vif-chrome/` to load unpacked and `bin/vif-chrome.zip` for the store
   (`EXT_VERSION`, `EXT_KEY`; [Packaging §8](packaging.md#8-chrome-web-store)).
-- `windows`: the terminal build for `windows/amd64`, cross-built with
-  cgo off and no window, sound through WASAPI (`vif_nogui`).
-- `windows-gui`: the window build for `windows/amd64` as `bin/vif-gui.exe`
+- `windows`: the terminal build for `windows/amd64`, or `windows/386` with
+  `WINDOWS_ARCH=386`, cross-built with cgo off and no window, sound through
+  WASAPI (`vif_nogui`).
+- `windows-gui`: the window build for the same as `bin/vif-gui.exe`
   (`vif_gui`), linked with no console, so no terminal; sound through WASAPI.
 - `windows-package`: that build as a release's zip holds it, in
-  `bin/vif-windows-amd64/` (`WINDOWS_DIR`): `bin/vif.exe` and the terminal build
+  `bin/vif-windows-<arch>/` (`WINDOWS_DIR`): `bin/vif.exe` and the terminal build
   as `bin/vif-cli.exe`, the wad beside their `bin/`, the licenses and a README.
 - `run`: build the dev binary and execute it.
 - `test`: generate and run `go test -race ./...`.
 - `verify`: generate, test, vet, and compile the full (also with cgo off), `novlog`,
-  audio-free, headless, `vif_nogui`, WASM and Windows variants, the full and WASM
-  ones also with `GOEXPERIMENT=simd`, vet and test the `android` module, and test
-  the window module (§5).
+  audio-free, headless, `vif_nogui`, WASM, Windows and 32-bit (`windows/386`,
+  `linux/arm`) variants, the full and WASM ones also with `GOEXPERIMENT=simd`, vet
+  the 32-bit terminal build on `linux/386`, vet and test the `android` module, and
+  test the window module (§5).
 - `arch-check`: report `pkg/*` packages that import `internal/*`; diagnostic and
   separate from `verify`.
 - `tools`: build every `tool/*` command, and `bin/ascimage` from the
@@ -771,14 +773,16 @@ manual smoke test because unit tests do not reproduce every emulator.
 on the Go `go.mod` names, runs `go vet ./...`, `go build ./...`, the other profiles
 and targets, the window and Android module tests, the browser build's tests under
 Node (the terminal module's `Page` tests, by import path, and the `Browser` tests
-of `pkg/network`, `pkg/fetch` and `cmd/vif`, through `go_js_wasm_exec`), and
-`go test -race ./...` with `GORACE` halting on the first
+of `pkg/network`, `pkg/fetch` and `cmd/vif`, through `go_js_wasm_exec`), the
+32-bit terminal build's vet and tests on 386, which the runner runs as they are,
+and `go test -race ./...` with `GORACE` halting on the first
 race. The test steps print failures alone, a race's report beside its package.
 
 `.github/workflows/release.yml` runs nightly, on demand and on a `v*` tag. It
 regenerates the registries and, on a tag, fails if that changed the tree, vets
 and tests, then builds CGO-free archives for `linux-amd64`, `linux-arm64`,
-`linux-amd64-headless`, `freebsd-amd64`, `windows-amd64` (the window and terminal builds,
+`linux-386` and `linux-armv7` (the terminal build alone), `linux-amd64-headless`,
+`freebsd-amd64`, `windows-amd64` and `windows-386` (the window and terminal builds,
 through `make windows-package`) and `web`, the wad archive through `make wad-archive`, the
 Chrome extension through `make extension`, which `script/extension-check.mjs`
 loads in Chromium first, a source archive on a tag, the Android APKs through
@@ -789,7 +793,7 @@ everything. Off a tag it also pushes the headless image to GHCR and moves the
 lists what each publishes.
 
 The test workflow also builds the `novlog`, `vif_noaudio`, `vif_headless` and
-`vif_nogui` profiles and the FreeBSD, browser and Windows targets. Neither workflow
+`vif_nogui` profiles and the FreeBSD, browser, Windows and 32-bit targets. Neither workflow
 runs the tagged test suites, the dependency assertions of `make verify` (§5), or
 terminal/audio smoke tests.
 
@@ -812,8 +816,9 @@ terminal/audio smoke tests.
   `terminal/android`'s view and `AudioTrack`; the wad as its system root
   ([android/README.md](../android/README.md)).
 - **Other native OSes**, not a documented support contract: they may compile
-  through generic files but are not covered by Makefile verification; 32-bit
-  targets are not supported ([Build profiles §4](multi-platform.md#4-platform-matrix)).
+  through generic files but are not covered by Makefile verification. 32-bit Linux
+  and Windows builds are in every release
+  ([Build profiles §4](multi-platform.md#4-platform-matrix)).
 
 ### WASM host
 
@@ -1053,6 +1058,18 @@ build through it.
 (`GOARCH=arm64 go test -c -o x.test ./<pkg>`, then `qemu-aarch64-static ./x.test`):
 arm64's NEON path under `GOEXPERIMENT=simd`, and a big-endian `s390x` build, run
 that way.
+
+- A 386 test binary runs on an amd64 kernel as it is. One that links purego, as
+  `cmd/vif`'s does unless built `vif_nogui`, wants the i386 loader (`libc6-i386`).
+- `go test -exec qemu-arm-static` runs `arm`'s, but a test that starts its own
+  binary again (`internal/app`'s capture tests, `internal/paths`' place lock) needs
+  qemu registered with binfmt_misc: mount it, then write
+  `/usr/lib/binfmt.d/qemu-arm.conf` into its `register`.
+- Go links an `arm` binary that loads libraries for `/lib/ld-linux.so.3`, which an
+  armhf system lacks: under qemu, `QEMU_LD_PREFIX` names a root whose `lib/` holds
+  armhf's libraries and that name for its loader.
+- A journal recorded by one architecture's build replays on another's
+  (`-r <file> -headless`), which compares every world digest it wrote.
 
 ### Static analysis
 
@@ -1392,6 +1409,11 @@ down, or the first tap reads as a 3 s press.
   (below). A package's Windows tests run there:
   `GOOS=windows go test -c -tags vif_gui -o x.exe ./cmd/vif`, then
   `wine x.exe -test.run <name>` from the package's directory.
+- A 32-bit build runs under Ubuntu's Wine once the i386 architecture is added and
+  `wine32:i386` installed, through `/usr/lib/wine/wine` (`wine64` takes the 64-bit
+  ones), its sound through `libpulse0:i386`. The window module's Windows tests skip
+  where `Open` fails, so a missing `user32` entry point reads as a skip: read their
+  `-test.v` lines.
 - Wine hands a windowsgui program the shell's streams, so what it prints shows with
   no console attached, and its message box appears only where it has no console:
   `wine bin/vif.exe -cli` from a shell shows the box, and the same from a batch file
@@ -1448,6 +1470,11 @@ A change made for performance reports its reading before and after
   layout alone: rebuild both with `-ldflags=-randlayout=N` for a few N and compare
   the spreads before believing either, or, where the hot function did not change,
   diff its `go tool objdump -s <regexp> <binary>` in both with the addresses masked.
+- A change that must cost a 64-bit build nothing is held to it on every function
+  of both trees' binaries: each instruction's text from `go tool objdump`, hex and
+  `+N(SB)` displacements stripped. A bound on a `uint32` written
+  `uint(id) < uint(len(x))` re-extends the id for its index, where
+  `int(id) >= 0 && int(id) < len(x)` compiles to the old code, the test dropped.
   valgrind's callgrind counts the instructions one function runs
   (`--toggle-collect='*Reach*.Nearest'`), which link layout does not move, so it
   tells a build that does more work from one laid out differently; it asserts on
