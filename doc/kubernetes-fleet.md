@@ -277,7 +277,7 @@ per-match leak.
 
 ### The router's own cost
 
-What `vif-router` holds for what it carries, read on 2026-12-13 (Go 1.27.4,
+What `vif-router` holds for what it carries, read on 2026-12-17 (Go 1.27.5,
 loopback, four cores) by the reading kept beside it
 (`TestWhatTheRouterHoldsOfWhatItCarries`,
 [Development §14](development.md#profiles-and-allocations)): the router's code in one
@@ -288,17 +288,17 @@ carries. Go's memory after a collection, heap, stacks and runtime, per one:
 
 ```
                                   Front door   Browser route
-A player's connection to a pod    22 KiB       42 KiB       splice's two 4 KiB copy buffers, three stacks
-A player's connection to a door   26 KiB       46 KiB       its stream beside them
-A spectator                       15 KiB       24 KiB       its queue of 256 records, two stacks
+A player's connection to a pod    21 KiB       42 KiB       splice's two 4 KiB copy buffers, three stacks
+A player's connection to a door   25 KiB       45 KiB       its stream beside them
+A spectator                       14 KiB       24 KiB       its queue of 256 records, two stacks
 A door's control connection       12 KiB
 A log stream                                   84 KiB
-A connection waiting to speak     6 KiB        22 KiB
+A connection waiting to speak     5 KiB        22 KiB
 ```
 
-A budget's key holds 154 bytes for an IPv4 host and 218 for an IPv6 /64. A splice
+A budget's key holds 153 bytes for an IPv4 host and 218 for an IPv6 /64. A splice
 copying through 32 KiB buffers, as `io.Copy` gives it, held 81 and 97 KiB a player's
-connection to a pod and 89 and 104 to a door, read the same day: the 4 KiB ones
+connection to a pod and 89 and 104 to a door, read 2026-12-13: the 4 KiB ones
 (`spliceBuffer`) carry a session's frames, a joiner's world in a few dozen of them.
 A door's stream holds its window, more than is charged, only while a joiner's world
 passes: a quiet one drops the buffer, and read with the world sent before the splice

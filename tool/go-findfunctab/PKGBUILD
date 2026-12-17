@@ -20,7 +20,7 @@ source=("https://go.dev/dl/go${pkgver}.src.tar.gz"{,.asc}
 validpgpkeys=('EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796')
 sha256sums=('72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779'
             'SKIP'
-            '71603ba8a29f3d3c6cedc52265bb4e77e5a135aded022630da44b26f0a554cd7')
+            'c5372cca832b675566f4fe1e7db8e31d26f0489b5796dc72a305d7a82edf4972')
 
 prepare() {
   cd "$pkgname"

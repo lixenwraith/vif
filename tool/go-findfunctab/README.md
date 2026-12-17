@@ -10,7 +10,7 @@ the fix offered in [golang/go#83693](https://github.com/golang/go/issues/83693),
 kept here until a Go release carries it
 ([todo](../../doc/todo.md#drop-gos-function-lookup-table-from-wasm-builds)).
 
-- `wasm-findfunctab.patch`: the change, for Go 1.27.4 and 1.27.5.
+- `wasm-findfunctab.patch`: the change, for Go 1.27.5.
 - `build-go.sh`: builds a patched toolchain from go.dev's source, on Linux or
   FreeBSD.
 - `PKGBUILD`: Arch's `go` package with the patch.

@@ -1,9 +1,9 @@
 cmd/link, runtime: omit findfunctab on wasm
 
-The fix for golang/go#83693 on release-branch.go1.27, for go1.27.4 and
-go1.27.5: master's change but for the findfunc comment its runtime hunk
-replaces. Go 1.27 has no GOARCH=wasm32, so the linker's PtrSize == 8
-guard always holds; it stays so the hunk matches master's.
+The fix for golang/go#83693 on release-branch.go1.27, for go1.27.5:
+master's change but for the findfunc comment its runtime hunk replaces.
+Go 1.27 has no GOARCH=wasm32, so the linker's PtrSize == 8 guard always
+holds; it stays so the hunk matches master's.
 
 diff --git a/src/cmd/link/internal/ld/pcln.go b/src/cmd/link/internal/ld/pcln.go
 index 08c4d4db..a2f3be36 100644
