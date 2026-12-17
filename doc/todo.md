@@ -3477,17 +3477,6 @@ whole device period before the device asks again. Returning 6 ms later took
 10 ms, where the device holds no spare period: hold a write only while the
 device keeps one, and measure it on Windows.
 
-### Fade nothing nobody hears as an engine closes
-
-- Priority: P3
-- Status: backlog
-- Affected files: `lixenwraith/audio` (`AudioEngine.FadeOut`), `go.mod`
-
-`FadeOut` waits out its fade, 0.3 s, whatever the engine plays to, as each of the
-seven engines a run of `internal/app` starts on the null backend does. What closes
-it: `FadeOut` returns at once on a backend that plays nothing and while both
-channels are muted, in the audio module, and vif takes its tag.
-
 ### Hear the build's own speakers on real devices
 
 - Priority: P1

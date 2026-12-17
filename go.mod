@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/lixenwraith/ascimage v0.1.5
-	github.com/lixenwraith/audio v0.66.0
+	github.com/lixenwraith/audio v0.66.1
 	github.com/lixenwraith/auth v0.8.0
 	github.com/lixenwraith/color v0.1.9
 	github.com/lixenwraith/config v0.8.0
