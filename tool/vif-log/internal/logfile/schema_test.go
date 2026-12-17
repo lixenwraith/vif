@@ -91,7 +91,7 @@ func TestMetaStaysPointerFreeAndCompact(t *testing.T) {
 	// The index holds one Meta per line of every open file, so its size is the
 	// tool's memory ceiling. Dom was added into the tail padding; anything that
 	// grows the struct past 48 bytes costs a byte per record for real.
-	if got := unsafe.Sizeof(Meta{}); got != 48 {
-		t.Errorf("sizeof(Meta) = %d, want 48", got)
+	if got := unsafe.Sizeof(Meta{}); got > 48 {
+		t.Errorf("sizeof(Meta) = %d, want at most 48", got)
 	}
 }
