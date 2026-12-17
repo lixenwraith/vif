@@ -32,21 +32,6 @@ docs describing what the code does. A second agent confirmed each against the
 code and reproduced all but two in a scratch run. Review an item, then fix it,
 refile it at its real priority under its area, or delete it.
 
-### Present a replay on the platform's host, as -watch does
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `cmd/vif/main.go`, `internal/app/play.go`,
-  `internal/app/presentation_headless.go`
-
-`-replay` calls `app.PlayJournal` with no host and no `presenting()`
-(`cmd/vif/main.go:258`), and its lender is `runConfig{Config: cfg}`
-(`internal/app/play.go:49`), so it presents on `newTerminal`: `-g` or a `vif_gui`
-build replays in the terminal, the Windows window build has none, and the build's
-own speakers go untried (multi-platform §8). Fix: both builds' `PlayJournal` take a
-`Host` after `viewer`, the lender's `runConfig` carries it (its copies borrow its
-presentation), and `-replay` passes `presenting()`.
-
 ### Name the blend tester's additive row Add
 
 - Priority: P2, to review
@@ -58,32 +43,6 @@ as "Set". Every other row is named for its mode, and Rendering §4 calls this
 operation Add. The blend screen shows `OP: Set`, and the result switch repeats the
 name in `case 2: // Set` above `color.Add` (`blend.go:119`). Smallest fix: rename
 the label to `"Add"` and the comment to `// Add`.
-
-### Group `network.shed` with the authority card
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/status/key.go`, `doc/services-and-networking.md`
-
-`splitKey` (`internal/status/key.go:109-112`) puts `network.evicted` in the
-`network.authority` card but leaves its sibling `network.shed`
-(`Authority.driveShedding`) in the catch-all `network` card, though the reset test's
-"whole authority card" (`internal/app/telemetry_test.go:82-90`) counts it there. Add
-`name == "shed"` to that case, and name shedding beside eviction in
-`doc/services-and-networking.md`'s card list.
-
-### Group `snapshot.repair_sections` with the repair card
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/status/key.go`, `doc/telemetry-reference.md`
-
-`snapshotSelectiveGroup` (`internal/status/key.go:158`) routes the repair card's
-keys but not `repair_sections` (`internal/snapshot/telemetry.go:133`), so the
-sections a repair moved land on the plain `snapshot` card among the capture costs,
-against the card comment at `key.go:127`. Fix: add `"repair_sections"` to the case
-at `key.go:163` and drop "`repair_sections` in `snapshot`" from
-`doc/telemetry-reference.md:136`.
 
 ### Hold magic's rounds past the fifth at the fifth to eighth ranks
 
@@ -673,19 +632,6 @@ A graph's guards read the scenario's variables and its regions' states by name
 (`ScenarioVar`, `ScenarioState`), but a network reads the world alone and a score
 pays for none of them, as `cave`'s `raid_rank`. An input over one needs a scale its
 scenario declares, and a bot listing it plays only such scenarios.
-
-### Draw a watched run's wait on its screen
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/app/presentation_terminal.go` (`showStartupStatus`),
-  `internal/app/play.go` (`player.frame`)
-- Guide: [Runtime §1.1](runtime.md#11-script-pacing-and-presentation)
-
-A watched script or bot that hosts or joins waits in its lobby drawn at its
-run's size, in the screen's top left corner: the wait's frame is laid out for
-the simulated screen (`App.frame`), where each frame after it is laid out for
-the viewer's. Lay the wait out as `player.frame` does.
 
 ### Train bot graphs offline
 
@@ -1940,17 +1886,6 @@ live tick between the final projection and the write; the second feed needs a
 retention watermark the barrier does not keep, since `RetainedAfter` selects by
 tick and would feed the first feed's records again. WASM gains scheduling time, not
 parallel CPU.
-
-### Split combat telemetry by domain
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/combat.go`, `internal/status/key.go`
-- Guide: [Domain model §7](domain-design.md#7-current-limits)
-
-Combat's counters mix Shared results with per-instance ones, so two instances'
-Shared combat outcomes do not compare directly. Splitting them is a telemetry
-redesign rather than a domain-boundary fix.
 
 ### Offer lixen.com games on the start screen
 

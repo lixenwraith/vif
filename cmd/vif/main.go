@@ -258,7 +258,7 @@ func main() {
 		sayNotice()
 		err = verifyJournal(cfg, *flagReplay)
 	case *flagReplay != "":
-		err = app.PlayJournal(cfg, *flagReplay)
+		err = app.PlayJournal(cfg, presenting(), *flagReplay)
 	case *flagScript != "":
 		host := platformHost
 		if *flagWatch {

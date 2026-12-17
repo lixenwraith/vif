@@ -14,14 +14,16 @@ import (
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/system"
 	"github.com/lixenwraith/vif/internal/vlog"
 )
 
-// PlayJournal replays a recorded run on the terminal; several paths reassemble a
-// rotated set. The anchor decides everything simulated; viewer supplies what is the
+// PlayJournal replays a recorded run on the platform's Host, as a watched run plays,
+// or the terminal where it names no presentation; several paths reassemble a rotated
+// set. The anchor decides everything simulated; viewer supplies what is the
 // watcher's (watched).
-func PlayJournal(viewer Config, paths ...string) error {
+func PlayJournal(viewer Config, host Host, paths ...string) error {
 	set, err := loadJournal(paths)
 	if err != nil {
 		return err
@@ -45,7 +47,7 @@ func PlayJournal(viewer Config, paths ...string) error {
 		}
 		return r, err
 	}
-	a, err := newReplay(runConfig{Config: cfg})
+	a, err := newReplay(runConfig{Config: cfg, host: host}) // its copies borrow its presentation
 	if err != nil {
 		return err
 	}
@@ -638,13 +640,19 @@ func (p *player) frame() {
 	a := p.a
 	a.ctx.IncrementFrameNumber()
 	rc := a.renderContext()
-	w := max(p.termW-rc.GameXOffset, 1)
-	h := max(p.termH-rc.GameYOffset-parameter.BottomMargin, 1)
-	rc.CameraX, rc.MapOffsetX, p.panX = viewAxis(rc.CameraX, rc.ViewportWidth, w, rc.MapWidth, p.panX)
-	rc.CameraY, rc.MapOffsetY, p.panY = viewAxis(rc.CameraY, rc.ViewportHeight, h, rc.MapHeight, p.panY)
-	rc.ViewportWidth, rc.ViewportHeight = w, h
-	rc.ScreenWidth, rc.ScreenHeight = p.termW, p.termH
+	p.panX, p.panY = viewOn(&rc, p.termW, p.termH, p.panX, p.panY)
 	a.orchestrator.RenderFrame(rc, a.world)
+}
+
+// viewOn lays rc out for the viewer's screen of w by h cells, which the run's own
+// need not fit, as the game would at that size; pan moves a larger map's view, and
+// what the map's edges kept of it is returned.
+func viewOn(rc *render.RenderContext, w, h, panX, panY int) (int, int) {
+	vw, vh := max(w-rc.GameXOffset, 1), max(h-rc.GameYOffset-parameter.BottomMargin, 1)
+	rc.CameraX, rc.MapOffsetX, panX = viewAxis(rc.CameraX, rc.ViewportWidth, vw, rc.MapWidth, panX)
+	rc.CameraY, rc.MapOffsetY, panY = viewAxis(rc.CameraY, rc.ViewportHeight, vh, rc.MapHeight, panY)
+	rc.ViewportWidth, rc.ViewportHeight, rc.ScreenWidth, rc.ScreenHeight = vw, vh, w, h
+	return panX, panY
 }
 
 // viewAxis places the viewer's view on one axis as the game would at its size: a

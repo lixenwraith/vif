@@ -92,7 +92,7 @@ its site's route `wss://<site>/vif/ws/<session-id>`, or a session's `vif://` or
 `-serve` and a bare `host:port`, none of which it could bind or dial. The router
 terminates the route and splices it to the session's game port; a native client
 may dial it too, and otherwise keeps TCP, under TLS at a `vifs://` front door.
-Replay input controls playback rather than the mode router, and its terminal resize
+Replay input controls playback rather than the mode router, and its screen's resize
 affects presentation rather than recorded geometry.
 
 Content and audio details are covered in
@@ -945,8 +945,9 @@ Beside them the authority surface says who is publishing at all.
 `network.authority` groups the term this instance holds, the participant it
 believes is authoring, how many handoffs it has adopted and what their records
 cost, how many artifacts the term gate ignored or refused, how many participants
-it evicted, and the run-level facts: `network.fork`, set when this instance is a
-local continuation rather than part of a session; `network.host_lost`, raised when
+it evicted and how many it shed to keep its own tick, and the run-level facts:
+`network.fork`, set when this instance is a local continuation rather than part of
+a session; `network.host_lost`, raised when
 a guest loses its link to the authority or a succession ends as a fork, which draws
 `Host lost` unless `Migrating` stands over it; both clear once a handoff is adopted or
 the run opens a session of its own; and

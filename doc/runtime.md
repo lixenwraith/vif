@@ -162,9 +162,10 @@ rebases it back to the authority's tick.
 window (the platform's `Host`), instead of running it headlessly. The
 simulation is unchanged — the same manual clock, the same script geometry, the
 same driver — so a presented run and a headless one of the same script produce
-the same world. Only pan and quit are offered while a presented script is in a
-session: step is instance-local, the rate is the host's, and a session stops only by
-its host's hold (§8), which a watched bot's `p` asks for as `:pause` does.
+the same world. Each frame, a lobby's wait among them, is laid out for that screen,
+whatever the run's own size. Only pan and quit are offered while a presented script
+is in a session: step is instance-local, the rate is the host's, and a session stops
+only by its host's hold (§8), which a watched bot's `p` asks for as `:pause` does.
 
 A watched run's viewer's input never passes the interactive loop's `inputTick`:
 `player.route` hands it to the router, so what a player's input does besides, as
@@ -575,8 +576,9 @@ For a render frame, the application:
 
 `app.PlayJournal` (`-r`/`-replay <file>`) loads journal records, rebuilds config
 and geometry from the first anchor, verifies the config/corpus fingerprint, and
-drives a `ModeReplay` App with `journal.ReplayDriver`. The reader accepts several
-files and sorts/deduplicates them by `jseq`; the CLI passes one path. A set whose
+drives a `ModeReplay` App with `journal.ReplayDriver`, presented as `-watch`
+presents a run (§1.1). The reader accepts several files and sorts/deduplicates
+them by `jseq`; the CLI passes one path. A set whose
 first anchor says `StartRun != 0` or `StartTick != 0` replays from its opening, the
 world it began on; one whose files lack it is refused, since records alone cannot
 rebuild a world that began elsewhere. The record format is
@@ -619,7 +621,7 @@ copy steps on its own goroutine in batches of at most three quarters of a frame
 that alternate with frames: the loop reads no key and draws nothing while one runs,
 so an install or a checkpoint delays a frame instead of stalling the loop, and owed
 time a run too slow for its rate cannot play is not banked. The simulation
-keeps its recorded geometry; the frame is laid out for the viewer's terminal, and a
+keeps its recorded geometry; the frame is laid out for the viewer's screen, and a
 resize re-lays it. A map the view holds is
 centered in void as the game centers it; a larger one is shown from the recorded
 view's center, and scroll stops at the map's edges. The command line holds
@@ -628,7 +630,7 @@ change to the world or pausing its clock (`GameContext.Viewer`), so closing it
 leaves the run as recorded; a command that would change the recording is refused.
 
 A world cannot be rewound, so going back presents another copy of the run: a
-`ModeReplay` App on the viewer's terminal, built off the frame loop, muted and
+`ModeReplay` App on the viewer's screen, built off the frame loop, muted and
 without a flight recorder until it is presented. One fresh copy waits idle, and
 one job at a time builds it or moves it into place on its own goroutine.
 

@@ -264,6 +264,45 @@ func TestAReplaysViewerKeepsWhatItBrings(t *testing.T) {
 	}
 }
 
+// TestAReplayPresentsOnItsHost: a replay draws on the screen its platform hands it,
+// as a watched run does, not on a terminal of its own.
+func TestAReplayPresentsOnItsHost(t *testing.T) {
+	if !vlog.Linked {
+		t.Skip("this build carries no logger")
+	}
+	// Not parallel: the journal directory is the process's.
+	dir, level := t.TempDir(), vlog.LevelName()
+	vlog.Configure(vlog.Config{JournalDir: dir, Level: level})
+	t.Cleanup(func() { vlog.Configure(vlog.Config{Level: level}) })
+	cfg := scriptConfig(fixtureSeed)
+	cfg.Journal = true
+	source, err := NewHeadless(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.Tick(parameter.DigestIntervalTicks)
+	path := source.scribe.Recorder().Path()
+	source.Close()
+
+	screen := &pressPresentation{framePresentation: framePresentation{w: 100, h: 30}, events: make(chan terminal.Event, 1)}
+	done := make(chan error, 1)
+	go func() { done <- PlayJournal(Config{AudioBackend: "null"}, Host{Presentation: screen}, path) }()
+	for deadline := time.Now().Add(5 * time.Second); screen.drawn.Load() == 0; time.Sleep(10 * time.Millisecond) { // [wall] a bound
+		if time.Now().After(deadline) {
+			t.Fatal("the replay drew nothing on the screen its host handed it")
+		}
+	}
+	screen.events <- terminal.Event{Type: terminal.EventClosed}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the replay did not end on the closed event")
+	}
+}
+
 // TestAWatchedBotsViewerSetsNothingTheBotPlaysUnder: a bot plays its run, so the
 // command line its viewer opens refuses what the bot plays under, as its auto-fire,
 // and keeps what runs the clock.
