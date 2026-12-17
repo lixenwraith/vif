@@ -31,7 +31,7 @@ The modules it requires:
 - `github.com/lixenwraith/genetic`: the streaming engines and the registry that
   evolve species parameters.
 - `github.com/lixenwraith/ascimage`: dual-mode cell images: a wall pattern's
-  `.aimg`, the logo's quadrant fit, and `bin/ascimage` from `make tools`.
+  `.aimg` and the logo's quadrant fit.
 - `github.com/lixenwraith/auth`: Argon2id-SCRAM for a passphrase door and an
   account sign-in: the credential a player derives, the exchange both ends run;
   `signed` for a session's tickets, `token` and `bearer` for the router's sign-in
@@ -112,8 +112,7 @@ make dev       # generated code + race-enabled debug build
   test the window module (§5).
 - `arch-check`: report `pkg/*` packages that import `internal/*`; diagnostic and
   separate from `verify`.
-- `tools`: build every `tool/*` command, and `bin/ascimage` from the
-  `lixenwraith/ascimage` version `go.mod` requires.
+- `tools`: build every `tool/*` command.
 - `router`: build the website-to-K3s session router as `bin/vif-router`.
 - `serve`: build WASM and the small HTTP server, then serve `web/` on this
   machine's loopback alone.

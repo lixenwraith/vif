@@ -312,10 +312,8 @@ windows: check-go $(BIN_DIR)
 windows-gui: check-go $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=windows GOARCH=$(WINDOWS_ARCH) $(GOEXP) $(GO) build $(GO_BUILDFLAGS) -tags "vif_gui $(TAGS)" -ldflags="-H=windowsgui $(GO_LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-gui.exe $(SRC)
 
-# ascimage, the image tool, is built from the module go.mod requires, so it reads
-# and writes the .aimg this vif loads
 tools: check-go $(BIN_DIR)
-	$(GO) build $(GO_BUILDFLAGS) -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/ ./tool/... github.com/lixenwraith/ascimage/cmd/ascimage
+	$(GO) build $(GO_BUILDFLAGS) -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/ ./tool/...
 
 router: check-go $(BIN_DIR)
 	$(GO) build $(GO_BUILDFLAGS) -ldflags="$(GO_LDFLAGS)" -o $(BIN_DIR)/vif-router ./tool/vif-router
