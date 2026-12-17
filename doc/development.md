@@ -1492,6 +1492,10 @@ A change made for performance reports its reading before and after
 - A variant of one file for a measurement is `go build -overlay <json>` from a copy
   outside the tree (`{"Replace":{"<the file>":"<the copy>"}}`), as `go test -overlay`
   is for a mutation: the worktree never holds the variant.
+- What a start spends before `main` is each package's init: `GODEBUG=inittrace=1
+  vif -version` prints its time, bytes and allocations, a line a package. Read the
+  median of alternating runs of both binaries; a package absent there builds
+  nothing at load.
 - Two binaries simulate alike when a scratch test in each prints
   `snapshot.DigestWorld` and `Positions.Order()` every fifty ticks of the headless
   shapes and the outputs diff empty; the divergence harness
