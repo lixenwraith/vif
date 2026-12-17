@@ -13,9 +13,11 @@ import (
 
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/bot"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/fsm"
+	"github.com/lixenwraith/vif/internal/fsm/dialect"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/manifest"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -77,27 +79,45 @@ func checkKeymap(o Options, w io.Writer) error {
 	return nil
 }
 
-// ValidateScenario resolves and reads a scenario, compiles its behavior programs,
-// loads it into a throwaway machine, whose species names resolve against them, and
-// checks every system it names against this build. It is what `-check` proves before
-// a run starts and what an operator changing scenario mid-run proves before the run
-// it would replace is torn down.
+// ValidateScenario reads a scenario, compiles its behavior programs, loads it into a
+// throwaway machine, whose species names resolve against them, and checks every
+// system it names against this build: each stage runs whatever the one before found,
+// and every fault comes placed in its file. `-check` proves it before a run starts,
+// and an operator changing scenario mid-run before the run it replaces is torn down.
 func ValidateScenario(o Options) (Scenario, error) {
 	sc, err := LoadScenario(o)
 	if err != nil {
 		return Scenario{}, err
 	}
-	m, err := machineOf(sc)
-	if err == nil {
-		err = checkSystems(m)
-	}
-	if err == nil {
-		err = CheckLocalTriggers(sc, m.LocalTriggers())
-	}
+	programs, err := sc.Behaviors()
 	if err != nil {
-		return Scenario{}, fmt.Errorf("scenario %s: %w", sc.Name, err)
+		return Scenario{}, err
+	}
+	loot, err := sc.Loot()
+	if err != nil {
+		return Scenario{}, err
+	}
+	set, err := system.CompileBehaviors(programs, loot)
+	faults := dialect.At(nil, err)
+	if set != nil {
+		m, err := machineOf(sc, set.Declared())
+		faults = append(faults, dialect.At(nil, err)...)
+		faults = append(faults, checkSystems(m)...)
+		faults = append(faults, dialect.At(nil, CheckLocalTriggers(sc, m.LocalTriggers()))...)
+	}
+	if len(faults) > 0 {
+		return Scenario{}, fmt.Errorf("scenario %s: %w", sc.Name, sc.Place(faults))
 	}
 	return sc, nil
+}
+
+// Place puts each fault err holds in the file of s it sits in, at its path there
+// (fsm.Locate); any other err is returned as it is
+func (s Scenario) Place(err error) error {
+	if _, ok := err.(dialect.Faults); !ok || !s.Loaded() {
+		return err
+	}
+	return fsm.Locate(s.FS(), s.Entry(), err)
 }
 
 // CheckLocalTriggers refuses a scenario seating more than one player whose machine
@@ -113,30 +133,19 @@ func CheckLocalTriggers(sc Scenario, local []string) error {
 	if len(local) > 1 {
 		first += fmt.Sprintf(" and %d more", len(local)-1)
 	}
-	return fmt.Errorf("a local event moves its machine (%s), which a run of one player alone takes: "+
-		"max_players is %d, want 1", first, sc.MaxPlayers)
+	return dialect.Faults{{Path: dialect.Path{"max_players"}, Msg: fmt.Sprintf("a local event moves its machine (%s), "+
+		"which a run of one player alone takes: max_players is %d, want 1", first, sc.MaxPlayers)}}
 }
 
-// machineOf compiles sc's machine as a run does, its regions and states declared
-func machineOf(sc Scenario) (*fsm.Machine[*engine.World], error) {
-	programs, err := sc.Behaviors()
-	if err != nil {
-		return nil, err
-	}
-	loot, err := sc.Loot()
-	if err != nil {
-		return nil, err
-	}
-	set, err := system.CompileBehaviors(programs, loot)
-	if err != nil {
-		return nil, err
-	}
+// machineOf compiles sc's machine as a run does, its regions and states declared,
+// its programs' names declared; the machine comes with what its load refuses
+func machineOf(sc Scenario, declared component.Declared) (*fsm.Machine[*engine.World], error) {
+	m := fsm.NewMachine[*engine.World]()
+	manifest.RegisterFSMComponents(m, declared)
 	doc, err := sc.Document()
 	if err != nil {
-		return nil, err
+		return m, err
 	}
-	m := fsm.NewMachine[*engine.World]()
-	manifest.RegisterFSMComponents(m, set.Declared())
 	return m, m.LoadScenarioFromMap(doc)
 }
 
@@ -186,9 +195,9 @@ func checkScenario(o Options, w io.Writer) (Scenario, error) {
 	return sc, nil
 }
 
-// checkSystems validates every system name the config references, then every
+// checkSystems validates every system name the config references, and every
 // required dependency the resulting system set would leave unsatisfied
-func checkSystems(m *fsm.Machine[*engine.World]) error {
+func checkSystems(m *fsm.Machine[*engine.World]) dialect.Faults {
 	profiles := manifest.SystemProfiles()
 	valid := make(map[string]bool, len(profiles))
 	for _, p := range profiles {
@@ -199,34 +208,30 @@ func checkSystems(m *fsm.Machine[*engine.World]) error {
 		valid[def.Name] = true
 	}
 
-	var unknown []string
-	check := func(where string, names []string) {
-		for _, n := range names {
+	var faults dialect.Faults
+	check := func(at dialect.Path, names []string) {
+		for i, n := range names {
 			if !valid[n] {
-				unknown = append(unknown, where+": "+n)
+				faults = append(faults, dialect.Fault{Path: at.Index(i), Msg: fmt.Sprintf("unknown system %q", n)})
 			}
 		}
 	}
 
 	global := m.GetSystemsConfig()
 	if global != nil {
-		check("[systems]", global.DisabledSystems)
-		check("[systems]", global.OnlySystems)
+		check(dialect.Path{"systems", "disabled_systems"}, global.DisabledSystems)
+		check(dialect.Path{"systems", "only_systems"}, global.OnlySystems)
 	}
 	for _, r := range m.DeclaredRegions() {
 		cfg := m.GetRegionConfig(r)
 		if cfg == nil {
 			continue
 		}
-		check("region "+r, cfg.EnabledSystems)
-		check("region "+r, cfg.DisabledSystems)
-		check("region "+r, cfg.OnlySystems)
+		check(dialect.Path{"regions", r, "enabled_systems"}, cfg.EnabledSystems)
+		check(dialect.Path{"regions", r, "disabled_systems"}, cfg.DisabledSystems)
+		check(dialect.Path{"regions", r, "only_systems"}, cfg.OnlySystems)
 	}
-	if len(unknown) > 0 {
-		return fmt.Errorf("unknown system names:\n  %s", strings.Join(unknown, "\n  "))
-	}
-
-	return checkSystemDependencies(m, profiles, global)
+	return append(faults, checkSystemDependencies(m, profiles, global)...)
 }
 
 // checkSystemDependencies reports every enabled system whose required
@@ -234,28 +239,29 @@ func checkSystems(m *fsm.Machine[*engine.World]) error {
 // only_systems or the global baseline: running beside others, the union stays
 // closed and ApplySystems keeps a disabled requirement on.
 func checkSystemDependencies(m *fsm.Machine[*engine.World], profiles []manifest.SystemProfile,
-	global *fsm.SystemsConfig) error {
+	global *fsm.SystemsConfig) dialect.Faults {
 
 	base := make(map[string]bool, len(profiles))
 	for _, p := range profiles {
 		base[p.Name] = global.Enabled(p.Name)
 	}
 
-	var broken []string
-	collect := func(where string, enabled map[string]bool) {
+	var faults dialect.Faults
+	collect := func(at dialect.Path, enabled map[string]bool) {
 		for _, p := range profiles {
 			if !enabled[p.Name] {
 				continue
 			}
 			for _, dep := range p.Requires {
 				if dep.Strength == engine.DepRequired && !enabled[dep.Name] {
-					broken = append(broken, fmt.Sprintf("%s: %s requires %s", where, p.Name, dep.Name))
+					faults = append(faults, dialect.Fault{Path: at, Msg: fmt.Sprintf(
+						"%s requires %s, which is off: enable %s, or disable %s", p.Name, dep.Name, dep.Name, p.Name)})
 				}
 			}
 		}
 	}
 
-	collect("[systems]", base)
+	collect(dialect.Path{"systems"}, base)
 	for _, r := range m.DeclaredRegions() {
 		cfg := m.GetRegionConfig(r)
 		if cfg == nil {
@@ -273,15 +279,9 @@ func checkSystemDependencies(m *fsm.Machine[*engine.World], profiles []manifest.
 		for _, n := range cfg.EnabledSystems {
 			enabled[n] = true
 		}
-		collect("region "+r, enabled)
+		collect(dialect.Path{"regions", r}, enabled)
 	}
-
-	if len(broken) > 0 {
-		return fmt.Errorf("required systems disabled:\n  %s\n"+
-			"Enable the dependency, or disable the system that requires it.",
-			strings.Join(broken, "\n  "))
-	}
-	return nil
+	return faults
 }
 
 // checkContent loads the corpus and reports accepted and rejected files

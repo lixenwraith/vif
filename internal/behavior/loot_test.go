@@ -107,7 +107,7 @@ func TestWithheldLootLeavesTheCodeSpeciesTablesAlone(t *testing.T) {
 		}
 	}
 	if _, err := Compile(testVocabulary(), nil, parse(t, "withheld_loot = [\"beacon\"]\n"+raidLoot)); err == nil ||
-		!strings.Contains(err.Error(), `withheld_loot "beacon" is not a code kind`) {
+		!strings.Contains(err.Error(), `withheld_loot[0]: "beacon" is not a code kind`) {
 		t.Fatalf("error %v, want the scenario's own kind refused", err)
 	}
 }
@@ -116,25 +116,25 @@ func TestALootCompileErrorNamesItsKindOrTableAndPlace(t *testing.T) {
 	for _, tc := range []struct {
 		name, from, to, want string
 	}{
-		{"two runes", `rune = "U"`, `rune = "UU"`, `loot 'upgrade': rune "UU" is not one glyph`},
-		{"blank rune", `rune = "U"`, `rune = " "`, `loot 'upgrade': rune " " is not one glyph`},
-		{"no glow", `glow = { r = 100, g = 220, b = 100 }`, ``, `loot 'upgrade': color and glow are required`},
-		{"reward", `reward = "weapon"`, `reward = "charge"`, `loot 'upgrade': reward "charge" is not one of weapon, heat, energy`},
-		{"weapon", `weapon = "gun"`, `weapon = "laser"`, `loot 'upgrade': weapon "laser" is not one of rod, launcher`},
-		{"weapon delta", `weapon = "gun"`, "weapon = \"gun\"\ndelta = 3", `loot 'upgrade': delta 3: a weapon reward is one charge`},
-		{"delta", `delta = 500`, `delta = 0`, `loot 'beacon': delta 0: energy adds a positive amount`},
-		{"energy weapon", `delta = 500`, "delta = 500\nweapon = \"gun\"", `loot 'beacon': weapon "gun": energy charges no weapon`},
-		{"boost", "reward = \"energy\"\ndelta = 500", "reward = \"boost\"\nboost = \"wind\"", `loot 'beacon': boost "wind" is not one of surge, guard, gale`},
-		{"boost delta", "reward = \"energy\"", "reward = \"boost\"\nboost = \"gale\"", `loot 'beacon': weapon "" and delta 500: a boost reward lights its boost alone`},
-		{"stray boost", `delta = 500`, "delta = 500\nboost = \"gale\"", `loot 'beacon': boost "gale": only a boost reward lights one`},
-		{"killer", `killer = "player"`, `killer = "anyone"`, `drops 'raider': killer "anyone" is not one of any, player`},
-		{"no entry", `{ entries = [{ loot = "upgrade", rate = 1.0, count = 2 }] }`, `{ entries = [] }`, `drops 'raider': tiers[1]: no entry`},
-		{"kind", `loot = "upgrade"`, `loot = "upgrde"`, `drops 'raider': tiers[1]: entries[0]: loot "upgrde" names no kind`},
-		{"twice", `{ loot = "beacon", rate = 0.25 }`, `{ loot = "rod", rate = 0.25 }`, `drops 'raider': tiers[0]: entries[1]: loot "rod" is in the tier already`},
-		{"rate", `rate = 0.25`, `rate = 0.0`, `drops 'raider': tiers[0]: entries[1]: rate 0 is outside (0, 1]`},
-		{"count", `count = 2`, `count = 0`, fmt.Sprintf(`drops 'raider': tiers[1]: entries[0]: count 0 is outside 1..%d`, parameter.LootDropCountMax)},
-		{"fallback", `fallback = 1`, `fallback = 99`, fmt.Sprintf(`drops 'raider': tiers[0]: entries[0]: fallback 99 is outside 0..%d`, parameter.LootDropCountMax)},
-		{"fallback outside unique", `count = 2`, `count = 2, fallback = 1`, `drops 'raider': tiers[1]: entries[0]: fallback 1 adds only when a unique tier skips it`},
+		{"two runes", `rune = "U"`, `rune = "UU"`, `loot.upgrade: rune "UU" is not one glyph`},
+		{"blank rune", `rune = "U"`, `rune = " "`, `loot.upgrade: rune " " is not one glyph`},
+		{"no glow", `glow = { r = 100, g = 220, b = 100 }`, ``, `loot.upgrade: color and glow are required`},
+		{"reward", `reward = "weapon"`, `reward = "charge"`, `loot.upgrade: reward "charge" is not one of weapon, heat, energy`},
+		{"weapon", `weapon = "gun"`, `weapon = "laser"`, `loot.upgrade: weapon "laser" is not one of rod, launcher`},
+		{"weapon delta", `weapon = "gun"`, "weapon = \"gun\"\ndelta = 3", `loot.upgrade: delta 3: a weapon reward is one charge`},
+		{"delta", `delta = 500`, `delta = 0`, `loot.beacon: delta 0: energy adds a positive amount`},
+		{"energy weapon", `delta = 500`, "delta = 500\nweapon = \"gun\"", `loot.beacon: weapon "gun": energy charges no weapon`},
+		{"boost", "reward = \"energy\"\ndelta = 500", "reward = \"boost\"\nboost = \"wind\"", `loot.beacon: boost "wind" is not one of surge, guard, gale`},
+		{"boost delta", "reward = \"energy\"", "reward = \"boost\"\nboost = \"gale\"", `loot.beacon: weapon "" and delta 500: a boost reward lights its boost alone`},
+		{"stray boost", `delta = 500`, "delta = 500\nboost = \"gale\"", `loot.beacon: boost "gale": only a boost reward lights one`},
+		{"killer", `killer = "player"`, `killer = "anyone"`, `drops.raider.killer: "anyone" is not one of any, player`},
+		{"no entry", `{ entries = [{ loot = "upgrade", rate = 1.0, count = 2 }] }`, `{ entries = [] }`, `drops.raider.tiers[1]: no entry`},
+		{"kind", `loot = "upgrade"`, `loot = "upgrde"`, `drops.raider.tiers[1].entries[0]: loot "upgrde" names no kind`},
+		{"twice", `{ loot = "beacon", rate = 0.25 }`, `{ loot = "rod", rate = 0.25 }`, `drops.raider.tiers[0].entries[1]: loot "rod" is in the tier already`},
+		{"rate", `rate = 0.25`, `rate = 0.0`, `drops.raider.tiers[0].entries[1]: rate 0 is outside (0, 1]`},
+		{"count", `count = 2`, `count = 0`, fmt.Sprintf(`drops.raider.tiers[1].entries[0]: count 0 is outside 1..%d`, parameter.LootDropCountMax)},
+		{"fallback", `fallback = 1`, `fallback = 99`, fmt.Sprintf(`drops.raider.tiers[0].entries[0]: fallback 99 is outside 0..%d`, parameter.LootDropCountMax)},
+		{"fallback outside unique", `count = 2`, `count = 2, fallback = 1`, `drops.raider.tiers[1].entries[0]: fallback 1 adds only when a unique tier skips it`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !strings.Contains(raidLoot, tc.from) {
@@ -189,8 +189,8 @@ func TestAProgramsDropsNameADeclaredTableOrACodeSpecies(t *testing.T) {
 		}
 	}
 	for drops, want := range map[string]string{
-		"raidr": `program 'warden': prototype: drops "raidr" names no drop table`,
-		"drain": `program 'warden': prototype: drops "drain": that table drops nothing`,
+		"raidr": `behaviors.warden.prototype: drops "raidr" names no drop table`,
+		"drain": `behaviors.warden.prototype: drops "drain": that table drops nothing`,
 	} {
 		if _, err := compile(drops); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("drops %q: error %v, want %q", drops, err, want)

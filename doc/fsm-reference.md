@@ -58,8 +58,9 @@ coordinator's, sent under the same bounds, held in memory and saved in its
 `vif -check [-s <name-or-path>]` validates the resolved settings, scenario (FSM, the
 system names it toggles, the required dependencies a disable strands, a local
 event's transition beside a `max_players` above 1, and its behavior programs, loot
-and maps), keymap, audio overrides, content and every bot graph, then exits; all
-state-level FSM errors are reported in one pass. `vif -schema` prints the machine
+and maps), keymap, audio overrides, content and every bot graph, then exits; every
+fault of the scenario is reported in one pass, a line each naming its file and key
+path ([FSM §12](fsm-and-configuration.md#12-validation-rules-and-diagnostics)). `vif -schema` prints the machine
 schema (events with payload fields and the names an enum field takes; the guards
 and actions of a scenario, a bot graph and a behavior program with their
 arguments; a bot network's inputs and outputs; operators and config fields) as
@@ -1080,14 +1081,15 @@ between instances; the first read of one in a shared session logs a D-14 warning
   leaf to root, and none enters, updates or transitions after
 - A state whose parent chain never reaches `Root` is refused at load, as is a
   region whose initial state the document does not define
-- A key the loader does not read fails the load naming where it sits: at the top
-  level of the entry, a region file or a macro file, in `[systems]`, `[map]`, a
-  region, a state, a transition, an action (`action 'TerminateRegion' takes no
-  payload`), a payload or `guard_args`, and in macro definitions and invocations;
-  so does a value of the wrong type, and a payload field a payload guard,
-  `capture_vars` or `payload_vars` names that the event lacks. `-check` catches
-  unknown event, action, guard, state and config field names, undeclared regions in
-  region actions, and unknown systems in `[systems]` and region lists
+- A key the loader does not read fails the load, its fault naming the file and the
+  key path where it sits: at the top level of the entry, a region file or a macro
+  file, in `[systems]`, `[map]`, a region, a state, a transition, an action
+  (`action 'TerminateRegion' takes no payload`), a payload or `guard_args`, and in
+  macro definitions and invocations; so does a value of the wrong type, and a
+  payload field a payload guard, `capture_vars` or `payload_vars` names that the
+  event lacks. `-check` catches unknown event, action, guard, state and config
+  field names, undeclared regions in region actions, and unknown systems in
+  `[systems]` and region lists
 
 ---
 
@@ -1133,8 +1135,8 @@ teleport, as thirty-two programs over one macro (`RaiderStates` in its
 (`RaiderRank1`..`RaiderRank4`) naming its cave and its look, and the rank's
 expansion is the whole program: the look, the rank's stats and physics, the cave's
 palette, and `[states]` invoking `RaiderStates` with the rank's timings. `-check` compiles every program and prints `behaviors ok: <n> (<names>)`;
-each fault names program, place and key (`program 'scarab': state 'Lock':
-on_update[0]: unknown sustained action 'Freez'`).
+each fault names the program's file and its place there (`behavior/scarab.toml:
+states.Lock.on_update[0]: unknown sustained action 'Freez'`).
 
 ```toml
 initial = "Roam"                    # State a spawn starts in
@@ -1361,8 +1363,8 @@ drops nothing, and one naming a table without tiers fails. A name is
 `[a-z][a-z0-9_]*` of at most 24
 bytes, a kind's not a code kind's and a table's not a program's. A drop draws its
 kind's look and, collected, grants its kind's reward. `-check` prints
-`loot ok: <n> (<names>)` and `drops ok: <n> (<names>)`; each fault names its kind
-or table and place (`drops 'raider': tiers[1]: entries[0]: loot "upgrde" names no
+`loot ok: <n> (<names>)` and `drops ok: <n> (<names>)`; each fault names its file
+and place (`scenario.toml: drops.raider.tiers[1].entries[0]: loot "upgrde" names no
 kind`).
 
 A drop belongs to a cursor ([Gameplay: Species loot](gameplay.md#species-loot)), so
@@ -1430,7 +1432,7 @@ rows = [
   row order. A request naming no map of the scenario fails the load where it is
   written.
 
-`-check` prints `maps ok: <n> (<names>)`, each fault naming its map and place
-(`map 'wave': rows[1] is 10 cells wide, and the first 11`). A legend lays programs
+`-check` prints `maps ok: <n> (<names>)`, each fault naming its file and place
+(`scenario.toml: maps.wave.rows[1]: 10 cells wide, and the first 11`). A legend lays programs
 alone for now: wall tiles, loot and named cells are
 [to come](todo.md#lay-a-painted-map-a-scenario-carries).

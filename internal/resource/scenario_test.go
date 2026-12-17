@@ -265,13 +265,42 @@ func TestAProgramThatDoesNotCompileFailsTheScenario(t *testing.T) {
 		want     string
 	}{
 		"misspelled verb": {map[string]string{"wisp": strings.Replace(wisp, "Freeze", "Freez", 1)},
-			"scenario arena: program 'wisp': state 'Idle': on_update[0]: unknown sustained action 'Freez'"},
-		"one program too many": {over, fmt.Sprintf("scenario arena: %d behavior programs, at most %d",
+			"scenario arena: behavior/wisp.toml: states.Idle.on_update[0]: unknown sustained action 'Freez'"},
+		"one program too many": {over, fmt.Sprintf("scenario arena: scenario.toml: behaviors: %d behavior programs, at most %d",
 			parameter.BehaviorProgramsMax+1, parameter.BehaviorProgramsMax)},
 	} {
 		if _, err := ValidateScenario(Options{Scenario: writePrograms(t, tc.programs)}); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+// TestValidationReportsEveryStagesFaultInTheFileThatWroteIt: the programs, the
+// machine and the systems are each checked whatever the others found, and a fault
+// names its file and its path as that file writes it, an index counting what an
+// invocation wrote as the one element written and a path ending at an invocation
+func TestValidationReportsEveryStagesFaultInTheFileThatWroteIt(t *testing.T) {
+	dir := writePrograms(t, map[string]string{"wisp": strings.Replace(wisp, "Freeze", "Freez", 1)})
+	entry := "[macros.Pair]\nparams = { e = \"string\" }\n" +
+		"body = [{ action = \"EmitEvent\", event = \"${e}\" }, { action = \"EmitEvent\", event = \"${e}\" }]\n" +
+		"[macros.Hop]\nbody = { trigger = \"Tick\", target = \"MainStart\", actions = [{ action = \"Bogus\" }] }\n" +
+		"[regions.main]\nfile = \"main.toml\"\nenabled_systems = [\"timekeeper\"]\n" +
+		"[behaviors]\nwisp = { file = \"behavior/wisp.toml\" }\n"
+	region := scenarioRegion + "on_enter = [\n" +
+		"    { macro = \"Pair\", each = { e = [\"EventDrainPause\", \"EventDrainResume\"] } },\n" +
+		"    { action = \"Frobnicate\" },\n]\ntransitions = [{ macro = \"Hop\" }]\n"
+	for name, body := range map[string]string{"scenario.toml": entry, "main.toml": region} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := ValidateScenario(Options{Scenario: dir})
+	want := "scenario arena: behavior/wisp.toml: states.Idle.on_update[0]: unknown sustained action 'Freez'\n" +
+		"main.toml: states.MainStart.on_enter[1]: unknown action function 'Frobnicate'\n" +
+		"main.toml: states.MainStart.transitions[0]: unknown action function 'Bogus'\n" +
+		"scenario.toml: regions.main.enabled_systems[0]: unknown system \"timekeeper\""
+	if err == nil || err.Error() != want {
+		t.Fatalf("error:\n%v\nwant:\n%s", err, want)
 	}
 }
 

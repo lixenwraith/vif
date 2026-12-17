@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/lixenwraith/vif/internal/fsm/dialect"
 )
 
 func (m *Machine[T]) AddState(id StateID, name string, parentID StateID) *Node[T] {
@@ -41,7 +43,7 @@ func (m *Machine[T]) CompilePaths() error {
 		// Walk up to root; a path longer than the graph has looped
 		for curr != nil {
 			if len(path) == len(m.nodes) {
-				return fmt.Errorf("state '%s': parent cycle", node.Name)
+				return dialect.Fault{Path: dialect.Path{"states", node.Name, "parent"}, Msg: "parent cycle"}
 			}
 			path = append(path, curr.ID)
 			if curr.ParentID == StateNone {
@@ -51,7 +53,7 @@ func (m *Machine[T]) CompilePaths() error {
 			parentID := curr.ParentID
 			curr, ok = m.nodes[parentID]
 			if !ok {
-				return fmt.Errorf("node %d references missing parent %d", id, parentID)
+				return dialect.Fault{Path: dialect.Path{"states", node.Name, "parent"}, Msg: fmt.Sprintf("names missing state %d", parentID)}
 			}
 		}
 

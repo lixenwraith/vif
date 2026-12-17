@@ -39,9 +39,9 @@ on_enter = [{ action = "EmitEvent", event = "EventGoldCancel" }]`, "a bot acts o
 		{region + `[states.A]
 transitions = [{ trigger = "Tick", target = "A", guard = "HasTarget", guard_args = { target = "glyph", whithin = 5 } }]`, `guard 'HasTarget': unknown key "whithin"`},
 		{region + `[states.A]
-on_entr = [{ action = "TypeGlyph" }]`, `state 'A': unknown key "on_entr"`},
+on_entr = [{ action = "TypeGlyph" }]`, `states.A: unknown key "on_entr"`},
 		{region + `[states.A]
-transitions = [{ trigger = "Tick", target = "A", gaurd = "Idle" }]`, `state 'A': unknown key "transitions.gaurd"`},
+transitions = [{ trigger = "Tick", target = "A", gaurd = "Idle" }]`, `states.A.transitions: unknown key "gaurd"`},
 		{region + `[states.A]
 on_enter = [{ action = "Text", payload = { text = "a" }, payload_vars = { text = "n" } }]`, "action 'Text' takes no payload_vars"},
 		{region + `[states.A]

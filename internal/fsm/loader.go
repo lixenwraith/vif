@@ -1,7 +1,6 @@
 package fsm
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -28,28 +27,28 @@ func (m *Machine[T]) LoadScenario(data []byte) error {
 	return m.LoadScenarioFromMap(parsed)
 }
 
-// LoadScenarioFromMap builds the Machine from a pre-parsed scenario document
-// Used by file loader after merging external includes
+// LoadScenarioFromMap builds the Machine from a pre-parsed scenario document, or
+// returns the dialect.Faults it found, each at its path in doc. Used by the file
+// loader after merging external includes.
 func (m *Machine[T]) LoadScenarioFromMap(doc map[string]any) error {
 	// 1. Decode the document into the intermediate config structs
-	if err := unknownKeys(doc); err != nil {
-		return err
-	}
+	faults := unknownKeys(doc)
 	var config ScenarioDoc
 	if err := toml.Decode(doc, &config); err != nil {
-		return fmt.Errorf("failed to decode scenario: %w", err)
+		return append(faults, dialect.Narrow(nil, doc, &config, toml.Decode)...)
 	}
 
 	// Enforce regions existence
 	if len(config.Regions) == 0 {
-		return fmt.Errorf("at least one region must be defined in [regions]")
+		faults = append(faults, dialect.Fault{Path: dialect.Path{"regions"}, Msg: "at least one region must be defined"})
 	}
+	const narrowed = "only_systems already disables every system it does not name; drop disabled_systems"
 	if c := config.Systems; c != nil && c.OnlySystems != nil && len(c.DisabledSystems) > 0 {
-		return fmt.Errorf("[systems]: only_systems already disables every system it does not name; drop disabled_systems")
+		faults = append(faults, dialect.Fault{Path: dialect.Path{"systems", "disabled_systems"}, Msg: narrowed})
 	}
 	for _, name := range slices.Sorted(maps.Keys(config.Regions)) {
 		if r := config.Regions[name]; r.OnlySystems != nil && len(r.DisabledSystems) > 0 {
-			return fmt.Errorf("region %q: only_systems already disables every system it does not name; drop disabled_systems", name)
+			faults = append(faults, dialect.Fault{Path: dialect.Path{"regions", name, "disabled_systems"}, Msg: narrowed})
 		}
 	}
 
@@ -103,21 +102,21 @@ func (m *Machine[T]) LoadScenarioFromMap(doc map[string]any) error {
 		m.regionConfigs[regionName] = &cfgCopy
 	}
 
-	// 5. Second Pass: build nodes; accumulate validation errors per state
-	var errs []error
+	// 5. Second Pass: build nodes, each fault at its state's path
+	stated := len(faults)
 	orderedNames := append([]string{"Root"}, stateNames...) // deterministic diagnostics
 	for _, name := range orderedNames {
 		cfg := config.States[name]
 		id := nameToID[name]
+		at := dialect.Path{"states", name}
 
 		var node *Node[T]
 		if id == StateRoot {
 			node = m.nodes[StateRoot]
 			if len(cfg.OnEnter) > 0 || len(cfg.OnUpdate) > 0 || len(cfg.OnExit) > 0 {
-				errs = append(errs, fmt.Errorf(
-					"state 'Root': on_enter/on_update/on_exit are not permitted; "+
-						"Root is shared by every region and its actions run once per region. "+
-						"Put one-shot setup in a dedicated region's initial state"))
+				faults = append(faults, dialect.Fault{Path: at, Msg: "on_enter/on_update/on_exit are not permitted; " +
+					"Root is shared by every region and its actions run once per region. " +
+					"Put one-shot setup in a dedicated region's initial state"})
 			}
 		} else {
 			pName := cfg.Parent
@@ -126,33 +125,25 @@ func (m *Machine[T]) LoadScenarioFromMap(doc map[string]any) error {
 			}
 			parentID, ok := nameToID[pName]
 			if !ok {
-				errs = append(errs, fmt.Errorf("state '%s': unknown parent '%s'", name, pName))
+				faults = append(faults, dialect.Fault{Path: at.Key("parent"), Msg: fmt.Sprintf("unknown parent '%s'", pName)})
 				continue
 			}
 			node = m.AddState(id, name, parentID)
 		}
 
-		var err error
-		if node.OnEnter, err = m.compileActions(cfg.OnEnter, nameToID, true); err != nil {
-			errs = append(errs, fmt.Errorf("state '%s' on_enter: %w", name, err))
-		}
-		if node.OnUpdate, err = m.compileActions(cfg.OnUpdate, nameToID, false); err != nil {
-			errs = append(errs, fmt.Errorf("state '%s' on_update: %w", name, err))
-		}
-		if node.OnExit, err = m.compileActions(cfg.OnExit, nameToID, true); err != nil {
-			errs = append(errs, fmt.Errorf("state '%s' on_exit: %w", name, err))
-		}
-		if err = m.compileTransitions(node, cfg.Transitions, nameToID); err != nil {
-			errs = append(errs, fmt.Errorf("state '%s' transitions: %w", name, err))
-		}
-	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
+		var f dialect.Faults
+		node.OnEnter, f = m.compileActions(at.Key("on_enter"), cfg.OnEnter, nameToID, true)
+		faults = append(faults, f...)
+		node.OnUpdate, f = m.compileActions(at.Key("on_update"), cfg.OnUpdate, nameToID, false)
+		faults = append(faults, f...)
+		node.OnExit, f = m.compileActions(at.Key("on_exit"), cfg.OnExit, nameToID, true)
+		faults = append(faults, f...)
+		faults = append(faults, m.compileTransitions(at.Key("transitions"), node, cfg.Transitions, nameToID)...)
 	}
 
-	// 6. Finalize: Compile Paths for LCA
-	if err := m.CompilePaths(); err != nil {
-		return err
+	// 6. Finalize: Compile Paths for LCA, over a graph whose every state built
+	if len(faults) == stated {
+		faults = append(faults, dialect.At(nil, m.CompilePaths())...)
 	}
 
 	// 7. Build state metadata for telemetry
@@ -183,7 +174,7 @@ func (m *Machine[T]) LoadScenarioFromMap(doc map[string]any) error {
 		}
 	}
 
-	// 8. Resolve each region's initial state, in name order so a fault names the first
+	// 8. Resolve each region's initial state, in name order
 	for _, regionName := range slices.Sorted(maps.Keys(config.Regions)) {
 		regionCfg := config.Regions[regionName]
 		// Skip regions without initial (states-only, spawned dynamically)
@@ -192,11 +183,16 @@ func (m *Machine[T]) LoadScenarioFromMap(doc map[string]any) error {
 		}
 		initialID, ok := nameToID[regionCfg.Initial]
 		if !ok {
-			return fmt.Errorf("region '%s' references unknown initial state '%s'", regionName, regionCfg.Initial)
+			faults = append(faults, dialect.Fault{Path: dialect.Path{"regions", regionName, "initial"},
+				Msg: fmt.Sprintf("unknown initial state '%s'", regionCfg.Initial)})
+			continue
 		}
 		m.regionInitials[regionName] = initialID
 	}
 
+	if len(faults) > 0 {
+		return faults
+	}
 	return nil
 }
 
@@ -246,144 +242,157 @@ func (m *Machine[T]) RegionTelemetry(name string) RegionTelemetry {
 	}
 }
 
-func (m *Machine[T]) compileActions(configs []ActionConfig, nameToID map[string]StateID, lifecycle bool) ([]Action[T], error) {
+// compileActions compiles the action list at path at, each fault at its element
+func (m *Machine[T]) compileActions(at dialect.Path, configs []ActionConfig, nameToID map[string]StateID, lifecycle bool) ([]Action[T], dialect.Faults) {
+	actions := make([]Action[T], 0, len(configs))
+	var faults dialect.Faults
+	for i, cfg := range configs {
+		action, err := m.compileAction(cfg, nameToID, lifecycle)
+		if err != nil {
+			faults = append(faults, dialect.At(at.Index(i), err)...)
+			continue
+		}
+		actions = append(actions, action)
+	}
+	return actions, faults
+}
+
+func (m *Machine[T]) compileAction(cfg ActionConfig, nameToID map[string]StateID, lifecycle bool) (Action[T], error) {
 	resolve := func(name string) (StateID, bool) {
 		id, ok := nameToID[name]
 		return id, ok
 	}
-
-	actions := make([]Action[T], 0, len(configs))
-	for _, cfg := range configs {
-		if cfg.Reconcile {
-			if !lifecycle {
-				return nil, fmt.Errorf("reconcile is valid only on state on_enter/on_exit actions")
-			}
-			if cfg.Action != "EmitEvent" {
-				return nil, fmt.Errorf("reconcile requires action 'EmitEvent', got %q", cfg.Action)
-			}
-			et, ok := event.GetEventType(cfg.Event)
-			if !ok {
-				return nil, fmt.Errorf("reconcile names unknown event type %q", cfg.Event)
-			}
-			if class := event.ClassOf(et); class != event.ClassLocal {
-				return nil, fmt.Errorf("reconcile event %q is %s, want local", cfg.Event, class)
-			}
-			if cfg.DelayMs != 0 {
-				return nil, fmt.Errorf("reconcile event %q cannot be delayed", cfg.Event)
-			}
-			if cfg.Guard != "" {
-				return nil, fmt.Errorf("reconcile event %q cannot have an action guard", cfg.Event)
-			}
+	if cfg.Reconcile {
+		if !lifecycle {
+			return Action[T]{}, fmt.Errorf("reconcile is valid only on state on_enter/on_exit actions")
 		}
-
-		entry, ok := m.actionReg[cfg.Action]
+		if cfg.Action != "EmitEvent" {
+			return Action[T]{}, fmt.Errorf("reconcile requires action 'EmitEvent', got %q", cfg.Action)
+		}
+		et, ok := event.GetEventType(cfg.Event)
 		if !ok {
-			return nil, fmt.Errorf("unknown action function '%s'", cfg.Action)
+			return Action[T]{}, fmt.Errorf("reconcile names unknown event type %q", cfg.Event)
 		}
-		if entry.refuse != "" {
-			return nil, fmt.Errorf("action '%s': %s", cfg.Action, entry.refuse)
+		if class := event.ClassOf(et); class != event.ClassLocal {
+			return Action[T]{}, fmt.Errorf("reconcile event %q is %s, want local", cfg.Event, class)
 		}
-		if key := unreadKey(cfg, entry.keys); key != "" {
-			return nil, fmt.Errorf("action '%s' takes no %s", cfg.Action, key)
+		if cfg.DelayMs != 0 {
+			return Action[T]{}, fmt.Errorf("reconcile event %q cannot be delayed", cfg.Event)
 		}
-		args, err := entry.compile(cfg, resolve)
-		if err != nil {
-			return nil, fmt.Errorf("action '%s': %w", cfg.Action, err)
-		}
-
-		var guard GuardFunc[T]
 		if cfg.Guard != "" {
-			if guard, err = m.guard(cfg.Guard, cfg.GuardArgs, Trigger{}); err != nil {
-				return nil, fmt.Errorf("action '%s': %w", cfg.Action, err)
-			}
+			return Action[T]{}, fmt.Errorf("reconcile event %q cannot have an action guard", cfg.Event)
 		}
-
-		// The variables a reconciled payload reads, a pick's among them, in name order
-		var reconcileVars []string
-		if cfg.Reconcile {
-			for _, name := range cfg.PayloadVars {
-				if name != "" {
-					reconcileVars = append(reconcileVars, name)
-				}
-			}
-			if cfg.Pick != nil {
-				reconcileVars = append(reconcileVars, cfg.Pick.Var)
-			}
-			slices.Sort(reconcileVars)
-			reconcileVars = slices.Compact(reconcileVars)
-		}
-
-		m.nextActionID++
-		action := Action[T]{
-			ID:            m.nextActionID,
-			Func:          entry.run,
-			Args:          args,
-			Guard:         guard,
-			DelayMs:       cfg.DelayMs,
-			Reconcile:     cfg.Reconcile,
-			ReconcileVars: reconcileVars,
-		}
-		actions = append(actions, action)
-		m.compiledActions[action.ID] = action
 	}
-	return actions, nil
+
+	entry, ok := m.actionReg[cfg.Action]
+	if !ok {
+		return Action[T]{}, fmt.Errorf("unknown action function '%s'", cfg.Action)
+	}
+	if entry.refuse != "" {
+		return Action[T]{}, fmt.Errorf("action '%s': %s", cfg.Action, entry.refuse)
+	}
+	if key := unreadKey(cfg, entry.keys); key != "" {
+		return Action[T]{}, fmt.Errorf("action '%s' takes no %s", cfg.Action, key)
+	}
+	args, err := entry.compile(cfg, resolve)
+	if err != nil {
+		return Action[T]{}, fmt.Errorf("action '%s': %w", cfg.Action, err)
+	}
+
+	var guard GuardFunc[T]
+	if cfg.Guard != "" {
+		if guard, err = m.guard(cfg.Guard, cfg.GuardArgs, Trigger{}); err != nil {
+			return Action[T]{}, fmt.Errorf("action '%s': %w", cfg.Action, err)
+		}
+	}
+
+	// The variables a reconciled payload reads, a pick's among them, in name order
+	var reconcileVars []string
+	if cfg.Reconcile {
+		for _, name := range cfg.PayloadVars {
+			if name != "" {
+				reconcileVars = append(reconcileVars, name)
+			}
+		}
+		if cfg.Pick != nil {
+			reconcileVars = append(reconcileVars, cfg.Pick.Var)
+		}
+		slices.Sort(reconcileVars)
+		reconcileVars = slices.Compact(reconcileVars)
+	}
+
+	m.nextActionID++
+	action := Action[T]{
+		ID:            m.nextActionID,
+		Func:          entry.run,
+		Args:          args,
+		Guard:         guard,
+		DelayMs:       cfg.DelayMs,
+		Reconcile:     cfg.Reconcile,
+		ReconcileVars: reconcileVars,
+	}
+	m.compiledActions[action.ID] = action
+	return action, nil
 }
 
-func (m *Machine[T]) compileTransitions(node *Node[T], configs []TransitionConfig, nameToID map[string]StateID) error {
-	for _, cfg := range configs {
-		var targetID StateID
-		if cfg.Internal {
-			// Internal transitions have no target
-			if cfg.Target != "" {
-				return fmt.Errorf("internal transition cannot have target '%s'", cfg.Target)
-			}
-		} else {
-			id, ok := nameToID[cfg.Target]
-			if !ok {
-				return fmt.Errorf("transition references unknown target '%s'", cfg.Target)
-			}
-			targetID = id
-		}
-
-		var eventType event.EventType
-		if cfg.Trigger != "Tick" {
-			et, ok := event.GetEventType(cfg.Trigger)
-			if !ok {
-				return fmt.Errorf("unknown event type '%s'", cfg.Trigger)
-			}
-			eventType = et
-		}
-		trigger := Trigger{Event: event.GetEventName(eventType), Payload: event.NewPayloadStruct(eventType)}
-		for _, key := range slices.Sorted(maps.Keys(cfg.CaptureVars)) {
-			if err := trigger.Reads(key, "number or bool", capturedField); err != nil {
-				return fmt.Errorf("capture_vars: %w", err)
-			}
-		}
-
-		var guard GuardFunc[T]
-		if cfg.Guard != "" {
-			var err error
-			if guard, err = m.guard(cfg.Guard, cfg.GuardArgs, trigger); err != nil {
-				return err
-			}
-		}
-
-		// Transition actions
-		actions, err := m.compileActions(cfg.Actions, nameToID, false)
-		if err != nil {
-			return fmt.Errorf("transition actions: %w", err)
-		}
-
-		node.Transitions = append(node.Transitions, Transition[T]{
-			TargetID:    targetID,
-			Event:       eventType,
-			Guard:       guard,
-			CaptureVars: cfg.CaptureVars,
-			Actions:     actions,
-			Internal:    cfg.Internal,
-		})
+// compileTransitions compiles the transitions at path at onto node, each fault
+// at its element, and its actions' at theirs
+func (m *Machine[T]) compileTransitions(at dialect.Path, node *Node[T], configs []TransitionConfig, nameToID map[string]StateID) dialect.Faults {
+	var faults dialect.Faults
+	for i, cfg := range configs {
+		t, err := m.compileTransition(cfg, nameToID)
+		actions, f := m.compileActions(at.Index(i).Key("actions"), cfg.Actions, nameToID, false)
+		faults = append(append(faults, dialect.At(at.Index(i), err)...), f...)
+		t.Actions = actions
+		node.Transitions = append(node.Transitions, t)
 	}
-	return nil
+	return faults
+}
+
+func (m *Machine[T]) compileTransition(cfg TransitionConfig, nameToID map[string]StateID) (Transition[T], error) {
+	var targetID StateID
+	if cfg.Internal {
+		// Internal transitions have no target
+		if cfg.Target != "" {
+			return Transition[T]{}, fmt.Errorf("internal transition cannot have target '%s'", cfg.Target)
+		}
+	} else {
+		id, ok := nameToID[cfg.Target]
+		if !ok {
+			return Transition[T]{}, fmt.Errorf("transition references unknown target '%s'", cfg.Target)
+		}
+		targetID = id
+	}
+
+	var eventType event.EventType
+	if cfg.Trigger != "Tick" {
+		et, ok := event.GetEventType(cfg.Trigger)
+		if !ok {
+			return Transition[T]{}, fmt.Errorf("unknown event type '%s'", cfg.Trigger)
+		}
+		eventType = et
+	}
+	trigger := Trigger{Event: event.GetEventName(eventType), Payload: event.NewPayloadStruct(eventType)}
+	for _, key := range slices.Sorted(maps.Keys(cfg.CaptureVars)) {
+		if err := trigger.Reads(key, "number or bool", capturedField); err != nil {
+			return Transition[T]{}, fmt.Errorf("capture_vars: %w", err)
+		}
+	}
+
+	var guard GuardFunc[T]
+	if cfg.Guard != "" {
+		var err error
+		if guard, err = m.guard(cfg.Guard, cfg.GuardArgs, trigger); err != nil {
+			return Transition[T]{}, err
+		}
+	}
+	return Transition[T]{
+		TargetID:    targetID,
+		Event:       eventType,
+		Guard:       guard,
+		CaptureVars: cfg.CaptureVars,
+		Internal:    cfg.Internal,
+	}, nil
 }
 
 // capturedField is captured over a payload, as Trigger.Reads takes it
@@ -454,20 +463,14 @@ func unreadKey(cfg ActionConfig, keys []string) string {
 }
 
 // unknownKeys refuses a key no config field takes under [systems], a region or a
-// state, naming where it sits; a top-level key is its embedder's to check, as a
-// scenario's [map] is and a bot graph's [bot]
-func unknownKeys(doc map[string]any) error {
-	var errs []error
+// state, each a fault at the table it sits in; a top-level key is its embedder's
+// to check, as a scenario's [map] is and a bot graph's [bot]
+func unknownKeys(doc map[string]any) dialect.Faults {
+	var unknown toml.UnknownKeys
 	for _, k := range toml.Unmapped(doc, (*ScenarioDoc)(nil)) {
-		switch {
-		case len(k) == 1: // the embedder's
-		case len(k) > 2 && k[0] == "states":
-			errs = append(errs, fmt.Errorf("state '%s': %w", k[1], toml.UnknownKeys{k[2:]}))
-		case len(k) > 2 && k[0] == "regions":
-			errs = append(errs, fmt.Errorf("region '%s': %w", k[1], toml.UnknownKeys{k[2:]}))
-		default:
-			errs = append(errs, toml.UnknownKeys{k})
+		if len(k) > 1 {
+			unknown = append(unknown, k)
 		}
 	}
-	return errors.Join(errs...)
+	return dialect.At(nil, unknown)
 }

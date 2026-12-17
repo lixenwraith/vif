@@ -808,27 +808,6 @@ reads and asks for. Missing:
 Each is a field more in the JSON under one `SchemaVersion`. The editor reads the
 same description in the binary, never a table of its own.
 
-### Name a load fault by its file and key
-
-- Priority: P1
-- Status: planned
-- Affected files: `internal/resource/check.go`, `internal/fsm/loader.go`,
-  `file_loader.go`, `internal/behavior/compile.go`, `loot.go`
-- Guide: [FSM §12](fsm-and-configuration.md#12-validation-rules-and-diagnostics)
-
-A fault is a line of text naming its place in its stage's own words (`state 'A':
-unknown key "on_entr"`, `program 'scarab': state 'Lock': on_update[0]: …`), joined
-with its stage's others, and a state's fault names no file. `ValidateScenario`
-stops at the first stage that fails, of the programs, the loot, the machine and
-the systems, so an author clears one to meet the next. The editor has to land each
-fault on the node or the cell that made it.
-
-What closes it: one fault type, a file, a key path and a message, that every stage
-returns and `-check` prints as it prints text today, and a validation that goes
-on to every stage a failed one does not starve. A path counts an array's elements
-as expanded, so an action past an `each` maps back to the element written by
-expanding each written element alone, which asks nothing of the macro library.
-
 ### Lay a painted map a scenario carries
 
 - Priority: P1
@@ -917,7 +896,7 @@ gives. What a form needs beyond that is derived here:
   probed and stays a plain field.
 - **A fault's block.** A state written as an invocation keeps its name, so a
   state's fault is its block's
-  ([Name a load fault](#name-a-load-fault-by-its-file-and-key)).
+  ([FSM §12](fsm-and-configuration.md#12-validation-rules-and-diagnostics)).
 - **Blocks from plain tables.** `Fold` writes back as invocations what a set's
   macros expand to, so a scenario written out by hand takes a library's blocks.
 

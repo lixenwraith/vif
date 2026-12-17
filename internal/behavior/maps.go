@@ -1,7 +1,6 @@
 package behavior
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,43 +29,42 @@ type legendDoc struct {
 }
 
 // compileMaps builds the maps an entry's [maps] declares, in sorted-name order, each
-// fault naming its map and place; a legend names a program among programs. No other
-// key of entry is read.
-func compileMaps(entry map[string]any, programs []string) ([]component.MapLayout, []error) {
+// fault at its path; a legend names a program among programs. No other key of entry
+// is read.
+func compileMaps(entry map[string]any, programs []string) ([]component.MapLayout, dialect.Faults) {
 	raw, ok := entry["maps"]
 	if !ok {
 		return nil, nil
 	}
-	doc, err := dialect.Decode[mapsDoc](map[string]any{"maps": raw})
-	if err != nil {
-		return nil, []error{err}
+	doc := new(mapsDoc)
+	if faults := dialect.DecodeAt(nil, map[string]any{"maps": raw}, doc); faults != nil {
+		return nil, faults
 	}
 	names := slices.Sorted(maps.Keys(doc.Maps))
 	if len(names) > parameter.MapsMax {
-		return nil, []error{fmt.Errorf("%d maps, at most %d", len(names), parameter.MapsMax)}
+		return nil, dialect.Faults{{Path: dialect.Path{"maps"}, Msg: fmt.Sprintf("%d maps, at most %d", len(names), parameter.MapsMax)}}
 	}
 	var out []component.MapLayout
-	var errs []error
+	var faults dialect.Faults
 	for _, name := range names {
-		layout, err := doc.Maps[name].layout(name, programs)
-		if err != nil {
-			for _, e := range err {
-				errs = append(errs, fmt.Errorf("map '%s': %w", name, e))
-			}
-		}
+		layout, f := doc.Maps[name].layout(dialect.Path{"maps", name}, name, programs)
+		faults = append(faults, f...)
 		out = append(out, layout)
 	}
-	return out, errs
+	return out, faults
 }
 
-// layout reads a map's rows through its legend
-func (d *mapDoc) layout(name string, programs []string) (m component.MapLayout, errs []error) {
-	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+// layout reads a map's rows through its legend, each fault at its path under at
+func (d *mapDoc) layout(at dialect.Path, name string, programs []string) (m component.MapLayout, faults dialect.Faults) {
+	fail := func(p dialect.Path, format string, a ...any) {
+		faults = append(faults, dialect.Fault{Path: p, Msg: fmt.Sprintf(format, a...)})
+	}
 	if !wellNamed(name) {
-		fail("name is not [a-z][a-z0-9_]* of at most %d bytes", parameter.BehaviorNameMax)
+		fail(at, "name is not [a-z][a-z0-9_]* of at most %d bytes", parameter.BehaviorNameMax)
 	}
 	if d == nil || len(d.Rows) == 0 {
-		return m, append(errs, errors.New("rows lists no row"))
+		fail(at.Key("rows"), "lists no row")
+		return m, faults
 	}
 	lays := make(map[rune]int, len(d.Legend))
 	for _, key := range slices.Sorted(maps.Keys(d.Legend)) {
@@ -74,9 +72,9 @@ func (d *mapDoc) layout(name string, programs []string) (m component.MapLayout, 
 		program, known := slices.BinarySearch(programs, d.Legend[key].Program)
 		switch {
 		case size != len(key) || r == ' ' || r == utf8.RuneError:
-			fail("legend: %.16q is not one character, a space being open map", key)
+			fail(at.Key("legend"), "%.16q is not one character, a space being open map", key)
 		case !known:
-			fail("legend: %q: program %q is not one of the scenario's behavior programs", key, d.Legend[key].Program)
+			fail(at.Key("legend", key), "program %q is not one of the scenario's behavior programs", d.Legend[key].Program)
 		default:
 			lays[r] = program
 		}
@@ -84,7 +82,7 @@ func (d *mapDoc) layout(name string, programs []string) (m component.MapLayout, 
 	m = component.MapLayout{Name: name, Width: utf8.RuneCountInString(d.Rows[0]), Height: len(d.Rows)}
 	for y, row := range d.Rows {
 		if w := utf8.RuneCountInString(row); w != m.Width {
-			fail("rows[%d] is %d cells wide, and the first %d", y, w, m.Width)
+			fail(at.Key("rows").Index(y), "%d cells wide, and the first %d", w, m.Width)
 			continue
 		}
 		x := 0
@@ -92,13 +90,13 @@ func (d *mapDoc) layout(name string, programs []string) (m component.MapLayout, 
 			if program, ok := lays[r]; ok {
 				m.Spawns = append(m.Spawns, component.MapSpawn{X: x, Y: y, Program: uint8(program)})
 			} else if r != ' ' {
-				fail("rows[%d]: %q at column %d is no entry of the legend", y, r, x)
+				fail(at.Key("rows").Index(y), "%q at column %d is no entry of the legend", r, x)
 			}
 			x++
 		}
 	}
 	if len(m.Spawns) > parameter.MapSpawnsMax {
-		fail("%d instances, at most %d a map", len(m.Spawns), parameter.MapSpawnsMax)
+		fail(at.Key("rows"), "%d instances, at most %d a map", len(m.Spawns), parameter.MapSpawnsMax)
 	}
-	return m, errs
+	return m, faults
 }

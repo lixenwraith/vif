@@ -592,7 +592,7 @@ func TestAPickIsCheckedAtLoad(t *testing.T) {
 		{`{ action = "SetVar", payload = { name = "v", value = 1 }, pick = { field = "value", var = "v", from = [1] } }`,
 			"action 'SetVar' takes no pick"},
 		{`{ action = "EmitEvent", event = "EventBehaviorSpawnRequest", pick = { field = "program", var = "v", from = ["invader"], by = "w" } }`,
-			`unknown key "on_enter.pick.by"`},
+			`states.Boot.on_enter.pick: unknown key "by"`},
 	} {
 		m := fsm.NewMachine[struct{}]()
 		std.Register(m, std.Host[struct{}]{

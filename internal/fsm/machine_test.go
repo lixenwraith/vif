@@ -28,19 +28,20 @@ func TestLoadRefusesParentCycle(t *testing.T) {
 		"self": "[regions.r]\ninitial = \"A\"\n[states.A]\nparent = \"A\"\n",
 	} {
 		_, _, err := loadMachine(t, doc)
-		if err == nil || !strings.Contains(err.Error(), "'A'") {
-			t.Fatalf("%s: load error = %v, want a parent cycle naming A", name, err)
+		if err == nil || !strings.Contains(err.Error(), "states.A.parent: parent cycle") {
+			t.Fatalf("%s: load error = %v, want a parent cycle at A's parent", name, err)
 		}
 	}
 }
 
-// TestLoadNamesTheFirstRegionWithAnUnknownInitial: of two regions whose initial
-// state the document lacks, the load fails naming the first by name, every time
-func TestLoadNamesTheFirstRegionWithAnUnknownInitial(t *testing.T) {
+// TestLoadNamesRegionsWithAnUnknownInitialInNameOrder: two regions whose initial
+// state the document lacks fail the load in name order, every time
+func TestLoadNamesRegionsWithAnUnknownInitialInNameOrder(t *testing.T) {
+	const want = "regions.a.initial: unknown initial state 'A'\nregions.b.initial: unknown initial state 'B'"
 	for range 16 {
 		_, _, err := loadMachine(t, "[regions.a]\ninitial = \"A\"\n[regions.b]\ninitial = \"B\"\n")
-		if err == nil || !strings.Contains(err.Error(), "region 'a' references unknown initial state 'A'") {
-			t.Fatalf("load error = %v, want region a's unknown initial state A", err)
+		if err == nil || err.Error() != want {
+			t.Fatalf("load error = %v, want %s", err, want)
 		}
 	}
 }
@@ -144,8 +145,8 @@ on_exit = [{ action = "EmitEvent", event = "EventDrainResume" }]
 
 func TestLoadRefusesOnlySystemsBesideDisabled(t *testing.T) {
 	for where, doc := range map[string]string{
-		"[systems]":    "[systems]\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[regions.r]\ninitial = \"A\"\n[states.A]\n",
-		"region \"r\"": "[regions.r]\ninitial = \"A\"\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[states.A]\n",
+		"systems.disabled_systems":   "[systems]\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[regions.r]\ninitial = \"A\"\n[states.A]\n",
+		"regions.r.disabled_systems": "[regions.r]\ninitial = \"A\"\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[states.A]\n",
 	} {
 		if _, _, err := loadMachine(t, doc); err == nil || !strings.Contains(err.Error(), where) {
 			t.Errorf("%s: load error = %v, want only_systems beside disabled_systems refused", where, err)
