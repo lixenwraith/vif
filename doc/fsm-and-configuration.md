@@ -435,7 +435,10 @@ reflection over the resource. Consult `-schema` and
 `SpawnRegion` validates the declared region and initial state at load, creates a
 fresh runtime region, then performs root-to-leaf entry. `TerminateRegion` runs the
 active path's `on_exit` leaf to root, then removes the runtime region and its
-delayed actions. Pause/resume preserves active state and time.
+delayed actions; issued from one of the region's own lists, it waits for that
+list's end, and the phase stops there
+([reference notes](fsm-reference.md#notes)). Pause/resume preserves active state
+and time.
 
 The root `[systems]` table sets the baseline: every system but `disabled_systems`,
 or only `only_systems`. The running regions, those neither paused nor ending,
@@ -641,12 +644,13 @@ Reading and loading a scenario validates at least:
   disabled, and a transition a local event triggers in a scenario whose
   `max_players` is above 1 (`resource.CheckLocalTriggers`).
 
-A key the loader does not read fails the load, named by where it sits
-(`state 'A': unknown key "on_entr"`, `guard 'HasTarget': unknown key "whithin"`,
-`action 'Text' takes no payload_vars`), as does a value its field cannot hold. The
-entry's top-level keys are checked against those it reads, `[systems]`, regions,
-states, transitions and actions against their config structs, and arguments and
-payloads through `internal/fsm/dialect`. The payload field a payload guard or `Own`
+A key the loader does not read fails the load
+(`states.A: unknown key "on_entr"`, `guard 'HasTarget': unknown key "whithin"`,
+`action 'Text' takes no payload_vars`), as does a value its field cannot hold, at
+the deepest field, element or entry that fails alone. The entry's top-level keys
+are checked against those it reads, `[systems]`, regions, states, transitions and
+actions against their config structs, and arguments and payloads through
+`internal/fsm/dialect`. The payload field a payload guard or `Own`
 reads, or a `capture_vars` key, resolves against its trigger's event and a
 `payload_vars` key against the decoded payload, each of a kind it reads or writes
 (`event 'EventSpeciesKilled' carries no number field 'specie'`), and a behavior
@@ -654,10 +658,21 @@ spawn or cancel request's `program` names one of the scenario's programs. Every
 load checks, at startup, on a mid-run scenario change and for a scenario received
 on joining; nothing is checked per event.
 
-State compilation accumulates multiple per-state errors where practical, so
-`-check` is more useful than fail-on-first-error parsing. It does not execute a
-full playthrough; runtime conditions and balance still require tests/manual
-exercise.
+A fault is one line (`dialect.Fault`): the file it sits in, the key path there
+and why (`main.toml: states.Boot.on_enter[1]: unknown action function
+'Frobnicate'`). A stage counts the path in the document it read, the scenario
+resolved, and `fsm.Locate` places it: in the region file a state came from, the
+file a program or a map was read from, else the entry. An index counts an
+array's elements as written, an invocation as the one element it is whatever it
+expands to, each expanded alone to count it, and a path that runs into an
+invocation ends at it. `resource.ValidateScenario` runs every stage, the programs
+with the loot and maps, the machine, the systems and the local triggers, whatever
+the one before found: the programs' names are declared to the machine even where
+a program fails, and only a scenario that cannot be read stops it. A run's start
+places what its own load refuses the same way; a caller places the faults before
+it wraps them, as a wrapped error is no longer one `Locate` reads. It does not
+execute a full playthrough; runtime conditions and balance still require
+tests/manual exercise.
 
 ## 13. Example
 
@@ -696,11 +711,11 @@ event counter plus an outer tick transition.
 | Capture export/import and reconcile | `internal/fsm/export.go` |
 | Region commands and scheduler adapter | `internal/mode/commands.go`, `internal/engine/scheduler.go` |
 | TOML schema/compiler | `internal/fsm/config.go`, `loader.go`, `builder.go` |
-| External and macro files | `internal/fsm/file_loader.go` |
+| External and macro files, placing a fault in its file | `internal/fsm/file_loader.go` |
 | Macro expansion | `lixenwraith/toml/macro` |
 | Scenario resolution, canonical form, `-check` | `internal/resource/resolve.go`, `scenario.go`, `check.go` |
 | Standard actions/guards | `internal/fsm/std/*.go` |
-| Ops, strict argument decode, guard trees, vocabulary entries | `internal/fsm/dialect` |
+| Ops, strict argument decode, guard trees, vocabulary entries, load faults | `internal/fsm/dialect` |
 | Game host adapter, config fields, `-schema` | `internal/manifest/fsm_bridge.go`, `internal/engine/config_access.go`, `internal/manifest/schema.go` |
 | Current embedded campaign | `internal/asset/scenario/*.toml` |
 | External examples | `wad/scenario/base/*` |

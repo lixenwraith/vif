@@ -658,10 +658,10 @@ func (a *App) initScheduler() error {
 		err = a.scheduler.LoadScenario(doc, register)
 	}
 	if err != nil {
-		return fmt.Errorf("load scenario %s: %w", a.scenario.Name, err)
+		return fmt.Errorf("load scenario %s: %w", a.scenario.Name, a.scenario.Place(err))
 	}
 	if err := resource.CheckLocalTriggers(a.scenario, a.scheduler.LocalTriggers()); err != nil {
-		return fmt.Errorf("scenario %s: %w", a.scenario.Name, err)
+		return fmt.Errorf("scenario %s: %w", a.scenario.Name, a.scenario.Place(err))
 	}
 
 	for _, sys := range a.world.Systems() {
@@ -771,10 +771,11 @@ func (a *App) readScenario() error {
 	if err != nil {
 		return fmt.Errorf("scenario: %w", err)
 	}
-	if a.behaviors, err = system.CompileBehaviors(programs, loot); err != nil {
-		return fmt.Errorf("scenario %s: %w", sc.Name, err)
+	set, err := system.CompileBehaviors(programs, loot)
+	if err != nil {
+		return fmt.Errorf("scenario %s: %w", sc.Name, sc.Place(err))
 	}
-	a.scenario = sc
+	a.behaviors, a.scenario = set, sc
 	a.log.Info("app", "msg", "scenario loaded", "name", sc.Name, "digest", sc.Short(), "files", sc.Files())
 	return nil
 }

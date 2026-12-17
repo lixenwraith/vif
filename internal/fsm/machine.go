@@ -168,9 +168,12 @@ func (m *Machine[T]) initRegion(ctx T, regionName string, initialID StateID, op 
 	m.notifyRegion(op, regionName, initialID)
 
 	// Execute OnEnter for the entire chain from Root to Initial
-	for _, id := range region.ActivePath {
+	for i, id := range region.ActivePath {
 		if n, exists := m.nodes[id]; exists {
 			m.executeActions(ctx, region, id, n.OnEnter)
+		}
+		if m.ended(ctx, region, i) {
+			break
 		}
 	}
 
@@ -203,13 +206,18 @@ func (m *Machine[T]) updateRegion(ctx T, region *RegionState, dt time.Duration) 
 
 	region.TimeInState += dt
 
-	// Process delayed actions
+	// Delayed actions due now, then on_update along the active path, root → leaf
+	top := len(region.ActivePath) - 1
 	m.processDelayedActions(ctx, region, dt)
-
-	// Execute on_update along active path, root → leaf
+	if m.ended(ctx, region, top) {
+		return
+	}
 	for _, id := range region.ActivePath {
 		if n, ok := m.nodes[id]; ok {
 			m.executeActions(ctx, region, id, n.OnUpdate)
+		}
+		if m.ended(ctx, region, top) {
+			return
 		}
 	}
 
@@ -377,6 +385,7 @@ func (m *Machine[T]) commit(ctx T, region *RegionState, trans *Transition[T], tr
 			m.OnTransition(region.Name, region.ActiveStateID, region.ActiveStateID, trigger, true)
 		}
 		m.executeActions(ctx, region, region.ActiveStateID, trans.Actions)
+		m.ended(ctx, region, len(region.ActivePath)-1)
 		return
 	}
 	m.transitionRegion(ctx, region, trans.TargetID, trigger, trans.Actions)
@@ -464,8 +473,11 @@ func (m *Machine[T]) ExecuteAction(ctx T, actionName string, args any) bool {
 	return true
 }
 
-// executeActions runs a slice of actions, respecting guards and delays
+// executeActions runs a slice of actions, respecting guards and delays, with the
+// region busy, so a TerminateRegion of it waits for the list's end
 func (m *Machine[T]) executeActions(ctx T, region *RegionState, owner StateID, actions []Action[T]) {
+	busy := region.busy
+	region.busy = true
 	for _, action := range actions {
 		// Check guard (action guards have no payload context)
 		if action.Guard != nil && !action.Guard(ctx, region, nil) {
@@ -485,6 +497,7 @@ func (m *Machine[T]) executeActions(ctx T, region *RegionState, owner StateID, a
 		// Execute immediately
 		action.Func(ctx, action.Args)
 	}
+	region.busy = busy
 }
 
 // processDelayedActions executes actions whose delay has elapsed, dt-driven countdown
@@ -494,6 +507,9 @@ func (m *Machine[T]) processDelayedActions(ctx T, region *RegionState, dt time.D
 		return
 	}
 
+	// The actions due at one update are one list
+	busy := region.busy
+	region.busy = true
 	remaining := delayed[:0]
 	for i := range delayed {
 		delayed[i].Remaining -= dt
@@ -503,6 +519,7 @@ func (m *Machine[T]) processDelayedActions(ctx T, region *RegionState, dt time.D
 			remaining = append(remaining, delayed[i])
 		}
 	}
+	region.busy = busy
 	m.delayedActions[region.Name] = remaining
 }
 
@@ -710,6 +727,7 @@ func (m *Machine[T]) transitionRegion(ctx T, region *RegionState, targetID State
 			m.OnTransition(region.Name, targetID, targetID, trigger, true)
 		}
 		m.executeActions(ctx, region, targetID, transActions)
+		m.ended(ctx, region, len(region.ActivePath)-1)
 		return
 	}
 
@@ -738,9 +756,8 @@ func (m *Machine[T]) transitionRegion(ctx T, region *RegionState, targetID State
 	}
 
 	// Exit Phase: walk UP from current leaf to LCA (exclusive)
-	m.exitRegion(ctx, region, lcaIndex)
-	if region.terminated {
-		m.removeRegion(region.Name)
+	m.exitRegion(ctx, region, len(currentPath)-1, lcaIndex)
+	if m.ended(ctx, region, lcaIndex) {
 		return
 	}
 
@@ -779,6 +796,9 @@ func (m *Machine[T]) transitionRegion(ctx T, region *RegionState, targetID State
 
 	// Transition actions between exit and enter; delayed owner = target leaf
 	m.executeActions(ctx, region, targetID, transActions)
+	if m.ended(ctx, region, lcaIndex) {
+		return
+	}
 
 	// Enter Phase: walk DOWN from LCA (exclusive) to target leaf
 	for i := lcaIndex + 1; i < len(targetPath); i++ {
@@ -786,18 +806,21 @@ func (m *Machine[T]) transitionRegion(ctx T, region *RegionState, targetID State
 		if node, exists := m.nodes[nodeID]; exists {
 			m.executeActions(ctx, region, nodeID, node.OnEnter)
 		}
+		if m.ended(ctx, region, i) {
+			return
+		}
 	}
 }
 
 // Reset returns FSM to initial state for all regions
 func (m *Machine[T]) Reset(ctx T) error {
-	// Exit all regions
-	for _, name := range m.regionOrder {
+	// Exit all regions; one an on_exit terminates leaves the order, so walk a copy
+	for _, name := range slices.Clone(m.regionOrder) {
 		region, ok := m.regions[name]
 		if !ok || region.ActiveStateID == StateNone {
 			continue
 		}
-		m.exitRegion(ctx, region, -1)
+		m.exitRegion(ctx, region, len(region.ActivePath)-1, -1)
 	}
 
 	// Clear regions and variables
@@ -927,7 +950,7 @@ func (m *Machine[T]) GetRegionConfig(regionName string) *RegionConfig {
 }
 
 // runningConfigs yields the configs of the regions that run: neither paused nor
-// ending themselves from their own on_exit
+// marked to end once the action list running over them ends
 func (m *Machine[T]) runningConfigs(yield func(*RegionConfig) bool) {
 	for _, name := range m.regionOrder {
 		r := m.regions[name]
@@ -981,35 +1004,46 @@ func (m *Machine[T]) SpawnRegion(ctx T, regionName string, initialID StateID) er
 	return m.initRegion(ctx, regionName, initialID, "spawn")
 }
 
-// TerminateRegion destroys a region, executing exit actions. From the region's
-// own on_exit it only marks the region; the exit phase already running removes
-// it and skips any enter phase, so the exit actions run once.
+// TerminateRegion exits a region, leaf to Root, and removes it. Issued while one of
+// the region's action lists runs, it marks the region: the rest of that list runs,
+// then the phase stops and exits the states the region entered (ended), so none
+// exits twice or enters after its exit.
 func (m *Machine[T]) TerminateRegion(ctx T, regionName string) error {
 	region, ok := m.regions[regionName]
 	if !ok {
 		return fmt.Errorf("region '%s' not found", regionName)
 	}
-
-	m.notifyRegion("terminate", regionName, region.ActiveStateID)
-	if region.exiting {
-		region.terminated = true
+	if region.terminated {
 		return nil
 	}
-	m.exitRegion(ctx, region, -1)
-	m.removeRegion(regionName)
+
+	m.notifyRegion("terminate", regionName, region.ActiveStateID)
+	region.terminated = true
+	if !region.busy {
+		m.ended(ctx, region, len(region.ActivePath)-1)
+	}
 	return nil
 }
 
-// exitRegion runs on_exit from the leaf up to the path index above floor.
-func (m *Machine[T]) exitRegion(ctx T, region *RegionState, floor int) {
-	region.exiting = true
-	for i := len(region.ActivePath) - 1; i > floor; i-- {
+// ended ends a region marked terminated: it runs on_exit from the active path's
+// index top up to Root, removes the region and reports whether it did.
+func (m *Machine[T]) ended(ctx T, region *RegionState, top int) bool {
+	if !region.terminated {
+		return false
+	}
+	m.exitRegion(ctx, region, top, -1)
+	m.removeRegion(region.Name)
+	return true
+}
+
+// exitRegion runs on_exit from the path index top up to the one above floor.
+func (m *Machine[T]) exitRegion(ctx T, region *RegionState, top, floor int) {
+	for i := top; i > floor; i-- {
 		nodeID := region.ActivePath[i]
 		if node, ok := m.nodes[nodeID]; ok {
 			m.executeActions(ctx, region, nodeID, node.OnExit)
 		}
 	}
-	region.exiting = false
 }
 
 // removeRegion forgets an exited region and its delayed actions.

@@ -25,11 +25,11 @@ type RegionState struct {
 	Paused        bool
 
 	triggers triggerMask // union over ActivePath; rebuilt on every commit
-	// exiting marks a running exit phase; terminated, a TerminateRegion it issued;
-	// proposed, a transition handed to Propose and not yet applied; asked, one handed
-	// to Ask and not yet landed; ticking, an internal Tick one, which holds the
-	// region's Tick transitions and no event
-	exiting, terminated, proposed, asked, ticking bool
+	// busy marks an action list of the region running; terminated, a TerminateRegion
+	// issued meanwhile; proposed, a transition handed to Propose and not yet applied;
+	// asked, one handed to Ask and not yet landed; ticking, an internal Tick one,
+	// which holds the region's Tick transitions and no event
+	busy, terminated, proposed, asked, ticking bool
 	// target is the proposed or asked transition's state, and parked the events that
 	// reached the region meanwhile and that state's path reacts to, each with a copy
 	// of its payload, replayed there once a transition lands; waited counts the

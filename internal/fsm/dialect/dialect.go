@@ -1,8 +1,8 @@
 // Package dialect is what the scenario machine, bot graphs and behavior programs
 // share of their TOML: the comparison Op, the Names an enum's fields take, the
-// strict Decode of an argument table into a typed struct, the And, Or and Not of a
-// guard Tree, and the vocabulary entries -schema lists. Names resolve once, at
-// load; only Op.Holds runs per evaluation.
+// strict Decode of an argument table, the And, Or and Not of a guard Tree, the
+// vocabulary entries -schema lists and the Fault a load refuses, by its path.
+// Names resolve once, at load; only Op.Holds runs per evaluation.
 package dialect
 
 import (

@@ -39,9 +39,9 @@ on_enter = [{ action = "EmitEvent", event = "EventGoldCancel" }]`, "a bot acts o
 		{region + `[states.A]
 transitions = [{ trigger = "Tick", target = "A", guard = "HasTarget", guard_args = { target = "glyph", whithin = 5 } }]`, `guard 'HasTarget': unknown key "whithin"`},
 		{region + `[states.A]
-on_entr = [{ action = "TypeGlyph" }]`, `state 'A': unknown key "on_entr"`},
+on_entr = [{ action = "TypeGlyph" }]`, `states.A: unknown key "on_entr"`},
 		{region + `[states.A]
-transitions = [{ trigger = "Tick", target = "A", gaurd = "Idle" }]`, `state 'A': unknown key "transitions.gaurd"`},
+transitions = [{ trigger = "Tick", target = "A", gaurd = "Idle" }]`, `states.A.transitions: unknown key "gaurd"`},
 		{region + `[states.A]
 on_enter = [{ action = "Text", payload = { text = "a" }, payload_vars = { text = "n" } }]`, "action 'Text' takes no payload_vars"},
 		{region + `[states.A]
@@ -360,6 +360,44 @@ on_update = [{ action = "Intent", payload = { name = "motion_left" }, guard = "I
 	if st := d.Stats(); st.Injected == 0 || st.Dropped != 0 {
 		t.Fatalf("released %d and dropped %d, want some released and none dropped", st.Injected, st.Dropped)
 	}
+}
+
+// TestAGraphReadsItsScenariosVariablesAndStatesByName: ScenarioVar compares a
+// variable of the scenario's machine and ScenarioState passes while a region of it
+// stands in the state named, so the graph moves only once the scenario does
+func TestAGraphReadsItsScenariosVariablesAndStatesByName(t *testing.T) {
+	w, ctx := soloWorld(0, 0)
+	vars := map[string]int64{"raid_rank": 2}
+	w.Resources.Scenario.Bind(func(name string) int64 { return vars[name] })
+	boss := w.Resources.Status.Strings.Get("fsm.boss.state")
+	d, inst := botFor(t, ctx, `
+[regions.play]
+initial = "Wait"
+[states.Wait]
+transitions = [{ trigger = "Tick", target = "Ranked", guard = "ScenarioVar", guard_args = { name = "raid_rank", op = "gte", value = 3 } }]
+[states.Ranked]
+transitions = [{ trigger = "Tick", target = "Fight", guard = "ScenarioState", guard_args = { region = "boss", state = "Fight" } }]
+[states.Fight]
+on_update = [{ action = "Intent", payload = { name = "motion_left" }, guard = "Idle" }]
+`, 0)
+	steps := func(when string, n int, want bool) {
+		t.Helper()
+		for range n {
+			if _, err := d.Step(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if moved := len(inst.got) > 0; moved != want {
+			t.Fatalf("%s: the graph pressed %d keys, want it fighting %v", when, len(inst.got), want)
+		}
+	}
+	boss.Store("Fight")
+	steps("rank 2, the boss fighting", 10, false)
+	vars["raid_rank"] = 3
+	boss.Store("-")
+	steps("rank 3, no boss", 10, false)
+	boss.Store("Fight")
+	steps("rank 3, the boss fighting", 10, true)
 }
 
 // TestAScorePaysOnlyWhatTheBotsOwnCursorDid: a score pays for what the bot's own

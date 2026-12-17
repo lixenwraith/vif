@@ -10,6 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/fsm"
+	"github.com/lixenwraith/vif/internal/fsm/dialect"
 	"github.com/lixenwraith/vif/internal/fsm/std"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vmath"
@@ -343,6 +344,15 @@ type (
 	ownArgs struct {
 		Field string `toml:"field"`
 	}
+	scenarioVarArgs struct {
+		Name  string     `toml:"name"`
+		Op    dialect.Op `toml:"op"`
+		Value int64      `toml:"value"`
+	}
+	scenarioStateArgs struct {
+		Region string `toml:"region"`
+		State  string `toml:"state"`
+	}
 )
 
 // register installs std's generic vocabulary, its status guards reading the bot's
@@ -434,6 +444,26 @@ func register(m *fsm.Machine[*mind], nets []*network) {
 	// Idle lets a graph wait for what it queued instead of overflowing the queue
 	m.RegisterGuard("Idle", func(*struct{}) (fsm.GuardFunc[*mind], error) {
 		return func(m *mind, _ *fsm.RegionState, _ any) bool { return m.queue.n == 0 }, nil
+	})
+	// The scenario's own machine, as its behavior programs read it: a variable it
+	// set, and the state a region of it runs in, which reads "-" while it runs not
+	m.RegisterGuard("ScenarioVar", func(a *scenarioVarArgs) (fsm.GuardFunc[*mind], error) {
+		if a.Name == "" {
+			return nil, errors.New("name must name a variable of the scenario's")
+		}
+		return func(m *mind, _ *fsm.RegionState, _ any) bool {
+			return a.Op.Holds(m.ctx.World.Resources.Scenario.Var(a.Name), a.Value)
+		}, nil
+	})
+	m.RegisterGuard("ScenarioState", func(a *scenarioStateArgs) (fsm.GuardFunc[*mind], error) {
+		if a.Region == "" || a.State == "" {
+			return nil, errors.New("region and state must name a region of the scenario's and its state")
+		}
+		key := "fsm." + a.Region + ".state"
+		return func(m *mind, _ *fsm.RegionState, _ any) bool {
+			reg := m.ctx.World.Resources.Status
+			return reg.Strings.Has(key) && reg.Strings.Get(key).Load() == a.State
+		}, nil
 	})
 	m.RegisterPayloadGuard("Own", func(a *ownArgs, t fsm.Trigger) (fsm.GuardFunc[*mind], error) {
 		if a.Field == "" {

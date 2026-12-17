@@ -59,11 +59,10 @@ type entryDoc struct {
 }
 
 // compileLoot builds the loot an entry's [loot], [drops] and withheld_loot
-// declare, each fault naming its kind or table and place: the kinds LootCount
-// onward in sorted-name order, the tables by name, none taking the name of one of
-// programs, which name their tables by drops, and the code kinds withheld. No
-// other key of entry is read.
-func compileLoot(entry map[string]any, programs []string) (component.LootSet, []error) {
+// declare, each fault at its path: the kinds LootCount onward in sorted-name
+// order, the tables by name, none taking the name of one of programs, which name
+// their tables by drops, and the code kinds withheld. No other key of entry is read.
+func compileLoot(entry map[string]any, programs []string) (component.LootSet, dialect.Faults) {
 	var set component.LootSet
 	raw := map[string]any{}
 	for _, key := range []string{"loot", "drops", "withheld_loot"} {
@@ -74,63 +73,61 @@ func compileLoot(entry map[string]any, programs []string) (component.LootSet, []
 	if len(raw) == 0 {
 		return set, nil
 	}
-	doc, err := dialect.Decode[lootDoc](raw)
-	if err != nil {
-		return set, []error{err}
+	doc := new(lootDoc)
+	if faults := dialect.DecodeAt(nil, raw, doc); faults != nil {
+		return set, faults
 	}
-	var errs []error
-	failAt := func(what, name string, err error) { errs = append(errs, fmt.Errorf("%s '%s': %w", what, name, err)) }
+	var faults dialect.Faults
+	fail := func(p dialect.Path, err error) { faults = append(faults, dialect.At(p, err)...) }
 
 	names := slices.Sorted(maps.Keys(doc.Loot))
 	if len(names) > parameter.LootKindsMax {
-		errs = append(errs, fmt.Errorf("%d loot kinds, at most %d", len(names), parameter.LootKindsMax))
+		fail(dialect.Path{"loot"}, fmt.Errorf("%d loot kinds, at most %d", len(names), parameter.LootKindsMax))
 		names = names[:parameter.LootKindsMax]
 	}
 	kinds := make(map[string]component.LootType, len(component.LootSpecs)+len(names))
 	for i, s := range component.LootSpecs {
 		kinds[s.Name] = component.LootType(i)
 	}
-	for _, name := range doc.Withheld {
+	for i, name := range doc.Withheld {
 		if t, code := kinds[name]; code {
 			set.Withheld[t] = true
 		} else {
-			errs = append(errs, fmt.Errorf("withheld_loot %.32q is not a code kind", name))
+			fail(dialect.Path{"withheld_loot"}.Index(i), fmt.Errorf("%.32q is not a code kind", name))
 		}
 	}
 	for _, name := range names {
+		at := dialect.Path{"loot", name}
 		if err := checkLootName("loot", name); err != nil {
-			errs = append(errs, err)
+			fail(at, err)
 			continue
 		}
 		if _, code := kinds[name]; code {
-			errs = append(errs, fmt.Errorf("loot name %q is a code kind", name))
+			fail(at, fmt.Errorf("loot name %q is a code kind", name))
 			continue
 		}
 		kinds[name] = component.LootCount + component.LootType(len(set.Kinds))
 		k, err := doc.Loot[name].kind(name)
-		if err != nil {
-			failAt("loot", name, err)
-		}
+		fail(at, err)
 		set.Kinds = append(set.Kinds, k)
 	}
 
 	set.Tables = make(map[string]component.DropTable, len(doc.Drops))
 	for _, name := range slices.Sorted(maps.Keys(doc.Drops)) {
+		at := dialect.Path{"drops", name}
 		switch err := checkLootName("drop table", name); {
 		case err != nil:
-			errs = append(errs, err)
+			fail(at, err)
 		case name == component.SpeciesNames[component.SpeciesNone]:
-			errs = append(errs, fmt.Errorf("drop table name %q names no species", name))
+			fail(at, fmt.Errorf("drop table name %q names no species", name))
 		case slices.Contains(programs, name):
-			errs = append(errs, fmt.Errorf("drop table name %q is a program's, which names its table by drops", name))
+			fail(at, fmt.Errorf("drop table name %q is a program's, which names its table by drops", name))
 		}
-		t, tableErrs := doc.Drops[name].table(kinds)
-		for _, e := range tableErrs {
-			failAt("drops", name, e)
-		}
+		t, tableFaults := doc.Drops[name].table(at, kinds)
+		faults = append(faults, tableFaults...)
 		set.Tables[name] = t
 	}
-	return set, errs
+	return set, faults
 }
 
 // checkLootName holds a kind's or table's name, what names it, to what a payload
@@ -215,55 +212,58 @@ func (d *kindDoc) kind(name string) (component.LootKind, error) {
 	return k, errors.Join(errs...)
 }
 
-// table validates d against the kinds by name and makes it the table's plain data
-func (d *tableDoc) table(kinds map[string]component.LootType) (component.DropTable, []error) {
+// table validates d against the kinds by name and makes it the table's plain data,
+// each fault at its path under at
+func (d *tableDoc) table(at dialect.Path, kinds map[string]component.LootType) (component.DropTable, dialect.Faults) {
 	t := component.DropTable{Still: d.Still}
-	var errs []error
-	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	var faults dialect.Faults
+	fail := func(p dialect.Path, format string, a ...any) {
+		faults = append(faults, dialect.Fault{Path: p, Msg: fmt.Sprintf(format, a...)})
+	}
 
 	if d.Killer != "" {
 		if i := slices.Index(component.DropKillerNames[:], d.Killer); i >= 0 {
 			t.Killer = component.DropKiller(i)
 		} else {
-			fail("killer %q is not one of %s", d.Killer, strings.Join(component.DropKillerNames[:], ", "))
+			fail(at.Key("killer"), "%q is not one of %s", d.Killer, strings.Join(component.DropKillerNames[:], ", "))
 		}
 	}
 	if len(d.Tiers) > parameter.LootTiersMax {
-		fail("%d tiers, at most %d", len(d.Tiers), parameter.LootTiersMax)
+		fail(at.Key("tiers"), "%d tiers, at most %d", len(d.Tiers), parameter.LootTiersMax)
 	}
 	for i, tier := range d.Tiers {
-		where := fmt.Sprintf("tiers[%d]", i)
+		where := at.Key("tiers").Index(i)
 		if len(tier.Entries) == 0 {
-			fail("%s: no entry", where)
+			fail(where, "no entry")
 		}
 		out := component.DropTier{Unique: tier.Unique}
 		for j, e := range tier.Entries {
-			at := fmt.Sprintf("%s: entries[%d]", where, j)
+			at := where.Key("entries").Index(j)
 			loot, ok := kinds[e.Loot]
 			if !ok {
-				fail("%s: loot %q names no kind", at, e.Loot)
+				fail(at, "loot %q names no kind", e.Loot)
 			} else if slices.ContainsFunc(out.Entries, func(o component.DropEntry) bool { return o.Loot == loot }) {
-				fail("%s: loot %q is in the tier already", at, e.Loot)
+				fail(at, "loot %q is in the tier already", e.Loot)
 			}
 			if !(e.Rate > 0 && e.Rate <= 1) {
-				fail("%s: rate %v is outside (0, 1]", at, e.Rate)
+				fail(at, "rate %v is outside (0, 1]", e.Rate)
 			}
 			count := 1
 			if e.Count != nil {
 				count = *e.Count
 			}
 			if count < 1 || count > parameter.LootDropCountMax {
-				fail("%s: count %d is outside 1..%d", at, count, parameter.LootDropCountMax)
+				fail(at, "count %d is outside 1..%d", count, parameter.LootDropCountMax)
 			}
 			switch {
 			case e.Fallback < 0 || e.Fallback > parameter.LootDropCountMax:
-				fail("%s: fallback %d is outside 0..%d", at, e.Fallback, parameter.LootDropCountMax)
+				fail(at, "fallback %d is outside 0..%d", e.Fallback, parameter.LootDropCountMax)
 			case e.Fallback > 0 && !tier.Unique:
-				fail("%s: fallback %d adds only when a unique tier skips it", at, e.Fallback)
+				fail(at, "fallback %d adds only when a unique tier skips it", e.Fallback)
 			}
 			out.Entries = append(out.Entries, component.DropEntry{Loot: loot, BaseRate: e.Rate, Count: count, FallbackCount: e.Fallback})
 		}
 		t.Tiers = append(t.Tiers, out)
 	}
-	return t, errs
+	return t, faults
 }

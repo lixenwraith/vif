@@ -99,31 +99,6 @@ at `key.go:163` and drop "`repair_sections` in `snapshot`" from
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Stop a phase once its region terminates itself
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/fsm/machine.go`, `doc/fsm-reference.md`
-
-`TerminateRegion` (`machine.go:987`) defers only from `on_exit`; elsewhere the phase
-runs on over the removed region (reproduced): a transition's target or a parent's
-children exit, then enter (`:781-789`, `:171-175`), and an update's Tick exits again
-(`:207-237`). Fix: mark `terminated` while any phase runs; after the issuing list,
-the phase exits what it entered (`:741-744` too, which skips the LCA's path) and
-removes the region.
-
-### Report a bad region initial state in name order
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/fsm/loader.go`, `internal/system/maprange_test.go`
-
-`LoadScenarioFromMap` step 8 (`loader.go:187`) ranges over the `config.Regions` map
-and returns at the first region whose `initial` names no state, so with two such
-regions the error names either, run to run, where the region check at `loader.go:50`
-goes in name order. Range over `slices.Sorted(maps.Keys(config.Regions))` as it
-does, and drop `regionInitials` from the loop's reason at `maprange_test.go:55`.
-
 ### Delete the route weight floor that never binds
 
 - Priority: P2, to review
@@ -692,14 +667,12 @@ decisions bind:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/bot/catalog.go`, `internal/engine/resource.go`
+- Affected files: `internal/bot/catalog.go`, `internal/resource/scenario.go`
 
-A network reads the world, and a guard the bot's status rows, among them whether
-a region of the scenario runs (`fsm.<region>.index`). Neither reads a state of
-the scenario by name or a variable of its own, as `cave`'s `raid_rank`, though
-`ScenarioResource` lends variables to behavior programs. An input over one needs
-a scale its scenario declares, and a bot listing it plays only such scenarios.
-Nor does a score pay for one.
+A graph's guards read the scenario's variables and its regions' states by name
+(`ScenarioVar`, `ScenarioState`), but a network reads the world alone and a score
+pays for none of them, as `cave`'s `raid_rank`. An input over one needs a scale its
+scenario declares, and a bot listing it plays only such scenarios.
 
 ### Draw a watched run's wait on its screen
 
@@ -833,27 +806,6 @@ reads and asks for. Missing:
 Each is a field more in the JSON under one `SchemaVersion`. The editor reads the
 same description in the binary, never a table of its own.
 
-### Name a load fault by its file and key
-
-- Priority: P1
-- Status: planned
-- Affected files: `internal/resource/check.go`, `internal/fsm/loader.go`,
-  `file_loader.go`, `internal/behavior/compile.go`, `loot.go`
-- Guide: [FSM §12](fsm-and-configuration.md#12-validation-rules-and-diagnostics)
-
-A fault is a line of text naming its place in its stage's own words (`state 'A':
-unknown key "on_entr"`, `program 'scarab': state 'Lock': on_update[0]: …`), joined
-with its stage's others, and a state's fault names no file. `ValidateScenario`
-stops at the first stage that fails, of the programs, the loot, the machine and
-the systems, so an author clears one to meet the next. The editor has to land each
-fault on the node or the cell that made it.
-
-What closes it: one fault type, a file, a key path and a message, that every stage
-returns and `-check` prints as it prints text today, and a validation that goes
-on to every stage a failed one does not starve. A path counts an array's elements
-as expanded, so an action past an `each` maps back to the element written by
-expanding each written element alone, which asks nothing of the macro library.
-
 ### Lay a painted map a scenario carries
 
 - Priority: P1
@@ -942,7 +894,7 @@ gives. What a form needs beyond that is derived here:
   probed and stays a plain field.
 - **A fault's block.** A state written as an invocation keeps its name, so a
   state's fault is its block's
-  ([Name a load fault](#name-a-load-fault-by-its-file-and-key)).
+  ([FSM §12](fsm-and-configuration.md#12-validation-rules-and-diagnostics)).
 - **Blocks from plain tables.** `Fold` writes back as invocations what a set's
   macros expand to, so a scenario written out by hand takes a library's blocks.
 
@@ -1189,20 +1141,6 @@ QR code beside each running game. The app takes none of them short of typing
   camera opens it in vif, on those choices.
 
 Unchecked without an emulator or a phone, so not built yet.
-
-### Warn in the site's lobby when a session runs another build
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/probe.go`, `internal/network/tunnel.go`
-  (`GameState`), `Makefile` (`wasm`), the Hugo site's `vif-lobby.js`
-
-A join is refused by what its identity compares, the protocol, the simulation's
-fingerprint and the capture and journal schemas (`network.PeerIdentity`), never by
-the build string, which only names the two builds in the refusal. A fleet row names
-that string (`state.build`), a routed row nothing (`GameState`), and the page names
-neither of itself. Closes with a row and the release's web bundle each naming what
-is compared, and the site's lobby warning before a Play that would be refused.
 
 ### Sign in from the extension
 
@@ -3538,18 +3476,6 @@ whole device period before the device asks again. Returning 6 ms later took
 10 ms off the median at a 20 ms period under Wine and cost 30 underruns at
 10 ms, where the device holds no spare period: hold a write only while the
 device keeps one, and measure it on Windows.
-
-### Keep a test's engine off the machine's speakers
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/app/geometry_test.go`, `internal/app/watch_test.go`
-
-Seven of the 45 engines a run of `internal/app` builds start, and open the
-player the machine has: `ffplay` in a container, the sound server on a desktop,
-0.2 s to start and 0.3 s fading as each closes. What closes it: those runs on a
-backend that plays nothing, and an engine that fades nothing while both of its
-channels are muted (the library's `FadeOut`).
 
 ### Hear the build's own speakers on real devices
 

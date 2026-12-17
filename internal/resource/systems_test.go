@@ -64,7 +64,7 @@ initial = "Root"
 	if err == nil {
 		t.Fatal("checkSystems accepted a config disabling a required system")
 	}
-	for _, want := range []string{"[systems]", "combat requires death", "timer requires death"} {
+	for _, want := range []string{"systems: combat requires death", "systems: timer requires death"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("message does not report %q:\n%v", want, err)
 		}
@@ -83,7 +83,7 @@ disabled_systems = ["composite"]
 	if err == nil {
 		t.Fatal("checkSystems accepted a region disabling a required system")
 	}
-	if !strings.Contains(err.Error(), "region main: wall requires composite") {
+	if !strings.Contains(err.Error(), "regions.main: wall requires composite") {
 		t.Errorf("message does not attribute the failure to its region:\n%v", err)
 	}
 }
@@ -111,7 +111,7 @@ only_systems = ["typing"]
 [regions.main]
 initial = "Root"
 `)
-	if err := checkSystems(open); err == nil || !strings.Contains(err.Error(), "[systems]: typing requires cursor") {
+	if err := checkSystems(open); err == nil || !strings.Contains(err.Error(), "systems: typing requires cursor") {
 		t.Fatalf("an only_systems list missing a requirement: %v", err)
 	}
 	closed := loadSystemsConfig(t, `
@@ -150,7 +150,7 @@ initial = "Root"
 [regions.puzzle]
 only_systems = ["typing"]
 `)
-	if err := checkSystems(open); err == nil || !strings.Contains(err.Error(), "region puzzle: typing requires cursor") {
+	if err := checkSystems(open); err == nil || !strings.Contains(err.Error(), "regions.puzzle: typing requires cursor") {
 		t.Fatalf("a region's only_systems missing a requirement: %v", err)
 	}
 	closed := loadSystemsConfig(t, `
@@ -164,8 +164,8 @@ only_systems = ["cursor", "typing"]
 	}
 }
 
-// TestCheckSystemsRejectsUnknownName asserts name validation still runs first,
-// and that the message names the entry it rejected
+// TestCheckSystemsRejectsUnknownName asserts an unknown name is refused at its
+// place in the list that names it
 func TestCheckSystemsRejectsUnknownName(t *testing.T) {
 	m := loadSystemsConfig(t, `
 [regions.main]
@@ -176,9 +176,7 @@ disabled_systems = ["timekeeper"]
 	if err == nil {
 		t.Fatal("checkSystems accepted an unknown system name")
 	}
-	for _, want := range []string{"unknown system names", "region main: timekeeper"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("message does not report %q:\n%v", want, err)
-		}
+	if want := `regions.main.disabled_systems[0]: unknown system "timekeeper"`; !strings.Contains(err.Error(), want) {
+		t.Errorf("message does not report %q:\n%v", want, err)
 	}
 }

@@ -132,8 +132,8 @@ func TestABotAlonePlaysOneMapWatchedOrNot(t *testing.T) {
 	wantW, wantH := BotWidth-parameter.LeftMargin, BotHeight-parameter.TopMargin-parameter.BottomMargin
 	for name, run := range map[string]runConfig{
 		"headless":                    {},
-		"watched on a larger screen":  {Config: Config{Mode: ModeScript}, host: Host{Presentation: &framePresentation{w: 200, h: 60}}},
-		"watched on a smaller screen": {Config: Config{Mode: ModeScript}, host: Host{Presentation: &framePresentation{w: 80, h: 24}}},
+		"watched on a larger screen":  {Config: Config{Mode: ModeScript, AudioBackend: "null"}, host: Host{Presentation: &framePresentation{w: 200, h: 60}}},
+		"watched on a smaller screen": {Config: Config{Mode: ModeScript, AudioBackend: "null"}, host: Host{Presentation: &framePresentation{w: 80, h: 24}}},
 	} {
 		run.Resources, run.Seed = resource.Options{Embedded: true}, fixtureSeed
 		var w, h int
@@ -163,8 +163,8 @@ func TestSizeFitTakesTheRunsOwnScreen(t *testing.T) {
 		run            runConfig
 		terminal, want screen
 	}{
-		"watched":                {runConfig{Config: Config{Mode: ModeScript}, host: shown}, screen{150, 50}, screen{200, 60}},
-		"watched with no area":   {runConfig{Config: Config{Mode: ModeScript}, host: Host{Presentation: &framePresentation{w: 10, h: 3}}}, screen{150, 50}, screen{BotWidth, BotHeight}},
+		"watched":                {runConfig{Config: Config{Mode: ModeScript, AudioBackend: "null"}, host: shown}, screen{150, 50}, screen{200, 60}},
+		"watched with no area":   {runConfig{Config: Config{Mode: ModeScript, AudioBackend: "null"}, host: Host{Presentation: &framePresentation{w: 10, h: 3}}}, screen{150, 50}, screen{BotWidth, BotHeight}},
 		"headless in a terminal": {runConfig{}, screen{150, 50}, screen{150, 50}},
 		"headless with none":     {runConfig{}, screen{}, screen{BotWidth, BotHeight}},
 		"a size named":           {runConfig{Config: Config{Width: 90, Height: 28}}, screen{150, 50}, screen{90, 28}},
@@ -680,8 +680,8 @@ func TestAPausedRunItsPlayerLeftDrawsNothingUntilTheyReturn(t *testing.T) {
 	// Not parallel: an interactive run is built on a presentation of its own.
 	screen := &awayScreen{framePresentation: framePresentation{w: 80, h: 24},
 		away: make(chan bool, 1), events: make(chan terminal.Event, 1)}
-	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5746},
-		host: Host{Presentation: screen}})
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5746,
+		AudioBackend: "null"}, host: Host{Presentation: screen}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1142,8 +1142,8 @@ func TestAHostDrawingTheMenuIsHandedItAsItChanges(t *testing.T) {
 	// Not parallel: an interactive run is built on a presentation of its own.
 	screen := &menuScreen{awayScreen: awayScreen{framePresentation: framePresentation{w: 80, h: 24},
 		away: make(chan bool, 1), events: make(chan terminal.Event, 1)}, ops: make(chan mode.MenuOp, 1)}
-	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5747},
-		host: Host{Presentation: screen}})
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5747,
+		AudioBackend: "null"}, host: Host{Presentation: screen}})
 	if err != nil {
 		t.Fatal(err)
 	}

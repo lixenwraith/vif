@@ -45,12 +45,12 @@ rows = ["dd"]
 	}
 
 	for name, c := range map[string]struct{ old, new, want string }{
-		"ragged":  {`"d d d "`, `"d d d"`, "map 'wave': rows[1] is 5 cells wide, and the first 6"},
-		"unknown": {`" W  W "`, `" W  X "`, `map 'wave': rows[0]: 'X' at column 4 is no entry of the legend`},
-		"program": {`program = "warden"`, `program = "ghost"`, `map 'wave': legend: "W": program "ghost" is not one of the scenario's behavior programs`},
-		"key":     {`W = { program = "warden" }`, `WW = { program = "warden" }`, `map 'wave': legend: "WW" is not one character`},
-		"no rows": {`rows = ["dd"]`, `rows = []`, "map 'pair': rows lists no row"},
-		"a tile":  {`d = { program = "dart" } }` + "\nrows = [\"dd\"]", `d = { glyph = "#" } }` + "\nrows = [\"dd\"]", `unknown key "maps.pair.legend.d.glyph"`},
+		"ragged":  {`"d d d "`, `"d d d"`, "maps.wave.rows[1]: 5 cells wide, and the first 6"},
+		"unknown": {`" W  W "`, `" W  X "`, `maps.wave.rows[0]: 'X' at column 4 is no entry of the legend`},
+		"program": {`program = "warden"`, `program = "ghost"`, `maps.wave.legend.W: program "ghost" is not one of the scenario's behavior programs`},
+		"key":     {`W = { program = "warden" }`, `WW = { program = "warden" }`, `maps.wave.legend: "WW" is not one character`},
+		"no rows": {`rows = ["dd"]`, `rows = []`, "maps.pair.rows: lists no row"},
+		"a tile":  {`d = { program = "dart" } }` + "\nrows = [\"dd\"]", `d = { glyph = "#" } }` + "\nrows = [\"dd\"]", `maps.pair.legend.d: unknown key "glyph"`},
 	} {
 		if !strings.Contains(wave, c.old) {
 			t.Fatalf("%s: the map holds no %q", name, c.old)

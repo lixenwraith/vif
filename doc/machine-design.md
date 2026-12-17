@@ -523,7 +523,7 @@ table (`EmitEvent`: `event`, `payload`, `payload_vars`, `pick`, `origin`; the re
 and which the vocabulary leaves out. The loader refuses a key of an action's
 table the action does not read (`action 'Text' takes no payload_vars`) and a key
 no config struct takes under `[systems]`, a region or a state, its transitions and
-actions included (`state 'A': unknown key "on_entr"`). A top-level key is its
+actions included (`states.A: unknown key "on_entr"`). A top-level key is its
 embedder's to check: `resource.entryKeys` for a scenario entry, `bot` for a graph.
 `Machine.Vocabulary` lists a machine's entries, and `-schema` prints the
 scenario's, a bot graph's and the behavior vocabulary under `vocabularies`. The

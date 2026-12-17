@@ -81,20 +81,21 @@ func (s *Set[C]) Declared() component.Declared {
 }
 
 // Compile builds the loot and the maps a scenario's entry declares, its [loot],
-// [drops] and [maps] as entry holds them, any other key unread, so the resolved
-// entry itself serves; then every program against v, each a machine graph whose
-// states take IDs in sorted-name order. Every fault is reported, each naming its
-// program, loot or map and place; no programs is an empty set.
+// [drops] and [maps] as entry holds them, any other key unread, then every program
+// against v, each a machine graph whose states take IDs in sorted-name order. Every
+// fault is returned as dialect.Faults at its path in the entry, the set beside them
+// declaring the names a later stage checks against. No programs is an empty set.
 func Compile[C any](v *Vocabulary[C], programs map[string]map[string]any, entry map[string]any) (*Set[C], error) {
 	names := slices.Sorted(maps.Keys(programs))
 	if len(names) > parameter.BehaviorProgramsMax {
-		return nil, fmt.Errorf("%d behavior programs, at most %d", len(names), parameter.BehaviorProgramsMax)
+		return nil, dialect.Faults{{Path: dialect.Path{"behaviors"},
+			Msg: fmt.Sprintf("%d behavior programs, at most %d", len(names), parameter.BehaviorProgramsMax)}}
 	}
 	set := &Set[C]{names: names}
-	var errs []error
-	set.loot, errs = compileLoot(entry, names)
-	layouts, faults := compileMaps(entry, names)
-	set.maps, errs = layouts, append(errs, faults...)
+	var faults dialect.Faults
+	set.loot, faults = compileLoot(entry, names)
+	layouts, mapFaults := compileMaps(entry, names)
+	set.maps, faults = layouts, append(faults, mapFaults...)
 	// A payload may name any program's signal, so each is read ahead of the compile
 	for _, name := range names {
 		var signals []string
@@ -111,35 +112,37 @@ func Compile[C any](v *Vocabulary[C], programs map[string]map[string]any, entry 
 		payloads = v.names(set.Declared())
 	}
 	for i, name := range names {
+		at := dialect.Path{"behaviors", name}
 		if err := checkName(name); err != nil {
-			errs = append(errs, err)
+			faults = append(faults, dialect.At(at, err)...)
 			continue
 		}
-		c := compiler[C]{v: v, program: name, payloads: payloads, loot: &set.loot}
+		c := compiler[C]{v: v, at: at, program: name, payloads: payloads, loot: &set.loot}
 		raw, fit := c.fittings(programs[name])
 		proto, graph, initial := c.build(raw, component.SpeciesDataFirst+component.SpeciesType(i))
-		errs = append(errs, c.errs...)
+		faults = append(faults, c.faults...)
 		set.protos = append(set.protos, proto)
 		set.graphs = append(set.graphs, graph)
 		set.initials = append(set.initials, initial)
 		set.fits = append(set.fits, fit)
 		set.hears = append(set.hears, c.hears)
 	}
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+	if len(faults) > 0 {
+		return set, faults
 	}
 	return set, nil
 }
 
-// compiler builds one program, collecting every fault with its place
+// compiler builds one program, collecting every fault at its path under at
 type compiler[C any] struct {
 	v        *Vocabulary[C]
+	at       dialect.Path
 	program  string
 	payloads *dialect.Names
 	loot     *component.LootSet // the tables a prototype's drops may name
 	ids      map[string]component.BehaviorState
 	sites    int
-	errs     []error
+	faults   dialect.Faults
 
 	signals []string // the program's, a bit each
 	hears   []uint8  // by state, the signals an edge out of it takes
@@ -147,19 +150,10 @@ type compiler[C any] struct {
 	heard   uint8    // the signals its guards read
 }
 
-// fail records err at where, a path below the program; each error a join holds
-// is its own line, so every line names its place
-func (c *compiler[C]) fail(where string, err error) {
-	if j, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, e := range j.Unwrap() {
-			c.fail(where, e)
-		}
-		return
-	}
-	if where != "" {
-		err = fmt.Errorf("%s: %w", where, err)
-	}
-	c.errs = append(c.errs, fmt.Errorf("program '%s': %w", c.program, err))
+// fail records err at where, a path below the program, each error a join holds a
+// fault of its own
+func (c *compiler[C]) fail(where dialect.Path, err error) {
+	c.faults = append(c.faults, dialect.At(append(slices.Clip(c.at), where...), err)...)
 }
 
 // fittings builds the [prototype] tables the host registered, in key order, and
@@ -177,7 +171,7 @@ func (c *compiler[C]) fittings(raw map[string]any) (map[string]any, func(C)) {
 		if t, isTable := table.(map[string]any); !isTable || len(t) > 0 {
 			f, err := c.v.fittings[key](c.payloads, table)
 			if err != nil {
-				c.fail("prototype: "+key, err)
+				c.fail(dialect.Path{"prototype", key}, err)
 			}
 			fs = append(fs, f)
 		}
@@ -191,24 +185,25 @@ func (c *compiler[C]) fittings(raw map[string]any) (map[string]any, func(C)) {
 }
 
 func (c *compiler[C]) build(raw map[string]any, species component.SpeciesType) (proto component.BehaviorPrototype, graph *machine.Graph[component.BehaviorState, C], initial component.BehaviorState) {
-	doc, err := dialect.Decode[programDoc](raw)
-	if err != nil {
-		c.fail("", err)
+	doc := new(programDoc)
+	if faults := dialect.DecodeAt(c.at, raw, doc); faults != nil {
+		c.faults = append(c.faults, faults...)
 		return
 	}
+	var err error
 	if doc.Prototype == nil {
-		c.fail("", errors.New("[prototype] is required"))
+		c.fail(dialect.Path{"prototype"}, errors.New("[prototype] is required"))
 	} else if proto, err = doc.Prototype.prototype(c.program, species, c.loot); err != nil {
-		c.fail("prototype", err)
+		c.fail(dialect.Path{"prototype"}, err)
 	}
 
 	names := slices.Sorted(maps.Keys(doc.States))
 	switch {
 	case len(names) == 0:
-		c.fail("", errors.New("[states] defines no state"))
+		c.fail(dialect.Path{"states"}, errors.New("[states] defines no state"))
 		return
 	case len(names) > machine.StatesMax:
-		c.fail("", fmt.Errorf("%d states, at most %d", len(names), machine.StatesMax))
+		c.fail(dialect.Path{"states"}, fmt.Errorf("%d states, at most %d", len(names), machine.StatesMax))
 		return
 	}
 	c.ids = make(map[string]component.BehaviorState, len(names))
@@ -217,20 +212,20 @@ func (c *compiler[C]) build(raw map[string]any, species component.SpeciesType) (
 	}
 	c.signals, c.hears, proto.Signals = doc.Signals, make([]uint8, len(names)), doc.Signals
 	if len(c.signals) > parameter.BehaviorSignalsMax {
-		c.fail("signals", fmt.Errorf("%d signals, at most %d", len(c.signals), parameter.BehaviorSignalsMax))
+		c.fail(dialect.Path{"signals"}, fmt.Errorf("%d signals, at most %d", len(c.signals), parameter.BehaviorSignalsMax))
 		return
 	}
 	for i, name := range c.signals {
 		switch {
 		case !wellNamed(name):
-			c.fail("signals", fmt.Errorf("%.32q is not [a-z][a-z0-9_]* of at most %d bytes", name, parameter.BehaviorNameMax))
+			c.fail(dialect.Path{"signals"}.Index(i), fmt.Errorf("%.32q is not [a-z][a-z0-9_]* of at most %d bytes", name, parameter.BehaviorNameMax))
 		case slices.Index(c.signals, name) != i:
-			c.fail("signals", fmt.Errorf("%q is declared twice", name))
+			c.fail(dialect.Path{"signals"}.Index(i), fmt.Errorf("%q is declared twice", name))
 		}
 	}
 	initial, ok := c.ids[doc.Initial]
 	if !ok {
-		c.fail("initial", c.unknownState(doc.Initial))
+		c.fail(dialect.Path{"initial"}, c.unknownState(doc.Initial))
 	}
 
 	var observe machine.Observer[component.BehaviorState, C]
@@ -246,69 +241,69 @@ func (c *compiler[C]) build(raw map[string]any, species component.SpeciesType) (
 		c.state(b, name, doc.States[name])
 	}
 	for i, g := range doc.Global {
-		where := fmt.Sprintf("global[%d]", i)
+		where := dialect.Path{"global"}.Index(i)
 		e, heard := c.edge(where, g.Guard, g.GuardArgs, g.Target, g.Actions, g.Fallback)
 		if len(g.From) == 0 {
-			c.fail(where, errors.New("from lists no state"))
+			c.fail(where.Key("from"), errors.New("lists no state"))
 		}
-		for _, name := range g.From {
+		for j, name := range g.From {
 			if id, ok := c.ids[name]; ok {
 				e.From |= machine.MaskOf(id)
 				c.hears[id] |= heard
 			} else {
-				c.fail(where+": from", c.unknownState(name))
+				c.fail(where.Key("from").Index(j), c.unknownState(name))
 			}
 		}
 		b.Global(e)
 	}
 	if s := doc.Suspend; s != nil {
 		if s.Guard == "" {
-			c.fail("suspend", errors.New("guard is required"))
+			c.fail(dialect.Path{"suspend"}, errors.New("guard is required"))
 		}
-		b.Suspend(c.guard("suspend", s.Guard, s.GuardArgs))
+		b.Suspend(c.guard(dialect.Path{"suspend"}, s.Guard, s.GuardArgs))
 	}
 
-	if len(c.errs) > 0 {
+	if len(c.faults) > 0 {
 		return
 	}
 	if graph, err = b.Build(); err != nil {
-		c.fail("", err)
+		c.fail(nil, err)
 	}
 	return
 }
 
 // state declares one state and the edges leaving it
 func (c *compiler[C]) state(b *machine.Builder[component.BehaviorState, C], name string, d *stateDoc) {
-	where := fmt.Sprintf("state '%s'", name)
+	where := dialect.Path{"states", name}
 	id := c.ids[name]
 	st := machine.State[C]{
 		Name:     name,
 		Duration: time.Duration(d.DurationMs) * time.Millisecond,
-		Enter:    sequence([]func(C){c.effects(where+": on_enter", d.OnEnter), c.v.entered}),
-		Exit:     c.effects(where+": on_exit", d.OnExit),
-		Tick:     c.tick(where+": on_update", d.OnUpdate),
+		Enter:    sequence([]func(C){c.effects(where.Key("on_enter"), d.OnEnter), c.v.entered}),
+		Exit:     c.effects(where.Key("on_exit"), d.OnExit),
+		Tick:     c.tick(where.Key("on_update"), d.OnUpdate),
 	}
-	for _, f := range d.Flags {
+	for i, f := range d.Flags {
 		if bit, ok := c.v.flags[f]; ok {
 			st.Flags |= bit
 		} else {
-			c.fail(where+": flags", fmt.Errorf("unknown flag '%s', not one of %s", f, strings.Join(c.v.flagNames(), ", ")))
+			c.fail(where.Key("flags").Index(i), fmt.Errorf("unknown flag '%s', not one of %s", f, strings.Join(c.v.flagNames(), ", ")))
 		}
 	}
 	switch {
 	case d.Probe != "":
-		st.Probe = c.probe(where+": probe", d.Probe, d.ProbeArgs)
+		st.Probe = c.probe(where.Key("probe"), d.Probe, d.ProbeArgs)
 	case d.ProbeArgs != nil:
-		c.fail(where, errors.New("probe_args without probe"))
+		c.fail(where.Key("probe_args"), errors.New("probe_args without probe"))
 	}
 	for i, q := range d.Cues {
-		do := c.effect(fmt.Sprintf("%s: cues[%d]", where, i), actionDoc{Action: q.Action, Event: q.Event, Payload: q.Payload, Origin: q.Origin})
+		do := c.effect(where.Key("cues").Index(i), actionDoc{Action: q.Action, Event: q.Event, Payload: q.Payload, Origin: q.Origin})
 		st.Cues = append(st.Cues, machine.Cue[C]{AtPermille: q.At, Do: do})
 	}
 	b.State(id, st)
 
 	for i, t := range d.Transitions {
-		at := fmt.Sprintf("%s: transitions[%d]", where, i)
+		at := where.Key("transitions").Index(i)
 		e, heard := c.edge(at, t.Guard, t.GuardArgs, t.Target, t.Actions, t.Fallback)
 		c.hears[id] |= heard
 		switch t.Trigger {
@@ -329,13 +324,13 @@ func (c *compiler[C]) state(b *machine.Builder[component.BehaviorState, C], name
 
 // edge compiles what transitions and global edges share, and the signals its
 // guards read, which it lowers as it commits, ahead of its actions
-func (c *compiler[C]) edge(where, guard string, guardArgs map[string]any, target any, actions []actionDoc, fallback any) (machine.Edge[component.BehaviorState, C], uint8) {
+func (c *compiler[C]) edge(where dialect.Path, guard string, guardArgs map[string]any, target any, actions []actionDoc, fallback any) (machine.Edge[component.BehaviorState, C], uint8) {
 	c.onEdge, c.heard = true, 0
 	e := machine.Edge[component.BehaviorState, C]{
 		Guard:    c.guard(where, guard, guardArgs),
-		Do:       c.effects(where+": actions", actions),
-		To:       c.targets(where+": target", target),
-		Fallback: c.fallback(where+": fallback", fallback),
+		Do:       c.effects(where.Key("actions"), actions),
+		To:       c.targets(where.Key("target"), target),
+		Fallback: c.fallback(where.Key("fallback"), fallback),
 	}
 	c.onEdge = false
 	if heard, word := c.heard, c.v.signals; heard != 0 {
@@ -366,7 +361,7 @@ func (c *compiler[C]) signaled(args map[string]any) (func(C) bool, error) {
 }
 
 // targets reads a state name, or a list of names and candidate tables
-func (c *compiler[C]) targets(where string, raw any) []machine.Target[component.BehaviorState, C] {
+func (c *compiler[C]) targets(where dialect.Path, raw any) []machine.Target[component.BehaviorState, C] {
 	list, ok := raw.([]any)
 	switch {
 	case raw == nil:
@@ -381,7 +376,7 @@ func (c *compiler[C]) targets(where string, raw any) []machine.Target[component.
 	for i, item := range list {
 		at := where
 		if ok {
-			at = fmt.Sprintf("%s[%d]", where, i)
+			at = where.Index(i)
 		}
 		var d candidateDoc
 		switch v := item.(type) {
@@ -410,7 +405,7 @@ func (c *compiler[C]) targets(where string, raw any) []machine.Target[component.
 	return out
 }
 
-func (c *compiler[C]) fallback(where string, raw any) machine.Fallback {
+func (c *compiler[C]) fallback(where dialect.Path, raw any) machine.Fallback {
 	switch f := raw.(type) {
 	case nil:
 		return machine.Fallback{}
@@ -433,7 +428,7 @@ func (c *compiler[C]) fallback(where string, raw any) machine.Fallback {
 }
 
 // guard builds a guard tree over the vocabulary's guards; no name is no guard
-func (c *compiler[C]) guard(where, name string, args map[string]any) func(C) bool {
+func (c *compiler[C]) guard(where dialect.Path, name string, args map[string]any) func(C) bool {
 	if name == "" {
 		if args != nil {
 			c.fail(where, errors.New("guard_args without guard"))
@@ -466,7 +461,7 @@ func (c *compiler[C]) guard(where, name string, args map[string]any) func(C) boo
 	return g
 }
 
-func (c *compiler[C]) probe(where, name string, args map[string]any) func(C) bool {
+func (c *compiler[C]) probe(where dialect.Path, name string, args map[string]any) func(C) bool {
 	vb, ok := c.v.verbs[name]
 	switch {
 	case !ok:
@@ -490,30 +485,30 @@ func (c *compiler[C]) site() int {
 }
 
 // effects compiles one-shot actions into one hook running them in order
-func (c *compiler[C]) effects(where string, docs []actionDoc) func(C) {
+func (c *compiler[C]) effects(where dialect.Path, docs []actionDoc) func(C) {
 	fs := make([]func(C), 0, len(docs))
 	for i, d := range docs {
-		fs = append(fs, c.effect(fmt.Sprintf("%s[%d]", where, i), d))
+		fs = append(fs, c.effect(where.Index(i), d))
 	}
 	return sequence(fs)
 }
 
 // tick compiles a state's update: its sustained verbs, then the host's movement
-func (c *compiler[C]) tick(where string, docs []actionDoc) func(C) {
+func (c *compiler[C]) tick(where dialect.Path, docs []actionDoc) func(C) {
 	fs := make([]func(C), 0, len(docs)+1)
 	for i, d := range docs {
-		fs = append(fs, c.action(fmt.Sprintf("%s[%d]", where, i), d, dialect.KindSustained))
+		fs = append(fs, c.action(where.Index(i), d, dialect.KindSustained))
 	}
 	return sequence(append(fs, c.v.integrate))
 }
 
-func (c *compiler[C]) effect(where string, d actionDoc) func(C) {
+func (c *compiler[C]) effect(where dialect.Path, d actionDoc) func(C) {
 	return c.action(where, d, dialect.KindAction)
 }
 
 // action compiles one action table into the verb of kind it names, refusing a key
 // of its table the verb does not read
-func (c *compiler[C]) action(where string, d actionDoc, kind string) func(C) {
+func (c *compiler[C]) action(where dialect.Path, d actionDoc, kind string) func(C) {
 	vb, ok := c.v.verbs[d.Action]
 	switch {
 	case d.Action == "":

@@ -320,6 +320,8 @@ or no cell gains ground.
 | `Chance` | `percent`, 1..100 | a draw from the bot's own stream |
 | `Idle` | none | the intent queue is empty |
 | `Own` | `field` | that event payload field names the bot's own cursor |
+| `ScenarioVar` | `name`, `op`, `value` | that variable of the scenario's machine compares to `value` as `op` says, 0 where it set none |
+| `ScenarioState` | `region`, `state` | that region of the scenario runs in that state |
 
 ### Targets
 

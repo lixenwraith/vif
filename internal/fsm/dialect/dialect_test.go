@@ -87,6 +87,30 @@ func TestAMistypedValueIsRefusedByItsPath(t *testing.T) {
 	}
 }
 
+// TestADecodeFaultStandsAtTheDeepestPartThatFailsAlone: each value its field
+// cannot hold is a fault of its own at its field's path, an element's index among
+// it, and an unknown key one at the table that holds it
+func TestADecodeFaultStandsAtTheDeepestPartThatFailsAlone(t *testing.T) {
+	type doc struct {
+		Rows []compare `toml:"rows"`
+	}
+	at := dialect.Path{"maps", "a b"}
+	mistyped := map[string]any{"rows": []any{
+		map[string]any{"value": int64(1)},
+		map[string]any{"value": "3", "inner": map[string]any{"x": 1.5}},
+	}}
+	want := `maps."a b".rows[1].value: cannot convert string to int` + "\n" +
+		`maps."a b".rows[1].inner.x: cannot convert float64 to int`
+	if got := dialect.DecodeAt(at, mistyped, new(doc)); got.Error() != want {
+		t.Errorf("mistyped: %v\nwant %s", got, want)
+	}
+	unknown := map[string]any{"rows": []any{map[string]any{"inner": map[string]any{"y": int64(1)}}}}
+	want = `maps."a b".rows.inner: unknown key "y"`
+	if got := dialect.DecodeAt(at, unknown, new(doc)); got.Error() != want {
+		t.Errorf("unknown: %v\nwant %s", got, want)
+	}
+}
+
 // tree is a vocabulary of two guards, T and F, which take no args
 var tree = dialect.Tree[bool]{
 	Leaf: func(name string) (func(map[string]any) (bool, error), bool) {

@@ -28,28 +28,107 @@ func TestLoadRefusesParentCycle(t *testing.T) {
 		"self": "[regions.r]\ninitial = \"A\"\n[states.A]\nparent = \"A\"\n",
 	} {
 		_, _, err := loadMachine(t, doc)
-		if err == nil || !strings.Contains(err.Error(), "'A'") {
-			t.Fatalf("%s: load error = %v, want a parent cycle naming A", name, err)
+		if err == nil || !strings.Contains(err.Error(), "states.A.parent: parent cycle") {
+			t.Fatalf("%s: load error = %v, want a parent cycle at A's parent", name, err)
 		}
 	}
 }
 
-func TestLoadFailsWithoutStates(t *testing.T) {
-	_, _, err := loadMachine(t, "[regions.r]\ninitial = \"A\"\n")
-	if err == nil || !strings.Contains(err.Error(), "'A'") {
-		t.Fatalf("load error = %v, want unknown initial state A", err)
+// TestLoadNamesRegionsWithAnUnknownInitialInNameOrder: two regions whose initial
+// state the document lacks fail the load in name order, every time
+func TestLoadNamesRegionsWithAnUnknownInitialInNameOrder(t *testing.T) {
+	const want = "regions.a.initial: unknown initial state 'A'\nregions.b.initial: unknown initial state 'B'"
+	for range 16 {
+		_, _, err := loadMachine(t, "[regions.a]\ninitial = \"A\"\n[regions.b]\ninitial = \"B\"\n")
+		if err == nil || err.Error() != want {
+			t.Fatalf("load error = %v, want %s", err, want)
+		}
 	}
 }
 
-func TestOnExitTerminatesOwnRegion(t *testing.T) {
+// TestARegionEndingItselfStopsThePhaseAfterTheList: a TerminateRegion a region's
+// own list issues lets the rest of that list run, then stops the phase: each state
+// the region entered exits once, leaf to root, none enters after, and a reset
+// starts the region again as its init did
+func TestARegionEndingItselfStopsThePhaseAfterTheList(t *testing.T) {
+	const (
+		end    = `{ action = "TerminateRegion", region = "r" }`
+		rest   = `{ action = "EmitEvent", event = "EventDrainPause" }`     // the list's rest
+		exited = `{ action = "EmitEvent", event = "EventDrainResume" }`    // an entered state's exit
+		late   = `{ action = "EmitEvent", event = "EventStrobeRequest" }`  // an entry after the end
+		never  = `{ action = "EmitEvent", event = "EventDustAllRequest" }` // an exit never entered
+	)
+	b := "\n[states.B]\non_enter = [" + late + "]\non_exit = [" + never + "]\n"
+	nested := "\n[states.Outer]\non_enter = [" + end + ", " + rest + "]\non_exit = [" + exited + "]\n" +
+		"[states.Inner]\nparent = \"Outer\"\non_enter = [" + late + "]\non_exit = [" + never + "]\n"
+	for name, c := range map[string]struct {
+		doc          string
+		init, update []event.EventType
+	}{
+		"an entry at init": {
+			doc:  "[regions.r]\ninitial = \"Inner\"" + nested,
+			init: []event.EventType{event.EventDrainPause, event.EventDrainResume},
+		},
+		"a transition's entry": {
+			doc:    "[regions.r]\ninitial = \"A\"\n[states.A]\non_exit = [" + exited + "]\ntransitions = [{ trigger = \"Tick\", target = \"Inner\" }]" + nested,
+			update: []event.EventType{event.EventDrainResume, event.EventDrainPause, event.EventDrainResume},
+		},
+		"a transition's actions": {
+			doc:    "[regions.r]\ninitial = \"A\"\n[states.A]\non_exit = [" + exited + "]\ntransitions = [{ trigger = \"Tick\", target = \"B\", actions = [" + end + ", " + rest + "] }]" + b,
+			update: []event.EventType{event.EventDrainResume, event.EventDrainPause},
+		},
+		"an exit under the common parent": {
+			doc: "[regions.r]\ninitial = \"A\"\n[states.P]\non_exit = [" + exited + "]\n[states.A]\nparent = \"P\"\non_exit = [" + end + ", " + rest + "]\n" +
+				"transitions = [{ trigger = \"Tick\", target = \"B\" }]" + strings.Replace(b, "[states.B]", "[states.B]\nparent = \"P\"", 1),
+			update: []event.EventType{event.EventDrainPause, event.EventDrainResume},
+		},
+		"an update": {
+			doc:    "[regions.r]\ninitial = \"A\"\n[states.A]\non_update = [" + end + ", " + rest + "]\non_exit = [" + exited + "]\ntransitions = [{ trigger = \"Tick\", target = \"B\" }]" + b,
+			update: []event.EventType{event.EventDrainPause, event.EventDrainResume},
+		},
+		"a delayed action": {
+			doc: "[regions.r]\ninitial = \"A\"\n[states.A]\non_enter = [" + strings.Replace(end, " }", ", delay_ms = 1 }", 1) + "]\non_exit = [" + exited + "]\n" +
+				"transitions = [{ trigger = \"Tick\", target = \"B\" }]" + b,
+			update: []event.EventType{event.EventDrainResume},
+		},
+	} {
+		m, trace, err := loadMachine(t, c.doc)
+		if err != nil {
+			t.Fatalf("%s: load: %v", name, err)
+		}
+		if err := m.Init(trace); err != nil || !slices.Equal(*trace, c.init) {
+			t.Errorf("%s: init: err %v, ran %v, want %v", name, err, *trace, c.init)
+			continue
+		}
+		*trace = nil
+		m.Update(trace, time.Millisecond)
+		if m.HasRegion("r") || !slices.Equal(*trace, c.update) {
+			t.Errorf("%s: update: region r %v, ran %v; want it gone after %v", name, m.HasRegion("r"), *trace, c.update)
+		}
+		*trace = nil
+		if err := m.Reset(trace); err != nil || !slices.Equal(*trace, c.init) {
+			t.Errorf("%s: reset: err %v, ran %v, want init's %v", name, err, *trace, c.init)
+		}
+	}
+}
+
+// TestAResetExitsARegionAnotherEndsOnce: a region one region's on_exit ends during
+// a reset exits there, and the reset's walk neither exits it again nor skips or
+// repeats the regions after it
+func TestAResetExitsARegionAnotherEndsOnce(t *testing.T) {
 	const doc = `
-[regions.r]
+[regions.a]
 initial = "A"
+[regions.b]
+initial = "B"
+[regions.c]
+initial = "C"
 [states.A]
-on_exit = [{ action = "TerminateRegion", region = "r" }]
-transitions = [{ trigger = "Tick", target = "B" }]
+on_exit = [{ action = "TerminateRegion", region = "b" }]
 [states.B]
-on_enter = [{ action = "EmitEvent", event = "EventStrobeRequest" }]
+on_exit = [{ action = "EmitEvent", event = "EventDrainPause" }]
+[states.C]
+on_exit = [{ action = "EmitEvent", event = "EventDrainResume" }]
 `
 	m, trace, err := loadMachine(t, doc)
 	if err != nil {
@@ -58,22 +137,16 @@ on_enter = [{ action = "EmitEvent", event = "EventStrobeRequest" }]
 	if err := m.Init(trace); err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	m.Update(trace, time.Millisecond)
-	if m.HasRegion("r") || len(*trace) != 0 {
-		t.Fatalf("after exit: region r = %v, events = %v; want gone and no enter", m.HasRegion("r"), *trace)
-	}
-	if err := m.Init(trace); err != nil {
-		t.Fatalf("re-init: %v", err)
-	}
-	if err := m.Reset(trace); err != nil || m.GetRegionState("r") != "A" {
-		t.Fatalf("reset: err = %v, state = %q, want A", err, m.GetRegionState("r"))
+	want := []event.EventType{event.EventDrainPause, event.EventDrainResume}
+	if err := m.Reset(trace); err != nil || !slices.Equal(*trace, want) {
+		t.Fatalf("reset: err %v, ran %v, want B's exit and C's once each, %v", err, *trace, want)
 	}
 }
 
 func TestLoadRefusesOnlySystemsBesideDisabled(t *testing.T) {
 	for where, doc := range map[string]string{
-		"[systems]":    "[systems]\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[regions.r]\ninitial = \"A\"\n[states.A]\n",
-		"region \"r\"": "[regions.r]\ninitial = \"A\"\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[states.A]\n",
+		"systems.disabled_systems":   "[systems]\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[regions.r]\ninitial = \"A\"\n[states.A]\n",
+		"regions.r.disabled_systems": "[regions.r]\ninitial = \"A\"\nonly_systems = [\"a\"]\ndisabled_systems = [\"b\"]\n[states.A]\n",
 	} {
 		if _, _, err := loadMachine(t, doc); err == nil || !strings.Contains(err.Error(), where) {
 			t.Errorf("%s: load error = %v, want only_systems beside disabled_systems refused", where, err)

@@ -489,11 +489,12 @@ func (s *Scheduler) ImportFSM(state fsm.MachineState, reconcileLocal bool) error
 	return nil
 }
 
-// LoadScenario initializes the HFSM from a scenario's resolved document
+// LoadScenario initializes the HFSM from a scenario's resolved document, or
+// returns what its load refuses as the loader does
 func (s *Scheduler) LoadScenario(doc map[string]any, registerComponents func(*fsm.Machine[*World])) error {
 	registerComponents(s.fsm)
 	if err := s.fsm.LoadScenarioFromMap(doc); err != nil {
-		return fmt.Errorf("failed to load scenario: %w", err)
+		return err
 	}
 	return s.initLoadedScenario()
 }
