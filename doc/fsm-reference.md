@@ -1073,13 +1073,11 @@ between instances; the first read of one in a shared session logs a D-14 warning
   by every region; put one-shot setup in a dedicated region's initial state
 - Event payloads are shared compiled templates: handlers must treat them as
   immutable; `payload_vars` produces an isolated copy
-- `TerminateRegion` of its own region holds in `on_exit`, where it takes effect
-  once the exit phase that is running ends: the region's exit actions run once,
-  and a transition under way skips its `actions` and `on_enter`; and as the last
-  entry action of the leaf a region enters, as the campaign's `QuasarExit` issues
-  it. Anywhere else what follows it still runs on the removed region: the rest of
-  the entry, a transition's `on_enter` after its `actions`, or the rest of the
-  update an `on_update` or a delayed one ran in
+- A `TerminateRegion` issued while one of the region's own lists runs (an
+  `on_enter`, `on_update` or `on_exit`, a transition's `actions`, or the delayed
+  actions due at one update) takes effect once that list ends: the rest of the list
+  runs, then the phase stops, each state the region entered runs its `on_exit` once,
+  leaf to root, and none enters, updates or transitions after
 - A state whose parent chain never reaches `Root` is refused at load, as is a
   region whose initial state the document does not define
 - A key the loader does not read fails the load naming where it sits: at the top

@@ -99,19 +99,6 @@ at `key.go:163` and drop "`repair_sections` in `snapshot`" from
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Stop a phase once its region terminates itself
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/fsm/machine.go`, `doc/fsm-reference.md`
-
-`TerminateRegion` (`machine.go:987`) defers only from `on_exit`; elsewhere the phase
-runs on over the removed region (reproduced): a transition's target or a parent's
-children exit, then enter (`:781-789`, `:171-175`), and an update's Tick exits again
-(`:207-237`). Fix: mark `terminated` while any phase runs; after the issuing list,
-the phase exits what it entered (`:741-744` too, which skips the LCA's path) and
-removes the region.
-
 ### Report a bad region initial state in name order
 
 - Priority: P2, to review

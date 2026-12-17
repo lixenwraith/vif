@@ -435,7 +435,10 @@ reflection over the resource. Consult `-schema` and
 `SpawnRegion` validates the declared region and initial state at load, creates a
 fresh runtime region, then performs root-to-leaf entry. `TerminateRegion` runs the
 active path's `on_exit` leaf to root, then removes the runtime region and its
-delayed actions. Pause/resume preserves active state and time.
+delayed actions; issued from one of the region's own lists, it waits for that
+list's end, and the phase stops there
+([reference notes](fsm-reference.md#notes)). Pause/resume preserves active state
+and time.
 
 The root `[systems]` table sets the baseline: every system but `disabled_systems`,
 or only `only_systems`. The running regions, those neither paused nor ending,
