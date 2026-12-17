@@ -1887,17 +1887,6 @@ retention watermark the barrier does not keep, since `RetainedAfter` selects by
 tick and would feed the first feed's records again. WASM gains scheduling time, not
 parallel CPU.
 
-### Split combat telemetry by domain
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/combat.go`, `internal/status/key.go`
-- Guide: [Domain model §7](domain-design.md#7-current-limits)
-
-Combat's counters mix Shared results with per-instance ones, so two instances'
-Shared combat outcomes do not compare directly. Splitting them is a telemetry
-redesign rather than a domain-boundary fix.
-
 ### Offer lixen.com games on the start screen
 
 - Priority: P1

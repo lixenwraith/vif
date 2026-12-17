@@ -839,6 +839,9 @@ The Shared filter is driven by system profiles and explicit key/field exclusions
 It keeps tick-derived elapsed time, Shared FSM state, Shared navigation phase, map
 bounds, and canonical Shared entity digests. It drops terminal, camera, network,
 pacing, Player aggregate, corpus, owner-authored cursor, and local effect state.
+Combat's counters sum both domains and are dropped; its Shared outcomes compare in
+the combat digest: the hit points, enrage, immunities and statuses of every Shared
+combatant but a cursor (D-13).
 
 Correction/order diagnostics include:
 
@@ -911,9 +914,7 @@ Domain-boundary debt is named rather than merely present:
 
 - a shared system pushing a Local-class event is a per-instance effect (D-6) and is
   not checked; the reverse, a player-domain push of a replicated event, must name its
-  crossing in `crossingPushes` or `TestEventClassMatchesSystemProfile` fails;
-- combat telemetry mixes Shared results with per-instance ones, so Shared results
-  do not compare directly ([todo](todo.md#split-combat-telemetry-by-domain)).
+  crossing in `crossingPushes` or `TestEventClassMatchesSystemProfile` fails.
 
 Authentication is deferred by decision
 ([Multiplayer](multi-player.md#deferred-by-decision) §8). Adaptive playout and
