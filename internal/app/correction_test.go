@@ -677,11 +677,11 @@ func TestJoinReusesTheCadencesKeyframe(t *testing.T) {
 	a.Tick(20)
 
 	deadline := time.Now().Add(socketWait)
-	first, firstTick, err := a.corrections.KeyframeAt(0, deadline)
+	first, firstTick, err := a.corrections.KeyframeAt(a.Position().Run, 0, deadline)
 	if err != nil {
 		t.Fatalf("first keyframe: %v", err)
 	}
-	second, secondTick, err := a.corrections.KeyframeAt(firstTick, deadline)
+	second, secondTick, err := a.corrections.KeyframeAt(a.Position().Run, firstTick, deadline)
 	if err != nil {
 		t.Fatalf("second keyframe: %v", err)
 	}
@@ -692,12 +692,12 @@ func TestJoinReusesTheCadencesKeyframe(t *testing.T) {
 
 	// A join needs a world *later* than its admission, and asking for one this run
 	// has not reached is a refusal rather than a stale capture.
-	if _, _, err := a.corrections.KeyframeAt(firstTick+4, time.Now().Add(50*time.Millisecond)); err == nil {
+	if _, _, err := a.corrections.KeyframeAt(a.Position().Run, firstTick+4, time.Now().Add(50*time.Millisecond)); err == nil {
 		t.Fatal("a keyframe was produced for a tick the session has not reached")
 	}
 
 	a.Tick(8)
-	third, thirdTick, err := a.corrections.KeyframeAt(firstTick+4, deadline)
+	third, thirdTick, err := a.corrections.KeyframeAt(a.Position().Run, firstTick+4, deadline)
 	if err != nil {
 		t.Fatalf("third keyframe: %v", err)
 	}
@@ -720,7 +720,7 @@ func TestJoinReusesTheCadencesKeyframe(t *testing.T) {
 	if got := a.Position().Run; got == 0 {
 		t.Fatal("the reset did not start a new run")
 	}
-	fresh, freshTick, err := a.corrections.KeyframeAt(0, deadline)
+	fresh, freshTick, err := a.corrections.KeyframeAt(a.Position().Run, 0, deadline)
 	if err != nil {
 		t.Fatalf("keyframe after a restart: %v", err)
 	}
@@ -748,11 +748,11 @@ func TestMidRunJoinWaitsOutThePlayoutLead(t *testing.T) {
 		t.Fatalf("begin hosting: %v", err)
 	}
 
-	admission := host.Position().Tick
+	run, admission := host.Position().Run, host.Position().Tick
 	done := make(chan uint64, 1)
 	go func() {
 		_, tick, err := host.corrections.KeyframeAt(
-			admission+parameter.NetworkBarrierDelayTicks, time.Now().Add(socketWait))
+			run, admission+parameter.NetworkBarrierDelayTicks, time.Now().Add(socketWait))
 		if err != nil {
 			done <- 0
 			return

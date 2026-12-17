@@ -1735,7 +1735,7 @@ func (m *Membership) startHostSessionOn(port *link.SocketPort, signals <-chan os
 	// the roster names, and it has to describe a tick no participant has moved past.
 	// The tick-zero gate's capture is a keyframe like any other, and taking it
 	// through the same path is what makes it the baseline the first delta names.
-	body, tick, err := m.corrections.KeyframeAt(0, time.Now().Add(parameter.NetworkJoinReadyTimeout))
+	body, tick, err := m.corrections.KeyframeAt(m.run.Position().Run, 0, time.Now().Add(parameter.NetworkJoinReadyTimeout))
 	if err != nil {
 		return err
 	}

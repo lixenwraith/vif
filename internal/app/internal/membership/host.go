@@ -1694,7 +1694,7 @@ func (m *Membership) sendMidRunGate(port *link.SocketPort, id link.PeerID) error
 // session reaches no lead: the joiner is handed the held tick's world and what is
 // scheduled past it, and holds there too. A new game or no world read refuses it.
 func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffer, held bool,
-	world func(minTick uint64, deadline time.Time) ([]byte, uint64, error),
+	world func(run, minTick uint64, deadline time.Time) ([]byte, uint64, error),
 ) (tick uint64, bytes int, took time.Duration, err error) {
 	deadline := time.Now().Add(parameter.NetworkJoinReadyTimeout) // [wall] a link bound
 	var body []byte
@@ -1706,7 +1706,7 @@ func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffe
 		if held {
 			minTick = at.Tick
 		}
-		body, tick, err = world(minTick, deadline)
+		body, tick, err = world(at.Run, minTick, deadline)
 		// The session left the game offer names: told now, its joiner dials the next.
 		if m.run.Position().Run != run {
 			port.Send(uint32(offer.Assigned), uint8(network.MsgJoinReply), network.RefusalReply(ErrSessionMoved))

@@ -1533,7 +1533,7 @@ func TestAHoldComeLateLandsWhereItsGuestStands(t *testing.T) {
 			t.Fatalf("%s: the host holds %v at tick %d and its guest %v at %d", tt.name,
 				host.Context().TimeCtl.Held(), at, guest.Context().TimeCtl.Held(), guest.Position().Tick)
 		}
-		if _, tick, err := guest.corrections.ProvedWorld(at, time.Now()); err != nil || tick != at {
+		if _, tick, err := guest.corrections.ProvedWorld(guest.Position().Run, at, time.Now()); err != nil || tick != at {
 			t.Fatalf("%s: the guest proves tick %d of the held tick %d: %v", tt.name, tick, at, err)
 		}
 		assertMeshParity(t, apps, 0)

@@ -23,10 +23,10 @@ func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 	t.Run("the host's keyframe", func(t *testing.T) {
 		t.Parallel()
 		host := session(t, 2, [][2]int{{1, 2}})[0]
-		at := host.world.Position().Tick
+		run, at := host.world.Position().Run, host.world.Position().Tick
 		got := make(chan handed, 1)
 		go func() {
-			_, tick, err := host.c.KeyframeAt(at+5, deadline())
+			_, tick, err := host.c.KeyframeAt(run, at+5, deadline())
 			got <- handed{tick, err}
 		}()
 		time.Sleep(20 * time.Millisecond)
@@ -93,10 +93,10 @@ func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 		relay := session(t, 2, [][2]int{{1, 2}})[1]
 		relay.world.setHeld(true)
 		cap := relay.world.world
-		at := cap.Header.Tick
+		run, at := relay.world.Position().Run, cap.Header.Tick
 		got := make(chan handed, 1)
 		go func() {
-			_, tick, err := relay.c.ProvedWorld(at+5, deadline())
+			_, tick, err := relay.c.ProvedWorld(run, at+5, deadline())
 			got <- handed{tick, err}
 		}()
 		time.Sleep(20 * time.Millisecond)
@@ -109,12 +109,12 @@ func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("a join waiting for a lead was handed nothing at the hold")
 		}
-		if _, tick, err := relay.c.ProvedWorld(at, deadline()); err != nil || tick != at {
+		if _, tick, err := relay.c.ProvedWorld(run, at, deadline()); err != nil || tick != at {
 			t.Fatalf("a join arriving after the proof was handed tick %d (%v), want %d at once", tick, err, at)
 		}
 		relay.world.setHeld(false)
 		relay.c.offerProved(cap)
-		if _, _, err := relay.c.ProvedWorld(at, time.Now().Add(50*time.Millisecond)); err == nil {
+		if _, _, err := relay.c.ProvedWorld(run, at, time.Now().Add(50*time.Millisecond)); err == nil {
 			t.Fatal("a running session kept a proved world for a join that came after it")
 		}
 	})
@@ -122,31 +122,36 @@ func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 
 // TestANewGameEndsAWaitForAWorld: a join's lead counts the ticks of the run it was
 // read in, which the next game reaches late or never. The host's keyframe and a
-// relay's proved world both end the wait as the run changes, not at its deadline.
+// relay's proved world both end the wait as the run changes, under the wait or
+// before it begins, not at its deadline.
 func TestANewGameEndsAWaitForAWorld(t *testing.T) {
 	t.Parallel()
 	for i, name := range []string{"the host's keyframe", "a relay's proved world"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := session(t, 2, [][2]int{{1, 2}})[i]
-			wait := [](func(uint64, time.Time) ([]byte, uint64, error)){r.c.KeyframeAt, r.c.ProvedWorld}[i]
+			wait := [](func(uint64, uint64, time.Time) ([]byte, uint64, error)){r.c.KeyframeAt, r.c.ProvedWorld}[i]
 			at := r.world.Position()
-			ended := make(chan error, 1)
-			go func() {
-				_, _, err := wait(at.Tick+5, time.Now().Add(5*time.Second))
+			ended := make(chan error, 2)
+			start := func() {
+				_, _, err := wait(at.Run, at.Tick+5, time.Now().Add(5*time.Second))
 				ended <- err
-			}()
+			}
+			go start()
 			time.Sleep(20 * time.Millisecond)
 			r.world.mu.Lock()
 			r.world.stamp = event.Stamp{Run: at.Run + 1}
 			r.world.mu.Unlock()
-			select {
-			case err := <-ended:
-				if !errors.Is(err, errRunEnded) {
-					t.Fatalf("the wait ended with %v, want the run's end", err)
+			go start()
+			for range 2 {
+				select {
+				case err := <-ended:
+					if !errors.Is(err, errRunEnded) {
+						t.Fatalf("the wait ended with %v, want the run's end", err)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("the wait outlasted the run whose ticks it counted")
 				}
-			case <-time.After(time.Second):
-				t.Fatal("the wait outlasted the run whose ticks it counted")
 			}
 		})
 	}
