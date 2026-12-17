@@ -13,7 +13,6 @@ import (
 	"github.com/lixenwraith/vif/internal/render"
 )
 
-// Mode represents the current app mode
 type Mode int
 
 const (
@@ -23,29 +22,22 @@ const (
 	ModeDiag
 )
 
-// EffectSubMode for effect mode
-type EffectSubMode int
+// modes is each screen's tab, key, input and drawing, indexed by Mode
+var modes = [...]struct {
+	label  string
+	key    terminal.Key
+	handle func(terminal.Event)
+	draw   func()
+}{
+	ModePalette: {"F1:Palette", terminal.KeyF1, handlePaletteInput, drawPaletteMode},
+	ModeBlend:   {"F2:Blend", terminal.KeyF2, handleBlendInput, drawBlendMode},
+	ModeEffect:  {"F3:Effect", terminal.KeyF3, handleEffectInput, drawEffectMode},
+	ModeDiag:    {"F4:Analyze", terminal.KeyF4, handleDiagInput, drawDiagMode},
+}
 
-const (
-	EffectShield EffectSubMode = iota
-	EffectTrail
-	EffectFlash
-	EffectHeat
-)
-
-// ShieldColorState for shield color simulation
-type ShieldColorState int
-
-const (
-	ShieldGray ShieldColorState = iota
-	ShieldBlue
-	ShieldGreen
-)
-
-// App state
 type AppState struct {
 	mode      Mode
-	effectSub EffectSubMode
+	effect    int // index into effects
 	running   bool
 	width     int
 	height    int
@@ -56,21 +48,18 @@ type AppState struct {
 	paletteScroll int
 
 	// Blend mode
-	blendSrcIdx   int
-	blendDstIdx   int
-	blendOp       int
-	blendAlpha    float64
-	blendBgIdx    int // 0=black, 1=white, 2=game-bg, 3=custom
-	blendCustomBg color.RGB
+	blendSrcIdx int
+	blendDstIdx int
+	blendOp     int
+	blendAlpha  float64
+	blendBgIdx  int
 
 	// Effect mode - Shield
-	shieldRadiusX     float64
-	shieldRadiusY     float64
-	shieldOpacity     float64
-	shieldState       ShieldColorState
-	shieldBgIdx       int
-	shieldCustomColor color.RGB // Custom shield color
-	shieldColorMode   int       // 0=preset, 1=custom
+	shieldRadiusX  float64
+	shieldRadiusY  float64
+	shieldOpacity  float64
+	shieldColorIdx int // index into shieldColors
+	shieldBgIdx    int
 
 	// Effect mode - Trail
 	trailLength   int
@@ -84,16 +73,17 @@ type AppState struct {
 
 	// Effect mode - Heat
 	heatValue int // 0-100
-	heatBgIdx int // Background preset index
+	heatBgIdx int
 
 	// Diag mode
 	diagInputHex string
 	diagInputRGB color.RGB
 
-	// Hex input state
+	// Hex input: the box's title, the digits typed, and what takes the color
 	hexInputActive bool
+	hexInputTitle  string
 	hexInputBuffer string
-	hexInputTarget int // 0=blend custom bg, 1=diag input
+	hexInputApply  func(color.RGB)
 }
 
 const (
@@ -107,30 +97,40 @@ var (
 	buf   *render.RenderBuffer
 )
 
-// Blend operation names and formulas
-var blendOps = []struct {
+// blendOps is each operation the renderer composites with, its formula and the
+// color function a cell's channels go through
+var blendOps = [...]struct {
 	name    string
 	formula string
-	mode    render.BlendMode
+	blend   func(dst, src color.RGB, alpha float64) color.RGB
 }{
-	{"Replace", "Result = Src", render.BlendReplace},
-	{"Alpha", "Result = Dst*(1-α) + Src*α", render.BlendAlpha},
-	{"Add", "Result = min(Dst + Src, 255)", render.BlendAdd},
-	{"Max", "Result = max(Dst, Src)", render.BlendMax},
-	{"SoftLight", "Perez: df < 0.5 ? df-(1-2sf)*df*(1-df) : df+(2sf-1)*(G(df)-df)", render.BlendSoftLight},
-	{"Screen", "Result = 255 - (255-Dst)*(255-Src)/255", render.BlendScreen},
-	{"Overlay", "Dst<128 ? 2*Dst*Src/255 : 255-2*(255-Dst)*(255-Src)/255", render.BlendOverlay},
+	{"Replace", "Result = Src", func(_, src color.RGB, _ float64) color.RGB { return src }},
+	{"Alpha", "Result = Dst*(1-α) + Src*α", color.Blend},
+	{"Add", "Result = min(Dst + Src, 255)", color.Add},
+	{"Max", "Result = max(Dst, Src)", color.Max},
+	{"SoftLight", "Perez: df < 0.5 ? df-(1-2sf)*df*(1-df) : df+(2sf-1)*(G(df)-df)", color.SoftLight},
+	{"Screen", "Result = 255 - (255-Dst)*(255-Src)/255", color.Screen},
+	{"Overlay", "Dst<128 ? 2*Dst*Src/255 : 255-2*(255-Dst)*(255-Src)/255", color.Overlay},
 }
 
-// Background presets
-var bgPresets = []struct {
+// bgCustom is the background a hex input sets
+const bgCustom = 3
+
+var bgPresets = [...]struct {
 	name  string
 	color color.RGB
 }{
 	{"Black", color.RGB{R: 0, G: 0, B: 0}},
 	{"White", color.RGB{R: 255, G: 255, B: 255}},
 	{"GameBg", color.RGB{R: 26, G: 27, B: 38}},
-	{"Custom", color.RGB{R: 128, G: 128, B: 128}},
+	bgCustom: {"Custom", color.RGB{R: 128, G: 128, B: 128}},
+}
+
+func bgLabel(i int) string {
+	if i == bgCustom {
+		return "Custom " + bgPresets[i].color.Hex()
+	}
+	return bgPresets[i].name
 }
 
 func main() {
@@ -170,9 +170,8 @@ func main() {
 		trailLength:   8,
 		flashDuration: 10,
 		heatValue:     50,
-		// Default analyze color to RgbPingNormal
-		diagInputRGB: visual.RgbPingLineNormal,
-		diagInputHex: "996600",
+		diagInputRGB:  visual.RgbPingLineNormal,
+		diagInputHex:  "996600",
 	}
 	buf = render.NewRenderBuffer(colorMode, w, h)
 
@@ -200,76 +199,52 @@ func mainLoop() {
 }
 
 func handleInput(ev terminal.Event) {
-	// Hex input mode
 	if state.hexInputActive {
 		handleHexInput(ev)
 		return
 	}
 
-	// Global keys
 	switch ev.Key {
 	case terminal.KeyEscape, terminal.KeyCtrlC:
 		state.running = false
 		return
-	case terminal.KeyF1:
-		state.mode = ModePalette
-		return
-	case terminal.KeyF2:
-		state.mode = ModeBlend
-		return
-	case terminal.KeyF3:
-		state.mode = ModeEffect
-		return
-	case terminal.KeyF4:
-		state.mode = ModeDiag
-		return
 	case terminal.KeyTab:
-		state.mode = (state.mode + 1) % 4
+		state.mode = (state.mode + 1) % Mode(len(modes))
 		return
-	case terminal.KeyBacktab: // Shift+Tab
-		state.mode = (state.mode + 3) % 4 // +3 same as -1 mod 4
+	case terminal.KeyBacktab:
+		state.mode = (state.mode + Mode(len(modes)) - 1) % Mode(len(modes))
 		return
 	}
-
+	for i, m := range modes {
+		if ev.Key == m.key {
+			state.mode = Mode(i)
+			return
+		}
+	}
 	if ev.Key == terminal.KeyRune && (ev.Rune == 'q' || ev.Rune == 'Q') {
 		state.running = false
 		return
 	}
+	modes[state.mode].handle(ev)
+}
 
-	// Mode-specific keys
-	switch state.mode {
-	case ModePalette:
-		handlePaletteInput(ev)
-	case ModeBlend:
-		handleBlendInput(ev)
-	case ModeEffect:
-		handleEffectInput(ev)
-	case ModeDiag:
-		handleDiagInput(ev)
-	}
+// openHexInput asks for six hex digits under title, which apply takes as a color
+func openHexInput(title string, apply func(color.RGB)) {
+	state.hexInputActive = true
+	state.hexInputTitle = title
+	state.hexInputBuffer = ""
+	state.hexInputApply = apply
 }
 
 func handleHexInput(ev terminal.Event) {
 	switch ev.Key {
 	case terminal.KeyEscape:
 		state.hexInputActive = false
-		state.hexInputBuffer = ""
 	case terminal.KeyEnter:
 		if len(state.hexInputBuffer) == 6 {
-			rgb := parseHex(state.hexInputBuffer)
-			switch state.hexInputTarget {
-			case 0:
-				state.blendCustomBg = rgb
-			case 1:
-				state.diagInputRGB = rgb
-				state.diagInputHex = state.hexInputBuffer
-			case 2:
-				state.shieldCustomColor = rgb
-				state.shieldColorMode = 1
-			}
+			state.hexInputApply(parseHex(state.hexInputBuffer))
 		}
 		state.hexInputActive = false
-		state.hexInputBuffer = ""
 	case terminal.KeyBackspace:
 		if len(state.hexInputBuffer) > 0 {
 			state.hexInputBuffer = state.hexInputBuffer[:len(state.hexInputBuffer)-1]
@@ -296,30 +271,19 @@ func parseHex(s string) color.RGB {
 
 func renderFrame() {
 	buf.Clear()
-
-	// Draw header
 	drawHeader()
-
-	// Draw mode content
-	switch state.mode {
-	case ModePalette:
-		drawPaletteMode()
-	case ModeBlend:
-		drawBlendMode()
-	case ModeEffect:
-		drawEffectMode()
-	case ModeDiag:
-		drawDiagMode()
-	}
-
-	// Draw footer with size info
+	modes[state.mode].draw()
 	drawFooter()
-
+	if state.hexInputActive {
+		inputBg := color.RGB{R: 40, G: 40, B: 60}
+		drawBox(20, 10, 30, 5, state.hexInputTitle, color.RGB{R: 255, G: 255, B: 0}, inputBg)
+		drawText(22, 12, "#"+state.hexInputBuffer+"_", color.RGB{R: 255, G: 255, B: 255}, inputBg)
+		drawText(22, 13, "Enter:Apply Esc:Cancel", color.RGB{R: 100, G: 100, B: 100}, inputBg)
+	}
 	buf.FlushToTerminal(term)
 }
 
 func drawHeader() {
-	modes := []string{"F1:Palette", "F2:Blend", "F3:Effect", "F4:Analyze"}
 	x := 1
 	for i, m := range modes {
 		fg := color.RGB{R: 180, G: 180, B: 180}
@@ -328,11 +292,10 @@ func drawHeader() {
 			fg = color.RGB{R: 0, G: 0, B: 0}
 			bg = color.RGB{R: 0, G: 255, B: 255}
 		}
-		drawText(x, 0, " "+m+" ", fg, bg)
-		x += len(m) + 3
+		drawText(x, 0, " "+m.label+" ", fg, bg)
+		x += len(m.label) + 3
 	}
 
-	// Color mode indicator
 	modeStr := "TC"
 	if state.colorMode == terminal.ColorMode256 {
 		modeStr = "256"
@@ -341,10 +304,7 @@ func drawHeader() {
 }
 
 func drawFooter() {
-	// Size info
 	sizeStr := fmt.Sprintf("Size: %dx%d  Min: %dx%d", state.width, state.height, MinWidth, MinHeight)
 	drawText(state.width-len(sizeStr)-1, state.height-1, sizeStr, color.RGB{R: 100, G: 100, B: 100}, color.RGB{R: 0, G: 0, B: 0})
-
-	// Global keys
 	drawText(1, state.height-1, "Q:Quit Tab/Shift-Tab:Mode", color.RGB{R: 100, G: 100, B: 100}, color.RGB{R: 0, G: 0, B: 0})
 }

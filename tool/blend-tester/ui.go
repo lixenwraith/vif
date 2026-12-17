@@ -4,17 +4,16 @@ import (
 	"fmt"
 
 	"github.com/lixenwraith/color"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 )
 
-// 256-color palette cube values
-var cubeValues = [6]int{0, 95, 135, 175, 215, 255}
-
-// Cube midpoints for naive mapping
+// cubeMidpoints are where a channel steps to the next cube level, for the naive
+// mapping that Redmean is set against
 var cubeMidpoints = [6]int{0, 47, 115, 155, 195, 235}
 
-// NaiveCube256 does simple cube snapping without Redmean weighting
+// NaiveCube256 snaps each channel to its nearest cube level, or a gray to the ramp,
+// with no Redmean weighting
 func NaiveCube256(c color.RGB) uint8 {
-	// Grayscale check
 	if c.R == c.G && c.G == c.B {
 		if c.R < 8 {
 			return 16
@@ -22,16 +21,13 @@ func NaiveCube256(c color.RGB) uint8 {
 		if c.R > 238 {
 			return 231
 		}
-		return uint8(232 + (int(c.R)-8)/10)
+		return color.Gray256((c.R - 8) / 10)
 	}
-
-	// Find nearest cube indices using midpoints
-	ri := snapToCube(int(c.R))
-	gi := snapToCube(int(c.G))
-	bi := snapToCube(int(c.B))
-
-	return uint8(16 + ri*36 + gi*6 + bi)
+	return color.Cube256(uint8(snapToCube(int(c.R))), uint8(snapToCube(int(c.G))), uint8(snapToCube(int(c.B))))
 }
+
+// cubeLevel is the channel value of cube level i
+func cubeLevel(i int) uint8 { return visual.Palette256RGB(color.Cube256(uint8(i), 0, 0)).R }
 
 func snapToCube(v int) int {
 	for i := range 5 {
@@ -42,49 +38,6 @@ func snapToCube(v int) int {
 	return 5
 }
 
-// Get256PaletteRGB returns the actual RGB for a 256 palette index
-func Get256PaletteRGB(idx uint8) color.RGB {
-	if idx < 16 {
-		// System colors - approximate
-		return systemColors[idx]
-	}
-	if idx < 232 {
-		// 6x6x6 cube
-		i := int(idx) - 16
-		ri := i / 36
-		gi := (i / 6) % 6
-		bi := i % 6
-		return color.RGB{
-			R: uint8(cubeValues[ri]),
-			G: uint8(cubeValues[gi]),
-			B: uint8(cubeValues[bi]),
-		}
-	}
-	// Grayscale ramp 232-255
-	gray := uint8(8 + (int(idx)-232)*10)
-	return color.RGB{R: gray, G: gray, B: gray}
-}
-
-var systemColors = [16]color.RGB{
-	{R: 0, G: 0, B: 0},       // 0 black
-	{R: 128, G: 0, B: 0},     // 1 red
-	{R: 0, G: 128, B: 0},     // 2 green
-	{R: 128, G: 128, B: 0},   // 3 yellow
-	{R: 0, G: 0, B: 128},     // 4 blue
-	{R: 128, G: 0, B: 128},   // 5 magenta
-	{R: 0, G: 128, B: 128},   // 6 cyan
-	{R: 192, G: 192, B: 192}, // 7 white
-	{R: 128, G: 128, B: 128}, // 8 bright black
-	{R: 255, G: 0, B: 0},     // 9 bright red
-	{R: 0, G: 255, B: 0},     // 10 bright green
-	{R: 255, G: 255, B: 0},   // 11 bright yellow
-	{R: 0, G: 0, B: 255},     // 12 bright blue
-	{R: 255, G: 0, B: 255},   // 13 bright magenta
-	{R: 0, G: 255, B: 255},   // 14 bright cyan
-	{R: 255, G: 255, B: 255}, // 15 bright white
-}
-
-// ColorInfo holds complete color analysis
 type ColorInfo struct {
 	RGB          color.RGB
 	Hex          string
@@ -100,8 +53,8 @@ type ColorInfo struct {
 func AnalyzeColor(c color.RGB) ColorInfo {
 	redmeanIdx := color.RGBTo256(c)
 	naiveIdx := NaiveCube256(c)
-	redmeanRGB := Get256PaletteRGB(redmeanIdx)
-	naiveRGB := Get256PaletteRGB(naiveIdx)
+	redmeanRGB := visual.Palette256RGB(redmeanIdx)
+	naiveRGB := visual.Palette256RGB(naiveIdx)
 
 	return ColorInfo{
 		RGB:          c,
@@ -115,8 +68,6 @@ func AnalyzeColor(c color.RGB) ColorInfo {
 		DeltaB:       int(c.B) - int(redmeanRGB.B),
 	}
 }
-
-// Drawing helpers
 
 func drawText(x, y int, text string, fg, bg color.RGB) {
 	for i, ch := range text {
@@ -141,20 +92,17 @@ func drawSwatchChar(x, y int, ch rune, fg, bg color.RGB) {
 }
 
 func drawBox(x, y, w, h int, title string, fg, bg color.RGB) {
-	// Top border
 	drawSwatchChar(x, y, '┌', fg, bg)
 	for i := 1; i < w-1; i++ {
 		drawSwatchChar(x+i, y, '─', fg, bg)
 	}
 	drawSwatchChar(x+w-1, y, '┐', fg, bg)
 
-	// Title
 	if title != "" && len(title)+2 < w-2 {
 		tx := x + (w-len(title))/2
 		drawText(tx, y, title, color.RGB{R: 255, G: 255, B: 0}, bg)
 	}
 
-	// Sides
 	for j := 1; j < h-1; j++ {
 		drawSwatchChar(x, y+j, '│', fg, bg)
 		for i := 1; i < w-1; i++ {
@@ -163,7 +111,6 @@ func drawBox(x, y, w, h int, title string, fg, bg color.RGB) {
 		drawSwatchChar(x+w-1, y+j, '│', fg, bg)
 	}
 
-	// Bottom border
 	drawSwatchChar(x, y+h-1, '└', fg, bg)
 	for i := 1; i < w-1; i++ {
 		drawSwatchChar(x+i, y+h-1, '─', fg, bg)

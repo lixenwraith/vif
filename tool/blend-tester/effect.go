@@ -10,32 +10,37 @@ import (
 	"github.com/lixenwraith/vif/internal/render"
 )
 
-func handleEffectInput(ev terminal.Event) {
-	switch ev.Key {
-	case terminal.KeyRune:
-		switch ev.Rune {
-		case '1':
-			state.effectSub = EffectShield
-		case '2':
-			state.effectSub = EffectTrail
-		case '3':
-			state.effectSub = EffectFlash
-		case '4':
-			state.effectSub = EffectHeat
-		}
-	}
+// effects is each effect's tab, input and drawing, picked by its tab's digit
+var effects = [...]struct {
+	label  string
+	handle func(terminal.Event)
+	draw   func(startY int, fg, bg color.RGB)
+}{
+	{"1:Shield", handleShieldInput, drawShieldEffect},
+	{"2:Trail", handleTrailInput, drawTrailEffect},
+	{"3:Flash", handleFlashInput, drawFlashEffect},
+	{"4:Heat", handleHeatInput, drawHeatEffect},
+}
 
-	// Sub-mode specific
-	switch state.effectSub {
-	case EffectShield:
-		handleShieldInput(ev)
-	case EffectTrail:
-		handleTrailInput(ev)
-	case EffectFlash:
-		handleFlashInput(ev)
-	case EffectHeat:
-		handleHeatInput(ev)
+// shieldCustom is the shield color a hex input sets
+const shieldCustom = 3
+
+// shieldColors is what C cycles the shield through
+var shieldColors = [...]struct {
+	name  string
+	color color.RGB
+}{
+	{"Gray (No Char)", color.RGB{R: 128, G: 128, B: 128}},
+	{"Blue (Dark/Normal/Bright)", visual.RgbGlyphBlueNormal},
+	{"Green (Dark/Normal/Bright)", visual.RgbGlyphGreenNormal},
+	shieldCustom: {"Custom", color.RGB{}},
+}
+
+func handleEffectInput(ev terminal.Event) {
+	if i := int(ev.Rune - '1'); ev.Key == terminal.KeyRune && i >= 0 && i < len(effects) {
+		state.effect = i
 	}
+	effects[state.effect].handle(ev)
 }
 
 func handleShieldInput(ev terminal.Event) {
@@ -69,23 +74,14 @@ func handleShieldInput(ev terminal.Event) {
 				state.shieldOpacity = 1.0
 			}
 		case 'c', 'C':
-			// Cycle: Gray → Blue → Green → Custom → Gray
-			if state.shieldColorMode == 1 {
-				state.shieldColorMode = 0
-				state.shieldState = ShieldGray
-			} else {
-				state.shieldState++
-				if state.shieldState > ShieldGreen {
-					state.shieldColorMode = 1 // Switch to custom
-				}
-			}
+			state.shieldColorIdx = (state.shieldColorIdx + 1) % len(shieldColors)
 		case 'b', 'B':
 			state.shieldBgIdx = (state.shieldBgIdx + 1) % len(bgPresets)
 		case 'h', 'H':
-			// Hex input for custom shield color
-			state.hexInputActive = true
-			state.hexInputBuffer = ""
-			state.hexInputTarget = 2 // New target: shield custom color
+			openHexInput(" Shield Color ", func(c color.RGB) {
+				shieldColors[shieldCustom].color = c
+				state.shieldColorIdx = shieldCustom
+			})
 		}
 	}
 }
@@ -162,77 +158,39 @@ func drawEffectMode() {
 	fg := color.RGB{R: 180, G: 180, B: 180}
 	bg := color.RGB{R: 20, G: 20, B: 30}
 
-	// Sub-mode tabs
-	subModes := []string{"1:Shield", "2:Trail", "3:Flash", "4:Heat"}
 	x := 1
-	for i, m := range subModes {
+	for i, e := range effects {
 		tabFg := color.RGB{R: 150, G: 150, B: 150}
 		tabBg := color.RGB{R: 40, G: 40, B: 40}
-		if EffectSubMode(i) == state.effectSub {
+		if i == state.effect {
 			tabFg = color.RGB{R: 0, G: 0, B: 0}
 			tabBg = color.RGB{R: 0, G: 200, B: 200}
 		}
-		drawText(x, startY, " "+m+" ", tabFg, tabBg)
-		x += len(m) + 3
+		drawText(x, startY, " "+e.label+" ", tabFg, tabBg)
+		x += len(e.label) + 3
 	}
-	startY += 2
-
-	switch state.effectSub {
-	case EffectShield:
-		drawShieldEffect(startY, fg, bg)
-	case EffectTrail:
-		drawTrailEffect(startY, fg, bg)
-	case EffectFlash:
-		drawFlashEffect(startY, fg, bg)
-	case EffectHeat:
-		drawHeatEffect(startY, fg, bg)
-	}
+	effects[state.effect].draw(startY+2, fg, bg)
 }
 
 func drawShieldEffect(startY int, fg, bg color.RGB) {
-	// Keys line - updated
 	drawText(1, startY, "←→:RadX ↑↓:RadY O/P:Opacity C:Color B:Bg H:HexColor", color.RGB{R: 100, G: 100, B: 100}, bg)
 	startY += 2
 
-	// Parameters - updated to show color mode
-	var colorLabel string
-	if state.shieldColorMode == 1 {
-		colorLabel = fmt.Sprintf("Custom #%02X%02X%02X", state.shieldCustomColor.R, state.shieldCustomColor.G, state.shieldCustomColor.B)
-	} else {
-		stateNames := []string{"Gray (No Char)", "Blue (Dark/Normal/Bright)", "Green (Dark/Normal/Bright)"}
-		colorLabel = stateNames[state.shieldState]
+	shieldColor := shieldColors[state.shieldColorIdx].color
+	colorLabel := shieldColors[state.shieldColorIdx].name
+	if state.shieldColorIdx == shieldCustom {
+		colorLabel += " " + shieldColor.Hex()
 	}
 	drawText(1, startY, fmt.Sprintf("RadiusX: %.1f  RadiusY: %.1f  Opacity: %.2f", state.shieldRadiusX, state.shieldRadiusY, state.shieldOpacity), fg, bg)
 	startY++
-	drawText(1, startY, fmt.Sprintf("Color: %s", colorLabel), fg, bg)
-
-	// Color swatch for custom mode
-	if state.shieldColorMode == 1 {
-		drawSwatch(8+len(colorLabel), startY, 4, state.shieldCustomColor)
-	}
+	drawText(1, startY, "Color: "+colorLabel, fg, bg)
+	drawSwatch(8+len(colorLabel), startY, 4, shieldColor)
 	startY++
 
-	bgName := bgPresets[state.shieldBgIdx].name
 	bgColor := bgPresets[state.shieldBgIdx].color
-	drawText(1, startY, fmt.Sprintf("Background: %s", bgName), fg, bg)
+	drawText(1, startY, "Background: "+bgLabel(state.shieldBgIdx), fg, bg)
 	startY += 2
 
-	// Determine shield color
-	var shieldColor color.RGB
-	if state.shieldColorMode == 1 {
-		shieldColor = state.shieldCustomColor
-	} else {
-		switch state.shieldState {
-		case ShieldGray:
-			shieldColor = color.RGB{R: 128, G: 128, B: 128}
-		case ShieldBlue:
-			shieldColor = visual.RgbGlyphBlueNormal
-		case ShieldGreen:
-			shieldColor = visual.RgbGlyphGreenNormal
-		}
-	}
-
-	// Preview area - side by side TC and 256
 	previewW := int(state.shieldRadiusX)*2 + 3
 	previewH := int(state.shieldRadiusY)*2 + 3
 	if previewW > 40 {
@@ -245,30 +203,20 @@ func drawShieldEffect(startY int, fg, bg color.RGB) {
 	centerX := previewW / 2
 	centerY := previewH / 2
 
-	// TC Preview
 	tcStartX := 2
 	drawText(tcStartX, startY, "TrueColor:", fg, bg)
 	startY++
 	drawShieldPreview(tcStartX, startY, previewW, previewH, centerX, centerY, shieldColor, bgColor, true)
 
-	// 256 Preview
 	x256StartX := tcStartX + previewW + 5
 	drawText(x256StartX, startY-1, "256-Color:", fg, bg)
 	drawShieldPreview(x256StartX, startY, previewW, previewH, centerX, centerY, shieldColor, bgColor, false)
 
-	// Formula
 	startY += previewH + 2
 	drawBox(0, startY, 70, 5, " Shield Blend (Screen) ", color.RGB{R: 80, G: 80, B: 80}, bg)
 	drawText(2, startY+1, "falloff = (1 - dist)²", color.RGB{R: 200, G: 200, B: 100}, bg)
 	drawText(2, startY+2, "alpha = falloff × maxOpacity", color.RGB{R: 200, G: 200, B: 100}, bg)
 	drawText(2, startY+3, "Screen: 255 - (255-Dst)*(255-Src)/255", color.RGB{R: 200, G: 200, B: 100}, bg)
-
-	// Hex input overlay for shield
-	if state.hexInputActive && state.hexInputTarget == 2 {
-		drawBox(20, 10, 30, 5, " Shield Color ", color.RGB{R: 255, G: 255, B: 0}, color.RGB{R: 40, G: 40, B: 60})
-		drawText(22, 12, "#"+state.hexInputBuffer+"_", color.RGB{R: 255, G: 255, B: 255}, color.RGB{R: 40, G: 40, B: 60})
-		drawText(22, 13, "Enter:Apply Esc:Cancel", color.RGB{R: 100, G: 100, B: 100}, color.RGB{R: 40, G: 40, B: 60})
-	}
 }
 
 func drawShieldPreview(startX, startY, w, h, cx, cy int, shieldColor, bgColor color.RGB, trueColor bool) {
@@ -286,33 +234,29 @@ func drawShieldPreview(startX, startY, w, h, cx, cy int, shieldColor, bgColor co
 			normalizedDistSq := dx*dx*invRxSq + dy*dy*invRySq
 
 			if normalizedDistSq > 1.0 {
-				// Outside shield
 				buf.SetWithBg(screenX, screenY, '·', color.RGB{R: 60, G: 60, B: 60}, bgColor)
 				continue
 			}
 
 			dist := math.Sqrt(normalizedDistSq)
 
-			// Center marker
 			if x == cx && y == cy {
 				buf.SetWithBg(screenX, screenY, '+', color.RGB{R: 255, G: 255, B: 255}, bgColor)
 				continue
 			}
 
 			if trueColor {
-				// TrueColor: smooth gradient
 				falloff := (1.0 - dist) * (1.0 - dist)
 				alpha := falloff * state.shieldOpacity
 				blended := color.Screen(bgColor, shieldColor, alpha)
 				buf.SetWithBg(screenX, screenY, ' ', blended, blended)
 			} else {
-				// 256: rim-only mode (matching cell256 in shields.go)
+				// 256 colors: the rim alone, as the shield renderer's paint256 draws it
 				if dist < 0.6 {
 					buf.SetWithBg(screenX, screenY, ' ', bgColor, bgColor)
 				} else {
 					blended := color.Screen(bgColor, shieldColor, 0.6)
-					idx := color.RGBTo256(blended)
-					rgb256 := Get256PaletteRGB(idx)
+					rgb256 := visual.Palette256RGB(color.RGBTo256(blended))
 					buf.SetWithBg(screenX, screenY, ' ', rgb256, rgb256)
 				}
 			}
@@ -338,11 +282,9 @@ func drawTrailEffect(startY int, fg, bg color.RGB) {
 	drawSwatch(45, startY, 4, baseColor)
 	startY += 2
 
-	// Draw gradient strip
 	drawText(1, startY, "Gradient (head→tail):", fg, bg)
 	startY++
 
-	// TC strip
 	drawText(1, startY, "TC:", fg, bg)
 	for i := range state.trailLength {
 		opacity := 1.0 - (float64(i) / float64(state.trailLength))
@@ -355,7 +297,6 @@ func drawTrailEffect(startY int, fg, bg color.RGB) {
 	}
 	startY++
 
-	// 256 strip
 	drawText(1, startY, "256:", fg, bg)
 	for i := range state.trailLength {
 		opacity := 1.0 - (float64(i) / float64(state.trailLength))
@@ -363,14 +304,12 @@ func drawTrailEffect(startY int, fg, bg color.RGB) {
 			opacity = 0
 		}
 		scaled := color.Scale(baseColor, opacity)
-		idx := color.RGBTo256(scaled)
-		rgb256 := Get256PaletteRGB(idx)
+		rgb256 := visual.Palette256RGB(color.RGBTo256(scaled))
 		buf.SetWithBg(5+i*2, startY, '█', rgb256, bg)
 		buf.SetWithBg(6+i*2, startY, '█', rgb256, bg)
 	}
 	startY += 2
 
-	// Formula
 	drawBox(0, startY, 50, 3, " Trail Formula ", color.RGB{R: 80, G: 80, B: 80}, bg)
 	drawText(2, startY+1, "opacity = 1.0 - (idx / length)", color.RGB{R: 200, G: 200, B: 100}, bg)
 }
@@ -388,13 +327,12 @@ func drawFlashEffect(startY int, fg, bg color.RGB) {
 	drawSwatch(30, startY, 4, baseColor)
 	startY += 2
 
-	// Calculate opacity for current frame
 	opacity := 1.0 - (float64(state.flashFrame) / float64(state.flashDuration))
 	if opacity < 0 {
 		opacity = 0
 	}
 
-	// Flash uses Set blend on foreground
+	// A flash adds to the foreground
 	flashColor := color.RGB{
 		R: uint8(float64(baseColor.R) * opacity),
 		G: uint8(float64(baseColor.G) * opacity),
@@ -408,13 +346,12 @@ func drawFlashEffect(startY int, fg, bg color.RGB) {
 	drawText(29, startY, fmt.Sprintf("(%3d,%3d,%3d)", flashColor.R, flashColor.G, flashColor.B), color.RGB{R: 150, G: 150, B: 150}, bg)
 	startY += 2
 
-	// Show add blend result on sample char
-	drawText(1, startY, "Set blend on char 'A' (green):", fg, bg)
+	drawText(1, startY, "Add blend on char 'A' (green):", fg, bg)
 	startY++
 	charFg := visual.RgbGlyphGreenNormal
 	addedTC := color.Add(charFg, flashColor, 1.0)
 	idx := color.RGBTo256(addedTC)
-	added256 := Get256PaletteRGB(idx)
+	added256 := visual.Palette256RGB(idx)
 
 	drawText(1, startY, "TC:", fg, bg)
 	buf.SetWithBg(5, startY, 'A', addedTC, bg)
@@ -425,29 +362,23 @@ func drawFlashEffect(startY int, fg, bg color.RGB) {
 	drawText(37, startY, fmt.Sprintf("idx=%3d", idx), color.RGB{R: 150, G: 150, B: 150}, bg)
 	startY += 2
 
-	// Formula
 	drawBox(0, startY, 55, 4, " Flash Formula (BlendAddFg) ", color.RGB{R: 80, G: 80, B: 80}, bg)
 	drawText(2, startY+1, "opacity = 1.0 - (elapsed / duration)", color.RGB{R: 200, G: 200, B: 100}, bg)
 	drawText(2, startY+2, "result = min(charFg + flashColor*opacity, 255)", color.RGB{R: 200, G: 200, B: 100}, bg)
 }
 
 func drawHeatEffect(startY int, fg, bg color.RGB) {
-	// Updated keys line
 	drawText(1, startY, "←→ ↑↓:Value B:Background", color.RGB{R: 100, G: 100, B: 100}, bg)
 	startY += 2
 
-	// Show background selection
-	bgName := bgPresets[state.heatBgIdx].name
 	bgColor := bgPresets[state.heatBgIdx].color
-	drawText(1, startY, fmt.Sprintf("Heat Value: %d%%  Background: %s", state.heatValue, bgName), fg, bg)
+	drawText(1, startY, fmt.Sprintf("Heat Value: %d%%  Background: %s", state.heatValue, bgLabel(state.heatBgIdx)), fg, bg)
 	startY += 2
 
-	// Full gradient display
 	drawText(1, startY, "Heat Meter Gradient (0→100%):", fg, bg)
 	startY++
 
 	gradientW := 60
-	// TC gradient
 	drawText(1, startY, "TC:", fg, bgColor)
 	for i := range gradientW {
 		progress := float64(i+1) / float64(gradientW)
@@ -456,18 +387,14 @@ func drawHeatEffect(startY int, fg, bg color.RGB) {
 	}
 	startY++
 
-	// 256 gradient
 	drawText(1, startY, "256:", fg, bgColor)
 	for i := range gradientW {
 		progress := float64(i+1) / float64(gradientW)
-		c := getHeatColor(progress)
-		idx := color.RGBTo256(c)
-		rgb256 := Get256PaletteRGB(idx)
+		rgb256 := visual.Palette256RGB(color.RGBTo256(getHeatColor(progress)))
 		buf.SetWithBg(5+i, startY, ' ', rgb256, rgb256)
 	}
 	startY += 2
 
-	// Current value indicator
 	progress := float64(state.heatValue) / 100.0
 	currentColor := getHeatColor(progress)
 	drawText(1, startY, fmt.Sprintf("Current (%d%%):", state.heatValue), fg, bgColor)
@@ -479,11 +406,9 @@ func drawHeatEffect(startY int, fg, bg color.RGB) {
 	drawText(25, startY, fmt.Sprintf("256: idx=%3d → (%3d,%3d,%3d)", info.Redmean256, info.Redmean256Bg.R, info.Redmean256Bg.G, info.Redmean256Bg.B), color.RGB{R: 150, G: 150, B: 150}, bgColor)
 	startY += 2
 
-	// Segment markers
 	drawText(1, startY, "Segments: 0  10  20  30  40  50  60  70  80  90 100", color.RGB{R: 120, G: 120, B: 120}, bgColor)
 }
 
-// getHeatColor retrieves gradient color from LUT, mapping progress to index
 func getHeatColor(progress float64) color.RGB {
 	if progress < 0 {
 		progress = 0
