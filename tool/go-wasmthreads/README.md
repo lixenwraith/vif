@@ -88,6 +88,10 @@ long, a mutex 30% and a channel handoff 40% longer. `vif.wasm` grows 4.0%,
   stop of the world, as on every Wasm build
   ([golang/go#71134](https://github.com/golang/go/issues/71134)), now with other
   threads waiting on it, and nothing takes a P from a goroutine that runs long.
+- P0 is m0's, which runs other goroutines only between its own: while it waits
+  in the browser the rest share the other Ps. Goroutines that spin until all of
+  `GOMAXPROCS` run at once wait forever, as `runtime`'s
+  `TestGoroutineParallelism` does.
 - Workers are made once, before the program: Go stops at that many threads, and
   each idle one holds its instance. A browser cannot start one while the thread
   asking is busy, so making them on demand needs m0's event loop. One a core is
@@ -115,7 +119,9 @@ threads: `bufio`, `bytes`, `compress/flate`, `container/list`, `context`,
 `maps`, `math`, `math/big`, `math/rand/v2`, `net/http`, `os`, `path/filepath`,
 `reflect`, `regexp`, `runtime/debug`, `slices`, `sort`, `strconv`, `strings`,
 `sync`, `sync/atomic`, `text/template`, `time`, `unicode/utf8`, and `syscall/js`
-but `TestWasmExport`.
+but `TestWasmExport`. In `runtime`, `TestGoroutineParallelism` waits forever, as
+Gaps says, and `TestProfBufWakeup` looks for the reader in js's single-thread wait
+where threads block it in a system call, as Linux does.
 
 ```sh
 cd "$(go env GOROOT)/src"
