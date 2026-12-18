@@ -1,22 +1,48 @@
 #!/usr/bin/env bash
-# Builds Go at the commit below with wasm-threads.patch into DEST, default
-# ~/sdk/go-wasmthreads, with GOTOOLCHAIN=local in its go.env. Bootstraps from
-# GOROOT_BOOTSTRAP, else from the GOROOT of $GO (go): any Go 1.26 or newer.
-# Usage: tool/go-wasmthreads/build-go.sh [DEST]
+# Builds go.dev's Go source with wasm-threads.patch, then any patch named after
+# DEST, into DEST, default ~/sdk/go1.27.5-threads, with GOTOOLCHAIN=local in its
+# go.env. Bootstraps from GOROOT_BOOTSTRAP, else from the GOROOT of $GO (go).
+# Usage: tool/go-wasmthreads/go1.27.5/build-go.sh [DEST [PATCH...]]
 set -euo pipefail
 
-commit=e787277d0b3c52395648c3565b36e8f6f3d97d3a # master, go1.28 development
-repo=https://go.googlesource.com/go
+ver=1.27.5
+sum=72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779
 
 die() {
 	printf '%s\n' "$*" >&2
 	exit 1
 }
 
+download() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --proto =https -o "$2" "$1"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -O "$2" "$1"
+	elif command -v fetch >/dev/null 2>&1; then
+		fetch -q -o "$2" "$1"
+	else
+		die "Download needs curl, wget or fetch: $1"
+	fi
+}
+
+sum256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d ' ' -f 1
+	elif command -v sha256 >/dev/null 2>&1; then
+		sha256 -q "$1"
+	else
+		shasum -a 256 "$1" | cut -d ' ' -f 1
+	fi
+}
+
 here=$(cd "$(dirname "$0")" && pwd)
-dest=${1:-$HOME/sdk/go-wasmthreads}
+dest=${1:-$HOME/sdk/go$ver-threads}
 [[ ! -e $dest ]] || die "$dest exists: remove it or name another DEST"
-command -v git >/dev/null 2>&1 || die "Fetching Go's source needs git"
+patches=("$here/wasm-threads.patch")
+for p in "${@:2}"; do
+	[[ -f $p ]] || die "No patch $p"
+	patches+=("$(cd "$(dirname "$p")" && pwd)/$(basename "$p")")
+done
 if [[ -z ${GOROOT_BOOTSTRAP:-} ]]; then
 	go=${GO:-go}
 	command -v "$go" >/dev/null 2>&1 || die "No Go to bootstrap from: set GO or GOROOT_BOOTSTRAP"
@@ -27,19 +53,20 @@ export GOROOT_BOOTSTRAP
 
 # Built beside DEST, so the last move is a rename on one file system.
 mkdir -p "$(dirname "$dest")"
-work=$(mktemp -d "$(dirname "$dest")/.go-wasmthreads-build.XXXXXX")
+work=$(mktemp -d "$(dirname "$dest")/.go$ver-threads-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-git init -q "$work/go"
-git -C "$work/go" fetch -q --depth=1 "$repo" "$commit"
-git -C "$work/go" checkout -q FETCH_HEAD
-[[ $(git -C "$work/go" rev-parse HEAD) == "$commit" ]] || die "fetched source is not $commit"
-git -C "$work/go" apply "$here/wasm-threads.patch"
+download "https://go.dev/dl/go$ver.src.tar.gz" "$work/src.tar.gz"
+[[ $(sum256 "$work/src.tar.gz") == "$sum" ]] || die "go$ver.src.tar.gz: SHA-256 differs from $sum"
+tar -C "$work" -xzf "$work/src.tar.gz"
+for p in "${patches[@]}"; do
+	patch -d "$work/go" -p1 -N -s <"$p"
+done
 sed 's/^GOTOOLCHAIN=auto$/GOTOOLCHAIN=local/' "$work/go/go.env" >"$work/go.env"
 grep -qx 'GOTOOLCHAIN=local' "$work/go.env" || die "go.env holds no GOTOOLCHAIN=auto line"
 mv "$work/go.env" "$work/go/go.env"
 
-(cd "$work/go/src" && GOTOOLCHAIN=local ./make.bash)
+(cd "$work/go/src" && ./make.bash)
 mv "$work/go" "$dest"
 
 grep -q 'wasmThreads = true' "$dest/src/runtime/os_js_threads.go"
