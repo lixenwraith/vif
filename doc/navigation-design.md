@@ -149,13 +149,13 @@ capture carries, and the reading ticks are navigation's phase (`refresh_ticks`).
 ## 5. Target groups
 
 A target group is one navigation goal for many actors. Group 0 is the live
-cursor roster up to the eight-target cap (`MaxTargetsPerGroup`); script groups
-1–15 (`MaxTargetGroups` is 16) hold up to eight `TargetAnchor` entities (the rest
-dropped in store order, silently: a ninth anchor is no target until one goes),
-follow one entity, hold a fixed cell, or mirror the roster. A field seeded from a
-group selects the nearest reachable target at each cell, which is the right answer
-for a hostile species and the wrong one for anything that belongs to a particular
-participant.
+cursor roster, every cursor, as a group's cap (`MaxTargetsPerGroup`) is the
+player cap, 16; script groups 1–15 (`MaxTargetGroups` is 16) hold up to sixteen
+`TargetAnchor` entities (the rest dropped in store order, silently: a seventeenth
+anchor is no target until one goes), follow one entity, hold a fixed cell, or
+mirror the roster. A field seeded from a group selects the nearest reachable
+target at each cell, which is the right answer for a hostile species and the
+wrong one for anything that belongs to a particular participant.
 
 Every cursor on the map also has a private group (`MaxTargetGroups` + roster
 slot), the same on every instance so the phase each carries agrees; its point
@@ -284,13 +284,21 @@ snake lock scales with heads, one reach each on its throttle, as far as its
 choice, or its farthest cursor beside a corner walled on both sides (§6), which
 td's maze has none of; a drop's field costs its owner's instance alone; a route
 graph is rebuilt only when the composite passability changes and at most one per
-twenty ticks. td's storm ticks are navigation's and the eyes'. A storm left
-alone takes at most 24 walls a tick; its circles moved into fresh maze to take
-235 at once, the wall and death events cost 0.3–2 ms of an 11 ms tick. A lock's
-reach measuring every cursor settled about 30,000 cells where its choice needed
-1–18% of them; stopping at the choice took the reaches from 30% of the storm's
-CPU to 7% over 6,000 ticks, and leaves the slowest hundredth of its ticks to
-fields, 43% of them, the eyes, 24%, and the reaches, 21%.
+twenty ticks. td's storm ticks are navigation's, the pursuit field's and the
+eyes'. A storm left alone takes at most 24 walls a tick; its circles moved into
+fresh maze to take 235 at once, the wall and death events cost 0.3–2 ms of an 11
+ms tick, and a wall under both a circle's steps, across and down, is asked to go
+once a tick (`StormSystem.asked`). A lock's reach measuring every cursor settled
+about 30,000 cells where its choice needed 1–18% of them; stopping at the choice
+took the reaches from 30% of the storm's CPU to 7% over 6,000 ticks. The slowest
+hundredth of the storm's ticks is navigation's, 63%, most of it the route graph
+its openings make stale, rebuilt one a rebuild interval, and the local player's
+pursuit field, 22%, which its drops out of sight read and which falls due every
+fifth tick while its cursor walks. Each composite probing the cells its members
+cover for the gold they break (`breakGoldUnder`) is a tenth of the storm's CPU,
+on a map with no gold. The probe returns at once while no glyph stands, which
+td's text leaves true on a fifth of the storm's ticks, too few to move the tick:
+its median read 1.06 ms before and 1.07 after over nine alternating rounds.
 
 The `cave` scenario's jagged cave steps a column every tick, and more in a later
 cave. At 500×254 a step turns about 350 cells and the wall upkeep is 71 µs
@@ -353,7 +361,7 @@ steers alike by a field a few ticks old.
   takes a gap narrower than an eye's; any other footprint costs a tier of its own
   while it navigates, its passability moved on every wall change and a field for
   each group.
-- Eight targets a group, sixteen groups, sixteen private groups; a map's size
+- Sixteen targets a group, sixteen groups, sixteen private groups; a map's size
   scales every field, and every instance computes the same ones.
 
 ## 12. The flee
@@ -386,15 +394,20 @@ field it reads is the one every point chaser shares.
   seeding one tier from the other saves nothing, since a Dijkstra costs what it
   settles.
 - The snake lock is sticky and sight stays out of it (§6).
-- A fleeing body searches out from itself (§12) rather than reading one field
-  away from the cursors: an inverted field sends every runner to the same far
-  corner and is recomputed whole as a cursor moves, where a bounded search per
-  body scores what that body can reach and draws among the best. Pylons are shut
-  to that search, not walls of a tier, which every field shares: chased runners in
-  the tower stalled at pylons in 5 runs of 480 before, none after. A cost on a way
-  passing nearer the cursors than the body stands cut a runner's time in a shield's
-  reach by a quarter but held it in corners it breaks out of past the cursor, in 9
-  runs of 480 against 2, so a way costs its length alone.
+- A fleeing body searches out from itself (§12) rather than walking one field
+  down, the cursors' field turned around and relaxed again, or heading where a
+  route graph searched back from the cursors leads. That field is one search a
+  tick however many bodies flee, which pays past a few of them, but it sends
+  every runner to the same far corner and is recomputed whole as a cursor moves;
+  a route graph reaches only where routes were built. A search per body, about
+  2,500 cells, costs less than a field over the map while one runner flees at a
+  time, and draws among the best cells that body reaches, which spreads bodies;
+  a scenario setting many bodies fleeing at once reopens it. Pylons are shut to
+  that search, not walls of a tier, which every field shares: chased runners in
+  the tower stalled at pylons in 5 runs of 480 before, none after. A cost on a
+  way passing nearer the cursors than the body stands cut a runner's time in a
+  shield's reach by a quarter but held it in corners it breaks out of past the
+  cursor, in 9 runs of 480 against 2, so a way costs its length alone.
 - An opened cell repairs a field rather than dirtying it (§3), and a graph's
   freshness is its tier's generation rather than a corridor mask, for the same
   reason: a joiner computes on the grid it has. A reader between refreshes holds
@@ -405,13 +418,19 @@ field it reads is the one every point chaser shares.
 - A field over a moving map is read less often (§4), never settled less: a settle
   stopping at the farthest reader out of sight would skip a tenth of a raider's
   field at 120×40 and under a hundredth at 400×120, and a third to a half of a
-  drop's, which costs under a hundredth of a tick. Repairing a field where cells
-  closed pays on an open map, not on a cave, where every bend moves each column.
-- No per-tick field budget and no coarse field: td's worst storm tick is 12–15 ms
-  of a 50 ms tick, and fields are two fifths of its slowest hundredth (§10), so
-  deferring one, which changes what a reader steers by, would bound nothing that
-  stalls, and a 2×2 field changes the answer for a cost the shared grid already
-  took.
+  drop's, which costs under a hundredth of a tick. In td's storm, stopping at the
+  pursuit field's farthest drop would skip a median 57% of it, a fifth of the mean
+  storm tick. Repairing a field where cells closed pays on an open map, not on a
+  cave, where every bend moves each column.
+- No per-tick field budget and no coarse field: td's worst storm tick is 13–15 ms
+  of a 50 ms tick, and a route graph and the pursuit field are most of its slowest
+  hundredth (§10), so deferring one, which changes what a reader steers by, would
+  bound nothing that stalls, and a 2×2 field changes the answer for a cost the
+  shared grid already took.
+- A composite's gold probe returns early on no glyph at all, which the glyph
+  store counts, not on no shared glyph, which no store counts: a count of each
+  store's Shared entities, which would skip it on every tick of td's storm and
+  took the median tick from 1.05 to 0.93 ms, was not built.
 - The `cave` scenario reads every fourth tick, not less often: past four,
   navigation's cost is the wall upkeep and sight, and a longer hold saves under
   10 µs a tick.

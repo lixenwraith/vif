@@ -46,18 +46,6 @@ refile it at its real priority under its area, or delete it.
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Delete the route weight floor that never binds
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `pkg/navigation/routegraph.go`
-
-`computeRouteWeights` (`pkg/navigation/routegraph.go:338`) floors each raw weight
-`maxDist / d` at `RouteGraphMinWeightFloor` (0.05). No `d` exceeds `maxDist`, so
-`w >= 1` never reaches the floor. After normalizing, up to 8 routes within the 50%
-tolerance still keep at least 2/23 (0.087) each. Delete the constant and its `if`,
-and the floor named in the comments of `computeRouteWeights` and `Route.Weight`.
-
 ### Keep a bot's `help` and Normal-mode `escape` out of the overlays
 
 - Priority: P2, to review
@@ -199,52 +187,6 @@ letter as what it carries.
 
 Reopen it if players cannot tell the runners apart at speed.
 
-### Keep an uncaught runner until it is caught
-
-- Priority: P3
-- Status: on hold, an option not taken (2026-12-04)
-- Affected files: `internal/asset/scenario/macros.toml` (`Runner`'s
-  `lifetime_ms`), `internal/asset/scenario/bonus.toml` (`BonusRun`)
-
-The choice made: a runner fades out 30 s after it came, and the next minute starts
-once none is left, so one runs at a time.
-
-What the other options do: a runner stays until it is caught, the minute waiting on
-it; or the minute runs on regardless and runners gather.
-
-What they entail: the first holds the boosts back while nobody catches it; the
-second fills the map with runners, each with its own flee search a tick.
-
-Why it was not chosen: one at a time keeps a boost a chase rather than a backlog,
-and keeps the searches to one.
-
-Reopen it if 30 s proves too short to catch a runner with what a game has by then.
-
-### Flee by one field every fleeing body shares
-
-- Priority: P3
-- Status: on hold, an option not taken (2026-12-04)
-- Affected files: `pkg/navigation/flee.go`, `internal/system/navigation.go`
-  (`NavigationSystem.flee`)
-- Guide: [Navigation §12](navigation-design.md#12-the-flee)
-
-The choice made: each fleeing body searches out from itself each fresh tick, as
-far as `NavFleeReach`, scores each cell it reaches by the cursors' way to it, and
-heads for a cell drawn among the best (Navigation §12).
-
-What the other options do: one field over the whole map, the cursors' field turned
-around and relaxed again, which every fleeing body walks downhill; or a route graph
-searched back from the cursors for where to head.
-
-What they entail: the field is one search a tick for every fleeing body, which pays
-past a few of them, but pulls them all to the same far corners, where a draw among
-nearby good cells spreads them; a route graph reaches only where routes were built.
-
-Why it was not chosen: one runner flees at a time, and its search, about 2,500
-cells, costs less than a field over the map.
-
-Reopen it if a scenario sets many bodies fleeing at once.
-
 ## Cave
 
 The side-scroller's refinements after its first play test (2026-10-27) lead,
@@ -371,33 +313,6 @@ height, the scale of a corner diagonal (1/√3, beside the 1/√2 of
 `DiagonalNum`/`DiagonalDen`), what clockwise means off the plane, whether the
 pattern's area gains a depth, and the slots before and behind an exclusion that
 has one. It goes beside the layer forms and changes no caller of them.
-
-#### Trim td's storm ticks
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/navigation.go`, `internal/system/storm.go`,
-  `pkg/navigation/flowfield.go`
-- Guide: [Navigation §10](navigation-design.md#10-costs)
-
-With eight cursors walking and a storm raised, a td storm tick averages 1.9 ms
-and its worst is 12–15 ms of the 50 ms tick (Navigation §10), the snake lock's
-reaches stopping at their choice. Walls going are no peak: 235 at once cost the
-wall and death events 0.3–2 ms, and a storm left alone takes 24 a tick at most.
-What the slowest hundredth of the storm's ticks holds, each measured there:
-
-- Fields, 43%: three fifths point fields, the private fields of the cursors the
-  snake heads lock and the drops follow, recomputed at the cooldown as each
-  cursor walks; two fifths the eyes' composite fields. Settling a field only out
-  to its farthest reader reopens a decision taken on the `cave` scenario's numbers
-  (Navigation §13).
-- The eyes' own update, 24%, and the reaches, 21%.
-- A storm circle's X and Y checks each ask for the walls they meet, so a wall in
-  both footprints is asked for twice: twice the requests where 235 go, whose wall
-  event costs 0.1–1 ms.
-
-A td reset is the one place the wall system costs tens of milliseconds, laying
-the maze again (Trim what a tick spends outside the position index).
 
 ## Armada
 
@@ -2938,15 +2853,6 @@ lowers each shield its owner simulates as the command turns the system off, as
 `setActive` does (D-2).
 
 ## Species
-
-### Let a target group anchor more than eight
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/parameter/navigation.go` (`MaxTargetsPerGroup`)
-
-A group holds eight anchors, so past eight players the cursor group leaves cursors
-out. A cap of 16 closes it.
 
 ### Let a player mechanic or a program fuse composites
 

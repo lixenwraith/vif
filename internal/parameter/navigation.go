@@ -35,8 +35,9 @@ const (
 	// NavFlowLookaheadDefault is flow-field target lookahead (cells)
 	NavFlowLookaheadDefault = 12.0
 
-	// MaxTargetsPerGroup is the hard limit on concurrent anchors in one target group
-	MaxTargetsPerGroup = 8
+	// MaxTargetsPerGroup is the most targets one group holds, the player cap so
+	// the cursor group holds every cursor
+	MaxTargetsPerGroup = MaxPlayers
 )
 
 // Navigation - Flee. Distances are a field's, weighted by the cell aspect: a column

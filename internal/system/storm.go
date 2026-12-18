@@ -32,6 +32,8 @@ type StormSystem struct {
 
 	// Precomputed ellipse cell offsets for wall collision
 	ellipseOffsets []vmath.Point
+	// The wall cells asked to go this tick, so one under two footprints goes once
+	asked map[vmath.Point]struct{}
 
 	// Reusable map
 	memberExcludeSet map[core.Entity]struct{}
@@ -62,6 +64,7 @@ func NewStormSystem(world *engine.World) engine.System {
 	}
 
 	s.memberExcludeSet = make(map[core.Entity]struct{}, 256)
+	s.asked = make(map[vmath.Point]struct{}, 256)
 	s.buffers = newBufferTelemetry(world.Resources.Status, "storm", "ellipse_offsets", "member_excludes")
 
 	// Precompute ellipse cell offsets for wall collision checks
@@ -641,18 +644,21 @@ func (s *StormSystem) collectAndDestroyWallsInEllipse(centerX, centerY int) bool
 	found := false
 
 	for _, off := range s.ellipseOffsets {
-		cellX := centerX + off.X
-		cellY := centerY + off.Y
-
-		if s.world.Positions.Blocks(vmath.Point{X: cellX, Y: cellY}, component.WallBlockKinetic) {
-			s.world.PushEvent(event.EventWallDespawnRequest, &event.WallDespawnRequestPayload{
-				X:      cellX,
-				Y:      cellY,
-				Width:  1,
-				Height: 1,
-			})
-			found = true
+		cell := vmath.Point{X: centerX + off.X, Y: centerY + off.Y}
+		if !s.world.Positions.Blocks(cell, component.WallBlockKinetic) {
+			continue
 		}
+		found = true
+		if _, ok := s.asked[cell]; ok {
+			continue
+		}
+		s.asked[cell] = struct{}{}
+		s.world.PushEvent(event.EventWallDespawnRequest, &event.WallDespawnRequestPayload{
+			X:      cell.X,
+			Y:      cell.Y,
+			Width:  1,
+			Height: 1,
+		})
 	}
 
 	return found
@@ -696,6 +702,7 @@ func (s *StormSystem) updateCirclePhysics(stormComp *component.StormComponent, d
 		return
 	}
 	circles := circleBuffer[:circleCount]
+	clear(s.asked)
 
 	// Precompute center-aligned boundary limits accounting for ellipse radius.
 	minX, minY := (vmath.Point{X: 0, Y: 0}).Center()

@@ -13,9 +13,6 @@ import (
 // so this leaf stays free of internal imports.
 // Route Graph — Computation
 const (
-	// RouteGraphMinWeightFloor ensures every route gets minimum traffic share
-	RouteGraphMinWeightFloor = 0.05
-
 	// RouteGraphMaxRoutes caps accepted routes per graph
 	RouteGraphMaxRoutes = 8
 
@@ -49,7 +46,7 @@ type Route struct {
 	Waypoints     []Waypoint
 	ID            int     // Route index within graph; bandit arm index
 	TotalDistance int     // Weighted path distance (Costs)
-	Weight        float64 // Normalized sampling weight (inverse distance, floored)
+	Weight        float64 // Normalized sampling weight (inverse distance)
 }
 
 // CorridorField is a route's flow field over its corridor alone: each corridor
@@ -306,7 +303,7 @@ func (rs *RouteSolver) corridorFields(rg *RouteGraph, paths [][]int, mapW, mapH 
 	}
 }
 
-// computeRouteWeights assigns inverse-distance weights with minimum floor, normalized to sum=1.0
+// computeRouteWeights assigns inverse-distance weights, normalized to sum=1.0
 func computeRouteWeights(rg *RouteGraph) {
 	n := len(rg.Routes)
 	if n == 0 {
@@ -335,9 +332,6 @@ func computeRouteWeights(rg *RouteGraph) {
 			d = 1
 		}
 		w := float64(maxDist) / float64(d)
-		if w < RouteGraphMinWeightFloor {
-			w = RouteGraphMinWeightFloor
-		}
 		rg.Routes[i].Weight = w
 		total += w
 	}

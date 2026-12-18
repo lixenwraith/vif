@@ -1592,7 +1592,11 @@ A change made for performance reports its reading before and after
   (`-gcflags=-m`) and fits 32 bytes stays on the stack
   ([Rendering §9](rendering.md#9-ui-and-debug-projections)).
 - Label each tick with `pprof.Do` and profile at the default 100 Hz: at 1,000 to
-  2,000 Hz a cloud container kept a quarter of the samples or fewer.
+  2,000 Hz a cloud container kept a quarter of the samples or fewer. What the
+  slowest ticks hold is the label `tick=<n>` on each, the run's tick times picking
+  the slowest hundredth for `pprof -tagfocus='tick=^(n1|n2|…)$' -proto`, a few
+  runs' filtered profiles merged for samples enough. Leave `prof`'s module
+  labeling off: its timers reset a goroutine's labels as each module ends.
 - What a connection holds is read after the burst it opens with and the catch-up a
   newcomer is sent, not at rest: a buffer kept between writes holds what its largest
   write grew it to, and a spectator read 12 KiB at rest held 39 after its catch-up.

@@ -221,8 +221,9 @@ func countSpeciesProtected(e core.Entity, shared, player *atomic.Int64) {
 // runs into whether or not its footprint clears anything else; the breach the
 // composite then reports ends the sequence.
 func breakGoldUnder(w *engine.World, sweep *cellSweep, header core.Entity) {
+	// With no glyph on the map no gold member stands
 	h, ok := w.Components.Header.GetPtr(header)
-	if !ok {
+	if !ok || w.Components.Glyph.CountEntities() == 0 {
 		return
 	}
 	sweep.reset()
