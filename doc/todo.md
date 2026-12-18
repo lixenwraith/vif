@@ -187,27 +187,6 @@ letter as what it carries.
 
 Reopen it if players cannot tell the runners apart at speed.
 
-### Keep an uncaught runner until it is caught
-
-- Priority: P3
-- Status: on hold, an option not taken (2026-12-04)
-- Affected files: `internal/asset/scenario/macros.toml` (`Runner`'s
-  `lifetime_ms`), `internal/asset/scenario/bonus.toml` (`BonusRun`)
-
-The choice made: a runner fades out 30 s after it came, and the next minute starts
-once none is left, so one runs at a time.
-
-What the other options do: a runner stays until it is caught, the minute waiting on
-it; or the minute runs on regardless and runners gather.
-
-What they entail: the first holds the boosts back while nobody catches it; the
-second fills the map with runners, each with its own flee search a tick.
-
-Why it was not chosen: one at a time keeps a boost a chase rather than a backlog,
-and keeps the searches to one.
-
-Reopen it if 30 s proves too short to catch a runner with what a game has by then.
-
 ### Flee by one field every fleeing body shares
 
 - Priority: P3
