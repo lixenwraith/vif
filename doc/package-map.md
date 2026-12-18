@@ -177,6 +177,8 @@ and §9 give each one's responsibility and boundaries in full.
 - `tool/font-editor` (rendering, build): edits the splash screen's bitmap faces.
 - `tool/go-findfunctab` (platforms, build): a patch and its build, for a Go
   toolchain whose Wasm builds leave out the function lookup table.
+- `tool/go-wasmthreads` (platforms, build): a patch and its build, for a Go
+  toolchain whose `js/wasm` builds run goroutines on several threads.
 - `tool/hierarchy-map` (build): picks Go source to hand a language model as context.
 - `tool/http-server` (platforms, build): serves the browser build on this
   machine's loopback alone (`make serve`).

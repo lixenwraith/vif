@@ -1,0 +1,143 @@
+# go-wasmthreads
+
+A Go toolchain whose browser builds run goroutines on several threads. With
+`GOWASM=threads` a `js/wasm` program imports one shared linear memory, uses the
+WebAssembly threads proposal's atomics, and runs each M but the first on a Web
+Worker of its own, so the scheduler and the collector use every core the page is
+given. No Go release has such a mode: [golang/go#28631](https://github.com/golang/go/issues/28631)
+is open, and the only blocker it names, the proposal's phase, is long past, as
+every current browser runs threads in a cross-origin isolated page. A Go
+contributor's prototype of the same `GOWASM=threads`, on a branch
+[golang/go#83098](https://github.com/golang/go/issues/83098) links, is not yet sent
+for review. This one, made apart from it, is kept here to run vif on threads
+until a release carries them
+([todo](../../doc/todo.md#run-the-pages-goroutines-on-threads)).
+
+- `wasm-threads.patch`: the change, for Go's master at the commit `build-go.sh`
+  names, go1.28 development.
+- `wasm-stackcheck.patch`: the bug in Go it met, fixed alone with its test, for
+  upstream: a Wasm function with a frame of 1,442 bytes or more skips its stack
+  check while a preemption is pending, and runs below its stack. Stock `js/wasm`
+  fails the test; threads, which request preemptions from other threads, hit it
+  at once.
+- `build-go.sh`: fetches that commit, applies the patch and builds the toolchain,
+  on Linux or FreeBSD, as [go-findfunctab](../go-findfunctab/README.md) does.
+
+## How it runs
+
+- m0, the thread that calls `run`, is the JavaScript thread: a goroutine on
+  another thread that calls `syscall/js` moves to m0 for the call, as JavaScript
+  values belong to m0's instance. m0 keeps P0, returns to the event loop when it
+  has nothing to run, as a build without threads does, and another thread wakes
+  it with `Atomics.waitAsync` when a goroutine waits for it.
+- The other Ms run on Workers the host makes before the program starts
+  (`Go.prepareThreads`, `wasm_exec_thread.js`), one fewer than the cores and four
+  spare, and sleep on `memory.atomic.wait32`; one sleeps until the next timer.
+- The module imports its memory, shared and up to 4 GiB; its data segments are
+  passive and the first thread copies them in (`initmem`). Locks and notes are
+  the futex ones Linux uses.
+- `LockOSThread` stays a no-op and `GOMAXPROCS` stops at the threads made.
+  `GOWASM=stackswitch` cannot be combined with it: a continuation lives in one
+  instance's table, which threads do not share.
+
+## Use
+
+```sh
+GOOS=js GOARCH=wasm GOWASM=threads go build -o vif.wasm ./cmd/vif
+```
+
+- The page must be cross-origin isolated (`Cross-Origin-Opener-Policy` and
+  `Cross-Origin-Embedder-Policy`), or it has no `SharedArrayBuffer`.
+- m0 must run in a Worker, where `memory.atomic.wait32` may block, as the terminal
+  module's `worker.js` runs it. That script compiles the module, has
+  `go.prepareThreads(module, { workerURL: 'wasm_exec_thread.js', execURL: 'wasm_exec.js' })`
+  make the threads, then instantiates it; the toolchain's `lib/wasm` holds
+  `wasm_exec_thread.js` beside `wasm_exec.js`.
+- Under Node, `go_js_wasm_exec` runs such a build (a `go test` too), with
+  `GOWASMTHREADS` threads beside the main one, one fewer than the cores by
+  default, as a page makes.
+
+## Effect
+
+Node 22 and headless Chromium, 4 vCPUs, three Workers beside m0 but where named:
+
+```text
+                                      one thread    four threads
+sha256, 4 goroutines, Node              1,404 ms         372 ms
+sha256, 4 goroutines, Chromium          1,377 ms         252 ms
+alloc and collect, 4 goroutines, Node   2,382 ms       1,212 ms
+
+vif -headless -bot 1 -games 4, Node, rounds of 36,001 ticks in 125 s
+  stock 2, GOWASM=threads 16 (stock playing one game: 4)
+
+vif's page at 1080p, four bots watched, Chromium, 20 s   fps    worst gap
+  stock                                              2.9-3.6    1.3-1.6 s
+  GOWASM=threads, one Worker beside m0               4.2-4.4    0.6-0.8 s
+  GOWASM=threads, three Workers                      1.8-4.2    0.6-3.8 s
+```
+
+The page draws on software GL there, which takes its own cores: three Workers
+starve it, and the stock build's Worker idles 76% of the time. One goroutine
+alone loses little: sha256 takes the same time, an atomic add up to twice as
+long, a mutex 30% and a channel handoff 40% longer. `vif.wasm` grows 4.0%,
+36,790,294 to 38,261,051 bytes.
+
+## Gaps
+
+- Preemption is cooperative and sysmon stays off: a loop with no call holds a
+  stop of the world, as on every Wasm build
+  ([golang/go#71134](https://github.com/golang/go/issues/71134)), now with other
+  threads waiting on it, and nothing takes a P from a goroutine that runs long.
+- Workers are made once, before the program: Go stops at that many threads, and
+  each idle one holds its instance. A browser cannot start one while the thread
+  asking is busy, so making them on demand needs m0's event loop. One a core is
+  too many where the page renders in software, as the figures above show.
+- Host functions a `//go:wasmimport` names, `syscall/js`'s aside, run on the
+  thread that calls them, and a `//go:wasmexport` called on a Worker fails, as
+  `syscall/js`'s `TestWasmExport` does.
+- Atomics stay function calls: intrinsics that emit them inline
+  ([golang/go#83098](https://github.com/golang/go/issues/83098)) would recover most
+  of the single-thread cost above.
+- `memmove` is `memory.copy`, which may tear a pointer the collector reads
+  concurrently: the spec orders no copy's bytes.
+- A JavaScript callback that blocks holds the event loop, as without threads,
+  while m0 sleeps instead of running other goroutines, and each run of
+  `syscall/js` calls from another thread pays a move to m0.
+- No `wasip1`: WASI's thread spawning is legacy, superseded by the
+  shared-everything threads proposal, still at phase 1.
+
+## Check
+
+Each package below passes `go test -short` under `GOWASM=threads` with three
+threads: `bufio`, `bytes`, `compress/flate`, `container/list`, `context`,
+`crypto/aes`, `crypto/sha256`, `encoding/base64`, `encoding/binary`,
+`encoding/json`, `errors`, `fmt`, `hash/crc32`, `internal/runtime/atomic`, `io`,
+`maps`, `math`, `math/big`, `math/rand/v2`, `net/http`, `os`, `path/filepath`,
+`reflect`, `regexp`, `runtime/debug`, `slices`, `sort`, `strconv`, `strings`,
+`sync`, `sync/atomic`, `text/template`, `time`, `unicode/utf8`, and `syscall/js`
+but `TestWasmExport`.
+
+```sh
+cd "$(go env GOROOT)/src"
+env -i PATH="$(go env GOROOT)/bin:$(go env GOROOT)/lib/wasm:$PATH" HOME="$HOME" \
+	GOOS=js GOARCH=wasm GOWASM=threads go test -short sync sync/atomic os time
+```
+
+## Upstream
+
+- `wasm-stackcheck.patch` is a fix on its own, with a test that fails on stock
+  `js/wasm`: a CL against master. The prototype upstream carries the same fix,
+  widening the compare to 64 bits, inside its threads change; either fix landing
+  alone serves both.
+- `mgetSpecific` misses an M that is alone on the idle list: its node has no
+  neighbors either way. `procresize` falls back to `mget`, so only code that must
+  wake one M, as this patch's m0, sees it; the fix is one more compare.
+- The two prototypes differ where a goroutine on another thread calls
+  `syscall/js`: here it moves to m0 for the call, there the host carries the call
+  to the JavaScript thread while the goroutine waits in a system call. Moving
+  costs one handoff for a run of calls, as a frame's post makes; carrying costs a
+  round trip a call. vif's numbers above are this patch's, to weigh both on.
+- The atomics as intrinsics ([golang/go#83098](https://github.com/golang/go/issues/83098))
+  are for builds without threads; with threads they would emit the instructions
+  this patch calls.
+- Once a Go release carries threads, delete this directory with its todo item.

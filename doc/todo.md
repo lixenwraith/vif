@@ -1394,6 +1394,22 @@ toolchain [go-findfunctab](../tool/go-findfunctab/README.md) builds; the release
 workflow builds with stock Go. Closes with that release: delete the tool and the
 links to it.
 
+### Run the page's goroutines on threads
+
+- Priority: P2
+- Status: needs decision
+- Affected files: the terminal module's `web/worker.js`, `Makefile` (`wasm`)
+- Prerequisite: a Go release with `GOWASM=threads`, or the patched toolchain
+  [go-wasmthreads](../tool/go-wasmthreads/README.md) builds, in the release workflow
+- Guide: [go-wasmthreads](../tool/go-wasmthreads/README.md)
+
+The page runs every goroutine on its one Worker: built with threads, its headless
+simulation plays four games at four times the rate stock plays one. Threads need
+the page cross-origin isolated, `worker.js` to call `prepareThreads` before it
+instantiates the module, and `make wasm` to ship `wasm_exec_thread.js`. The choice
+is whether the site takes the isolation, which every resource it embeds must
+allow, for a toolchain no Go release carries yet.
+
 ### Build the page with TinyGo
 
 - Priority: P3

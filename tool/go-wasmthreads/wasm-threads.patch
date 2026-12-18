@@ -1,0 +1,2859 @@
+diff --git a/lib/wasm/wasm_exec.js b/lib/wasm/wasm_exec.js
+index d71af9e97e..0ae989eea5 100644
+--- a/lib/wasm/wasm_exec.js
++++ b/lib/wasm/wasm_exec.js
+@@ -213,6 +213,9 @@
+ 			const loadString = (addr) => {
+ 				const saddr = getInt64(addr + 0);
+ 				const len = getInt64(addr + 8);
++				if (this._shared) { // TextDecoder refuses a view of a SharedArrayBuffer
++					return decoder.decode(new Uint8Array(this._inst.exports.mem.buffer, saddr, len).slice());
++				}
+ 				return decoder.decode(new DataView(this._inst.exports.mem.buffer, saddr, len));
+ 			}
+ 
+@@ -252,19 +255,27 @@
+ 						const fd = getInt64(sp + 8);
+ 						const p = getInt64(sp + 16);
+ 						const n = this.mem.getInt32(sp + 24, true);
+-						fs.writeSync(fd, new Uint8Array(this._inst.exports.mem.buffer, p, n));
++						let buf = new Uint8Array(this._inst.exports.mem.buffer, p, n);
++						if (this._shared) {
++							buf = buf.slice();
++						}
++						fs.writeSync(fd, buf);
+ 					},
+ 
+ 					// func resetMemoryDataView()
+ 					"runtime.resetMemoryDataView": (sp) => {
+ 						sp >>>= 0;
+-						this.mem = new DataView(this._inst.exports.mem.buffer);
++						if (!this._shared) { // a shared memory's view renews itself, see _useSharedMemory
++							this.mem = new DataView(this._inst.exports.mem.buffer);
++						}
+ 					},
+ 
+ 					// func nanotime1() int64
+ 					"runtime.nanotime1": (sp) => {
+ 						sp >>>= 0;
+-						setInt64(sp + 8, (timeOrigin + performance.now()) * 1000000);
++						// Threads share performance.timeOrigin's clock, each from its own start.
++						const origin = this._shared ? performance.timeOrigin : timeOrigin;
++						setInt64(sp + 8, (origin + performance.now()) * 1000000);
+ 					},
+ 
+ 					// func walltime() (sec int64, nsec int32)
+@@ -282,6 +293,9 @@
+ 						this._nextCallbackTimeoutID++;
+ 						this._scheduledTimeouts.set(id, setTimeout(
+ 							() => {
++								if (this.exited) { // another thread ended the program
++									return;
++								}
+ 								this._resume();
+ 								while (this._scheduledTimeouts.has(id)) {
+ 									// for some reason Go failed to register the timeout event, log and try again
+@@ -306,7 +320,42 @@
+ 					// func getRandomData(r []byte)
+ 					"runtime.getRandomData": (sp) => {
+ 						sp >>>= 0;
+-						crypto.getRandomValues(loadSlice(sp + 8));
++						const dst = loadSlice(sp + 8);
++						if (this._shared) { // getRandomValues refuses a view of a SharedArrayBuffer
++							const tmp = new Uint8Array(dst.length);
++							for (let i = 0; i < tmp.length; i += 65536) {
++								crypto.getRandomValues(tmp.subarray(i, i + 65536));
++							}
++							dst.set(tmp);
++							return;
++						}
++						crypto.getRandomValues(dst);
++					},
++
++					// GOWASM=threads:
++
++					// func getCPUCountJS() int32
++					"runtime.getCPUCount": (sp) => {
++						sp >>>= 0;
++						this.mem.setInt32(sp + 8, this._threads ? this._threads.count + 1 : 1, true);
++					},
++
++					// func setWakeAddrJS(addr unsafe.Pointer)
++					"runtime.setWakeAddr": (sp) => {
++						sp >>>= 0;
++						this._wakeAddr = getInt64(sp + 8);
++					},
++
++					// func newosprocJS(mp unsafe.Pointer)
++					"runtime.newosproc": (sp) => {
++						sp >>>= 0;
++						const t = this._threads;
++						const i = Atomics.add(t.ctl, 0, 1);
++						if (i >= t.ctl.length - 1) {
++							throw new Error("Go needs more threads than the " + (t.ctl.length - 1) + " Workers made for it");
++						}
++						Atomics.store(t.ctl, 1 + i, getInt64(sp + 8));
++						Atomics.notify(t.ctl, 1 + i, 1);
+ 					},
+ 
+ 					// func finalizeRef(v ref)
+@@ -481,7 +530,12 @@
+ 				throw new Error("Go.run: WebAssembly.Instance expected");
+ 			}
+ 			this._inst = instance;
+-			this.mem = new DataView(this._inst.exports.mem.buffer);
++			if (this._shared) {
++				// The data segments are passive: only the first thread copies them.
++				this._inst.exports.initmem();
++			} else {
++				this.mem = new DataView(this._inst.exports.mem.buffer);
++			}
+ 			this._values = [ // JS values that Go currently has references to, indexed by reference id
+ 				NaN,
+ 				0,
+@@ -549,6 +603,7 @@
+ 			if (this.exited) {
+ 				this._resolveExitPromise();
+ 			}
++			this._armWake();
+ 			await this._exitPromise;
+ 		}
+ 
+@@ -560,6 +615,152 @@
+ 			if (this.exited) {
+ 				this._resolveExitPromise();
+ 			}
++			this._armWake();
++		}
++
++		// prepareThreads readies a module built with GOWASM=threads: it makes
++		// the shared memory the module imports and opts.threads Workers (by
++		// default one a core) for the Go program's other threads, and resolves
++		// once each has instantiated the module. Call it before instantiating
++		// the module with importObject; for any other module it does nothing.
++		// opts.spawn returns a new Worker that runs wasm_exec_thread.js, or
++		// opts.workerURL names that script; opts.execURL names wasm_exec.js for it.
++		async prepareThreads(module, opts = {}) {
++			const sec = WebAssembly.Module.customSections(module, "go.memory");
++			if (sec.length === 0) {
++				return;
++			}
++			const lim = new Uint8Array(sec[0]);
++			let at = 0;
++			const uleb = () => {
++				let v = 0, shift = 0, b;
++				do {
++					b = lim[at++];
++					v += (b & 0x7f) * 2 ** shift;
++					shift += 7;
++				} while (b & 0x80);
++				return v;
++			};
++			const initial = uleb(), maximum = uleb();
++			this._useSharedMemory(new WebAssembly.Memory({ initial, maximum, shared: true }));
++
++			const count = opts.threads ?? Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1);
++			// Go makes an M a P, one for timers and a few that come and go.
++			const spare = 4;
++			const ctl = new Int32Array(new SharedArrayBuffer(4 * (1 + count + spare)));
++			this._threads = { count, ctl, workers: [] };
++			const spawn = opts.spawn ?? (() => new Worker(opts.workerURL ?? "wasm_exec_thread.js"));
++			const ready = [];
++			for (let i = 0; i < count + spare; i++) {
++				const w = spawn();
++				this._threads.workers.push(w);
++				ready.push(new Promise((resolve, reject) => {
++					const on = (msg) => {
++						switch (msg.type) {
++							case "ready":
++								resolve();
++								break;
++							case "exit":
++								this._threadExit(msg.code);
++								break;
++							case "failed":
++								reject(new Error(msg.reason));
++								break;
++						}
++					};
++					if (w.on) {
++						w.on("message", on);
++					} else {
++						w.addEventListener("message", (e) => on(e.data));
++					}
++				}));
++				w.postMessage({ type: "go-thread", module, memory: this._memory, ctl, index: i, exec: opts.execURL });
++			}
++			await Promise.all(ready);
++		}
++
++		_useSharedMemory(memory) {
++			this._shared = true;
++			this._memory = memory;
++			this.importObject.gojs.mem = memory;
++			let view = null;
++			// A view of a shared memory sees only the length it had when made.
++			Object.defineProperty(this, "mem", {
++				configurable: true,
++				get() {
++					if (view === null || view.byteLength !== memory.buffer.byteLength) {
++						view = new DataView(memory.buffer);
++					}
++					return view;
++				},
++				set(v) {},
++			});
++		}
++
++		// _armWake has the host resume m0 when another thread notifies the
++		// word Go named with setWakeAddr: it has a goroutine for m0 to run.
++		_armWake() {
++			if (!this._shared || this._wakeArmed || this.exited || !this._wakeAddr) {
++				return;
++			}
++			const i32 = new Int32Array(this._memory.buffer);
++			const idx = this._wakeAddr / 4;
++			this._wakeArmed = true;
++			const fire = () => {
++				this._wakeArmed = false;
++				if (!this.exited) {
++					this._resume();
++				}
++			};
++			if (Atomics.waitAsync) {
++				const r = Atomics.waitAsync(i32, idx, 0);
++				if (r.async) {
++					r.value.then(fire);
++				} else {
++					Promise.resolve().then(fire);
++				}
++				return;
++			}
++			const poll = () => {
++				if (this.exited) {
++					return;
++				}
++				if (Atomics.load(i32, idx) !== 0) {
++					fire();
++				} else {
++					setTimeout(poll, 1);
++				}
++			};
++			setTimeout(poll, 1);
++		}
++
++		_threadExit(code) {
++			if (this.exited) {
++				return;
++			}
++			this.exited = true;
++			for (const w of this._threads.workers) {
++				w.terminate();
++			}
++			this.exit(code);
++			this._resolveExitPromise();
++		}
++
++		// _runThread runs on a Worker that prepareThreads made: it instantiates
++		// the module, reports ready, waits for the M newosproc hands it and
++		// runs that M's scheduler, which returns only if the program exits.
++		_runThread(data, post) {
++			this._useSharedMemory(data.memory);
++			this._threads = { count: data.ctl.length - 1, ctl: data.ctl };
++			this.exit = (code) => post({ type: "exit", code });
++			const inst = new WebAssembly.Instance(data.module, this.importObject);
++			this._inst = inst;
++			post({ type: "ready" });
++			const slot = 1 + data.index;
++			while (Atomics.load(data.ctl, slot) === 0) {
++				Atomics.wait(data.ctl, slot, 0);
++			}
++			inst.exports.threadstart(Atomics.load(data.ctl, slot));
+ 		}
+ 
+ 		_makeFuncWrapper(id) {
+diff --git a/lib/wasm/wasm_exec_node.js b/lib/wasm/wasm_exec_node.js
+index dd65b19867..ad59b76c39 100644
+--- a/lib/wasm/wasm_exec_node.js
++++ b/lib/wasm/wasm_exec_node.js
+@@ -21,11 +21,22 @@ globalThis.crypto ??= require("crypto");
+ 
+ require("./wasm_exec");
+ 
++const { Worker, isMainThread, parentPort } = require("worker_threads");
++if (!isMainThread) {
++	// One of a GOWASM=threads program's threads, made by prepareThreads below.
++	parentPort.once("message", (data) => new Go()._runThread(data, (msg) => parentPort.postMessage(msg)));
++	return;
++}
++
+ const go = new Go();
+ go.argv = process.argv.slice(2);
+ go.env = Object.assign({ TMPDIR: require("os").tmpdir() }, process.env);
+ go.exit = process.exit;
+-WebAssembly.instantiate(fs.readFileSync(process.argv[2]), go.importObject).then((result) => {
++// Threads beside this one: GOWASMTHREADS, or one fewer than the cores.
++const threads = Number(process.env.GOWASMTHREADS) || Math.max(1, require("os").availableParallelism() - 1);
++WebAssembly.compile(fs.readFileSync(process.argv[2])).then(async (module) => {
++	await go.prepareThreads(module, { threads, spawn: () => new Worker(__filename, { argv: process.argv.slice(2) }) });
++	const instance = await WebAssembly.instantiate(module, go.importObject);
+ 	process.on("exit", (code) => { // Node.js exits if no event handler is pending
+ 		if (code === 0 && !go.exited) {
+ 			// deadlock, make Go print error and stack traces
+@@ -33,7 +44,7 @@ WebAssembly.instantiate(fs.readFileSync(process.argv[2]), go.importObject).then(
+ 			go._resume();
+ 		}
+ 	});
+-	return go.run(result.instance);
++	return go.run(instance);
+ }).catch((err) => {
+ 	console.error(err);
+ 	process.exit(1);
+diff --git a/lib/wasm/wasm_exec_thread.js b/lib/wasm/wasm_exec_thread.js
+new file mode 100644
+index 0000000000..28ef54ccba
+--- /dev/null
++++ b/lib/wasm/wasm_exec_thread.js
+@@ -0,0 +1,21 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// wasm_exec_thread.js is the script of a Worker that Go.prepareThreads makes
++// for a program built with GOWASM=threads: one of its threads.
++
++"use strict";
++
++self.onmessage = (e) => {
++	if (e.data.type !== "go-thread") {
++		return;
++	}
++	self.onmessage = null;
++	try {
++		importScripts(e.data.exec ?? "wasm_exec.js");
++		new Go()._runThread(e.data, (msg) => postMessage(msg));
++	} catch (err) {
++		postMessage({ type: "failed", reason: String(err && err.stack || err) });
++	}
++};
+diff --git a/src/cmd/go/internal/work/gc.go b/src/cmd/go/internal/work/gc.go
+index 3136e4b645..b324576ecc 100644
+--- a/src/cmd/go/internal/work/gc.go
++++ b/src/cmd/go/internal/work/gc.go
+@@ -488,6 +488,9 @@ func asmArgs(a *Action, p *load.Package) []any {
+ 		if err == nil && f.StackSwitch {
+ 			args = append(args, "-D", "GOWASM_stackswitch")
+ 		}
++		if err == nil && f.Threads {
++			args = append(args, "-D", "GOWASM_threads")
++		}
+ 	}
+ 
+ 	return args
+diff --git a/src/cmd/internal/obj/wasm/a.out.go b/src/cmd/internal/obj/wasm/a.out.go
+index d58ab35221..63429e79b8 100644
+--- a/src/cmd/internal/obj/wasm/a.out.go
++++ b/src/cmd/internal/obj/wasm/a.out.go
+@@ -543,6 +543,76 @@ const (
+ 	AI16x8RelaxedDotI8x16I7x16S
+ 	AI32x4RelaxedDotI8x16I7x16AddS
+ 
++	// Threads proposal instructions: the 0xFE prefix and a ULEB128 opcode.
++	AMemoryAtomicNotify // opcode 0xFE 0x00
++	AMemoryAtomicWait32
++	AMemoryAtomicWait64
++	AAtomicFence
++
++	AI32AtomicLoad // opcode 0xFE 0x10
++	AI64AtomicLoad
++	AI32AtomicLoad8U
++	AI32AtomicLoad16U
++	AI64AtomicLoad8U
++	AI64AtomicLoad16U
++	AI64AtomicLoad32U
++	AI32AtomicStore
++	AI64AtomicStore
++	AI32AtomicStore8
++	AI32AtomicStore16
++	AI64AtomicStore8
++	AI64AtomicStore16
++	AI64AtomicStore32
++	AI32AtomicRmwAdd
++	AI64AtomicRmwAdd
++	AI32AtomicRmw8AddU
++	AI32AtomicRmw16AddU
++	AI64AtomicRmw8AddU
++	AI64AtomicRmw16AddU
++	AI64AtomicRmw32AddU
++	AI32AtomicRmwSub
++	AI64AtomicRmwSub
++	AI32AtomicRmw8SubU
++	AI32AtomicRmw16SubU
++	AI64AtomicRmw8SubU
++	AI64AtomicRmw16SubU
++	AI64AtomicRmw32SubU
++	AI32AtomicRmwAnd
++	AI64AtomicRmwAnd
++	AI32AtomicRmw8AndU
++	AI32AtomicRmw16AndU
++	AI64AtomicRmw8AndU
++	AI64AtomicRmw16AndU
++	AI64AtomicRmw32AndU
++	AI32AtomicRmwOr
++	AI64AtomicRmwOr
++	AI32AtomicRmw8OrU
++	AI32AtomicRmw16OrU
++	AI64AtomicRmw8OrU
++	AI64AtomicRmw16OrU
++	AI64AtomicRmw32OrU
++	AI32AtomicRmwXor
++	AI64AtomicRmwXor
++	AI32AtomicRmw8XorU
++	AI32AtomicRmw16XorU
++	AI64AtomicRmw8XorU
++	AI64AtomicRmw16XorU
++	AI64AtomicRmw32XorU
++	AI32AtomicRmwXchg
++	AI64AtomicRmwXchg
++	AI32AtomicRmw8XchgU
++	AI32AtomicRmw16XchgU
++	AI64AtomicRmw8XchgU
++	AI64AtomicRmw16XchgU
++	AI64AtomicRmw32XchgU
++	AI32AtomicRmwCmpxchg
++	AI64AtomicRmwCmpxchg
++	AI32AtomicRmw8CmpxchgU
++	AI32AtomicRmw16CmpxchgU
++	AI64AtomicRmw8CmpxchgU
++	AI64AtomicRmw16CmpxchgU
++	AI64AtomicRmw32CmpxchgU
++
+ 	ALast // Sentinel: End of low-level WebAssembly instructions.
+ 
+ 	ARESUMEPOINT
+diff --git a/src/cmd/internal/obj/wasm/anames.go b/src/cmd/internal/obj/wasm/anames.go
+index 89350740f9..297f4c77e3 100644
+--- a/src/cmd/internal/obj/wasm/anames.go
++++ b/src/cmd/internal/obj/wasm/anames.go
+@@ -494,6 +494,73 @@ var Anames = []string{
+ 	"I16x8RelaxedQ15MulrS",
+ 	"I16x8RelaxedDotI8x16I7x16S",
+ 	"I32x4RelaxedDotI8x16I7x16AddS",
++	"MemoryAtomicNotify",
++	"MemoryAtomicWait32",
++	"MemoryAtomicWait64",
++	"AtomicFence",
++	"I32AtomicLoad",
++	"I64AtomicLoad",
++	"I32AtomicLoad8U",
++	"I32AtomicLoad16U",
++	"I64AtomicLoad8U",
++	"I64AtomicLoad16U",
++	"I64AtomicLoad32U",
++	"I32AtomicStore",
++	"I64AtomicStore",
++	"I32AtomicStore8",
++	"I32AtomicStore16",
++	"I64AtomicStore8",
++	"I64AtomicStore16",
++	"I64AtomicStore32",
++	"I32AtomicRmwAdd",
++	"I64AtomicRmwAdd",
++	"I32AtomicRmw8AddU",
++	"I32AtomicRmw16AddU",
++	"I64AtomicRmw8AddU",
++	"I64AtomicRmw16AddU",
++	"I64AtomicRmw32AddU",
++	"I32AtomicRmwSub",
++	"I64AtomicRmwSub",
++	"I32AtomicRmw8SubU",
++	"I32AtomicRmw16SubU",
++	"I64AtomicRmw8SubU",
++	"I64AtomicRmw16SubU",
++	"I64AtomicRmw32SubU",
++	"I32AtomicRmwAnd",
++	"I64AtomicRmwAnd",
++	"I32AtomicRmw8AndU",
++	"I32AtomicRmw16AndU",
++	"I64AtomicRmw8AndU",
++	"I64AtomicRmw16AndU",
++	"I64AtomicRmw32AndU",
++	"I32AtomicRmwOr",
++	"I64AtomicRmwOr",
++	"I32AtomicRmw8OrU",
++	"I32AtomicRmw16OrU",
++	"I64AtomicRmw8OrU",
++	"I64AtomicRmw16OrU",
++	"I64AtomicRmw32OrU",
++	"I32AtomicRmwXor",
++	"I64AtomicRmwXor",
++	"I32AtomicRmw8XorU",
++	"I32AtomicRmw16XorU",
++	"I64AtomicRmw8XorU",
++	"I64AtomicRmw16XorU",
++	"I64AtomicRmw32XorU",
++	"I32AtomicRmwXchg",
++	"I64AtomicRmwXchg",
++	"I32AtomicRmw8XchgU",
++	"I32AtomicRmw16XchgU",
++	"I64AtomicRmw8XchgU",
++	"I64AtomicRmw16XchgU",
++	"I64AtomicRmw32XchgU",
++	"I32AtomicRmwCmpxchg",
++	"I64AtomicRmwCmpxchg",
++	"I32AtomicRmw8CmpxchgU",
++	"I32AtomicRmw16CmpxchgU",
++	"I64AtomicRmw8CmpxchgU",
++	"I64AtomicRmw16CmpxchgU",
++	"I64AtomicRmw32CmpxchgU",
+ 	"Last",
+ 	"RESUMEPOINT",
+ 	"CALLNORESUME",
+diff --git a/src/cmd/internal/obj/wasm/testdata/preprocess.golden b/src/cmd/internal/obj/wasm/testdata/preprocess.golden
+index 3b458bb34c..2f7230043c 100644
+--- a/src/cmd/internal/obj/wasm/testdata/preprocess.golden
++++ b/src/cmd/internal/obj/wasm/testdata/preprocess.golden
+@@ -85,12 +85,16 @@ runtime.wasmTestLargeFrame
+ 	BrTable
+ 	End
+ 	Get	SP
++	I32Const	$896
++	I32Sub
+ 	Get	g
+ 	I32WrapI64
+ 	I32Load	$16
+-	I32Const	$896
+-	I32Add
+ 	I32LeU
++	Get	SP
++	I32Const	$896
++	I32LtU
++	I32Or
+ 	If
+ 	Get	SP
+ 	I32Const	$8
+diff --git a/src/cmd/internal/obj/wasm/wasmobj.go b/src/cmd/internal/obj/wasm/wasmobj.go
+index df6f8e0729..b70943e8ae 100644
+--- a/src/cmd/internal/obj/wasm/wasmobj.go
++++ b/src/cmd/internal/obj/wasm/wasmobj.go
+@@ -186,6 +186,14 @@ var unaryDst = map[obj.As]bool{
+ 	AI64Store32:   true,
+ 	AV128Store:    true,
+ 	ACALLNORESUME: true,
++
++	AI32AtomicStore:   true,
++	AI64AtomicStore:   true,
++	AI32AtomicStore8:  true,
++	AI32AtomicStore16: true,
++	AI64AtomicStore8:  true,
++	AI64AtomicStore16: true,
++	AI64AtomicStore32: true,
+ }
+ 
+ var Linkwasm = obj.LinkArch{
+@@ -589,25 +597,33 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
+ 			p = appendp(p, AI32Load, constAddr(2*int64(ctxt.Arch.PtrSize))) // G.stackguard0
+ 			p = appendp(p, AI32LeU)
+ 		} else {
+-			// large stack: SP-framesize <= stackguard-StackSmall
+-			//              SP <= stackguard+(framesize-StackSmall)
++			// large stack: SP-(framesize-StackSmall) <= stackguard, or the
++			// subtraction wraps. Adding to stackguard instead would wrap
++			// for stackPreempt, which would skip the call to morestack.
+ 			// Get SP
++			// I32Const $(framesize-StackSmall)
++			// I32Sub
+ 			// Get g
+ 			// I32WrapI64
+ 			// I32Load $stackguard0
++			// I32LeU
++			// Get SP
+ 			// I32Const $(framesize-StackSmall)
+-			// I32Add
+-			// I32GtU
++			// I32LtU
++			// I32Or
+ 
+ 			p = appendp(p, AGet, regAddr(REG_SP))
++			p = appendp(p, AI32Const, constAddr(framesize-abi.StackSmall))
++			p = appendp(p, AI32Sub)
+ 			p = appendp(p, AGet, regAddr(REGG))
+ 			p = appendp(p, AI32WrapI64)
+ 			p = appendp(p, AI32Load, constAddr(2*int64(ctxt.Arch.PtrSize))) // G.stackguard0
+-			p = appendp(p, AI32Const, constAddr(framesize-abi.StackSmall))
+-			p = appendp(p, AI32Add)
+ 			p = appendp(p, AI32LeU)
++			p = appendp(p, AGet, regAddr(REG_SP))
++			p = appendp(p, AI32Const, constAddr(framesize-abi.StackSmall))
++			p = appendp(p, AI32LtU)
++			p = appendp(p, AI32Or)
+ 		}
+-		// TODO(neelance): handle wraparound case
+ 
+ 		p = appendp(p, AIf)
+ 		// This CALL does *not* have a resume point after it
+@@ -1548,6 +1564,7 @@ var notUsePC_B = map[string]bool{
+ 	"wasm_export_run":         true,
+ 	"wasm_export_resume":      true,
+ 	"wasm_export_getsp":       true,
++	"wasm_export_threadstart": true,
+ 	"wasm_pc_f_loop":          true,
+ 	"wasm_pc_f_loop_export":   true,
+ 	"wasm_export_call":        true,
+@@ -1610,7 +1627,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
+ 	switch s.Name {
+ 	case "_rt0_wasm_js", "_rt0_wasm_wasip1", "_rt0_wasm_wasip1_lib",
+ 		"_rt0_wasm32_wasip1", "_rt0_wasm32_wasip1_lib",
+-		"wasm_export_run", "wasm_export_resume", "wasm_export_getsp",
++		"wasm_export_run", "wasm_export_resume", "wasm_export_getsp", "wasm_export_threadstart",
+ 		"runtime.wasmDiv", "runtime.wasmTruncS", "runtime.wasmTruncU", "memeqbody",
+ 		"wasm_unwind_stop":
+ 		varDecls = []*varDecl{}
+@@ -1976,6 +1993,9 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
+ 			writeUleb128(w, align(p.As))
+ 			writeUleb128(w, uint64(p.To.Offset))
+ 
++		case AAtomicFence:
++			w.WriteByte(0x00)
++
+ 		case AV128Load8Lane, AV128Load16Lane, AV128Load32Lane, AV128Load64Lane,
+ 			AV128Store8Lane, AV128Store16Lane, AV128Store32Lane, AV128Store64Lane:
+ 			if p.From.Type != obj.TYPE_CONST || p.From.Offset < 0 || p.From.Offset > math.MaxUint32 {
+@@ -1993,6 +2013,20 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
+ 		case ACurrentMemory, AGrowMemory, AMemoryFill:
+ 			w.WriteByte(0x00)
+ 
++		default:
++			if isAtomicMemOp(p.As) {
++				off := p.From.Offset
++				if unaryDst[p.As] {
++					off = p.To.Offset
++				}
++				if off < 0 || off > math.MaxUint32 {
++					ctxt.Diag("bad offset in %v", p)
++					continue
++				}
++				writeUleb128(w, align(p.As))
++				writeUleb128(w, uint64(off))
++			}
++
+ 		case ATableGet, ATableSet, ATableGrow, ATableSize:
+ 			writeUleb128(w, uint64(p.From.Offset))
+ 
+@@ -2089,6 +2123,14 @@ func writeOpcode(w *bytes.Buffer, as obj.As) {
+ 		w.WriteByte(0xFD)
+ 		writeUleb128(w, uint64(as-AV128Load))
+ 
++	case as < AI32AtomicLoad: // [AMemoryAtomicNotify, AAtomicFence]
++		w.WriteByte(0xFE)
++		writeUleb128(w, uint64(as-AMemoryAtomicNotify))
++
++	case as < ALast: // [AI32AtomicLoad, AI64AtomicRmw32CmpxchgU]
++		w.WriteByte(0xFE)
++		writeUleb128(w, uint64(as-AI32AtomicLoad+0x10))
++
+ 	default:
+ 		panic(fmt.Sprintf("unexpected assembler op: %s", as))
+ 	}
+@@ -2143,8 +2185,37 @@ func align(as obj.As) uint64 {
+ 		return 3
+ 	case AV128Load, AV128Store:
+ 		return 0 // TODO do we want more alignment
++	}
++	if isAtomicMemOp(as) {
++		return atomicAlign(as)
++	}
++	panic("align: bad op")
++}
++
++// isAtomicMemOp reports whether as is a threads proposal instruction with a memarg.
++func isAtomicMemOp(as obj.As) bool {
++	return as >= AMemoryAtomicNotify && as < ALast && as != AAtomicFence
++}
++
++// atomicAlign is the log2 of an atomic access's width, which its memarg must state exactly.
++func atomicAlign(as obj.As) uint64 {
++	switch as {
++	case AMemoryAtomicNotify, AMemoryAtomicWait32:
++		return 2
++	case AMemoryAtomicWait64:
++		return 3
++	}
++	// From AI32AtomicLoad on, the opcodes repeat in groups of seven
++	// (i32, i64, i32 8, i32 16, i64 8, i64 16, i64 32), loads first.
++	switch (as - AI32AtomicLoad) % 7 {
++	case 0, 6:
++		return 2
++	case 1:
++		return 3
++	case 2, 4:
++		return 0
+ 	default:
+-		panic("align: bad op")
++		return 1
+ 	}
+ }
+ 
+diff --git a/src/cmd/link/internal/wasm/asm.go b/src/cmd/link/internal/wasm/asm.go
+index befacfa38e..e93f1e94e7 100644
+--- a/src/cmd/link/internal/wasm/asm.go
++++ b/src/cmd/link/internal/wasm/asm.go
+@@ -34,21 +34,27 @@ const (
+ )
+ 
+ const (
+-	sectionCustom   = 0
+-	sectionType     = 1
+-	sectionImport   = 2
+-	sectionFunction = 3
+-	sectionTable    = 4
+-	sectionMemory   = 5
+-	sectionTag      = 13
+-	sectionGlobal   = 6
+-	sectionExport   = 7
+-	sectionStart    = 8
+-	sectionElement  = 9
+-	sectionCode     = 10
+-	sectionData     = 11
++	sectionCustom    = 0
++	sectionType      = 1
++	sectionImport    = 2
++	sectionFunction  = 3
++	sectionTable     = 4
++	sectionMemory    = 5
++	sectionTag       = 13
++	sectionGlobal    = 6
++	sectionExport    = 7
++	sectionStart     = 8
++	sectionElement   = 9
++	sectionCode      = 10
++	sectionData      = 11
++	sectionDataCount = 12
+ )
+ 
++// threadsMaxPages is the most linear memory a GOWASM=threads program may
++// grow to: a shared memory must declare a maximum, here the 4 GiB a memory
++// without one may grow to. An engine reserves, not commits, its address space.
++const threadsMaxPages = 65536
++
+ // wasm32State holds function-table state for one linker invocation.
+ // assignAddress maps each text symbol to its call_indirect handle in funcIndex.
+ // Handle 0 denotes nil. archreloc and asmb2 use funcIndex for R_WASMFCALL
+@@ -166,6 +172,7 @@ var wasmFuncTypes = map[string]*wasmFuncType{
+ 	"wasm_export_run":         {Params: []byte{I32, I32}},                                 // argc, argv
+ 	"wasm_export_resume":      {Params: []byte{}},                                         //
+ 	"wasm_export_getsp":       {Results: []byte{I32}},                                     // sp
++	"wasm_export_threadstart": {Params: []byte{I32}},                                      // mp
+ 	"wasm_pc_f_loop":          {Params: []byte{}},                                         //
+ 	"wasm_pc_f_loop_export":   {Params: []byte{I32}},                                      // stop PC_F or logical PC token
+ 	"runtime.wasmDiv":         {Params: []byte{I64, I64}, Results: []byte{I64}},           // x, y -> x/y
+@@ -450,6 +457,19 @@ func (st *wasm32State) asmb2(ctxt *ld.Link, ldr *loader.Loader) {
+ 		fns[i] = &wasmFunc{Name: name, Type: typ, Code: wfn.Bytes()}
+ 	}
+ 
++	segments := dataSegments()
++	threads := buildcfg.GOWASM.Threads && buildcfg.GOOS == "js"
++	if threads {
++		// A thread's instance must not write the data segments over the
++		// memory the first one has been running in, so they are passive,
++		// and only the first thread copies them in, with initmem.
++		fns = append(fns, &wasmFunc{
++			Name: "wasm_init_memory",
++			Type: lookupType(&wasmFuncType{}, &types),
++			Code: initMemoryCode(segments),
++		})
++	}
++
+ 	ctxt.Out.Write([]byte{0x00, 0x61, 0x73, 0x6d}) // magic
+ 	ctxt.Out.Write([]byte{0x01, 0x00, 0x00, 0x00}) // version
+ 
+@@ -458,21 +478,32 @@ func (st *wasm32State) asmb2(ctxt *ld.Link, ldr *loader.Loader) {
+ 		writeBuildID(ctxt, buildid)
+ 	}
+ 
++	if threads {
++		writeMemoryLimitsSec(ctxt, ldr)
++	}
+ 	writeTypeSec(ctxt, types)
+-	writeImportSec(ctxt, hostImports)
++	writeImportSec(ctxt, ldr, hostImports, threads)
+ 	writeFunctionSec(ctxt, fns)
+ 	tableOffset := uint32(0)
+ 	if ctxt.Arch.PtrSize == 4 {
+ 		tableOffset = 1 // zero is the nil function handle
+ 	}
+ 	writeTableSec(ctxt, fns, tableOffset)
+-	writeMemorySec(ctxt, ldr)
++	if !threads {
++		writeMemorySec(ctxt, ldr)
++	}
+ 	writeTagSec(ctxt)
+ 	writeGlobalSec(ctxt)
+-	writeExportSec(ctxt, ldr, len(hostImports), funcIndexes)
++	initMemoryIndex := uint32(len(hostImports) + len(fns) - 1)
++	writeExportSec(ctxt, ldr, len(hostImports), funcIndexes, threads, initMemoryIndex)
+ 	writeElementSec(ctxt, uint64(len(hostImports)), tableOffset, uint64(len(fns)))
++	if threads {
++		sizeOffset := writeSecHeader(ctxt, sectionDataCount)
++		writeUleb128(ctxt.Out, uint64(len(segments)))
++		writeSecSize(ctxt, sizeOffset)
++	}
+ 	writeCodeSec(ctxt, fns)
+-	writeDataSec(ctxt)
++	writeDataSec(ctxt, segments, threads)
+ 	writeProducerSec(ctxt)
+ 	if !*ld.FlagS {
+ 		writeNameSec(ctxt, len(hostImports), fns)
+@@ -590,10 +621,14 @@ func writeValTypes(w io.ByteWriter, vs []byte) {
+ 
+ // writeImportSec writes the section that lists the functions that get
+ // imported from the WebAssembly host, usually JavaScript.
+-func writeImportSec(ctxt *ld.Link, hostImports []*wasmFunc) {
++func writeImportSec(ctxt *ld.Link, ldr *loader.Loader, hostImports []*wasmFunc, threads bool) {
+ 	sizeOffset := writeSecHeader(ctxt, sectionImport)
+ 
+-	writeUleb128(ctxt.Out, uint64(len(hostImports))) // number of imports
++	n := len(hostImports)
++	if threads {
++		n++
++	}
++	writeUleb128(ctxt.Out, uint64(n)) // number of imports
+ 	for _, fn := range hostImports {
+ 		if fn.Module != "" {
+ 			writeName(ctxt.Out, fn.Module)
+@@ -604,10 +639,59 @@ func writeImportSec(ctxt *ld.Link, hostImports []*wasmFunc) {
+ 		ctxt.Out.WriteByte(0x00) // func import
+ 		writeUleb128(ctxt.Out, uint64(fn.Type))
+ 	}
++	if threads {
++		// Every thread's instance imports the one shared memory, which
++		// wasm_exec.js makes from the go.memory section.
++		writeName(ctxt.Out, wasm.GojsModule)
++		writeName(ctxt.Out, "mem")
++		ctxt.Out.WriteByte(0x02) // memory import
++		ctxt.Out.WriteByte(0x03) // shared, minimum and maximum
++		writeUleb128(ctxt.Out, initialPages(ldr))
++		writeUleb128(ctxt.Out, threadsMaxPages)
++	}
++
++	writeSecSize(ctxt, sizeOffset)
++}
+ 
++func initialPages(ldr *loader.Loader) uint64 {
++	dataEnd := uint64(ldr.SymValue(ldr.Lookup("runtime.end", 0)))
++	return (dataEnd + 1<<20) / wasmPageSize // 1 MB for runtime init
++}
++
++// writeMemoryLimitsSec writes the custom section go.memory: the initial and
++// maximum pages of the shared memory a GOWASM=threads module imports, which
++// the host must create before it instantiates the module.
++func writeMemoryLimitsSec(ctxt *ld.Link, ldr *loader.Loader) {
++	sizeOffset := writeSecHeader(ctxt, sectionCustom)
++	writeName(ctxt.Out, "go.memory")
++	writeUleb128(ctxt.Out, initialPages(ldr))
++	writeUleb128(ctxt.Out, threadsMaxPages)
+ 	writeSecSize(ctxt, sizeOffset)
+ }
+ 
++// initMemoryCode is the body of wasm_init_memory: it copies every passive
++// data segment to its address and drops it.
++func initMemoryCode(segments []*dataSegment) []byte {
++	var b bytes.Buffer
++	writeUleb128(&b, 0) // no locals
++	for i, seg := range segments {
++		writeI32Const(&b, seg.offset)
++		writeI32Const(&b, 0)
++		writeI32Const(&b, int32(len(seg.data)))
++		b.WriteByte(0xfc) // memory.init
++		writeUleb128(&b, 8)
++		writeUleb128(&b, uint64(i))
++		b.WriteByte(0x00) // memidx
++	}
++	for i := range segments {
++		b.WriteByte(0xfc) // data.drop
++		writeUleb128(&b, 9)
++		writeUleb128(&b, uint64(i))
++	}
++	b.WriteByte(0x0b) // end
++	return b.Bytes()
++}
++
+ // writeFunctionSec writes the section that declares the types of functions.
+ // The bodies of these functions will later be provided in the "code" section.
+ func writeFunctionSec(ctxt *ld.Link, fns []*wasmFunc) {
+@@ -651,8 +735,7 @@ func writeTableSec(ctxt *ld.Link, fns []*wasmFunc, tableOffset uint32) {
+ // writeMemorySec writes the section that declares linear memories. Currently one linear memory is being used.
+ // Linear memory always starts at address zero. More memory can be requested with the GrowMemory instruction.
+ func writeMemorySec(ctxt *ld.Link, ldr *loader.Loader) {
+-	dataEnd := uint64(ldr.SymValue(ldr.Lookup("runtime.end", 0)))
+-	initialPages := (dataEnd + 1<<20) / wasmPageSize // 1 MB for runtime init
++	initialPages := initialPages(ldr)
+ 	sizeOffset := writeSecHeader(ctxt, sectionMemory)
+ 
+ 	writeUleb128(ctxt.Out, 1) // number of memories
+@@ -733,7 +816,7 @@ func writeGlobalSec(ctxt *ld.Link) {
+ // writeExportSec writes the section that declares exports.
+ // Exports can be accessed by the WebAssembly host, usually JavaScript.
+ // The wasm_export_* functions and the linear memory get exported.
+-func writeExportSec(ctxt *ld.Link, ldr *loader.Loader, lenHostImports int, funcIndexes map[int64]uint32) {
++func writeExportSec(ctxt *ld.Link, ldr *loader.Loader, lenHostImports int, funcIndexes map[int64]uint32, threads bool, initMemoryIndex uint32) {
+ 	sizeOffset := writeSecHeader(ctxt, sectionExport)
+ 	funcIndex := func(s loader.Sym) uint32 {
+ 		idx, ok := funcIndexes[ldr.SymValue(s)]
+@@ -773,8 +856,14 @@ func writeExportSec(ctxt *ld.Link, ldr *loader.Loader, lenHostImports int, funcI
+ 		ctxt.Out.WriteByte(0x02)      // mem export
+ 		writeUleb128(ctxt.Out, 0)     // memidx
+ 	case "js":
+-		writeUleb128(ctxt.Out, uint64(4+len(ldr.WasmExports))) // number of exports
+-		for _, name := range []string{"run", "resume", "getsp"} {
++		names := []string{"run", "resume", "getsp"}
++		n := 4 + len(ldr.WasmExports)
++		if threads {
++			names = append(names, "threadstart")
++			n += 2
++		}
++		writeUleb128(ctxt.Out, uint64(n)) // number of exports
++		for _, name := range names {
+ 			s := ldr.Lookup("wasm_export_"+name, 0)
+ 			if s == 0 {
+ 				ld.Errorf("export symbol %s not defined", "wasm_export_"+name)
+@@ -790,6 +879,11 @@ func writeExportSec(ctxt *ld.Link, ldr *loader.Loader, lenHostImports int, funcI
+ 			ctxt.Out.WriteByte(0x00)            // func export
+ 			writeUleb128(ctxt.Out, uint64(idx)) // funcidx
+ 		}
++		if threads {
++			writeName(ctxt.Out, "initmem") // run once, by the first thread
++			ctxt.Out.WriteByte(0x00)       // func export
++			writeUleb128(ctxt.Out, uint64(initMemoryIndex))
++		}
+ 		writeName(ctxt.Out, "mem") // inst.exports.mem in wasm_exec.js
+ 		ctxt.Out.WriteByte(0x02)   // mem export
+ 		writeUleb128(ctxt.Out, 0)  // memidx
+@@ -834,15 +928,35 @@ func writeCodeSec(ctxt *ld.Link, fns []*wasmFunc) {
+ 	writeSecSize(ctxt, sizeOffset)
+ }
+ 
++type dataSegment struct {
++	offset int32
++	data   []byte
++}
++
+ // writeDataSec writes the section that provides data that will be used to initialize the linear memory.
+-func writeDataSec(ctxt *ld.Link) {
++// Under threads the segments are passive: wasm_init_memory copies them in.
++func writeDataSec(ctxt *ld.Link, segments []*dataSegment, passive bool) {
+ 	sizeOffset := writeSecHeader(ctxt, sectionData)
+ 
+-	type dataSegment struct {
+-		offset int32
+-		data   []byte
++	writeUleb128(ctxt.Out, uint64(len(segments))) // number of data entries
++	for _, seg := range segments {
++		if passive {
++			writeUleb128(ctxt.Out, 1) // passive
++		} else {
++			writeUleb128(ctxt.Out, 0) // memidx
++			writeI32Const(ctxt.Out, seg.offset)
++			ctxt.Out.WriteByte(0x0b) // end
++		}
++		writeUleb128(ctxt.Out, uint64(len(seg.data)))
++		ctxt.Out.Write(seg.data)
+ 	}
+ 
++	writeSecSize(ctxt, sizeOffset)
++}
++
++// dataSegments splits the data sections into the segments that initialize linear memory.
++func dataSegments() []*dataSegment {
++
+ 	// Omit blocks of zeroes and instead emit data segments with offsets skipping the zeroes.
+ 	// This reduces the size of the WebAssembly binary. We use 8 bytes as an estimate for the
+ 	// overhead of adding a new segment (same as wasm-opt's memory-packing optimization uses).
+@@ -895,17 +1009,7 @@ func writeDataSec(ctxt *ld.Link) {
+ 			offset += zeroEnd
+ 		}
+ 	}
+-
+-	writeUleb128(ctxt.Out, uint64(len(segments))) // number of data entries
+-	for _, seg := range segments {
+-		writeUleb128(ctxt.Out, 0) // memidx
+-		writeI32Const(ctxt.Out, seg.offset)
+-		ctxt.Out.WriteByte(0x0b) // end
+-		writeUleb128(ctxt.Out, uint64(len(seg.data)))
+-		ctxt.Out.Write(seg.data)
+-	}
+-
+-	writeSecSize(ctxt, sizeOffset)
++	return segments
+ }
+ 
+ // writeProducerSec writes an optional section that reports the source language and compiler version.
+diff --git a/src/internal/buildcfg/cfg.go b/src/internal/buildcfg/cfg.go
+index 121f46b078..4302de40c8 100644
+--- a/src/internal/buildcfg/cfg.go
++++ b/src/internal/buildcfg/cfg.go
+@@ -401,6 +401,7 @@ func goriscv64() int {
+ // The legacy satconv and signext features are always enabled.
+ type GowasmFeatures struct {
+ 	StackSwitch bool
++	Threads     bool // shared memory, atomics and goroutines on Web Workers
+ }
+ 
+ func (f GowasmFeatures) String() string {
+@@ -408,6 +409,9 @@ func (f GowasmFeatures) String() string {
+ 	if f.StackSwitch {
+ 		flags = append(flags, "stackswitch")
+ 	}
++	if f.Threads {
++		flags = append(flags, "threads")
++	}
+ 	return strings.Join(flags, ",")
+ }
+ 
+@@ -423,6 +427,8 @@ func ParseGowasm(v string) (f GowasmFeatures, err error) {
+ 			// ignore, always enabled
+ 		case "stackswitch":
+ 			f.StackSwitch = true
++		case "threads":
++			f.Threads = true
+ 		case "":
+ 			// ignore
+ 		default:
+@@ -431,6 +437,11 @@ func ParseGowasm(v string) (f GowasmFeatures, err error) {
+ 			}
+ 		}
+ 	}
++	if f.StackSwitch && f.Threads && err == nil {
++		// A continuation lives in its instance's table, and threads share
++		// only linear memory, so a goroutine could not move between threads.
++		err = fmt.Errorf("invalid GOWASM: stackswitch and threads cannot be combined")
++	}
+ 	return f, err
+ }
+ 
+@@ -573,6 +584,9 @@ func GogoarchTags(goarch, archEnv string) []string {
+ 		if err == nil && f.StackSwitch {
+ 			list = append(list, goarch+".stackswitch")
+ 		}
++		if err == nil && f.Threads {
++			list = append(list, goarch+".threads")
++		}
+ 		return list
+ 	}
+ 	return nil
+diff --git a/src/internal/runtime/atomic/atomic_wasm.s b/src/internal/runtime/atomic/atomic_wasm.s
+index 1c2d1ce5e1..f06ccbfe72 100644
+--- a/src/internal/runtime/atomic/atomic_wasm.s
++++ b/src/internal/runtime/atomic/atomic_wasm.s
+@@ -2,6 +2,8 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
++//go:build !wasm.threads
++
+ #include "textflag.h"
+ 
+ TEXT ·StorepNoWB(SB), NOSPLIT, $0-16
+diff --git a/src/internal/runtime/atomic/atomic_wasm_threads.go b/src/internal/runtime/atomic/atomic_wasm_threads.go
+new file mode 100644
+index 0000000000..4378c3c2f0
+--- /dev/null
++++ b/src/internal/runtime/atomic/atomic_wasm_threads.go
+@@ -0,0 +1,93 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build wasm && wasm.threads
++
++// Under GOWASM=threads these are the threads proposal's atomic instructions
++// on shared linear memory, which are sequentially consistent.
++
++package atomic
++
++import "unsafe"
++
++//go:noescape
++func Load(ptr *uint32) uint32
++
++//go:noescape
++func Loadp(ptr unsafe.Pointer) unsafe.Pointer
++
++//go:noescape
++func LoadAcq(ptr *uint32) uint32
++
++//go:noescape
++func LoadAcq64(ptr *uint64) uint64
++
++//go:noescape
++func LoadAcquintptr(ptr *uintptr) uintptr
++
++//go:noescape
++func Load8(ptr *uint8) uint8
++
++//go:noescape
++func Load64(ptr *uint64) uint64
++
++//go:noescape
++func Xadd(ptr *uint32, delta int32) uint32
++
++//go:noescape
++func Xadd64(ptr *uint64, delta int64) uint64
++
++//go:noescape
++func Xadduintptr(ptr *uintptr, delta uintptr) uintptr
++
++//go:noescape
++func Xchg(ptr *uint32, new uint32) uint32
++
++//go:noescape
++func Xchg8(ptr *uint8, new uint8) uint8
++
++//go:noescape
++func Xchg64(ptr *uint64, new uint64) uint64
++
++//go:noescape
++func Xchguintptr(ptr *uintptr, new uintptr) uintptr
++
++//go:noescape
++func And8(ptr *uint8, val uint8)
++
++//go:noescape
++func Or8(ptr *uint8, val uint8)
++
++//go:noescape
++func And(ptr *uint32, val uint32)
++
++//go:noescape
++func Or(ptr *uint32, val uint32)
++
++//go:noescape
++func Cas64(ptr *uint64, old, new uint64) bool
++
++//go:noescape
++func CasRel(ptr *uint32, old, new uint32) bool
++
++//go:noescape
++func Store(ptr *uint32, val uint32)
++
++//go:noescape
++func StoreRel(ptr *uint32, val uint32)
++
++//go:noescape
++func StoreRel64(ptr *uint64, val uint64)
++
++//go:noescape
++func StoreReluintptr(ptr *uintptr, val uintptr)
++
++//go:noescape
++func Store8(ptr *uint8, val uint8)
++
++//go:noescape
++func Store64(ptr *uint64, val uint64)
++
++// NO go:noescape annotation; see atomic_pointer.go.
++func StorepNoWB(ptr unsafe.Pointer, val unsafe.Pointer)
+diff --git a/src/internal/runtime/atomic/atomic_wasm_threads.s b/src/internal/runtime/atomic/atomic_wasm_threads.s
+new file mode 100644
+index 0000000000..7aacaf3e6a
+--- /dev/null
++++ b/src/internal/runtime/atomic/atomic_wasm_threads.s
+@@ -0,0 +1,257 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build wasm.threads
++
++#include "textflag.h"
++
++// Each function pushes SP for its result's store first, then the address
++// (ptr, wrapped to i32) and operands, as the instruction takes them.
++
++TEXT ·Load(SB), NOSPLIT, $0-12
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I32AtomicLoad $0
++	I64ExtendI32U
++	I64Store32 ret+8(FP)
++	RET
++
++TEXT ·Load8(SB), NOSPLIT, $0-9
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I32AtomicLoad8U $0
++	I64ExtendI32U
++	I64Store8 ret+8(FP)
++	RET
++
++TEXT ·Load64(SB), NOSPLIT, $0-16
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I64AtomicLoad $0
++	I64Store ret+8(FP)
++	RET
++
++TEXT ·Loadp(SB), NOSPLIT, $0-16
++	JMP ·Load64(SB)
++
++TEXT ·LoadAcq(SB), NOSPLIT, $0-12
++	JMP ·Load(SB)
++
++TEXT ·LoadAcq64(SB), NOSPLIT, $0-16
++	JMP ·Load64(SB)
++
++TEXT ·LoadAcquintptr(SB), NOSPLIT, $0-16
++	JMP ·Load64(SB)
++
++TEXT ·Loaduintptr(SB), NOSPLIT, $0-16
++	JMP ·Load64(SB)
++
++TEXT ·Loaduint(SB), NOSPLIT, $0-16
++	JMP ·Load64(SB)
++
++TEXT ·Loadint32(SB), NOSPLIT, $0-12
++	JMP ·Load(SB)
++
++TEXT ·Loadint64(SB), NOSPLIT, $0-16
++	JMP ·Load64(SB)
++
++TEXT ·Store(SB), NOSPLIT, $0-12
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load val+8(FP)
++	I32AtomicStore $0
++	RET
++
++TEXT ·Store8(SB), NOSPLIT, $0-9
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load8U val+8(FP)
++	I32AtomicStore8 $0
++	RET
++
++TEXT ·Store64(SB), NOSPLIT, $0-16
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I64Load val+8(FP)
++	I64AtomicStore $0
++	RET
++
++TEXT ·StoreRel(SB), NOSPLIT, $0-12
++	JMP ·Store(SB)
++
++TEXT ·StoreRel64(SB), NOSPLIT, $0-16
++	JMP ·Store64(SB)
++
++TEXT ·StoreReluintptr(SB), NOSPLIT, $0-16
++	JMP ·Store64(SB)
++
++TEXT ·Storeint32(SB), NOSPLIT, $0-12
++	JMP ·Store(SB)
++
++TEXT ·Storeint64(SB), NOSPLIT, $0-16
++	JMP ·Store64(SB)
++
++TEXT ·Storeuintptr(SB), NOSPLIT, $0-16
++	JMP ·Store64(SB)
++
++TEXT ·StorepNoWB(SB), NOSPLIT, $0-16
++	JMP ·Store64(SB)
++
++TEXT ·Xadd(SB), NOSPLIT, $0-20
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I32Load delta+8(FP)
++	I32AtomicRmwAdd $0
++	I32Load delta+8(FP)
++	I32Add
++	I32Store ret+16(FP)
++	RET
++
++TEXT ·Xadd64(SB), NOSPLIT, $0-24
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I64Load delta+8(FP)
++	I64AtomicRmwAdd $0
++	I64Load delta+8(FP)
++	I64Add
++	I64Store ret+16(FP)
++	RET
++
++TEXT ·Xadduintptr(SB), NOSPLIT, $0-24
++	JMP ·Xadd64(SB)
++
++TEXT ·Xaddint32(SB), NOSPLIT, $0-20
++	JMP ·Xadd(SB)
++
++TEXT ·Xaddint64(SB), NOSPLIT, $0-24
++	JMP ·Xadd64(SB)
++
++TEXT ·Xchg(SB), NOSPLIT, $0-20
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I32Load new+8(FP)
++	I32AtomicRmwXchg $0
++	I32Store ret+16(FP)
++	RET
++
++TEXT ·Xchg8(SB), NOSPLIT, $0-17
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I32Load8U new+8(FP)
++	I32AtomicRmw8XchgU $0
++	I32Store8 ret+16(FP)
++	RET
++
++TEXT ·Xchg64(SB), NOSPLIT, $0-24
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I64Load new+8(FP)
++	I64AtomicRmwXchg $0
++	I64Store ret+16(FP)
++	RET
++
++TEXT ·Xchguintptr(SB), NOSPLIT, $0-24
++	JMP ·Xchg64(SB)
++
++TEXT ·Xchgint32(SB), NOSPLIT, $0-20
++	JMP ·Xchg(SB)
++
++TEXT ·Xchgint64(SB), NOSPLIT, $0-24
++	JMP ·Xchg64(SB)
++
++TEXT ·Cas(SB), NOSPLIT, $0-17
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I32Load old+8(FP)
++	I32Load new+12(FP)
++	I32AtomicRmwCmpxchg $0
++	I32Load old+8(FP)
++	I32Eq
++	I32Store8 ret+16(FP)
++	RET
++
++TEXT ·Cas64(SB), NOSPLIT, $0-25
++	MOVD ptr+0(FP), R0
++	Get SP
++	Get R0
++	I32WrapI64
++	I64Load old+8(FP)
++	I64Load new+16(FP)
++	I64AtomicRmwCmpxchg $0
++	I64Load old+8(FP)
++	I64Eq
++	I32Store8 ret+24(FP)
++	RET
++
++TEXT ·Casint32(SB), NOSPLIT, $0-17
++	JMP ·Cas(SB)
++
++TEXT ·CasRel(SB), NOSPLIT, $0-17
++	JMP ·Cas(SB)
++
++TEXT ·Casint64(SB), NOSPLIT, $0-25
++	JMP ·Cas64(SB)
++
++TEXT ·Casuintptr(SB), NOSPLIT, $0-25
++	JMP ·Cas64(SB)
++
++TEXT ·Casp1(SB), NOSPLIT, $0-25
++	JMP ·Cas64(SB)
++
++TEXT ·And8(SB), NOSPLIT, $0-9
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load8U val+8(FP)
++	I32AtomicRmw8AndU $0
++	Drop
++	RET
++
++TEXT ·Or8(SB), NOSPLIT, $0-9
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load8U val+8(FP)
++	I32AtomicRmw8OrU $0
++	Drop
++	RET
++
++TEXT ·And(SB), NOSPLIT, $0-12
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load val+8(FP)
++	I32AtomicRmwAnd $0
++	Drop
++	RET
++
++TEXT ·Or(SB), NOSPLIT, $0-12
++	MOVD ptr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load val+8(FP)
++	I32AtomicRmwOr $0
++	Drop
++	RET
+diff --git a/src/internal/runtime/atomic/atomic_wasmx.go b/src/internal/runtime/atomic/atomic_wasmx.go
+index 1928f5ef40..29fd6e4306 100644
+--- a/src/internal/runtime/atomic/atomic_wasmx.go
++++ b/src/internal/runtime/atomic/atomic_wasmx.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build wasm || wasm32
++//go:build (wasm && !wasm.threads) || wasm32
+ 
+ // TODO(neelance): implement with actual atomic operations as soon as threads are available
+ // See https://github.com/WebAssembly/design/issues/1073
+diff --git a/src/internal/runtime/atomic/stubs.go b/src/internal/runtime/atomic/stubs.go
+index 03a6b3392c..fafd53cb2f 100644
+--- a/src/internal/runtime/atomic/stubs.go
++++ b/src/internal/runtime/atomic/stubs.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !wasm && !wasm32
++//go:build (!wasm && !wasm32) || wasm.threads
+ 
+ package atomic
+ 
+diff --git a/src/runtime/asm_wasm.s b/src/runtime/asm_wasm.s
+index cfd7c1fc0f..9159c84a8e 100644
+--- a/src/runtime/asm_wasm.s
++++ b/src/runtime/asm_wasm.s
+@@ -183,6 +183,9 @@ TEXT runtime·asminit(SB), NOSPLIT, $0-0
+ 	RET
+ 
+ TEXT ·publicationBarrier(SB), NOSPLIT, $0-0
++#ifdef GOWASM_threads
++	AtomicFence
++#endif
+ 	RET
+ 
+ TEXT runtime·procyieldAsm(SB), NOSPLIT, $0-0 // FIXME
+diff --git a/src/runtime/debug.go b/src/runtime/debug.go
+index 49235167a6..b7242c5d78 100644
+--- a/src/runtime/debug.go
++++ b/src/runtime/debug.go
+@@ -68,9 +68,12 @@ import (
+ //
+ // [default]: https://go.dev/doc/godebug#default
+ func GOMAXPROCS(n int) int {
+-	if (GOARCH == "wasm" || GOARCH == "wasm32") && n > 1 {
++	if (GOARCH == "wasm" || GOARCH == "wasm32") && !wasmThreads && n > 1 {
+ 		n = 1 // WebAssembly has no threads yet, so only one CPU is possible.
+ 	}
++	if wasmThreads && n > int(numCPUStartup) {
++		n = int(numCPUStartup) // as many Ps as the host made threads for
++	}
+ 
+ 	lock(&sched.lock)
+ 	ret := int(gomaxprocs)
+diff --git a/src/runtime/lock_futex.go b/src/runtime/lock_futex.go
+index af454af762..40fb698b5c 100644
+--- a/src/runtime/lock_futex.go
++++ b/src/runtime/lock_futex.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build dragonfly || freebsd || linux
++//go:build dragonfly || freebsd || linux || (js && wasm.threads)
+ 
+ package runtime
+ 
+@@ -126,12 +126,6 @@ func notetsleepg(n *note, ns int64) bool {
+ 	return ok
+ }
+ 
+-func beforeIdle(int64, int64) (*g, bool) {
+-	return nil, false
+-}
+-
+-func checkTimeouts() {}
+-
+ //go:nosplit
+ func semacreate(mp *m) {}
+ 
+diff --git a/src/runtime/lock_futex_idle.go b/src/runtime/lock_futex_idle.go
+new file mode 100644
+index 0000000000..cc95caf739
+--- /dev/null
++++ b/src/runtime/lock_futex_idle.go
+@@ -0,0 +1,13 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build dragonfly || freebsd || linux
++
++package runtime
++
++func beforeIdle(int64, int64) (*g, bool) {
++	return nil, false
++}
++
++func checkTimeouts() {}
+diff --git a/src/runtime/lock_js.go b/src/runtime/lock_js.go
+index 1690e35c65..26a0f19a93 100644
+--- a/src/runtime/lock_js.go
++++ b/src/runtime/lock_js.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build js && wasm
++//go:build js && wasm && !wasm.threads
+ 
+ package runtime
+ 
+diff --git a/src/runtime/lock_spinbit.go b/src/runtime/lock_spinbit.go
+index ddd4e92cef..2097b308b7 100644
+--- a/src/runtime/lock_spinbit.go
++++ b/src/runtime/lock_spinbit.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !wasm && !wasm32
++//go:build (!wasm && !wasm32) || wasm.threads
+ 
+ package runtime
+ 
+diff --git a/src/runtime/netpoll_fake.go b/src/runtime/netpoll_fake.go
+index 41f86a85e3..c06d94949e 100644
+--- a/src/runtime/netpoll_fake.go
++++ b/src/runtime/netpoll_fake.go
+@@ -5,7 +5,7 @@
+ // Fake network poller for js/wasm.
+ // Should never be used, because js/wasm network connections do not honor "SetNonblock".
+ 
+-//go:build js && wasm
++//go:build js && wasm && !wasm.threads
+ 
+ package runtime
+ 
+diff --git a/src/runtime/netpoll_js_threads.go b/src/runtime/netpoll_js_threads.go
+new file mode 100644
+index 0000000000..1cd20761e3
+--- /dev/null
++++ b/src/runtime/netpoll_js_threads.go
+@@ -0,0 +1,49 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// The network poller of js/wasm under GOWASM=threads polls nothing: it is
++// where an M other than m0 sleeps until the next timer.
++
++//go:build js && wasm.threads
++
++package runtime
++
++import "internal/runtime/atomic"
++
++var netpollWakeSig uint32 // 1 once netpollBreak has run since the last netpoll
++
++func netpollinit() {}
++
++func netpollIsPollDescriptor(fd uintptr) bool {
++	return false
++}
++
++func netpollopen(fd uintptr, pd *pollDesc) int32 {
++	return 0
++}
++
++func netpollclose(fd uintptr) int32 {
++	return 0
++}
++
++func netpollarm(pd *pollDesc, mode int) {}
++
++func netpollBreak() {
++	if atomic.Cas(&netpollWakeSig, 0, 1) {
++		futexwakeup(&netpollWakeSig, 1)
++	}
++}
++
++// netpoll sleeps up to delay ns, or until netpollBreak, if delay != 0. m0
++// never blocks here: it waits in the host.
++func netpoll(delay int64) (gList, int32) {
++	if delay != 0 && getg().m != &m0 {
++		if delay < 0 {
++			delay = -1
++		}
++		futexsleep(&netpollWakeSig, 0, delay)
++	}
++	atomic.Store(&netpollWakeSig, 0)
++	return gList{}, 0
++}
+diff --git a/src/runtime/note_js.go b/src/runtime/note_js.go
+index be43fa42b0..ca9d6eb4e7 100644
+--- a/src/runtime/note_js.go
++++ b/src/runtime/note_js.go
+@@ -2,6 +2,8 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
++//go:build js && !wasm.threads
++
+ package runtime
+ 
+ // sleep and wakeup on one-time events.
+diff --git a/src/runtime/note_other.go b/src/runtime/note_other.go
+index 7f62c1c6c5..63bb9ee448 100644
+--- a/src/runtime/note_other.go
++++ b/src/runtime/note_other.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !js
++//go:build !js || wasm.threads
+ 
+ package runtime
+ 
+diff --git a/src/runtime/os_js.go b/src/runtime/os_js.go
+index ca310bd56c..8512b85d06 100644
+--- a/src/runtime/os_js.go
++++ b/src/runtime/os_js.go
+@@ -25,7 +25,10 @@ func write1(fd uintptr, p unsafe.Pointer, n int32) int32 {
+ func wasmWrite(fd uintptr, p unsafe.Pointer, n int32)
+ 
+ func usleep(usec uint32) {
+-	// TODO(neelance): implement usleep
++	if wasmThreads {
++		wasmThreadsUsleep(usec)
++	}
++	// TODO(neelance): implement usleep without threads
+ }
+ 
+ //go:wasmimport gojs runtime.getRandomData
+diff --git a/src/runtime/os_js_threads.go b/src/runtime/os_js_threads.go
+new file mode 100644
+index 0000000000..1aabdc4fa1
+--- /dev/null
++++ b/src/runtime/os_js_threads.go
+@@ -0,0 +1,425 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build js && wasm.threads
++
++// GOWASM=threads runs Ms on Web Workers that share one linear memory. m0 is
++// the JavaScript thread: it alone calls into JavaScript, owns P0, and returns
++// to the host's event loop when it has nothing to run. Other Ms never call
++// the host's JavaScript values and block on memory.atomic.wait32.
++
++package runtime
++
++import (
++	"internal/runtime/atomic"
++	"internal/runtime/sys"
++	"unsafe"
++)
++
++const wasmThreads = true
++
++// jsq holds the goroutines that must run on m0, under sched.lock: those in a
++// call into JavaScript (g.jsbound > 0) that another M found or that moved
++// themselves there to make one.
++var jsq struct {
++	q gQueue
++	n atomic.Int32 // len(q), read without the lock
++}
++
++var (
++	// jsPaused is 1 while m0 is in the host after jsIdlePause, rather
++	// than in a call the host makes back into Go.
++	jsPaused atomic.Uint32
++	// jsTimeoutAt is when the host's timeout for m0 fires, 0 if none.
++	jsTimeoutAt atomic.Int64
++)
++
++// jsWake is the word the host waits on (Atomics.waitAsync) while m0 is
++// paused; wakeM0 sets it and notifies.
++var jsWake uint32
++
++var usleepKey uint32 // never set: usleep waits on it until its timeout
++
++//go:wasmimport gojs runtime.getCPUCount
++func getCPUCountJS() int32
++
++//go:wasmimport gojs runtime.newosproc
++func newosprocJS(mp unsafe.Pointer)
++
++//go:wasmimport gojs runtime.setWakeAddr
++func setWakeAddrJS(addr unsafe.Pointer)
++
++func wasmThreadsUsleep(usec uint32) {
++	futexsleep(&usleepKey, 0, int64(usec)*1000)
++}
++
++func wasmThreadsCPUCount() int32 {
++	setWakeAddrJS(unsafe.Pointer(&jsWake))
++	return getCPUCountJS()
++}
++
++// wasmThreadsNewosproc hands mp to a waiting Worker, which calls
++// wasm_export_threadstart.
++//
++//go:nowritebarrier
++func wasmThreadsNewosproc(mp *m) {
++	newosprocJS(unsafe.Pointer(mp))
++}
++
++// futexsleep blocks until *addr != val, a futexwakeup on addr, or ns
++// nanoseconds if ns >= 0. Implemented with memory.atomic.wait32, which a
++// browser's main thread may not run: m0 must be a Worker.
++//
++//go:noescape
++func futexsleep(addr *uint32, val uint32, ns int64)
++
++//go:noescape
++func futexwakeup(addr *uint32, cnt uint32)
++
++// jsPause returns to the host; the next call of the host's resume returns
++// from jsPause, as if it had been an ordinary call.
++func jsPause()
++
++// jsqGet returns a goroutine queued for m0, if any.
++func jsqGet() *g {
++	if jsq.n.Load() == 0 {
++		return nil
++	}
++	lock(&sched.lock)
++	gp := jsq.q.pop()
++	if gp != nil {
++		jsq.n.Add(-1)
++	}
++	unlock(&sched.lock)
++	return gp
++}
++
++// jsqPut queues the runnable gp for m0 and makes sure m0 will look.
++func jsqPut(gp *g) {
++	lock(&sched.lock)
++	jsq.q.pushBack(gp)
++	jsq.n.Add(1)
++	// m0 parked without a P: give it P0.
++	mp := mgetSpecific(&m0)
++	if mp != nil {
++		if pp, _ := pidlegetP0(0); pp != nil {
++			mp.nextp.set(pp)
++		} else {
++			mput(mp)
++			mp = nil
++		}
++	}
++	unlock(&sched.lock)
++	if mp != nil {
++		notewakeup(&mp.park)
++		return
++	}
++	wakeM0()
++}
++
++// wakeM0 has m0 look at its queue: the host resumes it if it is paused, or
++// its goroutine yields at its next call.
++func wakeM0() {
++	if jsPaused.Load() != 0 {
++		if atomic.Cas(&jsWake, 0, 1) {
++			futexwakeup(&jsWake, 1)
++		}
++		return
++	}
++	if gp := m0.curg; gp != nil {
++		gp.preempt = true
++		gp.stackguard0 = stackPreempt
++	}
++}
++
++// jsTimerAdded wakes a paused m0 whose host timeout is later than a timer
++// added at when, so beforeIdle sets an earlier one.
++func jsTimerAdded(when int64) {
++	if jsPaused.Load() != 0 {
++		if at := jsTimeoutAt.Load(); at == 0 || when < at {
++			wakeM0()
++		}
++	}
++}
++
++// pidlegetP0 takes P0 off the _Pidle list for m0.
++//
++// sched.lock must be held.
++//
++//go:nowritebarrierrec
++func pidlegetP0(now int64) (*p, int64) {
++	assertLockHeld(&sched.lock)
++	p0 := allp[0]
++	var prev *p
++	for pp := sched.pidle.ptr(); pp != nil; prev, pp = pp, pp.link.ptr() {
++		if pp == p0 {
++			return pp, pidleunlink(pp, prev, now)
++		}
++	}
++	return nil, now
++}
++
++// handoffP0 is handoffp for P0, which only m0 runs: its goroutines go to the
++// global queue for other Ms, and P0 to m0 if m0 is parked, else to the idle
++// list, where m0 takes it back.
++func handoffP0(pp *p) {
++	lock(&sched.lock)
++	for {
++		gp, _ := runqget(pp)
++		if gp == nil {
++			break
++		}
++		globrunqput(gp)
++	}
++	if sched.gcwaiting.Load() {
++		pp.status = _Pgcstop
++		pp.gcStopTime = nanotime()
++		sched.stopwait--
++		if sched.stopwait == 0 {
++			notewakeup(&sched.stopnote)
++		}
++		unlock(&sched.lock)
++		return
++	}
++	if pp.runSafePointFn != 0 && atomic.Cas(&pp.runSafePointFn, 1, 0) {
++		sched.safePointFn(pp)
++		sched.safePointWait--
++		if sched.safePointWait == 0 {
++			notewakeup(&sched.safePointNote)
++		}
++	}
++	work := !sched.runq.empty()
++	if mp := mgetSpecific(&m0); mp != nil {
++		mp.nextp.set(pp)
++		unlock(&sched.lock)
++		notewakeup(&mp.park)
++	} else {
++		pidleput(pp, 0)
++		unlock(&sched.lock)
++	}
++	if work {
++		wakep()
++	}
++}
++
++// jsEnter binds the calling goroutine to m0 for a call into JavaScript,
++// moving it there first if it runs on another M.
++//
++//go:linkname jsEnter syscall/js.runtime_jsEnter
++func jsEnter() {
++	gp := getg()
++	gp.jsbound++
++	if gp.m != &m0 {
++		mcall(jsMigrate)
++	}
++}
++
++//go:linkname jsExit syscall/js.runtime_jsExit
++func jsExit() {
++	getg().jsbound--
++}
++
++// jsMigrate queues gp for m0 and schedules something else here. On g0.
++func jsMigrate(gp *g) {
++	casgstatus(gp, _Grunning, _Grunnable)
++	dropg()
++	jsqPut(gp)
++	schedule()
++}
++
++// events is a stack of calls from JavaScript into Go.
++var events []*event
++
++type event struct {
++	// g was the active goroutine when the call from JavaScript occurred.
++	// It needs to be active when returning to JavaScript.
++	gp *g
++	// returned reports whether the event handler has returned.
++	// When all goroutines are idle and the event handler has returned,
++	// then g gets resumed and returns the execution to JavaScript.
++	returned bool
++}
++
++type timeoutEvent struct {
++	id int32
++	// The time when this timeout will be triggered.
++	time int64
++}
++
++// diff calculates the difference of the event's trigger time and x.
++func (e *timeoutEvent) diff(x int64) int64 {
++	if e == nil {
++		return 0
++	}
++
++	diff := x - idleTimeout.time
++	if diff < 0 {
++		diff = -diff
++	}
++	return diff
++}
++
++// clear cancels this timeout event.
++func (e *timeoutEvent) clear() {
++	if e == nil {
++		return
++	}
++
++	clearTimeoutEvent(e.id)
++}
++
++// The timeout event started by beforeIdle.
++var idleTimeout *timeoutEvent
++
++// beforeIdle gets called by the scheduler if no goroutine is awake. On m0
++// it pauses for an async event if none is being handled, or resumes the
++// handler that returned so it returns to the host. Other Ms just sleep.
++//
++//go:yeswritebarrierrec
++func beforeIdle(now, pollUntil int64) (gp *g, otherReady bool) {
++	if getg().m != &m0 {
++		return nil, false
++	}
++	delay := int64(-1)
++	if pollUntil != 0 {
++		// round up to prevent setTimeout being called early
++		delay = (pollUntil-now-1)/1e6 + 1
++		if delay > 1e9 {
++			// An arbitrary cap on how long to wait for a timer.
++			// 1e9 ms == ~11.5 days.
++			delay = 1e9
++		}
++	}
++
++	if delay > 0 && (idleTimeout == nil || idleTimeout.diff(pollUntil) > 1e6) {
++		// If the difference is larger than 1 ms, we should reschedule the timeout.
++		idleTimeout.clear()
++
++		idleTimeout = &timeoutEvent{
++			id:   scheduleTimeoutEvent(delay),
++			time: pollUntil,
++		}
++		jsTimeoutAt.Store(pollUntil)
++	}
++
++	if len(events) == 0 {
++		// Start m0's idle goroutine, bound to m0 before any M can see it.
++		fn := handleAsyncEvent
++		newg := newproc1(*(**funcval)(unsafe.Pointer(&fn)), getg(), sys.GetCallerPC(), false, waitReasonZero)
++		newg.jsbound = 1
++		runqput(getg().m.p.ptr(), newg, true)
++		return nil, true
++	}
++
++	e := events[len(events)-1]
++	if e.returned {
++		return e.gp, false
++	}
++	return nil, false
++}
++
++var idleStart int64
++
++// handleAsyncEvent is m0's idle goroutine: it returns m0 to the host until
++// an event, a timeout or a wake, handles it, and does it again.
++func handleAsyncEvent() {
++	for {
++		idleStart = nanotime()
++		jsIdlePause()
++		gp := getg()
++		sched.idleTime.Add(nanotime() - idleStart)
++		e := &event{gp: gp}
++		events = append(events, e)
++		// eventHandler is nil until syscall/js is initialized, which a wake
++		// can come before.
++		if eventHandler == nil || !eventHandler() {
++			// No window event: a timeout or a wake. beforeIdle sets the
++			// timeout again if one is still due.
++			clearIdleTimeout()
++		}
++		gopark(eventReturned, unsafe.Pointer(e), waitReasonZero, traceBlockGeneric, 1)
++		events[len(events)-1] = nil
++		events = events[:len(events)-1]
++	}
++}
++
++// eventReturned marks the event e handled once its goroutine has parked: set
++// before, a preemption from another thread could park it elsewhere first, and
++// beforeIdle would resume it from there.
++func eventReturned(gp *g, e unsafe.Pointer) bool {
++	(*event)(e).returned = true
++	return true
++}
++
++// jsIdlePause returns m0 to the host as if in a system call, so other Ms
++// and the GC carry on while it waits, and returns when the host resumes it.
++//
++//go:nosplit
++func jsIdlePause() {
++	entersyscall()
++	jsPaused.Store(1)
++	// A goroutine queued for m0 before it set jsPaused saw it clear and
++	// only asked m0's goroutine to yield: look before leaving.
++	if jsq.n.Load() == 0 {
++		jsPause()
++	}
++	jsPaused.Store(0)
++	atomic.Store(&jsWake, 0)
++	exitsyscall()
++}
++
++// clearIdleTimeout clears our record of the timeout started by beforeIdle.
++func clearIdleTimeout() {
++	idleTimeout.clear()
++	idleTimeout = nil
++	jsTimeoutAt.Store(0)
++}
++
++// scheduleTimeoutEvent tells the WebAssembly environment to trigger an event after ms milliseconds.
++// It returns a timer id that can be used with clearTimeoutEvent.
++//
++//go:wasmimport gojs runtime.scheduleTimeoutEvent
++func scheduleTimeoutEvent(ms int64) int32
++
++// clearTimeoutEvent clears a timeout event scheduled by scheduleTimeoutEvent.
++//
++//go:wasmimport gojs runtime.clearTimeoutEvent
++func clearTimeoutEvent(id int32)
++
++// handleEvent gets invoked when JavaScript calls back into Go during a call
++// from Go into JavaScript, on the goroutine making that call. It runs the
++// event handler of the syscall/js package, then parks so other goroutines
++// run, and returns to JavaScript once m0 is idle. Keep in sync with
++// handleAsyncEvent.
++func handleEvent() {
++	gp := getg()
++	gp.jsbound++
++	e := &event{gp: gp}
++	events = append(events, e)
++
++	if eventHandler == nil || !eventHandler() {
++		clearIdleTimeout()
++	}
++
++	// wait until all goroutines are idle
++	gopark(eventReturned, unsafe.Pointer(e), waitReasonZero, traceBlockGeneric, 1)
++
++	events[len(events)-1] = nil
++	events = events[:len(events)-1]
++	gp.jsbound--
++
++	// return execution to JavaScript
++	pause(sys.GetCallerSP() - 16)
++}
++
++// eventHandler retrieves and executes handlers for pending JavaScript events.
++// It returns true if an event was handled.
++var eventHandler func() bool
++
++//go:linkname setEventHandler syscall/js.setEventHandler
++func setEventHandler(fn func() bool) {
++	eventHandler = fn
++}
++
++func checkTimeouts() {}
+diff --git a/src/runtime/os_wasmx.go b/src/runtime/os_wasmx.go
+index 1930e7fa68..9c750b702b 100644
+--- a/src/runtime/os_wasmx.go
++++ b/src/runtime/os_wasmx.go
+@@ -33,6 +33,9 @@ func osinit() {
+ }
+ 
+ func getCPUCount() int32 {
++	if wasmThreads {
++		return wasmThreadsCPUCount()
++	}
+ 	return 1
+ }
+ 
+@@ -53,7 +56,9 @@ func sigpanic() {
+ // FIXME: wasm doesn't have atomic yet
+ func exitThread(wait *atomic.Uint32)
+ 
+-type mOS struct{}
++type mOS struct {
++	waitsema uint32 // semaphore for parking on locks, under GOWASM=threads
++}
+ 
+ func osyield()
+ 
+@@ -125,6 +130,10 @@ func initsig(preinit bool) {
+ //
+ //go:nowritebarrier
+ func newosproc(mp *m) {
++	if wasmThreads {
++		wasmThreadsNewosproc(mp)
++		return
++	}
+ 	throw("newosproc: not implemented")
+ }
+ 
+diff --git a/src/runtime/proc.go b/src/runtime/proc.go
+index d7833744d8..86fcb4bb1c 100644
+--- a/src/runtime/proc.go
++++ b/src/runtime/proc.go
+@@ -3107,6 +3107,15 @@ func stopm() {
+ 	}
+ 
+ 	lock(&sched.lock)
++	if wasmThreads && gp.m == &m0 && jsq.n.Load() != 0 && !sched.gcwaiting.Load() {
++		// jsqPut queued work for m0 after it last looked, and saw it
++		// running: take P0 and run that rather than sleep.
++		if pp, _ := pidlegetP0(0); pp != nil {
++			unlock(&sched.lock)
++			acquirep(pp)
++			return
++		}
++	}
+ 	mput(gp.m)
+ 	unlock(&sched.lock)
+ 	mPark()
+@@ -3233,6 +3242,10 @@ func startm(pp *p, spinning, lockheld bool) {
+ //
+ //go:nowritebarrierrec
+ func handoffp(pp *p) {
++	if wasmThreads && pp.id == 0 {
++		handoffP0(pp)
++		return
++	}
+ 	// handoffp must start an M in any situation where
+ 	// findRunnable would return a G to run on pp.
+ 
+@@ -3521,6 +3534,11 @@ top:
+ 	if pp.runSafePointFn != 0 {
+ 		runSafePointFn()
+ 	}
++	if wasmThreads && mp == &m0 {
++		if gp := jsqGet(); gp != nil {
++			return gp, false, false
++		}
++	}
+ 
+ 	// now and pollUntil are saved for work stealing later,
+ 	// which may steal timers. It's important that between now
+@@ -4116,6 +4134,9 @@ func checkIdleGCNoP() (*p, *g) {
+ // going to wake up before the when argument; or it wakes an idle P to service
+ // timers and the network poller if there isn't one already.
+ func wakeNetPoller(when int64) {
++	if wasmThreads {
++		jsTimerAdded(when)
++	}
+ 	if sched.lastpoll.Load() == 0 {
+ 		// In findRunnable we ensure that when polling the pollUntil
+ 		// field is either zero or the time to which the current
+@@ -4315,6 +4336,11 @@ top:
+ 		resetspinning()
+ 	}
+ 
++	if wasmThreads && gp.jsbound != 0 && mp != &m0 {
++		jsqPut(gp)
++		goto top
++	}
++
+ 	if sched.disable.user && !schedEnabled(gp) {
+ 		// Scheduling of this goroutine is disabled. Put it on
+ 		// the list of pending runnable goroutines for when we
+@@ -4444,7 +4470,9 @@ func goschedImpl(gp *g, preempted bool) {
+ 	}
+ 
+ 	dropg()
+-	if preempted && sched.gcwaiting.Load() {
++	if wasmThreads && gp.jsbound != 0 {
++		jsqPut(gp)
++	} else if preempted && sched.gcwaiting.Load() {
+ 		// If preempted for STW, keep the G on the local P in runnext
+ 		// so it can keep running immediately after the STW.
+ 		runqput(pp, gp, true)
+@@ -5182,7 +5210,12 @@ func exitsyscallTryGetP(oldp *p) *p {
+ 	// Try to get an idle P.
+ 	if sched.pidle != 0 {
+ 		lock(&sched.lock)
+-		pp, _ := pidleget(0)
++		var pp *p
++		if wasmThreads && getg().m == &m0 {
++			pp, _ = pidlegetP0(0)
++		} else {
++			pp, _ = pidleget(0)
++		}
+ 		if pp != nil && sched.sysmonwait.Load() {
+ 			sched.sysmonwait.Store(false)
+ 			notewakeup(&sched.sysmonnote)
+@@ -5219,11 +5252,16 @@ func exitsyscallNoP(gp *g) {
+ 	dropg()
+ 	lock(&sched.lock)
+ 	var pp *p
+-	if schedEnabled(gp) {
++	if wasmThreads && getg().m == &m0 {
++		pp, _ = pidlegetP0(0)
++	} else if schedEnabled(gp) {
+ 		pp, _ = pidleget(0)
+ 	}
+ 	var locked bool
+-	if pp == nil {
++	if pp == nil && wasmThreads && gp.jsbound != 0 {
++		jsq.q.pushBack(gp)
++		jsq.n.Add(1)
++	} else if pp == nil {
+ 		globrunqput(gp)
+ 
+ 		// Below, we stoplockedm if gp is locked. globrunqput releases
+@@ -5769,6 +5807,9 @@ func dolockOSThread() {
+ //
+ //go:nosplit
+ func LockOSThread() {
++	if wasmThreads {
++		return // see lockOSThread
++	}
+ 	if atomic.Load(&newmHandoff.haveTemplateThread) == 0 && GOOS != "plan9" {
+ 		// If we need to start a new thread from the locked
+ 		// thread, we need the template thread. Start it now
+@@ -5786,6 +5827,9 @@ func LockOSThread() {
+ 
+ //go:nosplit
+ func lockOSThread() {
++	if wasmThreads {
++		return // as without threads: a goroutine moves between threads at will
++	}
+ 	getg().m.lockedInt++
+ 	dolockOSThread()
+ }
+@@ -5822,6 +5866,9 @@ func dounlockOSThread() {
+ //
+ //go:nosplit
+ func UnlockOSThread() {
++	if wasmThreads {
++		return
++	}
+ 	gp := getg()
+ 	if gp.m.lockedExt == 0 {
+ 		return
+@@ -5832,6 +5879,9 @@ func UnlockOSThread() {
+ 
+ //go:nosplit
+ func unlockOSThread() {
++	if wasmThreads {
++		return
++	}
+ 	gp := getg()
+ 	if gp.m.lockedInt == 0 {
+ 		systemstack(badunlockosthread)
+@@ -6300,12 +6350,32 @@ func procresize(nprocs int32) *p {
+ 	var runnablePs *p
+ 	var runnablePsNeedM *p
+ 	var idlePs *p
++	var idleP0 *p
+ 	for i := nprocs - 1; i >= 0; i-- {
+ 		pp := allp[i]
+ 		if gp.m.p.ptr() == pp {
+ 			continue
+ 		}
+ 		pp.status = _Pidle
++		if wasmThreads && i == 0 {
++			// P0 is m0's: m0 takes it now if it stopped for the world,
++			// or else on its return from the host.
++			if mp := mgetSpecific(&m0); mp != nil {
++				pp.m.set(mp)
++				pp.link.set(runnablePs)
++				runnablePs = pp
++			} else {
++				for {
++					gp, _ := runqget(pp)
++					if gp == nil {
++						break
++					}
++					globrunqput(gp)
++				}
++				idleP0 = pp
++			}
++			continue
++		}
+ 		if runqempty(pp) {
+ 			pp.link.set(idlePs)
+ 			idlePs = pp
+@@ -6401,6 +6471,9 @@ func procresize(nprocs int32) *p {
+ 		idlePs = pp.link.ptr()
+ 		pidleput(pp, now)
+ 	}
++	if idleP0 != nil {
++		pidleput(idleP0, now)
++	}
+ 
+ 	stealOrder.reset(uint32(nprocs))
+ 	var int32p *int32 = &gomaxprocs // make compiler check that gomaxprocs is an int32
+@@ -7385,6 +7458,10 @@ func mget() *m {
+ 	assertLockHeld(&sched.lock)
+ 
+ 	mp := (*m)(sched.midle.pop())
++	if wasmThreads && mp == &m0 {
++		mp = (*m)(sched.midle.pop())
++		sched.midle.push(unsafe.Pointer(&m0))
++	}
+ 	if mp != nil {
+ 		sched.nmidle--
+ 	}
+@@ -7401,8 +7478,8 @@ func mget() *m {
+ func mgetSpecific(mp *m) *m {
+ 	assertLockHeld(&sched.lock)
+ 
+-	if mp.idleNode.prev == 0 && mp.idleNode.next == 0 {
+-		// Not on the list.
++	if mp.idleNode.prev == 0 && mp.idleNode.next == 0 && sched.midle.obj != uintptr(unsafe.Pointer(mp)) {
++		// Not on the list. (Its only element has no prev or next either.)
+ 		return nil
+ 	}
+ 
+@@ -7574,20 +7651,38 @@ func pidleget(now int64) (*p, int64) {
+ 	assertLockHeld(&sched.lock)
+ 
+ 	pp := sched.pidle.ptr()
++	var prev *p
++	if wasmThreads && pp != nil && pp.id == 0 && !sched.gcwaiting.Load() {
++		// P0 is m0's, which takes it with pidlegetP0.
++		prev, pp = pp, pp.link.ptr()
++	}
+ 	if pp != nil {
+-		// Timer may get added at any time now.
+-		if now == 0 {
+-			now = nanotime()
+-		}
+-		timerpMask.set(pp.id)
+-		idlepMask.clear(pp.id)
+-		sched.pidle = pp.link
+-		sched.npidle.Add(-1)
+-		pp.limiterEvent.stop(limiterEventIdle, now)
++		now = pidleunlink(pp, prev, now)
+ 	}
+ 	return pp, now
+ }
+ 
++// pidleunlink takes pp, which follows prev (or heads the list if prev is nil),
++// off the _Pidle list.
++//
++//go:nowritebarrierrec
++func pidleunlink(pp, prev *p, now int64) int64 {
++	// Timer may get added at any time now.
++	if now == 0 {
++		now = nanotime()
++	}
++	timerpMask.set(pp.id)
++	idlepMask.clear(pp.id)
++	if prev != nil {
++		prev.link = pp.link
++	} else {
++		sched.pidle = pp.link
++	}
++	sched.npidle.Add(-1)
++	pp.limiterEvent.stop(limiterEventIdle, now)
++	return now
++}
++
+ // pidlegetSpinning tries to get a p from the _Pidle list, acquiring ownership.
+ // This is called by spinning Ms (or callers that need a spinning M) that have
+ // found work. If no P is available, this must be synchronized with non-spinning
+diff --git a/src/runtime/rt0_js_wasm.s b/src/runtime/rt0_js_wasm.s
+index 3a62095015..a7fb2d6dcf 100644
+--- a/src/runtime/rt0_js_wasm.s
++++ b/src/runtime/rt0_js_wasm.s
+@@ -13,6 +13,10 @@ TEXT _rt0_wasm_js(SB),NOSPLIT,$0
+ 	Drop
+ 	I64Const $wasm_export_getsp(SB)
+ 	Drop
++#ifdef GOWASM_threads
++	I64Const $wasm_export_threadstart(SB)
++	Drop
++#endif
+ #ifndef GOWASM_stackswitch // see stackswitch_js_wasm.s
+ // wasm_export_run gets called from JavaScript. It initializes the Go runtime and executes Go code until it needs
+ // to wait for an event. It does NOT follow the Go ABI. It has two WebAssembly parameters:
+@@ -41,9 +45,47 @@ TEXT wasm_export_run(SB),NOSPLIT,$0
+ // wasm_export_resume gets called from JavaScript. It resumes the execution of Go code until it needs to wait for
+ // an event.
+ TEXT wasm_export_resume(SB),NOSPLIT,$0
++#ifdef GOWASM_threads
++	// m0 paused in jsIdlePause carries on from there; otherwise JavaScript
++	// is calling back into Go in the middle of a call from Go.
++	I32Const $runtime·jsPaused(SB)
++	I32AtomicLoad $0
++	I32Eqz
++	If
++		I32Const $0
++		Call runtime·handleEvent(SB)
++		Drop
++	End
++#else
+ 	I32Const $0
+ 	Call runtime·handleEvent(SB)
+ 	Drop
++#endif
++	Call wasm_pc_f_loop(SB)
++
++	Return
++#endif
++
++#ifdef GOWASM_threads
++// wasm_export_threadstart gets called from JavaScript on a Worker that newosproc
++// handed an M to. It runs the M's scheduler and never returns.
++// R0: mp (i32)
++TEXT wasm_export_threadstart(SB),NOSPLIT,$0
++	Get R0
++	I64Load $m_g0
++	Set g
++
++	Get g
++	I32WrapI64
++	I64Load $(g_stack+stack_hi)
++	I32WrapI64
++	I32Const $16
++	I32Sub
++	Set SP
++
++	I32Const $0 // entry PC_B
++	Call runtime·mstart(SB)
++	Drop
+ 	Call wasm_pc_f_loop(SB)
+ 
+ 	Return
+diff --git a/src/runtime/runtime2.go b/src/runtime/runtime2.go
+index dc8059f85a..349e70ed4f 100644
+--- a/src/runtime/runtime2.go
++++ b/src/runtime/runtime2.go
+@@ -572,6 +572,7 @@ type g struct {
+ 	atomicstatus atomic.Uint32
+ 	trace        gTraceState  // per-G tracer state
+ 	wasmCont     wasmContPerG // GOWASM=stackswitch only
++	jsbound      int32        // GOWASM=threads: >0 while gp must run on m0, the JavaScript thread
+ 	goid         uint64
+ 	schedlink    guintptr
+ 	waitsince    int64      // approx time when the g become blocked
+diff --git a/src/runtime/sys_js_threads.s b/src/runtime/sys_js_threads.s
+new file mode 100644
+index 0000000000..1d0913f492
+--- /dev/null
++++ b/src/runtime/sys_js_threads.s
+@@ -0,0 +1,36 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build js && wasm.threads
++
++#include "textflag.h"
++
++// func futexsleep(addr *uint32, val uint32, ns int64)
++TEXT runtime·futexsleep(SB), NOSPLIT, $0-24
++	MOVD addr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load val+8(FP)
++	I64Load ns+16(FP)
++	MemoryAtomicWait32 $0
++	Drop
++	RET
++
++// func futexwakeup(addr *uint32, cnt uint32)
++TEXT runtime·futexwakeup(SB), NOSPLIT, $0-12
++	MOVD addr+0(FP), R0
++	Get R0
++	I32WrapI64
++	I32Load cnt+8(FP)
++	MemoryAtomicNotify $0
++	Drop
++	RET
++
++// func jsPause()
++// The return address stays at -8(SP), so wasm_pc_f_loop, which the host's
++// resume enters, returns from jsPause into its caller.
++TEXT runtime·jsPause(SB), NOSPLIT, $0-0
++	I32Const $1
++	Set PAUSE
++	RETUNWIND
+diff --git a/src/runtime/sys_wasmx.s b/src/runtime/sys_wasmx.s
+index 8483a7547a..ce218eb85a 100644
+--- a/src/runtime/sys_wasmx.s
++++ b/src/runtime/sys_wasmx.s
+@@ -28,7 +28,11 @@ TEXT runtime·exitThread(SB), NOSPLIT, $0-0
+ 	UNDEF
+ 
+ TEXT runtime·osyield(SB), NOSPLIT, $0-0
++#ifdef GOWASM_threads
++	RET
++#else
+ 	UNDEF
++#endif
+ 
+ TEXT runtime·currentMemory(SB), NOSPLIT, $0
+ 	Get SP
+diff --git a/src/runtime/wasmthreads_stub.go b/src/runtime/wasmthreads_stub.go
+new file mode 100644
+index 0000000000..3302c2bbc4
+--- /dev/null
++++ b/src/runtime/wasmthreads_stub.go
+@@ -0,0 +1,28 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build !(js && wasm.threads)
++
++package runtime
++
++import "internal/runtime/atomic"
++
++// wasmThreads reports whether goroutines run on several WebAssembly threads
++// (js/wasm built with GOWASM=threads).
++const wasmThreads = false
++
++// jsq holds the goroutines that must run on m0 (see os_js_threads.go).
++var jsq struct {
++	q gQueue
++	n atomic.Int32
++}
++
++func wasmThreadsCPUCount() int32       { return 1 }
++func wasmThreadsUsleep(usec uint32)    {}
++func wasmThreadsNewosproc(mp *m)       { throw("newosproc: not implemented") }
++func jsqGet() *g                       { return nil }
++func jsqPut(gp *g)                     {}
++func jsTimerAdded(when int64)          {}
++func pidlegetP0(now int64) (*p, int64) { return nil, now }
++func handoffP0(pp *p)                  {}
+diff --git a/src/syscall/js/imports.go b/src/syscall/js/imports.go
+new file mode 100644
+index 0000000000..9c8dd63098
+--- /dev/null
++++ b/src/syscall/js/imports.go
+@@ -0,0 +1,117 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build js && wasm
++
++package js
++
++// Each import is called through a wrapper that, under GOWASM=threads, binds
++// the calling goroutine to the thread whose JavaScript values ref indexes.
++
++func finalizeRef(r ref) {
++	runtime_jsEnter()
++	finalizeRefJS(r)
++	runtime_jsExit()
++}
++
++func stringVal(x string) ref {
++	runtime_jsEnter()
++	r0 := stringValJS(x)
++	runtime_jsExit()
++	return r0
++}
++
++func valueGet(v ref, p string) ref {
++	runtime_jsEnter()
++	r0 := valueGetJS(v, p)
++	runtime_jsExit()
++	return r0
++}
++
++func valueSet(v ref, p string, x ref) {
++	runtime_jsEnter()
++	valueSetJS(v, p, x)
++	runtime_jsExit()
++}
++
++func valueDelete(v ref, p string) {
++	runtime_jsEnter()
++	valueDeleteJS(v, p)
++	runtime_jsExit()
++}
++
++func valueIndex(v ref, i int) ref {
++	runtime_jsEnter()
++	r0 := valueIndexJS(v, i)
++	runtime_jsExit()
++	return r0
++}
++
++func valueSetIndex(v ref, i int, x ref) {
++	runtime_jsEnter()
++	valueSetIndexJS(v, i, x)
++	runtime_jsExit()
++}
++
++func valueLength(v ref) int {
++	runtime_jsEnter()
++	r0 := valueLengthJS(v)
++	runtime_jsExit()
++	return r0
++}
++
++func valueCall(v ref, m string, args []ref) (ref, bool) {
++	runtime_jsEnter()
++	r0, r1 := valueCallJS(v, m, args)
++	runtime_jsExit()
++	return r0, r1
++}
++
++func valueInvoke(v ref, args []ref) (ref, bool) {
++	runtime_jsEnter()
++	r0, r1 := valueInvokeJS(v, args)
++	runtime_jsExit()
++	return r0, r1
++}
++
++func valueNew(v ref, args []ref) (ref, bool) {
++	runtime_jsEnter()
++	r0, r1 := valueNewJS(v, args)
++	runtime_jsExit()
++	return r0, r1
++}
++
++func valuePrepareString(v ref) (ref, int) {
++	runtime_jsEnter()
++	r0, r1 := valuePrepareStringJS(v)
++	runtime_jsExit()
++	return r0, r1
++}
++
++func valueLoadString(v ref, b []byte) {
++	runtime_jsEnter()
++	valueLoadStringJS(v, b)
++	runtime_jsExit()
++}
++
++func valueInstanceOf(v ref, t ref) bool {
++	runtime_jsEnter()
++	r0 := valueInstanceOfJS(v, t)
++	runtime_jsExit()
++	return r0
++}
++
++func copyBytesToGo(dst []byte, src ref) (int, bool) {
++	runtime_jsEnter()
++	r0, r1 := copyBytesToGoJS(dst, src)
++	runtime_jsExit()
++	return r0, r1
++}
++
++func copyBytesToJS(dst ref, src []byte) (int, bool) {
++	runtime_jsEnter()
++	r0, r1 := copyBytesToJSJS(dst, src)
++	runtime_jsExit()
++	return r0, r1
++}
+diff --git a/src/syscall/js/js.go b/src/syscall/js/js.go
+index 6a7b85ec5c..76aea14b6c 100644
+--- a/src/syscall/js/js.go
++++ b/src/syscall/js/js.go
+@@ -59,8 +59,7 @@ func makeValue(r ref) Value {
+ }
+ 
+ //go:wasmimport gojs syscall/js.finalizeRef
+-func finalizeRef(r ref)
+-
++func finalizeRefJS(r ref)
+ func predefValue(id uint32, typeFlag byte) Value {
+ 	return Value{ref: (nanHead|ref(typeFlag))<<32 | ref(id)}
+ }
+@@ -217,7 +216,7 @@ func ValueOf(x any) Value {
+ //
+ //go:wasmimport gojs syscall/js.stringVal
+ //go:noescape
+-func stringVal(x string) ref
++func stringValJS(x string) ref
+ 
+ // Type represents the JavaScript type of a Value.
+ type Type int
+@@ -307,7 +306,7 @@ func (v Value) Get(p string) Value {
+ //
+ //go:wasmimport gojs syscall/js.valueGet
+ //go:noescape
+-func valueGet(v ref, p string) ref
++func valueGetJS(v ref, p string) ref
+ 
+ // Set sets the JavaScript property p of value v to ValueOf(x).
+ // It panics if v is not a JavaScript object.
+@@ -328,7 +327,7 @@ func (v Value) Set(p string, x any) {
+ //
+ //go:wasmimport gojs syscall/js.valueSet
+ //go:noescape
+-func valueSet(v ref, p string, x ref)
++func valueSetJS(v ref, p string, x ref)
+ 
+ // Delete deletes the JavaScript property p of value v.
+ // It panics if v is not a JavaScript object.
+@@ -347,7 +346,7 @@ func (v Value) Delete(p string) {
+ //
+ //go:wasmimport gojs syscall/js.valueDelete
+ //go:noescape
+-func valueDelete(v ref, p string)
++func valueDeleteJS(v ref, p string)
+ 
+ // Index returns JavaScript index i of value v.
+ // It panics if v is not a JavaScript object.
+@@ -361,7 +360,7 @@ func (v Value) Index(i int) Value {
+ }
+ 
+ //go:wasmimport gojs syscall/js.valueIndex
+-func valueIndex(v ref, i int) ref
++func valueIndexJS(v ref, i int) ref
+ 
+ // SetIndex sets the JavaScript index i of value v to ValueOf(x).
+ // It panics if v is not a JavaScript object.
+@@ -376,7 +375,7 @@ func (v Value) SetIndex(i int, x any) {
+ }
+ 
+ //go:wasmimport gojs syscall/js.valueSetIndex
+-func valueSetIndex(v ref, i int, x ref)
++func valueSetIndexJS(v ref, i int, x ref)
+ 
+ // makeArgSlices makes two slices to hold JavaScript arg data.
+ // It can be paired with storeArgs to make-and-store JavaScript arg slices.
+@@ -422,7 +421,7 @@ func (v Value) Length() int {
+ }
+ 
+ //go:wasmimport gojs syscall/js.valueLength
+-func valueLength(v ref) int
++func valueLengthJS(v ref) int
+ 
+ // Call does a JavaScript call to the method m of value v with the given arguments.
+ // It panics if v has no method m.
+@@ -455,7 +454,7 @@ func (v Value) Call(m string, args ...any) Value {
+ //go:wasmimport gojs syscall/js.valueCall
+ //go:nosplit
+ //go:noescape
+-func valueCall(v ref, m string, args []ref) (ref, bool)
++func valueCallJS(v ref, m string, args []ref) (ref, bool)
+ 
+ // Invoke does a JavaScript call of the value v with the given arguments.
+ // It panics if v is not a JavaScript function.
+@@ -483,7 +482,7 @@ func (v Value) Invoke(args ...any) Value {
+ //
+ //go:wasmimport gojs syscall/js.valueInvoke
+ //go:noescape
+-func valueInvoke(v ref, args []ref) (ref, bool)
++func valueInvokeJS(v ref, args []ref) (ref, bool)
+ 
+ // New uses JavaScript's "new" operator with value v as constructor and the given arguments.
+ // It panics if v is not a JavaScript function.
+@@ -510,7 +509,7 @@ func (v Value) New(args ...any) Value {
+ //
+ //go:wasmimport gojs syscall/js.valueNew
+ //go:noescape
+-func valueNew(v ref, args []ref) (ref, bool)
++func valueNewJS(v ref, args []ref) (ref, bool)
+ 
+ func (v Value) isNumber() bool {
+ 	return v.ref == valueZero.ref ||
+@@ -610,7 +609,7 @@ func jsString(v Value) string {
+ }
+ 
+ //go:wasmimport gojs syscall/js.valuePrepareString
+-func valuePrepareString(v ref) (ref, int)
++func valuePrepareStringJS(v ref) (ref, int)
+ 
+ // valueLoadString loads string data located at ref v into byte slice b.
+ //
+@@ -619,7 +618,7 @@ func valuePrepareString(v ref) (ref, int)
+ //
+ //go:wasmimport gojs syscall/js.valueLoadString
+ //go:noescape
+-func valueLoadString(v ref, b []byte)
++func valueLoadStringJS(v ref, b []byte)
+ 
+ // InstanceOf reports whether v is an instance of type t according to JavaScript's instanceof operator.
+ func (v Value) InstanceOf(t Value) bool {
+@@ -630,7 +629,7 @@ func (v Value) InstanceOf(t Value) bool {
+ }
+ 
+ //go:wasmimport gojs syscall/js.valueInstanceOf
+-func valueInstanceOf(v ref, t ref) bool
++func valueInstanceOfJS(v ref, t ref) bool
+ 
+ // A ValueError occurs when a Value method is invoked on
+ // a Value that does not support it. Such cases are documented
+@@ -663,7 +662,7 @@ func CopyBytesToGo(dst []byte, src Value) int {
+ //
+ //go:wasmimport gojs syscall/js.copyBytesToGo
+ //go:noescape
+-func copyBytesToGo(dst []byte, src ref) (int, bool)
++func copyBytesToGoJS(dst []byte, src ref) (int, bool)
+ 
+ // CopyBytesToJS copies bytes from src to dst.
+ // It panics if dst is not a Uint8Array or Uint8ClampedArray.
+@@ -684,4 +683,4 @@ func CopyBytesToJS(dst Value, src []byte) int {
+ //
+ //go:wasmimport gojs syscall/js.copyBytesToJS
+ //go:noescape
+-func copyBytesToJS(dst ref, src []byte) (int, bool)
++func copyBytesToJSJS(dst ref, src []byte) (int, bool)
+diff --git a/src/syscall/js/nothreads.go b/src/syscall/js/nothreads.go
+new file mode 100644
+index 0000000000..0e9dc50fba
+--- /dev/null
++++ b/src/syscall/js/nothreads.go
+@@ -0,0 +1,11 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build js && wasm && !wasm.threads
++
++package js
++
++func runtime_jsEnter() {}
++
++func runtime_jsExit() {}
+diff --git a/src/syscall/js/threads.go b/src/syscall/js/threads.go
+new file mode 100644
+index 0000000000..20238b1fee
+--- /dev/null
++++ b/src/syscall/js/threads.go
+@@ -0,0 +1,14 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build js && wasm && wasm.threads
++
++package js
++
++// runtime_jsEnter moves the calling goroutine to the JavaScript thread, if it
++// is not there, and keeps it there until runtime_jsExit. Provided by the
++// runtime package.
++func runtime_jsEnter()
++
++func runtime_jsExit()
