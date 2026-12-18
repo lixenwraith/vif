@@ -296,7 +296,9 @@ its openings make stale, rebuilt one a rebuild interval, and the local player's
 pursuit field, 22%, which its drops out of sight read and which falls due every
 fifth tick while its cursor walks. Each composite probing the cells its members
 cover for the gold they break (`breakGoldUnder`) is a tenth of the storm's CPU,
-on a map with no gold.
+on a map with no gold. The probe returns at once while no glyph stands, which
+td's text leaves true on a fifth of the storm's ticks, too few to move the tick:
+its median read 1.06 ms before and 1.07 after over nine alternating rounds.
 
 The `cave` scenario's jagged cave steps a column every tick, and more in a later
 cave. At 500×254 a step turns about 350 cells and the wall upkeep is 71 µs
@@ -425,6 +427,10 @@ field it reads is the one every point chaser shares.
   hundredth (§10), so deferring one, which changes what a reader steers by, would
   bound nothing that stalls, and a 2×2 field changes the answer for a cost the
   shared grid already took.
+- A composite's gold probe returns early on no glyph at all, which the glyph
+  store counts, not on no shared glyph, which no store counts: a count of each
+  store's Shared entities, which would skip it on every tick of td's storm and
+  took the median tick from 1.05 to 0.93 ms, was not built.
 - The `cave` scenario reads every fourth tick, not less often: past four,
   navigation's cost is the wall upkeep and sight, and a longer hold saves under
   10 µs a tick.
