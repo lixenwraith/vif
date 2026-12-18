@@ -45,23 +45,19 @@ built in one go, or this one takes it in place.
 
 ### Linux
 
-Tested. Needs curl or wget, patch and tar.
+Tested. Needs curl or wget, patch, tar, and sudo for `/usr/local`.
 
 ```bash
-tool/go-findfunctab/build-go.sh    # into ~/sdk/go1.27.5-ftab, or the directory named
+# Where go.dev's Go is installed, keep it aside to bootstrap from
+sudo mv /usr/local/go /usr/local/go-stock && export GOROOT_BOOTSTRAP=/usr/local/go-stock
+tool/go-findfunctab/build-go.sh    # into /usr/local/go, or the directory named
 ```
 
 It bootstraps from `GOROOT_BOOTSTRAP`, else from the `go` on `PATH` (`GO` names
 another), checks the source's SHA-256, builds in `TMPDIR` or `/tmp`, 1.5 GB at
 its peak, and ends by building a `js/wasm` hello to set against the stock size.
-Put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or move it to `/opt/go`, a Go
-already there kept aside, and put `/opt/go/bin` first:
-
-```bash
-sudo mv /opt/go /opt/go-old    # where a Go is there already
-sudo mv ~/sdk/go1.27.5-ftab /opt/go
-sudo chown -R root:root /opt/go
-```
+`sudo` installs it, owned by root, where the user cannot write; put its `bin`
+first on `PATH`.
 
 A distribution's own Go package is left as it is: use `PATH`, or on Arch the
 PKGBUILD.
@@ -91,15 +87,15 @@ Untested. The `go` package (`lang/go127`, in `/usr/local/go127`) bootstraps, and
 base's `fetch` downloads:
 
 ```sh
-pkg install bash go
+pkg install bash go sudo
 tool/go-findfunctab/build-go.sh
 ```
 
-Leave the package's tree alone: put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or
-name the toolchain to vif's Makefile:
+Leave the package's tree alone: put `/usr/local/go/bin` first on `PATH`, or name
+the toolchain to vif's Makefile:
 
 ```sh
-make wasm GO=$HOME/sdk/go1.27.5-ftab/bin/go
+make wasm GO=/usr/local/go/bin/go
 ```
 
 ## Check

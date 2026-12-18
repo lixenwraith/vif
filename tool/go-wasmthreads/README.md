@@ -51,19 +51,13 @@ fixes: that stack check, and `mgetSpecific` finding a sole idle M (Upstream).
 ## Build
 
 ```sh
-tool/go-wasmthreads/go1.27.5/build-go.sh    # into ~/sdk/go1.27.5-threads
+tool/go-wasmthreads/go1.27.5/build-go.sh    # into /usr/local/go, or the directory named
 ```
 
 It bootstraps from the `go` on `PATH` (`GO` or `GOROOT_BOOTSTRAP` names another),
-checks the source's SHA-256 and ends by running a threaded hello under Node.
-Install it as go-findfunctab's README says: first on `PATH`, or moved to
-`/opt/go`, a Go already there kept aside:
-
-```sh
-sudo mv /opt/go /opt/go-old    # where a Go is there already
-sudo mv ~/sdk/go1.27.5-threads /opt/go
-sudo chown -R root:root /opt/go
-```
+checks the source's SHA-256 and ends by running a threaded hello under Node. It
+installs as [go-findfunctab](../go-findfunctab/README.md#linux)'s does, go.dev's
+Go kept aside first.
 
 By hand, the same is go.dev's `go1.27.5.src.tar.gz` unpacked, then
 `patch -d go -p1 < tool/go-wasmthreads/go1.27.5/wasm-threads.patch` and
@@ -77,7 +71,7 @@ order. From go.dev's source, `build-go.sh` applies each patch named after DEST
 ([from a clean slate](../go-wasm-patches.md)):
 
 ```sh
-tool/go-wasmthreads/go1.27.5/build-go.sh ~/sdk/go1.27.5-threads tool/go-findfunctab/wasm-findfunctab.patch
+tool/go-wasmthreads/go1.27.5/build-go.sh /usr/local/go tool/go-findfunctab/wasm-findfunctab.patch
 ```
 
 A toolchain [go-findfunctab](../go-findfunctab/README.md) built takes this patch
@@ -93,7 +87,7 @@ cd <goroot>/src && GOROOT_BOOTSTRAP=<another Go 1.24.6 or newer> ./make.bash
 patched yet, and not its own bootstrap; with `sudo` where root owns the tree:
 
 ```sh
-sudo GOROOT_BOOTSTRAP=/opt/go-backup tool/go-wasmthreads/go1.27.5/patch-goroot.sh /opt/go
+sudo GOROOT_BOOTSTRAP=/usr/local/go-backup tool/go-wasmthreads/go1.27.5/patch-goroot.sh /usr/local/go
 ```
 
 A failed build leaves the tree patched and unbuilt: put the copy back. Either
