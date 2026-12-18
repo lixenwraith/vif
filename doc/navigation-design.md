@@ -149,13 +149,13 @@ capture carries, and the reading ticks are navigation's phase (`refresh_ticks`).
 ## 5. Target groups
 
 A target group is one navigation goal for many actors. Group 0 is the live
-cursor roster up to the eight-target cap (`MaxTargetsPerGroup`); script groups
-1–15 (`MaxTargetGroups` is 16) hold up to eight `TargetAnchor` entities (the rest
-dropped in store order, silently: a ninth anchor is no target until one goes),
-follow one entity, hold a fixed cell, or mirror the roster. A field seeded from a
-group selects the nearest reachable target at each cell, which is the right answer
-for a hostile species and the wrong one for anything that belongs to a particular
-participant.
+cursor roster, every cursor, as a group's cap (`MaxTargetsPerGroup`) is the
+player cap, 16; script groups 1–15 (`MaxTargetGroups` is 16) hold up to sixteen
+`TargetAnchor` entities (the rest dropped in store order, silently: a seventeenth
+anchor is no target until one goes), follow one entity, hold a fixed cell, or
+mirror the roster. A field seeded from a group selects the nearest reachable
+target at each cell, which is the right answer for a hostile species and the
+wrong one for anything that belongs to a particular participant.
 
 Every cursor on the map also has a private group (`MaxTargetGroups` + roster
 slot), the same on every instance so the phase each carries agrees; its point
@@ -353,7 +353,7 @@ steers alike by a field a few ticks old.
   takes a gap narrower than an eye's; any other footprint costs a tier of its own
   while it navigates, its passability moved on every wall change and a field for
   each group.
-- Eight targets a group, sixteen groups, sixteen private groups; a map's size
+- Sixteen targets a group, sixteen groups, sixteen private groups; a map's size
   scales every field, and every instance computes the same ones.
 
 ## 12. The flee

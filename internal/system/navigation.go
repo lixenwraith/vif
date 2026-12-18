@@ -847,13 +847,10 @@ func (s *NavigationSystem) getEntityGroup(entity core.Entity) uint8 {
 func (s *NavigationSystem) resolveGroupTargets() {
 	tr := s.world.Resources.Target
 
-	// Group 0 contains every live cursor up to the navigation target cap.
+	// Group 0 contains every live cursor
 	var cursorState engine.TargetGroupState
 	cursorState.Type = component.TargetCursor
 	for i := range parameter.MaxPlayers {
-		if cursorState.Count >= parameter.MaxTargetsPerGroup {
-			break
-		}
 		e := s.world.Resources.Player.Slot(uint8(i))
 		pos, ok := s.world.Positions.GetPosition(e)
 		if !ok {

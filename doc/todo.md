@@ -2927,15 +2927,6 @@ lowers each shield its owner simulates as the command turns the system off, as
 
 ## Species
 
-### Let a target group anchor more than eight
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/parameter/navigation.go` (`MaxTargetsPerGroup`)
-
-A group holds eight anchors, so past eight players the cursor group leaves cursors
-out. A cap of 16 closes it.
-
 ### Let a player mechanic or a program fuse composites
 
 - Priority: P3
