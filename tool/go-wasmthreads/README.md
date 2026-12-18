@@ -51,19 +51,13 @@ fixes: that stack check, and `mgetSpecific` finding a sole idle M (Upstream).
 ## Build
 
 ```sh
-tool/go-wasmthreads/go1.27.5/build-go.sh    # into ~/sdk/go1.27.5-threads
+tool/go-wasmthreads/go1.27.5/build-go.sh    # into /usr/local/go, or the directory named
 ```
 
 It bootstraps from the `go` on `PATH` (`GO` or `GOROOT_BOOTSTRAP` names another),
-checks the source's SHA-256 and ends by running a threaded hello under Node.
-Install it as go-findfunctab's README says: first on `PATH`, or moved over the
-install (`/usr/local/go` here) once that is kept aside:
-
-```sh
-sudo mv /usr/local/go /usr/local/go-stock
-sudo mv ~/sdk/go1.27.5-threads /usr/local/go
-sudo chown -R root:root /usr/local/go
-```
+checks the source's SHA-256 and ends by running a threaded hello under Node. It
+installs as [go-findfunctab](../go-findfunctab/README.md#linux)'s does, go.dev's
+Go kept aside first.
 
 By hand, the same is go.dev's `go1.27.5.src.tar.gz` unpacked, then
 `patch -d go -p1 < tool/go-wasmthreads/go1.27.5/wasm-threads.patch` and
@@ -73,10 +67,11 @@ newer: a tree does not rebuild from itself.
 ## With go-findfunctab
 
 The two patches change different files, so one go1.27.5 takes both, in either
-order. From go.dev's source, `build-go.sh` applies each patch named after DEST:
+order. From go.dev's source, `build-go.sh` applies each patch named after DEST
+([from a clean slate](../go-wasm-patches.md)):
 
 ```sh
-tool/go-wasmthreads/go1.27.5/build-go.sh ~/sdk/go1.27.5-threads tool/go-findfunctab/wasm-findfunctab.patch
+tool/go-wasmthreads/go1.27.5/build-go.sh /usr/local/go tool/go-findfunctab/wasm-findfunctab.patch
 ```
 
 A toolchain [go-findfunctab](../go-findfunctab/README.md) built takes this patch

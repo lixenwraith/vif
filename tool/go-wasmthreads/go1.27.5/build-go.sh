@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds go.dev's Go source with wasm-threads.patch, then any patch named after
-# DEST, into DEST, default ~/sdk/go1.27.5-threads, with GOTOOLCHAIN=local in its
-# go.env. Bootstraps from GOROOT_BOOTSTRAP, else from the GOROOT of $GO (go).
+# DEST, into DEST, default /usr/local/go, with GOTOOLCHAIN=local in its go.env;
+# sudo installs it, owned by root, where the user cannot write. Bootstraps from
+# GOROOT_BOOTSTRAP, else from the GOROOT of $GO (go).
 # Usage: tool/go-wasmthreads/go1.27.5/build-go.sh [DEST [PATCH...]]
 set -euo pipefail
 
@@ -36,8 +37,8 @@ sum256() {
 }
 
 here=$(cd "$(dirname "$0")" && pwd)
-dest=${1:-$HOME/sdk/go$ver-threads}
-[[ ! -e $dest ]] || die "$dest exists: remove it or name another DEST"
+dest=${1:-/usr/local/go}
+[[ ! -e $dest ]] || die "$dest exists: move it aside or name another DEST"
 patches=("$here/wasm-threads.patch")
 for p in "${@:2}"; do
 	[[ -f $p ]] || die "No patch $p"
@@ -51,9 +52,10 @@ if [[ -z ${GOROOT_BOOTSTRAP:-} ]]; then
 fi
 export GOROOT_BOOTSTRAP
 
-# Built beside DEST, so the last move is a rename on one file system.
-mkdir -p "$(dirname "$dest")"
-work=$(mktemp -d "$(dirname "$dest")/.go$ver-threads-build.XXXXXX")
+parent=$(dirname "$dest")
+sudo=
+mkdir -p "$parent" 2>/dev/null && [[ -w $parent ]] || { sudo=sudo; sudo -v; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/go$ver-threads-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 download "https://go.dev/dl/go$ver.src.tar.gz" "$work/src.tar.gz"
@@ -67,7 +69,9 @@ grep -qx 'GOTOOLCHAIN=local' "$work/go.env" || die "go.env holds no GOTOOLCHAIN=
 mv "$work/go.env" "$work/go/go.env"
 
 (cd "$work/go/src" && ./make.bash)
-mv "$work/go" "$dest"
+$sudo mkdir -p "$parent"
+$sudo mv "$work/go" "$dest"
+[[ -z $sudo ]] || sudo chown -R 0:0 "$dest"
 
 grep -q 'wasmThreads = true' "$dest/src/runtime/os_js_threads.go"
 mkdir "$work/hello"

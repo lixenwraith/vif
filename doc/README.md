@@ -90,6 +90,8 @@ Focused references:
   browser build leaves out Go's function lookup table.
 - [go-wasmthreads](../tool/go-wasmthreads/README.md) covers a Go toolchain whose
   browser build runs goroutines on several threads.
+- [Go Wasm patches](../tool/go-wasm-patches.md) covers building a Go toolchain
+  with both patches above from a clean slate.
 
 ## Source-of-truth map
 
