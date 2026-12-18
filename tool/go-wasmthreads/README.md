@@ -19,7 +19,8 @@ that builds that Go with it, on Linux or FreeBSD, as
 
 - `go1.27.5/`: for go.dev's 1.27.5 source, the Go `go.mod` names, so a vif built
   with it is the one stock Go builds but for its threads. Its script takes
-  further patches after DEST, `wasm-findfunctab.patch` among them.
+  further patches after DEST, `wasm-findfunctab.patch` among them, and
+  `patch-goroot.sh` adds the patch to a toolchain already built and installed.
 - `go1.28-dev/`: for Go's master at the commit its script names, go1.28
   development, where the patch was made; and `wasm-stackcheck.patch`, the bug in
   Go it met, fixed alone with its test for upstream: a Wasm function with a frame
@@ -51,7 +52,6 @@ fixes: that stack check, and `mgetSpecific` finding a sole idle M (Upstream).
 
 ```sh
 tool/go-wasmthreads/go1.27.5/build-go.sh    # into ~/sdk/go1.27.5-threads
-tool/go-wasmthreads/go1.27.5/build-go.sh ~/sdk/go1.27.5-threads tool/go-findfunctab/wasm-findfunctab.patch
 ```
 
 It bootstraps from the `go` on `PATH` (`GO` or `GOROOT_BOOTSTRAP` names another),
@@ -69,6 +69,39 @@ By hand, the same is go.dev's `go1.27.5.src.tar.gz` unpacked, then
 `patch -d go -p1 < tool/go-wasmthreads/go1.27.5/wasm-threads.patch` and
 `cd go/src && ./make.bash` with `GOROOT_BOOTSTRAP` naming another Go 1.24.6 or
 newer: a tree does not rebuild from itself.
+
+## With go-findfunctab
+
+The two patches change different files, so one go1.27.5 takes both, in either
+order. From go.dev's source, `build-go.sh` applies each patch named after DEST:
+
+```sh
+tool/go-wasmthreads/go1.27.5/build-go.sh ~/sdk/go1.27.5-threads tool/go-findfunctab/wasm-findfunctab.patch
+```
+
+A toolchain [go-findfunctab](../go-findfunctab/README.md) built takes this patch
+where it is installed, in two steps: patch its tree, then rebuild it from another
+Go, as a copy of it kept aside, since a tree does not rebuild from itself:
+
+```sh
+patch -d <goroot> -p1 -N < tool/go-wasmthreads/go1.27.5/wasm-threads.patch
+cd <goroot>/src && GOROOT_BOOTSTRAP=<another Go 1.24.6 or newer> ./make.bash
+```
+
+`patch-goroot.sh` takes both steps, after checking the tree is go1.27.5's, not
+patched yet, and not its own bootstrap; with `sudo` where root owns the tree:
+
+```sh
+sudo GOROOT_BOOTSTRAP=/usr/local/go-backup tool/go-wasmthreads/go1.27.5/patch-goroot.sh /usr/local/go
+```
+
+A failed build leaves the tree patched and unbuilt: put the copy back. Either
+way, each line below prints 1 once the toolchain carries both patches:
+
+```sh
+grep -c 'wasmThreads = true' "$(go env GOROOT)/src/runtime/os_js_threads.go"
+grep -c 'the linker writes no' "$(go env GOROOT)/src/runtime/symtab.go"
+```
 
 ## Use
 

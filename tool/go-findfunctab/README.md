@@ -39,7 +39,9 @@ lookups, never the fallback.
 ## Build
 
 Each build bootstraps from a Go 1.24.6 or newer and needs bash; a C compiler is
-optional, and without one the toolchain builds with cgo off.
+optional, and without one the toolchain builds with cgo off. A toolchain with
+[go-wasmthreads](../go-wasmthreads/README.md#with-go-findfunctab)' patch too is
+built in one go, or this one takes it in place.
 
 ### Linux
 
