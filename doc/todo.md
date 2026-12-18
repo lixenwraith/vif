@@ -46,18 +46,6 @@ refile it at its real priority under its area, or delete it.
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Delete the route weight floor that never binds
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `pkg/navigation/routegraph.go`
-
-`computeRouteWeights` (`pkg/navigation/routegraph.go:338`) floors each raw weight
-`maxDist / d` at `RouteGraphMinWeightFloor` (0.05). No `d` exceeds `maxDist`, so
-`w >= 1` never reaches the floor. After normalizing, up to 8 routes within the 50%
-tolerance still keep at least 2/23 (0.087) each. Delete the constant and its `if`,
-and the floor named in the comments of `computeRouteWeights` and `Route.Weight`.
-
 ### Keep a bot's `help` and Normal-mode `escape` out of the overlays
 
 - Priority: P2, to review
