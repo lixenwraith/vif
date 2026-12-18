@@ -394,15 +394,20 @@ field it reads is the one every point chaser shares.
   seeding one tier from the other saves nothing, since a Dijkstra costs what it
   settles.
 - The snake lock is sticky and sight stays out of it (§6).
-- A fleeing body searches out from itself (§12) rather than reading one field
-  away from the cursors: an inverted field sends every runner to the same far
-  corner and is recomputed whole as a cursor moves, where a bounded search per
-  body scores what that body can reach and draws among the best. Pylons are shut
-  to that search, not walls of a tier, which every field shares: chased runners in
-  the tower stalled at pylons in 5 runs of 480 before, none after. A cost on a way
-  passing nearer the cursors than the body stands cut a runner's time in a shield's
-  reach by a quarter but held it in corners it breaks out of past the cursor, in 9
-  runs of 480 against 2, so a way costs its length alone.
+- A fleeing body searches out from itself (§12) rather than walking one field
+  down, the cursors' field turned around and relaxed again, or heading where a
+  route graph searched back from the cursors leads. That field is one search a
+  tick however many bodies flee, which pays past a few of them, but it sends
+  every runner to the same far corner and is recomputed whole as a cursor moves;
+  a route graph reaches only where routes were built. A search per body, about
+  2,500 cells, costs less than a field over the map while one runner flees at a
+  time, and draws among the best cells that body reaches, which spreads bodies;
+  a scenario setting many bodies fleeing at once reopens it. Pylons are shut to
+  that search, not walls of a tier, which every field shares: chased runners in
+  the tower stalled at pylons in 5 runs of 480 before, none after. A cost on a
+  way passing nearer the cursors than the body stands cut a runner's time in a
+  shield's reach by a quarter but held it in corners it breaks out of past the
+  cursor, in 9 runs of 480 against 2, so a way costs its length alone.
 - An opened cell repairs a field rather than dirtying it (§3), and a graph's
   freshness is its tier's generation rather than a corridor mask, for the same
   reason: a joiner computes on the grid it has. A reader between refreshes holds

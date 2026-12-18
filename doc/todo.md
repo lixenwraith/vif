@@ -187,31 +187,6 @@ letter as what it carries.
 
 Reopen it if players cannot tell the runners apart at speed.
 
-### Flee by one field every fleeing body shares
-
-- Priority: P3
-- Status: on hold, an option not taken (2026-12-04)
-- Affected files: `pkg/navigation/flee.go`, `internal/system/navigation.go`
-  (`NavigationSystem.flee`)
-- Guide: [Navigation §12](navigation-design.md#12-the-flee)
-
-The choice made: each fleeing body searches out from itself each fresh tick, as
-far as `NavFleeReach`, scores each cell it reaches by the cursors' way to it, and
-heads for a cell drawn among the best (Navigation §12).
-
-What the other options do: one field over the whole map, the cursors' field turned
-around and relaxed again, which every fleeing body walks downhill; or a route graph
-searched back from the cursors for where to head.
-
-What they entail: the field is one search a tick for every fleeing body, which pays
-past a few of them, but pulls them all to the same far corners, where a draw among
-nearby good cells spreads them; a route graph reaches only where routes were built.
-
-Why it was not chosen: one runner flees at a time, and its search, about 2,500
-cells, costs less than a field over the map.
-
-Reopen it if a scenario sets many bodies fleeing at once.
-
 ## Cave
 
 The side-scroller's refinements after its first play test (2026-10-27) lead,
