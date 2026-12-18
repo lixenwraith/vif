@@ -56,13 +56,13 @@ tool/go-wasmthreads/go1.27.5/build-go.sh    # into ~/sdk/go1.27.5-threads
 
 It bootstraps from the `go` on `PATH` (`GO` or `GOROOT_BOOTSTRAP` names another),
 checks the source's SHA-256 and ends by running a threaded hello under Node.
-Install it as go-findfunctab's README says: first on `PATH`, or moved over the
-install (`/usr/local/go` here) once that is kept aside:
+Install it as go-findfunctab's README says: first on `PATH`, or moved to
+`/opt/go`, a Go already there kept aside:
 
 ```sh
-sudo mv /usr/local/go /usr/local/go-stock
-sudo mv ~/sdk/go1.27.5-threads /usr/local/go
-sudo chown -R root:root /usr/local/go
+sudo mv /opt/go /opt/go-old    # where a Go is there already
+sudo mv ~/sdk/go1.27.5-threads /opt/go
+sudo chown -R root:root /opt/go
 ```
 
 By hand, the same is go.dev's `go1.27.5.src.tar.gz` unpacked, then
@@ -93,7 +93,7 @@ cd <goroot>/src && GOROOT_BOOTSTRAP=<another Go 1.24.6 or newer> ./make.bash
 patched yet, and not its own bootstrap; with `sudo` where root owns the tree:
 
 ```sh
-sudo GOROOT_BOOTSTRAP=/usr/local/go-backup tool/go-wasmthreads/go1.27.5/patch-goroot.sh /usr/local/go
+sudo GOROOT_BOOTSTRAP=/opt/go-backup tool/go-wasmthreads/go1.27.5/patch-goroot.sh /opt/go
 ```
 
 A failed build leaves the tree patched and unbuilt: put the copy back. Either

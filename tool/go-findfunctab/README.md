@@ -54,12 +54,13 @@ tool/go-findfunctab/build-go.sh    # into ~/sdk/go1.27.5-ftab, or the directory 
 It bootstraps from `GOROOT_BOOTSTRAP`, else from the `go` on `PATH` (`GO` names
 another), checks the source's SHA-256, builds in `TMPDIR` or `/tmp`, 1.5 GB at
 its peak, and ends by building a `js/wasm` hello to set against the stock size.
-Put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or move it over go.dev's install:
+Put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or move it to `/opt/go`, a Go
+already there kept aside, and put `/opt/go/bin` first:
 
 ```bash
-sudo mv /usr/local/go /usr/local/go-stock
-sudo mv ~/sdk/go1.27.5-ftab /usr/local/go
-sudo chown -R root:root /usr/local/go
+sudo mv /opt/go /opt/go-old    # where a Go is there already
+sudo mv ~/sdk/go1.27.5-ftab /opt/go
+sudo chown -R root:root /opt/go
 ```
 
 A distribution's own Go package is left as it is: use `PATH`, or on Arch the
