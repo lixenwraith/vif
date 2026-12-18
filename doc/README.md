@@ -88,6 +88,8 @@ Focused references:
 - [vif-log](../tool/vif-log/README.md) covers the session log and journal viewer.
 - [go-findfunctab](../tool/go-findfunctab/README.md) covers a Go toolchain whose
   browser build leaves out Go's function lookup table.
+- [go-wasmthreads](../tool/go-wasmthreads/README.md) covers a Go toolchain whose
+  browser build runs goroutines on several threads.
 
 ## Source-of-truth map
 

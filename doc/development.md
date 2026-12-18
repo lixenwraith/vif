@@ -9,6 +9,8 @@ responsibility map is in [Package map](package-map.md).
 `go.mod` declares Go `1.27.5`; use that version or a compatible newer toolchain.
 [go-findfunctab](../tool/go-findfunctab/README.md) builds one whose browser build
 leaves out Go's function lookup table, 13% of its bytes.
+[go-wasmthreads](../tool/go-wasmthreads/README.md) builds one whose browser build
+runs goroutines on Web Workers, a prototype of Go's `GOWASM=threads`.
 The application has no CGO requirement, but it is not standard-library-only.
 The modules it requires:
 
@@ -1603,6 +1605,11 @@ A change made for performance reports its reading before and after
   it. Against a running router, `vif-router load` plays the same stand-ins a level
   at a time and reads the router's unit and its node beside them
   ([Router: Load](../tool/vif-router/README.md#load)).
+- The browser build's frames under headless Chromium are bound by its software GL,
+  whatever Go does: the Worker idled 76% at 1080p. Go's cost is a CPU profile of the
+  Worker over CDP (`Target.attachToTarget` with `flatten`, then `Profiler.start` in
+  that session), which names Go's functions in a build linked `-ldflags=-w`; under
+  Node, `-headless -bot 1 -games N` times the simulation alone.
 
 ### A terminal's bytes
 

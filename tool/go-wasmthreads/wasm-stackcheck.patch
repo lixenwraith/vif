@@ -1,0 +1,149 @@
+From f169a32a7d4c16417d0f2e6c166d9bc3b9bc66bd Mon Sep 17 00:00:00 2001
+From: proto <proto@localhost>
+Date: Fri, 18 Dec 2026 07:25:54 +0000
+Subject: [PATCH] cmd/internal/obj/wasm: check large frames against
+ stackPreempt
+
+A Wasm function whose frame exceeds StackSmall checks its stack with
+SP <= stackguard+(framesize-StackSmall), in 32 bits. When a preemption
+request has set stackguard0 to stackPreempt, the sum wraps for any
+frame of 1442 bytes or more, the check passes, and the function
+allocates its frame without growing the stack: the goroutine runs below
+its stack's low bound until the next check throws "split stack
+overflow", after writing over whatever lies below.
+
+Compare SP-(framesize-StackSmall) with the guard instead, as other
+architectures do, and call morestack if the subtraction wraps.
+
+Without threads a goroutine seldom calls such a function with a request
+pending, but nothing prevents it; the test sets one.
+---
+ .../obj/wasm/testdata/preprocess.golden       |  8 ++++--
+ src/cmd/internal/obj/wasm/wasmobj.go          | 22 ++++++++++------
+ src/runtime/export_test.go                    |  8 ++++++
+ src/runtime/stack_test.go                     | 25 +++++++++++++++++++
+ 4 files changed, 54 insertions(+), 9 deletions(-)
+
+diff --git a/src/cmd/internal/obj/wasm/testdata/preprocess.golden b/src/cmd/internal/obj/wasm/testdata/preprocess.golden
+index 3b458bb34c..2f7230043c 100644
+--- a/src/cmd/internal/obj/wasm/testdata/preprocess.golden
++++ b/src/cmd/internal/obj/wasm/testdata/preprocess.golden
+@@ -85,12 +85,16 @@ runtime.wasmTestLargeFrame
+ 	BrTable
+ 	End
+ 	Get	SP
++	I32Const	$896
++	I32Sub
+ 	Get	g
+ 	I32WrapI64
+ 	I32Load	$16
+-	I32Const	$896
+-	I32Add
+ 	I32LeU
++	Get	SP
++	I32Const	$896
++	I32LtU
++	I32Or
+ 	If
+ 	Get	SP
+ 	I32Const	$8
+diff --git a/src/cmd/internal/obj/wasm/wasmobj.go b/src/cmd/internal/obj/wasm/wasmobj.go
+index df6f8e0729..f172cf312b 100644
+--- a/src/cmd/internal/obj/wasm/wasmobj.go
++++ b/src/cmd/internal/obj/wasm/wasmobj.go
+@@ -589,25 +589,33 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
+ 			p = appendp(p, AI32Load, constAddr(2*int64(ctxt.Arch.PtrSize))) // G.stackguard0
+ 			p = appendp(p, AI32LeU)
+ 		} else {
+-			// large stack: SP-framesize <= stackguard-StackSmall
+-			//              SP <= stackguard+(framesize-StackSmall)
++			// large stack: SP-(framesize-StackSmall) <= stackguard, or the
++			// subtraction wraps. Adding to stackguard instead would wrap
++			// for stackPreempt, which would skip the call to morestack.
+ 			// Get SP
++			// I32Const $(framesize-StackSmall)
++			// I32Sub
+ 			// Get g
+ 			// I32WrapI64
+ 			// I32Load $stackguard0
++			// I32LeU
++			// Get SP
+ 			// I32Const $(framesize-StackSmall)
+-			// I32Add
+-			// I32GtU
++			// I32LtU
++			// I32Or
+ 
+ 			p = appendp(p, AGet, regAddr(REG_SP))
++			p = appendp(p, AI32Const, constAddr(framesize-abi.StackSmall))
++			p = appendp(p, AI32Sub)
+ 			p = appendp(p, AGet, regAddr(REGG))
+ 			p = appendp(p, AI32WrapI64)
+ 			p = appendp(p, AI32Load, constAddr(2*int64(ctxt.Arch.PtrSize))) // G.stackguard0
+-			p = appendp(p, AI32Const, constAddr(framesize-abi.StackSmall))
+-			p = appendp(p, AI32Add)
+ 			p = appendp(p, AI32LeU)
++			p = appendp(p, AGet, regAddr(REG_SP))
++			p = appendp(p, AI32Const, constAddr(framesize-abi.StackSmall))
++			p = appendp(p, AI32LtU)
++			p = appendp(p, AI32Or)
+ 		}
+-		// TODO(neelance): handle wraparound case
+ 
+ 		p = appendp(p, AIf)
+ 		// This CALL does *not* have a resume point after it
+diff --git a/src/runtime/export_test.go b/src/runtime/export_test.go
+index c59d29d903..cc2eb2daa2 100644
+--- a/src/runtime/export_test.go
++++ b/src/runtime/export_test.go
+@@ -468,6 +468,14 @@ func StackPoisonCopy() StackPoisonCopyRestore {
+ // BlockOnSystemStack switches to the system stack, prints "x\n" to
+ // stderr, and blocks in a stack containing
+ // "runtime.blockOnSystemStackInternal".
++// RequestPreempt asks the calling goroutine to yield at its next stack check,
++// as another thread's scheduler or GC would.
++func RequestPreempt() {
++	gp := getg()
++	gp.preempt = true
++	gp.stackguard0 = stackPreempt
++}
++
+ func BlockOnSystemStack() {
+ 	systemstack(blockOnSystemStackInternal)
+ }
+diff --git a/src/runtime/stack_test.go b/src/runtime/stack_test.go
+index e3ed410494..fe487a0117 100644
+--- a/src/runtime/stack_test.go
++++ b/src/runtime/stack_test.go
+@@ -963,3 +963,28 @@ func growAndShrinkStack(n int, stackBallast [1024]byte) {
+ 	growAndShrinkStack(n-1, stackBallast)
+ 	ShrinkStackAndVerifyFramePointers()
+ }
++
++// A function whose frame is larger than the stack left must grow the stack
++// even while a preemption request sets the guard to stackPreempt.
++func TestStackGrowthLargeFramePreempted(t *testing.T) {
++	done := make(chan int)
++	go func() {
++		RequestPreempt()
++		done <- useLargeFrame(1)
++	}()
++	if got := <-done; got != 1 {
++		t.Fatalf("useLargeFrame(1) = %d, want 1", got)
++	}
++}
++
++//go:noinline
++func useLargeFrame(i int) int {
++	var buf [16 << 10]byte
++	buf[i] = byte(i)
++	return largeFrameCallee(buf[:]) // a stack check while the frame is live
++}
++
++//go:noinline
++func largeFrameCallee(b []byte) int {
++	return int(b[1])
++}
+-- 
+2.43.0
+

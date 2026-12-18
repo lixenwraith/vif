@@ -292,7 +292,9 @@ HTTP client of Go's (§3).
 
 The Go program runs in a Worker (terminal's `worker.js`), so the page's drawing never holds
 it, but it runs on one thread with no preemption: Go returns to the browser only
-when every goroutine is idle, and a socket message is a browser event. An arriving
+when every goroutine is idle, and a socket message is a browser event. A toolchain
+with threads ([go-wasmthreads](../tool/go-wasmthreads/README.md)) runs the other
+goroutines on Workers of their own and returns this one to the browser sooner. An arriving
 epoch or echo therefore waits for the tick, frame or correction install in progress,
 and a busy world adds latency a native client does not pay. A link's writer flushes
 at once rather than lingering for a burst, because a browser timer is clamped to
