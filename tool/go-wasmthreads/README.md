@@ -73,7 +73,8 @@ newer: a tree does not rebuild from itself.
 ## With go-findfunctab
 
 The two patches change different files, so one go1.27.5 takes both, in either
-order. From go.dev's source, `build-go.sh` applies each patch named after DEST:
+order. From go.dev's source, `build-go.sh` applies each patch named after DEST
+([from a clean slate](../go-wasm-patches.md)):
 
 ```sh
 tool/go-wasmthreads/go1.27.5/build-go.sh ~/sdk/go1.27.5-threads tool/go-findfunctab/wasm-findfunctab.patch

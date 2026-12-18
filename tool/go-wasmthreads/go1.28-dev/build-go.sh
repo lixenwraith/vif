@@ -25,9 +25,8 @@ if [[ -z ${GOROOT_BOOTSTRAP:-} ]]; then
 fi
 export GOROOT_BOOTSTRAP
 
-# Built beside DEST, so the last move is a rename on one file system.
 mkdir -p "$(dirname "$dest")"
-work=$(mktemp -d "$(dirname "$dest")/.go-wasmthreads-build.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/go1.28-dev-threads-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 git init -q "$work/go"

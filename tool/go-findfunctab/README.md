@@ -52,9 +52,9 @@ tool/go-findfunctab/build-go.sh    # into ~/sdk/go1.27.5-ftab, or the directory 
 ```
 
 It bootstraps from `GOROOT_BOOTSTRAP`, else from the `go` on `PATH` (`GO` names
-another), checks the source's SHA-256, and ends by building a `js/wasm` hello to
-set against the stock size. Put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or
-move it over go.dev's install:
+another), checks the source's SHA-256, builds in `TMPDIR` or `/tmp`, 1.5 GB at
+its peak, and ends by building a `js/wasm` hello to set against the stock size.
+Put `~/sdk/go1.27.5-ftab/bin` first on `PATH`, or move it over go.dev's install:
 
 ```bash
 sudo mv /usr/local/go /usr/local/go-stock

@@ -51,9 +51,8 @@ if [[ -z ${GOROOT_BOOTSTRAP:-} ]]; then
 fi
 export GOROOT_BOOTSTRAP
 
-# Built beside DEST, so the last move is a rename on one file system.
 mkdir -p "$(dirname "$dest")"
-work=$(mktemp -d "$(dirname "$dest")/.go$ver-threads-build.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/go$ver-threads-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 download "https://go.dev/dl/go$ver.src.tar.gz" "$work/src.tar.gz"
