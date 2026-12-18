@@ -1167,9 +1167,9 @@ func (s *DrainSystem) reflectOffWall(k *physics.Kinetic, fromX, fromY, wallX, wa
 // carry ProtectFromSpecies, but a drain collision is now a one-way event
 // boundary rather than shared-side collision physics.
 func (s *DrainSystem) handleCollisionAtPosition(drain *drainCacheEntry, entity core.Entity) {
-	// A gold member dies as under any species body and the breach ends the
-	// sequence. A player system's death of a shared entity crosses, so every
-	// participant loses the sequence at the one tick it applies at.
+	// A shared glyph is a gold member: it dies as under any species body and the
+	// breach ends the sequence. A player system's death of a shared entity crosses,
+	// so every participant loses the sequence at the one tick it applies at.
 	if goldMember(s.world, entity) {
 		event.EmitDeath(s.world.Resources.Event.Queue, component.DeathFlash, entity)
 		return

@@ -216,13 +216,13 @@ func countSpeciesProtected(e core.Entity, shared, player *atomic.Int64) {
 	}
 }
 
-// breakGoldUnder destroys the gold members a composite's living members cover.
-// Every shared species breaks the sequence it runs into whether or not its
-// footprint clears anything else; the breach the composite then reports ends the
-// sequence. A map with no gold sweeps nothing.
+// breakGoldUnder destroys the gold members a composite's living members cover. A
+// shared glyph is a gold member, and every shared species breaks the sequence it
+// runs into whether or not its footprint clears anything else; the breach the
+// composite then reports ends the sequence.
 func breakGoldUnder(w *engine.World, sweep *cellSweep, header core.Entity) {
 	h, ok := w.Components.Header.GetPtr(header)
-	if !ok || w.Components.Gold.CountEntities() == 0 {
+	if !ok {
 		return
 	}
 	sweep.reset()
@@ -237,9 +237,9 @@ func breakGoldUnder(w *engine.World, sweep *cellSweep, header core.Entity) {
 	sweep.emit(w, component.DeathFlash)
 }
 
-// goldMember reports a gold sequence's member, which alone holds a Gold component
+// goldMember reports a shared glyph, which only a gold sequence holds
 func goldMember(w *engine.World, e core.Entity) bool {
-	return w.Components.Gold.HasEntity(e)
+	return e.Domain() == core.DomainShared && w.Components.Glyph.HasEntity(e)
 }
 
 // speciesClearable admits everything a spawn footprint may destroy; cursors,

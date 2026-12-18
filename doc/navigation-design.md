@@ -294,11 +294,9 @@ took the reaches from 30% of the storm's CPU to 7% over 6,000 ticks. The slowest
 hundredth of the storm's ticks is navigation's, 63%, most of it the route graph
 its openings make stale, rebuilt one a rebuild interval, and the local player's
 pursuit field, 22%, which its drops out of sight read and which falls due every
-fifth tick while its cursor walks. A composite skips its gold probe on a map
-with no gold (`breakGoldUnder`), which took a storm tick's mean from 1.76 to
-1.65 ms and its median from 1.12 to 0.93, medians of five alternating rounds of
-2,400 storm ticks; its 99th percentile, 6.2 ms, and its worst, 13–15 ms, did not
-move.
+fifth tick while its cursor walks. Each composite probing the cells its members
+cover for the gold they break (`breakGoldUnder`) is a tenth of the storm's CPU,
+on a map with no gold.
 
 The `cave` scenario's jagged cave steps a column every tick, and more in a later
 cave. At 500×254 a step turns about 350 cells and the wall upkeep is 71 µs
