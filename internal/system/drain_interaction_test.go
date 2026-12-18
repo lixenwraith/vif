@@ -374,6 +374,7 @@ func TestDrainBreaksTheGoldMemberItCrosses(t *testing.T) {
 	header := w.CreateEntity(core.DomainShared)
 	member := w.CreateEntity(core.DomainShared)
 	w.Components.Glyph.SetComponent(member, component.GlyphComponent{Rune: 'A', Type: component.GlyphGold})
+	w.Components.Gold.SetComponent(member, component.GoldComponent{})
 	w.Components.Member.SetComponent(member, component.MemberComponent{HeaderEntity: header})
 	w.Components.Header.SetComponent(header, component.HeaderComponent{Behavior: component.BehaviorGold, MemberEntries: []component.MemberEntry{{Entity: member}}})
 	w.Components.Protection.SetComponent(header, component.ProtectionComponent{Mask: component.ProtectAll ^ component.ProtectFromDeath})

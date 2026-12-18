@@ -42,6 +42,7 @@ func TestSpeciesBodyBreaksTheGoldItCovers(t *testing.T) {
 	gold := w.CreateEntity(core.DomainShared)
 	member := w.CreateEntity(core.DomainShared)
 	w.Components.Glyph.SetComponent(member, component.GlyphComponent{Rune: 'A', Type: component.GlyphGold})
+	w.Components.Gold.SetComponent(member, component.GoldComponent{})
 	w.Components.Member.SetComponent(member, component.MemberComponent{HeaderEntity: gold})
 	w.Positions.SetPosition(member, component.PositionComponent{X: 10, Y: 5})
 	glyph := w.CreateEntity(core.DomainPlayer)

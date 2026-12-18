@@ -360,33 +360,6 @@ height, the scale of a corner diagonal (1/√3, beside the 1/√2 of
 pattern's area gains a depth, and the slots before and behind an exclusion that
 has one. It goes beside the layer forms and changes no caller of them.
 
-#### Trim td's storm ticks
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/navigation.go`, `internal/system/storm.go`,
-  `pkg/navigation/flowfield.go`
-- Guide: [Navigation §10](navigation-design.md#10-costs)
-
-With eight cursors walking and a storm raised, a td storm tick averages 1.9 ms
-and its worst is 12–15 ms of the 50 ms tick (Navigation §10), the snake lock's
-reaches stopping at their choice. Walls going are no peak: 235 at once cost the
-wall and death events 0.3–2 ms, and a storm left alone takes 24 a tick at most.
-What the slowest hundredth of the storm's ticks holds, each measured there:
-
-- Fields, 43%: three fifths point fields, the private fields of the cursors the
-  snake heads lock and the drops follow, recomputed at the cooldown as each
-  cursor walks; two fifths the eyes' composite fields. Settling a field only out
-  to its farthest reader reopens a decision taken on the `cave` scenario's numbers
-  (Navigation §13).
-- The eyes' own update, 24%, and the reaches, 21%.
-- A storm circle's X and Y checks each ask for the walls they meet, so a wall in
-  both footprints is asked for twice: twice the requests where 235 go, whose wall
-  event costs 0.1–1 ms.
-
-A td reset is the one place the wall system costs tens of milliseconds, laying
-the maze again (Trim what a tick spends outside the position index).
-
 ## Armada
 
 Armada is a vertical scroller with no terrain: the drift carries its stars down

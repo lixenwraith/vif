@@ -284,13 +284,21 @@ snake lock scales with heads, one reach each on its throttle, as far as its
 choice, or its farthest cursor beside a corner walled on both sides (§6), which
 td's maze has none of; a drop's field costs its owner's instance alone; a route
 graph is rebuilt only when the composite passability changes and at most one per
-twenty ticks. td's storm ticks are navigation's and the eyes'. A storm left
-alone takes at most 24 walls a tick; its circles moved into fresh maze to take
-235 at once, the wall and death events cost 0.3–2 ms of an 11 ms tick. A lock's
-reach measuring every cursor settled about 30,000 cells where its choice needed
-1–18% of them; stopping at the choice took the reaches from 30% of the storm's
-CPU to 7% over 6,000 ticks, and leaves the slowest hundredth of its ticks to
-fields, 43% of them, the eyes, 24%, and the reaches, 21%.
+twenty ticks. td's storm ticks are navigation's, the pursuit field's and the
+eyes'. A storm left alone takes at most 24 walls a tick; its circles moved into
+fresh maze to take 235 at once, the wall and death events cost 0.3–2 ms of an 11
+ms tick, and a wall under both a circle's steps, across and down, is asked to go
+once a tick (`StormSystem.asked`). A lock's reach measuring every cursor settled
+about 30,000 cells where its choice needed 1–18% of them; stopping at the choice
+took the reaches from 30% of the storm's CPU to 7% over 6,000 ticks. The slowest
+hundredth of the storm's ticks is navigation's, 63%, most of it the route graph
+its openings make stale, rebuilt one a rebuild interval, and the local player's
+pursuit field, 22%, which its drops out of sight read and which falls due every
+fifth tick while its cursor walks. A composite skips its gold probe on a map
+with no gold (`breakGoldUnder`), which took a storm tick's mean from 1.76 to
+1.65 ms and its median from 1.12 to 0.93, medians of five alternating rounds of
+2,400 storm ticks; its 99th percentile, 6.2 ms, and its worst, 13–15 ms, did not
+move.
 
 The `cave` scenario's jagged cave steps a column every tick, and more in a later
 cave. At 500×254 a step turns about 350 cells and the wall upkeep is 71 µs
@@ -405,13 +413,15 @@ field it reads is the one every point chaser shares.
 - A field over a moving map is read less often (§4), never settled less: a settle
   stopping at the farthest reader out of sight would skip a tenth of a raider's
   field at 120×40 and under a hundredth at 400×120, and a third to a half of a
-  drop's, which costs under a hundredth of a tick. Repairing a field where cells
-  closed pays on an open map, not on a cave, where every bend moves each column.
-- No per-tick field budget and no coarse field: td's worst storm tick is 12–15 ms
-  of a 50 ms tick, and fields are two fifths of its slowest hundredth (§10), so
-  deferring one, which changes what a reader steers by, would bound nothing that
-  stalls, and a 2×2 field changes the answer for a cost the shared grid already
-  took.
+  drop's, which costs under a hundredth of a tick. In td's storm, stopping at the
+  pursuit field's farthest drop would skip a median 57% of it, a fifth of the mean
+  storm tick. Repairing a field where cells closed pays on an open map, not on a
+  cave, where every bend moves each column.
+- No per-tick field budget and no coarse field: td's worst storm tick is 13–15 ms
+  of a 50 ms tick, and a route graph and the pursuit field are most of its slowest
+  hundredth (§10), so deferring one, which changes what a reader steers by, would
+  bound nothing that stalls, and a 2×2 field changes the answer for a cost the
+  shared grid already took.
 - The `cave` scenario reads every fourth tick, not less often: past four,
   navigation's cost is the wall upkeep and sight, and a longer hold saves under
   10 µs a tick.
