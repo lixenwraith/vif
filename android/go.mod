@@ -3,7 +3,7 @@ module github.com/lixenwraith/vif/android
 go 1.27.5
 
 require (
-	github.com/lixenwraith/terminal v0.19.0
+	github.com/lixenwraith/terminal v0.20.0
 	github.com/lixenwraith/vif v0.0.0
 	github.com/lixenwraith/vmath v0.5.0
 )
@@ -12,7 +12,7 @@ require (
 	github.com/lixenwraith/ascimage v0.1.9 // indirect
 	github.com/lixenwraith/audio v0.66.3 // indirect
 	github.com/lixenwraith/auth v0.8.0 // indirect
-	github.com/lixenwraith/color v0.2.0 // indirect
+	github.com/lixenwraith/color v0.2.1 // indirect
 	github.com/lixenwraith/config v0.8.0 // indirect
 	github.com/lixenwraith/genetic v0.4.1 // indirect
 	github.com/lixenwraith/log v0.5.1 // indirect

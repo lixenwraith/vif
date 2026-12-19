@@ -108,8 +108,10 @@ val bindGo = tasks.register<Exec>("bindGo") {
         environment("ANDROID_NDK_HOME", ndkDir.get().asFile.path)
         aar.parentFile.mkdirs()
     }
+    // The view draws in truecolor, so the library carries no 256-color table
     commandLine("$bin/gomobile", "bind", "-target=android/arm64,android/amd64", "-androidapi", "30",
-        "-javapkg=com.lixen.vif", "-ldflags=-s -w", "-o", boundAar.get().asFile.path, "./game")
+        "-javapkg=com.lixen.vif", "-ldflags=-s -w", "-tags=color_nolut256", "-o", boundAar.get().asFile.path,
+        "./game")
 }
 
 val wadAssets = tasks.register<Sync>("wadAssets") {

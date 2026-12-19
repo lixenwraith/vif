@@ -107,7 +107,6 @@ func main() {
 		}
 	}()
 
-	resizeCh := term.ResizeChan()
 	ticker := time.NewTicker(time.Second / 60)
 	defer ticker.Stop()
 
@@ -115,6 +114,13 @@ func main() {
 	for running {
 		select {
 		case ev := <-inputCh:
+			if ev.Type == terminal.EventResize { // PollEvent's, the one reader of resizes
+				screenWidth, screenHeight = ev.Width, ev.Height
+				buf.Resize(screenWidth, screenHeight)
+				updateTargets(targets)
+				origin = vmath.Point{X: 10, Y: screenHeight / 2}
+				term.Sync()
+			}
 			if ev.Type == terminal.EventKey {
 				switch ev.Key {
 				case terminal.KeyEscape, terminal.KeyCtrlC:
@@ -137,13 +143,6 @@ func main() {
 					currentType = (currentType + 1) % MissileCount
 				}
 			}
-
-		case resize := <-resizeCh:
-			screenWidth, screenHeight = resize.Width, resize.Height
-			buf.Resize(screenWidth, screenHeight)
-			updateTargets(targets)
-			origin = vmath.Point{X: 10, Y: screenHeight / 2}
-			term.Sync()
 
 		case <-ticker.C:
 			UpdateMissiles(missiles)

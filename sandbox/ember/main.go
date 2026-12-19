@@ -452,7 +452,7 @@ func startInputReader(term terminal.Terminal) <-chan terminal.Event {
 		defer close(ch)
 		for {
 			ev := term.PollEvent()
-			if ev.Type != terminal.EventKey {
+			if ev.Type != terminal.EventKey && ev.Type != terminal.EventResize {
 				time.Sleep(10 * time.Millisecond)
 				continue
 			}
