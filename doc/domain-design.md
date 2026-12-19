@@ -477,7 +477,7 @@ Declared system carriers are:
 | `adaptation` | route weights, sample pool, consumer head, fallback rotation |
 | `genetic` | streaming checkpoints, archives, pending evaluations, IDs, scout state, fitness accumulators |
 | `navigation` | group and cursor-pursuit cache phases, targets, route rebuild budget, route endpoints |
-| `gold` | sequence liveness, spawn gate, header, per-slot work; the deadline rides the header's timer and each member's pickup time its `GoldComponent`, in the stores |
+| `gold` | sequence liveness, header, per-slot work; the deadline rides the header's timer and each member's pickup time its `GoldComponent`, in the stores |
 | `storm` | live root entity; a blue attack's pending swarm is its materialize, in the stores |
 | `meta` | kill tallies, defeat latches and the tick each was set, reset tick, cycle damage multiplier |
 | `environment` | active base wind, remaining duration, enable/applied phase; drift speed, direction, remaining duration, scenery flag and per-level sub-cell phases |

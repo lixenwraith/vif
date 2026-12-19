@@ -27,7 +27,6 @@ type GoldSystem struct {
 	headerEntity core.Entity                         // Phantom Head
 	contrib      [parameter.MaxPlayers]time.Duration // Work per roster slot, a typed member a whole glyph's: who completion credits
 	active       bool
-	spawnEnabled bool
 
 	// An installed sequence this instance never spawned has no timer splash:
 	// spawnGold raises it and an install replaces state without replaying it (D-6)
@@ -71,7 +70,6 @@ func (s *GoldSystem) Init() {
 	s.rng = s.world.Rand(core.DomainShared, s.Name())
 	s.headerEntity = 0
 	s.contrib = [parameter.MaxPlayers]time.Duration{}
-	s.spawnEnabled = true
 	s.splashDue = false
 	s.statActive.Store(false)
 	s.stateHeaderEntity.Store(0)
@@ -143,7 +141,7 @@ func (s *GoldSystem) HandleEvent(ev event.GameEvent) {
 		case s.active:
 			// A region taking over a running sequence adopts it instead of a new one
 			s.announceRunning()
-		case !s.spawnEnabled || !s.spawnGold(lay.CellWidth, lay.CellHeight):
+		case !s.spawnGold(lay.CellWidth, lay.CellHeight):
 			s.statSpawnFailures.Add(1)
 			s.world.PushEvent(event.EventGoldSpawnFailed, nil)
 		}
@@ -773,7 +771,6 @@ func (s *GoldSystem) nearCursor(cells []vmath.Point) (near bool) {
 // of it. Its deadline is the header's timer, which the stores carry.
 type goldSnapshot struct {
 	Active       bool                                `json:"active"`
-	SpawnEnabled bool                                `json:"spawn_enabled"`
 	HeaderEntity core.Entity                         `json:"header_entity"`
 	Contrib      [parameter.MaxPlayers]time.Duration `json:"contrib"`
 }
@@ -782,7 +779,6 @@ type goldSnapshot struct {
 func (s *GoldSystem) SaveShared() ([]byte, error) {
 	snap := goldSnapshot{
 		Active:       s.active,
-		SpawnEnabled: s.spawnEnabled,
 		HeaderEntity: s.headerEntity,
 		Contrib:      s.contrib,
 	}
@@ -805,7 +801,6 @@ func (s *GoldSystem) LoadShared(data []byte) error {
 		s.world.PushLocal(event.EventSplashTimerCancel, &event.SplashTimerCancelPayload{AnchorEntity: s.headerEntity})
 	}
 	s.active = snap.Active
-	s.spawnEnabled = snap.SpawnEnabled
 	s.headerEntity = snap.HeaderEntity
 	s.contrib = snap.Contrib
 
@@ -826,7 +821,7 @@ type goldLocal struct {
 // SaveLocal carries the sequence as it stands, including the timer splash still
 // owed, which LoadShared re-derives as a joiner would.
 func (s *GoldSystem) SaveLocal() ([]byte, error) {
-	return json.Marshal(goldLocal{goldSnapshot: goldSnapshot{Active: s.active, SpawnEnabled: s.spawnEnabled,
+	return json.Marshal(goldLocal{goldSnapshot: goldSnapshot{Active: s.active,
 		HeaderEntity: s.headerEntity, Contrib: s.contrib}, SplashDue: s.splashDue})
 }
 
@@ -836,6 +831,6 @@ func (s *GoldSystem) LoadLocal(data []byte) error {
 		return fmt.Errorf("gold: %w", err)
 	}
 	s.headerEntity, s.contrib = l.HeaderEntity, l.Contrib
-	s.active, s.spawnEnabled, s.splashDue = l.Active, l.SpawnEnabled, l.SplashDue
+	s.active, s.splashDue = l.Active, l.SplashDue
 	return nil
 }
