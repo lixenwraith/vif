@@ -464,7 +464,7 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 	}
 	if shieldComp.Color != (color.RGB{}) {
 		style.Color = shieldComp.Color
-		if !r.painter.trueColor { // the 256 table is built at its first use, which truecolor never makes
+		if !r.painter.trueColor { // truecolor takes no 256 index, which a browser's build searches for
 			style.Palette256 = color.RGBTo256(shieldComp.Color)
 		}
 	}
