@@ -168,7 +168,7 @@ func TestTheTimerSplashFollowsTheInstalledGoldSequence(t *testing.T) {
 	header := w.CreateEntity(core.DomainShared)
 	armTimer(w, header, component.TimerDeadline, parameter.GoldDuration)
 	data, err := json.Marshal(goldSnapshot{
-		Active: true, SpawnEnabled: true, HeaderEntity: header,
+		Active: true, HeaderEntity: header,
 	})
 	if err != nil {
 		t.Fatalf("marshal a captured sequence: %v", err)
@@ -207,7 +207,7 @@ func TestTheTimerSplashFollowsTheInstalledGoldSequence(t *testing.T) {
 	next := w.CreateEntity(core.DomainShared)
 	armTimer(w, next, component.TimerDeadline, parameter.GoldDuration)
 	data, err = json.Marshal(goldSnapshot{
-		Active: true, SpawnEnabled: true, HeaderEntity: next,
+		Active: true, HeaderEntity: next,
 	})
 	if err != nil {
 		t.Fatalf("marshal a second sequence: %v", err)

@@ -442,16 +442,31 @@ flies into its walls, which `default` meets about four minutes into every campai
 game. Kinds `devourer` and `gut` by their nearest covered cell, and
 `landing` reading an omen's ray as it reads a Kraken's charge, would close it.
 
-### Check a composite's members only when one went
+## Gold
+
+### Settle what the gold audit left open
 
 - Priority: P3
-- Status: open to contribution
-- Affected files: `internal/engine/store.go`, `internal/system/composite.go`
+- Status: needs decision
+- Affected files: `internal/system/sweep.go`, `internal/system/pickup.go`,
+  `internal/system/gold.go`
 
-`CompositeSystem.syncMembers` asks the member store about every member of every
-composite each tick, 35 µs a tick while a Devourer's 8,000 stand at 200x60. A
-count of removals on the store, read before the pass, would skip it on a tick
-none went.
+A gold member is a shared glyph in a composite, which these read each its own
+way. Each names what would close it:
+
+- **One test.** `goldMember` reads a shared glyph and no composite, and
+  `kraken.go`, `devourer.go`, `particle.go`, `typing.go` and `Position.topGlyph`
+  spell the rule again: one predicate that asks the member store too, read by all.
+- **Pickup's members.** `PickupSystem.Update` takes the `Gold` store's entities as
+  a sequence's members, and its hum from whether any stand: the header's member
+  table instead, `Gold` read for the time left alone.
+- **A typed member's credit.** `GoldSystem` credits a typist a whole glyph on
+  `EventCompositeMemberDestroyed` whether or not `CompositeSystem.destroyMember`
+  took a member of this sequence: the composite saying what it took.
+- **Where a row may lie.** `findValidPosition` refuses a row within
+  `CursorExclusionX` columns or `CursorExclusionY` rows of a cursor, by its first
+  cell, and on a wall's particle bit; `findLane` refuses a cell inside both of a
+  cursor, and a block shut to spawns: one rule for both.
 
 ## Bots
 

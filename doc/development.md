@@ -1502,6 +1502,17 @@ A change made for performance reports its reading before and after
   shapes and the outputs diff empty; the divergence harness
   ([Netcode §3.5](netcode-design.md#35-the-divergence-harness)) reads the link, this
   the world.
+  - td's storm ([Navigation §10](navigation-design.md#10-costs)) is such a shape,
+    timed a tick at a time on one core: headless `td` at 200x60, seed 42, its
+    `td_monitor` region terminated after 40 ticks; eight cursors spawned at x 212,
+    y 107 and every fifth row down, each slot past 0 `ControlRemote`, each set to
+    `parameter.GodEnergyAmount`; every cursor moved a cell a tick between x 212 and
+    288 and every tower member healed (`EventCombatHealRequest`) every 300 ticks;
+    `EventStormSpawnRequest` after 2,400 ticks, then 2,400 ticks timed.
+  - A scan skipped on a count or a flag is proven idle by an overlay build that
+    makes the scan anyway and panics where it would have found something, run
+    over those shapes and the `internal/app` suite: the composite pass asking
+    the member store only past a removal was held so.
   - `DigestWorld` hashes no flash field (`RemainingHitFlash`, `HitEntity`), so a
     branch adding one still compares with main; a region is held tighter by printing
     its components, member tables and `Rand.SaveStreams(core.DomainShared)` beside it

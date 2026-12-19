@@ -783,7 +783,8 @@ func (s *WallSystem) pushEntitiesAtPosition(x, y int, cursors []cursorCell) int6
 		if s.world.Components.Cursor.HasEntity(entity) {
 			continue
 		}
-		if s.world.Components.Wall.HasEntity(entity) || s.reachBody(entity, x, y) || s.passesWalls(entity) {
+		if s.world.Components.Wall.HasEntity(entity) || s.reachBody(entity, x, y) || s.passesWalls(entity) ||
+			s.breaksGold(entity, x, y) {
 			continue
 		}
 
@@ -916,6 +917,18 @@ func sharedCount(e core.Entity) int64 {
 		return 1
 	}
 	return 0
+}
+
+// breaksGold reports a gold member, and breaks one the wall at its cell shuts in:
+// its composite places it, so no push moves it, and it goes as under a species body
+func (s *WallSystem) breaksGold(e core.Entity, x, y int) bool {
+	if !goldMember(s.world, e) {
+		return false
+	}
+	if s.world.Positions.Blocks(vmath.Point{X: x, Y: y}, component.WallBlockSpawn) {
+		event.EmitDeath(s.world.Resources.Event.Queue, component.DeathFlash, e)
+	}
+	return true
 }
 
 // passesWalls reports a glyph that rock and walls leave where it stands, behind them
@@ -1514,7 +1527,8 @@ func (s *WallSystem) displaceCave(x, y int, cursors []cursorCell) int64 {
 		// A composite that flies moves whole wherever the rock reached it; any other
 		// member is placed by its composite's owner
 		if s.world.Components.Cursor.HasEntity(e) || s.world.Components.Wall.HasEntity(e) ||
-			s.world.Components.Death.HasEntity(e) || s.reachBody(e, x, y) || s.world.Components.Member.HasEntity(e) {
+			s.world.Components.Death.HasEntity(e) || s.reachBody(e, x, y) || s.breaksGold(e, x, y) ||
+			s.world.Components.Member.HasEntity(e) {
 			continue
 		}
 		if e.Domain() == core.DomainPlayer && s.world.Components.Glyph.HasEntity(e) {

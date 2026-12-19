@@ -496,6 +496,56 @@ func TestRockAndWallsLeaveSceneryWhereItStands(t *testing.T) {
 	stays(w, scenery, 5, 5)
 }
 
+// A gold member is its composite's to place, so a wall or rock landing on one
+// breaks it where it stands, as a species body does, and moves none of the row
+func TestAWallBreaksTheGoldMemberItLandsOn(t *testing.T) {
+	row := func(w *engine.World) (members []core.Entity) {
+		header := w.CreateEntity(core.DomainShared)
+		w.Positions.SetPosition(header, component.PositionComponent{X: 8, Y: 3})
+		h := component.HeaderComponent{Behavior: component.BehaviorGold, Type: component.CompositeTypeContainer}
+		for i := range 3 {
+			m := w.CreateEntity(core.DomainShared)
+			w.Positions.SetPosition(m, component.PositionComponent{X: 8 + i, Y: 3})
+			w.Components.Glyph.SetComponent(m, component.GlyphComponent{Rune: 'g', Type: component.GlyphGold})
+			w.Components.Member.SetComponent(m, component.MemberComponent{HeaderEntity: header})
+			h.MemberEntries = append(h.MemberEntries, component.MemberEntry{Entity: m, OffsetX: i})
+			members = append(members, m)
+		}
+		w.Components.Header.SetComponent(header, h)
+		return members
+	}
+	broke := func(w *engine.World, members []core.Entity, want core.Entity) {
+		t.Helper()
+		var died []core.Entity
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.DeathRequestPayload); ok && p.Effect == component.DeathFlash {
+				died = append(died, p.Entities...)
+			}
+		}
+		if len(died) != 1 || died[0] != want {
+			t.Fatalf("flash deaths = %v, want the member %d under the wall alone", died, want)
+		}
+		for i, m := range members {
+			if pos, _ := w.Positions.GetPosition(m); pos != (component.PositionComponent{X: 8 + i, Y: 3}) {
+				t.Fatalf("member %d at %v, want it left in its cell", i, pos)
+			}
+		}
+	}
+
+	w, walls, _ := newCaveWorld(t, 30, 12)
+	members := row(w)
+	walls.HandleEvent(event.GameEvent{Type: event.EventWallBatchSpawnRequest, Payload: &event.WallBatchSpawnRequestPayload{
+		BlockMask: component.WallBlockAll, Cells: []component.WallCellDef{{OffsetX: 9, OffsetY: 3}}}})
+	walls.Update()
+	broke(w, members, members[1])
+
+	w, walls, _ = newCaveWorld(t, 30, 12)
+	members = row(w)
+	caveChannel(w, walls, 11, 5)
+	walls.Update()
+	broke(w, members, members[2])
+}
+
 // newBody is a flying composite, header at (x, y) with members over the w×h cells
 // from there, each a cell's center
 func newBody(w *engine.World, x, y, width, height int) core.Entity {

@@ -190,189 +190,67 @@ func (w *World) InstallSharedWorld(s SharedWorldState) {
 	for _, en := range s.Positions {
 		w.Positions.SetPosition(en.Entity, en.Value)
 	}
-	for _, en := range s.Glyph {
-		w.Components.Glyph.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Sigil {
-		w.Components.Sigil.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Nugget {
-		w.Components.Nugget.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Cursor {
-		w.Components.Cursor.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Wraith {
-		w.Components.Wraith.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Protection {
-		w.Components.Protection.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Kinetic {
-		w.Components.Kinetic.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Wall {
-		w.Components.Wall.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Loot {
-		w.Components.Loot.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Gateway {
-		w.Components.Gateway.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Energy {
-		w.Components.Energy.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Heat {
-		w.Components.Heat.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Shield {
-		w.Components.Shield.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Boost {
-		w.Components.Boost.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Weapon {
-		w.Components.Weapon.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Orb {
-		w.Components.Orb.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Ping {
-		w.Components.Ping.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.CursorView {
-		w.Components.CursorView.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Particle {
-		w.Components.Particle.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Tracer {
-		w.Components.Tracer.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Navigation {
-		w.Components.Navigation.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Combat {
-		w.Components.Combat.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Genotype {
-		w.Components.Genotype.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Lightning {
-		w.Components.Lightning.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Missile {
-		w.Components.Missile.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Mount {
-		w.Components.Mount.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Ray {
-		w.Components.Ray.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Pulse {
-		w.Components.Pulse.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Spirit {
-		w.Components.Spirit.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Chain {
-		w.Components.Chain.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Materialize {
-		w.Components.Materialize.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Target {
-		w.Components.Target.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.TargetAnchor {
-		w.Components.TargetAnchor.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Drain {
-		w.Components.Drain.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Quasar {
-		w.Components.Quasar.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Swarm {
-		w.Components.Swarm.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Storm {
-		w.Components.Storm.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.StormCircle {
-		w.Components.StormCircle.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Bullet {
-		w.Components.Bullet.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Pylon {
-		w.Components.Pylon.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Snake {
-		w.Components.Snake.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.SnakeHead {
-		w.Components.SnakeHead.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.SnakeBody {
-		w.Components.SnakeBody.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.SnakeMember {
-		w.Components.SnakeMember.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Eye {
-		w.Components.Eye.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Tower {
-		w.Components.Tower.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Square {
-		w.Components.Square.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Kraken {
-		w.Components.Kraken.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Devourer {
-		w.Components.Devourer.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.DevourerGut {
-		w.Components.DevourerGut.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Behavior {
-		w.Components.Behavior.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Header {
-		w.Components.Header.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Member {
-		w.Components.Member.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Gold {
-		w.Components.Gold.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Flash {
-		w.Components.Flash.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Fadeout {
-		w.Components.Fadeout.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Splash {
-		w.Components.Splash.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Marker {
-		w.Components.Marker.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Button {
-		w.Components.Button.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Death {
-		w.Components.Death.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
-	for _, en := range s.Timer {
-		w.Components.Timer.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
+	installRows(w.Components.Glyph, s.Glyph)
+	installRows(w.Components.Sigil, s.Sigil)
+	installRows(w.Components.Nugget, s.Nugget)
+	installRows(w.Components.Cursor, s.Cursor)
+	installRows(w.Components.Wraith, s.Wraith)
+	installRows(w.Components.Protection, s.Protection)
+	installRows(w.Components.Kinetic, s.Kinetic)
+	installRows(w.Components.Wall, s.Wall)
+	installRows(w.Components.Loot, s.Loot)
+	installRows(w.Components.Gateway, s.Gateway)
+	installRows(w.Components.Energy, s.Energy)
+	installRows(w.Components.Heat, s.Heat)
+	installRows(w.Components.Shield, s.Shield)
+	installRows(w.Components.Boost, s.Boost)
+	installRows(w.Components.Weapon, s.Weapon)
+	installRows(w.Components.Orb, s.Orb)
+	installRows(w.Components.Ping, s.Ping)
+	installRows(w.Components.CursorView, s.CursorView)
+	installRows(w.Components.Particle, s.Particle)
+	installRows(w.Components.Tracer, s.Tracer)
+	installRows(w.Components.Navigation, s.Navigation)
+	installRows(w.Components.Combat, s.Combat)
+	installRows(w.Components.Genotype, s.Genotype)
+	installRows(w.Components.Lightning, s.Lightning)
+	installRows(w.Components.Missile, s.Missile)
+	installRows(w.Components.Mount, s.Mount)
+	installRows(w.Components.Ray, s.Ray)
+	installRows(w.Components.Pulse, s.Pulse)
+	installRows(w.Components.Spirit, s.Spirit)
+	installRows(w.Components.Chain, s.Chain)
+	installRows(w.Components.Materialize, s.Materialize)
+	installRows(w.Components.Target, s.Target)
+	installRows(w.Components.TargetAnchor, s.TargetAnchor)
+	installRows(w.Components.Drain, s.Drain)
+	installRows(w.Components.Quasar, s.Quasar)
+	installRows(w.Components.Swarm, s.Swarm)
+	installRows(w.Components.Storm, s.Storm)
+	installRows(w.Components.StormCircle, s.StormCircle)
+	installRows(w.Components.Bullet, s.Bullet)
+	installRows(w.Components.Pylon, s.Pylon)
+	installRows(w.Components.Snake, s.Snake)
+	installRows(w.Components.SnakeHead, s.SnakeHead)
+	installRows(w.Components.SnakeBody, s.SnakeBody)
+	installRows(w.Components.SnakeMember, s.SnakeMember)
+	installRows(w.Components.Eye, s.Eye)
+	installRows(w.Components.Tower, s.Tower)
+	installRows(w.Components.Square, s.Square)
+	installRows(w.Components.Kraken, s.Kraken)
+	installRows(w.Components.Devourer, s.Devourer)
+	installRows(w.Components.DevourerGut, s.DevourerGut)
+	installRows(w.Components.Behavior, s.Behavior)
+	installRows(w.Components.Header, s.Header)
+	installRows(w.Components.Member, s.Member)
+	installRows(w.Components.Gold, s.Gold)
+	installRows(w.Components.Flash, s.Flash)
+	installRows(w.Components.Fadeout, s.Fadeout)
+	installRows(w.Components.Splash, s.Splash)
+	installRows(w.Components.Marker, s.Marker)
+	installRows(w.Components.Button, s.Button)
+	installRows(w.Components.Death, s.Death)
+	installRows(w.Components.Timer, s.Timer)
 	if s.NextEntity > 0 {
 		w.nextEntityID[core.DomainShared] = s.NextEntity
 	}

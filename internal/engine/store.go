@@ -17,6 +17,10 @@ type Store[T any] struct {
 	dense    []T
 	entities []core.Entity // parallel to dense
 
+	// What a reader would otherwise scan for, kept as entities enter and leave
+	shared   int    // entities of the Shared domain held
+	removals uint64 // see Removals
+
 	bit uint64
 }
 
@@ -36,10 +40,18 @@ func (s *Store[T]) SetComponent(e core.Entity, val T) {
 		s.dense[i] = val
 		return
 	}
+	s.add(e, val)
+	s.world.AddComponentMask(e, s.bit)
+}
+
+// add appends an entity the store does not hold
+func (s *Store[T]) add(e core.Entity, val T) {
 	s.index.set(e, int32(len(s.dense)))
 	s.dense = append(s.dense, val)
 	s.entities = append(s.entities, e)
-	s.world.AddComponentMask(e, s.bit)
+	if e.Domain() == core.DomainShared {
+		s.shared++
+	}
 }
 
 // GetComponent retrieves a component by value (compatibility API)
@@ -88,6 +100,10 @@ func (s *Store[T]) removeAt(i int32) {
 	s.dense = s.dense[:last]
 	s.entities = s.entities[:last]
 	s.index.del(e)
+	s.removals++
+	if e.Domain() == core.DomainShared {
+		s.shared--
+	}
 }
 
 // RemoveEntity deletes a component from an entity. O(1)
@@ -153,12 +169,27 @@ func (s *Store[T]) CountEntities() int {
 	return len(s.entities)
 }
 
+// SharedCount returns how many of the store's entities are of the Shared domain
+func (s *Store[T]) SharedCount() int {
+	return s.shared
+}
+
+// Removals counts what may have taken an entity out: each removal, and a clear or
+// an install as one, since an install's rows may name an entity their writer's
+// store lost and this one never held. While it stands, every entity a shared row
+// named as held here still is.
+func (s *Store[T]) Removals() uint64 {
+	return s.removals
+}
+
 // ClearAllComponents removes all components, retaining capacity
 func (s *Store[T]) ClearAllComponents() {
 	s.index.clear()
 	clear(s.dense) // zero elements: release inner pointers
 	s.dense = s.dense[:0]
 	s.entities = s.entities[:0]
+	s.shared = 0
+	s.removals++
 }
 
 // storeCopy is a store's contents detached from its world, in dense order, which
@@ -181,9 +212,7 @@ func (s *Store[T]) copyOut(reuse storeCopy[T]) storeCopy[T] {
 func (s *Store[T]) copyIn(c storeCopy[T]) {
 	s.ClearAllComponents()
 	for i, e := range c.entities {
-		s.index.set(e, int32(i))
-		s.dense = append(s.dense, DetachSnapshotValue(c.dense[i]))
-		s.entities = append(s.entities, e)
+		s.add(e, DetachSnapshotValue(c.dense[i]))
 	}
 }
 

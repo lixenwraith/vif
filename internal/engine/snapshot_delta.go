@@ -273,11 +273,18 @@ func reconcileStore[T any](s *Store[T], entries []StoreEntry[T]) {
 	for _, e := range stale {
 		s.RemoveEntity(e)
 	}
-	for _, en := range entries {
-		s.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
+	installRows(s, entries)
 	if s.bit == WallBit { // an overwrite can rewrite a BlockMask
 		s.world.Positions.BlocksChanged()
+	}
+}
+
+// installRows writes a capture's shared rows into a store, the rows it does not
+// name gone already. It counts as a removal whatever it wrote (Store.Removals).
+func installRows[T any](s *Store[T], entries []StoreEntry[T]) {
+	s.removals++
+	for _, en := range entries {
+		s.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
 	}
 }
 
@@ -580,6 +587,7 @@ func writeStoreFrom[T any](dst, src *Store[T], changed []int32) {
 	for _, e := range stale {
 		dst.RemoveEntity(e)
 	}
+	dst.removals++ // an install, whatever it wrote (Store.Removals)
 	for _, i := range changed {
 		dst.SetComponent(src.entities[i], DetachSnapshotValue(src.dense[i]))
 	}
