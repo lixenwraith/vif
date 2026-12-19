@@ -573,8 +573,8 @@ func (s *GoldSystem) clearState() {
 	s.stateHeaderEntity.Store(0)
 }
 
-// findValidPosition finds a valid random position for the gold sequence
-// Caller must NOT hold s.mu lock
+// findValidPosition draws the left end of a free row of seqLength cells, off every
+// cursor's rows and columns of spawn exclusion and clear of walls: -1, -1 for none
 func (s *GoldSystem) findValidPosition(seqLength int) (int, int) {
 	config := s.world.Resources.Config
 	if s.world.Resources.Player.Count() == 0 {
@@ -607,7 +607,7 @@ func (s *GoldSystem) findValidPosition(seqLength int) (int, int) {
 			continue
 		}
 
-		// Check for overlaps with existing characters
+		// A wall under any cell refuses the row; CommitShared refuses a shared occupant
 		overlaps := false
 		for c := range seqLength {
 			if s.world.Positions.IsBlocked(vmath.Point{X: x + c, Y: y}, component.WallBlockParticle) {

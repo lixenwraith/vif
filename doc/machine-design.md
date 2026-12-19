@@ -248,7 +248,7 @@ A host is the species system that steps a graph. Its contract:
   leaves `DeathFlash`, each dead glyph's rune drawn for
   `DestructionFlashDuration` in the particle layer under the species, so the body
   covers it: the quasar's and the storm circles' moves, a program's `Teleport`,
-  and the gold every composite breaks (`breakGoldUnder`). A spawn clears its
+  and the gold a body breaks as it moves (`breakGoldUnder`). A spawn clears its
   footprint with no effect, and the swarm and a data species move without
   sweeping.
 

@@ -489,8 +489,8 @@ func (s *CompositeSystem) syncMembers(headerComp *component.HeaderComponent, hea
 		}
 
 		// Propagate offset
-		newX := headerX + int(memberEntry.OffsetX)
-		newY := headerY + int(memberEntry.OffsetY)
+		newX := headerX + memberEntry.OffsetX
+		newY := headerY + memberEntry.OffsetY
 
 		// Bounds check - destroy before tombstoning
 		if newX < 0 || newX >= config.MapWidth || newY < 0 || newY >= config.MapHeight {
