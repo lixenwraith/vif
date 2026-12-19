@@ -1160,9 +1160,7 @@ func (w *World) InstallSharedWorld(s SharedWorldState) {
 		w.Positions.SetPosition(en.Entity, en.Value)
 	}
 {{- range .Components }}
-	for _, en := range s.{{ .Field }} {
-		w.Components.{{ .Field }}.SetComponent(en.Entity, DetachSnapshotValue(en.Value))
-	}
+	installRows(w.Components.{{ .Field }}, s.{{ .Field }})
 {{- end }}
 	if s.NextEntity > 0 {
 		w.nextEntityID[core.DomainShared] = s.NextEntity

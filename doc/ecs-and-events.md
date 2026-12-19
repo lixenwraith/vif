@@ -85,6 +85,12 @@ Operational rules:
   bits/stores represented by the entity's mask.
 - Store access assumes the caller already owns the world lock; stores do not add
   nested locks.
+- A store counts what a reader would otherwise scan it for, as entities enter and
+  leave: `SharedCount`, its Shared entities, and `Removals`, each removal and a
+  clear or an install as one. While `Removals` stands, every entity a shared row
+  named as held there still is. An install counts whatever it wrote, since a
+  capture's rows may name an entity its writer's store lost and this one dropped
+  passes ago or never held: a reader that skips on the count would keep the name.
 
 The index is a page table per domain indexed by the entity's ID. IDs are
 per-domain counters, so a page of `1<<parameter.StoreIndexPageBits` slots covers
@@ -303,7 +309,14 @@ Composite types define where damage and ownership live:
 `CompositeSystem` moves each member to its header offset unless the header sets
 `SkipPositionSync` (its owner places members itself), destroys a member the
 offset puts off the map, tombstones members whose `Member` component is gone,
-and compacts the list. It emits integrity-breach events instead of silently
+and compacts the list. An entry outlives its member only past a removal from the
+member store, so it asks the store of its members on a pass after one
+(`Store.Removals`, §2), or once a header that pass met with no position has
+one, and of none otherwise: with a Devourer's 8,150 members standing at 200×60
+the mean tick read 192 µs before and 163 after over eight alternating rounds,
+and td's storm, where a twelfth of its headers' passes ask, a median 0.86 ms
+and 0.83 ([Navigation §10](navigation-design.md#10-costs)). It emits
+integrity-breach events instead of silently
 leaving broken backlinks, and destroys an emptied header unless it carries
 `Combat` at zero hit points, the ablative case its owner retires. It does so the
 tick after the header is made, so a body that grows in from nothing stands its

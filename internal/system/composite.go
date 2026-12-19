@@ -20,6 +20,11 @@ type CompositeSystem struct {
 	headers []core.Entity // the tick's headers, detached: syncMembers and destroyHead move the store
 	members []core.Entity // an ending composite's living members
 	shards  [][2]int      // a shell's sampled outline, kept between bursts
+	// An entry outlives its member only past a removal from the member store: asked
+	// is its removals at the last pass that asked it of every member, and unasked
+	// the headers that pass met with no position
+	asked   uint64
+	unasked []core.Entity
 	toggle
 }
 
@@ -84,6 +89,16 @@ func (s *CompositeSystem) Update() {
 		return
 	}
 
+	// A removal the pass itself makes is counted past the one read
+	removals := s.world.Components.Member.Removals()
+	ask := removals != s.asked
+	for _, e := range s.unasked {
+		ask = ask || s.world.Positions.HasPosition(e)
+	}
+	if ask {
+		s.asked, s.unasked = removals, s.unasked[:0]
+	}
+
 	// syncMembers and destroyHead can structurally mutate Header/Member stores;
 	// preserve the original header order and keep component values detached.
 	s.headers = append(s.headers[:0], s.world.Components.Header.Entities()...)
@@ -96,14 +111,17 @@ func (s *CompositeSystem) Update() {
 
 		headerPos, ok := s.world.Positions.GetPosition(headerEntity)
 		if !ok {
+			if ask {
+				s.unasked = append(s.unasked, headerEntity)
+			}
 			continue
 		}
 
-		// Count living members before sync
-		countBefore := s.countLiving(&headerComp)
-
 		// Sync: validate liveness, propagate positions, tombstone dead
-		s.syncMembers(&headerComp, headerPos.X, headerPos.Y)
+		externalDeaths := 0
+		if ask || !headerComp.SkipPositionSync {
+			externalDeaths = s.syncMembers(&headerComp, headerPos.X, headerPos.Y, ask)
+		}
 
 		// Compact tombstones
 		if headerComp.Dirty {
@@ -111,17 +129,13 @@ func (s *CompositeSystem) Update() {
 			headerComp.Dirty = false
 		}
 
-		// Calculate external deaths
-		countAfter := len(headerComp.MemberEntries)
-		externalDeaths := countBefore - countAfter
-
 		// Emit integrity breach if external deaths detected
 		if externalDeaths > 0 {
 			s.world.PushEvent(event.EventCompositeIntegrityBreach, &event.CompositeIntegrityBreachPayload{
 				HeaderEntity:   headerEntity,
 				Behavior:       headerComp.Behavior,
 				LostCount:      externalDeaths,
-				RemainingCount: countAfter,
+				RemainingCount: len(headerComp.MemberEntries),
 			})
 		}
 
@@ -144,16 +158,6 @@ func (s *CompositeSystem) Update() {
 
 		s.world.Components.Header.SetComponent(headerEntity, headerComp)
 	}
-}
-
-func (s *CompositeSystem) countLiving(header *component.HeaderComponent) int {
-	count := 0
-	for _, m := range header.MemberEntries {
-		if m.Entity != 0 {
-			count++
-		}
-	}
-	return count
 }
 
 // destroyComposite ends a composite: its members die and its head goes. A kind
@@ -459,8 +463,9 @@ func shellShards(cells *[][2]int, center component.PositionComponent, rx, ry flo
 	return shards
 }
 
-// syncMembers updates member positions and validates liveness
-func (s *CompositeSystem) syncMembers(headerComp *component.HeaderComponent, headerX, headerY int) {
+// syncMembers moves a header's members with it and tombstones those gone, which it
+// counts: off the map, or out of the member store where ask has it look
+func (s *CompositeSystem) syncMembers(headerComp *component.HeaderComponent, headerX, headerY int, ask bool) (lost int) {
 	config := s.world.Resources.Config
 
 	for i := range headerComp.MemberEntries {
@@ -471,10 +476,10 @@ func (s *CompositeSystem) syncMembers(headerComp *component.HeaderComponent, hea
 			continue
 		}
 
-		// Liveness check: if entity no longer has position, it was destroyed
-		if !s.world.Components.Member.HasEntity(memberEntry.Entity) {
+		if ask && !s.world.Components.Member.HasEntity(memberEntry.Entity) {
 			memberEntry.Entity = 0 // Tombstone
 			headerComp.Dirty = true
+			lost++
 			continue
 		}
 
@@ -492,6 +497,7 @@ func (s *CompositeSystem) syncMembers(headerComp *component.HeaderComponent, hea
 			s.world.DestroyEntity(memberEntry.Entity)
 			memberEntry.Entity = 0
 			headerComp.Dirty = true
+			lost++
 			continue
 		}
 
@@ -500,6 +506,7 @@ func (s *CompositeSystem) syncMembers(headerComp *component.HeaderComponent, hea
 			Y: newY,
 		})
 	}
+	return lost
 }
 
 // compactMembers removes tombstones via swap-remove

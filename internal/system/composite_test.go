@@ -426,6 +426,69 @@ func TestAMemberDestroyedEndsOnlyItsHeadersMember(t *testing.T) {
 	}
 }
 
+// A capture taken between a member's death and the pass that reaps it names the
+// member in its header and holds no row of it. Written into a world that dropped
+// the member passes ago, or never held it, it takes nothing from the member store,
+// and the pass after still breaches: an install is a removal.
+func TestAHeaderInstalledWithADeadMemberIsBreached(t *testing.T) {
+	lost := func(t *testing.T, w *engine.World, s *CompositeSystem) (n int) {
+		t.Helper()
+		s.Update()
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.CompositeIntegrityBreachPayload); ok {
+				n += p.LostCount
+			}
+		}
+		return n
+	}
+	// The world a pass has reaped, and what its authority held just before
+	reaped := func(t *testing.T) (*engine.World, *CompositeSystem, engine.SharedWorldState, *engine.WorldCopy) {
+		t.Helper()
+		w, s := compositeWorld()
+		header := standBody(w, component.BehaviorEye, vmath.Footprint{Width: 3, Height: 1})
+		h, _ := w.Components.Header.GetComponent(header)
+		w.DestroyEntity(h.MemberEntries[0].Entity)
+		state, copied := w.CaptureSharedWorld(), w.CopyOut(nil)
+		if n := lost(t, w, s); n != 1 {
+			t.Fatalf("the pass after a member's death breached %d, want 1", n)
+		}
+		if n := lost(t, w, s); n != 0 {
+			t.Fatalf("a pass with nothing gone breached %d", n)
+		}
+		return w, s, state, copied
+	}
+	for name, install := range map[string]func(w *engine.World, state engine.SharedWorldState, copied *engine.WorldCopy){
+		"a copy": func(w *engine.World, _ engine.SharedWorldState, copied *engine.WorldCopy) { w.CopyIn(copied) },
+		"a reconcile": func(w *engine.World, state engine.SharedWorldState, _ *engine.WorldCopy) {
+			w.ReconcileSharedWorld(state)
+		},
+		"a staged world": func(w *engine.World, state engine.SharedWorldState, _ *engine.WorldCopy) {
+			staging, _ := compositeWorld()
+			staging.InstallSharedWorld(state)
+			w.ReconcileSharedFrom(staging, false).Finish()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, s, state, copied := reaped(t)
+			install(w, state, copied)
+			if n := lost(t, w, s); n != 1 {
+				t.Fatalf("the pass after the install breached %d, want the member it named", n)
+			}
+		})
+	}
+	t.Run("a join", func(t *testing.T) {
+		_, _, state, _ := reaped(t)
+		w, s := compositeWorld()
+		if n := lost(t, w, s); n != 0 {
+			t.Fatalf("a pass over an empty world breached %d", n)
+		}
+		w.InstallSharedWorld(state)
+		if n := lost(t, w, s); n != 1 {
+			t.Fatalf("the pass after the install breached %d, want the member it named", n)
+		}
+	})
+}
+
 // endsAsked steps the system a tick and returns the composite ends it asked for and
 // the kills it published
 func endsAsked(w *engine.World, s engine.System) (ends []event.CompositeDestroyRequestPayload, kills int) {
