@@ -98,6 +98,7 @@ func main() {
 
 	for now := range ticker.C {
 		w, h = term.Size()
+		buf.Resize(w, h)
 		buf.Clear()
 
 		// Draw background chars
