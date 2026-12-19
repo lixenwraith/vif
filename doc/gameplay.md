@@ -361,10 +361,11 @@ nugget and spends one percent energy when a target exists.
 A gold encounter creates a protected, bright, 10-character alphanumeric
 composite. It lasts 10 seconds and is typed in its line's order (§3), or picked
 up by a shield. Gold members resist deletion and particle effects and no weapon
-reaches them, but any species body covering one destroys it, and the breach ends
-the sequence as destroyed. No body is spared the rule, a drain drawn to the
-shield at work, a tower's eye on its way and a runner included: reaching the
-gold first, and holding a body off it, is the player's to do.
+reaches them, but any species body covering one destroys it, as a wall or rock
+landing on one does, and the breach ends the sequence as destroyed. No body is
+spared the rule, a drain drawn to the shield at work, a tower's eye on its way
+and a runner included: reaching the gold first, and holding a body off it, is
+the player's to do.
 
 - **Where it lies.** A spawn request with no payload lays it on a free row. One
   naming a maze's cells, `EventGoldSpawnRequest { cell_width, cell_height }`,
@@ -391,7 +392,9 @@ gold first, and holding a body off it, is the player's to do.
   Pickup pays no heat or surge of its own.
 - **Ends.** Completion, timeout and external damage emit `EventGoldCompleted`,
   `EventGoldTimeout` and `EventGoldDestroyed`; `EventGoldCancel` removes the
-  sequence silently. A completion is raised once for each cursor that typed or
+  sequence silently. A sequence whose header went with no member's loss to
+  report it, a map cleared or shrunk under it, ends destroyed as well
+  (`GoldSystem.Update`). A completion is raised once for each cursor that typed or
   picked up any of it, in slot order, naming that cursor, so a scenario that pays
   the cursor a completion names pays every one of them in full. The Gold system
   cleans up the composite, but the FSM decides what completion earns.
@@ -588,7 +591,8 @@ the boss's cancel ends an omen still bringing it, and its countdown with it.
 
 Walls are grid entities with a block mask (cursor, kinetic movers, particles,
 spawning) and foreground, background or box-drawing visuals. A new wall displaces
-what stands on its cell. Map setup can size the logical map independently of
+what stands on its cell, and breaks a gold member, which its composite places
+(§6). Map setup can size the logical map independently of
 the terminal viewport, never below the scenario's `[map]` minimum, decide whether
 resizing crops it, and clear or preserve entities. Camera offsets translate
 between map, viewport, and screen coordinates.

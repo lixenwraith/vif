@@ -25,7 +25,8 @@ type goldRig struct {
 }
 
 func (r *goldRig) EventTypes() []event.EventType {
-	return []event.EventType{event.EventGoldPickup, event.EventGoldCompleted, event.EventSoundRequest, event.EventDroneRequest}
+	return []event.EventType{event.EventGoldPickup, event.EventGoldCompleted, event.EventGoldDestroyed,
+		event.EventSoundRequest, event.EventDroneRequest}
 }
 
 func (r *goldRig) HandleEvent(ev event.GameEvent) { r.seen = append(r.seen, ev) }
@@ -88,6 +89,31 @@ func (r *goldRig) saw(et event.EventType) (n int) {
 		}
 	}
 	return n
+}
+
+// A map cleared under a sequence takes its header and members with no pass to
+// breach it. The sequence ends destroyed all the same, once, and the request
+// after lays a new one.
+func TestAGoldSequenceClearedWithItsMapEndsDestroyed(t *testing.T) {
+	r := newGoldRig(t)
+	config := r.w.Resources.Config
+	r.w.SetupMap(config.MapWidth, config.MapHeight, true, false, false)
+	r.w.Resources.Event.Queue.Consume()
+	if r.w.Components.Header.HasEntity(r.gold.headerEntity) {
+		t.Fatal("the clear left the sequence's header")
+	}
+	r.tick()
+	if n := r.saw(event.EventGoldDestroyed); n != 1 || r.gold.active {
+		t.Fatalf("after the clear: %d destroyed, active %v, want one and the sequence over", n, r.gold.active)
+	}
+	r.tick()
+	if n := r.saw(event.EventGoldDestroyed); n != 0 {
+		t.Fatalf("the tick after: %d more destroyed", n)
+	}
+	r.gold.HandleEvent(event.GameEvent{Type: event.EventGoldSpawnRequest})
+	if !r.gold.active || !r.w.Components.Header.HasEntity(r.gold.headerEntity) {
+		t.Fatal("the request after laid no new sequence")
+	}
 }
 
 // TestAShieldSplitsItsTimeAmongTheGoldItCovers: a bare cursor picks up the member

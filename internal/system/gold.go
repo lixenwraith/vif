@@ -201,11 +201,16 @@ func (s *GoldSystem) Update() {
 		s.requestTimerSplash(remaining)
 	}
 
-	// Timeout check only - integrity handled via event. A header the composite
-	// destroyed this tick ends through its breach; a live one without its
-	// deadline has no time left
-	if timed && timer.Expired(component.TimerDeadline) ||
-		!timed && s.world.Components.Header.HasEntity(s.headerEntity) {
+	// Integrity ends through a breach. A header gone with no pass to report one, a
+	// map cleared or cut under it, is breached here; one the composite emptied this
+	// tick has its breach ahead of this. A live one without its deadline has no
+	// time left
+	switch {
+	case !s.world.Components.Header.HasEntity(s.headerEntity):
+		s.world.PushEvent(event.EventCompositeIntegrityBreach, &event.CompositeIntegrityBreachPayload{
+			HeaderEntity: s.headerEntity, Behavior: component.BehaviorGold,
+		})
+	case !timed || timer.Expired(component.TimerDeadline):
 		s.handleGoldTimeout()
 	}
 }
