@@ -56,14 +56,15 @@ write returns; the tick handshake runs throughout.
 Over a slow link the terminal holds frames for its answers once the link is full,
 and a frame drawn meanwhile would go when the hold ends, as old as the hold, or be
 replaced unseen. So the frame loop draws none while a frame flushed would wait (the
-terminal's `Stats().Waits`, read by assertion on the surface); the first frame and
-a resize's are drawn regardless. Behind 2 Mb with two bots in the cave (240x66,
-truecolor, seed 7) it draws the 2 to 6 frames a second that go of its 60, and its
-CPU over a 60 s run's last 29 s fell 2.32 → 1.83 s, the mean of two rounds; where
-the link keeps up it draws every frame, as before. Drawing none while the frame
-drawn last was held, as the terminal's frame counts tell, drew as few but showed
-each frame as old as its hold: about a frame's time on the link, +120 ms at the
-median on the terminal's cave capture behind 2 Mb.
+terminal's `Stats().Waits`, which its presentation reports as `Waits`). A frame
+that must show is drawn regardless and held by the terminal: a resize's, a start's
+status, the notice before a restart and the one a sleep leaves. Behind 2 Mb with
+two bots in the cave (240x66, truecolor, seed 7) it draws the 2 to 6 frames a
+second that go of its 60, and its CPU over a 60 s run's last 29 s fell 2.32 → 1.83
+s, the mean of two rounds; where the link keeps up it draws every frame, as
+before. Drawing none while the frame drawn last was held, as the terminal's frame
+counts tell, drew as few but showed each frame as old as its hold: about a frame's
+time on the link, +120 ms at the median on the terminal's cave capture behind 2 Mb.
 
 The frame leaves through `render.Surface`, the terminal module's `Surface`: color
 mode, `Flush` of the cell grid and `Sync`. The terminal, the desktop window, the

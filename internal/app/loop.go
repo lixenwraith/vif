@@ -276,7 +276,7 @@ func (a *App) Loop() (*restartRequest, error) {
 		if asleep || !away || !a.ctx.TimeCtl.IsPaused() {
 			return
 		}
-		a.frame()
+		a.frame(true)
 		frameTicker.Stop()
 		inputTicker.Stop()
 		frames, inputs, ticked, asleep = nil, nil, a.gameUpdateDone, true
@@ -303,7 +303,7 @@ func (a *App) Loop() (*restartRequest, error) {
 			return &restartRequest{Notice: "Removed by the host; started a local game"}, nil
 		}
 		if req := a.restart.Load(); req != nil {
-			a.frame() // the notice of what the next run waits on, drawn while it is built
+			a.frame(true) // the notice of what the next run waits on, drawn while it is built
 			return req, nil
 		}
 		if a.membership.Leaving() {
@@ -323,8 +323,7 @@ func (a *App) Loop() (*restartRequest, error) {
 			// A resize is drawn at once, not up to a frame later, over a frame held
 			// at the old size, which the terminal drops
 			if ev.Type == terminal.EventResize && !asleep {
-				a.drew = false
-				if !a.frame() {
+				if !a.frame(true) {
 					return nil, nil
 				}
 				frameTicker.Reset(interval)
@@ -351,7 +350,7 @@ func (a *App) Loop() (*restartRequest, error) {
 
 		case <-frames:
 			a.startOnceIn()
-			if !a.frame() {
+			if !a.frame(false) {
 				return nil, nil
 			}
 			if d := a.frameInterval(); d != interval { // :fps changed it
@@ -929,12 +928,12 @@ func (a *App) frameInterval() time.Duration {
 
 // frame advances one render frame; false means the player quit. A hidden page draws
 // nothing, so no frames queue behind it, and is handed the whole screen on its
-// return. Neither does a terminal that stopped taking output, or that would hold a
-// frame drawn now. The tick handshake below runs either way: the frame loop never
-// waits on the terminal, so a terminal nobody reads cannot slow the world.
-func (a *App) frame() bool {
+// return. Neither does a terminal that stopped taking output or would hold the
+// frame, but for one that must show. The tick handshake runs either way: the frame
+// loop never waits on the terminal, so one nobody reads cannot slow the world.
+func (a *App) frame(must bool) bool {
 	a.ctx.IncrementFrameNumber()
-	draw := !pageHidden() && a.terminalTaking() && a.frameGoes()
+	draw := !pageHidden() && a.terminalTaking() && (must || !a.frameWaits())
 	var renderCtx render.RenderContext
 	if draw {
 		renderCtx = a.screenContext()
@@ -989,17 +988,11 @@ func (a *App) terminalTaking() bool {
 	return a.termBlocked.IsZero()
 }
 
-// frameGoes reports whether a frame drawn now would go to the terminal at once. One
-// with a write out, or paced by its answers and holding frames for them, would hold
-// it, and it would go once the hold ends, as old as the hold; a surface with no
-// Stats takes each. The first frame, and a resize's, is drawn regardless.
-func (a *App) frameGoes() bool {
-	s, ok := a.pres.Surface().(interface{ Stats() terminal.Stats })
-	if !ok || !a.drew {
-		a.drew = true
-		return true
-	}
-	return !s.Stats().Waits
+// frameWaits reports whether the presentation would hold a frame drawn now, which
+// would go once the hold ends, as old as the hold; one that holds none takes each
+func (a *App) frameWaits() bool {
+	w, ok := a.pres.(waitingPresentation)
+	return ok && w.Waits()
 }
 
 // applyMouseMode is the Router's terminal sink for mouse reporting state

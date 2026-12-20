@@ -36,7 +36,7 @@ func TestTheBootPageStandsWhereTheStartScreenWill(t *testing.T) {
 	}
 	t.Cleanup(a.Close)
 	a.holdFirstGame(nil)
-	a.frame()
+	a.frame(false)
 	run := screen.frames[len(screen.frames)-1]
 	lay := a.startLayout()
 	row := func(frame []terminal.Cell, y int) string {

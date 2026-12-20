@@ -50,6 +50,10 @@ type coveredPresentation interface{ Covered() int }
 // FrameFloor is the shortest frame interval it keeps up with, zero for any
 type pacedPresentation interface{ FrameFloor() time.Duration }
 
+// waitingPresentation is one that holds a frame it cannot show yet, a newer one
+// replacing it: Waits says a frame flushed now would be held
+type waitingPresentation interface{ Waits() bool }
+
 // zoomPresentation is one the player zooms: Cell is a cell's height in dp as they
 // left it, 0 for the screen's own, which the run writes back to vif.toml
 type zoomPresentation interface{ Cell() float64 }
@@ -98,6 +102,12 @@ func (t terminalHost) Surface() render.Surface  { return t.Terminal() }
 func (t terminalHost) Size() (int, int)         { return t.Terminal().Size() }
 func (t terminalHost) Blocked() time.Duration   { return t.Terminal().Blocked() }
 func (t terminalHost) CellAspect() vmath.Aspect { return vmath.RefAspect }
+
+// Waits reads the terminal's Stats, which its interface leaves to an assertion
+func (t terminalHost) Waits() bool {
+	s, ok := t.Terminal().(interface{ Stats() terminal.Stats })
+	return ok && s.Stats().Waits
+}
 
 // Fini restores the tty, which the crash handler calls before it prints
 func (t terminalHost) Fini() { t.Terminal().Fini() }

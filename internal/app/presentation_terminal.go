@@ -24,9 +24,6 @@ type presentationState struct {
 
 	// termBlocked is when the terminal stopped taking output, zero while it takes it
 	termBlocked time.Time
-	// drew is whether the run has drawn a frame since it last drew one regardless
-	// (frameGoes)
-	drew bool
 	// awayPaused is a pause made because the player left the screen, undone on return
 	awayPaused bool
 	// unseen is a run whose player was away when its clock started, behind Android's
@@ -188,7 +185,7 @@ func (a *App) pollTerminalEarly() error {
 func (a *App) showStartupStatus(message string) {
 	a.ctx.SetStatusMessage(message, parameter.StatusNotice)
 	if a.orchestrator != nil {
-		a.frame()
+		a.frame(true)
 	}
 }
 

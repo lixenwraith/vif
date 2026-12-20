@@ -1076,7 +1076,7 @@ func TestHelpOverTheStartScreenTakesThePointer(t *testing.T) {
 	if a.ctx.GetOverlayTitle() != core.OverlayHelpTitle {
 		t.Fatalf("a click on the help button opened %q", a.ctx.GetOverlayTitle())
 	}
-	a.frame() // lays help out, publishing the rows it scrolls through
+	a.frame(false) // lays help out, publishing the rows it scrolls through
 
 	mouse(terminal.MouseBtnWheelDown, terminal.MouseActionPress, w/2, h/2)
 	if got := a.ctx.GetOverlayScroll(); got != parameter.OverlayWheelRows {
