@@ -56,7 +56,7 @@ write returns; the tick handshake runs throughout.
 Over a slow link the terminal holds frames for its answers once the link is full,
 and a frame drawn meanwhile would go when the hold ends, as old as the hold, or be
 replaced unseen. So the frame loop draws none while a frame flushed would wait (the
-terminal's `Stats().Waits`, which its presentation reports as `Waits`). A frame
+terminal's `Waits`, which its presentation reports as its own). A frame
 that must show is drawn regardless and held by the terminal: a resize's, a start's
 status, the notice before a restart and the one a sleep leaves. Behind 2 Mb with
 two bots in the cave (240x66, truecolor, seed 7) it draws the 2 to 6 frames a

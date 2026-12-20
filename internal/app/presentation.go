@@ -101,13 +101,8 @@ func (t terminalHost) FrameFloor() time.Duration { return t.floor }
 func (t terminalHost) Surface() render.Surface  { return t.Terminal() }
 func (t terminalHost) Size() (int, int)         { return t.Terminal().Size() }
 func (t terminalHost) Blocked() time.Duration   { return t.Terminal().Blocked() }
+func (t terminalHost) Waits() bool              { return t.Terminal().Waits() }
 func (t terminalHost) CellAspect() vmath.Aspect { return vmath.RefAspect }
-
-// Waits reads the terminal's Stats, which its interface leaves to an assertion
-func (t terminalHost) Waits() bool {
-	s, ok := t.Terminal().(interface{ Stats() terminal.Stats })
-	return ok && s.Stats().Waits
-}
 
 // Fini restores the tty, which the crash handler calls before it prints
 func (t terminalHost) Fini() { t.Terminal().Fini() }
