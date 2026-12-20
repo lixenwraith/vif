@@ -2935,6 +2935,19 @@ reads as farther; a distinct attribute for bright would separate the three.
 
 ## Rendering
 
+### Walls in 256 colors are drawn again a cell at a time
+
+- Priority: P3
+- Status: needs decision
+- Affected files: `internal/render/renderer/wall.go` (`renderCell256`, `replay`)
+
+A wall drawing both channels in 256 colors writes its cell by `SetBg256` and
+`SetFgOnly`, which keep the masks under it, so the walls are drawn again a cell at
+a time: td's at 400x120 in 244 µs, where truecolor's runs take 43. Closes with the
+256 tier writing such a cell whole, its masks the wall's alone as truecolor's
+`SetWithBg` leaves them, which no pass reads apart today; that ownership is the
+maintainer's choice.
+
 ### Console follow-ups
 
 - Priority: P3

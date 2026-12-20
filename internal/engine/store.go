@@ -20,6 +20,7 @@ type Store[T any] struct {
 	// What a reader would otherwise scan for, kept as entities enter and leave
 	shared   int    // entities of the Shared domain held
 	removals uint64 // see Removals
+	version  uint64 // see Version
 
 	bit uint64
 }
@@ -36,6 +37,7 @@ func NewStore[T any](w *World, bit uint64) *Store[T] {
 
 // SetComponent inserts or overwrites a component for an entity
 func (s *Store[T]) SetComponent(e core.Entity, val T) {
+	s.version++
 	if i, ok := s.index.get(e); ok {
 		s.dense[i] = val
 		return
@@ -101,6 +103,7 @@ func (s *Store[T]) removeAt(i int32) {
 	s.entities = s.entities[:last]
 	s.index.del(e)
 	s.removals++
+	s.version++
 	if e.Domain() == core.DomainShared {
 		s.shared--
 	}
@@ -182,6 +185,13 @@ func (s *Store[T]) Removals() uint64 {
 	return s.removals
 }
 
+// Version counts the writes the store sees: an entity added, overwritten or removed,
+// a clear and a reorder. A write through GetPtr's pointer goes uncounted, so a
+// writer whose change a reader keys on, as the wall renderer does, uses SetComponent.
+func (s *Store[T]) Version() uint64 {
+	return s.version
+}
+
 // ClearAllComponents removes all components, retaining capacity
 func (s *Store[T]) ClearAllComponents() {
 	s.index.clear()
@@ -190,6 +200,7 @@ func (s *Store[T]) ClearAllComponents() {
 	s.entities = s.entities[:0]
 	s.shared = 0
 	s.removals++
+	s.version++
 }
 
 // storeCopy is a store's contents detached from its world, in dense order, which

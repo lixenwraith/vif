@@ -1166,17 +1166,19 @@ func (s *WallSystem) computeBoxCharsInArea(x, y, width, height int, style compon
 		endY = config.MapHeight
 	}
 
+	walls := s.world.Components.Wall
 	var entities [parameter.MaxEntitiesPerCell]core.Entity
 	for cy := y; cy < endY; cy++ {
 		for cx := x; cx < endX; cx++ {
 			count := copy(entities[:], s.world.Positions.EntitiesAt(vmath.Point{X: cx, Y: cy}, position.ScopeShared))
 			for i := range count {
 				e := entities[i]
-				wall, ok := s.world.Components.Wall.GetPtr(e)
+				wall, ok := walls.GetComponent(e)
 				if !ok || wall.BoxStyle != style {
 					continue
 				}
 				wall.Rune = s.computeBoxChar(cx, cy, style)
+				walls.SetComponent(e, wall)
 			}
 		}
 	}
@@ -1705,11 +1707,12 @@ func (s *WallSystem) invalidateBoxNeighbors(x, y int) {
 		count := copy(entities[:], s.world.Positions.EntitiesAt(vmath.Point{X: nx, Y: ny}, position.ScopeShared))
 		for i := range count {
 			e := entities[i]
-			wall, ok := s.world.Components.Wall.GetPtr(e)
+			wall, ok := s.world.Components.Wall.GetComponent(e)
 			if !ok || wall.BoxStyle == component.BoxDrawNone {
 				continue
 			}
 			wall.Rune = s.computeBoxChar(nx, ny, wall.BoxStyle)
+			s.world.Components.Wall.SetComponent(e, wall)
 		}
 	}
 }

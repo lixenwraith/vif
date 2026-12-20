@@ -370,6 +370,7 @@ func permuted[T any](index *sparseIndex, dense []T, order []core.Entity) ([]T, e
 
 // reorderStore puts a store's rows in the order orderOf read.
 func reorderStore[T any](s *Store[T], order []core.Entity) error {
+	s.version++
 	return reorderRows(&s.index, s.dense, s.entities, order)
 }
 
