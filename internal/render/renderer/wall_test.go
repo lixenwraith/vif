@@ -16,8 +16,9 @@ import (
 
 // TestWallsDrawnAgainMatchAWalk: walls drawn again from the last walk are what a
 // walk draws, through each change a wall's cell follows: the view, a wall rewritten,
-// moved, shifted, removed and laid, the scroll's carry and a fade, walls of one cell
-// in their order; while none changes no walk runs, as a write it cannot see shows
+// moved, shifted, removed, its component or its placement gone, one laid, the
+// scroll's carry and a fade, walls of one cell in their order; while none changes
+// no walk runs, as a write it cannot see shows
 func TestWallsDrawnAgainMatchAWalk(t *testing.T) {
 	for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
 		w := engine.NewWorld()
@@ -89,6 +90,10 @@ func TestWallsDrawnAgainMatchAWalk(t *testing.T) {
 		frame("shifted")
 		w.DestroyEntity(bg)
 		frame("removed")
+		w.Components.Wall.RemoveEntity(row[5])
+		frame("no longer a wall")
+		w.Positions.RemoveEntity(row[6])
+		frame("unplaced")
 		lay(10, 10, opaque)
 		frame("laid")
 
