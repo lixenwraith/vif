@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/lixenwraith/config"
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
+	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/resource"
 )
 
@@ -98,6 +100,40 @@ func TestFrameIntervalHoldsToThePresentationsFloor(t *testing.T) {
 	} {
 		if got := interval(c.pres, c.tick, c.fps); got != c.want {
 			t.Errorf("%s: frames every %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// heldPresentation is a screen whose terminal says, as the test sets it, whether a
+// frame flushed now would wait, as one paced by its answers holds frames for them
+type heldPresentation struct {
+	*framePresentation
+	stats terminal.Stats
+}
+
+func (p *heldPresentation) Surface() render.Surface { return p }
+func (p *heldPresentation) Stats() terminal.Stats   { return p.stats }
+
+// TestNoFrameIsDrawnWhileOneWouldWait: a frame drawn while the terminal would hold
+// it goes once the hold ends, as old as the hold, so the loop draws none while one
+// would wait; the first frame is drawn regardless.
+func TestNoFrameIsDrawnWhileOneWouldWait(t *testing.T) {
+	// Not parallel: a presenting run is built on a presentation of its own.
+	p := &heldPresentation{framePresentation: &framePresentation{w: 120, h: 40}}
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: fixtureSeed},
+		host: Host{Presentation: p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	for i, step := range []struct {
+		waits bool
+		drawn int64
+	}{{true, 1}, {true, 1}, {false, 2}, {false, 3}, {true, 3}} {
+		p.stats.Waits = step.waits
+		a.frame()
+		if got := p.drawn.Load(); got != step.drawn {
+			t.Fatalf("frame %d: %d drawn, want %d", i+1, got, step.drawn)
 		}
 	}
 }
