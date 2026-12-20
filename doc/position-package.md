@@ -218,12 +218,15 @@ Each names the choice taken and what the other would have cost.
   copy in, an order installed), so a move tests a byte of the row it holds where
   it looked the entity up in the world's component masks, a map. A destroy
   empties the wall store before the row goes, and the flag still names the wall
-  whose cell the log takes. A store keeps one batch, begun again in its own
-  storage, whose commit sorts the additions' cells to find two on one cell. The
-  batch `BeginBatch` returns is committed before the next begins, and none is held
-  across a call that may begin one. A new path writing `dense` and `entities`
-  whole calls `readWalls`, as `CopyIn` and the order install do; the fuzz test's
-  invariant (`FuzzWallTestAnswersAsHasBlockingWallAt`) fails one that does not.
+  whose cell the log takes. `WallMoves` counts what moved a flagged row's cell, a
+  place, a move or a removal, and rows written whole: with the wall store's
+  `Version`, what the wall renderer's cells follow. A store keeps one batch, begun
+  again in its own storage, whose commit sorts the additions' cells to find two on
+  one cell. The batch `BeginBatch` returns is committed before the next begins,
+  and none is held across a call that may begin one. A new path writing `dense`
+  and `entities` whole calls `readWalls`, as `CopyIn` and the order install do;
+  the fuzz test's invariant (`FuzzWallTestAnswersAsHasBlockingWallAt`) fails one
+  that does not.
 - Names: the package's classes are shared and private, the game's shared and
   player; the game reads the package's types by the package's names, never
   through an engine alias, since a method cannot be declared on an alias and a

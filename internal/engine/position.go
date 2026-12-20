@@ -32,6 +32,7 @@ type Position struct {
 	dense    []component.PositionComponent
 	entities []core.Entity // Dense array for cache-friendly iteration
 	wall     []bool        // beside dense: the row's entity is a wall the planes follow
+	moves    uint64        // see WallMoves
 	bit      uint64        // Component bit mask
 	rock     *RockField    // the cave's rock, two surfaces of the index, or nil
 	batch    PositionBatch // the one batch, begun again once committed
@@ -244,6 +245,7 @@ func (p *Position) remove(e core.Entity, i int32) {
 	p.Index.RemoveEntityAt(e, pos)
 	p.removeAt(i)
 	if wall {
+		p.moves++
 		p.Index.BlockChangedAt(pos)
 	}
 }
@@ -312,6 +314,7 @@ func (p *Position) Clear() {
 	p.entities = p.entities[:0]
 	p.Index.Clear()
 	p.rock = nil
+	p.moves++
 }
 
 // --- Wall ---
@@ -332,8 +335,14 @@ func (p *Position) isWall(e core.Entity) bool {
 	return e.Domain() != core.DomainPlayer && p.world.Components.Wall.HasEntity(e)
 }
 
+// WallMoves counts what moved a wall's cell: a wall's row placed, moved or taken
+// out, and the rows written whole. With the wall store's Version it keys what was
+// drawn of the walls.
+func (p *Position) WallMoves() uint64 { return p.moves }
+
 // readWalls sets every row's wall flag again, after rows were written whole
 func (p *Position) readWalls() {
+	p.moves++
 	p.wall = p.wall[:0]
 	for _, e := range p.entities {
 		p.wall = append(p.wall, p.isWall(e))
@@ -344,6 +353,7 @@ func (p *Position) readWalls() {
 // in the grid
 func (p *Position) wallMoved(i int32, pos component.PositionComponent) {
 	if p.wall[i] {
+		p.moves++
 		p.Index.BlockChangedAt(pos)
 	}
 }

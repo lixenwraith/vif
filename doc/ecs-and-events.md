@@ -91,6 +91,10 @@ Operational rules:
   named as held there still is. An install counts whatever it wrote, since a
   capture's rows may name an entity its writer's store lost and this one dropped
   passes ago or never held: a reader that skips on the count would keep the name.
+  `Version` counts every write the store sees, an entity added, overwritten or
+  removed, a clear and an order installed; a write through `GetPtr`'s pointer goes
+  uncounted, so a wall's box character, which the wall renderer keys on, is
+  written through `SetComponent`.
 
 The index is a page table per domain indexed by the entity's ID. IDs are
 per-domain counters, so a page of `1<<parameter.StoreIndexPageBits` slots covers

@@ -305,6 +305,12 @@ Tests · Locks · Docs · Git and branches.
   source's edge is the unit test of it.
 - A scenario guard on `player.<n>.x` reads the cell a tick late, the status being
   written as the tick ends: tick on before asserting the state it guards.
+- A cache is tested against the path it saves drawing directly, never a new
+  instance of itself, which shares its bugs: `TestWallsDrawnAgainMatchAWalk` draws
+  its reference with `walk`, and a write its key cannot see (through `GetPtr`)
+  shows that a frame was drawn again and not walked. td's unattended run lays its
+  maze at tick 4 and again at each restart, 800 ticks on, never fading one in: a
+  test that wants a fade lays one itself (`tdMaze`).
 - A presenting run (`ModeScript`, `ModePlay`, `ModeReplay`) builds an audio engine,
   and one whose services start opens the machine's player: `AudioBackend: "null"`
   runs the mixer on no device, and a test whose build may have no audio skips on

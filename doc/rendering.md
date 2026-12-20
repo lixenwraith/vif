@@ -661,6 +661,17 @@ each one's colors as far from the background already drawn there as the fade has
 run at the frame's moment, then draws it as any wall, so 256 colors step through
 the palette as a fadeout does.
 
+The wall renderer walks the wall store only when what a wall's cell follows has
+changed: the store's `Version`, the walls' moves (`Position.WallMoves`), the
+scroll's carry and where the view puts the map. Once that has held a frame, the
+walk keeps the cells it drew, and the frames after draw them again in its order,
+opaque cells a row's run at a time; a view moving every frame costs the walk alone,
+and a maze fading in is walked. In play with two bots at 240x66, td's 50,490 walls
+took 750 µs of a 1.28 ms frame and take 29 µs of 0.53 ms. `BenchmarkTDWalls` draws
+them again in 2.1 µs at 80x24 and 43 at 400x120 where a walk took 330 and 479; in
+256 colors a cell is drawn again through the calls that drew it, 599 µs → 244 at
+400x120.
+
 ### Local and peer cursors
 
 Two renderers rather than one loop, and they answer different questions. The local

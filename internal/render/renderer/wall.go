@@ -17,8 +17,37 @@ type wallCellRenderer func(buf *render.RenderBuffer, screenX, screenY int,
 type WallRenderer struct {
 	gameCtx    *engine.GameContext
 	renderCell wallCellRenderer
+	runs       bool // a wall drawing both channels is an opaque cell, so its row's go as one run
 	stone      stoneColumns
 	drawn      []engine.RockColumn // the rock's columns and those ahead of it, this frame
+	shown      wallFrame
+	walked     wallKey // what the last walk's cells followed from
+}
+
+// wallFrame is the walls' cells as the last walk of the store drew them, in its
+// order: a draw is n cells from x, y, a run of opaque cells or one drawn as its
+// wall asked, fg and bg its channels. While its key holds a walk draws the same.
+type wallFrame struct {
+	key   wallKey
+	valid bool
+	draws []wallDraw
+	cells []terminal.Cell
+}
+
+type wallDraw struct {
+	x, y, n int32
+	run     bool
+	fg, bg  bool
+}
+
+// wallKey is what a walk's cells follow from: the store's writes and its walls'
+// moves, the scroll's carry and where the view puts the map
+type wallKey struct {
+	version, moves               uint64
+	carry                        int
+	mapW, mapH, viewW, viewH     int
+	cameraX, cameraY, offX, offY int
+	gameX, gameY                 int
 }
 
 func NewWallRenderer(ctx *engine.GameContext) *WallRenderer {
@@ -31,6 +60,7 @@ func NewWallRenderer(ctx *engine.GameContext) *WallRenderer {
 		r.stone.index256 = true
 	} else {
 		r.renderCell = r.renderCellTrueColor
+		r.runs = true
 	}
 
 	return r
@@ -38,26 +68,51 @@ func NewWallRenderer(ctx *engine.GameContext) *WallRenderer {
 
 // Render draws the rock and the walls where the cave's scroll stands at the frame's
 // moment: rock and shared walls ride it, carried on from their cells by the part of a
-// tick since, as the drift's layers are
+// tick since, as the drift's layers are. The walls are drawn again as a walk kept
+// them while nothing they follow changed, and walked while a maze fades in.
 func (r *WallRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
-	walls := r.gameCtx.World.Components.Wall
-	rock := r.gameCtx.World.Positions.Rock()
+	world := r.gameCtx.World
+	walls := world.Components.Wall
+	rock := world.Positions.Rock()
 	if walls.CountEntities() == 0 && rock == nil {
 		return
 	}
 	buf.SetWriteMask(visual.MaskWall)
-	carry := rockCarry(ctx, r.gameCtx.World)
+	carry := rockCarry(ctx, world)
 	if rock != nil {
 		r.renderRock(&ctx, buf, rock, carry)
 	}
-	fade, risen := wallFadeIn(ctx, r.gameCtx.World)
+	if fade, risen := wallFadeIn(ctx, world); fade != (component.WallFadeIn{}) {
+		r.shown.valid = false
+		r.walk(ctx, buf, carry, fade, risen, false)
+		return
+	}
+	key := wallKey{walls.Version(), world.Positions.WallMoves(), carry,
+		ctx.MapWidth, ctx.MapHeight, ctx.ViewportWidth, ctx.ViewportHeight,
+		ctx.CameraX, ctx.CameraY, ctx.MapOffsetX, ctx.MapOffsetY, ctx.GameXOffset, ctx.GameYOffset}
+	if r.shown.valid && r.shown.key == key {
+		r.replay(buf)
+		return
+	}
+	// Cells are kept once a key holds a second frame: a view moving every frame
+	// costs the walk alone
+	keep := key == r.walked
+	if r.walked = key; keep {
+		r.shown = wallFrame{key: key, valid: true, draws: r.shown.draws[:0], cells: r.shown.cells[:0]}
+	}
+	r.walk(ctx, buf, carry, component.WallFadeIn{}, 1, keep)
+}
 
-	walls.Each(func(wallEntity core.Entity, wallComp *component.WallComponent) bool {
+// walk draws each wall the view shows, those of the fade risen this far over what
+// lies under them, and keeps the others' cells in r.shown when keep
+func (r *WallRenderer) walk(ctx render.RenderContext, buf *render.RenderBuffer, carry int, fade component.WallFadeIn, risen float64, keep bool) {
+	positions := r.gameCtx.World.Positions
+	r.gameCtx.World.Components.Wall.Each(func(wallEntity core.Entity, wallComp *component.WallComponent) bool {
 		if !(wallComp.RenderFg || wallComp.RenderBg) {
 			return true
 		}
 
-		pos, ok := r.gameCtx.World.Positions.GetPosition(wallEntity)
+		pos, ok := positions.GetPosition(wallEntity)
 		if !ok {
 			return true
 		}
@@ -66,18 +121,51 @@ func (r *WallRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer
 		}
 
 		screenX, screenY, visible := ctx.MapToScreen(pos.X, pos.Y)
-		if !visible {
-			return true
-		}
-
-		if wallEntity >= fade.First && wallEntity <= fade.Last {
+		switch {
+		case !visible:
+		case wallEntity >= fade.First && wallEntity <= fade.Last:
 			r.renderRising(buf, screenX, screenY, wallComp, risen)
-			return true
+		default:
+			r.renderCell(buf, screenX, screenY, wallComp.Rune, wallComp.FgColor, wallComp.BgColor,
+				wallComp.RenderFg, wallComp.RenderBg, wallComp.Attrs)
+			if keep {
+				r.shown.add(screenX, screenY, wallComp, r.runs)
+			}
 		}
-		r.renderCell(buf, screenX, screenY, wallComp.Rune, wallComp.FgColor, wallComp.BgColor,
-			wallComp.RenderFg, wallComp.RenderBg, wallComp.Attrs)
 		return true
 	})
+}
+
+// add keeps a wall's cell, joining an opaque one to the run it extends
+func (f *wallFrame) add(x, y int, wall *component.WallComponent, runs bool) {
+	if runs && wall.RenderFg && wall.RenderBg {
+		f.cells = append(f.cells, terminal.Cell{Rune: wall.Rune, Fg: wall.FgColor, Bg: wall.BgColor})
+		if n := len(f.draws); n > 0 {
+			if last := &f.draws[n-1]; last.run && last.y == int32(y) && last.x+last.n == int32(x) {
+				last.n++
+				return
+			}
+		}
+		f.draws = append(f.draws, wallDraw{x: int32(x), y: int32(y), n: 1, run: true})
+		return
+	}
+	f.cells = append(f.cells, terminal.Cell{Rune: wall.Rune, Fg: wall.FgColor, Bg: wall.BgColor, Attrs: wall.Attrs})
+	f.draws = append(f.draws, wallDraw{x: int32(x), y: int32(y), n: 1, fg: wall.RenderFg, bg: wall.RenderBg})
+}
+
+// replay draws the walls' cells the last walk kept, in its order
+func (r *WallRenderer) replay(buf *render.RenderBuffer) {
+	cells := r.shown.cells
+	for _, d := range r.shown.draws {
+		run := cells[:d.n]
+		cells = cells[d.n:]
+		if d.run {
+			buf.SetRunWithBg(int(d.x), int(d.y), run)
+			continue
+		}
+		c := &run[0]
+		r.renderCell(buf, int(d.x), int(d.y), c.Rune, c.Fg, c.Bg, d.fg, d.bg, c.Attrs)
+	}
 }
 
 // renderRising draws a wall risen this far from the ground already drawn under it
