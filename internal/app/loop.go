@@ -320,8 +320,10 @@ func (a *App) Loop() (*restartRequest, error) {
 			if !a.takeEvent(ev) {
 				return nil, nil // player quit
 			}
-			// A resize is drawn at once, not up to a frame later
+			// A resize is drawn at once, not up to a frame later, over a frame held
+			// at the old size, which the terminal drops
 			if ev.Type == terminal.EventResize && !asleep {
+				a.drew = false
 				if !a.frame() {
 					return nil, nil
 				}
@@ -927,12 +929,12 @@ func (a *App) frameInterval() time.Duration {
 
 // frame advances one render frame; false means the player quit. A hidden page draws
 // nothing, so no frames queue behind it, and is handed the whole screen on its
-// return. Neither does a terminal that stopped taking output. The tick
-// handshake below runs either way: the frame loop never waits on the terminal, so a
-// terminal nobody reads cannot slow the world.
+// return. Neither does a terminal that stopped taking output, or that would hold a
+// frame drawn now. The tick handshake below runs either way: the frame loop never
+// waits on the terminal, so a terminal nobody reads cannot slow the world.
 func (a *App) frame() bool {
 	a.ctx.IncrementFrameNumber()
-	draw := !pageHidden() && a.terminalTaking()
+	draw := !pageHidden() && a.terminalTaking() && a.frameGoes()
 	var renderCtx render.RenderContext
 	if draw {
 		renderCtx = a.screenContext()
@@ -985,6 +987,19 @@ func (a *App) terminalTaking() bool {
 		a.termBlocked = time.Time{}
 	}
 	return a.termBlocked.IsZero()
+}
+
+// frameGoes reports whether a frame drawn now would go to the terminal at once. One
+// with a write out, or paced by its answers and holding frames for them, would hold
+// it, and it would go once the hold ends, as old as the hold; a surface with no
+// Stats takes each. The first frame, and a resize's, is drawn regardless.
+func (a *App) frameGoes() bool {
+	s, ok := a.pres.Surface().(interface{ Stats() terminal.Stats })
+	if !ok || !a.drew {
+		a.drew = true
+		return true
+	}
+	return !s.Stats().Waits
 }
 
 // applyMouseMode is the Router's terminal sink for mouse reporting state

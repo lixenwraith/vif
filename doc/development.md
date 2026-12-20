@@ -1485,6 +1485,12 @@ A change made for performance reports its reading before and after
   of all cores busy with the reading: a batch splits into quiet runs and the rest
   afterwards, where a repeat may not find the machine quiet either. A build or a
   probe beside a timed run takes a tenth off its rate.
+- Two builds playing behind an emulated link (scratch's `render-eval/vife2e.sh`)
+  differ run to run however seeded: the bots' world plays apart, and one build
+  showed cave behind 2 Mb at 2 and 6 frames a second. Compare their CPU over the
+  run's last 29 s (`cpu30`, the start left out) in rotated rounds, where one build
+  still read up to 14 % apart; compare frames shown and latency on recorded
+  captures (`e2e.sh`), and what a frame loop draws by counting in a scratch build.
 - A headless test reads the checkout's `wad/` (`soakRoot`), so main's test binary run
   from the branch's package directory reads the branch's scenarios and refuses a key
   main does not know: run main's from its worktree's package directory. A harness
