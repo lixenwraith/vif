@@ -2,8 +2,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/lixenwraith/ascimage v0.1.9 h1:FlvzyKimVaJYocTMe2SKA9WFimnIs+0CkUXfOnZbgzY=
 github.com/lixenwraith/ascimage v0.1.9/go.mod h1:0/fLa1Bb9pLJJtxjX4IwyeME/3Gp5ZcFpPnKJPnbHGY=
-github.com/lixenwraith/audio v0.68.0 h1:pO/0cgVvWjQdw236g2BSVZM77WdscW8G9go8DRs4xMo=
-github.com/lixenwraith/audio v0.68.0/go.mod h1:27J3QEkEgmDKaLO0HPzSoytC3t8f/EeqSD2T3VKAYpI=
+github.com/lixenwraith/audio v0.68.1 h1:iHPfcZpQZcPSOPM76yr/opdfBUHQuHr5ueigSX9XlFw=
+github.com/lixenwraith/audio v0.68.1/go.mod h1:27J3QEkEgmDKaLO0HPzSoytC3t8f/EeqSD2T3VKAYpI=
 github.com/lixenwraith/auth v0.8.0 h1:VOqo16ocTz0M1aCyGWdn+IiBswpBjDoILE/FLe9Bu8o=
 github.com/lixenwraith/auth v0.8.0/go.mod h1:BRktmpURDiOwu1fNz6U0k39heUZgyMr942lEn2QA6bI=
 github.com/lixenwraith/color v0.2.1 h1:iD95ctiSoMshbze8c92aFt/EGOBdTvunyNtL+V6uTfQ=
