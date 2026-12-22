@@ -103,10 +103,20 @@ A macro that is one invocation of another is written over it:
   with a `p` for each open parameter: the same tree for the same budget (§4), one
   invocation deeper than its base.
 
-Definitions are checked when read: an unknown key, an unknown type, a default of
-the wrong type, a `${name}` naming no parameter and a `base` or `with` breaking a
-rule above are errors before any use. A value in `with` written without `$` that
-invokes nothing is checked against the base's type then, any other at expansion.
+Definitions are checked when read: a name that is not letters, digits and `_`
+with no digit first, an unknown key, an unknown type, a default of the wrong
+type, a `${name}` naming no parameter, a parameter no `${name}` of its definition
+names and a `base` or `with` breaking a rule above are errors before any use. A
+value in `with` written without `$` that invokes nothing is checked against the
+base's type then, any other at expansion.
+
+Once the last of a scenario's macros is read, what each body, `with` and default
+invokes by a name written out is checked too (`Set.Check`), whether a file places
+the block or not: a macro no file defines, an argument the macro does not take,
+one written out of the wrong type, a required one left out and a macro that
+always reaches itself fail the load. A name spelled from arguments
+(`"${theme}Fg"`) is checked when it expands, and so is everything a one-document
+scenario or a bot graph invokes.
 
 ## 3. References
 
@@ -157,17 +167,19 @@ expanded, and outside an array it is an error:
 
 Bodies may invoke other macros, and arguments may be invocations: arguments are
 expanded where they are written, then bound, then the body is instantiated. A
-default expands where it is used, so one that invokes is written as a `table` or
-`any` parameter's.
+default that invokes is written as a `table` or `any` parameter's: it expands
+when its parameter is used and is one value there, as the same invocation given
+as an argument is, and one holding `each` is an error.
 
 A scenario can arrive from a peer, so expansion is bounded and passing a bound is
 an error:
 
 - a macro reached again through its own expansion, and invocations nested deeper
   than 32, a base counting as one;
-- more than 2^18 values written through one set: each value a body writes, a
-  copied argument's or default's among them, so a scenario's files share one
-  budget (td spends 1830, `cave` 6281);
+- more than 2^18 values written by a scenario's files together: each value a
+  body writes, a copied argument's or default's among them. The loader passes
+  every file's expansion one `macro.Budget` (td spends 1830, `cave` 6281); a
+  one-document scenario, a bot graph and a bank's document each have their own;
 - a file or a result nested deeper than 1000 levels;
 - a macro of more than 64 parameters, those its base leaves open among them;
 - more than 2^16 parameters left open by bases through one set: each costs its
@@ -222,10 +234,13 @@ its own; `armada` and `tutorial` define theirs in the entry, beside a corpus fil
 A rewrite of scenario files that must leave what a scenario does alone is proven on
 the resolved tree: a program under `tmp/` writes `fsm.ResolveScenario`'s result for
 every folder holding a `scenario.toml`, keys sorted, each value with its kind and a
-float by its bits, and the runs before and after compare by bytes. What a set spends
-(§4) is `macro.Set`'s unexported `spent` and `open`: a scratch test in `internal/fsm`
-reads them by reflection off the set `readExpanded` returns, the entry's behaviors
-and regions loaded through it as `loadAndResolve` loads them.
+float by its bits, and the runs before and after compare by bytes. A change to how
+a fault is placed is proven the same way on `fsm.Locate`: every path of each
+resolved document, and one with a key each table lacks, placed before and after.
+What a scenario spends (§4) is its `macro.Budget`'s `Spent`, and the parameters its
+bases leave open are those `Set.Macros` marks `Open`: a scratch test in
+`internal/fsm` reads both off the expansion `readExpanded` returns, the entry's
+behaviors and regions loaded through it as `loadAndResolve` loads them.
 
 ## 7. Rejected alternatives
 

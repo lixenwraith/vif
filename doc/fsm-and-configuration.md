@@ -637,7 +637,8 @@ Reading and loading a scenario validates at least:
   enum field's name among its type's;
 - legal internal transitions, no actions on `Root`, and `reconcile` placement;
 - external-file cycles, illegal top-level content, and duplicate states;
-- macro definitions, argument names and types, recursion and expansion bounds;
+- macro definitions and what they invoke, placed by a file or not, argument
+  names and types, recursion and expansion bounds;
 - state hierarchy/path validity;
 - `only_systems` beside `disabled_systems`, at the root or in one region, and, in
   `resource.ValidateScenario`, unknown system names, required dependencies left
@@ -664,7 +665,7 @@ and why (`main.toml: states.Boot.on_enter[1]: unknown action function
 resolved, and `fsm.Locate` places it: in the region file a state came from, the
 file a program or a map was read from, else the entry. An index counts an
 array's elements as written, an invocation as the one element it is whatever it
-expands to, each expanded alone to count it, and a path that runs into an
+expands to, read off the expansion's `macro.Origin`, and a path that runs into an
 invocation ends at it. `resource.ValidateScenario` runs every stage, the programs
 with the loot and maps, the machine, the systems and the local triggers, whatever
 the one before found: the programs' names are declared to the machine even where

@@ -2,8 +2,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/lixenwraith/ascimage v0.1.9 h1:FlvzyKimVaJYocTMe2SKA9WFimnIs+0CkUXfOnZbgzY=
 github.com/lixenwraith/ascimage v0.1.9/go.mod h1:0/fLa1Bb9pLJJtxjX4IwyeME/3Gp5ZcFpPnKJPnbHGY=
-github.com/lixenwraith/audio v0.66.3 h1:wDEYFczu6sBlGVOrTU+/T2lejn+Zb/amfy1FR/MdLUI=
-github.com/lixenwraith/audio v0.66.3/go.mod h1:Iolj/FeccWLYsz283GO4uDdEUi/GbrTqCNDA/ZjZjEg=
+github.com/lixenwraith/audio v0.67.0 h1:Rl5j5u6SxkFuM5ho1uD6a/QU80aVsp5ZVTobhDRp7/k=
+github.com/lixenwraith/audio v0.67.0/go.mod h1:CfvgC8eodJY1ZgLrvX0liZtkdHBFjE2/pGqvwrDZ+1E=
 github.com/lixenwraith/auth v0.8.0 h1:VOqo16ocTz0M1aCyGWdn+IiBswpBjDoILE/FLe9Bu8o=
 github.com/lixenwraith/auth v0.8.0/go.mod h1:BRktmpURDiOwu1fNz6U0k39heUZgyMr942lEn2QA6bI=
 github.com/lixenwraith/color v0.2.1 h1:iD95ctiSoMshbze8c92aFt/EGOBdTvunyNtL+V6uTfQ=
@@ -20,8 +20,8 @@ github.com/lixenwraith/terminal v0.29.0 h1:ios1Zb4RcxxtGoZvUnnzZkEpOS+44yvtLIIbR
 github.com/lixenwraith/terminal v0.29.0/go.mod h1:ormvhieg6o75y8nmIH0m5IunKho3Y+yiPBpB6AxzzzU=
 github.com/lixenwraith/terminal/window v0.29.0 h1:l4HPGLf7FvwwsRFQAZGgoaAKNCov92OBMIEKTKK456o=
 github.com/lixenwraith/terminal/window v0.29.0/go.mod h1:n95rlLv0doqXLeOgo54kZt3ZtJgIyA6UQJt037za2jI=
-github.com/lixenwraith/toml v0.11.0 h1:YMBkjoH8XGU/Sm0eh5J2QcuafxAb7/ChapWu1DNL0lA=
-github.com/lixenwraith/toml v0.11.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
+github.com/lixenwraith/toml v0.12.0 h1:OSZEeYDi4RyAyowNKb95A6fakllhWVhfQ7vu49kCdFM=
+github.com/lixenwraith/toml v0.12.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 github.com/lixenwraith/vmath v0.5.0 h1:OMaE0a8nZuY206z3oxMwbnE69OSsEBdBgXby6WmJ2yE=
 github.com/lixenwraith/vmath v0.5.0/go.mod h1:3hAna+ztPMk+2keoIXWf4fi0YMrrV7F5LwjqXi1ywf0=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=

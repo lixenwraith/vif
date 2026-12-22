@@ -744,11 +744,10 @@ set. The rest is vif's:
 - Prerequisite: [Describe a scenario document in the schema](#describe-a-scenario-document-in-the-schema)
 - Design: [TOML macros](toml-macros.md)
 
-The palette is the scenario's macro set and a block's form its parameters. The
-macro library defines, expands and folds and lists nothing of a set, and need
-not: a definition is plain data in the parsed document, its `params`, `defaults`
-and `doc`, and its `base` and `with`, whose open parameters a walk of the bases
-gives. What a form needs beyond that is derived here:
+The palette is the scenario's macro set and a block's form its parameters, which
+the macro library lists (`Set.Macros`): each macro's `doc` and base, and each
+parameter's type and default, those its base leaves open among them. What a form
+needs beyond that is derived here:
 
 - **A parameter's kind.** A `string` may name a state, a region, a variable, an
   event or a species, and two `int`s a cell. Expanding the macro once over marker
