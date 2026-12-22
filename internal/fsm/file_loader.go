@@ -54,14 +54,15 @@ func ResolveScenario(fsys fs.FS, entry string) (map[string]any, error) {
 // Locate places the faults err holds, each path counted from the scenario as
 // ResolveScenario resolves it: in the file its state, program or map was written
 // in, else the entry, at its path there. An index counts an array's elements as
-// written, each expanded alone, and a path ends at an invocation, whose macro
-// wrote what lies under it. An err that holds no faults is returned as it is.
+// written, those one invocation wrote sharing its own, and a path ends at an
+// invocation, whose macro wrote what lies under it. An err that holds no faults
+// is returned as it is.
 func Locate(fsys fs.FS, entry string, err error) error {
 	faults, ok := err.(dialect.Faults)
 	if !ok {
 		return err
 	}
-	src := &sources{written: map[string]map[string]any{}, from: map[[2]string]string{}}
+	src := &sources{origin: map[string]*macro.Origin{}, from: map[[2]string]string{}}
 	if _, rerr := loadAndResolve(fsys, entry, make(map[string]bool), nil, nil, src); rerr != nil {
 		return err
 	}
@@ -78,81 +79,46 @@ func Locate(fsys fs.FS, entry string, err error) error {
 			}
 		}
 		if f.File == "" {
-			f.File, f.Path = file, written(src.written[file], rest, src.macros)
+			f.File, f.Path = file, written(src.origin[file], rest)
 		}
 		out[i] = f
 	}
 	return out
 }
 
-// sources is where a resolve read a scenario's parts: each file's document as
-// parsed, before its macros expand, the file each state, program and map came
-// from, by its table and name, and the macros every file expands against
+// sources is where a resolve read a scenario's parts: where each file wrote what
+// it expanded to, and the file each state, program and map came from, by its
+// table and name
 type sources struct {
-	written map[string]map[string]any
-	from    map[[2]string]string
-	macros  *macro.Set
+	origin map[string]*macro.Origin
+	from   map[[2]string]string
 }
 
-// written is p as doc writes it: each index counted over the elements doc's array
-// holds, each expanded alone, and p ended at an invocation or a key doc lacks
-func written(doc map[string]any, p dialect.Path, macros *macro.Set) dialect.Path {
+// written is p as its file writes it, o saying where the file wrote what it
+// expanded to: each index is its array's element as written, and p ends at an
+// invocation
+func written(o *macro.Origin, p dialect.Path) dialect.Path {
 	p = slices.Clone(p)
-	var at any = doc
 	for i, seg := range p {
-		if t, ok := at.(map[string]any); ok && t["macro"] != nil {
+		if o.Invoked() {
 			return p[:i]
 		}
-		n, element := dialect.Element(seg)
-		if tables, ok := at.([]map[string]any); ok {
-			at = toList(tables)
-		}
-		switch v := at.(type) {
-		case []any:
-			j, ok := writtenIndex(v, n, macros)
-			if !element || !ok {
-				return p[:i]
-			}
-			p[i], at = fmt.Sprintf("[%d]", j), v[j]
-		case map[string]any:
-			if element {
-				return p[:i]
-			}
-			if at = v[seg]; at == nil {
-				return p
-			}
-		default:
-			return p[:i]
+		if n, element := dialect.Element(seg); element {
+			n, o = o.Element(n)
+			p[i] = fmt.Sprintf("[%d]", n)
+		} else {
+			o = o.Key(seg)
 		}
 	}
 	return p
 }
 
-func toList(tables []map[string]any) []any {
-	list := make([]any, len(tables))
-	for i, t := range tables {
-		list[i] = t
-	}
-	return list
-}
-
-// writtenIndex is the element of list as written that expands to its element n
-func writtenIndex(list []any, n int, macros *macro.Set) (int, bool) {
-	for j, el := range list {
-		width := 1
-		if t, ok := el.(map[string]any); ok && t["macro"] != nil && macros != nil {
-			out, err := macros.Expand(map[string]any{"_": []any{el}})
-			if err != nil {
-				return 0, false
-			}
-			width = len(out["_"].([]any))
-		}
-		if n < width {
-			return j, true
-		}
-		n -= width
-	}
-	return 0, false
+// expansion is the macros every file of a scenario expands against and the one
+// budget they spend, so the bound on what a peer's scenario writes is the
+// scenario's and not a file's
+type expansion struct {
+	set    *macro.Set
+	budget macro.Budget
 }
 
 // ScenarioFiles names every file a scenario is made of — its entry, its macro
@@ -175,7 +141,7 @@ func ScenarioFiles(fsys fs.FS, entry string) ([]string, map[string]any, error) {
 // being resolved, popped on return; visited, when non-nil, collects every file
 // read, an entry's corpus and bots among them, and src where each part was read.
 // macros is nil for the entry, which defines the set every file expands against.
-func loadAndResolve(fsys fs.FS, name string, stack map[string]bool, visited *[]string, macros *macro.Set, src *sources) (map[string]any, error) {
+func loadAndResolve(fsys fs.FS, name string, stack map[string]bool, visited *[]string, macros *expansion, src *sources) (map[string]any, error) {
 	cleanName := path.Clean(name)
 	if stack[cleanName] {
 		return nil, fmt.Errorf("circular include detected: %s", cleanName)
@@ -260,7 +226,7 @@ func loadAndResolve(fsys fs.FS, name string, stack map[string]bool, visited *[]s
 
 // readExpanded reads and parses one file of a scenario and expands it against
 // macros; nil macros makes it the entry, whose macros every file expands against
-func readExpanded(fsys fs.FS, name string, visited *[]string, macros *macro.Set, src *sources) (map[string]any, *macro.Set, error) {
+func readExpanded(fsys fs.FS, name string, visited *[]string, macros *expansion, src *sources) (map[string]any, *expansion, error) {
 	if visited != nil {
 		*visited = append(*visited, name)
 	}
@@ -273,15 +239,22 @@ func readExpanded(fsys fs.FS, name string, visited *[]string, macros *macro.Set,
 		return nil, nil, fmt.Errorf("failed to parse %s: %w", name, err)
 	}
 	if macros == nil {
-		macros = macro.NewSet()
-		if err := defineMacros(fsys, parsed, path.Dir(name), macros, visited); err != nil {
+		macros = &expansion{set: macro.NewSet()}
+		if parsed, err = defineMacros(fsys, parsed, path.Dir(name), macros.set, visited); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", name, err)
 		}
+		// The set is whole: what its macros invoke is checked, placed or not, and
+		// a fault is the named macro's, whichever file defines it
+		if err := macros.set.Check(); err != nil {
+			return nil, nil, err
+		}
 	}
-	if src != nil {
-		src.written[name], src.macros = parsed, macros
+	if src == nil {
+		parsed, err = macros.set.ExpandIn(&macros.budget, parsed)
+	} else {
+		parsed, src.origin[name], err = macros.set.ExpandOrigin(&macros.budget, parsed)
 	}
-	if parsed, err = macros.Expand(parsed); err != nil {
+	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return parsed, macros, nil
@@ -290,7 +263,7 @@ func readExpanded(fsys fs.FS, name string, visited *[]string, macros *macro.Set,
 // includeTables replaces each table of the entry's key, its behaviors or its maps,
 // that names a file with that file, read as the entry's other files are; a table
 // without file is the program or the map itself
-func includeTables(fsys fs.FS, entry map[string]any, key, what, baseDir string, visited *[]string, macros *macro.Set, src *sources) error {
+func includeTables(fsys fs.FS, entry map[string]any, key, what, baseDir string, visited *[]string, macros *expansion, src *sources) error {
 	raw, ok := entry[key]
 	if !ok {
 		return nil
@@ -368,18 +341,19 @@ func includeListed(fsys fs.FS, raw any, what, key, baseDir string, visited *[]st
 	return nil
 }
 
-// defineMacros reads the entry's macro_files, then its own [macros], into set.
-func defineMacros(fsys fs.FS, entry map[string]any, baseDir string, set *macro.Set, visited *[]string) error {
+// defineMacros reads the entry's macro_files, then its own [macros], into set,
+// and returns the entry without them.
+func defineMacros(fsys fs.FS, entry map[string]any, baseDir string, set *macro.Set, visited *[]string) (map[string]any, error) {
 	if raw, ok := entry["macro_files"]; ok {
 		delete(entry, "macro_files")
 		files, ok := raw.([]any)
 		if !ok {
-			return errors.New("macro_files must be an array of file names")
+			return nil, errors.New("macro_files must be an array of file names")
 		}
 		for _, f := range files {
 			file, ok := f.(string)
 			if !ok {
-				return errors.New("macro_files must be an array of file names")
+				return nil, errors.New("macro_files must be an array of file names")
 			}
 			name := path.Join(baseDir, file)
 			if visited != nil {
@@ -387,18 +361,19 @@ func defineMacros(fsys fs.FS, entry map[string]any, baseDir string, set *macro.S
 			}
 			data, err := fs.ReadFile(fsys, name)
 			if err != nil {
-				return fmt.Errorf("failed to read %s: %w", name, err)
+				return nil, fmt.Errorf("failed to read %s: %w", name, err)
 			}
 			doc, err := toml.NewParser(data).Parse()
 			if err != nil {
-				return fmt.Errorf("failed to parse %s: %w", name, err)
+				return nil, fmt.Errorf("failed to parse %s: %w", name, err)
 			}
-			if err := set.Define(doc); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
+			rest, err := set.Define(doc)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
 			}
-			if len(doc) > 0 {
-				return fmt.Errorf("macro file '%s' contains unexpected key '%s'; only [macros] allowed",
-					file, slices.Sorted(maps.Keys(doc))[0])
+			if len(rest) > 0 {
+				return nil, fmt.Errorf("macro file '%s' contains unexpected key '%s'; only [macros] allowed",
+					file, slices.Sorted(maps.Keys(rest))[0])
 			}
 		}
 	}

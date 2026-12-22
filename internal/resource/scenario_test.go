@@ -132,6 +132,56 @@ func TestMacroFilesAreScenarioFiles(t *testing.T) {
 	}
 }
 
+// TestAScenariosMacrosAreCheckedWholeWhenRead: a macro file holds macros alone,
+// and once every file's are read, what each macro invokes by name is checked,
+// though no state places it and whichever file defines the macro it names
+func TestAScenariosMacrosAreCheckedWholeWhenRead(t *testing.T) {
+	const wait = "[macros.Wait]\nparams = { next = \"string\" }\n" +
+		"body = { transitions = [{ macro = \"Edge\", to = \"${next}\" }] }\n"
+	const edge = "[macros.Edge]\nparams = { to = \"string\" }\nbody = { trigger = \"Tick\", target = \"${to}\" }\n"
+	for name, tc := range map[string]struct{ library, entry, want string }{
+		"a macro the entry defines, invoked by a file read first": {wait, edge, ""},
+		"a key beside a macro file's macros":                      {"spare = 1\n" + wait, edge, "macro file 'macros.toml' contains unexpected key 'spare'"},
+		"a macro no file defines, in a block no file places":      {wait, "", `'scenario.toml': macro "Wait": body.transitions[0]: unknown macro "Edge"`},
+	} {
+		files := fstest.MapFS{
+			"scenario.toml": {Data: []byte("macro_files = [\"macros.toml\"]\n" + tc.entry + "[regions.main]\nfile = \"main.toml\"\n")},
+			"macros.toml":   {Data: []byte(tc.library)},
+			"main.toml":     {Data: []byte(scenarioRegion)},
+		}
+		_, err := fsm.ResolveScenario(files, "scenario.toml")
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: error %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+// TestAScenariosFilesSpendOneBudget: the bound on the values an expansion writes
+// is the scenario's, so region files that each expand within it are refused once
+// they pass it together
+func TestAScenariosFilesSpendOneBudget(t *testing.T) {
+	row := "[macros.Row]\nparams = { i = \"int\" }\nbody = [\"${i}\"" + strings.Repeat(", 0", 999) + "]\n"
+	each := strings.TrimSuffix(strings.Repeat("0, ", 100), ", ")
+	resolve := func(regions ...string) error {
+		files := fstest.MapFS{}
+		entry := row
+		for _, r := range regions {
+			entry += "[regions." + r + "]\nfile = \"" + r + ".toml\"\n"
+			files[r+".toml"] = &fstest.MapFile{Data: []byte(
+				"[states." + r + "]\nfill = [{ macro = \"Row\", each = { i = [" + each + "] } }]\n")}
+		}
+		files["scenario.toml"] = &fstest.MapFile{Data: []byte(entry)}
+		_, err := fsm.ResolveScenario(files, "scenario.toml")
+		return err
+	}
+	if err := resolve("a", "b"); err != nil {
+		t.Fatalf("two files of 100,000 values each: %v", err)
+	}
+	if err := resolve("a", "b", "c"); err == nil || !strings.Contains(err.Error(), "expansion exceeds 262144 values") {
+		t.Fatalf("three files of 100,000 values each: %v, want the scenario's budget passed", err)
+	}
+}
+
 // TestAScenariosReadersShareNoDocument: a scenario resolves its document once, and a
 // reader of its programs, its loot or the whole takes a copy, so one that rewrites
 // what it was handed leaves the next reader's as its files resolve, for a scenario

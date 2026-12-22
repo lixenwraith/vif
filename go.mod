@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/lixenwraith/ascimage v0.1.9
-	github.com/lixenwraith/audio v0.66.3
+	github.com/lixenwraith/audio v0.67.0
 	github.com/lixenwraith/auth v0.8.0
 	github.com/lixenwraith/color v0.2.1
 	github.com/lixenwraith/config v0.8.0
@@ -14,7 +14,7 @@ require (
 	github.com/lixenwraith/qr v0.3.1
 	github.com/lixenwraith/terminal v0.29.0
 	github.com/lixenwraith/terminal/window v0.29.0
-	github.com/lixenwraith/toml v0.11.0
+	github.com/lixenwraith/toml v0.12.0
 	github.com/lixenwraith/vmath v0.5.0
 	golang.org/x/sys v0.51.0
 )
