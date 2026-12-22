@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/prof"
 	"github.com/lixenwraith/vif/internal/status"
@@ -36,7 +37,7 @@ var commandNames = []string{
 	"flow", "graph", "machine", "l", "log", "q", "quit", "p", "pause", "n", "new", "new!", "n!",
 	"f", "free", "a", "auto", "s", "system", "m", "mouse", "e", "emit", "event",
 	"t", "telemetry", "hud", "d", "debug", "h", "help", "?", "about", "content", "energy", "heat",
-	"boost", "god", "demon", "w", "weapon", "blossom", "decay", "dust",
+	"boost", "god", "demon", "w", "weapon", "blossom", "decay", "dust", "trail",
 	"sp", "speed", "st", "step",
 	"r", "region", "replay",
 	"host", "join", "spectate", "leave", "identity", "relay", "takeover", "lan", "domain", "session", "bot", "player", "menu", "g", "config", "journal", "wait", "fps", "edge", "binaural",
@@ -151,6 +152,8 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 		return handleDecayCommand(ctx)
 	case "dust":
 		return handleDustCommand(ctx)
+	case "trail":
+		return handleTrailCommand(ctx, args)
 	case "host":
 		return handleHostCommand(ctx, args)
 	case "join":
@@ -1922,6 +1925,19 @@ func handleBlossomCommand(ctx *engine.GameContext) CommandResult {
 // handleDecayCommand triggers a decay wave
 func handleDecayCommand(ctx *engine.GameContext) CommandResult {
 	ctx.PushLocal(event.EventParticleWave, &event.ParticleWavePayload{Behavior: component.ParticleDecay})
+	return CommandResult{Continue: true}
+}
+
+// handleTrailCommand picks the looks decay and blossom draw with, an experiment's switch
+func handleTrailCommand(ctx *engine.GameContext, args []string) CommandResult {
+	d, b := -1, -1
+	if len(args) == 2 {
+		d, _ = strconv.Atoi(args[0])
+		b, _ = strconv.Atoi(args[1])
+	}
+	if !visual.SetTrailLooks(d, b) {
+		setCommandError(ctx, "Usage: trail <decay 0-3> <blossom 0-4>")
+	}
 	return CommandResult{Continue: true}
 }
 

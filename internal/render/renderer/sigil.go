@@ -12,19 +12,28 @@ import (
 // SigilRenderer draws non-typeable moving entities, including particles.
 type SigilRenderer struct {
 	gameCtx *engine.GameContext
+	trail   *trailPainter // nil in 256 colors
 }
 
 // NewSigilRenderer creates a new sigil renderer
 func NewSigilRenderer(gameCtx *engine.GameContext) *SigilRenderer {
-	return &SigilRenderer{
+	r := &SigilRenderer{
 		gameCtx: gameCtx,
 	}
+	if gameCtx.World.Resources.Config.ColorMode == terminal.ColorModeTrueColor {
+		r.trail = &trailPainter{}
+	}
+	return r
 }
 
 // Render draws all sigil entities. Rock and walls draw first, and a sigil in them,
 // as a particle passing through may be, would print over them, so it is not shown.
 func (r *SigilRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
-	sigils := r.gameCtx.World.Components.Sigil
+	sigils, particles := r.gameCtx.World.Components.Sigil, r.gameCtx.World.Components.Particle
+	if r.trail != nil {
+		buf.SetWriteMask(visual.MaskTransient)
+		r.trail.draw(&ctx, buf, r.gameCtx.World)
+	}
 	if sigils.CountEntities() == 0 {
 		return
 	}
@@ -33,6 +42,11 @@ func (r *SigilRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffe
 
 	positions, carry := r.gameCtx.World.Positions, rockCarry(ctx, r.gameCtx.World)
 	sigils.Each(func(entity core.Entity, sigilComp *component.SigilComponent) bool {
+		if r.trail != nil {
+			if p, ok := particles.GetPtr(entity); ok && visual.TrailLookOf(p.Behavior) != nil {
+				return true
+			}
+		}
 		sigilPos, ok := positions.GetPosition(entity)
 		if !ok || positions.BlocksCarried(sigilPos, carry, component.WallBlockSpawn) {
 			return true
