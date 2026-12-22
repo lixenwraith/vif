@@ -53,9 +53,9 @@ params = { key = "string", color = "table", sound = "string" }
 body = { action = "EmitEvent", event = "EventButtonSpawnRequest", payload = { key = "${key}", color = "${color}", sound = "${sound}" } }
 
 [macros.Show]
-doc = "Light button `button`, sounding its note, after `delay_ms`."
-params = { button = "int", delay_ms = "int" }
-body = { action = "EmitEvent", event = "EventButtonLightRequest", payload = { button = "${button}", duration_ms = 250 }, delay_ms = "${delay_ms}" }
+doc = "Light button `button`, sounding its note, 200 ms after the button before it."
+params = { button = "int" }
+body = { action = "EmitEvent", event = "EventButtonLightRequest", payload = { button = "${button}", duration_ms = 250 }, delay_ms = "${100 + button * 200}" }
 
 [macros.Note]
 doc = "color = note i of this game's sequence, a pure function of the game and i."
@@ -83,9 +83,9 @@ body = [
 
 [macros.Correct]
 doc = "In Repeat, a press of the expected button `k` blooms over it and moves to the next note."
-params = { k = "int", key = "string" }
+params = { k = "int" }
 body = { trigger = "EventInputPressed", internal = true, guard = "And", guard_args = { guards = [
-    { name = "PayloadStringEquals", args = { field = "key", value = "${key}" } },
+    { name = "PayloadStringEquals", args = { field = "key", value = "${str(k)}" } },
     { name = "VarEquals", args = { var = "color", value = "${k}" } },
     { name = "VarCompareVar", args = { var_a = "i", op = "lt", var_b = "level" } },
 ] }, actions = [
@@ -96,9 +96,9 @@ body = { trigger = "EventInputPressed", internal = true, guard = "And", guard_ar
 
 [macros.Miss]
 doc = "In Repeat, a press of button `k` that Correct did not take loses the game with `k` at fault."
-params = { k = "int", key = "string" }
+params = { k = "int" }
 body = { trigger = "EventInputPressed", target = "Wrong", guard = "And", guard_args = { guards = [
-    { name = "PayloadStringEquals", args = { field = "key", value = "${key}" } },
+    { name = "PayloadStringEquals", args = { field = "key", value = "${str(k)}" } },
     { name = "VarCompareVar", args = { var_a = "i", op = "lt", var_b = "level" } },
 ] }, actions = [{ action = "SetVar", payload = { name = "fault", value = "${k}" } }] }
 
@@ -138,7 +138,7 @@ on_enter = [
     { macro = "Button", key = "2", color = { r = 0, g = 200, b = 0 }, sound = "tone_e4" },
     { macro = "Button", key = "3", color = { r = 0, g = 90, b = 255 }, sound = "tone_a4" },
     { macro = "Button", key = "4", color = { r = 230, g = 200, b = 0 }, sound = "tone_e5" },
-    { macro = "Show", each = { button = [1, 2, 3, 4], delay_ms = [300, 500, 700, 900] } },
+    { macro = "Show", each = { button = [1, 2, 3, 4] } },
     { macro = "Say", message = "Recall: repeat the sequence" },
 ]
 transitions = [
@@ -232,8 +232,8 @@ on_enter = [
 ]
 on_exit = [{ macro = "Free" }]
 transitions = [
-    { macro = "Correct", each = { k = [1, 2, 3, 4], key = ["1", "2", "3", "4"] } },
-    { macro = "Miss", each = { k = [1, 2, 3, 4], key = ["1", "2", "3", "4"] } },
+    { macro = "Correct", each = { k = [1, 2, 3, 4] } },
+    { macro = "Miss", each = { k = [1, 2, 3, 4] } },
     { trigger = "EventEmberSpent", target = "Late", guard = "VarCompareVar", guard_args = { var_a = "i", op = "lt", var_b = "level" }, actions = [
         { action = "CopyVar", payload = { name = "fault", source_var = "color" } },
     ] },
