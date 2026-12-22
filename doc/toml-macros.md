@@ -23,7 +23,8 @@ between parsing and `toml.Decode`:
   string and a body, or in the body's place the macro it is written over and
   the arguments it fixes;
 - an invocation is any table carrying a `macro` key, replaced by the body with
-  the arguments substituted;
+  the arguments substituted, and a body may compute a value from its parameters
+  (§3);
 - expansion is a pure function of the documents read, bounded, and deterministic.
 
 **Consequences.**
@@ -38,7 +39,9 @@ between parsing and `toml.Decode`:
   `td_main.toml: states.TdSpawnQ1: macro "QuadrantTower": with.fallback_actions[0]:
   macro "Retarget": unknown argument "x"`; a macro over a base says `with` where
   one with a body says `body`. A key no bare key spells is quoted, and what an
-  error repeats of a file is cut to 32 bytes and its path to 64 steps.
+  error repeats of a file is cut to 32 bytes and its path to 64 steps. A fault
+  in a definition stands in the file that defines its macro, at its path there
+  (§2).
 - An editor reads and writes macros and invocations as ordinary tables with the
   same parser and encoder, and needs to understand expansion only to preview it.
 - The expander lives in the TOML module (`lixenwraith/toml/macro`): it needs only
@@ -77,9 +80,14 @@ request = { action = "EmitEvent", event = "EventPylonSpawnRequest", payload = { 
 ```
 
 - `params`: parameter name to type: `int`, `float` (an integer is accepted),
-  `bool`, `string`, `table`, `array` or `any`. `macro` and `each` are reserved.
+  `bool`, `string`, `table`, `array`, `any`, or `index`, an `int` whose default
+  is its invocation's place in its `each`, counted from zero, and zero where the
+  invocation stands alone. `macro`, `each` and `expand` are reserved.
 - `defaults`: values for optional parameters; every other parameter is required.
 - `doc`: one line for authors and for the editor's palette.
+- `docs`: a line for each parameter it names, and `order`: the parameters in the
+  order a form lists them, those it leaves out following by name. Neither
+  changes what the macro expands to.
 - `body`: any value: a table, an array, a string or a number.
 - `base` and `with`, in place of `body` and never beside it: the macro is `base`
   with the arguments in `with` fixed.
@@ -98,29 +106,40 @@ A macro that is one invocation of another is written over it:
   `with` sets, where the base's parameter is fixed and the macro's own stands
   under the name: `Pylon`'s `next` is where it skips to, and `SpawnAwait`'s is
   given `attach`. Declaring a name the base leaves open is an error.
-- `defaults` gives or replaces the default of any of them.
+- `defaults` gives or replaces the default of any of them, and `docs` its line,
+  an open parameter keeping the base's until then. `order` is the macro's own.
 - It expands exactly as the body `{ macro = <base>, <with>, p = "${p}" }` would,
   with a `p` for each open parameter: the same tree for the same budget (§4), one
   invocation deeper than its base.
 
 Definitions are checked when read: a name that is not letters, digits and `_`
 with no digit first, an unknown key, an unknown type, a default of the wrong
-type, a `${name}` naming no parameter, a parameter no `${name}` of its definition
-names and a `base` or `with` breaking a rule above are errors before any use. A
-value in `with` written without `$` that invokes nothing is checked against the
-base's type then, any other at expansion.
+type, a reference or an expression naming no parameter, an expression that
+cannot be read, a parameter nothing in its definition names and a `base` or
+`with` breaking a rule above are errors before any use. A value in `with` written
+without `$` that invokes nothing is checked against the base's type then, any
+other at expansion.
 
 Once the last of a scenario's macros is read, what each body, `with` and default
 invokes by a name written out is checked too (`Set.Check`), whether a file places
 the block or not: a macro no file defines, an argument the macro does not take,
 one written out of the wrong type, a required one left out and a macro that
-always reaches itself fail the load. A name spelled from arguments
-(`"${theme}Fg"`) is checked when it expands, and so is everything a one-document
-scenario or a bot graph invokes.
+always reaches itself fail the load. A one-document scenario, a bot graph and a
+bank's document are checked so when read (`ExpandDocument`). A name spelled from
+arguments (`"${theme}Fg"`) is checked when it expands.
 
-## 3. References
+A fault in a definition, found when it is read or by that check, is placed where
+it is written: in the file that defines the macro, at `macros.<Name>` and its
+path there (`macros.toml: macros.Wait.body.transitions[0]: unknown macro
+"Edge"`). The library's error carries the macro and the path (`macro.Error`), and
+the loader keeps the file each macro came from. A name two files define names
+both: `scenario.toml: macros.Wait: defined twice, first in macros.toml`.
+
+## 3. References and expressions
 
 Inside a body or a `with`, `${name}` names a parameter, in a string or in a key.
+`$name` is the same reference, the longest name after the `$`, so the braces stay
+where a letter, a digit or `_` follows (`"${id}_anchor"`).
 
 - A string that is exactly one reference becomes the argument itself, of any type:
   `ms = "${timeout_ms}"` is the integer 500, `payload = "${payload}"` a table.
@@ -129,6 +148,41 @@ Inside a body or a `with`, `${name}` names a parameter, in a string or in a key.
 - `$$` is a literal `$`; any other `$` there is an error.
 - Only a body and a `with` are templates. An argument's own text is never
   scanned, so a `$` or `${x}` an author passes arrives as written.
+
+Any other `${...}` is an expression over the macro's parameters, computed as the
+document loads. It stands where a reference may: a whole string gives its value,
+of any type, and in a text or a key it is spliced.
+
+```toml
+delay_ms = "${100 + button * 200}"          # recall: 300 for button 1
+value = "${str(k)}"                         # recall: the key "1" for button 1
+source_var = "anchor${(at + 1) % 4 + 1}"    # magic: the next gateway clockwise
+```
+
+- Values are integers, floats, booleans, strings, and the tables and arrays
+  arguments hold. A number is written as a file writes one, unsigned (`7`,
+  `0x1F`, `1.5`); a string between single quotes with no escapes (`'boss'`);
+  `true` and `false`.
+- A parameter reads as its type: a `float` parameter is a float however its
+  argument was written.
+- `+ - * / %` and a leading `-`. Integers are 64-bit and checked: an overflow
+  and a division by zero are errors, and `/` and `%` truncate toward zero. A
+  float on either side makes a float, and a result that is not finite is an
+  error.
+- `== != < <= > >=` compare two numbers or two strings, the first two also two
+  booleans; `&&`, `||`, `!` and `c ? a : b` compute no more than they need.
+- `t.name` is a table's field, `a[i]` an array's element from zero, and
+  `t[key]` a field under a computed key. A missing field and an index outside
+  the array are errors.
+- `abs(x)`, `min` and `max` of two to eight, `len(array)`, `str(x)` of an
+  integer or a boolean, `ord(s)` of a one-character string, `pi()`, and
+  `range(n)`, `range(from, to)` and `range(from, to, step)`, an array of
+  integers that leaves `to` out: `each = { delay_ms = "${range(0, 900, 300)}" }`.
+
+An expression reads its macro's parameters and nothing else, so it is the same
+on every peer and for every run: no operation is fused with another, a float is
+never written into text, and a function whose result differs between machines
+is not offered. It costs the budget (§4) a value for each term it computes.
 
 ## 4. Invocations
 
@@ -171,17 +225,45 @@ default that invokes is written as a `table` or `any` parameter's: it expands
 when its parameter is used and is one value there, as the same invocation given
 as an argument is, and one holding `each` is an error.
 
+A table may hold `expand`: an invocation, or an array of them, where `each` may
+stand as in any array. Each expands to a table, and the table holding `expand`
+takes that table's keys beside its own, so one block writes several states:
+
+```toml
+[macros.Leg]
+params = { name = "string", i = "index", to = "string" }
+body = { "$name$i" = { parent = "Root", transitions = [{ trigger = "Tick", target = "$to" }] } }
+
+[states]
+Idle = { parent = "Root" }
+expand = [{ macro = "Leg", name = "Hook", each = { to = ["Aim", "Fire"] } }]
+```
+
+`states` then holds `Idle`, `Hook0` and `Hook1`. Where two of them hold a table
+under one key, the table's own or an expansion's, the two merge key by key at
+any depth; any other two values under one key are an error that names the key.
+A fault in a key an `expand` gave is placed on the invocation that wrote it
+(`main.toml: states.expand[0]`), and `expand` is reserved as `macro` and `each`
+are. An entry's root takes none, its top-level keys being read as written: a
+block of states and a region is invoked under `[states]` and under `[regions]`.
+
 A scenario can arrive from a peer, so expansion is bounded and passing a bound is
 an error:
 
 - a macro reached again through its own expansion, and invocations nested deeper
   than 32, a base counting as one;
 - more than 2^18 values written by a scenario's files together: each value a
-  body writes, a copied argument's or default's among them. The loader passes
-  every file's expansion one `macro.Budget` (td spends 1830, `cave` 6281); a
+  body writes, a copied argument's or default's among them; each term an
+  expression computes, each time, and a table or an array it gives, copied as
+  a placed argument is; and a value more for each 256 bytes a text or a spelled
+  key writes or a comparison of two strings reads. The loader passes every
+  file's expansion one `macro.Budget` (td spends 1830, `cave` 6281); a
   one-document scenario, a bot graph and a bank's document each have their own;
-- a file or a result nested deeper than 1000 levels;
+- a file or a result nested deeper than 1000 levels, a file's invocations among
+  them, one the argument of the next;
 - a macro of more than 64 parameters, those its base leaves open among them;
+- an expression of more than 256 terms or nested deeper than 32, a text or a
+  key of more than 64 references, and a `range` of more than 2^16 elements;
 - more than 2^16 parameters left open by bases through one set: each costs its
   macro what a declared one does, though no file writes it (td's four macros
   over a base take 14, `cave`'s four ranks 24).
@@ -204,11 +286,13 @@ a long array took 6.1 s with no macro in it, and takes 1.5 ms.
   `[macros]` and invoke.
 
 Every file of a scenario expands against the entry's one set, so a name defined
-twice is an error rather than a shadow. Macro file paths resolve like region files,
-relative to the entry and never outside it. There is no built-in library: a
-macro the binary supplied would expand differently on two builds holding the same
-scenario bytes, which the digest could not see. A scenario that wants a shared
-block library carries a copy.
+twice is an error rather than a shadow (§2). Macro file paths resolve like region
+files, relative to the entry and never outside it. There is no built-in library:
+a macro the binary supplied would expand differently on two builds holding the
+same scenario bytes, which the digest could not see. A scenario that wants a
+shared block library carries a copy. The language itself is the binary's, its
+reserved keys and an expression's functions: a build that lacks what a scenario
+uses is refused at the door by the protocol version, before it expands a file.
 
 ## 6. Shipped scenarios
 
@@ -231,6 +315,15 @@ its root: its rank's macro with its cave and its look, frames given as
 `[[frames]]`. `dummy`, `magic` and `recall` are each one document that defines
 its own; `armada` and `tutorial` define theirs in the entry, beside a corpus file.
 
+`recall` and `magic` compute what their invocations zipped by hand. `recall`'s
+`Show` takes a button and computes its delay (`"${100 + button * 200}"`), and
+`Correct` and `Miss` the key the button answers to (`"${str(k)}"`), so each
+`each` keeps its one column. `magic`'s `FloodTo` takes the gateway the flood
+counts and spells the four clockwise from it (`"anchor${(at + 1) % 4 + 1}"`),
+where it was given five columns. Both resolve to the trees they resolved to,
+`recall` spending 771 values where it spent 735 and `magic` 2369 where it spent
+2273.
+
 A rewrite of scenario files that must leave what a scenario does alone is proven on
 the resolved tree: a program under `tmp/` writes `fsm.ResolveScenario`'s result for
 every folder holding a `scenario.toml`, keys sorted, each value with its kind and a
@@ -252,16 +345,17 @@ behaviors and regions loaded through it as `loadAndResolve` loads them.
   still belongs in a system; a shape that is only repetition belongs here.
 - **A built-in library.** Expansion would depend on the binary rather than the
   scenario's bytes (§5).
-- **Conditionals, loops beyond `each`, arithmetic.** They make the format a
-  language. Decisions belong to the FSM's guards and variables, and an editor
-  needs a block's output to follow from its fields alone.
-- **Expanding at the root into several states or regions** (`[[expand]]`).
-  Deferred to the map editor, whose encounter blocks need it; state-valued
-  invocations cover the shipped scenarios. Key interpolation is already supported
-  so the extension is additive.
+- **Loops beyond `each` and functions of an author's own.** A macro is the
+  function and `each` the loop. With either of an author's own the format is a
+  program: no bound on what it writes bounds what it runs, and a block's output
+  no longer follows from its fields alone, which an editor needs. An expression
+  (§3) has neither, reads its parameters only and is charged as it computes.
+- **Decisions on live state.** An expression is computed as the document loads
+  and reads nothing of a run. What depends on play belongs to the FSM's guards
+  and variables, which every peer steps alike.
 
 ## 8. Next consumer
 
 - **Map and scenario editor.** Blocks are macros and placed blocks are
-  invocations; what a block's form needs, and the little of it that is the
-  library's, is in [TODO](todo.md#read-a-blocks-form-from-its-macro).
+  invocations, a block of several states one under an `expand` (§4); what a
+  block's form needs is in [TODO](todo.md#read-a-blocks-form-from-its-macro).
