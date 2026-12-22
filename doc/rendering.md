@@ -656,6 +656,29 @@ fades as haze, while typeable text keeps its level's color. In 256-color mode a
 glyph hue has two console entries, one for dark and one shared by normal and
 bright, so only the dark layer stands apart there.
 
+In truecolor the sigil renderer draws decay and blossom as rain (`trailPainter`, a row
+of `visual.TrailLooks` each): a bright head, and the cells it passed fading behind it
+in `TrailSteps` flat steps. Decay's letters rust into symbols and then specks;
+blossom's rise in pink. A step draws its rune anew, which costs the terminal nothing
+beside the color it sends. `TrailBare` of 256 particles leave no trail and the rest end
+ragged, so a wave, a particle a column, comes in streaks. 256 colors draw the sigil
+alone.
+
+- The lit cells live on the renderer in the cave's frame, and outlast the head that lit
+  them. Another map or game, a clock that jumped, or a rock field laid or lifted starts
+  them over.
+- No trail draws beside typeable text, where its rune would read as a letter of the
+  word, or in a glyph's own cell, which it would tag `MaskTransient` and so keep out of
+  a grayout.
+- A falling head is carried on from its tick, as the rock is. One round an orbit is
+  drawn along the tick just run: its velocity turns before the next, and carried on it
+  ran through walls and off its path.
+
+Live in the kraken region at 240x66 and 60 frames a second, a decay wave every four
+seconds, a frame went from 0.62 to 0.73 ms, the sigil layer some 68 µs of it, and the
+terminal from 283 to 324 KB/s. A decay wave over text alone sends 222 KB/s for 56, a
+blossom wave 137 for 46; eight steps in place of six sent a third more for the trail.
+
 A maze laid with `fade_in_ms` blocks from its tick, and its walls rise from the
 ground: `Transient`'s `component.WallFadeIn` names them, and the wall renderer takes
 each one's colors as far from the background already drawn there as the fade has
@@ -963,7 +986,9 @@ game-specific asset interpretation and layering.
 6. Verify behavior under camera cropping, centered small maps, terminal resize,
    pause, grayout/dim/strobe, and overlapping fields.
 7. Check that the surface flush remains outside the world lock and that no
-   renderer retains store pointers across frames.
+   renderer retains store pointers across frames. One that keeps cells lit from frame
+   to frame starts over at a new game, which the pacing clock does not rewind for, and
+   moves them with the cave (`trailPainter.draw`).
 
 A bench that reuses one `RenderBuffer` calls its `Clear` each iteration, as a frame
 does, or `KeepExact`'s rects pile up as bytes with no allocation behind them. A

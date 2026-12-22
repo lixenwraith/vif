@@ -9,7 +9,8 @@ import (
 	"github.com/lixenwraith/vif/internal/render"
 )
 
-// SigilRenderer draws non-typeable moving entities, including particles.
+// SigilRenderer draws non-typeable moving entities, including particles; in truecolor
+// decay and blossom draw as trails under the rest.
 type SigilRenderer struct {
 	gameCtx *engine.GameContext
 	trail   *trailPainter // nil in 256 colors
@@ -17,9 +18,7 @@ type SigilRenderer struct {
 
 // NewSigilRenderer creates a new sigil renderer
 func NewSigilRenderer(gameCtx *engine.GameContext) *SigilRenderer {
-	r := &SigilRenderer{
-		gameCtx: gameCtx,
-	}
+	r := &SigilRenderer{gameCtx: gameCtx}
 	if gameCtx.World.Resources.Config.ColorMode == terminal.ColorModeTrueColor {
 		r.trail = &trailPainter{}
 	}
@@ -29,22 +28,20 @@ func NewSigilRenderer(gameCtx *engine.GameContext) *SigilRenderer {
 // Render draws all sigil entities. Rock and walls draw first, and a sigil in them,
 // as a particle passing through may be, would print over them, so it is not shown.
 func (r *SigilRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
-	sigils, particles := r.gameCtx.World.Components.Sigil, r.gameCtx.World.Components.Particle
+	buf.SetWriteMask(visual.MaskTransient)
 	if r.trail != nil {
-		buf.SetWriteMask(visual.MaskTransient)
 		r.trail.draw(&ctx, buf, r.gameCtx.World)
 	}
+	sigils, particles := r.gameCtx.World.Components.Sigil, r.gameCtx.World.Components.Particle
 	if sigils.CountEntities() == 0 {
 		return
 	}
 
-	buf.SetWriteMask(visual.MaskTransient)
-
 	positions, carry := r.gameCtx.World.Positions, rockCarry(ctx, r.gameCtx.World)
 	sigils.Each(func(entity core.Entity, sigilComp *component.SigilComponent) bool {
 		if r.trail != nil {
-			if p, ok := particles.GetPtr(entity); ok && visual.TrailLookOf(p.Behavior) != nil {
-				return true
+			if p, ok := particles.GetPtr(entity); ok && visual.TrailLooks[p.Behavior].Life > 0 {
+				return true // drawn with its trail
 			}
 		}
 		sigilPos, ok := positions.GetPosition(entity)
