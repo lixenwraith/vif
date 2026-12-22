@@ -164,17 +164,18 @@ step from `Drift`. A drift faster than `DriftFillSpeed` (10 cells a second) shor
 the spawn interval in proportion, as it carries text off the map that much sooner.
 
 `ParticleSystem` selects dust, decay or blossom rules from
-`ParticleComponent.Behavior`, and everything that differs between them is one row
-of its profile table. A wave (`EventParticleWave`, across the map or one button's
+`ParticleComponent.Behavior`, and everything that differs between them is one row of
+its profile table. A wave (`EventParticleWave`, across the map or one button's
 columns) drops decay from the top edge or raises blossom from the bottom. Decay
 lowers the level of each Player-domain glyph it enters; a dark blue glyph becomes
-bright green, a dark green one bright red, and a dark red one flashes away; it
-also destroys nuggets. Blossom raises a glyph's level up to bright and is spent on
-a red glyph. A decay and a blossom that meet annihilate. Both respect
-`ProtectFromParticle`, die on walls that block particles and on bounds, and have
-no lifetime. Every decay particle orbits the nearest Kraken while it spins or
-charges, entering with a kick in its spin; with no anchor left it drops straight
-down at fresh decay speed.
+bright green, a dark green one bright red, and a dark red one flashes away; it also
+destroys nuggets. Blossom raises a glyph's level up to bright and is spent on a red
+glyph. A decay and a blossom that meet annihilate. Both respect
+`ProtectFromParticle`, die on walls that block particles and on bounds, and have no
+lifetime. In truecolor each leaves a trail that touches nothing ([Rendering
+§7](rendering.md#7-layer-inventory)). Every decay particle orbits the nearest Kraken
+while it spins or charges, entering with a kick in its spin; with no anchor left it
+drops straight down at fresh decay speed.
 
 A behavior's profile holds an orbit for each anchor kind that pulls it: the cursor
 for dust, a Kraken for decay, and a vortex's button for all three. A vortex

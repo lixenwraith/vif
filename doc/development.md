@@ -1291,6 +1291,9 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
     `Combat.HitPoints = 0` on a header, on its members for an ablative kind; a dead
     species' loot and its scenario's strobe are in the frames too, and the cells
     written as HTML spans shoot as a filmstrip.
+  - Looks of one effect are compared on the same frames by an orchestrator a look over
+    the one `App`, since drawing changes nothing it simulates, and `glyph.NewRaster`
+    over `atlas.Hack()` is a `Surface` that draws a window's own pixels, for ffmpeg.
   - The program takes a build tag of its own: a headless build has no
     `BuildRenderers`, so untagged it stops `go build -tags vif_headless ./...`.
 
