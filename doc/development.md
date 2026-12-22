@@ -1032,6 +1032,13 @@ build through it.
   `MainActivity`'s `setDecorFitsSystemWindows` and `MenuDialog`'s
   `SOFT_INPUT_ADJUST_RESIZE` and `onBackPressed`: each sets how a window takes the
   keyboard or Back, so replacing one wants a device.
+- `CellDrawer.OnCanvas` is checked with no device on Android's own Skia, as
+  Robolectric runs it (4.18.1, `@GraphicsMode(NATIVE)`, `sdk = 35`), in a Maven
+  project of the drawer and one test: a Go program writes `glyph.NewProbe`'s
+  texture, frame and pixels at each strike, and frames of random edits, for the
+  test to set against `drawer.screen`. The host's Skia keeps a bitmap blue first, so
+  its red and blue are swapped back, and `androidx.test:monitor`, an AAR of Google's
+  repository, goes in as its `classes.jar`.
 - The Android CLI that `toolchain.sh` bootstraps reads without being run: its
   launcher fetches `https://dl.google.com/android/cli/<version>/<host>/android-cli`
   (`latest` for the version), a native stub followed by a zip of a JRE and

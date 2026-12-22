@@ -107,9 +107,14 @@ interface CellDrawer {
         }
     }
 
-    /** Paints each changed cell: its background, then its glyph in the foreground. */
+    /** Paints each changed cell: its background, then its glyph and its lines in the foreground. */
     final class OnCanvas extends Picture {
-        private final Bitmap atlas; // glyphs one above the other, alpha only
+        // A record's attributes, as terminal/glyph lays them over its two colors
+        private static final int UNDERLINE = 0x08 << 24; // over the foreground
+        private static final int STRIKETHROUGH = 0x04 << 24, SHAPE = 27, LEFT = 0x20 << 24, RIGHT = 0x40 << 24; // over the background
+        private static final int STRUCK = 4; // a strikethrough's slot, after an underline's by its shape
+
+        private final Bitmap atlas; // lines and glyphs one above the other, alpha only
         private final Paint paint = new Paint();
         private final Rect src = new Rect(), dst = new Rect();
         private Canvas canvas;
@@ -140,18 +145,31 @@ interface CellDrawer {
             int cols = f.get(0), n = f.get(2);
             size(cols, f.get(1));
             for (int i = 0, at = 3; i < n; i++, at += 4) {
-                int cell = f.get(at), slot = f.get(at + 1);
+                int cell = f.get(at), slot = f.get(at + 1), fg = f.get(at + 2), bg = f.get(at + 3);
                 int x = cell % cols * cellWidth, y = cell / cols * cellHeight;
                 dst.set(x, y, x + cellWidth, y + cellHeight);
-                paint.setColor(f.get(at + 3));
+                paint.setColor(Color.BLACK | bg);
                 canvas.drawRect(dst, paint);
+                paint.setColor(Color.BLACK | fg);
                 if (slot >= 0) {
-                    src.set(0, slot * cellHeight, cellWidth, (slot + 1) * cellHeight);
-                    paint.setColor(f.get(at + 2));
-                    canvas.drawBitmap(atlas, src, dst, paint);
+                    // Either cell of a wide rune takes its half of the slot, each column twice as wide
+                    int half = cellWidth / 2;
+                    glyph(slot, (bg & RIGHT) != 0 ? half : 0, (bg & LEFT) != 0 ? half : cellWidth);
+                }
+                if ((fg & UNDERLINE) != 0) {
+                    glyph(bg >>> SHAPE & 3, 0, cellWidth);
+                }
+                if ((bg & STRIKETHROUGH) != 0) {
+                    glyph(STRUCK, 0, cellWidth);
                 }
             }
             return n > 0;
+        }
+
+        // Paints a slot's columns from left up to right over the cell
+        private void glyph(int slot, int left, int right) {
+            src.set(left, slot * cellHeight, right, (slot + 1) * cellHeight);
+            canvas.drawBitmap(atlas, src, dst, paint);
         }
     }
 
