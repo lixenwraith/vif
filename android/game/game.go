@@ -274,7 +274,8 @@ func Quit() {
 
 // Frame is the newest frame since the last taken, nil when no cell changed:
 // columns, rows, then for a cell drawer the changed cells with their slot in the
-// texture it holds and ARGB colors (glyph.Texture.Frame); for the raster, RGBA rows
+// texture it holds and their colors, each under a byte of the cell's attributes
+// (glyph.Texture.Frame); for the raster, RGBA rows
 func Frame() []byte {
 	if v := current(); v != nil {
 		return v.Take()
@@ -284,8 +285,8 @@ func Frame() []byte {
 
 // Atlas is the texture a cell drawer paints glyphs from until a run hands it
 // another, the font's largest strike as glyph.NewTexture lays it out: cell width,
-// height and slot count as words, each slot's rows one below the last with a byte
-// a pixel, 255 where the glyph is set, then each slot's rune
+// height and slot count as words, then each slot's rows one below the last with a
+// byte a pixel, 255 where it is set: an underline's shapes, a strikethrough, glyphs
 func Atlas() []byte {
 	strikes := atlas.Hack().Strikes()
 	return glyph.NewTexture(strikes[len(strikes)-1]).Bytes()

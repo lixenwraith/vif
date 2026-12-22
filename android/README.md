@@ -153,7 +153,8 @@ tests, the frame hand-off `terminal`'s, and that a cell frame painted from a
 strike's texture is the raster's pixels `terminal/glyph`'s. On a device or
 emulator, `./gradlew connectedDebugAndroidTest` checks `CellDrawer.OnCanvas`
 against `glyph.Raster` pixel for pixel on Android's own Canvas, at each of the
-font's cell sizes. It runs on every device adb sees and uninstalls the app from
+font's cell sizes; [Development §12](../doc/development.md#android) checks the same
+with no device. It runs on every device adb sees and uninstalls the app from
 each afterwards, its files with it: name one, as `ANDROID_SERIAL=emulator-5554`,
 when a phone you play on is plugged in.
 

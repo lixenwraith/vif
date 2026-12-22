@@ -26,7 +26,7 @@ host the game.
 | Dedicated server | `make headless` / `vif_headless` | Omitted | Omitted | Yes | Included unless `novlog` | `-serve`, headless scripts, containers |
 | Browser | `make wasm` / `GOOS=js GOARCH=wasm` | Page: a WebGL canvas drawn from cell frames (`terminal.Page`) | Page: an AudioWorklet fed from the Worker | No | Stub | Solo play, or a session joined over its `wss://` route |
 | Chrome extension | `make extension`: the `make wasm` bundle, packed | The page, in a tab of its own | The page's | No | Stub | The browser build installed in Chrome: solo play offline, or a session joined at the site once the player allows it (§5) |
-| Desktop window | `make gui` / `vif_gui`: the full native binary opening the window by default; `make cli` / `vif_nogui` leaves the window out | Window (`terminal/window`): Xlib, EGL, GLES 2 or desktop OpenGL loaded at run time; on Windows a Win32 window GDI copies each frame to | Included, as the full native build's; WASAPI's on Windows | Yes | Included | A desktop entry, or a machine with no X libraries to load or none purego builds for (Termux); cgo stays off either way |
+| Desktop window | `make gui` / `vif_gui`: the full native binary opening the window by default; `make cli` / `vif_nogui` leaves the window out | Window (`terminal/window`): Xlib, EGL, GLES 2 or desktop OpenGL loaded at run time; on Windows a Win32 window GDI copies the rows a frame changed to | Included, as the full native build's; WASAPI's on Windows | Yes | Included | A desktop entry, or a machine with no X libraries to load or none purego builds for (Termux); cgo stays off either way |
 | Android | `make android` (`android/`, its own module) | `SurfaceView`, a Canvas cell drawer | `AudioTrack` | Yes | Included | A phone or tablet, the game in-process through `gomobile bind` |
 | Steam depot | `make steam-linux`, `make steam-windows` | The desktop window, by default | Included | Yes | Included | The `vif_gui` build for linux/amd64 or windows/amd64 with the wad beside its `bin/`, as Steam installs it ([Packaging §9](packaging.md#9-steam)) |
 | Windows window | `make windows-gui`, `make windows-package` / `vif_gui`, linked `-H=windowsgui` | The desktop window alone: a program with no console has no terminal | Included: the window's own speakers, through WASAPI | Yes | Included | The `windows/amd64` zip and Steam depot, `bin\vif.exe` with the wad beside its `bin\` (§4) |
@@ -746,14 +746,15 @@ nothing through purego: its messages are read on a thread of its own, keys come
 with their repeats and releases, so `terminal.HostKeys` reports holds as on X11,
 the cell is `-scale` times the display's scale and follows the window to a
 monitor of another, F11 and Alt+Enter toggle a borderless full screen, and
-Ctrl-Shift-V and Shift-Insert post the clipboard as one paste. GDI copies each
-frame to the window: a cell that is a whole multiple of its strike is stretched
-to blocks, and any other is drawn by the raster at the cell's own size
-(`Raster.SetCell`), so a display at 125 or 150 % filters nothing. A frame of
-18x36 cells at 1908x1080 is on screen in 4.7 to 7.9 ms under Wine 9.0 (14 % and
-all of its cells changed) and in 16.4 to 17.2 ms on Windows 11, 0.4 to 2.7 ms of
-it the raster's and the rest the copy, and the game holds its 60 frames a second
-on both.
+Ctrl-Shift-V and Shift-Insert post the clipboard as one paste. GDI copies the
+rows a frame changed to the window and moves those that scrolled: a cell that is
+a whole multiple of its strike is stretched to blocks, and any other is drawn by
+the raster at the cell's own size (`Raster.SetCell`), so a display at 125 or 150
+% filters nothing. Up to terminal v0.28.0, which copied each frame whole, a
+frame of 18x36 cells at 1908x1080 was on screen in 4.7 to 7.9 ms under Wine 9.0
+(14 % and all of its cells changed) and in 16.4 to 17.2 ms on Windows 11, 0.4 to
+2.7 ms of it the raster's and the rest the copy; the game holds its 60 frames a
+second on both.
 
 There the speakers are WASAPI's, the window's and the console's alike, with cgo
 off and no library beyond the system's (`cmd/vif/wasapi.go`, in every Windows
@@ -886,8 +887,9 @@ run keeps it in `vif.toml`'s `[presentation] cell` as it keeps `[play]`
 newest frame at each vsync as the cells changed since the one it holds
 (`terminal.Frames`), and while the activity is paused stops asking once it has
 painted the last one flushed (`GameView.away`). `CellDrawer.OnCanvas` paints a
-frame from its cell's strike as one texture (`glyph.Texture`), which an
-instrumented test checks against `glyph.Raster` pixel for pixel at each strike,
+frame, glyphs and the lines of an underline or a strikethrough, from its cell's
+strike as one texture (`glyph.Texture`), which an instrumented test checks
+against `glyph.Raster` pixel for pixel at each strike,
 and posts it on a hardware canvas stretched over the whole view, filtered, so no
 margin is left; a tap maps to its cell in proportion. Before each frame the thread
 asks `game.AtlasChanged`, and builds its drawer anew from the texture of a strike
