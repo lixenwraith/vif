@@ -126,12 +126,62 @@ func written(o *macro.Origin, p dialect.Path) dialect.Path {
 	return p[:end-1-above].Key("expand").Index(element)
 }
 
-// expansion is the macros every file of a scenario expands against and the one
-// budget they spend, so the bound on what a peer's scenario writes is the
-// scenario's and not a file's
+// expansion is the macros every file of a scenario expands against, the file
+// that defined each, and the one budget they spend, so the bound on what a
+// peer's scenario writes is the scenario's and not a file's
 type expansion struct {
 	set    *macro.Set
+	from   map[string]string
 	budget macro.Budget
+}
+
+// define reads doc's [macros] into the set as file's and returns doc without
+// them. A fault in a definition is placed in file, and a name an earlier file
+// defined, which is refused before its definition is read, names that file too.
+func (x *expansion) define(file string, doc map[string]any) (map[string]any, error) {
+	rest, err := x.set.Define(doc)
+	if f, placed := x.placed(err).(dialect.Fault); placed {
+		if first := f.File; first != "" {
+			f.Msg += ", first in " + first
+		}
+		f.File = file
+		return nil, f
+	} else if err != nil {
+		return nil, err
+	}
+	defined, _ := doc["macros"].(map[string]any)
+	for name := range defined {
+		x.from[name] = file
+	}
+	return rest, nil
+}
+
+// placed is a fault the set found in a macro's definition, put where it is
+// written: in the file that defined the macro, at macros.<name> and its path
+// there. Any other err is returned as it is.
+func (x *expansion) placed(err error) error {
+	var e *macro.Error
+	if !errors.As(err, &e) {
+		return err
+	}
+	p := dialect.Path{"macros", e.Macro}
+	for _, step := range e.Path {
+		switch step := step.(type) {
+		case string:
+			p = p.Key(step)
+		case int:
+			p = p.Index(step)
+		}
+	}
+	return dialect.Fault{File: x.from[e.Macro], Path: p, Msg: e.Err.Error()}
+}
+
+// inFile is err as file's, unless it is a fault already placed in its file
+func inFile(file string, err error) error {
+	if _, placed := err.(dialect.Fault); placed {
+		return err
+	}
+	return fmt.Errorf("%s: %w", file, err)
 }
 
 // ScenarioFiles names every file a scenario is made of — its entry, its macro
@@ -252,13 +302,13 @@ func readExpanded(fsys fs.FS, name string, visited *[]string, macros *expansion,
 		return nil, nil, fmt.Errorf("failed to parse %s: %w", name, err)
 	}
 	if macros == nil {
-		macros = &expansion{set: macro.NewSet()}
-		if parsed, err = defineMacros(fsys, parsed, path.Dir(name), macros.set, visited); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", name, err)
+		macros = &expansion{set: macro.NewSet(), from: map[string]string{}}
+		if parsed, err = defineMacros(fsys, parsed, name, macros, visited); err != nil {
+			return nil, nil, inFile(name, err)
 		}
 		// The set is whole: what its macros invoke is checked, placed or not, and
-		// a fault is the named macro's, whichever file defines it
-		if err := macros.set.Check(); err != nil {
+		// a fault is the named macro's, in whichever file defines it
+		if err := macros.placed(macros.set.Check()); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -354,9 +404,9 @@ func includeListed(fsys fs.FS, raw any, what, key, baseDir string, visited *[]st
 	return nil
 }
 
-// defineMacros reads the entry's macro_files, then its own [macros], into set,
-// and returns the entry without them.
-func defineMacros(fsys fs.FS, entry map[string]any, baseDir string, set *macro.Set, visited *[]string) (map[string]any, error) {
+// defineMacros reads the macro_files of the entry, the file name, then its own
+// [macros], into macros, and returns the entry without them.
+func defineMacros(fsys fs.FS, entry map[string]any, name string, macros *expansion, visited *[]string) (map[string]any, error) {
 	if raw, ok := entry["macro_files"]; ok {
 		delete(entry, "macro_files")
 		files, ok := raw.([]any)
@@ -368,21 +418,21 @@ func defineMacros(fsys fs.FS, entry map[string]any, baseDir string, set *macro.S
 			if !ok {
 				return nil, errors.New("macro_files must be an array of file names")
 			}
-			name := path.Join(baseDir, file)
+			lib := path.Join(path.Dir(name), file)
 			if visited != nil {
-				*visited = append(*visited, name)
+				*visited = append(*visited, lib)
 			}
-			data, err := fs.ReadFile(fsys, name)
+			data, err := fs.ReadFile(fsys, lib)
 			if err != nil {
-				return nil, fmt.Errorf("failed to read %s: %w", name, err)
+				return nil, fmt.Errorf("failed to read %s: %w", lib, err)
 			}
 			doc, err := toml.NewParser(data).Parse()
 			if err != nil {
-				return nil, fmt.Errorf("failed to parse %s: %w", name, err)
+				return nil, fmt.Errorf("failed to parse %s: %w", lib, err)
 			}
-			rest, err := set.Define(doc)
+			rest, err := macros.define(lib, doc)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", name, err)
+				return nil, inFile(lib, err)
 			}
 			if len(rest) > 0 {
 				return nil, fmt.Errorf("macro file '%s' contains unexpected key '%s'; only [macros] allowed",
@@ -390,7 +440,7 @@ func defineMacros(fsys fs.FS, entry map[string]any, baseDir string, set *macro.S
 			}
 		}
 	}
-	return set.Define(entry)
+	return macros.define(path.Clean(name), entry)
 }
 
 // read records that the part of table key named name was read from file

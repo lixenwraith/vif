@@ -134,7 +134,9 @@ func TestMacroFilesAreScenarioFiles(t *testing.T) {
 
 // TestAScenariosMacrosAreCheckedWholeWhenRead: a macro file holds macros alone,
 // and once every file's are read, what each macro invokes by name is checked,
-// though no state places it and whichever file defines the macro it names
+// though no state places it and whichever file defines the macro it names. A
+// fault in a definition names the file that holds it and its path there, and a
+// name two files define names both.
 func TestAScenariosMacrosAreCheckedWholeWhenRead(t *testing.T) {
 	const wait = "[macros.Wait]\nparams = { next = \"string\" }\n" +
 		"body = { transitions = [{ macro = \"Edge\", to = \"${next}\" }] }\n"
@@ -142,7 +144,8 @@ func TestAScenariosMacrosAreCheckedWholeWhenRead(t *testing.T) {
 	for name, tc := range map[string]struct{ library, entry, want string }{
 		"a macro the entry defines, invoked by a file read first": {wait, edge, ""},
 		"a key beside a macro file's macros":                      {"spare = 1\n" + wait, edge, "macro file 'macros.toml' contains unexpected key 'spare'"},
-		"a macro no file defines, in a block no file places":      {wait, "", `'scenario.toml': macro "Wait": body.transitions[0]: unknown macro "Edge"`},
+		"a macro no file defines, in a block no file places":      {wait, "", `'scenario.toml': macros.toml: macros.Wait.body.transitions[0]: unknown macro "Edge"`},
+		"a macro two files define":                                {wait, wait, `'scenario.toml': scenario.toml: macros.Wait: defined twice, first in macros.toml`},
 	} {
 		files := fstest.MapFS{
 			"scenario.toml": {Data: []byte("macro_files = [\"macros.toml\"]\n" + tc.entry + "[regions.main]\nfile = \"main.toml\"\n")},
