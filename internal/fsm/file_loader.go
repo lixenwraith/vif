@@ -53,10 +53,8 @@ func ResolveScenario(fsys fs.FS, entry string) (map[string]any, error) {
 
 // Locate places the faults err holds, each path counted from the scenario as
 // ResolveScenario resolves it: in the file its state, program or map was written
-// in, else the entry, at its path there. An index counts an array's elements as
-// written, those one invocation wrote sharing its own, and a path ends at an
-// invocation, whose macro wrote what lies under it. An err that holds no faults
-// is returned as it is.
+// in, else the entry, at its path as that file writes it. An err that holds no
+// faults is returned as it is.
 func Locate(fsys fs.FS, entry string, err error) error {
 	faults, ok := err.(dialect.Faults)
 	if !ok {
@@ -95,22 +93,37 @@ type sources struct {
 }
 
 // written is p as its file writes it, o saying where the file wrote what it
-// expanded to: each index is its array's element as written, and p ends at an
-// invocation
+// expanded to. An index counts its array's elements as written, those one
+// invocation wrote sharing its own. p ends at an invocation, whose macro wrote
+// what lies under it: the deepest on the way, as one under an expand may write
+// into a table another wrote, and for a key an expand gave, at that expand.
 func written(o *macro.Origin, p dialect.Path) dialect.Path {
 	p = slices.Clone(p)
-	for i, seg := range p {
+	end, by := 0, (*macro.Origin)(nil)
+	for i := 0; ; i++ {
 		if o.Invoked() {
-			return p[:i]
+			end, by = i, o
 		}
-		if n, element := dialect.Element(seg); element {
+		if i == len(p) || o == nil {
+			break
+		}
+		if n, element := dialect.Element(p[i]); element {
 			n, o = o.Element(n)
 			p[i] = fmt.Sprintf("[%d]", n)
 		} else {
-			o = o.Key(seg)
+			o = o.Key(p[i])
 		}
 	}
-	return p
+	element, above, spread := by.Expand()
+	switch {
+	case by == nil:
+		return p
+	case !spread:
+		return p[:end]
+	case element < 0:
+		return p[:end-1-above].Key("expand")
+	}
+	return p[:end-1-above].Key("expand").Index(element)
 }
 
 // expansion is the macros every file of a scenario expands against and the one

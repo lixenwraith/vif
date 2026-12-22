@@ -328,15 +328,18 @@ func TestAProgramThatDoesNotCompileFailsTheScenario(t *testing.T) {
 // TestValidationReportsEveryStagesFaultInTheFileThatWroteIt: the programs, the
 // machine and the systems are each checked whatever the others found, and a fault
 // names its file and its path as that file writes it, an index counting what an
-// invocation wrote as the one element written and a path ending at an invocation
+// invocation wrote as the one element written and a path ending at an invocation:
+// for a key an expand gave, the one of its invocations that wrote the key
 func TestValidationReportsEveryStagesFaultInTheFileThatWroteIt(t *testing.T) {
 	dir := writePrograms(t, map[string]string{"wisp": strings.Replace(wisp, "Freeze", "Freez", 1)})
 	entry := "[macros.Pair]\nparams = { e = \"string\" }\n" +
 		"body = [{ action = \"EmitEvent\", event = \"${e}\" }, { action = \"EmitEvent\", event = \"${e}\" }]\n" +
 		"[macros.Hop]\nbody = { trigger = \"Tick\", target = \"MainStart\", actions = [{ action = \"Bogus\" }] }\n" +
+		"[macros.Side]\nbody = { MainSide = { parent = \"Root\" } }\n" +
+		"[macros.Leave]\nbody = { MainSide = { on_exit = [{ action = \"Vanish\" }] } }\n" +
 		"[regions.main]\nfile = \"main.toml\"\nenabled_systems = [\"timekeeper\"]\n" +
 		"[behaviors]\nwisp = { file = \"behavior/wisp.toml\" }\n"
-	region := scenarioRegion + "on_enter = [\n" +
+	region := "[states]\nexpand = [{ macro = \"Side\" }, { macro = \"Leave\" }]\n" + scenarioRegion + "on_enter = [\n" +
 		"    { macro = \"Pair\", each = { e = [\"EventDrainPause\", \"EventDrainResume\"] } },\n" +
 		"    { action = \"Frobnicate\" },\n]\ntransitions = [{ macro = \"Hop\" }]\n"
 	for name, body := range map[string]string{"scenario.toml": entry, "main.toml": region} {
@@ -346,6 +349,7 @@ func TestValidationReportsEveryStagesFaultInTheFileThatWroteIt(t *testing.T) {
 	}
 	_, err := ValidateScenario(Options{Scenario: dir})
 	want := "scenario arena: behavior/wisp.toml: states.Idle.on_update[0]: unknown sustained action 'Freez'\n" +
+		"main.toml: states.expand[1]: unknown action function 'Vanish'\n" +
 		"main.toml: states.MainStart.on_enter[1]: unknown action function 'Frobnicate'\n" +
 		"main.toml: states.MainStart.transitions[0]: unknown action function 'Bogus'\n" +
 		"scenario.toml: regions.main.enabled_systems[0]: unknown system \"timekeeper\""
