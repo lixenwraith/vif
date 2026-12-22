@@ -16,8 +16,8 @@ github.com/lixenwraith/log v0.5.1 h1:GNVk8CSto9xxOnjzAROjK/pM/VmvOMq0YeLsWxQ1eZE
 github.com/lixenwraith/log v0.5.1/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
 github.com/lixenwraith/terminal v0.30.0 h1:wz96o2uOB5CYoL3ekVQB93wFIPc789jZdL2Ejqo8++M=
 github.com/lixenwraith/terminal v0.30.0/go.mod h1:ormvhieg6o75y8nmIH0m5IunKho3Y+yiPBpB6AxzzzU=
-github.com/lixenwraith/toml v0.12.0 h1:OSZEeYDi4RyAyowNKb95A6fakllhWVhfQ7vu49kCdFM=
-github.com/lixenwraith/toml v0.12.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
+github.com/lixenwraith/toml v0.13.0 h1:ucaM+FvejFtUOq+1cvyfvDX/Khl+hvZtTXZeyr1s3cs=
+github.com/lixenwraith/toml v0.13.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 github.com/lixenwraith/vmath v0.5.0 h1:OMaE0a8nZuY206z3oxMwbnE69OSsEBdBgXby6WmJ2yE=
 github.com/lixenwraith/vmath v0.5.0/go.mod h1:3hAna+ztPMk+2keoIXWf4fi0YMrrV7F5LwjqXi1ywf0=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=

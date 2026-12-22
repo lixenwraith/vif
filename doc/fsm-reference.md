@@ -144,7 +144,10 @@ body = { parent = "Root", on_enter = [
 TdGwTL = { macro = "Gateway", group = 3, count = "l_p1n", next = "TdP1TR" }
 ```
 
-Types, defaults, splicing into arrays, `each` and the rules are in
+A body may compute a value from its parameters (`delay_ms = "${100 + button *
+200}"`, as `recall` does), and a table's `expand` gives it the keys its
+invocations expand to, so one block writes several states. Types, defaults,
+splicing into arrays, `each`, expressions, `expand` and the rules are in
 [TOML macros](toml-macros.md); `wad/scenario/base/td/td_macros.toml` is a full library.
 
 ---

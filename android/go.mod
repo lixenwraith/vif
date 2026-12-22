@@ -16,7 +16,7 @@ require (
 	github.com/lixenwraith/config v0.8.0 // indirect
 	github.com/lixenwraith/genetic v0.4.1 // indirect
 	github.com/lixenwraith/log v0.5.1 // indirect
-	github.com/lixenwraith/toml v0.12.0 // indirect
+	github.com/lixenwraith/toml v0.13.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca // indirect
 	golang.org/x/mod v0.44.0 // indirect

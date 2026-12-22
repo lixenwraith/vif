@@ -134,7 +134,9 @@ func TestMacroFilesAreScenarioFiles(t *testing.T) {
 
 // TestAScenariosMacrosAreCheckedWholeWhenRead: a macro file holds macros alone,
 // and once every file's are read, what each macro invokes by name is checked,
-// though no state places it and whichever file defines the macro it names
+// though no state places it and whichever file defines the macro it names. A
+// fault in a definition names the file that holds it and its path there, and a
+// name two files define names both.
 func TestAScenariosMacrosAreCheckedWholeWhenRead(t *testing.T) {
 	const wait = "[macros.Wait]\nparams = { next = \"string\" }\n" +
 		"body = { transitions = [{ macro = \"Edge\", to = \"${next}\" }] }\n"
@@ -142,7 +144,8 @@ func TestAScenariosMacrosAreCheckedWholeWhenRead(t *testing.T) {
 	for name, tc := range map[string]struct{ library, entry, want string }{
 		"a macro the entry defines, invoked by a file read first": {wait, edge, ""},
 		"a key beside a macro file's macros":                      {"spare = 1\n" + wait, edge, "macro file 'macros.toml' contains unexpected key 'spare'"},
-		"a macro no file defines, in a block no file places":      {wait, "", `'scenario.toml': macro "Wait": body.transitions[0]: unknown macro "Edge"`},
+		"a macro no file defines, in a block no file places":      {wait, "", `'scenario.toml': macros.toml: macros.Wait.body.transitions[0]: unknown macro "Edge"`},
+		"a macro two files define":                                {wait, wait, `'scenario.toml': scenario.toml: macros.Wait: defined twice, first in macros.toml`},
 	} {
 		files := fstest.MapFS{
 			"scenario.toml": {Data: []byte("macro_files = [\"macros.toml\"]\n" + tc.entry + "[regions.main]\nfile = \"main.toml\"\n")},
@@ -328,15 +331,18 @@ func TestAProgramThatDoesNotCompileFailsTheScenario(t *testing.T) {
 // TestValidationReportsEveryStagesFaultInTheFileThatWroteIt: the programs, the
 // machine and the systems are each checked whatever the others found, and a fault
 // names its file and its path as that file writes it, an index counting what an
-// invocation wrote as the one element written and a path ending at an invocation
+// invocation wrote as the one element written and a path ending at an invocation:
+// for a key an expand gave, the one of its invocations that wrote the key
 func TestValidationReportsEveryStagesFaultInTheFileThatWroteIt(t *testing.T) {
 	dir := writePrograms(t, map[string]string{"wisp": strings.Replace(wisp, "Freeze", "Freez", 1)})
 	entry := "[macros.Pair]\nparams = { e = \"string\" }\n" +
 		"body = [{ action = \"EmitEvent\", event = \"${e}\" }, { action = \"EmitEvent\", event = \"${e}\" }]\n" +
 		"[macros.Hop]\nbody = { trigger = \"Tick\", target = \"MainStart\", actions = [{ action = \"Bogus\" }] }\n" +
+		"[macros.Side]\nbody = { MainSide = { parent = \"Root\" } }\n" +
+		"[macros.Leave]\nbody = { MainSide = { on_exit = [{ action = \"Vanish\" }] } }\n" +
 		"[regions.main]\nfile = \"main.toml\"\nenabled_systems = [\"timekeeper\"]\n" +
 		"[behaviors]\nwisp = { file = \"behavior/wisp.toml\" }\n"
-	region := scenarioRegion + "on_enter = [\n" +
+	region := "[states]\nexpand = [{ macro = \"Side\" }, { macro = \"Leave\" }]\n" + scenarioRegion + "on_enter = [\n" +
 		"    { macro = \"Pair\", each = { e = [\"EventDrainPause\", \"EventDrainResume\"] } },\n" +
 		"    { action = \"Frobnicate\" },\n]\ntransitions = [{ macro = \"Hop\" }]\n"
 	for name, body := range map[string]string{"scenario.toml": entry, "main.toml": region} {
@@ -346,6 +352,7 @@ func TestValidationReportsEveryStagesFaultInTheFileThatWroteIt(t *testing.T) {
 	}
 	_, err := ValidateScenario(Options{Scenario: dir})
 	want := "scenario arena: behavior/wisp.toml: states.Idle.on_update[0]: unknown sustained action 'Freez'\n" +
+		"main.toml: states.expand[1]: unknown action function 'Vanish'\n" +
 		"main.toml: states.MainStart.on_enter[1]: unknown action function 'Frobnicate'\n" +
 		"main.toml: states.MainStart.transitions[0]: unknown action function 'Bogus'\n" +
 		"scenario.toml: regions.main.enabled_systems[0]: unknown system \"timekeeper\""

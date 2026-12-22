@@ -666,7 +666,10 @@ resolved, and `fsm.Locate` places it: in the region file a state came from, the
 file a program or a map was read from, else the entry. An index counts an
 array's elements as written, an invocation as the one element it is whatever it
 expands to, read off the expansion's `macro.Origin`, and a path that runs into an
-invocation ends at it. `resource.ValidateScenario` runs every stage, the programs
+invocation ends at it, at `expand[n]` for a key an `expand` gave its table. A
+fault in a macro's definition is placed as the scenario is read, in the file
+that defines the macro (`macros.toml: macros.Wait.body.transitions[0]: unknown
+macro "Edge"`). `resource.ValidateScenario` runs every stage, the programs
 with the loot and maps, the machine, the systems and the local triggers, whatever
 the one before found: the programs' names are declared to the machine even where
 a program fails, and only a scenario that cannot be read stops it. A run's start

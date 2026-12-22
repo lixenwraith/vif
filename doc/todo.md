@@ -746,8 +746,8 @@ set. The rest is vif's:
 
 The palette is the scenario's macro set and a block's form its parameters, which
 the macro library lists (`Set.Macros`): each macro's `doc` and base, and each
-parameter's type and default, those its base leaves open among them. What a form
-needs beyond that is derived here:
+parameter's type, default, place and line (`order`, `docs`), those its base
+leaves open among them. What a form needs beyond that is derived here:
 
 - **A parameter's kind.** A `string` may name a state, a region, a variable, an
   event or a species, and two `int`s a cell. Expanding the macro once over marker
@@ -761,11 +761,11 @@ needs beyond that is derived here:
 - **Blocks from plain tables.** `Fold` writes back as invocations what a set's
   macros expand to, so a scenario written out by hand takes a library's blocks.
 
-The library's part is wanted, not needed to start. A table has no order and a
-definition refuses a key it does not know, so a form lists its fields by name
-under the macro's one `doc`: a parameter's place and a line of its own are two
-keys of a definition (P2). A block of several states is the root `[[expand]]`
-[TOML macros §7](toml-macros.md#7-rejected-alternatives) defers (P3).
+A block of several states is an invocation under its table's `expand`
+([TOML macros §4](toml-macros.md#4-invocations)). One that brings a region with
+its states needs `expand` at the entry's root, which is refused: the entry's
+top-level keys are read as written (`entryKeys`, `internal/resource`). Read them
+off the expansion, or take `expand` there for the tables the machine reads (P3).
 
 ### Keep a block library a scenario copies from
 

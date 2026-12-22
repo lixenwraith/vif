@@ -358,13 +358,13 @@ body = { parent = "Root", on_enter = [
 ] }
 
 [macros.FloodTo]
-doc = "The waves' move to the gateways clockwise from `g1`, the one flood counts `at`: their pylons kept in that order for the waves' requests, a level's carrier coming from the third, opposite the first."
-params = { at = "int", g1 = "int", g2 = "int", g3 = "int", g4 = "int" }
+doc = "The waves' move to the gateways clockwise from the one flood counts `at`: their pylons kept in that order for the waves' requests, a level's carrier coming from the third, opposite the first."
+params = { at = "int" }
 body = { trigger = "Tick", target = "FloodRun", guard = "VarEquals", guard_args = { var = "flood", value = "${at}" }, actions = [
-    { action = "CopyVar", payload = { name = "anchor_wave1", source_var = "anchor${g1}" } },
-    { action = "CopyVar", payload = { name = "anchor_wave2", source_var = "anchor${g2}" } },
-    { action = "CopyVar", payload = { name = "anchor_wave3", source_var = "anchor${g3}" } },
-    { action = "CopyVar", payload = { name = "anchor_wave4", source_var = "anchor${g4}" } },
+    { action = "CopyVar", payload = { name = "anchor_wave1", source_var = "anchor${at + 1}" } },
+    { action = "CopyVar", payload = { name = "anchor_wave2", source_var = "anchor${(at + 1) % 4 + 1}" } },
+    { action = "CopyVar", payload = { name = "anchor_wave3", source_var = "anchor${(at + 2) % 4 + 1}" } },
+    { action = "CopyVar", payload = { name = "anchor_wave4", source_var = "anchor${(at + 3) % 4 + 1}" } },
 ] }
 
 # --- The square ---
@@ -445,7 +445,7 @@ on_enter = [
     { action = "ModuloVar", payload = { name = "flood", delta = 4 } },
 ]
 transitions = [
-    { macro = "FloodTo", each = { at = [0, 1, 2, 3], g1 = [1, 2, 3, 4], g2 = [2, 3, 4, 1], g3 = [3, 4, 1, 2], g4 = [4, 1, 2, 3] } },
+    { macro = "FloodTo", each = { at = [0, 1, 2, 3] } },
 ]
 
 [states.FloodRun]
