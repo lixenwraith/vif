@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,7 +48,7 @@ func (m *memoryDoc) Update(edit func([]byte) ([]byte, error)) error {
 func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 	store := &memoryDoc{doc: []byte("null")}
 	k := NewSignInKeeper(store)
-	if err := k.Set("https://example.com", "tok"); err != nil {
+	if _, err := k.Set("https://example.com", "tok"); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"vifs://example.com:7777/0123456789abcdef", "wss://example.com/vif/ws/0123456789abcdef", "example.com:7777", "https://example.com"} {
@@ -63,7 +64,7 @@ func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 	}
 	first, err := k.Forget("https://example.com")
 	again, _ := k.Forget("https://example.com")
-	if kept := NewSignInKeeper(store).Token("https://example.com"); err != nil || first != "tok" || again != "" || k.Token("https://example.com") != "" || kept != "" {
+	if kept := NewSignInKeeper(store).Token("https://example.com"); err != nil || !slices.Equal(first, []string{"tok"}) || again != nil || k.Token("https://example.com") != "" || kept != "" {
 		t.Fatalf("a forgotten sign-in is handed back %q, %q (%v) and kept %q; want once, and gone", first, again, err, kept)
 	}
 	var none *SignInKeeper
@@ -78,22 +79,24 @@ func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 // a newer one the other kept, and a run holding none gives up none.
 func TestSignInsSavedAtOnceKeepBoth(t *testing.T) {
 	file := paths.PrivateFile{Path: filepath.Join(t.TempDir(), "signins.json")}
-	if err := NewSignInKeeper(file).Set("https://old.example", "old"); err != nil {
+	if _, err := NewSignInKeeper(file).Set("https://old.example", "old"); err != nil {
 		t.Fatal(err)
 	}
 	one, two := NewSignInKeeper(file), NewSignInKeeper(file)
 	_, gone := one.Forget("https://old.example")
-	if err := errors.Join(one.Set("https://one.example", "1"), gone, two.Set("https://two.example", "2")); err != nil {
+	_, first := one.Set("https://one.example", "1")
+	_, second := two.Set("https://two.example", "2")
+	if err := errors.Join(first, gone, second); err != nil {
 		t.Fatal(err)
 	}
 	kept := NewSignInKeeper(file)
 	if got := []string{kept.Token("https://one.example"), kept.Token("https://two.example"), kept.Token("https://old.example")}; !slices.Equal(got, []string{"1", "2", ""}) {
 		t.Fatalf("the file keeps %q for one, two and old; want 1, 2 and none", got)
 	}
-	newer := two.Set("https://one.example", "newer")
+	_, newer := two.Set("https://one.example", "newer")
 	_, mine := one.Forget("https://one.example")
 	theirs, none := one.Forget("https://two.example")
-	if err := errors.Join(newer, mine, none); err != nil || theirs != "" {
+	if err := errors.Join(newer, mine, none); err != nil || theirs != nil {
 		t.Fatalf("a run holding none gave up %q, %v; want none", theirs, err)
 	}
 	kept = NewSignInKeeper(file)
@@ -122,7 +125,7 @@ func TestASignInThatCannotBeSavedIsSaid(t *testing.T) {
 	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, clock)
 	c := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(paths.PrivateFile{Path: path})}}}
 	nohome := Control{m: &Membership{ctx: ctx, wiring: &Wiring{SignIns: NewSignInKeeper(paths.PrivateFile{})}}}
-	_ = nohome.m.wiring.SignIns.Set(site, "tok") // held for the run, as its :login leaves it
+	_, _ = nohome.m.wiring.SignIns.Set(site, "tok") // held for the run, as its :login leaves it
 	for _, step := range []struct {
 		do   func() error
 		want string
@@ -241,6 +244,73 @@ func TestASignOutTheSiteDoesNotTakeSignsOutHere(t *testing.T) {
 	}
 }
 
+// TestNoSignInIsLeftThatNothingHolds: whatever :login and :logout follow one another,
+// with a file that takes its edit or not, the site is left with the sign-ins the run
+// and the file hold and no other; a line says when the site did not revoke one.
+func TestNoSignInIsLeftThatNothingHolds(t *testing.T) {
+	const in, alone, full = "Signed in to " + heldHost + " as alice", " for this run alone: ", "the disk is full"
+	type step struct {
+		file, site int    // what the file's edit and the revocations are answered
+		logout     bool   // or a login
+		line       string // the line, whole or as far as its error
+	}
+	const ok, refused = 0, http.StatusInternalServerError // the route's own answer, or none
+	for _, tc := range []struct {
+		what   string
+		signed string // the sign-in the run and the file start with
+		steps  []step
+		run    string
+		file   string
+		live   []string
+	}{
+		{"a first login", "", []step{{ok, refused, false, in}}, "tok1", "tok1", []string{"tok1"}},
+		{"a login over one", "tok0", []step{{ok, ok, false, in}}, "tok1", "tok1", []string{"tok1"}},
+		{"one the site did not revoke", "tok0", []step{{ok, refused, false, in + "; " + heldHost + " did not revoke the sign-in it replaces: "}},
+			"tok1", "tok1", []string{"tok0", "tok1"}},
+		{"one the file did not take", "tok0", []step{{refused, ok, false, in + alone + full}}, "tok1", "tok0", []string{"tok0", "tok1"}},
+		{"two the file did not take", "tok0", []step{{refused, ok, false, in + alone + full}, {refused, ok, false, in + alone + full}},
+			"tok2", "tok0", []string{"tok0", "tok2"}},
+		{"one it took after one it did not", "tok0", []step{{refused, ok, false, in + alone + full}, {ok, ok, false, in}},
+			"tok2", "tok2", []string{"tok2"}},
+		{"a logout after one it did not", "tok0", []step{{refused, ok, false, in + alone + full}, {ok, ok, true, "Signed out from " + heldHost}},
+			"", "", nil},
+		{"two with no home for a file", "", []step{{http.StatusNotFound, ok, false, in + alone + paths.ErrNoHome.Error()},
+			{http.StatusNotFound, ok, false, in + alone + paths.ErrNoHome.Error()}}, "tok2", "", []string{"tok2"}},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			h, c := newHeldAccounts(t, tc.signed, "alice")
+			for _, s := range tc.steps {
+				command := func() error { return c.Login(heldURL, "alice", "correct horse battery") }
+				exchange := 2 // a login's two steps come before what it revokes
+				if s.logout {
+					command, exchange = func() error { return c.Logout(heldURL) }, 0
+				}
+				if err := command(); err != nil {
+					t.Fatal(err)
+				}
+				asked := 0
+				h.settle(func(host string) (int, bool) {
+					if host == "" {
+						return s.file, true
+					}
+					if asked++; asked > exchange {
+						return s.site, true
+					}
+					return 0, true
+				})
+				said := c.m.ctx.GetStatusMessage()
+				if whole := !strings.HasSuffix(s.line, ": "); whole && said != s.line || !strings.HasPrefix(said, s.line) {
+					t.Errorf("%s: the line reads %q, want %q", tc.what, said, s.line)
+				}
+			}
+			live := slices.Sorted(maps.Keys(h.live))
+			if held := c.m.wiring.SignIns.Token(heldURL); held != tc.run || h.kept() != tc.file || !slices.Equal(live, tc.live) {
+				t.Errorf("%s: the run holds %q, the file %q and the site %q; want %q, %q and %q", tc.what, held, h.kept(), live, tc.run, tc.file, tc.live)
+			}
+		})
+	}
+}
+
 // orders are every order of n things, by index.
 func orders(n int) [][]int {
 	if n == 0 {
@@ -259,7 +329,8 @@ const heldURL, heldHost = "https://held.example", "held.example"
 
 // heldAccounts is a site's account service on http.DefaultTransport and the sign-ins
 // file, both in memory: each request and edit waits until settle answers it, then
-// acts as the identity service and the file do. An edit answered other than 0 fails.
+// acts as the identity service and the file do. An edit answered 404 has no home to
+// keep the file in, and one answered other than 0 fails.
 type heldAccounts struct {
 	mu      sync.Mutex
 	waiting []*held
@@ -343,7 +414,11 @@ func (h *heldAccounts) Load() ([]byte, error) {
 }
 
 func (h *heldAccounts) Update(edit func(old []byte) ([]byte, error)) error {
-	if status, _ := h.wait("", nil); status != 0 {
+	switch status, _ := h.wait("", nil); status {
+	case 0:
+	case http.StatusNotFound:
+		return paths.ErrNoHome
+	default:
 		return errors.New("the disk is full")
 	}
 	h.mu.Lock()
@@ -459,7 +534,7 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", state)
 	t.Setenv("HOME", state)
 	file := paths.PrivateFile{Path: paths.SignInsFile()}
-	if err := NewSignInKeeper(file).Set("https://example.com", "tok"); err != nil {
+	if _, err := NewSignInKeeper(file).Set("https://example.com", "tok"); err != nil {
 		t.Fatal(err)
 	}
 	for at, want := range map[string]fs.FileMode{filepath.Dir(file.Path): 0o700, file.Path: 0o600} {
@@ -475,7 +550,7 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 			return errors.Is(err, lconfig.ErrFileMode) || mode&0o400 == 0 && errors.Is(err, fs.ErrPermission)
 		}
 		k := NewSignInKeeper(file)
-		err := k.Set("https://other.example", "other")
+		_, err := k.Set("https://other.example", "other")
 		doc, _ := os.ReadFile(file.Path)
 		if k.Token("https://example.com") != "" || !refused(k.Unread()) || !refused(err) || strings.Contains(string(doc), "other") {
 			t.Fatalf("a file %v is read for %q (%v) and written with %v: %s; want both refused", mode, k.Token("https://example.com"), k.Unread(), err, doc)
@@ -488,7 +563,7 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 // neither forgotten nor sent there.
 func TestAnAccountCommandTakesAnHTTPSSiteAlone(t *testing.T) {
 	k := NewSignInKeeper(&memoryDoc{doc: []byte("null")})
-	if err := k.Set("https://example.com", "tok"); err != nil {
+	if _, err := k.Set("https://example.com", "tok"); err != nil {
 		t.Fatal(err)
 	}
 	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
