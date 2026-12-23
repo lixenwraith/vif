@@ -25,7 +25,7 @@ const (
 	LootDropCountMax = 8
 )
 
-// A boost's drop nobody collects blows up LootBoostLife after it falls: a blast
+// A boost's drop lying still blows up uncollected LootBoostLife after it falls: a blast
 // LootBlastRadius columns about it, a little past a special-fire center's, landing
 // LootBlastScale times its damage
 const (

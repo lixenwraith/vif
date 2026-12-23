@@ -47,8 +47,8 @@ const (
 var RewardNames = [...]string{RewardNone: "", RewardWeapon: "weapon", RewardHeat: "heat", RewardEnergy: "energy", RewardBoost: "boost"}
 
 // LootSpec is one loot kind: the name a document calls it by, its reward, a charge
-// of Weapon, Delta heat or energy, or Boost lit, and its Life, how long a drop lies
-// uncollected before it blows up, 0 for as long as it takes
+// of Weapon, Delta heat or energy, or Boost lit, and its Life, how long a still drop
+// lies uncollected before it blows up, 0 for as long as it takes
 type LootSpec struct {
 	Name   string
 	Reward RewardType

@@ -522,8 +522,8 @@ func (s *LootSystem) spawnLootWithBurst(lootType component.LootType, x, y, burst
 		Mask: component.ProtectFromSpecies | component.ProtectFromParticle,
 	})
 
-	// One that comes back to its cell is there for good
-	if life := s.kinds[lootType].Life; life > 0 && drop.Return == 0 {
+	// One flying home is no drop left lying, and one that comes back is there for good
+	if life := s.kinds[lootType].Life; life > 0 && drop.Still && drop.Return == 0 {
 		armTimer(s.world, entity, component.TimerDeadline, life)
 	}
 }

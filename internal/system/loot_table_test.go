@@ -203,7 +203,7 @@ func layLoot(w *engine.World, loot *LootSystem, kind component.LootType, x, y in
 // TestABoostsDropBlowsUpAsItsLifeEnds: a boost's drop nobody collects is gone on its
 // life's last tick, in a fireball of its own look whose blast crosses for its owner,
 // and counts as on the map no longer; one whose owner is gone burns and hits nothing.
-// A drop of a kind with no life, and one that comes back to its cell, stay.
+// A drop of a kind with no life, one that comes back to its cell and one that homes stay.
 func TestABoostsDropBlowsUpAsItsLifeEnds(t *testing.T) {
 	w, owner := soloCursorWorld(t)
 	tick := newTimerTick(w)
@@ -212,6 +212,9 @@ func TestABoostsDropBlowsUpAsItsLifeEnds(t *testing.T) {
 	orphan := layLoot(w, loot, component.LootSweep, 20, 14, w.CreateEntity(core.DomainShared), 0)
 	rod := layLoot(w, loot, component.LootRod, 26, 14, owner, 0)
 	back := layLoot(w, loot, component.LootQuad, 22, 14, owner, 3*time.Second)
+	loot.spawnLootWithBurst(component.LootBlade, 24, 14, 0, 0, w.CreateEntity(core.DomainShared), component.LootComponent{})
+	drops := w.Components.Loot.GetAllEntities()
+	homing := drops[len(drops)-1]
 
 	life := int(component.LootSpecs[component.LootGale].Life / parameter.GameUpdateInterval)
 	var balls []event.ExplosionVisualRequestPayload
@@ -242,8 +245,8 @@ func TestABoostsDropBlowsUpAsItsLifeEnds(t *testing.T) {
 	if len(blasts) != 1 || blasts[0].Entity != owner || blasts[0].X != 30 || blasts[0].Y != 14 || blasts[0].Radius != parameter.LootBlastRadius {
 		t.Fatalf("the boosts' blasts crossed as %+v, want the owned one's alone", blasts)
 	}
-	if !w.Components.Loot.HasEntity(rod) || !w.Components.Loot.HasEntity(back) {
-		t.Fatal("a weapon's drop, or one that comes back to its cell, ran out of life")
+	if !w.Components.Loot.HasEntity(rod) || !w.Components.Loot.HasEntity(back) || !w.Components.Loot.HasEntity(homing) {
+		t.Fatal("a weapon's drop, one that comes back to its cell or one that homes ran out of life")
 	}
 }
 
