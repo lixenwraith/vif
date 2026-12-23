@@ -1753,7 +1753,7 @@ func equalFadeout(a, b *component.FadeoutComponent) bool {
 }
 
 func equalSplash(a, b *component.SplashComponent) bool {
-	return *a == *b
+	return a.Content == b.Content && a.Length == b.Length && a.Color == b.Color && a.Font == b.Font && a.Effect == b.Effect && math.Float64bits(float64(a.Turned)) == math.Float64bits(float64(b.Turned)) && math.Float64bits(float64(a.Rate)) == math.Float64bits(float64(b.Rate)) && a.AnchorEntity == b.AnchorEntity && a.AnchorX == b.AnchorX && a.AnchorY == b.AnchorY && a.MarginLeft == b.MarginLeft && a.MarginRight == b.MarginRight && a.MarginTop == b.MarginTop && a.MarginBottom == b.MarginBottom && a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.Slot == b.Slot
 }
 
 func equalMarker(a, b *component.MarkerComponent) bool {

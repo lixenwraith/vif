@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"strconv"
 	"time"
 
@@ -87,6 +88,7 @@ func (s *SplashSystem) EventTypes() []event.EventType {
 	return []event.EventType{
 		event.EventSplashTimerRequest,
 		event.EventSplashTimerCancel,
+		event.EventSplashTimerFlash,
 		event.EventSplashTextRequest,
 		event.EventCursorMoved,
 		event.EventCursorDespawned,
@@ -129,6 +131,11 @@ func (s *SplashSystem) HandleEvent(ev event.GameEvent) {
 			})
 		}
 
+	case event.EventSplashTimerFlash:
+		if payload, ok := ev.Payload.(*event.SplashTimerFlashPayload); ok {
+			s.handleTimerFlash(payload)
+		}
+
 	case event.EventSplashTextRequest:
 		if payload, ok := ev.Payload.(*event.SplashTextPayload); ok {
 			s.handleTextRequest(payload)
@@ -150,6 +157,7 @@ func (s *SplashSystem) Update() {
 
 	s.fillBoxes()
 	next := 0 // the next placed splash's own box; boxes follow the store's order
+	dt := s.world.Resources.Time.DeltaTime.Seconds()
 
 	splashes := s.world.Components.Splash
 	splashEntities := splashes.Entities()
@@ -185,6 +193,15 @@ func (s *SplashSystem) Update() {
 			}
 
 			setTimerContent(&splashComp, timer.Slots[component.TimerLifetime].Remaining)
+
+			// A flash runs on over the tick it was asked for, and holds no longer than it
+			// is asked again
+			if splashComp.Rate > 0 {
+				_, splashComp.Turned = math.Modf(splashComp.Turned + splashComp.Rate*dt)
+			} else {
+				splashComp.Turned = 0
+			}
+			splashComp.Rate = 0
 
 			// An omen never moves, so its countdown keeps the place it was given
 			if !omen {
@@ -294,6 +311,18 @@ func (s *SplashSystem) handleTimerSpawn(payload *event.SplashTimerRequestPayload
 	})
 	// A countdown already at zero still ends on the first pass instead of leaving it idle
 	armTimer(s.world, splashEntity, component.TimerLifetime, max(payload.Duration, time.Nanosecond))
+}
+
+// handleTimerFlash turns an anchor's countdown for the tick at the rate its effect
+// gives, none for one that turns on its own clock or not at all
+func (s *SplashSystem) handleTimerFlash(payload *event.SplashTimerFlashPayload) {
+	for _, splashEntity := range s.world.Components.Splash.Entities() {
+		splashComp, ok := s.world.Components.Splash.GetPtr(splashEntity)
+		if ok && splashComp.Slot == component.SlotTimer && splashComp.AnchorEntity == payload.AnchorEntity &&
+			int(splashComp.Effect) < len(visual.SplashTurns) {
+			splashComp.Rate = visual.SplashTurns[splashComp.Effect].Rate(payload.Done)
+		}
+	}
 }
 
 // setTimerContent writes the seconds left as the countdown's digits. Positive

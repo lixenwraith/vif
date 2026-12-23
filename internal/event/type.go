@@ -187,6 +187,8 @@ const (
 	EventSplashTimerRequest
 	// EventSplashTimerCancel (SplashTimerCancelPayload) [local] signals ending timer visual feedback
 	EventSplashTimerCancel
+	// EventSplashTimerFlash (SplashTimerFlashPayload) [local] flashes an anchor's pickup countdown for a tick; asked again each tick, it goes on
+	EventSplashTimerFlash
 	// EventSplashTextRequest (SplashTextPayload) [local] writes text in a splash face at a cell, in place of the text there; empty text clears it
 	EventSplashTextRequest
 

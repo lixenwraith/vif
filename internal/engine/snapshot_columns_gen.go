@@ -4776,6 +4776,12 @@ func encodeColumnsSplash(dst []byte, rows []StoreEntry[component.SplashComponent
 		dst = appendUint(dst, rows[i].Value.Effect)
 	}
 	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.Turned)
+	}
+	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.Rate)
+	}
+	for i := range rows {
 		dst = appendUint(dst, rows[i].Value.AnchorEntity)
 	}
 	for i := range rows {
@@ -4837,6 +4843,12 @@ func decodeColumnsSplash(r *columnReader) []StoreEntry[component.SplashComponent
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.Effect, r)
+	}
+	for i := range rows {
+		readF64(&rows[i].Value.Turned, r)
+	}
+	for i := range rows {
+		readF64(&rows[i].Value.Rate, r)
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.AnchorEntity, r)

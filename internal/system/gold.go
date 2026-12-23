@@ -400,6 +400,7 @@ func (s *GoldSystem) requestTimerSplash(remaining time.Duration) {
 	s.world.PushLocal(event.EventSplashTimerRequest, &event.SplashTimerRequestPayload{
 		AnchorEntity: s.headerEntity,
 		Color:        visual.RgbSplashWhite,
+		Effect:       component.SplashPickup,
 		MarginLeft:   left,
 		MarginRight:  right,
 		MarginTop:    top,

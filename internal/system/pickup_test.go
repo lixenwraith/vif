@@ -10,6 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 )
 
 // goldRig is two local cursors and a gold sequence under the systems that pick it
@@ -19,6 +20,7 @@ type goldRig struct {
 	gold      *GoldSystem
 	pickup    *PickupSystem
 	composite *CompositeSystem
+	splash    *SplashSystem
 	cursors   [2]core.Entity
 	members   []core.Entity
 	seen      []event.GameEvent // what the last tick's settle dispatched
@@ -37,7 +39,7 @@ func newGoldRig(t *testing.T) *goldRig {
 	w.Resources.Time.DeltaTime = parameter.GameUpdateInterval
 	r := &goldRig{w: w, cursors: [2]core.Entity{first, second},
 		gold: ready(NewGoldSystem(w)).(*GoldSystem), pickup: ready(NewPickupSystem(w)).(*PickupSystem),
-		composite: ready(NewCompositeSystem(w)).(*CompositeSystem)}
+		composite: ready(NewCompositeSystem(w)).(*CompositeSystem), splash: ready(NewSplashSystem(w)).(*SplashSystem)}
 	r.gold.HandleEvent(event.GameEvent{Type: event.EventGoldSpawnRequest})
 	header, ok := w.Components.Header.GetPtr(r.gold.headerEntity)
 	if !ok || len(header.MemberEntries) != parameter.GoldSequenceLength {
@@ -46,7 +48,7 @@ func newGoldRig(t *testing.T) *goldRig {
 	for _, m := range header.MemberEntries {
 		r.members = append(r.members, m.Entity)
 	}
-	w.Resources.Event.Queue.Consume()
+	settleWith(w, r.splash)
 	return r
 }
 
@@ -71,7 +73,8 @@ func (r *goldRig) tick() {
 	r.composite.Update()
 	r.pickup.Update()
 	r.gold.Update()
-	settleWith(r.w, r, r.composite, r.pickup, r.gold)
+	r.splash.Update()
+	settleWith(r.w, r, r.composite, r.pickup, r.gold, r.splash)
 }
 
 // left is a member's pickup time left, -1 once it is gone
@@ -308,5 +311,65 @@ func TestGoldSoundsOnlyUnderTheCursorThisInstanceLooksFrom(t *testing.T) {
 	}
 	if r.tick(); r.saw(event.EventDroneRequest) != 0 {
 		t.Error("with no cursor on the gold the pickup keeps asking for drones")
+	}
+}
+
+// TestTheCountdownFlashesWhileItsGoldIsPickedUp: the countdown is steady under another
+// cursor's shield, flashes under the one this instance looks from and is steady again
+// the tick it leaves. It flashes faster the less time all the members together have
+// left, each tick's turn carried on from the last whatever its rate.
+func TestTheCountdownFlashesWhileItsGoldIsPickedUp(t *testing.T) {
+	r := newGoldRig(t)
+	turn := visual.SplashTurns[component.SplashPickup]
+	countdown := func() component.SplashComponent {
+		t.Helper()
+		r.tick()
+		splashes := r.w.Components.Splash.Entities()
+		if len(splashes) != 1 {
+			t.Fatalf("%d countdowns stand by the sequence, want one", len(splashes))
+		}
+		c, _ := r.w.Components.Splash.GetComponent(splashes[0])
+		return c
+	}
+
+	r.away(r.cursors[0])
+	r.stand(r.cursors[1], 0, 0)
+	if c := countdown(); c.Rate != 0 {
+		t.Fatalf("under another cursor alone the countdown turns %.2f times a second", c.Rate)
+	}
+
+	r.away(r.cursors[1])
+	r.stand(r.cursors[0], 1, 0)
+	for range 6 {
+		if c := countdown(); c.Rate < turn.Slow || c.Rate > turn.Slow+0.1 {
+			t.Fatalf("over one member of ten the countdown turns %.2f times a second, want about %.2f with the rest to go", c.Rate, turn.Slow)
+		}
+	}
+	r.away(r.cursors[0])
+	if c := countdown(); c.Rate != 0 {
+		t.Fatalf("its cursor gone, the countdown still turns %.2f times a second", c.Rate)
+	}
+
+	r.stand(r.cursors[0], 5, 20) // every member
+	was := countdown()
+	if was.Turned != 0 {
+		t.Fatalf("back on the gold, the countdown starts %.2f turns in", was.Turned)
+	}
+	for {
+		at := was.Turned + was.Rate*parameter.GameUpdateInterval.Seconds()
+		c := countdown()
+		if !r.gold.active {
+			break
+		}
+		if d := c.Turned - at; math.Abs(d-math.Round(d)) > 1e-9 {
+			t.Fatalf("the countdown jumps from %.3f turns to %.3f over a tick", at, c.Turned)
+		}
+		if c.Rate <= was.Rate {
+			t.Fatalf("the countdown turns %.2f times a second after %.2f, want it faster as the gold runs out", c.Rate, was.Rate)
+		}
+		was = c
+	}
+	if was.Rate < turn.Fast-0.2 || was.Rate > turn.Fast {
+		t.Errorf("with the gold about gone the countdown turned %.2f times a second, want near %.2f", was.Rate, turn.Fast)
 	}
 }

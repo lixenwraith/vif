@@ -4,7 +4,7 @@ package event
 
 // EventTypeCount is the number of declared EventType constants, including EventNone
 // Values are contiguous in [0, EventTypeCount)
-const EventTypeCount = 237
+const EventTypeCount = 238
 
 // InitRegistry populates the registry from the EventType const block in type.go
 // Must be called once at startup
@@ -72,6 +72,7 @@ func InitRegistry() {
 	RegisterType("EventGoldPickup", EventGoldPickup)
 	RegisterType("EventSplashTimerRequest", EventSplashTimerRequest)
 	RegisterType("EventSplashTimerCancel", EventSplashTimerCancel)
+	RegisterType("EventSplashTimerFlash", EventSplashTimerFlash)
 	RegisterType("EventSplashTextRequest", EventSplashTextRequest)
 	RegisterType("EventGlyphLineRequest", EventGlyphLineRequest)
 	RegisterType("EventGlyphClearRequest", EventGlyphClearRequest)
@@ -315,6 +316,7 @@ var eventClasses = [EventTypeCount]EventClass{
 	EventGoldPickup:                      ClassBus,
 	EventSplashTimerRequest:              ClassLocal,
 	EventSplashTimerCancel:               ClassLocal,
+	EventSplashTimerFlash:                ClassLocal,
 	EventSplashTextRequest:               ClassLocal,
 	EventGlyphLineRequest:                ClassLocal,
 	EventGlyphClearRequest:               ClassLocal,

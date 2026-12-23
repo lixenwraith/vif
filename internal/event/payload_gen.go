@@ -64,6 +64,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGoldPickup:                      func() any { return new(GoldPickupPayload) },
 	EventSplashTimerRequest:              func() any { return new(SplashTimerRequestPayload) },
 	EventSplashTimerCancel:               func() any { return new(SplashTimerCancelPayload) },
+	EventSplashTimerFlash:                func() any { return new(SplashTimerFlashPayload) },
 	EventSplashTextRequest:               func() any { return new(SplashTextPayload) },
 	EventGlyphLineRequest:                func() any { return new(GlyphLinePayload) },
 	EventGlyphClearRequest:               func() any { return new(GlyphClearPayload) },
@@ -262,6 +263,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGoldPickup:                      &codecGoldPickupPayload,
 	EventSplashTimerRequest:              &codecSplashTimerRequestPayload,
 	EventSplashTimerCancel:               &codecSplashTimerCancelPayload,
+	EventSplashTimerFlash:                &codecSplashTimerFlashPayload,
 	EventSplashTextRequest:               &codecSplashTextPayload,
 	EventGlyphLineRequest:                &codecGlyphLinePayload,
 	EventGlyphClearRequest:               &codecGlyphClearPayload,
@@ -876,6 +878,15 @@ func (p *SplashTimerCancelPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecSplashTimerCancelPayload = structCodec{size: unsafe.Sizeof(SplashTimerCancelPayload{}), fields: []field{
 	{off: unsafe.Offsetof(SplashTimerCancelPayload{}.AnchorEntity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+}}
+
+func (p *SplashTimerFlashPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecSplashTimerFlashPayload, unsafe.Pointer(p)
+}
+
+var codecSplashTimerFlashPayload = structCodec{size: unsafe.Sizeof(SplashTimerFlashPayload{}), fields: []field{
+	{off: unsafe.Offsetof(SplashTimerFlashPayload{}.AnchorEntity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(SplashTimerFlashPayload{}.Done), kind: kindFloat},
 }}
 
 func (p *SplashTextPayload) codec() (*structCodec, unsafe.Pointer) {

@@ -17,7 +17,7 @@ import (
 // PickupSystem is the player's side of a gold sequence. Each cursor this instance
 // simulates works on the members it covers, a tick of its time split among them
 // and crossed as work off their time left (D-3); while the cursor this instance
-// looks from covers one, the sequence resonates.
+// looks from covers one, the sequence resonates and its countdown flashes.
 type PickupSystem struct {
 	world *engine.World
 
@@ -152,27 +152,35 @@ func (s *PickupSystem) owedOf(member core.Entity) time.Duration {
 	return 0
 }
 
-// cue is what a player hears of its own pickup. While the cursor this instance looks
-// from covers a member it asks each tick for the hum and its twins, at one level and
-// from the nearest member, rising as the least time left under it runs out. As that
+// cue is what a player hears and sees of its own pickup. While the cursor this instance
+// looks from covers a member it asks each tick for the hum and its twins, at one level
+// and from the nearest member, rising as the least time left under it runs out, and for
+// the countdown's flash, faster the less time the whole sequence has left. As that
 // cursor leaves it lets both drones go at once.
 func (s *PickupSystem) cue() {
 	viewed := s.world.Resources.Player.Viewed()
 	cell, ok := s.world.CursorCell(viewed)
 	config := s.world.Resources.Config
+	var header core.Entity
+	var left time.Duration
 	nearest, least, at := math.MaxFloat64, parameter.GoldPickupTime, 0
 	for _, m := range s.members {
-		pos, placed := s.world.Positions.GetPosition(m)
 		g, _ := s.world.Components.Gold.GetComponent(m)
-		if !ok || !placed || g.Left <= 0 || !cursorCollects(s.world, viewed, cell.X, cell.Y, pos.X, pos.Y) {
+		if g.Left <= 0 {
 			continue
 		}
-		least = min(least, g.Left)
+		left += g.Left
+		pos, placed := s.world.Positions.GetPosition(m)
+		if !ok || !placed || !cursorCollects(s.world, viewed, cell.X, cell.Y, pos.X, pos.Y) {
+			continue
+		}
+		member, _ := s.world.Components.Member.GetComponent(m)
+		header, least = member.HeaderEntity, min(least, g.Left)
 		if d := math.Hypot(float64(pos.X-cell.X), config.CellAspect.Circular(float64(pos.Y-cell.Y))); d < nearest {
 			nearest, at = d, pos.X
 		}
 	}
-	if nearest == math.MaxFloat64 {
+	if header == 0 {
 		if s.sounds {
 			s.drone(parameter.DroneGoldHum, parameter.SoundHum, 0, 0, 0)
 			s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, 0, 0, 0)
@@ -185,6 +193,10 @@ func (s *PickupSystem) cue() {
 	rise := parameter.GoldResonanceRise * (1 - float64(least)/float64(parameter.GoldPickupTime))
 	s.drone(parameter.DroneGoldHum, parameter.SoundHum, parameter.GoldResonanceLevel, pan, rise)
 	s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, parameter.GoldResonanceLevel, pan, rise)
+	s.world.PushLocal(event.EventSplashTimerFlash, &event.SplashTimerFlashPayload{
+		AnchorEntity: header,
+		Done:         1 - float64(left)/float64(parameter.GoldPickupTime*parameter.GoldSequenceLength),
+	})
 }
 
 func (s *PickupSystem) drone(slot uint8, sound string, level, pan, pitch float64) {

@@ -434,6 +434,13 @@ type SplashTimerCancelPayload struct {
 	AnchorEntity core.Entity `toml:"anchor_entity"`
 }
 
+// SplashTimerFlashPayload flashes the pickup countdown of an anchor until the next
+// tick, faster the more of what it waits on is Done, 0 to 1
+type SplashTimerFlashPayload struct {
+	AnchorEntity core.Entity `toml:"anchor_entity"`
+	Done         float64     `toml:"done"`
+}
+
 // SplashTextPayload writes text at its origin cell, the top left of its first glyph,
 // in place of the text standing there; empty text clears it. A zero color is the
 // splash white, and a duration past zero ends the text on its own.
