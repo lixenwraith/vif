@@ -24,7 +24,7 @@ type lootDoc struct {
 }
 
 // kindDoc is one kind: its look and sound, and its reward, none, a weapon's charge,
-// delta heat or energy, or a boost lit
+// delta heat or energy, or a boost lit, whose drop lives as a code boost's does
 type kindDoc struct {
 	Rune   string     `toml:"rune"`
 	Color  *color.RGB `toml:"color"`
@@ -182,7 +182,7 @@ func (d *kindDoc) kind(name string) (component.LootKind, error) {
 		case d.Weapon != "" || d.Delta != 0:
 			fail("weapon %q and delta %d: a boost reward lights its boost alone", d.Weapon, d.Delta)
 		default:
-			k.Boost = component.BoostKind(b)
+			k.Boost, k.Life = component.BoostKind(b), parameter.LootBoostLife
 		}
 	case k.Reward == component.RewardNone && (d.Weapon != "" || d.Delta != 0):
 		fail("weapon %q and delta %d: a kind with no reward grants nothing", d.Weapon, d.Delta)

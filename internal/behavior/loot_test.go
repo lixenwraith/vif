@@ -69,14 +69,16 @@ func TestDeclaredKindsFollowTheCodesInSortedNameOrder(t *testing.T) {
 	}
 }
 
-// TestADeclaredKindLightsTheBoostItNames: a kind whose reward is a boost names which
+// TestADeclaredKindLightsTheBoostItNames: a kind whose reward is a boost names which,
+// and its drop lives as long as a code boost's
 func TestADeclaredKindLightsTheBoostItNames(t *testing.T) {
 	set, err := Compile(testVocabulary(), nil, parse(t, strings.Replace(raidLoot, "reward = \"energy\"\ndelta = 500", "reward = \"boost\"\nboost = \"sweep\"", 1)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := set.Loot().Kinds[0].LootSpec; got != (component.LootSpec{Name: "beacon", Reward: component.RewardBoost, Boost: component.BoostSweep}) {
-		t.Fatalf("the beacon grants %+v, want a sweep lit", got)
+	want := component.LootSpec{Name: "beacon", Reward: component.RewardBoost, Boost: component.BoostSweep, Life: component.LootSpecs[component.LootSweep].Life}
+	if got := set.Loot().Kinds[0].LootSpec; got != want || want.Life <= 0 {
+		t.Fatalf("the beacon is %+v, want a sweep lit by a drop with its life, %+v", got, want)
 	}
 }
 

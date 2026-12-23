@@ -63,8 +63,9 @@ func (a *blastArea) find(x, y int) (cx, cy int, ok bool) {
 	return cx, cy, best >= 0
 }
 
-// Player targets resolve before geometry crosses; the shared resolver never reads them.
-func strikePlayerTargets(w *engine.World, owner core.Entity, area *blastArea, attack component.CombatAttackType, charged bool) {
+// Player targets resolve before geometry crosses, at the scale it carries; the shared
+// resolver never reads them.
+func strikePlayerTargets(w *engine.World, owner core.Entity, area *blastArea, attack component.CombatAttackType, charged bool, scale uint8) {
 	cursor := w.ResolveCursor(owner)
 	if cursor == 0 {
 		return
@@ -87,7 +88,7 @@ func strikePlayerTargets(w *engine.World, owner core.Entity, area *blastArea, at
 			OriginX:      cx,
 			OriginY:      cy,
 			Charged:      charged,
-			Scale:        damageScale(w, cursor, attack),
+			Scale:        scale,
 		})
 	}
 }

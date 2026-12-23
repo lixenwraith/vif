@@ -148,8 +148,8 @@ var Systems = []SystemDef{
 	{Name: "gateway", Constructor: "NewGatewaySystem", Domain: "shared", Requires: []string{"navigation"}, Optional: []string{"eye", "snake", "swarm"}}, // shared route anchor; gated species are optional
 
 	// --- Entity Behaviors ---
-	{Name: "loot", Constructor: "NewLootSystem", Domain: "player",
-		Optional: []string{"death", "energy", "weapon", "heat"}}, // rolled per participant against owner-authored inventory; reward handlers are optional (D-6)
+	{Name: "loot", Constructor: "NewLootSystem", Domain: "player", Requires: []string{"timer"},
+		Optional: []string{"death", "energy", "weapon", "heat", "explosion", "combat"}}, // rolled per participant against owner-authored inventory; reward handlers are optional (D-6), and a drop blowing up crosses through an explosion request (D-3)
 	{Name: "glyph", Constructor: "NewGlyphSystem", Domain: "player", Optional: []string{"environment"}}, // player stream and entities from corpus and map; an active drift moves placement to the upwind edge
 	{Name: "nugget", Constructor: "NewNuggetSystem", Domain: "player",
 		Requires: []string{"timer"}, Optional: []string{"materialize", "energy", "heat"}}, // personal: each participant owns its spawn, collection and reward

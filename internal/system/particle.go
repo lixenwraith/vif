@@ -1090,7 +1090,8 @@ func (s *ParticleSystem) detonateDust(cursor core.Entity) {
 	s.world.PushLocal(event.EventHeatSpendRequest, &event.HeatSpendRequestPayload{
 		Entity: cursor, Amount: parameter.SpecialAttackHeatCost,
 	})
-	strikePlayerTargets(s.world, cursor, &s.blast, component.CombatAttackExplosion, false)
+	scale := damageScale(s.world, cursor, component.CombatAttackExplosion)
+	strikePlayerTargets(s.world, cursor, &s.blast, component.CombatAttackExplosion, false, scale)
 	s.world.PushLocal(event.EventExplosionVisualBatchRequest, &event.ExplosionVisualBatchRequestPayload{
 		Centers: append([]event.ExplosionCenterEntry(nil), s.centerBuf...),
 		Radius:  parameter.ExplosionFieldRadius, Duration: parameter.ExplosionFieldDuration,
@@ -1102,7 +1103,7 @@ func (s *ParticleSystem) detonateDust(cursor core.Entity) {
 	p.Entity = cursor
 	p.Radius = parameter.ExplosionFieldRadius
 	p.Attack = component.CombatAttackExplosion
-	p.Scale = damageScale(s.world, cursor, component.CombatAttackExplosion)
+	p.Scale = scale
 	p.Centers = append(p.Centers, s.centerBuf...)
 	s.world.PushCrossing(event.EventExplosionBatchRequest, p)
 }

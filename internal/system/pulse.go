@@ -109,7 +109,8 @@ func (s *PulseSystem) strike(p *component.PulseComponent) {
 		return
 	}
 	// Player targets resolve here; Shared targets are re-derived from the crossing geometry
-	strikePlayerTargets(s.world, p.Owner, &s.area, p.Attack, p.Charged)
+	scale := damageScale(s.world, p.Owner, p.Attack)
+	strikePlayerTargets(s.world, p.Owner, &s.area, p.Attack, p.Charged, scale)
 	s.world.PushCrossing(event.EventExplosionRequest, &event.ExplosionRequestPayload{
 		Entity:  p.Owner,
 		X:       p.X,
@@ -117,6 +118,6 @@ func (s *PulseSystem) strike(p *component.PulseComponent) {
 		Radius:  radius,
 		Attack:  p.Attack,
 		Charged: p.Charged,
-		Scale:   damageScale(s.world, p.Owner, p.Attack),
+		Scale:   scale,
 	})
 }

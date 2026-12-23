@@ -46,14 +46,16 @@ const (
 // RewardNames are the rewards a scenario's kind may grant, none naming RewardNone
 var RewardNames = [...]string{RewardNone: "", RewardWeapon: "weapon", RewardHeat: "heat", RewardEnergy: "energy", RewardBoost: "boost"}
 
-// LootSpec is one loot kind: the name a document calls it by, and its reward, a
-// charge of Weapon, Delta heat or energy, or Boost lit
+// LootSpec is one loot kind: the name a document calls it by, its reward, a charge
+// of Weapon, Delta heat or energy, or Boost lit, and its Life, how long a drop lies
+// uncollected before it blows up, 0 for as long as it takes
 type LootSpec struct {
 	Name   string
 	Reward RewardType
 	Weapon WeaponType
 	Boost  BoostKind
 	Delta  int
+	Life   time.Duration
 }
 
 // LootSpecs is indexed by LootType
@@ -66,11 +68,11 @@ var LootSpecs = [LootCount]LootSpec{
 	LootTurret:    {Name: "turret", Reward: RewardWeapon, Weapon: WeaponTurret},
 	LootEmitter:   {Name: "emitter", Reward: RewardWeapon, Weapon: WeaponEmitter},
 	LootGun:       {Name: "gun", Reward: RewardWeapon, Weapon: WeaponGun},
-	LootGale:      {Name: "gale", Reward: RewardBoost, Boost: BoostGale},
-	LootBlade:     {Name: "blade", Reward: RewardBoost, Boost: BoostBlade},
-	LootQuad:      {Name: "quad", Reward: RewardBoost, Boost: BoostQuad},
-	LootChain:     {Name: "chain", Reward: RewardBoost, Boost: BoostChain},
-	LootSweep:     {Name: "sweep", Reward: RewardBoost, Boost: BoostSweep},
+	LootGale:      {Name: "gale", Reward: RewardBoost, Boost: BoostGale, Life: parameter.LootBoostLife},
+	LootBlade:     {Name: "blade", Reward: RewardBoost, Boost: BoostBlade, Life: parameter.LootBoostLife},
+	LootQuad:      {Name: "quad", Reward: RewardBoost, Boost: BoostQuad, Life: parameter.LootBoostLife},
+	LootChain:     {Name: "chain", Reward: RewardBoost, Boost: BoostChain, Life: parameter.LootBoostLife},
+	LootSweep:     {Name: "sweep", Reward: RewardBoost, Boost: BoostSweep, Life: parameter.LootBoostLife},
 }
 
 // LootLook is how a drop shows: its rune in Color within a shield glowing Glow

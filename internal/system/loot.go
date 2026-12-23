@@ -254,6 +254,11 @@ func (s *LootSystem) Update() {
 			s.collectLoot(owner, lootEntity, lootComp)
 			continue
 		}
+		// After the collection, so a drop still grants on its life's last tick
+		if timer, ok := s.world.Components.Timer.GetPtr(lootEntity); ok && timer.Expired(component.TimerDeadline) {
+			blastLoot(s.world, lootEntity)
+			continue
+		}
 		if lootComp.Still {
 			activeCount++
 			continue
@@ -516,6 +521,11 @@ func (s *LootSystem) spawnLootWithBurst(lootType component.LootType, x, y, burst
 	s.world.Components.Protection.SetComponent(entity, component.ProtectionComponent{
 		Mask: component.ProtectFromSpecies | component.ProtectFromParticle,
 	})
+
+	// One that comes back to its cell is there for good
+	if life := s.kinds[lootType].Life; life > 0 && drop.Return == 0 {
+		armTimer(s.world, entity, component.TimerDeadline, life)
+	}
 }
 
 func (s *LootSystem) isValidSpawnPos(x, y int) bool {
@@ -726,6 +736,35 @@ func (s *LootSystem) collectLoot(cursor, entity core.Entity, lootComp *component
 		return
 	}
 	s.world.DestroyEntity(entity)
+}
+
+// blastLoot ends a drop in a fireball of its own colors where it lies, landing its
+// owner's special-fire hit LootBlastScale times over on what it covers, a quad's scale
+// on top; it costs no heat and hurts no cursor. One whose owner is gone hits nothing.
+// Its geometry crosses (D-3), so only a player-profile system may call it.
+func blastLoot(w *engine.World, e core.Entity) {
+	drop, ok := w.Components.Loot.GetPtr(e)
+	pos, placed := w.Positions.GetPosition(e)
+	if ok && placed {
+		w.PushLocal(event.EventExplosionVisualRequest, &event.ExplosionVisualRequestPayload{
+			X: pos.X, Y: pos.Y, Radius: parameter.LootBlastRadius,
+			Type: event.ExplosionTypeFireball, Color: drop.Look.Color, Glow: drop.Look.Glow,
+		})
+		w.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
+			ID: parameter.Sfx.Explosion, X: pos.X, Y: pos.Y, Placed: true,
+		})
+		if owner := w.ResolveOwnedCursor(drop.Owner); owner != 0 {
+			const attack = component.CombatAttackExplosion
+			scale := uint8(min(parameter.LootBlastScale*int(damageScale(w, owner, attack)), math.MaxUint8))
+			var area blastArea
+			area.resetOne(pos.X, pos.Y, parameter.LootBlastRadius, w.Resources.Config.CellAspect)
+			strikePlayerTargets(w, owner, &area, attack, false, scale)
+			w.PushCrossing(event.EventExplosionRequest, &event.ExplosionRequestPayload{
+				Entity: owner, X: pos.X, Y: pos.Y, Radius: parameter.LootBlastRadius, Attack: attack, Scale: scale,
+			})
+		}
+	}
+	w.DestroyEntity(e)
 }
 
 type lootPityLocal struct {

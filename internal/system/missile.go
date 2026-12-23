@@ -181,14 +181,15 @@ func (s *MissileSystem) detonate(m *component.MissileComponent, k *component.Kin
 		strikeCursorsIn(s.world, s.blast.contains, m.Damage)
 	} else {
 		// Missile is player-domain: resolve its own half before the request crosses
-		strikePlayerTargets(s.world, m.Owner, &s.blast, component.CombatAttackMissile, false)
+		scale := damageScale(s.world, m.Owner, component.CombatAttackMissile)
+		strikePlayerTargets(s.world, m.Owner, &s.blast, component.CombatAttackMissile, false, scale)
 		s.world.PushCrossing(event.EventExplosionRequest, &event.ExplosionRequestPayload{
 			Entity: m.Owner,
 			X:      x,
 			Y:      y,
 			Radius: parameter.MissileExplosionRadius,
 			Attack: component.CombatAttackMissile,
-			Scale:  damageScale(s.world, m.Owner, component.CombatAttackMissile),
+			Scale:  scale,
 		})
 	}
 	s.statImpacts.Add(1)
