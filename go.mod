@@ -15,7 +15,7 @@ require (
 	github.com/lixenwraith/terminal v0.36.0
 	github.com/lixenwraith/terminal/window v0.36.0
 	github.com/lixenwraith/toml v0.13.0
-	github.com/lixenwraith/vmath v0.6.1
+	github.com/lixenwraith/vmath v0.7.0
 	golang.org/x/sys v0.51.0
 )
 
