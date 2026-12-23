@@ -297,14 +297,15 @@ func (s *BoostSystem) end(b *component.BoostComponent, kind component.BoostKind)
 	}
 }
 
-// extend adds duration to a lit kind, growing the total it is measured against
+// extend adds duration to a lit kind and to what it was lit for, so how long it has
+// burned, which its look comes in by, stands
 func (s *BoostSystem) extend(cursor core.Entity, kind component.BoostKind, duration time.Duration) {
 	b, ok := s.world.Components.Boost.GetPtr(cursor)
 	if !ok || !b.Lit(kind) || duration <= 0 {
 		return
 	}
 	b.Remaining[kind] += duration
-	b.Total[kind] = max(b.Total[kind], b.Remaining[kind])
+	b.Total[kind] += duration
 	s.publish(cursor, b)
 }
 

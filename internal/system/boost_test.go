@@ -141,7 +141,7 @@ func TestAPlacedCursorStandsWardedAndPacifiedInItsGuard(t *testing.T) {
 
 // TestABoostTakenAgainStartsOver: a boost drop lights its kind for the kind's whole
 // time, and another taken while it burns starts that over where a surge, a reward
-// earned again, burns longer
+// earned again, burns longer, as any kind extended does, on from how long it has burned
 func TestABoostTakenAgainStartsOver(t *testing.T) {
 	f := newBoostField(t)
 	loot := ready(NewLootSystem(f.w)).(*LootSystem)
@@ -169,6 +169,12 @@ func TestABoostTakenAgainStartsOver(t *testing.T) {
 	}
 	if got, want := b.Remaining[component.BoostSurge], parameter.BoostBaseDuration+parameter.BoostExtensionDuration; got != want {
 		t.Fatalf("a surge earned twice burns %v, want %v", got, want)
+	}
+	f.step()
+	f.boost.HandleEvent(event.GameEvent{Type: event.EventBoostExtend, Payload: &event.BoostExtendPayload{Entity: f.cursor, Kind: component.BoostGale, Duration: time.Minute}})
+	if run := b.Run(component.BoostGale); run != parameter.GameUpdateInterval || b.Remaining[component.BoostGale] != parameter.BoostGaleDuration+time.Minute-run {
+		t.Fatalf("a gale extended a minute burns %v, having burned %v, want its own time and the minute, %v into it",
+			b.Remaining[component.BoostGale], run, parameter.GameUpdateInterval)
 	}
 }
 
