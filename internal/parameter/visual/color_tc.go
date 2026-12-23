@@ -167,6 +167,9 @@ var (
 	RgbExplosionMid  = color.Cyan
 	RgbExplosionEdge = color.DeepIndigo
 
+	// RgbFireballSmoke is the light a fireball's smoke adds to what it drifts over
+	RgbFireballSmoke = color.RGB{R: 30, G: 27, B: 26}
+
 	// Combat
 	RgbCombatEnraged  = color.BrightRed
 	RgbCombatHitFlash = color.Yellow

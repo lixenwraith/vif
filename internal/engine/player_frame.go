@@ -7,8 +7,10 @@ import (
 	"math"
 	"slices"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -280,7 +282,11 @@ func readLeaves(r *columnReader, dst []int64) []int64 {
 
 func blastLeaves(dst []int64, b *ExplosionCenter) []int64 {
 	dst = putFloat(putFloat(putInt(putInt(dst, b.X), b.Y), b.Radius), b.Intensity)
-	return putUint(putInt(putInt(dst, b.Age), b.DurNano), b.Type)
+	dst = putUint(putInt(putInt(dst, b.Age), b.DurNano), b.Type)
+	for _, c := range [...]color.RGB{b.Color, b.Glow} {
+		dst = putUint(putUint(putUint(dst, c.R), c.G), c.B)
+	}
+	return dst
 }
 
 func takeBlast(b *ExplosionCenter, r *leafReader) {
@@ -291,6 +297,12 @@ func takeBlast(b *ExplosionCenter, r *leafReader) {
 	takeInt(&b.Age, r)
 	takeInt(&b.DurNano, r)
 	takeUint(&b.Type, r)
+	for _, c := range [...]*color.RGB{&b.Color, &b.Glow} {
+		takeUint(&c.R, r)
+		takeUint(&c.G, r)
+		takeUint(&c.B, r)
+	}
+	r.bad = r.bad || b.Type >= event.ExplosionTypeCount
 }
 
 func viewLeaves(dst []int64, v *component.CursorViewComponent) []int64 {

@@ -55,6 +55,27 @@ func TestExplosionCombatDoesNotDependOnVisualMergeState(t *testing.T) {
 	}
 }
 
+// TestAFireballBurnsBesideAnother: a missile's explosion joins one burning near it, which
+// starts over; a fireball, which swells from its own start in its own colors, stands
+func TestAFireballBurnsBesideAnother(t *testing.T) {
+	w, _, _ := testCursorWorld(t)
+	transient := ready(NewTransientSystem(w)).(*TransientSystem)
+	for _, c := range []struct {
+		kind event.ExplosionType
+		want int
+	}{{event.ExplosionTypeMissile, 1}, {event.ExplosionTypeFireball, 2}} {
+		w.Resources.Transient.Clear()
+		for range 2 {
+			transient.HandleEvent(event.GameEvent{Type: event.EventExplosionVisualRequest,
+				Payload: &event.ExplosionVisualRequestPayload{X: 7, Y: 5, Type: c.kind}})
+		}
+		centers := w.Resources.Transient.ExplosionCenters()
+		if len(centers) != c.want || centers[0].DurNano != int64(event.ExplosionSpecs[c.kind].Duration) {
+			t.Errorf("two of %s in a cell burn as %+v, want %d of its own duration", event.ExplosionSpecs[c.kind].Name, centers, c.want)
+		}
+	}
+}
+
 // TestExplosionHitsCarryTheArtifactIdentity is D-3 one step down the derivation.
 // The geometry crosses and its per-target hits are re-derived (D-5), but not at one
 // tick: the producer resolves them at once and every receiver a playout lead later.

@@ -1383,6 +1383,8 @@ var codecExplosionVisualRequestPayload = structCodec{size: unsafe.Sizeof(Explosi
 	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Radius), kind: kindFloat},
 	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Duration), kind: kindInt, size: unsafe.Sizeof(time.Duration(0))},
 	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Type), kind: kindUint, size: unsafe.Sizeof(ExplosionType(0))},
+	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Color), kind: kindStruct, sub: &codecColorRGB},
+	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Glow), kind: kindStruct, sub: &codecColorRGB},
 }}
 
 func (p *ExplosionVisualBatchRequestPayload) codec() (*structCodec, unsafe.Pointer) {

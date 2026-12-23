@@ -2,9 +2,12 @@ package renderer
 
 import (
 	"math"
+	"sync"
+	"time"
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -13,429 +16,331 @@ import (
 	"github.com/lixenwraith/vmath"
 )
 
-// ExplosionRenderer draws explosion field VFX using intensity accumulation
-type ExplosionRenderer struct {
-	gameCtx    *engine.GameContext
-	renderType explosionTypeRenderer
-
-	// Per-type accumulation buffers
-	accBufferDust    []float64
-	accBufferMissile []float64
-	accBufferEye     []float64
-	bufWidth         int
-	bufHeight        int
-	bufCapacity      int
-
-	// Dirty rects per type in viewport coordinates, which is all a frame wrote
-	// and all the next frame has to clear
-	dustMinX, dustMaxX, dustMinY, dustMaxY             int
-	missileMinX, missileMaxX, missileMinY, missileMaxY int
-	eyeMinX, eyeMaxX, eyeMinY, eyeMaxY                 int
+// explosionLook is how one explosion type draws: its colors from the edge in, a
+// console's entries for them, and how its light joins the background, over Base where
+// nothing has drawn. A Sharp one falls off as the square, for a harder edge, and one
+// with Glyphs breaks into blocks. A Ball draws each center apart, Mid cooling to Edge
+// where a center brings no colors of its own.
+type explosionLook struct {
+	Edge, Mid, Core     color.RGB
+	Entries             [3]uint8
+	Mix                 func(dst, src color.RGB, alpha float64) color.RGB
+	Base                color.RGB
+	Sharp, Glyphs, Ball bool
 }
 
-// explosionPalette holds gradient colors for an explosion type
-type explosionPalette struct {
-	Edge, Mid, Core color.RGB
+// explosionLooks is indexed by ExplosionType. A missile's screens for a brighter
+// flash; dust's adds, for the glow to build.
+var explosionLooks = [event.ExplosionTypeCount]explosionLook{
+	event.ExplosionTypeDust: {
+		Edge: visual.RgbExplosionEdge, Mid: visual.RgbExplosionMid, Core: visual.RgbExplosionCore,
+		Entries: visual.Explosion256[event.ExplosionTypeDust], Mix: color.Add, Base: visual.RgbBackground,
+	},
+	event.ExplosionTypeMissile: {
+		Edge: visual.RgbMissileExplosionEdge, Mid: visual.RgbMissileExplosionMid, Core: visual.RgbMissileExplosionCore,
+		Entries: visual.Explosion256[event.ExplosionTypeMissile], Mix: color.Screen, Base: visual.RgbBackground, Sharp: true,
+	},
+	event.ExplosionTypeEye: {
+		Edge: visual.RgbEyeExplosionEdge, Mid: visual.RgbEyeExplosionMid, Core: visual.RgbEyeExplosionCore,
+		Entries: visual.Explosion256[event.ExplosionTypeEye], Mix: color.Screen, Glyphs: true,
+	},
+	event.ExplosionTypeFireball: {
+		Edge: visual.RgbMissileExplosionEdge, Mid: visual.RgbMissileExplosionMid, Ball: true,
+	},
 }
 
 // Block element characters ordered by visual density for intensity-based selection
 var eyeBlockChars = [4]rune{'░', '▒', '▓', '█'}
 
-// Palette lookup indexed by ExplosionType
-var explosionPalettes = [3]explosionPalette{
-	// ExplosionTypeDust (cyan/neon theme)
-	{visual.RgbExplosionEdge, visual.RgbExplosionMid, visual.RgbExplosionCore},
-	// ExplosionTypeMissile (warm theme)
-	{visual.RgbMissileExplosionEdge, visual.RgbMissileExplosionMid, visual.RgbMissileExplosionCore},
-	// ExplosionTypeEye (void purple theme)
-	{visual.RgbEyeExplosionEdge, visual.RgbEyeExplosionMid, visual.RgbEyeExplosionCore},
+// explosionField is one type's light over the viewport, summed over its centers, and
+// the rect of it the last frame lit, which is all the next has to clear
+type explosionField struct {
+	acc                    []float64
+	w, h                   int
+	minX, maxX, minY, maxY int
 }
 
-// explosionTypeRenderer draws one explosion type's field in the color mode chosen at construction
-type explosionTypeRenderer func(ctx render.RenderContext, buf *render.RenderBuffer, accBuffer []float64,
-	explosionType event.ExplosionType, minX, maxX, minY, maxY int)
+// open clears the field for a frame, whole when the viewport's size moved its cells
+func (f *explosionField) open(w, h int) {
+	if w != f.w || h != f.h {
+		f.acc, f.w, f.h = resized(f.acc, w*h), w, h
+		clear(f.acc)
+	} else {
+		for y := f.minY; y <= f.maxY; y++ {
+			clear(f.acc[y*w+f.minX : y*w+f.maxX+1])
+		}
+	}
+	f.minX, f.minY, f.maxX, f.maxY = w, h, -1, -1
+}
+
+// add lays a center's light on the field, dying with its age. A center off the
+// viewport is projected all the same, as its radius can still reach in.
+func (f *explosionField) add(ctx *render.RenderContext, c *engine.ExplosionCenter, sharp bool) {
+	cx, cy, _ := ctx.MapToViewport(c.X, c.Y)
+	spanX, spanY := int(c.Radius), int(ctx.CellAspect.FromCircular(c.Radius))
+	x0, x1 := max(cx-spanX, 0), min(cx+spanX, f.w-1)
+	y0, y1 := max(cy-spanY, 0), min(cy+spanY, f.h-1)
+	if x0 > x1 || y0 > y1 || !(c.Radius > 0) {
+		return
+	}
+	f.minX, f.maxX = min(f.minX, x0), max(f.maxX, x1)
+	f.minY, f.maxY = min(f.minY, y0), max(f.maxY, y1)
+
+	light := c.Intensity * vmath.ExpDecay(min(int(c.Age*100/max(c.DurNano, 1)), 100))
+	radiusSq := c.Radius * c.Radius
+	for y := y0; y <= y1; y++ {
+		dy := ctx.CellAspect.Circular(float64(y - cy))
+		row := f.acc[y*f.w : (y+1)*f.w]
+		for x := x0; x <= x1; x++ {
+			dx := float64(x - cx)
+			fall := 1 - (dx*dx+dy*dy)/radiusSq
+			if fall < 0 {
+				continue
+			}
+			if sharp {
+				fall *= fall
+			}
+			row[x] += light * fall
+		}
+	}
+}
+
+// ExplosionRenderer draws the explosions this instance shows: a type's centers as one
+// field of light, or each a fireball of its own
+type ExplosionRenderer struct {
+	gameCtx *engine.GameContext
+	console bool
+	fields  [event.ExplosionTypeCount]explosionField // a Ball type's stays unlit
+}
 
 func NewExplosionRenderer(ctx *engine.GameContext) *ExplosionRenderer {
-	r := &ExplosionRenderer{
-		gameCtx: ctx,
-	}
-	r.renderType = r.renderTrueColor
-	if ctx.World.Resources.Config.ColorMode == terminal.ColorMode256 {
-		r.renderType = r.render256
-	}
-
-	r.bufWidth = r.gameCtx.World.Resources.Config.ViewportWidth
-	r.bufHeight = r.gameCtx.World.Resources.Config.ViewportHeight
-	r.bufCapacity = max(r.bufWidth*r.bufHeight, 1)
-	r.accBufferDust = make([]float64, r.bufCapacity)
-	r.accBufferMissile = make([]float64, r.bufCapacity)
-	r.accBufferEye = make([]float64, r.bufCapacity)
-
-	return r
+	ballTurbulence() // laid here, so the first fireball costs no frame
+	return &ExplosionRenderer{gameCtx: ctx, console: ctx.World.Resources.Config.ColorMode == terminal.ColorMode256}
 }
 
+// Render sums the centers into their types' fields and draws those, then the balls
 func (r *ExplosionRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
-	transRes := r.gameCtx.World.Resources.Transient
-	centers := transRes.ExplosionCenters()
+	world := r.gameCtx.World
+	centers := world.Resources.Transient.ExplosionCenters()
 	if len(centers) == 0 {
 		return
 	}
-
-	// Outside last frame's dirty rects the buffers are already zero; a new
-	// stride moves those cells, so a resize clears both areas whole
-	requiredSize := ctx.ViewportWidth * ctx.ViewportHeight
-	switch {
-	case requiredSize > r.bufCapacity:
-		r.bufCapacity = requiredSize
-		r.accBufferDust = make([]float64, r.bufCapacity)
-		r.accBufferMissile = make([]float64, r.bufCapacity)
-		r.accBufferEye = make([]float64, r.bufCapacity)
-	case ctx.ViewportWidth != r.bufWidth || ctx.ViewportHeight != r.bufHeight:
-		size := max(requiredSize, r.bufWidth*r.bufHeight)
-		clear(r.accBufferDust[:size])
-		clear(r.accBufferMissile[:size])
-		clear(r.accBufferEye[:size])
-	default:
-		r.clearRect(r.accBufferDust, r.dustMinX, r.dustMaxX, r.dustMinY, r.dustMaxY)
-		r.clearRect(r.accBufferMissile, r.missileMinX, r.missileMaxX, r.missileMinY, r.missileMaxY)
-		r.clearRect(r.accBufferEye, r.eyeMinX, r.eyeMaxX, r.eyeMinY, r.eyeMaxY)
+	for t := range r.fields {
+		r.fields[t].open(ctx.ViewportWidth, ctx.ViewportHeight)
 	}
-	r.bufWidth = ctx.ViewportWidth
-	r.bufHeight = ctx.ViewportHeight
-	r.resetDirtyRects()
-
-	// Accumulation pass: rasterize centers into type-specific buffers
 	for i := range centers {
-		r.accumulateCenter(ctx, &centers[i])
+		if look := &explosionLooks[centers[i].Type]; !look.Ball {
+			r.fields[centers[i].Type].add(&ctx, &centers[i], look.Sharp)
+		}
 	}
 
-	// Render both types
 	buf.SetWriteMask(visual.MaskTransient)
 	buf.SetCoarseBg(true)
-
-	if r.dustMaxX >= r.dustMinX && r.dustMaxY >= r.dustMinY {
-		r.renderType(ctx, buf, r.accBufferDust, event.ExplosionTypeDust,
-			r.dustMinX, r.dustMaxX, r.dustMinY, r.dustMaxY)
+	for t := range r.fields {
+		r.drawField(&ctx, buf, &r.fields[t], &explosionLooks[t])
 	}
 
-	if r.missileMaxX >= r.missileMinX && r.missileMaxY >= r.missileMinY {
-		r.renderType(ctx, buf, r.accBufferMissile, event.ExplosionTypeMissile,
-			r.missileMinX, r.missileMaxX, r.missileMinY, r.missileMaxY)
-	}
-
-	if r.eyeMaxX >= r.eyeMinX && r.eyeMaxY >= r.eyeMinY {
-		r.renderType(ctx, buf, r.accBufferEye, event.ExplosionTypeEye,
-			r.eyeMinX, r.eyeMaxX, r.eyeMinY, r.eyeMaxY)
+	// The frame's end darkens the background under a transient's glyph and rounds a
+	// coarse one, either of which would part a half block's lower half from its upper
+	buf.SetWriteMask(visual.MaskField)
+	buf.SetCoarseBg(false)
+	since, _ := sinceTick(ctx, world.Resources.Time)
+	for i := range centers {
+		if explosionLooks[centers[i].Type].Ball {
+			r.drawBall(&ctx, buf, &centers[i], since)
+		}
 	}
 }
 
-func (r *ExplosionRenderer) renderTrueColor(ctx render.RenderContext, buf *render.RenderBuffer, accBuffer []float64,
-	explosionType event.ExplosionType, minX, maxX, minY, maxY int) {
-	if explosionType == event.ExplosionTypeEye {
-		r.renderEyeBuffer(ctx, buf, accBuffer, minX, maxX, minY, maxY)
-		return
-	}
-	r.renderTypeBuffer(ctx, buf, accBuffer, explosionType, minX, maxX, minY, maxY)
-}
-
-// render256 draws the field as density glyphs, one console color per stage, where the console
-// shows a blended background only at the core; a cell already holding a glyph keeps it
-func (r *ExplosionRenderer) render256(ctx render.RenderContext, buf *render.RenderBuffer, accBuffer []float64,
-	explosionType event.ExplosionType, minX, maxX, minY, maxY int) {
-	stages := &visual.Explosion256[explosionType]
-	for vy := minY; vy <= maxY; vy++ {
-		rowOffset := vy * r.bufWidth
-		screenY := ctx.GameYOffset + vy
-
-		for vx := minX; vx <= maxX; vx++ {
-			intensity := accBuffer[rowOffset+vx]
-			if intensity < parameter.ExplosionEdgeThreshold {
+// drawField draws the cells a type's field lights
+func (r *ExplosionRenderer) drawField(ctx *render.RenderContext, buf *render.RenderBuffer, f *explosionField, look *explosionLook) {
+	for vy := f.minY; vy <= f.maxY; vy++ {
+		y := ctx.GameYOffset + vy
+		for vx := f.minX; vx <= f.maxX; vx++ {
+			val := min(f.acc[vy*f.w+vx], 1)
+			if val < parameter.ExplosionEdgeThreshold {
 				continue
 			}
-			screenX := ctx.GameXOffset + vx
-			if under := buf.CellAt(screenX, screenY).Rune; under != 0 && under != ' ' {
-				continue
-			}
-			val := min(intensity, 1.0)
-			buf.SetFgOnly(screenX, screenY, visual.Density256Chars[min(int(val*4), 3)],
-				color.RGB{R: stages[min(int(val*3), 2)]}, terminal.AttrFg256)
-		}
-	}
-}
-
-// clearRect zeroes one type's dirty rect at the current stride
-func (r *ExplosionRenderer) clearRect(acc []float64, minX, maxX, minY, maxY int) {
-	for vy := minY; vy <= maxY; vy++ {
-		row := vy * r.bufWidth
-		clear(acc[row+minX : row+maxX+1])
-	}
-}
-
-func (r *ExplosionRenderer) resetDirtyRects() {
-	r.dustMinX, r.dustMinY = r.bufWidth, r.bufHeight
-	r.dustMaxX, r.dustMaxY = -1, -1
-	r.missileMinX, r.missileMinY = r.bufWidth, r.bufHeight
-	r.missileMaxX, r.missileMaxY = -1, -1
-	r.eyeMinX, r.eyeMinY = r.bufWidth, r.bufHeight
-	r.eyeMaxX, r.eyeMaxY = -1, -1
-}
-
-func (r *ExplosionRenderer) accumulateCenter(ctx render.RenderContext, c *engine.ExplosionCenter) {
-	// Transform center from map coords to viewport coords
-	// MapToViewport returns the projection even when the center is off-screen;
-	// the radius can still intersect the viewport, so the bounds below decide.
-	centerVX, centerVY, _ := ctx.MapToViewport(c.X, c.Y)
-
-	// Time decay via LUT
-	durationNano := c.DurNano
-	if durationNano <= 0 {
-		durationNano = parameter.ExplosionFieldDurationNano
-	}
-	ageIndex := min(int(c.Age*100/durationNano), 100)
-	timeDecay := vmath.ExpDecay(ageIndex)
-
-	// Bounding box at the cell aspect
-	radiusCells := int(math.Floor(c.Radius))
-	radiusCellsY := int(ctx.CellAspect.FromCircular(c.Radius))
-
-	minX := centerVX - radiusCells
-	maxX := centerVX + radiusCells
-	minY := centerVY - radiusCellsY
-	maxY := centerVY + radiusCellsY
-
-	// Clamp to buffer bounds
-	if minX < 0 {
-		minX = 0
-	}
-	if maxX >= r.bufWidth {
-		maxX = r.bufWidth - 1
-	}
-	if minY < 0 {
-		minY = 0
-	}
-	if maxY >= r.bufHeight {
-		maxY = r.bufHeight - 1
-	}
-
-	// Skip if entirely outside
-	if minX > maxX || minY > maxY {
-		return
-	}
-
-	// Select buffer and update dirty rect based on type
-	var accBuffer []float64
-	switch c.Type {
-	case event.ExplosionTypeMissile:
-		accBuffer = r.accBufferMissile
-		if minX < r.missileMinX {
-			r.missileMinX = minX
-		}
-		if maxX > r.missileMaxX {
-			r.missileMaxX = maxX
-		}
-		if minY < r.missileMinY {
-			r.missileMinY = minY
-		}
-		if maxY > r.missileMaxY {
-			r.missileMaxY = maxY
-		}
-	case event.ExplosionTypeEye:
-		accBuffer = r.accBufferEye
-		if minX < r.eyeMinX {
-			r.eyeMinX = minX
-		}
-		if maxX > r.eyeMaxX {
-			r.eyeMaxX = maxX
-		}
-		if minY < r.eyeMinY {
-			r.eyeMinY = minY
-		}
-		if maxY > r.eyeMaxY {
-			r.eyeMaxY = maxY
-		}
-	default:
-		accBuffer = r.accBufferDust
-		if minX < r.dustMinX {
-			r.dustMinX = minX
-		}
-		if maxX > r.dustMaxX {
-			r.dustMaxX = maxX
-		}
-		if minY < r.dustMinY {
-			r.dustMinY = minY
-		}
-		if maxY > r.dustMaxY {
-			r.dustMaxY = maxY
-		}
-	}
-
-	radiusSq := c.Radius * c.Radius
-	if radiusSq == 0.0 {
-		return
-	}
-
-	centerVXF := float64(centerVX)
-	centerVYF := float64(centerVY)
-
-	for vy := minY; vy <= maxY; vy++ {
-		rowOffset := vy * r.bufWidth
-		dy := float64(vy) - centerVYF
-		dyCirc := ctx.CellAspect.Circular(dy)
-		dyCircSq := dyCirc * dyCirc
-
-		for vx := minX; vx <= maxX; vx++ {
-			dx := float64(vx) - centerVXF
-			distSq := dx*dx + dyCircSq
-
-			if distSq > radiusSq {
+			x := ctx.GameXOffset + vx
+			if r.console {
+				drawDensity(buf, x, y, val, look.Entries[min(int(val*3), 2)])
 				continue
 			}
 
-			// Falloff calculation differs by type
-			var distFalloff float64
-			if c.Type == event.ExplosionTypeMissile {
-				// Quadratic falloff for sharper edge (sharper edge)
-				linearFalloff := 1.0 - distSq/radiusSq
-				distFalloff = linearFalloff * linearFalloff
-			} else {
-				// Linear falloff for dust (softer, more diffuse)
-				distFalloff = 1.0 - distSq/radiusSq
-			}
-
-			cellIntensity := c.Intensity * timeDecay * distFalloff
-			accBuffer[rowOffset+vx] += cellIntensity
-		}
-	}
-}
-
-func (r *ExplosionRenderer) renderTypeBuffer(
-	ctx render.RenderContext,
-	buf *render.RenderBuffer,
-	accBuffer []float64,
-	explosionType event.ExplosionType,
-	minX, maxX, minY, maxY int,
-) {
-	palette := explosionPalettes[explosionType]
-
-	// A missile's screens for a brighter flash; dust's adds, for the glow to build
-	mix := color.Add
-	if explosionType == event.ExplosionTypeMissile {
-		mix = color.Screen
-	}
-
-	for vy := minY; vy <= maxY; vy++ {
-		rowOffset := vy * r.bufWidth
-		screenY := ctx.GameYOffset + vy
-
-		for vx := minX; vx <= maxX; vx++ {
-			intensity := accBuffer[rowOffset+vx]
-
-			if intensity < parameter.ExplosionEdgeThreshold {
-				continue
-			}
-
-			val := intensity
-			if val > 1.0 {
-				val = 1.0
-			}
-
-			// Gradient mapping
 			var c color.RGB
-			var blend float64
-
 			if val < parameter.ExplosionGradientMidpoint {
-				blend = val * parameter.ExplosionGradientFactor
-				c = render.LerpRGB(palette.Edge, palette.Mid, blend)
+				c = look.Edge.Lerp(look.Mid, val*parameter.ExplosionGradientFactor)
 			} else {
-				base := val - parameter.ExplosionGradientMidpoint
-				blend = base * parameter.ExplosionGradientFactor
-				c = render.LerpRGB(palette.Mid, palette.Core, blend)
+				c = look.Mid.Lerp(look.Core, (val-parameter.ExplosionGradientMidpoint)*parameter.ExplosionGradientFactor)
+			}
+			alpha := max(val*parameter.ExplosionAlphaMax, parameter.ExplosionAlphaMin)
+			buf.SetBgOnly(x, y, look.Mix(buf.BackgroundAt(x, y, look.Base), c, alpha))
+			if !look.Glyphs {
+				continue
 			}
 
-			// Alpha mapping
-			alpha := val * parameter.ExplosionAlphaMax
-			if alpha < parameter.ExplosionAlphaMin {
-				alpha = parameter.ExplosionAlphaMin
+			// The brighter the cell the likelier a block and the denser, a step either way
+			hash := uint32(vx*7919+vy*104729) ^ uint32(val*4096.0)
+			if hash%8 < 1+min(uint32(val*7.0), 6) {
+				band := min(int(val*4.0), 3) + int(hash/8%3) - 1
+				buf.SetFgOnly(x, y, eyeBlockChars[min(max(band, 0), 3)], color.Scale(look.Core, alpha), terminal.AttrNone)
 			}
-
-			// Over the theme where nothing has drawn, so the field fades into it
-			screenX := ctx.GameXOffset + vx
-			buf.SetBgOnly(screenX, screenY, mix(buf.BackgroundAt(screenX, screenY, visual.RgbBackground), c, alpha))
 		}
 	}
 }
 
-// renderEyeBuffer renders eye explosion type with character noise overlay
-// Two-layer approach: screen-blended bg glow + intensity-scaled fg block characters
-func (r *ExplosionRenderer) renderEyeBuffer(
-	ctx render.RenderContext,
-	buf *render.RenderBuffer,
-	accBuffer []float64,
-	minX, maxX, minY, maxY int,
-) {
-	palette := explosionPalettes[event.ExplosionTypeEye]
+// drawDensity draws a console's cell of an explosion as a glyph as dense as val in an
+// entry, where the console shows a blended background only at the core; a cell already
+// holding a glyph keeps it
+func drawDensity(buf *render.RenderBuffer, x, y int, val float64, entry uint8) {
+	if under := buf.CellAt(x, y).Rune; under != 0 && under != ' ' {
+		return
+	}
+	buf.SetFgOnly(x, y, visual.Density256Chars[min(int(val*4), 3)], color.RGB{R: entry}, terminal.AttrFg256)
+}
 
-	for vy := minY; vy <= maxY; vy++ {
-		rowOffset := vy * r.bufWidth
-		screenY := ctx.GameYOffset + vy
+// The turbulence that eats fireballs: ballTile samples a side, ballGrain of them a
+// knot, of which a ball reads under ballReach either side of its middle
+const (
+	ballTile  = 128
+	ballGrain = 8
+	ballReach = (1 + visual.FireballRagged) * visual.FireballKnots * ballGrain
+)
 
-		for vx := minX; vx <= maxX; vx++ {
-			intensity := accBuffer[rowOffset+vx]
-			if intensity < parameter.ExplosionEdgeThreshold {
+var ballTurbulence = sync.OnceValue(func() *[ballTile * ballTile]float32 {
+	tile := new([ballTile * ballTile]float32)
+	for i := range tile {
+		tile[i] = float32(component.DevourerField(0, float64(i%ballTile)/ballGrain, float64(i/ballTile)/ballGrain, 0, 3))
+	}
+	return tile
+})
+
+// ballSmoke is the tone past a fireball's burning ones
+const ballSmoke = visual.FireballTones + 1
+
+// ballFrame is a fireball at a frame's moment: its radius in columns, the share of its
+// heat left, how far its smoke has broken up, and where its middle lies in the
+// turbulence, scale samples a column
+type ballFrame struct {
+	radius, heat, thin float64
+	tile               *[ballTile * ballTile]float32
+	x, y, scale        float64
+}
+
+func newBallFrame(c *engine.ExplosionCenter, since time.Duration) ballFrame {
+	u := min(max(float64(c.Age+int64(since))/float64(max(c.DurNano, 1)), 0), 1)
+	burnt := min(u/visual.FireballBurn, 1)
+	f := ballFrame{
+		radius: c.Radius - max(c.Radius-visual.FireballSeed, 0)*math.Exp(-visual.FireballSwell*burnt),
+		heat:   1 - math.Pow(burnt, visual.FireballCool),
+		thin:   max(u-visual.FireballThin, 0) / (1 - visual.FireballThin),
+		tile:   ballTurbulence(),
+	}
+	// Each ball reads about a place of its own, clear of the tile's sides, and on down
+	// from it, so the turbulence rises
+	const room, rise = ballTile - 2*ballReach, visual.FireballRise * ballGrain
+	place := vmath.MixChain(uint64(c.X), uint64(c.Y))
+	f.scale = visual.FireballKnots * ballGrain / f.radius
+	f.x = ballReach + room*float64(uint32(place))/(1<<32)
+	f.y = ballReach + (room-rise)*float64(place>>32)/(1<<32) + rise*u
+	return f
+}
+
+// at is the ball's tone at an offset from its middle in columns, 0 past its edge, and
+// how solid it is there
+func (f *ballFrame) at(dx, dy float64) (tone int, solid float64) {
+	distSq := (dx*dx + dy*dy) / (f.radius * f.radius)
+	in := 1 - math.Sqrt(distSq)
+	if !(in > -visual.FireballRagged) {
+		return 0, 0
+	}
+	noise := float64(f.tile[int(f.y+dy*f.scale)*ballTile+int(f.x+dx*f.scale)])
+	rough := noise * visual.FireballRagged
+	if in+rough <= 0 {
+		return 0, 0
+	}
+	solid = min((in+rough)/visual.FireballRim, 1)
+	heat := f.heat * solid * vmath.Lerp(visual.FireballMantle, visual.FireballHeart, 1-distSq+rough)
+	if tone = min(int(heat*visual.FireballTones), visual.FireballTones); tone > 0 {
+		return tone, solid * vmath.Lerp(visual.FireballEmber, 1, f.heat)
+	}
+	if in+rough+noise*f.thin < visual.FireballWisp*f.thin {
+		return 0, 0
+	}
+	return ballSmoke, solid * visual.FireballEmber * (1 - f.thin)
+}
+
+// drawBall draws a fireball at the frame's moment in flat tones, a sample a half cell,
+// so a cell changes only as a tone's edge crosses it. They are screened over what lies
+// under them, which darkens nothing, and a cell of one tone keeps its glyph.
+func (r *ExplosionRenderer) drawBall(ctx *render.RenderContext, buf *render.RenderBuffer, c *engine.ExplosionCenter, since time.Duration) {
+	if !(c.Radius > 0) {
+		return
+	}
+	hot, glow := c.Color, c.Glow
+	if hot == (color.RGB{}) {
+		hot, glow = explosionLooks[c.Type].Mid, explosionLooks[c.Type].Edge
+	}
+	tones, entries := ballTones(hot, glow, r.console)
+
+	f := newBallFrame(c, since)
+	minX, minY, maxX, maxY := ctx.VisibleMapBounds()
+	reach := f.radius * (1 + visual.FireballRagged)
+	spanX, spanY := int(math.Ceil(reach)), int(math.Ceil(ctx.CellAspect.FromCircular(reach)))
+	offX := ctx.GameXOffset + ctx.MapOffsetX - ctx.CameraX
+	offY := ctx.GameYOffset + ctx.MapOffsetY - ctx.CameraY
+	quarter := ctx.CellAspect.Circular(0.25)
+	for y := max(minY, c.Y-spanY); y <= min(maxY, c.Y+spanY); y++ {
+		dy := ctx.CellAspect.Circular(float64(y - c.Y))
+		for x := max(minX, c.X-spanX); x <= min(maxX, c.X+spanX); x++ {
+			dx, screenX, screenY := float64(x-c.X), x+offX, y+offY
+			if r.console {
+				if tone, solid := f.at(dx, dy); tone > 0 {
+					drawDensity(buf, screenX, screenY, solid, entries[tone])
+				}
 				continue
 			}
-
-			val := intensity
-			if val > 1.0 {
-				val = 1.0
+			top, _ := f.at(dx, dy-quarter)
+			bottom, _ := f.at(dx, dy+quarter)
+			if top == 0 && bottom == 0 {
+				continue
 			}
-
-			// Gradient mapping (Edge → Mid → Core)
-			var c color.RGB
-			var blend float64
-
-			if val < parameter.ExplosionGradientMidpoint {
-				blend = val * parameter.ExplosionGradientFactor
-				c = render.LerpRGB(palette.Edge, palette.Mid, blend)
+			under := buf.BackgroundAt(screenX, screenY, visual.RgbBackground)
+			upper := color.Screen(under, tones[top], 1)
+			if top == bottom {
+				buf.SetBgOnly(screenX, screenY, upper)
 			} else {
-				base := val - parameter.ExplosionGradientMidpoint
-				blend = base * parameter.ExplosionGradientFactor
-				c = render.LerpRGB(palette.Mid, palette.Core, blend)
-			}
-
-			// Alpha mapping
-			alpha := val * parameter.ExplosionAlphaMax
-			if alpha < parameter.ExplosionAlphaMin {
-				alpha = parameter.ExplosionAlphaMin
-			}
-
-			screenX := ctx.GameXOffset + vx
-
-			// Background glow layer (screen blend like missile)
-			buf.Set(screenX, screenY, 0, visual.RgbBlack, c, render.BlendScreen, alpha, terminal.AttrNone)
-
-			// Character noise layer
-			seed := uint32(vx*7919 + vy*104729)
-			hash := seed ^ uint32(val*4096.0)
-
-			// Density: higher intensity = more cells receive characters [1..7] out of 8
-			densitySlot := 1 + min(uint32(val*7.0), uint32(6))
-			if hash%8 < densitySlot {
-				// Block char band [0..3] from intensity, jittered ±1
-				band := min(int(val*4.0), 3)
-				jitter := int(hash/8%3) - 1
-				band += jitter
-				if band < 0 {
-					band = 0
-				}
-				if band > 3 {
-					band = 3
-				}
-
-				// Fg brightness tracks intensity for natural fade at edges
-				fgColor := color.Scale(palette.Core, alpha)
-				buf.SetFgOnly(screenX, screenY, eyeBlockChars[band], fgColor, terminal.AttrNone)
+				buf.SetWithBg(screenX, screenY, '▀', upper, color.Screen(under, tones[bottom], 1))
 			}
 		}
 	}
+}
+
+// ballTones is a fireball's flat tones from the darkest up, through its glow deepened
+// and its glow to its color and white, then its smoke's. A console takes for each the
+// entry nearest the last of those colors it has reached, the deepened glow at least.
+func ballTones(hot, glow color.RGB, console bool) (tones [ballSmoke + 1]color.RGB, entries [ballSmoke + 1]uint8) {
+	square := func(v uint8) uint8 { return uint8(int(v) * int(v) / 255) }
+	deep := color.RGB{R: square(glow.R), G: square(glow.G), B: square(glow.B)}
+	stops := [...]struct {
+		tone int
+		c    color.RGB
+	}{{}, {visual.FireballDeep, deep}, {visual.FireballGlow, glow}, {visual.FireballHot, hot}, {visual.FireballTones, color.White}}
+	for i, to := range stops[1:] {
+		from := stops[i]
+		for t := from.tone + 1; t <= to.tone; t++ {
+			tones[t] = from.c.Lerp(to.c, float64(t-from.tone)/float64(to.tone-from.tone))
+		}
+	}
+	for t := 1; console && t <= visual.FireballTones; t++ {
+		reached := deep
+		for _, stop := range stops[1:] {
+			if stop.tone <= t {
+				reached = stop.c
+			}
+		}
+		entries[t] = color.RGBTo16(reached)
+	}
+	tones[ballSmoke], entries[ballSmoke] = visual.RgbFireballSmoke, visual.Fireball256Smoke
+	return tones, entries
 }

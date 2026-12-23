@@ -93,6 +93,7 @@ const (
 	Storm256GreenPulse = ConBrightGreen
 	Storm256Muzzle     = ConBrightYellow
 	Storm256BlueGlow   = ConYellow
+	Fireball256Smoke   = ConGray
 	// The boosts on a console: a guard's rim, a gale's blades, a blade's middle, a
 	// quad's bands from fresh to spent with the piece running round them, a chain's
 	// links and the ring round its shield, and a sweep's rays

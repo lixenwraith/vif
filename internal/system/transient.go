@@ -122,13 +122,15 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 
 	case event.EventExplosionVisualRequest:
 		if p, ok := ev.Payload.(*event.ExplosionVisualRequestPayload); ok {
-			s.addExplosionCenter(p.X, p.Y, p.Radius, p.Duration, p.Type)
+			s.addExplosionCenter(engine.ExplosionCenter{X: p.X, Y: p.Y, Radius: p.Radius,
+				DurNano: int64(p.Duration), Type: p.Type, Color: p.Color, Glow: p.Glow})
 		}
 
 	case event.EventExplosionVisualBatchRequest:
 		if p, ok := ev.Payload.(*event.ExplosionVisualBatchRequestPayload); ok {
 			for i := range p.Centers {
-				s.addExplosionCenter(p.Centers[i].X, p.Centers[i].Y, p.Radius, p.Duration, p.Type)
+				s.addExplosionCenter(engine.ExplosionCenter{X: p.Centers[i].X, Y: p.Centers[i].Y,
+					Radius: p.Radius, DurNano: int64(p.Duration), Type: p.Type})
 			}
 		}
 
@@ -271,28 +273,29 @@ func (s *TransientSystem) updateDevourerRecedes() {
 
 // addExplosionCenter owns the visual-only merge and bounded center array. Neither
 // decision is observable by ExplosionSystem's shared combat resolver.
-func (s *TransientSystem) addExplosionCenter(x, y int, radius float64, duration time.Duration, kind event.ExplosionType) {
-	if radius <= 0 {
-		radius = parameter.ExplosionFieldRadius
+func (s *TransientSystem) addExplosionCenter(e engine.ExplosionCenter) {
+	spec := &event.ExplosionSpecs[e.Type]
+	if e.Radius <= 0 {
+		e.Radius = parameter.ExplosionFieldRadius
 	}
-	if duration <= 0 {
-		duration = parameter.ExplosionFieldDuration
+	if e.DurNano <= 0 {
+		e.DurNano = int64(spec.Duration)
 	}
 
 	transient := s.world.Resources.Transient
 	transient.ExplosionSeq++
 	for i := range transient.ExplosionCount {
 		c := &transient.ExplosionBacking[i]
-		if c.Type != kind {
+		if !spec.Joins || c.Type != e.Type {
 			continue
 		}
-		dx, dy := float64(x-c.X), float64(y-c.Y)
+		dx, dy := float64(e.X-c.X), float64(e.Y-c.Y)
 		if vmath.MagnitudeSq(dx, dy) > parameter.ExplosionMergeThresholdSq {
 			continue
 		}
 		c.Age = 0
 		c.Intensity = min(c.Intensity+parameter.ExplosionIntensityBoost, parameter.ExplosionIntensityCap)
-		c.Radius = min(max(c.Radius, radius)+parameter.ExplosionRadiusBoost, parameter.ExplosionRadiusCapFixed)
+		c.Radius = min(max(c.Radius, e.Radius)+parameter.ExplosionRadiusBoost, parameter.ExplosionRadiusCapFixed)
 		s.statExplosionMerge.Add(1)
 		return
 	}
@@ -306,10 +309,8 @@ func (s *TransientSystem) addExplosionCenter(x, y int, radius float64, duration 
 		s.evictNext = (s.evictNext + 1) % parameter.ExplosionCenterCap
 		s.statExplosionEvict.Add(1)
 	}
-	transient.ExplosionBacking[idx] = engine.ExplosionCenter{
-		X: x, Y: y, Radius: radius, Intensity: 1,
-		DurNano: duration.Nanoseconds(), Type: kind,
-	}
+	e.Intensity = 1
+	transient.ExplosionBacking[idx] = e
 }
 
 func (s *TransientSystem) handleStrobeRequest(req *event.StrobeRequestPayload) {

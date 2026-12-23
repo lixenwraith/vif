@@ -58,8 +58,8 @@ const (
 	// ExplosionFieldDuration is total fade time
 	ExplosionFieldDuration = 300 * time.Millisecond
 
-	// ExplosionFieldDurationNano is ExplosionFieldDuration in nanoseconds for integer age math
-	ExplosionFieldDurationNano = int64(ExplosionFieldDuration)
+	// FireballDuration is a fireball's whole time, its swell to its last smoke
+	FireballDuration = 900 * time.Millisecond
 
 	// ExplosionCenterCap is maximum concurrent explosion centers and maximum centers one batch explosion can request
 	ExplosionCenterCap = 256

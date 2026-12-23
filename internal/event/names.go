@@ -134,7 +134,7 @@ var codeNames = sync.OnceValue(func() *dialect.Names {
 		Enum[AudioMuteToggleMode](muteToggleModeNames[:]...).
 		Enum[InputSource](inputSourceNames[:]...).
 		Enum[DeleteRangeType](deleteRangeNames[:]...).
-		Enum[ExplosionType](explosionTypeNames[:]...).
+		Enum[ExplosionType](namesOf(ExplosionSpecs[:], func(s ExplosionSpec) string { return s.Name })...).
 		Enum[FuseEffect](fuseEffectNames[:]...).
 		Enum[WallBatchCollisionMode](collisionModeNames[:]...).
 		Enum[MapEdge](namesOf(mapEdgeSpecs[:], func(s mapEdgeSpec) string { return s.name })...).

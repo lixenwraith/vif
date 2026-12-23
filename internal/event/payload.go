@@ -865,12 +865,29 @@ type FlashRequestPayload struct {
 type ExplosionType uint8
 
 const (
-	ExplosionTypeDust    ExplosionType = iota // Cyan palette
-	ExplosionTypeMissile                      // Visual only, warm palette
-	ExplosionTypeEye                          // Self-destruct explosion with character noise
+	ExplosionTypeDust     ExplosionType = iota // Cyan palette
+	ExplosionTypeMissile                       // Visual only, warm palette
+	ExplosionTypeEye                           // Self-destruct explosion with character noise
+	ExplosionTypeFireball                      // Loot whose life ran out, in its own colors
+	ExplosionTypeCount
 )
 
-var explosionTypeNames = [...]string{ExplosionTypeDust: "dust", ExplosionTypeMissile: "missile", ExplosionTypeEye: "eye"}
+// ExplosionSpec is one explosion type: the name a document calls it by, how long it
+// lasts when its request does not say, and whether one near another of its type joins
+// it, which starts that over
+type ExplosionSpec struct {
+	Name     string
+	Duration time.Duration
+	Joins    bool
+}
+
+// ExplosionSpecs is indexed by ExplosionType
+var ExplosionSpecs = [ExplosionTypeCount]ExplosionSpec{
+	ExplosionTypeDust:     {Name: "dust", Duration: parameter.ExplosionFieldDuration, Joins: true},
+	ExplosionTypeMissile:  {Name: "missile", Duration: parameter.ExplosionFieldDuration, Joins: true},
+	ExplosionTypeEye:      {Name: "eye", Duration: parameter.ExplosionFieldDuration, Joins: true},
+	ExplosionTypeFireball: {Name: "fireball", Duration: parameter.FireballDuration},
+}
 
 // ExplosionRequestPayload requires explicit attack data for the D-3 explosion.
 // CrossingID seeds derived hits independently of each receiver's timing.
@@ -900,13 +917,16 @@ type ExplosionBatchRequestPayload struct {
 	Scale   uint8 // Damage multiplier; zero is one
 }
 
-// ExplosionVisualRequestPayload is player-domain presentation for one center.
+// ExplosionVisualRequestPayload is player-domain presentation for one center. A
+// fireball cools from white through Color to Glow, a drop's look; zero is its type's.
 type ExplosionVisualRequestPayload struct {
 	X        int           `toml:"x"`
 	Y        int           `toml:"y"`
 	Radius   float64       `toml:"radius"`
 	Duration time.Duration `toml:"duration"`
 	Type     ExplosionType `toml:"type"`
+	Color    color.RGB     `toml:"color"`
+	Glow     color.RGB     `toml:"glow"`
 }
 
 // ExplosionVisualBatchRequestPayload is player-domain presentation for a group
@@ -1553,7 +1573,7 @@ type SpeciesLandRequestPayload struct {
 
 // LootSpawnRequestPayload names an event drop's kind and cell; no drop table is
 // rolled. A still drop stays at its cell, and ReturnMs above 0 brings one collected
-// back there that long after.
+// back there that long after, no life running out on it.
 type LootSpawnRequestPayload struct {
 	Type     component.LootType `toml:"type"`
 	X        int                `toml:"x"`
