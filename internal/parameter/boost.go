@@ -19,7 +19,7 @@ const (
 // Bodies a boost turns about its cursor: how many, a turn's time and, in shield
 // radii, the circle they ride, what each reaches either side of it (width) and
 // along it (span). The blades are one star out to where BoostBladeSpan stops filling
-// the circle, 1.8 radii, and end as points four radii out, each bent back
+// the circle, 1.9 radii, and end as points four radii out, each bent back
 // BoostBladeCurl radians a radius.
 const (
 	BoostBladeCount  = 4
