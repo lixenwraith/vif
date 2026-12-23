@@ -924,7 +924,8 @@ names an `.aimg` or `.aimgz` below a root's `image/`, as a wall pattern's does
 shorter side spans the circle. It opens from the middle out over `in_ms`, stands
 `hold_ms` and burns away from the middle over `out_ms`, a time left out skipped.
 `radius` is the circle's, in columns; left out, it is the largest about the cell that
-keeps clear of the view's edge, worked out as it is drawn, so a resize is followed.
+keeps clear of the view's edge, worked out as it is drawn, so it follows a resize, as
+the cell keeps its place by the map's edge or middle.
 `tint` is the light of its rim and of both its fronts, the image's own colors when left
 out. Four stand at once at most, the oldest giving way. It is player-domain
 presentation, as a status message is: it changes no simulation, and an image that
@@ -1403,13 +1404,12 @@ leaving it dropping nothing, and any other is a table a program's `drops` names
 kinds the code species' own tables leave out, with any tier that leaves empty, so
 only the scenario's tables and its event drops give them. A program naming none
 drops nothing, and one naming a table without tiers fails. A name is
-`[a-z][a-z0-9_]*` of at most 24
-bytes, a kind's not a code kind's and a table's not a program's. A drop draws its
-kind's look and, collected, grants its kind's reward; one whose reward is a boost blows
-up after 10 s uncollected, unless `return_ms` brings it back to its cell. `-check` prints
-`loot ok: <n> (<names>)` and `drops ok: <n> (<names>)`; each fault names its file
-and place (`scenario.toml: drops.raider.tiers[1].entries[0]: loot "upgrde" names no
-kind`).
+`[a-z][a-z0-9_]*` of at most 24 bytes, a kind's not a code kind's and a table's not
+a program's. A drop draws its kind's look and, collected, grants its kind's reward;
+a still one whose reward is a boost blows up after 10 s uncollected, unless
+`return_ms` brings it back to its cell. `-check` prints `loot ok: <n> (<names>)` and
+`drops ok: <n> (<names>)`; each fault names its file and place (`scenario.toml:
+drops.raider.tiers[1].entries[0]: loot "upgrde" names no kind`).
 
 A drop belongs to a cursor ([Gameplay: Species loot](gameplay.md#species-loot)), so
 one a scenario lays before `EventCursorSpawned` goes to nobody: lay it on that event.

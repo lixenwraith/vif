@@ -54,9 +54,9 @@ const (
 	SquareDustKill = time.Second
 	SquareDustShed = 36
 
-	// A shed mote rides the gust out at SquareDustThrow columns a second and hangs
-	// SquareDustRipen later among the bodies walking back, where special auto-fire
-	// may take it, well inside its life
+	// A shed mote rides the gust out at SquareDustThrow columns a second, slows and falls
+	// back among the bodies walking in, where special auto-fire may take it once it is
+	// SquareDustRipen old, well inside its life
 	SquareDustThrow = 28.0
 	SquareDustRipen = 3 * time.Second
 

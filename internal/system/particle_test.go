@@ -562,9 +562,9 @@ func TestBlossomCirclesTheShieldWhileItsCursorsGaleBurns(t *testing.T) {
 }
 
 // TestARepeatedSpecialFireLeavesDustThatIsStillRipening: dust thrown to ripen rides
-// straight out from its cursor and slows to a stand as it ripens, well inside its life;
-// till then auto-fire's repeat takes none of it and spends no heat, a press takes it at
-// once, and ripe it is any dust
+// straight out from its cursor under a pull that would stand it as it ripens, well inside
+// its life; till then auto-fire's repeat takes none of it and spends no heat, a press
+// takes it at once, and ripe it is any dust
 func TestARepeatedSpecialFireLeavesDustThatIsStillRipening(t *testing.T) {
 	const ripen = 500 * time.Millisecond
 	for _, c := range []struct {

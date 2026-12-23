@@ -214,8 +214,9 @@ the target stands (`AttackProfile.Wind`), by the target's mass alone
 the window the throw opened runs. `blade` and `sweep` are area families of
 `CombatDamageBlade`, more than any body holds, on each target a blade's arc or a
 ray covers, naming the members covered. `chain` is a direct family of
-`CombatDamageChain`, all a drain holds, that leaves haul on what lives of the drains
-and the composites that move by a header of their own. A quad multiplies
+`CombatDamageChain`, all a drain holds, landed on the member nearest its cursor, that
+leaves haul on what lives of the drains and the composites that move by a header of
+their own, a storm circle that loses the member included. A quad multiplies
 damage in the hit, since only its owner holds the boost (D-13): every direct, area
 and explosion request carries a `Scale`, 1 unless its owner's quad scales its
 family as it fires, which the resolver multiplies the profile's damage by and a

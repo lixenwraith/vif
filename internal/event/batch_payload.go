@@ -16,9 +16,9 @@ type ParticleSpawnEntry struct {
 	SkipStartCell bool
 	Mote          bool // dust of any level: a dark glyph's death leaves none, a chain's end does
 
-	// Dust thrown straight out from its cursor at Throw columns a second hangs Ripen
-	// later, till when a repeated special fire leaves it, and falls back; zero is ripe
-	// and orbits as it spawns
+	// Dust thrown straight out from its cursor at Throw columns a second slows, falls
+	// back and is ripe Ripen later, till when a repeated special fire leaves it; zero is
+	// ripe and orbits as it spawns
 	Throw float64
 	Ripen time.Duration
 }

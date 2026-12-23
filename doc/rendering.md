@@ -310,7 +310,7 @@ Renderers call `SetWriteMask` before drawing. Current mask categories are:
 | `MaskGlyph` | Normal typeable text. |
 | `MaskField` | Shield/ember and related fields. |
 | `MaskTransient` | Projectiles, particles, materialization, lines, sigils. |
-| `MaskComposite` | Species, structures, gold, composite members. |
+| `MaskComposite` | Species, structures, gold, composite members; a drop and a fireball too, which stand on a vision where a field's glow gives way to it (§7). |
 | `MaskUI` | Meters, status, cursor, overlays, debug UI. |
 | `MaskHealthBar` | Dedicated high bit used by health bars. |
 | `MaskWall` | Wall cells and a vision's, both of them ground, so pause dim reaches them whatever drew before. |
@@ -325,10 +325,12 @@ which concrete renderer produced them:
   `dim_pause` says; on a text console, where a halved color is mostly black, it
   grays them instead;
 - the truecolor finalizer dims selected occupied backgrounds under glyphs while
-  `[play] occlusion_dim` holds (`RenderBuffer.SetOcclusionDim`);
-- strobe supplies a deferred background overlay for otherwise untouched cells;
-  a console shows it in one step, in its nearest background, while the envelope
-  is past half its peak;
+  `[play] occlusion_dim` holds (`RenderBuffer.SetOcclusionDim`), but for a block glyph
+  the ground drew, a vision's or rock's, which is half its picture and no letter;
+- strobe supplies a deferred background overlay for otherwise untouched cells, so
+  a boost's air, which touches cells across the map, lies on the strobe's light while
+  one runs (`BoostRenderer.ground`); a console shows it in one step, in its nearest
+  background, while the envelope is past half its peak;
 - sight, before them all, keeps of a dark map's cells only what the local
   cursor's light just fell on (`EventSightRequest { dark }`): each step throws a
   right angle of light on the screen toward its way, its sides diagonal to the
@@ -355,19 +357,20 @@ Both use the normal background unless a renderer set a deferred background
 overlay, in which case its precomputed color/intensity fills untouched cells.
 
 Most of a truecolor frame's bytes are SGR that change a background alone, for the
-glows that step a background a few levels a cell. The explosion and ember
-renderers, fast enough that the eye does not hold their steps, call
-`SetCoarseBg(true)` (a fireball, flat tones already, turns it off), and the
-finalizer rounds each background they were last to write: to the xterm color (16-255) within `visual.CoarseBgPaletteDE` of it in
-CIELAB, sent as `48;5;N`, else to the middle of its level of `visual.CoarseBgStep`
-a channel. A run of cells then shares one SGR, and every other background stays
-exact. Bot play at 240x66 under tmux (24 frames a second), `terminal/termbench` on a
-capture of each build: 27.8 KB a frame before, 20.6 KB after. Slow fields (storm,
-pulse, shield) and materialize's lingering trail showed the rounding as bands and
-stay exact; a plain nearest xterm color, which has only a gray near most dim
-glows, turned the ember's rings gray too. The Devourer's hold (§7) would send the
-explosion 23 KB/s to rounding's 12.5 and exact's 29, one every quarter second at
-200x60: its glow moves most cells further each tick than a hold keeps.
+glows that step a background a few levels a cell. The explosion and ember renderers,
+fast enough that the eye does not hold their steps, call `SetCoarseBg(true)` (a
+fireball, flat tones already, turns it off), and the finalizer rounds each
+background they were last to write: to the xterm color (16-255) within
+`visual.CoarseBgPaletteDE` of it in CIELAB, sent as `48;5;N`, else to the middle of
+its level of `visual.CoarseBgStep` a channel. A run of cells then shares one SGR,
+and every other background stays exact. Bot play at 240x66 under tmux (24 frames a
+second), `terminal/termbench` on a capture of each build: 27.8 KB a frame before,
+20.6 KB after. Slow fields (storm, pulse, shield) and materialize's lingering trail
+showed the rounding as bands and stay exact; a plain nearest xterm color, which has
+only a gray near most dim glows, turned the ember's rings gray too. The Devourer's
+hold (§7) would send the explosion 23 KB/s to rounding's 12.5 and exact's 29, one
+every quarter second at 200x60: its glow moves most cells further each tick than a
+hold keeps.
 
 A third pass then repaints the void region: the part of the frame outside the
 playfield (the centering margin, and the gutter cells beside it) is filled with
@@ -623,9 +626,10 @@ level. Where no split takes away half the error the cell shows its samples' mean
 light too thin for any would hop between half rows as it moves.
 
 - A frame draws a body between its last two ticks, so it glides, its glyph in the cell
-  its core is over, never more than a cell off the header's. Its place is its own less
-  how far off its cell's middle it has been flying (`BodySettle`), so one at rest or in
-  level flight stands on its cells and its glyph in its middle.
+  its core is over: within a cell of the header's at any speed it flies by itself, up to
+  a tick's way behind it when a gale throws it or a chain hauls it. Its place is its own
+  less how far off its cell's middle it has been flying (`BodySettle`), so one at rest or
+  in level flight stands on its cells and its glyph in its middle.
 - Its wake lies along the way it flew: full under the hull, a flare as the hull's end
   passes, then out over the look's `Wake`, brighter the faster the body went, so a dash
   leaves a long one and a coasting runner next to none. The glow and the wake screen
@@ -892,8 +896,9 @@ tones a kind (`boostTone`): a shape in flat tones changes a cell only as a tone'
 edge crosses it, which is what a terminal is sent. In truecolor the samples land
 as `▀` cells over the backgrounds already drawn; a cell whose samples are alike
 (`BoostHalfStep`) or faint (`BoostHalfMin`) keeps the glyph it shows on their
-mean, and the local cursor's cell is left alone. A console draws a tone's own
-entry as a whole cell.
+mean, and the local cursor's cell is left alone. A letter that stays keeps its own
+mask too, so a grayout still grays it (§5). A console draws a tone's own entry as a
+whole cell.
 
 A kind's look comes and goes on the game clock, at the pace `visual.BoostLooks` gives
 it whatever it was lit for: in on the time since it lit, out on the time it has left,
@@ -906,14 +911,14 @@ than the two shares itself between them.
   reach the rim as it ends, in a new pattern each time it lights. Nine to thirteen
   cracks straight out clot into a dark disc round the cursor half way, so eight to
   ten run out and their branches double the lines.
-- **gale**: a sparse hurricane out to its reach. Each arm is a hint of cloud, over
-  which streaks of pale air wind in along a log spiral, brightest just behind an
-  arm's edge, half of them showing faintly between arms, none by the shield. A
-  streak is a closed form of the game clock, its number and a hash of the life it is
-  in (`drawStreak`), so the renderer keeps nothing of it. The wind moves thirty times
-  a second (`BoostGaleStep`): moving with each of sixty frames sent half as much
-  again. It opens outward as it lights and thins out as it ends. A console draws the
-  brighter streaks alone.
+- **gale**: a sparse hurricane out to its reach. Each arm is a hint of cloud between
+  the letters, over which streaks of pale air wind in along a log spiral, brightest
+  just behind an arm's edge, half of them showing faintly between arms, none by the
+  shield. A streak is a closed form of the game clock, its number and a hash of the
+  life it is in (`drawStreak`), so the renderer keeps nothing of it. The wind moves
+  thirty times a second (`BoostGaleStep`): moving with each of sixty frames sent
+  half as much again. It opens outward as it lights and thins out as it ends. A
+  console draws the brighter streaks alone.
 - **blade**: a star of four blades of dense air bent back to points four radii out,
   brightest, at under half opacity, along the edge that leads and thinning toward the
   one that trails, so text reads through it. It fades toward the cursor in

@@ -449,8 +449,9 @@ A species' end names the effect by why it ends:
   out where they hung, as a cut gut does.
 - An expiry (a swarm's charges or lifetime, a data species' lifetime) fades the
   body out, and a cancel or an integrity breach leaves nothing. A body truecolor
-  renders in place of its frames (`Look.Body`) has gone out by then, so its expiry
-  leaves nothing there either.
+  renders in place of its frames (`Look.Body`) has gone out by then, so the cells its
+  expiry leaves there are blank, as many as a console's, since a journal counts a run's
+  entities whatever its terminal's colors.
 - A member an ablative owner finds dead (a pylon's, a tower's, a storm circle's,
   a snake body's) fades out where it stood, in the color its kind goes critical
   in and not the shade it showed, which only its renderer works out, one pooled

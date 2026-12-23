@@ -290,8 +290,9 @@ image in a circle about a cell and changes no simulation.
 `pattern.ReadPicture` decodes its truecolor cells into samples, two by two a cell, and
 refuses more than 262,144 cells (`PictureMaxCells`). `Resource.Picture` reads a name
 the first time it is asked for and keeps the samples, or why it was refused, until the
-next game, so no other tick or frame reads the file. An image that cannot be shown
-stands no vision and is told once a game on the status line.
+next game, so no other tick or frame reads the file. An image that cannot be shown is
+told once a game on the status line, its vision standing undrawn, so a replay makes the
+same entities whether it finds the file or not.
 
 The extensions are `.aimg` and `.aimgz`, and the shipped sample,
 `wad/image/test.aimg`, is an original night landscape (a full moon over hills, a

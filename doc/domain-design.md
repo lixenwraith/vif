@@ -378,9 +378,9 @@ resize changes only local viewport/camera state; it cannot crop the map or annou
 a Shared cursor move. A scenario's `[map]` floor bounds every one of these writes
 from below; it travels with the scenario, so every instance holds the same one.
 A crop first moves what stands still on the map, then tags what the new bounds
-leave outside: each `engine.Reflower` (an inert pylon's system, a magic square's)
-and a fixed cursor take the cell `ConfigResource.Standing` gives theirs, as far
-from the edge whose third of the map it stood in, or from the middle, so a
+leave outside: each `engine.Reflower` (an inert pylon's system, a magic square's, a
+vision's) and a fixed cursor take the cell `ConfigResource.Standing` gives theirs, as
+far from the edge whose third of the map it stood in, or from the middle, so a
 layout laid from the map's anchors stands as a new game would lay it.
 
 The session-shared latch survives lobby wait, disconnect, and journal replay. A

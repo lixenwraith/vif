@@ -459,7 +459,7 @@ func (s *ParticleSystem) spawnOne(e event.ParticleSpawnEntry, cx, cy int) {
 		dx, dy := preciseX-centerX, aspect.Circular(preciseY-centerY)
 		kinetic.VelX, kinetic.VelY = orbitKick(dx, dy, orbit.speed, spin, aspect)
 		if e.Throw > 0 && e.Ripen > 0 {
-			// It slows to a stand as it ripens, then falls back as it was thrown
+			// The pull alone would stand it as it ripens; the drag turns it back before that
 			outX, outY := vmath.Normalize2D(dx, dy)
 			kinetic.VelX, kinetic.VelY = e.Throw*outX, aspect.FromCircular(e.Throw*outY)
 			kinetic.AccelX, kinetic.AccelY = -kinetic.VelX/e.Ripen.Seconds(), -kinetic.VelY/e.Ripen.Seconds()

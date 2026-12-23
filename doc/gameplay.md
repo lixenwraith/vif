@@ -466,14 +466,15 @@ another participant still goes home; one walled off from its owner comes to rest
 where it is. A wall that lands on a drop pushes it to the nearest free cell, and a
 drop with none left on the map is lost.
 
-A boost's drop lies 10 s (`LootSpec.Life`), a scenario's own kind that lights a boost
-as a code one; no other drop runs out of time. Over its last 4 s its glow turns faster
-and faster, to 3.5 times its steady rate, its letter beating once a turn, and one still
-uncollected then blows up where it lies: a fireball in the drop's own colors, and on
-every target within 13 columns five times what a special-fire center deals (§7), a lit
-quad multiplying that, credited to the drop's owner. It costs no heat and hurts no
-cursor. Collected on its last tick, the drop still lights its boost. A Devourer takes
-a still drop its flesh covers, in a flash; one flying home passes over it.
+A boost's drop left still, as a runner's is, lies 10 s (`LootSpec.Life`), a scenario's
+own kind that lights a boost as a code one; one flying home, and any other kind's drop,
+never runs out of time. Over its last 4 s its glow turns faster and faster, to 3.5 times
+its steady rate, its letter beating once a turn, and one still uncollected then blows up
+where it lies: a fireball in the drop's own colors, and on every target within 13 columns
+five times what a special-fire center deals (§7), a lit quad multiplying that, credited
+to the drop's owner. It costs no heat and hurts no cursor. Collected on its last tick,
+the drop still lights its boost. A Devourer takes a still drop its flesh covers, in a
+flash; one flying home passes over it.
 
 | Loot | Rune | Collection effect |
 |---|---|---|
@@ -1161,10 +1162,10 @@ one that stands the digits in order, 1 2 3 over 4 5 6 over 7 8 9 or 9 8 7 over
 6 5 4 over 3 2 1, each four turns from the start. The next defense sheds the share
 it holds of 36 dust, in the blocks' digits evenly round the shield's rim, and
 empties it, as the shield's fall does. The dust rides the gust straight out at 28
-columns a second (`SquareDustThrow`) and slows to a stand in the 3 s it ripens
-(`SquareDustRipen`), by then among the bodies walking back: special auto-fire takes
-it only once it is ripe, a press at any time, and the blast wears every body within
-12 columns of a dust.
+columns a second (`SquareDustThrow`), slows, turns back some 2 s on and is ripe at 3
+(`SquareDustRipen`), by then among the bodies walking in: special auto-fire takes it
+only once it is ripe, a press at any time, and the blast wears every body within 12
+columns of a dust.
 
 ## 11. System inventory
 

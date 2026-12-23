@@ -173,6 +173,11 @@ Tests · Locks · Docs · Git and branches.
   thing itself. A derived resource is created in `engine.newGameContext`, rewritten
   by its owner every tick and never captured, so it bumps no schema; systems run in
   ascending `Priority`, so only a later system reads it the same tick.
+- The entities a run makes turn on nothing two hosts may differ in: its terminal's
+  colors, as a headless replay always runs in 256, or a file a root may lack. One made
+  here and left out there moves every later id of its domain, and the journal's next
+  digest parts on `entities`. Make it on every host and have it draw nothing, as
+  `CompositeSystem.leaveBody` and `TransientSystem.showVision` do.
 - An event the session layer authors from outside a tick, a probe's handler or a
   signal's, goes in under the world lock as
   `PushEventFull(..., event.OriginSession, core.DomainPlayer)`, as
