@@ -143,7 +143,7 @@ func newConsole(p engine.ConsolePalette) *Console {
 	}
 	for bg := range uint8(16) {
 		for fg := range uint8(16) {
-			c.legible[fg][bg] = c.nearestWhere(fg, func(e uint8) bool { return labDistance(c.lab[e], c.lab[bg]) >= consoleClashDE })
+			c.legible[fg][bg] = c.nearestWhere(fg, func(e uint8) bool { return LabDistance(c.lab[e], c.lab[bg]) >= consoleClashDE })
 			c.readable[fg][bg] = c.nearestWhere(fg, func(e uint8) bool { return c.Contrast(e, bg) >= consoleUIContrast })
 		}
 	}
@@ -155,7 +155,7 @@ func (c *Console) Nearest(rgb color.RGB, among ...uint8) uint8 {
 	l := Lab(rgb)
 	best, bestD := among[0], math.Inf(1)
 	for _, i := range among {
-		if d := labDistance(l, c.lab[i]); d < bestD {
+		if d := LabDistance(l, c.lab[i]); d < bestD {
 			best, bestD = i, d
 		}
 	}
@@ -220,7 +220,7 @@ func (c *Console) nearestLab(l [3]float64, n uint8) uint8 {
 	var best uint8
 	bestD := math.Inf(1)
 	for i := range n {
-		if d := labDistance(l, c.lab[i]); d < bestD {
+		if d := LabDistance(l, c.lab[i]); d < bestD {
 			best, bestD = i, d
 		}
 	}
@@ -234,7 +234,7 @@ func (c *Console) nearestWhere(fg uint8, ok func(uint8) bool) uint8 {
 	}
 	best, bestD := fg, math.Inf(1)
 	for e := range uint8(16) {
-		if d := labDistance(c.lab[fg], c.lab[e]); ok(e) && d < bestD {
+		if d := LabDistance(c.lab[fg], c.lab[e]); ok(e) && d < bestD {
 			best, bestD = e, d
 		}
 	}
@@ -398,7 +398,8 @@ var labCbrt = func() (t [labCbrtSteps + 2]float32) {
 	return t
 }()
 
-func labDistance(a, b [3]float64) float64 {
+// LabDistance is how different two colors Lab gives look
+func LabDistance(a, b [3]float64) float64 {
 	dl, da, db := a[0]-b[0], a[1]-b[1], a[2]-b[2]
 	return math.Sqrt(dl*dl + da*da + db*db)
 }

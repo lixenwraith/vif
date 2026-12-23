@@ -277,6 +277,83 @@ func TestAGalesWindIsDrawnAlikeAtOneMoment(t *testing.T) {
 	}
 }
 
+// airWorld is a world whose cursor burns a gale and a blade half through, and a frame of
+// their air over what under draws
+func airWorld(t *testing.T) (w *engine.World, frame func(under func(*render.RenderBuffer)) *render.RenderBuffer) {
+	t.Helper()
+	gameCtx, cursors := peerWorld(t, 1)
+	w = gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	w.Positions.SetPosition(cursors[0], component.PositionComponent{X: 40, Y: 10})
+	var lit component.BoostComponent
+	for _, kind := range []component.BoostKind{component.BoostGale, component.BoostBlade} {
+		lit.Total[kind] = component.BoostSpecs[kind].Duration
+		lit.Remaining[kind] = lit.Total[kind] / 2
+	}
+	w.Components.Boost.SetComponent(cursors[0], lit)
+	return w, func(under func(*render.RenderBuffer)) *render.RenderBuffer {
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		if under != nil {
+			under(buf)
+		}
+		NewBoostRenderer(gameCtx).Render(peerContext(gameCtx), buf)
+		return buf
+	}
+}
+
+// TestABoostsAirLiesOnAStrobesLight: a strobe fills the cells nothing drew on, so the
+// air of a gale and a blade lies on its light, and stands in a flash as no dark shape
+func TestABoostsAirLiesOnAStrobesLight(t *testing.T) {
+	t.Parallel()
+	w, frame := airWorld(t)
+	w.Resources.View.Strobe = engine.StrobeState{Active: true, Color: color.White, Intensity: 1}
+	buf, drawn := frame(nil), 0
+	for y := range 24 {
+		for x := range 80 {
+			c := buf.CellAt(x, y)
+			if c == (terminal.Cell{}) {
+				continue
+			}
+			drawn++
+			if color.Luma(c.Bg) < color.Luma(color.White)/2 || c.Rune == '▀' && color.Luma(c.Fg) < color.Luma(color.White)/2 {
+				t.Fatalf("in a white flash the air at (%d, %d) is %+v, want it light", x, y, c)
+			}
+		}
+	}
+	if drawn == 0 {
+		t.Fatal("no air was drawn, so this proves nothing")
+	}
+}
+
+// TestALetterInABoostsAirStaysTheGrayouts: the air of a gale and a blade tints a letter's
+// cell and takes no part of its mask, which a grayout reads
+func TestALetterInABoostsAirStaysTheGrayouts(t *testing.T) {
+	t.Parallel()
+	_, frame := airWorld(t)
+	buf := frame(func(buf *render.RenderBuffer) {
+		buf.SetWriteMask(visual.GrayoutMask)
+		for y := range 24 {
+			for x := range 80 {
+				buf.SetFgOnly(x, y, 'e', color.White, terminal.AttrNone)
+			}
+		}
+	})
+	tinted := 0
+	for y := range 24 {
+		for x := range 80 {
+			if c := buf.CellAt(x, y); c.Rune == 'e' && c.Bg != (color.RGB{}) {
+				tinted++
+				if mask := buf.MaskAt(x, y); mask != visual.GrayoutMask {
+					t.Fatalf("a letter tinted at (%d, %d) carries mask %08b, want its own %08b", x, y, mask, visual.GrayoutMask)
+				}
+			}
+		}
+	}
+	if tinted == 0 {
+		t.Fatal("no letter was tinted, so this proves nothing")
+	}
+}
+
 // TestAGuardsCracksRunFromItsMiddleToItsRimAllRound: each time a guard lights its
 // cracks start at its middle, keep to the dome and reach its rim, leaving no third of
 // it whole, and branch, a branch reaching samples well after a crack straight out

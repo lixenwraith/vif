@@ -141,8 +141,9 @@ func (r *ExplosionRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 	}
 
 	// The frame's end darkens the background under a transient's glyph and rounds a
-	// coarse one, either of which would part a half block's lower half from its upper
-	buf.SetWriteMask(visual.MaskField)
+	// coarse one, either of which would part a half block's lower half from its upper,
+	// and a vision draws again over what a field alone drew
+	buf.SetWriteMask(visual.MaskComposite)
 	buf.SetCoarseBg(false)
 	since, _ := sinceTick(ctx, world.Resources.Time)
 	for i := range centers {

@@ -460,6 +460,9 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 		}
 
 	case component.ShieldTypeLoot:
+		// A drop stands on a vision, which draws again over what a field alone drew
+		buf.SetWriteMask(visual.MaskComposite)
+		defer buf.SetWriteMask(visual.MaskField)
 		if loot, ok := r.gameCtx.World.Components.Loot.GetPtr(shieldEntity); ok && loot.Look.Rune != 0 {
 			lootLook = &loot.Look
 			style.GlowColor = lootLook.Glow

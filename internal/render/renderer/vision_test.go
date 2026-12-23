@@ -12,6 +12,8 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
 )
@@ -168,5 +170,48 @@ func TestNoFieldVeilsAVisionAndWhatStandsOnItStays(t *testing.T) {
 	}
 	if body := buf.CellAt(52, 20); body.Rune != '@' || body.Bg == visual.RgbBackground {
 		t.Fatalf("a body on the vision draws %+v, want its glyph over the image", body)
+	}
+}
+
+// TestADropAndAFireballStandOnAVision: neither is a field, so the image drawn again over
+// the fields leaves every cell of a drop's halo and letter and of a fireball as it was
+func TestADropAndAFireballStandOnAVision(t *testing.T) {
+	const width, height = 100, 40
+	w := engine.NewWorld()
+	game := engine.NewGameContextWithClock(w, width, height, engine.NewManualClock())
+	cfg := w.Resources.Config
+	cfg.ColorMode = terminal.ColorModeTrueColor
+	cfg.MapWidth, cfg.MapHeight, cfg.ViewportWidth, cfg.ViewportHeight = width, height, width, height
+	drop := w.CreateEntity(core.DomainPlayer)
+	w.Positions.SetPosition(drop, component.PositionComponent{X: 60, Y: 18})
+	w.Components.Loot.SetComponent(drop, component.LootComponent{Look: visual.LootVisuals[component.LootRod]})
+	w.Components.Shield.SetComponent(drop, component.ShieldComponent{Active: true, Type: component.ShieldTypeLoot, Radius: parameter.LootShieldRadius})
+	w.Resources.Transient.ExplosionBacking[0] = engine.ExplosionCenter{X: 40, Y: 20, Radius: 10, Intensity: 1,
+		Age: int64(parameter.FireballDuration / 3), DurNano: int64(parameter.FireballDuration), Type: event.ExplosionTypeFireball, Color: color.Red, Glow: color.Red}
+	w.Resources.Transient.ExplosionCount = 1
+	ctx := render.RenderContext{MapWidth: width, MapHeight: height, ViewportWidth: width, ViewportHeight: height, CellAspect: cfg.CellAspect}
+
+	at := visionAt(t, component.VisionComponent{X: 50, Y: 20}, width, height)
+	clean, drawn, lit := at(1500*time.Millisecond, nil), [height][width]terminal.Cell{}, 0
+	buf := at(1500*time.Millisecond, func(buf *render.RenderBuffer) {
+		NewExplosionRenderer(game).Render(ctx, buf)
+		NewShieldRenderer(game).Render(ctx, buf)
+		for y := range height {
+			for x := range width {
+				if drawn[y][x] = buf.CellAt(x, y); drawn[y][x] != clean.CellAt(x, y) {
+					lit++
+				}
+			}
+		}
+	})
+	if lit == 0 || drawn[18][60].Rune != visual.LootVisuals[component.LootRod].Rune {
+		t.Fatalf("the drop and the fireball changed %d cells, the drop's to %q, so this proves nothing", lit, drawn[18][60].Rune)
+	}
+	for y := range height {
+		for x := range width {
+			if got := buf.CellAt(x, y); got != drawn[y][x] {
+				t.Fatalf("the vision drawn again leaves (%d, %d) %+v, want what stood on it, %+v", x, y, got, drawn[y][x])
+			}
+		}
 	}
 }

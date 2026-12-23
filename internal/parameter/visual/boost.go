@@ -132,12 +132,11 @@ const (
 	BoostBladeShadeAlpha = 0.12
 )
 
-// A quad's two bands lie across the front of a sphere BoostQuadMargin columns past
-// the shield and cross where it is nearest the eye, each BoostQuadWidth of its
-// radius either side of its line, a ring from BoostQuadRingIn to BoostQuadRingOut
-// of the radius round the crossing. A cyan piece BoostQuadPiece radians long runs
-// each band, BoostQuadTurnsFrom turns a second, climbing over the quad's last
-// BoostQuadRush to BoostQuadTurnsTo.
+// A quad's two bands lie across the front of a sphere BoostQuadMargin columns past the
+// shield and cross where it is nearest the eye, each BoostQuadWidth of its radius either
+// side of its line, a ring from BoostQuadRingIn to BoostQuadRingOut of it round the
+// crossing. A cyan piece BoostQuadPiece radians long runs each band, BoostQuadTurnsFrom
+// turns a second, up to BoostQuadTurnsTo over the quad's last BoostQuadRush.
 const (
 	BoostQuadMargin    = 0.5
 	BoostQuadWidth     = 0.16

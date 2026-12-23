@@ -622,7 +622,9 @@ func finalizeTrueColor(b *RenderBuffer) {
 		case cell.Attrs&terminal.AttrBg256 != 0:
 			// An index is no RGB to dim or round
 		default:
-			if b.occlusionDim && cell.Rune != 0 && b.masks[i]&visual.OcclusionDimMask != 0 {
+			// A block glyph the ground drew is half its picture, no letter to read
+			ground := b.masks[i]&visual.MaskWall != 0 && cell.Rune >= '▀' && cell.Rune <= '▟'
+			if b.occlusionDim && cell.Rune != 0 && !ground && b.masks[i]&visual.OcclusionDimMask != 0 {
 				cell.Bg = color.Scale(cell.Bg, visual.OcclusionDimFactor)
 			}
 			if b.coarse[i] {

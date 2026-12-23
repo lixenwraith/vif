@@ -180,6 +180,8 @@ type BoostRenderer struct {
 	minX, maxX int // the field's columns the map shows
 	minY, maxY int
 
+	ground color.RGB // what a cell nothing drew on shows as the frame ends
+
 	quadTones [quadToneCount]boostTone
 	quadStep  int
 
@@ -210,6 +212,14 @@ func (r *BoostRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffe
 	since, _ := sinceTick(ctx, world.Resources.Time)
 	elapsed := world.Resources.Time.GameElapsed() + since
 
+	// A strobe fills the cells nothing drew on, so air laid on the theme's color would
+	// stand in its flash as a dark shape
+	r.ground = visual.RgbBackground
+	if strobe := world.Resources.View.Strobe; strobe.Active && !r.console {
+		if at := computeEnvelopeIntensity(strobe); at > 0 {
+			r.ground = color.Scale(strobe.Color, at)
+		}
+	}
 	r.frame++
 	local := roster.Viewed()
 	for slot := range parameter.MaxPlayers {
@@ -347,20 +357,27 @@ func (r *BoostRenderer) flush(buf *render.RenderBuffer, f *boostFrame, skip bool
 				continue
 			}
 			x, y := r.cellX+cx, r.cellY+cy
+			// A letter that stays takes no field's mask, so a grayout keeps it gray
+			shows, mask := buf.CellAt(x, y).Rune, visual.MaskField
+			if shows != 0 && shows != ' ' {
+				mask = visual.MaskNone
+			}
+			buf.SetWriteMask(mask)
 			tc, bc := top.rgb(), bottom.rgb()
 			if *top == *bottom && ta < 1 {
-				buf.SetBgOnly(x, y, buf.BackgroundAt(x, y, visual.RgbBackground).Lerp(tc, ta))
+				buf.SetBgOnly(x, y, buf.BackgroundAt(x, y, r.ground).Lerp(tc, ta))
 				continue
 			}
 			if ta < 1 || ba < 1 {
-				under := buf.BackgroundAt(x, y, visual.RgbBackground)
+				under := buf.BackgroundAt(x, y, r.ground)
 				tc, bc = under.Lerp(tc, ta), under.Lerp(bc, ba)
 			} else if tc == bc {
 				buf.SetBgOnly(x, y, tc)
 				continue
 			}
 			if !halfAlike(tc, bc) {
-				if shows := buf.CellAt(x, y).Rune; max(ta, ba) >= visual.BoostHalfMin || shows == 0 || shows == ' ' {
+				if max(ta, ba) >= visual.BoostHalfMin || mask == visual.MaskField {
+					buf.SetWriteMask(visual.MaskField)
 					buf.SetWithBg(x, y, '▀', tc, bc)
 					continue
 				}
@@ -368,6 +385,7 @@ func (r *BoostRenderer) flush(buf *render.RenderBuffer, f *boostFrame, skip bool
 			buf.SetBgOnly(x, y, tc.Lerp(bc, 0.5))
 		}
 	}
+	buf.SetWriteMask(visual.MaskField)
 }
 
 // guardShape is the glass dome's samples: each one's tone as the light it stands in
@@ -973,22 +991,26 @@ func (r *BoostRenderer) drawGale(ctx *render.RenderContext, buf *render.RenderBu
 	front := vmath.Lerp(f.radius+visual.BoostGaleEye, reach, in)
 	if !r.console {
 		cloud := visual.BoostGaleCloud * f.blend * math.Ceil(left*visual.BoostGaleTones) / visual.BoostGaleTones
-		bare := visual.RgbBackground.Lerp(visual.RgbBoostGaleShade, cloud)
+		bare := r.ground.Lerp(visual.RgbBoostGaleShade, cloud)
 		turned, band := shareUnits(spec.Passed(f.elapsed, 0, 0, f.radius)), shareUnits(visual.BoostGaleBand)
+		// So faint a light keeps off letters and takes no field's mask: a grayout keeps them
+		// gray, and a pause, which dims what a field lit, leaves no dark arms
+		buf.SetWriteMask(visual.MaskNone)
 		for k, lies := range g.lies {
 			if lies+turned > band || float64(g.out[k]) > front {
 				continue
 			}
-			sx, sy, ok := mapCell(ctx, f.x+int(g.dx[k]), f.y+int(g.dy[k]))
-			if !ok {
+			sx, sy, ok := ctx.MapToScreen(f.x+int(g.dx[k]), f.y+int(g.dy[k]))
+			if under := buf.CellAt(sx, sy).Rune; !ok || under != 0 && under != ' ' {
 				continue
 			}
 			tint := bare
-			if under := buf.BackgroundAt(sx, sy, visual.RgbBackground); under != visual.RgbBackground {
+			if under := buf.BackgroundAt(sx, sy, r.ground); under != r.ground {
 				tint = under.Lerp(visual.RgbBoostGaleShade, cloud)
 			}
 			buf.SetBgOnly(sx, sy, tint)
 		}
+		buf.SetWriteMask(visual.MaskField)
 	}
 	for i := range int(reach * visual.BoostGaleStreaks) {
 		r.drawStreak(ctx, buf, &f, spec, uint64(i), front, left)
@@ -1050,19 +1072,11 @@ var galeDip, galeAlong = math.Sincos(visual.BoostGalePitch)
 // hashShare is one of four draws a hash holds, 0 to 1
 func hashShare(h uint64, draw uint) float64 { return float64(h>>(16*draw)&0xffff) / (1 << 16) }
 
-// mapCell is where a map cell shows on screen, false off the map or the view
-func mapCell(ctx *render.RenderContext, x, y int) (sx, sy int, ok bool) {
-	if x < 0 || y < 0 || x >= ctx.MapWidth || y >= ctx.MapHeight {
-		return 0, 0, false
-	}
-	return ctx.MapToScreen(x, y)
-}
-
 // tintHalf lays a color at an opacity over one half of a cell, half rows counted from
 // the map's top, or over all of one that shows a glyph, at half of it; a console fills
 // the cell
 func (r *BoostRenderer) tintHalf(ctx *render.RenderContext, buf *render.RenderBuffer, x, half int, c color.RGB, a float64) {
-	sx, sy, ok := mapCell(ctx, x, half>>1)
+	sx, sy, ok := ctx.MapToScreen(x, half>>1)
 	if !ok {
 		return
 	}
@@ -1070,14 +1084,16 @@ func (r *BoostRenderer) tintHalf(ctx *render.RenderContext, buf *render.RenderBu
 		buf.SetBg256(sx, sy, visual.Boost256Gale)
 		return
 	}
-	under := buf.BackgroundAt(sx, sy, visual.RgbBackground)
+	under := buf.BackgroundAt(sx, sy, r.ground)
 	halves := [2]color.RGB{under, under}
 	switch cell := buf.CellAt(sx, sy); cell.Rune {
 	case '▀':
 		halves[0] = cell.Fg
 	case 0, ' ':
 	default:
+		buf.SetWriteMask(visual.MaskNone)
 		buf.SetBgOnly(sx, sy, under.Lerp(c, a/2))
+		buf.SetWriteMask(visual.MaskField)
 		return
 	}
 	halves[half&1] = halves[half&1].Lerp(c, a)

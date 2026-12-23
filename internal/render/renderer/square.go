@@ -107,8 +107,10 @@ func (r *SquareRenderer) fields(ctx render.RenderContext, buf *render.RenderBuff
 }
 
 // lights reports whether a light round the shield shows at a cell, false where a vision
-// hides the shield and all round it
-func lights(buf *render.RenderBuffer, sx, sy int) bool { return buf.MaskAt(sx, sy) != visual.MaskWall }
+// hides the shield and all round it. A vision's mask is a wall's, which takes the light.
+func (r *SquareRenderer) lights(buf *render.RenderBuffer, sx, sy int) bool {
+	return r.gameCtx.World.Components.Vision.CountEntities() == 0 || buf.MaskAt(sx, sy) != visual.MaskWall
+}
 
 // flash tints where a line's strike lands in its kind's glow, a share of the way
 // from full to gone; a console draws none
@@ -120,7 +122,7 @@ func (r *SquareRenderer) flash(ctx render.RenderContext, buf *render.RenderBuffe
 	minX, minY, maxX, maxY := ctx.VisibleMapBounds()
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
-			if sx, sy, visible := ctx.MapToScreen(x, y); visible && faces(x, y) && lights(buf, sx, sy) {
+			if sx, sy, visible := ctx.MapToScreen(x, y); visible && faces(x, y) && r.lights(buf, sx, sy) {
 				buf.SetBgScreen(sx, sy, visual.SquareKinds[kind].Glow, visual.RgbBackground, visual.SquareStrikeAlpha*left)
 			}
 		}
@@ -142,7 +144,7 @@ func (r *SquareRenderer) streaks(ctx render.RenderContext, buf *render.RenderBuf
 		for n := range visual.SquareTempestTail {
 			at := sq.OrbAt(head-sense*float64(n)/orbit, ctx.CellAspect, ctx.MapWidth, ctx.MapHeight)
 			sx, sy, visible := ctx.MapToScreen(at.X, at.Y)
-			if at == last || !visible || !lights(buf, sx, sy) {
+			if at == last || !visible || !r.lights(buf, sx, sy) {
 				continue
 			}
 			last = at
@@ -182,7 +184,7 @@ func (r *SquareRenderer) surge(ctx render.RenderContext, buf *render.RenderBuffe
 				shape = 1 + depth
 			}
 			sx, sy, visible := ctx.MapToScreen(x, y)
-			if shape <= 0 || distSq == 0 || !visible || !lights(buf, sx, sy) {
+			if shape <= 0 || distSq == 0 || !visible || !r.lights(buf, sx, sy) {
 				continue
 			}
 			if r.console != nil {
@@ -395,6 +397,9 @@ func (r *SquareRenderer) entry(ctx render.RenderContext, buf *render.RenderBuffe
 // plate darkens what of a vision lies under a row of a legend entry, which a bright
 // image would drown, a console's to its black
 func (r *SquareRenderer) plate(ctx render.RenderContext, buf *render.RenderBuffer, x, y, cells int) {
+	if r.gameCtx.World.Components.Vision.CountEntities() == 0 {
+		return
+	}
 	for i := range cells {
 		sx, sy, visible := ctx.MapToScreen(x+i, y)
 		if !visible || buf.MaskAt(sx, sy)&visual.MaskWall == 0 {

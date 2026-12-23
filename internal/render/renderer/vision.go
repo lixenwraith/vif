@@ -378,7 +378,7 @@ func newConsoleShades(console *render.Console) *consoleShades {
 				mix := consoleMix{lab: render.Lab(color.Lerp(under, over, ink)),
 					cell: terminal.Cell{Rune: visual.Density256Chars[i+1], Fg: color.RGB{R: fg}, Bg: color.RGB{R: bg}}}
 				if ink < 1 {
-					mix.apart = labApart(render.Lab(under), render.Lab(over))
+					mix.apart = render.LabDistance(render.Lab(under), render.Lab(over))
 				}
 				s.mixes = append(s.mixes, mix)
 			}
@@ -394,14 +394,10 @@ func (s *consoleShades) cell(c color.RGB) terminal.Cell {
 	if *near == 0 {
 		lab, best := render.Lab(c), math.Inf(1)
 		for i := range s.mixes {
-			if d := labApart(lab, s.mixes[i].lab) + visual.VisionGrain256*s.mixes[i].apart; d < best {
+			if d := render.LabDistance(lab, s.mixes[i].lab) + visual.VisionGrain256*s.mixes[i].apart; d < best {
 				best, *near = d, uint16(i+1)
 			}
 		}
 	}
 	return s.mixes[*near-1].cell
-}
-
-func labApart(a, b [3]float64) float64 {
-	return math.Sqrt((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2]))
 }
