@@ -45,6 +45,9 @@ const (
 // Lightning256ColorLUT is the background per lightning color type: cyan, red, gold, green, violet
 var Lightning256ColorLUT = [5]uint8{ConBrightCyan, ConBrightRed, ConBrightYellow, ConBrightGreen, ConBrightMagenta}
 
+// Lightning256Core is the middle of a trunk, whatever color its forks are
+const Lightning256Core = ConBrightWhite
+
 // SpiritBaseOffsets color determines starting point in gradient (0-255) for spirit animation coloring
 // Uses existing HeatGradientLUT, progress maps to LUT range based on base color offset
 var SpiritBaseOffsets = [8]int{

@@ -335,9 +335,8 @@ var StormCircleColors = []color.RGB{
 	color.DodgerBlue, // Cyan
 }
 
-// LightningTrueColorLUT is TrueColor gradient endpoints per lightning color type
-// Index by LightningColorType to get (core, hot) RGB pair
-// Core = base color at end of life, Hot = bright color at full life
+// LightningTrueColorLUT is each lightning color type's own color, which a bolt is drawn
+// in, and the hot one the core of a trunk cools from
 var LightningTrueColorLUT = [5][2]color.RGB{
 	{color.VibrantCyan, color.White},       // Cyan
 	{color.Brick, color.MistyRose},         // Red
