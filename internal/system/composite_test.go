@@ -242,14 +242,16 @@ func TestADataSpeciesLeavesItsPrototypesLook(t *testing.T) {
 	}
 }
 
-// TestARenderedBodyItsLifetimePutOutLeavesNothing: a body truecolor renders fades as
-// its lifetime ends, so its end leaves none of its frame's cells there; a console,
-// which draws the frame, and a body cut short of its lifetime leave them all
-func TestARenderedBodyItsLifetimePutOutLeavesNothing(t *testing.T) {
+// TestARenderedBodyItsLifetimePutOutLeavesNothingShown: a body truecolor renders fades
+// as its lifetime ends, so none of the cells its end leaves shows there; a console, which
+// draws the frame, and a body cut short of its lifetime show them all. As many are left
+// in either color mode, or a run's entities would turn on the terminal it played in.
+func TestARenderedBodyItsLifetimePutOutLeavesNothingShown(t *testing.T) {
+	left := map[int]bool{}
 	for _, c := range []struct {
-		mode   terminal.ColorMode
-		left   time.Duration
-		leaves bool
+		mode  terminal.ColorMode
+		left  time.Duration
+		shows bool
 	}{
 		{terminal.ColorModeTrueColor, 0, false},
 		{terminal.ColorModeTrueColor, time.Second, true},
@@ -266,9 +268,14 @@ func TestARenderedBodyItsLifetimePutOutLeavesNothing(t *testing.T) {
 		w.Components.Timer.SetComponent(header, timer)
 
 		end := endBody(t, w, ready(NewCompositeSystem(w)).(*CompositeSystem), header, component.DeathFadeout)
-		if left := len(end.cells[event.EventFadeoutSpawnBatch]) > 0; left != c.leaves {
-			t.Fatalf("color mode %v, %v of its lifetime left: cells left %v, want %v", c.mode, c.left, left, c.leaves)
+		cells := end.cells[event.EventFadeoutSpawnBatch]
+		left[len(cells)] = true
+		if shows := slices.ContainsFunc(cells, func(e component.EffectCell) bool { return e.Rune != 0 || e.Solid }); shows != c.shows {
+			t.Fatalf("color mode %v, %v of its lifetime left: cells that show %v, want %v", c.mode, c.left, shows, c.shows)
 		}
+	}
+	if len(left) != 1 || left[0] {
+		t.Fatalf("the ends left %v cells, want as many of each", left)
 	}
 }
 

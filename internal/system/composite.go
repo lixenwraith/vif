@@ -359,7 +359,7 @@ func (b *bodyLook) cellOf(m *component.MemberEntry) (cell component.EffectCell, 
 		return component.EffectCell{Bg: b.color, Solid: true}, true
 	}
 	row, col := m.OffsetY+b.foot.HeaderY, m.OffsetX+b.foot.HeaderX
-	if b.out || row < 0 || row >= b.foot.Height || col < 0 || col >= b.foot.Width {
+	if row < 0 || row >= b.foot.Height || col < 0 || col >= b.foot.Width {
 		return cell, false
 	}
 	if b.glyph != nil {
@@ -409,6 +409,10 @@ func (s *CompositeSystem) leaveBody(effect component.DeathEffect, members []comp
 		}
 		cell.X, cell.Y = pos.X, pos.Y
 		if effect == component.DeathFadeout {
+			if body.out {
+				// Blank, not left out: what a run makes turns on no terminal's colors
+				cell.Rune, cell.Solid = 0, false
+			}
 			grounds.Entries = append(grounds.Entries, cell)
 			continue
 		}
