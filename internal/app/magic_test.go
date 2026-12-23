@@ -185,6 +185,76 @@ func TestMagicsBurstFillsByHeatAndHitsForEnter(t *testing.T) {
 	}
 }
 
+// TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat: in the shipped magic a
+// spell filled by any kind ends every body standing on the map, whatever its rank, by
+// the time its wave has crossed it, and stands an image over the square that the
+// caster's heat and overheat pick, one of ten to each twenty of their two hundred
+func TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat(t *testing.T) {
+	t.Parallel()
+	a := newMagicOn(t, 120, 40)
+	w := a.World()
+	layMagic(t, a)
+	cursor := w.Resources.Player.Slot(0)
+	push := func(et event.EventType, p any) {
+		a.Context().PushEventOrigin(et, p, event.OriginDebug)
+		a.Settle()
+	}
+	push(event.EventEnergySetRequest, &event.EnergySetPayload{Entity: cursor, Value: parameter.GodEnergyAmount})
+	const bands = 10
+	full := parameter.HeatMax + parameter.HeatMaxOverheat
+	images := map[string]int{}
+	for band := range bands {
+		push(event.EventHeatSetRequest, &event.HeatSetRequestPayload{Entity: cursor, Value: (2*band + 1) * full / (2 * bands)})
+		cfg := w.Resources.Config
+		for i, body := range w.Resources.Behaviors {
+			push(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: body.Name,
+				X: 6 + i*(cfg.MapWidth-12)/len(w.Resources.Behaviors), Y: 3 + i%2*(cfg.MapHeight-7)})
+		}
+		a.Tick(2)
+
+		// The places a kind's blocks stand on, lit as a spell's, it has filled
+		kind := component.SquareKind(band % int(component.SquareKindCount))
+		var standing []core.Entity
+		w.RunSafe(func() {
+			w.Components.Square.Each(func(_ core.Entity, sq *component.SquareComponent) bool {
+				sq.Spell, sq.SpellLit, sq.SpellTimer = 0, true, time.Second
+				for p := range component.SquareBlocks {
+					if sq.KindAt(p) == kind {
+						sq.Spell |= 1 << p
+					}
+				}
+				return true
+			})
+			standing = w.Components.Behavior.GetAllEntities()
+		})
+		if len(standing) < len(w.Resources.Behaviors) {
+			t.Fatalf("%d bodies stand, want one at least of each of the %d programs", len(standing), len(w.Resources.Behaviors))
+		}
+		a.Tick(1)
+		w.RunSafe(func() {
+			w.Components.Vision.Each(func(_ core.Entity, v *component.VisionComponent) bool {
+				if at, _ := w.Positions.GetPosition(cursor); v.X != at.X || v.Y != at.Y {
+					t.Errorf("the image stands about (%d,%d), want the cursor's (%d,%d)", v.X, v.Y, at.X, at.Y)
+				}
+				images[v.Path]++
+				return true
+			})
+		})
+		if len(images) != band+1 {
+			t.Fatalf("a spell at heat %d of %d shows %v, want an image no colder heat showed", (2*band+1)*full/(2*bands), full, images)
+		}
+		a.Tick(int((parameter.SquareSpellWave + parameter.DeathWaveLinger) / parameter.GameUpdateInterval))
+		w.RunSafe(func() {
+			for _, body := range standing {
+				if b, ok := w.Components.Behavior.GetPtr(body); ok {
+					t.Errorf("a %s stands through a spell the %s filled", w.Resources.Behaviors[b.Program].Name, component.SquareKinds[kind].Name)
+				}
+			}
+		})
+		a.Tick(int(time.Second / parameter.GameUpdateInterval))
+	}
+}
+
 // TestMagicsTurnsDriveItsMusic: the shipped magic leaves the music on, and the keys
 // that turn its square count toward the tempo the music follows
 func TestMagicsTurnsDriveItsMusic(t *testing.T) {

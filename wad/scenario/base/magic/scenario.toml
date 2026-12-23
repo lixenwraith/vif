@@ -1,4 +1,4 @@
-description = "Magic: turn the rows and columns of a magic square under its shield; three attacks along an edge strike what nears the side it faces, three tempest or defense blocks along any row or column turn a wind round the shield or boost it, and one kind filling the three blocks a spell lights casts it all round."
+description = "Magic: turn the rows and columns of a magic square under its shield; three attacks along an edge strike what nears the side it faces, three tempest or defense blocks along any row or column turn a wind round the shield or boost it, and any one kind filling the three blocks a spell lights ends every body on the screen."
 min_players = 1
 max_players = 1
 
@@ -10,6 +10,8 @@ max_players = 1
 # strays, and one sends a wave, one more each round. The attack on an edge strikes
 # each 2 s, ending what nears the side it faces whatever its rank, and its orb ends
 # what it touches; a tempest or a defense fires from the middle row and column too.
+# Once the waves outgrow the weapons and the strikes, the spells hold them: whichever
+# kind fills one ends every body on the map.
 
 # The least map that holds the square on blocks a row tall with its cursor's orbs
 # circling on it, which takes 39 by 19, and a gateway's pylon in each corner a cell
@@ -36,6 +38,10 @@ background = true
 background = true
 
 [regions.reward]
+background = true
+
+[regions.vision]
+initial = "Vision"
 background = true
 
 # --- The bodies ---
@@ -72,7 +78,7 @@ bg256 = 0
 
 # Eight ranks, a stray and a wave's body to each. A rank up flies faster and holds
 # more hit points, so the weapons take longer over it, and from the fifth on they
-# cannot stop it alone: the strikes must. The masses stand close, so
+# cannot stop it alone: the strikes and the spells must. The masses stand close, so
 # a wind carries every rank about alike. A touch costs the same at every rank, 1
 # energy off the shield or 10 heat off the blocks, so the shield's energy counts the
 # touches left, 200 a color.
@@ -411,9 +417,9 @@ on_enter = [
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "A touch costs the shield 1 of its 1,400, which nothing gives back; a wave you end pays 10 heat" }, delay_ms = 12000 },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "An attack on an edge strikes what nears its side; a tempest or a defense fires along any row or column" }, delay_ms = 22000 },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Weapons wear every body down and fall with the shield; a defense stands it a moment" }, delay_ms = 32000 },
-    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Dust fills with time and kills, a magic square at once: a defense sheds it, as the shield's fall does" }, delay_ms = 42000 },
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Dust fills with time and kills, a magic square at once; a defense throws it out, to blow in 3 s or at Space" }, delay_ms = 42000 },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Each touch on the shield and each heat gained fill the burst a hundredth" }, delay_ms = 52000 },
-    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "A spell lights three blocks: fill them with one kind in 5 s to cast it, a strike, confuse or shield all round" }, delay_ms = 62000 },
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "A spell lights three blocks: fill them with one kind in 7 s and every body on the screen dies" }, delay_ms = 62000 },
     { action = "SpawnRegion", region = "flood", initial_state = "FloodPick" },
     { action = "SpawnRegion", region = "ramp", initial_state = "Level" },
     { action = "SpawnRegion", region = "reward", initial_state = "Pay" },
@@ -426,6 +432,33 @@ on_exit = [
 transitions = [
     { trigger = "Tick", internal = true, guard = "StatusIntCompare", guard_args = { key = "behavior.count", op = "gte", value = 300 }, actions = [
         { action = "EmitEvent", event = "EventGatewayHoldRequest", payload = { anchor_entity = 0, duration_ms = 500 } },
+    ] },
+]
+
+# --- The visions ---
+
+# A spell opens an image over the square as its wave runs out, by the heat its caster
+# holds, overheat with it: 20 of the 200 to an image, the coldest first. This macro
+# names the images, files of image/magic/, and times them: one opens from the middle
+# over in_ms, as the wave crosses it, stands hold_ms and burns away over out_ms.
+[macros.Vision]
+doc = "The image `band` counts to, its rim in `tint`, where the kind that cast the spell, `spell`, is `kind`."
+params = { kind = "int", tint = "table" }
+body = { action = "EmitEvent", event = "EventVisionRequest", origin = "center", guard = "VarEquals", guard_args = { var = "spell", value = "${kind}" }, payload = { in_ms = 320, hold_ms = 500, out_ms = 420, tint = "${tint}" }, pick = { field = "path", var = "band", from = [
+    "magic/abyss.aimgz", "magic/frost.aimgz", "magic/moon.aimgz", "magic/aurora.aimgz", "magic/grove.aimgz",
+    "magic/dawn.aimgz", "magic/dunes.aimgz", "magic/phoenix.aimgz", "magic/volcano.aimgz", "magic/nova.aimgz",
+] } }
+
+# Each kind's rim is its blocks' color: attack red, tempest gold, defense cyan
+[states.Vision]
+parent = "Root"
+transitions = [
+    { trigger = "EventSquareSpellCast", internal = true, capture_vars = { kind = "spell" }, actions = [
+        { action = "StatusToVar", payload = { key = "player.0.heat.current", name = "band" } },
+        { action = "StatusToVar", payload = { key = "player.0.heat.overheat", name = "overheat" } },
+        { action = "IncrementVar", payload = { name = "band", source_var = "overheat" } },
+        { action = "DivideVar", payload = { name = "band", delta = 20, max = 9 } },
+        { macro = "Vision", each = { kind = [0, 1, 2], tint = [{ r = 227, g = 66, b = 82 }, { r = 255, g = 215, b = 0 }, { r = 0, g = 220, b = 220 }] } },
     ] },
 ]
 
