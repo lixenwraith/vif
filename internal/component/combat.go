@@ -73,7 +73,7 @@ const (
 	CombatAttackBurn      // a charged pulse's follow-up; nothing spends its immunity, so only a ward blocks it
 	CombatAttackStrike    // a magic square's strike, all a body's hit points
 	CombatAttackDeathWave // a death wave, all a body's hit points as its edge passes
-	CombatAttackConfuse   // a magic square's tempest spell: no damage, a confuse
+	CombatAttackConfuse   // no damage, a confuse; nothing in play lands it
 	CombatAttackGale      // a gale boost's arm: no damage, a throw
 	CombatAttackBlade     // a blade boost's edge, all a touched body's hit points
 	CombatAttackSweep     // a sweep boost's ray, as much

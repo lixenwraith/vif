@@ -58,8 +58,8 @@ const (
 	// SquareMeterEmpty256 is a console's empty meter cell
 	SquareMeterEmpty256 = '·'
 
-	// A firing line's blocks stand SquareFireLight of the way to RgbSquareFire, a
-	// console's in white, and fade back over SquareFireFlash
+	// A firing line's blocks, and those a spell is cast from, stand SquareFireLight of
+	// the way to RgbSquareFire, a console's in white, and fade back over SquareFireFlash
 	SquareFireLight = 0.85
 	SquareFireFlash = 500 * time.Millisecond
 
@@ -67,8 +67,8 @@ const (
 	// background toward the kind's track color
 	SquareMeterTrack = 0.3
 
-	// SquareLegendPlate is how far a vision's image goes to the background under a
-	// legend's name
+	// SquareLegendPlate is how far a vision's image goes to the background under the
+	// legend's names and meters
 	SquareLegendPlate = 0.7
 
 	// SquareOrbIdle is how bright the orb of a kind no line holds draws, of a held one's
