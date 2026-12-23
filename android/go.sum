@@ -18,8 +18,8 @@ github.com/lixenwraith/terminal v0.33.1 h1:hIdEuElejkR/Knk2h9RwOod4ngqa3Bc6D6Yo9
 github.com/lixenwraith/terminal v0.33.1/go.mod h1:uPlpLc0h9oIYEQXEFuwoW8C7alxFpcXmtVGb8lKJPGg=
 github.com/lixenwraith/toml v0.13.0 h1:ucaM+FvejFtUOq+1cvyfvDX/Khl+hvZtTXZeyr1s3cs=
 github.com/lixenwraith/toml v0.13.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
-github.com/lixenwraith/vmath v0.6.0 h1:WvE6F3WFdPMhCxHLXuaQ0iag3YzeKJjQ8rSr4POBM7Y=
-github.com/lixenwraith/vmath v0.6.0/go.mod h1:CUPyr3PZdy+YYhTm5hoAvjmMivyuf7TAOkklJwvtVrU=
+github.com/lixenwraith/vmath v0.6.1 h1:C/qk0au9H+6z8zxs188tfwR7iwRt/VzFNJ7ROH2TsEQ=
+github.com/lixenwraith/vmath v0.6.1/go.mod h1:CUPyr3PZdy+YYhTm5hoAvjmMivyuf7TAOkklJwvtVrU=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
 golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
 golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca h1:xz9MSnb3ndhg4O3h7V/FrtjNo3uAdCRSyzXHMwwViqk=
