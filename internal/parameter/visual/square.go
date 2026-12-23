@@ -67,6 +67,10 @@ const (
 	// background toward the kind's track color
 	SquareMeterTrack = 0.3
 
+	// SquareLegendPlate is how far a vision's image goes to the background under a
+	// legend's name
+	SquareLegendPlate = 0.7
+
 	// SquareOrbIdle is how bright the orb of a kind no line holds draws, of a held one's
 	SquareOrbIdle = 0.4
 

@@ -19,7 +19,7 @@ import (
 
 // SquareRenderer draws a magic square over its cursor's shield and every field:
 // what its kinds show round the shield, then each block in its kind's color, lit
-// near white as its line fires, a lit spell's places or its cast's glow, the
+// near white as its line fires or a spell is cast from it, a lit spell's places, the
 // viewer's selection and the legend
 type SquareRenderer struct {
 	gameCtx *engine.GameContext
@@ -106,6 +106,10 @@ func (r *SquareRenderer) fields(ctx render.RenderContext, buf *render.RenderBuff
 	}
 }
 
+// lights reports whether a light round the shield shows at a cell, false where a vision
+// hides the shield and all round it
+func lights(buf *render.RenderBuffer, sx, sy int) bool { return buf.MaskAt(sx, sy) != visual.MaskWall }
+
 // flash tints where a line's strike lands in its kind's glow, a share of the way
 // from full to gone; a console draws none
 func (r *SquareRenderer) flash(ctx render.RenderContext, buf *render.RenderBuffer, sq *component.SquareComponent, kind, line int, left float64) {
@@ -116,7 +120,7 @@ func (r *SquareRenderer) flash(ctx render.RenderContext, buf *render.RenderBuffe
 	minX, minY, maxX, maxY := ctx.VisibleMapBounds()
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
-			if sx, sy, visible := ctx.MapToScreen(x, y); visible && faces(x, y) {
+			if sx, sy, visible := ctx.MapToScreen(x, y); visible && faces(x, y) && lights(buf, sx, sy) {
 				buf.SetBgScreen(sx, sy, visual.SquareKinds[kind].Glow, visual.RgbBackground, visual.SquareStrikeAlpha*left)
 			}
 		}
@@ -138,7 +142,7 @@ func (r *SquareRenderer) streaks(ctx render.RenderContext, buf *render.RenderBuf
 		for n := range visual.SquareTempestTail {
 			at := sq.OrbAt(head-sense*float64(n)/orbit, ctx.CellAspect, ctx.MapWidth, ctx.MapHeight)
 			sx, sy, visible := ctx.MapToScreen(at.X, at.Y)
-			if at == last || !visible {
+			if at == last || !visible || !lights(buf, sx, sy) {
 				continue
 			}
 			last = at
@@ -178,7 +182,7 @@ func (r *SquareRenderer) surge(ctx render.RenderContext, buf *render.RenderBuffe
 				shape = 1 + depth
 			}
 			sx, sy, visible := ctx.MapToScreen(x, y)
-			if shape <= 0 || distSq == 0 || !visible {
+			if shape <= 0 || distSq == 0 || !visible || !lights(buf, sx, sy) {
 				continue
 			}
 			if r.console != nil {
@@ -226,7 +230,7 @@ func (r *SquareRenderer) block(ctx render.RenderContext, buf *render.RenderBuffe
 		return
 	}
 	colors := &visual.SquareKinds[kind]
-	lit := fired(sq, kind)
+	lit := fired(sq, p, kind)
 	bg, console := color.Lerp(colors.Block, visual.RgbSquareFire, visual.SquareFireLight*lit), colors.Console
 	if lit > 0.5 {
 		console = visual.ConBrightWhite
@@ -250,15 +254,17 @@ func (r *SquareRenderer) block(ctx render.RenderContext, buf *render.RenderBuffe
 	}
 }
 
-// fired is how far a kind's blocks are lit by its fire: wholly as its line fires,
-// fading over visual.SquareFireFlash
-func fired(sq *component.SquareComponent, kind component.SquareKind) float64 {
-	effect, spec := sq.Effects[kind], &component.SquareKinds[kind]
-	since := spec.Cooldown - effect.Cooldown
-	if effect.Cooldown <= 0 || since >= visual.SquareFireFlash {
-		return 0
+// fired is how far the block at place p is lit: wholly as its kind's line fires or as
+// a spell is cast from its place, fading over visual.SquareFireFlash
+func fired(sq *component.SquareComponent, p int, kind component.SquareKind) float64 {
+	since := visual.SquareFireFlash
+	if effect := sq.Effects[kind]; effect.Cooldown > 0 {
+		since = component.SquareKinds[kind].Cooldown - effect.Cooldown
 	}
-	return 1 - float64(since)/float64(visual.SquareFireFlash)
+	if sq.SpellCast != 0 && sq.Spell&(1<<p) != 0 {
+		since = min(since, parameter.SquareSpellWait-sq.SpellTimer)
+	}
+	return max(1-float64(since)/float64(visual.SquareFireFlash), 0)
 }
 
 // cell256 fills a cell with a console background
@@ -276,31 +282,17 @@ func (r *SquareRenderer) mark(buf *render.RenderBuffer, sx, sy int, ch rune, tc 
 	buf.SetFgOnly(sx, sy, ch, tc, attr)
 }
 
-// spell frames each place a lit spell holds, turning between its colors, and, as
-// one is filled, tints what is within reach in the kind's glow, fading
+// spell frames each place a lit spell holds, turning between its colors
 func (r *SquareRenderer) spell(ctx render.RenderContext, buf *render.RenderBuffer, sq *component.SquareComponent) {
-	if sq.SpellLit {
-		period := int64(visual.SquareSpellPulse)
-		phase := float64(ctx.GameTime.UnixNano()%period) / float64(period) * vmath.TwoPi
-		tc := color.Lerp(visual.SquareSpell.Block, visual.SquareSpell.Glow, (1+vmath.Sin(phase))/2)
-		for p := range component.SquareBlocks {
-			if sq.Spell&(1<<p) != 0 {
-				r.frame(ctx, buf, sq, p, tc, visual.SquareSpell.Console)
-			}
-		}
+	if !sq.SpellLit {
 		return
 	}
-	since := parameter.SquareSpellWait - sq.SpellTimer
-	if sq.SpellCast == 0 || since >= visual.SquareStrikeFlash || r.console != nil {
-		return
-	}
-	within, glow := sq.Within(ctx.CellAspect), visual.SquareKinds[sq.SpellCast-1].Glow
-	minX, minY, maxX, maxY := ctx.VisibleMapBounds()
-	for y := minY; y <= maxY; y++ {
-		for x := minX; x <= maxX; x++ {
-			if sx, sy, visible := ctx.MapToScreen(x, y); visible && within(x, y) {
-				buf.SetBgScreen(sx, sy, glow, visual.RgbBackground, visual.SquareStrikeAlpha*(1-float64(since)/float64(visual.SquareStrikeFlash)))
-			}
+	period := int64(visual.SquareSpellPulse)
+	phase := float64(ctx.GameTime.UnixNano()%period) / float64(period) * vmath.TwoPi
+	tc := color.Lerp(visual.SquareSpell.Block, visual.SquareSpell.Glow, (1+vmath.Sin(phase))/2)
+	for p := range component.SquareBlocks {
+		if sq.Spell&(1<<p) != 0 {
+			r.frame(ctx, buf, sq, p, tc, visual.SquareSpell.Console)
 		}
 	}
 }
@@ -388,13 +380,32 @@ func (r *SquareRenderer) entry(ctx render.RenderContext, buf *render.RenderBuffe
 	if lit {
 		tc, console, attr = colors.Block, colors.Console, terminal.AttrBold
 	}
+	r.plate(ctx, buf, x, y, cells)
 	for i := range len(spec.Name) {
 		if sx, sy, visible := ctx.MapToScreen(x+(cells-len(spec.Name))/2+i, y); visible && y >= 0 && y < ctx.MapHeight {
 			r.mark(buf, sx, sy, rune(spec.Name[i]), tc, console, attr)
 		}
 	}
 	if y+1 >= 0 && y+1 < ctx.MapHeight {
+		r.plate(ctx, buf, x, y+1, cells)
 		r.meter(ctx, buf, x, y+1, cells, spec, effect, colors)
+	}
+}
+
+// plate darkens what of a vision lies under a row of a legend entry, which a bright
+// image would drown, a console's to its black
+func (r *SquareRenderer) plate(ctx render.RenderContext, buf *render.RenderBuffer, x, y, cells int) {
+	for i := range cells {
+		sx, sy, visible := ctx.MapToScreen(x+i, y)
+		if !visible || buf.MaskAt(sx, sy)&visual.MaskWall == 0 {
+			continue
+		}
+		if r.console != nil {
+			r.cell256(buf, sx, sy, visual.ConBlack)
+			continue
+		}
+		dark := color.Lerp(buf.BackgroundAt(sx, sy, visual.RgbBackground), visual.RgbBackground, visual.SquareLegendPlate)
+		buf.SetWithBg(sx, sy, 0, dark, dark)
 	}
 }
 

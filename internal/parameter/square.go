@@ -17,10 +17,13 @@ const (
 	SquareStrikeReach    = 2.0
 
 	// The spell lights SquareSpellPlaces places SquareSpellWait after it last went
-	// out and stays lit SquareSpellHold; a defense filling it holds SquareSpellBoost
+	// out and stays lit SquareSpellHold, time to read them and turn three lines; filled,
+	// its death wave crosses the map in SquareSpellWave, and a defense's holds
+	// SquareSpellBoost
 	SquareSpellPlaces   = 3
 	SquareSpellWait     = 10 * time.Second
-	SquareSpellHold     = 5 * time.Second
+	SquareSpellHold     = 7 * time.Second
+	SquareSpellWave     = 700 * time.Millisecond
 	SquareSpellBoost    = 5 * time.Second
 	SquareBoostDuration = time.Second
 	SquareBoostCooldown = 8 * time.Second
@@ -50,6 +53,12 @@ const (
 	SquareDustFull = 40 * time.Second
 	SquareDustKill = time.Second
 	SquareDustShed = 36
+
+	// A shed mote rides the gust out at SquareDustThrow columns a second and hangs
+	// SquareDustRipen later among the bodies walking back, where special auto-fire
+	// may take it, well inside its life
+	SquareDustThrow = 28.0
+	SquareDustRipen = 3 * time.Second
 
 	// SquareShieldMargin is the columns the shield over the square reaches past its
 	// corners, which keeps its cursor's orbs clear of the legend, and SquareOrbGap

@@ -11,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/position"
 	"github.com/lixenwraith/vmath"
@@ -149,8 +150,8 @@ func (s *SquareSystem) orbStrike(sq *component.SquareComponent) {
 }
 
 // spell runs the square's spell a tick: it lights its places a wait after it last
-// went out, and a kind's blocks filling them before its hold runs out fire the
-// kind's spell; filled or not, it goes out and waits again
+// went out, and a kind's blocks filling them before its hold runs out cast it;
+// filled or not, it goes out and waits again
 func (s *SquareSystem) spell(sq *component.SquareComponent, dt time.Duration) {
 	sq.SpellTimer -= dt
 	switch kind := sq.SpellKind(sq.Spell); {
@@ -181,19 +182,23 @@ func (s *SquareSystem) spellPlaces(sq *component.SquareComponent) uint16 {
 	}
 }
 
-// castSpell casts a kind's spell as the square's cursor's: its family on every body
-// with a member within reach, all round, and its effect held SpellBoost long, the
-// shield boosted and raised as a defense's fire raises it
+// castSpell casts a kind's spell as the square's cursor's: a death wave in the kind's
+// color, which ends every body on the map, and the kind's effect held SpellBoost long,
+// the shield boosted and raised as a defense's fire raises it
 func (s *SquareSystem) castSpell(sq *component.SquareComponent, kind component.SquareKind) {
-	spec := &component.SquareKinds[kind]
 	cursor := s.owner(sq)
-	if spec.Spell != component.CombatAttackNone {
-		s.land(cursor, spec.Spell, sq.Within(s.world.Resources.Config.CellAspect))
+	if cursor == 0 {
+		return
 	}
-	if effect := &sq.Effects[kind]; spec.SpellBoost > 0 && cursor != 0 {
-		effect.Active = max(effect.Active, spec.SpellBoost)
+	s.world.PushLocal(event.EventDeathWaveRequest, &event.DeathWaveRequestPayload{
+		Entity: cursor, DurationMs: parameter.SquareSpellWave.Milliseconds(), Color: visual.SquareKinds[kind].Block,
+	})
+	if held := component.SquareKinds[kind].SpellBoost; held > 0 {
+		effect := &sq.Effects[kind]
+		effect.Active = max(effect.Active, held)
 		s.world.PushLocal(event.EventBoostActivate, &event.BoostActivatePayload{Entity: cursor, Duration: effect.Active})
 	}
+	s.world.PushEvent(event.EventSquareSpellCast, &event.SquareSpellPayload{Kind: kind})
 }
 
 // Reflow keeps a square's middle by the edge or the middle it stood by as the map
@@ -398,9 +403,10 @@ func (s *SquareSystem) turn(e core.Entity, sq *component.SquareComponent, digit 
 }
 
 // shed empties the square's dust meter into dust, the share of SquareDustShed it
-// held, in the blocks' digits evenly round the shield's rim, on this instance for
-// its own player: what special fire then detonates. A meter short of one keeps it.
-// A kind marked Shed sheds it as it fires, and its cursor's shield falling does.
+// held, in the blocks' digits thrown out evenly round the shield's rim, on this
+// instance for its own player: what special fire detonates, the auto-fire once it is
+// ripe. A meter short of one keeps it. A kind marked Shed sheds it as it fires, and
+// its cursor's shield falling does.
 func (s *SquareSystem) shed(sq *component.SquareComponent) {
 	n := int(sq.Dust * parameter.SquareDustShed / parameter.SquareDustFull)
 	if n == 0 {
@@ -416,6 +422,7 @@ func (s *SquareSystem) shed(sq *component.SquareComponent) {
 		batch.Entries = append(batch.Entries, event.ParticleSpawnEntry{
 			Behavior: component.ParticleDust, Level: component.GlyphBright,
 			Char: rune('0' + sq.Digits[i%len(sq.Digits)]), X: x, Y: y,
+			Throw: parameter.SquareDustThrow, Ripen: parameter.SquareDustRipen,
 		})
 	}
 	s.world.PushLocal(event.EventParticleSpawnBatch, batch)

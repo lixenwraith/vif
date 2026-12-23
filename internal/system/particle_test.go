@@ -560,3 +560,50 @@ func TestBlossomCirclesTheShieldWhileItsCursorsGaleBurns(t *testing.T) {
 		}
 	}
 }
+
+// TestARepeatedSpecialFireLeavesDustThatIsStillRipening: dust thrown to ripen rides
+// straight out from its cursor and slows to a stand as it ripens, well inside its life;
+// till then auto-fire's repeat takes none of it and spends no heat, a press takes it at
+// once, and ripe it is any dust
+func TestARepeatedSpecialFireLeavesDustThatIsStillRipening(t *testing.T) {
+	const ripen = 500 * time.Millisecond
+	for _, c := range []struct {
+		name         string
+		repeat, ripe bool
+		takes        bool
+	}{
+		{"a repeat on unripe dust", true, false, false},
+		{"a press on unripe dust", false, false, true},
+		{"a repeat on ripe dust", true, true, true},
+	} {
+		w, cursor, _ := testCursorWorld(t)
+		w.Resources.Config.CursorsFixed = true
+		heat, _ := w.Components.Heat.GetPtr(cursor)
+		heat.Current = 50
+		particles, timers := ready(NewParticleSystem(w)).(*ParticleSystem), ready(NewTimerSystem(w)).(*TimerSystem)
+		at, _ := w.Positions.GetPosition(cursor)
+		particles.spawnOne(event.ParticleSpawnEntry{Behavior: component.ParticleDust, X: at.X + 2, Y: at.Y, Char: 'u',
+			Level: component.GlyphBright, Throw: 8, Ripen: ripen}, at.X, at.Y)
+		dust := w.Components.Particle.Entities()[0]
+		if k, _ := w.Components.Kinetic.GetComponent(dust); k.VelX <= 0 || k.VelY != 0 || k.VelX+k.AccelX*ripen.Seconds() > 1e-9 {
+			t.Fatalf("dust thrown right moves at (%v, %v), slowing by %v a second: want it straight out and at rest once ripe", k.VelX, k.VelY, k.AccelX)
+		}
+		if c.ripe {
+			w.Resources.Time.DeltaTime = ripen
+			timers.Update()
+		}
+		w.Resources.Event.Queue.Consume()
+		particles.HandleEvent(event.GameEvent{Type: event.EventFireSpecialRequest,
+			Payload: &event.FireSpecialRequestPayload{Entity: cursor, Repeat: c.repeat}})
+		spent := false
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			spent = spent || ev.Type == event.EventHeatSpendRequest
+		}
+		if taken := !w.Components.Particle.HasEntity(dust); taken != c.takes || spent != c.takes {
+			t.Errorf("%s takes it %t and spends heat %t, want both %t", c.name, taken, spent, c.takes)
+		}
+	}
+	if parameter.SquareDustRipen >= parameter.DustTimerBright {
+		t.Errorf("a square's dust ripens in %v, past its %v of life", parameter.SquareDustRipen, parameter.DustTimerBright)
+	}
+}

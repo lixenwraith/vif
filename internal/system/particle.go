@@ -356,7 +356,7 @@ func (s *ParticleSystem) HandleEvent(ev event.GameEvent) {
 	case event.EventFireSpecialRequest:
 		if p, ok := ev.Payload.(*event.FireSpecialRequestPayload); ok {
 			if cursor := s.world.ResolveOwnedCursor(p.Entity); cursor != 0 {
-				s.detonateDust(cursor)
+				s.detonateDust(cursor, p.Repeat)
 			} else {
 				s.rejects.cursor.Add(1)
 			}
@@ -429,7 +429,7 @@ func (s *ParticleSystem) spawnRequested(e event.ParticleSpawnEntry) {
 }
 
 // spawnOne creates one particle. A falling one takes its fall; any other enters
-// orbit at once around the cursor cell (cx, cy).
+// orbit at once around the cursor cell (cx, cy), or is thrown straight out from it.
 func (s *ParticleSystem) spawnOne(e event.ParticleSpawnEntry, cx, cy int) {
 	if !validParticle(e.Behavior) {
 		return
@@ -456,7 +456,14 @@ func (s *ParticleSystem) spawnOne(e event.ParticleSpawnEntry, cx, cy int) {
 		spin := s.turn()
 		aspect := s.world.Resources.Config.CellAspect
 		centerX, centerY := vmath.Point{X: cx, Y: cy}.Center()
-		kinetic.VelX, kinetic.VelY = orbitKick(preciseX-centerX, aspect.Circular(preciseY-centerY), orbit.speed, spin, aspect)
+		dx, dy := preciseX-centerX, aspect.Circular(preciseY-centerY)
+		kinetic.VelX, kinetic.VelY = orbitKick(dx, dy, orbit.speed, spin, aspect)
+		if e.Throw > 0 && e.Ripen > 0 {
+			// It slows to a stand as it ripens, then falls back as it was thrown
+			outX, outY := vmath.Normalize2D(dx, dy)
+			kinetic.VelX, kinetic.VelY = e.Throw*outX, aspect.FromCircular(e.Throw*outY)
+			kinetic.AccelX, kinetic.AccelY = -kinetic.VelX/e.Ripen.Seconds(), -kinetic.VelY/e.Ripen.Seconds()
+		}
 		particle.ResponseGroup = uint8(s.rng.Intn(3))
 		particle.Orbiting = true
 	}
@@ -471,6 +478,9 @@ func (s *ParticleSystem) spawnOne(e event.ParticleSpawnEntry, cx, cy int) {
 	}
 	if life := prof.lifetime[level]; life > 0 {
 		armTimer(s.world, entity, component.TimerLifetime, life)
+	}
+	if e.Ripen > 0 {
+		armTimer(s.world, entity, component.TimerCooldown, e.Ripen)
 	}
 }
 
@@ -1061,7 +1071,8 @@ func (s *ParticleSystem) applyBlossomToCharacter(state *particleBehaviorState, e
 }
 
 // Conversion commits before center collection; no queued spawn can miss this blast.
-func (s *ParticleSystem) detonateDust(cursor core.Entity) {
+// A repeated request leaves the dust still ripening, which a press takes.
+func (s *ParticleSystem) detonateDust(cursor core.Entity, repeat bool) {
 	// An unaffordable blast converts nothing, so the gate precedes the conversion;
 	// a cursor a boost pacifies fires none
 	heat, ok := s.world.Components.Heat.GetPtr(cursor)
@@ -1084,7 +1095,8 @@ func (s *ParticleSystem) detonateDust(cursor core.Entity) {
 
 	s.destroyBuf = s.destroyBuf[:0]
 	for _, e := range s.world.Components.Particle.Entities() {
-		if particle, ok := s.world.Components.Particle.GetPtr(e); ok && particle.Behavior == component.ParticleDust {
+		if particle, ok := s.world.Components.Particle.GetPtr(e); ok && particle.Behavior == component.ParticleDust &&
+			!(repeat && timerRunning(s.world, e, component.TimerCooldown)) {
 			s.destroyBuf = append(s.destroyBuf, e)
 		}
 	}
