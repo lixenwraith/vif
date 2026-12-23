@@ -14,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/pkg/position"
 	"github.com/lixenwraith/vmath"
 )
 
@@ -610,10 +611,12 @@ func (s *GoldSystem) findValidPosition(seqLength int) (int, int) {
 			continue
 		}
 
-		// A wall under any cell refuses the row; CommitShared refuses a shared occupant
+		// A wall or a shared occupant under any cell refuses the row, a species' body
+		// among them, so the next cell drawn is tried rather than the spawn failed
 		overlaps := false
 		for c := range seqLength {
-			if s.world.Positions.IsBlocked(vmath.Point{X: x + c, Y: y}, component.WallBlockParticle) {
+			at := vmath.Point{X: x + c, Y: y}
+			if s.world.Positions.IsBlocked(at, component.WallBlockParticle) || s.world.Positions.HasAnyEntityAt(at, position.ScopeShared) {
 				overlaps = true
 				break
 			}
@@ -642,8 +645,9 @@ func (s *GoldSystem) findLane(cellWidth, cellHeight, length int) []vmath.Point {
 
 	cols, rows := config.MapWidth/cellWidth, config.MapHeight/cellHeight
 	open := func(bx, by int) bool {
-		return bx >= 0 && bx < cols && by >= 0 && by < rows && s.world.Positions.IsAreaFree(
-			vmath.Area{X: bx * cellWidth, Y: by * cellHeight, Width: cellWidth, Height: cellHeight}, component.WallBlockSpawn)
+		block := vmath.Area{X: bx * cellWidth, Y: by * cellHeight, Width: cellWidth, Height: cellHeight}
+		return bx >= 0 && bx < cols && by >= 0 && by < rows &&
+			s.world.Positions.IsAreaFree(block, component.WallBlockSpawn) && !s.world.Positions.Devoured(block)
 	}
 	for i, start := range starts {
 		bx, by := start.X/cellWidth, start.Y/cellHeight

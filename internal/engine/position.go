@@ -440,10 +440,47 @@ func (p *Position) EditableGlyphAt(x, y int) (core.Entity, bool) {
 }
 
 // TakesGlyph reports a cell a put lays a glyph in: on the map, clear of the rock and
-// walls that keep text out, and holding no glyph typing acts on
+// walls that keep text out and of a body that would take it, and holding no glyph
+// typing acts on
 func (p *Position) TakesGlyph(x, y int) bool {
 	_, held := p.TopGlyphAt(x, y)
-	return !held && !p.IsBlocked(component.PositionComponent{X: x, Y: y}, component.WallBlockSpawn)
+	return !held && !p.IsBlocked(component.PositionComponent{X: x, Y: y}, component.WallBlockSpawn) &&
+		!p.Devoured(vmath.CellFootprint.At(x, y))
+}
+
+// Devoured reports whether a body that clears what it covers stands on a cell of a: a
+// spawner passes such a cell over as it does a wall's, since what it placed would go
+func (p *Position) Devoured(a vmath.Area) bool {
+	c := &p.world.Components
+	for y := a.Y; y < a.Y+a.Height; y++ {
+		for x := a.X; x < a.X+a.Width; x++ {
+			for _, e := range p.Index.EntitiesAt(component.PositionComponent{X: x, Y: y}, position.ScopeShared) {
+				m, ok := c.Member.GetPtr(e)
+				if !ok {
+					continue
+				}
+				if h, ok := c.Header.GetPtr(m.HeaderEntity); ok && component.BehaviorDevours[h.Behavior] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// FindFreeAreaInside is the index's, off a body that clears what it covers as well:
+// where the nearest place lies on one, the search goes on from there
+func (p *Position) FindFreeAreaInside(origin vmath.Point, foot vmath.Footprint, mask component.WallBlockMask, maxRadius int) (vmath.Point, bool) {
+	corner, found := p.Index.FindFreeAreaInside(origin, foot, mask, maxRadius)
+	header := vmath.Point{X: corner.X + foot.HeaderX, Y: corner.Y + foot.HeaderY}
+	if !found || !p.Devoured(foot.At(header.X, header.Y)) {
+		return corner, found
+	}
+	header, found = p.Index.SpiralSearch(header, maxRadius, func(at vmath.Point) bool {
+		a := foot.At(at.X, at.Y)
+		return p.Index.IsAreaFree(a, mask) && !p.Devoured(a)
+	})
+	return vmath.Point{X: header.X - foot.HeaderX, Y: header.Y - foot.HeaderY}, found
 }
 
 // IsTypeable reports whether e is a glyph typing can act on: one not placed as

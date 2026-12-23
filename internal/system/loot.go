@@ -440,6 +440,10 @@ func (s *LootSystem) spawnLootMulti(loots []component.LootType, cx, cy int, owne
 		patternIdx = len(spawnOffsets) - 1
 	}
 	pattern := spawnOffsets[patternIdx]
+	// A still drop lands off a body that would take it, which one flying home passes over
+	lands := func(x, y int) bool {
+		return s.isValidSpawnPos(x, y) && !(drop.Still && s.world.Positions.Devoured(vmath.CellFootprint.At(x, y)))
+	}
 
 	for i, lootType := range loots {
 		offset := pattern[i%len(pattern)]
@@ -448,14 +452,14 @@ func (s *LootSystem) spawnLootMulti(loots []component.LootType, cx, cy int, owne
 		// The burst follows the pattern offset, before validation can move the drop
 		burstDirX, burstDirY := offset.dx, offset.dy
 
-		if !s.isValidSpawnPos(spawnX, spawnY) {
+		if !lands(spawnX, spawnY) {
 			spawnX, spawnY = cx, cy
-			if !s.isValidSpawnPos(spawnX, spawnY) {
+			if !lands(spawnX, spawnY) {
 				if free, found := s.world.Positions.FindFreeFromPattern(
 					vmath.Point{X: cx, Y: cy}, 1, 1,
 					position.PatternCardinalFirst,
-					1, 5, true,
-					component.WallBlockKinetic, nil,
+					1, s.world.Positions.MapSearchRadius(), true,
+					component.WallBlockKinetic, func(at vmath.Point, _, _ int) bool { return lands(at.X, at.Y) },
 				); found {
 					spawnX, spawnY = free.X, free.Y
 					burstDirX, burstDirY = free.X-cx, free.Y-cy

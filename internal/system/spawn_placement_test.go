@@ -8,6 +8,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vmath"
 )
 
 // TestASpeciesAskedForAtAMapCornerStandsWholeInsideIt: a spawn request names the
@@ -46,6 +47,60 @@ func TestASpeciesAskedForAtAMapCornerStandsWholeInsideIt(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestNoSpawnerPlacesInAFleshThatWouldTakeIt: with a Devourer grown and its four guts
+// hung, everything a spawner places lies on cells they leave open, a body whole and a
+// nugget clear of them by the body exclusion, and text asked for on a cell they cover
+// is refused
+func TestNoSpawnerPlacesInAFleshThatWouldTakeIt(t *testing.T) {
+	w, devourer, e := devourerFixture(t)
+	grown(w, devourer)
+	d, _ := w.Components.Devourer.GetPtr(e)
+	for emptyGut(d) >= 0 {
+		formGut(t, w, devourer, d)
+	}
+	nuggets, gold := ready(NewNuggetSystem(w)).(*NuggetSystem), ready(NewGoldSystem(w)).(*GoldSystem)
+	glyphs, loot := ready(NewGlyphSystem(w)).(*GlyphSystem), ready(NewLootSystem(w)).(*LootSystem)
+	swarms := ready(NewSwarmSystem(w)).(*SwarmSystem)
+	middle := w.Resources.Config.MapHeight / 2
+	for _, sp := range []struct {
+		name  string
+		place func()
+		clear vmath.Footprint // the cells about each it places the flesh leaves open
+	}{
+		{"a nugget", nuggets.spawnNugget, nuggetClear},
+		{"gold on a row", func() { gold.spawnGold(0, 0) }, vmath.CellFootprint},
+		{"gold along a maze's corridors", func() { gold.spawnGold(5, 3) }, vmath.CellFootprint},
+		{"a swarm asked for at the edge", func() {
+			swarms.HandleEvent(event.GameEvent{Type: event.EventSwarmSpawnRequest, Payload: &event.SwarmSpawnRequestPayload{X: 0, Y: middle}})
+		}, vmath.CellFootprint},
+		{"a drop at rest asked for at the edge", func() {
+			loot.HandleEvent(event.GameEvent{Type: event.EventLootSpawnRequest, Payload: &event.LootSpawnRequestPayload{X: 1, Y: middle, Still: true}})
+		}, vmath.CellFootprint},
+	} {
+		placed := 0
+		for range 40 {
+			standing := w.Positions.CountEntities()
+			sp.place()
+			came := slices.Clone(w.Positions.Entities()[standing:])
+			for _, e := range came {
+				at, _ := w.Positions.GetPosition(e)
+				if w.Positions.Devoured(sp.clear.At(at.X, at.Y)) {
+					t.Fatalf("%s stands on %v, in the flesh or beside it", sp.name, at)
+				}
+			}
+			placed += min(len(came), 1)
+			w.DestroyEntitiesBatch(came)
+			w.Resources.Event.Queue.Consume()
+		}
+		if placed < 40 {
+			t.Errorf("%s stood %d times of 40, the open space holding room for it", sp.name, placed)
+		}
+	}
+	if w.Positions.TakesGlyph(1, middle) || glyphs.placeLineAt(&event.GlyphLinePayload{Text: "a line", X: 1, Y: middle}) {
+		t.Error("text asked for in the flesh was laid there")
 	}
 }
 

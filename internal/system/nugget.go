@@ -12,8 +12,15 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/pkg/position"
 	"github.com/lixenwraith/vmath"
 )
+
+// nuggetClear is the body exclusion about a nugget's cell
+var nuggetClear = vmath.Footprint{
+	Width: 2*parameter.BodyExclusionX + 1, Height: 2*parameter.BodyExclusionY + 1,
+	HeaderX: parameter.BodyExclusionX, HeaderY: parameter.BodyExclusionY,
+}
 
 // NuggetSystem owns one participant's personal nugget lifecycle.
 type NuggetSystem struct {
@@ -219,34 +226,17 @@ func (s *NuggetSystem) emitBeacon(x, y int) {
 
 // spawnNugget creates a personal nugget at a random valid position.
 func (s *NuggetSystem) spawnNugget() {
-	x, y := s.findValidPosition()
-	if x < 0 || y < 0 {
+	cell, ok := s.findCell()
+	if !ok {
 		s.statSpawnFailures.Add(1)
 		return
 	}
 
 	entity := s.world.CreateEntity(core.DomainPlayer)
-
-	pos := component.PositionComponent{
-		X: x,
-		Y: y,
-	}
+	s.world.Positions.SetPosition(entity, cell)
 
 	randomChar := parameter.AlphanumericRunes[s.rng.Intn(len(parameter.AlphanumericRunes))]
-	nugget := component.NuggetComponent{Char: randomChar}
-
-	// Use batch for atomic position validation
-	batch := s.world.Positions.BeginBatch(1)
-	batch.Add(entity, pos)
-	if err := batch.Commit(); err != nil {
-		// Positions was taken while we were creating the nugget
-		s.world.DestroyEntity(entity)
-		s.statSpawnFailures.Add(1)
-		return
-	}
-
-	// Set component after position is committed
-	s.world.Components.Nugget.SetComponent(entity, nugget)
+	s.world.Components.Nugget.SetComponent(entity, component.NuggetComponent{Char: randomChar})
 	// Render component
 	s.world.Components.Sigil.SetComponent(entity, component.SigilComponent{
 		Rune:  randomChar,
@@ -258,38 +248,47 @@ func (s *NuggetSystem) spawnNugget() {
 	s.statSpawned.Add(1)
 
 	// The beacon announces the spawn and repeats each interval
-	s.emitBeacon(x, y)
+	s.emitBeacon(cell.X, cell.Y)
 	armTimer(s.world, entity, component.TimerCooldown, parameter.NuggetBeaconInterval)
 }
 
-// findValidPosition finds a valid random position for a nugget
-func (s *NuggetSystem) findValidPosition() (int, int) {
+// findCell draws an empty cell for a nugget past the cursor's exclusion and its reach:
+// the first off the cursor's rows and columns and clear of a body by its exclusion,
+// else, where a tight field leaves none, the best drawn, clear of the body before off
+// the cursor's lines
+func (s *NuggetSystem) findCell() (cell component.PositionComponent, found bool) {
 	config := s.world.Resources.Config
 	cursor := s.world.ResolveOwnedCursor(s.world.Resources.Player.Entity)
 	cursorPos, ok := s.world.CursorCell(cursor)
 	if !ok {
-		return -1, -1
+		return cell, false
 	}
 
+	const offLines, offBody = 1, 2
+	best := -1
 	for range parameter.NuggetMaxAttempts {
-		x := s.rng.Intn(config.MapWidth)
-		y := s.rng.Intn(config.MapHeight)
-
-		dx := max(x-cursorPos.X, cursorPos.X-x)
-		dy := max(y-cursorPos.Y, cursorPos.Y-y)
-		if dx <= parameter.CursorExclusionX || dy <= parameter.CursorExclusionY {
+		at := component.PositionComponent{X: s.rng.Intn(config.MapWidth), Y: s.rng.Intn(config.MapHeight)}
+		farX := vmath.IntAbs(at.X-cursorPos.X) > parameter.CursorExclusionX
+		farY := vmath.IntAbs(at.Y-cursorPos.Y) > parameter.CursorExclusionY
+		if !farX && !farY || cursorCollects(s.world, cursor, cursorPos.X, cursorPos.Y, at.X, at.Y) ||
+			s.world.Positions.IsBlocked(at, component.WallBlockSpawn) || s.world.Positions.HasAnyEntityAt(at, position.ScopeAll) {
 			continue
 		}
-
-		// Block spawn on walls or occupied cells
-		if s.world.Positions.IsBlocked(vmath.Point{X: x, Y: y}, component.WallBlockSpawn) {
-			continue
+		rank := 0
+		if farX && farY {
+			rank |= offLines
 		}
-
-		return x, y
+		if !s.world.Positions.Devoured(nuggetClear.At(at.X, at.Y)) {
+			rank |= offBody
+		}
+		if rank > best {
+			cell, best = at, rank
+		}
+		if rank == offLines|offBody {
+			break
+		}
 	}
-
-	return -1, -1
+	return cell, best >= 0
 }
 
 // collectNugget rewards the cursor that collected the active nugget.
