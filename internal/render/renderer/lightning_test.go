@@ -41,8 +41,8 @@ func layBolts(gameCtx *engine.GameContext) map[uint64]boltCell {
 	return all
 }
 
-// lights is how many cells a tone lights
-func lights(cells map[uint64]boltCell, tone boltTone) (n int) {
+// countTone is how many cells a tone lights
+func countTone(cells map[uint64]boltCell, tone boltTone) (n int) {
 	for _, cell := range cells {
 		if cell[tone] != 0 {
 			n++
@@ -130,7 +130,7 @@ func TestBoltsShareATrunkWhereTheirWaysLieClose(t *testing.T) {
 		gameCtx, _ := peerWorld(t, 1)
 		spawnBolt(gameCtx.World, bolt(10, 12, 60, 10), zap)
 		spawnBolt(gameCtx.World, tt.second, tt.left)
-		if got := lights(layBolts(gameCtx), boltCore) > 0; got != tt.want {
+		if got := countTone(layBolts(gameCtx), boltCore) > 0; got != tt.want {
 			t.Errorf("%s: a trunk shared = %v, want %v", tt.name, got, tt.want)
 		}
 	}
@@ -163,9 +163,9 @@ func TestATrunkHoldsItsBoltsWhileTheirEndsMove(t *testing.T) {
 	// Fanned past any trunk's angle now, had they spawned there
 	gameCtx.World.Positions.SetPosition(targets[0], component.PositionComponent{X: 14, Y: 1})
 	gameCtx.World.Positions.SetPosition(targets[2], component.PositionComponent{X: 14, Y: 22})
-	if moved := layBolts(gameCtx); lights(moved, boltCore) == 0 || lights(moved, boltAlone) != 0 {
+	if moved := layBolts(gameCtx); countTone(moved, boltCore) == 0 || countTone(moved, boltAlone) != 0 {
 		t.Fatalf("a volley whose targets moved apart draws %d trunk cells and %d of bolts alone, want its trunk still",
-			lights(moved, boltCore), lights(moved, boltAlone))
+			countTone(moved, boltCore), countTone(moved, boltAlone))
 	}
 }
 
