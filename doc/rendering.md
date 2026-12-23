@@ -265,6 +265,8 @@ Focused helpers preserve the other channel:
 
 `BackgroundAt` supplies a caller-selected canvas color for an untouched staging
 cell, allowing a renderer to compose several layers locally and commit once.
+`MaskAt` reads a cell's masks (§5), what has drawn it, for a layer that gives way to
+some of it, as a vision's second pass and a magic square's lights do (§7).
 
 Terminal attributes identify whether RGB channel bytes represent truecolor or
 an xterm-256 palette index. Any effect that mutates colors must preserve those
@@ -288,8 +290,8 @@ Add and Screen have no such base: written through `Set` over a cell nothing
 painted they blend onto black, a band darker than the theme's background. A glow
 there blends with `SetBgScreen` on `visual.RgbBackground`, as the shield's glow
 and the square's boost glow, wind streaks and strike flash do, and a field mixes
-over `BackgroundAt`'s color and writes with `SetBgOnly`, as the explosion field
-does.
+over `BackgroundAt`'s color and writes with `SetBgOnly`, as the explosion field, a
+gale's cloud and a sweep's rays do.
 
 Predefined modes include both-channel variants plus foreground-only screen,
 replace, and add, and background-only max and alpha. A renderer should choose
@@ -311,7 +313,7 @@ Renderers call `SetWriteMask` before drawing. Current mask categories are:
 | `MaskComposite` | Species, structures, gold, composite members. |
 | `MaskUI` | Meters, status, cursor, overlays, debug UI. |
 | `MaskHealthBar` | Dedicated high bit used by health bars. |
-| `MaskWall` | Wall cells, so pause dim reaches them whatever drew before. |
+| `MaskWall` | Wall cells and a vision's, both of them ground, so pause dim reaches them whatever drew before. |
 
 Masks allow late renderers to transform selected prior layers without knowing
 which concrete renderer produced them:
@@ -355,8 +357,8 @@ overlay, in which case its precomputed color/intensity fills untouched cells.
 Most of a truecolor frame's bytes are SGR that change a background alone, for the
 glows that step a background a few levels a cell. The explosion and ember
 renderers, fast enough that the eye does not hold their steps, call
-`SetCoarseBg(true)`, and the finalizer rounds each background they were last to
-write: to the xterm color (16-255) within `visual.CoarseBgPaletteDE` of it in
+`SetCoarseBg(true)` (a fireball, flat tones already, turns it off), and the
+finalizer rounds each background they were last to write: to the xterm color (16-255) within `visual.CoarseBgPaletteDE` of it in
 CIELAB, sent as `48;5;N`, else to the middle of its level of `visual.CoarseBgStep`
 a channel. A run of cells then shares one SGR, and every other background stays
 exact. Bot play at 240x66 under tmux (24 frames a second), `terminal/termbench` on a
@@ -401,7 +403,8 @@ xterm's cube exactly. `Config.TextConsole` tells the two apart (the terminal rep
 a console as 16 colors), and a renderer that wants the cube keeps a rectangle out of
 the last pass with `RenderBuffer.KeepExact`, which lasts the frame. In an emulator
 the overlay window and the status bar draw as in truecolor and keep their whole
-rectangles, and the start screen keeps its mark and its button. The game keeps the theme's
+rectangles, the start screen keeps its mark and its button, and a vision the box
+round its circle. The game keeps the theme's
 sixteen but for black: the console's black is the background every color was
 chosen against, and a theme's is most often a lighter neighbor of its own
 background, so on an emulator entry 0, kept rectangles included, leaves as the
@@ -426,12 +429,12 @@ also the visual stacking order; exact integer priorities are in
 | Layer group | Renderers |
 |---|---|
 | Background/guidance | `ping` |
-| Environment/guidance | `wall`, `chargeline` |
+| Environment/guidance | `wall`, `chargeline`, then `vision`, an image over the ground and under all that stands on it |
 | Base entities | `sigil`, `glyph`, `gold` |
 | Particles | `flash`, `fadeout`, `explosion`, `spirit`: what a species left, under the species that leaves it; then `pulse_glow`, a glowing pulse under the species that carries it |
 | Species/structures | `devourer` under every body that crosses it, then `pylon`, `tower`, `storm`, `kraken`, `eye`, `snake`, `drain`, `quasar`, `swarm`, `behavior` (every data species), then `healthbar` over them |
 | Tracer/materialize | `tracer`, `materialize`, `teleportline` |
-| Fields/projectiles | `shield`, `ember`, `boost`, `orb`, `lightning`, `missile`, `pulse`, `ray`, `bullet` |
+| Fields/projectiles | `shield`, `ember`, `boost`, then `vision_lift`, a vision's cells over the fields alone, then `orb`, `lightning`, `missile`, `pulse`, `ray`, `bullet` |
 | Overlay effects | `square`, opaque over the shield and every field, then `landing`, `button`, `splash`, `marker` |
 | Post-process | `sight`, `grayout`, `strobe`, `dim` |
 | UI | `heat`, `indicator`, `statusbar`, `peer_cursor`, `cursor`, `start_screen` |
@@ -456,7 +459,14 @@ draws it a cell a pixel, six cells wide and twelve tall ([Multi-platform
 §4](multi-platform.md#4-platform-matrix)). The splash system places by the same
 packing (`Config.TextConsole`), so a countdown's box is the cells it draws. A
 `danger` countdown (`SplashDanger`) takes the color `visual.SplashTurns` turns it
-to on its own clock, easing from yellow to bright red and back each half second.
+to on its own clock, easing from yellow to bright red and back each half second. A
+`pickup` countdown (`SplashPickup`), a gold sequence's, turns so from yellow to a
+darker yellow on each tick `EventSplashTimerFlash` asks for it, and holds its own
+color on any other. Its rate climbs as it runs, and a turn worked out from the time
+run would jump at every change, so `SplashSystem` adds the turns up
+(`SplashComponent.Turned`) and the renderer carries them on past the tick at the
+rate asked. 256 colors step it between bright yellow, a foreground block where no
+glyph stands, and white, since their darker yellow is the rim of the shield about it.
 
 The pulse renderer draws a `wave` pulse, a death wave's, as a flat band behind its
 edge: `waveRim` columns of rim and `waveWake` of wake, each one tone screened over
@@ -465,19 +475,90 @@ changes only as a tone reaches or leaves it, so the terminal is sent little: ove
 one death wave at 130 by 44 it took 0.34 MB, against 0.12 MB idle, where the lit
 swell the wave replaced, a band 26 columns wide redrawn whole each frame, sent
 3.61 MB, 141 cells changed a frame for 1,533, and a frame's draw of it took 4 µs
-for 450.
+for 450. The wave is carried on from its tick to the frame's moment (`sinceTick`),
+since a spell's runs out five columns a tick at 120 by 40; over a full burst's 4.1 s
+that sends 434 KB for 423 there and 752 for 573 at 200 by 60. A pulse whose request
+named a color draws in it, a console's in the entry nearest, and any other in its
+palette's.
 
 The square renderer draws all a magic square shows, over the shield and every
 field so no blend reaches its blocks: a boost's glow on the rim, a turning wind's
 streaks on the outer orbit, a strike's flash over the part it landed in and its
-orb, then the blocks, lit near white as their line fires, a lit spell's places
-framed or its cast's glow over what it reaches, the selection and the legend.
+orb, then the blocks, lit near white as their line fires or a spell is cast from
+them, a lit spell's places framed, the selection and the legend. Where a vision hides
+the shield, the glow, the streaks and the flash give way to it (`lights`), and under
+the legend's names and meters its image goes `SquareLegendPlate` of the way to the
+background, on a console to its black (`plate`).
+
+The vision renderer draws each `component.VisionComponent`, an image in a circle about
+its cell, as part of the ground: after the walls and the charge lines and before all
+that stands or is written there, so bodies, digits and text read over it. A circle
+whose request named no radius takes the most about its cell that keeps `VisionMargin`
+columns clear of the playfield in view, a row counted by the cell's aspect, worked out
+each frame, so it follows a resize. A cell is two samples each way, each the mean of
+what it covers of the image (`pattern.Picture.Over`), bilinear where the image grows,
+fitted as the Devourer's are; where the rim or the burning lets the ground through,
+the cell is one tone over the background drawn there, never black. The image fades out
+over the last `VisionFade` of the radius, taking the tint as it goes.
+
+A vision opens at a front running out from its middle over its `In`, stands its `Hold`
+and burns away from the middle over its `Out`, a cell's turn to burn set by how far it
+lies and `VisionRagged` of noise. The light behind either front falls in flat steps
+(`visual.VisionOpening`, `VisionBurning`), so a cell changes a few times as a front
+passes it and a standing vision sends the terminal nothing. A cell is worked out as
+the front first reaches it and kept: at 200 by 60, 4,663 cells, that takes 7.4 ms over
+the opening's frames, a standing frame 73 µs and a burning one 172, allocating
+nothing.
+
+A field's glow lights a cell's background and not its glyph, which would stripe a
+fitted cell under a shield. So a second instance after the fields, `vision_lift`,
+draws again each cell the image hides that a field alone has drawn on, which its mask
+tells (`MaskAt`); whatever else drew there stays over it. A console has no quadrants:
+a cell takes the console cell nearest its color, an entry bare or under the dots of
+another (`visual.VisionInk256`), looked up once a color (`consoleShades`). An emulator
+in 256 colors shows the truecolor drawing in xterm's cube, the circle's box kept out
+of the last pass (§6). A spell cast in `magic`, its wave, its image and the bodies it
+ends, sends a terminal 660 KB over 1.3 s at 120 by 40, where the game sends 138 idle,
+and 1,219 KB at 200 by 60.
 
 The tracer renderer is intentionally background-only: every sampled trail
 cell writes no rune/foreground, so typeable text remains readable as a tracer
 crosses it. `BlendMaxBg` bounds overlapping auto-fire at the brighter input
 instead of accumulating color, and the visible ring-buffer prefix contracts as
 a blocked tracer drains to its stop point.
+
+The lightning renderer draws a bolt as a jagged path one quadrant wide in its color
+type's own color, which keeps a single quadrant of the cell it leaves and of the one
+it strikes, on the sides that face each other. The bolts of one color that leave one
+end in one tick, or, each having left its own, strike one, are a run, and those of a
+run whose ways on the screen lie within `visual.LightningFan` share a trunk. It runs
+out between them for a share of the way to the nearest, from `LightningForkNear` to
+`LightningForkFar` the closer they lie, and forks at their widest gap, each part
+growing on from there by the same rule; so a wide fan leaves in several trunks, a
+volley draws as a tree, and a target too near for `LightningTrunkMin` keeps a bolt
+of its own. A tracked bolt, a quasar's, dances alone. A trunk is as wide as the root
+of the bolts it carries, a core in the type's hot color in a sheath of its own
+color, thinning to its fork, and a dead twig leaves it now and then. It fades by
+quarters of its life (`LightningFade`), its twigs going first and its forks before
+it, where a bolt alone holds one strength. Who shares a trunk is read from the cells
+the bolts spawned at, so a volley keeps its shape while its ends move, and the shape
+comes of the bolts' seeds and ends alone. A sheath lights the background under a
+glyph, which stays; 256 colors draw a trunk's core in `Lightning256Core` and its
+forks in the bolt's entry. Ten bolts across a 200 by 58 view take 110 to 150 µs a
+frame, 27 to 34 as ten bolts apart, for the 100 ms a zap lives.
+
+The explosion renderer sums a type's centers into one field of light over the
+viewport and draws it by the type's row of `explosionLooks`: dust adds, a missile's
+screens with a harder edge, an eye's breaks into blocks. A fireball, a boost's drop
+blowing up, draws each center apart, so two kinds at once keep their colors
+(`ExplosionCenter.Color`, `Glow`). It swells from the drop's halo, fast and then
+slowly, its edge eaten by turbulence read from one tile (`ballTurbulence`), and cools
+from white through the drop's color and glow to dark and a smoke that breaks into
+wisps. It draws in `FireballTones` flat tones, a sample a half cell, screened over the
+backgrounds under it, and a cell of one tone keeps its glyph; a console draws density
+glyphs in the entry nearest each tone's color. One of 13 columns' radius takes 13.5 µs
+a frame at 200x60, 6 in 256 colors, and sends 78 KB over its 0.9 s at 60 frames a
+second, 1.4 KB a frame and 3.1 at its peak.
 
 The landing marker is one cell, the center of the footprint a charge or a teleport
 lands on, cycling white, red and pink every `visual.LandingBlinkStep` from the
@@ -529,6 +610,37 @@ Truecolor screens the disk's and the jets' glow past the body to
 (§2.2), with a halo round it; 256-color draws the body alone in its `Quasar256`
 pairs, a hit reversing every cell alike. The glow, as a composite's health bar,
 stands on the cells the members do, which trail the header a tick while it moves.
+
+A data species whose look names a body (`body`, a row of `visual.BodyLooks`) is
+rendered in truecolor in place of its frames, which a console draws. The runners'
+`craft` is a hull of dark glass flying nose first (`bodyPainter`): an ellipse ahead
+of its core and a taper behind, shaded as a body of revolution under a light from the
+upper left, the core burning behind the glyph at its frame's middle, over a glow. A
+cell is shaded on two by four samples, each half a column square, and shown as the
+block glyph and two colors nearest them: the quadrants, as `ascimage.FitQuadrant`
+tries, and a quarter of the cell off its top or bottom, which rounds a hull lying
+level. Where no split takes away half the error the cell shows its samples' mean, or a
+light too thin for any would hop between half rows as it moves.
+
+- A frame draws a body between its last two ticks, so it glides, its glyph in the cell
+  its core is over, never more than a cell off the header's. Its place is its own less
+  how far off its cell's middle it has been flying (`BodySettle`), so one at rest or in
+  level flight stands on its cells and its glyph in its middle.
+- Its wake lies along the way it flew: full under the hull, a flare as the hull's end
+  passes, then out over the look's `Wake`, brighter the faster the body went, so a dash
+  leaves a long one and a coasting runner next to none. The glow and the wake screen
+  over the background there, and a glyph under them stays, at `BodyOverText` of the
+  light.
+- The painter keeps each body's way itself, a place every `BodyStep` columns, as nothing
+  in the simulation reads it. It forgets a body it no longer draws, and starts a wake
+  over where the clock went back, as a seek takes it, or the body moved faster than any
+  flies (`BodyJump`).
+- A hit's flash, or rage, takes the hull `BodyTint` of the way to its color. A body goes
+  out over the last `BodyFade` of its lifetime, so the end leaves nothing of it.
+
+A runner flying round a 120 by 40 map, from a coast to a dash, takes 25 to 40 µs a
+frame and nothing from the heap, and changes 27 to 63 cells a frame, 0.9 to 1.8 KB
+to the terminal.
 
 Health bars stand above a body's footprint, a composite's as its members stand,
 below it where that leaves the view, centered on a Kraken's header, or pinned to the view's top row for a Devourer,
@@ -758,16 +870,24 @@ ellipse; a radius changing every frame paints in 3.1. At the cursor's radius a
 peer's field, a Wraith's and a cursor's in 256 colors draw what the tables drew, cell
 for cell.
 
+A drop's glow turns once each `LootGlowRotationPeriod` off the game clock. Over the last
+`LootGlowWindUp` of its life the rate eases up to `LootGlowWindUpRate` times that:
+`ShieldStyle.GlowLead` is the turns the glow stands ahead of its steady one, the rate's
+integral over the life its timer has left (`lootWindUp`), so the angle never jumps, and
+a console's rim turns by the same angle. The drop's rune beats with it, losing up to
+`LootWindUpBeat` of its light once a turn.
+
 ### Boosts
 
 The boost renderer draws every rostered cursor's lit kinds from its
 `BoostComponent`, a peer's at the peer blend, then the chains this instance holds;
-the surge is the shield's own turning glow. A guard, a gale, a blade and a quad are
-painted into a field about their cursor, each over the one before: the half-cell
-samples out to the farthest any reaches, built once for a shield radius and an
-aspect (`boostField`) with each sample's distance and its angle in 1/65536 of a
-turn, and beside it the shape each kind reads (`guardShape`, `orbitShape`,
-`quadShape`). A frame is then integer arithmetic on those tables, in a few flat
+the surge is the shield's own turning glow. A guard, a blade, a quad and a chain's
+ring are painted into a field about their cursor, each over the one before, over a
+gale's wind and under a sweep's rays, which both run past it: the half-cell samples
+out to the farthest any reaches, built once for a shield radius and an aspect
+(`boostField`) with each sample's distance and its angle in 1/65536 of a turn, and
+beside it the shape each kind reads (`guardShape`, `bladeShape`, `quadShape`,
+`chainShape`). A frame is then integer arithmetic on those tables, in a few flat
 tones a kind (`boostTone`): a shape in flat tones changes a cell only as a tone's
 edge crosses it, which is what a terminal is sent. In truecolor the samples land
 as `▀` cells over the backgrounds already drawn; a cell whose samples are alike
@@ -775,24 +895,39 @@ as `▀` cells over the backgrounds already drawn; a cell whose samples are alik
 mean, and the local cursor's cell is left alone. A console draws a tone's own
 entry as a whole cell.
 
+A kind's look comes and goes on the game clock, at the pace `visual.BoostLooks` gives
+it whatever it was lit for: in on the time since it lit, out on the time it has left,
+steady between, so a burn of 100 s opens and closes as one of 3 s does. A burn shorter
+than the two shares itself between them.
+
 - **guard**: a glass dome a column past the shield, thin at its middle and thick
-  at a bright rim, a glint crossing it. From half a second after it lights, cracks
+  at a bright rim, a glint crossing it. Over its last two and a half seconds cracks
   run out from the cursor evenly all round, branching and branching again, and
   reach the rim as it ends, in a new pattern each time it lights. Nine to thirteen
-  cracks straight out clot into a dark disc round the cursor by half its burn, so
-  eight to ten run out and their branches double the lines.
-- **gale**: a star of four blades bent back to points two radii out, pale air,
-  white along the edge that leads and in shade toward the one that trails. It
-  fades toward the cursor in `BoostGaleFades` steps and is clear at the middle,
-  where the shield shows.
-- **blade**: three crescents shaking on their circle two radii out, white along
-  the middle and steel toward a soft rim, their light thinning out behind them.
+  cracks straight out clot into a dark disc round the cursor half way, so eight to
+  ten run out and their branches double the lines.
+- **gale**: a sparse hurricane out to its reach. Each arm is a hint of cloud, over
+  which streaks of pale air wind in along a log spiral, brightest just behind an
+  arm's edge, half of them showing faintly between arms, none by the shield. A
+  streak is a closed form of the game clock, its number and a hash of the life it is
+  in (`drawStreak`), so the renderer keeps nothing of it. The wind moves thirty times
+  a second (`BoostGaleStep`): moving with each of sixty frames sent half as much
+  again. It opens outward as it lights and thins out as it ends. A console draws the
+  brighter streaks alone.
+- **blade**: a star of four blades of dense air bent back to points four radii out,
+  brightest, at under half opacity, along the edge that leads and thinning toward the
+  one that trails, so text reads through it. It fades toward the cursor in
+  `BoostBladeFades` steps and is clear at the middle, where the shield shows. The
+  leading edge is as deep as a blade turns in a sixtieth of a second, so the edges of
+  two frames meet and it turns without strobing. A console draws the leading edges
+  alone.
 - **quad**: two metal bands across the face of a sphere just past the shield, an
   X whose arms run from a ring round the cursor to the rim, lit from up and to the
-  left so they darken as the sphere turns away, warming from near white to deep
-  red in `BoostQuadSteps` steps. A cyan piece runs each band, faster as the quad
-  ends: the two reach the ring together, light it as one, run on, and pass behind
-  the sphere unseen. Its cursor's tracers take the cyan (`BoostImbue`).
+  left so they darken as the sphere turns away, near white as it lights, warm five
+  seconds on and deep red over its last five, in `BoostQuadSteps` steps. A cyan piece
+  runs each band, its pace climbing over the last ten seconds: the two reach the ring
+  together, light it as one, run on, and pass behind the sphere unseen. Its cursor's
+  tracers take the cyan (`BoostImbue`).
 - **sweep**: the ray renderer's `drawRay` with a look of its own, dark beads
   blended in soft-edged running out along every ray, their length and pace in
   columns on screen (`vmath.Ray.Pace`) so they read alike whichever way a ray
@@ -800,12 +935,14 @@ entry as a whole cell.
   place steps a pace on from the last step's rather than by a modulo each step: a
   sweep's frame on a 240 by 70 map, its rays reaching the edges, went from 49.3 to
   45.8 µs in true color and 39.7 to 35.5 in 256 colors (least of 12), the beads
-  about 1 µs.
+  about 1 µs. In truecolor it comes and goes by tinting each cell a share of the way
+  from what it shows to the ray's color screened on it (`sweepCell`), where an
+  emitter's ray, screened onto black, darkens as it fades.
 - **chain**: links from the cursor as far as the chain is thrown, bright under a
   glint running out, darkening to dust's color as its body comes to rest. While it
   burns a violet ring of links stands just past the shield, a link for each throw
-  left, turning once each `BoostChainRingTurn`, in a background no dust glyph has;
-  a console draws the links' middles in `Boost256ChainRing`.
+  left, six at most, turning once each `BoostChainRingTurn`, in a background no dust
+  glyph has; a console draws the links' middles in `Boost256ChainRing`.
 
 A kind's field takes the frame's moment (`sinceTick`), so it turns between ticks.
 The guard's and the quad's shards are `BoostSystem`'s, a spirit scatter in the
@@ -820,17 +957,20 @@ passes, and the bytes a diffing encoder sends for it (a move a run, an SGR a col
 change, the cell). Before are the painters this replaced, which worked each
 sample's geometry out every frame, shaded it smoothly and took two allocations;
 after take none (`BenchmarkBoostRender`, `TestABoostFramePaintsWithoutAllocating`),
-with the gale twice as far across and turning twice as fast, the blade a third
-farther out and the sweep turning a third as fast.
+with the sweep turning a third as fast.
 
 ```
 kind    before           after
 guard    39 us   0.9 KB   13 us  0.4 KB
-gale    131 us   8.2 KB   16 us  4.5 KB
-blade   133 us   3.4 KB   14 us  3.2 KB
 quad     64 us   3.7 KB    7 us  0.3 KB
 sweep    85 us  16.3 KB   38 us  9.6 KB
 ```
+
+The hurricane and the star of air are larger than the star two radii out and the
+three crescents they took the place of, and cost more. Beside those on one machine,
+a frame of the gale takes 52 µs and 9.4 KB for 16 and 4.0, one of the blade 50 and
+8.6 for 12 and 2.7. At sixty frames a second a gale's 10 s send 2.6 MB for 1.8, and
+a blade's 3 s 1.35 for 0.45.
 
 ## 8. Renderer responsibilities
 
@@ -959,10 +1099,11 @@ part of the normal pipeline but are visibility-gated.
 
 ## 10. Patterns and image-derived assets
 
-`internal/pattern` bridges terminal image assets into the game: it converts a
-dual-mode `.aimg` into wall cells, which `WallSystem` spawns as one composite
-wall. Pattern results become simulation spawn data; they are not drawn by
-bypassing the ECS/render pipeline.
+`internal/pattern` is the one path from a terminal image asset into the game. It
+converts a dual-mode `.aimg` into wall cells, which `WallSystem` spawns as one
+composite wall: simulation spawn data, not drawn by bypassing the ECS/render
+pipeline. Or it decodes one into a `Picture`, its samples two by two a cell, which the
+vision renderer scales to a vision's circle (§7).
 
 Ascimage (`lixenwraith/ascimage`) converts, prints and views images and owns
 the `.aimg` format. The external terminal/color

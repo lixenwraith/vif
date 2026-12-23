@@ -93,7 +93,7 @@ never enters the replay suffix (D-9).
 | Effect | Crossing artifact |
 |---|---|
 | Direct player hit on a shared target | one combat request per target |
-| Missile, dust, or disruptor area effect | immutable center/radius/attack geometry |
+| Missile, dust, disruptor or loot-blast area effect | immutable center/radius/attack geometry |
 | Fusion of a participant's drains | the species and header cell its materialize or spirit lands, from the causal participant |
 | Shared gold member typed | header, member, and typist cursor |
 | Gold members under a cursor's shield, ember or cell, each tick | header, cursor, member set and the work each takes |
@@ -167,7 +167,7 @@ per-target combat requests derived from that geometry do not.
 ### D-6 — Presentation and personal effects are Player-domain
 
 Lightning, flash, fadeout, splash, motion markers, explosion smoke, a Kraken's
-burn, a Devourer's recede, a maze's fade-in, a cursor's pulses, particles (dust, decay and blossom),
+burn, a Devourer's recede, a maze's fade-in, visions, a cursor's pulses, particles (dust, decay and blossom),
 orbs, bullets, missiles, and loot are Player-domain; a materialize takes its
 requester's domain (§3). Encounter map setups that clear explicitly preserve loot; run resets clear it. Shared
 corrections retain each receiver's drops and ownership, and loot revalidates its
@@ -663,7 +663,7 @@ is the Shared placement gate.
 | Domain | Entities |
 |---|---|
 | **Shared** | cursor, quasar, swarm, storm, snake, eye, pylon, kraken, devourer, data species, tower, gateway, wall, gold, marker, button, FSM, time |
-| **Player** | glyph, nugget, drain, particle (dust/decay/blossom), tracer, bullet, missile, orb, lightning, flash, fadeout, splash, motion marker, explosion presentation, loot |
+| **Player** | glyph, nugget, drain, particle (dust/decay/blossom), tracer, bullet, missile, orb, lightning, flash, fadeout, splash, vision, motion marker, explosion presentation, loot |
 | **Stamped** | materialize, spirit; domain is resolved per request |
 
 Gold is contested Shared state. A member's pickup time is a Shared component

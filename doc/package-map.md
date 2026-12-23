@@ -136,7 +136,7 @@ and §9 give each one's responsibility and boundaries in full.
 - `internal/resource` (config, scenario): finds scenarios, keymaps, corpora, audio
   documents and bot graphs in the configuration roots, and checks them (`-check`).
 - `internal/pattern` (content, rendering, maps): turns `.aimg` images into wall
-  cells, and draws rock.
+  cells or a vision's picture, and draws rock.
 - `internal/prof` (diagnostics): the built-in profiler.
 - `internal/probe` (fleet, diagnostics): a dedicated server's `/health` and
   `/metrics` endpoint.
@@ -188,7 +188,7 @@ and §9 give each one's responsibility and boundaries in full.
 - `tool/vif-settings` (config): brings an older `vif.toml` or `keymap.toml` up to
   date.
 - `wad/` (scenario, content): the files installed beside the binary: scenarios, a
-  corpus, a wall image.
+  corpus, wall and vision images.
 - `web/` (platforms): the page the browser build runs in.
 - `deploy/` (fleet, platforms): the session image, K3s objects, node scripts and
   packaging files.
@@ -298,10 +298,10 @@ render abstraction, while the orchestrator owns the presentation's surface.
 | `internal/mode` | Mode ownership, intent execution, motions/operators/search, mouse handling, macros, command mode, the console and the configuration menu, undo/history. |
 | `internal/network` | The session layer over `pkg/network`: the join and peer-link handshakes with their previews, offers, rosters, proofs and refusals, the relayed join a guest serves, the watch dial a spectator makes and the starting point its feed begins from, the kinds a session exchanges and the table a link reads them by, the authority term, succession rule and chain, the build identity, the per-address admission budget, and the configuration a session fills from `parameter`: the link's defaults, timing and kinds, the mesh it tests on and the router request a site `-join` makes. |
 | `internal/parameter` | Gameplay tunables, timing, priorities, effect/audio tuning, and navigation/genetics settings. |
-| `internal/parameter/visual` | Renderer-facing characters, masks, palettes, gradients, shapes, and post-process settings. |
+| `internal/parameter/visual` | Renderer-facing characters, masks, palettes, gradients, shapes, the bodies truecolor renders species as, and post-process settings. |
 | `internal/paths` | Platform config-root and user-state discovery, categorized resource names, and the `vif.toml` settings, the one file it reads. |
 | `internal/resource` | Resolve the scenario, keymap, corpus, a root's bank documents and audio overrides, and bot graphs against the config-root precedence rule; read a scenario whole into the digested canonical form a session serves a joiner; validate what those paths resolve to, every bot graph in the roots and embedded included, for `-check`; and write the player's own keymap back up to date as the process starts. |
-| `internal/pattern` | Convert a dual-mode `.aimg` asset into wall spawn cells, and stone art: a rock cell's glyph and colors as a pure integer function of a preset, a seed and the cell. It reads no world and draws into no buffer. |
+| `internal/pattern` | Convert a dual-mode `.aimg` asset into wall spawn cells or the samples a vision scales, and stone art: a rock cell's glyph and colors as a pure integer function of a preset, a seed and the cell. It reads no world and draws into no buffer. |
 | `internal/prof` | Profiler: per-module wall time on the tick, event and render paths, process CPU/memory/GC/I/O sampling, and pprof CPU, heap and mutex profiles and execution-trace captures. Publishes into the status registry; three atomic loads per timed call while off. |
 | `internal/probe` | The supervised run's HTTP endpoint: `/health` and `/metrics`. Standard library and `internal/status` only, and stateless — a snapshot function supplies the run's answer and a status registry supplies the metrics, so the run decides what its words mean and this decides only how to say them. |
 | `internal/profile` | Per-kind tables indexed by kind: the combat attack matrix and species contact damage, collision, homing and mass profiles, and the code species' drop tables a scenario's tables fall back to. |
@@ -408,7 +408,7 @@ The practical dependency rules are:
 | `lixenwraith/log` | `internal/vlog` only in normal builds | Scopes, game correlation fields, crash/runtime capture integration, status snapshots. |
 | `ebitengine/purego` | `cmd/vif` (`pulse.go`, the build's own stream) and `lixenwraith/terminal/window`, which loads Xlib, EGL and GLES 2 or desktop OpenGL through it | The FreeBSD build's `fakecgo` flag (`GUI_GCFLAGS`) and the libc it links a client binary to ([Platforms §8](multi-platform.md#8-adding-another-renderer-or-android-host)). |
 | `lixenwraith/qr` | No Go package: `make page` puts its `web/qr.js` in the page's `terminal.js`, and the page's `NOTICES` carries its license | The share button's popover, which draws the code `qr.encode` returns (`web/vif.js` `drawCode`). |
-| `lixenwraith/ascimage` | `internal/pattern`, which reads `.aimg` walls through `ReadDualMode`, and the logo renderer's `FitQuadrant` | The wall's reading of an image's cells: transparency skipped, a color mode chosen, offsets laid. |
+| `lixenwraith/ascimage` | `internal/pattern`, which reads `.aimg` walls and visions through `ReadDualMode`, and the logo, Devourer and vision renderers' `FitQuadrant` | The game's readings of an image's cells: a wall's, transparency skipped, a color mode chosen, offsets laid, and a vision's, samples scaled to its circle. |
 | `lixenwraith/vmath` | Cells, vectors, table trigonometry, shapes, walks, rays, seeded streams and hashing across components, engine, events, systems, renderers, parameters, bots, content, the FSM's actions, captures and the manifest's hashes, the hosts' cell aspect, and `pkg/position`, `pkg/navigation` and `pkg/cave`; its `physics`, the kinetic state `KineticComponent` embeds, in the species, weapon, particle and soft-collision systems and the profiles ([AI and physics §5](ai-physics-and-evolution.md#5-physics-primitives)) | The tuning (`internal/profile`, `internal/parameter`), the soft-collision and flocking matrices, the RNG streams' inventory (`RandResource`), and the cell aspect each host reports. |
 
 Stapes (formerly soundlab), the audio authoring tool, is a sibling module,
@@ -434,7 +434,7 @@ duplicating version strings that would become stale.
 | `tool/vif-router` | Website-to-K3s session router; a host service, not part of the game binary. It places a dial at its session's pod, and copies a watched session's feed to its spectators from one subscription (`audience.go`). |
 | `tool/vif-log` | Terminal viewer for the JSONL session log and replay journal, separately or merged; its packages are internal to the tool. |
 | `tool/vif-settings` | Bring a `vif.toml` or `keymap.toml` an earlier build left up to this build's in place (`paths.UpgradeFile`, `input.UpgradeKeymapFile`), as a run does; a path that does not exist, a link to nothing or one that is no regular file is refused; `make install` and `install-config` run it. |
-| `wad/` | The external payload, laid out as it installs into a `vif/` configuration root: alternate scenarios, a plain-text corpus and a wall image ([filesystem layout](filesystem-layout.md)). |
+| `wad/` | The external payload, laid out as it installs into a `vif/` configuration root: alternate scenarios, a plain-text corpus and wall and vision images ([filesystem layout](filesystem-layout.md)). |
 | `web/` | The page the WASM build runs in: `index.html` (the canvas, a hidden text field for keys, the key strip for touch screens), its stylesheet and fonts, the AudioWorklet, and `vif.js`, vif's part of the page's script. `make wasm` writes `vif.wasm` and `wasm_exec.js` there and, tracked by no commit, `terminal.js` (the terminal module's `page.js`, qr's `qr.js`, then `vif.js`) and the terminal module's `worker.js`; `modules.go`, which no build compiles, keeps `go.mod` pinning qr. |
 | `deploy/` | The session image, K3s objects, node units, updaters and runbook, the LogWisp pipeline, the site's log-viewer page, and the packaging files in `deploy/package/` ([deploy/README.md](../deploy/README.md)). |
 | `sandbox/*` | Isolated prototypes, visual/interaction experiments, and the random and render benchmarks; not part of application assembly. |

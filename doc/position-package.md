@@ -89,8 +89,10 @@ In `engine`:
   them, the wall flag beside each row that tells the index which moves are a
   wall's, once the grid holds the move, `wallOf` over `Components.Wall` as the
   index's `blockOf`, the typing queries (`TopGlyphAt`, `EditableGlyphAt`,
-  `TakesGlyph`, `IsTypeable`, `IsScenery`), telemetry, and the rock: `RockField`,
-  the two surfaces with their columns. `component.WallBlockMask` is the package's
+  `TakesGlyph`, `IsTypeable`, `IsScenery`), what a spawn keeps off beside the walls
+  (`Devoured`, a body `component.BehaviorDevours` marks, and `FindFreeAreaInside`
+  over the index's own, which searches on past one), telemetry, and the rock:
+  `RockField`, the two surfaces with their columns. `component.WallBlockMask` is the package's
   `Mask`.
 - The names the game reads are the package's: `position.Scope` with `ScopeShared`,
   `ScopePrivate` and `ScopeAll`, `position.Pattern` and its kinds,
@@ -323,9 +325,10 @@ What the index keeps, across multiplayer, netcode and interactions:
   query's answer alike on every instance; the journal digest hashes positions,
   and the divergence harness and the cross-instance tests read as before.
   `PositionBatch.Commit` refuses a cell any entity holds, a Player one included,
-  as `GlyphSystem.occupied` does for a line drifting in, so an entity put on the
-  index or taken off it, an effect's too, moves where glyph lines and nuggets
-  land, the glyph stream with them, and from there the fight.
+  as `GlyphSystem.occupied` does for a line drifting in and `NuggetSystem.findCell`
+  for a nugget, so an entity put on the index or taken off it, an effect's too,
+  moves where glyph lines and nuggets land, the glyph stream with them, and from
+  there the fight.
 - Domains: the Shared and Player halves of a cell (`PrivateBudget`), geometry
   over both (D-12), bounds as Shared authority (D-14), prediction's private
   writes (D-18), the staging world's grid.

@@ -148,8 +148,8 @@ five lines and run `go generate ./internal/manifest`.
 
 - Priority: P3
 - Status: on hold, an option not taken (2026-12-04)
-- Affected files: `internal/asset/scenario/bonus.toml` (`BonusSpawn`),
-  `internal/asset/scenario/macros.toml` (`Runner`, `RunnerSpawn`)
+- Affected files: `internal/asset/scenario/macros.toml` (`Runner`, `RunnerSend`,
+  `RunnerSpawn`)
 - Guide: [Gameplay §10](gameplay.md#10-embedded-campaign-progression)
 
 The choice made: a runner stands on a drawn edge at a drawn place along it, where
@@ -173,14 +173,16 @@ Reopen it if players miss runners that came in far from where they look.
 - Priority: P3
 - Status: on hold, an option not taken (2026-12-04)
 - Affected files: `internal/asset/scenario/macros.toml` (`Runner`),
-  `internal/asset/scenario/scenario.toml` (`[behaviors]`)
+  `internal/asset/scenario/scenario.toml` (`[behaviors]`),
+  `internal/parameter/visual/body.go`
 
-The choice made: one body in each boost's colors, the boost's letter at its middle.
+The choice made: one body in each boost's colors, the boost's letter at its middle,
+a craft in truecolor and a shell on a console.
 
 What the other option does: five designs, each shaped to hint at its boost.
 
-What it entails: five looks to draw within the console fonts and to tune; the
-programs stay five.
+What it entails: five rows of `visual.BodyLooks`, and five shells to draw within the
+console fonts, to tune; the programs stay five.
 
 Why it was not chosen: one body reads as one kind of target and its colors and
 letter as what it carries.
@@ -388,10 +390,11 @@ To settle: the shield's count and what a touch costs the blocks, the eight ranks
 hit points and speeds, the paces, how a rank and a round quicken them and the waves
 a round adds, each kind's duration and cooldown, the tempest's carry and the gust's
 throw, the carrier's weapons, what charges the dust meter and the burst meter,
-what the dust's blast does, and the spell's wait, hold and boost and the confuse's
-kick. The headless survival table Gameplay §10 carried went
-with strikes by turn across the map: a probe's figures under strikes each cooldown
-within reach, and the middle lines firing, replace it.
+how far the dust is thrown, how long it ripens and what its blast does, the spell's
+wait, hold, wave and boost, the times and heat bands of the images it opens, and
+whether anything lands `confuse` now that no spell does. The headless survival table
+Gameplay §10 carried went with strikes by turn across the map: a probe's figures under
+strikes each cooldown within reach, and the middle lines firing, replace it.
 
 The options not taken, each with what would reopen it:
 
@@ -400,9 +403,9 @@ The options not taken, each with what would reopen it:
   each cooldown within reach prove too easy.
 - The attack's repeat with a longer cooldown, about 5 s: no key keeps it striking,
   so the late game's pressure returns only in part. Reopen with the one above.
-- A burst fired at any charge, its death wave reaching that share of the map:
-  ends sitting on a full meter, at the cost of a reach on the death wave (its event
-  and the pulse). Reopen if a full meter still waits unused in play.
+- A burst fired at any charge, its death wave reaching that share of the map
+  (`EventDeathWaveRequest`'s `reach`): ends sitting on a full meter. Reopen if a full
+  meter still waits unused in play.
 - A burst fired by the next defense an edge fires, Enter dropped: one input on every
   host, but not on demand, and the dust the defense sheds goes with nothing left to
   blast. Reopen if Enter or its meter press reads badly on a phone.
@@ -417,17 +420,6 @@ A body's walk from a corner grows with the map, and the weapons and strikes have
 that much longer over it: a probe turning once a second, under strikes by turn
 across the map, stood 728 s at 80 by 40 and past 30 minutes untouched at 200 by 60.
 Gateways a fixed walk from the square, or a pace by the map's size, closes it.
-
-### Leave magic's dust to the player's key
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `internal/mode/router.go` (`ProcessInputTick`),
-  `internal/system/particle.go` (`detonateDust`)
-
-Under special auto-fire, on by default, special fire detonates the dust a defense
-sheds as it is shed, so only a player with `:auto special off` times the blast. A scenario's
-say over auto-fire's special, or dust the automatic special passes over, closes it.
 
 ## Devourer
 
@@ -455,11 +447,11 @@ A gold member is a shared glyph in a composite, which these read each its own
 way. Each names what would close it:
 
 - **One test.** `goldMember` reads a shared glyph and no composite, and
-  `kraken.go`, `devourer.go`, `particle.go`, `typing.go` and `Position.topGlyph`
-  spell the rule again: one predicate that asks the member store too, read by all.
+  `kraken.go`, `particle.go`, `typing.go` and `Position.topGlyph` spell the rule
+  again: one predicate that asks the member store too, read by all.
 - **Pickup's members.** `PickupSystem.Update` takes the `Gold` store's entities as
-  a sequence's members, and its hum from whether any stand: the header's member
-  table instead, `Gold` read for the time left alone.
+  a sequence's members: the header's member table instead, `Gold` read for the time
+  left alone.
 - **A typed member's credit.** `GoldSystem` credits a typist a whole glyph on
   `EventCompositeMemberDestroyed` whether or not `CompositeSystem.destroyMember`
   took a member of this sequence: the composite saying what it took.
@@ -852,12 +844,15 @@ that pan.
 - Priority: P3
 - Status: on hold
 - Affected files: `internal/resource/scenario.go` (`validScenarioName`, the
-  bounds), `internal/service/adapter_file.go`, `internal/system/wall.go`
+  bounds), `internal/service/adapter_file.go`, `internal/system/wall.go`,
+  `internal/engine/resource.go` (`Resource.Picture`)
 - Prerequisite: [Lay a painted map a scenario carries](#lay-a-painted-map-a-scenario-carries)
 
 An `.aimg` or `.aimgz` the entry names joins the scenario's files, under its
-bounds and its digest, so a backdrop reaches a joiner and a browser as its maps
-do. The container admits `.toml` alone, `WallPatternSpawnRequest` opens a name
+bounds and its digest, so a backdrop or a vision reaches a joiner and a browser as its
+maps do: until then `magic`'s spells open no image in a browser, its ten being 326 KB
+of the container's 1 MiB. The container admits `.toml` alone,
+`WallPatternSpawnRequest` and `VisionRequest` open a name
 below a root's `image/` through the file service, and an image's block mask is
 its request's, one for every cell.
 

@@ -36,7 +36,7 @@ whose flags, files and formats may change without notice.
 - `bin\vif-cli.exe`: the game, in the terminal it is run from
 <!-- end -->
 <!-- if steam zip -->
-- `wad/`: the scenarios, the typing corpus, wall images and the shipped keymaps,
+- `wad/`: the scenarios, the typing corpus, images and the shipped keymaps,
   bot graphs and `vif.toml`, which the game reads from beside its `bin/`
 <!-- end -->
 <!-- if headless -->
@@ -212,7 +212,7 @@ Nightly builds of this binary are also the container image
 <!-- if steam -->
 `wad/` holds the `td`, `recall`, `blank`, `cave`, `armada`, `magic`, `dummy`,
 `tutorial` and `shadows` scenarios beside the embedded `fighter`, the full typing
-corpus, wall images and copies of the keymaps, bot graphs and `vif.toml` to read.
+corpus, images and copies of the keymaps, bot graphs and `vif.toml` to read.
 Steam replaces it at every update and the game never writes there, so what is
 yours lives elsewhere.
 
@@ -220,7 +220,7 @@ yours lives elsewhere.
 <!-- if zip -->
 `wad\` holds the `td`, `recall`, `blank`, `cave`, `armada`, `magic`, `dummy`,
 `tutorial` and `shadows` scenarios beside the embedded `fighter`, the full typing
-corpus, wall images and copies of the keymaps, bot graphs and `vif.toml` to read.
+corpus, images and copies of the keymaps, bot graphs and `vif.toml` to read.
 A later release brings its own and the game never writes there, so what is yours
 lives elsewhere.
 
@@ -244,14 +244,14 @@ music (`-mw`) go under `~/.local/state/vif/`.
 <!-- if client cli -->
 The binary carries the `fighter` scenario and a tutorial typing corpus. The `td`,
 `recall`, `blank`, `cave`, `armada`, `magic`, `dummy`, `tutorial` and `shadows`
-scenarios, the full corpus, wall images and editable copies of the keymaps, bot
+scenarios, the full corpus, images and editable copies of the keymaps, bot
 graphs and `vif.toml` are the wad, `vif-@LABEL@-wad.tar.gz` in the same release.
 It unpacks as the `vif/` configuration directory:
 
 <!-- end -->
 <!-- if headless -->
 The binary carries the `fighter` scenario. The `td`, `recall`, `blank`, `cave`,
-`armada`, `magic`, `dummy`, `tutorial` and `shadows` scenarios and their wall
+`armada`, `magic`, `dummy`, `tutorial` and `shadows` scenarios and their
 images are in the wad, `vif-@LABEL@-wad.tar.gz` in the same release, which unpacks
 as the `vif/` configuration directory:
 

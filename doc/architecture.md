@@ -421,8 +421,9 @@ These boundaries belong to separately maintained modules:
   learned front end, and the instruments, a drum kit and tonal voices.
 - `github.com/lixenwraith/auth`: the Argon2-SCRAM credential and exchange a
   passphrase door and an account sign-in prove with.
-- `github.com/lixenwraith/ascimage`: the dual-mode cell images a wall pattern
-  loads (`.aimg`) and the quadrant fit the logo draws with.
+- `github.com/lixenwraith/ascimage`: the dual-mode cell images a wall pattern and a
+  vision load (`.aimg`), and the quadrant fit the logo, the Devourer and a vision draw
+  with.
 - `github.com/lixenwraith/vmath`: the float64 numeric and geometry layer (cells,
   vectors, table trigonometry, shapes, walks, rays, seeded streams, hashing) and,
   in `physics`, the kinetic state and its integration, bounces, homing, collisions

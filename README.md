@@ -93,7 +93,7 @@ Linux and FreeBSD; where the window cannot build (Termux) it says so and names
 | Manual, completion, docs | `/usr/local/share/` | `~/.local/share/` | `/usr/share/` |
 | Logs, journals, music (`-l`, `-j`, `-mw`) | `~/.local/state/vif/` | `~/.local/state/vif/` | `~/.local/state/vif/` |
 
-The wad is the scenarios, typing corpus, wall images, bot graphs, keymap and
+The wad is the scenarios, typing corpus, images, bot graphs, keymap and
 `vif.toml` the binary does not need to play its embedded `fighter` scenario. A file in
 `~/.config/vif` overrides the system copy of it. `make uninstall` keeps the wad,
 and `make install-config` installs only the wad, into `~/.config/vif`.
@@ -167,7 +167,7 @@ runtime maps, and references for gameplay, ECS and events, input, state
 machines, rendering, audio, navigation and evolution, content, networking,
 multiplayer, deployment and development. [Stapes](https://github.com/lixenwraith/stapes)
 (formerly soundlab) and [ascimage](https://github.com/lixenwraith/ascimage), each in a repository of its own,
-author sounds and wall images, and [script/](script/README.md)
+author sounds and images, and [script/](script/README.md)
 holds the end-to-end checks Go tests cannot make.
 
 ## Contributing

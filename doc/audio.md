@@ -135,10 +135,10 @@ What vif sets of the engine:
   silences drones under the sfx mute and holds them through a pause. Go's slots
   are named in `parameter` (`DroneGoldHum`, `DroneGoldResonance`) and a
   scenario's own start at `DroneScenario`, asked for from a state's `on_update`.
-  The two shipped are a gold sequence's hum and the twins that resonate over it
-  ([Gameplay §6](gameplay.md#gold-sequences)), the bank's looped `hum` and
-  `resonance`. Two sounds that trade places share no partial, or the one coming
-  in can cancel the one going out for as long as they cross.
+  The two shipped sound together while a cursor picks gold up
+  ([Gameplay §6](gameplay.md#gold-sequences)): the bank's looped `hum`, and the
+  `resonance` that beats with it. Two sounds that trade places share no partial,
+  or the one coming in can cancel the one going out for as long as they cross.
 - **Mute.** `Ctrl-S` cycles the composed audio mask through silence, sfx only,
   music only, and both. Every build starts with both on, as the embedded
   `vif.toml`'s `[play]` says, until the player's own settings say otherwise;

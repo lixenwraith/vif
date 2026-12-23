@@ -130,10 +130,11 @@ field by field, as it overrides `Damage`: a scenario writes `pulse = { radius,
 duration_ms, sustained, grow_ms, hit_interval_ms, style, attack, charged }`, style
 `ring`, `glow`, `hidden` or `wave`. A death wave is a cursor's pulse no weapon
 holds, `component.DeathWave`: fired on `EventDeathWaveRequest` from the cursor's
-cell, it grows from nearly nothing (`PulseSpec.Start`) to the map's far corner
-and strikes every tick under the `death_wave` family, whose
-rows take every hit point of a drain, a swarm, an eye and a snake, and so of a data
-species on the swarm row. A mount's pulse carries its attack family and charge,
+cell, it grows from nearly nothing (`PulseSpec.Start`) to the map's far corner, or to
+the reach its request names short of it, over `DeathWaveGrow` or the time its request
+names, and strikes every tick under the `death_wave` family, whose rows take every
+hit point of a drain, a swarm, an eye and a snake, and so of a data species on the
+swarm row. A mount's pulse carries its attack family and charge,
 but the cursors it strikes take only its `CursorDamage` until cursors take a
 family's effects (todo: PvP).
 
@@ -165,7 +166,7 @@ resets it and lands. A data species is hit by a row of its own
 (`profile.DataRow`, built in `NewCombatSystem`): its combat row's profiles, each
 family dealing the damage and leaving the status and knockback its prototype's
 `attacks` name. One with a mass of its own is pushed as its row's profile pushes
-that mass (`profile.Reweigh`), so a heavier one is knocked back less.
+that mass (`AttackProfile.Reweigh`), so a heavier one is knocked back less.
 Species-authored invulnerability is the ward status and blocks every
 weapon's damage. A container header is no target at all: no finder, blast or
 request names it, so the Devourer's body, one, loses only what `DevourerSystem`
@@ -197,36 +198,41 @@ charged pulse's chained over-time attack, `CombatAttackBurn`: `BurnDamage` every
 under the burn family, flashing the target and setting `LastDamagedBy` on it and its
 header. Nothing spends the burn family's immunity, so only a ward refuses a burn or
 its tick; a tick spends no window, so a player's own burn never blocks their direct
-hits. Confuse, the area family `CombatAttackConfuse`, kicks its body `ConfuseKick`
-cells a second a way its tick and entity draw each `ConfusePeriod` for
-`ConfuseDuration`, beside whatever steers it. Haul, a chain boost's, holds its body
-and steps it each tick toward the ring its magnitude in columns round the cursor
-that left it, arriving as it runs out, kept on the map and off walls; a body
-shielded from being moved refuses it. The digest names every slot field, so a
-status is compared state.
+hits. Confuse, the area family `CombatAttackConfuse`, which nothing in play lands,
+kicks its body `ConfuseKick` cells a second a way its tick and entity draw each
+`ConfusePeriod` for `ConfuseDuration`, beside whatever steers it. Haul, a chain
+boost's, holds its body and steps it each tick toward the ring its magnitude in
+columns round the cursor that left it, arriving as it runs out, kept on the map and
+off walls; a body shielded from being moved refuses it. The digest names every slot
+field, so a status is compared state.
 
 A boost's hits are its cursor's ([Gameplay §5](gameplay.md#boost)), landed by
 `BoostSystem` on the cursors its instance simulates. `gale` is a direct family of
-no damage whose knockback is a throw by the target's mass alone
+no damage whose knockback is a throw at the speed its hit carries, the wind's where
+the target stands (`AttackProfile.Wind`), by the target's mass alone
 (`profile.throw`), a Kraken's too, which `KrakenSystem` lets carry the body while
 the window the throw opened runs. `blade` and `sweep` are area families of
 `CombatDamageBlade`, more than any body holds, on each target a blade's arc or a
-ray covers, naming the members covered. `chain` is an over-time family that leaves
-haul on the composites that move by a header of their own. A quad multiplies
+ray covers, naming the members covered. `chain` is a direct family of
+`CombatDamageChain`, all a drain holds, that leaves haul on what lives of the drains
+and the composites that move by a header of their own. A quad multiplies
 damage in the hit, since only its owner holds the boost (D-13): every direct, area
 and explosion request carries a `Scale`, 1 unless its owner's quad scales its
 family as it fires, which the resolver multiplies the profile's damage by and a
-chain's follow-ups inherit.
+chain's follow-ups inherit. A boost's drop blowing up (`blastLoot`) is a special-fire
+center at a `Scale` of `LootBlastScale` (5), times its owner's quad's as far as the
+byte holds.
 
 A magic square's attack is that of the cursor standing on it, which owns and
 originates it, so a kill is that cursor's: `strike` takes whatever hit points a
 body on the swarm row holds (`CombatDamageSquareStrike`), or what a data species'
 row gives it a member struck, on every target with a member where it lands
 (`SquareSystem.land`, the weapons' own `FindTargetsIn`): the firing edge's side of
-the map within reach (`SquareComponent.Strikes`), the attack orb's corona, or, for a
-spell, all round within reach, where a tempest's lands `confuse`. A family lands
-alike from every attacker, which a data species' row takes as given, so the strike
-is a family of its own. A hit that takes hit points records its family
+the map within reach (`SquareComponent.Strikes`) or the attack orb's corona. A spell,
+whichever kind fills it, is that cursor's death wave (§3) in the kind's color, out to
+the map's far corner in `SquareSpellWave`. A family lands alike from every attacker,
+which a data species' row takes as given, so the strike is a family of its own. A hit
+that takes hit points records its family
 (`CombatComponent.LastAttack`, read only on a kill a hit brought:
 `CombatAttackType`'s zero is `tracer` and `CombatAttackNone` is -1, so the field
 reads tracer until a hit writes it), and a data species killed dies by that row's
@@ -250,9 +256,10 @@ cursor once a tick however much of its body and guts touch it.
 | Tracer, rod, turret bullet on a Shared target | one direct request stamped Shared (stamped class) |
 | Missile blast, disruptor pulse | explosion geometry: center, radius, attack, owner, and whether the weapon was at its cap |
 | Special-fire detonation | one batch of explosion centers sharing radius, attack and owner |
+| A boost's drop blowing up | explosion geometry: center, radius, attack, owner, scale |
 | Ray on a Shared target, each tick it covers it | area crossing: target, member set, owner, scale |
 | Blade or sweep on a Shared target, each tick it covers it | area crossing: target, member set, owner |
-| Gale throw, chain haul on a Shared target | one direct request stamped Shared |
+| Gale throw, chain on a Shared target | one direct request stamped Shared |
 | Any hit on a drain | local; drains are Player-domain |
 
 Follow-ups are derived, never transported (D-5). A chain starts at the cell its hit
@@ -272,14 +279,16 @@ keeps the palette it was fired with and draws as a background-only trail that
 contracts as it drains. A pulse draws from its component in its `PulseStyle`: a
 ring of ripples over what it strikes, a glow under the species that carries it,
 whose hostile color is the storm's green, nothing when hidden, or a wave, a flat
-band behind its edge. Rays are drawn straight
-from their `RayComponent`: a white core, sides in the palette where the ray widens,
-a mount's warning as its core line alone, and from the orb out where the cursor's
-shield hides the stem (`ShieldComponent.Stemless`, a magic square's). Missiles and bullets draw hostile colors
-from their `Hostile` flag; lightning uses its color table. A bolt's ends name
+band behind its edge, in its own `Color` where a death wave's request named one. Rays
+are drawn straight from their `RayComponent`: a white core, sides in the palette where
+the ray widens, a mount's warning as its core line alone, and from the orb out where
+the cursor's shield hides the stem (`ShieldComponent.Stemless`, a magic square's).
+Missiles and bullets draw hostile colors from their `Hostile` flag; lightning uses its color table. A bolt's ends name
 entities, each drawn this frame where its entity is, the local cursor at its D-18
-prediction, and a spawn's cells only once the entity is gone. Each has a
-256-color path.
+prediction, and a spawn's cells only once the entity is gone. The bolts one end
+sends in a tick, or one target takes, share a trunk where their ways lie close, and
+it forks to each ([Rendering §7](rendering.md#7-layer-inventory)); each is still a
+bolt and a hit of its own. Each has a 256-color path.
 
 ## 7. Tick order
 

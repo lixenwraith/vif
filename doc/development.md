@@ -1166,7 +1166,8 @@ A container has no screen, keyboard, phone or sound card; these stand in for the
   - A game left running plays on between captures: `magic` unattended falls in two
     and a half minutes and starts over, so a clock near zero after a change is that,
     not the change. `:emit DeathWaveRequest {entity = 2}` runs its death wave, its
-    cursor being entity 2.
+    cursor being entity 2, and `:emit SquareSpellCast { kind = "attack" }` opens the
+    image a spell cast at the heat held (`:heat 135`) would, without its wave.
   - A campaign encounter: `:emit EventFSMRegionRequest { op = "pause", region =
     "main" }`, then `{ op = "spawn", region = "kraken", state = "KrakenSetup" }`
     (the Devourer's is `devourer` at `DevourerSetup`). A fresh cursor stands where

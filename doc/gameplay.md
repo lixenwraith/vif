@@ -150,7 +150,9 @@ maps sharply reduce new placement. Occupancy and the type and level census count
 only the kind being placed, scenery under a scenery drift (§9) or typeable text
 otherwise, so each keeps its own fill where both stand, and of scenery only what
 shows: text passing behind rock or a wall fills nothing. Placement needs at least one
-cursor, excludes a region around every cursor, and retries only a bounded number of
+cursor, excludes a region around every cursor, passes over a body that takes what it
+covers, a Kraken's or a Devourer's (`Position.Devoured`), as gold, nuggets, still
+drops and the bodies species stand do, and retries only a bounded number of
 positions. While a glyph drift is active, a new line enters across an upwind edge,
 each drawn in proportion to the drift crossing it: across a side a rune at a time as
 its layer makes room, the last rune first from the left, and across an end a whole
@@ -175,16 +177,19 @@ glyph. A decay and a blossom that meet annihilate. Both respect
 lifetime. In truecolor each leaves a trail that touches nothing ([Rendering
 §7](rendering.md#7-layer-inventory)). Every decay particle orbits the nearest Kraken
 while it spins or charges, entering with a kick in its spin; with no anchor left it
-drops straight down at fresh decay speed.
+drops straight down at fresh decay speed. Every blossom circles the viewed cursor
+while its gale burns ([Boost](#boost)): 1.5 to 16 columns past the shield, the way the
+wind turns and the inner the faster, following the cursor and bouncing off walls and
+the map's edge where a free one dies; as the gale ends it rises again.
 
 A behavior's profile holds an orbit for each anchor kind that pulls it: the cursor
-for dust, a Kraken for decay, and a vortex's button for all three. A vortex
-(`EventParticleVortex`) turns every Player glyph not hidden in rock or a wall (§9)
-into particles of the behavior it names, as a Kraken turns what it covers into
-decay, and for its duration holds all of that behavior in a ring just clear of one
-button, round at the button's proportions; then decay falls, blossom rises and dust
-returns to the cursor. A vortex orbit is damped hard, since it draws particles from
-across the map.
+for dust, that cursor while its gale burns for blossom, a Kraken for decay, and a
+vortex's button for all three. A vortex (`EventParticleVortex`) turns every Player
+glyph not hidden in rock or a wall (§9) into particles of the behavior it names, as a
+Kraken turns what it covers into decay, and for its duration holds all of that
+behavior in a ring just clear of one button, round at the button's proportions; then
+decay falls, blossom rises and dust returns to the cursor. A vortex orbit is damped
+hard, since it draws particles from across the map.
 
 Dust is what glyphs become: a drain crossing a normal or bright glyph, a dust-all
 request (`:dust`, each gold round of a quasar encounter, a gold sequence destroyed
@@ -286,25 +291,31 @@ every instance with the rest of its state.
 - **guard**: 3 s of glass a cursor stands in as it is placed. No hit lands on the
   cursor, through its shield or bare, and it fires neither main nor special; the
   glass cracks toward its end and bursts in shards.
-- **gale**: 10 s of a star of four bent blades turning about the cursor once in
-  2 s: one body out to 0.9 of a shield radius, then four blades bent back to their
-  points two radii out. A body a blade sweeps is thrown out and along the blade's
-  way, unhurt, at 45 to 60 cells a second over the cube root of its mass, so a
-  drain flies where a Kraken is shoved, and takes its next throw 250 ms on.
-- **blade**: 3 s of three crescents turning once in 0.6 s, two radii out. A blade
-  takes every hit point of what it touches, a boss's too, and of an ablative body
-  only the cells it touches; a warded body stands.
+- **gale**: 10 s of a hurricane about the cursor, as wide as the largest circle the
+  map holds (`component.WindReach`), its five spiral arms turning once in 6 s. A body
+  an arm's edge passes is thrown out and along the wind, unhurt and once an arm, at
+  110 cells a second by the shield, falling to 40 at the reach, 15% either way, over
+  the cube root of its mass, so a drain flies where a Kraken is shoved, and takes no
+  throw within 250 ms of its last. As the gale lights, a front runs from the cursor to
+  the map's farthest corner in 0.8 s and turns each loose red glyph it passes to
+  blossom; an arm turns those that redden later, anywhere on the map. While the gale
+  burns every blossom circles the cursor ([§4](#4-glyph-production-and-decay)).
+- **blade**: 3 s of a star of four bent blades of dense air turning about the cursor
+  once a second: one body out to 1.9 shield radii, then four blades bent back to
+  their points four radii out. A blade takes every hit point of what it touches, a
+  boss's too, and of an ablative body only the cells it touches; a warded body stands.
 - **quad**: 10 s of the cursor's weapon damage four times over. Each hit of the
   families it scales (tracer, lightning, explosion, missile, pulse, bullet, ray)
   carries the scale it was fired under; its bands cross the shield in an X about a
   ring round the cursor, and burst in shards as it ends.
 - **chain**: six throws 5 s apart, the first as it lights, burning 25.65 s until
-  the last throw's chains fall. A throw is a chain at each unshielded quasar,
-  swarm, storm circle, snake head and eye within 80 columns, the nearest 32. Out in
-  200 ms, it holds its body and draws it over 450 ms to a ring two shield radii
-  out, a nearer body out to it and a farther one in, then falls as dark dust,
-  which special fire detonates as it does any dust. While it burns its cursor wears
-  a ring of violet links, one for each throw left.
+  the last throw's chains fall. A throw is a chain at each drain and each unshielded
+  quasar, swarm, storm circle, snake head and eye within 160 columns, the nearest 32.
+  Out in 200 ms, it bites its body once for 10 hit points, all a drain holds, and
+  holds what lives and draws it over 450 ms to a ring two shield radii out, a nearer
+  body out to it and a farther one in, then falls as dark dust, which special fire
+  detonates as it does any dust. While it burns its cursor wears a ring of violet
+  links, one for each throw left, six at most.
 - **sweep**: 3 s of six rays turning once in that time from the cursor to the
   first wall, three columns across on screen past the shield whichever way they
   run. A ray kills as a blade does, what it passed over between two ticks too.
@@ -348,10 +359,14 @@ behavior still varies by attacker through combat/species profiles.
 ### Nuggets
 
 Each participant has at most one personal nugget, which only its own cursor
-collects or jumps to. When absent, `NuggetSystem` attempts a random free-cell
-spawn away from that cursor after the one-second spawn interval. A beacon
-periodically converges materialize beams on it, in the nugget's color and
-shorter than a spawn's.
+collects or jumps to. When absent, `NuggetSystem` draws up to `NuggetMaxAttempts`
+cells once the one-second spawn interval is over and stands one on the first that is
+empty, out of reach of that cursor's shield and off its rows and columns, and clear
+by `BodyExclusionX` columns and `BodyExclusionY` rows (4 and 2) of a body that would
+take it, as a Devourer's walls would a second on. A field too tight for that takes
+the best cell drawn past the cursor's exclusion, clear of the body before off the
+cursor's lines, so a spawn waits only where nothing is free. A beacon periodically
+converges materialize beams on it, in the nugget's color and shorter than a spawn's.
 
 A nugget is collected by exact cursor overlap or by entering the active
 shield/ember collection ellipse. Collection adds 10 heat. `Tab` jumps to the
@@ -399,27 +414,28 @@ the player's to do.
   picked up any of it, in slot order, naming that cursor, so a scenario that pays
   the cursor a completion names pays every one of them in full. The Gold system
   cleans up the composite, but the FSM decides what completion earns.
-- **Sound.** While a sequence stands, the cursor an instance looks from hears it
-  hum toward the side it lies on: 30% of the sfx volume beside it, falling to
-  silence at the quasar's range (§8), half the map's width or its height in
-  rows where that reaches further, a row as far as its cell is tall. While that
-  cursor covers a member the hum's root and octave sound over it again from a
-  root 4 Hz sharp, so each beats with its own, and both climb a fourth as the
-  member's time runs out, back down once the members under it are gone. The hum
-  never stops for its twins, so nothing dips where they meet. Both are drones
-  ([Audio](audio.md)) and fade within a few tenths of a second as the sequence
-  ends; a completion sounds a coin at the sequence on every instance.
+- **Cue.** While the cursor an instance looks from covers a member, the sequence
+  sounds and its countdown flashes; another player's work on it does neither here.
+  A hum sounds toward the nearest member, and over it the hum's root and octave
+  again from a root 4 Hz sharp, so each beats with its own. Both climb a fourth as
+  the least time left under the cursor runs out, back down once the members under
+  it are gone; both are drones ([Audio](audio.md)) and fade within a few tenths of
+  a second as it leaves. The countdown, white till then, turns from yellow to a
+  darker yellow and back, 1.2 times a second at first and 7 as the time left on
+  all the members together runs out, and is white again the tick the cursor
+  leaves. A completion sounds a coin at the sequence on every instance.
 
 `Shift-Tab` jumps to the first remaining gold member and spends ten percent
 energy. A spawn request while a sequence runs is answered with that one
 (`EventGoldSpawned`), so a region can adopt it. In the embedded campaign a
-sequence outlives the handover between `main` and quasar in either direction, the
-monitor pays every completion heat and energy wherever it ends, and the storm,
-Kraken, Devourer and tower setups cancel it; the Kraken's maze and the tower's
-then lay sequences of their own along their corridors (§10). Only completion
-pays: a sequence a species destroys dusts every glyph in `main`, as every end of
-a quasar round does, which makes gold worth something to a player who never
-types it.
+sequence outlives the handovers between `main`, quasar and storm, the monitor pays
+every completion heat and energy wherever it ends, and the Kraken, Devourer and
+tower setups cancel it; the Kraken's maze and the tower's then lay sequences of
+their own along their corridors (§10). The quasar's and the storm's stand back to
+back, the next asked for as one ends, however it ends. Only completion pays: a
+sequence a species destroys dusts every glyph in `main`, as every end of a quasar
+round does, which makes gold worth something to a player who never types it; the
+storm breaks its own often, and the end of one dusts nothing.
 
 ### Species loot
 
@@ -440,7 +456,7 @@ within two kills), and counts a kill's drops as the loot new since it, since
 earlier drops may still be flying (`internal/app/cave_test.go`). Drops burst away
 from the death point, then home using direct line of sight or a flow field and
 collect near the player; a table marked `still` drops loot that stays where it
-falls, neither bursting nor homing.
+falls, or near it where a body would take it there, neither bursting nor homing.
 
 A drop belongs to the cursor it was rolled for and only that cursor can collect
 it, so both halves of the route are the owner's: the line of sight is tested
@@ -449,6 +465,15 @@ owner's cell, not the shared field over every cursor. A drop that lands beside
 another participant still goes home; one walled off from its owner comes to rest
 where it is. A wall that lands on a drop pushes it to the nearest free cell, and a
 drop with none left on the map is lost.
+
+A boost's drop lies 10 s (`LootSpec.Life`), a scenario's own kind that lights a boost
+as a code one; no other drop runs out of time. Over its last 4 s its glow turns faster
+and faster, to 3.5 times its steady rate, its letter beating once a turn, and one still
+uncollected then blows up where it lies: a fireball in the drop's own colors, and on
+every target within 13 columns five times what a special-fire center deals (§7), a lit
+quad multiplying that, credited to the drop's owner. It costs no heat and hurts no
+cursor. Collected on its last tick, the drop still lights its boost. A Devourer takes
+a still drop its flesh covers, in a flash; one flying home passes over it.
 
 | Loot | Rune | Collection effect |
 |---|---|---|
@@ -479,7 +504,7 @@ places one kind at a cell for every cursor the instance simulates, with no roll,
 and each drop homes on its owner as above unless `still` keeps it at its cell;
 `return_ms` brings one collected back to its cell that long after, a small
 countdown in its color standing by the cell meanwhile, so a cursor still on it
-collects it again. No species drops the gun; the campaign's tower victory drops one at the
+collects it again; no life runs out on such a drop. No species drops the gun; the campaign's tower victory drops one at the
 tower. Like any FSM entry action, the drop does not replay on an instance a
 correction moves past the state raising it.
 
@@ -494,18 +519,20 @@ Special fire needs 1 heat; below that it converts nothing and emits no blast.
 It converts all loose, living Player-domain **dark** green glyphs plus dark blue
 glyphs for nonnegative energy or dark red glyphs for negative energy. Conversion
 commits synchronously, then all existing and newly created dust is consumed into
-one explosion center per occupied cell, within the center budget. Glyphs the
-resulting blast covers are themselves converted and become the next attack's
-dust; dark ones flash away instead, and shared or composite-member glyphs are
-never taken. The blast spends its heat from overheat first, so 156 becomes 155
-and 1 becomes 0. Without dust or eligible glyphs it spends nothing. Each center
-deals 2 base damage and uses an explosion mass of 1.0. Player targets resolve
-locally; only center/radius/attack geometry crosses for shared combat.
+one explosion center per occupied cell, within the center budget. A repeat,
+auto-fire's or a held button's, leaves dust still ripening, as a magic square sheds
+it (§10), which a press takes. Glyphs the resulting blast covers are themselves
+converted and become the next attack's dust; dark ones flash away instead, and
+shared or composite-member glyphs are never taken. The blast spends its heat from
+overheat first, so 156 becomes 155 and 1 becomes 0. With no eligible glyph and no
+dust it may take it spends nothing. Each center deals 2 base damage and uses an
+explosion mass of 1.0. Player targets resolve locally; only center/radius/attack
+geometry crosses for shared combat.
 
 | Weapon | Model |
 |---|---|
 | Gun | Innate. One tracer from the cursor per cardinal of its aim, all four unless the scenario's `EventGunAimRequest` narrows it; direct damage on contact; a positive tracer turns the red glyphs it crosses into blossom, a negative one turns blue ones green and releases decay from them. Each impact chains into the rod's lightning, so the energy drain and its zap span the firing cursor and the species rather than the impact cell. Two charges fire the two side lanes, three add the center back; a gun drop adds a charge. A scenario can set an upgrade path instead (`EventGunAimRequest`'s `path`): each level names the lanes, up to three, along each cardinal, a gun of n charges fires level n, and it holds a charge per level. |
-| Rod | Direct lightning against unique nearest targets, rewarding energy in the attacker's current polarity; at the cap each hit arcs to the nearest other target in range. |
+| Rod | Direct lightning against unique nearest targets, rewarding energy in the attacker's current polarity, the bolts leaving its orb as trunks that fork to the targets lying close in direction; at the cap each hit arcs to the nearest other target in range. |
 | Launcher | Homing/area missiles assigned from the nearest-target set; at the cap its cooldown halves. |
 | Disruptor | Stun pulse centered on its orb; it fires only while a target is inside the ellipse; at two charges the pulse also burns. |
 | Turret | One spread bullet per charge from its orb at the nearest targets; each hit is direct damage; at the cap it streams single bullets between waves. |
@@ -525,12 +552,14 @@ this behavior because fire requests, auto-fire, macros, and mouse repeat all
 share timing constraints.
 
 A death wave is a cursor's attack no weapon holds: `EventDeathWaveRequest` runs one
-out from the cursor it names to the map's far corner in 4 s: a pulse of the `death_wave` family that takes every hit point of each drain,
-swarm, eye, snake and data species on the swarm row as its edge passes, credited to
-that cursor; a boss or a structure has no row and stands through it, and a
-prototype's `attacks` can exempt a body. It draws as a flat band behind its edge
-([Rendering §7](rendering.md#7-layer-inventory)). What raises it is the
-scenario's: `magic` spends a full burst meter (§5) on one at Enter.
+out from the cursor it names to the map's far corner in 4 s, or to the reach, over
+the time and in the color it asks for: a pulse of the `death_wave` family that takes
+every hit point of each drain, swarm, eye, snake and data species on the swarm row as
+its edge passes, credited to that cursor; a boss or a structure has no row and stands
+through it, and a prototype's `attacks` can exempt a body. It draws as a flat band
+behind its edge ([Rendering §7](rendering.md#7-layer-inventory)). A magic square's
+spell raises one (§10), and a scenario may: `magic` spends a full burst meter (§5) on
+one at Enter.
 
 Tracer visuals are background-only moving trails. They preserve any glyph
 foreground in a traversed cell, use max-background blending so overlapping
@@ -549,9 +578,9 @@ a blocked tracer drains to its stop point.
 | Snake | Segmented composite species with separately modeled head and body members and formation lifecycle. It keeps one cursor target and its route until the target disappears, becomes unreachable, or another route is over one-third shorter. |
 | Eye | Five-by-three composite navigation attacker. It belongs to a target group, homes along routes, and self-destructs on contact; evolution picks which of the seven types in `parameter.EyeTypeTable` a gateway spawns. |
 | Tower | Stationary ablative structure the players defend (Shared domain). It blocks cursor placement and acts as a target in tower-defense scenarios. It owns itself: no player's weapon targets it, and its loss is the region's defeat rather than anyone's kill. |
-| Magic square | Nine blocks laid three by three, each standing for a digit and one of three kinds (Shared domain, `SquareSystem`), under the shield of the cursor standing on it, which the square sizes to reach past its corners and steps by its `ShieldStep`; with that shield down a body on the blocks costs the cursor its touch in heat, is thrown off, and crosses `EventSquareHit`. A player selects a block by its digit and turns its row or column a place, by key or by dragging the block; a row or column holding three of a kind fires the kind's effect from `component.SquareKinds` as that cursor's each time its cooldown runs out, the middle row and column a tempest or a defense alone: a strike from the kind's orb on what nears the side of the map its edge faces (`SquareComponent.Strikes`), a wind turned round the square, or a boost that stands the shield with a gust of radial wind; one kind's blocks filling the places a spell lights cast its spell all round, a strike, a confuse or a 5 s boost. Its dust meter (`SquareComponent.Dust`) charges with time and its cursor's kills, a turn into a magic state (`IsMagic`) fills it, and its next gust sheds it as dust round the shield, as its shield falling does (`EventSquareShieldFell`). `magic` (§10) is its scenario. |
+| Magic square | Nine blocks laid three by three, each standing for a digit and one of three kinds (Shared domain, `SquareSystem`), under the shield of the cursor standing on it, which the square sizes to reach past its corners and steps by its `ShieldStep`; with that shield down a body on the blocks costs the cursor its touch in heat, is thrown off, and crosses `EventSquareHit`. A player selects a block by its digit and turns its row or column a place, by key or by dragging the block; a row or column holding three of a kind fires the kind's effect from `component.SquareKinds` as that cursor's each time its cooldown runs out, the middle row and column a tempest or a defense alone: a strike from the kind's orb on what nears the side of the map its edge faces (`SquareComponent.Strikes`), a wind turned round the square, or a boost that stands the shield with a gust of radial wind; one kind's blocks filling the places a spell lights cast it, whichever the kind (`EventSquareSpellCast`): a death wave in the kind's color (§7), and for a defense a 5 s boost as well. Its dust meter (`SquareComponent.Dust`) charges with time and its cursor's kills, a turn into a magic state (`IsMagic`) fills it, and its next gust throws it out as dust that ripens before special auto-fire takes it (§10), as its shield falling does (`EventSquareShieldFell`). `magic` (§10) is its scenario. |
 | Kraken | Eight-tentacle boss whose footprint covers hundreds of cells. It waits, lashes with alternating tentacle sets, or spins and then charges at the farthest cursor, the charge's end marked from the spin's first tick; its footprint demolishes walls, clears nuggets and gold members, turns the glyphs it covers into decay, and strikes the cursors it touches. Its body stays inside the map; only in-map tentacle cells interact. It rises with `KrakenInitialHP` (10,000) hit points, or the `hp` its spawn request names, which its health bar spans. |
-| Devourer | Boss that is the map's edges: it creeps in over three seconds to a bezel `DevourerBezel` of the shorter side thick, a row counting two columns, and leaves a rounded rectangle open whose walls swell, ripple round the loop and breathe, a frame every 100 ms (`DevourerFrame`), hitbox and shading together. Its footprint demolishes walls, takes the glyphs and gold members it covers in a flash, clears nuggets, and strikes the cursors it touches, 10,000 energy a tick through a shield and its heat bare. While fewer than four guts stand, an omen lights a ray between two walls for two seconds, and a gut forms along it: a 1,000-hit-point intestine wall to wall that writhes, strikes as the body does, lights where a hit lands, and fades when shot through, no kill. The first omen lights as it rises and the next as each gut forms or one is cut, so four stand eight seconds in and a cut one is back two seconds later. It rises with `DevourerInitialHP` (10,000) hit points, or the `hp` its spawn request names; its body is no target, and loses what its guts lose, no more than each had, so ten guts cut kill it. Guts are too massive to knock back or stun, and its health bar stands on the view's top row. A kill drops a heat, an emitter or two more energy in its place, and four energy, from the open space's middle. One stands at a time. |
+| Devourer | Boss that is the map's edges: it creeps in over three seconds to a bezel `DevourerBezel` of the shorter side thick, a row counting two columns, and leaves a rounded rectangle open whose walls swell, ripple round the loop and breathe, a frame every 100 ms (`DevourerFrame`), hitbox and shading together. Its footprint demolishes walls and takes what stands in it each tick, whichever of the two came to the other: a glyph, a gold member, a nugget and a still drop in a flash, and a data species whose header it covers, killed by nobody, so it drops nothing; a drop flying home passes. It strikes the cursors it touches, 10,000 energy a tick through a shield and its heat bare. While fewer than four guts stand, an omen lights a ray between two walls for two seconds, and a gut forms along it: a 1,000-hit-point intestine wall to wall that writhes, strikes as the body does, lights where a hit lands, and fades when shot through, no kill. The first omen lights as it rises and the next as each gut forms or one is cut, so four stand eight seconds in and a cut one is back two seconds later. It rises with `DevourerInitialHP` (10,000) hit points, or the `hp` its spawn request names; its body is no target, and loses what its guts lose, no more than each had, so ten guts cut kill it. Guts are too massive to knock back or stun, and its health bar stands on the view's top row. A kill drops a heat, an emitter or two more energy in its place, and four energy, from the open space's middle. One stands at a time. |
 | Gateway | Timed anchored spawner. It emits eye, snake or swarm spawn requests with their target group and route/adaptation metadata, or lands a data species, each swarm and data species keeping the gateway that sent it. A second request on its anchor re-arms it with another species and pace, `EventGatewaySendRequest` has it send one of a species at once, it holds its spawns while an `EventGatewayHoldRequest` naming its anchor, or none, lasts, and it disappears when its anchor is gone. Armed with `wave = true` it marks the data species it sends, and `EventGatewayWaveDefeated` names its anchor and cell once it is armed otherwise and the last of them is dead. |
 | Bullet | Straight projectile stopped by bounds and walls; a mounted turret's strikes cursors and shields, a cursor's strikes species. |
 | Data species | Up to 32 composites (`parameter.BehaviorProgramsMax`) a scenario's behavior programs define, each a body, a combat row, contact damage and a state machine over shared verbs; `BehaviorSystem` runs them all ([FSM reference](fsm-reference.md#behavior-programs)). |
@@ -747,7 +776,9 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
    cursor, pause `main`, and begin a quasar encounter.
 2. The quasar holds that owner's grayout and drains. Three quasar kills lead to a
    storm, landing round the center as its omen ends (§8); earlier kills return to
-   `main`.
+   `main`. From the omen until the storm's region ends a gold sequence stands: the
+   background `storm_gold` region, which the storm's opens and ends, takes on the one
+   it finds and asks for the next as one ends.
 3. Each storm kill raises the cycle damage multiplier on shield drains by one (§5);
    the notice reads `Species Damage Up`. Every third storm kill opens the next
    boss in turn, which `next_boss` names: the Kraken, the Devourer, then the
@@ -756,11 +787,12 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
    so a cursor that leaves at once runs before any wall stands; the Kraken
    demolishes the maze as it moves.
 4. While the Kraken is fought a gold sequence lies along the maze's corridors,
-   the next five seconds after one ends (`MazeGold*` in `macros.toml`). A Kraken
+   the next five seconds after one ends (`Gold*` in `macros.toml`). A Kraken
    kill fades the maze out with its gold, and the field rests half a second past
    the fade before `main` resumes with the text the Kraken left in place. The
    Devourer (§8) rises a second into its region on a map held at the view's size,
-   text and nuggets on, and `main` resumes half a second past its recede; a map
+   text and nuggets on; a runner and a storm's swarms leave that map as the region
+   starts, dropping nothing. `main` resumes half a second past its recede; a map
    under `DevourerMinWidth` by `DevourerMinHeight` (40x16) skips it. Thus the
    escalation is **3 storms → Kraken → 3 storms → Devourer → 3 storms → tower**.
    Each threshold counts kills since the escalation before it; `kills.*` keeps
@@ -774,19 +806,26 @@ first tick, the game's start ([FSM §5](fsm-and-configuration.md#5-tick-processi
 6. Beside all of these, the background `bonus` region sends in a runner within
    each minute with none on the map, at a moment drawn evenly over the minute as
    it starts, so the chance it has come grows with the minute and is certain at
-   its end. A runner carries one of the five boosts, drawn: a shell in its colors, 5 by 3
-   as an eye is, holding its letter in a window at the middle between sides of that
-   boost's own, eyes on its lid and limbs at its corners, in ASCII on a console, with
-   100 hit points and drain's mass (`Runner` in `macros.toml`). It stands on a drawn
-   edge, runs in toward the middle, then runs from the cursors along the way navigation finds
+   its end. The region holding the map says which: `bonus.toml` lists the runners
+   each sends, one drawn evenly, `main` a chain or a gale, the storm and the Kraken
+   a sweep, the quasar and the tower any of the five. The Devourer lets none in,
+   and a minute run out under it starts over. A runner carries its boost, drawn: a
+   craft of dark glass in that boost's colors, 5 by 3 as an eye is, its letter in
+   the core burning at its middle, flying nose first over a glow, a wake of light
+   behind it, long and bright in a dash and short as it coasts
+   ([Rendering §7](rendering.md#7-layer-inventory)). A console draws a shell in
+   ASCII instead, the letter in a window between sides of that boost's own, eyes on
+   its lid and limbs at its corners. It has 100 hit points and drain's mass
+   (`Runner` in `macros.toml`). It stands on a drawn edge, runs in toward the
+   middle, then runs from the cursors along the way navigation finds
    ([Navigation §12](navigation-design.md#12-the-flee)), bursting at twice its pace
    when a cursor comes within 12 cells or at random and slowing to a third at
    random; as every species does, it breaks a gold sequence it runs into. A
-   player's kill drops each player its boost where it fell, still, which
-   later encounters keep as they keep other loot; uncaught, it fades out 30 s after
-   it came, dropping nothing. The minute starts over once none is left. The code
-   species' tables drop no boosts here (`withheld_loot`), so the runners are where
-   they come from.
+   player's kill drops each player its boost where it fell, still, for the 10 s a
+   boost's drop lies before it blows up (§6), which later encounters keep as they
+   keep other loot; uncaught, the runner fades out 30 s after it came, dropping
+   nothing. The minute starts over once none is left. The code species' tables drop
+   no boosts here (`withheld_loot`), so the runners are where they come from.
 7. Any person reaching zero heat **and** zero energy ends the run. A bot doing so,
    or crushed, ends it only where no person holds a place; beside a person, one
    who is away included, it is equipped again a second of game time later, at its
@@ -1058,14 +1097,18 @@ spell's and the cursor's burst meter, each lit when full.
 A spell lights three blocks' places 10 s after the square stands and after each
 spell goes out, framed twice in green, three no kind fills already and not the last
 three, drawn alike on every instance (`SquareComponent.Spell`). Moving the three
-blocks of one kind into them within 5 s puts it out and casts that kind's spell, as
-`component.SquareKinds` names it: an attack strikes every body within two shield
-reaches of the square's middle, on every side; a tempest confuses each of them for
-5 s, throwing it 8 cells a second a way drawn anew each half second beside its own
-walk, so a body stalls, rushes in or runs into others; a defense boosts and raises
-the shield 5 s. What it reaches flashes in the kind's glow. Unfilled, it goes out
-after its 5 s; either way the next lights 10 s on. The spell's meter fills over the
-wait and, lit, drains over the 5 s it stands.
+blocks of one kind into them within 7 s puts it out and casts it: whichever the kind,
+a death wave (§7) in the kind's color, red, gold or cyan, crosses the map in 0.7 s
+(`SquareSpellWave`) and ends every body on it whatever its rank, and a defense's
+boosts and raises the shield 5 s besides. The blocks it was cast from flash as a
+firing line's do, and a vision opens over the square as the wave runs out
+([FSM reference](fsm-reference.md#visions)): one of ten images in `image/magic/`, by
+the heat its caster holds, overheat with it, 20 of the 200 to each from the coldest,
+abyss, frost, moon, aurora, grove, dawn, dunes, phoenix, volcano and nova, its rim in
+the kind's color. It opens in 0.32 s, stands 0.5 s and burns away in 0.42 s, times the
+scenario's `[macros.Vision]` holds beside the images. Unfilled, the spell goes out
+after its 7 s; either way the next lights 10 s on. The spell's meter fills over the
+wait and, lit, drains over the 7 s it stands.
 
 Four inert pylons flush in the corners each carry a gateway, and every one holds
 while 300 bodies stand on the map. All trickle strays, bodies that home on the
@@ -1090,7 +1133,7 @@ rank  stray     wave      hit points  cells a second
 
 The cursor's weapons wear every body down, a pulse without its stun, and a full
 loadout holds the first four ranks off alone and not the upper four, which the
-strikes must. A kill by a strike, the rod or the death wave flashes the
+strikes and the spells must. A kill by a strike, the rod or a death wave flashes the
 body where it stood, and any other scatters it. Players' kills raise the level,
 30 for the first, or 90 s do; four levels make a round, a level a rank on, and
 each round starts a rank above the last, so the fifth round and every one after
@@ -1117,9 +1160,11 @@ lines up no kind and of which 36 can be reached, fills it at once, and so does
 one that stands the digits in order, 1 2 3 over 4 5 6 over 7 8 9 or 9 8 7 over
 6 5 4 over 3 2 1, each four turns from the start. The next defense sheds the share
 it holds of 36 dust, in the blocks' digits evenly round the shield's rim, and
-empties it, as the shield's fall does; the dust drifts, a fixed cursor pulling
-none, until special fire detonates it, at once under special auto-fire, and the
-blast wears every body within 12 columns of a dust.
+empties it, as the shield's fall does. The dust rides the gust straight out at 28
+columns a second (`SquareDustThrow`) and slows to a stand in the 3 s it ripens
+(`SquareDustRipen`), by then among the bodies walking back: special auto-fire takes
+it only once it is ripe, a press at any time, and the blast wears every body within
+12 columns of a dust.
 
 ## 11. System inventory
 
@@ -1157,6 +1202,7 @@ Each entry declares a domain profile and its dependencies in
 | Player and collectible constants | `internal/parameter/gameplay.go`, `player.go`, `collectible.go` |
 | Species tuning | `internal/parameter/{drain,quasar,swarm,storm,kraken,devourer,pylon,snake,eye,tower}.go` |
 | Magic square kinds and their effects | `component.SquareKinds`, `internal/parameter/square.go` |
+| A vision's edge, fronts and burning; its image, times and tint | `internal/parameter/visual/vision.go`; the scenario showing it, as `magic`'s `[macros.Vision]` |
 | Boost kinds, their reach and their looks | `component.BoostSpecs`, `internal/parameter/boost.go`, `internal/parameter/visual/boost.go` |
 | Weapons, combat matrix and profiles | `internal/component/weapon.go` (`WeaponSpecs`), `internal/profile/combat.go`, `internal/parameter/combat.go`, `player.go`, `tracer.go`, `internal/system/combat.go` |
 | Drop tables and rewards | `internal/profile/loot.go`, `internal/component/loot.go`, `internal/parameter/loot.go`, a scenario's `[loot]` and `[drops]` (`internal/behavior/loot.go`) |
@@ -1178,6 +1224,10 @@ Readings that bound a balance, taken on `magic`:
   and speed against its walk, never their number, and a strike that ends whatever it
   faces every 2 s outruns any rank, which is why `magic`'s strike ends every rank and
   reaches two shield reaches of the square's middle (`SquareStrikeReach`).
+- Dust blown as it leaves the shield meets few bodies, which the gust has just thrown
+  back: over four minutes with each kind on a line, the mean of eight seeds, `magic`'s
+  blasts took 800 hit points at 120 by 40 and 410 at 200 by 60 so, and 6,850 and 5,880
+  where the dust was thrown out after them and left 3 s to ripen.
 - Species nothing kills gather without bound: with no weapon wearing them, `magic`'s
   wave bodies passed 700 in nine minutes. A cap is the scenario's, a
   `StatusIntCompare` on `behavior.count` that holds the gateways, and bodies that
