@@ -160,12 +160,12 @@ make dev       # generated code + race-enabled debug build
 server port. `SIMD` (default `auto`) builds the presentation targets (`dev`,
 `release`, `gui`, `cli`, `nolog`, `wasm`, `windows`, `windows-gui`, `android` and
 the packages built from them) with `GOEXPERIMENT=simd` where the toolchain takes
-it, so lixenwraith/terminal's cell diff runs on AVX2, NEON or WebAssembly SIMD128;
-`SIMD=1` insists and `SIMD=0` leaves it out. The experiment is Go's, outside the
-Go 1 promise, and on amd64 also moves the runtime's map hashing onto
-`simd/archsimd`; a SIMD browser build needs WebAssembly SIMD, which every current
-browser has. `GO` names the toolchain command (on FreeBSD, the versioned package
-`go.mod` asks for).
+it, so lixenwraith/terminal's cell diff runs on AVX2, NEON or WebAssembly SIMD128
+and lixenwraith/vmath's orbit samplers on AVX2; `SIMD=1` insists and `SIMD=0` leaves
+it out. The experiment is Go's, outside the Go 1 promise, and on amd64 also moves the
+runtime's map hashing onto `simd/archsimd`; a SIMD browser build needs WebAssembly
+SIMD, which every current browser has. `GO` names the toolchain command (on FreeBSD,
+the versioned package `go.mod` asks for).
 `GO_BUILDFLAGS` (default `-trimpath`) and `GO_LDFLAGS` (default `-s -w`) are the
 release-style flags; they are not `GOFLAGS` and `LDFLAGS`, which the go command
 and the C linker read from the environment themselves.
