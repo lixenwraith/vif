@@ -509,7 +509,8 @@ Accounts are the identity service's (D8), whose routes and introspection are:
   sign-in's half-life rides the same request, and short of one the day's first
   question records the use.
 - An operator CLI over the store: add, disable, enable, reset a password (the one
-  server-side Argon2), list, delete; a backup and a restore.
+  server-side Argon2; it holds from the next sign-in on, and the devices signed in
+  stay so unless the operator ends them), list, delete; a backup and a restore.
 - Limits per client address, believed from the router's loopback address alone:
   registration, sign-in and deletion as chess bounds them; a `-max-accounts` cap.
 
@@ -534,8 +535,13 @@ lines land as typed; two sites' commands do not wait on each other. Each `:login
 and `:logout` edits its own site alone under the state directory's lock, and a save
 that fails is said on the command's line. A `:logout` signs out the sign-in its run
 holds, never one only the file holds (another run's), and takes it off the machine
-even when the site cannot revoke it, which its line says. It sends the sign-in as
-a bearer with a session request to an https site. The coordinator copies the
+even when the site cannot revoke it, which its line says. A `:login` has the site
+revoke the run's own sign-in that it replaces; where the file could not take the
+new one, the one it still holds stays good, as the next run reads it, until a later
+`:login` or `:logout` takes its place there. Another game open on a replaced sign-in
+dials without an account until its own `:login`. On a page the identity service ends
+the sign-in whose cookie the new one overwrites. The game sends the sign-in as a
+bearer with a session request to an https site. The coordinator copies the
 account's id and name onto the roster entry, the cursor and the pass (D15), a drop
 keeps the account out beside its keys, and a revoked sign-in stops new tickets.
 
@@ -578,7 +584,9 @@ would refuse the site:
   /64, and the join budget per publication; a routed game's new name spends the
   create budget instead; by account once the publish ticket lands (§9).
 - **The identity service's**: 5 registrations, 10 sign-ins and 5 deletions a minute
-  per address, believed from the router's forward alone.
+  per address, believed from the router's forward alone. They are `lixenwraith/auth`'s
+  `limit`, a bucket in place of a window and a full table that refuses a new address,
+  where these end their oldest row: the site's doors stay open, its sign-ins close.
 
 A refusal names what it budgeted, "this account" or "this address", with how long
 to wait.
@@ -695,9 +703,11 @@ The threats, and the part that meets each:
 
 ## 6. `lixenwraith/auth`, and logwisp as its consumer
 
-v0.8.0: SCRAM and Argon2id over `golang.org/x/crypto` in the root package, with
-`signed` (tickets, D4), `token` and `bearer` (the router's sign-in cookie). What vif
-takes of the root package:
+v0.10.0: SCRAM and Argon2id over `golang.org/x/crypto` in the root package, with
+`signed` (tickets, D4), `token` and `bearer` (the router's sign-in cookie). Its
+`limit` and `login` are the identity service's and logwisp's: the budgets here are
+§3.7's, and a passphrase door's exchange lives and ends with one connection that they
+admitted. What vif takes of the root package:
 
 - **Argon2-SCRAM**: the package's own JSON challenge and response over Argon2id, not
   SASL's SCRAM-SHA-256. `NewCredential` provisions in one KDF pass on the client;
@@ -729,8 +739,8 @@ the whole exchange on TCP (a hello carrying the client first, one JSON line a st
 and on HTTP (`POST /auth`, a challenge then a token), bound to the listener's leaf
 certificate (`sha256.Sum256(cert.Certificate[0])`) and unbound only behind a
 trusted TLS-terminating proxy, where a browser's token becomes a cookie and logout
-a revocation set; a per-address table of attempts (`netacl.Table`: a burst, a rate
-and the unfinished exchanges one address may hold), refunded on success and drained
+a revocation set; a per-address table of attempts (`netacl.Table`, auth's `limit`
+since: a burst, a rate and the unfinished exchanges one address may hold), refunded on success and drained
 on failure; a dialer that pins the certificate it bound to and renews its token
 before expiry; an abandoned exchange released at once. `internal/tlsx/pki.go` is the
 pattern D1 takes: a key made once per process (`processKey`), certificates reissued
@@ -983,14 +993,15 @@ Documents that state the posture: Multiplayer §1, §5.4, §5.6 and §8; Service
 networking §7.1, §7.2 and §10; The session fleet §1, §4, §8 and §9; Build profiles
 and platforms, Where WebSocket is spoken, The public route and §6; Domain design §7.
 
-`lixenwraith/auth`: `scram.go`, `argon2.go`, `error.go`, `example_test.go` (a whole
-SCRAM exchange) and `README.md` (limits and deployment).
+`lixenwraith/auth`: `scram.go`, `argon2.go`, `error.go`, `limit/limit.go`,
+`login/login.go`, `example_test.go` (a whole SCRAM exchange) and `README.md` (limits
+and deployment).
 
 `lixenwraith/identity`: `doc/design.md` (its decisions), `doc/api.md` (every
 route), `schema/` (the SQL), `deploy/` (the unit, the updater, the backup).
 
 `lixenwraith/logwisp`, the SCRAM consumer copied: `internal/authz/scram.go` and
-`proxy.go`, `internal/netacl/limit.go`, `internal/tlsx/pki.go`, `doc/security.md`.
+`proxy.go`, `internal/tlsx/pki.go`, `doc/security.md`.
 
 `lixenwraith/chess`, the store mirrored: `deploy/freebsd/setup-jail.sh`,
 `deploy/postgresql/setup.sql` and `chess-backup.sh`, `internal/server/storage`

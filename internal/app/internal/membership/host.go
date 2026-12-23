@@ -248,13 +248,18 @@ func (c Control) Login(site, name, password string) error {
 		if err != nil {
 			return "Sign-in to " + siteHost(site) + " failed: " + err.Error(), parameter.StatusError
 		}
-		said := "Signed in to " + siteHost(site) + " as " + name
-		if !cookie {
-			if err := c.m.wiring.SignIns.Set(site, token); err != nil {
-				return said + " for this run alone: " + err.Error(), parameter.StatusError
-			}
+		said, kind := "Signed in to "+siteHost(site)+" as "+name, parameter.StatusNotice
+		if cookie { // the site ends the sign-in its cookie takes the place of
+			return said, kind
 		}
-		return said, parameter.StatusNotice
+		replaced, unkept := c.m.wiring.SignIns.Set(site, token)
+		if unkept != nil {
+			said, kind = said+" for this run alone: "+unkept.Error(), parameter.StatusError
+		}
+		if err := revoke(site, replaced); err != nil {
+			said, kind = said+"; "+siteHost(site)+" did not revoke the sign-in it replaces: "+err.Error(), parameter.StatusError
+		}
+		return said, kind
 	})
 }
 
@@ -262,12 +267,15 @@ func (c Control) Login(site, name, password string) error {
 // line then says: the token leaves this machine either way.
 func (c Control) Logout(site string) error {
 	return c.account(site, func(site string) (string, parameter.StatusKind) {
-		token, unkept := c.m.wiring.SignIns.Forget(site)
-		if token == "" && paths.ExternalFiles() {
-			return "Not signed in to " + siteHost(site), parameter.StatusError
+		tokens, unkept := c.m.wiring.SignIns.Forget(site)
+		if len(tokens) == 0 {
+			if paths.ExternalFiles() {
+				return "Not signed in to " + siteHost(site), parameter.StatusError
+			}
+			tokens = []string{""} // a page's is its cookie
 		}
 		said, kind := "Signed out from "+siteHost(site), parameter.StatusNotice
-		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); err != nil {
+		if err := revoke(site, tokens); err != nil {
 			said, kind = "Signed out; "+siteHost(site)+" did not revoke the sign-in: "+err.Error(), parameter.StatusError
 		}
 		if unkept != nil && !errors.Is(unkept, paths.ErrNoHome) { // none was kept to change
@@ -275,6 +283,16 @@ func (c Control) Logout(site string) error {
 		}
 		return said, kind
 	})
+}
+
+// revoke has site end each of the sign-ins, and says why the first it kept was.
+func revoke(site string, tokens []string) (kept error) {
+	for _, token := range tokens {
+		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); kept == nil {
+			kept = err
+		}
+	}
+	return kept
 }
 
 // account runs exchange for target's site in the command's turn, once the site's
@@ -1241,11 +1259,10 @@ func (m *Membership) leaveLocked() error {
 }
 
 // LeaveSession takes this run out of its session, on :leave or once the session gave
-// it up (forked), into one of its own with the world as it stands; a freeze the left
-// session set, as for a redial of its host, ends with it. Its bots leave first, as
-// when it quits, waiting as Wraiths, and each takes its place back once the door it
-// had is shut. Runs on Loop, which holds no lock: the port it closes waits for
-// handshakes that take the world lock.
+// it up (forked), into one of its own with the world as it stands, ending a freeze the
+// session set. Its bots leave first, as when it quits, waiting as Wraiths, and take
+// their places back once its door is shut. Runs on Loop, which holds no lock: the port
+// it closes waits for handshakes that take the world lock.
 func (m *Membership) LeaveSession() {
 	lost := ForkCell(m.world).Load()       // read before the reopen clears it
 	keepAll := lost && !m.fixedAuthority() // and before it pins this run's own policy

@@ -3114,17 +3114,6 @@ The options not taken, each with what would reopen it:
   run current when it lands, holding it while none is, and a dial to a site waits
   for that site's turn (`SignInKeeper.turn`).
 
-### Revoke the sign-in a :login replaces
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`Control.Login`)
-- A `:login` to a site the run is signed in to keeps the new sign-in and drops the
-  old one here, which the site keeps live: the identity service ends none of a
-  device's older sign-ins, only the least recently seen past 16 an account.
-- The smallest thing that would close it: `:login` revokes the sign-in it replaced
-  once the new one is kept, its line saying when the site did not.
-
 ### Keep the page's settings in IndexedDB
 
 - Priority: P3
