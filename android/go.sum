@@ -14,8 +14,8 @@ github.com/lixenwraith/genetic v0.4.1 h1:aX1XqZHfPsnVlQGFK9VSxCb4opBnaqnNdPlgxVB
 github.com/lixenwraith/genetic v0.4.1/go.mod h1:ND17YfR1ldULc+1bItbP9zxg4juSnOl4iBaRFpSXwAU=
 github.com/lixenwraith/log v0.6.0 h1:TKlVkRe+0NFKEyEV4+/fPm0zIi67LLwq0TksXfTN6tw=
 github.com/lixenwraith/log v0.6.0/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
-github.com/lixenwraith/terminal v0.36.0 h1:6DbUNfya/04GiVZeHPOe4NIXMc4upuX4JBDSrAvRU2M=
-github.com/lixenwraith/terminal v0.36.0/go.mod h1:GaNg6ma7ACKD94B1MHgxU1nTLwyx/1TO/EZsyK3PQU0=
+github.com/lixenwraith/terminal v0.36.1 h1:bjDmY6yMtdtBLLfaDitP3gS2YYgyYtAsWVBO8JCtUU4=
+github.com/lixenwraith/terminal v0.36.1/go.mod h1:GaNg6ma7ACKD94B1MHgxU1nTLwyx/1TO/EZsyK3PQU0=
 github.com/lixenwraith/toml v0.13.0 h1:ucaM+FvejFtUOq+1cvyfvDX/Khl+hvZtTXZeyr1s3cs=
 github.com/lixenwraith/toml v0.13.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 github.com/lixenwraith/vmath v0.7.0 h1:ca6qJOwJ+yljVDTb8djAX4JQcjzR6+Wr+wP8/51BKlI=
