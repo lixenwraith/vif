@@ -7,6 +7,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/fsm/dialect"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 )
 
 // Vocabulary is what a program compiles against: its host's verbs over the context
@@ -141,9 +142,12 @@ func (v *Vocabulary[C]) Entered(f func(C)) { v.entered = f }
 func (v *Vocabulary[C]) Stalled(f func(C)) { v.stalled = f }
 
 // Entries lists the vocabulary for -schema: And, Or and Not, every verb and flag,
-// and Signaled where an instance keeps signals
+// Signaled where an instance keeps signals, and what a prototype's body may name
 func (v *Vocabulary[C]) Entries() []dialect.Entry {
 	out := dialect.TreeEntries()
+	for _, name := range visual.BodyNames() {
+		out = append(out, dialect.Entry{Name: name, Kind: dialect.KindBody})
+	}
 	for name, vb := range v.verbs {
 		out = append(out, dialect.Entry{Name: name, Kind: vb.kind, Keys: vb.keys, Args: vb.args})
 	}

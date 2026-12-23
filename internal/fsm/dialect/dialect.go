@@ -118,13 +118,15 @@ func typeName(t reflect.Type) string {
 }
 
 // The kinds of a vocabulary entry. A behavior program's vocabulary adds probes,
-// which a state's entry tries, sustained verbs, which its update runs, and flags.
+// which a state's entry tries, sustained verbs, which its update runs, flags, and
+// the bodies truecolor renders its species as.
 const (
 	KindGuard     = "guard"
 	KindAction    = "action"
 	KindProbe     = "probe"
 	KindSustained = "sustained"
 	KindFlag      = "flag"
+	KindBody      = "body"
 )
 
 // Entry is a name of a vocabulary. A guard's Args are its guard_args; an action

@@ -235,6 +235,7 @@ type bodyLook struct {
 	tinted  bool
 	ground  bool
 	console bool // a 256-color host shows a console look's pair
+	out     bool // a rendered body at its lifetime's end, which its renderer has put out
 	shell   bodyShell
 }
 
@@ -301,6 +302,9 @@ func (s *CompositeSystem) bodyOf(headerEntity core.Entity, header *component.Hea
 		}
 		proto := &s.world.Resources.Behaviors[data.Program]
 		b.foot, b.look, b.frame = proto.Footprint, &proto.Look, data.PatternIndex%len(proto.Look.Frames)
+		if timer, ok := c.Timer.GetPtr(headerEntity); ok && !b.console && proto.Look.Body != 0 {
+			b.out = timer.Expired(component.TimerDeadline)
+		}
 	case component.BehaviorSnake:
 		switch {
 		case c.SnakeBody.HasEntity(headerEntity):
@@ -355,7 +359,7 @@ func (b *bodyLook) cellOf(m *component.MemberEntry) (cell component.EffectCell, 
 		return component.EffectCell{Bg: b.color, Solid: true}, true
 	}
 	row, col := m.OffsetY+b.foot.HeaderY, m.OffsetX+b.foot.HeaderX
-	if row < 0 || row >= b.foot.Height || col < 0 || col >= b.foot.Width {
+	if b.out || row < 0 || row >= b.foot.Height || col < 0 || col >= b.foot.Width {
 		return cell, false
 	}
 	if b.glyph != nil {

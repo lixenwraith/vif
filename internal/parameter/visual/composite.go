@@ -3,6 +3,7 @@ package visual
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -52,12 +53,14 @@ type LookFrame struct {
 }
 
 // LookArt is a look as authored: the palettes its frames index, the color of a
-// glyph without an entry and, where Console, the 256-color pair
+// glyph without an entry, where Console the 256-color pair, and the BodyLook
+// truecolor renders in place of the frames, "" for none
 type LookArt struct {
 	Fg, Bg       []color.RGB
 	Color        color.RGB
 	Fg256, Bg256 uint8
 	Console      bool
+	Body         string
 	Frames       []LookFrame
 }
 
@@ -65,12 +68,24 @@ type LookArt struct {
 const LookPaletteMax = 16
 
 // CompileLook resolves art into the cells a renderer draws, refusing a frame of
-// another size than width by height and an entry outside its palette
+// another size than width by height, an entry outside its palette, and a body no
+// table names or its palettes are short of
 func CompileLook(width, height int, art LookArt) (component.Look, error) {
 	look := component.Look{Fg: art.Fg, Bg: art.Bg, Color: art.Color, Fg256: art.Fg256, Bg256: art.Bg256, Console: art.Console}
 	var errs []error
 	if len(art.Fg) > LookPaletteMax || len(art.Bg) > LookPaletteMax {
 		errs = append(errs, fmt.Errorf("fg and bg hold %d and %d colors, at most %d", len(art.Fg), len(art.Bg), LookPaletteMax))
+	}
+	if art.Body != "" {
+		names := BodyNames()
+		i := slices.Index(names, art.Body)
+		if i < 0 {
+			errs = append(errs, fmt.Errorf("body %q is not one of %s", art.Body, strings.Join(names, ", ")))
+		} else if len(art.Fg) < BodyFg || len(art.Bg) < BodyBg {
+			errs = append(errs, fmt.Errorf("body %q takes the first %d colors of fg and %d of bg, which hold %d and %d",
+				art.Body, BodyFg, BodyBg, len(art.Fg), len(art.Bg)))
+		}
+		look.Body = uint8(i + 1)
 	}
 	if len(art.Frames) == 0 {
 		errs = append(errs, errors.New("no frame"))

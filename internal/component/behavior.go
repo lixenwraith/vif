@@ -106,5 +106,6 @@ type Look struct {
 	Color        color.RGB // a glyph's without a foreground entry
 	Fg256, Bg256 uint8
 	Console      bool
+	Body         uint8 // the row of visual.BodyLooks truecolor renders in place of the frames, 0 none
 	Frames       [][]LookCell
 }

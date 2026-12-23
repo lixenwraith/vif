@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
@@ -237,6 +238,36 @@ func TestADataSpeciesLeavesItsPrototypesLook(t *testing.T) {
 		want := glyphRows(w.Resources.Behaviors[b.Program].Footprint, c.want, frame)
 		if got := end.cells[event.EventSpiritScatterRequest]; len(end.cells) != 1 || !slices.Equal(got, want) {
 			t.Fatalf("enraged %v: a warden scattered %+v, want %+v", c.enraged, end.cells, want)
+		}
+	}
+}
+
+// TestARenderedBodyItsLifetimePutOutLeavesNothing: a body truecolor renders fades as
+// its lifetime ends, so its end leaves none of its frame's cells there; a console,
+// which draws the frame, and a body cut short of its lifetime leave them all
+func TestARenderedBodyItsLifetimePutOutLeavesNothing(t *testing.T) {
+	for _, c := range []struct {
+		mode   terminal.ColorMode
+		left   time.Duration
+		leaves bool
+	}{
+		{terminal.ColorModeTrueColor, 0, false},
+		{terminal.ColorModeTrueColor, time.Second, true},
+		{terminal.ColorMode256, 0, true},
+	} {
+		ctx, _, header := newWardenWorld(t, wardenX+4, wardenY)
+		w := ctx.World
+		w.Resources.Config.ColorMode = c.mode
+		w.Resources.Behaviors = slices.Clone(w.Resources.Behaviors)
+		b, _ := w.Components.Behavior.GetPtr(header)
+		w.Resources.Behaviors[b.Program].Look.Body = 1
+		var timer component.TimerComponent
+		timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: c.left, Duration: time.Minute}
+		w.Components.Timer.SetComponent(header, timer)
+
+		end := endBody(t, w, ready(NewCompositeSystem(w)).(*CompositeSystem), header, component.DeathFadeout)
+		if left := len(end.cells[event.EventFadeoutSpawnBatch]) > 0; left != c.leaves {
+			t.Fatalf("color mode %v, %v of its lifetime left: cells left %v, want %v", c.mode, c.left, left, c.leaves)
 		}
 	}
 }

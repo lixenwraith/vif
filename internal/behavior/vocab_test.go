@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/fsm/dialect"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 )
 
 // -schema reads each name's kind, the keys of its table and its args from Entries,
-// listed kind by kind and name by name
+// listed kind by kind and name by name, and beside the verbs the bodies a prototype
+// may name
 func TestTheVocabularyListsEachNameWithItsKindKeysAndArgs(t *testing.T) {
 	v := testVocabulary()
 	v.Emit("EmitEvent", func(*dialect.Names, string, any, any) (func(*testCtx), error) { return nil, nil })
@@ -36,6 +38,10 @@ func TestTheVocabularyListsEachNameWithItsKindKeysAndArgs(t *testing.T) {
 		"sustained Freeze [] []",
 		"sustained Home [] []",
 	}
+	for _, name := range visual.BodyNames() {
+		want = append(want, "body "+name+" [] []")
+	}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatalf("entries\n%q\nwant\n%q", got, want)
 	}

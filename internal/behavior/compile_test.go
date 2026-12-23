@@ -420,6 +420,8 @@ func TestACompileErrorNamesProgramPlaceAndKey(t *testing.T) {
 		{"no frame", `frames = [{ glyphs = ["▄▀▀▄", "▀▄▄▀"] }, { glyphs = ["▀▄▄▀", "▄▀▀▄"] }]`, `frames = []`, `behaviors.warden.prototype: no frame`, 1},
 		{"palette entry", `{ glyphs = ["▄▀▀▄", "▀▄▄▀"] }, {`, `{ glyphs = ["▄▀▀▄", "▀▄▄▀"], fg = ["0   ", "  1 "] }, {`, `behaviors.warden.prototype: frames[0]: fg[1] "  1 ": '1' is not a space or an entry of fg's 1`, 1},
 		{"attribute", `{ glyphs = ["▄▀▀▄", "▀▄▄▀"] }, {`, `{ glyphs = ["▄▀▀▄", "▀▄▄▀"], attr = ["B  U", "    "] }, {`, `behaviors.warden.prototype: frames[0]: attr[0] "B  U": 'U' is not B, D or a space`, 1},
+		{"body", `mass = 2.0`, "mass = 2.0\nbody = \"blimp\"", `behaviors.warden.prototype: body "blimp" is not one of craft`, 1},
+		{"body palettes", `mass = 2.0`, "mass = 2.0\nbody = \"craft\"", `behaviors.warden.prototype: body "craft" takes the first 4 colors of fg and 1 of bg, which hold 1 and 0`, 1},
 		{"console pair", `pattern_ms = 500`, `pattern_ms = 500` + "\nfg256 = 14", `behaviors.warden.prototype: fg256 and bg256 come together`, 1},
 		{"one frame a period", `pattern_ms = 500`, `pattern_ms = 0`, `behaviors.warden.prototype: pattern_ms 0: 2 frames need a positive period`, 1},
 		{"header", `header = { x = 1, y = 0 }`, `header = { x = 4, y = 0 }`, "behaviors.warden.prototype: header {4, 0} outside the 4×2 footprint", 1},
