@@ -1,7 +1,7 @@
-# Bonus region: beside the game from its first tick, whatever region holds the
-# map, it sends in a runner carrying one boost within each minute of none. The
-# code species drop no boosts here (withheld_loot), so runners are where they come
-# from. The monitor opens it with main.
+# Bonus region: beside the game from its first tick, it sends in a runner carrying
+# one boost within each minute of none, whatever region but the Devourer's holds the
+# map. The code species drop no boosts here (withheld_loot), so runners are where they
+# come from. The monitor opens it with main.
 
 # The runners each region sends while it holds the map, one drawn evenly from its
 # list: to have a region send another kind, add that kind's name, one of [behaviors]

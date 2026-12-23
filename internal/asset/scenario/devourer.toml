@@ -31,6 +31,8 @@ transitions = [
 [states.DevourerSpawn]
 parent = "DevourerHold"
 on_enter = [
+    # Again, as a session may land the runner's transition just behind this region's
+    { action = "EmitEvent", event = "EventBehaviorCancelRequest" },
     { action = "EmitEvent", event = "EventDevourerSpawnRequest" },
 ]
 transitions = [
