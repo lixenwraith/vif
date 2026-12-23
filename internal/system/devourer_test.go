@@ -1,6 +1,7 @@
 package system
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -9,6 +10,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/position"
+	"github.com/lixenwraith/vmath"
 )
 
 // devourerFixture is a Devourer risen on a 120 by 40 map, its cursors parked in the
@@ -326,6 +328,76 @@ func TestAKilledDevourerDropsFromTheOpenSpaceAndRecedes(t *testing.T) {
 	}
 	if !killed || !receded || !body || !guts {
 		t.Fatalf("killed %v, receded %v, body ended %v, gut faded %v", killed, receded, body, guts)
+	}
+}
+
+// TestTheFleshTakesWhatComesToStandInIt: what is set down in flesh that stands
+// already goes that tick, a glyph, a nugget and a drop at rest in a flash of what they
+// showed and a data species killed by nobody, in the body and in a gut alike; a drop
+// flying home passes, and what stands in the open stays
+func TestTheFleshTakesWhatComesToStandInIt(t *testing.T) {
+	w, s, e := devourerFixture(t)
+	death := ready(NewDeathSystem(w)).(*DeathSystem)
+	grown(w, s)
+	d, _ := w.Components.Devourer.GetPtr(e)
+	gut, _ := w.Components.Header.GetComponent(formGut(t, w, s, d))
+	hung, _ := w.Positions.GetPosition(gut.MemberEntries[0].Entity)
+	open := component.PositionComponent{X: 60, Y: 19}
+	if w.Positions.Devoured(vmath.CellFootprint.At(open.X, open.Y)) {
+		t.Fatalf("the flesh stands on %v, which the test takes for open", open)
+	}
+	stand := func(domain core.Domain, at component.PositionComponent) core.Entity {
+		e := w.CreateEntity(domain)
+		w.Positions.SetPosition(e, at)
+		return e
+	}
+	drop := func(at component.PositionComponent, still bool) core.Entity {
+		e := stand(core.DomainPlayer, at)
+		w.Components.Loot.SetComponent(e, component.LootComponent{Look: component.LootLook{Rune: 'L'}, Still: still})
+		// As every drop wears it, which keeps the other species off
+		w.Components.Protection.SetComponent(e, component.ProtectionComponent{Mask: component.ProtectFromSpecies})
+		return e
+	}
+	runner := func(at component.PositionComponent) core.Entity {
+		e := stand(core.DomainShared, at)
+		w.Components.Behavior.SetComponent(e, component.BehaviorComponent{})
+		w.Components.Combat.SetComponent(e, component.CombatComponent{HitPoints: 100, LastDamagedBy: w.Resources.Player.Slot(0)})
+		return e
+	}
+	for _, in := range []component.PositionComponent{{X: 1, Y: 20}, hung} {
+		glyph, nugget := stand(core.DomainPlayer, in), stand(core.DomainPlayer, in)
+		w.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'g', Type: component.GlyphBlue})
+		w.Components.Nugget.SetComponent(nugget, component.NuggetComponent{})
+		w.Components.Sigil.SetComponent(nugget, component.SigilComponent{Rune: 'n'})
+		want := []core.Entity{glyph, nugget, drop(in, true)}
+		drop(in, false)
+		drop(open, true)
+		dead, spared := runner(in), runner(open)
+		var gone []core.Entity
+		for _, ev := range stepDevourer(w, s, 1) {
+			if p, ok := ev.Payload.(*event.DeathRequestPayload); ok {
+				gone = append(gone, p.Entities...)
+				death.HandleEvent(ev)
+			}
+		}
+		flashed := ""
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.BatchPayload[component.EffectCell]); ok && ev.Type == event.EventFlashSpawnBatchRequest {
+				for _, cell := range p.Entries {
+					flashed += string(cell.Rune)
+				}
+			}
+		}
+		if !slices.Equal(gone, want) || flashed != "gnL" {
+			t.Fatalf("at %v the flesh took %v in a flash of %q, want the glyph, the nugget and the drop at rest %v", in, gone, flashed, want)
+		}
+		if c, _ := w.Components.Combat.GetPtr(dead); c.HitPoints != 0 || c.LastDamagedBy != 0 {
+			t.Fatalf("at %v a data species holds %d hit points, credited to %d, want it dead by nobody", in, c.HitPoints, c.LastDamagedBy)
+		}
+		if c, _ := w.Components.Combat.GetPtr(spared); c.HitPoints != 100 {
+			t.Fatalf("a data species in the open lost %d", 100-c.HitPoints)
+		}
+		w.DestroyEntitiesBatch([]core.Entity{dead, spared})
 	}
 }
 

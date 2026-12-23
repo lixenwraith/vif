@@ -262,8 +262,8 @@ func processBatchWith[T any](s *DeathSystem, pool *event.BatchPool[T], eventType
 
 // --- Batch extractors ---
 
-// shown is the cell an entity draws where it stands: a glyph's or a sigil's rune in
-// its own color, or a wall's glyph and background
+// shown is the cell an entity draws where it stands: a glyph's, a sigil's or a
+// drop's rune in its own color, or a wall's glyph and background
 func (s *DeathSystem) shown(entity core.Entity) (cell component.EffectCell, ok bool) {
 	pos, ok := s.world.Positions.GetPosition(entity)
 	if !ok {
@@ -276,6 +276,10 @@ func (s *DeathSystem) shown(entity core.Entity) (cell component.EffectCell, ok b
 	}
 	if sigil, ok := s.world.Components.Sigil.GetPtr(entity); ok {
 		cell.Rune, cell.Fg = sigil.Rune, sigil.Color
+		return cell, true
+	}
+	if loot, ok := s.world.Components.Loot.GetComponent(entity); ok {
+		cell.Rune, cell.Fg = loot.Look.Rune, loot.Look.Color
 		return cell, true
 	}
 	wall, ok := s.world.Components.Wall.GetPtr(entity)

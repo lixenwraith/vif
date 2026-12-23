@@ -22,13 +22,12 @@ const (
 // footprint is the cells a body claims, as a list and a map-sized grid, and the
 // members standing on them, one a cell. A member keeps a cell the body still covers,
 // so the spatial grid changes only along a moving outline and a missile homing on a
-// member does not see it jump; claimed lists the cells a member came to this stand.
+// member does not see it jump.
 type footprint struct {
 	cells        []vmath.Point
 	grid         []uint8
 	gridW, gridH int
 	spare, idle  []int // member indexes without a cell this stand: still positioned, or not
-	claimed      []vmath.Point
 }
 
 // reset clears the previous footprint, or resizes the grid to a new map
@@ -66,7 +65,6 @@ func (f *footprint) covers(x, y int) bool {
 // header's cell ox, oy, clearing the walls under them: positioned spares move before
 // idle ones join, so fewer members enter and leave the grid
 func (f *footprint) stand(w *engine.World, e core.Entity, ox, oy int) {
-	f.claimed = f.claimed[:0]
 	header, ok := w.Components.Header.GetPtr(e)
 	if !ok {
 		return
@@ -125,7 +123,6 @@ func (f *footprint) stand(w *engine.World, e core.Entity, ox, oy int) {
 		}
 		member.OffsetX, member.OffsetY = cell.X-ox, cell.Y-oy
 		w.Positions.SetPosition(member.Entity, component.PositionComponent{X: cell.X, Y: cell.Y})
-		f.claimed = append(f.claimed, cell)
 	}
 	// Retain spare identities to avoid reallocating ECS entities as the body contracts.
 	for _, i := range f.spare[next:max(next, positioned)] {
@@ -170,16 +167,19 @@ func (s *cellSweep) reset() {
 func (s *cellSweep) collect(w *engine.World, x, y int, clearable func(core.Entity) bool) {
 	n := copy(s.buf[:], w.Positions.EntitiesAt(position.Point{X: x, Y: y}, position.ScopeAll))
 	for i := range n {
-		e := s.buf[i]
-		if e == 0 || !clearable(e) {
-			continue
+		if e := s.buf[i]; e != 0 && clearable(e) {
+			s.take(e)
 		}
-		if e.Domain() == core.DomainPlayer {
-			s.player = append(s.player, e)
-			continue
-		}
-		s.shared = append(s.shared, e)
 	}
+}
+
+// take adds one victim to its domain's batch
+func (s *cellSweep) take(e core.Entity) {
+	if e.Domain() == core.DomainPlayer {
+		s.player = append(s.player, e)
+		return
+	}
+	s.shared = append(s.shared, e)
 }
 
 // emit routes each domain's victims through the death pipeline separately
