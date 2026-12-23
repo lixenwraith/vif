@@ -41,7 +41,7 @@ const (
 	LootHomingDrag = 6.0
 	// LootHomingArrivalRadius is where approach damping begins (cells)
 	LootHomingArrivalRadius = 5.0
-	// LootHomingArrivalDrag is the drag multiplier at the target
+	// LootHomingArrivalDrag is the drag's added multiple at the target
 	LootHomingArrivalDrag = 25.0
 	// LootHomingDeadZone is the snap-to-target radius (cells)
 	LootHomingDeadZone = 0.5

@@ -88,7 +88,7 @@ func (r *MissileRenderer) renderMissileTrueColor(
 		alpha := 1.0 - tFactor
 		color := render.LerpRGB(startCol, endCol, tFactor)
 
-		// Step-DDA iterator (thinner diagonal profile than Supercover Traverse)
+		// Every cell the segment passes, so a fast missile's trail has no gap
 		traverser := vmath.NewGridTraverser(prevX, prevY, pt.X, pt.Y)
 		for traverser.Next() {
 			mapX, mapY := traverser.Pos()

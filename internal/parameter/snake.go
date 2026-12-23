@@ -36,8 +36,8 @@ const (
 	SnakeHomingAccel = 42.0
 	SnakeDrag        = 0.94
 
-	// Arrival steering: within SnakeArrivalRadius cells the drag is boosted
-	// SnakeArrivalDragBoost times, and inside SnakeDeadZone it snaps
+	// Arrival steering: within SnakeArrivalRadius cells the drag gains up to
+	// SnakeArrivalDragBoost times itself, and inside SnakeDeadZone it snaps
 	SnakeArrivalRadius    = 2.0
 	SnakeArrivalDragBoost = 2.0
 	SnakeDeadZone         = 0.5
