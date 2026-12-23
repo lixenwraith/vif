@@ -172,53 +172,155 @@ func TestABoostTakenAgainStartsOver(t *testing.T) {
 	}
 }
 
-// TestAGalesVaneThrowsWhatItTouchesByItsMass: a body a vane sweeps is thrown out from
-// the cursor unhurt, the lighter the faster and a Kraken still shoved, and is left
-// to fly while the window its throw opened runs. The vanes are one near the cursor,
-// where a body between two is thrown, and apart at their tips, where it stands.
-func TestAGalesVaneThrowsWhatItTouchesByItsMass(t *testing.T) {
+// throws is the throws a gale's arms asked for in a tick, by body
+func throws(evs []event.GameEvent) map[core.Entity]int {
+	thrown := map[core.Entity]int{}
+	for _, ev := range evs {
+		if p, ok := ev.Payload.(*event.CombatAttackDirectRequestPayload); ok && p.AttackType == component.CombatAttackGale {
+			thrown[p.TargetEntity]++
+		}
+	}
+	return thrown
+}
+
+// TestAGalesArmThrowsEachBodyInReachOnceByItsMassAndDistance: over a turn each arm
+// throws a body once, along the wind and out from the cursor, unhurt: the lighter the
+// faster and a Kraken still shoved, the farther out the slower; one past the reach, and
+// one nothing moves, it leaves, asking no throw of either
+func TestAGalesArmThrowsEachBodyInReachOnceByItsMassAndDistance(t *testing.T) {
 	f := newBoostField(t)
-	spec := &component.BoostSpecs[component.BoostGale]
-	orbit, spacing := spec.Orbit*parameter.PlayerShieldRadius, vmath.TwoPi/float64(spec.Bodies)
-	rows := []component.CombatEntityType{component.CombatEntityDrain, component.CombatEntityQuasar, component.CombatEntityKraken}
-	var bodies []core.Entity
-	for i, row := range rows {
-		bodies = append(bodies, f.stand(row, float64(i)*spacing, orbit))
-	}
-	near := f.stand(component.CombatEntityDrain, 3.5*spacing, 0.5*parameter.PlayerShieldRadius)
-	tip := f.stand(component.CombatEntityDrain, 3.5*spacing, 1.8*parameter.PlayerShieldRadius)
+	reach := component.WindReach(f.w.Resources.Config.MapWidth, f.w.Resources.Config.MapHeight)
+	near := parameter.PlayerShieldRadius + 2
+	drain := f.stand(component.CombatEntityDrain, 0.3, near)
+	quasar := f.stand(component.CombatEntityQuasar, 0.9, near)
+	kraken := f.stand(component.CombatEntityKraken, 1.7, near)
+	outer := f.stand(component.CombatEntityDrain, 0.1, reach-1)
+	beyond := f.stand(component.CombatEntityDrain, 0.1, reach+3)
+	pylon := f.stand(component.CombatEntityPylon, 2.5, near)
 	f.light(component.BoostGale, 0)
-	f.step()
-	for _, at := range []struct {
-		body   core.Entity
-		thrown bool
-	}{{near, true}, {tip, false}} {
-		if k, _ := f.w.Components.Kinetic.GetPtr(at.body); (k.VelX != 0 || k.VelY != 0) != at.thrown {
-			t.Fatalf("between two vanes %.0f columns out a body was thrown (%.1f, %.1f), want thrown %t",
-				f.far(at.body), k.VelX, k.VelY, at.thrown)
+
+	aspect := f.w.Resources.Config.CellAspect
+	count, speed := map[core.Entity]int{}, map[core.Entity]float64{}
+	for range int(parameter.BoostGalePeriod / parameter.GameUpdateInterval) {
+		for e, n := range throws(f.step()) {
+			count[e] += n
+			k, _ := f.w.Components.Kinetic.GetPtr(e)
+			pos, _ := f.w.Positions.GetPosition(e)
+			// As the screen shows them, rows as tall as they are
+			dx, dy, vx, vy := float64(pos.X-f.at.X), aspect.Circular(float64(pos.Y-f.at.Y)), k.VelX, aspect.Circular(k.VelY)
+			if vx*dx+vy*dy <= 0 || vy*dx-vx*dy <= 0 || f.hp(e) != 100 {
+				t.Fatalf("a body at (%+.0f, %+.0f) was thrown (%.1f, %.1f) with %d hit points, want out and clockwise, unhurt",
+					dx, dy, vx, vy, f.hp(e))
+			}
+			speed[e] += math.Hypot(vx, vy) / parameter.BoostGaleArms
+			k.VelX, k.VelY = 0, 0
 		}
 	}
-
-	speeds := make([]float64, len(bodies))
-	for i, e := range bodies {
-		k, _ := f.w.Components.Kinetic.GetPtr(e)
-		pos, _ := f.w.Positions.GetPosition(e)
-		speeds[i] = math.Hypot(k.VelX, k.VelY)
-		if out := k.VelX*float64(pos.X-f.at.X) + k.VelY*float64(pos.Y-f.at.Y); out <= 0 || f.hp(e) != 100 {
-			t.Fatalf("%s thrown (%.1f, %.1f) with %d hit points, want out from the cursor and unhurt",
-				component.CombatEntityNames[rows[i]], k.VelX, k.VelY, f.hp(e))
+	for _, e := range []core.Entity{drain, quasar, kraken, outer} {
+		if count[e] != parameter.BoostGaleArms {
+			t.Fatalf("over a turn a body in reach was thrown %d times, want once by each of %d arms", count[e], parameter.BoostGaleArms)
 		}
-		k.VelX, k.VelY = 0, 0
 	}
-	// A tenth of the mass is over twice the throw, more than the draw of one varies
-	if !(speeds[0] > 1.5*speeds[1] && speeds[1] > 5*speeds[2] && speeds[2] > 0) {
-		t.Fatalf("a drain, a quasar and a Kraken thrown at %v, want each well slower than the last and none still", speeds)
+	if len(count) != 4 {
+		t.Fatalf("over a turn %d bodies were thrown, want none of the one past the reach (%d) and the pylon (%d)", len(count), count[beyond], count[pylon])
 	}
+	if !(speed[drain] > 1.5*speed[quasar] && speed[quasar] > 5*speed[kraken] && speed[kraken] > 0 && speed[drain] > 1.5*speed[outer]) {
+		t.Fatalf("a drain, a quasar and a Kraken thrown at %.0f, %.0f and %.0f, a drain at the reach at %.0f, want each well slower than the first",
+			speed[drain], speed[quasar], speed[kraken], speed[outer])
+	}
+}
 
-	f.step()
-	for i, e := range bodies {
-		if k, _ := f.w.Components.Kinetic.GetPtr(e); k.VelX != 0 || k.VelY != 0 {
-			t.Fatalf("%s was thrown again inside its window", component.CombatEntityNames[rows[i]])
+// TestABodyAheadOfTheArmThatThrewItIsThrownByTheNext: a throw outruns the arm that
+// made it, which reaches the body again and passes it by, on a copy of the system too,
+// and the arm behind throws it
+func TestABodyAheadOfTheArmThatThrewItIsThrownByTheNext(t *testing.T) {
+	f := newBoostField(t)
+	angle, dist, ahead := 0.5, 20.0, 0.8
+	body := f.stand(component.CombatEntityDrain, angle, dist)
+	f.light(component.BoostGale, 0)
+	next := func(limit time.Duration) time.Duration {
+		for waited := parameter.GameUpdateInterval; waited <= limit; waited += parameter.GameUpdateInterval {
+			if throws(f.step())[body] != 0 {
+				return waited
+			}
+		}
+		return 0
+	}
+	spacing := parameter.BoostGalePeriod / parameter.BoostGaleArms
+	if next(spacing+parameter.GameUpdateInterval) == 0 {
+		t.Fatalf("no arm threw a body within the %v between two", spacing)
+	}
+	x, y := f.cell(angle+ahead, dist)
+	f.w.Positions.SetPosition(body, component.PositionComponent{X: x, Y: y})
+	record, err := f.boost.SaveLocal()
+	f.boost = ready(NewBoostSystem(f.w)).(*BoostSystem)
+	if err == nil {
+		err = f.boost.LoadLocal(record)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its own arm comes round to it a share of a turn on, the next one a spacing later
+	own := time.Duration(ahead / vmath.TwoPi * float64(parameter.BoostGalePeriod))
+	if waited := next(own + spacing + 2*parameter.GameUpdateInterval); waited < own+spacing/2 {
+		t.Fatalf("%v on, the arm that threw a body threw it again; want the next one, some %v on", waited, own+spacing)
+	}
+}
+
+// TestAGaleTurnsRedGlyphsToBlossomAsItsWindReachesThem: the loose red glyphs turn as
+// its front passes, the nearer first and the whole map within BoostGaleFront, one that
+// reddens later as an arm passes it; other colors, gold, a composite's letters, a
+// protected glyph and one behind rock stand
+func TestAGaleTurnsRedGlyphsToBlossomAsItsWindReachesThem(t *testing.T) {
+	f := newBoostField(t)
+	glyph := func(domain core.Domain, x, y int, typ component.GlyphType) core.Entity {
+		e := f.w.CreateEntity(domain)
+		f.w.Positions.SetPosition(e, component.PositionComponent{X: x, Y: y})
+		f.w.Components.Glyph.SetComponent(e, component.GlyphComponent{Rune: 'a', Type: typ, Level: component.GlyphNormal})
+		return e
+	}
+	near := glyph(core.DomainPlayer, f.at.X+15, f.at.Y, component.GlyphRed)
+	corner := glyph(core.DomainPlayer, 0, 0, component.GlyphRed)
+	later := glyph(core.DomainPlayer, f.w.Positions.Width-1, 1, component.GlyphGreen)
+	stand := []core.Entity{glyph(core.DomainPlayer, f.at.X+16, f.at.Y, component.GlyphBlue), glyph(core.DomainShared, f.at.X+17, f.at.Y, component.GlyphRed)}
+	member := glyph(core.DomainPlayer, f.at.X+18, f.at.Y, component.GlyphRed)
+	f.w.Components.Member.SetComponent(member, component.MemberComponent{HeaderEntity: f.cursor})
+	guarded := glyph(core.DomainPlayer, f.at.X+19, f.at.Y, component.GlyphRed)
+	f.w.Components.Protection.SetComponent(guarded, component.ProtectionComponent{Mask: component.ProtectFromParticle})
+	hidden := glyph(core.DomainPlayer, f.at.X+20, f.at.Y, component.GlyphRed)
+	spawnWall(f.w, f.at.X+20, f.at.Y)
+	stand = append(stand, member, guarded, hidden)
+
+	turned := map[core.Entity]time.Duration{}
+	at := time.Duration(0)
+	run := func(d time.Duration) {
+		for end := at + d; at < end; {
+			at += parameter.GameUpdateInterval
+			for _, ev := range f.step() {
+				if p, ok := ev.Payload.(*event.DeathRequestPayload); ok && p.Behavior == component.ParticleBlossom {
+					for _, e := range p.Entities {
+						turned[e] = at
+						f.w.DestroyEntity(e)
+					}
+				}
+			}
+		}
+	}
+	f.light(component.BoostGale, 0)
+	run(parameter.BoostGaleFront)
+	if !(turned[near] > 0 && turned[near] < turned[corner]) || len(turned) != 2 {
+		t.Fatalf("as the front crossed the map the near glyph turned %v on and the corner's %v, %d in all, want both, the near one first",
+			turned[near], turned[corner], len(turned))
+	}
+	g, _ := f.w.Components.Glyph.GetPtr(later)
+	g.Type = component.GlyphRed
+	run(parameter.BoostGalePeriod/parameter.BoostGaleArms + parameter.GameUpdateInterval)
+	if turned[later] == 0 || len(turned) != 3 {
+		t.Fatalf("a glyph that reddened later turned: %t, and %d in all; want it and no other", turned[later] != 0, len(turned))
+	}
+	for _, e := range stand {
+		if !f.w.Components.Glyph.HasEntity(e) {
+			t.Fatal("a glyph no gale turns turned")
 		}
 	}
 }
@@ -229,17 +331,18 @@ func TestAGalesVaneThrowsWhatItTouchesByItsMass(t *testing.T) {
 func TestABladeKillsWhatItTouchesButAWardedBody(t *testing.T) {
 	f := newBoostField(t)
 	spec := &component.BoostSpecs[component.BoostBlade]
-	orbit, third := spec.Orbit*parameter.PlayerShieldRadius, vmath.TwoPi/float64(spec.Bodies)
+	orbit, apart := spec.Orbit*parameter.PlayerShieldRadius, vmath.TwoPi/float64(spec.Bodies)
+	past := orbit + spec.Width*parameter.PlayerShieldRadius + 2
 	whole := f.stand(component.CombatEntitySwarm, 0.2, orbit)
-	warded := f.stand(component.CombatEntitySwarm, third+0.2, orbit)
+	warded := f.stand(component.CombatEntitySwarm, 2*apart+0.2, orbit)
 	ward, _ := f.w.Components.Combat.GetPtr(warded)
 	ward.Status[component.StatusWard].Remaining = time.Minute
 
-	pylon := f.stand(component.CombatEntityPylon, 2*third+0.2, orbit+6, component.CompositeTypeAblative)
+	pylon := f.stand(component.CombatEntityPylon, 0.4, past, component.CompositeTypeAblative)
 	header, _ := f.w.Components.Header.GetPtr(pylon)
 	var cells [2]core.Entity
-	for i, dist := range [2]float64{orbit, orbit + 6} {
-		cells[i] = f.stand(component.CombatEntityPylon, 2*third+0.2, dist)
+	for i, dist := range [2]float64{orbit, past} {
+		cells[i] = f.stand(component.CombatEntityPylon, 0.4, dist)
 		f.w.Components.Kinetic.RemoveEntity(cells[i])
 		f.w.Components.Member.SetComponent(cells[i], component.MemberComponent{HeaderEntity: pylon})
 		header.MemberEntries = append(header.MemberEntries, component.MemberEntry{Entity: cells[i]})
@@ -321,22 +424,29 @@ func TestAQuadMultipliesTheHitsOfTheFamiliesItScales(t *testing.T) {
 	}
 }
 
-// TestAChainHaulsEveryUnshieldedBodyInReachToItsRing: a body nearer than the ring is
-// drawn out to it and a farther one in within the chain's time; one out of reach and
-// one its species shields stand, and each chain ends as dust, dark as none other is
-func TestAChainHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
+// TestAChainBitesAndHaulsEveryUnshieldedBodyInReachToItsRing: a body nearer than the
+// ring is drawn out to it and a farther one in within the chain's time, each bitten
+// once, which is all a drain holds, its cursor's kill; one out of reach and one its
+// species shields stand unhurt, and each chain ends as dust, dark as none other is
+func TestAChainBitesAndHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 	f := newBoostField(t)
+	f.at = component.PositionComponent{X: 21, Y: f.at.Y} // room on its right for the whole reach
+	f.w.Positions.SetPosition(f.cursor, f.at)
 	particles := ready(NewParticleSystem(f.w)).(*ParticleSystem)
 	ring := parameter.BoostChainRing * parameter.PlayerShieldRadius
 	near := f.stand(component.CombatEntitySwarm, 0.3, 8, component.CompositeTypeUnit)
-	distant := f.stand(component.CombatEntitySwarm, 2.5, 60, component.CompositeTypeUnit)
+	distant := f.stand(component.CombatEntitySwarm, 0.1, parameter.BoostChainReach-5, component.CompositeTypeUnit)
 	beyond := f.stand(component.CombatEntitySwarm, 0, parameter.BoostChainReach+10, component.CompositeTypeUnit)
-	shielded := f.stand(component.CombatEntityQuasar, 4, 40, component.CompositeTypeUnit)
+	shielded := f.stand(component.CombatEntityQuasar, 0.6, 40, component.CompositeTypeUnit)
 	f.w.Components.Quasar.SetComponent(shielded, component.QuasarComponent{IsShielded: true})
+	drain := f.stand(component.CombatEntityDrain, 6, 30)
+	f.w.Components.Drain.SetComponent(drain, component.DrainComponent{})
+	held, _ := f.w.Components.Combat.GetPtr(drain)
+	held.HitPoints = parameter.CombatInitialHPDrain
 
 	f.light(component.BoostChain, 0)
-	if n := f.w.Components.Chain.CountEntities(); n != 2 {
-		t.Fatalf("%d chains thrown, want one at each of the two bodies in reach", n)
+	if n := f.w.Components.Chain.CountEntities(); n != 3 {
+		t.Fatalf("%d chains thrown, want one at each of the three bodies in reach", n)
 	}
 	var motes []event.ParticleSpawnEntry
 	for range int(parameter.BoostChainLife/parameter.GameUpdateInterval) + 1 {
@@ -353,6 +463,13 @@ func TestAChainHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 	}
 	if math.Abs(f.far(beyond)-(parameter.BoostChainReach+10)) > 1 || math.Abs(f.far(shielded)-40) > 1 {
 		t.Fatalf("a body out of reach stands %.1f columns off and a shielded one %.1f, want them where they stood", f.far(beyond), f.far(shielded))
+	}
+	if bit := 100 - parameter.CombatDamageChain; f.hp(near) != bit || f.hp(distant) != bit || f.hp(beyond) != 100 || f.hp(shielded) != 100 {
+		t.Fatalf("the hauled bodies hold %d and %d hit points, the others %d and %d, want %d, and 100 of those no chain bit",
+			f.hp(near), f.hp(distant), f.hp(beyond), f.hp(shielded), bit)
+	}
+	if held, _ := f.w.Components.Combat.GetPtr(drain); held.HitPoints != 0 || held.LastDamagedBy != f.cursor {
+		t.Fatalf("a bitten drain holds %d hit points, credited to %v, want none, the cursor's kill", held.HitPoints, held.LastDamagedBy)
 	}
 	if dust := f.w.Components.Particle.CountEntities(); f.w.Components.Chain.CountEntities() != 0 || dust == 0 || dust != len(motes) ||
 		slices.ContainsFunc(motes, func(m event.ParticleSpawnEntry) bool { return m.Level != component.GlyphDark }) {

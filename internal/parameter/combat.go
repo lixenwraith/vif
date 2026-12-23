@@ -53,6 +53,9 @@ const (
 
 	// CombatDamageBlade is a blade boost's edge and a sweep boost's ray, as much
 	CombatDamageBlade = CombatDamageSquareStrike
+
+	// CombatDamageChain is a chain boost's chain as it bites, all a drain holds
+	CombatDamageChain = CombatInitialHPDrain
 )
 
 // Timers

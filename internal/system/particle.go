@@ -37,6 +37,7 @@ const (
 	anchorCursor particleAnchor = iota // the local cursor while its energy is nonzero
 	anchorKraken                       // a Kraken while it spins or charges
 	anchorVortex                       // the button a vortex names
+	anchorGale                         // that cursor again while its gale burns
 	anchorCount
 )
 
@@ -48,6 +49,8 @@ type particleOrbit struct {
 	damping              float64 // radial damping (1/s)
 	drag                 float64 // quadratic drag while orbiting (1/cell)
 	speed                float64 // tangential speed on entering orbit (cells/s)
+	carry                float64 // how fast it is brought to that speed, less by its orbit's width (1/s); 0 lets it coast
+	bounce               float64 // restitution off walls and bounds while held; 0 leaves the behavior's own
 }
 
 // particleProfile is everything that differs between behaviors. A falling
@@ -92,7 +95,15 @@ var (
 			fall:     -1,
 			color:    [3]color.RGB{visual.RgbBlossom, visual.RgbBlossom, visual.RgbBlossom},
 			runeSwap: parameter.ParticleChangeChance,
-			orbits:   [anchorCount]particleOrbit{anchorVortex: fallVortexOrbit},
+			orbits: [anchorCount]particleOrbit{
+				anchorVortex: fallVortexOrbit,
+				anchorGale: {
+					stiffness: parameter.BlossomOrbitStiffness,
+					radiusMin: parameter.BlossomOrbitRadiusMin, radiusMax: parameter.BlossomOrbitRadiusMax,
+					damping: parameter.BlossomOrbitDamping, speed: parameter.BlossomOrbitSpeed,
+					carry: parameter.BlossomOrbitCarry, bounce: parameter.DustWallRestitution,
+				},
+			},
 		},
 		component.ParticleDust: {
 			color:    [3]color.RGB{visual.RgbDustDark, visual.RgbDustNormal, visual.RgbDustBright},
@@ -619,12 +630,16 @@ func (s *ParticleSystem) updateBehavior(behavior component.ParticleBehavior) {
 		}
 		center, anchored := nearestCenter(centers, kinetic.PreciseX, kinetic.PreciseY)
 		s.steer(prof, particle, kinetic, center, anchored, chase, dtSec)
+		bounce := prof.bounce
+		if anchored {
+			bounce = max(bounce, prof.orbits[center.anchor].bounce)
+		}
 
 		prevX, prevY := kinetic.PreciseX, kinetic.PreciseY
 		curX, curY := physics.Integrate(kinetic, dtSec)
-		if prof.bounce > 0 {
-			rx := physics.ReflectBoundsDampedX(kinetic, 0, gameWidth-1, prof.bounce)
-			ry := physics.ReflectBoundsDampedY(kinetic, 0, gameHeight-1, prof.bounce)
+		if bounce > 0 {
+			rx := physics.ReflectBoundsDampedX(kinetic, 0, gameWidth-1, bounce)
+			ry := physics.ReflectBoundsDampedY(kinetic, 0, gameHeight-1, bounce)
 			if rx || ry {
 				state.statBoundaryHits.Add(1)
 				curX, curY = physics.GridPos(kinetic)
@@ -643,7 +658,7 @@ func (s *ParticleSystem) updateBehavior(behavior component.ParticleBehavior) {
 					continue
 				}
 				if !s.world.Positions.InBounds(vmath.Point{X: x, Y: y}) {
-					if prof.bounce == 0 {
+					if bounce == 0 {
 						state.statBoundaryHits.Add(1)
 						destroyParticle = true
 						break
@@ -652,15 +667,15 @@ func (s *ParticleSystem) updateBehavior(behavior component.ParticleBehavior) {
 				}
 				if s.world.Positions.Blocks(vmath.Point{X: x, Y: y}, component.WallBlockParticle) {
 					state.statWallCollisions.Add(1)
-					if prof.bounce == 0 {
+					if bounce == 0 {
 						destroyParticle = true
 						break
 					}
 					if x != lastSafeX {
-						physics.ReflectVelocityX(kinetic, prof.bounce)
+						physics.ReflectVelocityX(kinetic, bounce)
 					}
 					if y != lastSafeY {
-						physics.ReflectVelocityY(kinetic, prof.bounce)
+						physics.ReflectVelocityY(kinetic, bounce)
 					}
 					kinetic.PreciseX, kinetic.PreciseY = vmath.Point{X: lastSafeX, Y: lastSafeY}.Center()
 					curX, curY = lastSafeX, lastSafeY
@@ -761,6 +776,20 @@ func (s *ParticleSystem) anchors(behavior component.ParticleBehavior) (centers [
 				s.centers = append(s.centers, orbitCenter{x: body.PreciseX, y: body.PreciseY, spin: kraken.TurnDir,
 					aspect: aspect, anchor: anchor})
 			}
+		case anchorGale:
+			// The cursor dust would circle, about its shield and the way its wind turns
+			viewed := s.world.Resources.Player.Viewed()
+			cell, ok := s.world.CursorCell(viewed)
+			boost, held := s.world.Components.Boost.GetPtr(viewed)
+			if !ok || !held || !boost.Lit(component.BoostGale) {
+				continue
+			}
+			edge := parameter.PlayerShieldRadius
+			if shield, ok := s.world.Components.Shield.GetPtr(viewed); ok && shield.Radius > 0 {
+				edge = shield.Radius
+			}
+			x, y := vmath.Point{X: cell.X, Y: cell.Y}.Center()
+			s.centers = append(s.centers, orbitCenter{x: x, y: y, spin: 1, edge: edge, aspect: aspect, anchor: anchor})
 		}
 	}
 	return s.centers, chase
@@ -811,6 +840,17 @@ func (s *ParticleSystem) steer(prof *particleProfile, p *component.ParticleCompo
 		// Radial damping turns radial velocity into tangential
 		velYCirc := aspect.Circular(k.VelY)
 		k.VelX, velYCirc = physics.OrbitalDamp(k.VelX, velYCirc, dx, dy, orbit.damping, dtSec)
+		if dist := vmath.Magnitude(dx, dy); orbit.carry > 0 && dist > 0 {
+			// The wind brings it to its orbit's pace and turns it at that pace, which would
+			// swing it wide of an orbit this soft. The damping above took its share of half
+			// the tick's turn, which reads as radial speed.
+			outX, outY := dx/dist, dy/dist
+			wayX, wayY := vmath.Perpendicular(outX*c.spin, outY*c.spin)
+			pace := k.VelX*wayX + velYCirc*wayY
+			gain := (orbit.speed*(c.edge+orbit.radiusMin)/p.OrbitRadius - pace) * min(orbit.carry*dtSec, 1)
+			hold := pace * pace / dist * dtSec * (1 - orbit.damping*dtSec/2)
+			k.VelX, velYCirc = k.VelX+gain*wayX-hold*outX, velYCirc+gain*wayY-hold*outY
+		}
 		k.VelY = aspect.FromCircular(velYCirc)
 		drag = orbit.drag
 	case p.Orbiting && prof.fall != 0:

@@ -86,16 +86,13 @@ var (
 	RgbBoostGlassRim   = color.IceCyan
 	RgbBoostGlassCrack = color.DeepNavy
 
-	// A gale's blades: the pale air of their body, the white along the edge that
-	// leads and the shade where they trail
+	// A gale's streaks of pale air, and the shade of their tails and of its cloud
 	RgbBoostGale      = color.AliceBlue
-	RgbBoostGaleEdge  = color.White
 	RgbBoostGaleShade = color.RGB{R: 156, G: 214, B: 244}
 
-	// A blade's middle, the steel about it and the light it trails
+	// A blade's leading edge and the dense air behind it
 	RgbBoostBladeEdge  = color.NearWhite
 	RgbBoostBladeSteel = color.RGB{R: 120, G: 170, B: 210}
-	RgbBoostBladeTrail = color.CobaltBlue
 
 	// A quad's bands: their dark edges, their middle from as it lights to as it
 	// ends, the piece running round each, the light they catch and their shards
@@ -115,7 +112,7 @@ var (
 	RgbBoostChainDark  = RgbDustDark
 	RgbBoostChainRing  = color.RGB{R: 170, G: 120, B: 255}
 
-	// A sweep's rays: vermilion, deeper at the sides, cyan pulses running out along each
+	// A sweep's rays: vermilion, deeper at the sides, dark beads running out along each
 	RgbBoostSweepCore  = color.RGB{R: 240, G: 78, B: 52}
 	RgbBoostSweepSides = color.RGB{R: 190, G: 44, B: 36}
 	RgbBoostSweepPiece = color.RGB{R: 110, G: 14, B: 18}

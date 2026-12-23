@@ -18,23 +18,17 @@ const (
 
 // Bodies a boost turns about its cursor: how many, a turn's time and, in shield
 // radii, the circle they ride, what each reaches either side of it (width) and
-// along it (span). A gale's blades are one star out to where BoostGaleSpan stops
-// filling the circle, 0.9 of a radius, and end as points two radii out, each bent
-// back BoostGaleCurl radians a radius.
+// along it (span). The blades are one star out to where BoostBladeSpan stops filling
+// the circle, 1.8 radii, and end as points four radii out, each bent back
+// BoostBladeCurl radians a radius.
 const (
-	BoostGaleVanes  = 4
-	BoostGaleOrbit  = 1.05
-	BoostGalePeriod = 2 * time.Second
-	BoostGaleWidth  = 0.95
-	BoostGaleSpan   = 1.3
-	BoostGaleCurl   = 0.5
-	BoostGaleTaper  = 1.0
-
-	BoostBladeCount  = 3
-	BoostBladeOrbit  = 2.0
-	BoostBladePeriod = 600 * time.Millisecond
-	BoostBladeWidth  = 0.12
-	BoostBladeSpan   = 0.6
+	BoostBladeCount  = 4
+	BoostBladeOrbit  = 2.1
+	BoostBladePeriod = time.Second
+	BoostBladeWidth  = 1.9
+	BoostBladeSpan   = 2.6
+	BoostBladeCurl   = 0.25
+	BoostBladeTaper  = 1.0
 
 	// BoostSweepRays turn once in the sweep's time, each thin through its cursor's
 	// shield and BoostSweepWidth columns across on screen past it
@@ -45,25 +39,37 @@ const (
 	BoostSweepSteps = 3
 )
 
-// A gale's vane throws what it touches BoostGaleImpulseMin to BoostGaleImpulseMax
-// cells a second, less by the cube root of the body's mass, so a Kraken is shoved
-// where a drain is thrown; a body takes the next throw BoostGaleImmunity after one
+// A gale turns BoostGaleArms spiral arms about its cursor over the whole of its reach
+// (component.WindReach), each trailing BoostGaleCurl radians back for each e-fold
+// of its distance past the shield
 const (
-	BoostGaleImpulseMin = 45.0
-	BoostGaleImpulseMax = 60.0
-	BoostGaleImmunity   = 250 * time.Millisecond
-	// BoostGaleTangent is the share of a throw along the vane's way, the rest
+	BoostGaleArms   = 5
+	BoostGalePeriod = 6 * time.Second
+	BoostGaleCurl   = 2.6
+
+	// A body an arm passes is thrown at the wind's speed there in cells a second, from
+	// BoostGaleWind at the shield to BoostGaleLull at the reach and BoostGaleGust of it
+	// either way, less by the cube root of the body's mass, so a Kraken is shoved where
+	// a drain is thrown; a body takes the next throw BoostGaleImmunity after one
+	BoostGaleWind     = 110.0
+	BoostGaleLull     = 40.0
+	BoostGaleGust     = 0.15
+	BoostGaleImmunity = 250 * time.Millisecond
+	// BoostGaleTangent is the share of a throw along the wind's way, the rest
 	// straight out from the cursor
 	BoostGaleTangent = 0.5
+	// BoostGaleFront is how long the wind takes from its cursor to the map's farthest
+	// corner as it lights
+	BoostGaleFront = 800 * time.Millisecond
 )
 
-// A chain is thrown at every unshielded composite within BoostChainReach columns,
-// rows by the cell aspect, and hauls it to BoostChainRing shield radii: a
-// BoostChainThrow out and a BoostChainHaul in or back, darkening over the haul's
-// last BoostChainDim, then dust. A chain boost throws as it lights and every
+// A chain is thrown at every drain and unshielded composite within BoostChainReach
+// columns, rows by the cell aspect, bites it and hauls it to BoostChainRing shield
+// radii: a BoostChainThrow out and a BoostChainHaul in or back, darkening over the
+// haul's last BoostChainDim, then dust. A chain boost throws as it lights and every
 // BoostChainEvery while it burns, BoostChainThrows times, until the last is dust.
 const (
-	BoostChainReach = 80.0
+	BoostChainReach = 160.0
 	BoostChainRing  = 2.0
 	BoostChainThrow = 200 * time.Millisecond
 	BoostChainHaul  = 450 * time.Millisecond

@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vmath"
 )
 
 func newParticleWorld(seed uint64) (*engine.World, *ParticleSystem) {
@@ -493,6 +494,69 @@ func TestDustCirclesNoFixedCursor(t *testing.T) {
 		dust, _ := w.Components.Particle.GetComponent(w.Components.Particle.Entities()[0])
 		if dust.Orbiting == fixed {
 			t.Fatalf("with its cursor fixed %t, the dust circles it: %t", fixed, dust.Orbiting)
+		}
+	}
+}
+
+// TestBlossomCirclesTheShieldWhileItsCursorsGaleBurns: blossom anywhere is drawn to
+// orbits past the cursor's shield, all the wind's way at paces of their own, follows
+// the cursor, and in a corner of the map bounces where a free one dies; as the gale
+// ends it rises again
+func TestBlossomCirclesTheShieldWhileItsCursorsGaleBurns(t *testing.T) {
+	f := newBoostField(t)
+	particles := ready(NewParticleSystem(f.w)).(*ParticleSystem)
+	aspect, width, height := f.w.Resources.Config.CellAspect, f.w.Positions.Width, f.w.Positions.Height
+	const count = 60
+	for i := range count {
+		particles.spawnOne(event.ParticleSpawnEntry{Behavior: component.ParticleBlossom, X: i * 37 % width, Y: i * 11 % height, Char: 'b'}, 0, 0)
+	}
+	run := func(ticks int) {
+		for range ticks {
+			f.step()
+			particles.Update()
+		}
+	}
+	// orbits is the nearest and the farthest blossom's distance from the cursor in
+	// columns, and the slowest's and the fastest's pace round it the wind's way
+	orbits := func() (near, far, slow, fast float64) {
+		near, slow = math.Inf(1), math.Inf(1)
+		cx, cy := vmath.Point{X: f.at.X, Y: f.at.Y}.Center()
+		for _, e := range f.w.Components.Particle.Entities() {
+			k, _ := f.w.Components.Kinetic.GetPtr(e)
+			dx, dy := k.PreciseX-cx, aspect.Circular(k.PreciseY-cy)
+			d := math.Hypot(dx, dy)
+			pace := (dx*aspect.Circular(k.VelY) - dy*k.VelX) / d
+			near, far, slow, fast = min(near, d), max(far, d), min(slow, pace), max(fast, pace)
+		}
+		return near, far, slow, fast
+	}
+
+	f.light(component.BoostGale, time.Minute)
+	for _, at := range []component.PositionComponent{f.at, {X: f.at.X - 30, Y: f.at.Y}} {
+		f.at = at
+		f.w.Positions.SetPosition(f.cursor, at)
+		run(60)
+		near, far, slow, fast := orbits()
+		if edge := parameter.PlayerShieldRadius; near < edge+parameter.BlossomOrbitRadiusMin-1 || far > edge+parameter.BlossomOrbitRadiusMax+1 {
+			t.Fatalf("three seconds on blossom circles %.1f to %.1f columns from the cursor, want it past its shield's %.0f and within reach", near, far, edge)
+		}
+		if slow <= 0 || fast < 1.5*slow {
+			t.Fatalf("blossom circles at %.1f to %.1f columns a second, want all the wind's way at paces apart", slow, fast)
+		}
+	}
+
+	f.at = component.PositionComponent{X: 2, Y: 1}
+	f.w.Positions.SetPosition(f.cursor, f.at)
+	run(100)
+	if n := f.w.Components.Particle.CountEntities(); n != count {
+		t.Fatalf("round a cursor in the corner %d of %d blossom are left, want all", n, count)
+	}
+
+	f.boost.HandleEvent(event.GameEvent{Type: event.EventBoostDeactivate, Payload: &event.BoostDeactivatePayload{Entity: f.cursor, Kind: component.BoostGale}})
+	run(1)
+	for _, e := range f.w.Components.Particle.Entities() {
+		if k, _ := f.w.Components.Kinetic.GetPtr(e); k.VelX != 0 || k.VelY >= 0 {
+			t.Fatalf("its gale over, blossom moves (%.1f, %.1f), want straight up", k.VelX, k.VelY)
 		}
 	}
 }

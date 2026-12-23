@@ -4,11 +4,7 @@
 // structs and tables built from them.
 package profile
 
-import (
-	"math"
-
-	"github.com/lixenwraith/vif/internal/component"
-)
+import "math"
 
 // Mass is an entity's collision mass in relative units
 // Baseline: a single-cell entity is 1.0
@@ -63,13 +59,16 @@ func massRatio(impactor, target Mass) float64 {
 	return clampRatio(impactor / target)
 }
 
-// Reweigh takes a knockback's ratio, built against a combat row's mass, against
-// mass instead: a data species fighting as the row weighs what it declares
-func Reweigh(ratio float64, row component.CombatEntityType, mass Mass) float64 {
-	return clampRatio(ratio * RowMass[row] / mass)
+// Reweigh is an attack's knockback ratio, built against its defender's row's mass,
+// against mass instead: a data species fighting as the row weighs what it declares
+func (p *AttackProfile) Reweigh(mass Mass) float64 {
+	if p.Wind {
+		return throwRatio(mass)
+	}
+	return clampRatio(p.Collision.MassRatio * RowMass[p.Defender] / mass)
 }
 
-// throwRatio is the share of a gale vane's throw a target of mass takes: the cube
+// throwRatio is the share of a gale's throw a target of mass takes: the cube
 // root of its lightness, so the heaviest body is still shoved
 func throwRatio(target Mass) float64 { return 1 / math.Cbrt(target) }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -17,10 +18,11 @@ import (
 )
 
 // TestEveryLitBoostDrawsAboutItsCursorInBothColorModes: with none lit nothing is
-// drawn, and a kind lit draws in truecolor and on a console alike: one with a field
-// inside its field's reach, a sweep's rays past the shield, a chain its length
+// drawn, and a kind lit draws in truecolor and on a console alike, within its reach: a
+// gale off its shield, a sweep's rays past it, a chain its length
 func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 	t.Parallel()
+	shield, blade := parameter.PlayerShieldRadius, &component.BoostSpecs[component.BoostBlade]
 	for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
 		gameCtx, cursors := peerWorld(t, 1)
 		w := gameCtx.World
@@ -31,37 +33,43 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 		b, _ := w.Components.Boost.GetPtr(cursors[0])
 		rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
 		blank := render.NewRenderBuffer(mode, 80, 24)
-		// drawn is the cells a frame changed and how far the farthest lies from the cursor, in columns
-		drawn := func() (n int, far float64) {
+		// drawn is the cells a frame changed and how far the nearest and the farthest lie
+		// from the cursor, in columns
+		drawn := func() (n int, near, far float64) {
 			buf := render.NewRenderBuffer(mode, 80, 24)
 			r.Render(rc, buf)
 			sx, sy, _ := rc.MapToScreen(at.X, at.Y)
+			near = math.Inf(1)
 			for y := range 24 {
 				for x := range 80 {
 					if buf.CellAt(x, y) != blank.CellAt(x, y) {
-						n, far = n+1, max(far, math.Hypot(float64(x-sx), rc.CellAspect.Circular(float64(y-sy))))
+						d := math.Hypot(float64(x-sx), rc.CellAspect.Circular(float64(y-sy)))
+						n, near, far = n+1, min(near, d), max(far, d)
 					}
 				}
 			}
-			return n, far
+			return n, near, far
 		}
-		if n, _ := drawn(); n != 0 {
+		if n, _, _ := drawn(); n != 0 {
 			t.Fatalf("mode %d: with no boost lit a frame drew %d cells", mode, n)
 		}
 
-		for kind := range component.BoostKindCount {
-			name, fielded := component.BoostSpecs[kind].Name, boostFielded[kind]
-			if !fielded && kind != component.BoostSweep {
-				continue
+		for kind, within := range [component.BoostKindCount][2]float64{
+			component.BoostGuard: {0, shield + 3},
+			component.BoostGale:  {shield + 1, component.WindReach(rc.MapWidth, rc.MapHeight) + 1},
+			component.BoostBlade: {0, (blade.Orbit+blade.Width)*shield + 1},
+			component.BoostQuad:  {0, shield + 3},
+			component.BoostChain: {shield, shield + 3},
+			component.BoostSweep: {0, math.Inf(1)},
+		} {
+			if kind == int(component.BoostSurge) {
+				continue // the shield's own turning glow
 			}
-			b.Remaining[kind], b.Total[kind] = time.Second, 2*time.Second
-			n, far := drawn()
+			b.Remaining[kind], b.Total[kind] = 6*time.Second, 7*time.Second
+			n, near, far := drawn()
 			b.Remaining[kind] = 0
-			if n == 0 {
-				t.Fatalf("mode %d: a lit %s drew nothing", mode, name)
-			}
-			if reach := parameter.PlayerShieldRadius; fielded && far > 2*reach+4 || !fielded && far <= reach {
-				t.Fatalf("mode %d: a lit %s drew %d cells as far as %.1f columns out, off its reach", mode, name, n, far)
+			if name := component.BoostSpecs[kind].Name; n == 0 || near < within[0] || far > within[1] || kind == int(component.BoostSweep) && far <= shield {
+				t.Fatalf("mode %d: a lit %s drew %d cells %.1f to %.1f columns out, want some between %.1f and %.1f", mode, name, n, near, far, within[0], within[1])
 			}
 		}
 
@@ -70,7 +78,7 @@ func TestEveryLitBoostDrawsAboutItsCursorInBothColorModes(t *testing.T) {
 		var timer component.TimerComponent
 		timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: parameter.BoostChainHaul / 2, Duration: parameter.BoostChainLife}
 		w.Components.Timer.SetComponent(chain, timer)
-		if n, far := drawn(); n != 20 || far != 20 {
+		if n, _, far := drawn(); n != 20 || far != 20 {
 			t.Fatalf("mode %d: a chain thrown 20 columns drew %d links as far as %.1f, want 20 to its end", mode, n, far)
 		}
 	}
@@ -95,13 +103,13 @@ func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
 	// lit is the cells in the piece's color where the pieces stand at an angle, and
 	// the nearest and the farthest of them from the cursor in columns
 	lit := func(angle float64) (n int, near, far float64) {
-		progress := 0.0
-		for ; math.Abs(quadPiece(progress, total)-angle) > 0.02; progress += 1e-5 {
-			if progress > 1 {
+		run := time.Duration(0)
+		for ; math.Abs(quadPiece(run, total)-angle) > 0.02; run += 100 * time.Microsecond {
+			if run > total {
 				t.Fatalf("the pieces never stand at %.2f", angle)
 			}
 		}
-		b.Remaining[component.BoostQuad] = total - time.Duration(progress*float64(total))
+		b.Remaining[component.BoostQuad] = total - run
 		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
 		r.Render(rc, buf)
 		sx, sy, _ := rc.MapToScreen(at.X, at.Y)
@@ -127,25 +135,154 @@ func TestAQuadsPiecesReachItsRingAsOne(t *testing.T) {
 	}
 }
 
-// TestAGuardsCracksRunFromItsMiddleToItsRimAllRound: a guard shows no crack until
-// soon after it lights and all of them as it ends; each time it lights its cracks
-// start at its middle, keep to the dome and reach its rim, leaving no third of it
-// whole, and branch, a branch reaching samples well after a crack straight out
+// TestABoostsLookComesAndGoesAlikeHoweverLongItBurns: a kind's look comes in over the
+// same time from its lighting and goes out over the same time to its end in its own
+// burn and in a hundred seconds, steady between, and a burn shorter than the two
+// shows both, whole where one meets the other
+func TestABoostsLookComesAndGoesAlikeHoweverLongItBurns(t *testing.T) {
+	t.Parallel()
+	for kind, look := range visual.BoostLooks {
+		if look.In == 0 {
+			continue
+		}
+		spec := &component.BoostSpecs[kind]
+		phase := func(run, total time.Duration) (in, left float64) {
+			var b component.BoostComponent
+			b.Remaining[kind], b.Total[kind] = total-run, total
+			f := boostFrame{b: &b}
+			return f.phase(component.BoostKind(kind))
+		}
+		for _, total := range []time.Duration{spec.Duration, 100 * time.Second, (look.In + look.Out) / 4} {
+			short := time.Duration(max(int64((look.In+look.Out)/total), 1))
+			for quarter := range time.Duration(5) {
+				share := float64(quarter) / 4
+				if in, _ := phase(quarter*look.In/4/short, total); math.Abs(in-share) > 1e-6 {
+					t.Fatalf("a %s of %v, %v on, is %.2f in, want %.2f", spec.Name, total, quarter*look.In/4/short, in, share)
+				}
+				if _, left := phase(total-quarter*look.Out/4/short, total); math.Abs(left-share) > 1e-6 {
+					t.Fatalf("a %s of %v with %v left has %.2f of its way out left, want %.2f", spec.Name, total, quarter*look.Out/4/short, left, share)
+				}
+			}
+			if in, left := phase(look.In/short, total); in < 1 || left < 1 {
+				t.Fatalf("a %s of %v come in is %.2f in with %.2f left, want it whole", spec.Name, total, in, left)
+			}
+		}
+	}
+}
+
+// TestAChainsRingHoldsALinkForEachThrowItHasLeft: a chain's ring shows the throws it
+// has yet to make of a burn of any length, a throw each BoostChainEvery but as it
+// ends, and at most the links the ring holds
+func TestAChainsRingHoldsALinkForEachThrowItHasLeft(t *testing.T) {
+	t.Parallel()
+	gameCtx, cursors := peerWorld(t, 1)
+	w := gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	at := component.PositionComponent{X: 40, Y: 10}
+	w.Positions.SetPosition(cursors[0], at)
+	w.Components.Boost.SetComponent(cursors[0], component.BoostComponent{})
+	b, _ := w.Components.Boost.GetPtr(cursors[0])
+	rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+	out := parameter.PlayerShieldRadius + (visual.BoostChainRingIn+visual.BoostChainRingOut)/2
+	const every = parameter.BoostChainEvery
+	for _, burn := range []struct {
+		run, total time.Duration
+		links      int
+	}{
+		{0, parameter.BoostChainDuration, 5}, {every, parameter.BoostChainDuration, 4}, {5 * every, parameter.BoostChainDuration, 0},
+		{0, 100 * time.Second, 6}, {13 * every, 100 * time.Second, 6}, {14 * every, 100 * time.Second, 5}, {0, 2 * every, 1},
+	} {
+		b.Remaining[component.BoostChain], b.Total[component.BoostChain] = burn.total-burn.run, burn.total
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		r.Render(rc, buf)
+		links := 0
+		for link := range parameter.BoostChainThrows {
+			// The middle of the link, which takes the first BoostChainLink of its share of the ring
+			angle := (float64(link) + visual.BoostChainLink/2) / parameter.BoostChainThrows * vmath.TwoPi
+			sx, sy, _ := rc.MapToScreen(at.X+int(math.Round(out*math.Cos(angle))), at.Y+int(math.Round(rc.CellAspect.FromCircular(out*math.Sin(angle)))))
+			if buf.CellAt(sx, sy) != (terminal.Cell{}) {
+				links++
+			}
+		}
+		if links != burn.links {
+			t.Fatalf("a chain boost of %v, %v on, rings its shield with %d links, want %d", burn.total, burn.run, links, burn.links)
+		}
+	}
+}
+
+// TestAFaintSweepDarkensNothing: a ray coming in tints what it crosses, however faint
+// it is, and nothing it draws is darker than the bare map
+func TestAFaintSweepDarkensNothing(t *testing.T) {
+	t.Parallel()
+	gameCtx, cursors := peerWorld(t, 1)
+	w := gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	w.Positions.SetPosition(cursors[0], component.PositionComponent{X: 40, Y: 10})
+	w.Components.Boost.SetComponent(cursors[0], component.BoostComponent{})
+	b, _ := w.Components.Boost.GetPtr(cursors[0])
+	rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+	bare := color.Luma(visual.RgbBackground)
+	for run := 10 * time.Millisecond; run <= visual.BoostLooks[component.BoostSweep].In; run += 20 * time.Millisecond {
+		b.Remaining[component.BoostSweep], b.Total[component.BoostSweep] = 100*time.Second-run, 100*time.Second
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		r.Render(rc, buf)
+		drawn := 0
+		for y := range 24 {
+			for x := range 80 {
+				if c := buf.CellAt(x, y); c != (terminal.Cell{}) {
+					if drawn++; color.Luma(c.Bg) < bare {
+						t.Fatalf("%v on, a ray drew %v over the bare map's %v", run, c.Bg, visual.RgbBackground)
+					}
+				}
+			}
+		}
+		if drawn == 0 {
+			t.Fatalf("%v on, a sweep drew nothing", run)
+		}
+	}
+}
+
+// TestAGalesWindIsDrawnAlikeAtOneMoment: the wind is a closed form of the game time, so
+// a moment drawn again after others, as a replay or a pause draws one, and by another
+// renderer shows the same cells
+func TestAGalesWindIsDrawnAlikeAtOneMoment(t *testing.T) {
+	t.Parallel()
+	gameCtx, cursors := peerWorld(t, 1)
+	w := gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	w.Positions.SetPosition(cursors[0], component.PositionComponent{X: 40, Y: 10})
+	var lit component.BoostComponent
+	lit.Remaining[component.BoostGale], lit.Total[component.BoostGale] = 5*time.Second, 10*time.Second
+	w.Components.Boost.SetComponent(cursors[0], lit)
+	rc, first := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+	frame := func(r *BoostRenderer, at time.Duration) (cells []terminal.Cell) {
+		now := engine.SimEpoch.Add(at)
+		w.Resources.Time.Update(now, now, parameter.GameUpdateInterval)
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		r.Render(rc, buf)
+		for y := range 24 {
+			for x := range 80 {
+				cells = append(cells, buf.CellAt(x, y))
+			}
+		}
+		return cells
+	}
+	const moment = 77 * time.Second
+	was := frame(first, moment)
+	if slices.Equal(was, frame(first, moment+500*time.Millisecond)) {
+		t.Fatal("half a second on, the wind stands where it stood")
+	}
+	if !slices.Equal(was, frame(first, moment)) || !slices.Equal(was, frame(NewBoostRenderer(gameCtx), moment)) {
+		t.Fatal("one moment of a gale was drawn two ways")
+	}
+}
+
+// TestAGuardsCracksRunFromItsMiddleToItsRimAllRound: each time a guard lights its
+// cracks start at its middle, keep to the dome and reach its rim, leaving no third of
+// it whole, and branch, a branch reaching samples well after a crack straight out
 // would; they stay one pattern while it burns and differ for another cursor
 func TestAGuardsCracksRunFromItsMiddleToItsRimAllRound(t *testing.T) {
 	t.Parallel()
-	total := component.BoostSpecs[component.BoostGuard].Duration
-	delay := float64(visual.BoostGuardCrackDelay) / float64(total)
-	if c := guardCracked(delay-0.01, total); c != 0 {
-		t.Fatalf("just before its delay a guard's cracks have run %d of 255, want none", c)
-	}
-	if c := guardCracked(delay+0.05, total); c == 0 {
-		t.Fatal("soon after its delay a guard's cracks have not started")
-	}
-	if c := guardCracked(1, total); c != 255 {
-		t.Fatalf("as a guard ends its cracks have run %d of 255, want all", c)
-	}
-
 	f := newBoostField(parameter.PlayerShieldRadius, vmath.RefAspect)
 	rg := f.radius + visual.BoostGuardMargin
 	edge := rg * visual.BoostGuardCrackRim
@@ -154,7 +291,7 @@ func TestAGuardsCracksRunFromItsMiddleToItsRimAllRound(t *testing.T) {
 	late := 0.0
 	for lit := range 20 {
 		r.frame++
-		cracks := r.cracksFor(1, f, 0.05)
+		cracks := r.cracksFor(1, f, 100*time.Millisecond)
 		if lit == 0 {
 			first = slices.Clone(cracks)
 		} else if slices.Equal(cracks, first) {
@@ -189,14 +326,14 @@ func TestAGuardsCracksRunFromItsMiddleToItsRimAllRound(t *testing.T) {
 			}
 		}
 		r.frame++
-		if later := r.cracksFor(1, f, 0.6); !slices.Equal(later, cracks) {
+		if later := r.cracksFor(1, f, 2*time.Second); !slices.Equal(later, cracks) {
 			t.Fatal("a burning guard's cracks changed between frames")
 		}
 	}
 	if late < 60 {
 		t.Fatalf("no crack branched: none reached a sample over %.0f of 255 after a straight crack would", late)
 	}
-	if other := r.cracksFor(2, f, 0.6); slices.Equal(other, r.cracksFor(1, f, 0.6)) {
+	if other := r.cracksFor(2, f, 2*time.Second); slices.Equal(other, r.cracksFor(1, f, 2*time.Second)) {
 		t.Fatal("two cursors' guards cracked alike")
 	}
 }
@@ -230,7 +367,7 @@ func TestABoostFramePaintsWithoutAllocating(t *testing.T) {
 func BenchmarkBoostRender(b *testing.B) {
 	for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
 		for kind := range component.BoostKindCount {
-			if !boostFielded[kind] && kind != component.BoostSweep {
+			if kind == component.BoostSurge {
 				continue
 			}
 			name := component.BoostSpecs[kind].Name

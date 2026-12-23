@@ -103,16 +103,16 @@ type boostField struct {
 	ang          []uint16
 	row, col     []int16
 
-	guard  *guardShape
-	quad   *quadShape
-	chain  *chainShape
-	orbits [component.BoostKindCount]*orbitShape
+	guard *guardShape
+	gale  *galeShape
+	blade *bladeShape
+	quad  *quadShape
+	chain *chainShape
 }
 
 func newBoostField(radius float64, aspect vmath.Aspect) *boostField {
-	gale, blade := &component.BoostSpecs[component.BoostGale], &component.BoostSpecs[component.BoostBlade]
-	reach := max(radius+max(visual.BoostGuardMargin, visual.BoostQuadMargin), (gale.Orbit+gale.Width)*radius,
-		(blade.Orbit+visual.BoostBladeThick*blade.Width)*radius+visual.BoostBladeShake) + 1
+	blade := &component.BoostSpecs[component.BoostBlade]
+	reach := max(radius+max(visual.BoostGuardMargin, visual.BoostQuadMargin, visual.BoostChainRingOut), (blade.Orbit+blade.Width)*radius) + 1
 	f := &boostField{radius: radius, aspect: aspect}
 	f.spanX, f.spanY = int(math.Ceil(reach)), int(math.Ceil(aspect.FromCircular(reach)))
 	f.w, f.h = 2*f.spanX+1, 2*(2*f.spanY+1)
@@ -143,12 +143,25 @@ type boostFrame struct {
 	blend   float64
 }
 
+// run is how long a kind has burned at the frame's moment
+func (f *boostFrame) run(kind component.BoostKind) time.Duration { return f.b.Run(kind) + f.since }
+
+// phase is how far in a kind's look has come and how much of its way out is left, each
+// 0 to 1: at the pace visual.BoostLooks gives it whatever the burn, a burn shorter
+// than the two sharing itself between them
+func (f *boostFrame) phase(kind component.BoostKind) (in, out float64) {
+	look, total := &visual.BoostLooks[kind], f.b.Total[kind]
+	share := min(float64(total)/float64(look.In+look.Out), 1)
+	run := f.run(kind)
+	return vmath.Clamp(float64(run)/(share*float64(look.In)), 0, 1), vmath.Clamp(float64(total-run)/(share*float64(look.Out)), 0, 1)
+}
+
 // boostFielded are the kinds painted into their cursor's field, each over the one
-// before it. A sweep draws its rays straight over them and a surge is the shield's
-// own turning glow; a chain rings the shield here, its chains being entities.
+// before it. A gale's wind blows under them and a sweep draws its rays over them, both
+// past the field; a surge is the shield's own turning glow, and a chain rings the
+// shield here, its chains being entities.
 var boostFielded = [component.BoostKindCount]bool{
-	component.BoostGuard: true, component.BoostGale: true, component.BoostBlade: true, component.BoostQuad: true,
-	component.BoostChain: true,
+	component.BoostGuard: true, component.BoostBlade: true, component.BoostQuad: true, component.BoostChain: true,
 }
 
 // BoostRenderer draws every rostered cursor's lit boosts from its BoostComponent,
@@ -183,7 +196,11 @@ type BoostRenderer struct {
 // NewBoostRenderer creates the boost renderer
 func NewBoostRenderer(gameCtx *engine.GameContext) *BoostRenderer {
 	mode := gameCtx.World.Resources.Config.ColorMode
-	return &BoostRenderer{gameCtx: gameCtx, console: mode == terminal.ColorMode256, rayCell: rayCellFor(mode), quadStep: -1}
+	r := &BoostRenderer{gameCtx: gameCtx, console: mode == terminal.ColorMode256, rayCell: sweepCell, quadStep: -1}
+	if r.console {
+		r.rayCell = rayCell256
+	}
+	return r
 }
 
 // Render draws the peers' boosts, then the cursor's this run looks from, then the chains
@@ -251,16 +268,18 @@ func (r *BoostRenderer) renderCursor(ctx *render.RenderContext, buf *render.Rend
 	for kind := range b.Remaining {
 		fielded = fielded || b.Remaining[kind] > 0 && boostFielded[kind]
 	}
-	if fielded {
+	buf.SetWriteMask(visual.MaskField)
+	if fielded || b.Lit(component.BoostGale) {
 		f.field = r.fieldFor(f.radius, ctx.CellAspect)
+	}
+	if b.Lit(component.BoostGale) {
+		r.drawGale(ctx, buf, f)
+	}
+	if fielded {
 		r.open(ctx, buf, &f)
-		buf.SetWriteMask(visual.MaskField)
 		// Called by name: through a table the frame would be the heap's every frame
 		if b.Lit(component.BoostGuard) {
 			r.paintGuard(&f, e)
-		}
-		if b.Lit(component.BoostGale) {
-			r.paintGale(&f)
 		}
 		if b.Lit(component.BoostBlade) {
 			r.paintBlade(&f)
@@ -329,6 +348,10 @@ func (r *BoostRenderer) flush(buf *render.RenderBuffer, f *boostFrame, skip bool
 			}
 			x, y := r.cellX+cx, r.cellY+cy
 			tc, bc := top.rgb(), bottom.rgb()
+			if *top == *bottom && ta < 1 {
+				buf.SetBgOnly(x, y, buf.BackgroundAt(x, y, visual.RgbBackground).Lerp(tc, ta))
+				continue
+			}
 			if ta < 1 || ba < 1 {
 				under := buf.BackgroundAt(x, y, visual.RgbBackground)
 				tc, bc = under.Lerp(tc, ta), under.Lerp(bc, ba)
@@ -424,12 +447,12 @@ func newGuardShape(f *boostField) *guardShape {
 // samples how far the cracks must have run, 1 to 255 of their way, to reach it,
 // 0 where none passes
 type guardCracks struct {
-	cursor   core.Entity
-	field    *boostField
-	seed     uint64
-	progress float64
-	seen     uint32
-	reach    []uint8
+	cursor core.Entity
+	field  *boostField
+	seed   uint64
+	run    time.Duration
+	seen   uint32
+	reach  []uint8
 }
 
 // crackPoint is a point on a crack's way, in columns from the dome's middle with
@@ -453,7 +476,7 @@ const (
 // cracksFor is the cracks of a cursor's lit guard over a field. One that lights, or
 // lights again over itself, draws a new pattern; peers' guards step back a little
 // as corrections land, which BoostGuardRelit leaves alone.
-func (r *BoostRenderer) cracksFor(cursor core.Entity, f *boostField, progress float64) []uint8 {
+func (r *BoostRenderer) cracksFor(cursor core.Entity, f *boostField, run time.Duration) []uint8 {
 	var c *guardCracks
 	for i := range r.guards {
 		if r.guards[i].cursor == cursor {
@@ -465,14 +488,14 @@ func (r *BoostRenderer) cracksFor(cursor core.Entity, f *boostField, progress fl
 		r.guards = append(r.guards, guardCracks{cursor: cursor})
 		c = &r.guards[len(r.guards)-1]
 	}
-	if c.field == nil || progress < c.progress-visual.BoostGuardRelit {
+	if c.field == nil || run < c.run-visual.BoostGuardRelit {
 		r.guardsLit++
 		c.seed, c.field = vmath.MixChain(uint64(cursor), r.guardsLit), nil
 	}
 	if c.field != f {
 		r.layCracks(c, f)
 	}
-	c.progress, c.seen = progress, r.frame
+	c.run, c.seen = run, r.frame
 	return c.reach
 }
 
@@ -588,24 +611,16 @@ func stampCrack(reach []uint8, f *boostField, way []crackPoint, from, rg float64
 	}
 }
 
-// guardCracked is how far a guard's cracks have run, 0 to 255 of their way, a share
-// of its burn in: none until BoostGuardCrackDelay after it lit, or its
-// BoostGuardCrackLatest share at the latest, then evenly to all of it as it ends
-func guardCracked(progress float64, total time.Duration) uint8 {
-	from := min(float64(visual.BoostGuardCrackDelay)/float64(total), visual.BoostGuardCrackLatest)
-	return uint8(math.Round(255 * max(progress-from, 0) / (1 - from)))
-}
-
 // paintGuard paints the glass dome: thin at its middle and thick toward a bright
-// rim, a highlight up and to the left, a glint crossing it, and from soon after it
-// lights the cracks running out from where it will give, reaching the rim as it does
+// rim, a highlight up and to the left, a glint crossing it, and over its way out the
+// cracks running from where it will give, reaching the rim as it does
 func (r *BoostRenderer) paintGuard(f *boostFrame, cursor core.Entity) {
 	if f.field.guard == nil {
 		f.field.guard = newGuardShape(f.field)
 	}
 	g := f.field.guard
-	progress := f.b.Progress(component.BoostGuard, f.since)
-	cracks, cracked := r.cracksFor(cursor, f.field, progress), guardCracked(progress, f.b.Total[component.BoostGuard])
+	_, left := f.phase(component.BoostGuard)
+	cracks, cracked := r.cracksFor(cursor, f.field, f.run(component.BoostGuard)), uint8(math.Round(255*(1-left)))
 	glint := float32(math.Mod(f.elapsed.Seconds()/visual.BoostGuardGlintPeriod.Seconds(), 1)*3.4 - 1.7)
 	for k, at := range g.idx {
 		if c := cracks[at]; c != 0 && c <= cracked {
@@ -620,173 +635,94 @@ func (r *BoostRenderer) paintGuard(f *boostFrame, cursor core.Entity) {
 	}
 }
 
-// orbitShape is the samples a turning kind's bodies can cover: each one's distance
-// out from their circle in columns, the angle a body's trailing edge stands at when
-// it reaches the sample, the angle a body covers there, of that the share its
-// leading edge takes and, for a kind that fades, the first of the sample's tones
-type orbitShape struct {
+// bladeShape is the samples the turning blades can cover: the angle a blade's trailing
+// edge stands at when it reaches the sample, the angle a blade covers there, of that
+// the share its leading edge takes, and the first of the sample's tones
+type bladeShape struct {
 	idx   []int32
-	off   []float32
 	rel   []uint16
 	width []uint16
 	edge  []uint16
 	tone  []uint8
 }
 
-// newOrbitShape reads a kind's bodies off its spec about a field's shield, between
-// from and to columns of the cursor, their leading edges lit edge columns deep
-func newOrbitShape(f *boostField, spec *component.BoostSpec, from, to, edge float64) *orbitShape {
-	o := &orbitShape{}
+// newBladeShape reads the blades off their spec about a field's shield
+func newBladeShape(f *boostField, spec *component.BoostSpec) *bladeShape {
+	o := &bladeShape{}
 	orbit, most := spec.Orbit*f.radius, math.Pi/float64(spec.Bodies)
+	inner, whole := visual.BoostBladeClear*f.radius, visual.BoostBladeWhole*f.radius
 	for at := range f.rad {
 		rad := float64(f.rad[at])
-		if rad < from || rad > to {
+		if rad < inner || rad > (spec.Orbit+spec.Width)*f.radius {
 			continue
 		}
 		off := rad - orbit
-		// Bodies that meet fill the circle between them
+		// Blades that meet fill the circle between them
 		half := vmath.Clamp(spec.Half(off, f.radius), 0, most)
 		o.idx = append(o.idx, int32(at))
-		o.off = append(o.off, float32(off))
 		o.rel = append(o.rel, f.ang[at]+turnUnits(spec.Lag(off, f.radius)+half))
 		o.width = append(o.width, uint16(min(math.Round(2*half/vmath.TwoPi*boostTurn), boostTurn-1)))
-		o.edge = append(o.edge, turnUnits(min(edge/max(rad, 1), 2*half)))
+		o.edge = append(o.edge, turnUnits(min(visual.BoostBladeEdge, 2*half)))
+		fade := (rad - inner) / (whole - inner) * visual.BoostBladeFades
+		o.tone = append(o.tone, uint8(min(int(fade), visual.BoostBladeFades)*bladeParts))
 	}
 	return o
 }
 
-// A gale's tones: its blades' leading edge, body and trailing shade, by how far
-// they have faded toward the cursor, the last whole
+// A blade's tones: its leading edge, its body and its trailing shade, by how far they
+// have faded toward the cursor, the last whole, and by how far in or out the star is.
+// A console draws the edge alone.
 const (
-	galeEdge = iota
-	galeBody
-	galeShade
-	galeParts
+	bladeEdge = iota
+	bladeBody
+	bladeShade
+	bladeParts
+
+	bladeStar = (visual.BoostBladeFades + 1) * bladeParts // the tones of a star in one step in or out
 )
 
-var galeTones = func() (tones [(visual.BoostGaleFades + 1) * galeParts]boostTone) {
-	colors := [galeParts]color.RGB{galeEdge: visual.RgbBoostGaleEdge, galeBody: visual.RgbBoostGale, galeShade: visual.RgbBoostGaleShade}
-	for fade := range visual.BoostGaleFades + 1 {
-		a := float64(fade+1) / (visual.BoostGaleFades + 1)
-		for part, c := range colors {
-			t := &tones[fade*galeParts+part]
-			t.c, t.a = c, float32(a)
-			if fade == visual.BoostGaleFades {
-				t.entry = visual.Boost256Gale
-			}
-		}
+var bladeTones = func() (tones [visual.BoostBladeSteps * bladeStar]boostTone) {
+	parts := [bladeParts]boostTone{
+		bladeEdge:  {c: visual.RgbBoostBladeEdge, a: visual.BoostBladeEdgeAlpha, entry: visual.Boost256Blade},
+		bladeBody:  {c: visual.RgbBoostBladeSteel, a: visual.BoostBladeBodyAlpha},
+		bladeShade: {c: visual.RgbBoostBladeSteel, a: visual.BoostBladeShadeAlpha},
+	}
+	for i := range tones {
+		step, fade := i/bladeStar+1, i%bladeStar/bladeParts+1
+		tones[i] = parts[i%bladeParts]
+		tones[i].a *= float32(step*fade) / (visual.BoostBladeSteps * (visual.BoostBladeFades + 1))
 	}
 	return tones
 }()
 
-// paintGale paints the star of four bent blades turning about the cursor: pale air,
-// white along the edge that leads and in shade toward the one that trails, fading
-// toward the cursor so the shield shows through
-func (r *BoostRenderer) paintGale(f *boostFrame) {
-	spec := &component.BoostSpecs[component.BoostGale]
-	fld := f.field
-	o := fld.orbits[component.BoostGale]
-	if o == nil {
-		clear, whole := visual.BoostGaleClear*fld.radius, visual.BoostGaleWhole*fld.radius
-		o = newOrbitShape(fld, spec, clear, (spec.Orbit+spec.Width)*fld.radius, visual.BoostGaleEdge)
-		o.tone = make([]uint8, len(o.idx))
-		for k, at := range o.idx {
-			fade := (float64(fld.rad[at]) - clear) / (whole - clear) * visual.BoostGaleFades
-			o.tone[k] = uint8(min(int(fade), visual.BoostGaleFades) * galeParts)
-		}
-		fld.orbits[component.BoostGale] = o
+// paintBlade paints the star of four bent blades turning about the cursor in air dense
+// enough to see and too thin to hide what is behind it: brightest along the edge that
+// leads, thinning toward the one that trails, and fading toward the cursor
+func (r *BoostRenderer) paintBlade(f *boostFrame) {
+	spec := &component.BoostSpecs[component.BoostBlade]
+	in, left := f.phase(component.BoostBlade)
+	step := int(math.Ceil(min(in, left)*visual.BoostBladeSteps)) - 1
+	if step < 0 {
+		return
 	}
+	if f.field.blade == nil {
+		f.field.blade = newBladeShape(f.field, spec)
+	}
+	tones, o := bladeTones[step*bladeStar:][:bladeStar], f.field.blade
 	turn, spacing := turnUnits(spec.Turn(f.elapsed)), uint32(boostTurn/spec.Bodies)
 	for k, at := range o.idx {
 		width := uint32(o.width[k])
 		v := uint32(o.rel[k]-turn) % spacing
-		part := galeBody
+		part := bladeBody
 		switch {
 		case v > width:
 			continue
 		case v >= width-uint32(o.edge[k]):
-			part = galeEdge
-		case float64(v) < visual.BoostGaleShade*float64(width):
-			part = galeShade
+			part = bladeEdge
+		case float64(v) < visual.BoostBladeShade*float64(width):
+			part = bladeShade
 		}
-		r.put(f, at, &galeTones[int(o.tone[k])+part])
-	}
-}
-
-// A blade's tones: its white middle, the steel about it and its soft rim, then the
-// light it trails by thirds of the way back
-var bladeTones = [...]boostTone{
-	{c: visual.RgbBoostBladeEdge, a: 1, entry: visual.Boost256Blade},
-	{c: visual.RgbBoostBladeSteel.Lerp(visual.RgbBoostBladeEdge, 0.5), a: 1, entry: visual.Boost256Blade},
-	{c: visual.RgbBoostBladeSteel, a: 0.5},
-	{c: visual.RgbBoostBladeTrail.Lerp(visual.RgbBoostBladeSteel, 0.8), a: 0.42},
-	{c: visual.RgbBoostBladeTrail.Lerp(visual.RgbBoostBladeSteel, 0.5), a: 0.22},
-	{c: visual.RgbBoostBladeTrail.Lerp(visual.RgbBoostBladeSteel, 0.2), a: 0.09},
-}
-
-// bladeTail is the first of a blade's tail tones and how many there are
-const bladeTail, bladeTails = 3, 3
-
-// bladeThick is a crescent's reach either side of its circle by sixteenths of the
-// way from its middle to a tip, as a share of its thickest
-var bladeThick = func() (thick [17]float32) {
-	for i := range thick {
-		along := float64(i) / 16
-		thick[i] = float32(math.Pow(1-along*along, 0.7))
-	}
-	return thick
-}()
-
-// paintBlade paints each blade as a crescent on the circle, white along its middle
-// and steel toward a soft rim, shaking in and out, its light thinning out behind it
-func (r *BoostRenderer) paintBlade(f *boostFrame) {
-	spec := &component.BoostSpecs[component.BoostBlade]
-	fld := f.field
-	thick := float32(visual.BoostBladeThick * spec.Width * fld.radius)
-	o := fld.orbits[component.BoostBlade]
-	if o == nil {
-		reach := float64(thick) + visual.BoostBladeShake
-		o = newOrbitShape(fld, spec, spec.Orbit*fld.radius-reach, spec.Orbit*fld.radius+reach, 0)
-		fld.orbits[component.BoostBlade] = o
-	}
-	turn, spacing := turnUnits(spec.Turn(f.elapsed)), uint32(boostTurn/spec.Bodies)
-	tail, t := uint32(turnUnits(visual.BoostBladeTail)), f.elapsed.Seconds()
-	var shake [8]float32
-	for body := range shake {
-		shake[body] = float32(visual.BoostBladeShake * vmath.Sin(vmath.TwoPi*visual.BoostBladeShakeHz*t+2.4*float64(body)))
-	}
-	for k, at := range o.idx {
-		width := uint32(o.width[k])
-		turned := uint32(o.rel[k] - turn)
-		v := turned % spacing
-		off := o.off[k] - shake[(turned/spacing)&7]
-		if off < 0 {
-			off = -off
-		}
-		if v > width {
-			// Behind its trailing edge, which the angle wraps to the far side of the gap
-			if back := spacing - v; back <= tail {
-				if third := back * bladeTails / (tail + 1); off < thick*float32(4-third)/6 {
-					r.put(f, at, &bladeTones[bladeTail+third])
-				}
-			}
-			continue
-		}
-		half := width / 2
-		along := v - half
-		if v < half {
-			along = half - v
-		}
-		reach := thick * bladeThick[min(along*16/max(half, 1), 16)]
-		switch {
-		case off > reach:
-		case off <= reach*visual.BoostBladeCore:
-			r.put(f, at, &bladeTones[0])
-		case off <= reach*visual.BoostBladeBody:
-			r.put(f, at, &bladeTones[1])
-		default:
-			r.put(f, at, &bladeTones[2])
-		}
+		r.put(f, at, &tones[int(o.tone[k])+part])
 	}
 }
 
@@ -870,7 +806,7 @@ func smooth(from, to, v float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
-// quadMiddle is the color along a band's middle a share of the way through its burn
+// quadMiddle is the color along a band's middle a share of the way it wears
 func quadMiddle(progress float64) color.RGB {
 	if progress < 0.5 {
 		return visual.RgbBoostQuadFresh.Lerp(visual.RgbBoostQuadWarm, progress*2)
@@ -878,15 +814,17 @@ func quadMiddle(progress float64) color.RGB {
 	return visual.RgbBoostQuadWarm.Lerp(visual.RgbBoostQuadSpent, progress*2-1)
 }
 
-// quadPiece is the angle the cyan pieces stand at along their bands a share of the
-// way through a burn of total, 0 at the crossing and past a quarter turn behind the
-// sphere: they turn faster as the burn runs out
-func quadPiece(progress float64, total time.Duration) float64 {
-	turns := visual.BoostQuadTurnsFrom*progress + (visual.BoostQuadTurnsTo-visual.BoostQuadTurnsFrom)*progress*progress*progress/3
-	return vmath.NormalizeAngle(vmath.TwoPi*turns*total.Seconds()+math.Pi) - math.Pi
+// quadPiece is the angle the cyan pieces stand at along their bands run into a burn
+// of total, 0 at the crossing and past a quarter turn behind the sphere: they turn at
+// one pace until visual.BoostQuadRush is left, then faster as it runs out
+func quadPiece(run, total time.Duration) float64 {
+	rush := min(visual.BoostQuadRush, total).Seconds()
+	rushed := max(1-(total-run).Seconds()/rush, 0)
+	turns := visual.BoostQuadTurnsFrom*run.Seconds() + (visual.BoostQuadTurnsTo-visual.BoostQuadTurnsFrom)*rushed*rushed*rushed/3*rush
+	return vmath.NormalizeAngle(vmath.TwoPi*turns+math.Pi) - math.Pi
 }
 
-// quadPalette rebuilds the bands' tones for a step of their burn
+// quadPalette rebuilds the bands' tones for a step of their wear
 func (r *BoostRenderer) quadPalette(step int) {
 	progress := float64(step) / (visual.BoostQuadSteps - 1)
 	middle := quadMiddle(progress)
@@ -917,11 +855,11 @@ func (r *BoostRenderer) paintQuad(f *boostFrame) {
 		f.field.quad = newQuadShape(f.field)
 	}
 	q := f.field.quad
-	progress := f.b.Progress(component.BoostQuad, f.since)
-	if step := int(progress * (visual.BoostQuadSteps - 1)); step != r.quadStep {
+	in, left := f.phase(component.BoostQuad)
+	if step := int((in + 1 - left) / 2 * (visual.BoostQuadSteps - 1)); step != r.quadStep {
 		r.quadPalette(step)
 	}
-	piece, half := float32(quadPiece(progress, f.b.Total[component.BoostQuad])), float32(visual.BoostQuadPiece/2)
+	piece, half := float32(quadPiece(f.run(component.BoostQuad), f.b.Total[component.BoostQuad])), float32(visual.BoostQuadPiece/2)
 	merged := piece > -q.ring-half && piece < q.ring+half
 	for k, at := range q.idx {
 		tone := int(q.tone[k])
@@ -970,8 +908,9 @@ func (r *BoostRenderer) paintChain(f *boostFrame) {
 	if fld.chain == nil {
 		fld.chain = newChainShape(fld)
 	}
-	run := f.b.Total[component.BoostChain] - f.b.Remaining[component.BoostChain] + f.since
-	left := parameter.BoostChainThrows - min(int(run/parameter.BoostChainEvery)+1, parameter.BoostChainThrows)
+	// It throws each BoostChainEvery it has burned, but as it ends
+	last := (f.b.Total[component.BoostChain] - 1) / parameter.BoostChainEvery
+	left := min(int(last-f.run(component.BoostChain)/parameter.BoostChainEvery), parameter.BoostChainThrows)
 	if left <= 0 {
 		return
 	}
@@ -989,6 +928,156 @@ func (r *BoostRenderer) paintChain(f *boostFrame) {
 	}
 }
 
+// galeShape is the cells a gale's wind covers about a field's shield on a map that
+// gives it a reach: where each stands from the cursor's, how far out in columns, and
+// where between two arms it lies as the run begins, in 1/65536 of the way
+type galeShape struct {
+	reach  float64
+	dx, dy []int16
+	out    []int16
+	lies   []uint16
+}
+
+func newGaleShape(f *boostField, spec *component.BoostSpec, reach float64) *galeShape {
+	g := &galeShape{reach: reach}
+	spanX, spanY := int(reach), int(f.aspect.FromCircular(reach))
+	for y := -spanY; y <= spanY; y++ {
+		for x := -spanX; x <= spanX; x++ {
+			dy := f.aspect.Circular(float64(y))
+			out := math.Hypot(float64(x), dy)
+			if out < f.radius+visual.BoostGaleEye || out > reach {
+				continue
+			}
+			g.dx, g.dy, g.out = append(g.dx, int16(x)), append(g.dy, int16(y)), append(g.out, int16(out))
+			g.lies = append(g.lies, armUnits(spec.Passed(0, math.Atan2(dy, float64(x)), out, f.radius)))
+		}
+	}
+	return g
+}
+
+// armUnits is how far past its last arm a count of arms passed stands, in the units a
+// galeShape holds
+func armUnits(passed float64) uint16 { return uint16((passed - math.Floor(passed)) * boostTurn) }
+
+// drawGale draws the wind round the cursor between the calm over its shield and its
+// reach: a hint of cloud along each arm, then the streaks. It opens outward as it
+// lights and thins out as it ends. A console draws the brighter streaks alone.
+func (r *BoostRenderer) drawGale(ctx *render.RenderContext, buf *render.RenderBuffer, f boostFrame) {
+	f.elapsed -= f.elapsed % visual.BoostGaleStep
+	spec := &component.BoostSpecs[component.BoostGale]
+	g, reach := f.field.gale, component.WindReach(ctx.MapWidth, ctx.MapHeight)
+	if g == nil || g.reach != reach {
+		g = newGaleShape(f.field, spec, reach)
+		f.field.gale = g
+	}
+	in, left := f.phase(component.BoostGale)
+	front := vmath.Lerp(f.radius+visual.BoostGaleEye, reach, in)
+	if !r.console {
+		cloud := visual.BoostGaleCloud * f.blend * math.Ceil(left*visual.BoostGaleTones) / visual.BoostGaleTones
+		turned, band := armUnits(spec.Passed(f.elapsed, 0, 0, f.radius)), armUnits(visual.BoostGaleBand)
+		for k, lies := range g.lies {
+			if lies+turned > band || float64(g.out[k]) > front {
+				continue
+			}
+			if sx, sy, ok := mapCell(ctx, f.x+int(g.dx[k]), f.y+int(g.dy[k])); ok {
+				buf.SetBgOnly(sx, sy, buf.BackgroundAt(sx, sy, visual.RgbBackground).Lerp(visual.RgbBoostGaleShade, cloud))
+			}
+		}
+	}
+	for i := range int(reach * visual.BoostGaleStreaks) {
+		r.drawStreak(ctx, buf, &f, spec, uint64(i), front, left)
+	}
+}
+
+// drawStreak draws one streak of a gale's wind where its life has carried it by the
+// frame's moment, all of it drawn from its number and that life's. It winds in along
+// a log spiral at a speed that falls as its distance grows, so the square of its
+// distance falls evenly, and is brightest just behind an arm's edge.
+func (r *BoostRenderer) drawStreak(ctx *render.RenderContext, buf *render.RenderBuffer, f *boostFrame, spec *component.BoostSpec, streak uint64, front, left float64) {
+	own := vmath.MixChain(streak)
+	life := vmath.Lerp(visual.BoostGaleLifeMin, visual.BoostGaleLifeMax, hashShare(own, 0))
+	lives, lived := math.Modf(f.elapsed.Seconds()/life + hashShare(own, 1))
+	drawn := vmath.MixChain(streak, uint64(lives)+1)
+	eye := f.radius + visual.BoostGaleEye
+	from := vmath.Lerp(eye, component.WindReach(ctx.MapWidth, ctx.MapHeight), hashShare(drawn, 0))
+	out := math.Sqrt(max(from*from-2*visual.BoostGaleSpeed*f.radius*galeDip*lived*life, 0))
+	if out < eye || out > front || hashShare(own, 2) >= left {
+		return
+	}
+	angle := hashShare(drawn, 1)*vmath.TwoPi + math.Log(from/out)*galeAlong/galeDip
+	behind := spec.Passed(f.elapsed, angle, out, f.radius)
+	behind -= math.Floor(behind)
+	light := max(1-behind/visual.BoostGaleBand, 0)
+	if hashShare(own, 3) < 0.5 {
+		light = max(light, visual.BoostGaleCalm) // half of them show between the arms too
+	}
+	tone := math.Ceil(light * min(4*lived, 3*(1-lived), 1) * visual.BoostGaleTones)
+	if tone <= 0 || r.console && tone < visual.BoostGaleTones-1 {
+		return
+	}
+
+	long := visual.BoostGaleSpeed * f.radius / out * visual.BoostGaleTail * vmath.Lerp(0.6, 1.4, hashShare(own, 3))
+	long = vmath.Clamp(long, visual.BoostGaleShort, visual.BoostGaleLong)
+	last := vmath.Point{X: math.MinInt}
+	for k := 0.0; k < long; k++ {
+		at := vmath.Point{X: f.x + int(math.Floor(out*vmath.Cos(angle)+vmath.CellCenter)),
+			Y: 2*f.y + int(math.Floor(2*(ctx.CellAspect.FromCircular(out*vmath.Sin(angle))+vmath.CellCenter)))}
+		c, lit := visual.RgbBoostGale, tone
+		if k >= long/2 {
+			c, lit = visual.RgbBoostGaleShade, tone-1
+		}
+		if lit <= 0 {
+			break
+		}
+		if at != last {
+			last = at
+			r.tintHalf(ctx, buf, at.X, at.Y, c, lit/visual.BoostGaleTones*visual.BoostGaleAlpha*f.blend)
+		}
+		out += galeDip
+		angle -= galeAlong / out
+	}
+}
+
+// galeDip and galeAlong are the shares of a streak's way in toward the cursor and round it
+var galeDip, galeAlong = math.Sincos(visual.BoostGalePitch)
+
+// hashShare is one of four draws a hash holds, 0 to 1
+func hashShare(h uint64, draw uint) float64 { return float64(h>>(16*draw)&0xffff) / (1 << 16) }
+
+// mapCell is where a map cell shows on screen, false off the map or the view
+func mapCell(ctx *render.RenderContext, x, y int) (sx, sy int, ok bool) {
+	if x < 0 || y < 0 || x >= ctx.MapWidth || y >= ctx.MapHeight {
+		return 0, 0, false
+	}
+	return ctx.MapToScreen(x, y)
+}
+
+// tintHalf lays a color at an opacity over one half of a cell, half rows counted from
+// the map's top, or over all of one that shows a glyph, at half of it; a console fills
+// the cell
+func (r *BoostRenderer) tintHalf(ctx *render.RenderContext, buf *render.RenderBuffer, x, half int, c color.RGB, a float64) {
+	sx, sy, ok := mapCell(ctx, x, half>>1)
+	if !ok {
+		return
+	}
+	if r.console {
+		buf.SetBg256(sx, sy, visual.Boost256Gale)
+		return
+	}
+	under := buf.BackgroundAt(sx, sy, visual.RgbBackground)
+	halves := [2]color.RGB{under, under}
+	switch cell := buf.CellAt(sx, sy); cell.Rune {
+	case '▀':
+		halves[0] = cell.Fg
+	case 0, ' ':
+	default:
+		buf.SetBgOnly(sx, sy, under.Lerp(c, a/2))
+		return
+	}
+	halves[half&1] = halves[half&1].Lerp(c, a)
+	buf.SetWithBg(sx, sy, '▀', halves[0], halves[1])
+}
+
 // sweepLook is a sweep's ray: vermilion, deeper at its sides, dark beads running
 // out along it
 var sweepLook = rayLook{
@@ -996,14 +1085,24 @@ var sweepLook = rayLook{
 	core256: visual.Boost256Sweep, sides256: visual.Boost256Sweep,
 }
 
+// sweepCell lights a cell for a share of the way from what it shows to its color with
+// the ray's screened on, so a faint ray tints it: an emitter's, which screens onto
+// black where nothing is painted, is a dark bar until it is bright
+func sweepCell(buf *render.RenderBuffer, screenX, screenY int, alpha float64, c color.RGB, _ uint8) {
+	lit := color.Screen(buf.BackgroundAt(screenX, screenY, visual.RgbBlack), c, 1)
+	buf.SetBgOnly(screenX, screenY, buf.BackgroundAt(screenX, screenY, visual.RgbBackground).Lerp(lit, alpha))
+}
+
 // drawSweep draws the rays where they stand at the frame's moment, each to the
 // first wall, the dark beads running out from the cursor along them all alike.
-// They rise fast and die with the sweep.
 func (r *BoostRenderer) drawSweep(ctx *render.RenderContext, buf *render.RenderBuffer, f *boostFrame) {
 	spec := &component.BoostSpecs[component.BoostSweep]
 	world := r.gameCtx.World
-	progress := f.b.Progress(component.BoostSweep, f.since)
-	alpha := f.blend * min(12*progress, 6*(1-progress), 1)
+	in, left := f.phase(component.BoostSweep)
+	alpha := f.blend * min(in, left)
+	if alpha <= 0 {
+		return
+	}
 	beads := rayBeads{
 		gap: visual.BoostSweepPieceGap, half: visual.BoostSweepPiece / 2,
 		ran: math.Mod(visual.BoostSweepPieceSpeed*f.elapsed.Seconds(), visual.BoostSweepPieceGap),
