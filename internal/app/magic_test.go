@@ -243,6 +243,9 @@ func TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat(t *testing.T) {
 		if len(images) != band+1 {
 			t.Fatalf("a spell at heat %d of %d shows %v, want an image no colder heat showed", (2*band+1)*full/(2*bands), full, images)
 		}
+		if vars := w.Resources.Scenario; vars.Var("band") != 0 || vars.Var("overheat") != 0 {
+			t.Fatalf("a spell leaves its caster's heat, %d and %d, in variables every instance holds alike", vars.Var("band"), vars.Var("overheat"))
+		}
 		a.Tick(int((parameter.SquareSpellWave + parameter.DeathWaveLinger) / parameter.GameUpdateInterval))
 		w.RunSafe(func() {
 			for _, body := range standing {
@@ -318,13 +321,17 @@ func layMagic(t *testing.T, a *App) (lay magicLayout) {
 
 // TestMagicKeepsItsLayoutThroughAResize: the shipped magic's map follows a resize to
 // any screen that holds its smallest map, and its gateways, square and cursor then
-// stand as a new game on that screen stands them, the game running on; a smaller
-// screen leaves the smallest map and looks at the square from its middle
+// stand as a new game on that screen stands them, an image open over the square with
+// them, the game running on; a smaller screen leaves the smallest map and looks at the
+// square from its middle
 func TestMagicKeepsItsLayoutThroughAResize(t *testing.T) {
 	t.Parallel()
 	a := newMagic(t)
 	w := a.World()
 	layMagic(t, a)
+	middle, _ := w.Positions.GetPosition(w.Resources.Player.Slot(0))
+	a.Context().PushEventOrigin(event.EventVisionRequest, &event.VisionRequestPayload{
+		Path: "magic/nova.aimgz", X: middle.X, Y: middle.Y, HoldMs: 60_000}, event.OriginDebug)
 	for _, screen := range [][2]int{{140, 60}, {130, 30}, {80, 24}, {100, 46}, {180, 26}} {
 		a.Resize(screen[0], screen[1])
 		a.Tick(2)
@@ -332,6 +339,17 @@ func TestMagicKeepsItsLayoutThroughAResize(t *testing.T) {
 		if got != want {
 			t.Fatalf("resized to %dx%d magic stands %+v, want a new game's %+v", screen[0], screen[1], got, want)
 		}
+		w.RunSafe(func() {
+			at, _ := w.Positions.GetPosition(w.Resources.Player.Slot(0))
+			for _, e := range w.Components.Vision.Entities() {
+				if v, _ := w.Components.Vision.GetPtr(e); v.X != at.X || v.Y != at.Y {
+					t.Errorf("resized to %dx%d an image stands about (%d,%d), want the square's middle (%d,%d)", screen[0], screen[1], v.X, v.Y, at.X, at.Y)
+				}
+			}
+			if n := w.Components.Vision.CountEntities(); n != 1 {
+				t.Errorf("resized to %dx%d %d images stand, want the one opened before", screen[0], screen[1], n)
+			}
+		})
 	}
 	if tick := w.Resources.Game.State.GetGameTicks(); tick < 10 {
 		t.Fatalf("the game stands at tick %d after five resizes, want it running on", tick)

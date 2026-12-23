@@ -285,6 +285,9 @@ func (s *TransientSystem) updateDevourerRecedes() {
 // addExplosionCenter owns the visual-only merge and bounded center array. Neither
 // decision is observable by ExplosionSystem's shared combat resolver.
 func (s *TransientSystem) addExplosionCenter(e engine.ExplosionCenter) {
+	if e.Type >= event.ExplosionTypeCount {
+		return
+	}
 	spec := &event.ExplosionSpecs[e.Type]
 	if e.Radius <= 0 {
 		e.Radius = parameter.ExplosionFieldRadius
@@ -324,8 +327,17 @@ func (s *TransientSystem) addExplosionCenter(e engine.ExplosionCenter) {
 	transient.ExplosionBacking[idx] = e
 }
 
+// Reflow keeps each vision by the edge or the middle its cell stood by as the map resizes
+func (s *TransientSystem) Reflow(stand func(x, y int) (int, int)) {
+	s.world.Components.Vision.Each(func(_ core.Entity, v *component.VisionComponent) bool {
+		v.X, v.Y = stand(v.X, v.Y)
+		return true
+	})
+}
+
 // showVision stands a vision for its whole life; one past the cap takes the oldest's
-// place. An image that cannot be shown stands none, and is told once a game.
+// place. One whose image cannot be shown is told once a game and stands undrawn, so a
+// replay makes its run's entities whatever images it finds.
 func (s *TransientSystem) showVision(p *event.VisionRequestPayload) {
 	if _, err := s.world.Resources.Picture(p.Path); err != nil {
 		why := "Vision not shown: " + err.Error()
@@ -336,7 +348,6 @@ func (s *TransientSystem) showVision(p *event.VisionRequestPayload) {
 			s.refusals = append(s.refusals, why)
 			s.world.DebugPrint(why)
 		}
-		return
 	}
 	v := component.VisionComponent{
 		Path: p.Path, X: p.X, Y: p.Y, Tint: p.Tint,
@@ -386,16 +397,25 @@ func (s *TransientSystem) handleStrobeRequest(req *event.StrobeRequestPayload) {
 	s.statStrobeActive.Store(true)
 }
 
-func (s *TransientSystem) SaveLocal() ([]byte, error) { return json.Marshal(s.evictNext) }
+// transientLocal is the slot the next explosion past the cap takes and the refusals
+// told, so a copy tells none of them again
+type transientLocal struct {
+	EvictNext int      `json:"evict_next"`
+	Refusals  []string `json:"refusals,omitempty"`
+}
+
+func (s *TransientSystem) SaveLocal() ([]byte, error) {
+	return json.Marshal(transientLocal{EvictNext: s.evictNext, Refusals: s.refusals})
+}
 
 func (s *TransientSystem) LoadLocal(data []byte) error {
-	var next int
-	if err := json.Unmarshal(data, &next); err != nil {
+	var l transientLocal
+	if err := json.Unmarshal(data, &l); err != nil {
 		return fmt.Errorf("transient: %w", err)
 	}
-	if next < 0 || next >= parameter.ExplosionCenterCap {
-		return fmt.Errorf("transient: eviction slot %d past the explosion cap", next)
+	if l.EvictNext < 0 || l.EvictNext >= parameter.ExplosionCenterCap {
+		return fmt.Errorf("transient: eviction slot %d past the explosion cap", l.EvictNext)
 	}
-	s.evictNext = next
+	s.evictNext, s.refusals = l.EvictNext, l.Refusals
 	return nil
 }

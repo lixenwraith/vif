@@ -3,15 +3,10 @@ min_players = 1
 max_players = 1
 
 # The Lo Shu square, 6 7 2 over 1 5 9 over 8 3 4, its digits in three kinds: 2 1 3
-# attack, 6 5 4 tempest and 8 7 9 defense, one of each along every row and column. It
-# stands under the shield of a cursor fixed at its middle; a touch costs the shield
-# one of the energy it starts with, which nothing gives back, the blocks heat once
-# it is down, and the game the last of both. Four gateways on the corners trickle
-# strays, and one sends a wave, one more each round. The attack on an edge strikes
-# each 2 s, ending what nears the side it faces whatever its rank, and its orb ends
-# what it touches; a tempest or a defense fires from the middle row and column too.
-# Once the waves outgrow the weapons and the strikes, the spells hold them: whichever
-# kind fills one ends every body on the map.
+# attack, 6 5 4 tempest and 8 7 9 defense, one of each along every row and column, under
+# the shield of a cursor fixed at its middle. Four gateways on the corners trickle
+# strays, and one sends a wave, one more each round. Once those outgrow the weapons and
+# the strikes, the spells hold them: any kind filling one ends every body on the map.
 
 # The least map that holds the square on blocks a row tall with its cursor's orbs
 # circling on it, which takes 39 by 19, and a gateway's pylon in each corner a cell
@@ -76,12 +71,11 @@ fg = "${fg}"
 fg256 = "${fg256}"
 bg256 = 0
 
-# Eight ranks, a stray and a wave's body to each. A rank up flies faster and holds
-# more hit points, so the weapons take longer over it, and from the fifth on they
-# cannot stop it alone: the strikes and the spells must. The masses stand close, so
-# a wind carries every rank about alike. A touch costs the same at every rank, 1
-# energy off the shield or 10 heat off the blocks, so the shield's energy counts the
-# touches left, 200 a color.
+# Eight ranks, a stray and a wave's body to each. A rank up flies faster and holds more
+# hit points, and from the fifth on the weapons cannot stop it alone: the strikes and
+# the spells must. The masses stand close, so a wind carries every rank about alike. A
+# touch costs the same at every rank, 1 energy off the shield or 10 heat off the blocks,
+# so the shield's energy counts the touches left, 200 a color.
 [macros.Touch]
 doc = "What a body's touch costs: energy off the shield, heat off the blocks under none."
 body = { energy = 1, heat = 10 }
@@ -378,9 +372,8 @@ body = { trigger = "Tick", target = "FloodRun", guard = "VarEquals", guard_args 
 # Boot: the square stands behind the start prompt, and the gateways open after the
 # press at the first level's paces, a stray a gateway every 4.5 s and a wave's body
 # every 1.6 s from one gateway, which each round of the ranks starts a step quicker
-# (the `_base` variables) and with a wave more. The shield steps its color every
-# 200 energy. The map follows the screen, and its pylons, square and cursor keep
-# their places on it, the blocks as tall as its rows leave room for.
+# (the `_base` variables) and with a wave more. The map follows the screen, and its
+# pylons, square and cursor keep their places on it.
 [states.Setup]
 parent = "Root"
 on_enter = [
@@ -459,6 +452,9 @@ transitions = [
         { action = "IncrementVar", payload = { name = "band", source_var = "overheat" } },
         { action = "DivideVar", payload = { name = "band", delta = 20, max = 9 } },
         { macro = "Vision", each = { kind = [0, 1, 2], tint = [{ r = 227, g = 66, b = 82 }, { r = 255, g = 215, b = 0 }, { r = 0, g = 220, b = 220 }] } },
+        # The caster's heat is its owner's to know, and variables are every instance's
+        { action = "SetVar", payload = { name = "band", value = 0 } },
+        { action = "SetVar", payload = { name = "overheat", value = 0 } },
     ] },
 ]
 
