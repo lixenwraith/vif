@@ -16,6 +16,10 @@ on_exit = [
 parent = "DevourerHold"
 on_enter = [
     { action = "EmitEvent", event = "EventGoldCancel" },
+    # The map is kept, but the runner on it and a storm's swarms leave it here, dropping
+    # nothing, rather than run on inside the flesh; bonus.toml sends no runner
+    { action = "EmitEvent", event = "EventBehaviorCancelRequest" },
+    { action = "EmitEvent", event = "EventSwarmCancelRequest" },
     { action = "ConfigToVar", payload = { field = "viewport_width", name = "vw" } },
     { action = "ConfigToVar", payload = { field = "viewport_height", name = "vh" } },
     { action = "EmitEvent", event = "EventMapSetup", payload = { width = 0, height = 0, crop_on_resize = false }, payload_vars = { Width = "vw", Height = "vh" } },

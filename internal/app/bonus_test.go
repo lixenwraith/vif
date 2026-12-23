@@ -1,7 +1,9 @@
 package app
 
 import (
+	"maps"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -160,5 +162,81 @@ func TestFighterSendsARunnerEachMinuteAndItsKillDropsItsBoost(t *testing.T) {
 	}
 	if n := w.Components.Loot.CountEntities(); n > loot {
 		t.Errorf("an escaped runner dropped %d", n-loot)
+	}
+}
+
+// TestEachRegionSendsTheRunnersItsListNames: the runners sent while a region holds
+// the map are its list's, every one of them in time: main's two, before an encounter
+// and once it has the map back, the storm's and the Kraken's sweep, and all five with
+// the quasar and the tower. As the Devourer's region starts the runner on the map and
+// a swarm leave it, no kill and dropping nothing, and a clock run out there starts over.
+func TestEachRegionSendsTheRunnersItsListNames(t *testing.T) {
+	t.Parallel()
+	a := mustHeadless(t, fixtureSeed, 160, 50)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	w := a.World()
+	sent, kills := map[string]bool{}, 0
+	a.SetDispatchTap(func(ev event.GameEvent) {
+		switch p := ev.Payload.(type) {
+		case *event.SpeciesCreatedPayload:
+			if p.Species >= component.SpeciesDataFirst {
+				sent[w.Resources.Behaviors[p.Species-component.SpeciesDataFirst].Name] = true
+			}
+		case *event.SpeciesKilledPayload:
+			kills++
+		}
+	})
+	// draws runs the clock out n times, a tick each, the runner sent taken off between
+	draws := func(n int) []string {
+		clear(sent)
+		for range n {
+			a.Context().PushEventOrigin(event.EventBehaviorCancelRequest, &event.BehaviorCancelRequestPayload{}, event.OriginDebug)
+			a.Region(event.RegionTerminate, "bonus", "")
+			a.Region(event.RegionSpawn, "bonus", "BonusDue")
+			a.Tick(1)
+		}
+		return slices.Sorted(maps.Keys(sent))
+	}
+	all := []string{"runner_blade", "runner_chain", "runner_gale", "runner_quad", "runner_sweep"}
+	mains, sweep := []string{"runner_chain", "runner_gale"}, []string{"runner_sweep"}
+	for _, c := range []struct {
+		region, setup string
+		want          []string
+	}{
+		{"main", "", mains}, {"quasar", "QuasarFuse", all}, {"storm", "StormSetup", sweep},
+		{"kraken", "KrakenSetup", sweep}, {"tower", "TowerSetup", all}, {"main", "", mains},
+	} {
+		if c.setup != "" {
+			a.Region(event.RegionPause, "main", "")
+			a.Region(event.RegionSpawn, c.region, c.setup)
+		}
+		if got := draws(40); !slices.Equal(got, c.want) {
+			t.Errorf("%s sent %v, want its list %v", c.region, got, c.want)
+		}
+		if c.setup != "" {
+			a.Region(event.RegionTerminate, c.region, "")
+			a.Region(event.RegionResume, "main", "")
+		}
+	}
+
+	a.Context().PushEventOrigin(event.EventSwarmSpawnRequest, &event.SwarmSpawnRequestPayload{X: 120, Y: 40}, event.OriginDebug)
+	a.Tick(1)
+	if w.Components.Behavior.CountEntities() != 1 || w.Components.Swarm.CountEntities() != 1 {
+		t.Fatal("no runner and swarm stand for the Devourer's region to take off")
+	}
+	kills = 0
+	a.Region(event.RegionPause, "main", "")
+	a.Region(event.RegionSpawn, "devourer", "DevourerSetup")
+	a.Tick(1)
+	left, drops := w.Components.Behavior.CountEntities()+w.Components.Swarm.CountEntities(), w.Components.Loot.CountEntities()
+	if left != 0 || kills != 0 || drops != 0 {
+		t.Fatalf("the Devourer's region left %d of the two, %d killed, %d drops, want both gone alone", left, kills, drops)
+	}
+	if got := draws(10); len(got) != 0 {
+		t.Fatalf("the Devourer's region sent %v", got)
+	}
+	if got := w.Resources.Status.Strings.Get("fsm.bonus.state").Load(); got != "BonusWait" {
+		t.Fatalf("the clock run out under the Devourer stands in %s, want it started over", got)
 	}
 }

@@ -183,6 +183,9 @@ func TestFighterOpensTheKrakenTheDevourerAndTheTowerEveryThirdStormKill(t *testi
 		middle()
 		nuggetEnabled = false
 		stormKills(3)
+		if goldActive(a) {
+			t.Fatal("the storm's sequence stood on into the Devourer's region")
+		}
 		a.Tick(int(1500 * time.Millisecond / parameter.GameUpdateInterval))
 		if devourerSpawns != cycle+1 || w.Components.Devourer.CountEntities() != 1 || krakenSpawns != cycle+1 {
 			t.Fatal("the next three Storm kills did not raise the Devourer")
@@ -271,6 +274,90 @@ func TestGoldOutlivesTheHandoverBetweenMainAndQuasar(t *testing.T) {
 	a.Settle()
 	if got := energy() - before; got != 1000 {
 		t.Fatalf("completing the carried gold paid %d energy, want 1000 once", got)
+	}
+}
+
+// From the storm's omen to the end of its region a sequence stands: main's is carried
+// in, and one broken, under the omen as under the storm, is followed by the next that
+// tick, dusting nothing. A storm's kill leaves the one standing to main, and the boss
+// the third kill opens takes it down, the cycle over with the region either way.
+func TestTheStormsRegionKeepsASequenceStanding(t *testing.T) {
+	t.Parallel()
+	a := mustHeadless(t, fixtureSeed, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	w := a.World()
+	cursor := w.Resources.Player.Slot(0)
+	state := func(region string) string { return w.Resources.Status.Strings.Get("fsm." + region + ".state").Load() }
+	gold := func() (header core.Entity, first core.Entity) {
+		w.Components.Header.Each(func(e core.Entity, h *component.HeaderComponent) bool {
+			if h.Behavior == component.BehaviorGold {
+				header, first = e, h.MemberEntries[0].Entity
+			}
+			return header == 0
+		})
+		return header, first
+	}
+	dusted := false
+	a.SetDispatchTap(func(ev event.GameEvent) { dusted = dusted || ev.Type == event.EventDustAllRequest })
+	breakOne := func(under string) {
+		t.Helper()
+		broken, member := gold()
+		w.RunSafe(func() { w.DestroyEntity(member) })
+		dusted = false
+		a.Tick(1)
+		if next, _ := gold(); next == 0 || next == broken {
+			t.Fatalf("under the %s the tick a sequence broke left %d after %d", under, next, broken)
+		}
+	}
+	for i := 0; state("main") != "MainGoldActive"; i++ {
+		if i > 100 {
+			t.Fatal("main spawned no gold")
+		}
+		a.Tick(1)
+	}
+
+	for kills := range 2 {
+		carried, _ := gold()
+		a.Region(event.RegionPause, "main", "")
+		a.Region(event.RegionSpawn, "storm", "StormSetup")
+		a.Tick(2)
+		if now, _ := gold(); now != carried {
+			t.Fatalf("the storm's region stands %d, want main's %d carried in", now, carried)
+		}
+		// Two of its circles colliding dust the glyphs too, so the omen shows the cycle's own
+		if breakOne("omen"); dusted {
+			t.Fatal("a sequence broken under the omen dusted the glyphs")
+		}
+		a.Tick(int(parameter.MaterializeOmen / parameter.GameUpdateInterval))
+		if w.Components.Storm.CountEntities() != 1 {
+			t.Fatal("no storm stood")
+		}
+		breakOne("storm")
+
+		// The second storm's kill counts as the third, which opens a boss
+		if kills == 1 {
+			w.Resources.Status.Ints.Get("kills.storm").Store(2)
+		}
+		standing, _ := gold()
+		for _, e := range w.Components.StormCircle.Entities() {
+			zeroHitPoints(a, e, cursor)
+			h, _ := w.Components.Header.GetComponent(e)
+			for _, m := range h.MemberEntries {
+				zeroHitPoints(a, m.Entity, cursor)
+			}
+		}
+		a.Tick(4)
+		if state("storm") != "-" || state("storm_gold") != "-" {
+			t.Fatalf("the storm's kill left its region in %s and its gold in %s", state("storm"), state("storm_gold"))
+		}
+		now, _ := gold()
+		if kills == 0 && (now != standing || state("main") != "MainGoldActive") {
+			t.Fatalf("main in %s holds %d, want the storm's %d adopted", state("main"), now, standing)
+		}
+		if kills == 1 && (now != 0 || state("kraken") == "-") {
+			t.Fatalf("the Kraken's region in %s holds %d, want the storm's sequence taken down", state("kraken"), now)
+		}
 	}
 }
 

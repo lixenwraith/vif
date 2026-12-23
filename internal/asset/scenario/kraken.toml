@@ -62,13 +62,13 @@ transitions = [
 ]
 
 # A sequence along the maze's corridors, the next five seconds after one ends
-# (MazeGold* in macros.toml); a spawn asked for again after a Kraken that failed
-# to rise adopts the one still standing
+# (Gold* in macros.toml); a spawn asked for again after a Kraken that failed to rise
+# adopts the one still standing
 [states]
-KrakenGoldSpawn = { macro = "MazeGoldSpawn", parent = "KrakenActive", prefix = "Kraken", cell_width = 5, cell_height = 3 }
-KrakenGoldRetry = { macro = "MazeGoldWait", parent = "KrakenActive", prefix = "Kraken", ms = 500 }
-KrakenGoldActive = { macro = "MazeGoldActive", parent = "KrakenActive", prefix = "Kraken" }
-KrakenGoldRest = { macro = "MazeGoldWait", parent = "KrakenActive", prefix = "Kraken", ms = 5000 }
+KrakenGoldSpawn = { macro = "GoldSpawn", parent = "KrakenActive", prefix = "Kraken", cell_width = 5, cell_height = 3 }
+KrakenGoldRetry = { macro = "GoldWait", parent = "KrakenActive", prefix = "Kraken", ms = 500 }
+KrakenGoldActive = { macro = "GoldActive", parent = "KrakenActive", next = "KrakenGoldRest" }
+KrakenGoldRest = { macro = "GoldWait", parent = "KrakenActive", prefix = "Kraken", ms = 5000 }
 
 # The maze fades out with its gold, and the field rests half a second past the fade
 # before main takes it

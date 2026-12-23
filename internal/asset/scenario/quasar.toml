@@ -30,7 +30,7 @@ transitions = [
 
 # --- Gold Cycle Parent ---
 
-# A running sequence outlives the region's exit back to main; storm clears it.
+# A running sequence outlives the region's exit, to main as to the storm.
 [states.QuasarGoldCycle]
 parent = "QuasarHold"
 transitions = [
@@ -45,35 +45,12 @@ transitions = [
     { macro = "LeftMap", active = "quasar.active", target = "QuasarExit" },
 ]
 
-# --- Gold Spawn ---
+# --- Gold (macros.toml) ---
 
-[states.QuasarGoldSpawn]
-parent = "QuasarGoldCycle"
-on_enter = [
-    { action = "EmitEvent", event = "EventGoldSpawnRequest" },
-]
-transitions = [
-    { trigger = "EventGoldSpawned", target = "QuasarGoldActive" },
-    { trigger = "EventGoldSpawnFailed", target = "QuasarGoldSpawnRetry" },
-    { macro = "LeftMap", active = "quasar.active", target = "QuasarExit" },
-]
-
-[states.QuasarGoldSpawnRetry]
-parent = "QuasarGoldCycle"
-transitions = [
-    { trigger = "Tick", target = "QuasarGoldSpawn", guard = "StateTimeExceeds", guard_args = { ms = 100 } },
-]
-
-# --- Gold Active ---
-
-[states.QuasarGoldActive]
-parent = "QuasarGoldCycle"
-transitions = [
-    { trigger = "EventGoldCompleted", target = "QuasarDustAll" },
-    { trigger = "EventGoldTimeout", target = "QuasarDustAll" },
-    { trigger = "EventGoldDestroyed", target = "QuasarDustAll" },
-    { macro = "LeftMap", active = "quasar.active", target = "QuasarExit" },
-]
+[states]
+QuasarGoldSpawn = { macro = "GoldSpawn", parent = "QuasarGoldCycle", prefix = "Quasar" }
+QuasarGoldRetry = { macro = "GoldWait", parent = "QuasarGoldCycle", prefix = "Quasar", ms = 100 }
+QuasarGoldActive = { macro = "GoldActive", parent = "QuasarGoldCycle", next = "QuasarDustAll" }
 
 # --- Dust ---
 

@@ -29,15 +29,15 @@ body = { parent = "TowerCycle", on_enter = [
     { action = "IncrementVar", payload = { name = "pylons_spawned" } },
 ], transitions = [{ trigger = "Tick", target = "${next}" }] }
 
-# --- Maze gold: sequences along the corridors while a maze stands (kraken.toml, tower.toml) ---
+# --- Gold: the cycle every encounter that lays sequences runs (quasar, storm, kraken, tower) ---
 
-# The cycle a maze region runs under its fight, its states `prefix`GoldSpawn,
-# GoldRetry, GoldActive and GoldRest, each a child of the state the fight holds: a
-# sequence is laid along the maze's corridors, and five seconds after it ends,
-# completed, timed out or broken, the next. The monitor pays a completion.
-[macros.MazeGoldSpawn]
-doc = "Ask for a sequence along a maze of `cell_width` by `cell_height` cells and go to `prefix`GoldActive, or to `prefix`GoldRetry when none fits."
+# A cycle's states are `prefix`GoldSpawn, GoldRetry and GoldActive, each a child of
+# `parent`, whose own transitions end any of them. What follows a sequence's end is
+# the cycle's: the next at once, or after a rest. The monitor pays a completion.
+[macros.GoldSpawn]
+doc = "Ask for a sequence, on a free row or along the corridors of a maze of `cell_width` by `cell_height` cells, and go to `prefix`GoldActive, or to `prefix`GoldRetry when none fits."
 params = { parent = "string", prefix = "string", cell_width = "int", cell_height = "int" }
+defaults = { parent = "Root", cell_width = 0, cell_height = 0 }
 body = { parent = "${parent}", on_enter = [
     { action = "EmitEvent", event = "EventGoldSpawnRequest", payload = { cell_width = "${cell_width}", cell_height = "${cell_height}" } },
 ], transitions = [
@@ -45,20 +45,22 @@ body = { parent = "${parent}", on_enter = [
     { trigger = "EventGoldSpawnFailed", target = "${prefix}GoldRetry" },
 ] }
 
-[macros.MazeGoldWait]
-doc = "Go to `prefix`GoldSpawn after `ms`: the retry of a spawn no lane fitted, and the rest between sequences."
+[macros.GoldWait]
+doc = "Go to `prefix`GoldSpawn after `ms`: the retry of a spawn nothing fitted, and a rest between sequences."
 params = { parent = "string", prefix = "string", ms = "int" }
+defaults = { parent = "Root" }
 body = { parent = "${parent}", transitions = [
     { trigger = "Tick", target = "${prefix}GoldSpawn", guard = "StateTimeExceeds", guard_args = { ms = "${ms}" } },
 ] }
 
-[macros.MazeGoldActive]
-doc = "Go to `prefix`GoldRest once the sequence ends, completed, timed out or broken."
-params = { parent = "string", prefix = "string" }
+[macros.GoldActive]
+doc = "Go to `next` once the sequence ends, completed, timed out or broken."
+params = { parent = "string", next = "string" }
+defaults = { parent = "Root" }
 body = { parent = "${parent}", transitions = [
-    { trigger = "EventGoldCompleted", target = "${prefix}GoldRest" },
-    { trigger = "EventGoldTimeout", target = "${prefix}GoldRest" },
-    { trigger = "EventGoldDestroyed", target = "${prefix}GoldRest" },
+    { trigger = "EventGoldCompleted", target = "${next}" },
+    { trigger = "EventGoldTimeout", target = "${next}" },
+    { trigger = "EventGoldDestroyed", target = "${next}" },
 ] }
 
 # --- Bonus: the runners that carry the boosts (bonus.toml) ---
@@ -143,11 +145,38 @@ doc = "A runner's drop table: `boost` for every player on a player's kill, still
 params = { boost = "string" }
 body = { killer = "player", still = true, tiers = [{ entries = [{ loot = "${boost}", rate = 1.0 }] }] }
 
-# The runner bonus_boost picks, standing on edge `edge` when bonus_edge is `index`,
-# bonus_along cells along it from two in from its ends
+# The runner bonus_boost picks of `from`, standing on edge `edge` when bonus_edge is
+# `index`, bonus_along cells along it from two in from its ends
 [macros.RunnerSpawn]
-doc = "Request the runner bonus_boost picks on `edge`, when bonus_edge is `index`."
-params = { edge = "string", index = "int" }
-body = { action = "EmitEvent", event = "EventBehaviorSpawnRequest", guard = "VarEquals", guard_args = { var = "bonus_edge", value = "${index}" }, payload = { edge = "${edge}", inset = 2 }, payload_vars = { x = "bonus_along", y = "bonus_along" }, pick = { field = "program", var = "bonus_boost", from = [
-    "runner_blade", "runner_chain", "runner_gale", "runner_quad", "runner_sweep",
-] } }
+doc = "Request the runner bonus_boost picks of `from` on `edge`, when bonus_edge is `index`."
+params = { from = "array", edge = "string", index = "int" }
+body = { action = "EmitEvent", event = "EventBehaviorSpawnRequest", guard = "VarEquals", guard_args = { var = "bonus_edge", value = "${index}" }, payload = { edge = "${edge}", inset = 2 }, payload_vars = { x = "bonus_along", y = "bonus_along" }, pick = { field = "program", var = "bonus_boost", from = "${from}" } }
+
+# A region's runner: its kind, the edge it stands on and its place along it, drawn.
+# It stands at once where it fits nearest that cell, searched over the whole map, and
+# dashes in; with no room anywhere the request raises nothing, and the spawn is
+# asked again a second later. One standing without its event reaching here runs
+# as any other, so no second one comes.
+[macros.RunnerSend]
+doc = "Stand one of the runners `from` names, drawn, on a drawn edge, and go to BonusRun, or to BonusRetry when it finds no room."
+params = { from = "array" }
+
+[macros.RunnerSend.body]
+parent = "Root"
+on_enter = [
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_boost", min = 0, max = 1048575, seed_var = "bonus_seed", index_var = "bonus_index" } },
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_edge", min = 0, max = 3, seed_var = "bonus_seed", index_var = "bonus_index" } },
+    { action = "IncrementVar", payload = { name = "bonus_index" } },
+    { action = "RandomVar", payload = { name = "bonus_along", min = 0, max = 1048575, seed_var = "bonus_seed", index_var = "bonus_index" } },
+    { macro = "RunnerSpawn", from = "${from}", each = { edge = ["left", "right", "top", "bottom"], index = [0, 1, 2, 3] } },
+]
+transitions = [
+    { trigger = "EventSpeciesCreated", target = "BonusRun", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = "${from}" } },
+    { trigger = "Tick", target = "BonusRetry", guard = "And", guard_args = { guards = [
+        { name = "StateTimeExceeds", args = { ms = 500 } },
+        { name = "StatusIntCompare", args = { key = "behavior.count", op = "eq", value = 0 } },
+    ] } },
+    { trigger = "Tick", target = "BonusRun", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
+]
