@@ -16,8 +16,8 @@ import (
 
 // PickupSystem is the player's side of a gold sequence. Each cursor this instance
 // simulates works on the members it covers, a tick of its time split among them
-// and crossed as work off their time left (D-3); the cursor this instance looks
-// from hears the sequence hum, and resonate while it covers a member.
+// and crossed as work off their time left (D-3); while the cursor this instance
+// looks from covers one, the sequence resonates.
 type PickupSystem struct {
 	world *engine.World
 
@@ -28,7 +28,7 @@ type PickupSystem struct {
 
 	members []core.Entity // the sequence's members this tick
 	covered []core.Entity // those one cursor covers and still owes work
-	sounds  bool          // the hum was asked for last tick
+	sounds  bool          // the resonance was asked for last tick
 
 	toggle
 }
@@ -90,7 +90,7 @@ func (s *PickupSystem) Update() {
 		return o.Work <= 0 || now > o.At+parameter.NetworkApplyHorizonTicks || !gold.HasEntity(o.Member)
 	})
 	s.members = append(s.members[:0], gold.Entities()...)
-	s.hum()
+	s.cue()
 	// A viewer's world has no player to pick anything up
 	if len(s.members) == 0 || s.world.Watches() {
 		return
@@ -152,23 +152,22 @@ func (s *PickupSystem) owedOf(member core.Entity) time.Duration {
 	return 0
 }
 
-// hum asks each tick for the sequence's sound as the cursor this instance looks
-// from hears it: the hum from the nearest member, louder the nearer and silent
-// past its reach, and its twins over it while that cursor covers one, both
-// rising as its time runs out. The hum never stops for the twins, so nothing
-// dips where one meets the other. With no sequence it lets both go at once.
-func (s *PickupSystem) hum() {
+// cue is what a player hears of its own pickup. While the cursor this instance looks
+// from covers a member it asks each tick for the hum and its twins, at one level and
+// from the nearest member, rising as the least time left under it runs out. As that
+// cursor leaves it lets both drones go at once.
+func (s *PickupSystem) cue() {
 	viewed := s.world.Resources.Player.Viewed()
 	cell, ok := s.world.CursorCell(viewed)
-	nearest, least, at, covers := math.MaxFloat64, parameter.GoldPickupTime, 0, false
 	config := s.world.Resources.Config
+	nearest, least, at := math.MaxFloat64, parameter.GoldPickupTime, 0
 	for _, m := range s.members {
 		pos, placed := s.world.Positions.GetPosition(m)
-		if g, _ := s.world.Components.Gold.GetComponent(m); !ok || !placed || g.Left <= 0 {
+		g, _ := s.world.Components.Gold.GetComponent(m)
+		if !ok || !placed || g.Left <= 0 || !cursorCollects(s.world, viewed, cell.X, cell.Y, pos.X, pos.Y) {
 			continue
-		} else if cursorCollects(s.world, viewed, cell.X, cell.Y, pos.X, pos.Y) {
-			covers, least = true, min(least, g.Left)
 		}
+		least = min(least, g.Left)
 		if d := math.Hypot(float64(pos.X-cell.X), config.CellAspect.Circular(float64(pos.Y-cell.Y))); d < nearest {
 			nearest, at = d, pos.X
 		}
@@ -182,15 +181,10 @@ func (s *PickupSystem) hum() {
 		return
 	}
 	s.sounds = true
-	hum := parameter.GoldHumNear * max(1-nearest/halfMap(config), 0)
-	pan := parameter.GoldHumPan * max(-1, min(float64(at-cell.X)/float64(max(config.ViewportWidth/2, 1)), 1))
-	twins, rise := 0.0, 0.0
-	if covers {
-		hum, twins = parameter.GoldResonanceLevel, parameter.GoldResonanceLevel
-		rise = parameter.GoldResonanceRise * (1 - float64(least)/float64(parameter.GoldPickupTime))
-	}
-	s.drone(parameter.DroneGoldHum, parameter.SoundHum, hum, pan, rise)
-	s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, twins, pan, rise)
+	pan := parameter.GoldResonancePan * max(-1, min(float64(at-cell.X)/float64(max(config.ViewportWidth/2, 1)), 1))
+	rise := parameter.GoldResonanceRise * (1 - float64(least)/float64(parameter.GoldPickupTime))
+	s.drone(parameter.DroneGoldHum, parameter.SoundHum, parameter.GoldResonanceLevel, pan, rise)
+	s.drone(parameter.DroneGoldResonance, parameter.SoundResonance, parameter.GoldResonanceLevel, pan, rise)
 }
 
 func (s *PickupSystem) drone(slot uint8, sound string, level, pan, pitch float64) {
