@@ -3974,6 +3974,9 @@ func encodeColumnsSquare(dst []byte, rows []StoreEntry[component.SquareComponent
 		dst = appendInt(dst, rows[i].Value.SpellTimer)
 	}
 	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.SpellWait)
+	}
+	for i := range rows {
 		dst = appendUint(dst, rows[i].Value.SpellCast)
 	}
 	for i := range rows {
@@ -4050,6 +4053,9 @@ func decodeColumnsSquare(r *columnReader) []StoreEntry[component.SquareComponent
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.SpellTimer, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.SpellWait, r)
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.SpellCast, r)

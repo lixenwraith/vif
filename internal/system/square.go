@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"math/bits"
 	"slices"
 	"time"
@@ -157,13 +158,25 @@ func (s *SquareSystem) spell(sq *component.SquareComponent, dt time.Duration) {
 	switch kind := sq.SpellKind(sq.Spell); {
 	case sq.SpellLit && kind < component.SquareKindCount:
 		s.castSpell(sq, kind)
-		sq.SpellLit, sq.SpellTimer, sq.SpellCast = false, parameter.SquareSpellWait, uint8(kind)+1
+		s.await(sq)
+		sq.SpellCast = uint8(kind) + 1
 	case sq.SpellTimer > 0:
 	case sq.SpellLit:
-		sq.SpellLit, sq.SpellTimer = false, parameter.SquareSpellWait
+		s.await(sq)
 	default:
 		sq.Spell, sq.SpellLit, sq.SpellTimer, sq.SpellCast = s.spellPlaces(sq), true, parameter.SquareSpellHold, 0
 	}
+}
+
+// await puts the spell out for its wait, a body's walk in from the nearest corner of the
+// map to the shield where that is the longer
+func (s *SquareSystem) await(sq *component.SquareComponent) {
+	cfg := s.world.Resources.Config
+	x, y := sq.Center()
+	x, y = min(x, cfg.MapWidth-1-x), min(y, cfg.MapHeight-1-y)
+	walk := math.Hypot(float64(x), cfg.CellAspect.Circular(float64(y))) - sq.ShieldRadius(cfg.CellAspect)
+	sq.SpellWait = max(parameter.SquareSpellWait, time.Duration(walk/parameter.SquareSpellPace)*time.Second)
+	sq.SpellLit, sq.SpellTimer = false, sq.SpellWait
 }
 
 // spellPlaces draws the places a spell lights from the tick, alike on every
@@ -239,9 +252,9 @@ func (s *SquareSystem) spawn(p *event.SquareSpawnRequestPayload) {
 	if w > cfg.MapWidth || h > cfg.MapHeight {
 		return
 	}
-	sq.SpellTimer = parameter.SquareSpellWait
 	sq.X = min(max(p.X-w/2, 0), cfg.MapWidth-w)
 	sq.Y = min(max(p.Y-h/2, 0), cfg.MapHeight-h)
+	s.await(&sq)
 	for place := range sq.Digits {
 		sq.Digits[place] = p.Layout[place] - '0'
 	}

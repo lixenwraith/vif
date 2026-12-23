@@ -430,10 +430,10 @@ transitions = [
 
 # --- The visions ---
 
-# A spell opens an image over the square as its wave runs out, by the heat its caster
-# holds, overheat with it: 20 of the 200 to an image, the coldest first. This macro
-# names the images, files of image/magic/, and times them: one opens from the middle
-# over in_ms, as the wave crosses it, stands hold_ms and burns away over out_ms.
+# A spell opens an image over the square as its wave runs out, by its caster's overheat,
+# which climbs and bursts as the waves pay: 10 of the 100 to an image, the coldest first.
+# This macro names the images, files of image/magic/, and times them: one opens from the
+# middle over in_ms, as the wave crosses it, stands hold_ms and burns away over out_ms.
 [macros.Vision]
 doc = "The image `band` counts to, its rim in `tint`, where the kind that cast the spell, `spell`, is `kind`."
 params = { kind = "int", tint = "table" }
@@ -447,14 +447,11 @@ body = { action = "EmitEvent", event = "EventVisionRequest", origin = "center", 
 parent = "Root"
 transitions = [
     { trigger = "EventSquareSpellCast", internal = true, capture_vars = { kind = "spell" }, actions = [
-        { action = "StatusToVar", payload = { key = "player.0.heat.current", name = "band" } },
-        { action = "StatusToVar", payload = { key = "player.0.heat.overheat", name = "overheat" } },
-        { action = "IncrementVar", payload = { name = "band", source_var = "overheat" } },
-        { action = "DivideVar", payload = { name = "band", delta = 20, max = 9 } },
+        { action = "StatusToVar", payload = { key = "player.0.heat.overheat", name = "band" } },
+        { action = "DivideVar", payload = { name = "band", delta = 10, max = 9 } },
         { macro = "Vision", each = { kind = [0, 1, 2], tint = [{ r = 227, g = 66, b = 82 }, { r = 255, g = 215, b = 0 }, { r = 0, g = 220, b = 220 }] } },
         # The caster's heat is its owner's to know, and variables are every instance's
         { action = "SetVar", payload = { name = "band", value = 0 } },
-        { action = "SetVar", payload = { name = "overheat", value = 0 } },
     ] },
 ]
 

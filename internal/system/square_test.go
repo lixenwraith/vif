@@ -483,12 +483,13 @@ func TestADefenseStandsTheShieldItsCursorHasNoEnergyFor(t *testing.T) {
 
 // TestASpellLightsAWaitAfterItWentOutForItsHold: a spell lights SquareSpellPlaces
 // places no kind fills a wait after the square stands, goes out unfilled when its
-// hold runs out, and lights other places a wait after that
+// hold runs out, and lights other places a wait after that, a longer one where a body
+// walks in from a corner so far off that a player could answer spells forever
 func TestASpellLightsAWaitAfterItWentOutForItsHold(t *testing.T) {
 	w, s, sq := newSquare(t)
 	ticks := func(d time.Duration) int { return int(d / parameter.GameUpdateInterval) }
 	lightsAt := func() (int, uint16) {
-		for tick := 1; tick <= 2*ticks(parameter.SquareSpellWait); tick++ {
+		for tick := 1; tick <= 4*ticks(parameter.SquareSpellWait); tick++ {
 			w.Resources.Game.State.IncrementGameTicks()
 			if stepSquare(w, s); sq.SpellLit {
 				return tick, sq.Spell
@@ -511,6 +512,15 @@ func TestASpellLightsAWaitAfterItWentOutForItsHold(t *testing.T) {
 	}
 	if at, again := lightsAt(); at != ticks(parameter.SquareSpellWait) || again == first {
 		t.Fatalf("the next spell lit %b at tick %d, want other places than %b at %d", again, at, first, ticks(parameter.SquareSpellWait))
+	}
+
+	w, s, sq = newSquareOn(t, 240, 67)
+	width, height := sq.Size()
+	sq.X, sq.Y = (w.Resources.Config.MapWidth-width)/2, (w.Resources.Config.MapHeight-height)/2
+	s.await(sq)
+	if at, _ := lightsAt(); at < 2*ticks(parameter.SquareSpellWait) {
+		t.Fatalf("on a map of %dx%d a spell lit at tick %d, want the walk in from its corner, over %d",
+			w.Resources.Config.MapWidth, w.Resources.Config.MapHeight, at, 2*ticks(parameter.SquareSpellWait))
 	}
 }
 

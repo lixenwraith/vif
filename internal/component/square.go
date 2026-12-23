@@ -87,11 +87,12 @@ type SquareComponent struct {
 	Dust     time.Duration // its dust meter's charge, full at parameter.SquareDustFull
 
 	// The spell: the places it lights, a bit each, whether they are lit, what is
-	// left of its phase, the wait until they light or the time left to fill them,
-	// and 1 + the kind whose blocks last filled it, 0 for none
+	// left of its phase, the wait until they light or the time left to fill them, that
+	// wait whole, and 1 + the kind whose blocks last filled it, 0 for none
 	Spell      uint16
 	SpellLit   bool
 	SpellTimer time.Duration
+	SpellWait  time.Duration
 	SpellCast  uint8
 
 	X, Y          int // the top-left cell

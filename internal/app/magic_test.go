@@ -188,7 +188,7 @@ func TestMagicsBurstFillsByHeatAndHitsForEnter(t *testing.T) {
 // TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat: in the shipped magic a
 // spell filled by any kind ends every body standing on the map, whatever its rank, by
 // the time its wave has crossed it, and stands an image over the square that the
-// caster's heat and overheat pick, one of ten to each twenty of their two hundred
+// caster's overheat picks, one of ten to each ten of its hundred
 func TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat(t *testing.T) {
 	t.Parallel()
 	a := newMagicOn(t, 120, 40)
@@ -201,10 +201,10 @@ func TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat(t *testing.T) {
 	}
 	push(event.EventEnergySetRequest, &event.EnergySetPayload{Entity: cursor, Value: parameter.GodEnergyAmount})
 	const bands = 10
-	full := parameter.HeatMax + parameter.HeatMaxOverheat
 	images := map[string]int{}
 	for band := range bands {
-		push(event.EventHeatSetRequest, &event.HeatSetRequestPayload{Entity: cursor, Value: (2*band + 1) * full / (2 * bands)})
+		heat := parameter.HeatMax + (2*band+1)*parameter.HeatMaxOverheat/(2*bands)
+		push(event.EventHeatSetRequest, &event.HeatSetRequestPayload{Entity: cursor, Value: heat})
 		cfg := w.Resources.Config
 		for i, body := range w.Resources.Behaviors {
 			push(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: body.Name,
@@ -241,10 +241,10 @@ func TestMagicsSpellEndsEveryBodyUnderTheImageOfItsCastersHeat(t *testing.T) {
 			})
 		})
 		if len(images) != band+1 {
-			t.Fatalf("a spell at heat %d of %d shows %v, want an image no colder heat showed", (2*band+1)*full/(2*bands), full, images)
+			t.Fatalf("a spell at heat %d shows %v, want an image no colder heat showed", heat, images)
 		}
-		if vars := w.Resources.Scenario; vars.Var("band") != 0 || vars.Var("overheat") != 0 {
-			t.Fatalf("a spell leaves its caster's heat, %d and %d, in variables every instance holds alike", vars.Var("band"), vars.Var("overheat"))
+		if kept := w.Resources.Scenario.Var("band"); kept != 0 {
+			t.Fatalf("a spell leaves its caster's heat, %d, in a variable every instance holds alike", kept)
 		}
 		a.Tick(int((parameter.SquareSpellWave + parameter.DeathWaveLinger) / parameter.GameUpdateInterval))
 		w.RunSafe(func() {

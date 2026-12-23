@@ -16,11 +16,13 @@ const (
 	SquareStrikeCooldown = 2 * time.Second
 	SquareStrikeReach    = 2.0
 
-	// The spell lights SquareSpellPlaces places SquareSpellWait after it last went
-	// out and stays lit SquareSpellHold, time to read them and turn three lines; filled,
-	// its death wave crosses the map in SquareSpellWave, and a defense's holds
-	// SquareSpellBoost
+	// The spell lights SquareSpellPlaces places SquareSpellWait after it last went out,
+	// or a walk in from the map's corner at SquareSpellPace columns a second where that is
+	// longer, so a wide map brings a crowd to end too. It stays lit SquareSpellHold, time
+	// to read them and turn three lines; filled, its death wave crosses the map in
+	// SquareSpellWave, and a defense's holds SquareSpellBoost
 	SquareSpellPlaces   = 3
+	SquareSpellPace     = 4.8
 	SquareSpellWait     = 10 * time.Second
 	SquareSpellHold     = 7 * time.Second
 	SquareSpellWave     = 700 * time.Millisecond
