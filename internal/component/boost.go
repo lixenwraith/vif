@@ -33,27 +33,26 @@ const (
 	BoostShatters                         // its end bursts in shards round the cursor
 )
 
-// BoostSpec is one boost kind's static profile. A kind with Bodies turns them about
-// its cursor once a Period, evenly spaced: on a circle Orbit shield radii out, each
-// reaching Width radii either side of it and Span radii along it at any distance,
-// or with no Orbit as rays from the cursor, or with a Wind as a wind's arms. Each
-// lands Attack on what it covers. A kind with an Orbit and no Bodies hauls to that
-// ring as it lights and again each Every it burns.
+// BoostSpec is one boost kind's static profile. Bodies turn about its cursor once a
+// Period, evenly spaced, each landing Attack on what it covers: blades on a circle
+// Orbit shield radii out, rays from the cursor with no Orbit, or the arms of a Wind. A
+// kind with an Orbit and no Bodies hauls to that ring as it lights and each Every after.
 type BoostSpec struct {
 	Name     string        // status key, command and loot name
 	Duration time.Duration // what a grant lights it for
 	Effects  BoostEffect
 
-	Attack      CombatAttackType // CombatAttackNone lands nothing
-	Bodies      int
-	Orbit       float64
-	Period      time.Duration
-	Every       time.Duration
-	Width, Span float64
-	// A body trails Curl radians back for each radius out from its circle, a wind's arm
-	// for each e-fold of its distance past the shield, which bends it, and loses Taper
-	// of its span from its inner edge to its outer
-	Curl, Taper float64
+	Attack CombatAttackType // CombatAttackNone lands nothing
+	Bodies int
+	Orbit  float64
+	Period time.Duration
+	Every  time.Duration
+	// A blade reaches Width radii either side of its circle and Span radii along it at
+	// any distance, less Taper of its span from its inner edge to its outer
+	Width, Span, Taper float64
+	// A body trails back as it reaches out, which bends it: a blade Curl radians a radius,
+	// a wind's arm as many for each e-fold of its distance past the shield
+	Curl float64
 	// A wind blows Wind cells a second at the shield's edge, falling to Lull at its reach
 	Wind, Lull float64
 

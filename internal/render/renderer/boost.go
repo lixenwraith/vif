@@ -149,7 +149,7 @@ func (f *boostFrame) run(kind component.BoostKind) time.Duration { return f.b.Ru
 // phase is how far in a kind's look has come and how much of its way out is left, each
 // 0 to 1: at the pace visual.BoostLooks gives it whatever the burn, a burn shorter
 // than the two sharing itself between them
-func (f *boostFrame) phase(kind component.BoostKind) (in, out float64) {
+func (f *boostFrame) phase(kind component.BoostKind) (in, left float64) {
 	look, total := &visual.BoostLooks[kind], f.b.Total[kind]
 	share := min(float64(total)/float64(look.In+look.Out), 1)
 	run := f.run(kind)
