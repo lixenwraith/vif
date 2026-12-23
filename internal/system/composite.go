@@ -235,6 +235,7 @@ type bodyLook struct {
 	tinted  bool
 	ground  bool
 	console bool // a 256-color host shows a console look's pair
+	out     bool // a rendered body at its lifetime's end, which its renderer has put out
 	shell   bodyShell
 }
 
@@ -301,6 +302,9 @@ func (s *CompositeSystem) bodyOf(headerEntity core.Entity, header *component.Hea
 		}
 		proto := &s.world.Resources.Behaviors[data.Program]
 		b.foot, b.look, b.frame = proto.Footprint, &proto.Look, data.PatternIndex%len(proto.Look.Frames)
+		if timer, ok := c.Timer.GetPtr(headerEntity); ok && !b.console && proto.Look.Body != 0 {
+			b.out = timer.Expired(component.TimerDeadline)
+		}
 	case component.BehaviorSnake:
 		switch {
 		case c.SnakeBody.HasEntity(headerEntity):
@@ -405,6 +409,10 @@ func (s *CompositeSystem) leaveBody(effect component.DeathEffect, members []comp
 		}
 		cell.X, cell.Y = pos.X, pos.Y
 		if effect == component.DeathFadeout {
+			if body.out {
+				// Blank, not left out: what a run makes turns on no terminal's colors
+				cell.Rune, cell.Solid = 0, false
+			}
 			grounds.Entries = append(grounds.Entries, cell)
 			continue
 		}

@@ -29,9 +29,11 @@ type AttackProfile struct {
 	Status           component.StatusKind
 	Period, Duration time.Duration
 
-	// Collision and KineticImmunity apply when EffectMask has CombatEffectKinetic
+	// Collision and KineticImmunity apply when EffectMask has CombatEffectKinetic. A
+	// Wind's impulses are shares of the speed its hit carries, which falls off with reach.
 	Collision       *physics.CollisionProfile
 	KineticImmunity time.Duration
+	Wind            bool
 }
 
 // attackMatrix is a dense [attack][attacker][defender] lookup; nil = undefined
@@ -182,9 +184,10 @@ var galeCollision = collisionSet{
 	component.CombatEntityKraken:    &GaleToKraken,
 }
 
-// hauled lists the bodies a chain hauls: the composites that move by a header of
-// their own and are not too massive to
+// hauled lists the bodies a chain hauls: drains, and the composites that move by a
+// header of their own and are not too massive to
 var hauled = [...]component.CombatEntityType{
+	component.CombatEntityDrain,
 	component.CombatEntityQuasar,
 	component.CombatEntitySwarm,
 	component.CombatEntityStorm,
@@ -382,7 +385,7 @@ func init() {
 		})
 	}
 
-	// A gale boost's vane: no damage, a throw by the target's mass
+	// A gale boost's arm: no damage, a throw by the target's mass
 	for _, d := range cursorDefenders {
 		p := &galeProfiles[d]
 		*p = AttackProfile{
@@ -390,6 +393,7 @@ func init() {
 			Attacker:   component.CombatEntityCursor,
 			Defender:   d,
 			DamageType: component.CombatDamageDirect,
+			Wind:       true,
 		}
 		if withKinetic(p, &galeCollision); p.Collision != nil {
 			p.KineticImmunity = parameter.BoostGaleImmunity
@@ -411,15 +415,15 @@ func init() {
 		}
 	}
 
-	// A chain boost's chain: no damage, its body held and drawn to the ring round
-	// its cursor, DamageValue columns out
+	// A chain boost's chain: it bites, and what lives is held and drawn to the ring
+	// round its cursor
 	for _, d := range hauled {
 		register(&AttackProfile{
 			AttackType:  component.CombatAttackChain,
 			Attacker:    component.CombatEntityCursor,
 			Defender:    d,
-			DamageType:  component.CombatDamageOverTime,
-			DamageValue: int(parameter.BoostChainRing * parameter.PlayerShieldRadius),
+			DamageType:  component.CombatDamageDirect,
+			DamageValue: parameter.CombatDamageChain,
 			EffectMask:  component.CombatEffectStatus,
 			Status:      component.StatusHaul,
 		})

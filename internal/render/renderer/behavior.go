@@ -14,14 +14,18 @@ import (
 type BehaviorRenderer struct {
 	gameCtx *engine.GameContext
 	paint   lookPainter
+	body    bodyPainter
 }
 
 func NewBehaviorRenderer(gameCtx *engine.GameContext) *BehaviorRenderer {
-	return &BehaviorRenderer{gameCtx: gameCtx, paint: newLookPainter(gameCtx.World.Resources.Config.ColorMode)}
+	return &BehaviorRenderer{
+		gameCtx: gameCtx, paint: newLookPainter(gameCtx.World.Resources.Config.ColorMode), body: bodyPainter{gameCtx: gameCtx},
+	}
 }
 
-// Render draws each instance's members from the frame it shows in its look, the hit
-// flash, then the enraged color, tinting every glyph
+// Render draws each instance's members from the frame it shows in its look, or in
+// truecolor the body its look names in their place, the hit flash, then the enraged
+// color, tinting it
 func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffer) {
 	world := r.gameCtx.World
 	if world.Components.Behavior.CountEntities() == 0 {
@@ -30,6 +34,7 @@ func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBu
 	prototypes := world.Resources.Behaviors
 
 	buf.SetWriteMask(visual.MaskComposite)
+	r.body.begin()
 
 	world.Components.Behavior.Each(func(header core.Entity, b *component.BehaviorComponent) bool {
 		h, hasHeader := world.Components.Header.GetPtr(header)
@@ -48,6 +53,10 @@ func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBu
 			tint = visual.RgbCombatEnraged
 		}
 
+		if p.Look.Body != 0 && !r.paint.console {
+			r.body.draw(&ctx, buf, header, b, p, tint, hit || combat.IsEnraged)
+			return true
+		}
 		frame := p.Look.Frames[b.PatternIndex%len(p.Look.Frames)]
 		for _, member := range h.MemberEntries {
 			if member.Entity == 0 {
@@ -69,6 +78,7 @@ func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBu
 		}
 		return true
 	})
+	r.body.end()
 }
 
 // lookPainter draws a look's cells, a data species' and an eye's alike: a cell's

@@ -104,6 +104,7 @@ var Components = []ComponentDef{
 	{"Flash", "FlashComponent", "player"},
 	{"Fadeout", "FadeoutComponent", "player"},
 	{"Splash", "SplashComponent", "player"},
+	{"Vision", "VisionComponent", "player"},
 	{"Marker", "MarkerComponent", ""},
 	{"Button", "ButtonComponent", "shared"},
 
@@ -121,9 +122,9 @@ var Systems = []SystemDef{
 		Requires: []string{"cursor"}}, // replays a peer's crossings in the domain their producer stamped (D-7); sole writer of a remote cursor's owner-authored set (D-13)
 
 	// --- Core / Frame Setup ---
-	{Name: "cursor", Constructor: "NewCursorSystem", Domain: "shared"},                               // creates the shared cursor; replicated creation order (D-11); the roster is the dependency root
-	{Name: "transient", Constructor: "NewTransientSystem", Domain: "player"},                         // owns per-instance overlays, explosion presentation, a Kraken's burn, a Devourer's recede and a maze's fade-in (D-6)
-	{Name: "camera", Constructor: "NewCameraSystem", Domain: "player", Requires: []string{"cursor"}}, // per-instance view follows the local cursor
+	{Name: "cursor", Constructor: "NewCursorSystem", Domain: "shared"},                                    // creates the shared cursor; replicated creation order (D-11); the roster is the dependency root
+	{Name: "transient", Constructor: "NewTransientSystem", Domain: "player", Requires: []string{"timer"}}, // owns per-instance overlays, visions, explosion presentation, a Kraken's burn, a Devourer's recede and a maze's fade-in (D-6)
+	{Name: "camera", Constructor: "NewCameraSystem", Domain: "player", Requires: []string{"cursor"}},      // per-instance view follows the local cursor
 
 	// --- Player State: owner-authored cursor components (D-13) ---
 	{Name: "energy", Constructor: "NewEnergySystem", Domain: "player", Requires: []string{"cursor"}},                               // owns cursor energy
@@ -144,12 +145,12 @@ var Systems = []SystemDef{
 		Requires: []string{"composite"}, Optional: []string{"navigation"}}, // carries its generator, not a vmath stream, and the cave; pushes both domains (D-12)
 	{Name: "tower", Constructor: "NewTowerSystem", Domain: "shared", Requires: []string{"composite"}, Optional: []string{"navigation", "combat"}}, // shared stream and composite species state
 	{Name: "square", Constructor: "NewSquareSystem", Domain: "shared", Requires: []string{"cursor"},
-		Optional: []string{"shield", "boost", "combat", "gateway", "lightning", "environment", "particle"}}, // shared blocks under its cursor's shield; its effects land through combat as that cursor's, its bolts and dust are each instance's own
+		Optional: []string{"shield", "boost", "combat", "gateway", "weapon", "environment", "particle"}}, // shared blocks under its cursor's shield; its effects land through combat as that cursor's, a spell's death wave and its dust are each instance's own
 	{Name: "gateway", Constructor: "NewGatewaySystem", Domain: "shared", Requires: []string{"navigation"}, Optional: []string{"eye", "snake", "swarm"}}, // shared route anchor; gated species are optional
 
 	// --- Entity Behaviors ---
-	{Name: "loot", Constructor: "NewLootSystem", Domain: "player",
-		Optional: []string{"death", "energy", "weapon", "heat"}}, // rolled per participant against owner-authored inventory; reward handlers are optional (D-6)
+	{Name: "loot", Constructor: "NewLootSystem", Domain: "player", Requires: []string{"timer"},
+		Optional: []string{"death", "energy", "weapon", "heat", "explosion", "combat"}}, // rolled per participant against owner-authored inventory; reward handlers are optional (D-6), and a drop blowing up crosses through an explosion request (D-3)
 	{Name: "glyph", Constructor: "NewGlyphSystem", Domain: "player", Optional: []string{"environment"}}, // player stream and entities from corpus and map; an active drift moves placement to the upwind edge
 	{Name: "nugget", Constructor: "NewNuggetSystem", Domain: "player",
 		Requires: []string{"timer"}, Optional: []string{"materialize", "energy", "heat"}}, // personal: each participant owns its spawn, collection and reward
@@ -246,6 +247,7 @@ var Renderers = []RendererDef{
 
 	// --- Environment ---
 	{"wall", "NewWallRenderer", "PriorityWall"},
+	{"vision", "NewVisionRenderer", "PriorityVision"},
 
 	// --- Base Entities ---
 	{"glyph", "NewGlyphRenderer", "PriorityGlyph"},
@@ -284,6 +286,7 @@ var Renderers = []RendererDef{
 	{"shield", "NewShieldRenderer", "PriorityShield"},
 	{"ember", "NewEmberRenderer", "PriorityEmber"},
 	{"boost", "NewBoostRenderer", "PriorityBoost"},
+	{"vision_lift", "NewVisionLiftRenderer", "PriorityVisionLift"},
 	{"orb", "NewOrbRenderer", "PriorityOrb"},
 	{"lightning", "NewLightningRenderer", "PriorityLightning"},
 	{"missile", "NewMissileRenderer", "PriorityMissile"},

@@ -3,6 +3,7 @@ package system
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -12,12 +13,13 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vmath"
 )
 
 // TransientSystem manages player-domain presentation: screen overlays, short-lived
-// spatial explosion centers, the Krakens burning away, the Devourers drawing back
-// and the walls a maze laid fading in.
+// spatial explosion centers, visions, the Krakens burning away, the Devourers drawing
+// back and the walls a maze laid fading in.
 type TransientSystem struct {
 	world *engine.World
 
@@ -27,6 +29,7 @@ type TransientSystem struct {
 	statExplosionEvict *atomic.Int64
 
 	evictNext int
+	refusals  []string // why visions did not show, each told once a game
 
 	toggle
 }
@@ -47,6 +50,8 @@ func NewTransientSystem(world *engine.World) engine.System {
 func (s *TransientSystem) Init() {
 	s.world.Resources.View.Reset()
 	s.world.Resources.Transient.Clear()
+	s.world.Resources.ForgetPictures()
+	s.refusals = s.refusals[:0]
 	s.statGrayoutActive.Store(false)
 	s.statStrobeActive.Store(false)
 	s.statExplosionMerge.Store(0)
@@ -69,6 +74,7 @@ func (s *TransientSystem) EventTypes() []event.EventType {
 		event.EventGrayoutEnd,
 		event.EventStrobeRequest,
 		event.EventSightRequest,
+		event.EventVisionRequest,
 		event.EventExplosionVisualRequest,
 		event.EventExplosionVisualBatchRequest,
 		event.EventKrakenBurnRequest,
@@ -120,15 +126,22 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Trail: p.Trail}
 		}
 
+	case event.EventVisionRequest:
+		if p, ok := ev.Payload.(*event.VisionRequestPayload); ok {
+			s.showVision(p)
+		}
+
 	case event.EventExplosionVisualRequest:
 		if p, ok := ev.Payload.(*event.ExplosionVisualRequestPayload); ok {
-			s.addExplosionCenter(p.X, p.Y, p.Radius, p.Duration, p.Type)
+			s.addExplosionCenter(engine.ExplosionCenter{X: p.X, Y: p.Y, Radius: p.Radius,
+				DurNano: int64(p.Duration), Type: p.Type, Color: p.Color, Glow: p.Glow})
 		}
 
 	case event.EventExplosionVisualBatchRequest:
 		if p, ok := ev.Payload.(*event.ExplosionVisualBatchRequestPayload); ok {
 			for i := range p.Centers {
-				s.addExplosionCenter(p.Centers[i].X, p.Centers[i].Y, p.Radius, p.Duration, p.Type)
+				s.addExplosionCenter(engine.ExplosionCenter{X: p.Centers[i].X, Y: p.Centers[i].Y,
+					Radius: p.Radius, DurNano: int64(p.Duration), Type: p.Type})
 			}
 		}
 
@@ -271,28 +284,32 @@ func (s *TransientSystem) updateDevourerRecedes() {
 
 // addExplosionCenter owns the visual-only merge and bounded center array. Neither
 // decision is observable by ExplosionSystem's shared combat resolver.
-func (s *TransientSystem) addExplosionCenter(x, y int, radius float64, duration time.Duration, kind event.ExplosionType) {
-	if radius <= 0 {
-		radius = parameter.ExplosionFieldRadius
+func (s *TransientSystem) addExplosionCenter(e engine.ExplosionCenter) {
+	if e.Type >= event.ExplosionTypeCount {
+		return
 	}
-	if duration <= 0 {
-		duration = parameter.ExplosionFieldDuration
+	spec := &event.ExplosionSpecs[e.Type]
+	if e.Radius <= 0 {
+		e.Radius = parameter.ExplosionFieldRadius
+	}
+	if e.DurNano <= 0 {
+		e.DurNano = int64(spec.Duration)
 	}
 
 	transient := s.world.Resources.Transient
 	transient.ExplosionSeq++
 	for i := range transient.ExplosionCount {
 		c := &transient.ExplosionBacking[i]
-		if c.Type != kind {
+		if !spec.Joins || c.Type != e.Type {
 			continue
 		}
-		dx, dy := float64(x-c.X), float64(y-c.Y)
+		dx, dy := float64(e.X-c.X), float64(e.Y-c.Y)
 		if vmath.MagnitudeSq(dx, dy) > parameter.ExplosionMergeThresholdSq {
 			continue
 		}
 		c.Age = 0
 		c.Intensity = min(c.Intensity+parameter.ExplosionIntensityBoost, parameter.ExplosionIntensityCap)
-		c.Radius = min(max(c.Radius, radius)+parameter.ExplosionRadiusBoost, parameter.ExplosionRadiusCapFixed)
+		c.Radius = min(max(c.Radius, e.Radius)+parameter.ExplosionRadiusBoost, parameter.ExplosionRadiusCapFixed)
 		s.statExplosionMerge.Add(1)
 		return
 	}
@@ -306,10 +323,52 @@ func (s *TransientSystem) addExplosionCenter(x, y int, radius float64, duration 
 		s.evictNext = (s.evictNext + 1) % parameter.ExplosionCenterCap
 		s.statExplosionEvict.Add(1)
 	}
-	transient.ExplosionBacking[idx] = engine.ExplosionCenter{
-		X: x, Y: y, Radius: radius, Intensity: 1,
-		DurNano: duration.Nanoseconds(), Type: kind,
+	e.Intensity = 1
+	transient.ExplosionBacking[idx] = e
+}
+
+// Reflow keeps each vision by the edge or the middle its cell stood by as the map resizes
+func (s *TransientSystem) Reflow(stand func(x, y int) (int, int)) {
+	s.world.Components.Vision.Each(func(_ core.Entity, v *component.VisionComponent) bool {
+		v.X, v.Y = stand(v.X, v.Y)
+		return true
+	})
+}
+
+// showVision stands a vision for its whole life; one past the cap takes the oldest's
+// place. One whose image cannot be shown is told once a game and stands undrawn, so a
+// replay makes its run's entities whatever images it finds.
+func (s *TransientSystem) showVision(p *event.VisionRequestPayload) {
+	if _, err := s.world.Resources.Picture(p.Path); err != nil {
+		why := "Vision not shown: " + err.Error()
+		if !paths.ExternalFiles() {
+			why = "Visions unavailable in a browser"
+		}
+		if len(s.refusals) < parameter.PictureCap && !slices.Contains(s.refusals, why) {
+			s.refusals = append(s.refusals, why)
+			s.world.DebugPrint(why)
+		}
 	}
+	v := component.VisionComponent{
+		Path: p.Path, X: p.X, Y: p.Y, Tint: p.Tint,
+		In:   time.Duration(max(p.InMs, 0)) * time.Millisecond,
+		Hold: time.Duration(max(p.HoldMs, 0)) * time.Millisecond,
+		Out:  time.Duration(max(p.OutMs, 0)) * time.Millisecond,
+	}
+	if p.Radius > 0 {
+		v.Radius = min(p.Radius, parameter.MaxMapWidth)
+	}
+	life := v.In + v.Hold + v.Out
+	if life <= 0 {
+		return
+	}
+	visions := s.world.Components.Vision
+	if visions.CountEntities() >= parameter.VisionCap {
+		s.world.DestroyEntity(slices.Min(visions.Entities()))
+	}
+	e := s.world.CreateEntity(core.DomainPlayer)
+	visions.SetComponent(e, v)
+	armTimer(s.world, e, component.TimerLifetime, life)
 }
 
 func (s *TransientSystem) handleStrobeRequest(req *event.StrobeRequestPayload) {
@@ -338,16 +397,25 @@ func (s *TransientSystem) handleStrobeRequest(req *event.StrobeRequestPayload) {
 	s.statStrobeActive.Store(true)
 }
 
-func (s *TransientSystem) SaveLocal() ([]byte, error) { return json.Marshal(s.evictNext) }
+// transientLocal is the slot the next explosion past the cap takes and the refusals
+// told, so a copy tells none of them again
+type transientLocal struct {
+	EvictNext int      `json:"evict_next"`
+	Refusals  []string `json:"refusals,omitempty"`
+}
+
+func (s *TransientSystem) SaveLocal() ([]byte, error) {
+	return json.Marshal(transientLocal{EvictNext: s.evictNext, Refusals: s.refusals})
+}
 
 func (s *TransientSystem) LoadLocal(data []byte) error {
-	var next int
-	if err := json.Unmarshal(data, &next); err != nil {
+	var l transientLocal
+	if err := json.Unmarshal(data, &l); err != nil {
 		return fmt.Errorf("transient: %w", err)
 	}
-	if next < 0 || next >= parameter.ExplosionCenterCap {
-		return fmt.Errorf("transient: eviction slot %d past the explosion cap", next)
+	if l.EvictNext < 0 || l.EvictNext >= parameter.ExplosionCenterCap {
+		return fmt.Errorf("transient: eviction slot %d past the explosion cap", l.EvictNext)
 	}
-	s.evictNext = next
+	s.evictNext, s.refusals = l.EvictNext, l.Refusals
 	return nil
 }

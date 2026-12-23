@@ -112,6 +112,7 @@ func (s *DevourerSystem) spawn(hp int) {
 	s.world.Components.Devourer.SetComponent(e, component.DevourerComponent{MaxHitPoints: hp, Seed: s.rng.Next()})
 	d, _ := s.world.Components.Devourer.GetPtr(e)
 	s.build(e, d)
+	s.devour()
 	s.world.PushEvent(event.EventSpeciesCreated, &event.SpeciesCreatedPayload{
 		Entity: e, Species: component.SpeciesDevourer, X: cfg.MapWidth / 2, Y: cfg.MapHeight / 2, MemberCount: len(s.body.cells),
 	})
@@ -152,6 +153,7 @@ func (s *DevourerSystem) Update() {
 		s.reap(d)
 		s.foretell(e, d, dt)
 		s.build(e, d)
+		s.devour()
 		s.strike(d)
 	}
 }
@@ -247,7 +249,7 @@ func (s *DevourerSystem) feel(body *component.CombatComponent, d *component.Devo
 }
 
 // build stands the body and each gut on the frame the Devourer stands at, unless
-// they stand there already, devouring what the cells they come to hold
+// they stand there already
 func (s *DevourerSystem) build(e core.Entity, d *component.DevourerComponent) {
 	cfg := s.world.Resources.Config
 	key := devourerBuilt{entity: e, seed: d.Seed, frame: d.Frame(), width: cfg.MapWidth, height: cfg.MapHeight, guts: d.Guts}
@@ -280,7 +282,6 @@ func (s *DevourerSystem) build(e core.Entity, d *component.DevourerComponent) {
 			}
 		}
 		s.body.stand(s.world, e, 0, 0)
-		s.devour(s.body.claimed)
 	}
 	for i, gut := range d.Guts {
 		f := &s.guts[i]
@@ -291,7 +292,6 @@ func (s *DevourerSystem) build(e core.Entity, d *component.DevourerComponent) {
 		mx, my := s.layGut(f, &key.hangs[i], key.frame)
 		s.world.Positions.SetPosition(gut, component.PositionComponent{X: mx, Y: my})
 		f.stand(s.world, gut, mx, my)
-		s.devour(f.claimed)
 	}
 }
 
@@ -324,27 +324,51 @@ func (s *DevourerSystem) layGut(f *footprint, g *component.DevourerGutComponent,
 	return min(max(int(mx), 0), f.gridW-1), min(max(int(my/2), 0), f.gridH-1)
 }
 
-// devour takes what the cells a member came to hold: a glyph, a player's or a gold
-// member, flashes away, and a nugget goes
-func (s *DevourerSystem) devour(cells []vmath.Point) {
-	if len(cells) == 0 {
-		return
-	}
-	s.sweep.reset()
-	clearable := func(target core.Entity) bool {
-		if !speciesClearable(s.world, target, nil, nil) {
-			return false
-		}
-		if s.world.Components.Nugget.HasEntity(target) {
-			s.world.PushLocal(event.EventNuggetDestroyed, &event.NuggetDestroyedPayload{Entity: target})
+// covers reports a cell in the flesh, the body's or a gut's
+func (s *DevourerSystem) covers(x, y int) bool {
+	for i := range s.guts {
+		if s.guts[i].covers(x, y) {
 			return true
 		}
-		return s.world.Components.Glyph.HasEntity(target)
 	}
-	for _, c := range cells {
-		s.sweep.collect(s.world, c.X, c.Y, clearable)
+	return s.body.covers(x, y)
+}
+
+// devour takes what stands in the flesh, whichever of the two came to the other: a
+// glyph, a player's or a gold member, a nugget and a drop at rest flash away, and a
+// data species with its header there dies as by nobody, so it drops nothing. A drop
+// flying home passes.
+func (s *DevourerSystem) devour() {
+	covered := func(e core.Entity) bool {
+		pos, ok := s.world.Positions.GetPosition(e)
+		return ok && s.covers(pos.X, pos.Y)
 	}
+	s.sweep.reset()
+	s.world.Components.Glyph.Each(func(e core.Entity, _ *component.GlyphComponent) bool {
+		if covered(e) && speciesClearable(s.world, e, nil, nil) {
+			s.sweep.take(e)
+		}
+		return true
+	})
+	for _, e := range s.world.Components.Nugget.Entities() {
+		if covered(e) {
+			s.world.PushLocal(event.EventNuggetDestroyed, &event.NuggetDestroyedPayload{Entity: e})
+			s.sweep.take(e)
+		}
+	}
+	s.world.Components.Loot.Each(func(e core.Entity, l *component.LootComponent) bool {
+		if l.Still && covered(e) {
+			s.sweep.take(e)
+		}
+		return true
+	})
 	s.sweep.emit(s.world, component.DeathFlash)
+
+	for _, e := range s.world.Components.Behavior.Entities() {
+		if combat, ok := s.world.Components.Combat.GetPtr(e); ok && covered(e) {
+			combat.HitPoints, combat.LastDamagedBy, combat.LastAttack = 0, 0, component.CombatAttackNone
+		}
+	}
 }
 
 // strike costs each cursor this instance simulates that the body or a gut touches its

@@ -603,7 +603,10 @@ meter, which heat gained and shield hits fill, is the scenario's to spend: guard
 on `player.<n>.heat.burst`, `EventDeathWaveRequest { entity }` runs a death wave out
 from that cursor ([Gameplay §7](gameplay.md#7-weapons-and-attacks)) and
 `EventBurstSpendRequest { entity }` empties the meter, as
-`wad/scenario/base/magic` wires it.
+`wad/scenario/base/magic` wires it. The wave takes three fields more, each optional:
+`reach`, how many columns from the cursor it runs out to, the map's far corner at most
+and by default, `duration_ms`, the time that takes, 4,000 by default, and `color`, its
+band's, by default its cursor's polarity's.
 
 A boost ([Gameplay §5](gameplay.md#boost)) lights with `EventBoostActivate { entity,
 kind = "gale" }`, for the kind's own time or a `duration` in nanoseconds; with no
@@ -874,6 +877,8 @@ steps by that much energy ([Gameplay: Shield](gameplay.md#shield)).
 left column, 3 the right, 4 the middle row and 5 the middle column, fired its kind
 (0 attack, 1 tempest, 2 defense), once a cooldown while it holds, the middle ones no
 attack,
+`EventSquareSpellCast { kind }` that a kind's blocks filled a lit spell, whose death
+wave is on its way,
 `EventSquareShieldFell { entity }` that the cursor's shield fell with its energy,
 and `EventSquareHit { entity }` that a body struck the blocks with that shield down.
 
@@ -905,6 +910,32 @@ among the farthest from it by the maze's way, which a state captures to stand a
 goal and a cursor apart. `wad/scenario/base/shadows` is the worked example
 ([Gameplay §9](gameplay.md#9-walls-maps-navigation-and-environment)).
 
+### Visions
+
+```toml
+{ action = "EmitEvent", event = "EventVisionRequest", origin = "center", payload = { path = "magic/nova.aimgz", in_ms = 300, hold_ms = 500, out_ms = 400, tint = { r = 227, g = 66, b = 82 } } }
+{ action = "EmitEvent", event = "EventDeathWaveRequest", payload = { reach = 40, duration_ms = 300, color = { r = 227, g = 66, b = 82 } }, payload_vars = { entity = "cursor" } }
+```
+
+`EventVisionRequest` shows an image in a circle about its cell, over the ground and
+under all that stands on it ([Rendering §7](rendering.md#7-layer-inventory)). `path`
+names an `.aimg` or `.aimgz` below a root's `image/`, as a wall pattern's does
+([Content §8](content-assets-and-tools.md#8-image-and-pattern-pipeline)), and its
+shorter side spans the circle. It opens from the middle out over `in_ms`, stands
+`hold_ms` and burns away from the middle over `out_ms`, a time left out skipped.
+`radius` is the circle's, in columns; left out, it is the largest about the cell that
+keeps clear of the view's edge, worked out as it is drawn, so it follows a resize, as
+the cell keeps its place by the map's edge or middle.
+`tint` is the light of its rim and of both its fronts, the image's own colors when left
+out. Four stand at once at most, the oldest giving way. It is player-domain
+presentation, as a status message is: it changes no simulation, and an image that
+cannot be shown is told once a game on the status line while the scenario plays on.
+
+A wave that kills is the scenario's to send beside it, as above: `reach` the circle's
+radius and `duration_ms` the vision's `in_ms` run the two fronts out together.
+`wad/scenario/base/magic`'s `[macros.Vision]` is the worked example, a `pick` of ten
+images by the heat of the cursor whose spell `EventSquareSpellCast` tells of.
+
 ### Splash text and glyph lines
 
 ```toml
@@ -922,7 +953,11 @@ ends it on its own. A zero `color` is the splash white, and a text is cropped at
 `parameter.SplashMaxLength` glyphs. `font` on `EventSplashTimerRequest` chooses a
 countdown's face the same way; a large countdown that finds no clear slot takes
 the small face as it spawns, and `effect = "danger"` turns it from yellow to bright
-red and back each half second, as an omen's countdown turns.
+red and back each half second, as an omen's countdown turns. `effect = "pickup"` is
+a gold sequence's: its own color until `EventSplashTimerFlash { anchor_entity, done }`
+asks, then yellow to a darker yellow and back, 1.2 times a second at `done = 0`
+climbing to 7 at 1. One request flashes the countdown of that anchor for one tick, so
+it goes on only while it is asked again each tick.
 `EventGlyphLineRequest` lays a line of typeable glyphs from a cell, left to right,
 as the corpus's lines are laid: cropped at the map's right edge, dropped whole where
 it meets a wall, rock or glyph, laid under a cursor or an effect, in `type` and
@@ -1110,10 +1145,10 @@ style's name nor `total` or `uncredited`, because it keys `kills.<name>` and
 `behavior.<name>.*` and names its style ([Telemetry](telemetry-reference.md)).
 
 A scenario raises an instance with `EventBehaviorSpawnRequest { program, x, y }`,
-its header at that cell or the nearest place its footprint fits, searched over the
-whole map. A cell on an edge or past it searches from the footprint flush against
-that edge, on the row or column it names, so a request names an edge blind to the
-body's size and header offset. With `edge` (`left`, `right`, `top`, `bottom`) the
+its header at that cell or the nearest place its footprint fits, clear of walls and
+of a Kraken's or a Devourer's body, searched over the whole map. A cell on an edge or
+past it searches from the footprint flush against that edge, on the row or column it
+names, so a request names an edge blind to the body's size and header offset. With `edge` (`left`, `right`, `top`, `bottom`) the
 request names the map's edge instead of a cell on it: the other coordinate counts
 from `inset` and wraps over the cells the insets at both ends leave, so a
 `RandomVar` draw over any range lands on one, with no arithmetic on `map_width`
@@ -1169,6 +1204,7 @@ fg = [{ r = 240, g = 160, b = 60 }, { r = 160, g = 80, b = 20 }]  # Palettes, at
 bg = []
 fg256 = 214                         # The console pair, together or not at all (optional)
 bg256 = 52
+body = "craft"                      # What truecolor renders in place of the frames (optional)
 
 [prototype.physics]                 # How it flies; each key replaces its default (optional)
 speed = 12.0                        # Cruise, cells/s: Home brakes above it
@@ -1226,7 +1262,12 @@ target = "Roam"
   pair alone, every glyph in the one and every background in the other, which reads
   on every console palette, and shows a hit by reversing the glyph; without the pair
   it draws the palettes' nearest colors. The hit flash, then `Enraged`, tints every
-  glyph. The eye's types are drawn from the same look.
+  glyph. The eye's types are drawn from the same look. With `body` truecolor renders a
+  body in place of the frames, which a console still draws and a kill still scatters:
+  `craft`, the campaign's runners', a hull flying nose first round the glyph at the
+  frame's middle, with a wake behind it, its light, that glyph, its core and the light
+  it sheds in the first four colors of `fg` and its shade in the first of `bg`.
+  `-schema` lists the bodies (`vocabularies.behavior`, kind `body`).
 - The death: a kill leaves `death` of the body where it stood, a scatter of its
   glyphs unless the prototype names `none`, `flash` or `fadeout`; a lifetime's end
   fades the body out and a cancel leaves nothing
@@ -1363,12 +1404,12 @@ leaving it dropping nothing, and any other is a table a program's `drops` names
 kinds the code species' own tables leave out, with any tier that leaves empty, so
 only the scenario's tables and its event drops give them. A program naming none
 drops nothing, and one naming a table without tiers fails. A name is
-`[a-z][a-z0-9_]*` of at most 24
-bytes, a kind's not a code kind's and a table's not a program's. A drop draws its
-kind's look and, collected, grants its kind's reward. `-check` prints
-`loot ok: <n> (<names>)` and `drops ok: <n> (<names>)`; each fault names its file
-and place (`scenario.toml: drops.raider.tiers[1].entries[0]: loot "upgrde" names no
-kind`).
+`[a-z][a-z0-9_]*` of at most 24 bytes, a kind's not a code kind's and a table's not
+a program's. A drop draws its kind's look and, collected, grants its kind's reward;
+a still one whose reward is a boost blows up after 10 s uncollected, unless
+`return_ms` brings it back to its cell. `-check` prints `loot ok: <n> (<names>)` and
+`drops ok: <n> (<names>)`; each fault names its file and place (`scenario.toml:
+drops.raider.tiers[1].entries[0]: loot "upgrde" names no kind`).
 
 A drop belongs to a cursor ([Gameplay: Species loot](gameplay.md#species-loot)), so
 one a scenario lays before `EventCursorSpawned` goes to nobody: lay it on that event.

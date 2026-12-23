@@ -72,6 +72,22 @@ const (
 	DecayOrbitDrag = 0.005
 )
 
+// Blossom a gale carries round its cursor
+const (
+	// BlossomOrbitStiffness pulls toward the orbit radius (1/s²), soft enough that one
+	// drawn from across the map drifts in rather than darts
+	BlossomOrbitStiffness = 14.0
+	// BlossomOrbitRadiusMin/Max lie past the shield's edge (cells)
+	BlossomOrbitRadiusMin = 1.5
+	BlossomOrbitRadiusMax = 16.0
+	// BlossomOrbitDamping settles it on its orbit with little overshoot (1/sec)
+	BlossomOrbitDamping = 6.0
+	// BlossomOrbitSpeed is the wind's at the innermost orbit, a wider one's slower as it
+	// is wider (cells/sec), and BlossomOrbitCarry how fast the wind brings it to that (1/sec)
+	BlossomOrbitSpeed = 42.0
+	BlossomOrbitCarry = 4.0
+)
+
 // Decay and blossom a vortex holds round a button
 const (
 	// VortexStiffness pulls toward the orbit radius (1/s²)

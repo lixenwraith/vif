@@ -16,11 +16,13 @@ import (
 )
 
 // ShieldStyle is how one Paint lights a field: its kind's look, the color and
-// palette it wears, its glow, the blend a peer's takes, and whether it is the local
+// palette it wears, its glow, turning once a GlowPeriod off the game clock and
+// GlowLead turns ahead of that, the blend a peer's takes, and whether it is the local
 // cursor's own, the lens every other field lights over
 type ShieldStyle struct {
 	Look       *visual.ShieldLook
 	GlowPeriod time.Duration
+	GlowLead   float64
 	BlendScale float64
 	Color      color.RGB
 	GlowColor  color.RGB
@@ -226,7 +228,7 @@ func (p *ShieldPainter) Paint(buf *render.RenderBuffer, ctx render.RenderContext
 	p.glowActive = style.GlowPeriod > 0
 	if p.glowActive {
 		period := int64(style.GlowPeriod)
-		angle := float64(ctx.GameTime.UnixNano()%period) / float64(period) * vmath.TwoPi
+		angle := (float64(ctx.GameTime.UnixNano()%period)/float64(period) + style.GlowLead) * vmath.TwoPi
 		p.rotDirX, p.rotDirY = vmath.Cos(angle), vmath.Sin(angle)
 	}
 
@@ -443,6 +445,7 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 	}
 
 	var lootLook *component.LootLook
+	var windUp float64
 	switch shieldComp.Type {
 	case component.ShieldTypePlayer:
 		if energy, ok := r.gameCtx.World.Components.Energy.GetPtr(shieldEntity); ok && energy.Current < 0 {
@@ -457,9 +460,16 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 		}
 
 	case component.ShieldTypeLoot:
+		// A drop stands on a vision, which draws again over what a field alone drew
+		buf.SetWriteMask(visual.MaskComposite)
+		defer buf.SetWriteMask(visual.MaskField)
 		if loot, ok := r.gameCtx.World.Components.Loot.GetPtr(shieldEntity); ok && loot.Look.Rune != 0 {
 			lootLook = &loot.Look
 			style.GlowColor = lootLook.Glow
+			if timer, ok := r.gameCtx.World.Components.Timer.GetPtr(shieldEntity); ok && timer.Slots[component.TimerDeadline].Duration > 0 {
+				since, _ := sinceTick(ctx, r.gameCtx.World.Resources.Time)
+				windUp, style.GlowLead = lootWindUp(timer.Slots[component.TimerDeadline].Remaining - since)
+			}
 		}
 	}
 	if shieldComp.Color != (color.RGB{}) {
@@ -474,13 +484,29 @@ func (r *ShieldRenderer) renderShield(ctx render.RenderContext, buf *render.Rend
 	// Loot's rune draws with its halo, after the species layers, so no body hides a drop.
 	if lootLook != nil {
 		if screenX, screenY, visible := ctx.MapToScreen(shieldPos.X, shieldPos.Y); visible {
-			buf.SetFgOnly(screenX, screenY, lootLook.Rune, lootLook.Color, terminal.AttrNone)
+			// It beats once a turn of the glow, deeper as the drop's life runs out; a
+			// console, which shows a color half dimmed in another hue, takes the dark half
+			beat := 1 - windUp*visual.LootWindUpBeat*(1-r.painter.rotDirX)/2
+			if !r.painter.trueColor && beat > 0.5 {
+				beat = 1
+			}
+			buf.SetFgOnly(screenX, screenY, lootLook.Rune, color.Scale(lootLook.Color, beat), terminal.AttrNone)
 		}
 	}
 
 	if transitionIntensity > 0.001 {
 		r.renderTransitionOverlay(buf, ctx, shieldPos.X, shieldPos.Y, shieldComp.Radius, transitionIntensity)
 	}
+}
+
+// lootWindUp is how far a drop with left to live is through its last LootGlowWindUp,
+// and how many turns its glow stands ahead of its steady turn there: the integral of a
+// rate easing from one steady turn to LootGlowWindUpRate of them, so the angle never
+// jumps as the rate changes
+func lootWindUp(left time.Duration) (windUp, lead float64) {
+	const steady = float64(parameter.LootGlowWindUp) / float64(parameter.LootGlowRotationPeriod)
+	windUp = min(max(1-float64(left)/float64(parameter.LootGlowWindUp), 0), 1)
+	return windUp, steady * (parameter.LootGlowWindUpRate - 1) * windUp * windUp * windUp / 3
 }
 
 // getOrCreateTransition returns existing or new transition state for entity

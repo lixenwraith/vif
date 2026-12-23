@@ -119,8 +119,10 @@ type prototypeDoc struct {
 	Materialize *styleDoc            `toml:"materialize"`
 
 	// The look: frames, the palettes their cells index, the color of a glyph
-	// without an entry, and the console pair a 256-color host draws
+	// without an entry, the console pair a 256-color host draws, and the body
+	// truecolor renders in place of the frames
 	Frames []visual.LookFrame `toml:"frames"`
+	Body   string             `toml:"body"`
 	Fg     []color.RGB        `toml:"fg"`
 	Bg     []color.RGB        `toml:"bg"`
 	Color  color.RGB          `toml:"color"`
@@ -222,7 +224,7 @@ func (d *prototypeDoc) prototype(name string, species component.SpeciesType, loo
 		if !p.Footprint.Valid() {
 			fail("header {%d, %d} outside the %d×%d footprint", d.Header.X, d.Header.Y, d.Width, d.Height)
 		}
-		art := visual.LookArt{Fg: d.Fg, Bg: d.Bg, Color: d.Color, Frames: d.Frames}
+		art := visual.LookArt{Fg: d.Fg, Bg: d.Bg, Color: d.Color, Body: d.Body, Frames: d.Frames}
 		if d.Fg256 != nil && d.Bg256 != nil {
 			art.Fg256, art.Bg256, art.Console = *d.Fg256, *d.Bg256, true
 		}

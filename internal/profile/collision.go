@@ -34,12 +34,13 @@ func accumulate(impactor, target Mass, angleSpread, offset float64) physics.Coll
 	return kinetic(impactor, target, physics.ImpulseAdditive, angleSpread, offset)
 }
 
-// throw sends the target off as a gale's vane throws it, by its own mass alone
+// throw sends the target off as a gale's arm throws it, at the wind's speed where it
+// stands by its own mass alone
 func throw(target Mass, angleSpread float64) physics.CollisionProfile {
 	return physics.CollisionProfile{
 		MassRatio:   throwRatio(target),
-		ImpulseMin:  parameter.BoostGaleImpulseMin,
-		ImpulseMax:  parameter.BoostGaleImpulseMax,
+		ImpulseMin:  1 - parameter.BoostGaleGust,
+		ImpulseMax:  1 + parameter.BoostGaleGust,
 		AngleSpread: angleSpread,
 		Mode:        physics.ImpulseOverride,
 	}

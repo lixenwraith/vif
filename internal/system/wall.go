@@ -945,7 +945,7 @@ func (s *WallSystem) getMaskForEntity(entity core.Entity) component.WallBlockMas
 	if member, ok := s.world.Components.Member.GetPtr(entity); ok {
 		header = member.HeaderEntity
 	}
-	if h, ok := s.world.Components.Header.GetPtr(header); ok && component.BehaviorEatsWalls[h.Behavior] {
+	if h, ok := s.world.Components.Header.GetPtr(header); ok && component.BehaviorDevours[h.Behavior] {
 		return component.WallBlockNone
 	}
 

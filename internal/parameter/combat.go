@@ -53,6 +53,9 @@ const (
 
 	// CombatDamageBlade is a blade boost's edge and a sweep boost's ray, as much
 	CombatDamageBlade = CombatDamageSquareStrike
+
+	// CombatDamageChain is a chain boost's chain as it bites, all a drain holds
+	CombatDamageChain = CombatInitialHPDrain
 )
 
 // Timers
@@ -140,9 +143,9 @@ const (
 	// PulseGrowStart is the share of its radius a growing pulse fires at
 	PulseGrowStart = 0.5
 
-	// A death wave runs from DeathWaveStart of its reach, the map's far corner, out
-	// to all of it over DeathWaveGrow, and stands DeathWaveLinger more for what a
-	// hit's window spared
+	// A death wave runs from DeathWaveStart of its reach out to all of it, the map's
+	// far corner over DeathWaveGrow unless its request says, and stands
+	// DeathWaveLinger more for what a hit's window spared
 	DeathWaveStart  = 0.02
 	DeathWaveGrow   = 4 * time.Second
 	DeathWaveLinger = 100 * time.Millisecond

@@ -97,7 +97,7 @@ func NewCombatSystem(world *engine.World) engine.System {
 	s.statChainFollowups = reg.Ints.Get("combat.chain_followups")
 	s.statChainDepthTotal = reg.Ints.Get("combat.chain_depth_total")
 	s.statChainDepthMax = reg.Ints.Get("combat.chain_depth_max")
-	// A family no profile deals damage with, a throw or a haul, has no damage to count
+	// A family no profile deals damage with, a throw or a confuse, has no damage to count
 	for i, name := range component.CombatAttackNames {
 		if profile.Deals(component.CombatAttackType(i)) {
 			s.statDamageFamily[i] = reg.Ints.Get("combat.damage_family_" + name)
@@ -355,7 +355,8 @@ func landKnockback(c *component.CombatComponent, impulseX, impulseY float64, d t
 
 // knockbackImpulse draws a knockback on target along dir, blended toward the
 // struck member's side of its header when the hit names an offset; a data species
-// with a mass of its own is weighed by it rather than by its row's
+// with a mass of its own is weighed by it rather than by its row's, and a wind throws
+// at the speed its hit carries
 func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, offsetX, offsetY int, attack *profile.AttackProfile, rng *vmath.FastRand) (float64, float64) {
 	if dirX == 0 && dirY == 0 {
 		dirX = 1.0
@@ -363,8 +364,11 @@ func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, 
 	p, ratio := attack.Collision, attack.Collision.MassRatio
 	if b, ok := s.world.Components.Behavior.GetComponent(target); ok && int(b.Program) < len(s.world.Resources.Behaviors) {
 		if mass := s.world.Resources.Behaviors[b.Program].Mass; mass > 0 {
-			ratio = profile.Reweigh(ratio, attack.Defender, mass)
+			ratio = attack.Reweigh(mass)
 		}
+	}
+	if attack.Wind {
+		ratio *= math.Hypot(dirX, dirY)
 	}
 	return physics.OffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
 		ratio, p.AngleSpread, p.ImpulseMin, p.ImpulseMax, rng)
@@ -568,6 +572,10 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 				}
 			}
 		}
+	}
+	if attack.EffectMask&component.CombatEffectStatus != 0 && !damageTargetDead &&
+		s.applyStatus(targetEntity, hitEntity, targetCombatComp, headerComp, isComposite, attack, payload.OwnerEntity) {
+		resolved = true
 	}
 	if resolved {
 		s.statDirect.Add(1)
@@ -798,9 +806,11 @@ func (s *CombatSystem) applyStatus(target, hit core.Entity, victim *component.Co
 	}
 	d, period := cmp.Or(attack.Duration, spec.Duration), cmp.Or(attack.Period, spec.Period)
 	slot.Remaining = max(slot.Remaining, d)
-	if spec.Tick == component.StatusTickDamage || spec.Tick == component.StatusTickHaul {
-		slot.Magnitude = max(slot.Magnitude, attack.DamageValue)
+	magnitude := spec.Magnitude
+	if spec.Tick == component.StatusTickDamage {
+		magnitude = attack.DamageValue
 	}
+	slot.Magnitude = max(slot.Magnitude, magnitude)
 	if slot.Period <= 0 {
 		slot.Period, slot.Timer = period, period
 	}

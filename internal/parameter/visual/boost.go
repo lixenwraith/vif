@@ -7,19 +7,27 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 )
 
-// BoostLook is what a boost kind leaves as it ends: shards in Shard (Shard256 on a
-// console) bursting from the outline Outline columns past its cursor's shield; a
-// zero Outline leaves none
+// BoostLook is how a boost kind's look comes and goes on the game clock, however long
+// it burns: in over In from its lighting, out over Out to its end, steady between. One
+// with an Outline ends in shards in Shard (Shard256 on a console), bursting from that
+// many columns past its cursor's shield.
 type BoostLook struct {
+	In, Out  time.Duration
 	Outline  float64
 	Shard    color.RGB
 	Shard256 uint8
 }
 
-// BoostLooks is indexed by component.BoostKind
+// BoostLooks is indexed by component.BoostKind. A guard stands whole over its In and
+// cracks over its Out; a quad warms over the one and is spent over the other.
 var BoostLooks = [component.BoostKindCount]BoostLook{
-	component.BoostGuard: {Outline: BoostGuardMargin, Shard: RgbBoostGlassRim, Shard256: Boost256Glass},
-	component.BoostQuad:  {Outline: BoostQuadMargin, Shard: RgbBoostQuadShard, Shard256: Boost256Quad},
+	component.BoostGuard: {In: 500 * time.Millisecond, Out: 2500 * time.Millisecond,
+		Outline: BoostGuardMargin, Shard: RgbBoostGlassRim, Shard256: Boost256Glass},
+	component.BoostGale:  {In: 500 * time.Millisecond, Out: 500 * time.Millisecond},
+	component.BoostBlade: {In: 150 * time.Millisecond, Out: 300 * time.Millisecond},
+	component.BoostQuad: {In: 5 * time.Second, Out: 5 * time.Second,
+		Outline: BoostQuadMargin, Shard: RgbBoostQuadShard, Shard256: Boost256Quad},
+	component.BoostSweep: {In: 250 * time.Millisecond, Out: 500 * time.Millisecond},
 }
 
 // BoostChainLinks are a chain's links in turn from its cursor out, which the dust
@@ -45,19 +53,16 @@ const (
 	BoostGuardGlintPeriod = 1400 * time.Millisecond
 )
 
-// A guard cracks from BoostGuardCrackDelay after it lights, or BoostGuardCrackLatest
-// of its time at the latest, to its end, when its cracks reach BoostGuardCrackRim of
-// its radius. Each time it lights, BoostGuardCracksMin to Max cracks run out from its
-// middle, BoostGuardCrackSpread of their even spacing off it; a peer's falling back
+// A guard's cracks reach BoostGuardCrackRim of its radius as it ends. Each time it
+// lights, BoostGuardCracksMin to Max cracks run out from its middle,
+// BoostGuardCrackSpread of their even spacing off it; a peer's falling back
 // BoostGuardRelit is no relight.
 const (
-	BoostGuardCrackDelay  = 500 * time.Millisecond
-	BoostGuardCrackLatest = 0.8
 	BoostGuardCrackRim    = 0.93
 	BoostGuardCracksMin   = 8
 	BoostGuardCracksMax   = 10
 	BoostGuardCrackSpread = 0.35
-	BoostGuardRelit       = 0.1
+	BoostGuardRelit       = 300 * time.Millisecond
 )
 
 // A crack runs in BoostGuardCrackStep column steps, each turned off its heading by
@@ -78,36 +83,60 @@ const (
 	BoostGuardBranchShort   = 0.5
 )
 
-// A gale's blades are pale air, white along the edge that leads BoostGaleEdge columns
-// deep and in shade over the BoostGaleShade of their width that trails. They are
-// clear within BoostGaleClear shield radii of the cursor and whole past
-// BoostGaleWhole, in BoostGaleFades steps between, so its shield shows through them.
+// A gale's arms are a hint of cloud, BoostGaleBand of the way from one to the next at
+// BoostGaleCloud opacity, over which streaks of pale air wind: BoostGaleStreaks for
+// each column of its reach, up to BoostGaleAlpha at an arm's edge and BoostGaleCalm of
+// that between arms, in BoostGaleTones steps, none within BoostGaleEye columns of the
+// shield
 const (
-	BoostGaleEdge  = 1.3
-	BoostGaleShade = 0.3
-	BoostGaleClear = 0.45
-	BoostGaleWhole = 1.0
-	BoostGaleFades = 5
+	BoostGaleEye     = 1.5
+	BoostGaleBand    = 0.42
+	BoostGaleCloud   = 0.07
+	BoostGaleStreaks = 1.7
+	BoostGaleAlpha   = 0.45
+	BoostGaleCalm    = 0.34
+	BoostGaleTones   = 3
+	// BoostGaleStep is how often the wind moves: at sixty frames a second, moving with
+	// each sent a terminal half as much again
+	BoostGaleStep = time.Second / 30
 )
 
-// A blade is a crescent on its circle, BoostBladeThick of its width thick at its
-// middle, shaking BoostBladeShake columns in and out BoostBladeShakeHz times a
-// second. Its middle is white out to BoostBladeCore of its thickness and it is
-// whole out to BoostBladeBody; its light trails BoostBladeTail radians back.
+// A gale's streak winds in for BoostGaleLifeMin to Max seconds, BoostGalePitch radians
+// off the circle, at BoostGaleSpeed columns a second by the shield and slower as it is
+// farther out; it shows the way it came in the last BoostGaleTail seconds, no less than
+// BoostGaleShort columns of it and no more than BoostGaleLong
 const (
-	BoostBladeThick   = 1.7
-	BoostBladeShake   = 0.35
-	BoostBladeShakeHz = 31.0
-	BoostBladeCore    = 0.4
-	BoostBladeBody    = 0.72
-	BoostBladeTail    = 0.6
+	BoostGaleLifeMin = 1.6
+	BoostGaleLifeMax = 3.0
+	BoostGalePitch   = 0.25
+	BoostGaleSpeed   = 60.0
+	BoostGaleTail    = 0.4
+	BoostGaleShort   = 8.0
+	BoostGaleLong    = 20.0
 )
 
-// A quad's two bands lie across the front of a sphere BoostQuadMargin columns past
-// the shield and cross where it is nearest the eye, each BoostQuadWidth of its
-// radius either side of its line, a ring from BoostQuadRingIn to BoostQuadRingOut
-// of the radius round the crossing. A cyan piece BoostQuadPiece radians long runs
-// each band, BoostQuadTurnsFrom turns a second as the quad lights to BoostQuadTurnsTo.
+// A blade is dense air: its leading edge, BoostBladeEdge radians deep, what it turns in
+// a sixtieth of a second, so the edges of two frames meet, its body and the
+// BoostBladeShade of its width that trails, each under BoostHalfMin, so text shows. It
+// is clear within BoostBladeClear shield radii and whole past BoostBladeWhole, in
+// BoostBladeFades steps between, and comes and goes in BoostBladeSteps.
+const (
+	BoostBladeEdge       = 0.105
+	BoostBladeShade      = 0.35
+	BoostBladeClear      = 0.9
+	BoostBladeWhole      = 2.0
+	BoostBladeFades      = 5
+	BoostBladeSteps      = 3
+	BoostBladeEdgeAlpha  = 0.44
+	BoostBladeBodyAlpha  = 0.24
+	BoostBladeShadeAlpha = 0.12
+)
+
+// A quad's two bands lie across the front of a sphere BoostQuadMargin columns past the
+// shield and cross where it is nearest the eye, each BoostQuadWidth of its radius either
+// side of its line, a ring from BoostQuadRingIn to BoostQuadRingOut of it round the
+// crossing. A cyan piece BoostQuadPiece radians long runs each band, BoostQuadTurnsFrom
+// turns a second, up to BoostQuadTurnsTo over the quad's last BoostQuadRush.
 const (
 	BoostQuadMargin    = 0.5
 	BoostQuadWidth     = 0.16
@@ -116,6 +145,7 @@ const (
 	BoostQuadPiece     = 0.42
 	BoostQuadTurnsFrom = 0.35
 	BoostQuadTurnsTo   = 2.4
+	BoostQuadRush      = 10 * time.Second
 	// BoostQuadSteps is the steps the bands' color takes from fresh to spent
 	BoostQuadSteps = 32
 )

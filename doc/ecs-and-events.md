@@ -207,7 +207,7 @@ place in the shared-world capture.
 | General behavior | `Particle`, `Tracer`, `Navigation`, `Combat`, `Genotype`, `Lightning`, `Missile`, `Mount`, `Ray`, `Pulse`, `Spirit`, `Materialize` |
 | Species and structures | `Target`, `TargetAnchor`, `Drain`, `Quasar`, `Swarm`, `Storm`, `StormCircle`, `Bullet`, `Pylon`, `Snake`, `SnakeHead`, `SnakeBody`, `SnakeMember`, `Eye`, `Tower`, `Square`, `Kraken`, `Devourer`, `DevourerGut`, `Behavior` (every data species) |
 | Composite entities | `Header`, `Member`, `Gold` (a gold member's pickup time left) |
-| Transient effects and overlays | `Flash`, `Fadeout`, `Splash`, `Marker`, `Button` |
+| Transient effects and overlays | `Flash`, `Fadeout`, `Splash`, `Vision`, `Marker`, `Button` |
 | Lifecycle | `Death`, `Timer` |
 | Special storage | `Position` |
 
@@ -266,7 +266,7 @@ transport the app attaches.
 | `DevourerShape` | The Devourer's body as its system last built it, which its renderers read for that frame instead of building it again; derived, so a snapshot never carries it. |
 | `NavigationDebug` | Per-runtime operator view of navigation internals. |
 | `Status`, `Prof` | Registered atomic metrics, closed by `Freeze` before the first tick, and the profiler. |
-| `Files` | Categorized external file capability. |
+| `Files` | Categorized external file capability; `Resource.Picture` reads a vision's image through it and keeps it for the game. |
 | `Content` | Loaded immutable content corpus capability. |
 | `Audio` | Audio engine; absent from headless and `vif_noaudio` builds. |
 | `Network` | Poll-model transport endpoint, session identity and the session layer's seams; nil in ordinary play (network role `RoleNone`), bound for `-host`/`-join` or a session opened mid-run. |
@@ -404,8 +404,8 @@ as one pooled batch, on this instance alone. It outlives what raised it, so a bo
 a correction brings back stands over its own effect for the half second left of
 it. Two systems do the reading:
 
-- `DeathSystem` reads an entity that draws itself (`shown`): a glyph's or a
-  sigil's rune in its own color, a wall's glyph and background. Every effect but
+- `DeathSystem` reads an entity that draws itself (`shown`): a glyph's, a sigil's
+  or a drop's rune in its own color, a wall's glyph and background. Every effect but
   the particle takes any of them; a particle is a glyph or a sigil.
 - `CompositeSystem` reads a composite whose members draw one body (`bodyOf`): a
   swarm's, a quasar's and a snake head's glyph tables, an eye's and a data
@@ -448,7 +448,10 @@ A species' end names the effect by why it ends:
   it, and a Devourer an install brings back ends its own recede. Its guts fade
   out where they hung, as a cut gut does.
 - An expiry (a swarm's charges or lifetime, a data species' lifetime) fades the
-  body out, and a cancel or an integrity breach leaves nothing.
+  body out, and a cancel or an integrity breach leaves nothing. A body truecolor
+  renders in place of its frames (`Look.Body`) has gone out by then, so the cells its
+  expiry leaves there are blank, as many as a console's, since a journal counts a run's
+  entities whatever its terminal's colors.
 - A member an ablative owner finds dead (a pylon's, a tower's, a storm circle's,
   a snake body's) fades out where it stood, in the color its kind goes critical
   in and not the shade it showed, which only its renderer works out, one pooled
@@ -463,9 +466,9 @@ A species' end names the effect by why it ends:
 - The cells are in no position index and carry no timer or protection of their
   own: an effect loads no cell's occupant budget, however many cells it draws,
   and holds no cell. A glyph line or a nugget, whose placement refuses a cell any
-  entity holds (`PositionBatch.Commit`), lands on one still flashing or fading,
-  where a flash's glyph is drawn over it until the flash ends, as over text
-  drifting through.
+  entity holds (`PositionBatch.Commit`, `NuggetSystem.findCell`), lands on one still
+  flashing or fading, where a flash's glyph is drawn over it until the flash ends,
+  as over text drifting through.
 - Their renderers draw a batch as far through its fade as the deadline stands at
   the frame's moment, the time since the tick included (`deadlineProgress`), so a
   fade steps on every frame. A fade ends in what its cell shows without it, never
@@ -654,7 +657,7 @@ The catalog covers these domains:
 | Player and input | cursor lifecycle/placement and a bot's respawn, character input, deletion and retyping (`r`, `~`, undo), key capture and captured-input presses, mode, per-cursor energy, heat, ember, burst meter, boosts and their tuning, shield and weapons, death waves, nugget and gold jumps, gold pickup |
 | World structure | walls, maze, the scrolling cave, laid maps, glyph placement, composites, gateways and their holds, sends and waves, towers, the magic square, buttons, navigation targets and route graphs, wind and glyph drift |
 | Species and combat | spawn and cancel requests, creation, death, behavior signals, fusion and spirits, attacks and heals, explosions, projectiles, loot, genetics |
-| Visual effects | flash, fadeout, splash, particles, lightning, materialize, markers, motion markers, grayout, strobe and sight, a maze's walls fading in, a Kraken's burn, a Devourer's recede |
+| Visual effects | flash, fadeout, splash, particles, lightning, materialize, markers, motion markers, grayout, strobe and sight, visions, a maze's walls fading in, a Kraken's burn, a Devourer's recede |
 | Multiplayer network | connect/disconnect, participant join/departure, playout lead, cursor state sync, session state |
 
 Payload ownership depends on the event. Death requests, explosion batches, typed

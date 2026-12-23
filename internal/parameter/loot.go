@@ -25,6 +25,15 @@ const (
 	LootDropCountMax = 8
 )
 
+// A boost's drop lying still blows up uncollected LootBoostLife after it falls: a blast
+// LootBlastRadius columns about it, a little past a special-fire center's, landing
+// LootBlastScale times its damage
+const (
+	LootBoostLife   = 10 * time.Second
+	LootBlastRadius = 13.0 // columns
+	LootBlastScale  = 5
+)
+
 // Homing physics, read together: a drop cruises at LootHomingMaxSpeed under
 // LootHomingAccel. Alone the pair holds a circular orbit at speed² / accel, about 19
 // cells, outside LootHomingArrivalRadius; the cornering brake LootSystem applies
@@ -68,6 +77,11 @@ const (
 const (
 	LootGlowRotationPeriod = 500 * time.Millisecond
 	LootGlowIntensity      = 0.7
+
+	// Over the last LootGlowWindUp of a drop's life its glow turns ever faster, up to
+	// LootGlowWindUpRate times its steady rate as it blows up
+	LootGlowWindUp     = 4 * time.Second
+	LootGlowWindUpRate = 3.5
 )
 
 // Movement

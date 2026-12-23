@@ -24,7 +24,7 @@ const (
 	// by DevourerRound of that. Its walls swell by DevourerSwell of it in bumps
 	// DevourerSwellSize of it across, rising and sinking at DevourerSwellRate a
 	// second, and breathe by DevourerBreath of it.
-	DevourerBezel      = 0.23
+	DevourerBezel      = 0.20
 	DevourerEdge       = 2.0
 	DevourerRound      = 0.25
 	DevourerSwell      = 0.2

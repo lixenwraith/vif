@@ -6,6 +6,9 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/pkg/position"
+	"github.com/lixenwraith/vmath"
 )
 
 func TestPersonalNuggetUsesPlayerDomainAndLocalCursor(t *testing.T) {
@@ -31,6 +34,59 @@ func TestPersonalNuggetUsesPlayerDomainAndLocalCursor(t *testing.T) {
 	w.Positions.SetPosition(local, component.PositionComponent{X: 25, Y: 5})
 	if got := nuggets.collectionCursor(25, 5); got != local {
 		t.Fatalf("local cursor claim = %d, want %d", got, local)
+	}
+}
+
+// TestANuggetLandsWhereverItsFieldLeavesRoom: each spawn stands a nugget on an empty
+// cell off the cursor's rows and columns however much text covers the map; where text
+// leaves none there, on the cursor's own rows, past its exclusion and out of reach of
+// the shield that would collect it as it lands; and on a full map nowhere
+func TestANuggetLandsWhereverItsFieldLeavesRoom(t *testing.T) {
+	w, local, _ := testCursorWorld(t)
+	nuggets := ready(NewNuggetSystem(w)).(*NuggetSystem)
+	config := w.Resources.Config
+	cursor, _ := w.Positions.GetPosition(local)
+	w.Components.Shield.SetComponent(local, component.ShieldComponent{Active: true, Radius: 2 * parameter.CursorExclusionX})
+	onRows := func(at component.PositionComponent) bool {
+		return vmath.IntAbs(at.Y-cursor.Y) <= parameter.CursorExclusionY
+	}
+	offLines := func(at component.PositionComponent) bool {
+		return !onRows(at) && at.X > cursor.X+parameter.CursorExclusionX
+	}
+	for _, field := range []struct {
+		name       string
+		free, want func(at component.PositionComponent) bool
+	}{
+		{"its rows and one cell in five off its lines", func(at component.PositionComponent) bool {
+			return onRows(at) || offLines(at) && (at.X+at.Y)%5 == 0
+		}, offLines},
+		{"its rows alone", onRows, func(at component.PositionComponent) bool {
+			return vmath.IntAbs(at.X-cursor.X) > parameter.CursorExclusionX && nuggets.collectionCursor(at.X, at.Y) == 0
+		}},
+		{"a full map", func(component.PositionComponent) bool { return false }, nil},
+	} {
+		w.DestroyEntitiesBatch(w.Components.Glyph.GetAllEntities())
+		for y := range config.MapHeight {
+			for x := range config.MapWidth {
+				if at := (component.PositionComponent{X: x, Y: y}); !field.free(at) {
+					e := w.CreateEntity(core.DomainPlayer)
+					w.Positions.SetPosition(e, at)
+					w.Components.Glyph.SetComponent(e, component.GlyphComponent{Rune: 'a', Type: component.GlyphBlue})
+				}
+			}
+		}
+		for range 20 {
+			nuggets.activeNuggetEntity = 0
+			nuggets.spawnNugget()
+			at, stood := w.Positions.GetPosition(nuggets.activeNuggetEntity)
+			if stood != (field.want != nil) {
+				t.Fatalf("%s: a nugget stood %v", field.name, stood)
+			}
+			if stood && (!field.want(at) || len(w.Positions.EntitiesAt(at, position.ScopeAll)) != 1) {
+				t.Fatalf("%s: a nugget landed on %v", field.name, at)
+			}
+			w.DestroyEntity(nuggets.activeNuggetEntity)
+		}
 	}
 }
 

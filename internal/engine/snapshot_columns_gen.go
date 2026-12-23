@@ -130,12 +130,14 @@ func SharedWorldEncodeStoreColumns(dst []byte, s *SharedWorldState, i int) []byt
 	case 57:
 		return encodeColumnsSplash(dst, s.Splash)
 	case 58:
-		return encodeColumnsMarker(dst, s.Marker)
+		return encodeColumnsVision(dst, s.Vision)
 	case 59:
-		return encodeColumnsButton(dst, s.Button)
+		return encodeColumnsMarker(dst, s.Marker)
 	case 60:
-		return encodeColumnsDeath(dst, s.Death)
+		return encodeColumnsButton(dst, s.Button)
 	case 61:
+		return encodeColumnsDeath(dst, s.Death)
+	case 62:
 		return encodeColumnsTimer(dst, s.Timer)
 	}
 	return dst
@@ -263,12 +265,14 @@ func SharedWorldDecodeStoreColumns(s *SharedWorldState, i int, data []byte) erro
 	case 57:
 		s.Splash = decodeColumnsSplash(r)
 	case 58:
-		s.Marker = decodeColumnsMarker(r)
+		s.Vision = decodeColumnsVision(r)
 	case 59:
-		s.Button = decodeColumnsButton(r)
+		s.Marker = decodeColumnsMarker(r)
 	case 60:
-		s.Death = decodeColumnsDeath(r)
+		s.Button = decodeColumnsButton(r)
 	case 61:
+		s.Death = decodeColumnsDeath(r)
+	case 62:
 		s.Timer = decodeColumnsTimer(r)
 	default:
 		return fmt.Errorf("store %d is not a shared store", i)
@@ -456,6 +460,9 @@ func SharedWorldEncodeDelta(dst []byte, d *SharedWorldDelta) []byte {
 	dst = encodeColumnsSplash(dst, d.Splash.Changed)
 	dst = appendEntities(dst, d.Splash.Removed)
 	dst = appendEntities(dst, d.Splash.Order)
+	dst = encodeColumnsVision(dst, d.Vision.Changed)
+	dst = appendEntities(dst, d.Vision.Removed)
+	dst = appendEntities(dst, d.Vision.Order)
 	dst = encodeColumnsMarker(dst, d.Marker.Changed)
 	dst = appendEntities(dst, d.Marker.Removed)
 	dst = appendEntities(dst, d.Marker.Order)
@@ -652,6 +659,9 @@ func SharedWorldDecodeDelta(data []byte) (SharedWorldDelta, error) {
 	d.Splash.Changed = decodeColumnsSplash(r)
 	d.Splash.Removed = readEntities(r)
 	d.Splash.Order = readEntities(r)
+	d.Vision.Changed = decodeColumnsVision(r)
+	d.Vision.Removed = readEntities(r)
+	d.Vision.Order = readEntities(r)
 	d.Marker.Changed = decodeColumnsMarker(r)
 	d.Marker.Removed = readEntities(r)
 	d.Marker.Order = readEntities(r)
@@ -2759,6 +2769,15 @@ func encodeColumnsPulse(dst []byte, rows []StoreEntry[component.PulseComponent])
 		dst = appendUint(dst, rows[i].Value.Palette)
 	}
 	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Color.R)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Color.G)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Color.B)
+	}
+	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.Elapsed)
 	}
 	for i := range rows {
@@ -2824,6 +2843,15 @@ func decodeColumnsPulse(r *columnReader) []StoreEntry[component.PulseComponent] 
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.Palette, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Color.R, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Color.G, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Color.B, r)
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.Elapsed, r)
@@ -3946,6 +3974,9 @@ func encodeColumnsSquare(dst []byte, rows []StoreEntry[component.SquareComponent
 		dst = appendInt(dst, rows[i].Value.SpellTimer)
 	}
 	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.SpellWait)
+	}
+	for i := range rows {
 		dst = appendUint(dst, rows[i].Value.SpellCast)
 	}
 	for i := range rows {
@@ -4022,6 +4053,9 @@ func decodeColumnsSquare(r *columnReader) []StoreEntry[component.SquareComponent
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.SpellTimer, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.SpellWait, r)
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.SpellCast, r)
@@ -4776,6 +4810,12 @@ func encodeColumnsSplash(dst []byte, rows []StoreEntry[component.SplashComponent
 		dst = appendUint(dst, rows[i].Value.Effect)
 	}
 	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.Turned)
+	}
+	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.Rate)
+	}
+	for i := range rows {
 		dst = appendUint(dst, rows[i].Value.AnchorEntity)
 	}
 	for i := range rows {
@@ -4839,6 +4879,12 @@ func decodeColumnsSplash(r *columnReader) []StoreEntry[component.SplashComponent
 		readUint(&rows[i].Value.Effect, r)
 	}
 	for i := range rows {
+		readF64(&rows[i].Value.Turned, r)
+	}
+	for i := range rows {
+		readF64(&rows[i].Value.Rate, r)
+	}
+	for i := range rows {
 		readUint(&rows[i].Value.AnchorEntity, r)
 	}
 	for i := range rows {
@@ -4867,6 +4913,81 @@ func decodeColumnsSplash(r *columnReader) []StoreEntry[component.SplashComponent
 	}
 	for i := range rows {
 		readUint(&rows[i].Value.Slot, r)
+	}
+	return rows
+}
+
+func encodeColumnsVision(dst []byte, rows []StoreEntry[component.VisionComponent]) []byte {
+	dst = appendEntityColumn(dst, rows)
+	for i := range rows {
+		dst = appendString(dst, rows[i].Value.Path)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.X)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Y)
+	}
+	for i := range rows {
+		dst = appendF64(dst, rows[i].Value.Radius)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.In)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Hold)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.Out)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Tint.R)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Tint.G)
+	}
+	for i := range rows {
+		dst = appendUint(dst, rows[i].Value.Tint.B)
+	}
+	return dst
+}
+
+func decodeColumnsVision(r *columnReader) []StoreEntry[component.VisionComponent] {
+	n := r.rows()
+	if n == 0 {
+		return nil
+	}
+	rows := make([]StoreEntry[component.VisionComponent], n)
+	readEntityColumn(rows, r)
+	for i := range rows {
+		readString(&rows[i].Value.Path, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.X, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.Y, r)
+	}
+	for i := range rows {
+		readF64(&rows[i].Value.Radius, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.In, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.Hold, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.Out, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Tint.R, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Tint.G, r)
+	}
+	for i := range rows {
+		readUint(&rows[i].Value.Tint.B, r)
 	}
 	return rows
 }

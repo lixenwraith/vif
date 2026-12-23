@@ -96,6 +96,7 @@ type SharedWorldState struct {
 	Flash        []StoreEntry[component.FlashComponent]        `json:"flash,omitempty"`
 	Fadeout      []StoreEntry[component.FadeoutComponent]      `json:"fadeout,omitempty"`
 	Splash       []StoreEntry[component.SplashComponent]       `json:"splash,omitempty"`
+	Vision       []StoreEntry[component.VisionComponent]       `json:"vision,omitempty"`
 	Marker       []StoreEntry[component.MarkerComponent]       `json:"marker,omitempty"`
 	Button       []StoreEntry[component.ButtonComponent]       `json:"button,omitempty"`
 	Death        []StoreEntry[component.DeathComponent]        `json:"death,omitempty"`
@@ -172,6 +173,7 @@ func (w *World) CaptureSharedWorld() SharedWorldState {
 	s.Flash = captureRows(w.Components.Flash.dense, w.Components.Flash.entities, core.DomainShared)
 	s.Fadeout = captureRows(w.Components.Fadeout.dense, w.Components.Fadeout.entities, core.DomainShared)
 	s.Splash = captureRows(w.Components.Splash.dense, w.Components.Splash.entities, core.DomainShared)
+	s.Vision = captureRows(w.Components.Vision.dense, w.Components.Vision.entities, core.DomainShared)
 	s.Marker = captureRows(w.Components.Marker.dense, w.Components.Marker.entities, core.DomainShared)
 	s.Button = captureRows(w.Components.Button.dense, w.Components.Button.entities, core.DomainShared)
 	s.Death = captureRows(w.Components.Death.dense, w.Components.Death.entities, core.DomainShared)
@@ -247,6 +249,7 @@ func (w *World) InstallSharedWorld(s SharedWorldState) {
 	installRows(w.Components.Flash, s.Flash)
 	installRows(w.Components.Fadeout, s.Fadeout)
 	installRows(w.Components.Splash, s.Splash)
+	installRows(w.Components.Vision, s.Vision)
 	installRows(w.Components.Marker, s.Marker)
 	installRows(w.Components.Button, s.Button)
 	installRows(w.Components.Death, s.Death)
@@ -296,6 +299,7 @@ type PlayerWorldState struct {
 	Flash       []StoreEntry[component.FlashComponent]       `json:"flash,omitempty"`
 	Fadeout     []StoreEntry[component.FadeoutComponent]     `json:"fadeout,omitempty"`
 	Splash      []StoreEntry[component.SplashComponent]      `json:"splash,omitempty"`
+	Vision      []StoreEntry[component.VisionComponent]      `json:"vision,omitempty"`
 	Marker      []StoreEntry[component.MarkerComponent]      `json:"marker,omitempty"`
 	Death       []StoreEntry[component.DeathComponent]       `json:"death,omitempty"`
 	Timer       []StoreEntry[component.TimerComponent]       `json:"timer,omitempty"`
@@ -335,6 +339,7 @@ func (w *World) CapturePlayerWorld() PlayerWorldState {
 	s.Flash = captureRows(w.Components.Flash.dense, w.Components.Flash.entities, core.DomainPlayer)
 	s.Fadeout = captureRows(w.Components.Fadeout.dense, w.Components.Fadeout.entities, core.DomainPlayer)
 	s.Splash = captureRows(w.Components.Splash.dense, w.Components.Splash.entities, core.DomainPlayer)
+	s.Vision = captureRows(w.Components.Vision.dense, w.Components.Vision.entities, core.DomainPlayer)
 	s.Marker = captureRows(w.Components.Marker.dense, w.Components.Marker.entities, core.DomainPlayer)
 	s.Death = captureRows(w.Components.Death.dense, w.Components.Death.entities, core.DomainPlayer)
 	s.Timer = captureRows(w.Components.Timer.dense, w.Components.Timer.entities, core.DomainPlayer)
@@ -373,6 +378,7 @@ func (w *World) InstallPlayerWorld(s PlayerWorldState) {
 	installPlayerRows(w.Components.Flash, s.Flash)
 	installPlayerRows(w.Components.Fadeout, s.Fadeout)
 	installPlayerRows(w.Components.Splash, s.Splash)
+	installPlayerRows(w.Components.Vision, s.Vision)
 	installPlayerRows(w.Components.Marker, s.Marker)
 	installPlayerRows(w.Components.Death, s.Death)
 	installPlayerRows(w.Components.Timer, s.Timer)
@@ -447,6 +453,7 @@ type WorldOrder struct {
 	Flash        []core.Entity                     `json:"flash,omitempty"`
 	Fadeout      []core.Entity                     `json:"fadeout,omitempty"`
 	Splash       []core.Entity                     `json:"splash,omitempty"`
+	Vision       []core.Entity                     `json:"vision,omitempty"`
 	Marker       []core.Entity                     `json:"marker,omitempty"`
 	Button       []core.Entity                     `json:"button,omitempty"`
 	Death        []core.Entity                     `json:"death,omitempty"`
@@ -515,6 +522,7 @@ func (w *World) CaptureOrder() WorldOrder {
 	o.Flash = orderOf(w.Components.Flash.entities)
 	o.Fadeout = orderOf(w.Components.Fadeout.entities)
 	o.Splash = orderOf(w.Components.Splash.entities)
+	o.Vision = orderOf(w.Components.Vision.entities)
 	o.Marker = orderOf(w.Components.Marker.entities)
 	o.Button = orderOf(w.Components.Button.entities)
 	o.Death = orderOf(w.Components.Death.entities)
@@ -702,6 +710,9 @@ func (w *World) InstallOrder(o WorldOrder) error {
 	if err := reorderStore(w.Components.Splash, o.Splash); err != nil {
 		return fmt.Errorf("splash: %w", err)
 	}
+	if err := reorderStore(w.Components.Vision, o.Vision); err != nil {
+		return fmt.Errorf("vision: %w", err)
+	}
 	if err := reorderStore(w.Components.Marker, o.Marker); err != nil {
 		return fmt.Errorf("marker: %w", err)
 	}
@@ -788,6 +799,7 @@ type SharedWorldDelta struct {
 	Flash        StoreDelta[component.FlashComponent]        `json:"flash,omitzero"`
 	Fadeout      StoreDelta[component.FadeoutComponent]      `json:"fadeout,omitzero"`
 	Splash       StoreDelta[component.SplashComponent]       `json:"splash,omitzero"`
+	Vision       StoreDelta[component.VisionComponent]       `json:"vision,omitzero"`
 	Marker       StoreDelta[component.MarkerComponent]       `json:"marker,omitzero"`
 	Button       StoreDelta[component.ButtonComponent]       `json:"button,omitzero"`
 	Death        StoreDelta[component.DeathComponent]        `json:"death,omitzero"`
@@ -861,6 +873,7 @@ func DiffSharedWorld(base, next SharedWorldState) SharedWorldDelta {
 	d.Flash = diffStore(base.Flash, next.Flash, equalFlash)
 	d.Fadeout = diffStore(base.Fadeout, next.Fadeout, equalFadeout)
 	d.Splash = diffStore(base.Splash, next.Splash, equalSplash)
+	d.Vision = diffStore(base.Vision, next.Vision, equalVision)
 	d.Marker = diffStore(base.Marker, next.Marker, equalMarker)
 	d.Button = diffStore(base.Button, next.Button, equalButton)
 	d.Death = diffStore(base.Death, next.Death, equalDeath)
@@ -930,6 +943,7 @@ func ApplySharedWorldDelta(base SharedWorldState, d SharedWorldDelta) SharedWorl
 	s.Flash = applyStore(base.Flash, d.Flash)
 	s.Fadeout = applyStore(base.Fadeout, d.Fadeout)
 	s.Splash = applyStore(base.Splash, d.Splash)
+	s.Vision = applyStore(base.Vision, d.Vision)
 	s.Marker = applyStore(base.Marker, d.Marker)
 	s.Button = applyStore(base.Button, d.Button)
 	s.Death = applyStore(base.Death, d.Death)
@@ -998,6 +1012,7 @@ func (d SharedWorldDelta) DeltaEntries() int {
 	n += d.Flash.Entries()
 	n += d.Fadeout.Entries()
 	n += d.Splash.Entries()
+	n += d.Vision.Entries()
 	n += d.Marker.Entries()
 	n += d.Button.Entries()
 	n += d.Death.Entries()
@@ -1069,6 +1084,7 @@ func SharedWorldDifference(a, b SharedWorldState) WorldDifference {
 	w.Entries += countStoreDifference(a.Flash, b.Flash, touched, equalFlash)
 	w.Entries += countStoreDifference(a.Fadeout, b.Fadeout, touched, equalFadeout)
 	w.Entries += countStoreDifference(a.Splash, b.Splash, touched, equalSplash)
+	w.Entries += countStoreDifference(a.Vision, b.Vision, touched, equalVision)
 	w.Entries += countStoreDifference(a.Marker, b.Marker, touched, equalMarker)
 	w.Entries += countStoreDifference(a.Button, b.Button, touched, equalButton)
 	w.Entries += countStoreDifference(a.Death, b.Death, touched, equalDeath)
@@ -1277,6 +1293,9 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	for _, en := range s.Splash {
 		target[en.Entity] = struct{}{}
 	}
+	for _, en := range s.Vision {
+		target[en.Entity] = struct{}{}
+	}
 	for _, en := range s.Marker {
 		target[en.Entity] = struct{}{}
 	}
@@ -1364,6 +1383,7 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	reconcileStore(w.Components.Flash, s.Flash)
 	reconcileStore(w.Components.Fadeout, s.Fadeout)
 	reconcileStore(w.Components.Splash, s.Splash)
+	reconcileStore(w.Components.Vision, s.Vision)
 	reconcileStore(w.Components.Marker, s.Marker)
 	reconcileStore(w.Components.Button, s.Button)
 	reconcileStore(w.Components.Death, s.Death)
@@ -1441,6 +1461,7 @@ func (w *World) ReconcileSharedFrom(src *World, record bool) *WorldReconcile {
 	d.Flash = compareStoreFrom(r, w.Components.Flash, src.Components.Flash, equalFlash)
 	d.Fadeout = compareStoreFrom(r, w.Components.Fadeout, src.Components.Fadeout, equalFadeout)
 	d.Splash = compareStoreFrom(r, w.Components.Splash, src.Components.Splash, equalSplash)
+	d.Vision = compareStoreFrom(r, w.Components.Vision, src.Components.Vision, equalVision)
 	d.Marker = compareStoreFrom(r, w.Components.Marker, src.Components.Marker, equalMarker)
 	d.Button = compareStoreFrom(r, w.Components.Button, src.Components.Button, equalButton)
 	d.Death = compareStoreFrom(r, w.Components.Death, src.Components.Death, equalDeath)
@@ -1602,7 +1623,7 @@ func equalRay(a, b *component.RayComponent) bool {
 }
 
 func equalPulse(a, b *component.PulseComponent) bool {
-	return math.Float64bits(float64(a.PulseSpec.Radius)) == math.Float64bits(float64(b.PulseSpec.Radius)) && a.PulseSpec.Duration == b.PulseSpec.Duration && a.PulseSpec.Sustained == b.PulseSpec.Sustained && a.PulseSpec.Grow == b.PulseSpec.Grow && math.Float64bits(float64(a.PulseSpec.Start)) == math.Float64bits(float64(b.PulseSpec.Start)) && a.PulseSpec.HitInterval == b.PulseSpec.HitInterval && a.PulseSpec.Style == b.PulseSpec.Style && a.PulseSpec.Attack == b.PulseSpec.Attack && a.PulseSpec.Charged == b.PulseSpec.Charged && a.X == b.X && a.Y == b.Y && a.Owner == b.Owner && a.Anchor == b.Anchor && a.Hostile == b.Hostile && a.Damage == b.Damage && a.Palette == b.Palette && a.Elapsed == b.Elapsed && a.HitTimer == b.HitTimer
+	return math.Float64bits(float64(a.PulseSpec.Radius)) == math.Float64bits(float64(b.PulseSpec.Radius)) && a.PulseSpec.Duration == b.PulseSpec.Duration && a.PulseSpec.Sustained == b.PulseSpec.Sustained && a.PulseSpec.Grow == b.PulseSpec.Grow && math.Float64bits(float64(a.PulseSpec.Start)) == math.Float64bits(float64(b.PulseSpec.Start)) && a.PulseSpec.HitInterval == b.PulseSpec.HitInterval && a.PulseSpec.Style == b.PulseSpec.Style && a.PulseSpec.Attack == b.PulseSpec.Attack && a.PulseSpec.Charged == b.PulseSpec.Charged && a.X == b.X && a.Y == b.Y && a.Owner == b.Owner && a.Anchor == b.Anchor && a.Hostile == b.Hostile && a.Damage == b.Damage && a.Palette == b.Palette && a.Color == b.Color && a.Elapsed == b.Elapsed && a.HitTimer == b.HitTimer
 }
 
 func equalSpirit(a, b *component.SpiritComponent) bool {
@@ -1753,7 +1774,11 @@ func equalFadeout(a, b *component.FadeoutComponent) bool {
 }
 
 func equalSplash(a, b *component.SplashComponent) bool {
-	return *a == *b
+	return a.Content == b.Content && a.Length == b.Length && a.Color == b.Color && a.Font == b.Font && a.Effect == b.Effect && math.Float64bits(float64(a.Turned)) == math.Float64bits(float64(b.Turned)) && math.Float64bits(float64(a.Rate)) == math.Float64bits(float64(b.Rate)) && a.AnchorEntity == b.AnchorEntity && a.AnchorX == b.AnchorX && a.AnchorY == b.AnchorY && a.MarginLeft == b.MarginLeft && a.MarginRight == b.MarginRight && a.MarginTop == b.MarginTop && a.MarginBottom == b.MarginBottom && a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.Slot == b.Slot
+}
+
+func equalVision(a, b *component.VisionComponent) bool {
+	return a.Path == b.Path && a.X == b.X && a.Y == b.Y && math.Float64bits(float64(a.Radius)) == math.Float64bits(float64(b.Radius)) && a.In == b.In && a.Hold == b.Hold && a.Out == b.Out && a.Tint == b.Tint
 }
 
 func equalMarker(a, b *component.MarkerComponent) bool {

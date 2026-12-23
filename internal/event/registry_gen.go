@@ -4,7 +4,7 @@ package event
 
 // EventTypeCount is the number of declared EventType constants, including EventNone
 // Values are contiguous in [0, EventTypeCount)
-const EventTypeCount = 237
+const EventTypeCount = 240
 
 // InitRegistry populates the registry from the EventType const block in type.go
 // Must be called once at startup
@@ -72,6 +72,7 @@ func InitRegistry() {
 	RegisterType("EventGoldPickup", EventGoldPickup)
 	RegisterType("EventSplashTimerRequest", EventSplashTimerRequest)
 	RegisterType("EventSplashTimerCancel", EventSplashTimerCancel)
+	RegisterType("EventSplashTimerFlash", EventSplashTimerFlash)
 	RegisterType("EventSplashTextRequest", EventSplashTextRequest)
 	RegisterType("EventGlyphLineRequest", EventGlyphLineRequest)
 	RegisterType("EventGlyphClearRequest", EventGlyphClearRequest)
@@ -180,6 +181,7 @@ func InitRegistry() {
 	RegisterType("EventGrayoutEnd", EventGrayoutEnd)
 	RegisterType("EventStrobeRequest", EventStrobeRequest)
 	RegisterType("EventSightRequest", EventSightRequest)
+	RegisterType("EventVisionRequest", EventVisionRequest)
 	RegisterType("EventSpiritSpawnRequest", EventSpiritSpawnRequest)
 	RegisterType("EventSpiritScatterRequest", EventSpiritScatterRequest)
 	RegisterType("EventSpiritDespawnRequest", EventSpiritDespawnRequest)
@@ -243,6 +245,7 @@ func InitRegistry() {
 	RegisterType("EventGatewayWaveDefeated", EventGatewayWaveDefeated)
 	RegisterType("EventSquareSpawnRequest", EventSquareSpawnRequest)
 	RegisterType("EventSquareAligned", EventSquareAligned)
+	RegisterType("EventSquareSpellCast", EventSquareSpellCast)
 	RegisterType("EventSquareHit", EventSquareHit)
 	RegisterType("EventSquareShieldFell", EventSquareShieldFell)
 	RegisterType("EventGeneticRegisterSpecies", EventGeneticRegisterSpecies)
@@ -315,6 +318,7 @@ var eventClasses = [EventTypeCount]EventClass{
 	EventGoldPickup:                      ClassBus,
 	EventSplashTimerRequest:              ClassLocal,
 	EventSplashTimerCancel:               ClassLocal,
+	EventSplashTimerFlash:                ClassLocal,
 	EventSplashTextRequest:               ClassLocal,
 	EventGlyphLineRequest:                ClassLocal,
 	EventGlyphClearRequest:               ClassLocal,
@@ -423,6 +427,7 @@ var eventClasses = [EventTypeCount]EventClass{
 	EventGrayoutEnd:                      ClassLocal,
 	EventStrobeRequest:                   ClassLocal,
 	EventSightRequest:                    ClassLocal,
+	EventVisionRequest:                   ClassLocal,
 	EventSpiritSpawnRequest:              ClassStamped,
 	EventSpiritScatterRequest:            ClassLocal,
 	EventSpiritDespawnRequest:            ClassStamped,
@@ -486,6 +491,7 @@ var eventClasses = [EventTypeCount]EventClass{
 	EventGatewayWaveDefeated:             ClassShared,
 	EventSquareSpawnRequest:              ClassShared,
 	EventSquareAligned:                   ClassShared,
+	EventSquareSpellCast:                 ClassShared,
 	EventSquareHit:                       ClassBus,
 	EventSquareShieldFell:                ClassBus,
 	EventGeneticRegisterSpecies:          ClassShared,

@@ -233,14 +233,14 @@ func TestEveryLayerDeclaresItsClip(t *testing.T) {
 	}
 	playfield := map[RenderPriority]bool{
 		PriorityBackground: true, PriorityPing: true,
-		PriorityWall: true, PriorityChargeLine: true,
+		PriorityWall: true, PriorityChargeLine: true, PriorityVision: true,
 		PrioritySigil: true, PriorityGlyph: true, PriorityGold: true,
 		PriorityNugget: true, PriorityHealthBar: true,
 		PriorityDevourer: true, PriorityPylon: true, PriorityTower: true, PrioritySquare: true, PriorityStorm: true, PriorityKraken: true,
 		PriorityEye: true, PrioritySnake: true, PriorityDrain: true,
 		PriorityQuasar: true, PrioritySwarm: true, PriorityBehavior: true, PriorityTracer: true,
 		PriorityMaterialize: true, PriorityTeleportLine: true,
-		PriorityShield: true, PriorityEmber: true, PriorityBoost: true, PriorityOrb: true,
+		PriorityShield: true, PriorityEmber: true, PriorityBoost: true, PriorityVisionLift: true, PriorityOrb: true,
 		PriorityLightning: true, PriorityMissile: true, PriorityPulse: true, PriorityRay: true,
 		PriorityBullet: true, PriorityFlash: true, PriorityFadeout: true,
 		PriorityExplosion: true, PrioritySpirit: true, PriorityPulseGlow: true, PriorityLanding: true, PriorityButton: true, PrioritySplash: true,

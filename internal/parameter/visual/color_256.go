@@ -45,6 +45,9 @@ const (
 // Lightning256ColorLUT is the background per lightning color type: cyan, red, gold, green, violet
 var Lightning256ColorLUT = [5]uint8{ConBrightCyan, ConBrightRed, ConBrightYellow, ConBrightGreen, ConBrightMagenta}
 
+// Lightning256Core is the middle of a trunk, whatever color its forks are
+const Lightning256Core = ConBrightWhite
+
 // SpiritBaseOffsets color determines starting point in gradient (0-255) for spirit animation coloring
 // Uses existing HeatGradientLUT, progress maps to LUT range based on base color offset
 var SpiritBaseOffsets = [8]int{
@@ -93,8 +96,9 @@ const (
 	Storm256GreenPulse = ConBrightGreen
 	Storm256Muzzle     = ConBrightYellow
 	Storm256BlueGlow   = ConYellow
-	// The boosts on a console: a guard's rim, a gale's blades, a blade's middle, a
-	// quad's bands from fresh to spent with the piece running round them, a chain's
+	Fireball256Smoke   = ConGray
+	// The boosts on a console: a guard's rim, a gale's streaks, a blade's leading edge,
+	// a quad's bands from fresh to spent with the piece running round them, a chain's
 	// links and the ring round its shield, and a sweep's rays
 	Boost256Glass     = ConBrightWhite
 	Boost256Gale      = ConBrightBlue

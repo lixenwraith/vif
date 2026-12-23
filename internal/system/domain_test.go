@@ -21,6 +21,7 @@ var allowedDomainAccess = map[string]string{
 	"storm:Nugget":    "D-12 footprint sweep classifies a personal victim for local lifecycle notification",
 	"kraken:Nugget":   "D-12 footprint sweep classifies a personal victim for local lifecycle notification",
 	"devourer:Nugget": "D-12 footprint sweep classifies a personal victim for local lifecycle notification",
+	"devourer:Loot":   "D-12 footprint sweep takes the drops at rest under it, each instance its own",
 }
 
 // ownerAuthoredStores are the cursor-exclusive components exactly one instance

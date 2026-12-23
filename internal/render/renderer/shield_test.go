@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
@@ -139,6 +140,61 @@ func TestAShieldDrawsAtItsOwnRadiusAndColor(t *testing.T) {
 				t.Errorf("color %v: field = %v, want %v", c.tint, got, want)
 			}
 		}
+	}
+}
+
+// TestADropsGlowSpeedsUpWithoutAJump: a drop's glow only ever turns faster as its life
+// runs out, from its steady turn to LootGlowWindUpRate of it, its angle whole all along
+func TestADropsGlowSpeedsUpWithoutAJump(t *testing.T) {
+	const step = time.Millisecond
+	turn := float64(step) / float64(parameter.LootGlowRotationPeriod)
+	rate, last := 1.0, 0.0
+	for left := component.LootSpecs[component.LootGale].Life; left >= 0; left -= step {
+		_, lead := lootWindUp(left)
+		now := 1 + (lead-last)/turn
+		if now < rate-1e-6 || now > parameter.LootGlowWindUpRate+1e-6 {
+			t.Fatalf("%v before it blows up, the glow turns at %.4f of its steady rate after %.4f", left, now, rate)
+		}
+		rate, last = now, lead
+	}
+	if rate < 0.99*parameter.LootGlowWindUpRate {
+		t.Fatalf("the glow turns at %.2f of its steady rate as the drop blows up, want %.2f", rate, parameter.LootGlowWindUpRate)
+	}
+}
+
+// TestADropsGlowTurnsByTheLifeItHasLeft: at one moment of the game clock a drop with no
+// life running lights its rim where its steady turn stands, and one whose glow is half
+// a turn ahead by now the rim across from it
+func TestADropsGlowTurnsByTheLifeItHasLeft(t *testing.T) {
+	gameCtx, _ := peerWorld(t, 1)
+	w := gameCtx.World
+	w.Resources.Config.ColorMode = terminal.ColorMode256
+	drop := w.CreateEntity(core.DomainPlayer)
+	look := visual.LootVisuals[component.LootQuad]
+	w.Positions.SetPosition(drop, component.PositionComponent{X: 40, Y: 12})
+	w.Components.Loot.SetComponent(drop, component.LootComponent{Type: component.LootQuad, Look: look})
+	w.Components.Shield.SetComponent(drop, component.ShieldComponent{Active: true, Type: component.ShieldTypeLoot, Radius: parameter.LootShieldRadius})
+	half := component.LootSpecs[component.LootQuad].Life
+	for lead := 0.0; lead < 0.5; half -= time.Millisecond {
+		_, lead = lootWindUp(half)
+	}
+
+	r, rc := NewShieldRenderer(gameCtx), peerContext(gameCtx)
+	rc.GameTime = time.Unix(0, 0) // the start of a steady turn, which faces right
+	lit := func() (left, right bool) {
+		buf := render.NewRenderBuffer(terminal.ColorMode256, 80, 24)
+		r.Render(rc, buf)
+		glow := color.RGBTo256(look.Glow)
+		return buf.CellAt(38, 12).Bg.R == glow, buf.CellAt(42, 12).Bg.R == glow
+	}
+	if left, right := lit(); left || !right {
+		t.Fatalf("a steady glow lights the rim's left %t and right %t, want the right alone", left, right)
+	}
+	var timer component.TimerComponent
+	timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: half, Duration: component.LootSpecs[component.LootQuad].Life}
+	w.Components.Timer.SetComponent(drop, timer)
+	if left, right := lit(); !left || right {
+		t.Fatalf("half a turn ahead, the glow lights the rim's left %t and right %t, want the left alone", left, right)
 	}
 }
 

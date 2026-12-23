@@ -241,6 +241,20 @@ type SightPayload struct {
 	Trail bool `toml:"trail"`
 }
 
+// VisionRequestPayload shows the image at Path in a circle about a cell. It opens
+// from the middle over InMs, stands HoldMs and burns away over OutMs; a time left
+// zero is skipped. It changes no simulation: a wave that kills is sent beside it.
+type VisionRequestPayload struct {
+	Path   string    `toml:"path"` // Name below a config root's image/
+	X      int       `toml:"x"`
+	Y      int       `toml:"y"`
+	Radius float64   `toml:"radius"` // columns; 0 = the largest circle the view holds about the cell
+	InMs   int64     `toml:"in_ms"`
+	HoldMs int64     `toml:"hold_ms"`
+	OutMs  int64     `toml:"out_ms"`
+	Tint   color.RGB `toml:"tint"` // its rim's and its fronts' light; zero = the image's own
+}
+
 // CursorScopePayload scopes local effects to an owned cursor, or all local cursors
 // when zero. Shared FSM emissions need this scope to preserve D-6.
 type CursorScopePayload struct {
@@ -432,6 +446,13 @@ type SplashTimerRequestPayload struct {
 // SplashTimerCancelPayload cancels countdown timer of an anchor
 type SplashTimerCancelPayload struct {
 	AnchorEntity core.Entity `toml:"anchor_entity"`
+}
+
+// SplashTimerFlashPayload flashes the pickup countdown of an anchor until the next
+// tick, faster the more of what it waits on is Done, 0 to 1
+type SplashTimerFlashPayload struct {
+	AnchorEntity core.Entity `toml:"anchor_entity"`
+	Done         float64     `toml:"done"`
 }
 
 // SplashTextPayload writes text at its origin cell, the top left of its first glyph,
@@ -858,12 +879,29 @@ type FlashRequestPayload struct {
 type ExplosionType uint8
 
 const (
-	ExplosionTypeDust    ExplosionType = iota // Cyan palette
-	ExplosionTypeMissile                      // Visual only, warm palette
-	ExplosionTypeEye                          // Self-destruct explosion with character noise
+	ExplosionTypeDust     ExplosionType = iota // Cyan palette
+	ExplosionTypeMissile                       // Visual only, warm palette
+	ExplosionTypeEye                           // Self-destruct explosion with character noise
+	ExplosionTypeFireball                      // Loot whose life ran out, in its own colors
+	ExplosionTypeCount
 )
 
-var explosionTypeNames = [...]string{ExplosionTypeDust: "dust", ExplosionTypeMissile: "missile", ExplosionTypeEye: "eye"}
+// ExplosionSpec is one explosion type: the name a document calls it by, how long it
+// lasts when its request does not say, and whether one near another of its type joins
+// it, which starts that over
+type ExplosionSpec struct {
+	Name     string
+	Duration time.Duration
+	Joins    bool
+}
+
+// ExplosionSpecs is indexed by ExplosionType
+var ExplosionSpecs = [ExplosionTypeCount]ExplosionSpec{
+	ExplosionTypeDust:     {Name: "dust", Duration: parameter.ExplosionFieldDuration, Joins: true},
+	ExplosionTypeMissile:  {Name: "missile", Duration: parameter.ExplosionFieldDuration, Joins: true},
+	ExplosionTypeEye:      {Name: "eye", Duration: parameter.ExplosionFieldDuration, Joins: true},
+	ExplosionTypeFireball: {Name: "fireball", Duration: parameter.FireballDuration},
+}
 
 // ExplosionRequestPayload requires explicit attack data for the D-3 explosion.
 // CrossingID seeds derived hits independently of each receiver's timing.
@@ -893,13 +931,16 @@ type ExplosionBatchRequestPayload struct {
 	Scale   uint8 // Damage multiplier; zero is one
 }
 
-// ExplosionVisualRequestPayload is player-domain presentation for one center.
+// ExplosionVisualRequestPayload is player-domain presentation for one center. A
+// fireball cools from white through Color to Glow, a drop's look; zero is its type's.
 type ExplosionVisualRequestPayload struct {
 	X        int           `toml:"x"`
 	Y        int           `toml:"y"`
 	Radius   float64       `toml:"radius"`
 	Duration time.Duration `toml:"duration"`
 	Type     ExplosionType `toml:"type"`
+	Color    color.RGB     `toml:"color"`
+	Glow     color.RGB     `toml:"glow"`
 }
 
 // ExplosionVisualBatchRequestPayload is player-domain presentation for a group
@@ -1546,7 +1587,7 @@ type SpeciesLandRequestPayload struct {
 
 // LootSpawnRequestPayload names an event drop's kind and cell; no drop table is
 // rolled. A still drop stays at its cell, and ReturnMs above 0 brings one collected
-// back there that long after.
+// back there that long after, no life running out on it.
 type LootSpawnRequestPayload struct {
 	Type     component.LootType `toml:"type"`
 	X        int                `toml:"x"`
@@ -1971,6 +2012,11 @@ type SquareSpawnRequestPayload struct {
 	ShieldStep  int64    `toml:"shield_step"`
 }
 
+// SquareSpellPayload names the kind whose blocks filled a lit spell's places
+type SquareSpellPayload struct {
+	Kind component.SquareKind `toml:"kind"`
+}
+
 // SquareAlignedPayload names the kind that fired and its line: the top row, the
 // bottom row, the left column, the right, the middle row, the middle column
 type SquareAlignedPayload struct {
@@ -1990,9 +2036,13 @@ type BurstSpendRequestPayload struct {
 	Entity core.Entity `toml:"entity"`
 }
 
-// DeathWaveRequestPayload names the cursor a death wave runs out from
+// DeathWaveRequestPayload names the cursor a death wave runs out from; a zero field
+// takes component.DeathWave's
 type DeathWaveRequestPayload struct {
-	Entity core.Entity `toml:"entity"`
+	Entity     core.Entity `toml:"entity"`
+	Reach      float64     `toml:"reach"`       // columns from the cursor; 0 = the map's far corner
+	DurationMs int64       `toml:"duration_ms"` // the run out to its reach
+	Color      color.RGB   `toml:"color"`       // its band's; zero = its cursor's polarity's
 }
 
 // SquareHitPayload names a square's cursor: the one a touch on its blocks cost, or

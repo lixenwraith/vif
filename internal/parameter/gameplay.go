@@ -65,6 +65,12 @@ const (
 	CursorExclusionX = 5
 	// CursorExclusionY is vertical distance from cursor that blocks spawn
 	CursorExclusionY = 3
+
+	// BodyExclusionX and BodyExclusionY are the columns and rows a nugget lands clear of
+	// a body that would take it, about as far as a Devourer's walls and guts sway in the
+	// seconds a cursor needs to reach it
+	BodyExclusionX = 4
+	BodyExclusionY = 2
 )
 
 // Spawn Rate Management

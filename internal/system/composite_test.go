@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
@@ -238,6 +239,43 @@ func TestADataSpeciesLeavesItsPrototypesLook(t *testing.T) {
 		if got := end.cells[event.EventSpiritScatterRequest]; len(end.cells) != 1 || !slices.Equal(got, want) {
 			t.Fatalf("enraged %v: a warden scattered %+v, want %+v", c.enraged, end.cells, want)
 		}
+	}
+}
+
+// TestARenderedBodyItsLifetimePutOutLeavesNothingShown: a body truecolor renders fades
+// as its lifetime ends, so none of the cells its end leaves shows there; a console, which
+// draws the frame, and a body cut short of its lifetime show them all. As many are left
+// in either color mode, or a run's entities would turn on the terminal it played in.
+func TestARenderedBodyItsLifetimePutOutLeavesNothingShown(t *testing.T) {
+	left := map[int]bool{}
+	for _, c := range []struct {
+		mode  terminal.ColorMode
+		left  time.Duration
+		shows bool
+	}{
+		{terminal.ColorModeTrueColor, 0, false},
+		{terminal.ColorModeTrueColor, time.Second, true},
+		{terminal.ColorMode256, 0, true},
+	} {
+		ctx, _, header := newWardenWorld(t, wardenX+4, wardenY)
+		w := ctx.World
+		w.Resources.Config.ColorMode = c.mode
+		w.Resources.Behaviors = slices.Clone(w.Resources.Behaviors)
+		b, _ := w.Components.Behavior.GetPtr(header)
+		w.Resources.Behaviors[b.Program].Look.Body = 1
+		var timer component.TimerComponent
+		timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: c.left, Duration: time.Minute}
+		w.Components.Timer.SetComponent(header, timer)
+
+		end := endBody(t, w, ready(NewCompositeSystem(w)).(*CompositeSystem), header, component.DeathFadeout)
+		cells := end.cells[event.EventFadeoutSpawnBatch]
+		left[len(cells)] = true
+		if shows := slices.ContainsFunc(cells, func(e component.EffectCell) bool { return e.Rune != 0 || e.Solid }); shows != c.shows {
+			t.Fatalf("color mode %v, %v of its lifetime left: cells that show %v, want %v", c.mode, c.left, shows, c.shows)
+		}
+	}
+	if len(left) != 1 || left[0] {
+		t.Fatalf("the ends left %v cells, want as many of each", left)
 	}
 }
 

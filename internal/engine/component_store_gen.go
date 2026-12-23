@@ -67,6 +67,7 @@ const (
 	FlashBit
 	FadeoutBit
 	SplashBit
+	VisionBit
 	MarkerBit
 	ButtonBit
 	DeathBit
@@ -134,6 +135,7 @@ type Component struct {
 	Flash        *Store[component.FlashComponent]
 	Fadeout      *Store[component.FadeoutComponent]
 	Splash       *Store[component.SplashComponent]
+	Vision       *Store[component.VisionComponent]
 	Marker       *Store[component.MarkerComponent]
 	Button       *Store[component.ButtonComponent]
 	Death        *Store[component.DeathComponent]
@@ -200,6 +202,7 @@ func initComponents(w *World) {
 	w.Components.Flash = NewStore[component.FlashComponent](w, FlashBit)
 	w.Components.Fadeout = NewStore[component.FadeoutComponent](w, FadeoutBit)
 	w.Components.Splash = NewStore[component.SplashComponent](w, SplashBit)
+	w.Components.Vision = NewStore[component.VisionComponent](w, VisionBit)
 	w.Components.Marker = NewStore[component.MarkerComponent](w, MarkerBit)
 	w.Components.Button = NewStore[component.ButtonComponent](w, ButtonBit)
 	w.Components.Death = NewStore[component.DeathComponent](w, DeathBit)
@@ -394,6 +397,9 @@ func (w *World) removeEntity(e core.Entity) {
 	}
 	if mask&SplashBit != 0 {
 		w.Components.Splash.RemoveEntity(e, true)
+	}
+	if mask&VisionBit != 0 {
+		w.Components.Vision.RemoveEntity(e, true)
 	}
 	if mask&MarkerBit != 0 {
 		w.Components.Marker.RemoveEntity(e, true)
@@ -600,6 +606,9 @@ func (w *World) removeEntitiesBatch(entities []core.Entity) {
 	if union&SplashBit != 0 {
 		w.Components.Splash.RemoveBatch(entities, true)
 	}
+	if union&VisionBit != 0 {
+		w.Components.Vision.RemoveBatch(entities, true)
+	}
 	if union&MarkerBit != 0 {
 		w.Components.Marker.RemoveBatch(entities, true)
 	}
@@ -681,6 +690,7 @@ func (w *World) wipeAll() {
 	w.Components.Flash.ClearAllComponents()
 	w.Components.Fadeout.ClearAllComponents()
 	w.Components.Splash.ClearAllComponents()
+	w.Components.Vision.ClearAllComponents()
 	w.Components.Marker.ClearAllComponents()
 	w.Components.Button.ClearAllComponents()
 	w.Components.Death.ClearAllComponents()
@@ -750,6 +760,7 @@ type componentCopies struct {
 	Flash        storeCopy[component.FlashComponent]
 	Fadeout      storeCopy[component.FadeoutComponent]
 	Splash       storeCopy[component.SplashComponent]
+	Vision       storeCopy[component.VisionComponent]
 	Marker       storeCopy[component.MarkerComponent]
 	Button       storeCopy[component.ButtonComponent]
 	Death        storeCopy[component.DeathComponent]
@@ -816,6 +827,7 @@ func (w *World) copyComponentsOut(reuse *componentCopies) (c componentCopies) {
 	c.Flash = w.Components.Flash.copyOut(reuse.Flash)
 	c.Fadeout = w.Components.Fadeout.copyOut(reuse.Fadeout)
 	c.Splash = w.Components.Splash.copyOut(reuse.Splash)
+	c.Vision = w.Components.Vision.copyOut(reuse.Vision)
 	c.Marker = w.Components.Marker.copyOut(reuse.Marker)
 	c.Button = w.Components.Button.copyOut(reuse.Button)
 	c.Death = w.Components.Death.copyOut(reuse.Death)
@@ -883,6 +895,7 @@ func (w *World) copyComponentsIn(c componentCopies) {
 	w.Components.Flash.copyIn(c.Flash)
 	w.Components.Fadeout.copyIn(c.Fadeout)
 	w.Components.Splash.copyIn(c.Splash)
+	w.Components.Vision.copyIn(c.Vision)
 	w.Components.Marker.copyIn(c.Marker)
 	w.Components.Button.copyIn(c.Button)
 	w.Components.Death.copyIn(c.Death)

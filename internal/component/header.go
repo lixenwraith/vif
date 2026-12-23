@@ -53,9 +53,9 @@ var BehaviorSpecies = [...]SpeciesType{
 	BehaviorData:     SpeciesNone,
 }
 
-// BehaviorEatsWalls marks a body that clears the walls it covers, so a wall never
-// displaces one of its cells
-var BehaviorEatsWalls = [len(BehaviorNames)]bool{BehaviorKraken: true, BehaviorDevourer: true}
+// BehaviorDevours marks a body that clears what it covers, walls and text alike: a
+// wall never displaces one of its cells, and a spawner passes them over
+var BehaviorDevours = [len(BehaviorNames)]bool{BehaviorKraken: true, BehaviorDevourer: true}
 
 // CompositeType defines how the composite handles damage and lifecycle
 type CompositeType uint8

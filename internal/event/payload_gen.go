@@ -64,6 +64,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGoldPickup:                      func() any { return new(GoldPickupPayload) },
 	EventSplashTimerRequest:              func() any { return new(SplashTimerRequestPayload) },
 	EventSplashTimerCancel:               func() any { return new(SplashTimerCancelPayload) },
+	EventSplashTimerFlash:                func() any { return new(SplashTimerFlashPayload) },
 	EventSplashTextRequest:               func() any { return new(SplashTextPayload) },
 	EventGlyphLineRequest:                func() any { return new(GlyphLinePayload) },
 	EventGlyphClearRequest:               func() any { return new(GlyphClearPayload) },
@@ -157,6 +158,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGrayoutEnd:                      func() any { return new(CursorScopePayload) },
 	EventStrobeRequest:                   func() any { return new(StrobeRequestPayload) },
 	EventSightRequest:                    func() any { return new(SightPayload) },
+	EventVisionRequest:                   func() any { return new(VisionRequestPayload) },
 	EventSpiritSpawnRequest:              func() any { return new(SpiritSpawnRequestPayload) },
 	EventLightningSpawnRequest:           func() any { return new(LightningSpawnRequestPayload) },
 	EventLightningUpdateRequest:          func() any { return new(LightningUpdateRequestPayload) },
@@ -204,6 +206,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGatewayWaveDefeated:             func() any { return new(GatewayWavePayload) },
 	EventSquareSpawnRequest:              func() any { return new(SquareSpawnRequestPayload) },
 	EventSquareAligned:                   func() any { return new(SquareAlignedPayload) },
+	EventSquareSpellCast:                 func() any { return new(SquareSpellPayload) },
 	EventSquareHit:                       func() any { return new(SquareHitPayload) },
 	EventSquareShieldFell:                func() any { return new(SquareHitPayload) },
 	EventGeneticRegisterSpecies:          func() any { return new(GeneticRegisterSpeciesPayload) },
@@ -262,6 +265,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGoldPickup:                      &codecGoldPickupPayload,
 	EventSplashTimerRequest:              &codecSplashTimerRequestPayload,
 	EventSplashTimerCancel:               &codecSplashTimerCancelPayload,
+	EventSplashTimerFlash:                &codecSplashTimerFlashPayload,
 	EventSplashTextRequest:               &codecSplashTextPayload,
 	EventGlyphLineRequest:                &codecGlyphLinePayload,
 	EventGlyphClearRequest:               &codecGlyphClearPayload,
@@ -355,6 +359,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGrayoutEnd:                      &codecCursorScopePayload,
 	EventStrobeRequest:                   &codecStrobeRequestPayload,
 	EventSightRequest:                    &codecSightPayload,
+	EventVisionRequest:                   &codecVisionRequestPayload,
 	EventSpiritSpawnRequest:              &codecSpiritSpawnRequestPayload,
 	EventLightningSpawnRequest:           &codecLightningSpawnRequestPayload,
 	EventLightningUpdateRequest:          &codecLightningUpdateRequestPayload,
@@ -402,6 +407,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGatewayWaveDefeated:             &codecGatewayWavePayload,
 	EventSquareSpawnRequest:              &codecSquareSpawnRequestPayload,
 	EventSquareAligned:                   &codecSquareAlignedPayload,
+	EventSquareSpellCast:                 &codecSquareSpellPayload,
 	EventSquareHit:                       &codecSquareHitPayload,
 	EventSquareShieldFell:                &codecSquareHitPayload,
 	EventGeneticRegisterSpecies:          &codecGeneticRegisterSpeciesPayload,
@@ -878,6 +884,15 @@ var codecSplashTimerCancelPayload = structCodec{size: unsafe.Sizeof(SplashTimerC
 	{off: unsafe.Offsetof(SplashTimerCancelPayload{}.AnchorEntity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 }}
 
+func (p *SplashTimerFlashPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecSplashTimerFlashPayload, unsafe.Pointer(p)
+}
+
+var codecSplashTimerFlashPayload = structCodec{size: unsafe.Sizeof(SplashTimerFlashPayload{}), fields: []field{
+	{off: unsafe.Offsetof(SplashTimerFlashPayload{}.AnchorEntity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(SplashTimerFlashPayload{}.Done), kind: kindFloat},
+}}
+
 func (p *SplashTextPayload) codec() (*structCodec, unsafe.Pointer) {
 	return &codecSplashTextPayload, unsafe.Pointer(p)
 }
@@ -1084,6 +1099,9 @@ func (p *DeathWaveRequestPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecDeathWaveRequestPayload = structCodec{size: unsafe.Sizeof(DeathWaveRequestPayload{}), fields: []field{
 	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.Reach), kind: kindFloat},
+	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.DurationMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.Color), kind: kindStruct, sub: &codecColorRGB},
 }}
 
 var codecMountPulse = structCodec{size: unsafe.Sizeof(MountPulse{}), fields: []field{
@@ -1372,6 +1390,8 @@ var codecExplosionVisualRequestPayload = structCodec{size: unsafe.Sizeof(Explosi
 	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Radius), kind: kindFloat},
 	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Duration), kind: kindInt, size: unsafe.Sizeof(time.Duration(0))},
 	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Type), kind: kindUint, size: unsafe.Sizeof(ExplosionType(0))},
+	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Color), kind: kindStruct, sub: &codecColorRGB},
+	{off: unsafe.Offsetof(ExplosionVisualRequestPayload{}.Glow), kind: kindStruct, sub: &codecColorRGB},
 }}
 
 func (p *ExplosionVisualBatchRequestPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -1786,6 +1806,21 @@ func (p *SightPayload) codec() (*structCodec, unsafe.Pointer) {
 var codecSightPayload = structCodec{size: unsafe.Sizeof(SightPayload{}), fields: []field{
 	{off: unsafe.Offsetof(SightPayload{}.Dark), kind: kindBool},
 	{off: unsafe.Offsetof(SightPayload{}.Trail), kind: kindBool},
+}}
+
+func (p *VisionRequestPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecVisionRequestPayload, unsafe.Pointer(p)
+}
+
+var codecVisionRequestPayload = structCodec{size: unsafe.Sizeof(VisionRequestPayload{}), fields: []field{
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Path), kind: kindString},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Radius), kind: kindFloat},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.InMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.HoldMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.OutMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Tint), kind: kindStruct, sub: &codecColorRGB},
 }}
 
 func (p *SpiritSpawnRequestPayload) codec() (*structCodec, unsafe.Pointer) {
@@ -2383,6 +2418,14 @@ func (p *SquareAlignedPayload) codec() (*structCodec, unsafe.Pointer) {
 var codecSquareAlignedPayload = structCodec{size: unsafe.Sizeof(SquareAlignedPayload{}), fields: []field{
 	{off: unsafe.Offsetof(SquareAlignedPayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.SquareKind(0))},
 	{off: unsafe.Offsetof(SquareAlignedPayload{}.Line), kind: kindInt, size: unsafe.Sizeof(int(0))},
+}}
+
+func (p *SquareSpellPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecSquareSpellPayload, unsafe.Pointer(p)
+}
+
+var codecSquareSpellPayload = structCodec{size: unsafe.Sizeof(SquareSpellPayload{}), fields: []field{
+	{off: unsafe.Offsetof(SquareSpellPayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.SquareKind(0))},
 }}
 
 func (p *SquareHitPayload) codec() (*structCodec, unsafe.Pointer) {

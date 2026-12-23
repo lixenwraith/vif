@@ -141,3 +141,64 @@ func TestADangerCountdownTurnsFromYellowToRed(t *testing.T) {
 		}
 	}
 }
+
+// A pickup countdown holds its own color until it is asked to turn, then goes from
+// yellow to the darker one and back from where the last tick left it, on past that tick
+// with the frame. On a console it steps between two entries its eight backgrounds hold
+// apart, the bright one a foreground block.
+func TestAPickupCountdownTurnsOnFromTheTick(t *testing.T) {
+	t.Parallel()
+	turn := visual.SplashTurns[component.SplashPickup]
+	tick := time.Unix(100, 0)
+	for _, tc := range []struct {
+		turned, rate float64
+		since        time.Duration
+		color        color.RGB
+		entry        uint8
+	}{
+		{0.4, 0, 25 * time.Millisecond, visual.RgbSplashWhite, visual.ConWhite},
+		{0, 4, 0, turn.From, visual.ConBrightYellow},
+		{0.4, 4, 25 * time.Millisecond, turn.To, visual.ConWhite},
+		{0.9, 4, 25 * time.Millisecond, turn.From, visual.ConBrightYellow},
+	} {
+		for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
+			w := engine.NewWorld()
+			gameCtx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
+			w.Resources.Config.ColorMode = mode
+			w.Resources.Time.PaceTime, w.Resources.Time.DeltaTime = tick, 50*time.Millisecond
+			countdown := component.SplashComponent{Length: 1, Color: visual.RgbSplashWhite, Effect: component.SplashPickup,
+				Turned: tc.turned, Rate: tc.rate, AnchorX: 10, AnchorY: 2, Slot: component.SlotTimer}
+			countdown.Content[0] = '8'
+			w.Components.Splash.SetComponent(w.CreateEntity(core.DomainPlayer), countdown)
+			rc := peerContext(gameCtx)
+			rc.GameTime = tick.Add(tc.since)
+
+			buf := render.NewRenderBuffer(mode, 80, 24)
+			var frame frameSurface
+			if mode == terminal.ColorMode256 {
+				buf.SetConsole(render.ConsoleFor(render.VGAPalette), false)
+			}
+			NewSplashRenderer(gameCtx).Render(rc, buf)
+			buf.FlushToTerminal(&frame)
+			want, blank := tc.color, visual.RgbBackground
+			if mode == terminal.ColorMode256 {
+				want, blank = color.RGB{R: tc.entry}, color.RGB{R: visual.ConBlack}
+			}
+			inked := 0
+			for i, cell := range frame.cells {
+				shown := cell.Bg
+				if cell.Rune == '█' {
+					shown = cell.Fg
+				}
+				if shown == want {
+					inked++
+				} else if shown != blank && shown != (color.RGB{}) {
+					t.Fatalf("mode %d, %.1f turns in at %.0f a second, %v on: cell %d shows %v, want %v", mode, tc.turned, tc.rate, tc.since, i, shown, want)
+				}
+			}
+			if inked == 0 {
+				t.Fatalf("mode %d, %.1f turns in at %.0f a second, %v on: no cell shows %v", mode, tc.turned, tc.rate, tc.since, want)
+			}
+		}
+	}
+}

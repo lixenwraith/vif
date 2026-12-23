@@ -1,22 +1,32 @@
 # Storm region: every third storm kill opens the next boss, the Kraken, the
 # Devourer and then the tower
 
+# Held from the omen to the region's end, whichever way it ends: the drains' pause,
+# and the gold cycle, a region of its own beside the states the storm goes through
 [states.StormHold]
 parent = "Root"
 on_enter = [
     { action = "EmitEvent", event = "EventDrainPause", reconcile = true },
+    { action = "SpawnRegion", region = "storm_gold", initial_state = "StormGoldSpawn" },
 ]
 on_exit = [
+    { action = "TerminateRegion", region = "storm_gold" },
     { action = "EmitEvent", event = "EventDrainResume", reconcile = true },
 ]
+
+# Sequences back to back: one carried in runs on, and however one ends, typed, timed
+# out or broken by the storm, the next is asked for at once. One still standing as the
+# region ends is main's to adopt, or a boss's setup to cancel.
+[states]
+StormGoldSpawn = { macro = "GoldSpawn", prefix = "Storm" }
+StormGoldRetry = { macro = "GoldWait", prefix = "Storm", ms = 100 }
+StormGoldActive = { macro = "GoldActive", next = "StormGoldSpawn" }
 
 # The storm lands as its omen ends, three seconds after it lights its three circles
 # round the center
 [states.StormSetup]
 parent = "StormHold"
 on_enter = [
-    # Storm, Kraken, Devourer and tower have no gold of their own; each setup ends a carried one
-    { action = "EmitEvent", event = "EventGoldCancel" },
     { action = "EmitEvent", event = "EventMaterializeRequest", origin = "center", payload = { type = "omen", species = "storm" } },
 ]
 transitions = [

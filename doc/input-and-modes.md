@@ -478,7 +478,9 @@ every state. Held-button and
 auto-fire deadlines share de-duplication within each cooldown slot, and a special
 fire request either makes says so (`FireSpecialRequestPayload.Repeat`), so a
 scenario that answers special fire, as `shadows`' sonar does, answers presses
-alone. `a` remains ordinary text in Insert, Search, and Command modes.
+alone, and dust still ripening waits for one
+([Gameplay §7](gameplay.md#7-weapons-and-attacks)). `a` remains ordinary text in
+Insert, Search, and Command modes.
 
 ## 8. APM signal
 

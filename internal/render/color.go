@@ -32,7 +32,7 @@ var coarseIndex = sync.OnceValue(func() *[consoleLUTSize]uint8 {
 	for key := range t {
 		l, bestD := Lab(lutColor(key)), float64(visual.CoarseBgPaletteDE)
 		for i := range xterm {
-			if d := labDistance(l, xterm[i]); d < bestD {
+			if d := LabDistance(l, xterm[i]); d < bestD {
 				t[key], bestD = uint8(16+i), d
 			}
 		}

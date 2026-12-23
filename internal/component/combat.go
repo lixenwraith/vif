@@ -73,11 +73,11 @@ const (
 	CombatAttackBurn      // a charged pulse's follow-up; nothing spends its immunity, so only a ward blocks it
 	CombatAttackStrike    // a magic square's strike, all a body's hit points
 	CombatAttackDeathWave // a death wave, all a body's hit points as its edge passes
-	CombatAttackConfuse   // a magic square's tempest spell: no damage, a confuse
-	CombatAttackGale      // a gale boost's vane: no damage, a throw
+	CombatAttackConfuse   // no damage, a confuse; nothing in play lands it
+	CombatAttackGale      // a gale boost's arm: no damage, a throw
 	CombatAttackBlade     // a blade boost's edge, all a touched body's hit points
 	CombatAttackSweep     // a sweep boost's ray, as much
-	CombatAttackChain     // a chain boost's chain: no damage, a haul
+	CombatAttackChain     // a chain boost's chain: a bite and a haul
 	CombatAttackTypeCount
 )
 
@@ -164,11 +164,12 @@ const (
 // StatusSpec is what a status does to the body it runs on, which every species reads
 // alike: whether it holds the body still, refused by one shielded from being moved
 // (Moves), lengthened by a hit while it runs or left to run out, landed on the member
-// an ablative composite's hit struck, and its tick. A profile naming no duration or
-// period leaves the status's own.
+// an ablative composite's hit struck, and its tick, of its own magnitude where that is
+// no damage. A profile naming no duration or period leaves the status's own.
 type StatusSpec struct {
 	Name             string
 	Duration, Period time.Duration
+	Magnitude        int
 	Holds, Moves     bool
 	Refresh, Member  bool
 	Tick             StatusTick
@@ -180,7 +181,8 @@ var StatusSpecs = [StatusCount]StatusSpec{
 	StatusBurn:    {Name: "burn", Refresh: true, Member: true, Tick: StatusTickDamage},
 	StatusWard:    {Name: "ward"},
 	StatusConfuse: {Name: "confuse", Duration: parameter.ConfuseDuration, Period: parameter.ConfusePeriod, Moves: true, Refresh: true, Tick: StatusTickKick},
-	StatusHaul:    {Name: "haul", Duration: parameter.BoostChainHaul, Period: parameter.GameUpdateInterval, Holds: true, Moves: true, Tick: StatusTickHaul},
+	StatusHaul: {Name: "haul", Duration: parameter.BoostChainHaul, Period: parameter.GameUpdateInterval,
+		Magnitude: parameter.BoostChainRing * parameter.PlayerShieldRadius, Holds: true, Moves: true, Tick: StatusTickHaul},
 }
 
 // Status is one effect a hit or the entity's own species left on a combat entity,

@@ -104,6 +104,12 @@ func (r *HealthBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 		if b, ok := r.gameCtx.World.Components.Behavior.GetComponent(entity); ok && int(b.Program) < len(r.gameCtx.World.Resources.Behaviors) {
 			p := &r.gameCtx.World.Resources.Behaviors[b.Program]
 			spec.foot, spec.maxHP = p.Footprint, p.HitPoints
+			// A rendered body goes out ahead of its lifetime's end, its bar as that begins
+			if timer, ok := r.gameCtx.World.Components.Timer.GetPtr(entity); ok && p.Look.Body != 0 && !r.palette {
+				if life := timer.Slots[component.TimerDeadline]; life.Duration > 0 && life.Remaining < visual.BodyFade {
+					return true
+				}
+			}
 		}
 		// A Kraken's and a Devourer's full bar is the hit points it rose with
 		if k, ok := r.gameCtx.World.Components.Kraken.GetComponent(entity); ok && k.MaxHitPoints > 0 {

@@ -254,6 +254,10 @@ flowchart TD
     Dual --> Wall
     Wall --> Pattern["internal/pattern PatternResult"]
     Pattern --> ECS["one composite wall: wall entities and normal renderer"]
+    Ask["VisionRequest"] --> Read["Resource.Picture opens it through FileService, once a game"]
+    Dual --> Read
+    Read --> Picture["internal/pattern Picture"]
+    Picture --> Circle["a vision's circle: the vision renderer"]
 ```
 
 Ascimage ([its repository](https://github.com/lixenwraith/ascimage)) converts raster images into terminal cells
@@ -281,9 +285,20 @@ The `.aimg` anchor offset is available in `PatternResult` as authored image
 metadata, but `WallSystem` does not consume it. A file that fails to open or decode
 is reported on the status line and spawns nothing.
 
+A vision (`EventVisionRequest`, [FSM reference](fsm-reference.md#visions)) shows an
+image in a circle about a cell and changes no simulation.
+`pattern.ReadPicture` decodes its truecolor cells into samples, two by two a cell, and
+refuses more than 262,144 cells (`PictureMaxCells`). `Resource.Picture` reads a name
+the first time it is asked for and keeps the samples, or why it was refused, until the
+next game, so no other tick or frame reads the file. An image that cannot be shown is
+told once a game on the status line, its vision standing undrawn, so a replay makes the
+same entities whether it finds the file or not.
+
 The extensions are `.aimg` and `.aimgz`, and the shipped sample,
 `wad/image/test.aimg`, is an original night landscape (a full moon over hills, a
-lake and pines) in 140 by 39 quadrant cells. `WallPatternSpawnRequest.path` is a
+lake and pines) in 140 by 39 quadrant cells. `wad/image/magic/` holds the ten scenes
+`magic` opens as its spells are cast, original too, in 96 by 48 quadrant cells.
+`WallPatternSpawnRequest.path`, and `VisionRequest.path` alike, is a
 logical name below `image/`, resolved through `-config-dir`, the user
 configuration root, the checkout's `wad/` and the system roots in that order, and
 only a regular file there opens: never a host path, absolute or relative to the
@@ -292,7 +307,8 @@ working directory, since a scenario is served to joiners
 works both with `-config-dir wad` and from an installed tree, independent of the
 process working directory.
 Runtime image opens cross the generic `FileService` capability contributed to
-the world, so `WallSystem` neither discovers roots nor opens host paths itself.
+the world, so neither `WallSystem` nor `Resource.Picture` discovers roots or opens
+host paths itself.
 
 ## 9. Ascimage tool
 
@@ -371,5 +387,6 @@ narrower validation or experimental dependencies.
 | Embedded assets | `internal/asset/asset.go`, its `scenario`, `content`, `input` and `bot` directories, `vif.toml`, `version.txt`, `splash_font.go` |
 | Pattern conversion | `internal/pattern/pattern.go` |
 | Image open and spawn | `internal/system/wall.go` through `internal/service/adapter_file.go` |
+| A vision's image, kept a game | `internal/engine/resource.go` (`Resource.Picture`) through the same service |
 | Image codec | `lixenwraith/ascimage` |
 | Image tool and viewer | `lixenwraith/ascimage` `cmd/ascimage` |

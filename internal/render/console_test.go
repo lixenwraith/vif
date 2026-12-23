@@ -67,7 +67,7 @@ func TestQuantizedTextStaysVisible(t *testing.T) {
 		if playfield := b.CellAt(3, 0); playfield.Bg.R != 0 {
 			t.Errorf("%s: the theme background shows as %d", name, playfield.Bg.R)
 		}
-		if labDistance(c.lab[glyph.Fg.R], c.lab[glyph.Bg.R]) < consoleClashDE {
+		if LabDistance(c.lab[glyph.Fg.R], c.lab[glyph.Bg.R]) < consoleClashDE {
 			t.Errorf("%s: glyph %d on %d vanishes", name, glyph.Fg.R, glyph.Bg.R)
 		}
 		if block.Fg.R != c.fgEntry(yellow, true) {

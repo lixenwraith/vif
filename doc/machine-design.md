@@ -595,8 +595,9 @@ them), `Sustained[A]`, `Emit` (an effect reading `event` and `origin` beside
 the host's own, built once into what each spawn applies before its machine starts,
 as the game's `mount` pushes its `EventMountRequest`), with the host's
 `Integrate`, `Entered` and `Stalled` hooks. `Entries` lists them for `-schema`'s
-`vocabularies.behavior`. The game's verbs bind in `BehaviorVocabulary`
-(`internal/system/behavior.go`) to `behaviorCtx`, refilled per instance:
+`vocabularies.behavior`, and the bodies a prototype may name (kind `body`). The
+game's verbs bind in `BehaviorVocabulary` (`internal/system/behavior.go`) to
+`behaviorCtx`, refilled per instance:
 
 - Predicates read the instance and the world: `TargetDistance`, `LineOfSight`,
   `HPFraction`, `Stunned`, `HasTarget`, `HitWall`, `AtEdge`, `Chance`, `Param` (the
@@ -702,7 +703,8 @@ smaller part of it.
   system for it (§6.2).
   The look (`component.Look`) is the frames cell by cell, each cell a glyph and
   entries of the prototype's fg and bg palettes with its attributes, plus the
-  color of a glyph without an entry and an optional console pair;
+  color of a glyph without an entry, an optional console pair and the body, if any,
+  truecolor renders in place of the frames (`Look.Body`);
   `visual.CompileLook` builds it from the authored rows, the eye's types' art
   included.
 - **Species IDs.** `component.SpeciesType` keeps its code enum, ending at
@@ -763,7 +765,9 @@ smaller part of it.
   `render.PriorityBehavior` after `PrioritySwarm`) draws each header's members
   from the look's frame at `PatternIndex`, each cell its background and its glyph
   in its palette entry, else the look's color; the hit flash, then enraged, tints
-  every glyph. A 256-color host draws a look with a console pair in that pair and
+  every glyph. A look that names a body truecolor renders as that body instead
+  (`bodyPainter`, `renderer/body.go`, [Rendering §7](rendering.md#7-layer-inventory)).
+  A 256-color host draws a look with a console pair in that pair and
   shows a hit by reversing the glyph. `lookPainter` draws the eye's cells too, so
   the two cannot drift. The hit-flash pulse is `hitFlashColor`, one function for
   every species renderer.
@@ -822,9 +826,17 @@ its look under its tier's macro. To define one:
   pair from the console's own entries, the glyph bright (8-15) over a background
   of 0-7, which is all a Linux console's backgrounds take; such an entry passes
   through unchanged ([rendering §6](rendering.md#6-finalization-and-color-modes)).
+- **Body.** `body` names a row of `visual.BodyLooks`, which truecolor renders in place
+  of the frames, and a console never. `craft`, the runners', is a hull flying nose
+  first over a glow with a wake behind it, sized by the footprint's shorter side. Its
+  colors are the palettes' first entries, fg the light on its hull, its glyph, its core
+  and the light it sheds, bg the hull in shade, and its glyph the one the frame shown
+  holds at its middle. A kill still scatters the frame's `glyphs`, so the runners' are
+  shards about the letter. Another body is a row of that table.
 - **State.** The look does not follow the machine's state: the hit flash, then
-  `Enraged`, tints every glyph, `ChargeLine` pulses the charge line and `TeleportLine`
-  draws the teleport line to the stored cell, `Landing` blinks the landing marker
+  `Enraged`, tints every glyph, or a body's hull, `ChargeLine` pulses the charge line
+  and `TeleportLine` draws the teleport line to the stored cell, `Landing` blinks the
+  landing marker
   where the body lands on it, and `Telegraph` raises the splash
   countdown beside the body. A look per state
   would be a feature of its own.

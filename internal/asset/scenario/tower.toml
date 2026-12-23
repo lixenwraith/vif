@@ -132,12 +132,12 @@ TowerSpawnP4 = { macro = "TowerPylon", corner = "br", attach = "TowerAttachGW4",
 TowerAttachGW4 = { macro = "TowerGateway", next = "TowerGoldSpawn" }
 
 # A sequence along the maze's corridors, the next five seconds after one ends
-# (MazeGold* in macros.toml): its states stand under TowerActive, which the chain
+# (Gold* in macros.toml): its states stand under TowerActive, which the chain
 # enters with the first. An eye breaks one lying on its way.
-TowerGoldSpawn = { macro = "MazeGoldSpawn", parent = "TowerActive", prefix = "Tower", cell_width = 5, cell_height = 3 }
-TowerGoldRetry = { macro = "MazeGoldWait", parent = "TowerActive", prefix = "Tower", ms = 500 }
-TowerGoldActive = { macro = "MazeGoldActive", parent = "TowerActive", prefix = "Tower" }
-TowerGoldRest = { macro = "MazeGoldWait", parent = "TowerActive", prefix = "Tower", ms = 5000 }
+TowerGoldSpawn = { macro = "GoldSpawn", parent = "TowerActive", prefix = "Tower", cell_width = 5, cell_height = 3 }
+TowerGoldRetry = { macro = "GoldWait", parent = "TowerActive", prefix = "Tower", ms = 500 }
+TowerGoldActive = { macro = "GoldActive", parent = "TowerActive", next = "TowerGoldRest" }
+TowerGoldRest = { macro = "GoldWait", parent = "TowerActive", prefix = "Tower", ms = 5000 }
 
 # --- Active: Gateways handle spawning, FSM monitors win/loss ---
 

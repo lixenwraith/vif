@@ -45,6 +45,27 @@ func TestRGBWritesComposeOverPaletteColor(t *testing.T) {
 	}
 }
 
+// TestTheOcclusionDimSparesTheGroundsBlocks: the dim darkens the cell of a letter under
+// a transient, so it reads, one on the ground's picture too, and leaves a block glyph the
+// ground drew as lit as it was, since that is half the picture and no letter
+func TestTheOcclusionDimSparesTheGroundsBlocks(t *testing.T) {
+	t.Parallel()
+	lit := color.RGB{R: 200, G: 180, B: 160}
+	b := NewRenderBuffer(terminal.ColorModeTrueColor, 2, 1)
+	b.SetOcclusionDim(true)
+	b.SetWriteMask(visual.MaskWall)
+	b.SetWithBg(0, 0, '▚', visual.RgbBlack, visual.RgbBlack)
+	b.SetWithBg(1, 0, '▚', visual.RgbBlack, visual.RgbBlack)
+	b.SetWriteMask(visual.MaskTransient)
+	b.SetBgOnly(0, 0, lit)
+	b.SetBgOnly(1, 0, lit)
+	b.SetFgOnly(1, 0, '7', visual.RgbBlack, terminal.AttrNone)
+	b.finalize()
+	if ground, letter := b.CellAt(0, 0).Bg, b.CellAt(1, 0).Bg; ground != lit || letter != color.Scale(lit, visual.OcclusionDimFactor) {
+		t.Fatalf("under a transient the ground's block stands on %v and a letter on %v, want %v and its dim", ground, letter, lit)
+	}
+}
+
 // TestNoCellLeavesBlank: after a resize the terminal records its screen as zero
 // cells, so a frame cell left as one, no glyph on black, would never be sent and
 // the terminal's own background would show there instead.

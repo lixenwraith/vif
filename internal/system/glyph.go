@@ -598,15 +598,11 @@ func (s *GlyphSystem) nearCursor(row, startCol, length int) bool {
 	return false
 }
 
-// blocked reports a run of cells on a row that leaves the map or that a wall or rock
-// keeps text out of
+// blocked reports a run of cells on a row that leaves the map, that a wall or rock
+// keeps text out of or that a body would take text from
 func (s *GlyphSystem) blocked(row, startCol, length int) bool {
-	for i := range length {
-		if s.world.Positions.IsBlocked(vmath.Point{X: startCol + i, Y: row}, component.WallBlockSpawn) {
-			return true
-		}
-	}
-	return false
+	run := vmath.Area{X: startCol, Y: row, Width: length, Height: 1}
+	return !s.world.Positions.IsAreaFree(run, component.WallBlockSpawn) || s.world.Positions.Devoured(run)
 }
 
 // enterLine starts text, length runes, entering across an upwind edge, each drawn in

@@ -93,7 +93,7 @@ never enters the replay suffix (D-9).
 | Effect | Crossing artifact |
 |---|---|
 | Direct player hit on a shared target | one combat request per target |
-| Missile, dust, or disruptor area effect | immutable center/radius/attack geometry |
+| Missile, dust, disruptor or loot-blast area effect | immutable center/radius/attack geometry |
 | Fusion of a participant's drains | the species and header cell its materialize or spirit lands, from the causal participant |
 | Shared gold member typed | header, member, and typist cursor |
 | Gold members under a cursor's shield, ember or cell, each tick | header, cursor, member set and the work each takes |
@@ -167,7 +167,7 @@ per-target combat requests derived from that geometry do not.
 ### D-6 — Presentation and personal effects are Player-domain
 
 Lightning, flash, fadeout, splash, motion markers, explosion smoke, a Kraken's
-burn, a Devourer's recede, a maze's fade-in, a cursor's pulses, particles (dust, decay and blossom),
+burn, a Devourer's recede, a maze's fade-in, visions, a cursor's pulses, particles (dust, decay and blossom),
 orbs, bullets, missiles, and loot are Player-domain; a materialize takes its
 requester's domain (§3). Encounter map setups that clear explicitly preserve loot; run resets clear it. Shared
 corrections retain each receiver's drops and ownership, and loot revalidates its
@@ -378,9 +378,9 @@ resize changes only local viewport/camera state; it cannot crop the map or annou
 a Shared cursor move. A scenario's `[map]` floor bounds every one of these writes
 from below; it travels with the scenario, so every instance holds the same one.
 A crop first moves what stands still on the map, then tags what the new bounds
-leave outside: each `engine.Reflower` (an inert pylon's system, a magic square's)
-and a fixed cursor take the cell `ConfigResource.Standing` gives theirs, as far
-from the edge whose third of the map it stood in, or from the middle, so a
+leave outside: each `engine.Reflower` (an inert pylon's system, a magic square's, a
+vision's) and a fixed cursor take the cell `ConfigResource.Standing` gives theirs, as
+far from the edge whose third of the map it stood in, or from the middle, so a
 layout laid from the map's anchors stands as a new game would lay it.
 
 The session-shared latch survives lobby wait, disconnect, and journal replay. A
@@ -663,7 +663,7 @@ is the Shared placement gate.
 | Domain | Entities |
 |---|---|
 | **Shared** | cursor, quasar, swarm, storm, snake, eye, pylon, kraken, devourer, data species, tower, gateway, wall, gold, marker, button, FSM, time |
-| **Player** | glyph, nugget, drain, particle (dust/decay/blossom), tracer, bullet, missile, orb, lightning, flash, fadeout, splash, motion marker, explosion presentation, loot |
+| **Player** | glyph, nugget, drain, particle (dust/decay/blossom), tracer, bullet, missile, orb, lightning, flash, fadeout, splash, vision, motion marker, explosion presentation, loot |
 | **Stamped** | materialize, spirit; domain is resolved per request |
 
 Gold is contested Shared state. A member's pickup time is a Shared component

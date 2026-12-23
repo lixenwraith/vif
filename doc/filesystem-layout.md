@@ -59,7 +59,7 @@ vif/
 ├── audio/       music.toml, sounds.toml (optional overrides)
 │   └── bank/    the bank as installed: sfx.toml, music.toml
 ├── content/     .txt and .toml typing corpus
-├── image/       .aimg wall assets
+├── image/       .aimg assets: walls and visions
 └── bot/         a player's bot graphs, one <name>.toml each, and in the user root
                  what a learning one keeps, <graph>.<scenario>.<network>.json
 ```
@@ -91,7 +91,7 @@ bank. Beside it `audio/` is empty until a user or stapes writes an override:
 stapes reads and writes the user root's `audio/` documents and keeps its own files
 in a root of its own ([Audio §4](audio.md#4-stapes)).
 `image/` is the discovery category for `.aimg` and `.aimgz` assets named by a
-`WallPatternSpawnRequest`.
+`WallPatternSpawnRequest` or a `VisionRequest`, as `magic`'s in `image/magic/`.
 
 ## 3. Resolution policy
 
@@ -134,7 +134,7 @@ is a restart's (`:n td`), unless `vif.toml` named the same.
 | Music | `audio/music.toml` | the bank's patterns |
 | Sounds | `audio/sounds.toml` | the bank's sounds and the instruments |
 | Content | `content/` | embedded tutorial corpus |
-| Wall image | `image/<name>.aimg`, or `.aimgz` | none; failure is reported in the game status |
+| Wall or vision image | `image/<name>.aimg`, or `.aimgz` | none; failure is reported in the game status, a vision's once a game |
 | Bot graph | `bot/<name>.toml`, or the path `-bot` names | the run's scenario's bot of that name, then the embedded `default` ([Bots](bots.md#writing-a-graph)) |
 
 An explicit scenario directory means one whose entry is directly at
@@ -142,8 +142,8 @@ An explicit scenario directory means one whose entry is directly at
 root's whole tree before the next, so a user root's `test/td` shadows a system
 root's `td`; the menu's list names a scenario its name does not reach by its path
 instead, and one a higher root holds at the same path not at all. An explicit content file pins delivery to that file. For a wall
-image, the event's path is a logical name below each root's `image/` directory,
-opened only as a regular file there; it may include nested directories but not
+or a vision image, the event's path is a logical name below each root's `image/`
+directory, opened only as a regular file there; it may include nested directories but not
 `..`, and a host path, absolute or relative, is never opened, since the scenario
 naming it may have come from a peer. Missing explicit paths or names other than
 the built-in `fighter` are errors; absent discovered overrides are normal.

@@ -69,6 +69,8 @@ type ExplosionCenter struct {
 	Age       int64               // Nanoseconds since spawn
 	DurNano   int64               // Lifetime in nanoseconds
 	Type      event.ExplosionType // Explosion variant for palette selection
+	Color     color.RGB           // A fireball's, cooling into Glow; zero is its type's own
+	Glow      color.RGB
 }
 
 func NewTransientResource() *TransientResource {

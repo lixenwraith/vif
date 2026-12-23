@@ -20,6 +20,7 @@ type PulseRenderer struct {
 	gameCtx *engine.GameContext
 	mask    uint8
 	looks   [component.PulseStyleCount]*pulseLook // nil for a style another layer draws
+	wave    component.PulseComponent              // the wave being drawn, carried on to the frame
 }
 
 // pulseLook is how one style draws: its shape, its cell's blend and its colors
@@ -28,6 +29,15 @@ type pulseLook struct {
 	cell    pulseCellRenderer
 	colors  [component.PaletteCount]color.RGB
 	console [component.PaletteCount]uint8
+}
+
+// light is what a pulse draws in and a console's entry for it: its own color where
+// its request named one, a console's the nearest to it, else its palette's
+func (l *pulseLook) light(p *component.PulseComponent) (color.RGB, uint8) {
+	if p.Color != (color.RGB{}) {
+		return p.Color, color.RGBTo16(p.Color)
+	}
+	return l.colors[p.Palette], l.console[p.Palette]
 }
 
 // pulseCellRenderer draws one cell of a pulse in the color mode chosen at construction
@@ -112,9 +122,16 @@ func (r *PulseRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffe
 		return
 	}
 	buf.SetWriteMask(r.mask)
+	since, _ := sinceTick(ctx, r.gameCtx.World.Resources.Time)
 	pulses.Each(func(_ core.Entity, p *component.PulseComponent) bool {
 		if p.Style < component.PulseStyleCount && p.Palette < component.PaletteCount && p.Radius > 0 {
 			if look := r.looks[p.Style]; look != nil {
+				if p.Style == component.PulseWave {
+					// Its edge runs columns a tick, which drawn at the tick would step
+					r.wave = *p
+					r.wave.Elapsed += since
+					p = &r.wave
+				}
 				look.draw(ctx, buf, p, look)
 			}
 		}
@@ -145,7 +162,7 @@ func renderRing(ctx render.RenderContext, buf *render.RenderBuffer, p *component
 	}
 	// The ripples turn twice over the pulse's life
 	phaseOffset := progress * 2 * vmath.TwoPi
-	c, entry := look.colors[p.Palette], look.console[p.Palette]
+	c, entry := look.light(p)
 	for mapY := startY; mapY <= endY; mapY++ {
 		dy := float64(mapY - p.Y)
 		for mapX := startX; mapX <= endX; mapX++ {
@@ -180,7 +197,7 @@ func renderGlow(ctx render.RenderContext, buf *render.RenderBuffer, p *component
 	if !ok {
 		return
 	}
-	c, entry := look.colors[p.Palette], look.console[p.Palette]
+	c, entry := look.light(p)
 	for mapY := startY; mapY <= endY; mapY++ {
 		ny := float64(mapY-p.Y) * invRy
 		for mapX := startX; mapX <= endX; mapX++ {
@@ -209,7 +226,7 @@ func renderWave(ctx render.RenderContext, buf *render.RenderBuffer, p *component
 	if !ok {
 		return
 	}
-	c, entry := look.colors[p.Palette], look.console[p.Palette]
+	c, entry := look.light(p)
 	for mapY := startY; mapY <= endY; mapY++ {
 		dy := ctx.CellAspect.Circular(float64(mapY - p.Y))
 		reach := front*front - dy*dy

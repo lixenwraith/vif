@@ -541,8 +541,11 @@ resize or visibility change cannot replace that reason.
 
 A browser has no config root: solo, it plays the embedded scenario and content on
 the built-in keymap or an embedded one `-k` names (`?arg=-k%3Dvim`), and CLI
-arguments alone cannot give it the editable `wad/` tree a native build resolves. What a native run writes back to `vif.toml`'s `[play]` the page
-keeps in the site's storage (`localStorage`, read again under the page's Web Lock at
+arguments alone cannot give it the editable `wad/` tree a native build resolves. It
+holds no `image/` either: a scenario's vision does not show, which its status line says
+once a game (`Visions unavailable in a browser`), and what the scenario sends beside
+it, as the wave of `magic`'s spells, runs alike. What a native run writes back to
+`vif.toml`'s `[play]` the page keeps in the site's storage (`localStorage`, read again under the page's Web Lock at
 each write, since a Worker has none), so each visit starts as the last was left,
 and two tabs' changes both land when they are made apart: a settings
 document made from the embedded one at the first change and brought up to date at

@@ -174,6 +174,15 @@ func (b *RenderBuffer) CellAt(x, y int) terminal.Cell {
 	return b.cells[y*b.width+x]
 }
 
+// MaskAt reads one cell's mask, none outside the buffer: what drew it, for a layer
+// that gives way to some of it
+func (b *RenderBuffer) MaskAt(x, y int) uint8 {
+	if !b.Bounds().Contains(x, y) {
+		return visual.MaskNone
+	}
+	return b.masks[y*b.width+x]
+}
+
 // BackgroundAt returns the composed background, substituting fallback for an
 // untouched cell whose staging value remains zero until finalization.
 func (b *RenderBuffer) BackgroundAt(x, y int, fallback color.RGB) color.RGB {
@@ -193,6 +202,17 @@ func (b *RenderBuffer) composedBg(idx int, fallback color.RGB) color.RGB {
 		return b.paletteRGB(cell.Bg.R)
 	}
 	return cell.Bg
+}
+
+// GroundBlock reports a cell still showing a block glyph the ground drew, a vision's or
+// rock's: half its picture, and no letter to read
+func (b *RenderBuffer) GroundBlock(x, y int) bool {
+	return b.Bounds().Contains(x, y) && b.groundBlock(y*b.width+x)
+}
+
+func (b *RenderBuffer) groundBlock(i int) bool {
+	r := b.cells[i].Rune
+	return b.masks[i]&visual.MaskWall != 0 && r >= '▀' && r <= '▟'
 }
 
 // SetWriteMask sets the mask for subsequent draw operations
@@ -613,7 +633,7 @@ func finalizeTrueColor(b *RenderBuffer) {
 		case cell.Attrs&terminal.AttrBg256 != 0:
 			// An index is no RGB to dim or round
 		default:
-			if b.occlusionDim && cell.Rune != 0 && b.masks[i]&visual.OcclusionDimMask != 0 {
+			if b.occlusionDim && cell.Rune != 0 && b.masks[i]&visual.OcclusionDimMask != 0 && !b.groundBlock(i) {
 				cell.Bg = color.Scale(cell.Bg, visual.OcclusionDimFactor)
 			}
 			if b.coarse[i] {

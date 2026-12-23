@@ -122,7 +122,7 @@ func TestDrainIntegratesExplosionKnockbackDuringKineticImmunity(t *testing.T) {
 	// the shared explosion request crosses, so no shared system sees the drain
 	var area blastArea
 	area.reset([]event.ExplosionCenterEntry{{X: 5, Y: 5}}, 4, vmath.RefAspect)
-	strikePlayerTargets(w, cursor, &area, component.CombatAttackExplosion, false)
+	strikePlayerTargets(w, cursor, &area, component.CombatAttackExplosion, false, 1)
 	applyQueuedCombatArea(t, w, combat)
 
 	assertDrainKnockbackIntegrated(t, w, drain, drains)

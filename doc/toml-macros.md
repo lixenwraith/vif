@@ -302,8 +302,11 @@ state, tower-loss retargeting, kill-or-left-the-map exits, announcements and
 resets. `Tower` and `Pylon` are written over `SpawnAwait`, `QuadrantTower` over
 `Tower` and `FlankGateway` over `Gateway`. A flank's counters share a prefix
 (`l_dead`, `r_p2_done`), so one `side` parameter names them. The embedded
-campaign's `macros.toml` holds the tower region's corner pylon and gateway pair
-and the quasar and storm regions' left-the-map exit.
+campaign's `macros.toml` holds the tower region's corner pylon and gateway pair,
+the quasar and storm regions' left-the-map exit, the gold cycle those two, the
+Kraken's maze and the tower's run (`GoldSpawn`, `GoldWait`, `GoldActive`), and the
+runners' body, their drop table and the state that sends one of a region's list
+(`RunnerSend`).
 `wad/scenario/base/cave`'s `macros.toml` holds the raiders' one attack cycle
 (`RaiderStates`) and the stun edge (`RaiderStun`), `Raider`, which makes a whole
 program of a look, stats and timings, the four ranks written over it, each fixing

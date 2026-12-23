@@ -12,6 +12,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vmath"
 )
@@ -344,9 +345,9 @@ func TestABodyOnTheBlocksUnderNoShieldCostsHeatOnceATouch(t *testing.T) {
 
 // TestASquaresDustChargesAndItsDefenseShedsIt: the meter charges with time and with
 // each kill its cursor makes, a turn into a magic state fills it at once, and a
-// defense's fire sheds the share of SquareDustShed it holds as dust and empties
-// it. The digits turned into order, 1 to 9 or 9 to 1, fill it too, and the defense
-// along an edge of either sheds it whole.
+// defense's fire sheds the share of SquareDustShed it holds as dust, thrown out to
+// ripen, and empties it. The digits turned into order, 1 to 9 or 9 to 1, fill it too,
+// and the defense along an edge of either sheds it whole.
 func TestASquaresDustChargesAndItsDefenseShedsIt(t *testing.T) {
 	w, s, sq := newSquare(t)
 	cursor := w.Resources.Player.Slot(0)
@@ -368,6 +369,11 @@ func TestASquaresDustChargesAndItsDefenseShedsIt(t *testing.T) {
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			if batch, ok := ev.Payload.(*event.BatchPayload[event.ParticleSpawnEntry]); ok {
 				dust += len(batch.Entries)
+				for _, mote := range batch.Entries {
+					if mote.Throw <= 0 || mote.Ripen != parameter.SquareDustRipen {
+						t.Fatalf("a mote is shed at %v columns a second to ripen in %v, want it thrown and %v", mote.Throw, mote.Ripen, parameter.SquareDustRipen)
+					}
+				}
 			}
 		}
 		return dust
@@ -477,12 +483,13 @@ func TestADefenseStandsTheShieldItsCursorHasNoEnergyFor(t *testing.T) {
 
 // TestASpellLightsAWaitAfterItWentOutForItsHold: a spell lights SquareSpellPlaces
 // places no kind fills a wait after the square stands, goes out unfilled when its
-// hold runs out, and lights other places a wait after that
+// hold runs out, and lights other places a wait after that, a longer one where a body
+// walks in from a corner so far off that a player could answer spells forever
 func TestASpellLightsAWaitAfterItWentOutForItsHold(t *testing.T) {
 	w, s, sq := newSquare(t)
 	ticks := func(d time.Duration) int { return int(d / parameter.GameUpdateInterval) }
 	lightsAt := func() (int, uint16) {
-		for tick := 1; tick <= 2*ticks(parameter.SquareSpellWait); tick++ {
+		for tick := 1; tick <= 4*ticks(parameter.SquareSpellWait); tick++ {
 			w.Resources.Game.State.IncrementGameTicks()
 			if stepSquare(w, s); sq.SpellLit {
 				return tick, sq.Spell
@@ -506,20 +513,25 @@ func TestASpellLightsAWaitAfterItWentOutForItsHold(t *testing.T) {
 	if at, again := lightsAt(); at != ticks(parameter.SquareSpellWait) || again == first {
 		t.Fatalf("the next spell lit %b at tick %d, want other places than %b at %d", again, at, first, ticks(parameter.SquareSpellWait))
 	}
+
+	w, s, sq = newSquareOn(t, 240, 67)
+	width, height := sq.Size()
+	sq.X, sq.Y = (w.Resources.Config.MapWidth-width)/2, (w.Resources.Config.MapHeight-height)/2
+	s.await(sq)
+	if at, _ := lightsAt(); at < 2*ticks(parameter.SquareSpellWait) {
+		t.Fatalf("on a map of %dx%d a spell lit at tick %d, want the walk in from its corner, over %d",
+			w.Resources.Config.MapWidth, w.Resources.Config.MapHeight, at, 2*ticks(parameter.SquareSpellWait))
+	}
 }
 
-// TestAKindFillingTheSpellFiresItsSpell: a kind's blocks moved into a lit spell's
-// places put it out and fire the kind's spell as the cursor's: an attack strikes and
-// a tempest confuses every body within reach on every side and none past it, and a
-// defense holds its boost and the raised shield SquareSpellBoost
-func TestAKindFillingTheSpellFiresItsSpell(t *testing.T) {
+// TestAnyKindFillingTheSpellSendsADeathWaveInItsColor: whichever kind's blocks move
+// into a lit spell's places, the spell goes out and is announced cast by that kind, and
+// a death wave runs from its cursor to the map's far corner in the kind's color over
+// SquareSpellWave; a defense holds its boost and the raised shield SquareSpellBoost
+func TestAnyKindFillingTheSpellSendsADeathWaveInItsColor(t *testing.T) {
 	for kind, spec := range component.SquareKinds {
-		w, s, sq := newSquareOn(t, 140, 40)
+		w, s, sq := newSquare(t)
 		cursor := w.Resources.Player.Slot(0)
-		cx, cy := sq.Center()
-		reach := int(parameter.SquareStrikeReach * sq.ShieldRadius(w.Resources.Config.CellAspect))
-		near := []core.Entity{standSwarm(w, cx-reach+4, cy), standSwarm(w, cx+reach-4, cy), standSwarm(w, cx, cy-reach/2+3)}
-		far := standSwarm(w, cx+reach+4, cy)
 		for range int(parameter.SquareSpellWait / parameter.GameUpdateInterval) {
 			stepSquare(w, s)
 		}
@@ -535,41 +547,35 @@ func TestAKindFillingTheSpellFiresItsSpell(t *testing.T) {
 				digits = append(digits, d)
 			}
 		}
-		for p := range component.SquareBlocks {
-			if sq.Spell&(1<<p) != 0 {
-				sq.Digits[p], digits = digits[0], digits[1:]
-			}
-		}
-		for p := range component.SquareBlocks {
-			if sq.Spell&(1<<p) == 0 {
-				sq.Digits[p], digits = digits[0], digits[1:]
+		for _, lit := range []bool{true, false} {
+			for p := range component.SquareBlocks {
+				if (sq.Spell&(1<<p) != 0) == lit {
+					sq.Digits[p], digits = digits[0], digits[1:]
+				}
 			}
 		}
 		sq.Lines = [component.SquareLines]uint8{}
-		landed := map[core.Entity]component.CombatAttackType{}
+		var waves []event.DeathWaveRequestPayload
+		var casts []component.SquareKind
 		boost := time.Duration(0)
 		for _, ev := range stepSquare(w, s) {
 			switch p := ev.Payload.(type) {
-			case *event.CombatAttackAreaRequestPayload:
-				if p.OwnerEntity == cursor {
-					landed[p.TargetEntity] = p.AttackType
-				}
+			case *event.DeathWaveRequestPayload:
+				waves = append(waves, *p)
+			case *event.SquareSpellPayload:
+				casts = append(casts, p.Kind)
 			case *event.BoostActivatePayload:
 				if p.Entity == cursor {
 					boost = p.Duration
 				}
 			}
 		}
-		if sq.SpellLit || sq.SpellCast != uint8(kind)+1 {
-			t.Fatalf("%s filling the spell left it lit %t, taken by %d", spec.Name, sq.SpellLit, sq.SpellCast)
+		if sq.SpellLit || !slices.Equal(casts, []component.SquareKind{component.SquareKind(kind)}) {
+			t.Fatalf("%s filling the spell left it lit %t, announced cast by %v", spec.Name, sq.SpellLit, casts)
 		}
-		for _, body := range near {
-			if got, ok := landed[body]; spec.Spell != component.CombatAttackNone && (!ok || got != spec.Spell) {
-				t.Errorf("%s's spell landed %v on a body within reach, want %s", spec.Name, got, component.CombatAttackNames[spec.Spell])
-			}
-		}
-		if _, ok := landed[far]; ok || spec.Spell == component.CombatAttackNone && len(landed) != 0 {
-			t.Errorf("%s's spell landed %v, past its reach or where it lands none", spec.Name, landed)
+		want := event.DeathWaveRequestPayload{Entity: cursor, DurationMs: parameter.SquareSpellWave.Milliseconds(), Color: visual.SquareKinds[kind].Block}
+		if len(waves) != 1 || waves[0] != want {
+			t.Errorf("%s's spell sent %+v, want one death wave %+v", spec.Name, waves, want)
 		}
 		if boost != spec.SpellBoost || spec.SpellBoost > 0 && sq.Effects[kind].Active != spec.SpellBoost {
 			t.Errorf("%s's spell boosted %v and holds %v, want %v", spec.Name, boost, sq.Effects[kind].Active, spec.SpellBoost)

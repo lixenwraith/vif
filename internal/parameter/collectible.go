@@ -19,16 +19,13 @@ const (
 	// alone, takes to pick it up; covering more, it splits its time among them
 	GoldPickupTime = 500 * time.Millisecond
 
-	// GoldHumNear is the level a sequence hums at beside the cursor that hears
-	// it, falling to none half the map's longer side away. A cursor covering a
-	// member hears the hum and its twins at GoldResonanceLevel each, both
-	// climbing GoldResonanceRise semitones as that member's time runs out.
-	GoldHumNear        = 0.30
+	// GoldResonanceLevel is the level the hum and its twins sound at each under a
+	// cursor covering a member, both climbing GoldResonanceRise semitones as that
+	// member's time runs out, and GoldResonancePan how far to a side a member half
+	// a view across would sound
 	GoldResonanceLevel = 0.22
 	GoldResonanceRise  = 5.0
-
-	// GoldHumPan is how far to a side a sequence half a view across sounds
-	GoldHumPan = 0.6
+	GoldResonancePan   = 0.6
 )
 
 // Nugget System

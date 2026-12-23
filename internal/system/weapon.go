@@ -241,7 +241,7 @@ func (s *WeaponSystem) HandleEvent(ev event.GameEvent) {
 	case event.EventDeathWaveRequest:
 		if payload, ok := ev.Payload.(*event.DeathWaveRequestPayload); ok {
 			if cursor := s.world.ResolveOwnedCursor(payload.Entity); cursor != 0 {
-				s.deathWave(cursor)
+				s.deathWave(cursor, payload)
 			} else {
 				s.rejects.cursor.Add(1)
 			}
@@ -1028,8 +1028,9 @@ func (s *WeaponSystem) fireBullets(cursor core.Entity, x, y int, attack componen
 }
 
 // deathWave fires component.DeathWave from a cursor's cell, out to the map's corner
-// farthest from it; the pulse system strikes with it as it grows
-func (s *WeaponSystem) deathWave(cursor core.Entity) {
+// farthest from it or the reach asked short of that, over the time asked; the pulse
+// system strikes with it as it grows
+func (s *WeaponSystem) deathWave(cursor core.Entity, ask *event.DeathWaveRequestPayload) {
 	at, ok := s.world.Positions.GetPosition(cursor)
 	if !ok {
 		return
@@ -1038,8 +1039,15 @@ func (s *WeaponSystem) deathWave(cursor core.Entity) {
 	spec := component.DeathWave
 	spec.Radius = math.Hypot(float64(max(at.X, cfg.MapWidth-1-at.X)),
 		cfg.CellAspect.Circular(float64(max(at.Y, cfg.MapHeight-1-at.Y))))
+	if ask.Reach > 0 {
+		spec.Radius = min(spec.Radius, ask.Reach)
+	}
+	if ask.DurationMs > 0 {
+		spec.Grow = time.Duration(ask.DurationMs) * time.Millisecond
+		spec.Duration = spec.Grow + parameter.DeathWaveLinger
+	}
 	s.world.Components.Pulse.SetComponent(s.world.CreateEntity(core.DomainPlayer), component.PulseComponent{
-		PulseSpec: spec, X: at.X, Y: at.Y, Owner: cursor, Palette: s.palette(cursor),
+		PulseSpec: spec, X: at.X, Y: at.Y, Owner: cursor, Palette: s.palette(cursor), Color: ask.Color,
 	})
 }
 

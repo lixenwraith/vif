@@ -654,9 +654,9 @@ freq = 1760.0
 kind = "osc"
 wave = "sine"
 
-# A gold sequence standing: a low E under three harmonics, which small speakers
-# carry, breathing once a loop. Every rate fits the two seconds a whole number of
-# times, so the loop comes round on itself.
+# A shield over gold, under the resonance: a low E under three harmonics, which
+# small speakers carry, breathing once a loop. Every rate fits the two seconds a
+# whole number of times, so the loop comes round on itself.
 [[sound]]
 duration = 2.0
 loop = true
@@ -704,10 +704,10 @@ freq = 330.0
 kind = "osc"
 wave = "sine"
 
-# A shield over gold, heard over the hum, which never stops: the hum's root and
-# its octave again from a root 4 Hz sharp, so the octaves beat at 8 Hz and the
-# roots at half that, in step however the two meet, under a flutter higher up.
-# It shares no partial with the hum, so nothing of one cancels the other.
+# A shield over gold, heard over the hum: the hum's root and its octave again from
+# a root 4 Hz sharp, so the octaves beat at 8 Hz and the roots at half that, in
+# step however the two meet, under a flutter higher up. It shares no partial with
+# the hum, so nothing of one cancels the other.
 [[sound]]
 duration = 2.0
 loop = true

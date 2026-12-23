@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vmath/physics"
 )
@@ -284,7 +286,8 @@ func TestAFrameBringsTheBlastsAndViewItsPlayerSees(t *testing.T) {
 	src.Components.CursorView.SetComponent(cursor, flash)
 	blasts := src.Resources.Transient
 	blasts.ExplosionBacking[0] = ExplosionCenter{X: 3, Y: 4, Radius: 6, Intensity: 1.5, DurNano: int64(300 * time.Millisecond)}
-	blasts.ExplosionBacking[1] = ExplosionCenter{X: 9, Y: 1, Radius: 12, Intensity: 1, Age: int64(250 * time.Millisecond), DurNano: int64(300 * time.Millisecond)}
+	blasts.ExplosionBacking[1] = ExplosionCenter{X: 9, Y: 1, Radius: 12, Intensity: 1, Age: int64(250 * time.Millisecond), DurNano: int64(300 * time.Millisecond),
+		Type: event.ExplosionTypeFireball, Color: color.RGB{G: 255, B: 255}, Glow: color.RGB{R: 250, G: 150, B: 60}}
 	blasts.ExplosionCount, blasts.ExplosionSeq = 2, 1
 
 	dst := NewGameContextWithClock(NewWorld(), 80, 24, NewManualClock()).World
@@ -329,5 +332,14 @@ func TestAFrameBringsTheBlastsAndViewItsPlayerSees(t *testing.T) {
 	take(true)
 	if got := dst.Resources.Transient.ExplosionCenters(); len(got) != 1 || got[0].Age != int64(150*time.Millisecond) {
 		t.Fatalf("three frames on, a whole install holds %+v, want the first center aged 150ms alone", got)
+	}
+
+	// The renderer draws a center by its type's row, so one past the table is refused
+	blasts.ExplosionBacking[0].Type, blasts.ExplosionSeq = event.ExplosionTypeCount, 2
+	if err := dec.Decode(enc.Encode(nil, src, false, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Install(dst, false); err == nil {
+		t.Fatal("a center of no type was installed")
 	}
 }

@@ -1,7 +1,8 @@
 # Main region: gold cycle with escalation to quasar
 
-# Gold outlives the handover to quasar and back: the region taking over adopts the
-# running sequence through its spawn request, and the monitor pays its completion.
+# Gold outlives the handovers between main, quasar and storm: the region taking over
+# adopts the running sequence through its spawn request, and the monitor pays its
+# completion.
 [states.MainCycle]
 parent = "Root"
 transitions = [

@@ -600,26 +600,31 @@ flowchart TD
   never ran its `on_enter`.
 - Run a cycle beside a phase as children of the state that holds it, as the
   Kraken's and the tower's gold cycles stand under `KrakenActive` and
-  `TowerActive` (`MazeGold*` in `macros.toml`): the parent's transitions end any
+  `TowerActive` (`Gold*` in `macros.toml`): the parent's transitions end any
   child, and a transition into the phase targets the cycle's first state. A state
   given children is a leaf no longer, so `fsm.<region>.state` never reads its
-  name again, and a test or a script that waited on it waits on a child's.
+  name again, and a test or a script that waited on it waits on a child's. A phase
+  that goes through states of its own has its cycle in a background region instead,
+  spawned as the state holding them all is entered and terminated as it is left, as
+  `StormHold` does `storm_gold`, so it ends whichever way the phase does.
 - Keep actions small; complex mechanics should remain Go systems triggered by a
   typed event.
 
 The embedded campaign uses `main`, `quasar`, `storm`, `kraken`, `devourer`,
 `tower`, the `handover` from a defended tower back to `main`, a background
 `monitor` that owns cursor boot/retry, pays gold completions wherever the
-sequence ends, and resets on `session.any_defeated`, and a background `bonus`,
-which the monitor opens with `main`, sending in a runner that carries a boost
-within each minute whatever region holds the map. This guard aggregates
+sequence ends, and resets on `session.any_defeated`, a background `storm_gold`,
+which keeps a gold sequence standing through the storm's region, and a background
+`bonus`, which the monitor opens with `main`, sending in a runner that carries a
+boost within each minute, drawn from the list of the region holding the map, which
+`RegionExists` tells it as the minute runs out. The monitor's guard aggregates
 replicated owner defeat reports; it does not read instance-local energy or heat
 mirrors. It counts the persons' cursors in play, or every bot's in play where no
 person holds a place, so a bot's defeat resets nothing beside a person. Encounter
 `EventMapSetup` actions that clear pair `clear_entities = true` with
 `preserve_loot = true`, so a map change keeps uncollected rewards; a Kraken's
 return to `main` clears only its maze, keeping the text, and the Devourer's
-region clears nothing. A defeat emits
+region clears nothing but a runner and swarms. A defeat emits
 `EventGameResetRequest`, the same new game `:n` starts, which clears the world,
 rewards included. The full current flow is summarized in
 [Gameplay design](gameplay.md), and [the authoring reference](fsm-reference.md)

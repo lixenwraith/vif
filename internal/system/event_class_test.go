@@ -50,6 +50,7 @@ var crossingPushes = map[string]string{
 	// D-3 table, area effect: combat geometry crosses; visual centers stay local.
 	"missile:EventExplosionRequest":       "missile impact; center, radius, attack family and owner cross",
 	"particle:EventExplosionBatchRequest": "dust detonation; centers, radius, attack family and owner cross",
+	"loot:EventExplosionRequest":          "a boost's drop blowing up; center, radius, attack family, scale and owner cross",
 	"pulse:EventExplosionRequest":         "a cursor's pulse; center, the radius it has grown to, attack family, charge cap and owner cross",
 
 	// A ray band's hit on a Shared target: its member set and owner cross, as a shield impact's do.

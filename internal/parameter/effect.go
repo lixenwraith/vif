@@ -58,8 +58,8 @@ const (
 	// ExplosionFieldDuration is total fade time
 	ExplosionFieldDuration = 300 * time.Millisecond
 
-	// ExplosionFieldDurationNano is ExplosionFieldDuration in nanoseconds for integer age math
-	ExplosionFieldDurationNano = int64(ExplosionFieldDuration)
+	// FireballDuration is a fireball's whole time, its swell to its last smoke
+	FireballDuration = 900 * time.Millisecond
 
 	// ExplosionCenterCap is maximum concurrent explosion centers and maximum centers one batch explosion can request
 	ExplosionCenterCap = 256
@@ -86,6 +86,19 @@ const (
 	ExplosionAlphaMax         = 0.8
 	ExplosionAlphaMin         = 0.1
 	ExplosionGradientMidpoint = 0.5
+)
+
+// Visions
+const (
+	// VisionCap is the visions standing at once, the oldest giving way to one more
+	VisionCap = 4
+
+	// VisionMargin is the columns a vision sized by the view keeps clear of its edge, a
+	// row's worth
+	VisionMargin = 2.0
+
+	// PictureCap is the images kept as they were read, begun anew past it
+	PictureCap = 32
 )
 
 // Missile Phase
