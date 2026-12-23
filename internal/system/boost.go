@@ -51,7 +51,7 @@ type BoostSystem struct {
 	// was is the kinds each roster slot had lit as the last tick ended
 	was [parameter.MaxPlayers][component.BoostKindCount]bool
 
-	// blown is when each arm of a wind last threw each body, which it does once as it passes
+	// blown is when each arm of a wind last threw each body, at most once in half a turn
 	blown map[core.Entity][parameter.BoostGaleArms]time.Duration
 
 	rays    []vmath.Ray
@@ -454,8 +454,8 @@ type galeWind struct {
 }
 
 // passed is how far a cell stands from the cursor in columns, and the arm whose edge
-// passed it this tick, below zero for none. An edge is a column deep, which a body
-// walking over it between two ticks cannot slip.
+// passed it this tick, below zero for none. An edge is a column deep, so few bodies
+// walking over it between two ticks slip it.
 func (w *galeWind) passed(x, y int) (dist float64, arm int) {
 	dx, dy := float64(x-w.at.X), w.aspect.Circular(float64(y-w.at.Y))
 	dist = math.Hypot(dx, dy)
@@ -491,8 +491,8 @@ func (s *BoostSystem) blow(cursor core.Entity, kind component.BoostKind, spec *c
 
 // gust throws one target group along the wind and out from the cursor, at the wind's
 // speed there, reporting whether it did: a body no gale moves is left alone, one still
-// flying from a throw to fly, as combat's window would, and one this arm has thrown on
-// its way over, though it lies under another as well
+// flying from a throw to fly, as combat's window would, and one this arm has thrown
+// within half a turn, though it lies under another as well
 func (s *BoostSystem) gust(cursor core.Entity, w *galeWind, g TargetGroup) bool {
 	c, ok := s.world.Components.Combat.GetPtr(g.Target)
 	if !ok || c.RemainingKineticImmunity > 0 {
@@ -579,10 +579,9 @@ func (s *BoostSystem) throw(cursor core.Entity, kind component.BoostKind, spec *
 	}
 	aspect := s.world.Resources.Config.CellAspect
 	s.reached = s.reached[:0]
-	reach := func(e core.Entity, ablative bool) {
+	reach := func(e core.Entity) {
 		c, ok := s.world.Components.Combat.GetPtr(e)
-		// An ablative body's hit points are its members', none its header's
-		if !ok || c.HitPoints <= 0 && !ablative || profile.Defending(spec.Attack, c.CombatEntityType) == nil ||
+		if !ok || c.HitPoints <= 0 || profile.Defending(spec.Attack, c.CombatEntityType) == nil ||
 			!s.world.Components.Kinetic.HasEntity(e) || isPlayerSide(s.world, e, cursor) || unmovable(s.world, e) {
 			return
 		}
@@ -595,11 +594,11 @@ func (s *BoostSystem) throw(cursor core.Entity, kind component.BoostKind, spec *
 		}
 	}
 	for _, e := range s.world.Components.Drain.Entities() {
-		reach(e, false)
+		reach(e)
 	}
 	s.world.Components.Header.Each(func(e core.Entity, h *component.HeaderComponent) bool {
 		if h.Type != component.CompositeTypeContainer {
-			reach(e, h.Type == component.CompositeTypeAblative)
+			reach(e)
 		}
 		return true
 	})
@@ -646,17 +645,12 @@ func (s *BoostSystem) haulChains() {
 		chain.Hauled = true
 		cursor := s.world.ResolveOwnedCursor(chain.Owner)
 		if at, ok := s.world.CursorCell(cursor); ok && s.world.Components.Combat.HasEntity(chain.Target) {
-			// It bites the member nearest its cursor, which an ablative body takes damage on
-			hit := chain.Target
-			if member, _, _, ok := ResolveClosestMember(s.world, chain.Target, float64(at.X), float64(at.Y)); ok {
-				hit = member
-			}
 			s.world.PushEventDomain(event.EventCombatAttackDirectRequest, &event.CombatAttackDirectRequestPayload{
 				AttackType:   chain.Attack,
 				OwnerEntity:  cursor,
 				OriginEntity: cursor,
 				TargetEntity: chain.Target,
-				HitEntity:    hit,
+				HitEntity:    chain.Target,
 				HasOrigin:    true,
 				OriginX:      at.X,
 				OriginY:      at.Y,

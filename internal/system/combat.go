@@ -476,9 +476,8 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 
 	// Damage routing based on CompositeType
 	var damageTargetDead bool
-	ablative := isComposite && headerComp.Type == component.CompositeTypeAblative
 
-	if ablative {
+	if isComposite && headerComp.Type == component.CompositeTypeAblative {
 		// Ablative: damage the HitEntity (member)
 		if memberCombat, ok := s.world.Components.Combat.GetPtr(hitEntity); ok && hitEntity != targetEntity {
 			if damage != 0 {
@@ -574,8 +573,7 @@ func (s *CombatSystem) applyHitDirect(payload *event.CombatAttackDirectRequestPa
 			}
 		}
 	}
-	// An ablative body outlives the member a hit killed
-	if attack.EffectMask&component.CombatEffectStatus != 0 && (ablative || !damageTargetDead) &&
+	if attack.EffectMask&component.CombatEffectStatus != 0 && !damageTargetDead &&
 		s.applyStatus(targetEntity, hitEntity, targetCombatComp, headerComp, isComposite, attack, payload.OwnerEntity) {
 		resolved = true
 	}
@@ -801,9 +799,7 @@ func (s *CombatSystem) applyStatus(target, hit core.Entity, victim *component.Co
 	}
 	source := s.world.ResolveCursor(owner)
 	slot := &victim.Status[kind]
-	// A haul moves an ablative body by its header, which holds no hit points of its own
-	hauled := spec.Tick == component.StatusTickHaul && composite && header.Type == component.CompositeTypeAblative
-	if victim.HitPoints <= 0 && !hauled || slot.Remaining > 0 && !spec.Refresh || spec.Moves && unmovable(s.world, target) ||
+	if victim.HitPoints <= 0 || slot.Remaining > 0 && !spec.Refresh || spec.Moves && unmovable(s.world, target) ||
 		spec.Tick == component.StatusTickDamage && damageImmuneTo(victim, s.attackerBit(source), attack.AttackType) {
 		s.statRefused[kind].Add(1)
 		return false

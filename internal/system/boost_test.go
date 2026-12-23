@@ -96,22 +96,6 @@ func (f *boostField) stand(row component.CombatEntityType, angle, dist float64, 
 	return e
 }
 
-// member stands one member of a composite dx columns from its header, with hit points
-// of its own where the body is ablative
-func (f *boostField) member(header core.Entity, dx, hp int) core.Entity {
-	h, _ := f.w.Components.Header.GetPtr(header)
-	at, _ := f.w.Positions.GetPosition(header)
-	row, _ := f.w.Components.Combat.GetComponent(header)
-	e := f.w.CreateEntity(core.DomainShared)
-	f.w.Positions.SetPosition(e, component.PositionComponent{X: at.X + dx, Y: at.Y})
-	f.w.Components.Member.SetComponent(e, component.MemberComponent{HeaderEntity: header})
-	if hp > 0 {
-		f.w.Components.Combat.SetComponent(e, component.CombatComponent{OwnerEntity: header, CombatEntityType: row.CombatEntityType, HitPoints: hp})
-	}
-	h.MemberEntries = append(h.MemberEntries, component.MemberEntry{Entity: e, OffsetX: dx})
-	return e
-}
-
 func (f *boostField) hp(e core.Entity) int {
 	c, _ := f.w.Components.Combat.GetComponent(e)
 	return c.HitPoints
@@ -220,8 +204,11 @@ func TestAGalesArmThrowsEachBodyInReachOnceByItsMassAndDistance(t *testing.T) {
 	beyond := f.stand(component.CombatEntityDrain, 0.1, reach+3)
 	pylon := f.stand(component.CombatEntityPylon, 2.5, near)
 	wide := f.stand(component.CombatEntitySwarm, math.Pi, near+10, component.CompositeTypeUnit)
+	middle, _ := f.w.Positions.GetPosition(wide)
 	for dx := -10; dx <= 10; dx++ {
-		f.member(wide, dx, 0)
+		member := f.w.CreateEntity(core.DomainShared)
+		f.w.Positions.SetPosition(member, component.PositionComponent{X: middle.X + dx, Y: middle.Y})
+		f.w.Components.Member.SetComponent(member, component.MemberComponent{HeaderEntity: wide})
 	}
 	f.light(component.BoostGale, 0)
 
@@ -451,10 +438,9 @@ func TestAQuadMultipliesTheHitsOfTheFamiliesItScales(t *testing.T) {
 }
 
 // TestAChainBitesAndHaulsEveryUnshieldedBodyInReachToItsRing: a body nearer than the
-// ring is drawn out to it and a farther one in within the chain's time, each bitten once,
-// all a drain holds and its cursor's kill, an ablative one on its nearest member, whose
-// loss it outlives; one out of reach and one its species shields stand unhurt, and each
-// chain ends as dust, dark as none other is
+// ring is drawn out to it and a farther one in within the chain's time, each bitten
+// once, which is all a drain holds, its cursor's kill; one out of reach and one its
+// species shields stand unhurt, and each chain ends as dust, dark as none other is
 func TestAChainBitesAndHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 	f := newBoostField(t)
 	f.at = component.PositionComponent{X: 21, Y: f.at.Y} // room on its right for the whole reach
@@ -470,14 +456,10 @@ func TestAChainBitesAndHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 	f.w.Components.Drain.SetComponent(drain, component.DrainComponent{})
 	held, _ := f.w.Components.Combat.GetPtr(drain)
 	held.HitPoints = parameter.CombatInitialHPDrain
-	circle := f.stand(component.CombatEntityStorm, 0.2, 60, component.CompositeTypeAblative)
-	held, _ = f.w.Components.Combat.GetPtr(circle)
-	held.HitPoints = 0
-	bitten, spared := f.member(circle, -3, parameter.CombatDamageChain), f.member(circle, 3, parameter.CombatDamageChain)
 
 	f.light(component.BoostChain, 0)
-	if n := f.w.Components.Chain.CountEntities(); n != 4 {
-		t.Fatalf("%d chains thrown, want one at each of the four bodies in reach", n)
+	if n := f.w.Components.Chain.CountEntities(); n != 3 {
+		t.Fatalf("%d chains thrown, want one at each of the three bodies in reach", n)
 	}
 	var motes []event.ParticleSpawnEntry
 	for range int(parameter.BoostChainLife/parameter.GameUpdateInterval) + 1 {
@@ -489,12 +471,8 @@ func TestAChainBitesAndHaulsEveryUnshieldedBodyInReachToItsRing(t *testing.T) {
 		}
 	}
 
-	if math.Abs(f.far(near)-ring) > 1 || math.Abs(f.far(distant)-ring) > 1 || math.Abs(f.far(circle)-ring) > 1 {
-		t.Fatalf("hauled, the near body stands %.1f columns off, the far one %.1f and the circle %.1f, want all at the ring's %.0f",
-			f.far(near), f.far(distant), f.far(circle), ring)
-	}
-	if f.hp(bitten) != 0 || f.hp(spared) != parameter.CombatDamageChain {
-		t.Fatalf("the circle's nearest member holds %d hit points and its farthest %d, want the first bitten alone", f.hp(bitten), f.hp(spared))
+	if math.Abs(f.far(near)-ring) > 1 || math.Abs(f.far(distant)-ring) > 1 {
+		t.Fatalf("hauled, the near body stands %.1f columns off and the far one %.1f, want both at the ring's %.0f", f.far(near), f.far(distant), ring)
 	}
 	if math.Abs(f.far(beyond)-(parameter.BoostChainReach+10)) > 1 || math.Abs(f.far(shielded)-40) > 1 {
 		t.Fatalf("a body out of reach stands %.1f columns off and a shielded one %.1f, want them where they stood", f.far(beyond), f.far(shielded))
