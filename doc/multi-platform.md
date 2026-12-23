@@ -649,12 +649,14 @@ That page is up before the run is built:
 - A press before the sounds are in is kept: the button says "Starting…", and the
   game starts at the first frame after they are in.
 
-The window and Android draw cells with Hack 3.003 as bitmaps at three cell sizes,
-its strikes, 6x12, 8x16 and 12x24 (`atlas.Hack()` of `terminal/atlas`, drawn by
-`terminal/glyph`): a cell takes the largest strike no taller than it, stretched up
-and never down, so a zoom out stops at the smallest and shows whole glyphs. A
-browser draws the same face at any size, from a web font inside `vif.wasm`
-(`atlas.HackWeb()`). The font's license ships as `LICENSE.font`
+The window and Android draw cells with Hack 3.003, and DejaVu Sans Mono 2.37 for the
+runes Hack lacks, as bitmaps at three cell sizes, the font's strikes, 6x12, 8x16 and
+12x24 (`atlas.Hack()` of `terminal/atlas`, drawn by `terminal/glyph`): a cell takes
+the largest strike no taller than it, stretched up and never down, so a zoom out
+stops at the smallest and shows whole glyphs. A rune neither font has is ▯. A
+browser draws Hack at any size, from a web font inside `vif.wasm`
+(`atlas.HackWeb()`), and what Hack lacks with a font of the player's own system. The
+fonts' licenses ship as `LICENSE.font`
 ([Packaging §1](packaging.md#1-shared-guidelines)).
 
 The desktop window is one such host: `cmd/vif/gui.go`, in every Linux, FreeBSD and

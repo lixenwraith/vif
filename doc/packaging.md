@@ -65,7 +65,8 @@ These hold regardless of which repository is targeted first.
   fetches `golang.org/x/mobile` where the cache lacks it) and the session
   image's builder the headless build's, which the image holds as `/NOTICES`
   beside `/LICENSE`. The font the window, Android and `vif.wasm` draw cells
-  with is Hack, under the MIT license and Bitstream Vera's, which the terminal
+  with is Hack, with DejaVu Sans Mono in the first two for what it lacks, under
+  the MIT license, Bitstream Vera's and Arev's, which the terminal
   module embeds; its license is that module's `atlas/LICENSE`, below the root
   `notices` reads, so it travels beside `NOTICES` as `LICENSE.font`: `make
   release` copies it to `bin/` and `make install` stops without it, `make page`
@@ -195,9 +196,9 @@ Lowest priority: Go game packages move slowly through NEW.
    `wad/content/` separately: they are Go standard-library source under the Go
    Authors' BSD license. So is the vendored cell font,
    `vendor/github.com/lixenwraith/terminal/atlas/hack.*`, under Hack's MIT and
-   Bitstream Vera licenses (its `atlas/LICENSE`), and so are the page's and the
-   app's font, `web/fonts/hack-proportional-*.woff2` and
-   `android/app/src/main/assets/fonts/hack-400.ttf`, under those and Nerd Fonts'
+   Bitstream Vera licenses and DejaVu's Arev one (its `atlas/LICENSE`), and so are
+   the page's and the app's font, `web/fonts/hack-proportional-*.woff2` and
+   `android/app/src/main/assets/fonts/hack-400.ttf`, under Hack's and Nerd Fonts'
    OFL (the `LICENSE` beside each).
 4. Lintian may flag the size of the config tree in `/etc/vif`; the override
    goes in `debian/vif.lintian-overrides`.
@@ -432,8 +433,8 @@ Set by hand, and nothing in the repository reads them:
 - Valve reviews the store page and the build before either goes live: submit
   seven business days ahead.
 - Assets: capsules, five screenshots or more, a trailer, the content survey.
-- Licenses: BSD-3-Clause allows the sale, and Hack's MIT and Bitstream Vera
-  licenses allow bundling the font. Valve's redistributables would ride in a
+- Licenses: BSD-3-Clause allows the sale, and the cell font's MIT, Bitstream Vera
+  and Arev licenses allow bundling it. Valve's redistributables would ride in a
   depot alone, never in the repository or a GitHub archive.
 
 ## 10. Neovim

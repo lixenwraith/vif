@@ -228,7 +228,7 @@ Tests · Locks · Docs · Git and branches.
   `go test ./internal/asset` checks
   ([Content §7](content-assets-and-tools.md#7-embedded-assets)), a package the
   change never touches: run it. Its test reads a comment after code on its line as
-  code.
+  code, and passes a rune DejaVu alone has, which a browser draws in another face.
 - A test that reads a shipped scenario skips, not fails, when it is missing, so
   moving one under `wad/scenario/` passes green while testing nothing: run those
   tests with `-v` and read the SKIP lines, and search the

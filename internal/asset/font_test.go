@@ -13,10 +13,10 @@ import (
 )
 
 // TestTheFontAtlasCoversEveryGlyphTheCodeDraws: the face a window and Android draw
-// the cell grid with, and a browser as its web font, holds printable ASCII and
-// every non-ASCII rune in the packages that draw and in the shipped scenarios,
-// whose programs' frames and messages draw too, outside comments and tests. A rune
-// drawn elsewhere extends dirs.
+// the cell grid with holds printable ASCII and every non-ASCII rune in the packages
+// that draw and in the shipped scenarios, whose programs' frames and messages draw
+// too, outside comments and tests. A browser's web font holds fewer, Hack's alone.
+// A rune drawn elsewhere extends dirs.
 func TestTheFontAtlasCoversEveryGlyphTheCodeDraws(t *testing.T) {
 	font := atlas.Hack()
 	face := font.Strikes()[0] // every strike holds every rune
