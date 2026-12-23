@@ -51,8 +51,8 @@ type BoostSystem struct {
 	// was is the kinds each roster slot had lit as the last tick ended
 	was [parameter.MaxPlayers][component.BoostKindCount]bool
 
-	// blown is the arm of a wind that last threw each body, which throws it once
-	blown map[core.Entity]int
+	// blown is when each arm of a wind last threw each body, which it does once as it passes
+	blown map[core.Entity][parameter.BoostGaleArms]time.Duration
 
 	rays    []vmath.Ray
 	reached []chainReach
@@ -72,7 +72,7 @@ type BoostSystem struct {
 
 // NewBoostSystem creates a new boost system
 func NewBoostSystem(world *engine.World) engine.System {
-	s := &BoostSystem{world: world, blown: make(map[core.Entity]int)}
+	s := &BoostSystem{world: world, blown: make(map[core.Entity][parameter.BoostGaleArms]time.Duration)}
 
 	reg := world.Resources.Status
 	s.statActive = status.NewPlayerBool(reg, parameter.MaxPlayers, "boost.active", "boost.active")
@@ -249,7 +249,11 @@ func (s *BoostSystem) tune(p *event.BoostTunePayload) {
 // producer decides between them from a read that a later dispatch invalidates.
 func (s *BoostSystem) reward(cursor core.Entity) {
 	if b, ok := s.world.Components.Boost.GetPtr(cursor); ok && b.Lit(component.BoostSurge) {
-		s.extend(cursor, component.BoostSurge, parameter.BoostExtensionDuration)
+		// No look of a surge comes in by its run: its total is the most it has stood at,
+		// which a bot reads its share against
+		b.Remaining[component.BoostSurge] += parameter.BoostExtensionDuration
+		b.Total[component.BoostSurge] = max(b.Total[component.BoostSurge], b.Remaining[component.BoostSurge])
+		s.publish(cursor, b)
 		return
 	}
 	s.light(cursor, component.BoostSurge, 0)
@@ -450,13 +454,15 @@ type galeWind struct {
 }
 
 // passed is how far a cell stands from the cursor in columns, and the arm whose edge
-// passed it this tick, below zero for none
+// passed it this tick, below zero for none. An edge is a column deep, which a body
+// walking over it between two ticks cannot slip.
 func (w *galeWind) passed(x, y int) (dist float64, arm int) {
 	dx, dy := float64(x-w.at.X), w.aspect.Circular(float64(y-w.at.Y))
 	dist = math.Hypot(dx, dy)
 	arms := w.spec.Passed(w.elapsed, math.Atan2(dy, dx), dist, w.radius)
 	last := math.Floor(arms)
-	if arms-last >= float64(w.spec.Bodies)*float64(w.dt)/float64(w.spec.Period) {
+	deep := vmath.TwoPi*float64(w.dt)/float64(w.spec.Period) + math.Hypot(w.spec.Curl, 1)/max(dist, w.radius)
+	if arms-last >= float64(w.spec.Bodies)*deep/vmath.TwoPi {
 		return dist, -1
 	}
 	return dist, (int(last)%w.spec.Bodies + w.spec.Bodies) % w.spec.Bodies
@@ -485,8 +491,8 @@ func (s *BoostSystem) blow(cursor core.Entity, kind component.BoostKind, spec *c
 
 // gust throws one target group along the wind and out from the cursor, at the wind's
 // speed there, reporting whether it did: a body no gale moves is left alone, one still
-// flying from a throw to fly, as combat's window would, and one an arm has thrown
-// until another reaches it
+// flying from a throw to fly, as combat's window would, and one this arm has thrown on
+// its way over, though it lies under another as well
 func (s *BoostSystem) gust(cursor core.Entity, w *galeWind, g TargetGroup) bool {
 	c, ok := s.world.Components.Combat.GetPtr(g.Target)
 	if !ok || c.RemainingKineticImmunity > 0 {
@@ -504,10 +510,12 @@ func (s *BoostSystem) gust(cursor core.Entity, w *galeWind, g TargetGroup) bool 
 		return false
 	}
 	dist, arm := w.passed(pos.X, pos.Y)
-	if last, blown := s.blown[g.Target]; blown && last == arm {
+	thrown := s.blown[g.Target]
+	if at := thrown[arm]; at != 0 && w.elapsed-at < w.spec.Period/2 {
 		return false
 	}
-	s.blown[g.Target] = arm
+	thrown[arm] = w.elapsed
+	s.blown[g.Target] = thrown
 
 	outX, outY := vmath.Normalize2D(float64(pos.X-w.at.X), w.aspect.Circular(float64(pos.Y-w.at.Y)))
 	if outX == 0 && outY == 0 {
@@ -571,9 +579,10 @@ func (s *BoostSystem) throw(cursor core.Entity, kind component.BoostKind, spec *
 	}
 	aspect := s.world.Resources.Config.CellAspect
 	s.reached = s.reached[:0]
-	reach := func(e core.Entity) {
+	reach := func(e core.Entity, ablative bool) {
 		c, ok := s.world.Components.Combat.GetPtr(e)
-		if !ok || c.HitPoints <= 0 || profile.Defending(spec.Attack, c.CombatEntityType) == nil ||
+		// An ablative body's hit points are its members', none its header's
+		if !ok || c.HitPoints <= 0 && !ablative || profile.Defending(spec.Attack, c.CombatEntityType) == nil ||
 			!s.world.Components.Kinetic.HasEntity(e) || isPlayerSide(s.world, e, cursor) || unmovable(s.world, e) {
 			return
 		}
@@ -586,11 +595,11 @@ func (s *BoostSystem) throw(cursor core.Entity, kind component.BoostKind, spec *
 		}
 	}
 	for _, e := range s.world.Components.Drain.Entities() {
-		reach(e)
+		reach(e, false)
 	}
 	s.world.Components.Header.Each(func(e core.Entity, h *component.HeaderComponent) bool {
 		if h.Type != component.CompositeTypeContainer {
-			reach(e)
+			reach(e, h.Type == component.CompositeTypeAblative)
 		}
 		return true
 	})
@@ -637,15 +646,21 @@ func (s *BoostSystem) haulChains() {
 		chain.Hauled = true
 		cursor := s.world.ResolveOwnedCursor(chain.Owner)
 		if at, ok := s.world.CursorCell(cursor); ok && s.world.Components.Combat.HasEntity(chain.Target) {
+			// It bites the member nearest its cursor, which an ablative body takes damage on
+			hit := chain.Target
+			if member, _, _, ok := ResolveClosestMember(s.world, chain.Target, float64(at.X), float64(at.Y)); ok {
+				hit = member
+			}
 			s.world.PushEventDomain(event.EventCombatAttackDirectRequest, &event.CombatAttackDirectRequestPayload{
 				AttackType:   chain.Attack,
 				OwnerEntity:  cursor,
 				OriginEntity: cursor,
 				TargetEntity: chain.Target,
-				HitEntity:    chain.Target,
+				HitEntity:    hit,
 				HasOrigin:    true,
 				OriginX:      at.X,
 				OriginY:      at.Y,
+				Scale:        damageScale(s.world, cursor, chain.Attack),
 			}, chain.Target.Domain())
 		}
 	}
@@ -759,12 +774,12 @@ func (s *BoostSystem) publish(cursor core.Entity, b *component.BoostComponent) {
 }
 
 // boostLocal is the system whole: the tuning a copy's grants go on lighting by, what
-// each slot had lit, so a copy bursts the shards its source still owed alone, and the
-// arm that last threw each body, so it throws none again
+// each slot had lit, so a copy bursts the shards its source still owed alone, and when
+// each arm last threw each body, so none is thrown again
 type boostLocal struct {
-	Tuned [component.BoostKindCount]boostTune                  `json:"tuned"`
-	Was   [parameter.MaxPlayers][component.BoostKindCount]bool `json:"was"`
-	Blown map[core.Entity]int                                  `json:"blown"`
+	Tuned [component.BoostKindCount]boostTune                    `json:"tuned"`
+	Was   [parameter.MaxPlayers][component.BoostKindCount]bool   `json:"was"`
+	Blown map[core.Entity][parameter.BoostGaleArms]time.Duration `json:"blown"`
 }
 
 func (s *BoostSystem) SaveLocal() ([]byte, error) {
