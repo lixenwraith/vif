@@ -1,5 +1,5 @@
 diff --git a/lib/wasm/wasm_exec.js b/lib/wasm/wasm_exec.js
-index d71af9e97e..0ae989eea5 100644
+index d71af9e97e..77ef1f1abd 100644
 --- a/lib/wasm/wasm_exec.js
 +++ b/lib/wasm/wasm_exec.js
 @@ -213,6 +213,9 @@
@@ -53,7 +53,7 @@ index d71af9e97e..0ae989eea5 100644
  								this._resume();
  								while (this._scheduledTimeouts.has(id)) {
  									// for some reason Go failed to register the timeout event, log and try again
-@@ -306,7 +320,42 @@
+@@ -306,7 +320,48 @@
  					// func getRandomData(r []byte)
  					"runtime.getRandomData": (sp) => {
  						sp >>>= 0;
@@ -78,6 +78,12 @@ index d71af9e97e..0ae989eea5 100644
 +						this.mem.setInt32(sp + 8, this._threads ? this._threads.count + 1 : 1, true);
 +					},
 +
++					// func getWorkerCountJS() int32
++					"runtime.getWorkerCount": (sp) => {
++						sp >>>= 0;
++						this.mem.setInt32(sp + 8, this._threads ? this._threads.ctl.length - 1 : 0, true);
++					},
++
 +					// func setWakeAddrJS(addr unsafe.Pointer)
 +					"runtime.setWakeAddr": (sp) => {
 +						sp >>>= 0;
@@ -97,7 +103,7 @@ index d71af9e97e..0ae989eea5 100644
  					},
  
  					// func finalizeRef(v ref)
-@@ -481,7 +530,12 @@
+@@ -481,7 +536,12 @@
  				throw new Error("Go.run: WebAssembly.Instance expected");
  			}
  			this._inst = instance;
@@ -111,7 +117,7 @@ index d71af9e97e..0ae989eea5 100644
  			this._values = [ // JS values that Go currently has references to, indexed by reference id
  				NaN,
  				0,
-@@ -549,6 +603,7 @@
+@@ -549,6 +609,7 @@
  			if (this.exited) {
  				this._resolveExitPromise();
  			}
@@ -119,7 +125,7 @@ index d71af9e97e..0ae989eea5 100644
  			await this._exitPromise;
  		}
  
-@@ -560,6 +615,152 @@
+@@ -560,6 +621,152 @@
  			if (this.exited) {
  				this._resolveExitPromise();
  			}
@@ -1657,10 +1663,10 @@ index ca310bd56c..8512b85d06 100644
  //go:wasmimport gojs runtime.getRandomData
 diff --git a/src/runtime/os_js_threads.go b/src/runtime/os_js_threads.go
 new file mode 100644
-index 0000000000..07e843aabc
+index 0000000000..e2efab4c59
 --- /dev/null
 +++ b/src/runtime/os_js_threads.go
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,537 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -1709,6 +1715,9 @@ index 0000000000..07e843aabc
 +//go:wasmimport gojs runtime.getCPUCount
 +func getCPUCountJS() int32
 +
++//go:wasmimport gojs runtime.getWorkerCount
++func getWorkerCountJS() int32
++
 +//go:wasmimport gojs runtime.newosproc
 +func newosprocJS(mp unsafe.Pointer)
 +
@@ -1721,7 +1730,42 @@ index 0000000000..07e843aabc
 +
 +func wasmThreadsCPUCount() int32 {
 +	setWakeAddrJS(unsafe.Pointer(&jsWake))
++	jsWorkers = getWorkerCountJS()
 +	return getCPUCountJS()
++}
++
++var (
++	// jsWorkers is how many Workers the host made for Ms, all of them
++	// before the program started.
++	jsWorkers int32
++	// jsStarted is how many Ms have one.
++	jsStarted atomic.Int32
++)
++
++// jsNewm reports whether newm may start an M. With no Worker left it has an M
++// without a P run pp instead, and there is one: the host made more Workers
++// than there are Ps. If none is on the idle list yet, one is on its way there.
++func jsNewm(spinning bool, pp *p, id int64) bool {
++	if jsStarted.Add(1) <= jsWorkers {
++		return true
++	}
++	jsStarted.Add(-1)
++	lock(&sched.lock)
++	if id >= 0 {
++		sched.nmfreed++ // the M startm reserved id for
++	}
++	mp := mget()
++	for mp == nil {
++		unlock(&sched.lock)
++		usleep(20)
++		lock(&sched.lock)
++		mp = mget()
++	}
++	unlock(&sched.lock)
++	mp.spinning = spinning
++	mp.nextp.set(pp)
++	notewakeup(&mp.park)
++	return false
 +}
 +
 +// wasmThreadsNewosproc hands mp to a waiting Worker, which calls
@@ -1732,12 +1776,31 @@ index 0000000000..07e843aabc
 +	newosprocJS(unsafe.Pointer(mp))
 +}
 +
++// exitCode is the code another thread's exit ended the program with, plus 1.
++var exitCode atomic.Uint32
++
 +// futexsleep blocks until *addr != val, a futexwakeup on addr, or ns
-+// nanoseconds if ns >= 0. Implemented with memory.atomic.wait32, which a
-+// browser's main thread may not run: m0 must be a Worker.
++// nanoseconds if ns >= 0. The host has m0 end the program when another thread
++// exits, which m0 cannot hear of asleep here: it wakes now and then to look.
++//
++//go:nosplit
++func futexsleep(addr *uint32, val uint32, ns int64) {
++	if getg().m == &m0 {
++		if code := exitCode.Load(); code != 0 {
++			exit(int32(code - 1))
++		}
++		if ns < 0 {
++			ns = 10e6
++		}
++	}
++	atomicWait32(addr, val, ns)
++}
++
++// atomicWait32 is memory.atomic.wait32, which a browser's main thread may not
++// run: m0 must be a Worker.
 +//
 +//go:noescape
-+func futexsleep(addr *uint32, val uint32, ns int64)
++func atomicWait32(addr *uint32, val uint32, ns int64)
 +
 +//go:noescape
 +func futexwakeup(addr *uint32, cnt uint32)
@@ -1758,6 +1821,13 @@ index 0000000000..07e843aabc
 +	}
 +	unlock(&sched.lock)
 +	return gp
++}
++
++// jsReady reports whether m0 has a goroutine to run: one queued for it, or
++// the one that returns it to JavaScript, which beforeIdle gives it.
++func jsReady() bool {
++	e := topEvent()
++	return jsq.n.Load() != 0 || e.returned || e.gp == nil
 +}
 +
 +// jsqPut queues the runnable gp for m0 and makes sure m0 will look.
@@ -1865,6 +1935,9 @@ index 0000000000..07e843aabc
 +	}
 +	if work {
 +		wakep()
++		if gomaxprocs == 1 {
++			wakeM0() // no other P runs it
++		}
 +	}
 +}
 +
@@ -1893,8 +1966,22 @@ index 0000000000..07e843aabc
 +	schedule()
 +}
 +
-+// events is a stack of calls from JavaScript into Go.
++// events is a stack of calls from JavaScript into Go, each made during a call
++// from Go into JavaScript. Under them all is jsIdle, for the host's event loop.
 +var events []*event
++
++// jsIdle is the event of m0's idle goroutine, on which every call from the
++// host's event loop comes in. It lies under events whenever the scheduler gets
++// to run that goroutine, as the host's call lies under any that nests in it.
++var jsIdle event
++
++// topEvent returns the event of the newest call from JavaScript under way.
++func topEvent() *event {
++	if n := len(events); n != 0 {
++		return events[n-1]
++	}
++	return &jsIdle
++}
 +
 +type event struct {
 +	// g was the active goroutine when the call from JavaScript occurred.
@@ -1968,17 +2055,17 @@ index 0000000000..07e843aabc
 +		jsTimeoutAt.Store(pollUntil)
 +	}
 +
-+	if len(events) == 0 {
++	e := topEvent()
++	if e.gp == nil {
 +		// Start m0's idle goroutine, bound to m0 before any M can see it.
 +		fn := handleAsyncEvent
-+		newg := newproc1(*(**funcval)(unsafe.Pointer(&fn)), getg(), sys.GetCallerPC(), false, waitReasonZero)
-+		newg.jsbound = 1
-+		runqput(getg().m.p.ptr(), newg, true)
++		e.gp = newproc1(*(**funcval)(unsafe.Pointer(&fn)), getg(), sys.GetCallerPC(), false, waitReasonZero)
++		e.gp.jsbound = 1
++		runqput(getg().m.p.ptr(), e.gp, true)
 +		return nil, true
 +	}
-+
-+	e := events[len(events)-1]
 +	if e.returned {
++		e.returned = false
 +		return e.gp, false
 +	}
 +	return nil, false
@@ -1986,27 +2073,40 @@ index 0000000000..07e843aabc
 +
 +var idleStart int64
 +
-+// handleAsyncEvent is m0's idle goroutine: it returns m0 to the host until
-+// an event, a timeout or a wake, handles it, and does it again.
++// handleAsyncEvent is m0's idle goroutine: once m0 is idle, with no call from
++// JavaScript to return to, it returns m0 to the host until an event, a timeout
++// or a wake, handles it, and does it again.
 +func handleAsyncEvent() {
 +	for {
++		gopark(eventReturned, unsafe.Pointer(&jsIdle), waitReasonZero, traceBlockGeneric, 1)
 +		idleStart = nanotime()
 +		jsIdlePause()
-+		gp := getg()
 +		sched.idleTime.Add(nanotime() - idleStart)
-+		e := &event{gp: gp}
-+		events = append(events, e)
-+		// eventHandler is nil until syscall/js is initialized, which a wake
-+		// can come before.
-+		if eventHandler == nil || !eventHandler() {
-+			// No window event: a timeout or a wake. beforeIdle sets the
-+			// timeout again if one is still due.
-+			clearIdleTimeout()
-+		}
-+		gopark(eventReturned, unsafe.Pointer(e), waitReasonZero, traceBlockGeneric, 1)
-+		events[len(events)-1] = nil
-+		events = events[:len(events)-1]
++		runEventHandler()
 +	}
++}
++
++// runEventHandler runs the event handler for a call from JavaScript that has
++// its event on the stack. m.locks is held since that call, and until the
++// handler has read what the call left in _pendingEvent and says so with
++// jsEventTaken: another goroutine's call would write over it.
++func runEventHandler() {
++	if eventHandler == nil {
++		// syscall/js is not initialized, which a wake can come before.
++		jsEventTaken()
++	} else if eventHandler() {
++		return
++	}
++	// No window event: a timeout or a wake. beforeIdle sets the timeout
++	// again if one is still due.
++	clearIdleTimeout()
++}
++
++// jsEventTaken lets m0 run other goroutines again.
++//
++//go:linkname jsEventTaken syscall/js.runtime_jsEventTaken
++func jsEventTaken() {
++	releasem(getg().m)
 +}
 +
 +// eventReturned marks the event e handled once its goroutine has parked: set
@@ -2018,20 +2118,30 @@ index 0000000000..07e843aabc
 +}
 +
 +// jsIdlePause returns m0 to the host as if in a system call, so other Ms
-+// and the GC carry on while it waits, and returns when the host resumes it.
++// and the GC carry on while it waits, and returns when the host resumes it,
++// with m.locks held for runEventHandler.
 +//
 +//go:nosplit
 +func jsIdlePause() {
++	if len(events) != 0 {
++		throw("jsIdlePause: in a call from JavaScript")
++	}
++	mp := getg().m
++	pp := mp.p.ptr()
 +	entersyscall()
 +	jsPaused.Store(1)
-+	// A goroutine queued for m0 before it set jsPaused saw it clear and
-+	// only asked m0's goroutine to yield: look before leaving.
-+	if jsq.n.Load() == 0 {
++	// Until jsPaused was set, others saw m0 running and did not wake it: a
++	// goroutine queued for it, another that stops the world or has each P
++	// run a function and waits for P0, which sysmon is not there to take
++	// from it, and one that took P0 and left work on it. Look before leaving.
++	if jsq.n.Load() == 0 && atomic.Loaduintptr((*uintptr)(unsafe.Pointer(&mp.p))) != 0 &&
++		!sched.gcwaiting.Load() && atomic.Load(&pp.runSafePointFn) == 0 {
 +		jsPause()
 +	}
 +	jsPaused.Store(0)
 +	atomic.Store(&jsWake, 0)
 +	exitsyscall()
++	acquirem()
 +}
 +
 +// clearIdleTimeout clears our record of the timeout started by beforeIdle.
@@ -2053,19 +2163,28 @@ index 0000000000..07e843aabc
 +func clearTimeoutEvent(id int32)
 +
 +// handleEvent gets invoked when JavaScript calls back into Go during a call
-+// from Go into JavaScript, on the goroutine making that call. It runs the
-+// event handler of the syscall/js package, then parks so other goroutines
-+// run, and returns to JavaScript once m0 is idle. Keep in sync with
-+// handleAsyncEvent.
++// from Go into JavaScript, on the goroutine making that call. nosplit, and
++// m.locks held until the handler has taken the event: if it yielded before its
++// event is on the stack, the one below would return m0 to JavaScript.
++//
++//go:nosplit
 +func handleEvent() {
++	acquirem()
++	handleNestedEvent()
++
++	// return execution to JavaScript
++	pause(sys.GetCallerSP() - 16)
++}
++
++// handleNestedEvent runs the event handler of the syscall/js package, then
++// parks so other goroutines run, and returns once m0 is idle.
++func handleNestedEvent() {
 +	gp := getg()
 +	gp.jsbound++
 +	e := &event{gp: gp}
 +	events = append(events, e)
 +
-+	if eventHandler == nil || !eventHandler() {
-+		clearIdleTimeout()
-+	}
++	runEventHandler()
 +
 +	// wait until all goroutines are idle
 +	gopark(eventReturned, unsafe.Pointer(e), waitReasonZero, traceBlockGeneric, 1)
@@ -2073,9 +2192,6 @@ index 0000000000..07e843aabc
 +	events[len(events)-1] = nil
 +	events = events[:len(events)-1]
 +	gp.jsbound--
-+
-+	// return execution to JavaScript
-+	pause(sys.GetCallerSP() - 16)
 +}
 +
 +// eventHandler retrieves and executes handlers for pending JavaScript events.
@@ -2125,16 +2241,28 @@ index 1930e7fa68..9c750b702b 100644
  }
  
 diff --git a/src/runtime/proc.go b/src/runtime/proc.go
-index d7833744d8..86fcb4bb1c 100644
+index d7833744d8..4a90891705 100644
 --- a/src/runtime/proc.go
 +++ b/src/runtime/proc.go
-@@ -3107,6 +3107,15 @@ func stopm() {
+@@ -2960,6 +2960,10 @@ func newm(fn func(), pp *p, id int64) {
+ 	// start.
+ 	acquirem()
+ 
++	if wasmThreads && !jsNewm(fn != nil, pp, id) {
++		releasem(getg().m)
++		return
++	}
+ 	mp := allocm(pp, fn, id)
+ 	mp.nextp.set(pp)
+ 	mp.sigmask = initSigmask
+@@ -3107,6 +3111,16 @@ func stopm() {
  	}
  
  	lock(&sched.lock)
-+	if wasmThreads && gp.m == &m0 && jsq.n.Load() != 0 && !sched.gcwaiting.Load() {
++	if wasmThreads && gp.m == &m0 && jsReady() && !sched.gcwaiting.Load() {
 +		// jsqPut queued work for m0 after it last looked, and saw it
-+		// running: take P0 and run that rather than sleep.
++		// running, or the world started again before m0, stopped for it, got
++		// here: take P0 and run rather than sleep, as nothing else wakes m0.
 +		if pp, _ := pidlegetP0(0); pp != nil {
 +			unlock(&sched.lock)
 +			acquirep(pp)
@@ -2144,7 +2272,7 @@ index d7833744d8..86fcb4bb1c 100644
  	mput(gp.m)
  	unlock(&sched.lock)
  	mPark()
-@@ -3233,6 +3242,10 @@ func startm(pp *p, spinning, lockheld bool) {
+@@ -3233,6 +3247,10 @@ func startm(pp *p, spinning, lockheld bool) {
  //
  //go:nowritebarrierrec
  func handoffp(pp *p) {
@@ -2155,7 +2283,7 @@ index d7833744d8..86fcb4bb1c 100644
  	// handoffp must start an M in any situation where
  	// findRunnable would return a G to run on pp.
  
-@@ -3521,6 +3534,11 @@ top:
+@@ -3521,6 +3539,16 @@ top:
  	if pp.runSafePointFn != 0 {
  		runSafePointFn()
  	}
@@ -2163,11 +2291,16 @@ index d7833744d8..86fcb4bb1c 100644
 +		if gp := jsqGet(); gp != nil {
 +			return gp, false, false
 +		}
++	} else if wasmThreads && pp.id == 0 {
++		// GOMAXPROCS took this M's P away and gave it P0, which is m0's.
++		handoffp(releasep())
++		stopm()
++		goto top
 +	}
  
  	// now and pollUntil are saved for work stealing later,
  	// which may steal timers. It's important that between now
-@@ -4116,6 +4134,9 @@ func checkIdleGCNoP() (*p, *g) {
+@@ -4116,6 +4144,9 @@ func checkIdleGCNoP() (*p, *g) {
  // going to wake up before the when argument; or it wakes an idle P to service
  // timers and the network poller if there isn't one already.
  func wakeNetPoller(when int64) {
@@ -2177,7 +2310,7 @@ index d7833744d8..86fcb4bb1c 100644
  	if sched.lastpoll.Load() == 0 {
  		// In findRunnable we ensure that when polling the pollUntil
  		// field is either zero or the time to which the current
-@@ -4315,6 +4336,11 @@ top:
+@@ -4315,6 +4346,11 @@ top:
  		resetspinning()
  	}
  
@@ -2189,7 +2322,7 @@ index d7833744d8..86fcb4bb1c 100644
  	if sched.disable.user && !schedEnabled(gp) {
  		// Scheduling of this goroutine is disabled. Put it on
  		// the list of pending runnable goroutines for when we
-@@ -4444,7 +4470,9 @@ func goschedImpl(gp *g, preempted bool) {
+@@ -4444,7 +4480,9 @@ func goschedImpl(gp *g, preempted bool) {
  	}
  
  	dropg()
@@ -2200,7 +2333,18 @@ index d7833744d8..86fcb4bb1c 100644
  		// If preempted for STW, keep the G on the local P in runnext
  		// so it can keep running immediately after the STW.
  		runqput(pp, gp, true)
-@@ -5182,7 +5210,12 @@ func exitsyscallTryGetP(oldp *p) *p {
+@@ -5139,7 +5177,9 @@ func exitsyscall() {
+ 		}
+ 		gp.throwsplit = false
+ 
+-		if sched.disable.user && !schedEnabled(gp) {
++		// m0's idle goroutine may not yield before it has taken its event,
++		// as it could at the stack check of schedEnabled.
++		if sched.disable.user && !(wasmThreads && gp.jsbound != 0) && !schedEnabled(gp) {
+ 			// Scheduling of this goroutine is disabled.
+ 			Gosched()
+ 		}
+@@ -5182,7 +5222,12 @@ func exitsyscallTryGetP(oldp *p) *p {
  	// Try to get an idle P.
  	if sched.pidle != 0 {
  		lock(&sched.lock)
@@ -2214,7 +2358,7 @@ index d7833744d8..86fcb4bb1c 100644
  		if pp != nil && sched.sysmonwait.Load() {
  			sched.sysmonwait.Store(false)
  			notewakeup(&sched.sysmonnote)
-@@ -5219,11 +5252,16 @@ func exitsyscallNoP(gp *g) {
+@@ -5219,11 +5264,17 @@ func exitsyscallNoP(gp *g) {
  	dropg()
  	lock(&sched.lock)
  	var pp *p
@@ -2227,13 +2371,14 @@ index d7833744d8..86fcb4bb1c 100644
  	var locked bool
 -	if pp == nil {
 +	if pp == nil && wasmThreads && gp.jsbound != 0 {
-+		jsq.q.pushBack(gp)
++		// The host resumed m0 for gp: nothing else runs there before it.
++		jsq.q.push(gp)
 +		jsq.n.Add(1)
 +	} else if pp == nil {
  		globrunqput(gp)
  
  		// Below, we stoplockedm if gp is locked. globrunqput releases
-@@ -5769,6 +5807,9 @@ func dolockOSThread() {
+@@ -5769,6 +5820,9 @@ func dolockOSThread() {
  //
  //go:nosplit
  func LockOSThread() {
@@ -2243,7 +2388,7 @@ index d7833744d8..86fcb4bb1c 100644
  	if atomic.Load(&newmHandoff.haveTemplateThread) == 0 && GOOS != "plan9" {
  		// If we need to start a new thread from the locked
  		// thread, we need the template thread. Start it now
-@@ -5786,6 +5827,9 @@ func LockOSThread() {
+@@ -5786,6 +5840,9 @@ func LockOSThread() {
  
  //go:nosplit
  func lockOSThread() {
@@ -2253,7 +2398,7 @@ index d7833744d8..86fcb4bb1c 100644
  	getg().m.lockedInt++
  	dolockOSThread()
  }
-@@ -5822,6 +5866,9 @@ func dounlockOSThread() {
+@@ -5822,6 +5879,9 @@ func dounlockOSThread() {
  //
  //go:nosplit
  func UnlockOSThread() {
@@ -2263,7 +2408,7 @@ index d7833744d8..86fcb4bb1c 100644
  	gp := getg()
  	if gp.m.lockedExt == 0 {
  		return
-@@ -5832,6 +5879,9 @@ func UnlockOSThread() {
+@@ -5832,6 +5892,9 @@ func UnlockOSThread() {
  
  //go:nosplit
  func unlockOSThread() {
@@ -2273,7 +2418,7 @@ index d7833744d8..86fcb4bb1c 100644
  	gp := getg()
  	if gp.m.lockedInt == 0 {
  		systemstack(badunlockosthread)
-@@ -6300,12 +6350,32 @@ func procresize(nprocs int32) *p {
+@@ -6300,12 +6363,32 @@ func procresize(nprocs int32) *p {
  	var runnablePs *p
  	var runnablePsNeedM *p
  	var idlePs *p
@@ -2306,7 +2451,7 @@ index d7833744d8..86fcb4bb1c 100644
  		if runqempty(pp) {
  			pp.link.set(idlePs)
  			idlePs = pp
-@@ -6401,6 +6471,9 @@ func procresize(nprocs int32) *p {
+@@ -6401,6 +6484,9 @@ func procresize(nprocs int32) *p {
  		idlePs = pp.link.ptr()
  		pidleput(pp, now)
  	}
@@ -2316,7 +2461,17 @@ index d7833744d8..86fcb4bb1c 100644
  
  	stealOrder.reset(uint32(nprocs))
  	var int32p *int32 = &gomaxprocs // make compiler check that gomaxprocs is an int32
-@@ -7385,6 +7458,10 @@ func mget() *m {
+@@ -7358,7 +7444,8 @@ func schedEnabled(gp *g) bool {
+ 	assertLockHeld(&sched.lock)
+ 
+ 	if sched.disable.user {
+-		return isSystemGoroutine(gp, true)
++		// JavaScript waits for a goroutine in a call with it.
++		return isSystemGoroutine(gp, true) || wasmThreads && gp.jsbound != 0
+ 	}
+ 	return true
+ }
+@@ -7385,6 +7472,10 @@ func mget() *m {
  	assertLockHeld(&sched.lock)
  
  	mp := (*m)(sched.midle.pop())
@@ -2327,7 +2482,7 @@ index d7833744d8..86fcb4bb1c 100644
  	if mp != nil {
  		sched.nmidle--
  	}
-@@ -7401,8 +7478,8 @@ func mget() *m {
+@@ -7401,8 +7492,8 @@ func mget() *m {
  func mgetSpecific(mp *m) *m {
  	assertLockHeld(&sched.lock)
  
@@ -2338,7 +2493,7 @@ index d7833744d8..86fcb4bb1c 100644
  		return nil
  	}
  
-@@ -7574,20 +7651,38 @@ func pidleget(now int64) (*p, int64) {
+@@ -7574,20 +7665,38 @@ func pidleget(now int64) (*p, int64) {
  	assertLockHeld(&sched.lock)
  
  	pp := sched.pidle.ptr()
@@ -2387,7 +2542,7 @@ index d7833744d8..86fcb4bb1c 100644
  // This is called by spinning Ms (or callers that need a spinning M) that have
  // found work. If no P is available, this must be synchronized with non-spinning
 diff --git a/src/runtime/rt0_js_wasm.s b/src/runtime/rt0_js_wasm.s
-index 3a62095015..a7fb2d6dcf 100644
+index 3a62095015..3d1d6bd75a 100644
 --- a/src/runtime/rt0_js_wasm.s
 +++ b/src/runtime/rt0_js_wasm.s
 @@ -13,6 +13,10 @@ TEXT _rt0_wasm_js(SB),NOSPLIT,$0
@@ -2449,6 +2604,21 @@ index 3a62095015..a7fb2d6dcf 100644
  	Call wasm_pc_f_loop(SB)
  
  	Return
+@@ -54,6 +96,14 @@ TEXT wasm_export_getsp(SB),NOSPLIT,$0
+ 	Return
+ #ifndef GOWASM_stackswitch // see stackswitch_js_wasm.s
+ TEXT runtime·exit(SB), NOSPLIT, $0-4
++#ifdef GOWASM_threads
++	// For m0, which cannot hear of it from the host while it sleeps in futexsleep.
++	I32Const $runtime·exitCode(SB)
++	I32Load code+0(FP)
++	I32Const $1
++	I32Add
++	I32AtomicStore $0
++#endif
+ 	I32Const $0
+ 	Call runtime·wasmExit(SB)
+ 	I32Const $1
 diff --git a/src/runtime/runtime2.go b/src/runtime/runtime2.go
 index dc8059f85a..8e44ccbe20 100644
 --- a/src/runtime/runtime2.go
@@ -2472,7 +2642,7 @@ index dc8059f85a..8e44ccbe20 100644
  // mWeakPointer is a "weak" pointer to an M. A weak pointer for each M is
 diff --git a/src/runtime/sys_js_threads.s b/src/runtime/sys_js_threads.s
 new file mode 100644
-index 0000000000..1d0913f492
+index 0000000000..0803260117
 --- /dev/null
 +++ b/src/runtime/sys_js_threads.s
 @@ -0,0 +1,36 @@
@@ -2484,8 +2654,8 @@ index 0000000000..1d0913f492
 +
 +#include "textflag.h"
 +
-+// func futexsleep(addr *uint32, val uint32, ns int64)
-+TEXT runtime·futexsleep(SB), NOSPLIT, $0-24
++// func atomicWait32(addr *uint32, val uint32, ns int64)
++TEXT runtime·atomicWait32(SB), NOSPLIT, $0-24
 +	MOVD addr+0(FP), R0
 +	Get R0
 +	I32WrapI64
@@ -2530,10 +2700,10 @@ index 8483a7547a..ce218eb85a 100644
  	Get SP
 diff --git a/src/runtime/wasmthreads_stub.go b/src/runtime/wasmthreads_stub.go
 new file mode 100644
-index 0000000000..1316e45a26
+index 0000000000..36235508cd
 --- /dev/null
 +++ b/src/runtime/wasmthreads_stub.go
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,33 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -2560,11 +2730,29 @@ index 0000000000..1316e45a26
 +func wasmThreadsCPUCount() int32       { return 1 }
 +func wasmThreadsUsleep(usec uint32)    {}
 +func wasmThreadsNewosproc(mp *m)       { throw("newosproc: not implemented") }
++func jsNewm(bool, *p, int64) bool      { return true }
++func jsReady() bool                    { return false }
 +func jsqGet() *g                       { return nil }
 +func jsqPut(gp *g)                     {}
 +func jsTimerAdded(when int64)          {}
 +func pidlegetP0(now int64) (*p, int64) { return nil, now }
 +func handoffP0(pp *p)                  {}
+diff --git a/src/syscall/js/func.go b/src/syscall/js/func.go
+index 23530170ff..054e463d63 100644
+--- a/src/syscall/js/func.go
++++ b/src/syscall/js/func.go
+@@ -89,9 +89,11 @@ func handleEvent() bool {
+ 	// Retrieve the event from js
+ 	cb := jsGo.Get("_pendingEvent")
+ 	if cb.IsNull() {
++		runtime_jsEventTaken()
+ 		return false
+ 	}
+ 	jsGo.Set("_pendingEvent", Null())
++	runtime_jsEventTaken()
+ 
+ 	id := uint32(cb.Get("id").Int())
+ 	if id == 0 { // zero indicates deadlock
 diff --git a/src/syscall/js/imports.go b/src/syscall/js/imports.go
 new file mode 100644
 index 0000000000..9c8dd63098
@@ -2836,10 +3024,10 @@ index 6a7b85ec5c..76aea14b6c 100644
 +func copyBytesToJSJS(dst ref, src []byte) (int, bool)
 diff --git a/src/syscall/js/nothreads.go b/src/syscall/js/nothreads.go
 new file mode 100644
-index 0000000000..0e9dc50fba
+index 0000000000..33eab9adcd
 --- /dev/null
 +++ b/src/syscall/js/nothreads.go
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -2851,12 +3039,14 @@ index 0000000000..0e9dc50fba
 +func runtime_jsEnter() {}
 +
 +func runtime_jsExit() {}
++
++func runtime_jsEventTaken() {}
 diff --git a/src/syscall/js/threads.go b/src/syscall/js/threads.go
 new file mode 100644
-index 0000000000..20238b1fee
+index 0000000000..288642dd42
 --- /dev/null
 +++ b/src/syscall/js/threads.go
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,18 @@
 +// Copyright 2026 The Go Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
@@ -2871,3 +3061,90 @@ index 0000000000..20238b1fee
 +func runtime_jsEnter()
 +
 +func runtime_jsExit()
++
++// runtime_jsEventTaken tells the runtime that the event handler has read
++// _pendingEvent, so other goroutines may run on the JavaScript thread.
++func runtime_jsEventTaken()
+diff --git a/src/syscall/js/threads_test.go b/src/syscall/js/threads_test.go
+new file mode 100644
+index 0000000000..726ccb5f68
+--- /dev/null
++++ b/src/syscall/js/threads_test.go
+@@ -0,0 +1,77 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build js && wasm.threads
++
++package js_test
++
++import (
++	"runtime"
++	"sync"
++	"sync/atomic"
++	"syscall/js"
++	"testing"
++	"time"
++)
++
++// TestCallsWhileCollecting checks that each event of the host's event loop is
++// handled once, before the host goes on, and that a call back into Go during
++// another goroutine's call returns to that call, with a collector running that
++// stops the world and parks goroutines on the JavaScript thread anywhere.
++func TestCallsWhileCollecting(t *testing.T) {
++	n := 5000
++	if testing.Short() {
++		n = 750
++	}
++	var handled atomic.Int32
++	same := js.FuncOf(func(_ js.Value, args []js.Value) any {
++		handled.Add(1)
++		return args[0]
++	})
++	defer same.Release()
++
++	var stop atomic.Bool
++	var wg sync.WaitGroup
++	defer wg.Wait()
++	defer stop.Store(true)
++	wg.Go(func() {
++		for !stop.Load() {
++			runtime.GC()
++		}
++	})
++	var calls atomic.Int32
++	wg.Go(func() {
++		for i := 0; !stop.Load(); i++ {
++			calls.Add(1)
++			if got := same.Invoke(i).Int(); got != i {
++				t.Errorf("call %d returned %d", i, got)
++			}
++			time.Sleep(50 * time.Microsecond)
++		}
++	})
++
++	done := make(chan int, 1)
++	end := js.FuncOf(func(_ js.Value, args []js.Value) any {
++		done <- args[0].Int()
++		return nil
++	})
++	defer end.Release()
++	js.Global().Call("eval", `(function(same, end, n) {
++		let unanswered = 0;
++		(function next(i) {
++			if (i === n) {
++				end(unanswered);
++				return;
++			}
++			if (same(i) !== i) unanswered++;
++			setTimeout(next, 0, i + 1);
++		})(0);
++	})`).Invoke(same, end, n)
++	unanswered := <-done
++	stop.Store(true)
++	wg.Wait()
++	if extra := int(handled.Load()-calls.Load()) - n; extra != 0 || unanswered != 0 {
++		t.Errorf("of %d events %d were unanswered, and %+d handled", n, unanswered, extra)
++	}
++}

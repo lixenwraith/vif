@@ -38,6 +38,11 @@ fixes: that stack check, and `mgetSpecific` finding a sole idle M (Upstream).
   values belong to m0's instance. m0 keeps P0, returns to the event loop when it
   has nothing to run, as a build without threads does, and another thread wakes
   it with `Atomics.waitAsync` when a goroutine waits for it.
+- A call from JavaScript into Go is on record, its event read, before m0 can run
+  another goroutine, and only the newest call's goroutine returns to JavaScript:
+  the collector may stop m0 at any point between, and the two stacks unwind as
+  one. m0 looks once more for what waits on P0 before it returns to the event
+  loop, as no sysmon takes a P from it there.
 - The other Ms run on Workers the host makes before the program starts
   (`Go.prepareThreads`, `wasm_exec_thread.js`), one fewer than the cores and four
   spare, and sleep on `memory.atomic.wait32`; one sleeps until the next timer.
@@ -155,10 +160,11 @@ long, a mutex 30% and a channel handoff 40% longer. `vif.wasm` grows 4.0%,
   in the browser the rest share the other Ps. Goroutines that spin until all of
   `GOMAXPROCS` run at once wait forever, as `runtime`'s
   `TestGoroutineParallelism` does.
-- Workers are made once, before the program: Go stops at that many threads, and
-  each idle one holds its instance. A browser cannot start one while the thread
-  asking is busy, so making them on demand needs m0's event loop. One a core is
-  too many where the page renders in software, as the figures above show.
+- Workers are made once, before the program, and each idle one holds its
+  instance: with all in use, a P that needs a thread waits for one to go idle. A
+  browser cannot start one while the thread asking is busy, so making them on
+  demand needs m0's event loop. One a core is too many where the page renders in
+  software, as the figures above show.
 - Host functions a `//go:wasmimport` names, `syscall/js`'s aside, run on the
   thread that calls them, and a `//go:wasmexport` called on a Worker fails, as
   `syscall/js`'s `TestWasmExport` does.
@@ -172,8 +178,6 @@ long, a mutex 30% and a channel handoff 40% longer. `vif.wasm` grows 4.0%,
   `syscall/js` calls from another thread pays a move to m0.
 - No `wasip1`: WASI's thread spawning is legacy, superseded by the
   shared-everything threads proposal, still at phase 1.
-- Of fifteen runs of the page on go1.27.5, one drew no frame after the start and
-  reported no exit; the fourteen since have not shown it.
 
 ## Check
 
@@ -185,15 +189,20 @@ under `GOWASM=threads` with three threads: `bufio`, `bytes`, `compress/flate`, `
 `reflect`, `regexp`, `runtime/debug`, `slices`, `sort`, `strconv`, `strings`,
 `sync`, `sync/atomic`, `text/template`, `time`, `unicode/utf8`, and `syscall/js`
 but `TestWasmExport`. In `runtime`, `TestGoroutineParallelism` waits forever, as
-Gaps says, and `TestProfBufWakeup` looks for the reader in js's single-thread wait
-where threads block it in a system call, as Linux does.
+Gaps says, `TestProfBufWakeup` looks for the reader in js's single-thread wait
+where threads block it in a system call, as Linux does, and `TestSizeof` wants the
+`g` the patch makes 8 bytes longer.
+
+`TestCallsWhileCollecting`, which the patch adds to `syscall/js`, holds each call
+from JavaScript to its place while a collector stops the world. What breaks there
+breaks in some runs alone: `-count=20`, and once more with `GOWASMTHREADS=1`.
 
 ```sh
 grep -c 'wasmThreads = true' "$(go env GOROOT)/src/runtime/os_js_threads.go"    # 1
 go env GOTOOLCHAIN                                                              # local
 cd "$(go env GOROOT)/src"
 env -i PATH="$(go env GOROOT)/bin:$(go env GOROOT)/lib/wasm:$PATH" HOME="$HOME" \
-	GOOS=js GOARCH=wasm GOWASM=threads go test -short sync sync/atomic os time
+	GOOS=js GOARCH=wasm GOWASM=threads go test -short -skip TestWasmExport syscall/js sync sync/atomic os time
 ```
 
 ## Upstream
