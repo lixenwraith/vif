@@ -239,7 +239,7 @@ const (
 	EventGunAimRequest
 	// EventFireSpecialRequest (FireSpecialRequestPayload) [local] signals player intent to fire special ability
 	EventFireSpecialRequest
-	// EventDeathWaveRequest (DeathWaveRequestPayload) [local] runs a death wave out from a cursor to the map's edges
+	// EventDeathWaveRequest (DeathWaveRequestPayload) [local] runs a death wave out from a cursor, to the map's far corner unless it names a reach
 	EventDeathWaveRequest
 	// EventMountRequest (MountRequestPayload) [shared] puts a weapon on a Shared host
 	EventMountRequest
@@ -481,6 +481,8 @@ const (
 	EventStrobeRequest
 	// EventSightRequest (SightPayload) [local] sets how this instance shows the map: dark but where its moving cursor's light falls, and the trail that cursor walked
 	EventSightRequest
+	// EventVisionRequest (VisionRequestPayload) [local] shows an image in a circle about a cell, opening from its middle, standing and burning away
+	EventVisionRequest
 
 	// --- Spirit ---
 
@@ -664,6 +666,8 @@ const (
 	EventSquareSpawnRequest
 	// EventSquareAligned (SquareAlignedPayload) [shared] announces a line of one kind firing its effect, once a cooldown while it holds
 	EventSquareAligned
+	// EventSquareSpellCast (SquareSpellPayload) [shared] announces a spell cast by the kind whose blocks filled its places
+	EventSquareSpellCast
 	// EventSquareHit (SquareHitPayload) [bus] carries a body striking a square's blocks under no shield, from the owner of the cursor it cost
 	EventSquareHit
 	// EventSquareShieldFell (SquareHitPayload) [bus] carries the shield over a square falling with its cursor's energy, from that cursor's owner

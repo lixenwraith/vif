@@ -174,6 +174,15 @@ func (b *RenderBuffer) CellAt(x, y int) terminal.Cell {
 	return b.cells[y*b.width+x]
 }
 
+// MaskAt reads one cell's mask, none outside the buffer: what drew it, for a layer
+// that gives way to some of it
+func (b *RenderBuffer) MaskAt(x, y int) uint8 {
+	if !b.Bounds().Contains(x, y) {
+		return visual.MaskNone
+	}
+	return b.masks[y*b.width+x]
+}
+
 // BackgroundAt returns the composed background, substituting fallback for an
 // untouched cell whose staging value remains zero until finalization.
 func (b *RenderBuffer) BackgroundAt(x, y int, fallback color.RGB) color.RGB {

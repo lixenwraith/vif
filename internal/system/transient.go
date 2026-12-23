@@ -3,6 +3,7 @@ package system
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -12,12 +13,13 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vmath"
 )
 
 // TransientSystem manages player-domain presentation: screen overlays, short-lived
-// spatial explosion centers, the Krakens burning away, the Devourers drawing back
-// and the walls a maze laid fading in.
+// spatial explosion centers, visions, the Krakens burning away, the Devourers drawing
+// back and the walls a maze laid fading in.
 type TransientSystem struct {
 	world *engine.World
 
@@ -27,6 +29,7 @@ type TransientSystem struct {
 	statExplosionEvict *atomic.Int64
 
 	evictNext int
+	refusals  []string // why visions did not show, each told once a game
 
 	toggle
 }
@@ -47,6 +50,8 @@ func NewTransientSystem(world *engine.World) engine.System {
 func (s *TransientSystem) Init() {
 	s.world.Resources.View.Reset()
 	s.world.Resources.Transient.Clear()
+	s.world.Resources.ForgetPictures()
+	s.refusals = s.refusals[:0]
 	s.statGrayoutActive.Store(false)
 	s.statStrobeActive.Store(false)
 	s.statExplosionMerge.Store(0)
@@ -69,6 +74,7 @@ func (s *TransientSystem) EventTypes() []event.EventType {
 		event.EventGrayoutEnd,
 		event.EventStrobeRequest,
 		event.EventSightRequest,
+		event.EventVisionRequest,
 		event.EventExplosionVisualRequest,
 		event.EventExplosionVisualBatchRequest,
 		event.EventKrakenBurnRequest,
@@ -118,6 +124,11 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 	case event.EventSightRequest:
 		if p, ok := ev.Payload.(*event.SightPayload); ok {
 			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Trail: p.Trail}
+		}
+
+	case event.EventVisionRequest:
+		if p, ok := ev.Payload.(*event.VisionRequestPayload); ok {
+			s.showVision(p)
 		}
 
 	case event.EventExplosionVisualRequest:
@@ -311,6 +322,42 @@ func (s *TransientSystem) addExplosionCenter(e engine.ExplosionCenter) {
 	}
 	e.Intensity = 1
 	transient.ExplosionBacking[idx] = e
+}
+
+// showVision stands a vision for its whole life; one past the cap takes the oldest's
+// place. An image that cannot be shown stands none, and is told once a game.
+func (s *TransientSystem) showVision(p *event.VisionRequestPayload) {
+	if _, err := s.world.Resources.Picture(p.Path); err != nil {
+		why := "Vision not shown: " + err.Error()
+		if !paths.ExternalFiles() {
+			why = "Visions unavailable in a browser"
+		}
+		if len(s.refusals) < parameter.PictureCap && !slices.Contains(s.refusals, why) {
+			s.refusals = append(s.refusals, why)
+			s.world.DebugPrint(why)
+		}
+		return
+	}
+	v := component.VisionComponent{
+		Path: p.Path, X: p.X, Y: p.Y, Tint: p.Tint,
+		In:   time.Duration(max(p.InMs, 0)) * time.Millisecond,
+		Hold: time.Duration(max(p.HoldMs, 0)) * time.Millisecond,
+		Out:  time.Duration(max(p.OutMs, 0)) * time.Millisecond,
+	}
+	if p.Radius > 0 {
+		v.Radius = min(p.Radius, parameter.MaxMapWidth)
+	}
+	life := v.In + v.Hold + v.Out
+	if life <= 0 {
+		return
+	}
+	visions := s.world.Components.Vision
+	if visions.CountEntities() >= parameter.VisionCap {
+		s.world.DestroyEntity(slices.Min(visions.Entities()))
+	}
+	e := s.world.CreateEntity(core.DomainPlayer)
+	visions.SetComponent(e, v)
+	armTimer(s.world, e, component.TimerLifetime, life)
 }
 
 func (s *TransientSystem) handleStrobeRequest(req *event.StrobeRequestPayload) {

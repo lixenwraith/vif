@@ -3,6 +3,7 @@ package component
 import (
 	"time"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
@@ -37,7 +38,8 @@ type PulseSpec struct {
 }
 
 // DeathWave is the pulse a death wave runs out as, its Radius the reach from its
-// cursor to the map's far corner: it strikes every tick what its edge has passed
+// cursor to the map's far corner, where its request names no reach or time of its
+// own: it strikes every tick what its edge has passed
 var DeathWave = PulseSpec{
 	Duration: parameter.DeathWaveGrow + parameter.DeathWaveLinger, Grow: parameter.DeathWaveGrow,
 	Start: parameter.DeathWaveStart, HitInterval: parameter.GameUpdateInterval,
@@ -55,6 +57,7 @@ type PulseComponent struct {
 	Hostile bool        // strikes cursors for Damage; a cursor's resolves against species
 	Damage  CursorDamage
 	Palette WeaponPalette
+	Color   color.RGB // what it draws in where its request named one; zero draws Palette's
 
 	Elapsed  time.Duration // since firing, less any time its host held it
 	HitTimer time.Duration // until its next strike

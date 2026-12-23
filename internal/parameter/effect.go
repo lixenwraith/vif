@@ -88,6 +88,19 @@ const (
 	ExplosionGradientMidpoint = 0.5
 )
 
+// Visions
+const (
+	// VisionCap is the visions standing at once, the oldest giving way to one more
+	VisionCap = 4
+
+	// VisionMargin is the columns a vision sized by the view keeps clear of its edge, a
+	// row's worth
+	VisionMargin = 2.0
+
+	// PictureCap is the images kept as they were read, begun anew past it
+	PictureCap = 32
+)
+
 // Missile Phase
 const (
 	// MissileMaxSpeed is base homing velocity (cells/sec).

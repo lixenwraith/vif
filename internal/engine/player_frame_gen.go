@@ -9,7 +9,7 @@ import (
 
 // playerStoreCount is how many stores a player frame carries: the placements, then
 // every store a player entity may sit in, in the manifest's order.
-const playerStoreCount = 28
+const playerStoreCount = 29
 
 // capturePlayerLeaves reads this world's player domain into f, each store's rows by
 // entity. Caller MUST hold updateMutex.
@@ -39,9 +39,10 @@ func (w *World) capturePlayerLeaves(f *playerFrame, order *[]int32) {
 	captureLeaves(&f[22], w.Components.Flash.dense, w.Components.Flash.entities, order, leavesFlash)
 	captureLeaves(&f[23], w.Components.Fadeout.dense, w.Components.Fadeout.entities, order, leavesFadeout)
 	captureLeaves(&f[24], w.Components.Splash.dense, w.Components.Splash.entities, order, leavesSplash)
-	captureLeaves(&f[25], w.Components.Marker.dense, w.Components.Marker.entities, order, leavesMarker)
-	captureLeaves(&f[26], w.Components.Death.dense, w.Components.Death.entities, order, leavesDeath)
-	captureLeaves(&f[27], w.Components.Timer.dense, w.Components.Timer.entities, order, leavesTimer)
+	captureLeaves(&f[25], w.Components.Vision.dense, w.Components.Vision.entities, order, leavesVision)
+	captureLeaves(&f[26], w.Components.Marker.dense, w.Components.Marker.entities, order, leavesMarker)
+	captureLeaves(&f[27], w.Components.Death.dense, w.Components.Death.entities, order, leavesDeath)
+	captureLeaves(&f[28], w.Components.Timer.dense, w.Components.Timer.entities, order, leavesTimer)
 }
 
 // restorePlayerRows reads f's rows into s over its storage, false where a row's
@@ -73,9 +74,10 @@ func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 	s.Flash, ok = restoreRows(s.Flash[:0], &f[22], setLeavesFlash, ok)
 	s.Fadeout, ok = restoreRows(s.Fadeout[:0], &f[23], setLeavesFadeout, ok)
 	s.Splash, ok = restoreRows(s.Splash[:0], &f[24], setLeavesSplash, ok)
-	s.Marker, ok = restoreRows(s.Marker[:0], &f[25], setLeavesMarker, ok)
-	s.Death, ok = restoreRows(s.Death[:0], &f[26], setLeavesDeath, ok)
-	s.Timer, ok = restoreRows(s.Timer[:0], &f[27], setLeavesTimer, ok)
+	s.Vision, ok = restoreRows(s.Vision[:0], &f[25], setLeavesVision, ok)
+	s.Marker, ok = restoreRows(s.Marker[:0], &f[26], setLeavesMarker, ok)
+	s.Death, ok = restoreRows(s.Death[:0], &f[27], setLeavesDeath, ok)
+	s.Timer, ok = restoreRows(s.Timer[:0], &f[28], setLeavesTimer, ok)
 	return ok
 }
 
@@ -109,9 +111,10 @@ func (w *World) reconcilePlayerWorld(s *PlayerWorldState, f *playerFrame, since 
 	reconcilePlayerStore(w.Components.Flash, s.Flash, f[22].stamps, since, emptied)
 	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, f[23].stamps, since, emptied)
 	reconcilePlayerStore(w.Components.Splash, s.Splash, f[24].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Marker, s.Marker, f[25].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Death, s.Death, f[26].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Timer, s.Timer, f[27].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Vision, s.Vision, f[25].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Marker, s.Marker, f[26].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Death, s.Death, f[27].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Timer, s.Timer, f[28].stamps, since, emptied)
 }
 
 func leavesPositions(dst []int64, v *component.PositionComponent) []int64 {
@@ -568,6 +571,9 @@ func leavesPulse(dst []int64, v *component.PulseComponent) []int64 {
 	dst = putInt(dst, v.Damage.EnergyDrain)
 	dst = putInt(dst, v.Damage.HeatDelta)
 	dst = putUint(dst, v.Palette)
+	dst = putUint(dst, v.Color.R)
+	dst = putUint(dst, v.Color.G)
+	dst = putUint(dst, v.Color.B)
 	dst = putInt(dst, v.Elapsed)
 	dst = putInt(dst, v.HitTimer)
 	return dst
@@ -591,6 +597,9 @@ func setLeavesPulse(v *component.PulseComponent, r *leafReader) {
 	takeInt(&v.Damage.EnergyDrain, r)
 	takeInt(&v.Damage.HeatDelta, r)
 	takeUint(&v.Palette, r)
+	takeUint(&v.Color.R, r)
+	takeUint(&v.Color.G, r)
+	takeUint(&v.Color.B, r)
 	takeInt(&v.Elapsed, r)
 	takeInt(&v.HitTimer, r)
 }
@@ -827,6 +836,33 @@ func setLeavesSplash(v *component.SplashComponent, r *leafReader) {
 	takeInt(&v.OffsetX, r)
 	takeInt(&v.OffsetY, r)
 	takeUint(&v.Slot, r)
+}
+
+func leavesVision(dst []int64, v *component.VisionComponent) []int64 {
+	dst = putString(dst, v.Path)
+	dst = putInt(dst, v.X)
+	dst = putInt(dst, v.Y)
+	dst = putFloat(dst, v.Radius)
+	dst = putInt(dst, v.In)
+	dst = putInt(dst, v.Hold)
+	dst = putInt(dst, v.Out)
+	dst = putUint(dst, v.Tint.R)
+	dst = putUint(dst, v.Tint.G)
+	dst = putUint(dst, v.Tint.B)
+	return dst
+}
+
+func setLeavesVision(v *component.VisionComponent, r *leafReader) {
+	takeString(&v.Path, r)
+	takeInt(&v.X, r)
+	takeInt(&v.Y, r)
+	takeFloat(&v.Radius, r)
+	takeInt(&v.In, r)
+	takeInt(&v.Hold, r)
+	takeInt(&v.Out, r)
+	takeUint(&v.Tint.R, r)
+	takeUint(&v.Tint.G, r)
+	takeUint(&v.Tint.B, r)
 }
 
 func leavesMarker(dst []int64, v *component.MarkerComponent) []int64 {

@@ -158,6 +158,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGrayoutEnd:                      func() any { return new(CursorScopePayload) },
 	EventStrobeRequest:                   func() any { return new(StrobeRequestPayload) },
 	EventSightRequest:                    func() any { return new(SightPayload) },
+	EventVisionRequest:                   func() any { return new(VisionRequestPayload) },
 	EventSpiritSpawnRequest:              func() any { return new(SpiritSpawnRequestPayload) },
 	EventLightningSpawnRequest:           func() any { return new(LightningSpawnRequestPayload) },
 	EventLightningUpdateRequest:          func() any { return new(LightningUpdateRequestPayload) },
@@ -205,6 +206,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGatewayWaveDefeated:             func() any { return new(GatewayWavePayload) },
 	EventSquareSpawnRequest:              func() any { return new(SquareSpawnRequestPayload) },
 	EventSquareAligned:                   func() any { return new(SquareAlignedPayload) },
+	EventSquareSpellCast:                 func() any { return new(SquareSpellPayload) },
 	EventSquareHit:                       func() any { return new(SquareHitPayload) },
 	EventSquareShieldFell:                func() any { return new(SquareHitPayload) },
 	EventGeneticRegisterSpecies:          func() any { return new(GeneticRegisterSpeciesPayload) },
@@ -357,6 +359,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGrayoutEnd:                      &codecCursorScopePayload,
 	EventStrobeRequest:                   &codecStrobeRequestPayload,
 	EventSightRequest:                    &codecSightPayload,
+	EventVisionRequest:                   &codecVisionRequestPayload,
 	EventSpiritSpawnRequest:              &codecSpiritSpawnRequestPayload,
 	EventLightningSpawnRequest:           &codecLightningSpawnRequestPayload,
 	EventLightningUpdateRequest:          &codecLightningUpdateRequestPayload,
@@ -404,6 +407,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGatewayWaveDefeated:             &codecGatewayWavePayload,
 	EventSquareSpawnRequest:              &codecSquareSpawnRequestPayload,
 	EventSquareAligned:                   &codecSquareAlignedPayload,
+	EventSquareSpellCast:                 &codecSquareSpellPayload,
 	EventSquareHit:                       &codecSquareHitPayload,
 	EventSquareShieldFell:                &codecSquareHitPayload,
 	EventGeneticRegisterSpecies:          &codecGeneticRegisterSpeciesPayload,
@@ -1095,6 +1099,9 @@ func (p *DeathWaveRequestPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecDeathWaveRequestPayload = structCodec{size: unsafe.Sizeof(DeathWaveRequestPayload{}), fields: []field{
 	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.Reach), kind: kindFloat},
+	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.DurationMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(DeathWaveRequestPayload{}.Color), kind: kindStruct, sub: &codecColorRGB},
 }}
 
 var codecMountPulse = structCodec{size: unsafe.Sizeof(MountPulse{}), fields: []field{
@@ -1801,6 +1808,21 @@ var codecSightPayload = structCodec{size: unsafe.Sizeof(SightPayload{}), fields:
 	{off: unsafe.Offsetof(SightPayload{}.Trail), kind: kindBool},
 }}
 
+func (p *VisionRequestPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecVisionRequestPayload, unsafe.Pointer(p)
+}
+
+var codecVisionRequestPayload = structCodec{size: unsafe.Sizeof(VisionRequestPayload{}), fields: []field{
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Path), kind: kindString},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Radius), kind: kindFloat},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.InMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.HoldMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.OutMs), kind: kindInt, size: unsafe.Sizeof(int64(0))},
+	{off: unsafe.Offsetof(VisionRequestPayload{}.Tint), kind: kindStruct, sub: &codecColorRGB},
+}}
+
 func (p *SpiritSpawnRequestPayload) codec() (*structCodec, unsafe.Pointer) {
 	return &codecSpiritSpawnRequestPayload, unsafe.Pointer(p)
 }
@@ -2396,6 +2418,14 @@ func (p *SquareAlignedPayload) codec() (*structCodec, unsafe.Pointer) {
 var codecSquareAlignedPayload = structCodec{size: unsafe.Sizeof(SquareAlignedPayload{}), fields: []field{
 	{off: unsafe.Offsetof(SquareAlignedPayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.SquareKind(0))},
 	{off: unsafe.Offsetof(SquareAlignedPayload{}.Line), kind: kindInt, size: unsafe.Sizeof(int(0))},
+}}
+
+func (p *SquareSpellPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecSquareSpellPayload, unsafe.Pointer(p)
+}
+
+var codecSquareSpellPayload = structCodec{size: unsafe.Sizeof(SquareSpellPayload{}), fields: []field{
+	{off: unsafe.Offsetof(SquareSpellPayload{}.Kind), kind: kindUint, size: unsafe.Sizeof(component.SquareKind(0))},
 }}
 
 func (p *SquareHitPayload) codec() (*structCodec, unsafe.Pointer) {

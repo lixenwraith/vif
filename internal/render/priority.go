@@ -11,6 +11,7 @@ const (
 	// === Environment ===
 	PriorityWall
 	PriorityChargeLine
+	PriorityVision // an image over the ground, under all that stands on it
 
 	// === Base Entities ===
 	PrioritySigil
@@ -54,7 +55,8 @@ const (
 	// === Field Effects ===
 	PriorityShield
 	PriorityEmber
-	PriorityBoost // a quad's bands cover the ember they stand round
+	PriorityBoost      // a quad's bands cover the ember they stand round
+	PriorityVisionLift // over the fields alone, which would veil it
 	PriorityOrb
 	PriorityLightning
 	PriorityMissile

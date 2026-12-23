@@ -1,6 +1,10 @@
 package event
 
-import "github.com/lixenwraith/vif/internal/component"
+import (
+	"time"
+
+	"github.com/lixenwraith/vif/internal/component"
+)
 
 // ParticleSpawnEntry is a value type for behavior-selected batch particle spawning.
 type ParticleSpawnEntry struct {
@@ -11,6 +15,12 @@ type ParticleSpawnEntry struct {
 	Level         component.GlyphLevel
 	SkipStartCell bool
 	Mote          bool // dust of any level: a dark glyph's death leaves none, a chain's end does
+
+	// Dust thrown straight out from its cursor at Throw columns a second hangs Ripen
+	// later, till when a repeated special fire leaves it, and falls back; zero is ripe
+	// and orbits as it spawns
+	Throw float64
+	Ripen time.Duration
 }
 
 // ExplosionCenterEntry is one explosion center position

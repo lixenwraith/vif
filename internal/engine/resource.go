@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -19,6 +20,8 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
+	"github.com/lixenwraith/vif/internal/pattern"
 	"github.com/lixenwraith/vif/internal/prof"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/linkpace"
@@ -99,6 +102,9 @@ type Resource struct {
 	// Telemetry
 	Status *status.Registry
 	Prof   *prof.Profiler
+
+	// The images this game's visions show, as Picture first read each
+	pictures map[string]picture
 
 	// Bridged resources from services
 	Files   *FileResource
@@ -1300,6 +1306,42 @@ func (r *FileResource) Open(category, name string) (io.ReadCloser, error) {
 	}
 	return r.Provider.Open(category, name)
 }
+
+// picture is an image as it was first read, or why it could not be
+type picture struct {
+	shown   *pattern.Picture
+	refused error
+}
+
+// Picture is the image a vision names below image/, opened and decoded the first time
+// it is asked for and kept, a refusal alike: whatever asks again reads no file
+func (r *Resource) Picture(name string) (*pattern.Picture, error) {
+	p, held := r.pictures[name]
+	if !held {
+		p.shown, p.refused = r.readPicture(name)
+		if r.pictures == nil || len(r.pictures) >= parameter.PictureCap {
+			r.pictures = make(map[string]picture)
+		}
+		r.pictures[name] = p
+	}
+	return p.shown, p.refused
+}
+
+func (r *Resource) readPicture(name string) (*pattern.Picture, error) {
+	f, err := r.Files.Open(paths.ImageDirName, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	p, err := pattern.ReadPicture(f)
+	if err != nil {
+		return nil, fmt.Errorf("image file %q: %w", name, err)
+	}
+	return p, nil
+}
+
+// ForgetPictures drops the images kept, so a new game reads them as they stand
+func (r *Resource) ForgetPictures() { clear(r.pictures) }
 
 // ContentProvider supplies spawn content; implementations are goroutine-safe
 type ContentProvider interface {

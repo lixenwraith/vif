@@ -241,6 +241,20 @@ type SightPayload struct {
 	Trail bool `toml:"trail"`
 }
 
+// VisionRequestPayload shows the image at Path in a circle about a cell. It opens
+// from the middle over InMs, stands HoldMs and burns away over OutMs; a time left
+// zero is skipped. It changes no simulation: a wave that kills is sent beside it.
+type VisionRequestPayload struct {
+	Path   string    `toml:"path"` // Name below a config root's image/
+	X      int       `toml:"x"`
+	Y      int       `toml:"y"`
+	Radius float64   `toml:"radius"` // columns; 0 = the largest circle the view holds about the cell
+	InMs   int64     `toml:"in_ms"`
+	HoldMs int64     `toml:"hold_ms"`
+	OutMs  int64     `toml:"out_ms"`
+	Tint   color.RGB `toml:"tint"` // its rim's and its fronts' light; zero = the image's own
+}
+
 // CursorScopePayload scopes local effects to an owned cursor, or all local cursors
 // when zero. Shared FSM emissions need this scope to preserve D-6.
 type CursorScopePayload struct {
@@ -1998,6 +2012,11 @@ type SquareSpawnRequestPayload struct {
 	ShieldStep  int64    `toml:"shield_step"`
 }
 
+// SquareSpellPayload names the kind whose blocks filled a lit spell's places
+type SquareSpellPayload struct {
+	Kind component.SquareKind `toml:"kind"`
+}
+
 // SquareAlignedPayload names the kind that fired and its line: the top row, the
 // bottom row, the left column, the right, the middle row, the middle column
 type SquareAlignedPayload struct {
@@ -2017,9 +2036,13 @@ type BurstSpendRequestPayload struct {
 	Entity core.Entity `toml:"entity"`
 }
 
-// DeathWaveRequestPayload names the cursor a death wave runs out from
+// DeathWaveRequestPayload names the cursor a death wave runs out from; a zero field
+// takes component.DeathWave's
 type DeathWaveRequestPayload struct {
-	Entity core.Entity `toml:"entity"`
+	Entity     core.Entity `toml:"entity"`
+	Reach      float64     `toml:"reach"`       // columns from the cursor; 0 = the map's far corner
+	DurationMs int64       `toml:"duration_ms"` // the run out to its reach
+	Color      color.RGB   `toml:"color"`       // its band's; zero = its cursor's polarity's
 }
 
 // SquareHitPayload names a square's cursor: the one a touch on its blocks cost, or
