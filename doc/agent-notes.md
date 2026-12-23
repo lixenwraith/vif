@@ -109,6 +109,8 @@ Tests · Locks · Docs · Git and branches.
 - `gomobile bind` builds `./gobind` in a temporary module that no `go.work` lists,
   so `make android` against a dependency's untagged version takes a `replace`
   appended to `android/go.mod` and reverted before the commit.
+- The module proxy lists terminal and `terminal/window` v0.40.0, v0.26.0's code under
+  a tag since deleted, which `@latest` and `go get -u` take: a bump names its version.
 - Since terminal v0.13 space comes only as `KeyRune` `' '`, and a tui widget draws
   from a `Theme` whose unset roles are `DefaultTheme`'s: a bump sets each role the
   old colors drew (`OverlayRenderer.theme`, `hierarchy-map`'s `Theme.tui`), and
