@@ -357,9 +357,10 @@ func (r *BoostRenderer) flush(buf *render.RenderBuffer, f *boostFrame, skip bool
 				continue
 			}
 			x, y := r.cellX+cx, r.cellY+cy
-			// A letter that stays takes no field's mask, so a grayout keeps it gray
+			// A letter that stays takes no field's mask, so a grayout keeps it gray; a
+			// vision's cell takes one, so its image is drawn again over the air
 			shows, mask := buf.CellAt(x, y).Rune, visual.MaskField
-			if shows != 0 && shows != ' ' {
+			if buf.MaskAt(x, y)&visual.GrayoutMask != 0 {
 				mask = visual.MaskNone
 			}
 			buf.SetWriteMask(mask)
@@ -376,7 +377,7 @@ func (r *BoostRenderer) flush(buf *render.RenderBuffer, f *boostFrame, skip bool
 				continue
 			}
 			if !halfAlike(tc, bc) {
-				if max(ta, ba) >= visual.BoostHalfMin || mask == visual.MaskField {
+				if max(ta, ba) >= visual.BoostHalfMin || shows == 0 || shows == ' ' {
 					buf.SetWriteMask(visual.MaskField)
 					buf.SetWithBg(x, y, '▀', tc, bc)
 					continue
@@ -1091,7 +1092,9 @@ func (r *BoostRenderer) tintHalf(ctx *render.RenderContext, buf *render.RenderBu
 		halves[0] = cell.Fg
 	case 0, ' ':
 	default:
-		buf.SetWriteMask(visual.MaskNone)
+		if buf.MaskAt(sx, sy)&visual.GrayoutMask != 0 {
+			buf.SetWriteMask(visual.MaskNone)
+		}
 		buf.SetBgOnly(sx, sy, under.Lerp(c, a/2))
 		buf.SetWriteMask(visual.MaskField)
 		return

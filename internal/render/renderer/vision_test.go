@@ -215,3 +215,88 @@ func TestADropAndAFireballStandOnAVision(t *testing.T) {
 		}
 	}
 }
+
+// TestABoostsAirVeilsNoVision: a boost's air is a field's light, so the image drawn again
+// over the fields leaves no cell of it lit behind its glyph alone, whichever kind burns
+func TestABoostsAirVeilsNoVision(t *testing.T) {
+	const width, height = 100, 40
+	for _, kind := range []component.BoostKind{component.BoostGale, component.BoostBlade, component.BoostGuard, component.BoostQuad, component.BoostChain} {
+		game, cursors := peerWorld(t, 1)
+		w := game.World
+		cfg := w.Resources.Config
+		cfg.ColorMode = terminal.ColorModeTrueColor
+		cfg.MapWidth, cfg.MapHeight, cfg.ViewportWidth, cfg.ViewportHeight = width, height, width, height
+		w.Positions.Resize(width, height)
+		w.Positions.SetPosition(cursors[0], component.PositionComponent{X: 50, Y: 20})
+		var lit component.BoostComponent
+		lit.Total[kind] = component.BoostSpecs[kind].Duration
+		lit.Remaining[kind] = lit.Total[kind] / 2
+		w.Components.Boost.SetComponent(cursors[0], lit)
+
+		at := visionAt(t, component.VisionComponent{X: 50, Y: 20}, width, height)
+		clean := at(1500*time.Millisecond, nil)
+		buf := at(1500*time.Millisecond, func(buf *render.RenderBuffer) { NewBoostRenderer(game).Render(peerContext(game), buf) })
+		for y := range height {
+			for x := range width {
+				if was, got := clean.CellAt(x, y), buf.CellAt(x, y); was.Rune != 0 && was.Rune == got.Rune && was.Fg == got.Fg && was.Bg != got.Bg {
+					t.Fatalf("a %s lights the image at (%d, %d) behind its glyph, %v for %v", component.BoostSpecs[kind].Name, x, y, got.Bg, was.Bg)
+				}
+			}
+		}
+	}
+}
+
+// TestABlastShowsOnAVisionAsOnBareGround: in 256 colors a blast leaves a cell that holds
+// a glyph, which an image's blocks are no letter to be
+func TestABlastShowsOnAVisionAsOnBareGround(t *testing.T) {
+	const width, height = 100, 40
+	for _, console := range []bool{false, true} {
+		var lit [2]int
+		for on := range lit {
+			w := engine.NewWorld()
+			game := engine.NewGameContextWithClock(w, width, height, engine.NewManualClock())
+			cfg := w.Resources.Config
+			cfg.ColorMode, cfg.TextConsole = terminal.ColorMode256, console
+			cfg.MapWidth, cfg.MapHeight, cfg.ViewportWidth, cfg.ViewportHeight = width, height, width, height
+			w.Resources.Files = &engine.FileResource{Provider: checks(t)}
+			if on == 1 {
+				e := w.CreateEntity(core.DomainPlayer)
+				w.Components.Vision.SetComponent(e, component.VisionComponent{X: 50, Y: 20, Path: "checks.aimg", Hold: time.Minute})
+				var timer component.TimerComponent
+				timer.Slots[component.TimerLifetime] = component.Countdown{Remaining: 30 * time.Second, Duration: time.Minute}
+				w.Components.Timer.SetComponent(e, timer)
+			}
+			ctx := render.RenderContext{MapWidth: width, MapHeight: height, ViewportWidth: width, ViewportHeight: height, CellAspect: cfg.CellAspect}
+			bare, blown := render.NewRenderBuffer(terminal.ColorMode256, width, height), render.NewRenderBuffer(terminal.ColorMode256, width, height)
+			NewVisionRenderer(game).Render(ctx, bare)
+			NewVisionRenderer(game).Render(ctx, blown)
+			w.Resources.Transient.ExplosionBacking[0] = engine.ExplosionCenter{X: 50, Y: 20, Radius: 10, Intensity: 1,
+				Age: int64(parameter.FireballDuration / 3), DurNano: int64(parameter.FireballDuration), Type: event.ExplosionTypeFireball, Color: color.Red, Glow: color.Red}
+			w.Resources.Transient.ExplosionCount = 1
+			NewExplosionRenderer(game).Render(ctx, blown)
+			for y := range height {
+				for x := range width {
+					if bare.CellAt(x, y) != blown.CellAt(x, y) {
+						lit[on]++
+					}
+				}
+			}
+		}
+		if lit[0] == 0 || lit[1] != lit[0] {
+			t.Fatalf("console %v: a fireball shows on %d cells of bare ground and %d of an image, want as many", console, lit[0], lit[1])
+		}
+	}
+}
+
+// TestARayCrossesAVisionWhole: a ray lights a cell's background, so an image's cell goes
+// to one tone under it rather than keep its glyph's color across it
+func TestARayCrossesAVisionWhole(t *testing.T) {
+	buf := visionAt(t, component.VisionComponent{X: 50, Y: 20}, 100, 40)(1500*time.Millisecond, nil)
+	if !buf.GroundBlock(50, 20) {
+		t.Fatal("the image fits no glyph, so this proves nothing")
+	}
+	rayCellTrueColor(buf, 50, 20, 1, visual.RgbRayPositive, 0)
+	if cell := buf.CellAt(50, 20); cell.Rune != 0 || color.Luma(cell.Bg) < color.Luma(visual.RgbRayPositive) {
+		t.Fatalf("a ray over the image draws %+v, want the ray alone", cell)
+	}
+}

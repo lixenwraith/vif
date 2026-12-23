@@ -401,3 +401,9 @@ func (s *consoleShades) cell(c color.RGB) terminal.Cell {
 	}
 	return s.mixes[*near-1].cell
 }
+
+// visionAlone reports a cell that shows a vision and nothing drawn on it since. A wall's
+// mask is a vision's, so none is while no vision stands.
+func visionAlone(w *engine.World, buf *render.RenderBuffer, sx, sy int) bool {
+	return w.Components.Vision.CountEntities() > 0 && buf.MaskAt(sx, sy) == visual.MaskWall
+}

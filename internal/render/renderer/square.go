@@ -106,12 +106,6 @@ func (r *SquareRenderer) fields(ctx render.RenderContext, buf *render.RenderBuff
 	}
 }
 
-// lights reports whether a light round the shield shows at a cell, false where a vision
-// hides the shield and all round it. A vision's mask is a wall's, which takes the light.
-func (r *SquareRenderer) lights(buf *render.RenderBuffer, sx, sy int) bool {
-	return r.gameCtx.World.Components.Vision.CountEntities() == 0 || buf.MaskAt(sx, sy) != visual.MaskWall
-}
-
 // flash tints where a line's strike lands in its kind's glow, a share of the way
 // from full to gone; a console draws none
 func (r *SquareRenderer) flash(ctx render.RenderContext, buf *render.RenderBuffer, sq *component.SquareComponent, kind, line int, left float64) {
@@ -122,7 +116,7 @@ func (r *SquareRenderer) flash(ctx render.RenderContext, buf *render.RenderBuffe
 	minX, minY, maxX, maxY := ctx.VisibleMapBounds()
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
-			if sx, sy, visible := ctx.MapToScreen(x, y); visible && faces(x, y) && r.lights(buf, sx, sy) {
+			if sx, sy, visible := ctx.MapToScreen(x, y); visible && faces(x, y) && !visionAlone(r.gameCtx.World, buf, sx, sy) {
 				buf.SetBgScreen(sx, sy, visual.SquareKinds[kind].Glow, visual.RgbBackground, visual.SquareStrikeAlpha*left)
 			}
 		}
@@ -144,7 +138,7 @@ func (r *SquareRenderer) streaks(ctx render.RenderContext, buf *render.RenderBuf
 		for n := range visual.SquareTempestTail {
 			at := sq.OrbAt(head-sense*float64(n)/orbit, ctx.CellAspect, ctx.MapWidth, ctx.MapHeight)
 			sx, sy, visible := ctx.MapToScreen(at.X, at.Y)
-			if at == last || !visible || !r.lights(buf, sx, sy) {
+			if at == last || !visible || visionAlone(r.gameCtx.World, buf, sx, sy) {
 				continue
 			}
 			last = at
@@ -184,7 +178,7 @@ func (r *SquareRenderer) surge(ctx render.RenderContext, buf *render.RenderBuffe
 				shape = 1 + depth
 			}
 			sx, sy, visible := ctx.MapToScreen(x, y)
-			if shape <= 0 || distSq == 0 || !visible || !r.lights(buf, sx, sy) {
+			if shape <= 0 || distSq == 0 || !visible || visionAlone(r.gameCtx.World, buf, sx, sy) {
 				continue
 			}
 			if r.console != nil {
@@ -264,7 +258,7 @@ func fired(sq *component.SquareComponent, p int, kind component.SquareKind) floa
 		since = component.SquareKinds[kind].Cooldown - effect.Cooldown
 	}
 	if sq.SpellCast != 0 && sq.Spell&(1<<p) != 0 {
-		since = min(since, parameter.SquareSpellWait-sq.SpellTimer)
+		since = min(since, sq.SpellWait-sq.SpellTimer)
 	}
 	return max(1-float64(since)/float64(visual.SquareFireFlash), 0)
 }
@@ -355,7 +349,8 @@ func (r *SquareRenderer) legend(ctx render.RenderContext, buf *render.RenderBuff
 	x, y := sq.Legend(0)
 	r.entry(ctx, buf, x, y, sq.Width, &squareDust, component.SquareEffect{Cooldown: parameter.SquareDustFull - sq.Dust},
 		&visual.SquareDust, sq.Dust >= parameter.SquareDustFull)
-	spell, wait := squareSpell, component.SquareEffect{Cooldown: sq.SpellTimer}
+	spell := component.SquareKindSpec{Name: "spell", Cooldown: sq.SpellWait}
+	wait := component.SquareEffect{Cooldown: sq.SpellTimer}
 	if sq.SpellLit {
 		spell.Cooldown = parameter.SquareSpellHold
 		wait = component.SquareEffect{Active: sq.SpellTimer, Cooldown: parameter.SquareSpellHold - sq.SpellTimer}
@@ -367,11 +362,10 @@ func (r *SquareRenderer) legend(ctx render.RenderContext, buf *render.RenderBuff
 		&visual.SquareBurst, burst >= parameter.BurstFull)
 }
 
-// squareDust, squareSpell and squareBurst are the legend's entries over the square:
+// squareDust and squareBurst are the legend's entries over the square beside the spell's:
 // a name, and in the place of a cooldown what its meter is full at
 var (
 	squareDust  = component.SquareKindSpec{Name: "dust", Cooldown: parameter.SquareDustFull}
-	squareSpell = component.SquareKindSpec{Name: "spell", Cooldown: parameter.SquareSpellWait}
 	squareBurst = component.SquareKindSpec{Name: "burst", Cooldown: parameter.BurstFull}
 )
 

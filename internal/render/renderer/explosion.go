@@ -164,7 +164,7 @@ func (r *ExplosionRenderer) drawField(ctx *render.RenderContext, buf *render.Ren
 			}
 			x := ctx.GameXOffset + vx
 			if r.console {
-				drawDensity(buf, x, y, val, look.Entries[min(int(val*3), 2)])
+				r.drawDensity(buf, x, y, val, look.Entries[min(int(val*3), 2)])
 				continue
 			}
 
@@ -192,9 +192,9 @@ func (r *ExplosionRenderer) drawField(ctx *render.RenderContext, buf *render.Ren
 
 // drawDensity draws a console's cell of an explosion as a glyph as dense as val in an
 // entry, where the console shows a blended background only at the core; a cell already
-// holding a glyph keeps it
-func drawDensity(buf *render.RenderBuffer, x, y int, val float64, entry uint8) {
-	if under := buf.CellAt(x, y).Rune; under != 0 && under != ' ' {
+// holding a glyph keeps it, but for one a vision's picture is made of
+func (r *ExplosionRenderer) drawDensity(buf *render.RenderBuffer, x, y int, val float64, entry uint8) {
+	if under := buf.CellAt(x, y).Rune; under != 0 && under != ' ' && !visionAlone(r.gameCtx.World, buf, x, y) {
 		return
 	}
 	buf.SetFgOnly(x, y, visual.Density256Chars[min(int(val*4), 3)], color.RGB{R: entry}, terminal.AttrFg256)
@@ -297,7 +297,7 @@ func (r *ExplosionRenderer) drawBall(ctx *render.RenderContext, buf *render.Rend
 			dx, screenX, screenY := float64(x-c.X), x+offX, y+offY
 			if r.console {
 				if tone, solid := f.at(dx, dy); tone > 0 {
-					drawDensity(buf, screenX, screenY, solid, entries[tone])
+					r.drawDensity(buf, screenX, screenY, solid, entries[tone])
 				}
 				continue
 			}

@@ -21,6 +21,7 @@ const bodyMapW, bodyMapH = 80, 24
 type bodyStage struct {
 	t      *testing.T
 	w      *engine.World
+	game   *engine.GameContext
 	r      *BehaviorRenderer
 	header core.Entity
 	mode   terminal.ColorMode
@@ -45,7 +46,7 @@ func newBodyStage(t *testing.T, mode terminal.ColorMode) *bodyStage {
 	proto.Homing.BaseSpeed = 8
 	w.Resources.Behaviors = []component.BehaviorPrototype{proto}
 
-	s := &bodyStage{t: t, w: w, r: NewBehaviorRenderer(game), mode: mode, header: w.CreateEntity(core.DomainShared), now: engine.SimEpoch}
+	s := &bodyStage{t: t, w: w, game: game, r: NewBehaviorRenderer(game), mode: mode, header: w.CreateEntity(core.DomainShared), now: engine.SimEpoch}
 	var h component.HeaderComponent
 	for row := range foot.Height {
 		for col := range foot.Width {
@@ -273,6 +274,34 @@ func TestABodyGoesOutWithItsLifetime(t *testing.T) {
 	whole, dim, out := light(visual.BodyFade), light(visual.BodyFade/3), light(0)
 	if !(whole > dim && dim > 0 && out == 0) {
 		t.Fatalf("a body sheds %d, then %d as it goes out and %d at its end, want ever less and none", whole, dim, out)
+	}
+}
+
+// TestABodysBarGoesAsItBeginsToGoOut: the health bar over a rendered body is gone while
+// the body goes out with its lifetime, and stands over a console's, whose frames show to
+// the end
+func TestABodysBarGoesAsItBeginsToGoOut(t *testing.T) {
+	for _, mode := range []terminal.ColorMode{terminal.ColorModeTrueColor, terminal.ColorMode256} {
+		s := newBodyStage(t, mode)
+		s.put(40.5, 12.5, 0, 0)
+		bar := func(left time.Duration) bool {
+			var timer component.TimerComponent
+			timer.Slots[component.TimerDeadline] = component.Countdown{Remaining: left, Duration: time.Minute}
+			s.w.Components.Timer.SetComponent(s.header, timer)
+			buf := render.NewRenderBuffer(mode, bodyMapW, bodyMapH)
+			NewHealthBarRenderer(s.game).Render(s.context(0), buf)
+			for y := range bodyMapH {
+				for x := range bodyMapW {
+					if buf.CellAt(x, y) != (terminal.Cell{}) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		if whole, going := bar(visual.BodyFade), bar(visual.BodyFade/2); !whole || going != (mode == terminal.ColorMode256) {
+			t.Fatalf("color mode %v: a bar over the whole body %v and as it goes out %v", mode, whole, going)
+		}
 	}
 }
 

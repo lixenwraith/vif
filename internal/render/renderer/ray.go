@@ -87,6 +87,12 @@ func rayCellFor(mode terminal.ColorMode) rayCellRenderer {
 }
 
 func rayCellTrueColor(buf *render.RenderBuffer, screenX, screenY int, alpha float64, c color.RGB, _ uint8) {
+	// The ground's block glyph would keep its own color over the ray, so its cell goes to
+	// one tone
+	if buf.GroundBlock(screenX, screenY) {
+		cell := buf.CellAt(screenX, screenY)
+		buf.SetWithBg(screenX, screenY, 0, cell.Fg, color.Lerp(cell.Bg, cell.Fg, 0.5))
+	}
 	buf.Set(screenX, screenY, 0, visual.RgbBlack, c, render.BlendScreen, alpha, terminal.AttrNone)
 }
 
