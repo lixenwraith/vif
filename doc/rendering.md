@@ -515,14 +515,15 @@ nothing.
 
 A field's glow lights a cell's background and not its glyph, which would stripe a
 fitted cell under a shield. So a second instance after the fields, `vision_lift`,
-draws again each cell the image hides that a field alone has drawn on, which its mask
-tells (`MaskAt`); whatever else drew there stays over it. A console has no quadrants:
-a cell takes the console cell nearest its color, an entry bare or under the dots of
-another (`visual.VisionInk256`), looked up once a color (`consoleShades`). An emulator
-in 256 colors shows the truecolor drawing in xterm's cube, the circle's box kept out
-of the last pass (§6). A spell cast in `magic`, its wave, its image and the bodies it
-ends, sends a terminal 660 KB over 1.3 s at 120 by 40, where the game sends 138 idle,
-and 1,219 KB at 200 by 60.
+draws again each cell the image hides that a field alone has drawn on, which its
+mask tells (`MaskAt`); whatever else drew there stays over it, a ray's cell going to
+one tone first (`GroundBlock`). A console has no quadrants: a cell takes the console
+cell nearest its color, an entry bare or under the dots of another
+(`visual.VisionInk256`), looked up once a color (`consoleShades`). An emulator in
+256 colors shows the truecolor drawing in xterm's cube, the circle's box kept out of
+the last pass (§6). A spell cast in `magic`, its wave, its image and the bodies it
+ends, sends a terminal 660 KB over 1.3 s at 120 by 40, where the game sends 138
+idle, and 1,219 KB at 200 by 60.
 
 The tracer renderer is intentionally background-only: every sampled trail
 cell writes no rune/foreground, so typeable text remains readable as a tracer
@@ -555,13 +556,14 @@ viewport and draws it by the type's row of `explosionLooks`: dust adds, a missil
 screens with a harder edge, an eye's breaks into blocks. A fireball, a boost's drop
 blowing up, draws each center apart, so two kinds at once keep their colors
 (`ExplosionCenter.Color`, `Glow`). It swells from the drop's halo, fast and then
-slowly, its edge eaten by turbulence read from one tile (`ballTurbulence`), and cools
-from white through the drop's color and glow to dark and a smoke that breaks into
-wisps. It draws in `FireballTones` flat tones, a sample a half cell, screened over the
-backgrounds under it, and a cell of one tone keeps its glyph; a console draws density
-glyphs in the entry nearest each tone's color. One of 13 columns' radius takes 13.5 µs
-a frame at 200x60, 6 in 256 colors, and sends 78 KB over its 0.9 s at 60 frames a
-second, 1.4 KB a frame and 3.1 at its peak.
+slowly, its edge eaten by turbulence read from one tile (`ballTurbulence`), and
+cools from white through the drop's color and glow to dark and a smoke that breaks
+into wisps. It draws in `FireballTones` flat tones, a sample a half cell, screened
+over the backgrounds under it, and a cell of one tone keeps its glyph; a console
+draws density glyphs in the entry nearest each tone's color, leaving a letter its
+cell but not a vision's picture. One of 13 columns' radius takes 13.5 µs a frame at
+200x60, 6 in 256 colors, and sends 78 KB over its 0.9 s at 60 frames a second, 1.4
+KB a frame and 3.1 at its peak.
 
 The landing marker is one cell, the center of the footprint a charge or a teleport
 lands on, cycling white, red and pink every `visual.LandingBlinkStep` from the
@@ -647,10 +649,11 @@ frame and nothing from the heap, and changes 27 to 63 cells a frame, 0.9 to 1.8 
 to the terminal.
 
 Health bars stand above a body's footprint, a composite's as its members stand,
-below it where that leaves the view, centered on a Kraken's header, or pinned to the view's top row for a Devourer,
-across `HealthBarPinnedShare` of its width on a darkened backing with the hit
-points lost dotted. A bar its body leaves neither side for, a body as tall as the
-view or wider, slides into the view, cut to its width, while the body shows.
+below it where that leaves the view, centered on a Kraken's header, or pinned to the
+view's top row for a Devourer, across `HealthBarPinnedShare` of its width on a
+darkened backing with the hit points lost dotted. A bar its body leaves neither side
+for, a body as tall as the view or wider, slides into the view, cut to its width,
+while the body shows. A body truecolor renders loses its bar as it begins to go out.
 
 The kraken renderer shades a pose once. A tick moves the Kraken and the frames
 until the next show the same pose, so it keeps the shaded cells while the pose,

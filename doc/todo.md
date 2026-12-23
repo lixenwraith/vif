@@ -417,9 +417,10 @@ The options not taken, each with what would reopen it:
 - Affected files: `wad/scenario/base/magic/scenario.toml` (`Gate`, the ranks)
 
 A body's walk from a corner grows with the map, and the weapons and strikes have
-that much longer over it: a probe turning once a second, under strikes by turn
-across the map, stood 728 s at 80 by 40 and past 30 minutes untouched at 200 by 60.
-Gateways a fixed walk from the square, or a pace by the map's size, closes it.
+that much longer over it: a player answering each spell in 3 s and holding no line
+stands 6 minutes at 80 by 24, 14 at 120 by 40 and 28 at 240 by 67. Gateways a fixed
+walk from the square, or a pace by the map's size, closes it, and `SquareSpellPace`
+goes with it.
 
 ## Devourer
 
@@ -2861,6 +2862,20 @@ in its exit before it ends its region, so nothing stands there. The smallest fix
 lowers each shield its owner simulates as the command turns the system off, as
 `setActive` does (D-2).
 
+### Let a stun and a haul hold a storm circle, or drop both
+
+- Priority: P3
+- Status: needs decision
+- Affected files: `internal/system/combat.go` (`applyStatus`), `internal/system/boost.go`
+  (`throw`), `internal/system/storm.go` (`updateCirclePhysics`), `internal/profile/combat.go`
+  (`hauled`)
+
+A circle's header holds no hit points, so both are refused it and no chain is thrown
+at it, though the storm's code holds one a status names and `hauled` lists it. Landing
+them needs the circles kept on the map after they part: a haul draws several to one
+spot of its ring, and the pass that parts them threw 572 members off a 200 by 60 map
+in 8 fights at its corner. Taking the storm's hold and the row out closes it the other way.
+
 ## Species
 
 ### Let a player mechanic or a program fuse composites
@@ -2928,6 +2943,15 @@ colors normal and bright glyphs share one console entry, so only the dark layer
 reads as farther; a distinct attribute for bright would separate the three.
 
 ## Rendering
+
+### Turn an omen's countdown yellow on a console of eight backgrounds
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/parameter/visual/splash.go` (`SplashTurns`)
+
+It shows green where `danger` means yellow, and red at the other end. The entry pair the
+`pickup` row names (`Palette256`), given to the `danger` row, closes it.
 
 ### Walls in 256 colors are drawn again a cell at a time
 

@@ -292,14 +292,15 @@ every instance with the rest of its state.
   cursor, through its shield or bare, and it fires neither main nor special; the
   glass cracks toward its end and bursts in shards.
 - **gale**: 10 s of a hurricane about the cursor, as wide as the largest circle the
-  map holds (`component.WindReach`), its five spiral arms turning once in 6 s. A body
-  an arm's edge passes is thrown out and along the wind, unhurt and once an arm, at
-  110 cells a second by the shield, falling to 40 at the reach, 15% either way, over
-  the cube root of its mass, so a drain flies where a Kraken is shoved, and takes no
-  throw within 250 ms of its last. As the gale lights, a front runs from the cursor to
-  the map's farthest corner in 0.8 s and turns each loose red glyph it passes to
-  blossom; an arm turns those that redden later, anywhere on the map. While the gale
-  burns every blossom circles the cursor ([§4](#4-glyph-production-and-decay)).
+  map holds (`component.WindReach`), its five spiral arms turning once in 6 s. A
+  body an arm's edge passes is thrown out and along the wind, unhurt and by one arm
+  no more than once in half a turn, at 110 cells a second by the shield, falling to
+  40 at the reach, 15% either way, over the cube root of its mass, so a drain flies
+  where a Kraken is shoved, and takes no throw within 250 ms of its last. As the
+  gale lights, a front runs from the cursor to the map's farthest corner in 0.8 s
+  and turns each loose red glyph it passes to blossom; an arm turns those that
+  redden later, anywhere on the map. While the gale burns every blossom circles the
+  cursor ([§4](#4-glyph-production-and-decay)).
 - **blade**: 3 s of a star of four bent blades of dense air turning about the cursor
   once a second: one body out to 1.9 shield radii, then four blades bent back to
   their points four radii out. A blade takes every hit point of what it touches, a
@@ -310,7 +311,7 @@ every instance with the rest of its state.
   ring round the cursor, and burst in shards as it ends.
 - **chain**: six throws 5 s apart, the first as it lights, burning 25.65 s until
   the last throw's chains fall. A throw is a chain at each drain and each unshielded
-  quasar, swarm, storm circle, snake head and eye within 160 columns, the nearest 32.
+  quasar, swarm, snake head and eye within 160 columns, the nearest 32.
   Out in 200 ms, it bites its body once for 10 hit points, all a drain holds, and
   holds what lives and draws it over 450 ms to a ring two shield radii out, a nearer
   body out to it and a farther one in, then falls as dark dust, which special fire
@@ -1096,20 +1097,23 @@ runs, in the glow while the effect holds; over it stand the dust meter, the
 spell's and the cursor's burst meter, each lit when full.
 
 A spell lights three blocks' places 10 s after the square stands and after each
-spell goes out, framed twice in green, three no kind fills already and not the last
-three, drawn alike on every instance (`SquareComponent.Spell`). Moving the three
-blocks of one kind into them within 7 s puts it out and casts it: whichever the kind,
-a death wave (§7) in the kind's color, red, gold or cyan, crosses the map in 0.7 s
-(`SquareSpellWave`) and ends every body on it whatever its rank, and a defense's
-boosts and raises the shield 5 s besides. The blocks it was cast from flash as a
-firing line's do, and a vision opens over the square as the wave runs out
-([FSM reference](fsm-reference.md#visions)): one of ten images in `image/magic/`, by
-the heat its caster holds, overheat with it, 20 of the 200 to each from the coldest,
-abyss, frost, moon, aurora, grove, dawn, dunes, phoenix, volcano and nova, its rim in
-the kind's color. It opens in 0.32 s, stands 0.5 s and burns away in 0.42 s, times the
-scenario's `[macros.Vision]` holds beside the images. Unfilled, the spell goes out
-after its 7 s; either way the next lights 10 s on. The spell's meter fills over the
-wait and, lit, drains over the 7 s it stands.
+spell goes out, or as long after as a body at 4.8 columns a second
+(`SquareSpellPace`) takes to walk in from the map's corner where that is longer, 19
+s at 200 by 60, so a wide map brings a crowd to end too. They are framed twice in
+green, three no kind fills already and not the last three, drawn alike on every
+instance (`SquareComponent.Spell`). Moving the three blocks of one kind into them
+within 7 s puts it out and casts it: whichever the kind, a death wave (§7) in the
+kind's color, red, gold or cyan, crosses the map in 0.7 s (`SquareSpellWave`) and
+ends every body on it whatever its rank, and a defense's boosts and raises the
+shield 5 s besides. The blocks it was cast from flash as a firing line's do, and a
+vision opens over the square as the wave runs out ([FSM
+reference](fsm-reference.md#visions)): one of ten images in `image/magic/`, by its
+caster's overheat, which climbs as the waves pay and bursts at 100, 10 to each from
+the coldest, abyss, frost, moon, aurora, grove, dawn, dunes, phoenix, volcano and
+nova, its rim in the kind's color. It opens in 0.32 s, stands 0.5 s and burns away
+in 0.42 s, times the scenario's `[macros.Vision]` holds beside the images. Unfilled,
+the spell goes out after its 7 s; either way the wait begins again. The spell's
+meter fills over the wait and, lit, drains over the 7 s it stands.
 
 Four inert pylons flush in the corners each carry a gateway, and every one holds
 while 300 bodies stand on the map. All trickle strays, bodies that home on the
