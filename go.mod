@@ -7,13 +7,13 @@ require (
 	github.com/lixenwraith/ascimage v0.1.9
 	github.com/lixenwraith/audio v0.68.1
 	github.com/lixenwraith/auth v0.8.0
-	github.com/lixenwraith/color v0.2.1
+	github.com/lixenwraith/color v0.3.0
 	github.com/lixenwraith/config v0.8.1
 	github.com/lixenwraith/genetic v0.4.1
-	github.com/lixenwraith/log v0.5.1
+	github.com/lixenwraith/log v0.6.0
 	github.com/lixenwraith/qr v0.3.1
-	github.com/lixenwraith/terminal v0.33.1
-	github.com/lixenwraith/terminal/window v0.33.1
+	github.com/lixenwraith/terminal v0.36.0
+	github.com/lixenwraith/terminal/window v0.36.0
 	github.com/lixenwraith/toml v0.13.0
 	github.com/lixenwraith/vmath v0.6.1
 	golang.org/x/sys v0.51.0
