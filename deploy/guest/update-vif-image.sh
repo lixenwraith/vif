@@ -144,7 +144,14 @@ docker run --rm --read-only --user 65532:65532 \
 echo "importing $runtime_image into K3s containerd"
 docker save --output "$archive" "$local_image"
 sudo k3s ctr -n k8s.io images import "$archive"
-sudo k3s crictl inspecti "$runtime_image" >/dev/null
+# The kubelet asks the CRI, which learns of an import from an event and flushes two
+# records to disk before it lists the image: on a slow disk ctr and crictl outrun it.
+tries=0
+until answer=$(sudo k3s crictl inspecti "$runtime_image" 2>&1 >/dev/null); do
+	tries=$((tries + 1))
+	[ "$tries" -lt 30 ] || { echo "$0: K3s does not list $runtime_image after its import: $answer" >&2; exit 1; }
+	sleep 1
+done
 # Pinned, because nothing here can pull it back: the kubelet deletes unused images
 # once the disk passes 85%, and between matches no pod uses this one.
 sudo k3s ctr -n k8s.io images label "$runtime_image" io.cri-containerd.pinned=pinned >/dev/null
