@@ -954,13 +954,15 @@ because its blocking loop is especially capable of stranding raw mode.
 
 On a Linux or FreeBSD text console, a capture with `releases` switches the
 keyboard raw, and before the first switch the terminal module runs the vif binary
-again as `console-guard`. The guard puts the keyboard and the tty back if vif dies
-where no handler of its own runs: `kill -9`, the OOM killer, a Go fatal error.
-It runs the `init` of every package initialized before the terminal module's, so
-a package `init` only computes and registers: no files, goroutines, signals or
-network. On FreeBSD the guard goes by vif's name, so `pkill -9 vif` ends it too;
-kill vif by its PID. With both gone, `sudo kbd_mode -u -C /dev/ttyN` restores a
-Linux console; the terminal module's README gives FreeBSD's.
+again as `terminal-guard`. The guard puts the keyboard, the tty and the screen back
+if vif dies where no handler of its own runs: `kill -9`, the OOM killer, a Go fatal
+error. It runs the `init` of every package initialized before the terminal
+module's, so a package `init` only computes and registers: no files, goroutines,
+signals or network. On FreeBSD it runs from a link or a copy of the binary under
+the temporary directory, and where nothing runs from there it goes by vif's name,
+so `pkill -9 vif` ends it too: kill vif by its PID. With both gone,
+`sudo kbd_mode -u -C /dev/ttyN` restores a Linux console; the terminal module's
+key releases document gives FreeBSD's.
 
 Go runtime diagnostics such as race reports write directly to file descriptor
 2 and would corrupt/disappear behind an alternate screen. `-dev` redirects

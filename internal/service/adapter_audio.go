@@ -52,7 +52,7 @@ func NewAudioService(sfx, music bool, sfxVolume, musicVolume float64, bed parame
 
 // instruments holds the audio module's drum kit and tonal voices, parsed once a
 // process
-var instruments = sync.OnceValues(bank.Sounds)
+var instruments = sync.OnceValues(func() (*audio.SoundSpecFile, error) { return bank.Sounds() })
 
 // shipped holds what the binary plays, parsed once a process: the embedded bank's
 // sound effects, the instruments after them, and the bank's patterns; a pattern it
