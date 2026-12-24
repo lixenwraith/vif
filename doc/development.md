@@ -761,7 +761,11 @@ A node helper (`deploy/update.sh` and what it runs) is exercised without a node 
 a private mount namespace (`unshare --mount --propagation private`) whose `/etc`
 and `/usr/local` are overlays on a scratch tmpfs, with `sudo`, `systemctl` and
 `kubectl` stubs first on `PATH` logging each call, from a clone holding the change
-committed, since an update refuses a dirty worktree.
+committed, since an update refuses a dirty worktree. The image helper runs there
+against a real K3s, the pinned release's `rancher/k3s` image run `--privileged` with
+the helper's `TMPDIR` mounted at the same path: the `k3s` stub enters it with
+`nsenter -t <pid> -m -n -p -- /bin/<command>`, as `docker exec` is slow enough to
+hide a race, and `--device-write-iops <disk>:200` gives it a node's slower disk.
 
 For audio documents, use stapes' `validate`; for visual behavior, exercise the
 blend tester and both color modes. Runtime terminal interactions still need a

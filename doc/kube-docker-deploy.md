@@ -272,16 +272,17 @@ The image is the static `vif_headless` binary with `/LICENSE` and its build's
 `/NOTICES` ([Packaging §1](packaging.md#1-shared-guidelines)) beside it. The
 command builds it once with Docker, refuses an image without the
 `headless` OCI label, runs its own `-check` as UID 65532 read-only with no network,
-imports it into K3s pinned, records it as an installed router's
-`VIF_ROUTER_IMAGE` (§11 writes the first), removes older tags, and restores the
-Docker baseline. Docker's store keeps the digest-pinned Go base and BuildKit's Go
-module and build caches, pruned least recently used first to `VIF_BUILD_CACHE_LIMIT`
-(default `3gb`), so a rebuild downloads only new modules and compiles only what
-changed; a Docker that was already running only has the image removed and keeps its
-own cache policy. Pinned, because the kubelet deletes images no pod uses once the
-disk passes 85%, and between matches none does. Later runs rebuild only when `cmd`,
-`internal`, `pkg`, `go.mod`, `go.sum` or the Dockerfile changed since the installed
-tag, or that image is missing or unpinned.
+imports it into K3s, waits for the CRI, which the kubelet asks, to list it, pins it,
+records it as an installed router's `VIF_ROUTER_IMAGE` (§11 writes the first),
+removes older tags, and restores the Docker baseline. Docker's store keeps the
+digest-pinned Go base and BuildKit's Go module and build caches, pruned least
+recently used first to `VIF_BUILD_CACHE_LIMIT` (default `3gb`), so a rebuild
+downloads only new modules and compiles only what changed; a Docker that was already
+running only has the image removed and keeps its own cache policy. Pinned, because
+the kubelet deletes images no pod uses once the disk passes 85%, and between matches
+none does. Later runs rebuild only when `cmd`, `internal`, `pkg`, `go.mod`, `go.sum`
+or the Dockerfile changed since the installed tag, or that image is missing or
+unpinned.
 
 ## 9. The fleet objects and the shared volumes
 
