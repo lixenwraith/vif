@@ -52,6 +52,15 @@ flowchart TD
     sounds as before: the first frame comes 3.49 s after the press, from 3.34 s,
     in headless Chromium on the same machine (medians of seven), the sounds'
     percent showing from 1.1 s.
+  - The kit renders without its ride and the ride's bell (§3). Read again in
+    that shape, the sounds are in at 0.15 s idle and 0.25 s beside the loops,
+    from 0.19 s and 0.30 s with the two rendered, and 0.19 s and 0.39 s on audio
+    v0.68.1, an idle reading falling on the mixer's period. The page's program
+    under Node, in a stand-in for its Worker
+    ([Development §13](development.md#the-browser-under-playwright)), draws its
+    first frame 0.70 s after the press, from 0.83 s with the two and 1.15 s on
+    v0.68.1: 0.26 s of that renders the takes and 0.2 s parses the bank
+    ([todo](todo.md#parse-the-banks-music-behind-the-pages-start)).
 - `internal/system.AudioSystem` plays requested sfx, holds requested drones,
   applies mute and pause, and publishes audio telemetry.
 - `internal/system.MusicSystem` maps APM and explicit music events to tempo,
@@ -246,8 +255,11 @@ and `music.toml` in `internal/asset/audio/bank`, embedded (`asset.AudioBank`).
 They play on the audio module's instruments, the drum kit and the five tonal
 voices (its `bank` package, `bank.Sounds`), which register after the sound
 effects; the three are handed to the engine as `BaseSounds`, `BaseVoices` and
-`BasePatterns`. No other module embeds or imports vif's bank. It is shaped by
-hand: nothing trained or fitted is written into it.
+`BasePatterns`. The kit comes without its ride and the ride's bell
+(`internal/service` `leftOut`), a quarter of a start's render, so a hit on either
+is silent and the crash is the music's cymbal: a pattern that needs one of the
+two takes its name off that list. No other module embeds or imports vif's bank.
+It is shaped by hand: nothing trained or fitted is written into it.
 
 An install copies the two documents to a root's `audio/bank/`
 ([layout §4](filesystem-layout.md#4-installation)), and a run reads each one it

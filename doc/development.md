@@ -1404,6 +1404,15 @@ resizes it, and the run's size is its log's `init completed` line
   record is what the browser tried. Chromium also keeps a singleton socket under
   `TMPDIR` and stops on a long one (`Socket path too long`): an agent's scratchpad
   path is too long, `/tmp` is not.
+- The page's program starts under Node with no browser, for a reading of its
+  start less a browser's own download, compile and drawing: a script defines
+  `self`, `postMessage` and an `importScripts` that evaluates the file, evaluates
+  the terminal module's `worker.js`, and sends it `start` with the wasm's bytes,
+  `hold` and the page's `features`, then `run` as the press. It answers a `zoom`
+  with a `fitted` event, which `OpenPage` otherwise waits a second for, and each
+  `frame` with `drawn`; with `menu`, `place`, `settings` and `identity` left out
+  of `features` the program asks it nothing else. Its `sounds` messages are the
+  render's share.
 
 ### The Android emulator
 

@@ -3266,6 +3266,18 @@ stapes' own, its items in [stapes'
 todo](https://github.com/lixenwraith/stapes/blob/main/doc/todo.md#android); vif's
 app bundles it long after ([below](#bundle-stapes-in-the-android-app)).
 
+### Parse the bank's music behind the page's start
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/service/adapter_audio.go` (`shipped`, `PrepareAudio`)
+- Guide: [Audio](audio.md) §1, §3
+
+The page parses the bank before its sounds render, 0.2 s of the 0.70 s from its
+press to its first frame, nearly all of it `music.toml`'s macros expanded and its
+patterns built. Closes with the render begun on the sounds alone and the patterns
+read while it runs, or after the first frame.
+
 ### Measure the Windows sound on Windows
 
 - Priority: P1

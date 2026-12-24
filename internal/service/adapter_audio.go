@@ -50,9 +50,14 @@ func NewAudioService(sfx, music bool, sfxVolume, musicVolume float64, bed parame
 	}
 }
 
-// instruments holds the audio module's drum kit and tonal voices, parsed once a
-// process
-var instruments = sync.OnceValues(func() (*audio.SoundSpecFile, error) { return bank.Sounds() })
+// leftOut names the kit's drums the game neither renders nor plays: the ride and its
+// bell, a quarter of a start's render for hits no pattern of the bank makes. The crash
+// is the music's cymbal.
+var leftOut = []string{"ride", "ridebell"}
+
+// instruments holds the audio module's tonal voices and its drum kit but leftOut,
+// parsed once a process
+var instruments = sync.OnceValues(func() (*audio.SoundSpecFile, error) { return bank.Sounds(leftOut...) })
 
 // shipped holds what the binary plays, parsed once a process: the embedded bank's
 // sound effects, the instruments after them, and the bank's patterns; a pattern it
