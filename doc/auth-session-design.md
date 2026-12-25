@@ -244,15 +244,14 @@ the dial to its channel, `VerifyProofs` over a dial's list and
 `EncodeKey`/`DecodeKey`, the roster form; `ChannelBinding`, the SHA-256 of a leaf
 certificate, which a dial's proofs and its passphrase exchange bind to beside its
 claim (`exchangeBinding`, `DoorBinding`, §3.3); `Signed` (`signed.Token`), the body
-as signed and the signature under a domain tag (`signable`, a `signed.Message`: `vif
-<domain>\0`, then each field behind its length), so a proof, a pass, a ticket, either
-end's proof of a peer link and a succession message under one key never stand in for
-each other;
-`PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by the term the body
-names, `PassLifetime` the cap, `Renewable` past half-life) and `TicketBody`,
-`SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each opened by a
-`signed.Verifier` (`tokens`): the body bounded before the signature, read strictly,
-so a field a build does not know refuses the token and a new one rides a
+as signed and the signature under a domain tag (`signable`, a `signed.Message`:
+`vif <domain>\0`, then each field behind its length), so a proof, a pass, a ticket,
+either end's proof of a peer link and a succession message under one key never stand
+in for each other; `PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by
+the term the body names, `PassLifetime` the cap, `Renewable` past half-life) and
+`TicketBody`, `SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each
+opened by a `signed.Verifier` (`tokens`): the body bounded before the signature, read
+strictly, so a field a build does not know refuses the token and a new one rides a
 `ProtocolVersion` bump, `AuthClockLeeway` of skew either way and no life longer than
 its kind is issued for; `SpentTickets`, a `signed.Spent` bounded by
 `SpentTicketsKept`, which holds an id until its ticket can no longer verify;
@@ -260,11 +259,12 @@ its kind is issued for; `SpentTickets`, a `signed.Spent` bounded by
 address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x30
 bodies, `MaxAuthFrame` their bound; the refusal kinds `RefusalSignIn` (retry after
 signing in), `RefusalCredential` and `RefusalDropped` (no retry). Tests, one a rule,
-and fuzz targets over the token forms, the join handshake and the peer link. A
-binding shows in a refusal alone, since a stream that hides its leaf leaves a dial
-unbound and admitted: the tests end the dial's TLS in a stranger (`middleOf`,
-`strangerBefore`), who proves a key of its own where the passphrase exchange is what
-is tested, or in an edge ahead of the router (`edgeBefore`).
+and fuzz targets over the token forms, the join handshake at the host's end and at
+the dialer's, the peer link and a control connection's streams. A binding shows in a
+refusal alone, since a stream that hides its leaf leaves a dial unbound and admitted:
+the tests end the dial's TLS in a stranger (`middleOf`, `strangerBefore`), who proves
+a key of its own where the passphrase exchange is what is tested, or in an edge ahead
+of the router (`edgeBefore`).
 
 A public key travels as its base64 string (`network.EncodeKey`), not `[]byte`:
 `RosterEntry` is compared with `slices.Equal` (`SameRoster`), a payload field is TOML
@@ -357,7 +357,7 @@ so its keeper gives its run no other. A refusal is `RefusalSignIn` when the door
 takes no bare key, `RefusalCredential` for what was shown, `RefusalDropped` for a key
 or account on the keep-out list; a page shows its reason as it shows every refusal.
 Both frames are bounded (`MaxAuthFrame`), as is each step the dial takes after them
-(`maxJoinStep`), and the join handshake's fuzz target scripts them.
+(`maxJoinStep`), and the join handshake's two fuzz targets script them.
 
 Over TLS both ends bind what a dial proves to the leaf certificate it was shown, its
 keys at every door and its passphrase exchange (§3.5), so what a stranger who ends
@@ -962,8 +962,9 @@ The session layer, `internal/network`:
 - `tunnel.go`: `PublishRequest`, `Published`, `TunnelHub`, `DoorTunnel`, the resume
   token.
 - `config.go`: `Config.Keys`, `Config.Identity`, `Config.SignIn`, `RequestSession`.
-- `fuzz_test.go`, `admission_test.go` and `account_test.go`: the handshake, peer
-  link and token fuzz targets, the account exchange against a stand-in.
+- `fuzz_test.go`, `mux_test.go`, `admission_test.go` and `account_test.go`: the fuzz
+  targets over both ends of the handshake, the peer link, a control connection's streams
+  and the tokens, the account exchange against a stand-in.
 
 The link, `pkg/network`:
 

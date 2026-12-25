@@ -2166,17 +2166,16 @@ with each guard off.
 - Priority: P2
 - Status: open to contribution
 - Affected files: `internal/event` (`wire_test.go`), `internal/snapshot`
-  (`codec_test.go`), `internal/network` (`fuzz_test.go`, `mux_test.go`),
-  `tool/vif-router` (`proxy_protocol_test.go`)
+  (`codec_test.go`), `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
-Fuzz targets stand over the handshake's frames, the signed tokens, a beacon, a
-WebSocket frame, a player frame, and what `pkg/network` decodes: an opened stream's
-segments, a feed's records, the chunk assembly and an address. None reads a wire batch
-and its payloads (`fillValue`), a capture, a manifest, a shard set and a request
-(`filledWorld`), the dialer's side of the join (`scripted`, `frames`), the mux's
-frames (`rawPeer`), or the PROXY header and route frame. Owed: a target each that takes
-its input whole or refuses it, seeded from the encoder its package's tests hold.
+Fuzz targets stand over both ends of the handshake, the peer link, a control
+connection's streams, the signed tokens, a beacon, a WebSocket frame, a player frame,
+and what `pkg/network` decodes: an opened stream's segments, a feed's records, the chunk
+assembly and an address. None reads a wire batch and its payloads (`fillValue`), a
+capture, a manifest, a shard set and a request (`filledWorld`), or the PROXY header and
+route frame. Owed: a target each that takes its input whole or refuses it, seeded from
+the encoder its package's tests hold.
 
 ### Pin the netcode rules only examples hold
 

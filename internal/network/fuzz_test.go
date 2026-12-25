@@ -241,6 +241,162 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 	})
 }
 
+// FuzzADialHoldsOnlyTheSeatItChecked: whatever a door sends a dial, the dial ends with an
+// error or holds a seat of the session it was previewed, under none or a key it proved,
+// and past the start gate the same seat, its capture whole. The door is shown no key kept
+// for a session it does not name and never the passphrase; a dial given one for its
+// session, which no script proves it holds, joins on that session's pass alone.
+func FuzzADialHoldsOnlyTheSeatItChecked(f *testing.F) {
+	const phrase = "a phrase of this session's"
+	authority, fresh, kept, stranger := fixedKey(1), fixedKey(3), fixedKey(4), fixedKey(5)
+	question := AuthResponse{Methods: []string{MethodKey, MethodPass}, Nonce: "a-fixed-challenge", Authority: authority.ID()}
+	pass, err := SignPass(authority, PassBody{Authority: authority.Public(), Key: kept.Public(), Kind: AdmitPlay, Term: FirstTerm}, time.Now(), 0)
+	if err != nil {
+		f.Fatal(err)
+	}
+	preview, world := testOffer(), []byte("a capture of the world")
+	preview.Identity, preview.Assigned = sampleIdentity(), 0
+	// offered is the preview's offer of participant 2's place under key, as edit has it.
+	offered := func(key string, edit func(*SessionOffer)) SessionOffer {
+		o := preview
+		o.Assigned, o.Roster = 2, []RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1, Key: key}}
+		if edit != nil {
+			edit(&o)
+		}
+		return o
+	}
+	// gate is msgs as a host writes them once the dial replied, and body a transfer's.
+	gate := func(msgs ...any) []byte {
+		conn := &scripted{in: bytes.NewReader(nil)}
+		stream := link.OpenStream(conn, &DefaultConfig().Config)
+		for i := 0; i < len(msgs); i += 2 {
+			b, ok := msgs[i+1].([]byte)
+			if !ok {
+				b, _ = json.Marshal(msgs[i+1])
+			}
+			_ = link.NewMessage(msgs[i].(link.MessageType), b).Encode(stream)
+		}
+		_ = stream.Flush()
+		return conn.out.Bytes()
+	}
+	transfer := func(tick uint64, body []byte) []byte {
+		chunks, err := link.EncodeSnapshotChunks(0, tick, body)
+		if err != nil || len(chunks) != 1 {
+			f.Fatal(err)
+		}
+		return chunks[0]
+	}
+	refusal := sessionReply{}
+	refusal.Refuse(&Refusal{Code: RefusalFull, Reason: "session is full"})
+	carrying := func(o *SessionOffer) { o.SnapshotTick, o.SnapshotBytes = 9, len(world) }
+	started := gate(MsgStart, offered(fresh.ID(), carrying), MsgStateSnapshot, transfer(9, world))
+	seated := func(o SessionOffer, after ...byte) []byte {
+		return append(frames(MsgAuthResponse, question, MsgJoinPreview, preview, MsgJoinOffer, o), after...)
+	}
+	whole := seated(offered(fresh.ID(), nil), started...)
+	add := func(script []byte) { f.Add(script, false, uint8(0)) }
+	add(whole)
+	f.Add(append(frames(MsgAuthResponse, question, MsgJoinPreview, preview, MsgScenarioBody, transfer(0, []byte("a scenario")),
+		MsgJoinOffer, offered("", nil)), started...), true, uint8(0))
+	for showing := range uint8(3) { // no passphrase, a run's own doors', one given for this join
+		f.Add(whole, false, showing)
+		f.Add(frames(MsgAuthResponse, AuthResponse{Methods: []string{MethodScram}, Nonce: "a"}, MsgAuthResponse, AuthResponse{Scram: rawJSON(struct{}{})}), false, showing)
+		f.Add(frames(MsgAuthResponse, AuthResponse{Methods: []string{MethodScram}, Nonce: "a"}, MsgJoinPreview, preview, MsgJoinOffer, offered("", nil)), false, showing)
+		f.Add(frames(MsgAuthResponse, AuthResponse{Methods: []string{MethodScram, MethodPass}, Nonce: "a", Authority: authority.ID()},
+			MsgJoinPreview, preview, MsgJoinOffer, offered(kept.ID(), nil)), false, showing)
+		f.Add(frames(MsgJoinPreview, preview, MsgJoinOffer, offered("", nil)), false, showing)
+	}
+	add(seated(offered(kept.ID(), nil), started...))
+	add(seated(offered(stranger.ID(), nil), started...))
+	add(seated(offered("", func(o *SessionOffer) { o.Host, o.Assigned = 2, 1 })))
+	add(seated(offered("", func(o *SessionOffer) { o.Term = 0 })))
+	add(seated(offered("", nil), gate(MsgStart, offered("", func(o *SessionOffer) { o.Assigned = 3; o.Roster = append(o.Roster, RosterEntry{ID: 3, Slot: 2}) }))...))
+	add(seated(offered("", nil), gate(MsgStart, offered("", carrying), MsgStateSnapshot, transfer(9, world[1:]))...))
+	add(seated(offered("", nil), gate(MsgStart, offered("", carrying), MsgStateSnapshot, transfer(8, world))...))
+	add(seated(offered("", nil), gate(MsgJoinReply, refusal)...))
+	add(frames(MsgAuthResponse, question, MsgJoinReply, refusal))
+	add(frames(MsgAuthResponse, question, MsgJoinPreview, offered("", nil)))
+	add(frames(MsgAuthResponse, question, MsgJoinPreview, preview, MsgJoinReply, refusal))
+	add(frames(MsgAuthResponse, AuthResponse{Methods: []string{MethodKey}, Nonce: "a", Authority: stranger.ID()}, MsgJoinPreview, preview, MsgJoinOffer, offered(kept.ID(), nil)))
+	add(frames(MsgAuthResponse, refusal))
+	add(frames(MsgJoinReply, refusal))
+	add(whole[:len(whole)-1])
+	add([]byte{})
+	f.Fuzz(func(t *testing.T, script []byte, asks bool, showing uint8) {
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.Keys, cfg.Identity = []Key{fresh}, sampleIdentity()
+		cfg.Kept = func(_, session string) ([]Key, []*Signed) {
+			if session != authority.ID() {
+				return nil, nil
+			}
+			return []Key{kept}, []*Signed{pass}
+		}
+		if showing %= 3; showing != 0 {
+			cfg.Passphrase, cfg.PassphraseForJoin = phrase, showing == 2
+		}
+		conn := &scripted{in: bytes.NewReader(script)}
+		cfg.Dial = func() (net.Conn, error) { return conn, nil }
+		proved := map[string]bool{"": true}
+		defer func() {
+			if bytes.Contains(conn.out.Bytes(), []byte(phrase)) {
+				t.Fatal("the door was sent the passphrase")
+			}
+			if proved[kept.ID()] && !bytes.Contains(script, []byte(authority.ID())) {
+				t.Fatal("a door that names no session was proved a key kept for one")
+			}
+		}()
+		pending, shown, err := PreviewSession("holder:0", cfg)
+		out := bytes.NewReader(conn.out.Bytes())
+		_, _ = link.Decode(out) // the route
+		var answer AuthRequest
+		if m, derr := link.Decode(out); derr == nil && m.Type == MsgAuthRequest && json.Unmarshal(m.Payload, &answer) == nil {
+			for _, p := range answer.Keys {
+				proved[EncodeKey(p.Key)] = true
+			}
+		}
+		if err != nil {
+			return
+		}
+		defer pending.Close()
+		var ask AuthResponse
+		if m, derr := link.Decode(bytes.NewReader(script)); derr == nil {
+			_ = json.Unmarshal(m.Payload, &ask)
+		}
+		if shown.Host == 0 || shown.Assigned != 0 || showing == 2 && (answer.Pass == nil || !slices.Contains(ask.Methods, MethodScram)) {
+			t.Fatalf("a dial of kind %d was previewed %+v by a door asking %v", showing, shown, ask.Methods)
+		}
+		if asks {
+			_, _ = pending.RequestScenario("digest")
+		}
+		holds := func(o SessionOffer) {
+			if e, ok := o.Entry(o.Assigned); o.Validate() != nil || !ok || e.ID == o.Host || o.Host != shown.Host {
+				t.Fatalf("previewed participant %d's session, a dial holds %+v", shown.Host, o)
+			}
+		}
+		seat, err := pending.Seat()
+		if err != nil {
+			return
+		}
+		holds(seat)
+		if e, _ := seat.Entry(seat.Assigned); !proved[e.Key] {
+			t.Fatalf("a dial that proved %d keys is seated under %q", len(proved)-1, e.Key)
+		}
+		if pending.Complete(nil, JoinerReport{Identity: sampleIdentity()}) != nil {
+			return
+		}
+		final, err := pending.WaitStart()
+		if err != nil {
+			return
+		}
+		if holds(final); final.Assigned != seat.Assigned {
+			t.Fatalf("seated as participant %d, a dial started as %d", seat.Assigned, final.Assigned)
+		}
+		if tick, body, err := pending.ReceiveSnapshot(); err == nil && (tick != final.SnapshotTick || len(body) != final.SnapshotBytes) {
+			t.Fatalf("a gate naming %d bytes at tick %d handed over %d at %d", final.SnapshotBytes, final.SnapshotTick, len(body), tick)
+		}
+	})
+}
+
 // FuzzAPeerLinkOpensOnlyForAnAdmittedParticipant: whatever a dialer sends, a link
 // opens only for a participant the gate admits that proved its key over the nonce
 // the gate chose, which no script written in advance can. One that said who it is is

@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -135,10 +138,14 @@ type rawPeer struct {
 
 func (r rawPeer) send(kind link.MessageType, id uint32, body ...byte) {
 	r.t.Helper()
-	payload := append(binary.BigEndian.AppendUint32(nil, id), body...)
-	if err := link.NewMessage(kind, payload).Encode(r.conn); err != nil {
+	if _, err := r.conn.Write(streamFrame(kind, id, body...)); err != nil {
 		r.t.Fatal(err)
 	}
+}
+
+// streamFrame is one of stream id's frames as its far end writes it.
+func streamFrame(kind link.MessageType, id uint32, body ...byte) []byte {
+	return frames(kind, append(binary.BigEndian.AppendUint32(nil, id), body...))
 }
 
 // next is the next frame the mux wrote: its kind, the stream it names and the rest.
@@ -640,13 +647,16 @@ func TestAStreamIdIsNeverUsedTwice(t *testing.T) {
 	}
 }
 
+// streamKinds are the frames that name a stream, which their payload opens with.
+var streamKinds = []link.MessageType{MsgTunnelOpen, MsgTunnelAccept, MsgTunnelData, MsgTunnelWindow, MsgTunnelClose}
+
 // TestAFrameNothingCanTakeEndsItsConnection: a stream's frame whose payload holds no
 // whole id is nobody's, and a door's own past MaxTunnelFrame is none it sends: each
 // ends the connection, the first rather than a read past its end.
 func TestAFrameNothingCanTakeEndsItsConnection(t *testing.T) {
 	t.Parallel()
 	frames := map[link.MessageType]int{MsgTunnelKeep: MaxTunnelFrame + 1, MsgTunnelState: MaxTunnelFrame + 1}
-	for _, kind := range []link.MessageType{MsgTunnelOpen, MsgTunnelAccept, MsgTunnelData, MsgTunnelWindow, MsgTunnelClose} {
+	for _, kind := range streamKinds {
 		frames[kind] = muxID - 1
 	}
 	for kind, size := range frames {
@@ -658,5 +668,188 @@ func TestAFrameNothingCanTakeEndsItsConnection(t *testing.T) {
 		if err := within(t, fmt.Sprintf("the reader sent %d bytes of %#x", size, kind), ended); !errors.Is(err, errMuxFrame) {
 			t.Fatalf("%d bytes of %#x ended the reader with %v", size, kind, err)
 		}
+	}
+}
+
+// FuzzAStreamReadsWhatItsFramesCarriedWithinItsWindow: whatever a far end writes on the
+// control connection, at a run's end, whose streams it opens, or at a router's, a stream
+// holds a window at most and reads what its data frames carried, then its end; a frame
+// that breaks its rules resets it alone, no more stand than a door carries, and the
+// connection ends early only for a frame nothing can take.
+func FuzzAStreamReadsWhatItsFramesCarriedWithinItsWindow(f *testing.F) {
+	const window = parameter.NetworkTunnelStreamWindow
+	open := func(id uint32) []byte { return streamFrame(MsgTunnelOpen, id) }
+	accept := func(id uint32) []byte { return streamFrame(MsgTunnelAccept, id) }
+	data := func(id uint32, n int) []byte {
+		body := make([]byte, n)
+		for i := range body {
+			body[i] = byte(i / 7)
+		}
+		return streamFrame(MsgTunnelData, id, body...)
+	}
+	grant := func(id, n uint32) []byte {
+		return streamFrame(MsgTunnelWindow, id, binary.BigEndian.AppendUint32(nil, n)...)
+	}
+	half := func(id uint32) []byte { return streamFrame(MsgTunnelClose, id, closeHalf) }
+	whole := func(id uint32) []byte { return streamFrame(MsgTunnelClose, id, closeWhole) }
+	state := func(n int) []byte { return frames(MsgTunnelState, make([]byte, n)) }
+	// Two streams stand as a script begins, fresh or spent: 16 bytes of the first's credit
+	// left past what it was granted back and 8 of the second's window, so that a short
+	// script, which an engine is quick with, reaches each edge.
+	spend := slices.Concat(data(1, window-16), data(1, 16), data(1, 3*window/4-20), data(2, window-8))
+	var rest []byte // the streams a door carries beside them
+	for id := range uint32(parameter.NetworkTunnelStreams - 2) {
+		rest = append(rest, open(id+3)...)
+	}
+	const past = parameter.NetworkTunnelStreams + 1
+	for _, script := range [][]byte{
+		slices.Concat(accept(1), data(1, 5), data(1, 0), frames(MsgTunnelKeep, []byte{}), data(1, 9), half(1), whole(1)),
+		slices.Concat(data(2, 8), data(1, 16), half(2)), // to the byte
+		slices.Concat(data(2, 9), data(1, 3)),
+		slices.Concat(data(1, 17), data(2, 3)),
+		slices.Concat(half(1), data(1, 1), data(1, 1)),
+		slices.Concat(whole(2), data(2, 1), whole(1), open(3), data(3, 1)),
+		slices.Concat(grant(1, 0), data(1, 3), grant(1, 1), whole(1)),
+		slices.Concat(streamFrame(MsgTunnelWindow, 1, 0, 0), open(4)),
+		slices.Concat(data(9, 3), grant(9, 1), half(9), whole(9), accept(9), open(9), data(9, 3)),
+		slices.Concat(rest, open(past), data(past, 3), whole(1), open(past+1), data(past+1, 3)),
+		slices.Concat(open(3), data(3, 1), open(3)),
+		data(1, 5)[:link.HeaderSize+muxID+2],
+		frames(MsgTunnelData, []byte{0, 0, 1}),
+		slices.Concat(state(MaxTunnelFrame), data(1, 1)),
+		slices.Concat(state(MaxTunnelFrame+1), data(1, 1)),
+	} {
+		for _, spent := range []bool{false, true} {
+			f.Add(script, true, spent)
+			f.Add(script, false, spent)
+		}
+	}
+	f.Fuzz(func(t *testing.T, script []byte, run, spent bool) {
+		if spent {
+			script = slices.Concat(spend, script)
+		}
+		if run {
+			script = slices.Concat(open(1), open(2), script)
+		}
+		// A bubble has no clock but its own, and ends once every goroutine in it has.
+		synctest.Test(t, func(t *testing.T) { playFarEnd(t, script, run) })
+	})
+}
+
+// playFarEnd writes script to a mux a frame at a time, each once the mux is done with the
+// one before, and holds the stream it names to what its frames said of it; a router's end
+// has opened two. At each of its frames a stream of an odd id reads half of what waits for
+// it, and one of an even id reads nothing until its end.
+func playFarEnd(t *testing.T, script []byte, run bool) {
+	const most, window = parameter.NetworkTunnelStreams, parameter.NetworkTunnelStreamWindow
+	near, far := net.Pipe()
+	defer far.Close()
+	m := newMux(near)
+	// stream is one of m's as its far end has it: the credit it was given and did not spend,
+	// what it sent that the stream has yet to read, and whether it finished writing.
+	type stream struct {
+		*muxStream
+		credit int
+		unread []byte
+		fin    bool
+	}
+	streams, last := map[uint32]*stream{}, uint32(0)
+	go func() {
+		for msg, err := link.Decode(far); err == nil; msg, err = link.Decode(far) {
+			if msg.Type == MsgTunnelWindow {
+				streams[binary.BigEndian.Uint32(msg.Payload)].credit += int(binary.BigEndian.Uint32(msg.Payload[muxID:]))
+			}
+		}
+	}()
+	var took *muxStream
+	taken := func(conn net.Conn) { took = conn.(*muxStream) }
+	if !run {
+		taken = nil
+	}
+	ended := pending(func() error { return m.serve(nil, taken) })
+	for !run && len(streams) < 2 {
+		s, err := m.next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		streams[s.id] = &stream{muxStream: s, credit: window}
+	}
+	reads := func(s *stream, n int) {
+		t.Helper()
+		got := make([]byte, n)
+		if _, err := io.ReadFull(s, got); err != nil || !bytes.Equal(got, s.unread[:n]) {
+			t.Fatalf("stream %d read %d bytes, %v, that are not the next its frames carried", s.id, n, err)
+		}
+		s.unread = s.unread[n:]
+	}
+	ends := func(s *stream, want error) {
+		t.Helper()
+		if n, err := s.Read(make([]byte, 1)); n != 0 || !errors.Is(err, want) {
+			t.Fatalf("stream %d read %d bytes, %v, past the last its frames carried, want %v", s.id, n, err, want)
+		}
+	}
+	for in := bytes.NewReader(script); ; {
+		at := len(script) - in.Len()
+		msg, err := link.Decode(in)
+		_, _ = far.Write(script[at : len(script)-in.Len()])
+		if err != nil {
+			break // the script's end, or a frame it cuts short
+		}
+		synctest.Wait()
+		var id uint32
+		var body []byte
+		named := slices.Contains(streamKinds, msg.Type)
+		none := named && len(msg.Payload) < muxID || !named && len(msg.Payload) > MaxTunnelFrame
+		if named && !none {
+			id, body = binary.BigEndian.Uint32(msg.Payload), msg.Payload[muxID:]
+		}
+		opens := run && msg.Type == MsgTunnelOpen
+		if none || opens && id <= last {
+			if err := <-ended; !errors.Is(err, errMuxFrame) {
+				t.Fatalf("%d bytes of %#x, which nothing can take, ended the connection with %v", len(msg.Payload), msg.Type, err)
+			}
+			return
+		}
+		if opens {
+			last = id
+		}
+		switch s := streams[id]; {
+		case opens && len(streams) < most:
+			streams[id] = &stream{muxStream: took, credit: window}
+		case s == nil: // it names no stream that stands
+		case msg.Type == MsgTunnelData && (s.fin || len(body) > s.credit),
+			msg.Type == MsgTunnelWindow && !bytes.Equal(body, make([]byte, 4)): // this end wrote nothing to be granted back
+			ends(s, errStreamReset)
+			delete(streams, id)
+		case msg.Type == MsgTunnelData:
+			s.credit, s.unread = s.credit-len(body), append(s.unread, body...)
+		case msg.Type == MsgTunnelClose && bytes.Equal(body, []byte{closeHalf}):
+			s.fin = true
+		case msg.Type == MsgTunnelClose:
+			reads(s, len(s.unread))
+			ends(s, io.EOF)
+			delete(streams, id)
+		}
+		if len(m.streams) != len(streams) || len(streams) > most {
+			t.Fatalf("%d streams stand after %#x for stream %d, want %d", len(m.streams), msg.Type, id, len(streams))
+		}
+		if s := streams[id]; s != nil {
+			if held := len(s.buf) - s.off; held != len(s.unread) || held > window {
+				t.Fatalf("stream %d holds %d bytes, %d its frames carried and it has yet to read", id, held, len(s.unread))
+			}
+			if id%2 == 1 {
+				reads(s, len(s.unread)/2)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(streams)) {
+		s := streams[id]
+		if reads(s, len(s.unread)); s.fin {
+			ends(s, io.EOF)
+		}
+	}
+	_ = far.Close()
+	if err := <-ended; !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("the connection ended with %v before its far end did", err)
 	}
 }

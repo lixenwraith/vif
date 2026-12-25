@@ -125,10 +125,11 @@ What bounds a stranger:
 - a person a player's `-relay` door brings in needs a pass the pod verified or the
   place its own key holds, and the relays on one link hold four places at most on
   their way in, twenty seconds each;
-- fuzz targets on the two handshakes a stranger's bytes reach, the join and the peer
-  link (`internal/network`, framed by `pkg/network`): whatever a dialer sends, malformed, oversized, replayed
-  or cut short, is answered with an offer or a reason, and holds an identity or a
-  link only once admitted;
+- fuzz targets on what a stranger's bytes reach, the join, the peer link and a
+  published door's streams (`internal/network`, framed by `pkg/network`): whatever a
+  dialer sends, malformed, oversized, replayed or cut short, is answered with an offer
+  or a reason, and holds an identity or a link only once admitted, and whatever a door
+  answers, the dial ends or holds a seat it checked;
 - the start gate, which waits on whoever is still on the link for one world install.
   A participant that goes silent is dropped at that bound and one that drops is
   excused rather than fatal, so neither holding a fresh session open nor ending
