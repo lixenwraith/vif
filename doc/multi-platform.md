@@ -286,7 +286,10 @@ A site's requests go the page's way too: the router's session request, the listi
 a failed join reads its links from, an account's calls and a scenario named by URL
 are each one `pkg/fetch` exchange, bounded in bytes and time, through the page's
 own `fetch` in a browser and `net/http` natively, so the browser build links no
-HTTP client of Go's (§3).
+HTTP client of Go's (§3). A request that carries a body or a sign-in, or is no GET,
+follows no redirect: natively the redirect is its answer, and in a page, which is
+shown none, the exchange fails. A bare GET is sent on, natively ten requests at most
+and never from https to http.
 
 ### What the browser adds to a link
 

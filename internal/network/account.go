@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/fetch"
 )
@@ -110,7 +111,10 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 	if final.Final == nil || client.VerifyServerFinalMessage(*final.Final) != nil {
 		return "", errors.New("the site did not prove it holds the account")
 	}
-	if !cookie && final.Token == "" {
+	if cookie {
+		return "", nil
+	}
+	if !token.Valid(final.Token) { // it is kept, and shown in a header, as it stands
 		return "", errors.New("the site answered no sign-in")
 	}
 	return final.Token, nil

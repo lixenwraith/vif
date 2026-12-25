@@ -43,6 +43,9 @@ func Do(r Request, limit int64, timeout time.Duration) (reply Reply, err error) 
 		}
 		options["headers"] = header
 	}
+	if !r.bare() {
+		options["redirect"] = "error" // a page is shown no redirect to answer with
+	}
 	if r.Body != nil {
 		body := global.Get("Uint8Array").New(len(r.Body))
 		js.CopyBytesToJS(body, r.Body)

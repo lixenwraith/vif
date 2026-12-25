@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/auth/token"
 )
 
 // accountSite stands in for a site's account service: registration keeps the
 // credential a client derived, a login runs the library's exchange over it, and a
-// proof issues one token, which a logout revokes.
-func accountSite(t *testing.T) (*httptest.Server, *auth.ScramServer, map[string]bool) {
+// proof issues one token, the next of issue while any is left, which a logout revokes.
+func accountSite(t *testing.T, issue ...string) (*httptest.Server, *auth.ScramServer, map[string]bool) {
 	t.Helper()
 	scram := auth.NewScramServer()
 	t.Cleanup(scram.Stop)
@@ -67,18 +68,21 @@ func accountSite(t *testing.T) (*httptest.Server, *auth.ScramServer, map[string]
 		if req.Session == "cookie" {
 			http.SetCookie(w, &http.Cookie{Name: "vif_sign_in", Value: "cookie-token", Path: "/vif/"})
 		} else {
-			tokens["token-"+req.Device] = true
-			reply["token"] = "token-" + req.Device
+			issued, _ := token.New()
+			if len(issue) > 0 {
+				issued, issue = issue[0], issue[1:]
+			}
+			tokens[issued], reply["token"] = true, issued
 		}
 		_ = json.NewEncoder(w).Encode(reply)
 	})
 	mux.HandleFunc("POST /vif/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !tokens[token] {
+		shown := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !tokens[shown] {
 			http.Error(w, `{"error":{"code":"unauthorized","message":"no such sign-in"}}`, http.StatusUnauthorized)
 			return
 		}
-		delete(tokens, token)
+		delete(tokens, shown)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	site := httptest.NewServer(mux)
@@ -116,7 +120,7 @@ func TestAnAccountIsRegisteredSignedInAndOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	token, err := SignIn(site.URL, "alice", "correct horse battery", "laptop", false, time.Second)
-	if err != nil || token != "token-laptop" || !tokens[token] {
+	if err != nil || !tokens[token] {
 		t.Fatalf("sign-in: %q %v", token, err)
 	}
 	if token, err := SignIn(site.URL, "alice", "correct horse battery", "page", true, time.Second); err != nil || token != "" {
@@ -133,5 +137,23 @@ func TestAnAccountIsRegisteredSignedInAndOut(t *testing.T) {
 	}
 	if err := SignOut(site.URL, token, time.Second); err != nil {
 		t.Fatalf("a second sign-out: %v, want none", err)
+	}
+}
+
+// TestATokenOfAnotherShapeIsNoSignIn: a site's answer to a proof signs in with a
+// token its service can issue alone; one of another length, or of the same with a
+// character no token holds, reads as no sign-in and is returned to nobody.
+func TestATokenOfAnotherShapeIsNoSignIn(t *testing.T) {
+	good, _ := token.New()
+	shapes := []string{"tok", good + "A", good[:token.Len-2] + "\n" + good[token.Len-1:]}
+	site, _, _ := accountSite(t, shapes...)
+	if err := Register(site.URL, "alice", "correct horse battery", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for _, shape := range shapes {
+		got, err := SignIn(site.URL, "alice", "correct horse battery", "laptop", false, time.Second)
+		if got != "" || err == nil || err.Error() != "the site answered no sign-in" {
+			t.Errorf("a site issuing %q signed in with %q, %v; want no sign-in", shape, got, err)
+		}
 	}
 }

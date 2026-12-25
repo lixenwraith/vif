@@ -40,3 +40,35 @@ func TestABrowserExchangeIsBoundedInBytesAndTime(t *testing.T) {
 		t.Fatalf("an exchange past its timeout: %v", err)
 	}
 }
+
+// TestABrowserFollowsNoRedirectWithACredential: the page's fetch is asked to fail on
+// a redirect exactly where the request carries a body or an Authorization header, or
+// is no GET; a bare GET's it follows as it does by default.
+func TestABrowserFollowsNoRedirectWithACredential(t *testing.T) {
+	global := js.Global()
+	native := global.Get("fetch")
+	defer global.Set("fetch", native)
+	global.Call("eval", `
+		globalThis.fetch = async (url, options) => {
+			globalThis.vifRedirect = String(options.redirect);
+			return {status: 204, statusText: "", arrayBuffer: async () => new ArrayBuffer(0)};
+		};`)
+	for what, tc := range map[string]struct {
+		request Request
+		want    string
+	}{
+		"a bare GET":        {Request{}, "undefined"},
+		"a GET of a kind":   {Request{Method: "GET", Header: map[string]string{"Accept": "text/plain"}}, "undefined"},
+		"a body":            {Request{Body: []byte(`{}`)}, "error"},
+		"a sign-in":         {Request{Header: map[string]string{"authorization": "Bearer t"}}, "error"},
+		"a page's sign-out": {Request{Method: "POST"}, "error"},
+	} {
+		tc.request.URL = "https://site.example/api"
+		if _, err := Do(tc.request, 4, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if got := global.Get("vifRedirect").String(); got != tc.want {
+			t.Errorf("%s asks the page for redirect %s, want %s", what, got, tc.want)
+		}
+	}
+}

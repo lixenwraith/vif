@@ -521,11 +521,12 @@ account (`acct:<id>`) and its name; the token is stripped before the pod, and an
 unknown token or a silent service mints an anonymous ticket. A request's sign-in is
 read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
 and neither taken twice, and the service is asked only about a token of the shape it
-issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
-signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
-`:logout`, run in goroutines that report on the status line, each taking an
-`https://` site or a session link whose host's https site is meant: an `http://`
-site is refused, so a page served over http has no account commands), keeps the sign-in per
+issues (`token.Valid`), so a dial's arbitrary string costs it no question; nor does the
+game take a site's answer of another shape for a sign-in. The game registers, signs in
+and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`, `:logout`, run
+in goroutines that report on the status line, each taking an `https://` site or a
+session link whose host's https site is meant: an `http://` site is refused, so a page
+served over http has no account commands), keeps the sign-in per
 site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
 resume_after_restart` says; a page's is its cookie). One keeper serves a game's
 every run: a run that replaces another holds its sign-ins and reads no file again.
@@ -698,8 +699,9 @@ The threats, and the part that meets each:
    public key and its own session's signer, never the router's key or a sign-in.
 6. A pass read off a plaintext link, or out of a page's storage without its key:
    useless alone, since every use signs a fresh nonce (§3.4).
-7. A sign-in token read off the wire: it crosses TLS alone, and the router strips it
-   before the pod (D4, D5); a stolen one is revoked from the device list (D11).
+7. A sign-in token read off the wire: it crosses TLS alone, a request that shows it
+   follows no redirect, and the router strips it before the pod (D4, D5); a stolen one
+   is revoked from the device list (D11).
 
 ## 6. `lixenwraith/auth`, and logwisp as its consumer
 

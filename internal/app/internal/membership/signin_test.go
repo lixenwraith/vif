@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/auth/token"
 	lconfig "github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -303,9 +303,14 @@ func TestNoSignInIsLeftThatNothingHolds(t *testing.T) {
 					t.Errorf("%s: the line reads %q, want %q", tc.what, said, s.line)
 				}
 			}
-			live := slices.Sorted(maps.Keys(h.live))
-			if held := c.m.wiring.SignIns.Token(heldURL); held != tc.run || h.kept() != tc.file || !slices.Equal(live, tc.live) {
-				t.Errorf("%s: the run holds %q, the file %q and the site %q; want %q, %q and %q", tc.what, held, h.kept(), live, tc.run, tc.file, tc.live)
+			var live []string
+			for signIn := range h.live {
+				live = append(live, h.called(signIn))
+			}
+			slices.Sort(live)
+			held, kept := h.called(c.m.wiring.SignIns.Token(heldURL)), h.called(h.kept())
+			if held != tc.run || kept != tc.file || !slices.Equal(live, tc.live) {
+				t.Errorf("%s: the run holds %q, the file %q and the site %q; want %q, %q and %q", tc.what, held, kept, live, tc.run, tc.file, tc.live)
 			}
 		})
 	}
@@ -336,7 +341,7 @@ type heldAccounts struct {
 	waiting []*held
 	scram   *auth.ScramServer
 	live    map[string]bool // the tokens the site minted and has not revoked
-	minted  int
+	minted  []string        // every token it minted, in order
 	doc     []byte
 }
 
@@ -400,6 +405,15 @@ func (h *heldAccounts) settle(answer func(host string) (int, bool)) {
 	}
 }
 
+// called names a sign-in as the tests do: tok1 the first the site minted, tok2 the
+// next, and one it did not mint as it is.
+func (h *heldAccounts) called(signIn string) string {
+	if at := slices.Index(h.minted, signIn); at >= 0 {
+		return "tok" + strconv.Itoa(at+1)
+	}
+	return signIn
+}
+
 // kept is the sign-in the file holds for heldHost.
 func (h *heldAccounts) kept() string {
 	h.mu.Lock()
@@ -460,9 +474,9 @@ func (h *heldAccounts) RoundTrip(r *http.Request) (*http.Response, error) {
 	case step.Proof != nil:
 		final, err := h.scram.ProcessClientFinalMessage(step.Proof.FullNonce, step.Proof.ClientProof)
 		if status = http.StatusUnauthorized; err == nil {
-			h.minted++
-			token := "tok" + strconv.Itoa(h.minted)
-			h.live[token], status, body = true, http.StatusOK, map[string]any{"final": final, "token": token}
+			minted, _ := token.New()
+			h.minted = append(h.minted, minted)
+			h.live[minted], status, body = true, http.StatusOK, map[string]any{"final": final, "token": minted}
 		}
 	case h.live[bearer]:
 		delete(h.live, bearer)
@@ -493,7 +507,8 @@ func signInSite(t *testing.T) string {
 			return
 		}
 		final, _ := scram.ProcessClientFinalMessage(step.Proof.FullNonce, step.Proof.ClientProof)
-		_ = json.NewEncoder(w).Encode(map[string]any{"final": final, "token": "tok"})
+		issued, _ := token.New()
+		_ = json.NewEncoder(w).Encode(map[string]any{"final": final, "token": issued})
 	})
 	mux.HandleFunc("POST /vif/api/auth/logout", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
