@@ -76,20 +76,34 @@ func (m *Membership) publishDoor(router string) {
 	m.tunnelStop = cancel
 	m.tunnelMu.Unlock()
 	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, Trust: m.cfg.Trust, DoorPin: m.cfg.DoorPin}
+	published, lost := m.routerDoor("Relaying", router, func(door string) {
+		m.log.Info("session", "msg", "relaying joins through a router", "router", router, "door", door)
+		m.ctx.SetStatusMessage("Relaying joins at "+door, parameter.StatusNotice)
+		m.tellAuthority(network.RelayJoin{Step: network.RelayDoor, Door: door})
+	})
 	core.Go(func() {
-		t.Run(ctx, func(door string) {
-			m.log.Info("session", "msg", "relaying joins through a router", "router", router, "door", door)
-			m.ctx.SetStatusMessage("Relaying joins at "+door, parameter.StatusNotice)
-			m.tellAuthority(network.RelayJoin{Step: network.RelayDoor, Door: door})
-		}, func(conn net.Conn) {
+		t.Run(ctx, published, func(conn net.Conn) {
 			port, accept := m.doorHandshake()
 			if port == nil || port.ServeConn(conn, accept, nil, m.releaseRelayedJoiner) != nil {
 				_ = conn.Close()
 			}
-		}, func(err error) {
-			m.log.Warn("session", "msg", "router door lost", "router", router, "error", err.Error())
-		})
+		}, lost)
 	})
+}
+
+// routerDoor is what a door's tunnel to router tells of it (DoorTunnel.Run): published
+// its link, and lost why it is not there, a certificate the run does not trust among the
+// reasons. The log has each loss, and the player the first until the door is published
+// again, since the tunnel tries on at its pace.
+func (m *Membership) routerDoor(doing, router string, published func(door string)) (func(string), func(error)) {
+	said := false
+	return func(door string) { said = false; published(door) }, func(err error) {
+		m.log.Warn("session", "msg", "router door lost", "router", router, "error", err.Error())
+		if !said {
+			said = true
+			m.ctx.SetStatusMessage(doing+" through "+router+": "+err.Error(), parameter.StatusAlert)
+		}
+	}
 }
 
 // CloseDoor ends the doors this run publishes through a router, if any, and whatever

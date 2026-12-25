@@ -2567,19 +2567,19 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
-### Show a player why a door is not published
+### Hold a run to the -ca it was given
 
-- Priority: P3
+- Priority: P2
 - Status: open to contribution
-- Affected files: `internal/app/internal/membership/host.go` (`publishGameLocked`),
-  `relay.go` (`publishDoor`)
-- Guide: [Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)
+- Affected files: `internal/network/session.go` (`dialListed`), `cmd/vif/main.go`
+  (`main`)
+- Guide: [Services §7](services-and-networking.md#7-transport-roles-and-lifecycle)
 
-A router that does not answer, or whose certificate the run does not trust, is told to
-the log alone (`router door lost`): while the run tries again, the status line keeps
-`Publishing this game through ...`, and a relay's says nothing. Closed by both showing
-the reason too, once a loss, with a test that reads the status line past a refused
-certificate.
+- Where nothing answers at a door under TLS, a route its site lists in the clear is
+  taken under `-ca`, as it is not in the place of a door the site's pin names: skip it
+  there too, with a row in `TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor`.
+- `-ca` given empty, as an unset variable leaves it, reads as none given: refuse it as
+  `-passphrase-file` is refused.
 
 ### Rejoin through a routed door by the door's own name
 

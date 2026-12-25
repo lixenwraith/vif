@@ -213,7 +213,8 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 
 // TestADoorIsPublishedUnderWhatTheRunTrusts: a run under -ca publishes a door, a relay's
 // or a routed game's, at the router whose certificate that names and at no other. Where
-// it names none, a relay's goes by its session's pin at that pin's own front door.
+// it names none, a relay's goes by its session's pin at that pin's own front door. A
+// router the run does not trust is told to its player.
 func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 	served, err := link.SelfSignedTLS(nil)
 	if err != nil {
@@ -261,9 +262,34 @@ func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 		_, err = conn.Read(make([]byte, 1))
 		_ = conn.Close()
-		stop()
 		if (err == nil) != tt.theirs {
 			t.Errorf("the door of %s pinned to %s at %s, under -ca %q: %v; want it published %t", tt.who, tt.pin, tt.by, tt.ca, err, tt.theirs)
+		}
+		for end := time.Now().Add(5 * time.Second); err != nil && !strings.Contains(m.ctx.GetStatusMessage(), at+": the host's certificate"); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) { // told as the dial returns, past the alert read above
+				t.Fatalf("%s refused at its router read %q", tt.who, m.ctx.GetStatusMessage())
+			}
+		}
+		stop()
+	}
+}
+
+// TestALostDoorIsToldOnceUntilItIsBack: a player reads why a door is not at its router
+// the first time, over what the status line held, and not at each try after it, until
+// the door was published again.
+func TestALostDoorIsToldOnceUntilItIsBack(t *testing.T) {
+	m := &Membership{ctx: engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock()), log: vlog.Default()}
+	published, lost := m.routerDoor("Hosting", "vifs://site.example:7777", func(string) {})
+	for _, tt := range []struct {
+		back  bool
+		reads string
+	}{{false, "Hosting through vifs://site.example:7777: gone"}, {false, "another line"}, {true, "Hosting through vifs://site.example:7777: gone"}} {
+		m.ctx.SetStatusMessage("another line", parameter.StatusAlert)
+		if tt.back {
+			published("vifs://site.example:7777/7f3c1a")
+		}
+		if lost(errors.New("gone")); m.ctx.GetStatusMessage() != tt.reads {
+			t.Errorf("a loss, the door back before it %t, reads %q, want %q", tt.back, m.ctx.GetStatusMessage(), tt.reads)
 		}
 	}
 }
