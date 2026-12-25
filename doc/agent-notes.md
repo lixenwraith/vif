@@ -119,6 +119,9 @@ Tests · Locks · Docs · Git and branches.
   appended to `android/go.mod` and reverted before the commit.
 - The module proxy lists terminal and `terminal/window` v0.40.0, v0.26.0's code under
   a tag since deleted, which `@latest` and `go get -u` take: a bump names its version.
+- The module proxy's version list, and `go list -m -versions` with it, can lag a new tag
+  by most of an hour while it serves the version by name: read the newest from the
+  repository's tags (`git ls-remote --tags`) and `go get` it by its number.
 - Since terminal v0.13 space comes only as `KeyRune` `' '`, and a tui widget draws
   from a `Theme` whose unset roles are `DefaultTheme`'s: a bump sets each role the
   old colors drew (`OverlayRenderer.theme`, `hierarchy-map`'s `Theme.tui`), and

@@ -1041,12 +1041,19 @@ build through it.
   `SOFT_INPUT_ADJUST_RESIZE` and `onBackPressed`: each sets how a window takes the
   keyboard or Back, so replacing one wants a device.
 - `CellDrawer.OnCanvas` is checked with no device on Android's own Skia, as
-  Robolectric runs it (4.18.1, `@GraphicsMode(NATIVE)`, `sdk = 35`), in a Maven
-  project of the drawer and one test: a Go program writes `glyph.NewProbe`'s
-  texture, frame and pixels at each strike, and frames of random edits, for the
-  test to set against `drawer.screen`. The host's Skia keeps a bitmap blue first, so
-  its red and blue are swapped back, and `androidx.test:monitor`, an AAR of Google's
-  repository, goes in as its `classes.jar`.
+  Robolectric runs it (4.18.1, `graphicsMode=NATIVE`, `sdk=35`), in a Maven project
+  of the drawer and `CellDrawerTest`, with stand-ins for `AndroidJUnit4`, which
+  extends `RobolectricTestRunner`, and for the binding: it plays back what a Go
+  program recorded of the calls the test makes of `game.NewProbe`, both probes at
+  each strike, their pixels' red and blue swapped, as the host's Skia keeps a bitmap
+  blue first.
+  - The program also records an `android.View` over a font with a face, under random
+    edits, zooms and cluster names, for a test of the project's own to set against
+    `drawer.screen`. Past the 8 MiB of slots a texture keeps, a frame brings them in
+    runs apart, each given up and used again, as no probe's does.
+  - `androidx.test:monitor`, an AAR of Google's repository, goes in as its
+    `classes.jar`, and `-Drobolectric.dependency.repo.url` names the mirror that
+    Robolectric's own download of Android's jar takes.
 - The Android CLI that `toolchain.sh` bootstraps reads without being run: its
   launcher fetches `https://dl.google.com/android/cli/<version>/<host>/android-cli`
   (`latest` for the version), a native stub followed by a zip of a JRE and
@@ -1418,12 +1425,26 @@ resizes it, and the run's size is its log's `init completed` line
 
 ### The Android emulator
 
-The emulator boots without KVM (`-no-window -gpu swiftshader_indirect -accel off`,
-about 14 minutes on 4 vCPUs) but runs some 30x slower than a phone, so Android's 5 s
-input limit swallows taps behind "isn't responding" dialogs: a device pass belongs
-on a phone or an accelerated emulator. `adb shell input` taps one finger;
-`adb shell uinput -` injects multi-touch from JSON, after one frame with no finger
-down, or the first tap reads as a 3 s press.
+The emulator boots without KVM, given `ANDROID_I_WANT_MY_TCG=yes` and `-accel off
+-no-window -gpu swiftshader_indirect`, in 7 minutes on API 30's `aosp_atd` image, but
+all of its CPUs share one host thread: it runs some 30x slower than a phone, the game
+at 1 to 4 frames a second, and Android's 5 s input limit swallows taps behind "isn't
+responding" dialogs. How the game feels is for a phone or an accelerated emulator.
+
+- `connectedDebugAndroidTest` passes there in two to three minutes, once `adb shell cmd
+  package list packages` answers, which it may not just after the boot.
+- An ATD image draws nothing until `setprop debug.hwui.drawing_enabled 1`, set before
+  the app starts. `screencap -p` takes it 10 s or more: take the screen raw and encode
+  it on the host.
+- `adb shell input` starts a process a call, seconds each, and taps one finger.
+  `adb shell uinput -`, which API 30's image lacks, injects multi-touch from JSON,
+  after one frame with no finger down, or the first tap reads as a 3 s press. A static
+  Go binary run as root writes keys and two fingers to `/dev/input/event*` at once.
+- `:sp 1/8` and `:step 1/8 ev <Event> pause` hold the game for a screenshot. Escape in
+  Normal opens the menu, which takes what is typed next.
+- A drawer runs there with no APK: its classes through `d8`, pushed, and
+  `CLASSPATH=<jar> app_process /system/bin <class>`, to time it or to set it against
+  recorded frames.
 
 ### Windows under Wine
 

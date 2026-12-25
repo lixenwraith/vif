@@ -274,8 +274,8 @@ func Quit() {
 
 // Frame is the newest frame since the last taken, nil when no cell changed:
 // columns, rows, then for a cell drawer the changed cells with their slot in the
-// texture it holds and their colors, each under a byte of the cell's attributes
-// (glyph.Texture.Frame); for the raster, RGBA rows
+// texture it holds and their colors, each under a byte of the cell's attributes, and
+// behind them the slots the frame made (android.View.Take); for the raster, RGBA rows
 func Frame() []byte {
 	if v := current(); v != nil {
 		return v.Take()

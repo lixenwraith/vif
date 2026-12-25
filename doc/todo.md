@@ -3293,6 +3293,33 @@ where an idle frame's mean is 9 to 14 ms. Go's share is the encoding, 0.3 ms for
 composed straight into the picture's pixels, or a GLES drawer taking the same
 frames.
 
+### Draw a wide rune with a face of lixenwraith/font
+
+- Priority: P2
+- Status: on hold
+- Affected files: `cmd/vif/gui.go`, `android/game/view.go`, `internal/render/buffer.go`
+- Prerequisite: an engine in lixenwraith/font, whose `Open` still refuses every file
+
+The cell font has no face (`glyph.Font.Fallback`), so a rune of one column it lacks is ▯
+in the window and on Android. A wide one is U+FFFD on every host, a terminal and a page
+too: text is laid a rune a cell, and only a pair of cells (`terminal.AttrWide`,
+`AttrSpacer`) draws a wide rune or asks a face for it. Closes with a face set on the font
+before the window or the view opens, and with text that lays a wide rune over two cells.
+Android's drawer then copies its mask at each frame that brings a glyph, 10 ms on amd64
+near the 8 MiB a texture keeps: the most slots there may be (`glyph.Texture.Most`), which
+`android.View` does not give, would have it made once.
+
+### Draw an underline in its own color on Android
+
+- Priority: P3
+- Status: backlog
+- Affected files: `android/app/src/main/java/com/lixen/vif/CellDrawer.java` (`OnCanvas`)
+
+`OnCanvas` draws an underline in its cell's foreground and passes over the color of its
+own that a frame may name behind its cells, which the other hosts draw. No frame of the
+game's names one, as it flushes no plane of them (`FlushExtras`). Closes with the drawer
+reading those pairs as it paints, and an underline with one in `Game.newProbe`'s cells.
+
 ### Post nothing to Android's render thread once it has quit
 
 - Priority: P3

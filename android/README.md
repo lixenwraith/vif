@@ -13,6 +13,19 @@ the game runs in-process through a `gomobile bind` library, presents on a
 | `files/config/vif/vif.toml` | The user root's settings, read and written back as a terminal run does: each `[play]` value as it changes, and the zoom a pinch leaves in `[presentation] cell`, the file created at the first change. No permission: the app's own directory. |
 | `toolchain.sh` | What the build needs: `make android` checks it, and `go.mod` here against the root's, before Gradle runs; `make android-toolchain` installs it and `make android-toolchain update` moves it to the newest. |
 
+## Frames
+
+A drawer is made of a texture, `Game.atlas()` and then each one `Game.atlasChanged()`
+hands over, and takes the frames of `Game.frame()`, both laid out in terminal's
+[glyph/README.md](https://github.com/lixenwraith/terminal/blob/main/glyph/README.md#the-texture).
+`CellDrawer.OnCanvas` keeps the texture's slots, one a glyph, as a mask it paints a
+frame's cells from. A glyph that a face of the font's draws (`glyph.Font.Fallback`) has
+no slot until a frame shows it: behind that frame's cells come the word 0xffffffff, the
+count of slots there are now and the rows of those it made. The drawer takes them into
+its mask, grown to the count, and only then paints the cells, which name them. The
+game's font has no face, so its frames end with their cells. `CellDrawer.FromRaster`
+shows the pixels Go's raster painted, a whole picture a frame.
+
 ## Build
 
 Needs Go (the version in `go.mod`), a JDK (Gradle's wrapper starts on its `java`,
@@ -146,17 +159,27 @@ to the background, a solo game paused.
 ## Test
 
 `go test ./...` here covers the menu crossing the binding, the texture a run's
-drawer is first handed, and that `MenuDialog.java` and the page's `web/vif.js`
-name the node kinds, ops and field inputs the run's snapshot uses; the tap and
-key mapping and the swap of a strike's texture on a zoom are `terminal/android`'s
-tests, the frame hand-off `terminal`'s, and that a cell frame painted from a
-strike's texture is the raster's pixels `terminal/glyph`'s. On a device or
-emulator, `./gradlew connectedDebugAndroidTest` checks `CellDrawer.OnCanvas`
-against `glyph.Raster` pixel for pixel on Android's own Canvas, at each of the
-font's cell sizes; [Development §12](../doc/development.md#android) checks the same
-with no device. It runs on every device adb sees and uninstalls the app from
-each afterwards, its files with it: name one, as `ANDROID_SERIAL=emulator-5554`,
-when a phone you play on is plugged in.
+drawer is first handed, the slots behind a probe's frames, and that
+`MenuDialog.java` and the page's `web/vif.js` name the node kinds, ops and field
+inputs the run's snapshot uses; the tap and key mapping and the swap of a strike's
+texture on a zoom are `terminal/android`'s tests, the frame hand-off `terminal`'s,
+and that a cell frame painted from a strike's texture is the raster's pixels
+`terminal/glyph`'s. On a device or emulator, `./gradlew connectedDebugAndroidTest`
+checks `CellDrawer.OnCanvas` against `glyph.Raster` pixel for pixel on Android's own
+Canvas, at each of the font's cell sizes and on both probes of `Game.newProbe`:
+every glyph the shipped font has, and glyphs, a pair and a cluster of a face drawn
+in code, whose frames bring their slots to a mask made before them, then to one made
+of the texture after, as a zoom hands it over. A frame of its own checks that the
+mask grows to the slots named and keeps those it held. The face's probe keeps each
+color channel all or nothing: in any other color a Canvas may round a pixel the face
+covers in part a level or two of 255 off the raster's.
+
+[Development §12](../doc/development.md#android) runs the same with no device. The
+device test runs on every device adb sees and uninstalls the app from each
+afterwards, its files with it: name one, as `ANDROID_SERIAL=emulator-5554`, when a
+phone you play on is plugged in. An install that fails still ends in `BUILD
+SUCCESSFUL`, with no test run: `app/build/outputs/androidTest-results/` has the
+count.
 
 A headless emulator with `-gpu host` has crashed when an install killed the
 running app; `-gpu swiftshader_indirect` does not, at a slower GPU.
