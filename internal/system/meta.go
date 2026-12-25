@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/component"
@@ -18,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/help"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // MetaSystem handles meta-game commands like Reset, Telemetry, Debug, and Help
@@ -574,20 +573,9 @@ func (s *MetaSystem) handleMessageRequest(payload *event.MetaStatusMessagePayloa
 	s.ctx.SetStatusMessage(payload.Message, kind)
 }
 
-// handleAnnounce shows what the session's server told everyone in it. The line
-// crossed a link, so it is held to what prints and to SessionAnnounceMax.
+// handleAnnounce shows what the session's server told everyone in it.
 func (s *MetaSystem) handleAnnounce(text string) {
-	text = strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return -1
-		}
-		return r
-	}, text)
-	for len(text) > parameter.SessionAnnounceMax {
-		_, size := utf8.DecodeLastRuneInString(text)
-		text = text[:len(text)-size]
-	}
-	if text != "" {
+	if text = link.PlainLine(text, parameter.SessionAnnounceMax); text != "" {
 		s.ctx.SetStatusMessage(text, parameter.StatusAnnounce)
 	}
 }

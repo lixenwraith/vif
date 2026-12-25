@@ -1,8 +1,11 @@
 package network
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,12 +13,14 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/auth/token"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // accountSite stands in for a site's account service: registration keeps the
 // credential a client derived, a login runs the library's exchange over it, and a
-// proof issues one token, which a logout revokes.
-func accountSite(t *testing.T) (*httptest.Server, *auth.ScramServer, map[string]bool) {
+// proof issues one token, the next of issue while any is left, which a logout revokes.
+func accountSite(t *testing.T, issue ...string) (*httptest.Server, *auth.ScramServer, map[string]bool) {
 	t.Helper()
 	scram := auth.NewScramServer()
 	t.Cleanup(scram.Stop)
@@ -67,18 +72,21 @@ func accountSite(t *testing.T) (*httptest.Server, *auth.ScramServer, map[string]
 		if req.Session == "cookie" {
 			http.SetCookie(w, &http.Cookie{Name: "vif_sign_in", Value: "cookie-token", Path: "/vif/"})
 		} else {
-			tokens["token-"+req.Device] = true
-			reply["token"] = "token-" + req.Device
+			issued, _ := token.New()
+			if len(issue) > 0 {
+				issued, issue = issue[0], issue[1:]
+			}
+			tokens[issued], reply["token"] = true, issued
 		}
 		_ = json.NewEncoder(w).Encode(reply)
 	})
 	mux.HandleFunc("POST /vif/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !tokens[token] {
+		shown := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !tokens[shown] {
 			http.Error(w, `{"error":{"code":"unauthorized","message":"no such sign-in"}}`, http.StatusUnauthorized)
 			return
 		}
-		delete(tokens, token)
+		delete(tokens, shown)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	site := httptest.NewServer(mux)
@@ -116,7 +124,7 @@ func TestAnAccountIsRegisteredSignedInAndOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	token, err := SignIn(site.URL, "alice", "correct horse battery", "laptop", false, time.Second)
-	if err != nil || token != "token-laptop" || !tokens[token] {
+	if err != nil || !tokens[token] {
 		t.Fatalf("sign-in: %q %v", token, err)
 	}
 	if token, err := SignIn(site.URL, "alice", "correct horse battery", "page", true, time.Second); err != nil || token != "" {
@@ -133,5 +141,89 @@ func TestAnAccountIsRegisteredSignedInAndOut(t *testing.T) {
 	}
 	if err := SignOut(site.URL, token, time.Second); err != nil {
 		t.Fatalf("a second sign-out: %v, want none", err)
+	}
+}
+
+// TestATokenOfAnotherShapeIsNoSignIn: a site's answer to a proof signs in with a
+// token its service can issue alone; one of another length, or of the same with a
+// character no token holds, reads as no sign-in and is returned to nobody.
+func TestATokenOfAnotherShapeIsNoSignIn(t *testing.T) {
+	good, _ := token.New()
+	shapes := []string{"tok", good + "A", good[:token.Len-2] + "\n" + good[token.Len-1:]}
+	site, _, _ := accountSite(t, shapes...)
+	if err := Register(site.URL, "alice", "correct horse battery", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for _, shape := range shapes {
+		got, err := SignIn(site.URL, "alice", "correct horse battery", "laptop", false, time.Second)
+		if got != "" || err == nil || err.Error() != "the site answered no sign-in" {
+			t.Errorf("a site issuing %q signed in with %q, %v; want no sign-in", shape, got, err)
+		}
+	}
+}
+
+// TestAFarEndsWordsAreOnePrintableLine: a site's refusal of an account, a host's of a
+// join, whether this build knows its kind or not, and what a mismatch quotes of the
+// other build are each what prints of them, within link.PlainLineMax. A refusal of
+// which nothing prints is a refusal still.
+func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
+	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
+	long := said + strings.Repeat("x", 2*link.PlainLineMax)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": long}})
+	}))
+	defer site.Close()
+	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_, _ = io.WriteString(conn, strings.Repeat("x", 2*link.PlainLineMax)+"\r\n\r\n")
+			_ = conn.Close()
+		}
+	}))
+	defer garbled.Close()
+	ours := PeerIdentity{Protocol: ProtocolVersion, Simulation: "ours", ScenarioDigest: "ours"}
+	other, elsewhere := ours, ours
+	other.Build, other.Simulation, elsewhere.ScenarioDigest = long, long, long
+	const nonce = "a-fixed-challenge"
+	watch := WatchAcceptor(Coordinator{
+		Nonce: func() (string, error) { return nonce, nil },
+		Watch: func(Admission) (SessionOffer, error) { return testOffer(), nil },
+		Feed:  func(net.Conn, Admission) error { return nil },
+	}, time.Second)
+	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+		MsgJoinReply, sessionReply{refusalField: refusalField{Error: long}})
+	for what, err := range map[string]error{
+		"a watcher that leaves":        watch(&scripted{in: bytes.NewReader(watcher)}),
+		"a site's refusal":             post(site.URL, nil, "", http.StatusOK, nil, time.Second),
+		"a host's refusal":             refusalField{Code: RefusalFull, Error: long}.Refused(),
+		"one of a kind not known here": refusalField{Error: long}.Refused(),
+		"another build":                ours.VerifyBuild(other),
+		"another session":              ours.Verify(elsewhere),
+	} {
+		if err == nil {
+			t.Fatalf("%s is no error", what)
+		}
+		line, quotes := err.Error(), strings.Count(err.Error(), want)
+		if quotes == 0 || link.PlainLine(line, len(line)) != line || len(line) > (quotes+1)*link.PlainLineMax {
+			t.Errorf("%s reads %d bytes, %.200q; want what prints of it within %d", what, len(line), line, link.PlainLineMax)
+		}
+	}
+	misread := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"rows": map[string]int{long: 1}})
+	}))
+	defer misread.Close()
+	var rows struct{ Rows map[string]string }
+	for what, err := range map[string]error{
+		"answers no HTTP":                  post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
+		"answers what this build misreads": post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
+	} {
+		if err == nil || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
+			t.Errorf("a site that %s fails as %q", what, err)
+		}
+	}
+	for _, code := range []RefusalCode{0, RefusalFull} {
+		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {
+			t.Errorf("a refusal of kind %d of which nothing prints reads %v, want one with no reason given", code, err)
+		}
 	}
 }

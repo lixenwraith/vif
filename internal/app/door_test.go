@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -741,7 +742,7 @@ func TestARunsDoorRecordsADialItRefusedOnceAsItsOwn(t *testing.T) {
 	if _, err := stranger.Write([]byte{0xff}); err != nil { // no dial a door takes opens with it
 		t.Fatal(err)
 	}
-	waitUntil(t, func() bool { return strings.Contains(a.Context().GetStatusMessage(), "Join rejected") },
+	waitUntil(t, func() bool { return strings.Contains(a.Context().GetStatusMessage(), "A join failed") },
 		"the lobby showing the dial its door refused")
 	vlog.Shutdown(time.Second)
 
@@ -757,5 +758,23 @@ func TestARunsDoorRecordsADialItRefusedOnceAsItsOwn(t *testing.T) {
 	}
 	if len(records) != 1 || !strings.Contains(records[0], `"sub":"admit"`) || !strings.Contains(records[0], `"instance":"door"`) {
 		t.Fatalf("the refused dial was recorded as %q, want one admit record of the run's own", records)
+	}
+}
+
+// TestAPortsReportIsSaidAsWhatItIs: the status line of a run that takes joins tells a
+// dial its door refused from one it lost, and both from a link it closed for what that
+// sent, which was no join.
+func TestAPortsReportIsSaidAsWhatItIs(t *testing.T) {
+	t.Parallel()
+	for want, err := range map[string]error{
+		"Refused a join: session is full": &network.Refusal{Code: network.RefusalFull, Reason: "session is full"},
+		"A join failed: EOF":              io.EOF,
+		"Link closed: participant 2 sent more than this run takes in at once": fmt.Errorf("participant 2 %w", link.ErrPastShare),
+	} {
+		a := &App{ctx: engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())}
+		a.showDoorError(err)
+		if got := a.ctx.GetStatusMessage(); got != want {
+			t.Errorf("a port reporting %q is said as %q, want %q", err, got, want)
+		}
 	}
 }

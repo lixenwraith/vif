@@ -64,11 +64,11 @@ func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func
 		Gated:      m.gated,
 	}, network.DefaultConfig().ConnectTimeout)
 	return func(conn net.Conn) error {
-		if err := serve(conn); err != nil {
+		err := serve(conn)
+		if err != nil {
 			m.log.Info("admit", "msg", "watch dial not served", "remote", conn.RemoteAddr().String(), "error", err.Error())
-			_ = conn.Close()
 		}
-		return nil
+		return err
 	}
 }
 

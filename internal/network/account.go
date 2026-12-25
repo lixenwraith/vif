@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
+	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/fetch"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // A site's account service, reached at its /vif/api/auth/ routes through the
@@ -110,7 +112,10 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 	if final.Final == nil || client.VerifyServerFinalMessage(*final.Final) != nil {
 		return "", errors.New("the site did not prove it holds the account")
 	}
-	if !cookie && final.Token == "" {
+	if cookie {
+		return "", nil
+	}
+	if !token.Valid(final.Token) { // it is kept, and shown in a header, as it stands
 		return "", errors.New("the site answered no sign-in")
 	}
 	return final.Token, nil
@@ -143,7 +148,7 @@ func post(url string, body any, token string, want int, reply any, timeout time.
 	}
 	answer, err := fetch.Do(req, accountReply, timeout)
 	if err != nil {
-		return err
+		return link.PlainFailure(err)
 	}
 	if answer.Code != want {
 		var refusal struct {
@@ -152,13 +157,16 @@ func post(url string, body any, token string, want int, reply any, timeout time.
 		if answer.Code == fetch.StatusUnauthorized {
 			return errUnauthorized
 		}
-		if json.Unmarshal(answer.Body, &refusal) == nil && refusal.Error.Message != "" {
-			return errors.New(refusal.Error.Message)
+		err := json.Unmarshal(answer.Body, &refusal)
+		if reason := link.PlainLine(refusal.Error.Message, link.PlainLineMax); err == nil && reason != "" {
+			return errors.New(reason)
 		}
 		return fmt.Errorf("the site answered %s", answer.Status)
 	}
 	if reply != nil && len(answer.Body) > 0 {
-		return json.Unmarshal(answer.Body, reply)
+		if err := json.Unmarshal(answer.Body, reply); err != nil {
+			return link.PlainFailure(err)
+		}
 	}
 	return nil
 }

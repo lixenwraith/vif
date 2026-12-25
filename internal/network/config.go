@@ -38,9 +38,9 @@ type Config struct {
 	// between adds it.
 	Ticket *Signed
 
-	// SignIn is the site's sign-in the dial shows a front door reached over TLS
-	// (AuthRequest.SignIn), which the router between reads and strips; over a plain
-	// stream it is kept back. Empty dials anonymously.
+	// SignIn is the site's sign-in the dial shows a front door whose certificate proved
+	// it the host dialed (DoorVerified), which the router between reads and strips
+	// (AuthRequest.SignIn); it is kept back from any other. Empty dials anonymously.
 	SignIn string
 
 	// Identity is the build half of what this peer is (wire contract, manifest and
@@ -94,6 +94,7 @@ func DiscoveryConfig() link.DiscoveryConfig {
 		Interval:        parameter.NetworkLanInterval,
 		Expiry:          parameter.NetworkLanExpiry,
 		Rows:            parameter.NetworkLanRows,
+		RowsPerSource:   parameter.NetworkLanRowsPerSource,
 		ProbeWindow:     parameter.NetworkLanProbeWindow,
 		ProbesPerSource: parameter.NetworkLanProbesPerSource,
 		Probes:          parameter.NetworkLanProbes,
@@ -112,10 +113,11 @@ func NewLoopbackPair(a, b link.PeerID) (*link.MeshPort, *link.MeshPort) {
 }
 
 // RequestSession asks site's router for a new session and returns the link this
-// build joins it by. players, bots (the session's own) and scenario choose from what
-// the site advertises, zero for its defaults; signIn, the process's sign-in for the
-// site, is shown over TLS alone; a refusal, an unauthorized one included, is its message.
-func RequestSession(site string, players, bots int, scenario, signIn string) (target, fingerprint string, err error) {
+// build joins it by, with the pin of its front door where the site named one. players,
+// bots (the session's own) and scenario choose from what the site advertises, zero for
+// its defaults; signIn, the process's sign-in for the site, is shown over TLS alone; a
+// refusal, an unauthorized one included, is its message.
+func RequestSession(site string, players, bots int, scenario, signIn string) (target string, pin link.DoorPin, err error) {
 	return link.RequestSession(site, players, bots, scenario, signIn, parameter.NetworkSessionRequestTimeout)
 }
 

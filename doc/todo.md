@@ -948,8 +948,8 @@ Unchecked without an emulator or a phone, so not built yet.
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`Login`),
-  `internal/network/session.go` (a sign-in is shown over TLS alone, and a
-  page's `wss://` socket reads as none), `cmd/vif/browser.go` and `web/vif.js`
+  `internal/network/session.go` (a sign-in is shown to a door whose certificate
+  verified, and a page's `wss://` socket shows none), `cmd/vif/browser.go` and `web/vif.js`
   (a kept document for the token, as `places`)
 
 A player signed in at the site joins from the Chrome extension unnamed: the
@@ -2093,6 +2093,35 @@ joiner's first tick waits part of an interval, or the catch-up stops a tick shor
 read over the divergence harness's four shapes and a socket seat's
 `network.barrier_late`; and a held relay serves the proof it holds.
 
+### Pace a watched bot or script as its headless run is
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/app/play.go` (`player.advance`)
+- Guide: [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
+
+A bot or a script under `-watch` that joined a session plays the wall time since its
+last frame and never takes the trim or the step its clock owes its host
+(`Scheduler.TakePace`), so whatever distance a stall leaves between them stands. Closed
+by `advance` taking both as `drive` does, with a test that a watched guest owing 50
+ticks stands them out.
+
+### Order one step of a guest's pace for one lateness
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/parameter/network.go` (`NetworkPaceServedTicks`),
+  `internal/system/network_commit_test.go`
+- Guide: [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
+
+An epoch read while a step is served orders none, since it measures the lateness the
+step answers (`observeAuthorityEpoch`). One a tick receives is read before that tick
+counts, so the two ticks the step is given end with the one that waits it out, and past
+some 63 ticks of it a second step answers the same gap: a guest 90 ticks ahead stood out
+89 and was owed 30 more. Closed by giving it three, read over the divergence harness's
+four shapes before and after, and by a test whose epochs arrive inside a tick, since
+`TestAGuestStepsOnceForOneLateness` holds the clock still.
+
 ### Settle a replay's placements as its run's install did
 
 - Priority: P3
@@ -2136,21 +2165,18 @@ with each guard off.
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `pkg/network` (`protocol_test.go`, `feed_test.go`,
-  `snapshot_test.go`, `endpoint_test.go`), `internal/event` (`wire_test.go`),
-  `internal/snapshot` (`codec_test.go`), `internal/network` (`fuzz_test.go`,
-  `mux_test.go`), `tool/vif-router` (`proxy_protocol_test.go`)
+- Affected files: `internal/event` (`wire_test.go`), `internal/snapshot`
+  (`codec_test.go`), `internal/network` (`fuzz_test.go`, `mux_test.go`),
+  `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
 Fuzz targets stand over the handshake's frames, the signed tokens, a beacon, a
-WebSocket frame and a player frame. None reads an opened stream's segments
-(`streamPair`), a feed's records (`feedOrigin`), a wire batch and its payloads
-(`fillValue`), a capture, a manifest, a shard set and a request (`filledWorld`), the
-chunk assembly, the dialer's side of the join (`scripted`, `frames`), the mux's
-frames (`rawPeer`), the PROXY header and route frame, or `ParseEndpoint`. Owed: a
-target each that takes its input whole or refuses it, seeded from the encoder its
-package's tests hold, and a pass in the join target's corpus, which has carried
-none.
+WebSocket frame, a player frame, and what `pkg/network` decodes: an opened stream's
+segments, a feed's records, the chunk assembly and an address. None reads a wire batch
+and its payloads (`fillValue`), a capture, a manifest, a shard set and a request
+(`filledWorld`), the dialer's side of the join (`scripted`, `frames`), the mux's
+frames (`rawPeer`), or the PROXY header and route frame. Owed: a target each that takes
+its input whole or refuses it, seeded from the encoder its package's tests hold.
 
 ### Pin the netcode rules only examples hold
 
@@ -2158,9 +2184,7 @@ none.
 - Status: open to contribution
 - Affected files: `internal/network/reach_test.go`,
   `internal/converge/authority_test.go`, `internal/system/network_commit_test.go`,
-  `network_bounds_test.go`, `pkg/network/limiter_test.go`,
-  `pkg/network/handshake_test.go`, `internal/app/divergence_test.go`,
-  `correction_test.go`
+  `network_bounds_test.go`, `internal/app/divergence_test.go`, `correction_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
@@ -2174,34 +2198,11 @@ Rules the documents state that a test would not miss:
   2 of 16 actor rows have a refusal. Range the table itself (`forgedByAGuest`).
 - A loss report or a handoff record its author did not sign, and a restart notice
   from another than the authority, are refused by lines no test reaches.
-- The limiter and the sequence window, each against a model of ten lines.
+- The sequence window, against a model of ten lines.
 - The divergence harness asserts nothing: hold each shape's late commits to a
   bound.
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under
   three selective-repair tests, three codec tests): fail there.
-- `TestTheHandshakeBudgetIsBounded` passes with no handshake started.
-
-### Bound and filter what the transport takes as it comes
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `pkg/network` (`endpoint.go`, `websocket_wasm.go`, `limiter.go`,
-  `discovery.go`, `probe.go`), `pkg/fetch/fetch_wasm.go`, `cmd/vif/main.go`
-- Guide: [Services §10](services-and-networking.md#10-timeouts-limits-and-security)
-
-- `ParseEndpoint` takes any host text: refuse one that is neither an address nor a
-  name, and a WebSocket link with userinfo or a fragment.
-- A site's and a host's words reach stderr as sent (`complain`, the joining line):
-  one printable-line helper where they are decoded.
-- A page's link bounds its unread messages by count, and its `fetch.Do` reads a
-  whole body before it cuts it: bound both in bytes.
-- A door's admission table gives each IPv6 /48 a sixteenth of its rows: share them
-  a level higher, so IPv6 holds half at most.
-- A nearby game's row follows the lowest address its nonce is heard from, and one
-  source may fill the list: keep a nonce at its first source, and cap a source's
-  rows.
-- An echo's figures are taken whole: read the round trip from the send time kept
-  for its sequence.
 
 ### Hold a session's small inputs to their ranges
 
@@ -2566,28 +2567,19 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
-### Keep a site's certificate pin for the session it joined
+### Rejoin through a routed door by the door's own name
 
 - Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`joinSessionLocked`),
-  `membership.go` (`RestartAsk`), `converge.go` (`redial`), `internal/app/config.go`
-  (`restarted`), `internal/app/internal/config/membership.go`, `cmd/vif/main.go`
-  (`requestSiteSession`)
-- Guide: [Multi-player §5.6](multi-player.md#56-relay-doors-and-the-router),
-  [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)
+- Status: open to contribution
+- Affected files: `internal/app/internal/membership/converge.go` (`rejoinThrough`)
+- Guide: [Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)
 
-A site hands out a door's certificate fingerprint with its link, and the dial pins
-it where `-ca` named nothing (`joinSessionLocked`, `link.TrustTLS`). The pin lives
-on the dial's own copy of the config: the run a `:join` builds holds none, so its
-redial of that door after a dropped link dials unpinned, and a dial with no pin
-takes a self-signed certificate as it is (`dialTLS`), whoever serves it. A launch's
-`-join <site>` writes the pin onto the process's config instead
-(`requestSiteSession`), where it outlives the session and answers for the next
-`:join`'s door. What would close it: the restart carries the pin (`RestartAsk`) into
-a field of its own, which the session's dials read ahead of `Trust` and the next
-`:join` clears, the launch's taking the same field, so one site's pin never answers
-for another's door.
+A run that lost its host dials each candidate's door for the way back into its place.
+Where a router publishes that door, the chain carries its whole link, and the dial takes
+it as its address while the route frame still names the session, so the router places it
+on another door or on none. Closed by taking the door as a `:join` takes its target
+(`membership.Joining`): the link's address, and its name where it has one, with a test
+over a router's stand-in (`routerStandIn`).
 
 ### Drop a participant and drain from the router
 

@@ -9,7 +9,7 @@ complete -c vif -o selfsign -d 'Serve wss:// with a certificate made for this ru
 complete -c vif -o passphrase -x -d 'Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join, the one shown to a door that asks'
 complete -c vif -o passphrase-file -r -F -d 'Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for -host or -serve'
 complete -c vif -o admit -x -d 'What a -host or -serve door admits beside a pass: open, or the site\'s tickets under the router\'s public key(s), comma-separated, and no bare key'
-complete -c vif -o ca -r -F -d 'What a wss:// host\'s certificate is trusted by when joining, beyond the system\'s roots and a self-signed one taken as it is: a PEM file of its issuer, or the certificate\'s own fingerprint'
+complete -c vif -o ca -r -F -d 'What the run trusts every door it dials over TLS by, a host\'s or a router\'s, in place of the system\'s roots and of a self-signed certificate taken as it is: a PEM file holding each one\'s issuer, or one certificate\'s own fingerprint'
 complete -c vif -o join -x -d 'Join a session at [tcp://|vif://|vifs://]host:port[/name] or a ws(s):// URL, or a new one an http(s):// site creates; tcp when no scheme is given'
 complete -c vif -o place -x -d 'With -join, the place to come back to in the session: the slot of one this user left there, or new to join under a new identity, giving up each place kept there'
 complete -c vif -o spectate -x -d 'Spectate a session at an address -join takes: watch it from one of its players, taking no place in it; a slot after the address names the player looked from first'

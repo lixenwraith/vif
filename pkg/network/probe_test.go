@@ -20,30 +20,65 @@ func TestLinkReportRoundTripsThroughItsFrame(t *testing.T) {
 	}
 }
 
-func TestEchoCarriesTheProbeBackUntouched(t *testing.T) {
-	sent := time.Unix(0, 1_700_000_000_123_456_789)
-	probe := encodeProbe(9, sent)
+// TestAProbeIsItsSequenceAlone: a probe says nothing of its sender's clock, and an
+// echo is that sequence back with what the far end received, its report and when it
+// answered. A frame of another length is neither.
+func TestAProbeIsItsSequenceAlone(t *testing.T) {
+	probe := encodeProbe(9)
 	report := LinkReport{Tick: 500, LagTicks: 2, Magnitude: 4, CursorX: 11, CursorY: 12, HasCursor: true}
-
 	echo := encodeEcho(probe, 8192, report, 750*time.Millisecond)
-	seq, back, in, answered, got, ok := decodeEcho(echo)
-	if !ok {
-		t.Fatal("a well-formed echo did not decode")
+	if len(probe) != 4 || len(echo) != 45 {
+		t.Fatalf("a probe is %d bytes and an echo %d, want 4 and 45", len(probe), len(echo))
 	}
-	if seq != 9 || !back.Equal(sent) {
-		t.Fatalf("echo returned seq %d at %s, want 9 at %s", seq, back, sent)
+	seq, in, answered, got, ok := decodeEcho(echo)
+	if !ok || seq != 9 || in != 8192 || got != report || answered != 750*time.Millisecond {
+		t.Fatalf("the echo of 9 reads %d, %d bytes, answered at %s and %+v (ok=%v)", seq, in, answered, got, ok)
 	}
-	if in != 8192 || got != report || answered != 750*time.Millisecond {
-		t.Fatalf("echo carried %d bytes answered at %s and %+v", in, answered, got)
+	for _, other := range [][]byte{nil, probe[:3], append(probe, 0)} {
+		if encodeEcho(other, 0, report, 0) != nil {
+			t.Errorf("a probe of %d bytes was answered", len(other))
+		}
 	}
-	if _, _, _, answered, _, ok := decodeEcho(echo[:echoPayload]); !ok || answered != 0 {
-		t.Fatalf("an echo from a peer that sends no answer time read %s (ok=%v)", answered, ok)
+	for _, other := range [][]byte{probe, echo[:44], append(echo, 0)} {
+		if _, _, _, _, ok := decodeEcho(other); ok {
+			t.Errorf("a frame of %d bytes was read as an echo", len(other))
+		}
 	}
-	if encodeEcho(probe[:4], 0, report, 0) != nil {
-		t.Fatal("a truncated probe produced an echo")
+}
+
+// TestAnEchoIsReadAgainstTheProbeItAnswers: a round trip is timed from when the probe
+// of the echo's sequence left, as this end kept it. An echo of a sequence never sent,
+// answered already or sent too long ago is read for nothing, and leaves the count of
+// probes lost as it stood.
+func TestAnEchoIsReadAgainstTheProbeItAnswers(t *testing.T) {
+	m := newLinkMeter(testConfig().ProbeInterval, testConfig().ProbeLostAfter)
+	at := time.Unix(0, 0)
+	probe := func() uint32 {
+		at = at.Add(testConfig().ProbeInterval)
+		return m.nextProbe(at)
 	}
-	if _, _, _, _, _, ok := decodeEcho(probe); ok {
-		t.Fatal("a bare probe decoded as an echo")
+	echo := func(seq uint32) { m.observe(at, seq, 0, 0, at.Sub(time.Unix(0, 0)), LinkReport{LagTicks: seq}) }
+
+	first, second, flying := probe(), probe(), probe()
+	at = at.Add(30 * time.Millisecond)
+	echo(second)
+	echo(first) // later than the one after it
+	read := m.link.Metrics()
+	if want := testConfig().ProbeInterval + 30*time.Millisecond; read.Samples != 2 || read.MinRTT != want || read.LagTicks != uint64(first) {
+		t.Fatalf("two echoes read as %d, the shortest %s; want 2 and %s", read.Samples, read.MinRTT, want)
+	}
+	for what, seq := range map[string]uint32{"answered already": second, "never sent": flying + 1, "far from any sent": flying + 1<<31, "of no probe": 0} {
+		if echo(seq); m.link.Metrics() != read {
+			t.Errorf("an echo of a sequence %s was read: %+v, want %+v", what, m.link.Metrics(), read)
+		}
+	}
+	for range probesInFlight {
+		probe()
+	}
+	at = at.Add(30 * time.Millisecond)
+	lost := m.link.Metrics()
+	if echo(flying); m.link.Metrics() != lost || lost.Loss <= read.Loss {
+		t.Errorf("an echo %d probes late was read, or a link that answers none has lost none: %+v", probesInFlight, m.link.Metrics())
 	}
 }
 
@@ -53,20 +88,18 @@ func TestEchoCarriesTheProbeBackUntouched(t *testing.T) {
 func TestOnlyAProbeThatStopsComingBackIsLost(t *testing.T) {
 	m := newLinkMeter(testConfig().ProbeInterval, testConfig().ProbeLostAfter)
 	now := time.Unix(0, 0)
-	late := 3 * testConfig().ProbeInterval / 2
-	for i := range 20 {
-		m.nextProbe()
-		if i > 1 {
-			m.observe(now, now.Add(-late), uint32(i-1), 0, 0, 0, LinkReport{})
+	for range 20 {
+		if seq := m.nextProbe(now); seq > 2 { // each echo two intervals behind its probe
+			m.observe(now, seq-2, 0, 0, now.Sub(time.Unix(0, 0)), LinkReport{})
 		}
 		now = now.Add(testConfig().ProbeInterval)
 	}
-	if got := m.link.Metrics().Loss; got != 0 {
-		t.Fatalf("echoes %v late counted as %.3f loss", late, got)
+	if got := m.link.Metrics(); got.Loss != 0 || got.RTT != 2*testConfig().ProbeInterval {
+		t.Fatalf("echoes two probe intervals late read as %s and %.3f loss", got.RTT, got.Loss)
 	}
 
 	for range m.lostAfter + 1 {
-		m.nextProbe()
+		m.nextProbe(now)
 	}
 	if got := m.link.Metrics().Loss; got == 0 {
 		t.Fatal("a link silent past NetworkProbeLostAfter counted no loss")
@@ -77,9 +110,8 @@ func TestTheMeterTurnsTwoEchoesIntoADeliveryRate(t *testing.T) {
 	m := newLinkMeter(testConfig().ProbeInterval, testConfig().ProbeLostAfter)
 	at := time.Unix(0, 0)
 	step := func(delivered, sent uint64) {
-		seq := m.nextProbe()
 		at = at.Add(time.Second)
-		m.observe(at, at.Add(-30*time.Millisecond), seq, delivered, sent, 0, LinkReport{})
+		m.observe(at.Add(30*time.Millisecond), m.nextProbe(at), delivered, sent, at.Sub(time.Unix(0, 0)), LinkReport{})
 	}
 	step(0, 0)
 	for i := range 10 {
@@ -102,7 +134,7 @@ func TestTheDeliveryRateIsTimedWhereTheBytesArrived(t *testing.T) {
 	at, answered, delivered := time.Unix(0, 0), time.Duration(0), uint64(0)
 	echo := func(gap time.Duration) {
 		at, answered, delivered = at.Add(gap), answered+testConfig().ProbeInterval, delivered+5_000
-		m.observe(at, at.Add(-30*time.Millisecond), m.nextProbe(), delivered, delivered, answered, LinkReport{})
+		m.observe(at, m.nextProbe(at.Add(-30*time.Millisecond)), delivered, delivered, answered, LinkReport{})
 	}
 	for range 10 {
 		echo(testConfig().ProbeInterval)
@@ -124,9 +156,8 @@ func TestAJoinersReadyRestartsTheBacklogOrigin(t *testing.T) {
 	m := newLinkMeter(testConfig().ProbeInterval, testConfig().ProbeLostAfter)
 	at := time.Unix(0, 0)
 	echo := func(delivered, sent uint64) {
-		seq := m.nextProbe()
 		at = at.Add(testConfig().ProbeInterval)
-		m.observe(at, at.Add(-5*time.Millisecond), seq, delivered, sent, 0, LinkReport{})
+		m.observe(at.Add(5*time.Millisecond), m.nextProbe(at), delivered, sent, at.Sub(time.Unix(0, 0)), LinkReport{})
 	}
 	echo(24, 68)
 	const capture = 125_000
@@ -251,6 +282,28 @@ func TestTheMeshProbeNeverReachesTheGame(t *testing.T) {
 	}
 }
 
+// TestALinkMadeLateIsProbedFromItsOwnFirst: each link's probes count from its own
+// first, so one made after its node had long probed another reads a round trip and
+// counts none lost.
+func TestALinkMadeLateIsProbedFromItsOwnFirst(t *testing.T) {
+	mesh := NewMesh(testConfig())
+	mesh.Link(1, 2)
+	buf := make([]Inbound, 16)
+	drain := func() {
+		for range 100 {
+			for _, id := range []PeerID{1, 2, 3} {
+				mesh.Node(id).Drain(buf)
+			}
+		}
+	}
+	drain()
+	mesh.Link(1, 3)
+	drain()
+	if m := mesh.Node(1).LinkMetric(3); m.Samples == 0 || m.Loss != 0 {
+		t.Fatalf("a link made late read %d round trips and %.3f loss, want some and none", m.Samples, m.Loss)
+	}
+}
+
 func TestTheReportReachesTheProbingPeer(t *testing.T) {
 	mesh := NewMesh(testConfig())
 	mesh.Link(1, 2)
@@ -279,10 +332,10 @@ func TestFramesHeldPastTwoProbesReadTheLinkAsTheLimit(t *testing.T) {
 	m := newLinkMeter(testConfig().ProbeInterval, testConfig().ProbeLostAfter)
 	at := time.Unix(0, 0)
 	echo := func(trip time.Duration) {
-		seq := m.nextProbe()
 		at = at.Add(testConfig().ProbeInterval)
+		seq := m.nextProbe(at.Add(-trip))
 		delivered := 5_000 * uint64(seq)
-		m.observe(at, at.Add(-trip), seq, delivered, delivered+8<<10, 0, LinkReport{})
+		m.observe(at, seq, delivered, delivered+8<<10, at.Sub(time.Unix(0, 0)), LinkReport{})
 	}
 	for range 3 {
 		echo(30 * time.Millisecond)

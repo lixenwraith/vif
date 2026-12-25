@@ -28,6 +28,7 @@ import (
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/pkg/fetch"
+	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vif/pkg/position"
 )
 
@@ -177,7 +178,7 @@ func (w *webScenario) ReadFile(name string) ([]byte, error) {
 	at.Path += name
 	answer, err := fetch.Do(fetch.Request{URL: at.String()}, parameter.ScenarioMaxFileBytes+1, parameter.NetworkScenarioFileTimeout)
 	if err != nil {
-		return nil, err
+		return nil, link.PlainFailure(err)
 	}
 	switch answer.Code {
 	case fetch.StatusOK:

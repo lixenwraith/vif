@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -434,8 +435,9 @@ func TestSocketSessionHandshakeAndDisconnect(t *testing.T) {
 }
 
 // pressHost serves offer through a coordinator that previews it, counting the
-// places it assigns and gives back, with window as its ready period.
-func pressHost(t *testing.T, offer SessionOffer, window time.Duration) (host *link.SocketPort, assigned, released *atomic.Int32) {
+// places it assigns and gives back, with window as its ready period and its port's
+// configuration as edit leaves it.
+func pressHost(t *testing.T, offer SessionOffer, window time.Duration, edit ...func(*Config)) (host *link.SocketPort, assigned, released *atomic.Int32) {
 	t.Helper()
 	preview := offer
 	preview.Assigned = 0
@@ -451,6 +453,9 @@ func pressHost(t *testing.T, offer SessionOffer, window time.Duration) (host *li
 		Release:     func(link.PeerID) { released.Add(1) },
 		PressWindow: window,
 	}, time.Second)
+	for _, f := range edit {
+		f(hostCfg)
+	}
 	host = link.NewSocketPort(&hostCfg.Config)
 	t.Cleanup(func() { _ = host.Close() })
 	if err := host.Start(); err != nil {
@@ -518,6 +523,79 @@ func TestAPreparingDialHoldsNothingUntilItsSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return guest.Connected(uint32(offer.Host)) }, guest.Changes(), "the port on the join's stream")
+}
+
+// TestAPreparedDialKeepsNoHandshake: at a door with one handshake to give, a dial
+// waiting for its player's press keeps no other from its preview, and one that
+// prepares past as many as may wait is answered at its press as one that lapsed,
+// which its dialer dials again on. The one that waited is seated.
+func TestAPreparedDialKeepsNoHandshake(t *testing.T) {
+	host, assigned, _ := pressHost(t, testOffer(), 0, func(cfg *Config) { cfg.MaxHandshakes, cfg.MaxPrepared = 1, 1 })
+	prepare := func() *PendingJoin {
+		t.Helper()
+		// Refused while the host has yet to read that the dial before it prepared.
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+			pending, _, err := PreviewSession(host.Addr().String(), DebugConfig(link.RolePeer, ""))
+			switch {
+			case err == nil:
+				t.Cleanup(func() { _ = pending.Close() })
+				if err := pending.Prepared(); err != nil {
+					t.Fatal(err)
+				}
+				return pending
+			case time.Now().After(deadline):
+				t.Fatalf("a dial that waits for its press kept the next from its preview: %v", err)
+			}
+		}
+	}
+	first, second := prepare(), prepare()
+	unpressed := &Refusal{Code: RefusalUnpressed}
+	for late := time.After(2 * time.Second); ; {
+		select {
+		case err := <-host.Errors():
+			if !errors.Is(err, unpressed) {
+				continue // a dial that came before the one ahead of it was read
+			}
+		case <-late:
+			t.Fatal("a dial prepared past as many as may wait was not refused")
+		}
+		break
+	}
+	if _, err := second.Seat(); !errors.Is(err, unpressed) || RetryOf(err) != RetrySoon || assigned.Load() != 0 {
+		t.Fatalf("a press on a dial the door let go: %v, %d assigned; want it told to press again", err, assigned.Load())
+	}
+	if _, err := first.Seat(); err != nil || assigned.Load() != 1 {
+		t.Fatalf("a press on the dial that waited: %v, %d assigned; want its seat", err, assigned.Load())
+	}
+}
+
+// TestAHandshakeThatPanicsHoldsNoIdentity: the identity a seat was assigned goes back
+// once when its handshake ends without admitting it, by a panic as by an error, and
+// the panic goes on to the transport, which reports it.
+func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
+	const nonce = "a-fixed-challenge"
+	offer := testOffer()
+	var released []link.PeerID
+	accept := HostAcceptor(Coordinator{
+		Nonce:   func() (string, error) { return nonce, nil },
+		Assign:  func(Admission) (SessionOffer, error) { return offer, nil },
+		Release: func(id link.PeerID) { released = append(released, id) },
+		Report:  func(link.PeerID, JoinerReport) error { panic("a report it cannot take") },
+	}, time.Second)
+	conn := &scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{},
+		MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+		MsgJoinSeat, []byte{}, MsgJoinReply, sessionReply{}))}
+	func() {
+		defer func() {
+			if r := recover(); r != "a report it cannot take" {
+				t.Errorf("the handshake ended with %v, want its panic", r)
+			}
+		}()
+		_, _ = accept(conn)
+	}()
+	if !slices.Equal(released, []link.PeerID{offer.Assigned}) {
+		t.Fatalf("a handshake that panicked gave back %v, want the %d it was assigned", released, offer.Assigned)
+	}
 }
 
 // TestAPressAfterTheReadyPeriodLeavesNothingHeld: a prepared dial nobody presses for
@@ -701,20 +779,11 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 	private := fmt.Sprintf(`{"sessions":[],"limits":{"join_prefix":"vifs://%s/"}}`, door)
 	var reply atomic.Value
 	reply.Store(listed)
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/vif/api/sessions" {
-			_, _ = io.WriteString(w, reply.Load().(string))
-			return
-		}
-		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
-			_ = conn.Close()
-		}
-	}))
-	defer site.Close()
+	site := listingSite(t, &reply)
 	join := func(name string) (*PendingJoin, SessionOffer, error) {
 		cfg := DebugConfig(link.RolePeer, "")
 		cfg.SessionName = name
-		return DialSession("ws"+strings.TrimPrefix(site.URL, "http")+"/vif/ws/"+name, cfg)
+		return DialSession("ws://"+site+"/vif/ws/"+name, cfg)
 	}
 
 	for _, named := range []string{listed, private} {
@@ -734,10 +803,167 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 	if err == nil {
 		t.Fatal("a session the site names no route to was joined")
 	}
-	if own, _, said := strings.Cut(err.Error(), "; "+site.URL+" lists no session 1a3c7f"); !said || own == "" {
+	if own, _, said := strings.Cut(err.Error(), "; http://"+site+" lists no session 1a3c7f"); !said || own == "" {
 		t.Fatalf("joining a session the site names no route to: %v; want its route's failure, then the site's word", err)
 	}
 }
+
+// TestASignInStaysWithItsSitesHostWhenAListedLinkIsDialed: a dial whose own route
+// never answers shows its sign-in at the door its site lists where that is at the host
+// the dial named, in whatever case, and none at another host's, though the door is the
+// one pinned.
+func TestASignInStaysWithItsSitesHostWhenAListedLinkIsDialed(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := link.PinTLS(link.Fingerprint(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := make(chan string, 1)
+	ask := asksSignIn(shown)
+	_, doorPort, _ := net.SplitHostPort(tlsListen(t, served, func(conn net.Conn) {
+		defer conn.Close()
+		_, _ = ask(conn)
+	}))
+	var reply atomic.Value
+	_, sitePort, _ := net.SplitHostPort(listingSite(t, &reply))
+	for _, tt := range []struct{ named, listed, shown string }{
+		{"127.0.0.1", "127.0.0.1", "tok"},
+		{"localhost", "LOCALHOST", "tok"},
+		{"127.0.0.1", "localhost", ""},
+	} {
+		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s:%s/7f3c1a"}]}`, tt.listed, doorPort))
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.SessionName, cfg.SignIn, cfg.TLS = "7f3c1a", "tok", pin
+		if _, _, err := DialSession("ws://"+tt.named+":"+sitePort+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
+			t.Fatalf("a dial at %s did not reach the door its site lists at %s: %v", tt.named, tt.listed, err)
+		}
+		if got := <-shown; got != tt.shown {
+			t.Errorf("a dial at %s showed the door its site lists at %s %q, want %q", tt.named, tt.listed, got, tt.shown)
+		}
+	}
+}
+
+// listingSite is a site that lists its sessions as reply holds them and whose routes
+// never answer, at the address returned.
+func listingSite(t *testing.T, reply *atomic.Value) string {
+	t.Helper()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/vif/api/sessions" {
+			_, _ = io.WriteString(w, reply.Load().(string))
+			return
+		}
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(site.Close)
+	return site.Listener.Addr().String()
+}
+
+// TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor: where the door a session's pin
+// names does not answer, a route its site lists instead goes by the system's roots, not
+// by the pin, which is that door's alone, and not self-signed as it is. None in the
+// clear is taken there, nor in the place of any door under -ca.
+func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := link.PinTLS("sha256:" + strings.Repeat("00", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply atomic.Value
+	site := listingSite(t, &reply)
+	for _, tt := range []struct {
+		name   string
+		served tls.Certificate
+		ca     bool // the door's certificate named by -ca, not by its site
+		joined bool
+	}{
+		{"a trusted root's certificate for its host", trustedAuthority(t).issue(t, "127.0.0.1"), false, true},
+		{"a self-signed certificate", own.Certificates[0], false, false},
+		{"no certificate", tls.Certificate{}, false, false},
+		{"no certificate and a -ca", tls.Certificate{}, true, false},
+	} {
+		cfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
+		cfg.AcceptSession = asksSignIn(make(chan string, 1))
+		clear := link.NewSocketPort(&cfg.Config)
+		defer clear.Close()
+		if err := clear.Start(); err != nil {
+			t.Fatal(err)
+		}
+		route := "vif://" + clear.Addr().String()
+		if tt.served.Certificate != nil {
+			route = "vifs://" + tlsListen(t, &tls.Config{Certificates: []tls.Certificate{tt.served}}, servedBy(clear, cfg.AcceptSession))
+		}
+		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, route))
+		cfg = DebugConfig(link.RolePeer, "")
+		cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: "ws://" + site + "/vif/ws/7f3c1a", TLS: pin}
+		door := cfg.DoorPin.Addr
+		if tt.ca {
+			cfg.TLS, cfg.DoorPin = pin, link.DoorPin{}
+		}
+		if _, _, err := DialSession(door, cfg); errors.Is(err, errAsked) != tt.joined {
+			t.Errorf("a route under %s, in a pinned door's place, ended the dial %v; want it taken %t", tt.name, err, tt.joined)
+		}
+	}
+
+	// The pinned door is dialed by its pin where another address of its session failed
+	shown := make(chan string, 1)
+	its, err := link.PinTLS(link.Fingerprint(own))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _, _ = asksSignIn(shown)(conn); _ = conn.Close() })
+	reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, pinned))
+	cfg := DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: pinned, TLS: its}
+	if _, _, err := DialSession("ws://"+site+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
+		t.Errorf("the door a session's pin names, listed for another address of it, ended the dial %v", err)
+	}
+
+	// A pinned door that shows another certificate is named as that beside the route's own failure
+	front := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _ = conn.(*tls.Conn).Handshake(); _ = conn.Close() })
+	other := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _ = conn.(*tls.Conn).Handshake(); _ = conn.Close() })
+	base := DebugConfig(link.RolePeer, "")
+	base.Address, base.DoorPin = front, link.DoorPin{Addr: front, TLS: pin}
+	_, failed := link.Dial(front, &base.Config)
+	base.Address, base.DoorPin.Addr, base.SessionName = "ws://"+site+"/vif/ws/7f3c1a", "ws://"+site+"/vif/ws/7f3c1a", "7f3c1a"
+	reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, other))
+	if _, err := dialListed(base, failed); err == nil || !strings.HasPrefix(err.Error(), failed.Error()+"; "+other) {
+		t.Errorf("with the route its site lists refused too, a pinned door's own failure, %q, is told as %q", failed, err)
+	}
+}
+
+// asksSignIn is a door's handshake as a router runs it as far as the dial's answer,
+// whose sign-in it hands to shown before it turns the dial away with errAsked.
+func asksSignIn(shown chan<- string) func(net.Conn) (link.PeerID, error) {
+	return func(conn net.Conn) (link.PeerID, error) {
+		if _, err := ReadSessionRoute(conn); err != nil {
+			return 0, err
+		}
+		if err := writeAuth(conn, AuthResponse{Nonce: NewNonce(), Methods: []string{MethodKey}}); err != nil {
+			return 0, err
+		}
+		msg, err := link.DecodeWithin(conn, MaxAuthFrame)
+		if err != nil {
+			return 0, err
+		}
+		var ans AuthRequest
+		if err := json.Unmarshal(msg.Payload, &ans); err != nil {
+			return 0, err
+		}
+		shown <- ans.SignIn
+		RefuseJoin(conn, errAsked, time.Second)
+		return 0, errAsked
+	}
+}
+
+var errAsked = &Refusal{Code: RefusalFull, Reason: "asked and answered"}
 
 // tlsListen serves each stream behind a TLS listener of its own, which ends TLS
 // under served as a vifs:// front door does, and returns the listener's address.
@@ -952,23 +1178,72 @@ func TestAWssHostIsJoinedByADialerThatTrustsItsCertificate(t *testing.T) {
 // caFile as -ca reads it.
 func writeIssued(t *testing.T, certFile, caFile string) {
 	t.Helper()
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca := newAuthority(t)
+	issued := ca.issue(t, "127.0.0.1")
+	keyDER, err := x509.MarshalECPrivateKey(issued.PrivateKey.(*ecdsa.PrivateKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pemFile bytes.Buffer
+	_ = pem.Encode(&pemFile, &pem.Block{Type: "CERTIFICATE", Bytes: issued.Certificate[0]})
+	_ = pem.Encode(&pemFile, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	if err := os.WriteFile(certFile, pemFile.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.cert.Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAPortsShareOutlastsTheLongestStall: four frames of each of the shortest ticks, for
+// twice the time a silent link is given, are within a participant's share of its port's
+// queue, so a run that stood still and lost no link closes none as it goes on.
+func TestAPortsShareOutlastsTheLongestStall(t *testing.T) {
+	left := 4 * int(2*parameter.NetworkLinkDeadAfter/parameter.TickIntervalMin)
+	if share := DefaultConfig().RecvQueueSize; share < left {
+		t.Fatalf("a participant's share is %d frames, want at least the %d one may leave", share, left)
+	}
+}
+
+// authority is a certificate authority of a test's own, and what it sends with each
+// certificate it issues where another vouches for it.
+type authority struct {
+	cert  *x509.Certificate
+	key   *ecdsa.PrivateKey
+	chain [][]byte
+}
+
+func newAuthority(t *testing.T, by ...authority) authority {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ca := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test authority"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: fmt.Sprintf("test authority under %d", len(by))},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true,
 	}
-	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	signer, signs := ca, key
+	for _, a := range by {
+		signer, signs = a.cert, a.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, ca, signer, &key.PublicKey, signs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err = x509.ParseCertificate(caDER)
-	if err != nil {
+	if ca, err = x509.ParseCertificate(der); err != nil {
 		t.Fatal(err)
 	}
+	if signs == key {
+		return authority{ca, key, nil}
+	}
+	return authority{ca, key, [][]byte{der}}
+}
+
+// issue is a certificate the authority signs for host, an address or a name, and its key.
+func (a authority) issue(t *testing.T, host string) tls.Certificate {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -979,25 +1254,36 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 		NotAfter:     time.Now().Add(time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
+	if ip := net.ParseIP(host); ip != nil {
+		leaf.IPAddresses = []net.IP{ip}
+	} else {
+		leaf.DNSNames = []string{host}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, a.cert, &key.PublicKey, a.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pemFile bytes.Buffer
-	_ = pem.Encode(&pemFile, &pem.Block{Type: "CERTIFICATE", Bytes: der})
-	_ = pem.Encode(&pemFile, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	if err := os.WriteFile(certFile, pemFile.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return tls.Certificate{Certificate: append([][]byte{der}, a.chain...), PrivateKey: key}
+}
+
+// trustedAuthority is the authority this process trusts as it does its system's roots,
+// one for its life: no other test's certificate comes from it.
+func trustedAuthority(t *testing.T) authority {
+	t.Helper()
+	t.Setenv("GODEBUG", "x509usefallbackroots=1") // read as the roots are set
+	trustedRoot.Do(func() {
+		trustedRoot.authority = newAuthority(t)
+		roots := x509.NewCertPool()
+		roots.AddCert(trustedRoot.cert)
+		x509.SetFallbackRoots(roots)
+	})
+	return trustedRoot.authority
+}
+
+var trustedRoot struct {
+	sync.Once
+	authority
 }
 
 // TestAHostServesEveryDoorItNames: a tcp door and a ws door in one -host serve one
@@ -1079,7 +1365,7 @@ func TestASelfSignedDoorIsJoinedAsItIs(t *testing.T) {
 	if wrong.TLS, err = link.TrustTLS("sha256:" + strings.Repeat("00", 32)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := DialSession(route, wrong); err == nil || err.Error() != "the host's certificate is not the one -ca pins" {
+	if _, _, err := DialSession(route, wrong); err == nil || err.Error() != "the host's certificate does not match the fingerprint given for it" {
 		t.Fatalf("a dial pinning another certificate: %v", err)
 	}
 	pinned := DebugConfig(link.RolePeer, "")
@@ -1094,8 +1380,84 @@ func TestASelfSignedDoorIsJoinedAsItIs(t *testing.T) {
 	if got.Assigned != offer.Assigned {
 		t.Fatalf("offer assigned %d, want %d", got.Assigned, offer.Assigned)
 	}
-	if _, err := link.TrustTLS("sha256:abc"); err == nil {
-		t.Fatal("a short fingerprint was accepted")
+}
+
+// TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned: a dial shows its
+// sign-in to a door whose certificate a root this machine trusts issued for the host
+// dialed, or that -ca names by its fingerprint or its issuer. A self-signed door, one
+// certified for another host, one dialed by no host and one reached in place of the
+// address dialed (Config.Dial) are joined and shown none.
+func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.T) {
+	trusted := trustedAuthority(t)
+	serves := func(cert tls.Certificate) *tls.Config { return &tls.Config{Certificates: []tls.Certificate{cert}} }
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
+	writeIssued(t, certFile, caFile)
+	issued, err := link.LoadTLS(certFile, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		served          *tls.Config
+		ca              string // what -ca names, nothing where empty
+		pinned, vouched bool   // by the site's pin, which its door's own host vouched for
+		hostless        bool
+		replaced        bool // its dial, by one of the same door
+		shown           string
+	}{
+		"a certificate its own host's site names":     {served: own, pinned: true, vouched: true, shown: "tok"},
+		"a certificate another site names":            {served: own, pinned: true},
+		"a trusted root's another site names":         {served: serves(trusted.issue(t, "127.0.0.1")), pinned: true, shown: "tok"},
+		"a trusted root's certificate for the host":   {served: serves(trusted.issue(t, "127.0.0.1")), shown: "tok"},
+		"one from an authority that root vouches for": {served: serves(newAuthority(t, trusted).issue(t, "127.0.0.1")), shown: "tok"},
+		"a certificate -ca pins":                      {served: own, ca: link.Fingerprint(own), shown: "tok"},
+		"a certificate whose issuer -ca names":        {served: issued, ca: caFile, shown: "tok"},
+		"a self-signed certificate":                   {served: own},
+		"a trusted root's for another host":           {served: serves(trusted.issue(t, "door.example"))},
+		"a pinned certificate, no host dialed":        {served: own, ca: link.Fingerprint(own), hostless: true},
+		"a pinned certificate, its dial replaced":     {served: own, ca: link.Fingerprint(own), replaced: true},
+		"a trusted root's, its dial replaced":         {served: serves(trusted.issue(t, "127.0.0.1")), replaced: true},
+	} {
+		shown := make(chan string, 1)
+		hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
+		hostCfg.TLS, hostCfg.AcceptSession = tt.served, asksSignIn(shown)
+		host := link.NewSocketPort(&hostCfg.Config)
+		if err := host.Start(); err != nil {
+			t.Fatal(err)
+		}
+		route := host.Addr().String() + "/"
+		if tt.hostless {
+			route = strings.Replace(route, "127.0.0.1", "", 1)
+		}
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.SignIn = "tok"
+		if tt.ca != "" {
+			if cfg.TLS, err = link.TrustTLS(tt.ca); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tt.pinned {
+			pin, err := link.PinTLS(link.Fingerprint(tt.served))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.DoorPin = link.DoorPin{Addr: route, TLS: pin, Vouched: tt.vouched}
+		}
+		if tt.replaced {
+			by := cfg.Config
+			cfg.Dial = func() (net.Conn, error) { return link.Dial(route, &by) }
+		}
+		if _, _, err := DialSession(route, cfg); !errors.Is(err, errAsked) {
+			t.Fatalf("%s: the dial ended %v, want the door's own answer", name, err)
+		}
+		if got := <-shown; got != tt.shown {
+			t.Errorf("%s: the door was shown %q, want %q", name, got, tt.shown)
+		}
+		_ = host.Close()
 	}
 }
 

@@ -167,9 +167,13 @@ flags so no caller can bypass the start/ready gate. The entry points:
 Every address a flag or command takes is one grammar, `network.ParseEndpoint`:
 `[tcp://|vif://|vifs://]host:port[/name]`, the name routing to one of several
 sessions on an address and `vifs://` dialing it over TLS, or a `ws(s)://` route a browser joins by, whose last path segment is
-the name. An `http(s)://` URL names a site instead: `network.RequestSession` posts
-to its `/vif/api/sessions` and the returned link is what `-join` or `:join` dials,
-so a restart or rejoin follows that session rather than creating another. A link
+the name. The host is an IP address, a name in any script or none (`namesHost`). Text
+that does not print is no address, nor is a WebSocket link with userinfo or a
+fragment, typed or answered by a site. An `http(s)://` URL names a site instead:
+`network.RequestSession` posts to its `/vif/api/sessions` and the returned link is
+what `-join` or `:join` dials, pinned to the fingerprint that came with it
+(`network.DoorPin`), so a restart or rejoin follows that session, to that door, rather
+than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
 of the site that issued it (the link's own origin, then its host's `https`), and the
@@ -240,7 +244,7 @@ state, peer count and connected state.
 | Role | Behavior |
 |---|---|
 | `RoleNone` | Disabled/no-op. |
-| `RoleHost` | Listener with `HostAcceptor`: admits the dialing address against a per-host budget, asks the dialer to prove its keys and previews the session, then, at the dialer's seat, allocates a participant identity and slot, or the place a key takes back, and offers the anchor. Each handshake runs on a goroutine of its own, bounded by `Config.MaxHandshakes`; `Config.OnAdmit` then runs the mid-run gate, which `Membership.midRunGate` serializes. A dial that only watches runs `WatchAcceptor` (`Config.AcceptWatch`) at the same doors and never becomes a peer. |
+| `RoleHost` | Listener with `HostAcceptor`: admits the dialing address against a per-host budget, asks the dialer to prove its keys and previews the session, then, at the dialer's seat, allocates a participant identity and slot, or the place a key takes back, and offers the anchor. Each handshake runs on a goroutine of its own, bounded by `Config.MaxHandshakes` and an address's share of them; `Config.OnAdmit` then runs the mid-run gate, which `Membership.midRunGate` serializes. A dial that only watches runs `WatchAcceptor` (`Config.AcceptWatch`) at the same doors and never becomes a peer. |
 | `RolePeer` | The dialed (or preconnected) stream to the coordinator, or to the holder a guest's bot joins through, admitted after the join and start gates. With `AcceptPeer` set it also listens, on a port the caller bound or `ListenAddress`, for the participants the succession chain sends to it, and runs `AcceptSession` there for a join, which the opening frame tells from a peer link and the app admits once this participant hosts; `DialPeer` opens a link to one of them. A bind that fails leaves it a leaf rather than failing the run. |
 | `RoleRelay` | A *session* role rather than a transport mode: a participant with others behind it — its bots, people who joined at its `-relay` address — which carries their raw artifacts up, the authority's artifacts down to them and retains what it forwards so it can answer their selective requests. The transport starts it exactly as `RolePeer`, because what makes it a relay is what it does with the artifacts, not how the stream was established. `network.SessionRole(authoring, behind)` is what the protocol reads. |
 
@@ -258,28 +262,47 @@ TCP one with `net.Listen`. It is exported so a run learns it cannot have the por
 before anything depends on it; the run then hands the bound listener to the port as
 `Config.PreboundListener`. The WebSocket listener answers upgrades on a TCP port
 with `pkg/websocket` and yields each as a stream, so the handshake budget and
-per-address admission see a WebSocket joiner as they see a TCP one; its HTTP
-request is bounded in time and size, and Origin is not checked, since the join
-handshake is the admission. A `wss://` listener wraps that port in TLS with
+per-address admission see a WebSocket joiner as they see a TCP one. What waits at the
+door before that, in TLS, in its request or upgraded, is counted from the connection
+on: past four times `Config.MaxHandshakes` the door accepts no more until one leaves,
+as each does within its request's time, and past `Config.HandshakeShare` it closes the
+next from the same address. The request is bounded in time and size, its
+body included, and Origin is not checked, since the join handshake is the admission. A
+`wss://` listener wraps that port in TLS with
 `Config.TLS`, the certificate `-cert` and `-key` name (`network.LoadTLS`: PEM, the
 key in the certificate's file when `-key` is not given) or the one `-selfsign` makes
 for the run (`network.SelfSignedTLS`: a P-256 key, no authority, the doors' hosts and
 this machine's loopback as its names, whose fingerprint `:session` and the log
 print), TLS 1.2 or later and HTTP/1.1 alone, and is refused without one. The same
-field on a dial is what a native `wss://` join trusts when `-ca` names it
-(`network.TrustTLS`): a PEM file of the issuers to trust, or `sha256:<hex>` pinning
-the certificate itself. With none, the dial trusts what the system's roots vouch for
-and takes a self-signed door as it is (`dialTLS`): encrypted, naming nobody, open to
-a man in the middle until a later handshake binds to the certificate. A browser's
-dial consults neither: its own trust decides, and its build holds neither, so
-`TrustTLS` returns no trust there and `LoadTLS` and `SelfSignedTLS`, which only a
-door uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext whatever
-either holds. A bind or dial that fails is reported as
+field on a dial is what it trusts where `-ca` names it (`network.TrustTLS`): a PEM file
+of the issuers to trust, or `sha256:<hex>` pinning the certificate itself
+(`network.PinTLS`), the one form a site's `door_fingerprint` is read in. `-ca` replaces
+the system's roots for the whole run: every door it dials over TLS goes by it, one it
+joins or spectates, one it comes back to and the router it publishes its own at
+(`DoorTunnel.Trust`), so its file holds every authority the run dials, and a fingerprint
+serves a run whose doors show the one certificate; given empty, as an unset variable
+leaves it, `-ca` is refused. A request of a site over https is no door's dial, and goes
+by the system's roots (`pkg/fetch`). With no `-ca`, a dial trusts what the system's roots
+vouch for and takes a self-signed door as it is (`dialTLS`): encrypted, naming nobody,
+open to a man in the middle until a later handshake binds to the certificate. Such a
+door is joined and shown no sign-in: `Config.DoorVerified` asks more, that `-ca` named
+the certificate, that the door's own host did over https, or that the roots vouch for it
+as the host of the address dialed, an address literal's among them, and it holds for no
+stream that `Config.Dial` opened in that address's place. A site's pin is read at the
+door it names and no other (`Config.trust`). A dial moved to a link its site lists takes
+none in the clear in that door's place or under `-ca`, and carries no sign-in to another
+host (`dialListed`). A browser's dial consults neither: its own trust decides, and its
+build holds neither, so `TrustTLS` and `PinTLS` return no trust there and `LoadTLS` and
+`SelfSignedTLS`, which only a door uses, are unavailable in a browser. A tcp and a `ws`
+door stay plaintext whatever either holds. A bind or dial that fails is reported as
 what the player can do (`plainNetError`): a port below 1024, a port in use, an
 address not of this machine, a name not found, nothing listening, an unreachable
 network, no answer, a certificate this machine does not trust; a dial that connects
 to something that offers no session says so, and a host's refusal is prefixed as
-one. Anything else keeps the system's words.
+one. Anything else keeps the system's words. What a far end says for itself reads as
+one line of what prints, `PlainLineMax` (512) bytes at most (`PlainLine`): a site's, a
+route's or a host's refusal, the build a mismatch quotes, a scenario's name and
+description, why a feed ended.
 
 `network.Dial` is where a WebSocket route diverges and stops diverging: a `ws://` or
 `wss://` target is opened as the page's own WebSocket in a browser, or with
@@ -287,14 +310,16 @@ one. Anything else keeps the system's words.
 handshake, admission, fences, snapshot assembly — is the code a TCP client runs. A
 WebSocket message is not a frame boundary; `Decode` reassembles the stream exactly
 as it does from a socket. A browser link holds at most 1,024 arrived-but-unread
-messages and fails past that, since a page has no backpressure to offer, and it
-writes without a linger, since each write is already one message. Every admitted
-stream is keyed by the coordinator's participant ID rather than accept order. The
-peer manager enforces the configured cap and duplicate-ID rejection.
+messages and 36 MiB of them, a feed's largest starting point and its tail, and fails
+past either, since a page has no backpressure to offer. It writes without a linger,
+since each write is already one message. Every admitted stream is keyed by the
+coordinator's participant ID rather than accept order. The peer manager enforces the
+configured cap and duplicate-ID rejection.
 
 Each peer owns a bounded send queue, exact-frame read loop, encode/flush loop and
-close monitor. `Stop` closes its listeners, then the handshakes still in flight,
-then the peers, and waits for all of them. A closing peer still writes what was
+close monitor. `Stop` closes its listeners, then ends the handshakes still in flight
+and the connections closing after one that failed, then closes the peers, and waits
+for all of them. A closing peer still writes what was
 queued before the close, for at most a second, so a notice broadcast just before it
 arrives; peer close removes it from the manager and emits one poll notification.
 
@@ -303,11 +328,21 @@ arrives; peer close removes it from the manager and emits one poll notification.
 The handshake reads from a socket the far end controls, so it does not run on the
 accept goroutine, where one dialer that connected and never wrote would hold every
 other join for a whole `ConnectTimeout`. Each accepted connection gets a goroutine,
-and `Config.MaxHandshakes` bounds how many may be in flight at once; past the budget
-a dial is refused rather than queued, because queueing would put the accept loop
-back behind the same read. The budget is released the moment the handshake returns:
-what it bounds is unauthenticated work, and everything after that point concerns a
-peer the roster ceiling already bounds.
+and `Config.MaxHandshakes` (8) bounds how many may be in flight at once,
+`Config.HandshakeShare` (4) of them from one address, as the join budget keys it
+(`AddrKey`), so that one address leaves handshakes for the others. Past either a dial
+is refused rather than queued, because queueing would put the accept loop back behind
+the same read. A refused stream is aborted (`websocket.Conn.Abort`), as is one that
+`Stop` or a standing link ends: a WebSocket's own close waits on its far end. A dial
+whose handshake failed gives that back and waits for that close, so its far end reads
+why, in as many places again, by address alike, and past them is aborted too. A door
+whose every dial shows one address, one a router publishes or one that takes a site's
+tickets, holds no address to a share, and a stream inside the process takes no
+handshake. The budget is released the moment the handshake returns, or its dial says
+it is ready and waits for its player (§10): what it bounds is unauthenticated work,
+and everything after that point concerns a peer the roster ceiling already bounds. A
+handshake that panics ends alone (`door.run`): its connection is closed, the identity
+it was assigned goes back, and its stack is logged.
 
 The acceptance a joiner sends back (`network.JoinerReport`) carries its own
 terminal-equivalent geometry, the address it listens on for the succession chain,
@@ -409,7 +444,8 @@ The mechanism is `pkg/network`'s `Limiter`, which knows no session: a table of
 keys (`BudgetKey`: an address's host, an IPv6 host's /64, or a name), each row
 lasting one window from its first admission, so rows end in the order they began
 and nothing is swept. An IPv6 /48 fills a sixteenth of the table with rows of its
-own and its /64s past that share one. A session's doors bound the table by
+own and its /64s past that share one; all of IPv6 fills half by the same rule, so
+IPv4 hosts and names have the other half. A session's doors bound the table by
 `NetworkAdmitTracked` and refuse a new host past it: a completed TCP handshake
 proves the source address, so a table that wide is many real hosts at once rather
 than one forging them. A site's limiter (`NewSiteLimiter`, the router's) ends its
@@ -610,17 +646,18 @@ a tick — and no timing value has to enter the world for the cadence to exist.
 
 | Frame | Bytes | Layout |
 |---|---:|---|
-| probe | 12 | `[Seq:4][SentNano:8]` |
-| echo | 53 | the probe's 12 bytes untouched, then `[InBytes:8]`, a 25-byte `LinkReport` and `[Answered:8]` |
+| probe | 4 | `[Seq:4]` |
+| echo | 45 | the probe's 4 bytes untouched, then `[InBytes:8]`, a 25-byte `LinkReport` and `[Answered:8]` |
 | `LinkReport` | 25 | `[Tick:8][LagTicks:4][Magnitude:4][CursorX:4][CursorY:4][Flags:1]` |
 
-The probe's own timestamp comes back untouched, so the round trip is computed
-against the clock that started it and neither end has to agree with the other
-about what time it is. `InBytes` is what the answering end has received on this
-link, which turns two consecutive echoes into a delivery rate and a backlog — the
-difference between a fast link and an idle sender — and `Answered` is the far end's
-own clock when it read the probe, which times that rate where the bytes arrived; a
-45-byte echo without it is still read. A backlog is saturation only
+The prober keeps when each of its last 64 probes left (`linkMeter`, `probesInFlight`),
+by the sequence they carry, so the round trip is read on the clock that started it,
+whatever an echo says, and neither end has to agree with the other about what time it
+is. An echo of a sequence not in flight, never sent or answered already, is read for
+nothing. `InBytes` is what the answering end has received on this link, which turns two
+consecutive echoes into a delivery rate and a backlog — the difference between a fast
+link and an idle sender — and `Answered` is the far end's own clock when it read the
+probe, which times that rate where the bytes arrived. A backlog is saturation only
 once it stands across two echoes: one can land just behind a keyframe larger than
 the threshold, which a fast link has drained by the next. A sender pacing to the
 link never shows one near the threshold, so the frames it holds waiting are the
@@ -798,9 +835,24 @@ hold yet.
 ## 9. Poll boundary and receive lead
 
 Socket goroutines never touch `World`, the event queue or component stores.
-`SocketPort` appends `Inbound` notifications to its configured bounded receive
-channel (256 by default); a full buffer increments `Dropped` rather than blocking
-the socket. `NetworkService` contributes that port through `NetworkResource`.
+`SocketPort` keeps a queue for each participant (`inbox`), of the `Inbound`
+notifications its links bring in the order they came, and a drain takes one from each
+in turn, so a link that floods delays nobody else's frames. A participant may leave
+`Config.RecvQueueSize` (4,096) frames of its own waiting, of `inboxBytes` (8 MiB, two of
+the largest transfers): one more is counted (`Dropped`) and closes its link, which the
+port reports (`ErrPastShare`), since dropping it in silence would leave the two worlds
+apart. Its links' connects and disconnects, and the frames a join's gate held and
+replays (`Inject`), are in no share and never dropped. `NetworkService` contributes that
+port through `NetworkResource`.
+
+The share clears what a live link leaves waiting. A host sends a guest 2 to 4 frames a
+tick, and a link may stand still for just under the 5 s that end it, so a run stopped
+that long finds some 3,000 at eight times the default pace. On `td` with three guests, a
+host or a guest stopped for 4.5 s, the deepest queue was 160 frames at the default pace,
+597 at four times it, 751 at a tick of 10 ms and 846 (304 kB) at eight times. A guest
+ahead of the host that stopped stands the gap out in one step of its pace, and a
+headless bot's drains its link at each tick of it (`drive`); with that drain left out,
+its queue reached 3,331 frames and its link was closed for its bytes.
 
 `NetworkSystem` is manifest-registered with a `dual` profile. As a tick opens,
 `WireSink.Receive` drains notifications and queues the scheduled local/peer
@@ -833,10 +885,12 @@ one convergence floor for a peer running ahead. `NetworkScheduledMax` and
 `NetworkScheduledBytes` bound what is held inside that window — a count for many
 small artifacts and a byte total for few large ones, the same pair the replay
 suffix uses — and `NetworkScheduledPerSource` gives each participant an equal share
-of the count, so a flooding peer fills its own share rather than everyone's.
-Those bound what is held, and `NetworkIngressBytesPerSecond` how fast; none bounds
-how much lands on one tick, where sixteen shares aimed together were 4,096
-crossings into an event queue of 2,048, which drops its oldest unread. So a source
+of the count, so a flooding peer fills its own share rather than everyone's, here as
+in the port's queue. Those bound what is held, and `NetworkIngressBytesPerSecond` how
+fast, read from each link's own count of the bytes it decoded, whatever became of the
+frames (`LinkMeasuringPort.Ingress`); none bounds how much lands on one tick, where
+sixteen shares aimed together were 4,096 crossings into an event queue of 2,048, which
+drops its oldest unread. So a source
 lands `NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks
 after, wherever a tick is chosen: an instance stamps its own so, the commit moves a
 guest's past it on, and an instance behind its session applies its overdue copies
@@ -992,10 +1046,10 @@ interval, the byte rates — is a diagnostic panel rather than a glance, and
 
 Loss that happens outside the barrier is published rather than swallowed, because
 either direction would otherwise desynchronize silently:
-`network.transport_lost_in` counts
-inbound notifications a full poll buffer discarded, `network.transport_lost_out`
-counts outbound frames a peer's bounded send queue refused. A new loss is logged
-once as well as counted.
+`network.transport_lost_in` counts the frames past a participant's share of the inbound
+queue, each of which closed its link, and `network.transport_lost_out` the outbound
+frames a peer's bounded send queue refused. A new loss is logged once as well as
+counted.
 
 ## 10. Timeouts, limits and security
 
@@ -1004,7 +1058,8 @@ sizes, bounded send/receive queues, peer cap, handshake budget and optional TLS.
 Every frame a stream carries after the offer, in a lobby, a join transfer or a
 session, is read within `parameter.NetworkLinkDeadAfter` (5 s). The far end answers
 each `NetworkProbeInterval` (200 ms) probe on receipt, off its tick, so a live link,
-paused or stalled, never comes near it; a stream that silent (a dropped network, an
+paused or stalled, never comes near it, though a run that drains nothing closes a link
+that leaves its share waiting (§9); a stream that silent (a dropped network, an
 expired NAT mapping, a sleeping machine, a frozen tab) closes through the normal
 disconnect path, which starts its departure or a succession. Clean EOF is observed
 immediately. A person behind a relay that left, whose link nobody sees go, departs
@@ -1014,9 +1069,11 @@ once the authority has had no news of it for `NetworkSilenceWindow` (15 s, [Mult
 The one wait in a handshake a person paces is a join's ready period,
 `parameter.NetworkJoinPressWindow` (30 s, a person's reading of the gate, under
 the minute an edge keeps an idle stream): the coordinator keeps a prepared dialer's
-stream that long for its seat and holds nothing else for it, a handshake of its
-`MaxHandshakes` and, behind a router, a connection of `-route-max`. Every other
-handshake read is bounded by `ConnectTimeout`.
+stream that long for its seat and holds nothing else for it but one of its
+`Config.MaxPrepared` (16) places, shared by address as its handshakes are, and,
+behind a router, a connection of `-route-max`. A dial with no place left to wait in is
+refused `RefusalUnpressed`, as one its period ran out on is, and dials again at its
+press. Every other handshake read is bounded by `ConnectTimeout`.
 
 What the operator surface does not cover:
 
@@ -1036,9 +1093,9 @@ What the operator surface does not cover:
 - plaintext peers over tcp and `ws`; a participant key proves a place, never a
   person, so an open door admits whoever dials it, and a `wss://` door's
   certificate names the host to a browser, not the player to the host. A
-  self-signed door encrypts and names nobody: a native join takes it as it is, open
-  to a man in the middle unless `-ca` pins it or a passphrase bound to that
-  certificate authenticates both ends
+  self-signed door encrypts and names nobody: a native join takes it as it is, showing
+  it no sign-in, open to a man in the middle unless `-ca` pins it or a passphrase
+  bound to that certificate authenticates both ends
   ([Auth and session design §3.5](auth-session-design.md#35-passphrase-doors));
 - host loss hands the term down the succession list (§8), and every survivor
   that reaches no candidate, or every survivor when the session pinned its

@@ -224,15 +224,6 @@ func (m *Membership) Heard(id uint32) (n uint64) {
 	return n
 }
 
-func (m *Membership) Ingress(id uint32) (n uint64) {
-	m.world.RunSafe(func() {
-		if r := m.world.Resources.Network; r != nil && int(id) >= 0 && int(id) < len(r.Ingress) {
-			n = r.Ingress[id].Load()
-		}
-	})
-	return n
-}
-
 func (m *Membership) AuthorityChanged(rec network.HandoffRecord, mine bool, via link.PeerID) {
 	m.applyAuthorityChange(rec, mine, via)
 }

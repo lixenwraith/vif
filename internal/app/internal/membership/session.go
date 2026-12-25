@@ -137,15 +137,7 @@ func (m *Membership) scenarioBody(digest string) ([]byte, error) {
 }
 
 // shortDigest trims a digest for a message; one from a peer may be anything at all.
-func shortDigest(d string) string {
-	switch {
-	case d == "":
-		return "nothing"
-	case len(d) > 12:
-		return d[:12]
-	}
-	return d
-}
+func shortDigest(d string) string { return cmp.Or(link.PlainLine(d, 12), "nothing") }
 
 // admitLateJoiner gates a dial that arrives after the startup lobby closed.
 func (m *Membership) admitLateJoiner(id link.PeerID) {
@@ -449,7 +441,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
 	netCfg.Passphrase = cfg.Passphrase
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
-	netCfg.TLS = cfg.Trust
+	netCfg.TLS, netCfg.DoorPin = cfg.Trust, cfg.DoorPin
 	if cfg.Watch {
 		return netCfg, nil
 	}
@@ -733,7 +725,8 @@ type JoinScenario struct{ Came, Notice string }
 // the downloads hold with those bytes, whatever it is called, else the coordinator's,
 // held in memory for the run and saved in the downloads when the player asked.
 func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (JoinScenario, error) {
-	want, name := o.Anchor.Anchor.ScenarioDigest, o.Anchor.Anchor.ScenarioID
+	want := o.Anchor.Anchor.ScenarioDigest
+	name := cmp.Or(link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax), "scenario")
 	if want == "" {
 		return JoinScenario{}, nil // nothing to match against; the identity check is the verdict
 	}
@@ -773,7 +766,8 @@ func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.Pen
 // it.
 func (m *Membership) JoinSteps() []string {
 	o := m.sessionOffer
-	if m.pendingJoin == nil || o.Anchor.Anchor.ScenarioID == "" {
+	name := link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
+	if m.pendingJoin == nil || name == "" {
 		return nil
 	}
 	playing := "no one playing yet"
@@ -783,7 +777,7 @@ func (m *Membership) JoinSteps() []string {
 	case n > 0:
 		playing = fmt.Sprintf("%d playing", n)
 	}
-	steps := []string{resource.Scenario{Name: o.Anchor.Anchor.ScenarioID}.Shown() + " · " + playing}
+	steps := []string{resource.Scenario{Name: name}.Shown() + " · " + playing}
 	if m.joinCame != "" {
 		steps = append(steps, m.joinCame)
 	}
@@ -1944,7 +1938,7 @@ func (m *Membership) waitForStartup(port *link.SocketPort, signals <-chan os.Sig
 				return ErrSessionCanceled
 			}
 		case err := <-port.Errors():
-			m.run.ShowStartupStatus("Join rejected: " + err.Error() + "; still waiting")
+			m.run.ShowStartupStatus(PortReport(err) + "; still waiting")
 		case <-port.Changes():
 		}
 	}
@@ -1983,6 +1977,19 @@ func (m *Membership) DoorErrors() <-chan error {
 	return port.Errors()
 }
 
+// PortReport is what a run's player is told of a port's report: a dial its door refused,
+// a link it closed for what that sent, or a dial it lost.
+func PortReport(err error) string {
+	var refused *network.Refusal
+	switch {
+	case errors.As(err, &refused):
+		return "Refused a join: " + refused.Reason
+	case errors.Is(err, link.ErrPastShare):
+		return "Link closed: " + err.Error()
+	}
+	return "A join failed: " + err.Error()
+}
+
 // ActivateNetworkSession closes the crossing window before terminal input is read,
 // and opens the relay address once the session it serves exists.
 func (m *Membership) ActivateNetworkSession() {
@@ -2019,12 +2026,17 @@ func (m *Membership) BarrierLocked() bool {
 	return false
 }
 
-// logSessionError is where a port reports a dial its run's doors refused or lost, or
-// a door that failed: that run's record, under admit, since the error names the
-// address the dial came from. The port hands each to Errors too, which only shows it.
+// logSessionError is where a port reports a dial its run's doors refused or lost, a
+// door that failed or a link it closed for what it sent: that run's record, under
+// admit, since the error names the address the dial came from or the participant. The
+// port hands each to Errors too, which only shows it.
 func logSessionError(log *vlog.Log) func(error) {
 	return func(err error) {
-		if err != nil {
+		switch {
+		case err == nil:
+		case errors.Is(err, link.ErrPastShare):
+			log.Warn("admit", "msg", "link closed", "error", err.Error())
+		default:
 			log.Warn("admit", "msg", "dial not admitted", "error", err.Error())
 		}
 	}

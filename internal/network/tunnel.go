@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -655,8 +656,12 @@ type DoorTunnel struct {
 	// Resumes is the name a run rebuilt in this one's place held, resumed within the
 	// router's window; zero names a new door.
 	Resumes DoorName
-	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://.
-	Dial func(addr string) (net.Conn, error)
+	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://, by
+	// Trust, what the run's -ca names, else by DoorPin where the site of the session this
+	// run joined named that router's door.
+	Dial    func(addr string) (net.Conn, error)
+	Trust   *tls.Config
+	DoorPin link.DoorPin
 	// Said is told each line the router says to everyone in this door's game
 	// (TunnelHub.Say), on the control connection's reader: it returns at once.
 	Said func(text string)
@@ -785,8 +790,11 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 	if err := ans.Refused(); err != nil {
 		return err
 	}
-	if !validTunnelID(ans.ID) || ans.Link == "" {
+	if _, err := link.ParseEndpoint(ans.Link); err != nil || !validTunnelID(ans.ID) {
 		return errors.New("the router named no door")
+	}
+	if _, err := link.ParseEndpoint(ans.WebLink); err != nil {
+		ans.WebLink = "" // none, or none a page could dial
 	}
 	_ = conn.SetDeadline(time.Time{})
 	m := newMux(conn)
@@ -849,7 +857,7 @@ func (t *DoorTunnel) dial() (net.Conn, error) {
 		return t.Dial(t.Router)
 	}
 	cfg := link.DefaultConfig()
-	cfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
+	cfg.ConnectTimeout, cfg.TLS, cfg.DoorPin = parameter.NetworkJoinConnectTimeout, t.Trust, t.DoorPin
 	return link.Dial(t.Router, cfg)
 }
 

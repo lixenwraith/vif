@@ -453,9 +453,10 @@ and the dropped one starts a local game saying so. `-shed-window 0` turns it off
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
-ticks that advances. One that crosses needs a running transport, which a replay has
-none of, and restarts its own watch as it crosses, since the roster it reads
-(`WorldRoster`) shows the crossing only as it applies, a lead later.
+ticks that advances, and at each tick its pace has it stand out. One that crosses needs
+a running transport, which a replay has none of, and restarts its own watch as it
+crosses, since the roster it reads (`WorldRoster`) shows the crossing only as it
+applies, a lead later.
 
 ### 3.6 Holding a session
 
@@ -627,7 +628,7 @@ page has it as a row (`SessionController.ResetIdentity`). The press then joins
 under a new identity.
 The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
-any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
+any joiner does. The host keeps the dial for a ready period of 30 s, and tells
 its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
@@ -1502,12 +1503,13 @@ session stream and the simulation are unchanged.
 - **A looking run** probes at once and every 2 s while the Multiplayer page shows
   its list, on a host that draws its own menu while the menu is open, or after
   `:lan` asked, and for `NetworkLanExpiry` (5 s) more. It lists each session once,
-  at the lowest address it answered from, until 5 s after its last beacon,
-  `NetworkLanRows` (64) at most. A row joins as `:join` joins, at the datagram's
-  source and the session's tcp door, else its first WebSocket one; a session of
-  another protocol is listed with why its row joins nothing. A beacon proves
-  nothing of who sent it: what authenticates the host a row joins is its door, a
-  passphrase's as for an address typed
+  at the address it was first heard from, until 5 s after its last beacon there,
+  whatever another address says under its nonce: `NetworkLanRows` (64) at most, and
+  `NetworkLanRowsPerSource` (8) from one address. A row joins as `:join` joins, at
+  the datagram's source and the session's tcp door, else its first WebSocket one; a
+  session of another protocol is listed with why its row joins nothing. A beacon
+  proves nothing of who sent it: what authenticates the host a row joins is its door,
+  a passphrase's as for an address typed
   ([Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)),
   and such a door refuses the row's join as it refuses a `:join` showing none.
 - **One socket** serves both, open only while the run announces or looks: bound
@@ -1552,7 +1554,8 @@ nobody watching the authority copies nothing. A record is `[kind][length][body]`
 
 - `FeedSync`, a **starting point** (`WatchHead`): the session as a viewer is shown
   it, the host's world at the cut before it, and the epochs and owner syncs the
-  host had committed past that tick.
+  host had committed past that tick. One whose offer is longer than a frame, or that
+  lists more of either than a session schedules (`NetworkScheduledMax`), is refused.
 - `FeedData`, frames and tick marks; `FeedCut`, the tick the stream stands at,
   where the deflate history restarts; `FeedEnd`, why the feed is over and whether
   it is served again; `FeedKeep`, a quiet feed that is alive.
@@ -1560,9 +1563,12 @@ nobody watching the authority copies nothing. A record is `[kind][length][body]`
 The hub keeps the newest starting point and the records since its cut, which is
 where a newcomer begins, so a second viewer costs the host no capture; a port that
 read a second before its run took the first begins at that one, past the ticks
-queued before its cut (`FeedPort.take`). A subscriber
-a queue (256 records) behind, one whose write stalls 5 s and one that sends
-anything is dropped, never waited for.
+queued before its cut (`FeedPort.take`). A subscriber a queue (256 records) behind,
+one owed more bytes than a starting point and a tail at their largest
+(`FeedConfig.Head`, `Tail`), one whose write stalls 5 s and one that sends anything
+is dropped, never waited for. A port is bounded as its hub is: what it holds beside
+its starting point ends it past `feedHeldMax` (16 MiB), as falling a backlog of ticks
+behind does, and so does a record whose deflate runs past its flush.
 
 **Why a viewer is exact.** A record for tick T holds everything the authority
 committed that applies at or before T, so a viewer's world (`World.Watch`) runs a
@@ -1759,8 +1765,8 @@ The useful runtime signals are:
 - `energy.passive_count` and `energy.passive_drained`: the one energy delta class
   no player action produces, which is what separates a stopped shield drain from a
   working one;
-- `network.transport_lost_in` and `network.transport_lost_out`: bounded queue
-  refusal;
+- `network.transport_lost_in` and `network.transport_lost_out`: the frames past a
+  link's share of the inbound queue, which closed it, and a send queue's refusals;
 - `snapshot.cadence_*` and `network.link_*`: the selected operating point and the
   measurements behind it; a holder's `snapshot.relay_*`, `shard_bytes_sent` and
   `manifest_bytes_sent` include the in-process links of its own seats;
@@ -2086,9 +2092,10 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
     test lobby past a burst of dials fills a window more per burst (`lobbySession`
     sizes its wait so); a dial refused after admission counts and a budget refusal does not. A
-    dial reaching a host with `MaxHandshakes` (8) handshakes in flight is closed
-    unanswered, which the dialer reads as `io.EOF` ("connected, but no vif session
-    answered there"), and is retried as a refusal is (`scriptedRun`).
+    dial reaching a host with `MaxHandshakes` (8) handshakes in flight, or
+    `HandshakeShare` (4) from its own address, is closed unanswered, which the dialer
+    reads as `io.EOF` ("connected, but no vif session answered there"), and is retried
+    as a refusal is (`scriptedRun`).
   - A guest joined through `quietable` (`host_test.go`) is a run whose machine slept
     once `quiet` stops the link carrying: its host's transport still holds the link,
     which a `Close` would end at once.

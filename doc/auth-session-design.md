@@ -172,9 +172,9 @@ What each surface checks, and what it trusts:
   `-route-max` connections a session. A pod admits its game port from the node
   alone, so every dial crosses this or the browser route.
 - **A player's doors**, `-host` and `-serve` at tcp, ws and wss. A wss door serves
-  `-cert`/`-key` or a `-selfsign` certificate; a dialer trusts the system's roots, a
-  self-signed certificate as it is, or what `-ca` names: an issuer's PEM, or
-  `sha256:<hex>` pinning the leaf, which the host prints and `:session` reads
+  `-cert`/`-key` or a `-selfsign` certificate; a dialer trusts the system's roots and a
+  self-signed certificate as it is, or in place of both what `-ca` names: its issuers'
+  PEM, or `sha256:<hex>` pinning the leaf, which the host prints and `:session` reads
   (`network.TrustTLS`). A ws door checks no `Origin`. A passphrase door (§3.5)
   authenticates both ends over TLS to a native dial, and the handshake alone on tcp
   and ws and to a page.
@@ -486,11 +486,21 @@ passphrase door's steps among them. The front door reads the edge's PROXY header
 version 1 or 2, when `-route-proxy-protocol` says an edge fronts it, and ends TLS
 itself under `-route-cert` or `-route-selfsign`; `-route-secure`, implied by either,
 has every link read `vifs://`, which the game dials with the system's roots, `-ca`
-or the fingerprint the sessions API carries (`door_fingerprint`). A join address
-keeps that scheme wherever it is kept or dialed (`Endpoint.Dialable`), a route its
-site lists among them: a bare host:port kept for a `:join` (`membership.Joining`)
-or in the flags dials a TLS door in the clear. `vif-router keygen` writes the seed
-`-ticket-key` names; `GET /vif/api/keys` lists the public key.
+or the fingerprint the sessions API carries (`door_fingerprint`). `-ca` is the run's
+(`Membership.Trust`): it replaces the system's roots for every door the run dials over
+TLS, a router it publishes a door of its own at among them (`DoorTunnel.Trust`), so its
+file holds every authority the run dials. The fingerprint's pin is the session's
+(`network.DoorPin`) and its front door's alone (`Config.trust`): where `-ca` named
+nothing, every dial of that door goes by it, a redial, a restart's rejoin and a
+`-relay` door's tunnel among them, and the next `:join` starts with none. With no
+`-ca`, a route the site lists in that door's place is taken only where the system's
+roots vouch for it; there, and in any door's place under `-ca`, none in the clear is
+taken (`dialListed`). A sign-in is shown under the pin only where the door's own host
+named it over https (`DoorPin.Vouched`) or the roots vouch for the door. A join address
+keeps its scheme wherever it is kept or dialed (`Endpoint.Dialable`), a route its site
+lists among them: a bare host:port kept for a `:join` (`membership.Joining`) or in the
+flags dials a TLS door in the clear. `vif-router keygen` writes the seed `-ticket-key` names; `GET
+/vif/api/keys` lists the public key.
 
 Accounts are the identity service's (D8), whose routes and introspection are:
 
@@ -515,17 +525,19 @@ Accounts are the identity service's (D8), whose routes and introspection are:
   registration, sign-in and deletion as chess bounds them; a `-max-accounts` cap.
 
 The router asks introspection which account a sign-in names (`identityClient`),
-from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown
-to a TLS door alone) or a page's `vif_sign_in` cookie, and the ticket names the
+from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown to
+a door whose certificate proved it the host dialed alone: `Config.DoorVerified`) or a
+page's `vif_sign_in` cookie, and the ticket names the
 account (`acct:<id>`) and its name; the token is stripped before the pod, and an
 unknown token or a silent service mints an anonymous ticket. A request's sign-in is
 read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
 and neither taken twice, and the service is asked only about a token of the shape it
-issues (`token.Valid`), so a dial's arbitrary string costs it no question. The game registers,
-signs in and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`,
-`:logout`, run in goroutines that report on the status line, each taking an
-`https://` site or a session link whose host's https site is meant: an `http://`
-site is refused, so a page served over http has no account commands), keeps the sign-in per
+issues (`token.Valid`), so a dial's arbitrary string costs it no question; nor does the
+game take a site's answer of another shape for a sign-in. The game registers, signs in
+and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`, `:logout`, run
+in goroutines that report on the status line, each taking an `https://` site or a
+session link whose host's https site is meant: an `http://` site is refused, so a page
+served over http has no account commands), keeps the sign-in per
 site (`SignInKeeper`, `signins.json`, 0600, on every host whatever `[session]
 resume_after_restart` says; a page's is its cookie). One keeper serves a game's
 every run: a run that replaces another holds its sign-ins and reads no file again.
@@ -564,10 +576,10 @@ Every budget is a fixed window per key (`AdmissionLimiter` over `pkg/network`'s
 `Limiter`), the key an address's host (an IPv6 host's /64, since a key of the
 whole host would let one prefix's addresses take a share each) or an account. A
 table's rows end in the order they began, an IPv6 /48 holds a sixteenth of them
-and shares one row past that, and a full table refuses a new key at a session's
-doors (`NetworkAdmitTracked`) and ends its oldest row at the router, whose tables
-hold eight keys for each player its ceiling carries (`keysPerPlayer`), where refusing
-would refuse the site:
+and shares one row past that, as all of IPv6 does past half of them, and a full table
+refuses a new key at a session's doors (`NetworkAdmitTracked`) and ends its oldest row
+at the router, whose tables hold eight keys for each player its ceiling carries
+(`keysPerPlayer`), where refusing would refuse the site:
 
 - **Joins at the router**: the route frame charges the dialer's address
   (`-client-joins` a minute), the front door's from the PROXY header or the socket
@@ -600,8 +612,8 @@ to wait.
   budgets on the address it names. Whoever writes that header names the address, so
   `-route-proxy-from` names the edge and a dial from any other peer is closed. A deployment with no such edge gives the router
   `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends TLS itself; the
-  game's `vifs://` dials TLS with the system's roots, as a wss door is dialed, or
-  pins the fingerprint the sessions API carries.
+  game's `vifs://` dials TLS with the system's roots or what `-ca` names, as a wss door
+  is dialed, or pins the fingerprint the sessions API carries.
 - The ticket key is a file in `/etc/vif-router`, `root:vif-router` 0640 as
   `router.env` is, made once on the node (`vif-router keygen`) by the first install
   ([Deploying §11](kube-docker-deploy.md#11-the-router)) and by
@@ -698,8 +710,9 @@ The threats, and the part that meets each:
    public key and its own session's signer, never the router's key or a sign-in.
 6. A pass read off a plaintext link, or out of a page's storage without its key:
    useless alone, since every use signs a fresh nonce (§3.4).
-7. A sign-in token read off the wire: it crosses TLS alone, and the router strips it
-   before the pod (D4, D5); a stolen one is revoked from the device list (D11).
+7. A sign-in token read off the wire: it crosses TLS alone, a request that shows it
+   follows no redirect, and the router strips it before the pod (D4, D5); a stolen one
+   is revoked from the device list (D11).
 
 ## 6. `lixenwraith/auth`, and logwisp as its consumer
 
@@ -844,8 +857,6 @@ Each in [the todo list](todo.md), with what it needs from here:
   offered where it was kept.
 - [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
   (P3): the host's one KDF runs under the world lock.
-- [Keep a site's certificate pin for the session it joined](todo.md#keep-a-sites-certificate-pin-for-the-session-it-joined)
-  (P2): a redial dials with no pin.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):
   consent, and a budget for spectators behind one address. The `watch` kind is the
   router's own ticket (§3.6); a spectator shows no sign-in and holds no pass.
@@ -898,10 +909,11 @@ The session layer, `internal/network`:
 The link, `pkg/network`:
 
 - `endpoint.go`: schemes (`vifs://` among them, `Dialable`), `LoadTLS`,
-  `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `RequestSession`,
-  `siteRequest`, `ListedLinks`, `linkSites`.
+  `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `PinTLS`, `DoorPin`,
+  `Config.trust`, `Config.DoorVerified`, `RequestSession`, `siteRequest`,
+  `ListedLinks`, `linkSites`.
 - `transport.go` and `config.go`: the accept loop, `MaxHandshakes`,
-  `ConnectTimeout`.
+  `HandshakeShare`, `MaxPrepared`, `ConnectTimeout`.
 - `connection.go`: `PeerManager.AddConnectionAs`, `ErrLinkStands`.
 - `limiter.go`: `Limiter`, the budgets' table, and `BudgetKey`, `AddrKey` and
   `NameKey`, what it counts under.
@@ -934,8 +946,9 @@ Membership, `internal/app/internal/membership`:
 - `converge.go`: `redial`, `redialDoor`, where a pass is shown.
 - `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
   `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
-- `internal/app/internal/config/membership.go`: `Membership`, `PlaceStore`,
-  `SignInStore` and its `DocumentStore`, `Passphrase`, `TicketKeys`.
+- `internal/app/internal/config/membership.go`: `Membership`, its `DoorPin` among
+  what it holds, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase`,
+  `TicketKeys`.
 
 Parameters, paths, settings and commands:
 
@@ -954,7 +967,7 @@ Parameters, paths, settings and commands:
 - `cmd/vif/main.go` and `usage.go`: the `-host`, `-serve`, `-join`, `-name`,
   `-cert`, `-key`, `-selfsign`, `-ca`, `-relay`, `-authority`, `-passphrase` and
   `-admit` flags and the help table the manual is made from; `requestSiteSession`,
-  which pins a door's fingerprint and sends the sign-in; `cmd/vif/browser.go`: a
+  which takes its session's link and pin and sends the sign-in; `cmd/vif/browser.go`: a
   page's `PlaceStore` (`tabPlaces`).
 
 Hosts:

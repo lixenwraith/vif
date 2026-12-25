@@ -167,9 +167,6 @@ func main() {
 				link.Fingerprint(sessionTLS)))
 		}
 	}
-	if sessionErr == nil && flagSession.ca != "" {
-		sessionTrust, sessionErr = link.TrustTLS(flagSession.ca)
-	}
 	if sessionErr == nil && flagSession.passphrase == "new" {
 		if flagSession.join != "" || flagSession.spectate != "" {
 			sessionErr = errors.New("-passphrase new makes a host's passphrase; a joiner gives the host's")
@@ -178,8 +175,14 @@ func main() {
 			announce = append(announce, fmt.Sprintf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>", flagSession.passphrase))
 		}
 	}
-	flag.Visit(func(f *flag.Flag) { // given empty, as an unset variable leaves it, it names no file
-		if sessionErr == nil && f.Name == "passphrase-file" {
+	flag.Visit(func(f *flag.Flag) { // one given empty, as an unset variable leaves it, names no file
+		switch {
+		case sessionErr != nil:
+		case f.Name == "ca" && flagSession.ca == "":
+			sessionErr = errors.New("-ca names no file or fingerprint")
+		case f.Name == "ca":
+			sessionTrust, sessionErr = link.TrustTLS(flagSession.ca)
+		case f.Name == "passphrase-file":
 			flagSession.passphrase, sessionErr = readPassphrase(flagSession.passphraseFile)
 		}
 	})
@@ -368,10 +371,11 @@ var drawnFlags = []string{"g", "gui", "cli", "maximized", "fullscreen", "scale",
 // unreadFlag refuses a flag given that the invocation never reads: a query reads
 // its own and, but -schema, the configuration flags, the log's and -dev; a replay
 // plays its journal's session alone, so reads no session flag; a run that draws
-// nothing, headless, a dedicated host's or a script's unwatched, no drawnFlags.
+// nothing, headless, a dedicated host's or a script's unwatched, no drawnFlags; one
+// that joins nothing and takes no :host, a dedicated host's or a headless bot's, no -ca.
 func unreadFlag() error {
 	var group flag.FlagSet // what a query reads beside its own flag; of a replay, what it does not
-	asked, own, undrawn := "", "", ""
+	asked, own, undrawn, undialed := "", "", "", ""
 	switch {
 	case *flagSchema:
 		asked, own = "-schema", "schema"
@@ -381,9 +385,11 @@ func unreadFlag() error {
 		asked, own = "-bot "+flagSession.botFiles()[0], "bot"
 	case *flagWatch: // draws, as a replay not headless does
 	case *flagHeadless:
-		undrawn = "-headless"
+		if undrawn = "-headless"; flagSession.join == "" && *flagScript == "" { // a script may :host
+			undialed = "-headless without -join"
+		}
 	case flagSession.serve != "":
-		undrawn = "-serve"
+		undrawn, undialed = "-serve", "-serve"
 	case *flagScript != "":
 		undrawn = "-script without -watch"
 	}
@@ -407,6 +413,8 @@ func unreadFlag() error {
 			err = fmt.Errorf("-replay plays its journal's session alone, reading no -%s", f.Name)
 		case own == "" && undrawn != "" && slices.Contains(drawnFlags, f.Name):
 			err = fmt.Errorf("%s draws nothing, reading no -%s", undrawn, f.Name)
+		case own == "" && undialed != "" && f.Name == "ca":
+			err = fmt.Errorf("%s dials no door over TLS, reading no -ca", undialed)
 		}
 	})
 	return err
@@ -485,20 +493,13 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
-	target, fingerprint, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
+	target, pin, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
 	if err != nil {
 		return fmt.Errorf("-join %s: %w", site.Addr, err)
 	}
-	// A front door the router made its own certificate for is pinned by the
-	// fingerprint the site handed out with the link, as -ca would pin it.
-	if fingerprint != "" && m.Trust == nil {
-		if m.Trust, err = link.TrustTLS(fingerprint); err != nil {
-			return fmt.Errorf("-join %s: the door's fingerprint %q: %w", site.Addr, fingerprint, err)
-		}
-	}
-	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
 	join := endpoint(target)
-	m.JoinAddress, m.SessionName = join.Dialable(), join.Name
+	m.JoinAddress, m.SessionName, m.DoorPin = join.Dialable(), join.Name, pin
+	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
 	return nil
 }
 
@@ -943,9 +944,6 @@ func (f sessionFlags) validateInvocation() error {
 	}
 	if f.selfsign && f.cert != "" {
 		return fmt.Errorf("-selfsign makes a certificate for this run; -cert names one")
-	}
-	if f.ca != "" && f.join == "" && f.spectate == "" {
-		return fmt.Errorf("-ca is what a joiner trusts a wss:// host by; it takes a -join or a -spectate")
 	}
 	switch verb, rest := f.botVerb(); {
 	case verb == "drop":

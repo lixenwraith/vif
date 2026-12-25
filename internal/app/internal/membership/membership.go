@@ -269,6 +269,10 @@ type RestartAsk struct {
 	Join   string
 	Dialed *JoinDial
 
+	// DoorPin is the pin of Join's door, where a site made its session, which the next
+	// run's dials of that session read too.
+	DoorPin link.DoorPin
+
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
 	Press bool
@@ -303,8 +307,8 @@ type Wiring struct {
 	// they hold shares; Normalize gives a run built another way one of its own.
 	Places *PlaceKeeper
 
-	// SignIns is the process's sign-ins by site, which a dial to a site's front door
-	// shows over TLS; every run of the process shares one.
+	// SignIns is the process's sign-ins by site, which a dial shows that site's front
+	// door (Config.SignIn); every run of the process shares one.
 	SignIns *SignInKeeper
 
 	// Links signs this run's peer links and checks the far end's against the roster,
@@ -353,15 +357,17 @@ type Wiring struct {
 }
 
 // Joining is s pointed at the session a :join names, as -join would have built it.
-// -players and -authority go: they set a session this run no longer hosts, and the
-// one it joins has its own, which its offer carries. A viewer that joins takes a place.
+// -players and -authority go: they set a session this run no longer hosts, and the one
+// it joins has its own, which its offer carries. The pin of the door it joined at
+// before goes too. A viewer that joins takes a place.
 func Joining(s config.Membership, target string) (config.Membership, error) {
 	e, err := link.ParseEndpoint(target)
 	if err != nil {
 		return s, err
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
-	s.JoinAddress, s.SessionName, s.Watch, s.JoinPlace = e.Dialable(), e.Name, false, config.JoinPlace{}
+	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, link.DoorPin{}
+	s.Watch, s.JoinPlace = false, config.JoinPlace{}
 	return s, nil
 }
 
@@ -373,10 +379,15 @@ func Watching(s config.Membership, slot uint8) config.Membership {
 	return s
 }
 
-// hostNetwork is the transport the doors s's run opens at addr are served with.
+// hostNetwork is the transport the doors s's run opens at addr are served with. A
+// door that takes the site's tickets holds no address to a share of its handshakes,
+// since every dial reaches it from the router's.
 func hostNetwork(s config.Membership, addr string) *link.Config {
 	cfg := network.DebugConfig(link.RoleHost, addr)
 	cfg.TLS = s.TLS
+	if len(s.TicketKeys) != 0 {
+		cfg.HandshakeShare = 0
+	}
 	return &cfg.Config
 }
 

@@ -11,14 +11,18 @@ import (
 	"net/url"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 )
 
-// wsQueueMessages bounds the arrived-but-unread messages one link holds. A browser
-// receiver has no backpressure to offer, so this is where an authority that outruns
-// this instance is refused rather than left growing the tab's heap.
+// wsQueueMessages and wsQueueBytes bound what one link holds arrived and unread, the
+// bytes at what a feed owes a newcomer: its starting point, the largest message a
+// session sends, and the tail. A browser receiver has no backpressure to offer, so
+// this is where an authority that outruns this instance is refused.
 const wsQueueMessages = 1024
+
+var wsQueueBytes = DefaultFeedConfig().owed()
 
 var errWSOverrun = errors.New("websocket: inbound queue overrun")
 
@@ -35,6 +39,7 @@ type wsConn struct {
 	url      string
 	incoming chan []byte
 	rest     []byte
+	unread   atomic.Int64 // bytes arrived, in incoming and rest
 
 	mu           sync.Mutex
 	err          error
@@ -61,7 +66,7 @@ const buildDialsTCP = false
 func RouteAnswered(error) bool { return false }
 
 // listenWebSocket is refused: a page has no port to listen on.
-func listenWebSocket(string, time.Duration, *tls.Config) (net.Listener, error) {
+func listenWebSocket(string, *Config) (net.Listener, error) {
 	return nil, errors.New("websocket: a browser cannot listen")
 }
 
@@ -145,14 +150,23 @@ func (c *wsConn) on(event string, handle func(js.Value)) {
 }
 
 func (c *wsConn) receive(event js.Value) {
+	select {
+	case <-c.closed: // what follows a message refused would read as if none were missing
+		return
+	default:
+	}
 	data := event.Get("data")
 	if data.Type() != js.TypeObject {
 		c.fail(errors.New("websocket: the session sent a text frame"))
 		return
 	}
-	view := js.Global().Get("Uint8Array").New(data)
-	payload := make([]byte, view.Get("length").Int())
-	js.CopyBytesToGo(payload, view)
+	size := data.Get("byteLength").Int()
+	if c.unread.Add(int64(size)) > wsQueueBytes {
+		c.fail(errWSOverrun)
+		return
+	}
+	payload := make([]byte, size)
+	js.CopyBytesToGo(payload, js.Global().Get("Uint8Array").New(data))
 	select {
 	case c.incoming <- payload:
 	default:
@@ -200,6 +214,7 @@ func (c *wsConn) Read(p []byte) (int, error) {
 	}
 	n := copy(p, c.rest)
 	c.rest = c.rest[n:]
+	c.unread.Add(-int64(n))
 	return n, nil
 }
 

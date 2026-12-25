@@ -2,6 +2,7 @@ package network
 
 import (
 	"cmp"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -426,7 +427,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 			return 0, err
 		}
 		defer func() {
-			if err != nil && c.Release != nil {
+			if id == 0 && c.Release != nil { // not admitted: err is nil in a panic
 				c.Release(o.Assigned)
 			}
 		}()
@@ -549,6 +550,13 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 				return err
 			}
 		case msg.Type == MsgJoinPrepared && !prepared:
+			// The door takes its handshake back for the next dial, or has as many waiting
+			// for a press as it keeps: this one is told to press again, which dials anew.
+			if door, ok := h.conn.(interface{ Prepared() bool }); ok && !door.Prepared() {
+				err := &Refusal{Code: RefusalUnpressed, Reason: "this door keeps no more joins waiting for their press"}
+				RefuseJoin(h.conn, err, h.timeout)
+				return err
+			}
 			prepared = true
 			window = cmp.Or(h.c.PressWindow, parameter.NetworkJoinPressWindow)
 			if h.c.Prepared != nil {
@@ -715,7 +723,8 @@ func ServeWatch(conn net.Conn, c Coordinator, timeout time.Duration) error {
 		case msg.Type == MsgJoinReply:
 			var reply sessionReply
 			_ = json.Unmarshal(msg.Payload, &reply)
-			return fmt.Errorf("the dial left before its feed: %s", cmp.Or(reply.Error, "it gave no reason"))
+			return fmt.Errorf("the dial left before its feed: %s",
+				cmp.Or(link.PlainLine(reply.Error, link.PlainLineMax), "it gave no reason"))
 		case msg.Type == MsgJoinSeat:
 			// Asked again: the session a dial prepared on may have ended, or filled.
 			if _, err := c.Watch(adm); err != nil {
@@ -804,8 +813,11 @@ func DecodeWatchHead(b []byte) (WatchHead, error) {
 	}
 	var h WatchHead
 	offer, ok := take()
-	if !ok {
+	switch {
+	case !ok:
 		return h, short
+	case len(offer) > link.MaxPayloadSize: // the frame every other offer comes in
+		return h, fmt.Errorf("watch head offer of %d bytes", len(offer))
 	}
 	if err := json.Unmarshal(offer, &h.Offer); err != nil {
 		return h, fmt.Errorf("watch head offer: %w", err)
@@ -817,6 +829,9 @@ func DecodeWatchHead(b []byte) (WatchHead, error) {
 		n, ok := count() // each body is a byte at least, so a count past what is left is refused
 		if !ok {
 			return h, short
+		}
+		if n > parameter.NetworkScheduledMax { // a body may be empty, and holds more than its byte
+			return h, fmt.Errorf("watch head lists %d frames", n)
 		}
 		for range n {
 			body, ok := take()
@@ -1022,9 +1037,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if slices.Contains(ask.Methods, MethodTicket) {
 		answer.Ticket = base.Ticket
 	}
-	// A sign-in crosses TLS alone: the router reads it on its front door and never
-	// passes it on, and a plain stream would show it to whoever listens.
-	if base.SignIn != "" && tlsOf(conn) != nil {
+	// A sign-in is shown only to a door whose certificate proved it the host dialed,
+	// which a self-signed one joined as it is does not; the router that reads it there
+	// never passes it on.
+	if base.SignIn != "" && base.DoorVerified(tlsOf(conn)) {
 		answer.SignIn = base.SignIn
 	}
 	var client *auth.ScramClient
@@ -1198,13 +1214,14 @@ func (f *refusalField) Refuse(err error) {
 // Refused is the refusal this frame carries, nil when it carries none, and a
 // Refusal when its kind is one this build knows.
 func (f refusalField) Refused() error {
+	reason := cmp.Or(link.PlainLine(f.Error, link.PlainLineMax), "no reason given")
 	switch {
 	case f.Error == "":
 		return nil
 	case f.Code == 0 || int(f.Code) >= len(refusals):
-		return errors.New(f.Error)
+		return errors.New(reason)
 	}
-	return &Refusal{Code: f.Code, Reason: f.Error, Wait: time.Duration(max(f.Wait, 0)) * time.Second}
+	return &Refusal{Code: f.Code, Reason: reason, Wait: time.Duration(max(f.Wait, 0)) * time.Second}
 }
 
 // RefusalReply is a MsgJoinReply's body turning a join away for cause, which a
@@ -1663,28 +1680,35 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 	return p.conn, nil
 }
 
-// dialListed dials base's session by another link its site lists, once nothing
-// answered at its own address: a player may hold the link another kind of client
-// joins by. With no site answering, the failure of the address it was given stands,
-// as it does beside the word of a site that lists no such session: a private game is
-// on no list. A link is dialed and kept as its scheme says, a vifs:// door under TLS.
+// dialListed dials base's session by another link its site lists, once nothing answered
+// at its own address: a player may hold the link another kind of client joins by. With no
+// site answering, that failure stands, as it does beside one that lists no such session.
+// A pin names its own door alone, so a route in that door's place is one the system's
+// roots vouch for; there, and under -ca, none in the clear is taken.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
 	tried, _ := link.ParseEndpoint(base.Address)
+	cfg, pinned := base.Config, base.TLS == nil && base.DoorPin.TLS != nil && strings.EqualFold(tried.Dialable(), base.DoorPin.Addr)
+	if pinned {
+		cfg.TLS = new(tls.Config)
+	}
 	for _, route := range links {
 		e, err := link.ParseEndpoint(route)
-		if err != nil || e.Addr == tried.Addr {
-			continue
+		if err != nil || e.Addr == tried.Addr || cfg.TLS != nil && !e.TLS && !e.Secure() {
+			continue // no address, the one that failed, or in the clear, which nothing vouches for
 		}
-		conn, err := link.Dial(e.Dialable(), &base.Config)
+		conn, err := link.Dial(e.Dialable(), &cfg)
 		if err == nil {
 			base.Address = e.Dialable()
+			if !strings.EqualFold(e.Hostname(), tried.Hostname()) {
+				base.SignIn = "" // a sign-in stays with its site's host
+			}
 			return conn, nil
 		}
-		failed = fmt.Errorf("%s: %w", route, err)
+		failed = fmt.Errorf("%v; %s: %w", failed, route, err) // what is told apart by its kind is the last
 	}
 	return nil, failed
 }

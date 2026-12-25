@@ -2,10 +2,13 @@ package network
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -170,6 +173,64 @@ func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 	_ = dial.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := io.ReadFull(dial, buf); err != nil || string(buf) != "pong" {
 		t.Fatalf("the dialer read %q, %v", buf, err)
+	}
+}
+
+// TestATunnelTrustsItsRouterByWhatTheRunTrusts: a tunnel to a front door under a
+// private authority publishes where the run's trust, a -ca file's, holds that authority,
+// others beside it or none, and without it is refused in the line that names -ca. The
+// file replaces the system's roots, so a router they vouch for is refused too.
+func TestATunnelTrustsItsRouterByWhatTheRunTrusts(t *testing.T) {
+	vouched := &tls.Config{Certificates: []tls.Certificate{trustedAuthority(t).issue(t, "127.0.0.1")}}
+	dir := t.TempDir()
+	certFile, itsCA, otherCA := filepath.Join(dir, "router.pem"), filepath.Join(dir, "ca.pem"), filepath.Join(dir, "other.pem")
+	writeIssued(t, filepath.Join(dir, "elsewhere.pem"), otherCA)
+	writeIssued(t, certFile, itsCA)
+	served, err := link.LoadTLS(certFile, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	its, _ := os.ReadFile(itsCA)
+	other, _ := os.ReadFile(otherCA)
+	both := filepath.Join(dir, "both.pem")
+	if err := os.WriteFile(both, append(other, its...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, ca  string
+		router    *tls.Config
+		published bool
+	}{
+		{"no -ca", "", served, false}, {"a file of its authority", itsCA, served, true},
+		{"a file of another's", otherCA, served, false}, {"a file of both", both, served, true},
+		{"no -ca, the system's roots vouching", "", vouched, true}, {"a file of another's, the roots vouching", otherCA, vouched, false},
+	} {
+		r := startDoorRouter(t, 1)
+		tunnel := &DoorTunnel{Router: "vifs://" + tlsListen(t, tt.router, r.place)}
+		if tt.ca != "" {
+			if tunnel.Trust, err = link.TrustTLS(tt.ca); err != nil {
+				t.Fatal(err)
+			}
+		}
+		published, lost := make(chan string, 1), make(chan error, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		go tunnel.Run(ctx, func(door string) { published <- door }, nil, func(err error) {
+			select {
+			case lost <- err:
+			default: // a later try's
+			}
+		})
+		select {
+		case <-published:
+			err = nil
+		case err = <-lost:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("under %s the tunnel neither published nor said why", tt.name)
+		}
+		cancel()
+		if (err == nil) != tt.published || err != nil && err.Error() != "the host's certificate is not one this machine trusts; -ca names what to trust it by" {
+			t.Errorf("under %s the tunnel ended %v, want it published %t", tt.name, err, tt.published)
+		}
 	}
 }
 
@@ -568,6 +629,36 @@ func TestADoorPublishesAgainAtOnceAfterEachLoss(t *testing.T) {
 	lost := drop()
 	if again := (<-published).Sub(lost); again > 1500*time.Millisecond {
 		t.Fatalf("after its second loss the door published again %s later; want the second a first loss costs", again)
+	}
+}
+
+// TestARunTakesItsDoorsLinksAsAddresses: a router's answer names a door only by a
+// link that is an address, and one for a page that is none is left out of it.
+func TestARunTakesItsDoorsLinksAsAddresses(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		link, web, held string
+		taken           bool
+	}{
+		{"vif://router.example:7777/7f3c1a", "wss://router.example/vif/ws/7f3c1a", "wss://router.example/vif/ws/7f3c1a", true},
+		{"vif://router.example:7777/7f3c1a", "wss://router.example/\x1b[2J", "", true},
+		{"vif://router.example:7777/\x1b[2J", "", "", false},
+		{"", "", "", false},
+	} {
+		run, router := net.Pipe()
+		tunnel := &DoorTunnel{Dial: func(string) (net.Conn, error) { return run, nil }}
+		go func() {
+			_, _ = link.DecodeWithin(router, MaxTunnelFrame)
+			body, _ := json.Marshal(Published{ID: "0123456789abcdef", Link: tt.link, WebLink: tt.web})
+			_ = link.NewMessage(MsgSessionPublished, body).Encode(router)
+			_ = router.Close()
+		}()
+		var named []string
+		_ = tunnel.hold(t.Context(), func(door string) { named = append(named, door) }, nil)
+		if (len(named) == 1 && named[0] == tt.link) != tt.taken || tunnel.WebDoor() != tt.held {
+			t.Errorf("a router answering %q and %q named the doors %q and %q; want it taken %t, the page's %q",
+				tt.link, tt.web, named, tunnel.WebDoor(), tt.taken, tt.held)
+		}
 	}
 }
 

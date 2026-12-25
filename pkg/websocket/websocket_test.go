@@ -3,6 +3,7 @@ package websocket
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -332,6 +333,75 @@ func TestRoundTripAcrossFragmentsPingsAndClose(t *testing.T) {
 	}
 	if err := <-ended; err != nil {
 		t.Fatalf("the server's stream ended with %v, want the client's close", err)
+	}
+}
+
+// TestAbortEndsTheSocketAtOnce: Abort closes the socket with no close frame and,
+// under TLS, no alert, ends a Read, a Write or a Close in progress, and leaves a
+// Close after it nothing to wait for.
+func TestAbortEndsTheSocketAtOnce(t *testing.T) {
+	served := make(chan *Conn)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h, err := Check(w, r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if conn, err := h.Upgrade(w); err == nil {
+			served <- conn
+		}
+	})
+	for scheme, server := range map[string]*httptest.Server{"ws": httptest.NewServer(handler), "wss": httptest.NewTLSServer(handler)} {
+		t.Cleanup(server.Close)
+		// open is a stream's served end and the socket its far end reads, beneath the
+		// frames and the TLS, so that nothing answers a close.
+		open := func() (*Conn, net.Conn) {
+			t.Helper()
+			c, err := Dial(t.Context(), scheme+"://"+server.Listener.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			far := c.conn
+			if secure, ok := far.(*tls.Conn); ok {
+				far = secure.NetConn()
+			}
+			t.Cleanup(func() { _ = far.Close() })
+			return <-served, far
+		}
+		// run starts a call and says as it returns, which each of n must before a close
+		// handshake would have timed out.
+		returned := make(chan struct{}, 3)
+		run := func(call func()) { go func() { call(); returned <- struct{}{} }() }
+		returns := func(n int, what string) {
+			t.Helper()
+			late := time.After(closeWait / 2)
+			for range n {
+				select {
+				case <-returned:
+				case <-late:
+					t.Fatalf("%s: %s", scheme, what)
+				}
+			}
+		}
+
+		quiet, far := open()
+		run(func() { _, _ = quiet.Read(make([]byte, 1)) })
+		time.Sleep(10 * time.Millisecond) // the read is in progress
+		run(func() { _ = quiet.Abort() })
+		returns(2, "Abort left a Read waiting, or waited")
+		if n, err := far.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+			t.Fatalf("%s: the far end of an aborted socket read %d bytes and %v, want its end alone", scheme, n, err)
+		}
+		run(func() { _ = quiet.Close() })
+		returns(1, "a Close waited on an aborted socket")
+
+		busy, _ := open()
+		run(func() { _, _ = busy.Write(make([]byte, 16<<20)) }) // past what a socket buffers
+		time.Sleep(10 * time.Millisecond)
+		run(func() { _ = busy.Close() })
+		time.Sleep(10 * time.Millisecond)
+		run(func() { _ = busy.Abort() })
+		returns(3, "Abort left a Write or a Close waiting, or waited")
 	}
 }
 

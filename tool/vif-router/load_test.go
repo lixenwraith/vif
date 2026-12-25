@@ -384,7 +384,11 @@ func readKeys(v6 bool) int64 {
 		return m.HeapAlloc
 	}
 	before := held()
-	l := link.NewLimiter(time.Minute, 1, rows, true)
+	table := rows
+	if v6 {
+		table *= 2 // of which IPv6 holds half at most
+	}
+	l := link.NewLimiter(time.Minute, 1, table, true)
 	for i := range rows {
 		ip := net.IPv4(10, byte(i>>16), byte(i>>8), byte(i))
 		if v6 {

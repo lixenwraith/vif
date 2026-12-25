@@ -15,6 +15,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -317,6 +318,38 @@ func TestAJoinerAdoptsTheHostsTick(t *testing.T) {
 	if err := membership.IdentityFromAnchor(an).Verify(membership.IdentityFromAnchor(kept.JoinAnchor())); err == nil ||
 		!strings.Contains(err.Error(), "tick_ns") {
 		t.Fatalf("a joiner on its own tick was told %v", err)
+	}
+}
+
+// TestAnOffersScenarioIsLookedForBelowTheRootsAlone: a joiner looks for the name its
+// session's host gives, and for nothing where that is a path or a web link: a file
+// where the run started is not taken for it either.
+func TestAnOffersScenarioIsLookedForBelowTheRootsAlone(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(paths.SystemRootsEnv, "")
+	here := t.TempDir()
+	t.Chdir(here)
+	if err := os.MkdirAll(filepath.Join(here, "duel"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(here, "duel", paths.ScenarioFile), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host := mustHeadless(t, 1, 120, 40)
+	defer host.Close()
+	an := host.JoinAnchor()
+	for named, looked := range map[string]string{
+		"duel": "duel", "http://host.example/duel": "", filepath.Join(here, "duel"): "", "../duel": "", "duel/../../x": "",
+	} {
+		an.Anchor.ScenarioID = named
+		cfg, err := configForJoin(runConfig{Config: Config{Mode: ModeHeadless, Width: 120, Height: 40}}, network.SessionOffer{Anchor: an})
+		if err != nil {
+			t.Fatalf("a session of %q: %v", named, err)
+		}
+		at, _ := resource.ScenarioPath(cfg.Resources)
+		if cfg.Resources.Scenario != looked || at != "" {
+			t.Errorf("a session of %q has its joiner look for %q and find it at %q, want %q found nowhere", named, cfg.Resources.Scenario, at, looked)
+		}
 	}
 }
 

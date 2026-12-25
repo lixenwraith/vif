@@ -77,7 +77,10 @@ type Peer struct {
 	closeOnce sync.Once
 	done      chan struct{} // closed once the writer has flushed and closed the socket
 
-	mu sync.RWMutex
+	// handing is held while a frame is handed on, and over set under it before the
+	// link's end is told, so that no frame of it follows.
+	handing sync.Mutex
+	over    bool
 }
 
 // newPeer creates a peer from an established connection
@@ -197,8 +200,20 @@ func (p *Peer) readLoop(handler func(PeerID, *Message)) {
 			p.InSeq.Store(msg.Seq)
 		}
 
+		if !p.hand(handler, msg) {
+			return
+		}
+	}
+}
+
+// hand gives handler the link's next frame, false once the link's end was told.
+func (p *Peer) hand(handler func(PeerID, *Message), msg *Message) bool {
+	p.handing.Lock()
+	defer p.handing.Unlock()
+	if !p.over {
 		handler(p.ID, msg)
 	}
+	return !p.over
 }
 
 // writeLoop sends queued messages, and on close the ones still queued, and owns
@@ -509,6 +524,7 @@ type PeerManager struct {
 	maxPeers int
 	config   *Config
 	gone     LinkTotals // what the links that closed carried
+	closed   bool       // by Close, after which it takes no link
 
 	// Callbacks
 	onConnect    func(id PeerID, served bool)
@@ -525,7 +541,8 @@ func NewPeerManager(cfg *Config) *PeerManager {
 	}
 }
 
-// SetHandlers configures event callbacks
+// SetHandlers configures event callbacks. onConnect and onDisconnect run under the
+// manager's lock, which orders an identity's links, and so call nothing of its.
 func (pm *PeerManager) SetHandlers(
 	onConnect func(id PeerID, served bool),
 	onDisconnect func(PeerID),
@@ -540,39 +557,49 @@ func (pm *PeerManager) SetHandlers(
 // to from its end: nothing failed, so nobody is told of it.
 var ErrLinkStands = errors.New("a link to this participant stands or is opening")
 
+// errStopped refuses a stream or a link to a transport that has stopped.
+var errStopped = errors.New("transport is stopped")
+
 // AddConnectionAs registers a stream under its session-assigned participant ID;
-// served says the far end joined the session through this one.
+// served says the far end joined the session through this one. A stream it refuses it
+// closes, off the lock: every link's send takes that, and a close may wait.
 func (pm *PeerManager) AddConnectionAs(conn net.Conn, id PeerID, served bool) (PeerID, error) {
+	if err := pm.register(conn, id, served); err != nil {
+		_ = abort(conn)
+		return 0, err
+	}
+	return id, nil
+}
+
+func (pm *PeerManager) register(conn net.Conn, id PeerID, served bool) error {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 
+	if pm.closed { // by a Stop its handshake ended beside
+		return errStopped
+	}
 	if id == 0 {
-		_ = conn.Close()
-		return 0, errors.New("peer id must be non-zero")
+		return errors.New("peer id must be non-zero")
 	}
 	if len(pm.peers) >= pm.maxPeers {
-		_ = conn.Close()
-		return 0, errors.New("max peers reached")
+		return errors.New("max peers reached")
 	}
 	if _, exists := pm.peers[id]; exists {
-		_ = conn.Close()
-		return 0, fmt.Errorf("peer %d: %w", id, ErrLinkStands)
+		return fmt.Errorf("peer %d: %w", id, ErrLinkStands)
 	}
 
 	peer := newPeer(id, conn, pm.config)
 	peer.served = served
 	pm.peers[id] = peer
+	if pm.onConnect != nil {
+		pm.onConnect(id, served) // before its reader starts, so ahead of its first frame
+	}
 
 	// Start I/O loops
 	go peer.readLoop(pm.handleMessage)
 	go peer.writeLoop()
 	go pm.monitorPeer(peer)
-
-	if pm.onConnect != nil {
-		pm.onConnect(id, served)
-	}
-
-	return id, nil
+	return nil
 }
 
 // handleMessage routes received messages
@@ -582,16 +609,19 @@ func (pm *PeerManager) handleMessage(id PeerID, msg *Message) {
 	}
 }
 
-// monitorPeer watches for disconnection
+// monitorPeer watches for disconnection, which it tells behind the link's last frame
+// and, under the lock a link registers under, ahead of the next link's connect.
 func (pm *PeerManager) monitorPeer(peer *Peer) {
 	<-peer.closeCh
 	peer.State.Store(uint32(StateDisconnected))
+	peer.handing.Lock()
+	peer.over = true
+	peer.handing.Unlock()
 
 	pm.mu.Lock()
+	defer pm.mu.Unlock()
 	delete(pm.peers, peer.ID)
 	pm.gone.add(peer.totals())
-	pm.mu.Unlock()
-
 	if pm.onDisconnect != nil {
 		pm.onDisconnect(peer.ID)
 	}
@@ -721,12 +751,12 @@ func (pm *PeerManager) PeerCount() int {
 	return len(pm.peers)
 }
 
-// Close disconnects all peers and waits for their queued frames, flushed side by
-// side under closeFlush.
+// Close disconnects all peers, takes no link from then on, and waits for the frames
+// they have queued, flushed side by side under closeFlush.
 func (pm *PeerManager) Close() {
 	pm.mu.Lock()
 	peers := pm.peers
-	pm.peers = make(map[PeerID]*Peer)
+	pm.peers, pm.closed = make(map[PeerID]*Peer), true
 	pm.mu.Unlock()
 
 	for _, peer := range peers {
@@ -749,13 +779,13 @@ func Dial(target string, cfg *Config) (net.Conn, error) {
 	var conn net.Conn
 	switch {
 	case e.Scheme == SchemeWebSocket:
-		conn, err = dialWebSocket(withHost(e.Addr), cfg.ConnectTimeout, cfg.TLS)
+		conn, err = dialWebSocket(withHost(e.Addr), cfg.ConnectTimeout, cfg.trust(e))
 	case !buildDialsTCP:
 		err = errors.New("TCP unavailable in a browser")
 	default:
 		conn, err = (&net.Dialer{Timeout: cfg.ConnectTimeout}).Dial("tcp", e.Addr)
 		if err == nil && e.TLS {
-			conn, err = secureClient(conn, e.Addr, cmp.Or(cfg.TLS, dialTLS()), cfg.ConnectTimeout)
+			conn, err = secureClient(conn, e.Addr, cmp.Or(cfg.trust(e), dialTLS()), cfg.ConnectTimeout)
 		}
 	}
 	return conn, plainNetError(err)

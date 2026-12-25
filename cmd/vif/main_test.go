@@ -3,7 +3,9 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -310,6 +312,7 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 		{args: []string{"-l=" + logs, "-log-stdout", "-check"}},
 		{args: []string{"-color", "256", "-serve", "127.0.0.1:0", "-first-join", "1ms"}},
 		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-passphrase-file="}},
+		{args: []string{"-join", site.URL, "-headless", "-bot", "-ca="}},
 		{args: []string{"-headless", "-bot", "-host", "127.0.0.1:0", "-passphrase", "new", "-probe", ":7778"}},
 		{args: []string{"-host", "127.0.0.1:0", "-passphrase", "new", "-l=" + filepath.Join(root, paths.SettingsFile, "log")}},
 		{args: []string{"-script", filepath.Join(dir, "none.toml")}},
@@ -338,6 +341,50 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 	}
 }
 
+// TestALaunchPinsASitesDoorForTheSessionItJoins: a -join naming a site holds the door
+// it is handed to the fingerprint that came with it, as the session's pin, and leaves
+// what -ca names as it was. A fingerprint of another form, a PEM file's path here,
+// refuses the invocation.
+func TestALaunchPinsASitesDoorForTheSessionItJoins(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer := filepath.Join(t.TempDir(), "issuer.pem")
+	doc := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: served.Certificates[0].Certificate[0]})
+	if err := os.WriteFile(issuer, doc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var answered string
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"join_target":"vifs://door.example:7777/7f3c1a","door_fingerprint":%q}`, answered)
+	}))
+	defer site.Close()
+	commandLine(t, "-join", site.URL)
+	for name, tt := range map[string]struct {
+		answer          string
+		ca              *tls.Config
+		pinned, refused bool
+	}{
+		"a fingerprint":           {answer: link.Fingerprint(served), pinned: true},
+		"a fingerprint under -ca": {answer: link.Fingerprint(served), ca: &tls.Config{}, pinned: true},
+		"no fingerprint":          {},
+		"a PEM file's path":       {answer: issuer, refused: true},
+	} {
+		answered = tt.answer
+		m := app.Membership{Trust: tt.ca}
+		if err := requestSiteSession(&m, ""); (err != nil) != tt.refused {
+			t.Errorf("a site answering %s: %v, want it refused %t", name, err, tt.refused)
+		}
+		if m.Trust != tt.ca || (m.DoorPin.TLS != nil) != tt.pinned || tt.pinned && m.DoorPin.Addr != m.JoinAddress {
+			t.Errorf("a site answering %s leaves -ca's trust as it was %t and pins %+v for a dial of %s; want it pinned %t",
+				name, m.Trust == tt.ca, m.DoorPin, m.JoinAddress, tt.pinned)
+		}
+	}
+}
+
 // TestWhatDoesNotParseStopsTheRunInOneLine: a word no flag took, as a value given
 // apart from the flag that takes it after =, and a value its flag refuses each stop
 // the invocation at the parse, which names it through complain in one line, no help
@@ -358,21 +405,22 @@ func TestWhatDoesNotParseStopsTheRunInOneLine(t *testing.T) {
 	}
 }
 
-// TestAModeRefusesTheFlagsItLeavesUnused: a query, -check, -schema or a -bot verb
-// that keeps files, refuses every flag but its own, the configuration flags, the
-// log's and -dev, -schema those too; a replay every session flag; a run that draws
-// nothing the flags only a drawn one reads, a watched script reading them. Each
-// says so before anything is written, logged or announced.
+// TestAModeRefusesTheFlagsItLeavesUnused: a query, -check, -schema or a -bot verb that
+// keeps files, refuses every flag but its own, the configuration flags, the log's and
+// -dev, -schema those too; a replay every session flag; a run that draws nothing a drawn
+// one's flags; one that dials nothing over TLS -ca. Each says so before anything is
+// written, logged or announced.
 func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 	dir := t.TempDir()
 	logs, script := filepath.Join(dir, "log"), filepath.Join(dir, "s.toml")
 	if err := os.WriteFile(script, []byte("schema = 1\nticks = 40\nwidth = 80\nheight = 24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	pin := "sha256:" + strings.Repeat("00", 32)
 	for _, tt := range []struct {
 		args   []string
 		unread string // the flag refused, "" where every flag given is read
-		draws  bool   // read by a run that draws, which ends all the same: no build under test has a screen
+		ends   bool   // read, by a run that ends all the same: no build under test has a screen, nor a host to join
 	}{
 		{args: []string{"-check", "-tick", "5h"}, unread: "-tick"},
 		{args: []string{"-check", "-j=" + logs}, unread: "-j"},
@@ -383,14 +431,20 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 		{args: []string{"-headless", "-replay", "j.jsonl", "-l=" + logs, "-g"}, unread: "-g"},
 		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-mute"}, unread: "-mute"},
 		{args: []string{"-script", script, "-scale", "2"}, unread: "-scale"},
-		{args: []string{"-watch", "-script", script, "-g"}, draws: true},
+		{args: []string{"-serve", "wss://127.0.0.1:0", "-selfsign", "-first-join", "1ms", "-ca", pin}, unread: "-ca"},
+		{args: []string{"-headless", "-bot", "-games", "-1", "-ca", pin}, unread: "-ca"}, // -games ends it were -ca read
+		{args: []string{"-headless", "-bot", "-join", "wss://127.0.0.1:1/", "-ca", pin}, ends: true},
+		{args: []string{"-script", script, "-ca", pin}},
+		{args: []string{"-headless", "-bot", "-script", script, "-ca", pin}},
+		{args: []string{"-g", "-ca", pin}, ends: true},
+		{args: []string{"-watch", "-script", script, "-g", "-ca", pin}, ends: true},
 		{args: []string{"-check", "-d", "-l=" + logs, "-dev=false"}},
 		{args: []string{"-bot", "list", "-config-dir=" + dir, "-lv", "info", "-l=" + logs}},
 	} {
 		os.RemoveAll(logs)
 		out, complaint, ok := invoke(dir, tt.args...)
 		_, logged := os.Stat(logs)
-		if tt.unread == "" && (ok == tt.draws || strings.Contains(complaint, "reading no ")) ||
+		if tt.unread == "" && (ok == tt.ends || strings.Contains(complaint, "reading no ")) ||
 			tt.unread != "" && (ok || out != "" || logged == nil || !strings.Contains(complaint, "reading no "+tt.unread+"\n")) {
 			t.Errorf("%q, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
 		}
@@ -909,11 +963,12 @@ func TestSpectateFlags(t *testing.T) {
 }
 
 // TestHostTakesARouterAndItsListing: -host names a router, vif:// or vifs://, beside
-// doors of its own, to publish its game through, and -listing how the site lists it:
-// refused without a router, as a second router and a router naming a game are.
+// doors of its own, to publish its game through, by what -ca names, and -listing how the
+// site lists it: refused without a router, as a second router and a router naming a game
+// are.
 func TestHostTakesARouterAndItsListing(t *testing.T) {
-	saved := flagSession
-	t.Cleanup(func() { flagSession = saved })
+	saved, trust := flagSession, sessionTrust
+	t.Cleanup(func() { flagSession, sessionTrust = saved, trust })
 	for _, ok := range []sessionFlags{{host: "vifs://lixen.com:7777", listing: "public"},
 		{host: ":7777,vif://router.example:7777", listing: "private"}, {host: "vifs://lixen.com:7777"}} {
 		if err := ok.validateInvocation(); err != nil {
@@ -926,9 +981,34 @@ func TestHostTakesARouterAndItsListing(t *testing.T) {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
-	flagSession = sessionFlags{host: " :7777 , vifs://lixen.com:7777", listing: "public"}
-	if m := buildConfig().Membership; m.HostAddress != ":7777,vifs://lixen.com:7777" || m.Listing != "public" {
-		t.Fatalf("-host and -listing built host %q listing %q", m.HostAddress, m.Listing)
+	flagSession, sessionTrust = sessionFlags{host: " :7777 , vifs://lixen.com:7777", listing: "public"}, new(tls.Config)
+	if m := buildConfig().Membership; m.HostAddress != ":7777,vifs://lixen.com:7777" || m.Listing != "public" || m.Trust != sessionTrust {
+		t.Fatalf("-host, -listing and -ca built host %q listing %q, -ca's trust held %t", m.HostAddress, m.Listing, m.Trust == sessionTrust)
+	}
+}
+
+// TestARunTrustsWhatItsCaNames: what -ca names is what the run dials by, from its command
+// line on: a self-signed door, taken as it is without it, is refused under the
+// fingerprint of another.
+func TestARunTrustsWhatItsCaNames(t *testing.T) {
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	door, err := tls.Listen("tcp", "127.0.0.1:0", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer door.Close()
+	go func() {
+		for conn, err := door.Accept(); err == nil; conn, err = door.Accept() {
+			_ = conn.(*tls.Conn).Handshake()
+			_ = conn.Close()
+		}
+	}()
+	_, complaint, ok := invoke(t.TempDir(), "-headless", "-bot", "-join", "vifs://"+door.Addr().String(), "-ca", "sha256:"+strings.Repeat("00", 32))
+	if ok || !strings.Contains(complaint, "does not match the fingerprint given for it") {
+		t.Fatalf("a join under another door's -ca, exit zero %t: %s", ok, complaint)
 	}
 }
 
@@ -1027,7 +1107,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 	for _, f := range []sessionFlags{{join: "ftp://host.example:21"}, {host: "wss://site.example/vif/ws", cert: "host.pem"}, {host: "host.example"},
 		{host: "https://site.example"}, {host: ":7777,:7778/name"}, {host: ":7777,"},
 		{serve: "wss://:7777"}, {serve: ":7777,wss://:7778"}, {key: "host.pem"}, {host: "ws://:7777/vif/"}, {join: "host.example:7777", listen: "ws://:7778"},
-		{host: "wss://:7777", cert: "host.pem", selfsign: true}, {ca: "issuer.pem"}, {host: ":7777", ca: "issuer.pem"}} {
+		{host: "wss://:7777", cert: "host.pem", selfsign: true}} {
 		if err := f.validateInvocation(); err == nil {
 			t.Errorf("%+v was accepted", f)
 		}
@@ -1035,7 +1115,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 	for _, f := range []sessionFlags{{host: "ws://:7777"}, {serve: "ws://127.0.0.1:7777/"}, {join: "https://site.example", players: 2},
 		{serve: "wss://:7777", cert: "host.pem"}, {host: "wss://:7777", cert: "host.pem", key: "key.pem"}, {cert: "host.pem"},
 		{host: ":7777,ws://:7778"}, {serve: "tcp://127.0.0.1:7777, wss://:7778", selfsign: true}, {selfsign: true},
-		{join: "wss://host.example:7778/", ca: "sha256:00"}} {
+		{join: "wss://host.example:7778/"}} {
 		if err := f.validateInvocation(); err != nil {
 			t.Errorf("%+v was refused: %v", f, err)
 		}

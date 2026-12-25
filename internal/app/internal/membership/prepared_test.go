@@ -1,18 +1,31 @@
 package membership
 
 import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // TestASeatTakesOnlyTheGameItsWorldWasBuiltOn: a press seats its run in the game its
@@ -68,6 +81,8 @@ func TestAJoinsStartScreenSaysWhatItJoins(t *testing.T) {
 		{"a dedicated host alone", offer(resource.EmbeddedLabel, 0, parameter.NoPlayerSlot), "", []string{"fighter · no one playing yet"}},
 		{"two players, the scenario served", offer("duel", 0, 0, 1), came, []string{"duel · 2 playing", came}},
 		{"a player under a ceiling", offer("duel", 4, 0), "", []string{"duel · 1 of 4 playing"}},
+		{"a name that does not print whole", offer("du\x1b[2Jel", 0), "", []string{"du[2Jel · no one playing yet"}},
+		{"a name of which nothing prints", offer("\x1b\x07", 0), "", nil},
 	} {
 		m := &Membership{sessionOffer: tt.offer, joinCame: tt.came, pendingJoin: &network.PendingJoin{}}
 		if got := m.JoinSteps(); !slices.Equal(got, tt.want) {
@@ -76,6 +91,18 @@ func TestAJoinsStartScreenSaysWhatItJoins(t *testing.T) {
 	}
 	if got := (&Membership{sessionOffer: offer("duel", 0, 0)}).JoinSteps(); got != nil {
 		t.Errorf("a run holding no dial says %q", got)
+	}
+}
+
+// TestAPeersDigestIsQuotedInWhatPrints: a digest a message names is twelve bytes at
+// most of what a peer sent as one, none of them a control, and nothing for none.
+func TestAPeersDigestIsQuotedInWhatPrints(t *testing.T) {
+	for sent, want := range map[string]string{
+		"532578da149fa54b8775": "532578da149f", "\x1b[2J\aabcdefghijkl": "[2Jabcdefghi", "": "nothing", "\x1b": "nothing",
+	} {
+		if got := shortDigest(sent); got != want {
+			t.Errorf("the digest %q is quoted as %q, want %q", sent, got, want)
+		}
 	}
 }
 
@@ -105,4 +132,242 @@ func TestAJoinTakesItsScenarioFromTheDownloadsBeforeAskingTheHost(t *testing.T) 
 	if got := cfg.Resources.Provided; got == nil || got.Digest() != sc.Digest() || got.Name != "duel" {
 		t.Fatalf("the join holds %+v; want the downloads' copy, named duel", got)
 	}
+}
+
+// TestAJoinPinsItsDoorByTheSiteItNamesAlone: a :join naming a site dials the door it is
+// handed under the fingerprint that came with it, beside what -ca names, and asks for a
+// next run that holds the same pin; by a link both hold none, whatever pin the session
+// the run was in had for that door. A fingerprint of another form refuses the join.
+func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := network.DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
+	cfg.TLS = served
+	cfg.AcceptSession = network.HostAcceptor(network.Coordinator{Name: "7f3c1a",
+		Preview: func(network.Admission) (network.SessionOffer, error) {
+			return network.SessionOffer{Host: 1, Term: network.FirstTerm, Identity: buildIdentity()}, nil
+		}}, 5*time.Second)
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	at := door.Addr().String() + "/7f3c1a"
+	var fingerprint string
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"join_target":%q,"door_fingerprint":%q}`, at, fingerprint)
+	}))
+	defer site.Close()
+	named, err := link.PinTLS(link.Fingerprint(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := link.PinTLS("sha256:" + strings.Repeat("00", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, target, fingerprint string
+		ca                        *tls.Config
+		pinned, refused           bool
+	}{
+		{"a site", site.URL, link.Fingerprint(served), nil, true, false},
+		{"a site under -ca", site.URL, link.Fingerprint(served), named, true, false},
+		{"a link", at, "", nil, false, false},
+		{"a site naming a file", site.URL, "issuer.pem", nil, false, true},
+	} {
+		fingerprint = tt.fingerprint
+		world, run := engine.NewWorld(), joiningRun{stubRun{mode: config.ModePlay}, make(chan *RestartAsk, 1)}
+		m := &Membership{run: run, world: world, ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()),
+			cfg:    &config.Membership{Trust: tt.ca, DoorPin: link.DoorPin{Addr: at, TLS: other}},
+			wiring: &Wiring{Places: NewPlaceKeeper(nil)}, log: vlog.Default()}
+		world.RunSafe(func() { err = Control{m}.Join(tt.target) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(5 * time.Second); m.dialing.Load(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("a :join of %s neither took nor ended", tt.name)
+			}
+		}
+		var ask *RestartAsk
+		select {
+		case ask = <-run.asked:
+		default:
+			if said := m.ctx.GetStatusMessage(); !tt.refused || !strings.Contains(said, "a fingerprint is sha256:") {
+				t.Errorf("a :join of %s did not take: %s", tt.name, said)
+			}
+			continue
+		}
+		ask.Dialed.Abandon(errRedialEnded)
+		if by := ask.Dialed.TransportConfig(); by.TLS != tt.ca || by.DoorPin != ask.DoorPin || (by.DoorPin.TLS != nil) != tt.pinned ||
+			tt.pinned && (by.DoorPin.Addr != at || by.DoorPin.TLS == other) {
+			t.Errorf("a :join of %s dials by -ca %t and the pin %+v, and hands the next run the pin %+v; want it pinned %t at %s",
+				tt.name, by.TLS == tt.ca, by.DoorPin, ask.DoorPin, tt.pinned, at)
+		}
+	}
+}
+
+// TestADoorIsPublishedUnderWhatTheRunTrusts: a run under -ca publishes a door, a relay's
+// or a routed game's, at the router whose certificate that names and at no other. Where
+// it names none, a relay's goes by its session's pin at that pin's own front door. A
+// router the run does not trust is told to its player.
+func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := tls.Listen("tcp", "127.0.0.1:0", served)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer router.Close()
+	const elsewhere = "vifs://site.example:7777"
+	at := "vifs://" + router.Addr().String()
+	its, other := link.Fingerprint(served), "sha256:"+strings.Repeat("00", 32)
+	relay := func(m *Membership) context.CancelFunc { m.publishDoor(at); return m.tunnelStop }
+	host := func(m *Membership) context.CancelFunc { m.publishGameLocked(at); return m.gameStop }
+	for _, tt := range []struct {
+		publish      func(*Membership) context.CancelFunc
+		who, pin, by string // the session's pin, and the front door it names
+		ca           string
+		theirs       bool
+	}{
+		{relay, "a relay", its, at, "", true}, {relay, "a relay", other, at, "", false}, {relay, "a relay", other, elsewhere, "", true},
+		{relay, "a relay", its, at, other, false}, {relay, "a relay", other, at, its, true}, {relay, "a relay", its, elsewhere, other, false},
+		{host, "a host", its, elsewhere, other, false}, {host, "a host", its, elsewhere, its, true},
+	} {
+		pin, err := link.PinTLS(tt.pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		world := engine.NewWorld()
+		m := &Membership{run: stubRun{mode: config.ModePlay}, scenario: &resource.Scenario{MaxPlayers: 4}, world: world,
+			ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()), life: lifecycle.New(lifecycle.Policy{}),
+			cfg: &config.Membership{DoorPin: link.DoorPin{Addr: tt.by, TLS: pin}}, wiring: &Wiring{}, log: vlog.Default()}
+		if tt.ca != "" {
+			if m.cfg.Trust, err = link.TrustTLS(tt.ca); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stop := tt.publish(m)
+		conn, err := router.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The dialer's refusal is its alert, which the frame after its handshake is not.
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		_, err = conn.Read(make([]byte, 1))
+		_ = conn.Close()
+		if (err == nil) != tt.theirs {
+			t.Errorf("the door of %s pinned to %s at %s, under -ca %q: %v; want it published %t", tt.who, tt.pin, tt.by, tt.ca, err, tt.theirs)
+		}
+		for end := time.Now().Add(5 * time.Second); err != nil && !strings.Contains(m.ctx.GetStatusMessage(), at+": the host's certificate"); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) { // told as the dial returns, past the alert read above
+				t.Fatalf("%s refused at its router read %q", tt.who, m.ctx.GetStatusMessage())
+			}
+		}
+		stop()
+	}
+}
+
+// TestALostDoorIsToldOnceUntilItIsBack: a player reads why a door is not at its router
+// the first time, over what the status line held, and not at each try after it, until
+// the door was published again.
+func TestALostDoorIsToldOnceUntilItIsBack(t *testing.T) {
+	m := &Membership{ctx: engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock()), log: vlog.Default()}
+	published, lost := m.routerDoor("Hosting", "vifs://site.example:7777", func(string) {})
+	for _, tt := range []struct {
+		back  bool
+		reads string
+	}{{false, "Hosting through vifs://site.example:7777: gone"}, {false, "another line"}, {true, "Hosting through vifs://site.example:7777: gone"}} {
+		m.ctx.SetStatusMessage("another line", parameter.StatusAlert)
+		if tt.back {
+			published("vifs://site.example:7777/7f3c1a")
+		}
+		if lost(errors.New("gone")); m.ctx.GetStatusMessage() != tt.reads {
+			t.Errorf("a loss, the door back before it %t, reads %q, want %q", tt.back, m.ctx.GetStatusMessage(), tt.reads)
+		}
+	}
+}
+
+// TestAViewersDialShowsNoSignIn: a run signed in to a site shows a door of its, though
+// it trusts it, no sign-in in a dial that only watches, which would say who does.
+func TestAViewersDialShowsNoSignIn(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := make(chan string, 1)
+	cfg := network.DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
+	cfg.TLS = served
+	ask := func(conn net.Conn) error {
+		_, err := link.DecodeWithin(conn, network.MaxSessionName)
+		if err != nil {
+			return err
+		}
+		body, _ := json.Marshal(network.AuthResponse{Nonce: network.NewNonce(), Methods: []string{network.MethodKey}})
+		if err := link.NewMessage(network.MsgAuthResponse, body).Encode(conn); err != nil {
+			return err
+		}
+		msg, err := link.DecodeWithin(conn, network.MaxAuthFrame)
+		if err != nil {
+			return err
+		}
+		var ans network.AuthRequest
+		if err := json.Unmarshal(msg.Payload, &ans); err != nil {
+			return err
+		}
+		shown <- ans.SignIn
+		return errors.New("asked and answered")
+	}
+	cfg.AcceptWatch = ask
+	cfg.AcceptSession = func(conn net.Conn) (link.PeerID, error) { return 0, ask(conn) }
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	trusts, err := link.PinTLS(link.Fingerprint(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	if _, err := wire.SignIns.Set("https://127.0.0.1", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	for watch, want := range map[bool]string{true: "", false: "tok"} {
+		dial := config.Membership{JoinAddress: door.Addr().String() + "/7f3c1a", SessionName: "7f3c1a", Trust: trusts, Watch: watch}
+		if _, err := DialJoin(dial, wire, anyBase{}, vlog.Default()); err == nil {
+			t.Fatal("a door that only asks was joined")
+		}
+		if got := <-shown; got != want {
+			t.Errorf("a dial that only watches %t showed the sign-in %q, want %q", watch, got, want)
+		}
+	}
+}
+
+// joiningRun is a player's run that hands over what a join asks its replacement to be.
+type joiningRun struct {
+	stubRun
+	asked chan *RestartAsk
+}
+
+func (r joiningRun) JoinBase() JoinBase { return anyBase{} }
+
+func (r joiningRun) ReplaceWith(ask *RestartAsk) bool {
+	r.asked <- ask
+	return true
+}
+
+// anyBase takes any session half and prepares on any preview.
+type anyBase struct{}
+
+func (anyBase) ValidateWith(config.Membership) error { return nil }
+
+func (anyBase) Prepare(config.Membership, *network.PendingJoin, network.SessionOffer, *vlog.Log) (resource.Options, JoinScenario, error) {
+	return resource.Options{}, JoinScenario{}, nil
 }

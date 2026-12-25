@@ -17,11 +17,14 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lixenwraith/vif/pkg/fetch"
 )
@@ -49,7 +52,7 @@ type Endpoint struct {
 	Addr   string // host:port; a WebSocket route's whole URL; a site's origin
 	Name   string
 	// TLS marks a vifs:// endpoint: TCP under TLS to the door, whose certificate is
-	// verified as a wss door's is, by the system's roots or Config.TLS.
+	// verified as a wss door's is (Config.trust).
 	TLS bool
 }
 
@@ -63,23 +66,27 @@ const (
 
 // ParseEndpoint reads [tcp://|vif://|vifs://]host:port[/name] or a ws(s):// URL, whose
 // last path segment is the name as a vif:// path is; one ending in '/' names none. An
-// http(s):// URL is its site, whatever page it names. A bare host:port is TCP, and
-// any other scheme is refused rather than read as a host.
+// http(s):// URL is its site, whatever page it names. A bare host:port is TCP. Any
+// other scheme, a host namesHost refuses and text that does not print are no address.
 func ParseEndpoint(target string) (Endpoint, error) {
+	if !prints(target) {
+		return Endpoint{}, noAddress(target)
+	}
 	if strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "http://") {
 		u, err := url.Parse(target)
-		if err != nil {
-			return Endpoint{}, err
+		if err != nil || u.Host == "" || u.User != nil || !namesHost(u.Hostname()) {
+			return Endpoint{}, noAddress(target)
 		}
-		if u.Host == "" || u.User != nil {
-			return Endpoint{}, fmt.Errorf("%q: a site is scheme://host[:port]", target)
+		host := target[len(u.Scheme+"://"):] // as it was written, its escapes with it
+		if end := strings.IndexAny(host, "/?#"); end >= 0 {
+			host = host[:end]
 		}
-		return Endpoint{Scheme: SchemeSite, Addr: u.Scheme + "://" + u.Host}, nil
+		return Endpoint{Scheme: SchemeSite, Addr: u.Scheme + "://" + host}, nil
 	}
 	if strings.HasPrefix(target, "ws://") || strings.HasPrefix(target, "wss://") {
 		u, err := url.Parse(target)
-		if err != nil {
-			return Endpoint{}, err
+		if err != nil || u.User != nil || strings.Contains(target, "#") || !prints(u.Path) || !namesHost(u.Hostname()) {
+			return Endpoint{}, noAddress(target)
 		}
 		name := u.Path[strings.LastIndex(u.Path, "/")+1:]
 		return Endpoint{Scheme: SchemeWebSocket, Addr: target, Name: name}, nil
@@ -93,10 +100,34 @@ func ParseEndpoint(target string) (Endpoint, error) {
 		rest = after
 	}
 	e.Addr, e.Name, _ = strings.Cut(rest, "/")
-	if _, _, err := net.SplitHostPort(e.Addr); err != nil {
-		return Endpoint{}, fmt.Errorf("%q: %w", target, err)
+	if host, _, err := net.SplitHostPort(e.Addr); err != nil || !namesHost(host) {
+		return Endpoint{}, noAddress(target)
 	}
 	return e, nil
+}
+
+// noAddress refuses target, and says what an address is.
+func noAddress(target string) error {
+	return fmt.Errorf("%q: an address is [scheme://]host:port[/name] or a site, http(s)://host, its host a name or an IP address", target)
+}
+
+// namesHost reports a host an address may give: none, which is every interface or
+// this machine; an IP address; or a name, its labels letters, digits, - and _ of any
+// script, since a page and an https site take one in its own, 63 bytes each and 253
+// in all.
+func namesHost(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil || host == "" {
+		return true
+	}
+	name := strings.TrimSuffix(host, ".")
+	for label := range strings.SplitSeq(name, ".") {
+		if label == "" || len(label) > 63 || strings.ContainsFunc(label, func(r rune) bool {
+			return r != '-' && r != '_' && !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r)
+		}) {
+			return false
+		}
+	}
+	return len(name) <= 253
 }
 
 // Dialable is the address Dial takes for e: a host:port, under vifs:// where the
@@ -125,17 +156,24 @@ func withHost(target string) string {
 	return target
 }
 
+// Hostname is the host e names, whatever its scheme, without its port or an IPv6
+// address's brackets; empty where it names none.
+func (e Endpoint) Hostname() string {
+	if e.Scheme == SchemeTCP {
+		host, _, _ := net.SplitHostPort(e.Addr)
+		return host
+	}
+	u, err := url.Parse(e.Addr)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 // Hostless reports a bind address naming a port and no host, every interface: it
 // says where a run listens, never where to dial it.
 func (e Endpoint) Hostless() bool {
-	host := ""
-	if e.Scheme == SchemeWebSocket {
-		if u, err := url.Parse(e.Addr); err == nil {
-			host = u.Hostname()
-		}
-	} else if h, _, err := net.SplitHostPort(e.Addr); err == nil {
-		host = h
-	}
+	host := e.Hostname()
 	ip := net.ParseIP(host)
 	return host == "" || ip != nil && ip.IsUnspecified()
 }
@@ -198,7 +236,7 @@ func (e Endpoint) Listenable() error {
 	switch {
 	case err != nil:
 		return err
-	case strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil:
+	case strings.Trim(u.Path, "/") != "" || u.RawQuery != "":
 		return errors.New("a WebSocket host binds ws(s)://host:port and answers on every path")
 	}
 	_, _, err = net.SplitHostPort(u.Host)
@@ -289,7 +327,7 @@ func Fingerprint(cfg *tls.Config) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// dialTLS is what a wss:// dial trusts with no -ca: a certificate the system's roots
+// dialTLS is what a dial trusts with no -ca or pin: a certificate the system's roots
 // vouch for, or a self-signed one taken as it is, which encrypts the link and names
 // nobody; what authenticates a self-signed door is a later handshake bound to its
 // certificate, or -ca pinning it.
@@ -300,18 +338,51 @@ func dialTLS() *tls.Config {
 			if len(cs.PeerCertificates) == 0 {
 				return errors.New("the host sent no certificate")
 			}
-			leaf := cs.PeerCertificates[0]
-			opts := x509.VerifyOptions{DNSName: cs.ServerName, Intermediates: x509.NewCertPool()}
-			for _, c := range cs.PeerCertificates[1:] {
-				opts.Intermediates.AddCert(c)
-			}
-			_, err := leaf.Verify(opts)
-			if err == nil || selfSigned(leaf) {
+			err := verifyChain(cs.PeerCertificates, cs.ServerName)
+			if err == nil || selfSigned(cs.PeerCertificates[0]) {
 				return nil
 			}
 			return PlainError{"the host's certificate is not one this machine trusts; -ca names what to trust it by", err}
 		},
 	}
+}
+
+// verifyChain checks the certificates a door sent, its leaf first, against the
+// system's roots for host, or for any host where it is empty.
+func verifyChain(sent []*x509.Certificate, host string) error {
+	opts := x509.VerifyOptions{DNSName: host, Intermediates: x509.NewCertPool()}
+	for _, c := range sent[1:] {
+		opts.Intermediates.AddCert(c)
+	}
+	_, err := sent[0].Verify(opts)
+	return err
+}
+
+// DoorVerified reports whether the door a dial of Address reached over conn proved by
+// its certificate to be the host Address names, more than a join asks (dialTLS). A TLS
+// or a vouched pin required it in the handshake; else the system's roots vouch for that
+// host, read from Address, an address literal leaving the stream's ServerName empty.
+// No door is verified to a page, shown no certificate, or where Dial replaced the dial.
+func (c *Config) DoorVerified(conn *tls.Conn) bool {
+	if !buildDialsTCP || c.Dial != nil || conn == nil {
+		return false
+	}
+	e, err := ParseEndpoint(c.Address)
+	host, sent := e.Hostname(), conn.ConnectionState().PeerCertificates
+	if err != nil || host == "" || len(sent) == 0 {
+		return false
+	}
+	trust := c.trust(e)
+	return trust != nil && (trust != c.DoorPin.TLS || c.DoorPin.Vouched) || verifyChain(sent, host) == nil
+}
+
+// trust is what a dial of e trusts its door by: what TLS names, else DoorPin at its own
+// door; nil leaves it to dialTLS.
+func (c *Config) trust(e Endpoint) *tls.Config {
+	if c.TLS == nil && c.DoorPin.TLS != nil && strings.EqualFold(e.Dialable(), c.DoorPin.Addr) {
+		return c.DoorPin.TLS
+	}
+	return c.TLS
 }
 
 // secureClient is the TLS a vifs:// dial runs over its socket: the door's name is
@@ -346,29 +417,16 @@ func selfSigned(c *x509.Certificate) bool {
 		c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
 }
 
-// TrustTLS is what a wss:// dial trusts a host's certificate by when -ca names it,
+// TrustTLS is what a run's TLS dials trust a door's certificate by when -ca names it,
 // in place of the system's roots and the self-signed door dialTLS takes as it is:
-// sha256:<hex> pins the certificate itself, and anything else is a PEM file of the
-// issuers to trust. A browser trusts by its own rules, so there it is none.
+// sha256:<hex> pins the certificate itself (PinTLS), and anything else is a PEM file
+// of the issuers to trust. A browser trusts by its own rules, so there it is none.
 func TrustTLS(spec string) (*tls.Config, error) {
 	if !buildDialsTCP {
 		return nil, nil
 	}
-	if digest, ok := strings.CutPrefix(spec, "sha256:"); ok {
-		want, err := hex.DecodeString(digest)
-		if err != nil || len(want) != sha256.Size {
-			return nil, fmt.Errorf("%q: a fingerprint is sha256: and 64 hex digits", spec)
-		}
-		pin := [sha256.Size]byte(want)
-		return &tls.Config{
-			InsecureSkipVerify: true, // the pin below is the verification; no authority is asked
-			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-				if len(raw) == 0 || sha256.Sum256(raw[0]) != pin {
-					return PlainError{"the host's certificate is not the one -ca pins", errors.New("certificate pin mismatch")}
-				}
-				return nil
-			},
-		}, nil
+	if strings.HasPrefix(spec, "sha256:") {
+		return PinTLS(spec)
 	}
 	pemBytes, err := os.ReadFile(spec)
 	if err != nil {
@@ -381,6 +439,56 @@ func TrustTLS(spec string) (*tls.Config, error) {
 	return &tls.Config{RootCAs: pool}, nil
 }
 
+// PinTLS is the trust of one certificate, named as Fingerprint names it: sha256: and
+// 64 hex digits. It takes no other form and opens no file, so it is what reads a
+// fingerprint a site answers (pinDoor). A browser's is none, as TrustTLS's is.
+func PinTLS(fingerprint string) (*tls.Config, error) {
+	digest, tagged := strings.CutPrefix(fingerprint, "sha256:")
+	want, err := hex.DecodeString(digest)
+	if !tagged || err != nil || len(want) != sha256.Size {
+		return nil, fmt.Errorf("%q: a fingerprint is sha256: and 64 hex digits", fingerprint[:min(len(fingerprint), 80)])
+	}
+	if !buildDialsTCP {
+		return nil, nil
+	}
+	pin := [sha256.Size]byte(want)
+	return &tls.Config{
+		InsecureSkipVerify: true, // the pin below is the verification; no authority is asked
+		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+			if len(raw) == 0 || sha256.Sum256(raw[0]) != pin {
+				return PlainError{"the host's certificate does not match the fingerprint given for it", errors.New("certificate pin mismatch")}
+			}
+			return nil
+		},
+	}, nil
+}
+
+// DoorPin is a front door and the certificate its site named for it by fingerprint,
+// the door's alone: a session's other routes serve certificates of their own.
+type DoorPin struct {
+	Addr string // as Endpoint.Dialable
+	TLS  *tls.Config
+	// Vouched says the door's own host named it, over https, which a sign-in shown
+	// there asks (DoorVerified): anyone on the way may write what an http site answers.
+	Vouched bool
+}
+
+// pinDoor is the pin of the door at target that site named by fingerprint, none for
+// none; a fingerprint of another form is refused.
+func pinDoor(site, target, fingerprint string) (DoorPin, error) {
+	if fingerprint == "" {
+		return DoorPin{}, nil
+	}
+	pin, err := PinTLS(fingerprint)
+	if err != nil {
+		return DoorPin{}, err
+	}
+	by, _ := ParseEndpoint(site)
+	door, err := ParseEndpoint(target)
+	return DoorPin{Addr: door.Dialable(), TLS: pin,
+		Vouched: strings.HasPrefix(by.Addr, "https://") && strings.EqualFold(by.Hostname(), door.Hostname())}, err
+}
+
 // PlainError is what a player is told about a network failure in place of the
 // system's words; the cause stays reachable to errors.Is and errors.As.
 type PlainError struct {
@@ -391,8 +499,36 @@ type PlainError struct {
 func (e PlainError) Error() string { return e.Text }
 func (e PlainError) Unwrap() error { return e.Cause }
 
+// PlainLineMax is the most bytes read of what a far end says for itself: a refusal,
+// the longest of which vif writes, a mismatch of builds and their digests, takes half
+// of it, or a scenario's description.
+const PlainLineMax = 512
+
+// PlainLine is text a far end sent as one line a player may be shown: what prints of
+// it, cut to most bytes on a whole character.
+func PlainLine(text string, most int) string {
+	text = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, text)
+	for len(text) > most {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = text[:len(text)-size]
+	}
+	return text
+}
+
+// PlainFailure is why an exchange failed, said as PlainLine says a far end's words,
+// since an error quotes some of them, its certificate's names among them.
+func PlainFailure(err error) error { return PlainError{PlainLine(err.Error(), PlainLineMax), err} }
+
+// prints reports text PlainLine changes nothing of.
+func prints(text string) bool { return PlainLine(text, len(text)) == text }
+
 // plainNetError names what a player can do about a bind or a dial that failed. An
-// error it does not know passes through as it is.
+// error it does not know keeps its own words (PlainFailure).
 func plainNetError(err error) error {
 	var (
 		op     *net.OpError
@@ -430,7 +566,7 @@ func plainNetError(err error) error {
 	case errors.As(err, &verify):
 		text = "the host's certificate is not one this machine trusts; -ca names what to trust it by"
 	default:
-		return err
+		return PlainFailure(err)
 	}
 	return PlainError{text, err}
 }
@@ -446,35 +582,39 @@ type wsAddr string
 func (a wsAddr) Network() string { return "websocket" }
 func (a wsAddr) String() string  { return string(a) }
 
-// RequestSession asks site's router for a new session, within timeout, and
-// returns the link this build joins it by. players, bots (the session's own) and
-// scenario choose from what the site advertises, zero for its defaults; a refusal,
-// an unauthorized one included, is its message. signIn is the process's sign-in for
-// the site, shown to an https site alone, so it budgets the account, not the address.
-func RequestSession(site string, players, bots int, scenario, signIn string, timeout time.Duration) (target, fingerprint string, err error) {
+// RequestSession asks site's router for a new session, within timeout, and returns the
+// link this build joins it by, with the pin of its front door where the site named one.
+// players, bots (the session's own) and scenario choose from what the site advertises,
+// zero for its defaults; a refusal is its message. signIn, the process's sign-in there,
+// is shown to an https site alone, so it budgets the account, not the address.
+func RequestSession(site string, players, bots int, scenario, signIn string, timeout time.Duration) (target string, pin DoorPin, err error) {
 	req, err := siteRequest(site, players, bots, scenario, signIn)
 	if err != nil {
-		return "", "", err
+		return "", pin, err
 	}
 	answer, err := fetch.Do(req, siteReplyBytes, timeout)
 	if err != nil {
-		return "", "", err
+		return "", pin, PlainFailure(err)
 	}
 	var reply struct {
 		siteSession
 		Error struct{ Message string }
 	}
 	decoded := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply) == nil
-	switch {
-	case answer.Code != fetch.StatusCreated && decoded && reply.Error.Message != "":
-		return "", "", errors.New(reply.Error.Message)
-	case answer.Code != fetch.StatusCreated:
-		return "", "", fmt.Errorf("%s answered %s", site, answer.Status)
+	if answer.Code != fetch.StatusCreated {
+		if reason := PlainLine(reply.Error.Message, PlainLineMax); decoded && reason != "" {
+			return "", pin, errors.New(reason)
+		}
+		return "", pin, fmt.Errorf("%s answered %s", site, answer.Status)
 	}
-	if links := sessionLinks(reply.JoinTarget, reply.WSURL); len(links) > 0 {
-		return links[0], reply.DoorFingerprint, nil
+	links := sessionLinks(reply.JoinTarget, reply.WSURL)
+	if len(links) == 0 {
+		return "", pin, fmt.Errorf("%s created a session this build has no route to", site)
 	}
-	return "", "", fmt.Errorf("%s created a session this build has no route to", site)
+	if links[0] == reply.JoinTarget {
+		pin, err = pinDoor(site, links[0], reply.DoorFingerprint)
+	}
+	return links[0], pin, err
 }
 
 // SiteScenario is a scenario a site's router offers a requested session, with the
@@ -488,7 +628,7 @@ type SiteScenario struct {
 func SiteScenarios(site string, timeout time.Duration) ([]SiteScenario, error) {
 	answer, err := fetch.Do(fetch.Request{URL: site + "/vif/api/sessions"}, siteReplyBytes, timeout)
 	if err != nil {
-		return nil, err
+		return nil, PlainFailure(err)
 	}
 	if answer.Code != fetch.StatusOK {
 		return nil, fmt.Errorf("%s answered %s", site, answer.Status)
@@ -500,11 +640,11 @@ func SiteScenarios(site string, timeout time.Duration) ([]SiteScenario, error) {
 		}
 	}
 	if err := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply); err != nil {
-		return nil, fmt.Errorf("%s listed nothing this build reads: %w", site, err)
+		return nil, PlainFailure(fmt.Errorf("%s listed nothing this build reads: %w", site, err))
 	}
 	out := make([]SiteScenario, len(reply.Limits.Scenarios))
 	for i, name := range reply.Limits.Scenarios {
-		out[i] = SiteScenario{Name: name, Description: reply.Limits.Descriptions[name]}
+		out[i] = SiteScenario{Name: PlainLine(name, PlainLineMax), Description: PlainLine(reply.Limits.Descriptions[name], PlainLineMax)}
 	}
 	return out, nil
 }
@@ -532,18 +672,22 @@ func siteRequest(site string, players, bots int, scenario, signIn string) (fetch
 }
 
 // sessionLinks are the routes to a site's session this build can take, best first:
-// natively the front door, then the WebSocket route for a network that blocks it.
+// natively the front door, then the WebSocket route for a network that blocks it. A
+// link that is no address, or that no session answers at, is none.
 func sessionLinks(joinTarget, wsURL string) []string {
 	links := []string{wsURL}
 	if buildDialsTCP {
 		links = []string{joinTarget, wsURL}
 	}
-	return slices.DeleteFunc(links, func(link string) bool { return link == "" })
+	return slices.DeleteFunc(links, func(link string) bool {
+		e, err := ParseEndpoint(link)
+		return err != nil || e.Scheme == SchemeSite || e.Hostless()
+	})
 }
 
 // siteSession is a session as its site describes it: the links each client takes,
 // and the fingerprint of the front door's certificate where the router made one,
-// which a dial pins as -ca would.
+// which pins that door alone (DoorPin).
 type siteSession struct {
 	ID              string `json:"id"`
 	JoinTarget      string `json:"join_target"`

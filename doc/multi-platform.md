@@ -270,9 +270,10 @@ snapshot assembly, is the code a native client runs.
 
 That is why message boundaries need not be frame boundaries. `Decode` reads with
 `io.ReadFull` from a stream, so a receiver reassembles whatever chunking the path
-produced, exactly as it does from TCP. The inbound queue is bounded at
-`wsQueueMessages`: a browser offers a receiver no backpressure, so the link is
-closed rather than left growing the tab's heap. A native build dials the same
+produced, exactly as it does from TCP. The inbound queue is bounded in messages
+(`wsQueueMessages`) and in bytes (`wsQueueBytes`): a browser offers a receiver no
+backpressure, so the link is closed rather than left growing the tab's heap. A native
+build dials the same
 route with `pkg/websocket`, whose `Conn` has the same shape: a byte stream across
 messages, one frame per write, deadlines passed to the socket.
 
@@ -286,7 +287,10 @@ A site's requests go the page's way too: the router's session request, the listi
 a failed join reads its links from, an account's calls and a scenario named by URL
 are each one `pkg/fetch` exchange, bounded in bytes and time, through the page's
 own `fetch` in a browser and `net/http` natively, so the browser build links no
-HTTP client of Go's (§3).
+HTTP client of Go's (§3). A request that carries a body or a sign-in, or is no GET,
+follows no redirect: natively the redirect is its answer, and in a page, which is
+shown none, the exchange fails. A bare GET is sent on, natively ten requests at most
+and never from https to http.
 
 ### What the browser adds to a link
 
@@ -358,8 +362,11 @@ is enforced by role, and `TCP_NODELAY` is set on every socket it owns.
 one binary, one protocol per listener and as many listeners as `-host` names:
 `-host :7777,wss://:7778` takes terminals at the first door and pages at the
 second, one session behind both. The upgrade feeds the TCP accept loop, so the
-handshake budget and per-address admission apply unchanged. It answers on any path
-and checks no `Origin`: it grants nothing ambient a foreign page could borrow.
+handshake budget and per-address admission apply unchanged, and what waits at the
+door before it is bounded too
+([Services §7](services-and-networking.md#7-transport-roles-and-lifecycle)). It answers
+on any path and checks no `Origin`: it grants nothing ambient a foreign page could
+borrow.
 `-join ws://host:7777/<name>` joins it from a terminal or a page served over plain
 http. A page served over https opens only `wss://`, so a terminal that hosts for
 one binds a `wss://` door and serves the certificate `-cert` and `-key` name, or one

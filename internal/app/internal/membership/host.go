@@ -756,24 +756,20 @@ func (m *Membership) joinSessionLocked(target string, players, bots int, scenari
 		defer m.dialing.Store(false)
 		door, err := target, error(nil)
 		if site.Scheme == link.SchemeSite {
-			var fingerprint string
-			if door, fingerprint, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
+			var pin link.DoorPin
+			if door, pin, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
 				m.ctx.SetStatusMessage(doing+link.Shown(door)+"...", parameter.StatusProgress)
 				if next, err = entering(next, door); err == nil {
 					err = base.ValidateWith(next)
 				}
 			}
-			// A door the router made its own certificate for is pinned by the
-			// fingerprint the site handed out with the link, where -ca named nothing.
-			if err == nil && fingerprint != "" && next.Trust == nil {
-				next.Trust, err = link.TrustTLS(fingerprint)
-			}
+			next.DoorPin = pin
 		}
 		var d *JoinDial
 		if err == nil {
 			d, err = DialJoin(next, wire, base, m.log)
 		}
-		ask.Join, ask.Dialed = door, d
+		ask.Join, ask.Dialed, ask.DoorPin = door, d, next.DoorPin
 		switch {
 		case err != nil:
 			m.log.Warn("session", "msg", "join failed; playing on", "target", target, "error", err.Error())
@@ -923,7 +919,7 @@ func (m *Membership) publishGameLocked(router string) {
 	}
 	m.life.Start(time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: resumes,
+	t := &network.DoorTunnel{Router: dial, Session: m.cfg.SessionName, Public: public, Resumes: resumes, Trust: m.cfg.Trust,
 		Game: func() network.GameState { return m.routedGame(capacity) },
 		Said: func(text string) { core.Go(func() { m.Announce(text) }) }}
 	m.wiring.Routed = network.DoorName{}
@@ -931,23 +927,22 @@ func (m *Membership) publishGameLocked(router string) {
 	m.game, m.gameStop = t, cancel
 	m.tunnelMu.Unlock()
 	m.ctx.SetStatusMessage("Publishing this game through "+router+"...", parameter.StatusProgress)
+	published, lost := m.routerDoor("Hosting", router, func(door string) {
+		m.keepDoor(store, dial, t)
+		m.log.Info("session", "msg", "hosting through a router", "router", router, "door", door, "public", public)
+		listed := "; share the link: the game is listed nowhere"
+		if public {
+			listed = ", listed in the site's lobby"
+		}
+		m.ctx.SetStatusMessage("Hosting on "+gameLinks(door, t.WebDoor())+listed, parameter.StatusNotice)
+	})
 	core.Go(func() {
-		err := t.Run(ctx, func(door string) {
-			m.keepDoor(store, dial, t)
-			m.log.Info("session", "msg", "hosting through a router", "router", router, "door", door, "public", public)
-			listed := "; share the link: the game is listed nowhere"
-			if public {
-				listed = ", listed in the site's lobby"
-			}
-			m.ctx.SetStatusMessage("Hosting on "+gameLinks(door, t.WebDoor())+listed, parameter.StatusNotice)
-		}, func(conn net.Conn) {
+		err := t.Run(ctx, published, func(conn net.Conn) {
 			port := m.joinPort()
 			if port == nil || port.ServeConn(conn, accept, watch, m.admitLateJoiner) != nil {
 				_ = conn.Close()
 			}
-		}, func(err error) {
-			m.log.Warn("session", "msg", "router door lost", "router", router, "error", err.Error())
-		})
+		}, lost)
 		if err != nil {
 			// Refused for good: the game is routed no longer, and a run at no other
 			// door hosts where nobody can dial, its kept name nothing to resume.

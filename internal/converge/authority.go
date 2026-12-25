@@ -19,6 +19,10 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
+// A transport is asked whether it measures its links, so one short of a method would
+// turn the eviction policies off in silence.
+var _, _ engine.LinkMeasuringPort = (*link.SocketPort)(nil), (*link.MeshPort)(nil)
+
 // Authority is this instance's view of who authors and under which generation,
 // plus the succession it runs when that instance goes.
 type Authority struct {
@@ -363,7 +367,7 @@ func (u *Authority) driveIngress(now time.Time) {
 			continue
 		}
 		seen[e.ID] = true
-		in := u.inst.Ingress(uint32(e.ID))
+		in := meter.Ingress(uint32(e.ID))
 		w, ok := u.metered[e.ID]
 		if !ok || in < w.from || w.rate != played {
 			u.metered[e.ID] = slowWatch{since: now, from: in, rate: played}
@@ -1410,27 +1414,25 @@ func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Unlock()
 }
 
-// onPeerList adopts one chain broadcast, refused below the term this instance
-// holds so a stale one cannot resurrect a departed peer.
+// onPeerList adopts one chain broadcast, refused below the term this instance holds,
+// or from another than its holder, so a stale one cannot resurrect a departed peer:
+// checked and taken under one lock, since a session opens or moves beside it.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
 	if err != nil {
 		return
 	}
 	u.mu.Lock()
-	held, holder := u.term, u.holder
-	u.mu.Unlock()
-	if rec.Term < held || (held != 0 && rec.Authority != holder) {
-		u.statRefused.Add(1)
-		return
-	}
-	u.mu.Lock()
-	changed := !slices.Equal(u.chain, rec.Chain)
+	stale := rec.Term < u.term || u.term != 0 && rec.Authority != u.holder
+	changed := !stale && !slices.Equal(u.chain, rec.Chain)
 	if changed {
 		u.chain = rec.Chain
 	}
 	u.mu.Unlock()
-	if changed {
+	switch {
+	case stale:
+		u.statRefused.Add(1)
+	case changed:
 		u.flood(network.MsgPeerList, from, body)
 	}
 }

@@ -308,6 +308,15 @@ func (c *Conn) Close() error {
 	return c.closeErr
 }
 
+// Abort closes the socket at once, with no close frame, no wait for the peer's and,
+// under TLS, no alert. It may run beside a Close, a Read or a Write, which it ends.
+func (c *Conn) Abort() error {
+	if t, ok := c.conn.(*tls.Conn); ok {
+		return t.NetConn().Close()
+	}
+	return c.conn.Close()
+}
+
 // awaitClose waits for the peer's close: through the Read in progress if there is
 // one, else by reading and discarding until it arrives.
 func (c *Conn) awaitClose(deadline time.Time) {
@@ -377,13 +386,19 @@ func noEOF(err error) error {
 // NetConn is the stream under the websocket, a TLS one's state read through it.
 func (c *Conn) NetConn() net.Conn { return c.conn }
 
-// noDelay sets TCP_NODELAY on the socket under conn, TLS or not. It is Go's default;
-// stating it keeps a changed default from bringing back delayed-ACK stalls.
+// noDelay sets TCP_NODELAY on the socket under conn, through TLS and a listener's own
+// wrapper. It is Go's default; stating it keeps a changed default from bringing back
+// delayed-ACK stalls.
 func noDelay(conn net.Conn) {
-	if t, ok := conn.(*tls.Conn); ok {
-		conn = t.NetConn()
-	}
-	if t, ok := conn.(*net.TCPConn); ok {
-		_ = t.SetNoDelay(true)
+	for {
+		switch c := conn.(type) {
+		case *net.TCPConn:
+			_ = c.SetNoDelay(true)
+			return
+		case interface{ NetConn() net.Conn }:
+			conn = c.NetConn()
+		default:
+			return
+		}
 	}
 }

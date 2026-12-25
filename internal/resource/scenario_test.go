@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -446,7 +447,8 @@ func TestNoNameAHostSendsLeavesTheDownloads(t *testing.T) {
 
 // TestALinkedScenarioIsTheOneItsDirectoryHolds: -s reads a web link to the
 // directory, with or without its slash, or to its entry, nested files and all, as
-// the scenario its directory holds, by the directory's name.
+// the scenario its directory holds, by the directory's name. A site that answers no
+// HTTP is named with no more than a line of what it sent.
 func TestALinkedScenarioIsTheOneItsDirectoryHolds(t *testing.T) {
 	dir := writePrograms(t, map[string]string{"wisp": wisp})
 	want := read(t, dir)
@@ -458,6 +460,16 @@ func TestALinkedScenarioIsTheOneItsDirectoryHolds(t *testing.T) {
 		if err != nil || got.Digest() != want.Digest() || got.Name != want.Name {
 			t.Errorf("%s read as %q %s, %v; want %q %s", link, got.Name, got.Short(), err, want.Name, want.Short())
 		}
+	}
+	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_, _ = io.WriteString(conn, strings.Repeat("x", 4<<10)+"\r\n\r\n")
+			_ = conn.Close()
+		}
+	}))
+	defer garbled.Close()
+	if _, err := LoadScenario(Options{Scenario: garbled.URL + "/wisp"}); err == nil || len(err.Error()) > 1<<10 {
+		t.Errorf("a link to a site that answers no HTTP fails as %.200q", err)
 	}
 }
 

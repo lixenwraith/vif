@@ -162,10 +162,10 @@ const (
 	NetworkJoinReadyTimeout = 5 * time.Second
 
 	// NetworkJoinPressWindow is a joiner's ready period: how long a coordinator keeps
-	// the handshake of a dialer that prepared, and holds nothing else for it, waiting
-	// for its player's press. A person reads the gate and presses inside it, so a join
-	// is one dial; past it the candidate is dropped and a later press dials again.
-	// Under the minute an edge keeps an idle stream. Wall time: a person's wait.
+	// the stream of a dialer that prepared, which holds no handshake and no place in
+	// the session, for its player's press. A person reads the gate and presses inside
+	// it, so a join is one dial; past it the candidate is dropped and a later press dials
+	// again. Under the minute an edge keeps an idle stream. Wall time: a person's wait.
 	NetworkJoinPressWindow = 30 * time.Second
 
 	// NetworkSessionRequestTimeout bounds asking a site for a session, which answers
@@ -212,11 +212,15 @@ const (
 	// on, the default game port's twin. NetworkLanInterval is a visible host's
 	// beacon period and a looking run's probe period; NetworkLanExpiry is how long a
 	// game stays listed after its last beacon, and a run keeps looking after its
-	// list was last read; NetworkLanRows is the most games listed.
+	// list was last read.
 	NetworkLanPort     = 7777
 	NetworkLanInterval = 2 * time.Second
 	NetworkLanExpiry   = 5 * time.Second
-	NetworkLanRows     = 64
+
+	// NetworkLanRows is the most games a looking run lists, and
+	// NetworkLanRowsPerSource the most from one address.
+	NetworkLanRows          = 64
+	NetworkLanRowsPerSource = 8
 
 	// NetworkLanProbeWindow, NetworkLanProbesPerSource and NetworkLanProbes bound
 	// the probes a visible host answers in each window, from one address and in

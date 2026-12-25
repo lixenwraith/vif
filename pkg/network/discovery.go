@@ -203,9 +203,9 @@ type DiscoveryConfig struct {
 
 	// Interval is a beacon's and a probe's period. Expiry is how long a session
 	// stays listed after its last beacon, and a run keeps looking after it was last
-	// asked. Rows is the most sessions listed.
-	Interval, Expiry time.Duration
-	Rows             int
+	// asked. Rows is the most sessions listed, and RowsPerSource from one address.
+	Interval, Expiry    time.Duration
+	Rows, RowsPerSource int
 
 	// ProbeWindow, ProbesPerSource and Probes bound the probes a host answers in
 	// each window, from one source and in all.
@@ -237,18 +237,13 @@ type Discovery struct {
 	mu      sync.Mutex
 	running bool
 	closed  bool
-	looking time.Time // the list is wanted until then
-	found   map[foundKey]foundRow
+	looking time.Time           // the list is wanted until then
+	found   map[string]foundRow // by the session's nonce
 
 	wake chan struct{}
 	stop chan struct{}
 	wg   sync.WaitGroup
 	conn atomic.Pointer[net.UDPConn] // the open socket, for Wake and Close to interrupt
-}
-
-type foundKey struct {
-	nonce  string
-	source netip.Addr
 }
 
 type foundRow struct {
@@ -264,7 +259,7 @@ func NewDiscovery(cfg DiscoveryConfig) *Discovery {
 		cfg:     cfg,
 		nonce:   hex.EncodeToString(nonce[:]),
 		limited: netip.AddrFrom4([4]byte{255, 255, 255, 255}),
-		found:   make(map[foundKey]foundRow),
+		found:   make(map[string]foundRow),
 		wake:    make(chan struct{}, 1),
 		stop:    make(chan struct{}),
 	}
@@ -302,9 +297,9 @@ func (d *Discovery) interrupt() {
 	}
 }
 
-// Look lists the sessions found, in address order and each once, at the lowest of
-// the addresses it answered from, and keeps the run looking for Expiry more: a list
-// still open asks again before that runs out.
+// Look lists the sessions found, in address order and each at the address it was
+// first heard from, and keeps the run looking for Expiry more: a list still open
+// asks again before that runs out.
 func (d *Discovery) Look() []Found {
 	if d == nil {
 		return nil
@@ -329,13 +324,7 @@ func (d *Discovery) Look() []Found {
 		}
 		return strings.Compare(a.Nonce, b.Nonce)
 	})
-	listed := out[:0]
-	for _, f := range out {
-		if !slices.ContainsFunc(listed, func(l Found) bool { return l.Nonce == f.Nonce }) {
-			listed = append(listed, f)
-		}
-	}
-	return listed
+	return out
 }
 
 // Close ends the run's discovery and waits for its socket to close.
@@ -528,14 +517,30 @@ func (d *Discovery) report(err error, failed *bool) {
 	*failed = true
 }
 
-// note lists f or renews it; a full list takes no stranger.
+// note lists f, or renews it where it is listed already; until it expires there, a
+// beacon of its nonce from another address changes nothing. A full list takes no
+// stranger, nor one from an address that has its share.
 func (d *Discovery) note(f Found) {
+	now := time.Now() // [wall]
+	d.expire(now)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	key := foundKey{f.Nonce, f.Source}
-	if _, listed := d.found[key]; listed || len(d.found) < d.cfg.Rows {
-		d.found[key] = foundRow{Found: f, seen: time.Now()} // [wall]
+	row, listed := d.found[f.Nonce]
+	if listed && row.Source != f.Source {
+		return
 	}
+	if !listed {
+		theirs := 0
+		for _, r := range d.found {
+			if r.Source == f.Source {
+				theirs++
+			}
+		}
+		if len(d.found) >= d.cfg.Rows || theirs >= d.cfg.RowsPerSource {
+			return
+		}
+	}
+	d.found[f.Nonce] = foundRow{Found: f, seen: now}
 }
 
 func (d *Discovery) expire(now time.Time) {
