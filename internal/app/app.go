@@ -53,6 +53,10 @@ type restartRequest struct {
 	Seated     bool
 	Passphrase string
 
+	// Place is what a join that was not seated asked its session for, which the next
+	// run asks again; its player's word is for that join alone (JoinPlace).
+	Place JoinPlace
+
 	// Play is how this run was left, which the next one starts as.
 	Play paths.Play
 

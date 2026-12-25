@@ -188,7 +188,7 @@ func (a *App) Loop() (*restartRequest, error) {
 				return next, err
 			}
 		}
-		if next, err := a.joinAnew(a.membership.StartJoinSession(sigChan)); next != nil || err != nil {
+		if next, err := a.joinAnew(a.membership.StartJoinSession(sigChan), a.cfg.Membership.JoinPlace); next != nil || err != nil {
 			return next, err
 		}
 	}
@@ -652,7 +652,7 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 			err := a.membership.TakeSeat(true, place, signals)
 			if err == nil || a.membership.HoldsPlace() || errors.Is(err, membership.ErrSessionCanceled) ||
 				errors.Is(err, membership.ErrSessionMoved) {
-				return a.joinAnew(err)
+				return a.joinAnew(err, place)
 			}
 			a.log.Info("session", "msg", "join refused at its press", "join", link.Shown(a.cfg.Membership.JoinAddress),
 				"error", err.Error())
@@ -662,15 +662,15 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 }
 
 // joinAnew answers a seat or a start gate that found its session playing another
-// game with the run that joins that one: pressed already, and holding the bots this
-// run was to seat once it was in. Any other failure is the join's own.
-func (a *App) joinAnew(err error) (*restartRequest, error) {
+// game with the run that joins that one: pressed already, asking for place, and holding
+// the bots this run was to seat once it was in. Any other failure is the join's own.
+func (a *App) joinAnew(err error, place JoinPlace) (*restartRequest, error) {
 	if !errors.Is(err, membership.ErrSessionMoved) {
 		return nil, err
 	}
 	a.log.Info("session", "msg", "joining the session's new game", "join", link.Shown(a.cfg.Membership.JoinAddress))
 	return &restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true, Follow: a.cfg.Membership.Follow},
-		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots, Passphrase: a.cfg.Membership.Passphrase}, nil
+		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots, Passphrase: a.cfg.Membership.Passphrase, Place: place}, nil
 }
 
 // joinPressed reports whether ev is the press that seats a waiting join: one that
