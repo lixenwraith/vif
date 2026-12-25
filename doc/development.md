@@ -412,9 +412,9 @@ keeps files) takes only its own flag, the configuration flags, the log's and
 draws nothing, `-headless`, `-serve` or a `-script` with no `-watch`, refuses `-g`,
 `-gui`, `-cli`, `-maximized`, `-fullscreen`, `-scale` and `-mute` the same way
 (`-serve draws nothing, reading no -mute`), and one that can dial no door over TLS,
-`-serve` or `-headless` without `-join`, refuses `-ca`: any other may, by its flags or a
-`:join`, `:spectate` or `:host` typed in it. `-name`
-follows a `-join` target's name rule (lowercase letters, digits and `-`);
+`-serve`, or `-headless` with neither `-join` nor `-script`, refuses `-ca`: every other
+run takes it, for a door its flags name or a later `:join`, `:spectate` or `:host` does.
+`-name` follows a `-join` target's name rule (lowercase letters, digits and `-`);
 `-passphrase` is refused beside `-admit ticket:`, `-l=DIR` beside `-log-stdout`,
 and the `-slow-*` and `-shed-*` bounds take a finite number, 0 or more. An interactive `-host` plays at once and opens its
 port once the clock runs; `:host <addr> [host|migrate]` does the same on a run that

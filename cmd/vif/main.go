@@ -382,7 +382,7 @@ func unreadFlag() error {
 		asked, own = "-bot "+flagSession.botFiles()[0], "bot"
 	case *flagWatch: // draws, as a replay not headless does
 	case *flagHeadless:
-		if undrawn = "-headless"; flagSession.join == "" {
+		if undrawn = "-headless"; flagSession.join == "" && *flagScript == "" { // a script may :host
 			undialed = "-headless without -join"
 		}
 	case flagSession.serve != "":

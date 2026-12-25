@@ -612,8 +612,8 @@ to wait.
   budgets on the address it names. Whoever writes that header names the address, so
   `-route-proxy-from` names the edge and a dial from any other peer is closed. A deployment with no such edge gives the router
   `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends TLS itself; the
-  game's `vifs://` dials TLS with the system's roots, as a wss door is dialed, or
-  pins the fingerprint the sessions API carries.
+  game's `vifs://` dials TLS with the system's roots or what `-ca` names, as a wss door
+  is dialed, or pins the fingerprint the sessions API carries.
 - The ticket key is a file in `/etc/vif-router`, `root:vif-router` 0640 as
   `router.env` is, made once on the node (`vif-router keygen`) by the first install
   ([Deploying §11](kube-docker-deploy.md#11-the-router)) and by

@@ -434,6 +434,7 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 		{args: []string{"-headless", "-bot", "-games", "-1", "-ca", pin}, unread: "-ca"}, // -games ends it were -ca read
 		{args: []string{"-headless", "-bot", "-join", "wss://127.0.0.1:1/", "-ca", pin}, draws: true},
 		{args: []string{"-script", script, "-ca", pin}},
+		{args: []string{"-headless", "-bot", "-script", script, "-ca", pin}},
 		{args: []string{"-g", "-ca", pin}, draws: true},
 		{args: []string{"-watch", "-script", script, "-g"}, draws: true},
 		{args: []string{"-check", "-d", "-l=" + logs, "-dev=false"}},
