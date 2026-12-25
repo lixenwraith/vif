@@ -542,9 +542,29 @@ func TestASubscriberOwedTooManyBytesIsDropped(t *testing.T) {
 		w.Frame(testEpoch, body)
 		w.Mark(n)
 		feedWant(t, feedTickFrames(t, port, n), fmt.Sprintf("0x12:%s", body))
+		if owed := n * 1 << 10; (hub.Subscribers() == 2) != (owed < uint64(cfg.Head+cfg.Tail)) {
+			t.Fatalf("with %d bytes sent that one does not read, %d subscribers stand; %d is the most one may be owed", owed, hub.Subscribers(), cfg.Head+cfg.Tail)
+		}
 	}
 	if n, dropped := hub.Subscribers(), hub.Totals().Dropped; n != 1 || dropped != 1 {
 		t.Fatalf("%d subscribers remain and %d were let go, want the one that reads and the one that does not", n, dropped)
+	}
+}
+
+// TestANewcomerIsSentTheLargestStartingPointAndTail: what a hub keeps to begin a
+// subscriber with, at its largest, is no more than one may be owed.
+func TestANewcomerIsSentTheLargestStartingPointAndTail(t *testing.T) {
+	cfg := feedConfig()
+	cfg.Head, cfg.Tail = 2<<10, 2<<10
+	hub, _ := feedOrigin(t, cfg)
+	hub.head, hub.tail = feedRecord(FeedSync, make([]byte, cfg.Head)), [][]byte{make([]byte, cfg.Tail)}
+	stalled, server := net.Pipe()
+	defer stalled.Close()
+	if err := hub.Subscribe(server, false); err != nil {
+		t.Fatal(err)
+	}
+	if n, dropped := hub.Subscribers(), hub.Totals().Dropped; n != 1 || dropped != 0 {
+		t.Fatalf("%d subscribers remain and %d were let go, want the newcomer to stand", n, dropped)
 	}
 }
 

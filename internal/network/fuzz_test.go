@@ -306,6 +306,20 @@ func FuzzAWatchHeadGivesAViewerNoPlace(f *testing.F) {
 	placed, _ := head.Encode()
 	f.Add(whole)
 	f.Add(placed)
+	for what, edit := range map[string]func(*WatchHead){
+		"more frames than a session schedules": func(h *WatchHead) { h.Epochs = make([][]byte, parameter.NetworkScheduledMax+1) },
+		"an offer longer than a frame": func(h *WatchHead) {
+			h.Offer.Roster = slices.Repeat(h.Offer.Roster, link.MaxPayloadSize/len(`{"id":1,"slot":0}`))
+		},
+	} {
+		past := head
+		edit(&past)
+		b, _ := past.Encode()
+		if _, err := DecodeWatchHead(b); err == nil {
+			f.Fatalf("a head with %s was read", what)
+		}
+		f.Add(b)
+	}
 	f.Add(whole[:len(whole)-1])
 	f.Add([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01})
 	f.Add([]byte{})
@@ -313,6 +327,9 @@ func FuzzAWatchHeadGivesAViewerNoPlace(f *testing.F) {
 		h, err := DecodeWatchHead(b)
 		if err != nil {
 			return
+		}
+		if max(len(h.Epochs), len(h.States)) > parameter.NetworkScheduledMax {
+			t.Fatalf("a viewer was handed %d epochs and %d states", len(h.Epochs), len(h.States))
 		}
 		o := h.Offer
 		if o.Assigned != 0 || o.Relay != 0 || o.Chain != nil || o.TermKeys != nil || o.KeepOut != nil || o.Pass != nil || o.Door != nil {

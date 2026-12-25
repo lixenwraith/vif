@@ -431,9 +431,9 @@ func (h *FeedHub) begin(s *feedSub) {
 }
 
 // send queues rec for one subscriber, dropping one whose queue is full, or who would
-// be owed more bytes than a starting point and the tail it is kept under.
+// be owed more bytes than a starting point's record and the tail it is kept under.
 func (h *FeedHub) send(s *feedSub, rec []byte) bool {
-	if s.owed.Add(int64(len(rec))) <= int64(h.cfg.Head+h.cfg.Tail) {
+	if s.owed.Add(int64(len(rec))) <= int64(1+binary.MaxVarintLen64+h.cfg.Head+h.cfg.Tail) {
 		select {
 		case s.ch <- rec:
 			return true

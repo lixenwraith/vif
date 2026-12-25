@@ -813,8 +813,11 @@ func DecodeWatchHead(b []byte) (WatchHead, error) {
 	}
 	var h WatchHead
 	offer, ok := take()
-	if !ok {
+	switch {
+	case !ok:
 		return h, short
+	case len(offer) > link.MaxPayloadSize: // the frame every other offer comes in
+		return h, fmt.Errorf("watch head offer of %d bytes", len(offer))
 	}
 	if err := json.Unmarshal(offer, &h.Offer); err != nil {
 		return h, fmt.Errorf("watch head offer: %w", err)
@@ -826,6 +829,9 @@ func DecodeWatchHead(b []byte) (WatchHead, error) {
 		n, ok := count() // each body is a byte at least, so a count past what is left is refused
 		if !ok {
 			return h, short
+		}
+		if n > parameter.NetworkScheduledMax { // a body may be empty, and holds more than its byte
+			return h, fmt.Errorf("watch head lists %d frames", n)
 		}
 		for range n {
 			body, ok := take()
