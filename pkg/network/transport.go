@@ -156,7 +156,7 @@ func (t *Transport) serve(ln net.Listener, peer func(net.Conn) (PeerID, error)) 
 	t.listenMu.Lock()
 	defer t.listenMu.Unlock()
 	if !t.running.Load() {
-		return errors.New("transport is stopped")
+		return errStopped
 	}
 	if t.listener == nil {
 		t.listener = ln
@@ -345,7 +345,7 @@ func (t *Transport) serveSession(addr string, accept func(net.Conn) (PeerID, err
 	t.listenMu.Lock()
 	defer t.listenMu.Unlock()
 	if !t.running.Load() {
-		return "", errors.New("transport is stopped")
+		return "", errStopped
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -376,12 +376,11 @@ func (t *Transport) closeSession(bound string) bool {
 // handshake; one from a door a router publishes, which shows the router's address
 // whoever dialed it, waits for one and is in no address's share.
 func (t *Transport) serveConn(conn net.Conn, d door) error {
-	stopped := errors.New("transport is stopped")
 	held := &place{}
 	if !InProcess(conn.RemoteAddr()) {
 		if !t.handshakes.wait(t.stopCh) {
 			_ = conn.Close()
-			return stopped
+			return errStopped
 		}
 		held.in = t.handshakes
 	}
@@ -394,7 +393,7 @@ func (t *Transport) serveConn(conn net.Conn, d door) error {
 	if !running {
 		held.leave()
 		_ = conn.Close()
-		return stopped
+		return errStopped
 	}
 	go t.handshake(conn, d, held)
 	return nil

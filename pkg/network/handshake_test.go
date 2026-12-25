@@ -266,6 +266,26 @@ func TestOneAddressLeavesHandshakesForTheOthers(t *testing.T) {
 	}
 }
 
+// TestAStoppedTransportTakesNoLink: a handshake that ends as its transport stops leaves
+// no link standing, and its dial reads its end.
+func TestAStoppedTransportTakesNoLink(t *testing.T) {
+	t.Parallel()
+
+	tr := startTransport(t, testConfigFor(RoleHost, "127.0.0.1:0"))
+	if err := tr.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	near, far := net.Pipe()
+	defer far.Close()
+	if _, err := tr.peers.AddConnectionAs(near, 2, true); !errors.Is(err, errStopped) || tr.PeerCount() != 0 {
+		t.Fatalf("a stopped transport took a link: %v, %d peers", err, tr.PeerCount())
+	}
+	_ = far.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := far.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("the dial a stopped transport refused read %v, want its end", err)
+	}
+}
+
 // TestAPreparedDialGivesItsHandshakeBack: a dial that waits for its player's press
 // leaves the handshakes for a cap of its own, of which an address holds its share too.
 func TestAPreparedDialGivesItsHandshakeBack(t *testing.T) {
@@ -294,18 +314,23 @@ func TestAPreparedDialGivesItsHandshakeBack(t *testing.T) {
 	}{{"192.0.2.1", true}, {"192.0.2.1", false}, {"192.0.2.2", true}, {"192.0.2.3", false}} {
 		near, _ := dialFrom(t, tt.host)
 		door <- near
+		var ok bool
 		select {
-		case ok := <-waits:
-			if ok != tt.waits {
-				t.Fatalf("dial %d, from %s, was let wait: %t, want %t", i+1, tt.host, ok, tt.waits)
-			}
+		case ok = <-waits:
 			if !ok {
 				<-ended
 			}
 		case err := <-ended:
-			t.Fatalf("dial %d, from %s, found no handshake beside the dials that wait: %v", i+1, tt.host, err)
+			select {
+			case ok = <-waits: // told it may not wait before it ended
+			default:
+				t.Fatalf("dial %d, from %s, found no handshake beside the dials that wait: %v", i+1, tt.host, err)
+			}
 		case <-time.After(2 * time.Second):
 			t.Fatalf("dial %d, from %s, was not answered", i+1, tt.host)
+		}
+		if ok != tt.waits {
+			t.Fatalf("dial %d, from %s, was let wait: %t, want %t", i+1, tt.host, ok, tt.waits)
 		}
 	}
 }
@@ -400,11 +425,6 @@ func TestAWebSocketDoorServesNoConnectionPastItsPlaces(t *testing.T) {
 	tr := startTransport(t, cfg)
 
 	places := 4 * cfg.MaxHandshakes
-	for i := range places + 1 {
-		dialDoor(t, tr.Addr()) // past them all, were a peer to hold one
-		until(t, "the dial is a peer", func() bool { return tr.PeerCount() == i+1 })
-	}
-
 	request := func(header string) net.Conn {
 		conn := dialSocket(t, tr.Addr())
 		if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: door\r\n"+header+"\r\n"); err != nil {

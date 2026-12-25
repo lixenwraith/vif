@@ -524,6 +524,7 @@ type PeerManager struct {
 	maxPeers int
 	config   *Config
 	gone     LinkTotals // what the links that closed carried
+	closed   bool       // by Close, after which it takes no link
 
 	// Callbacks
 	onConnect    func(id PeerID, served bool)
@@ -556,6 +557,9 @@ func (pm *PeerManager) SetHandlers(
 // to from its end: nothing failed, so nobody is told of it.
 var ErrLinkStands = errors.New("a link to this participant stands or is opening")
 
+// errStopped refuses a stream or a link to a transport that has stopped.
+var errStopped = errors.New("transport is stopped")
+
 // AddConnectionAs registers a stream under its session-assigned participant ID;
 // served says the far end joined the session through this one. A stream it refuses it
 // closes, off the lock: every link's send takes that, and a close may wait.
@@ -571,6 +575,9 @@ func (pm *PeerManager) register(conn net.Conn, id PeerID, served bool) error {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 
+	if pm.closed { // by a Stop its handshake ended beside
+		return errStopped
+	}
 	if id == 0 {
 		return errors.New("peer id must be non-zero")
 	}
@@ -744,12 +751,12 @@ func (pm *PeerManager) PeerCount() int {
 	return len(pm.peers)
 }
 
-// Close disconnects all peers and waits for their queued frames, flushed side by
-// side under closeFlush.
+// Close disconnects all peers, takes no link from then on, and waits for the frames
+// they have queued, flushed side by side under closeFlush.
 func (pm *PeerManager) Close() {
 	pm.mu.Lock()
 	peers := pm.peers
-	pm.peers = make(map[PeerID]*Peer)
+	pm.peers, pm.closed = make(map[PeerID]*Peer), true
 	pm.mu.Unlock()
 
 	for _, peer := range peers {
