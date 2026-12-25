@@ -164,7 +164,9 @@ func post(url string, body any, token string, want int, reply any, timeout time.
 		return fmt.Errorf("the site answered %s", answer.Status)
 	}
 	if reply != nil && len(answer.Body) > 0 {
-		return json.Unmarshal(answer.Body, reply)
+		if err := json.Unmarshal(answer.Body, reply); err != nil {
+			return link.PlainFailure(err)
+		}
 	}
 	return nil
 }

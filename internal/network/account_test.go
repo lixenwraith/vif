@@ -208,8 +208,18 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 			t.Errorf("%s reads %d bytes, %.200q; want what prints of it within %d", what, len(line), line, link.PlainLineMax)
 		}
 	}
-	if err := post(garbled.URL, nil, "", http.StatusOK, nil, time.Second); err == nil || len(err.Error()) > link.PlainLineMax {
-		t.Errorf("a site that answers no HTTP fails as %q", err)
+	misread := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"rows": map[string]int{long: 1}})
+	}))
+	defer misread.Close()
+	var rows struct{ Rows map[string]string }
+	for what, err := range map[string]error{
+		"answers no HTTP":                  post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
+		"answers what this build misreads": post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
+	} {
+		if err == nil || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
+			t.Errorf("a site that %s fails as %q", what, err)
+		}
 	}
 	for _, code := range []RefusalCode{0, RefusalFull} {
 		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {

@@ -520,15 +520,15 @@ func PlainLine(text string, most int) string {
 	return text
 }
 
-// PlainFailure is why an exchange with a site failed, said as PlainLine says a far
-// end's words, since an error quotes some of them, its certificate's names among them.
+// PlainFailure is why an exchange failed, said as PlainLine says a far end's words,
+// since an error quotes some of them, its certificate's names among them.
 func PlainFailure(err error) error { return PlainError{PlainLine(err.Error(), PlainLineMax), err} }
 
 // prints reports text PlainLine changes nothing of.
 func prints(text string) bool { return PlainLine(text, len(text)) == text }
 
 // plainNetError names what a player can do about a bind or a dial that failed. An
-// error it does not know passes through as it is.
+// error it does not know keeps its own words (PlainFailure).
 func plainNetError(err error) error {
 	var (
 		op     *net.OpError
@@ -566,7 +566,7 @@ func plainNetError(err error) error {
 	case errors.As(err, &verify):
 		text = "the host's certificate is not one this machine trusts; -ca names what to trust it by"
 	default:
-		return err
+		return PlainFailure(err)
 	}
 	return PlainError{text, err}
 }

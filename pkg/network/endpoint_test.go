@@ -150,9 +150,11 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	defer garbled.Close()
 	_, _, unmade := RequestSession(garbled.URL, 0, 0, "", "", 5*time.Second)
 	_, unlisted := SiteScenarios(garbled.URL, 5*time.Second)
+	_, unopened := Dial(strings.Replace(garbled.URL, "http", "ws", 1), DefaultConfig())
 	_, unread := SiteScenarios(misread.URL, 5*time.Second)
 	for what, err := range map[string]error{
-		"a session no HTTP answered": unmade, "a listing no HTTP answered": unlisted, "a listing this build does not read": unread,
+		"a session no HTTP answered": unmade, "a listing no HTTP answered": unlisted, "a route no HTTP answered": unopened,
+		"a listing this build does not read": unread,
 	} {
 		if err == nil || !prints(err.Error()) || len(err.Error()) > PlainLineMax {
 			t.Errorf("%s fails as %q", what, err)
