@@ -226,6 +226,9 @@ func (o SessionOffer) Validate() error {
 	if o.Term < FirstTerm {
 		return errors.New("join offer carries no authority term")
 	}
+	if err := listsFit(o.Term, o.TermKeys, o.KeepOut); err != nil {
+		return fmt.Errorf("join offer %w", err)
+	}
 	ids := make(map[link.PeerID]bool, len(o.Roster))
 	slots := make(map[uint8]bool, len(o.Roster))
 	cursorless := link.PeerID(0)
@@ -272,7 +275,8 @@ func (o SessionOffer) Validate() error {
 }
 
 // ValidatePreview rejects a preview no dialer can prepare on: one naming no host or
-// term, one that already assigns a place, or one relayed by the host itself.
+// term, one whose lists no session wrote (listsFit), one that already assigns a place,
+// or one relayed by the host itself.
 func (o SessionOffer) ValidatePreview() error {
 	switch {
 	case o.Host == 0 || o.Assigned != 0:
@@ -281,6 +285,9 @@ func (o SessionOffer) ValidatePreview() error {
 		return errors.New("join preview carries no authority term")
 	case o.Relay == o.Host:
 		return errors.New("join preview names the host as its own relay")
+	}
+	if err := listsFit(o.Term, o.TermKeys, o.KeepOut); err != nil {
+		return fmt.Errorf("join preview %w", err)
 	}
 	return nil
 }

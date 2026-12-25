@@ -370,14 +370,15 @@ the site.
   rewrites along a published route, and the dial shows the pass it keeps for that
   key over a key it proves (`ChoosePass`), or none.
 - **Checked** at every door of the session (`Coordinator.Pass`): the authority, a
-  successor and a relay, each holding the authority key of every term from the
-  offer or the handoff record (`SessionOffer.TermKeys`, `HandoffRecord.TermKeys`,
-  `network.TermKey`; a record naming another key for a term the receiver lived
-  through is refused). The door verifies the pass against that term's key and the
-  clock (`VerifyPass`), then the first authority key, then that the key it names is
-  among those the dial proved, then the keep-out list: one round trip and two
-  signature checks, about a hundred microseconds on a desktop core. A relay checks
-  before it carries the dial on, and the authority checks again (`RelayJoin.Pass`).
+  successor and a relay, each holding the authority key of every term from the offer
+  or the handoff record (`SessionOffer.TermKeys`, `HandoffRecord.TermKeys`,
+  `network.TermKey`; either names one a term or none, and a record naming another
+  key for a term the receiver lived through is refused). The door verifies the pass
+  against that term's key and the clock (`VerifyPass`), then the first authority
+  key, then that the key it names is among those the dial proved, then the keep-out
+  list: one round trip and two signature checks, about a hundred microseconds on a
+  desktop core. A relay checks before it carries the dial on, and the authority
+  checks again (`RelayJoin.Pass`).
 - **Placed** by its key: back in the place the key holds, or a new place once the
   Wraith was dismissed. It is what spares a redial the gate: the passphrase exchange
   at a player's door (§3.5), the ticket at a pod's (§3.6).

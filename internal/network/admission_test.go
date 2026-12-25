@@ -606,3 +606,39 @@ func TestAHandoffRecordNamesAKeyATerm(t *testing.T) {
 		}
 	}
 }
+
+// TestAnOfferNamesAKeyATermOrNone: an offer and a preview that name term keys name one
+// for every term up to theirs and keep out no more than a session holds, as a handoff
+// record does; one naming none is a fixture's, taken while its term counts no more
+// terms than a list could name.
+func TestAnOfferNamesAKeyATermOrNone(t *testing.T) {
+	first, second := NewKey().ID(), NewKey().ID()
+	for name, tt := range map[string]struct {
+		term    AuthorityTerm
+		keys    []string
+		keepOut int
+		ok      bool
+	}{
+		"none":                        {FirstTerm + 1, nil, 0, true},
+		"one a term":                  {FirstTerm + 1, []string{first, second}, parameter.KeepOutKept, true},
+		"none for an earlier term":    {FirstTerm + 1, []string{"", second}, 0, true},
+		"a term short":                {FirstTerm + 1, []string{second}, 0, false},
+		"a term over":                 {FirstTerm, []string{first, second}, 0, false},
+		"one of a term past counting": {math.MaxUint64, []string{first}, 0, false},
+		"none, for the most terms":    {maxTermUnkeyed, nil, 0, true},
+		"none, for one term more":     {maxTermUnkeyed + 1, nil, 0, false},
+		"none, for a term past all":   {math.MaxUint64, nil, 0, false},
+		"too many kept out":           {FirstTerm, []string{first}, parameter.KeepOutKept + 1, false},
+	} {
+		offer := testOffer()
+		offer.Term, offer.TermKeys, offer.KeepOut = tt.term, tt.keys, make([]string, tt.keepOut)
+		preview := offer
+		preview.Assigned = 0
+		if err := offer.Validate(); (err == nil) != tt.ok {
+			t.Errorf("an offer naming %s: %v", name, err)
+		}
+		if err := preview.ValidatePreview(); (err == nil) != tt.ok {
+			t.Errorf("a preview naming %s: %v", name, err)
+		}
+	}
+}
