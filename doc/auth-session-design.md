@@ -185,7 +185,7 @@ What each surface checks, and what it trusts:
   under that TLS, bound to its leaf):
   `PublishRequest` names the session, and its `Resume` token, a bearer secret, keeps
   the door's name for `NetworkTunnelResumeWindow` (the away window) after a lost control
-  connection, an address that loses more than the hub keeps ageing out its own names
+  connection, the hub, past the names it keeps, aging out the losing address's own
   first (`TunnelHub.lose`); `-doors-per-address`, and the join budget per
   publication. The token is the last bearer secret on the wire (§9).
 - **The join handshake** (`network.HostAcceptor`): route, budget
@@ -257,14 +257,15 @@ its kind is issued for; `SpentTickets`, a `signed.Spent` bounded by
 `SpentTicketsKept`, which holds an id until its ticket can no longer verify;
 `AdmissionKind` (play, watch, create, publish), by name on the wire; `SubjectOf`, an
 address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x30
-bodies, `MaxAuthFrame` their bound; the refusal kinds `RefusalSignIn` (retry after
-signing in), `RefusalCredential` and `RefusalDropped` (no retry). Tests, one a rule,
-and fuzz targets over the token forms, the join handshake at the host's end and at
-the dialer's, the peer link and a control connection's streams. A binding shows in a
-refusal alone, since a stream that hides its leaf leaves a dial unbound and admitted:
-the tests end the dial's TLS in a stranger (`middleOf`, `strangerBefore`), who proves
-a key of its own where the passphrase exchange is what is tested, or in an edge ahead
-of the router (`edgeBefore`).
+bodies, `MaxAuthFrame` the answer's bound and each later step's; the refusal kinds
+`RefusalSignIn` (retry after signing in), `RefusalCredential` and `RefusalDropped`
+(no retry). Tests, one a rule, and fuzz targets over the token forms, the join
+handshake at the host's end and at the dialer's, the peer link and a control
+connection's streams. A binding shows in a refusal alone, since a stream that hides
+its leaf leaves a dial unbound and admitted: the tests end the dial's TLS in a
+stranger (`middleOf`, `strangerBefore`), who proves a key of its own where the
+passphrase exchange is what is tested, or in an edge ahead of the router
+(`edgeBefore`).
 
 A public key travels as its base64 string (`network.EncodeKey`), not `[]byte`:
 `RosterEntry` is compared with `slices.Equal` (`SameRoster`), a payload field is TOML
@@ -361,16 +362,17 @@ The dial's answer is bounded (`MaxAuthFrame`), as is each step it takes after it
 (`maxJoinStep`), and the question, in whose place a preview may come, by its frame; the
 join handshake's two fuzz targets script them.
 
-Over TLS both ends bind what a dial proves to the leaf certificate it was shown, its
-keys at every door and its passphrase exchange (§3.5), so what a stranger who ends
-the dial's TLS carries on is refused. The door's question names its leaf
-(`AuthResponse.Leaf`): the one it serves where it ends TLS itself (`LeafBinding`),
-and where its stream is a tunnel it dialed under TLS, a relay's or a routed game's
-door, the one the tunnel was shown (`leafOf`), the front door's, which a dial over
-that TLS is shown too, the site's edge serving one certificate on 7777 and 443. One
-shown another, by a route that serves its own or once the edge renewed its certificate
-under a standing tunnel, is refused there until the tunnel is dialed anew
-([todo](todo.md#have-a-published-door-name-the-certificate-its-dials-are-shown-now)).
+Over TLS both ends bind what a dial proves, its keys and its passphrase exchange
+(§3.5), to the leaf certificate it was shown, wherever the door's question names one,
+so what a stranger who ends the dial's TLS carries on is refused there. The question
+names the door's leaf (`AuthResponse.Leaf`): the one it serves where it ends TLS
+itself (`LeafBinding`), and where its stream is a tunnel it dialed under TLS, a
+relay's or a routed game's door, the one the tunnel was shown (`leafOf`), the front
+door's, which a dial over that TLS is shown too, the site's edge serving one
+certificate on 7777 and 443. One shown another is refused there: by a route that
+serves a certificate of its own, always, and once the edge renewed its own under a
+standing tunnel, until that tunnel is dialed anew
+([todo](todo.md#have-each-door-behind-the-router-name-the-certificate-its-dials-are-shown)).
 The dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag
 does: `leaf`, to the leaf it was shown; `declined`, shown one where the question
 names none; nothing, shown none, over tcp and ws and from a page, which reads no
@@ -379,10 +381,11 @@ door refuses `leaf` where it has none and `declined` where it has one
 (`DoorBinding`), and a claim flipped or stripped on the way fails the proof, so a
 machine in the middle cannot have both ends skip binding where the dial can bind. A
 door that sees no TLS, as a pod behind a front door that ends it, takes a dial shown
-a leaf as declined: that dial is unbound, its check of the site's certificate
-standing in, as a page's is, its browser's check doing so. The leaf is read from
-under a websocket (`tlsOf`), stopping at the `*tls.Conn`, which has a `NetConn` of
-its own.
+a leaf as declined, its proofs unbound: that dial goes by the certificate it takes, the
+one `-ca` or the site's pin names, else one the system trusts or a self-signed one as
+it is (`dialTLS`). A page's dial is unbound too, its browser's check of the
+certificate standing in. The leaf is read from under a websocket (`tlsOf`), stopping
+at the `*tls.Conn`, which has a `NetConn` of its own.
 
 Through the router (D5) the same frames run end to end, the router placing itself
 between the question and the answer for one frame each way (`tcpRouter.exchange`): it
@@ -777,9 +780,10 @@ The threats, and the part that meets each:
 2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
    and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
    of how it bound under each (§3.3), so nothing it carries on admits it at a door that
-   sees its TLS; a pod sees none, and the site's certificate alone stands there. The
+   sees its TLS; a pod sees none, and `-ca` or the site's pin is what a native dial
+   holds the certificate there to, a browser's check what a page's is held to. The
    door itself is authenticated by the exchange alone, which a dial given its
-   session's passphrase requires (§3.5).
+   session's passphrase runs unless it shows a pass (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
    tickets (§3.6), and keep-out by key or account (§3.4). A host that names another's
    session is shown no key kept for it (§3.2).

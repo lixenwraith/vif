@@ -6,7 +6,7 @@ complete -c vif -o serve -x -d 'Bind a headless session with no local cursor at 
 complete -c vif -o cert -r -F -d 'Certificate chain a wss:// door serves, PEM; for -host, -serve or :host'
 complete -c vif -o key -r -F -d 'The certificate\'s private key, PEM; default the -cert file'
 complete -c vif -o selfsign -d 'Serve wss:// with a certificate made for this run, in place of -cert: encrypted, and taken as it is by a terminal that joins'
-complete -c vif -o passphrase -x -d 'Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join or -spectate, the host\'s, which its door must prove it holds too'
+complete -c vif -o passphrase -x -d 'Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join or -spectate, the host\'s, and a door that asks for none is refused'
 complete -c vif -o passphrase-file -r -F -d 'Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for -host or -serve'
 complete -c vif -o admit -x -d 'What a -host or -serve door admits beside a pass: open, or the site\'s tickets under the router\'s public key(s), comma-separated, and no bare key'
 complete -c vif -o ca -r -F -d 'What the run trusts every door it dials over TLS by, a host\'s or a router\'s, in place of the system\'s roots and of a self-signed certificate taken as it is: a PEM file holding each one\'s issuer, or one certificate\'s own fingerprint'

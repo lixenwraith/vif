@@ -30,9 +30,9 @@ import (
 // ticket or a passphrase exchange. The frames, the tokens and the proofs are defined
 // here; doc/auth-session-design.md §3 is the design.
 
-// MaxAuthFrame bounds either admission frame's payload: the keys a run proves at
-// their most (PlacesKept), a pass or a ticket of a few hundred bytes, a SCRAM step
-// under a kilobyte.
+// MaxAuthFrame bounds a dial's answer and each step past the question: the keys a run
+// proves at their most (PlacesKept), a pass or a ticket of a few hundred bytes, a SCRAM
+// step under a kilobyte. The question, in whose place a preview may come, is a frame's.
 const MaxAuthFrame = 8192
 
 // AdmissionKind is what an admission is for. A pass and a ticket each carry one.

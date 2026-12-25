@@ -1195,15 +1195,15 @@ key of the term it names, which the offer and the handoff record carry for every
 (`TermKeys`), then the proof over the key it names, then the keep-out list
 (`Membership.checkPass`); a relay checks before it carries the dial on, and the
 authority again. At an open door it buys nothing: it is what a gate, a passphrase or
-the site's ticket, lets a returning player skip. There it seats its holder once at a
-time, giving a new place only while the place its key holds and the last new one it
-gave are away (`passSeatedLocked`). `:player drop` keeps the dropped participant's
-key out (`KeepOut`, carried by the offer and the record and fed by the departure
-crossing on every instance, `KeepOutKept` at most), so its redial is refused
-`RefusalDropped` at the authority's door, a successor's and a relay's; the dropped
-person plays on alone, as after `:leave`, and a dropped bot's run ends. A fresh key
-is admitted: the session name is a routing key, not an identity, and what a drop
-holds past the keys is the account its ticket named
+the site's ticket, lets a returning player skip. In a gated session it seats its holder
+once at a time, giving a new place only while the place its key holds and the last new
+one it gave are away or gone (`passSeatedLocked`). `:player drop` keeps the dropped
+participant's key out (`KeepOut`, carried by the offer and the record and fed by the
+departure crossing on every instance, `KeepOutKept` at most), so its redial is
+refused `RefusalDropped` at the authority's door, a successor's and a relay's; the
+dropped person plays on alone, as after `:leave`, and a dropped bot's run ends. A
+fresh key is admitted: the session name is a routing key, not an identity, and what a
+drop holds past the keys is the account its ticket named
 ([Auth and session design §3.4](auth-session-design.md#34-session-passes)).
 
 **The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
