@@ -1324,9 +1324,9 @@ func TestAHeadlessBotEndsWhenItsSessionDoes(t *testing.T) {
 }
 
 // TestTheRosterSaysOfEachCursorWhetherABotDrivesIt: a bot's own run is a bot's where
-// it hosts and where it joins, by its word, and a held participant whatever it
-// says: the host's seat, and one that names a holder and no bot. A person's is not.
-// Every instance holds each cursor so, and so does the replay of the host's journal.
+// it hosts and where it joins, by its word, and so is the host's seat. A person's is
+// not. Every instance holds each cursor so, and so does the replay of the host's
+// journal.
 func TestTheRosterSaysOfEachCursorWhetherABotDrivesIt(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	addr, capture := freeAddress(t), journal.NewCapture()
@@ -1335,13 +1335,11 @@ func TestTheRosterSaysOfEachCursorWhetherABotDrivesIt(t *testing.T) {
 	waitForCursors(t, host, 2)
 	person, _ := mustSocketJoiner(t, addr, fixtureSeed, 120, 40)
 	t.Cleanup(tickInBackground(person))
-	pending, offered := dialSession(t, addr)
-	takePlace(t, pending, offered, network.JoinerReport{Holder: engine.CoordinatorParticipant, Width: 120, Height: 40})
 	joined, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr}}, "default", nil)
 
 	id := link.PeerID(person.membership.LocalParticipant())
 	for name, a := range map[string]*App{"the host": host, "the person": person, "the bot that joined": joined} {
-		waitForCursors(t, a, 5)
+		waitForCursors(t, a, 4)
 		for _, p := range a.instance().WorldRoster() {
 			if p.Bot == (p.ID == id) {
 				t.Errorf("%s holds %+v; want participant %d alone a person's", name, p, id)

@@ -673,7 +673,7 @@ or, holding none, on its up link: each relay on the way passes the question on,
 adding the link it came up on, and the answer comes back down those links
 (`RelayJoin.Path`, `Membership.passRelayJoinLocked`); the authority reads the first
 of them as the relay that asked, and refuses one naming a participant it holds a
-link to. A guest that took the session over asks
+link to, itself or nobody. A guest that took the session over asks
 nobody, its door admitting as the host's does into the term it holds. A bot declares its holder and dials no
 peer links, since it shares its holder's fate; its holder's departure takes its
 bot group at the same crossing, to wait with it or to go with it. A person declares no holder: it keeps its slot when
@@ -689,7 +689,9 @@ a run a graph plays itself (`-bot`), which holds nothing and says so at its seat
 replay reads). Hosts may remove any remote
 slot with `:player drop`; removing a bot alone leaves its holder and siblings.
 `:bot drop` also lets a guest remove its own bot. Both accept decimal or hex slots.
-Holder checks are structural; they do not authenticate a peer. The player's view of
+A joiner names the holder its way in stands for and no other (`Membership.wayHolder`):
+nobody at a door, this run on a stream of its own bots', and through a relay nobody or
+that relay, so a bot joins through its holder alone. The player's view of
 these rules is [Bots](bots.md#ownership-and-leaving).
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps

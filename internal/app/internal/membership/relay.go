@@ -207,9 +207,11 @@ func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) fun
 		Assign: func(a network.Admission) (network.SessionOffer, error) {
 			return m.assignWith(a, seatReturning)
 		},
-		Release:     m.releaseParticipant,
-		Admit:       admit,
-		Report:      m.noteJoinerReport,
+		Release: m.releaseParticipant,
+		Admit:   admit,
+		Report: func(id link.PeerID, r network.JoinerReport) error {
+			return m.noteJoinerReport(id, r, m.wayHolder(true))
+		},
 		Prepared:    m.showJoinerPrepared,
 		Name:        name,
 		Authority:   m.firstTermKey,
@@ -313,9 +315,9 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 		Admit: admit,
 		Report: func(id link.PeerID, r network.JoinerReport) error {
 			if m.relayDoorHosts() {
-				return m.noteJoinerReport(id, r)
+				return m.noteJoinerReport(id, r, m.wayHolder(door))
 			}
-			return m.relayReport(local(), id, r)
+			return m.relayReport(m.wayHolder(door), id, r)
 		},
 		Prepared:    m.showJoinerPrepared,
 		Name:        name,
@@ -388,11 +390,12 @@ func (m *Membership) relayAssign(local link.PeerID, a network.Admission) (networ
 	return offer, nil
 }
 
-// relayReport takes what a joiner said of itself: this run's own bot, advertising
-// nothing, or a person, kept for the authority to admit it on.
-func (m *Membership) relayReport(local, id link.PeerID, r network.JoinerReport) error {
-	if r.Holder != 0 && (r.Holder != local || r.Listen != "") {
-		return errors.New("a bot joins through its own holder, and advertises no listener")
+// relayReport takes what a joiner said of itself, kept for the authority to admit it
+// on: this run's own bot, advertising nothing, on a stream whose holder is this run, or
+// a person at a door, which has none (wayHolder).
+func (m *Membership) relayReport(holder, id link.PeerID, r network.JoinerReport) error {
+	if r.Holder != holder || holder != 0 && r.Listen != "" {
+		return errNotItsHolder
 	}
 	d := &m.relay
 	d.mu.Lock()
@@ -622,8 +625,9 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	if len(req.Path) > 0 {
 		relay = req.Path[0]
 	}
-	// A participant this run holds a link to asks on it: no relay speaks for one
-	spoken := relay != from && m.linkedLocked(relay)
+	// A participant this run holds a link to asks on it: no relay speaks for one, nor
+	// for this run, which seats its own bots, nor for nobody
+	spoken := relay != from && (relay == 0 || relay == m.authorityID() || m.linkedLocked(relay))
 	switch req.Step {
 	case network.RelayAbandon:
 		if !spoken {
@@ -754,7 +758,7 @@ func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.
 	if !ok {
 		return fmt.Errorf("participant %d is not joining through participant %d", leaf, relay)
 	}
-	if err := m.noteJoinerReport(leaf, report); err != nil {
+	if err := m.noteJoinerReport(leaf, report, 0, relay); err != nil {
 		return err
 	}
 	m.crossArrivalLocked(leaf, slot)

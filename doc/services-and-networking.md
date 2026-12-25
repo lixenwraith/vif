@@ -351,7 +351,8 @@ back brings of the game it left (`Record`). It travels with the reply rather tha
 the dial because only after construction does a joiner know the terminal it got.
 The geometry is advisory: only a dedicated host given no `-size` reads it, sizing a
 cropping map from the first person that reports one, never a bot seat (see
-[Runtime](runtime.md) §1.2).
+[Runtime](runtime.md) §1.2). The holder is the one the joiner's way in stands for, or the
+join is refused.
 
 ### 7.2 Join identity, and who decides it
 

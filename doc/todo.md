@@ -2454,9 +2454,6 @@ What it still leaves:
   whose process restarts as its relay forks proves no place at the fork's door,
   which names another session than its key was kept for, and is turned away; and a
   door the router publishes is covered by no test.
-- A holder is the joiner's own word at the host (`noteJoinerReport`), so a place a
-  direct guest of the host claimed was a relayed person's bot is kept too, and that
-  person's own `-relay` door could seat it.
 - `:host <addr> migrate` on the kept session moves a policy its people already hold
   as pinned: `beginHostingLocked` guards only a successor asking to pin, so the
   people who came back at `returnAcceptor` give up at this host's loss while its

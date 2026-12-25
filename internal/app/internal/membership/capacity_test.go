@@ -34,6 +34,9 @@ func (stubRun) Scripted() bool { return false }
 // Position is a run that has not ticked.
 func (stubRun) Position() event.Stamp { return event.Stamp{} }
 
+// BuildAnchor is a game that names nothing, the same one in every run.
+func (stubRun) BuildAnchor() event.JournalAnchor { return event.JournalAnchor{} }
+
 // LobbyEvents is a lobby nobody types into.
 func (stubRun) LobbyEvents() <-chan terminal.Event { return nil }
 

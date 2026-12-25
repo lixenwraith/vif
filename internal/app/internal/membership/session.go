@@ -81,11 +81,13 @@ func (m *Membership) HostNetworkConfig() *link.Config {
 // before anything is allocated for it.
 func (m *Membership) sessionAcceptor(admit func(net.Addr) error, door bool) func(net.Conn) (link.PeerID, error) {
 	c := network.Coordinator{
-		Preview:     m.previewParticipant,
-		Assign:      m.assignParticipant,
-		Release:     m.releaseParticipant,
-		Admit:       admit,
-		Report:      m.noteJoinerReport,
+		Preview: m.previewParticipant,
+		Assign:  m.assignParticipant,
+		Release: m.releaseParticipant,
+		Admit:   admit,
+		Report: func(id link.PeerID, r network.JoinerReport) error {
+			return m.noteJoinerReport(id, r, m.wayHolder(door))
+		},
 		Prepared:    m.showJoinerPrepared,
 		Name:        m.cfg.SessionName,
 		Authority:   m.firstTermKey,
@@ -98,6 +100,16 @@ func (m *Membership) sessionAcceptor(admit func(net.Addr) error, door bool) func
 		c.Passphrase, c.Ticket, c.Gated = m.passphraseDoor, m.ticketHook(network.AdmitPlay), m.gated
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
+}
+
+// wayHolder is the holder a joiner names on the way it came in by: none at a door, this
+// run on a stream of its own bots'. It is read as the report arrives, since seatLink
+// builds a stream's acceptor under the world lock.
+func (m *Membership) wayHolder(door bool) link.PeerID {
+	if door {
+		return 0
+	}
+	return link.PeerID(m.localParticipant())
 }
 
 // showJoinerPrepared tells this run's player who is about to join: a dialer whose
@@ -278,8 +290,16 @@ func (m *Membership) PlayersFit(sc resource.Scenario) error {
 	return nil
 }
 
-// Admission records ownership before a bot can enter the lobby or running roster.
-func (m *Membership) noteJoinerReport(id link.PeerID, report network.JoinerReport) error {
+// errNotItsHolder refuses a joiner naming a holder its way in does not stand for.
+var errNotItsHolder = errors.New("a bot joins through its own holder, and advertises no listener")
+
+// noteJoinerReport records whose bot a joiner is before it can enter the lobby or the
+// running roster. Its holder is one of holders, those its way in stands for (wayHolder)
+// and not the joiner's to choose, since a bot leaves with the player it is held by.
+func (m *Membership) noteJoinerReport(id link.PeerID, report network.JoinerReport, holders ...link.PeerID) error {
+	if !slices.Contains(holders, report.Holder) {
+		return errNotItsHolder
+	}
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	// A bot's own run is refused here as a seat is where it is added, for good

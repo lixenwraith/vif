@@ -1,13 +1,25 @@
 package membership
 
 import (
+	"encoding/json"
 	"errors"
+	"net"
 	"os"
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/bot"
+	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/vlog"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 func TestBotRemovalDoesNotFollowReusedRosterIdentities(t *testing.T) {
@@ -50,4 +62,186 @@ func TestABotSeatRefusalIsTheRunsOwnFailure(t *testing.T) {
 	if err := botRefused(sc); err == nil || errors.As(err, new(*network.Refusal)) {
 		t.Fatalf("a bot asked of a scenario seating one player is refused %v; want the run's own failure, no session's refusal", err)
 	}
+}
+
+// wire is one run's end of a session in memory: another run takes what it is sent at
+// once, on the sender's goroutine, as its network system would at its next drain.
+type wire struct {
+	engine.NetworkPort
+	id   uint32
+	runs map[uint32]*Membership
+}
+
+func (w wire) ParticipantID() uint32 { return w.id }
+
+func (w wire) Send(to uint32, kind uint8, body []byte) bool {
+	w.runs[to].onRelayJoin(kind, w.id, body)
+	return true
+}
+
+// guestLinks is a network system whose way to the host is one link up, and that carries
+// whoever is behind it.
+type guestLinks struct {
+	behind
+	up uint32
+}
+
+func (g guestLinks) Up() uint32        { return g.up }
+func (guestLinks) Carries(uint32) bool { return true }
+
+// relayedSession is a session in memory of three runs in a row, each over a bare world
+// and linked to the one before it: the host, participant 1, a guest that relays for
+// others, 2, and a person who came in at that guest's door and relays too, 3.
+func relayedSession(t *testing.T) (host, relay, deep *Membership) {
+	t.Helper()
+	sc, err := resource.LoadScenario(resource.Options{Embedded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := make(map[uint32]*Membership)
+	var roster []network.RosterEntry
+	for id := uint32(engine.CoordinatorParticipant); id <= 3; id++ {
+		m := wraithWorld()()
+		m.run, m.scenario, m.cfg, m.wiring = stubRun{mode: config.ModeHeadless}, &sc, &config.Membership{}, &Wiring{}
+		m.life, m.places, m.log = lifecycle.New(lifecycle.Policy{}), NewPlaceKeeper(nil), vlog.Default()
+		m.world.Resources.Network = engine.NewNetworkResource(wire{id: id, runs: runs})
+		if id != engine.CoordinatorParticipant {
+			m.world.AddSystem(guestLinks{up: id - 1}, engine.SystemProfile{})
+		}
+		runs[id] = m
+		roster = append(roster, network.RosterEntry{ID: link.PeerID(id), Slot: uint8(id - 1), Key: m.ownKey()})
+	}
+	for _, m := range runs {
+		m.sessionRoster = slices.Clone(roster)
+	}
+	runs[1].lateJoins.Store(true)
+	return runs[1], runs[2], runs[3]
+}
+
+// tickless is an instance the authority protocol is asked nothing of but its tick.
+type tickless struct{ converge.Instance }
+
+func (tickless) TickInterval() time.Duration { return parameter.GameUpdateInterval }
+
+// hosting is relay once the session is its own to author, as after a handoff.
+func hosting(relay *Membership) *Membership {
+	_, relay.authority, _ = converge.New(tickless{}, snapshot.Telemetry{}, relay.world.Resources.Status)
+	relay.authority.Open(network.SessionOffer{Host: 2, Term: 2, Roster: relay.sessionRoster}, 2)
+	return relay
+}
+
+// joinAt is a dial that seats at once at accept and answers its offer with report,
+// proving a fresh key and then keys and holding pass, nil for none: what the way in made
+// of it, a refusal the seat's or the report's.
+func joinAt(accept func(net.Conn) (link.PeerID, error), report network.JoinerReport, pass *network.Signed, keys ...network.Key) error {
+	near, far := link.Pipe()
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.Keys, cfg.Passes = append([]network.Key{network.NewKey()}, keys...), []*network.Signed{pass}
+	cfg.Dial = func() (net.Conn, error) { return far, nil }
+	took := make(chan error, 1)
+	go func() {
+		_, err := accept(near)
+		took <- err
+	}()
+	pending, offer, err := network.DialSession("", cfg)
+	if err != nil {
+		return err
+	}
+	defer pending.Close()
+	report.Identity = offer.Identity
+	if err := pending.Complete(nil, report); err != nil {
+		return err
+	}
+	return <-took
+}
+
+// TestABotJoinsThroughItsHolderAlone: a joiner names the holder its way in stands for
+// and no other: nobody at a door, a host's, a relay's or the one a pinned fork kept,
+// and this run on a stream of its own bots'; through a relay, nobody or that relay. A
+// joiner that names one is a bot whatever else it says.
+func TestABotJoinsThroughItsHolderAlone(t *testing.T) {
+	t.Parallel()
+	const host, relay, person = 1, 2, 3
+	away := network.NewKey()
+	for _, way := range []struct {
+		name           string
+		in             func(h, r *Membership, report network.JoinerReport) error
+		takes, refuses []link.PeerID
+	}{
+		{"the host's door", func(h, _ *Membership, report network.JoinerReport) error {
+			return joinAt(h.sessionAcceptor(nil, true), report, nil)
+		}, []link.PeerID{0}, []link.PeerID{host, person}},
+		{"a stream of the host's bots", func(h, _ *Membership, report network.JoinerReport) error {
+			return joinAt(h.sessionAcceptor(nil, false), report, nil)
+		}, []link.PeerID{host}, []link.PeerID{0, person}},
+		{"the door a pinned fork kept", func(h, _ *Membership, report network.JoinerReport) error {
+			h.sessionRoster = append(h.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+			return joinAt(h.returnAcceptor("", nil), report, nil, away)
+		}, []link.PeerID{0}, []link.PeerID{host, person}},
+		{"a relay's door", func(_, r *Membership, report network.JoinerReport) error {
+			return joinAt(r.relayAcceptor(nil, true), report, nil)
+		}, []link.PeerID{0}, []link.PeerID{host, relay}},
+		{"a stream of a relay's bots", func(_, r *Membership, report network.JoinerReport) error {
+			return joinAt(r.relayAcceptor(nil, false), report, nil)
+		}, []link.PeerID{relay}, []link.PeerID{0, host}},
+		{"a relay's door once it hosts", func(_, r *Membership, report network.JoinerReport) error {
+			return joinAt(hosting(r).relayAcceptor(nil, true), report, nil)
+		}, []link.PeerID{0}, []link.PeerID{host, relay}},
+		{"a stream of its bots once it hosts", func(_, r *Membership, report network.JoinerReport) error {
+			return joinAt(hosting(r).relayAcceptor(nil, false), report, nil)
+		}, []link.PeerID{relay}, []link.PeerID{0, person}},
+		{"a relay's word to the host", func(h, r *Membership, report network.JoinerReport) error {
+			leaf, err := relayedPlace(r, nil, network.NewKey())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return h.admitRelayedLocked(relay, leaf, report)
+		}, []link.PeerID{0, relay}, []link.PeerID{host, person}},
+	} {
+		for _, holder := range slices.Concat(way.takes, way.refuses) {
+			h, r, _ := relayedSession(t)
+			err := way.in(h, r, network.JoinerReport{Holder: holder})
+			if want := slices.Contains(way.takes, holder); (err == nil) != want {
+				t.Errorf("%s answered a joiner naming participant %d as its holder %v; want it taken %t", way.name, holder, err, want)
+			}
+			if in := h.sessionRoster[len(h.sessionRoster)-1]; err == nil && in.Bot != (in.Holder != 0) {
+				t.Errorf("%s holds a joiner that named participant %d as %+v; want it a bot where it is held alone", way.name, holder, in)
+			}
+		}
+	}
+}
+
+// TestNoRelaySpeaksForTheHostOrNobody: a step passed on names the relay that asked, never
+// the host itself or nobody, so none is issued a challenge to seat a bot the host holds
+// with, or ends the play of the host's bot or of a person, whom no relay holds.
+func TestNoRelaySpeaksForTheHostOrNobody(t *testing.T) {
+	t.Parallel()
+	const relay, person, bot = 2, 3, 4
+	for _, named := range []link.PeerID{0, engine.CoordinatorParticipant} {
+		host, _, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: bot, Slot: 3, Holder: engine.CoordinatorParticipant, Bot: true})
+		for _, step := range []network.RelayJoin{{Step: network.RelayNonce}, {Step: network.RelayAbandon, Leaf: person}, {Step: network.RelayAbandon, Leaf: bot}} {
+			step.Path = []link.PeerID{named}
+			body, _ := json.Marshal(step) // plain data cannot fail to encode
+			host.decideRelayJoinLocked(relay, body)
+		}
+		if issued, crossed := len(host.relayNonces), host.world.Resources.Event.Queue.Len(); issued != 0 || crossed != 0 {
+			t.Errorf("steps passed on in the name of participant %d were issued %d challenges and crossed %d departures; want neither", named, issued, crossed)
+		}
+	}
+}
+
+// relayedPlace is the place the host gives a dial that proves keys and shows pass, nil
+// for none, and that r carries to it, as r's door asks for one.
+func relayedPlace(r *Membership, pass *network.Signed, keys ...network.Key) (link.PeerID, error) {
+	challenge, err := r.relayNonce()
+	if err != nil {
+		return 0, err
+	}
+	dial := network.Admission{Nonce: challenge, Shown: pass}
+	for _, k := range keys {
+		dial.Proofs = append(dial.Proofs, k.Prove(challenge, nil))
+	}
+	offer, err := r.relayAssign(link.PeerID(r.localParticipant()), dial)
+	return offer.Assigned, err
 }
