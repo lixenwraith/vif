@@ -1378,7 +1378,8 @@ func TestASelfSignedDoorIsJoinedAsItIs(t *testing.T) {
 // TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned: a dial shows its
 // sign-in to a door whose certificate a root this machine trusts issued for the host
 // dialed, or that -ca names by its fingerprint or its issuer. A self-signed door, one
-// certified for another host, and one dialed by no host are joined and shown none.
+// certified for another host, one dialed by no host and one reached in place of the
+// address dialed (Config.Dial) are joined and shown none.
 func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.T) {
 	trusted := trustedAuthority(t)
 	serves := func(cert tls.Certificate) *tls.Config { return &tls.Config{Certificates: []tls.Certificate{cert}} }
@@ -1398,6 +1399,7 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 		ca              string // what -ca names, nothing where empty
 		pinned, vouched bool   // by the site's pin, which its door's own host vouched for
 		hostless        bool
+		replaced        bool // its dial, by one of the same door
 		shown           string
 	}{
 		"a certificate its own host's site names":     {served: own, pinned: true, vouched: true, shown: "tok"},
@@ -1410,6 +1412,8 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 		"a self-signed certificate":                   {served: own},
 		"a trusted root's for another host":           {served: serves(trusted.issue(t, "door.example"))},
 		"a pinned certificate, no host dialed":        {served: own, ca: link.Fingerprint(own), hostless: true},
+		"a pinned certificate, its dial replaced":     {served: own, ca: link.Fingerprint(own), replaced: true},
+		"a trusted root's, its dial replaced":         {served: serves(trusted.issue(t, "127.0.0.1")), replaced: true},
 	} {
 		shown := make(chan string, 1)
 		hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
@@ -1435,6 +1439,10 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 				t.Fatal(err)
 			}
 			cfg.DoorPin = link.DoorPin{Addr: route, TLS: pin, Vouched: tt.vouched}
+		}
+		if tt.replaced {
+			by := cfg.Config
+			cfg.Dial = func() (net.Conn, error) { return link.Dial(route, &by) }
 		}
 		if _, _, err := DialSession(route, cfg); !errors.Is(err, errAsked) {
 			t.Fatalf("%s: the dial ended %v, want the door's own answer", name, err)

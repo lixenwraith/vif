@@ -361,10 +361,10 @@ func verifyChain(sent []*x509.Certificate, host string) error {
 // DoorVerified reports whether the door a dial of Address reached over conn proved by
 // its certificate to be the host Address names, more than a join asks (dialTLS). A TLS
 // or a vouched pin required it in the handshake; else the system's roots vouch for that
-// host, read from Address, since an address literal leaves the stream's ServerName
-// empty. A page is shown no certificate, so it verifies no door.
+// host, read from Address, an address literal leaving the stream's ServerName empty.
+// No door is verified to a page, shown no certificate, or where Dial replaced the dial.
 func (c *Config) DoorVerified(conn *tls.Conn) bool {
-	if !buildDialsTCP || conn == nil {
+	if !buildDialsTCP || c.Dial != nil || conn == nil {
 		return false
 	}
 	e, err := ParseEndpoint(c.Address)

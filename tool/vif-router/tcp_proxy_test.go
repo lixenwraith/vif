@@ -996,9 +996,11 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	router := network.NewKey()
 	pod := startAskingPod(t, router)
+	var asked sync.Map // the sign-ins that reached the router, each asked of the service
 	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Token string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		asked.Store(req.Token, true)
 		_, _ = w.Write([]byte(`{"account":{"id":"9c1e","name":"` + account + `"}}`))
 	}))
 	t.Cleanup(identity.Close)
@@ -1029,7 +1031,6 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		t.Helper()
 		cfg := network.DebugConfig(link.RolePeer, "")
 		cfg.SessionName, cfg.SignIn, cfg.Keys, cfg.TLS = id, signIn, keys, pinned(t, secure)
-		cfg.Dial = func() (net.Conn, error) { return overTLS(addr) }
 		if pending, _, err := network.DialSession("vifs://"+addr, cfg); err == nil {
 			_ = pending.Close()
 		}
@@ -1123,6 +1124,11 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 	eventually(t, "the private game's door closed, its feed with it", func() bool {
 		return strings.Contains(logs.String(), `"msg":"door closed"`) && strings.Contains(logs.String(), `"msg":"session feed closed"`)
 	})
+	for what, signIn := range map[string]string{"a join's": token, "a browser's": cookie} {
+		if _, ok := asked.Load(signIn); !ok {
+			t.Errorf("%s sign-in never reached the router, so its records name none", what)
+		}
+	}
 	named := []string{token, cookie, agent, account, "9c1e", edgeNamed, site, name}
 	address := regexp.MustCompile(`\d+\.\d+\.\d+\.\d+:\d+`)
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
