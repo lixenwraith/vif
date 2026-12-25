@@ -2136,20 +2136,18 @@ with each guard off.
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `pkg/network` (`protocol_test.go`, `feed_test.go`,
-  `snapshot_test.go`, `endpoint_test.go`), `internal/event` (`wire_test.go`),
-  `internal/snapshot` (`codec_test.go`), `internal/network` (`fuzz_test.go`,
-  `mux_test.go`), `tool/vif-router` (`proxy_protocol_test.go`)
+- Affected files: `internal/event` (`wire_test.go`), `internal/snapshot`
+  (`codec_test.go`), `internal/network` (`fuzz_test.go`, `mux_test.go`),
+  `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
 Fuzz targets stand over the handshake's frames, the signed tokens, a beacon, a
-WebSocket frame and a player frame. None reads an opened stream's segments
-(`streamPair`), a feed's records (`feedOrigin`), a wire batch and its payloads
-(`fillValue`), a capture, a manifest, a shard set and a request (`filledWorld`), the
-chunk assembly, the dialer's side of the join (`scripted`, `frames`), the mux's
-frames (`rawPeer`), the PROXY header and route frame, or `ParseEndpoint`. Owed: a
-target each that takes its input whole or refuses it, seeded from the encoder its
-package's tests hold.
+WebSocket frame, a player frame, and what `pkg/network` decodes: an opened stream's
+segments, a feed's records, the chunk assembly and an address. None reads a wire batch
+and its payloads (`fillValue`), a capture, a manifest, a shard set and a request
+(`filledWorld`), the dialer's side of the join (`scripted`, `frames`), the mux's
+frames (`rawPeer`), or the PROXY header and route frame. Owed: a target each that takes
+its input whole or refuses it, seeded from the encoder its package's tests hold.
 
 ### Pin the netcode rules only examples hold
 
@@ -2157,8 +2155,7 @@ package's tests hold.
 - Status: open to contribution
 - Affected files: `internal/network/reach_test.go`,
   `internal/converge/authority_test.go`, `internal/system/network_commit_test.go`,
-  `network_bounds_test.go`, `pkg/network/limiter_test.go`,
-  `internal/app/divergence_test.go`, `correction_test.go`
+  `network_bounds_test.go`, `internal/app/divergence_test.go`, `correction_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
@@ -2172,7 +2169,7 @@ Rules the documents state that a test would not miss:
   2 of 16 actor rows have a refusal. Range the table itself (`forgedByAGuest`).
 - A loss report or a handoff record its author did not sign, and a restart notice
   from another than the authority, are refused by lines no test reaches.
-- The limiter and the sequence window, each against a model of ten lines.
+- The sequence window, against a model of ten lines.
 - The divergence harness asserts nothing: hold each shape's late commits to a
   bound.
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under

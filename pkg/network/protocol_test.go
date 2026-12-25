@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"testing"
 	"time"
 )
@@ -204,4 +205,89 @@ func TestARawFrameDueOnTheWindowBoundaryStaysInTheRun(t *testing.T) {
 			t.Fatalf("frame %d read as %#x, want %#x", i, got.Type, frames[i].Type)
 		}
 	}
+}
+
+// wire is a connection that reads what was put in it and keeps what is written.
+type wire struct {
+	net.Conn
+	bytes.Buffer
+}
+
+func (w *wire) Read(p []byte) (int, error)  { return w.Buffer.Read(p) }
+func (w *wire) Write(p []byte) (int, error) { return w.Buffer.Write(p) }
+
+// framed is what a link's writer puts on the wire for frames, flushed after every
+// third.
+func framed(t testing.TB, frames []*Message) []byte {
+	t.Helper()
+	var out wire
+	var header [HeaderSize]byte
+	w := OpenStream(&out, testConfig())
+	for i, f := range frames {
+		err := w.writeFrame(f, header[:])
+		if err == nil && (i%3 == 2 || i == len(frames)-1) {
+			err = w.Flush()
+		}
+		if err != nil {
+			t.Fatalf("frame %d of %d: %v", i, len(frames), err)
+		}
+	}
+	return out.Bytes()
+}
+
+// unframed is the frames a link's reader takes off p and what ended them, nil once it
+// took a megabyte: a few deflated bytes may be any number.
+func unframed(p []byte) (frames []*Message, err error) {
+	var in wire
+	in.Buffer.Write(p)
+	r := OpenStream(&in, testConfig())
+	var header [HeaderSize]byte
+	for took := 0; took < 1<<20; {
+		msg, err := r.ReadFrame(MaxPayloadSize, header[:])
+		if err != nil {
+			return frames, err
+		}
+		frames, took = append(frames, msg), took+HeaderSize+len(msg.Payload)
+	}
+	return frames, nil
+}
+
+// FuzzStreamSegments: whatever bytes an opened stream carries, its reader takes whole
+// frames within MaxPayloadSize and ends in an error. What it took, written again, is
+// read as the same frames, as what a writer wrote is read as what it was given.
+func FuzzStreamSegments(f *testing.F) {
+	same := func(t testing.TB, frames []*Message) []byte {
+		t.Helper()
+		p := framed(t, frames)
+		read, err := unframed(p)
+		ended := err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) // in the last run's marker, past a window
+		if !ended || !slices.EqualFunc(read, frames, func(a, b *Message) bool {
+			return a.Type == b.Type && a.Flags == b.Flags && a.Seq == b.Seq && a.Ack == b.Ack && bytes.Equal(a.Payload, b.Payload)
+		}) {
+			t.Fatalf("%d frames written are read as %d, ending in %v", len(frames), len(read), err)
+		}
+		return p
+	}
+	body := bytes.Repeat([]byte("VIFS a body the codec already deflated "), 8)
+	for _, frames := range [][]*Message{
+		{{Type: testEpoch, Flags: FlagNeedAck, Seq: 41, Ack: 17, Payload: []byte("an epoch")}, {Type: testReady}},
+		{{Type: testSync, Payload: []byte("a sync")}, {Type: testCorrection, Payload: body}, {Type: testShard, Payload: body[:50]}, {Type: testControl}},
+		{{Type: testEpoch, Payload: bytes.Repeat([]byte("v"), flateWindow-3*HeaderSize)}, {Type: testReady}, {Type: testReady},
+			{Type: testCorrection, Payload: []byte("a body due as a window ends")}},
+	} {
+		p := same(f, frames)
+		f.Add(p)
+		f.Add(p[:len(p)-1])
+	}
+	f.Add([]byte{segmentDeflate, 1, 1, segmentRaw})
+	f.Add([]byte{segmentRaw, byte(testEpoch), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff})
+	f.Fuzz(func(t *testing.T, p []byte) {
+		frames, _ := unframed(p)
+		for i, m := range frames {
+			if len(m.Payload) > MaxPayloadSize {
+				t.Fatalf("frame %d carries %d bytes", i, len(m.Payload))
+			}
+		}
+		same(t, frames)
+	})
 }

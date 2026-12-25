@@ -3,7 +3,11 @@ package network
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -188,6 +192,121 @@ func TestAResizedTableEndsItsOldestRows(t *testing.T) {
 		}
 		if err := l.Admit(keyOf("10.0.1.1", 1)); (err == nil) != evict {
 			t.Errorf("evict %t: a new key past the bound answered %v", evict, err)
+		}
+	}
+}
+
+// limiterModel is a Limiter's rule over keys named by what they lie in, "6:<site>:<net>"
+// a /64, "6:<site>" its /48 and "6" all of IPv6: each key's first admission and count,
+// and the keys in the order they began.
+type limiterModel struct {
+	rows   int
+	evict  bool
+	now    time.Duration
+	opened map[string]time.Duration
+	count  map[string]int
+	order  []string
+}
+
+func (m *limiterModel) end() {
+	delete(m.opened, m.order[0])
+	delete(m.count, m.order[0])
+	m.order = m.order[1:]
+}
+
+// charged is k where it has a row or every group it lies in has room for one, and the
+// nearest group that has none by the same rule.
+func (m *limiterModel) charged(k string) string {
+	for len(m.order) > 0 && m.now-m.opened[m.order[0]] >= time.Minute {
+		m.end()
+	}
+	for group := k; !slices.Contains(m.order, k) && strings.Contains(group, ":"); {
+		group = group[:strings.LastIndex(group, ":")]
+		within, share := 0, max(m.rows/16, 1)
+		for _, row := range m.order {
+			if strings.HasPrefix(row, group+":") {
+				within++
+			}
+		}
+		if group == "6" {
+			share = m.rows/2 - 1
+		}
+		if within >= share {
+			return m.charged(group)
+		}
+	}
+	return k
+}
+
+// admit is the refusal k gets, nil for none.
+func (m *limiterModel) admit(k string, burst int) *Limited {
+	k = m.charged(k)
+	if !slices.Contains(m.order, k) {
+		for len(m.order) >= m.rows {
+			if !m.evict {
+				return &Limited{Full: len(m.order)}
+			}
+			m.end()
+		}
+		m.order, m.opened[k] = append(m.order, k), m.now
+	}
+	if m.count[k] >= burst {
+		return &Limited{Wait: m.opened[k] + time.Minute - m.now}
+	}
+	m.count[k]++
+	return nil
+}
+
+// TestALimiterAnswersAsItsRule: whatever admissions, refunds, waits, resizes and steps
+// of the clock come, over IPv4 and IPv6 hosts and names, a table that keeps its rows
+// and one that evicts answer as the rule does, written apart (limiterModel).
+func TestALimiterAnswersAsItsRule(t *testing.T) {
+	keys := map[string]BudgetKey{}
+	for i := range 48 {
+		keys[fmt.Sprintf("6:%d:%d", i%8, i)] = keyOf(fmt.Sprintf("2001:db8:%d:%d::1", i%8, i), i)
+	}
+	for i := range 12 {
+		keys[fmt.Sprint("host", i)] = keyOf(fmt.Sprintf("192.0.2.%d", i), i)
+		keys[fmt.Sprint("name", i)] = NameKey(fmt.Sprint("acct:", i))
+	}
+	names := slices.Sorted(maps.Keys(keys))
+	for seed := range uint64(64) {
+		r := rand.New(rand.NewPCG(seed, 0))
+		pick := func() string { return names[r.IntN(len(names))] }
+		burst, evict := 1+r.IntN(3), seed%2 == 0
+		m := &limiterModel{rows: 1 + r.IntN(80), evict: evict, opened: map[string]time.Duration{}, count: map[string]int{}}
+		l, now := stepped(burst, m.rows, evict)
+		for step := range 2000 {
+			switch op := r.IntN(20); {
+			case op < 13:
+				k, its := pick(), burst+op%2
+				var got *Limited
+				errors.As(l.AdmitBurst(keys[k], its), &got)
+				if want := m.admit(k, its); (got == nil) != (want == nil) || got != nil && *got != *want {
+					t.Fatalf("seed %d, step %d: an admission of %s is refused %+v, want %+v", seed, step, k, got, want)
+				}
+			case op < 16:
+				k := pick()
+				l.Refund(keys[k])
+				if k = m.charged(k); m.count[k] > 0 {
+					m.count[k]--
+				}
+			case op < 19:
+				m.now += time.Duration(r.IntN(8)) * time.Second // so a step lands on a window's end
+				*now = m.now
+			default:
+				m.rows = 1 + r.IntN(80)
+				for l.Resize(m.rows); evict && len(m.order) > m.rows; {
+					m.end()
+				}
+			}
+			k, want := pick(), time.Duration(0)
+			if at := m.charged(k); m.count[at] >= burst {
+				want = m.opened[at] + time.Minute - m.now
+			}
+			if got := l.Wait(keys[k]); got != want || l.Len() != len(m.order) {
+				t.Fatalf("seed %d, step %d: %s waits %s of %d rows, want %s of %d", seed, step, k, got, l.Len(), want, len(m.order))
+			}
 		}
 	}
 }

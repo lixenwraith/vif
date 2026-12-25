@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"encoding/binary"
 	"math/rand/v2"
 	"testing"
 )
@@ -138,6 +139,74 @@ func TestSnapshotAssemblyRefusesAConfusedTransfer(t *testing.T) {
 	t.Run("empty body", func(t *testing.T) {
 		if _, err := EncodeSnapshotChunks(1, 1, nil); err == nil {
 			t.Fatal("an empty capture was encoded")
+		}
+	})
+}
+
+// cutChunks lays frames out as FuzzSnapshotAssembly reads them, each behind its length.
+func cutChunks(frames ...[]byte) (out []byte) {
+	for _, frame := range frames {
+		out = append(binary.BigEndian.AppendUint16(out, uint16(len(frame))), frame...)
+	}
+	return out
+}
+
+// FuzzSnapshotAssembly: whatever frames come in whatever order, an assembly completes
+// with the bytes declared alone, those of the chunks it admitted, admits no chunk
+// twice, and holds no more than arrived beside what it reserves.
+func FuzzSnapshotAssembly(f *testing.F) {
+	chunks := func(run, tick uint64, body string, size int) [][]byte {
+		out, err := EncodeSnapshotChunksOf(run, tick, []byte(body), size)
+		if err != nil {
+			f.Fatal(err)
+		}
+		return out
+	}
+	one, two := chunks(1, 7, "a world in three chunks", 8), chunks(1, 8, "the world after it", 8)
+	f.Add(cutChunks(one...))
+	f.Add(cutChunks(one[0], one[0], one[1], two[0], one[2], two[1], two[1], two[2], one[2], two[2]))
+	f.Add(cutChunks(chunks(2, 1, "a new run's first", 40)[0], one[0], one[1]))
+	f.Add(cutChunks(one[0], one[2]))
+	f.Add(cutChunks(append(one[0], "more than the body"...), one[1]))
+	f.Add(cutChunks(chunkHeaderFor(9, 0, 1<<20, MaxSnapshotBytes, []byte("first"))))
+	f.Add(cutChunks(chunkHeaderFor(0, 0, 1, 9, []byte("short")), chunkHeaderFor(0, 0, 1, 5, []byte("whole")), nil))
+	f.Fuzz(func(t *testing.T, p []byte) {
+		type chunk struct {
+			run, tick uint64
+			index     uint32
+		}
+		var asm, join SnapshotAssembly
+		var joined error
+		admitted, body, arrived := map[chunk]bool{}, []byte(nil), 0
+		for len(p) >= 2 {
+			n := min(int(binary.BigEndian.Uint16(p)), len(p)-2)
+			frame := p[2 : 2+n]
+			p = p[2+n:]
+			took, done, err := asm.AddChunk(frame)
+			if took {
+				c := chunk{binary.BigEndian.Uint64(frame), binary.BigEndian.Uint64(frame[8:]), binary.BigEndian.Uint32(frame[16:])}
+				if admitted[c] {
+					t.Fatalf("chunk %+v was admitted twice", c)
+				}
+				if admitted[c] = true; c.index == 0 {
+					body = nil
+				}
+				body = append(body, frame[SnapshotChunkHeader:]...)
+			}
+			tick, got := asm.Result()
+			if done && (err != nil || !took || !bytes.Equal(got, body) || len(body) != int(binary.BigEndian.Uint32(frame[24:])) || tick != binary.BigEndian.Uint64(frame[8:])) {
+				t.Fatalf("a transfer completed at tick %d with %d bytes (%v), of %d admitted; want the %d declared", tick, len(got), err, len(body), binary.BigEndian.Uint32(frame[24:]))
+			}
+			if arrived += n; cap(got) > max(snapshotReserve, 2*arrived) {
+				t.Fatalf("an assembly holds %d bytes for the %d that arrived", cap(got), arrived)
+			}
+			if joined != nil {
+				continue
+			}
+			whole := false
+			if whole, joined = join.Add(frame); whole && !done {
+				t.Fatal("a join's stream completed a transfer the same frames do not complete elsewhere")
+			}
 		}
 	})
 }
