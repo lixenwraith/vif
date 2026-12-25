@@ -357,8 +357,9 @@ dial takes no offer of a place under a key it did not prove (`PendingJoin.SeatAs
 so its keeper gives its run no other. A refusal is `RefusalSignIn` when the door
 takes no bare key, `RefusalCredential` for what was shown, `RefusalDropped` for a key
 or account on the keep-out list; a page shows its reason as it shows every refusal.
-Both frames are bounded (`MaxAuthFrame`), as is each step the dial takes after them
-(`maxJoinStep`), and the join handshake's two fuzz targets script them.
+The dial's answer is bounded (`MaxAuthFrame`), as is each step it takes after it
+(`maxJoinStep`), and the question, in whose place a preview may come, by its frame; the
+join handshake's two fuzz targets script them.
 
 Over TLS both ends bind what a dial proves to the leaf certificate it was shown, its
 keys at every door and its passphrase exchange (§3.5), so what a stranger who ends
@@ -374,8 +375,9 @@ ends take the digest of the claim and the leaf (`exchangeBinding`): the door ref
 `leaf` where it has none and `declined` where it has one (`DoorBinding`), and a claim
 flipped or stripped on the way fails the proof, so a machine in the middle cannot
 have both ends skip binding where the dial can bind. A door that sees no TLS, as a
-session behind a front door that ends it, takes a dial shown a leaf as declined; a
-page's dial is unbound, its browser's check of the certificate standing in. The leaf
+pod behind a front door that ends it, takes a dial shown a leaf as declined: that dial
+is unbound, its check of the site's certificate standing in, as a page's is, its
+browser's check doing so. The leaf
 is read from under a websocket (`tlsOf`), stopping at the `*tls.Conn`, which has a
 `NetConn` of its own.
 
@@ -480,10 +482,12 @@ nothing else (`readStep`), so the door it goes on with proved it holds the passp
 One its player gave for the join (`:join <target> <passphrase>`, `-passphrase` with
 `-join` or `-spectate`; `Config.PassphraseForJoin`) says whose door it dials: that
 dial, and each its run makes of that session after it, also refuses a door that names
-no exchange, `RefusalCredential`. A run's own doors' phrase, shown to a door that
+no exchange, `RefusalCredential`; a pass it holds of that session it shows in the
+exchange's place, as every redial does. A run's own doors' phrase, shown to a door that
 asks, asks nothing of one that does not. The redial of a lost relay asks for no
 exchange either, since the door a relay keeps once its own host is gone takes keys
-alone ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A session a
+alone ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)), nor does any
+dial of a run back in that relay's own session (`RestartAsk.Unasked`). A session a
 site has yet to make takes the site's ticket (§3.6), so a phrase given with one is
 refused before the site is asked.
 
@@ -499,7 +503,8 @@ proved, so a relay's door and a successor's serve the exchange from it (`OpenDoo
 and a newcomer joins there as at the host's; a scenario change hands it to the run
 that reopens the door (`RestartAsk.Door`), and a run's own bots, on a stream inside
 the process, are asked for none, nor for a pass. A gated door with no verifier, a
-fixture's, admits a pass alone (`Coordinator.Gated`). What a participant is trusted
+relay's in a session that takes the site's ticket (§3.6), admits a pass alone
+(`Coordinator.Gated`). What a participant is trusted
 with, the verifier among it, is
 [the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to audit.
 
@@ -768,9 +773,10 @@ The threats, and the part that meets each:
    address (§2, §3.2).
 2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
    and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
-   of how it bound under each (§3.3), so nothing it carries on admits it; the door
-   itself is authenticated by the exchange alone, which a dial given its session's
-   passphrase requires (§3.5).
+   of how it bound under each (§3.3), so nothing it carries on admits it at a door that
+   sees its TLS; a pod sees none, and the site's certificate alone stands there. The
+   door itself is authenticated by the exchange alone, which a dial given its
+   session's passphrase requires (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
    tickets (§3.6), and keep-out by key or account (§3.4). A host that names another's
    session is shown no key kept for it (§3.2).

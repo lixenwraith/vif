@@ -2988,6 +2988,9 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	stopPerson()
 	person.Close()
 	next, _ := person.cfg.restarted(req)
+	if next.Membership.PassphraseForJoin {
+		t.Error("in its relay's session the person's next redial has the door prove a passphrase it asks nobody for")
+	}
 	next.Mode = ModeHeadless // driven here, as every run in this test is
 	taken = true
 	back, err := newScriptApp(next, joinDeadline(socketWait))

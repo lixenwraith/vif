@@ -271,6 +271,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	case next.Join == "" && next.Dialed != nil:
 		solo := c.alone()
 		c.wiring.dialed = next.Dialed
+		c.Membership.PassphraseForJoin = c.Membership.PassphraseForJoin && !next.Unasked
 		return c, solo
 	case next.Join != "":
 		solo := c.alone()

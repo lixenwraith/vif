@@ -284,6 +284,10 @@ type RestartAsk struct {
 	Join   string
 	Dialed *JoinDial
 
+	// Unasked says Dialed came back into its relay's own session, whose door asks nobody
+	// a passphrase (returnAcceptor), so no dial of the next run's has it prove one.
+	Unasked bool
+
 	// DoorPin is the pin of Join's door, where a site made its session, and
 	// JoinPhrase the passphrase given for it, which the next run's dials of that
 	// session read too.
