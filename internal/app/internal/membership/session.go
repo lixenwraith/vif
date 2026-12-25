@@ -314,7 +314,7 @@ func (m *Membership) noteJoinerReport(id link.PeerID, report network.JoinerRepor
 	}
 	// A held participant is a bot whatever it reports; any other is one if it says so.
 	m.sessionRoster[i].Holder, m.sessionRoster[i].Bot = report.Holder, report.Holder != 0 || report.Bot
-	if report.Holder == 0 {
+	if !m.sessionRoster[i].Bot {
 		m.personJoined = true
 		if !m.firstPerson.Sized() && report.Sized() {
 			m.firstPerson = report
@@ -591,12 +591,10 @@ var ErrSessionMoved = &network.Refusal{Code: network.RefusalBehind,
 	Reason: "the session started another game while this join prepared"}
 
 // TakeSeat seats this run in the session it prepared for, in the place asked for:
-// the host assigns it now, binding the identity its port and world were built
-// without, and the run replies as to an offer. Pressed for, a host that dropped the
-// handshake while its player was away is dialed again at once, and a refusal for a
-// moment after a wait that grows (network.Redial), while the game is still this
-// world's and the rejoin window lasts, reading Ctrl-C between dials; a seat at once
-// leaves the retry to its caller.
+// the host assigns it now and the run replies as to an offer. Pressed for, a host
+// that dropped the handshake is dialed again at once, and a refusal after a wait
+// that grows (network.Redial) while the game is this world's and the rejoin window
+// lasts, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
 func (m *Membership) TakeSeat(pressed bool, place config.JoinPlace, signals <-chan os.Signal) error {
 	defer func() { m.proving.done() }() // seated or dropped by the time this returns
 	pending := m.pendingJoin
