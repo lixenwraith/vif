@@ -70,6 +70,10 @@ Tests · Locks · Docs · Git and branches.
 - Three agents building and testing at once exhaust a 16 GB machine, which
   restarts the session and every agent with it: give each `-p 2` and one go
   command at a time, and run no fuzz target beside them.
+- Agents whose files share a Go package each take a worktree of their own (`git
+  worktree add --detach`): one's half-written file stops every other's build and
+  tests. Each writes a patch an item through an index of its own (`GIT_INDEX_FILE`,
+  `git diff --cached`), which the parent applies.
 - A recipe that removes files is read with `make -n`
   (`make -n install-config purge VIF_CONFIG_DIR=<any path>`), but GNU make's `-n`
   still runs a line that holds `$(MAKE)`, as `WINDOW_PACKAGE`'s does (`steam-linux`,
@@ -272,6 +276,9 @@ Tests · Locks · Docs · Git and branches.
   the state the step needs (`Session().SeatsOnly`, the run past the tick its world
   was installed at), and rerun the package under `-race` after any change to what
   an App costs.
+- A fuzz target's seeds pass whether or not they reach what they were written for, as
+  a script that leaves out an opening frame ends at the first read: print how each
+  one's run ends before trusting a corpus.
 - A test that judges what it measured by the whole machine's readings (`/proc/stat`'s
   idle share) fails whenever other packages' tests keep the runner busy: it excuses
   that reason alone and leaves the rule to a test on a reading built by hand
