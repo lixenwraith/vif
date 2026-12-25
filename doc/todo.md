@@ -3305,6 +3305,9 @@ in the window and on Android. A wide one is U+FFFD on every host, a terminal and
 too: text is laid a rune a cell, and only a pair of cells (`terminal.AttrWide`,
 `AttrSpacer`) draws a wide rune or asks a face for it. Closes with a face set on the font
 before the window or the view opens, and with text that lays a wide rune over two cells.
+Android's drawer then copies its mask at each frame that brings a glyph, 10 ms on amd64
+near the 8 MiB a texture keeps: the most slots there may be (`glyph.Texture.Most`), which
+`android.View` does not give, would have it made once.
 
 ### Draw an underline in its own color on Android
 
