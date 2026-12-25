@@ -7,18 +7,20 @@ import (
 	"github.com/lixenwraith/vif/pkg/linkpace"
 )
 
-// probePayload is [Seq:4][SentNano:8]: a sequence number to pair an echo with
-// its probe, and the sender's own clock reading, which comes back untouched so
-// the round trip is computed against the clock that started it. Neither end has
-// to agree with the other about what time it is.
-const probePayload = 12
+// probePayload is [Seq:4], which pairs an echo with its probe: when that left is the
+// prober's to keep (linkMeter), so neither end is told the other's time of day.
+const probePayload = 4
 
 // echoPayload is the probe's bytes returned verbatim, followed by
-// [InBytes:8][LinkReport], then [Answered:8] from a peer that sends it. InBytes is
-// what the far end has received on this link, which turns two echoes into a
-// delivery rate and one echo into a backlog; Answered is its own clock when it
-// read the probe, which times that rate where the bytes arrived.
-const echoPayload = probePayload + 8 + linkReportSize
+// [InBytes:8][LinkReport][Answered:8]. InBytes is what the far end has received on
+// this link, which turns two echoes into a delivery rate and one echo into a backlog;
+// Answered is its own clock when it read the probe, which times that rate where the
+// bytes arrived.
+const echoPayload = probePayload + 8 + linkReportSize + 8
+
+// probesInFlight is how many probes a meter keeps the leaving of, twelve seconds' at
+// the session's five a second: past twice what a link may stay silent.
+const probesInFlight = 64
 
 // probeEpoch is the origin an answer is timed from; only differences between
 // two answers from one instance are ever read.
@@ -87,39 +89,28 @@ func AnswerProbe(probe []byte, inBytes uint64) []byte {
 }
 
 // encodeProbe renders one probe frame.
-func encodeProbe(seq uint32, sent time.Time) []byte {
-	b := make([]byte, probePayload)
-	binary.BigEndian.PutUint32(b[0:4], seq)
-	binary.BigEndian.PutUint64(b[4:12], uint64(sent.UnixNano()))
-	return b
-}
+func encodeProbe(seq uint32) []byte { return binary.BigEndian.AppendUint32(nil, seq) }
 
 // encodeEcho answers a probe: its bytes untouched, then what this instance has
 // received on the link, what it has to say about its own picture, and when.
 func encodeEcho(probe []byte, inBytes uint64, report LinkReport, answered time.Duration) []byte {
-	if len(probe) < probePayload {
+	if len(probe) != probePayload {
 		return nil
 	}
-	b := make([]byte, 0, echoPayload+8)
-	b = append(b, probe[:probePayload]...)
+	b := append(make([]byte, 0, echoPayload), probe...)
 	b = binary.BigEndian.AppendUint64(b, inBytes)
 	b = append(b, report.encode()...)
 	return binary.BigEndian.AppendUint64(b, uint64(answered))
 }
 
-// decodeEcho reads an answered probe; answered is zero from a peer that sends none.
-func decodeEcho(b []byte) (seq uint32, sent time.Time, inBytes uint64, answered time.Duration, report LinkReport, ok bool) {
-	if len(b) < echoPayload {
-		return 0, time.Time{}, 0, 0, LinkReport{}, false
+// decodeEcho reads an answered probe.
+func decodeEcho(b []byte) (seq uint32, inBytes uint64, answered time.Duration, report LinkReport, ok bool) {
+	if len(b) != echoPayload {
+		return 0, 0, 0, LinkReport{}, false
 	}
-	seq = binary.BigEndian.Uint32(b[0:4])
-	sent = time.Unix(0, int64(binary.BigEndian.Uint64(b[4:12])))
-	inBytes = binary.BigEndian.Uint64(b[12:20])
-	if len(b) >= echoPayload+8 {
-		answered = time.Duration(binary.BigEndian.Uint64(b[echoPayload:]))
-	}
-	report, ok = decodeLinkReport(b[20:])
-	return seq, sent, inBytes, answered, report, ok
+	report, ok = decodeLinkReport(b[probePayload+8:])
+	return binary.BigEndian.Uint32(b), binary.BigEndian.Uint64(b[probePayload:]),
+		time.Duration(binary.BigEndian.Uint64(b[echoPayload-8:])), report, ok
 }
 
 // linkMeter is one peer's measurement state: the estimate itself, the probe
@@ -144,6 +135,9 @@ type linkMeter struct {
 
 	seq    uint32 // last probe sent
 	echoed uint32 // last probe answered
+
+	// left is when each of the last probes left, by its sequence, zero once answered.
+	left [probesInFlight]time.Time
 
 	// lastDelivered is the newest count, which the backlog reads; the rate is
 	// measured from rateDelivered at rateAt, at least window earlier.
@@ -185,34 +179,36 @@ func (m *linkMeter) hold(now time.Time, held bool) {
 	}
 }
 
-// nextProbe advances the sequence, charging a miss while no echo has come back for
-// lostAfter probes. A probe is the only loss signal this protocol has, and a stream
-// delivers every one: an echo slower than the probe interval is a slow link.
-func (m *linkMeter) nextProbe() uint32 {
+// nextProbe is the sequence of a probe leaving now, charging a miss while no echo has
+// come back for lostAfter probes. A probe is the only loss signal this protocol has,
+// and a stream delivers every one: an echo slower than the probe interval is a slow link.
+func (m *linkMeter) nextProbe(now time.Time) uint32 {
 	if m.lostAfter > 0 && m.seq-m.echoed >= m.lostAfter {
 		m.link.Miss()
 	}
 	m.seq++
+	m.left[m.seq%probesInFlight] = now
 	return m.seq
 }
 
-// observe folds one answered probe into the estimate. sentBytes is what this
-// instance queued for that peer and delivered what the peer says it received: their
-// difference, the backlog, tells a fast link from an idle sender. The rate is timed
-// on the peer's answers, since echoes a stalled return path releases together arrive
-// microseconds apart, and on arrival for a peer that sends no answer time.
-func (m *linkMeter) observe(now, sent time.Time, seq uint32, delivered, sentBytes uint64, answered time.Duration, report LinkReport) {
+// observe folds one answered probe into the estimate, and nothing of an echo whose
+// probe is not in flight. sentBytes is what this instance queued for that peer and
+// delivered what the peer says it received: their difference, the backlog, tells a
+// fast link from an idle sender. The rate is timed on the peer's answers, since echoes
+// a stalled return path releases together arrive microseconds apart.
+func (m *linkMeter) observe(now time.Time, seq uint32, delivered, sentBytes uint64, answered time.Duration, report LinkReport) {
+	left := &m.left[seq%probesInFlight]
+	if m.seq-seq >= probesInFlight || left.IsZero() {
+		return
+	}
 	sample := linkpace.Sample{
-		RTT:       now.Sub(sent),
+		RTT:       now.Sub(*left),
 		Held:      m.heldAfter > 0 && !m.heldSince.IsZero() && now.Sub(m.heldSince) >= m.heldAfter,
 		LagTicks:  uint64(report.LagTicks),
 		Magnitude: int(report.Magnitude),
 		Interest:  report.interest(),
 	}
-	at := answered
-	if at <= 0 {
-		at = time.Duration(now.UnixNano())
-	}
+	*left = time.Time{}
 	rebase := !m.haveBase || delivered < m.baseDelivered || sentBytes < m.baseSent ||
 		delivered < m.lastDelivered
 	if rebase {
@@ -221,13 +217,13 @@ func (m *linkMeter) observe(now, sent time.Time, seq uint32, delivered, sentByte
 		if offered, arrived := sentBytes-m.baseSent, delivered-m.baseDelivered; offered > arrived {
 			sample.Backlog = int64(offered - arrived)
 		}
-		if elapsed := at - m.rateAt; m.haveDelivered && elapsed >= m.window {
+		if elapsed := answered - m.rateAt; m.haveDelivered && elapsed >= m.window {
 			sample.Delivered, sample.Elapsed = int64(delivered-m.rateDelivered), elapsed
-			m.rateDelivered, m.rateAt = delivered, at
+			m.rateDelivered, m.rateAt = delivered, answered
 		}
 	}
 	if rebase || !m.haveDelivered {
-		m.rateDelivered, m.rateAt = delivered, at
+		m.rateDelivered, m.rateAt = delivered, answered
 	}
 	m.lastDelivered, m.haveDelivered = delivered, true
 	m.echoed = max(m.echoed, seq)

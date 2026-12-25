@@ -427,14 +427,14 @@ func (p *SocketPort) probeLoop() {
 // meters of the ones that have gone.
 func (p *SocketPort) probePeers() {
 	peers := p.transport.Peers()
-	now := time.Now() // [wall] the round trip's own origin, returned untouched by the echo
+	now := time.Now() // [wall] the round trip's own origin
 
 	p.meterMu.Lock()
 	live := make(map[PeerID]struct{}, len(peers))
 	seqs := make([]uint32, len(peers))
 	for i, id := range peers {
 		live[id] = struct{}{}
-		seqs[i] = p.meterLocked(id).nextProbe()
+		seqs[i] = p.meterLocked(id).nextProbe(now)
 	}
 	for id := range p.meters {
 		if _, ok := live[id]; !ok {
@@ -444,7 +444,7 @@ func (p *SocketPort) probePeers() {
 	p.meterMu.Unlock()
 
 	for i, id := range peers {
-		p.transport.Send(id, NewMessage(MsgLinkProbe, encodeProbe(seqs[i], now)))
+		p.transport.Send(id, NewMessage(MsgLinkProbe, encodeProbe(seqs[i])))
 	}
 }
 
@@ -467,7 +467,7 @@ func (p *SocketPort) answerProbe(id PeerID, payload []byte) {
 
 // observeEcho folds one answered probe into that link's estimate.
 func (p *SocketPort) observeEcho(id PeerID, payload []byte) {
-	seq, sent, delivered, answered, report, ok := decodeEcho(payload)
+	seq, delivered, answered, report, ok := decodeEcho(payload)
 	if !ok {
 		return
 	}
@@ -476,7 +476,7 @@ func (p *SocketPort) observeEcho(id PeerID, payload []byte) {
 		return
 	}
 	p.meterMu.Lock()
-	p.meterLocked(id).observe(time.Now(), sent, seq, delivered, out, answered, report) // [wall]
+	p.meterLocked(id).observe(time.Now(), seq, delivered, out, answered, report) // [wall]
 	p.meterMu.Unlock()
 }
 

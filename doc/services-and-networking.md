@@ -638,17 +638,18 @@ a tick — and no timing value has to enter the world for the cadence to exist.
 
 | Frame | Bytes | Layout |
 |---|---:|---|
-| probe | 12 | `[Seq:4][SentNano:8]` |
-| echo | 53 | the probe's 12 bytes untouched, then `[InBytes:8]`, a 25-byte `LinkReport` and `[Answered:8]` |
+| probe | 4 | `[Seq:4]` |
+| echo | 45 | the probe's 4 bytes untouched, then `[InBytes:8]`, a 25-byte `LinkReport` and `[Answered:8]` |
 | `LinkReport` | 25 | `[Tick:8][LagTicks:4][Magnitude:4][CursorX:4][CursorY:4][Flags:1]` |
 
-The probe's own timestamp comes back untouched, so the round trip is computed
-against the clock that started it and neither end has to agree with the other
-about what time it is. `InBytes` is what the answering end has received on this
-link, which turns two consecutive echoes into a delivery rate and a backlog — the
-difference between a fast link and an idle sender — and `Answered` is the far end's
-own clock when it read the probe, which times that rate where the bytes arrived; a
-45-byte echo without it is still read. A backlog is saturation only
+The prober keeps when each of its last 64 probes left (`linkMeter`, `probesInFlight`),
+by the sequence they carry, so the round trip is read on the clock that started it,
+whatever an echo says, and neither end has to agree with the other about what time it
+is. An echo of a sequence not in flight, never sent or answered already, is read for
+nothing. `InBytes` is what the answering end has received on this link, which turns two
+consecutive echoes into a delivery rate and a backlog — the difference between a fast
+link and an idle sender — and `Answered` is the far end's own clock when it read the
+probe, which times that rate where the bytes arrived. A backlog is saturation only
 once it stands across two echoes: one can land just behind a keyframe larger than
 the threshold, which a fast link has drained by the next. A sender pacing to the
 link never shows one near the threshold, so the frames it holds waiting are the

@@ -684,7 +684,7 @@ index](https://github.com/lixenwraith/stapes/blob/main/doc/term-index.md).
 
 **echo** — two senses.
 - *Input*: the journaled local event (`EventInputPressEcho`, `EventInputReleaseEcho`) that lights and sounds a captured key's button on the pressing instance at once, a playout lead before the crossing applies on every instance (D-18). [Input §1](input-and-modes.md#1-input-pipeline) · [Domain design D-18](domain-design.md#d-18--local-prediction-is-private) · `internal/engine` `World.PushInputPress`
-- *Networking*: `MsgLinkEcho`, the answer to a link probe: the probe's bytes untouched plus the answering end's received bytes, `LinkReport` and clock, from which the prober times round trip, backlog and delivery rate. Neither probe nor echo reaches the game. [Services §8](services-and-networking.md#8-wire-frame-and-session-messages) · `pkg/network` `MsgLinkProbe`, `MsgLinkEcho`
+- *Networking*: `MsgLinkEcho`, the answer to a link probe: the probe's sequence plus the answering end's received bytes, `LinkReport` and clock, from which, and from when it sent that probe, the prober reads round trip, backlog and delivery rate. Neither probe nor echo reaches the game. [Services §8](services-and-networking.md#8-wire-frame-and-session-messages) · `pkg/network` `MsgLinkProbe`, `MsgLinkEcho`
 
 **ECS** (also: entity-component-system) — The simulation's data model: entities are 64-bit handles, components are plain data in generated typed stores, and systems hold the logic and run in priority order on one `World` behind the world lock. See also **entity**. [ECS §1](ecs-and-events.md#1-world-ownership) · [Architecture §5](architecture.md#5-data-oriented-ecs) · `internal/engine` `World` · `internal/component` · `internal/system`
 

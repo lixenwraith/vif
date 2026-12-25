@@ -2178,17 +2178,6 @@ Rules the documents state that a test would not miss:
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under
   three selective-repair tests, three codec tests): fail there.
 
-### Bound and filter what the transport takes as it comes
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `pkg/network` (`endpoint.go`, `websocket_wasm.go`, `limiter.go`,
-  `discovery.go`, `probe.go`), `pkg/fetch/fetch_wasm.go`, `cmd/vif/main.go`
-- Guide: [Services §10](services-and-networking.md#10-timeouts-limits-and-security)
-
-- An echo's figures are taken whole: read the round trip from the send time kept
-  for its sequence.
-
 ### Hold a session's small inputs to their ranges
 
 - Priority: P3

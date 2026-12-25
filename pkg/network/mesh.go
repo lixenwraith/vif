@@ -158,7 +158,6 @@ type MeshPort struct {
 	shape    LinkShape
 	credit   int
 	arrivals int
-	probeSeq uint32
 	meters   map[PeerID]*linkMeter
 	report   LinkReport
 	inBytes  map[PeerID]uint64
@@ -409,10 +408,10 @@ func (p *MeshPort) Drain(dst []Inbound) int {
 	for _, id := range probes {
 		p.mu.Lock()
 		peer, ok := p.links[id]
-		payload := encodeProbe(p.probeSeq, p.nowLocked())
+		seq := p.meterLocked(id).nextProbe(p.nowLocked())
 		p.mu.Unlock()
 		if ok {
-			p.deliverTo(peer, uint8(MsgLinkProbe), payload)
+			p.deliverTo(peer, uint8(MsgLinkProbe), encodeProbe(seq))
 		}
 	}
 
@@ -451,17 +450,15 @@ func (p *MeshPort) DrainOffTick(dst []Inbound) int {
 	return n
 }
 
-// probesDueLocked advances the probe sequence when this drain is a probe
-// interval and returns the peers to measure. Caller MUST hold mu.
+// probesDueLocked returns the peers to measure when this drain is a probe interval.
+// Caller MUST hold mu.
 func (p *MeshPort) probesDueLocked() []PeerID {
 	if !p.up || len(p.links) == 0 || p.mesh.probeDrains == 0 || p.drains%p.mesh.probeDrains != 0 {
 		return nil
 	}
-	p.probeSeq++
 	out := make([]PeerID, 0, len(p.links))
 	for id := range p.links {
 		out = append(out, id)
-		p.meterLocked(id).nextProbe()
 	}
 	slices.Sort(out)
 	return out
@@ -509,12 +506,12 @@ func (p *MeshPort) answerLocally(in Inbound) bool {
 		}
 		return true
 	case MsgLinkEcho:
-		seq, sent, delivered, answered, report, ok := decodeEcho(in.Msg.Payload)
+		seq, delivered, answered, report, ok := decodeEcho(in.Msg.Payload)
 		if !ok {
 			return true
 		}
 		p.mu.Lock()
-		p.meterLocked(in.Peer).observe(p.nowLocked(), sent, seq, delivered, p.outBytes[in.Peer], answered, report)
+		p.meterLocked(in.Peer).observe(p.nowLocked(), seq, delivered, p.outBytes[in.Peer], answered, report)
 		p.mu.Unlock()
 		return true
 	}
