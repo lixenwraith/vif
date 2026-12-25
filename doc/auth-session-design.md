@@ -308,9 +308,10 @@ place that key holds, whatever gate the door keeps; a relay asks the authority f
 the challenge its door asks (`RelayNonce`) and carries the proofs on, so it can take
 nobody's place; the relays on one link have as many challenges outstanding between
 them as one door holds dials (`relayNoncesKept`), and one more ends the asking relay's
-own oldest there, the link's where it has none, never another link's. The keeper's
-store is every host's: a page's `localStorage`, an entry a place, each tab's own
-`sessionStorage` where Web Locks are not offered, a
+own oldest there, the link's where it has none, never another link's, its dial told to
+retry in a moment (`errChallengeGone`). The keeper's store is every host's: a page's
+`localStorage`, an entry a place, each tab's own `sessionStorage` where Web Locks are
+not offered, a
 terminal's or a desktop window's `places/` under the user's state directory, a file a
 place for the user alone (`paths.PlaceDir`), Android's in the app's files, each
 behind `[session] resume_after_restart`, on by default. A process, or a tab, holds
