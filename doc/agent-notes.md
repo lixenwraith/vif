@@ -79,6 +79,10 @@ Tests · Locks · Docs · Git and branches.
   runs: a `js/wasm` test or binary stops before it starts ("total length of
   command line and environment variables exceeds limit"). Run it under `env -i`
   with `PATH` (holding `$(go env GOROOT)/lib/wasm`), `HOME` and `GOCACHE`.
+- A cloud session's safeguards stop an agent whose brief asks for an attack's
+  walkthrough or a proof of concept against the netcode, mid-task and with its
+  notes half written. A review that asks for the check that is missing, its fix and
+  its regression test, reading only, runs to its end.
 
 ## Dependencies
 

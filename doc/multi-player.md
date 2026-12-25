@@ -866,7 +866,7 @@ unreachable from it is tried `NetworkHostDialAttempts` times, each after a longe
 wait, then followed through the relay for good, as is the coordinator a relayed
 person joined behind, which has no chain address.
 A participant with no path to its authority, a person whose relay's link went,
-first redials the door it joined that relay at for one window, as step 1 redials a
+first redials the door it joined that relay at for one window, as step 2 redials a
 host, and a relay still running admits it back into its place; refused, nothing
 answering, or past the window, it walks every candidate for one that carries it and
 forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`).
@@ -1168,7 +1168,8 @@ and fed by the departure crossing on every instance, `KeepOutKept` at most), so 
 redial is refused `RefusalDropped` at the authority's door, a successor's and a
 relay's; the dropped person plays on alone, as after `:leave`, and a dropped bot's
 run ends. A fresh key is admitted: the session name is a routing key, not an
-identity, which [the auth design](auth-session-design.md) §7.5 brings.
+identity, and what a drop holds past the keys is the account its ticket named
+([Auth and session design §3.4](auth-session-design.md#34-session-passes)).
 
 **The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
 `-passphrase-file <file>`, read from a file of its own no other user may read and
@@ -1388,8 +1389,9 @@ as it always has, on `MsgPeerList`, in the offer and in the handoff record, so e
 participant holds every door, `:session` names them, and a run with no path to its
 authority rejoins at one (`Membership.rejoinThrough` dials a candidate's door before
 its port). A door is an attribute of an entry and not a candidacy: a participant with
-a door and no port is still a leaf. A relayed person tells nobody, since it has no
-link to the authority to tell; a relay has one.
+a door and no port is still a leaf. A relayed person tells the authority through
+its relay, which passes the step on with the link it came up on
+(`passRelayJoinLocked`).
 
 **The router routes doors.** `vif-router` places a dial by the name in its first
 frame on the pod that answers to it; a **tunnel** is a door it places the same way. A

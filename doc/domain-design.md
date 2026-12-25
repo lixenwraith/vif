@@ -916,6 +916,6 @@ Domain-boundary debt is named rather than merely present:
   not checked; the reverse, a player-domain push of a replicated event, must name its
   crossing in `crossingPushes` or `TestEventClassMatchesSystemProfile` fails.
 
-Authentication is deferred by decision
+Confidentiality is deferred by decision
 ([Multiplayer](multi-player.md#deferred-by-decision) §8). Adaptive playout and
 presentation interpolation must remain outside Shared simulation decisions.

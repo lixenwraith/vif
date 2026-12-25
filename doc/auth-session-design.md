@@ -831,13 +831,18 @@ Each in [the todo list](todo.md), with what it needs from here:
 - [Name a fleet session's creator to its pod](todo.md#name-a-fleet-sessions-creator-to-its-pod)
   (P3): the create ticket, an account as a session's owner.
 - [Drop a participant and drain from the router](todo.md#drop-a-participant-and-drain-from-the-router)
-  (P3): the operator's loopback routes (D16).
+  (P3): a participant's drop, the participants' listing and the drain; the
+  operator's `/admin/` routes announce and end a door today (D16).
 - [Take the auth readings](todo.md#take-the-auth-readings) (P2): the router at
   10,000 connections (§8), the passphrase KDF on a page and a phone (D10).
 - [Tighten what a relay and a successor are trusted with](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with)
   (P2): the audit of what admission grants, now that every mechanism is in place.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
+- [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
+  (P3): the host's one KDF runs under the world lock.
+- [Keep a site's certificate pin for the session it joined](todo.md#keep-a-sites-certificate-pin-for-the-session-it-joined)
+  (P2): a redial dials with no pin.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):
   consent, and a budget for spectators behind one address. The `watch` kind is the
   router's own ticket (§3.6); a spectator shows no sign-in and holds no pass.

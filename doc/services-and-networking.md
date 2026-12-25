@@ -273,7 +273,7 @@ and takes a self-signed door as it is (`dialTLS`): encrypted, naming nobody, ope
 a man in the middle until a later handshake binds to the certificate. A browser's
 dial consults neither: its own trust decides, and its build holds neither, so
 `TrustTLS` returns no trust there and `LoadTLS` and `SelfSignedTLS`, which only a
-door uses, are unavailable in a browser. TCP and `ws` stay plaintext whatever
+door uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext whatever
 either holds. A bind or dial that fails is reported as
 what the player can do (`plainNetError`): a port below 1024, a port in use, an
 address not of this machine, a name not found, nothing listening, an unreachable
@@ -1075,8 +1075,8 @@ input immediately after the lobby gate.
 `TestCorrectionMagnitudeIsMeasuredNotAsserted` pins that a correction's size is
 published and is not a state a session is stuck in;
 `TestTheComparedSurfaceDropsWhatOneInstanceAloneMoves` keeps per-instance counts
-out of the compared surface. Framing, timeout, mismatch and encoding budgets have
-focused tests in `internal/network` and `internal/event`.
+out of the compared surface. Framing has focused tests in `pkg/network`, timeout and
+mismatch in `internal/network`, and encoding budgets in `internal/event`.
 `TestCoordinatorLossRaisesLocalStatus` pins the guest's own warning once its host
 link is gone and no correction can arrive.
 
@@ -1084,9 +1084,10 @@ The adaptive cadence splits its verification in three, because the three questio
 are different. `pkg/linkpace` holds the arithmetic and is tested on an explicit
 clock the caller carries: the estimator's three claims, the controller's
 degradation order and hysteresis, and — swept and then fuzzed — that no plan
-leaves its declared bounds or the convergence floor. `internal/network` covers the
+leaves its declared bounds or the convergence floor. `pkg/network` covers the
 round trip itself, including that a probe and its echo are answered inside the
-transport and never reach a game-side drain. `internal/app` covers the
+transport and never reach a game-side drain, and `internal/network` that probes keep
+a quiet link alive. `internal/app` covers the
 composition over a deterministically shaped in-process link:
 `TestAHealthyLinkKeepsTheNominalPointAndHidesItsTiming` (no link measurement
 reaches the compared surface), `TestTheRoundTripIsMeasuredEndToEnd`,
@@ -1142,7 +1143,7 @@ twice against one host with a disconnect between.
 which is the only path that runs it where the runtime does, and is the regression
 for the deadlock a direct call cannot see. `TestSnapshotChunksRoundTrip` and
 `TestSnapshotAssemblyRefusesAConfusedTransfer` cover the chunk framing in
-`internal/network`.
+`pkg/network`.
 
 ```bash
 # terminal 1

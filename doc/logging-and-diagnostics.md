@@ -1246,7 +1246,7 @@ so a command handler never waits on disk while holding the lock.
 | Policy | Value |
 |---|---|
 | Queue | 8,192 records |
-| Flush interval | 50 ms (one simulation tick) |
+| Flush interval | 50 ms (one tick at the default tick) |
 | File rotation | 64 MB |
 | Total budget | 512 MB |
 | Minimum free disk | 100 MB |
@@ -1292,8 +1292,8 @@ floor. A log that stops writing mid-run is said once on the status line,
 report ends ` | failed: <reason>` until the next log starts (`vlog.LastError`,
 `vlog.Unsaid`).
 
-The 50 ms flush interval matches the simulation tick, so a crash loses at most
-one tick of buffered records.
+The 50 ms flush interval matches the default tick, so a crash loses at most 50 ms
+of buffered records.
 
 Each logger instance is independent: the session log, each replay journal, an
 on-demand snapshot, and a recorder sidecar can be open simultaneously without

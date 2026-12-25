@@ -86,61 +86,21 @@ exclusion. So a top diagonal's lower `padding` rows lie beside the exclusion's t
 rows, and a countdown there inks level with a one-row header, not a row above it.
 The fix is `- padding` on both lines.
 
-### Name RunBot beside RunScript in the network-session refusal
-
-- Priority: P3, to review
-- Status: open to contribution
-- Affected files: `internal/app/config.go`, `internal/app/internal/config/config.go`
-
-`runConfig.validateWiring` (`internal/app/config.go:291`) refuses a headless run
-given a host or join address outside `drive` as "network sessions require
-app.RunScript", yet `drive` admits `RunBot`'s run as it does a script's
-(`internal/app/script.go:426`); only an embedder's `NewHeadless` reaches it.
-Smallest fix: "...require app.RunScript or app.RunBot", naming a bot's run beside
-the script in `ModeHeadless`'s comment too
-(`internal/app/internal/config/config.go:35`).
-
-### Count a self-declared bot as no person when a dedicated host sizes its map
-
-- Priority: P3, to review
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/session.go`
-
-`noteJoinerReport` (`session.go:293-299`) counts every joiner with no holder a
-person, one reporting `Bot` among them, so a bot's own run
-(`-join <addr> -bot N -headless`) sizes a `-serve` lobby waiting for two at its
-120x40 over the person after it, and one alone at its `-size`. Fix: test
-`!m.sessionRoster[i].Bot` there in place of `report.Holder == 0`; it closes the
-`firstPerson` bullet of [Settle what a bot's defeat leaves
-standing](#settle-what-a-bots-defeat-leaves-standing).
-
 ### Drop the proof binding no dial passes
 
 - Priority: P3, to review
 - Status: backlog
 - Affected files: `internal/network/admission.go`, `internal/network/session.go`,
-  `internal/app/internal/membership/relay.go`, `tool/vif-router/tcp_proxy.go`,
+  `internal/network/identity.go`, `internal/app/internal/membership/relay.go`,
+  `tool/vif-router/tcp_proxy.go`, `tool/vif-router/standin.go`,
   `internal/network/admission_test.go`
 
-`Key.Prove`, `SignProof`, `VerifyProof` and `VerifyProofs` (`admission.go:118-248`)
-take a `binding` every caller leaves nil (`session.go:921`, `:982`, `relay.go:687`,
-`tcp_proxy.go:199`), as every dial proves unbound (auth design §3.2); only tests
-bind. Drop it, sign `signable("proof", []byte(nonce))` and bump `ProtocolVersion`;
-drop the two bound test cases, and the binding from §3.1 and the term index's
-*Admission* entry.
-
-### Hold the generated snapshot code's comments to five lines
-
-- Priority: P3, to review
-- Status: open to contribution
-- Affected files: `internal/gen-manifest/main.go`, `internal/engine/snapshot_world_gen.go`,
-  `internal/engine/snapshot_pages_gen.go`
-
-The generator's templates write comment blocks of six to 23 lines into the snapshot
-code (`ReconcileSharedWorld`, `gen-manifest/main.go:1272`; `SharedWorldDelta`, :1201;
-`CaptureSharedWorld`, :1066; `DiffSharedWorld`, :1220; `clearSharedEntities`, :1348;
-`applyStoreRows`, :1470), past AGENTS.md's five. Condense each template comment to
-five lines and run `go generate ./internal/manifest`.
+`Key.Prove`, `SignProof`, `VerifyProof` and `VerifyProofs` (`admission.go:159-289`)
+take a `binding` every caller leaves nil (`session.go:949`, `:1011`, `relay.go:714`,
+`tcp_proxy.go:400`, `standin.go:112`, `:168`), as every dial proves unbound (auth
+design §3.2); only tests bind. Drop it, sign `signable("proof", []byte(nonce))` and
+bump `ProtocolVersion`; drop the bound test cases, and the binding from auth design
+§1, §3.1 and §3.2 and Multiplayer §5.4.
 
 ## Fighter
 
@@ -609,16 +569,14 @@ The rest wait.
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/system/meta.go`, `internal/system/network.go`,
-  `internal/engine/world.go`, `internal/app/internal/membership/session.go`,
-  `internal/status`, `wad/scenario/base/recall/scenario.toml`
+  `internal/engine/world.go`, `internal/status`,
+  `wad/scenario/base/recall/scenario.toml`
 - Guide: [Multiplayer §5.4](multi-player.md#54-wraiths)
 
 A bot's defeat ends a game only where no person holds a place
 (`World.DefeatDecides`), and beside a person, one away included, it comes back a
 second of game time later. What that leaves:
 
-- A dedicated host sizes its map by the first joiner that names no holder, a
-  run a bot plays itself among them (`noteJoinerReport`'s `firstPerson`).
 - No status key says which slots are bots', so a scenario's guard cannot ask.
 - A defeat a bot's owner crossed inside its lead of the bot's return latches
   the bot again, and it comes back a second time (`NetworkSystem.settles`).
@@ -1523,16 +1481,6 @@ release, which each deploy bumps.
   and `LoadTLS` opens the same names again, unbounded and unchecked. `LoadTLS`
   taking the bytes read (`tls.X509KeyPair`) makes the check the read.
 
-### Keep the router's load tests off the machine's own load
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `tool/vif-router/load.go` (the node's reading), `load_test.go`
-- A level is strained once the node's processors are under 10% idle, read from
-  the machine the tests run on, and three tests want a healthy verdict: each
-  fails on a busy runner (`the node's processors are 1% idle`). The tests
-  setting the node's reading through a package variable closes it.
-
 ### Write the fleet scripts' shared steps once
 
 - Priority: P3
@@ -1551,9 +1499,10 @@ release, which each deploy bumps.
 - Priority: P1
 - Status: planned
 - Affected files: `internal/system/network.go` (`announceDeparture`,
-  `removeParticipant`, `addParticipant`, `receiveAuthority`, `receiveDeparture`),
-  `internal/converge/authority.go` (`onReport`, `takeBack`, `reconcile`),
-  `internal/converge/reach.go` (`admitPeerLink`), `internal/app/migration_test.go`
+  `removeParticipant`, `addParticipant`, `drainWith`, `receiveAuthority`,
+  `receiveDeparture`), `internal/converge/authority.go` (`onReport`, `recordReport`,
+  `takeBack`, `reconcile`), `internal/converge/reach.go` (`admitPeerLink`),
+  `internal/app/mesh_test.go` (`meshSession`), `internal/app/migration_test.go`
 - Guide: [Multi-player §5.1](multi-player.md#51-succession),
   [§5.2](multi-player.md#52-the-roster-after-a-loss),
   [§5.3](multi-player.md#53-reachability-under--authority-migrate)
@@ -1561,9 +1510,10 @@ release, which each deploy bumps.
 An instance marks a participant departed as it announces its lost link
 (`announceDeparture`): the coordinator any link, a guest one the participant was
 behind. The coordinator's crossing marks it on every instance (`removeParticipant`).
-Only an arrival clears the mark (`addParticipant`), or on a guest a join through it
-(`drainWith`), and while it stands `receiveAuthority` and `receiveDeparture` drop
-whatever that participant sends. A reopened peer link clears nothing:
+An arrival clears the mark (`addParticipant`), on a guest a join through it
+(`drainWith`), and a new game's reset one no departure crossed for (`keepLost`);
+while it stands `receiveAuthority` and `receiveDeparture` drop whatever that
+participant sends. A reopened peer link clears nothing:
 `admitPeerLink` admits any roster member, a Wraith included, so the link stands and
 the succession hears nothing on it. A person whose link to its host drops is
 unaffected, since its redial proves its key and the key's arrival clears the mark.
@@ -1572,7 +1522,7 @@ Two cases are not:
   participant does to a successor (§5.3 item 3), and its link to that guest drops
   and reopens. The guest floods a notice the host, linked to the participant,
   ignores (`receiveDeparture`), so nothing crosses and nothing clears, and the guest
-  ignores it for the rest of the session. When the host goes and the guest takes
+  ignores it until the session's next game. When the host goes and the guest takes
   the term, it drops the other's notices (`MsgAuthorityReport`) and crosses its
   departure at the floor, and the other takes the next term.
 - A survivor's link to the candidate drops once the candidate holds the term and
@@ -1588,7 +1538,7 @@ with `MeshPort.Disconnect` and linked again with `Mesh.Peer`, ended with 2 on te
 2 and 3 on term 3 in both: 3 joined through 2 and linked to the host beside (links
 1-2, 2-3, 3-1), cut before the host closes, and each joined through the host (1-2,
 2-3, 1-3), cut once 2 holds term 2. The second shape cut before the host closes, or
-linked again as 2 takes the term, no longer splits: neither guest marks the other,
+linked again as 2 takes the term, does not split: neither guest marks the other,
 and both end on term 2.
 
 A relayed person the silence window retired (§5.4) that finds another path only
@@ -1612,7 +1562,8 @@ What would close it:
   must not let a second drop of the same link cross a second departure for a Wraith.
 - A test per case on the probe's shape, with `meshSession` handing back its mesh:
   participant 3 follows 2 at term 2, and no Wraith but the lost host's remains.
-  `TestALateSurvivorsPlaceIsGivenBackWithItsBots` reads the host alone: the host
+  `TestALateSurvivorsPlaceIsGivenBackWithItsBots` (`bot_test.go`) reads the host
+  alone: the host
   closes a survivor's own link as the floor's departure applies
   (`removeParticipant`), so the survivor's side of a place given back needs the
   reopened link this item brings.
@@ -1621,7 +1572,8 @@ What would close it:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/app/loop.go` (`joinPlace`, `joinPrompt`), `web/vif.js`,
+- Affected files: `internal/app/loop.go` (`joinPlace`, `joinPrompt`),
+  `internal/render/context.go` (`LayStart`), `web/vif.js`,
   `android/app/src/main/java/com/lixen/vif/StartScreen.java`
 - Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
@@ -1636,7 +1588,8 @@ the identity.
 - Status: backlog
 - Affected files: `internal/converge/authority.go` (`driveSilence`),
   `internal/system/network.go` (`removeParticipant`, `receiveDeparture`,
-  `announceDeparture`, `publishBarrierTelemetry`),
+  `announceDeparture`, `publishBarrierTelemetry`), `internal/system/cursor.go`
+  (`spawnOne`), `internal/engine/snapshot_roster.go` (`RebindCursorRoster`),
   `internal/app/internal/membership/session.go` (`keyedLocked`, `leaveRoster`)
 - Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
   [§5](multi-player.md#5-membership-topology-and-authority-continuity),
@@ -1672,7 +1625,7 @@ behind. What those rules leave:
   crossing never marks the source, and it marks no participant it was not carrying:
   a person whose relay left, playing on behind another guest, counts that relay in
   `network.barrier_peer_lag_ticks` and `network.barrier_ran_without_peer` for the
-  rest of the run. Nothing reads either.
+  rest of the run. No code reads either, and two tests the first.
 
 What would close them: under a hold, the first rule below kept to one, the door
 reading as departing a person whose epochs last came in on a link that is; for one
@@ -1699,15 +1652,17 @@ Two rules were weighed against the window and not taken:
 - Status: planned
 - Affected files: `internal/system/network.go` (`crossingRules`),
   `internal/system/death.go` (`processBatch`), `internal/system/combat.go`
-  (`applyHeal`, `applyHitDirect`, `applyHitArea`)
+  (`applyHeal`, `applyHitDirect`, `applyHitArea`), `internal/system/drain.go`,
+  `fuse.go`, `materialize.go`, `spirit.go` (the producers each check is held to)
 - Guide: [Multiplayer §2](multi-player.md#2-current-contract) (Trust)
 
 A crossing's type, tag and author are checked where it applies; what it names
 inside that is not. A modified participant's `EventDeathBatch` lists any entity a
 death is not kept from, a species among them, whose end every instance then
 derives and a scenario's machine moves on; its `EventCombatHealRequest` names any
-live target and any amount, and its `EventSpeciesLandRequest` any species and
-cell. What would close it: each receiver holding a batch to the gold members
+live target and any amount, its `EventSpeciesLandRequest` any species and cell,
+and a hit's or an explosion's `Scale` multiplies its damage up to 255 times. What
+would close it: each receiver holding a batch to the gold members
 under its sender's drain, a heal to a drain's hit points, and a landing to a
 fusion its sender was elected for.
 
@@ -1757,15 +1712,18 @@ keeps the name for a resume, and the listing reads `host away` for
   run ended the door (`context.AfterFunc` in `hold`), and `App.Close` waits for
   `Run` to return; `leaveSessionLocked` holds the update lock and must not wait.
 - The run half-closes (`CloseWrite`) and reads until the router's close: no timer,
-  but TLS and the WebSocket adapter have no half-close of their own.
+  and a native run's sockets, TLS and WebSocket streams each have one; a page's
+  WebSocket has none, and an edge that ends TLS may pass none on.
 - The router takes a reset on a door with no guest left as its end: guesses.
 
 ### Host a routed game from a page
 
 - Priority: P3
 - Status: backlog
-- Affected files: `tool/vif-router`, `internal/network` (`DoorTunnel`),
-  `internal/app/internal/config` (`ErrBrowserHosting`), `web/vif.js`
+- Affected files: `tool/vif-router` (`ws_proxy.go`, `allocator.go`),
+  `internal/network` (`DoorTunnel`), `internal/app/internal/config`
+  (`ErrBrowserHosting`), `internal/app/internal/membership/host.go`
+  (`hostErrorLocked`), `web/vif.js`
 - Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
 
 `DoorTunnel` dials through `link.Dial`, which speaks `wss://` in a page, but the
@@ -1783,7 +1741,9 @@ authority belongs in a Worker of its own.
 
 - Priority: P2
 - Status: backlog
-- Affected files: `internal/app/internal/corrector/snapshot_stage.go`, `internal/system/network.go`
+- Affected files: `internal/app/internal/corrector/snapshot_stage.go` (`Commit`),
+  `replay_suffix.go` (`feedProjectionLocked`), `internal/system/network.go`
+  (`RetainedAfter`, `LocalReplaySuffix`)
 - Guide: [Netcode design](netcode-design.md#less-work-under-the-live-lock)
 
 The live lock still holds an install's projection: each projected tick adds a
@@ -1794,8 +1754,9 @@ advanced meanwhile, and write. Any out-of-lock or incremental design must keep
 [Multi-player](multi-player.md) §3.3: fence membership, pending barrier crossings
 not fed, the ledger settled before projection, the journal's place and mark, and no
 live tick between the final projection and the write; the second feed needs a
-retention watermark the barrier does not keep, since `RetainedAfter` selects by
-tick and would feed the first feed's records again. WASM gains scheduling time, not
+retention watermark the barrier does not keep, since `RetainedAfter` and
+`LocalReplaySuffix` select by the capture's tick and fences and would feed the first
+feed's records again. WASM gains scheduling time, not
 parallel CPU.
 
 ### Offer lixen.com games on the start screen
@@ -1804,6 +1765,8 @@ parallel CPU.
 - Status: needs decision
 - Affected files: `android/app/src/main/java/com/lixen/vif/StartScreen.java`,
   `android/app/src/main/java/com/lixen/vif/MainActivity.java`, `android/game/game.go`
+- Guide: [Build profiles §8](multi-platform.md#8-adding-another-renderer-or-android-host),
+  [Auth and session design §9](auth-session-design.md#9-what-remains)
 
 Android opens on a start screen with one choice, "Tap to start", a solo run; the
 site is reached only from inside the run, through the menu's Multiplayer page
@@ -1815,7 +1778,7 @@ request does, and/or join one of the running games the site lists
 page needs nothing: the site's lobby (`/vif/lobby/`) is its choice, and its Play
 link opens the page with `-join`, which joins at its start screen's tap. A run that
 ends in an error, such as a refused join, shows it on the start screen, as the page
-does; today Android finishes the activity and leaves the reason in logcat. Open:
+does; today Android says it in a dialog and closes behind it. Open:
 host, list or both; a second screen or rows on this one; what a session that ends
 returns to.
 
@@ -1836,7 +1799,8 @@ its row joins it; then the roles swap. What only a device shows:
 
 - the multicast lock is taken with no crash, and dropped when the app is left
   (`adb shell dumpsys wifi`, the multicast locks held);
-- a phone hosting on its own hotspot is found by its guests;
+- the app lists the phone's networks (`MainActivity.subnets`), a hotspot's among
+  them, so a phone hosting on its own hotspot is found by its guests;
 - the list empties five seconds after the host enters `:lan off`;
 - Android 17 and GrapheneOS reach the local network at target 36.
 
@@ -1849,7 +1813,8 @@ its row joins it; then the roles swap. What only a device shows:
   `android/app/src/main/java/com/lixen/vif/MainActivity.java`, `android/game/game.go`
 - Guide: [Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)
 
-The app targets SDK 36, where local network access comes with `INTERNET`. From
+The app targets SDK 36 and compiles against 37; at 36 local network access comes
+with `INTERNET`. From
 target 37 Android blocks every packet to or from a local address, tcp and udp
 alike, until the player grants `ACCESS_LOCAL_NETWORK` (the `NEARBY_DEVICES`
 group), and its documentation says not to declare or ask for it below 37. So the
@@ -1905,8 +1870,9 @@ that leaves:
 - **A lobby that has not started.** A watch dial at a session in its lobby is
   refused as not started (`ErrUnstarted`), for a person to retry; held at the door
   and fed from the first tick, a spectator would see the start.
-- **Spectators behind one address.** A watch dial is one of an address's six a
-  minute at a host's door, and the router adds `-spectators-per-address` (4): a
+- **Spectators behind one address.** A watch dial is one of an address's twenty a
+  minute at a host's door (`NetworkAdmitBurst`), and the router adds
+  `-spectators-per-address` (4): a
   classroom behind one NAT shares both. A viewer shows no sign-in, so no account's
   budget applies. Options: a wider budget for a dial that only watches, or an
   account's share for a viewer that chooses to show one. The listing names neither
@@ -1957,10 +1923,9 @@ that leaves:
 - **A host that plays alone.** A host with an audience and no player linked is
   not live (`World.LatchSession` counts link peers, and a viewer is none), so its
   machine takes each transition in place and crosses none, while a viewer's
-  machine moves by crossings alone. Read on main, 2026-12-04, a host idling alone
-  in the campaign: its viewer held `MainGoldActive` through the host's decay wait
-  and wave, and after the host's defeat started a new game the viewer stood on the
-  old run for the whole 15 s a test waits. Options: a host proposes its
+  machine moves by crossings alone: a host idling alone in the campaign leaves its
+  viewer on `MainGoldActive` through its decay wait and wave, and on the old run
+  after its defeat starts a new game. Options: a host proposes its
   transitions while anyone watches, the feed carrying them as every crossing; or
   a starting point written at each transition it takes in place, a world each.
 - **Waves and a scenario's lines.** The decay and blossom waves a shared state
@@ -2066,20 +2031,24 @@ the cheaper answer to try first.
 ### Price the log's and journal's 50 ms sync
 
 - Priority: P3
-- Status: open to contribution
-- Affected files: `internal/vlog/vlog.go`
+- Status: backlog
+- Affected files: `internal/vlog/vlog.go` (`buildLogger`),
+  `doc/logging-and-diagnostics.md`
+- Guide: [Logging §13](logging-and-diagnostics.md#13-sink-policy)
 
-With `-log DEBUG` and a journal open, the same session's terminal ran 14% system CPU
-and about 6,000 block writes a second (`proc.io_write_s`) for some 80 kB/s of
-records: both files sync every `flushIntervalMs` (50 ms). The journal's crash
-promise needs it; the log's does not. Measure a log that syncs on its own cadence,
-or only on WARN and above.
+With a debug log (`-l`) and a journal open, one session's terminal ran about 6,000
+block writes a second (`proc.io_write_s`): `buildLogger` gives every file, the log,
+a journal, a snapshot and a recorder sidecar, one `flushIntervalMs` (50 ms). The
+journal's crash promise needs it; the log's does not. Measure a log that syncs on a
+cadence of its own, or only on WARN and above, and give `buildLogger` the one that
+pays.
 
 ### Read a touch client's uplink
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/mode/router.go`, `android/game/view.go`,
+- Affected files: `internal/mode/router.go` (`moveMouseCursor`),
+  `internal/engine/world.go` (`PushPointerMove`), `android/game/game.go` (`Drag`),
   `internal/system/network.go`
 
 `network.link_bps` is the rate the far end reports receiving this instance's bytes
@@ -2120,7 +2089,7 @@ read over the divergence harness's four shapes and a socket seat's
 - Status: backlog
 - Affected files: `internal/system/network.go` (`AdoptSnapshot`),
   `internal/app/replay.go` (`replayTarget.Install`), `internal/engine/resource.go`
-  (`PlayerResource.Reconcile`)
+  (`PlayerResource.Reconcile`), `internal/event/journal.go` (`JournalCapture`)
 - Guide: [Multi-player §3.3](multi-player.md#33-projection),
   [Logging: Written worlds and notes](logging-and-diagnostics.md#written-worlds-and-notes)
 
@@ -2133,13 +2102,14 @@ its host with moves in flight, which a correction then carries forward: a newcom
 joined under a hold whose host ran 80 ticks before its first tick diverged in 6 of
 6 runs. What would close it: the install's record carries how many placements it
 settled, or the settle is journaled as a note, and `replayTarget.Install`
-reconciles as many.
+reconciles as many; a new field of the record bumps `event.JournalSchema`.
 
 ### Let the selective-apply test see an adopted owner-authored cell
 
 - Priority: P2
 - Status: open to contribution
 - Affected files: `internal/app/migration_test.go`
+- Guide: [Domain design D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer)
 
 `TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay` lowers the
 follower's energy so a correction adopting it would show, but owner sync hands
@@ -2147,8 +2117,10 @@ the successor the new value first and the receiver compares its tick-close
 capture, so no correction carries a differing cell: the test stays green with
 every D-13 guard off at once (`applyShard`'s owner check, the encoder's
 exclusion, both owner-authored cursor sets, `RebindCursorRoster`'s restore).
-Perturb where the successor's mirror still differs at a tick close, and show the
-test then fails with the guards off.
+Change the follower's cell with no tick before the correction and assert the
+successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorState`
+does on a direct link, and show under `go test -overlay` that the test then fails
+with each guard off.
 
 ### Move the netcode out of the network system, then split what stays
 
@@ -2157,7 +2129,7 @@ test then fails with the guards off.
 - Affected files: `internal/system/network.go`, `pkg/network`, `internal/event`
   (the wire batch), `internal/system/domain_test.go`
 
-`NetworkSystem` is one file of about 3,900 lines: the roster and departures,
+`NetworkSystem` is one file of about 4,000 lines: the roster and departures,
 crossings and the barrier, the relay tree, the lead and pacing, owner syncs, the
 replay suffix and the snapshot's adoption, and telemetry. The netcode is meant to
 plug into other projects, so the first step moves every part that is not this
@@ -2192,7 +2164,8 @@ loop stalls while its transport answers, a deadlock on the world lock or a
 pathological tick, falls between that and a host that only slows: the probe is
 answered on transport goroutines, so the link stays up and the guest predicts alone
 for as long as the stall lasts. Its badge stays green, since `slow!` needs a cadence
-only a publisher writes, and the one sign is the floor's 8 s alert. What would close
+only a publisher writes, and the one sign is the floor's alert, 5 s at the default
+tick. What would close
 it: a floor that stays breached over a link that answers counts as the authority's
 loss and opens the walk `Reach.cutOff` opens, and the badge shows a breach with no
 cadence.
@@ -2218,14 +2191,16 @@ authority's first epoch of the next (`leaveRun`); three cases stay open:
 
 What would close them: the capture header carries the hold, its kind and the rate
 beside the run, an install adopts them, and a whole world naming another run is
-taken as a join's is.
+taken as a join's is; the header's new fields bump `snapshot.Schema` and
+`ProtocolVersion`.
 
 ### Correct a guest that joined while its link read as silent
 
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/converge/selective.go` (`publishManifest`, `silenceLimit`,
-  `serveOne`), `internal/converge/correction.go` (`publishRound`, `takeKeyframe`)
+  `serveOne`, `sendKeyframeTo`), `internal/converge/correction.go` (`publishRound`,
+  `takeKeyframe`)
 - Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline)
 
 A person that rejoins at its pinned fork's `-relay` door can go seconds with no
@@ -2252,7 +2227,9 @@ took.
 `MaxSnapshotBytes`, `MaxSnapshotPlainBytes` and services §8 rest on a walled
 500x250 world measured at 24.3 MiB plain and 1.1 MiB on the wire, figures from the
 JSON-row codec the column keyframes replaced. Owed: that world's capture read again,
-plain and on the wire, and the two ceilings and their comments grounded on it.
+plain and on the wire, and the two ceilings and their comments grounded on it, with
+a one-frame envelope (a manifest, a request, an unserved notice) held to a plain
+size of its own and not the capture's.
 
 ### Lay services-and-networking's tables out for a terminal
 
@@ -2262,8 +2239,9 @@ plain and on the wire, and the two ceilings and their comments grounded on it.
 
 Twelve Markdown tables remain (§1, §3 twice, §6, §7, §7.2, §8 three times, §8's
 succession messages, §12, §14), several with paragraph-long cells, which a terminal
-shows as their source. Owed: nested lists where a table does not fit, per AGENTS.md's
-Docs rules.
+shows as their source. Owed: nested lists where a table does not fit, and §8's three
+byte layouts in fenced blocks with aligned columns, per AGENTS-COMMON.md's Docs
+rules.
 
 ## Session membership
 
@@ -2288,11 +2266,11 @@ with one, and a player retries with `:join <target> <passphrase>`: the refusal i
 the prompt. A prompt proper would ask in place, in the command line's form on a
 terminal and in the launcher's join row on a page, and dial again with the answer;
 the same form takes `:login`'s name and password, which today ride the command
-line and so the terminal's history. Implication: the account commands become
+line and so its history (`Router.cmdHistory`). Implication: the account commands become
 usable on a page, where a password on the command line is not. The same form is
 where a phrase would be cleared: `:host <doors> passphrase` sets or replaces one
-and nothing takes it off, so a run that set one opens every later door gated
-until it restarts.
+and nothing takes it off, so a run that set one, on `:host` or on `:join`, opens
+every later door gated until it restarts.
 
 ### Tighten what a relay and a successor are trusted with
 
@@ -2309,18 +2287,19 @@ carries others' crossings and runs the admission exchange for newcomers; a succe
 takes the term, signs the handoff record and issues passes; both hold the passphrase
 door's verifier, with which a participant can test guesses offline at Argon2's cost
 and stand in for the door to others. A host that took over through a router-published
-door cannot publish again through the router, so its session is reached through
-relays alone. The scope: list what each role can do that the admission did not grant
-it, decide which of it needs a check (the authority confirming a relay's admission,
-a successor's record carrying no more than the roster lets it, the verifier's reach),
-which needs a limit, and which is accepted as the price of play without a server; then
-plug the holes found, one PR each. A relay names the relay behind it that asked for a
-join (`RelayJoin.Path`), which the authority holds only to naming nobody it has a
-link to: a relay can ask as any participant behind another.
+door cannot publish again through the router, so its session is reached at its own
+port and through relays' doors. The scope: list what each role can do that the
+admission did not grant it, decide which of it needs a check (the authority
+confirming a relay's admission, a successor's record carrying no more than the
+roster lets it, the verifier's reach), which needs a limit, and which is accepted as
+the price of play without a server; then plug the holes found, one PR each. A relay
+names the relay behind it that asked for a join (`RelayJoin.Path`), which the
+authority holds only to naming nobody it has a link to: a relay can ask as any
+participant behind another.
 
 ### Review what a relay hosts once its host is gone
 
-- Priority: P2, an audit (2026-11-14)
+- Priority: P2, an audit
 - Status: needs decision
 - Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
   `leaveSessionLocked`, `relayedLocked`, `sessionRoleLocked`),
@@ -2366,11 +2345,13 @@ What to look at:
   once: a person whose link to the relay blipped as it forked is not kept, nor one
   behind a door of theirs that passed nothing on within the epoch window; a relay
   that takes longer than a succession window to come back to its own relay leaves
-  those behind it to fork alone; a host that stalled rather than went takes its
-  relay back, and the person redials that relay's new run, whose host may still hold
-  the person's place as linked; a person whose process restarts as its relay forks
-  proves no place at the fork's door, which names another session than its key was
-  kept for, and is turned away; and a door the router publishes is covered by no test.
+  those behind it to fork alone, as does one redialing a host gone silent, which
+  holds on for the away window while they give it two succession windows; a host
+  that stalled rather than went takes its relay back, and the person redials that
+  relay's new run, whose host may still hold the person's place as linked; a person
+  whose process restarts as its relay forks proves no place at the fork's door,
+  which names another session than its key was kept for, and is turned away; and a
+  door the router publishes is covered by no test.
 - A holder is the joiner's own word at the host (`noteJoinerReport`), so a place a
   direct guest of the host claimed was a relayed person's bot is kept too, and that
   person's own `-relay` door could seat it.
@@ -2395,7 +2376,9 @@ the world lock and `sessionMu`, where an account command runs its KDF in a
 goroutine: the ticks it takes are dropped for every participant. It is no one-line
 move, since `openSessionLocked` closes the door it finds. What would close it: read
 `engine.ticks_dropped` across the command first, then open the session, derive off
-the lock and serve the listeners under it again.
+the lock and serve the listeners under it again. A door a launch's `-passphrase`
+gates derives at its first dial or offer instead, under `sessionMu` alone
+(`passphraseDoor`, `offerLocked`).
 
 ### Widen how a guest offers to take a session over
 
@@ -2452,27 +2435,33 @@ the router by the session's name, so no player's IP reaches another. To decide:
 whether the router keeps the session's name and listing across the term, so its links
 outlive the host; how a successor holds its door before it is needed; and what a
 successor is trusted with (Tighten what a relay and a successor are trusted with),
-which no address backs here. A host that took over through a router-published door
-cannot publish through the router again today, which this lifts.
+which no address backs here; and who may resume the session's name at the router,
+today its first host alone, by the door's `Resume` token. A host that took over
+through a router-published door cannot publish through the router again today,
+which this lifts.
 
 ### Keep a site's certificate pin for the session it joined
 
-- Priority: P3
+- Priority: P2
 - Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`joinSessionLocked`),
-  `membership.go` (`RestartAsk`), `internal/app/config.go` (`restarted`),
-  `internal/app/internal/config/membership.go`
+  `membership.go` (`RestartAsk`), `converge.go` (`redial`), `internal/app/config.go`
+  (`restarted`), `internal/app/internal/config/membership.go`, `cmd/vif/main.go`
+  (`requestSiteSession`)
 - Guide: [Multi-player §5.6](multi-player.md#56-relay-doors-and-the-router),
   [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)
 
 A site hands out a door's certificate fingerprint with its link, and the dial pins
 it where `-ca` named nothing (`joinSessionLocked`, `link.TrustTLS`). The pin lives
-on the dial's own copy of the config: the run the join builds holds none, so its
-redial of that door after a dropped link verifies against the system roots and a
-door the router certified itself is refused, the run forking where it should have
-come back. What would close it: the restart carries the pin (`RestartAsk`) into a
-field of its own, which the session's dials read ahead of `Trust` and the next
-`:join` clears, so one site's pin never answers for another's door.
+on the dial's own copy of the config: the run a `:join` builds holds none, so its
+redial of that door after a dropped link dials unpinned, and a dial with no pin
+takes a self-signed certificate as it is (`dialTLS`), whoever serves it. A launch's
+`-join <site>` writes the pin onto the process's config instead
+(`requestSiteSession`), where it outlives the session and answers for the next
+`:join`'s door. What would close it: the restart carries the pin (`RestartAsk`) into
+a field of its own, which the session's dials read ahead of `Trust` and the next
+`:join` clears, the launch's taking the same field, so one site's pin never answers
+for another's door.
 
 ### Decide what going away ahead of a loss costs
 
@@ -2485,10 +2474,11 @@ field of its own, which the session's dials read ahead of `Trust` and the next
 
 A Wraith is out of play: nothing reaches it, a session counts none toward its
 defeat, and its player comes back with what the cursor held where the game is
-still the one it left and the record reads no defeat (§5.4). A reset ends that, so leaving ahead of a defeat
-brings nothing into the next game. Inside one game it still pays: a player who
-drops its link as its cursor is about to die waits untouched and returns whole,
-while those who stayed took the damage. The choices, none of them the netcode's:
+still the one it left and the record reads no defeat (§5.4). A reset ends that, so
+leaving ahead of a defeat brings nothing into the next game. Inside one game it
+still pays: a player who drops its link as its cursor is about to die waits
+untouched and returns whole, while those who stayed took the damage. The choices,
+none of them the netcode's:
 - **A return costs something**: the record held to a floor, or a wait before the
   place is given back. Small (`CursorSystem.restore`, the door), but an honest
   drop pays it too.
@@ -2503,9 +2493,10 @@ while those who stayed took the damage. The choices, none of them the netcode's:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `tool/vif-router` (a loopback listener, `allocator.go`),
-  `internal/app/internal/membership/host.go`, the pod's `/health` neighbor,
-  `deploy/guest/vif-router.env`, `deploy/update.sh`
+- Affected files: `tool/vif-router` (`announce.go`, `server.go`, `allocator.go`),
+  `internal/network/admission.go` (`OrderBody`),
+  `internal/app/internal/membership/host.go` (`Order`, `dropPlayerLocked`),
+  `deploy/k3s/session.sh`, `deploy/update.sh`
 - Guide: [Auth and session design D16](auth-session-design.md#0-decisions),
   [§3.4](auth-session-design.md#34-session-passes),
   [Session fleet §9](kubernetes-fleet.md#9-the-session-routes)
@@ -2513,15 +2504,16 @@ while those who stayed took the damage. The choices, none of them the netcode's:
 `:player drop <slot>` drops a player with its bots, or one bot, keeps the dropped
 keys and account out of the session at every door and tells the dropped person, who
 plays on alone as after `:leave`; a dedicated host has no console to type it on. The
-operator's authority is a loopback listener of the router's (`-operator-listen`),
-reached over ssh and nothing else: the sessions with their participants by slot and
-subject; a drop of one by slot, key or account, carried to the pod on an operator
-port the network policy admits from the node alone, where the pod runs the drop
-its console would; and a drain that stops creates, lets the sessions end and
-reports when the fleet is empty, which `update.sh`'s empty-fleet gate reads
-instead of polling the listing. Implication: no operator account exists, so the
-listener binds loopback and takes no credential; its routes are not under
-`/vif/api/` and the edge never publishes them.
+router's `/admin/` routes answer the node's own loopback alone
+(`apiServer.operator`), and announce, end a door and make a session. Owed there:
+the sessions with their participants by slot and subject; a drop of one by slot,
+key or account, carried to the pod as an order (`OrderBody`, its probe port's
+`/order`), where the pod runs the drop its console would; and a drain that stops
+creates, lets the sessions end and reports when the fleet is empty, which
+`update.sh` reads in place of `session.sh blockers` and `drain`. No operator
+account exists, so the routes take no credential. To decide: whether they move to a
+loopback listener of their own, since they share the API's and are held by the
+request's address and the absence of the edge's header.
 
 ### Name a fleet session's creator to its pod
 
@@ -2559,9 +2551,10 @@ and after moving the splice's stall deadline off the writer so TCP-to-TCP copies
 take the kernel's `splice(2)` path, the admission exchange's cost per connection,
 and `-route-max` and `routePlacing` tuned from them; what the router reckons and
 has not read, the shares `derive` gives its ceiling of the node's memory (two thirds
-of the runtime's, half the machine's free memory, an eighth of the limit and a
-sixteenth of the machine kept free) with the ceiling carried in full under a unit's
-limits, the kernel's memory a socket, which the kept reading
+of the lesser of the runtime's budget, four fifths of the unit's limit where
+`GOMEMLIMIT` sets none, and half of what the machine could give it, with an eighth
+of the limit and a sixteenth of the machine kept free) with the ceiling carried in
+full under a unit's limits, the kernel's memory a socket, which the kept reading
 (`TestWhatTheRouterHoldsOfWhatItCarries`) does not see, and what the node's
 processors and its uplink carry past the first GiB, which no bound of the router's
 follows, each read on the node by `vif-router load`; the passphrase door's Argon2
@@ -2647,8 +2640,9 @@ shared world keeps them, and the session takes the returning run's word for them
 `CursorSystem.restore` takes a record only of the game still played (`CursorRecord.Run`
 against the queue's run, which a reset advances), inside the ranges a sync is held
 to (`heldInRange`) and reading no defeat, so a reset's new game, an edited record
-and a cursor that left down all leave the template. Inside those the word is still the returning run's, as a live sync is its
-owner's: energy has no bound, and an edited record names any game.
+and a cursor that left down all leave the template. Inside those the word is still
+the returning run's, as a live sync is its owner's: energy has no bound, and an
+edited record names any game.
 
 The fix shares some data of every cursor, so the session holds what each Wraith
 resumes with and a successor inherits it. That moves those values off the one-writer
@@ -2718,8 +2712,8 @@ until the next tick. The frame loop draws between ticks, so `:host` on a solo ru
 `:bot add`, `:leave` and a fork can show `Net: down` until that tick, and after
 `:host` the badge's 500 ms hold (`StatusNetworkHoldDuration`) keeps it up before
 `Net: wait`; where the next tick reads `idle` the badge goes at once. Read in review,
-not seen on a screen. What would close it: publish again once the port runs, or
-start it before the session activates.
+not seen on a screen. What would close it: publish `network.state` again once the
+port runs (`openSessionLocked`, after the port starts).
 
 ### Say what a run alone after a loss is
 
@@ -2757,7 +2751,7 @@ still off:
 ### Keep the other guests' places in a host-policy fork
 
 - Priority: P3
-- Status: on hold, an option not taken (2026-11-14)
+- Status: on hold, an option not taken
 - Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
   `leaveSessionLocked`), `internal/app/host_test.go`
   (`TestAPinnedForkKeepsNobodyItDidNotBring`)
