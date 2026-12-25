@@ -114,7 +114,7 @@ interface CellDrawer {
     final class OnCanvas extends Picture {
         // A record's attributes, as terminal/glyph lays them over its two colors
         private static final int UNDERLINE = 0x08 << 24; // over the foreground
-        private static final int STRIKETHROUGH = 0x04 << 24, SHAPE = 27, LEFT = 0x20 << 24, RIGHT = 0x40 << 24; // over the background
+        private static final int STRIKETHROUGH = 0x04 << 24, SHAPE = 27; // over the background
         private static final int STRUCK = 4; // a strikethrough's slot, after an underline's by its shape
         private static final int MADE = -1; // where a cell's index would be: the slots the frame made follow
 
@@ -162,15 +162,13 @@ interface CellDrawer {
                 canvas.drawRect(dst, paint);
                 paint.setColor(Color.BLACK | fg);
                 if (slot >= 0) {
-                    // Either cell of a wide rune takes its half of the slot, each column twice as wide
-                    int half = cellWidth / 2;
-                    glyph(slot, (bg & RIGHT) != 0 ? half : 0, (bg & LEFT) != 0 ? half : cellWidth);
+                    glyph(slot);
                 }
                 if ((fg & UNDERLINE) != 0) {
-                    glyph(bg >>> SHAPE & 3, 0, cellWidth);
+                    glyph(bg >>> SHAPE & 3);
                 }
                 if ((bg & STRIKETHROUGH) != 0) {
-                    glyph(STRUCK, 0, cellWidth);
+                    glyph(STRUCK);
                 }
             }
             return n > 0;
@@ -200,9 +198,9 @@ interface CellDrawer {
             }
         }
 
-        // Paints a slot's columns from left up to right over the cell
-        private void glyph(int slot, int left, int right) {
-            src.set(left, slot * cellHeight, right, (slot + 1) * cellHeight);
+        // Paints a slot over the cell
+        private void glyph(int slot) {
+            src.set(0, slot * cellHeight, cellWidth, (slot + 1) * cellHeight);
             canvas.drawBitmap(atlas, src, dst, paint);
         }
     }
