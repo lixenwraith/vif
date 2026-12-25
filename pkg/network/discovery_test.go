@@ -58,7 +58,7 @@ func FuzzDiscoveryDatagram(f *testing.F) {
 	f.Add(append(bytes.Clone(valid), ' '))
 	f.Add(bytes.Replace(valid, []byte(`"nonce"`), []byte(`"Nonce"`), 1))
 	f.Add(bytes.Replace(valid, []byte(`"players":2`), []byte(`"players":2,"players":3`), 1))
-	f.Add(bytes.Replace(valid, []byte(`fighter`), []byte(`fighter`), 1))
+	f.Add(bytes.Replace(valid, []byte(`fighter`), []byte(`fight\u0065r`), 1))
 	f.Add(append(datagramHeader(datagramBeacon), `{"doors":null}`...))
 	f.Fuzz(func(t *testing.T, p []byte) {
 		b, err := DecodeBeacon(p)

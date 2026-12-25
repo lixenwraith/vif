@@ -711,9 +711,10 @@ only where both ends asked. A relay holds a narrower reach nobody is told of, si
 nobody else is under it: it runs the join of whoever comes in behind it, passes
 their artifacts up, serves their repairs from what it proved, and, cut off from its
 own way up in a session pinned to its host, goes on as the host of that subtree
-alone, each run in it coming back through the door it joined at (§5.5). That it
-does so without its player choosing to, where taking a session over is a choice, is
-open ([todo](todo.md#review-what-a-relay-hosts-once-its-host-is-gone)).
+alone, each run in it coming back through the door it joined at (§5.5). Running
+`-relay` is its player's word for that, where taking a whole session over is asked
+apart; what the boundary still owes is
+[the todo's](todo.md#review-what-a-relay-hosts-once-its-host-is-gone).
 
 A successor is usually on another machine and cannot bind its predecessor's
 address, so a successor that authors must already be reachable at an address of its
@@ -866,7 +867,7 @@ unreachable from it is tried `NetworkHostDialAttempts` times, each after a longe
 wait, then followed through the relay for good, as is the coordinator a relayed
 person joined behind, which has no chain address.
 A participant with no path to its authority, a person whose relay's link went,
-first redials the door it joined that relay at for one window, as step 1 redials a
+first redials the door it joined that relay at for one window, as step 2 redials a
 host, and a relay still running admits it back into its place; refused, nothing
 answering, or past the window, it walks every candidate for one that carries it and
 forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`).
@@ -1039,6 +1040,8 @@ instance with no link (§5.2), and the authority's own two, which it crosses onc
 - **Yield.** A dial a full session cannot otherwise admit has the participant away
   longest dismissed for it (`Membership.yieldLocked`) and is refused `RefusalYielding`,
   which seats and first joins retry in a moment; the retry takes the freed place.
+  A held session yields nothing, the pause being its host's: it takes no tick to
+  cross the dismissal at, and the dial is refused until the hold ends.
   A successor orders who is away by their Wraiths' waits. A session with no door
   yields all the same: its bots dial through no door. A session of one place yields
   nothing (`Membership.yieldsPlaces`): its place waits for its own player's key, as
@@ -1168,7 +1171,8 @@ and fed by the departure crossing on every instance, `KeepOutKept` at most), so 
 redial is refused `RefusalDropped` at the authority's door, a successor's and a
 relay's; the dropped person plays on alone, as after `:leave`, and a dropped bot's
 run ends. A fresh key is admitted: the session name is a routing key, not an
-identity, which [the auth design](auth-session-design.md) §7.5 brings.
+identity, and what a drop holds past the keys is the account its ticket named
+([Auth and session design §3.4](auth-session-design.md#34-session-passes)).
 
 **The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
 `-passphrase-file <file>`, read from a file of its own no other user may read and
@@ -1212,8 +1216,10 @@ reads no defeat, zero heat and zero energy: a cursor comes back as new, never do
 never at the door: a field added to the record that play bounds joins
 `heldInRange`. A reset starts another game, at `:n` or a defeat, so a player back
 after one, or whose arrival the reset crossed again, plays the cursor the new game
-built: leaving ahead of a loss brings nothing back. A Wraith is driven by nobody,
-its own participant included, until that arrival.
+built: leaving ahead of a loss brings nothing back. Inside one game going away
+costs nothing: a player whose link drops as its cursor is about to die waits
+untouched and returns whole, which a session's own players are left to police. A
+Wraith is driven by nobody, its own participant included, until that arrival.
 
 A key whose place is still linked closes that link only once it has stopped, carrying
 nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge
@@ -1388,8 +1394,9 @@ as it always has, on `MsgPeerList`, in the offer and in the handoff record, so e
 participant holds every door, `:session` names them, and a run with no path to its
 authority rejoins at one (`Membership.rejoinThrough` dials a candidate's door before
 its port). A door is an attribute of an entry and not a candidacy: a participant with
-a door and no port is still a leaf. A relayed person tells nobody, since it has no
-link to the authority to tell; a relay has one.
+a door and no port is still a leaf. A relayed person tells the authority through
+its relay, which passes the step on with the link it came up on
+(`passRelayJoinLocked`).
 
 **The router routes doors.** `vif-router` places a dial by the name in its first
 frame on the pod that answers to it; a **tunnel** is a door it places the same way. A

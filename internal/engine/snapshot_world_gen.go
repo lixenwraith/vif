@@ -104,11 +104,9 @@ type SharedWorldState struct {
 }
 
 // CaptureSharedWorld reads every shared entity's components into a transferable
-// value. Entities are emitted in store order, which is the order the receiving
-// instance re-inserts them in, so a capture of an installed world equals the
-// capture it was installed from.
-//
-// Caller MUST hold updateMutex: this reads every store.
+// value. Entities are emitted in store order, the order the receiving instance
+// re-inserts them in, so a capture of an installed world equals the capture it was
+// installed from. Caller MUST hold updateMutex: this reads every store.
 func (w *World) CaptureSharedWorld() SharedWorldState {
 	var s SharedWorldState
 	s.NextEntity = w.nextEntityID[core.DomainShared]
@@ -729,13 +727,10 @@ func (w *World) InstallOrder(o WorldOrder) error {
 }
 
 // SharedWorldDelta is one shared world expressed against another, store by store.
-// Generated for the same reason the capture is: a component added to the manifest
-// has to reach a correction without anyone remembering to add it, or the delta
-// silently omits state the baseline then keeps forever.
-//
-// The scalars are carried whole. They are three numbers, and a delta that omitted
-// an unchanged one would need a way to say "unchanged" that costs more than the
-// number.
+// Generated as the capture is: a component added to the manifest has to reach a
+// correction with nobody remembering to add it, or the delta omits state the
+// baseline then keeps for good. The scalars are carried whole: a delta that left
+// an unchanged one out would need a way to say so that costs more than the number.
 type SharedWorldDelta struct {
 	NextEntity uint64 `json:"next_entity"`
 	Created    int64  `json:"created"`
@@ -806,12 +801,10 @@ type SharedWorldDelta struct {
 	Timer        StoreDelta[component.TimerComponent]        `json:"timer,omitzero"`
 }
 
-// DiffSharedWorld expresses next as a difference against base.
-//
-// Applying the result to base reproduces next exactly — same entries, same order —
-// which is the property the receiver's integrity check depends on. Nothing here
-// reads the world, so it runs on whatever goroutine took the two captures rather
-// than under the world lock.
+// DiffSharedWorld expresses next as a difference against base. Applying the result
+// to base reproduces next exactly, same entries in the same order, which the
+// receiver's integrity check depends on. It reads no world, so it runs on whatever
+// goroutine took the two captures and not under the world lock.
 func DiffSharedWorld(base, next SharedWorldState) SharedWorldDelta {
 	var d SharedWorldDelta
 	d.NextEntity, d.Created, d.Destroyed = next.NextEntity, next.Created, next.Destroyed
@@ -1094,29 +1087,11 @@ func SharedWorldDifference(a, b SharedWorldState) WorldDifference {
 	return w
 }
 
-// ReconcileSharedWorld brings this world's shared half to s by writing what
-// differs instead of replacing everything.
-//
-// It exists because a correction is not a join. InstallSharedWorld clears every
-// shared entity out of all fifty-two stores and re-inserts the capture, which is
-// the right shape once, for a participant that has no world yet, and the wrong
-// shape two to five times a second for one that has a world nearly identical to
-// the capture already. The teardown is the expensive half — every removal is a
-// mask edit, a dense swap-back in each store it touches, and a spatial index
-// eviction — and a correction throws away and rebuilds state that never moved.
-//
-// What this writes is bounded by the *correction magnitude* rather than by the
-// world size: the entities the authority no longer has, the components an entity
-// no longer carries, and every entry's value. What it still scans is the world,
-// because finding the first two means looking.
-//
-// The result is the same world InstallSharedWorld would leave, with one difference
-// that is deliberate: the dense store order is whatever the live world already had
-// rather than the sender's. Nothing compares it — the shared digest sorts, and the
-// compared surface is keyed — and preserving it is what keeps the spatial index
-// from churning. TestReconcileMatchesAFullInstall is what holds the equality.
-//
-// Caller MUST hold updateMutex.
+// ReconcileSharedWorld brings this world's shared half to s by writing what differs,
+// where InstallSharedWorld clears every store and re-inserts: a correction costs its
+// magnitude, not the world's size, though finding what left still scans the world.
+// The result is InstallSharedWorld's but for dense store order, kept as it was, which
+// nothing compares (TestReconcileMatchesAFullInstall). Caller MUST hold updateMutex.
 func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	target := make(map[core.Entity]struct{}, len(s.Positions))
 	for _, en := range s.Positions {
@@ -1470,11 +1445,9 @@ func (w *World) ReconcileSharedFrom(src *World, record bool) *WorldReconcile {
 }
 
 // clearSharedEntities removes every shared entity from every store, so an install
-// replaces the shared world rather than merging into it. Merging would leave
-// entities this instance had derived on its own beside the capture's, which is
-// the divergence an install exists to end.
-//
-// Caller MUST hold updateMutex.
+// replaces the shared world rather than merging into it: merging would leave
+// entities this instance derived on its own beside the capture's, the divergence an
+// install exists to end. Caller MUST hold updateMutex.
 func (w *World) clearSharedEntities() {
 	shared := make([]core.Entity, 0, w.masks.len())
 	for e := range w.masks.each {

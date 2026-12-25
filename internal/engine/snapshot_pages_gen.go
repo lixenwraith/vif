@@ -991,12 +991,10 @@ func SharedWorldApplyStoreRows(s *SharedWorldState, i int, owns func(core.Entity
 	return fmt.Errorf("capture holds no store %d", i)
 }
 
-// applyStoreRows rebuilds one store with the page's cells replaced.
-//
-// The result keeps the entries the page does not own in their existing order and
-// appends the page's in canonical order. Store order is not compared and is not in
-// the manifest's hashed surface, so what matters here
-// is only that the set and the values are the authority's.
+// applyStoreRows rebuilds one store with the page's cells replaced: the entries the
+// page does not own stay in their order and the page's are appended in canonical
+// order. Store order is not compared and is outside the manifest's hashed surface,
+// so only the set and the values need be the authority's.
 func applyStoreRows[T any](entries []StoreEntry[T], owns func(core.Entity) bool, rows []StoreRow) ([]StoreEntry[T], error) {
 	out := make([]StoreEntry[T], 0, len(entries)+len(rows))
 	for _, en := range entries {

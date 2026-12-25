@@ -730,11 +730,10 @@ func SessionKey(termKeys []string) string {
 // first term's first (SessionOffer.TermKeys); nil for a term they do not reach or
 // one no authority held, which a pass of that term is refused against.
 func TermKey(keys []string, term AuthorityTerm) []byte {
-	i := int(term - FirstTerm)
-	if term < FirstTerm || i >= len(keys) {
+	if term < FirstTerm || uint64(term-FirstTerm) >= uint64(len(keys)) {
 		return nil
 	}
-	return DecodeKey(keys[i])
+	return DecodeKey(keys[term-FirstTerm])
 }
 
 // TicketBody is an admission ticket: the router's statement that Subject may enter

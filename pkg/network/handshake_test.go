@@ -18,8 +18,8 @@ func TestASilentDialerDoesNotStallTheAcceptLoop(t *testing.T) {
 	cfg := DebugConfig(RoleHost, "127.0.0.1:0")
 	cfg.ConnectTimeout = 30 * time.Second // long enough that a stall would fail the test
 	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
-		// The silent dialer is the one that sends nothing: this read is what used
-		// to hold the loop. A dialer that writes a byte is served immediately.
+		// The silent dialer sends nothing, so this read never returns for it; a
+		// dialer that writes a byte is served at once.
 		one := make([]byte, 1)
 		_ = conn.SetReadDeadline(time.Now().Add(cfg.ConnectTimeout))
 		if _, err := conn.Read(one); err != nil {

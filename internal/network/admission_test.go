@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -15,8 +16,8 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
-// TestAProofIsGoodAtOneDoorForOneNonce: a key's proof verifies under the nonce, the
-// session and the binding it was made for and under no other, and only as that key's.
+// TestAProofIsGoodAtOneDoorForOneNonce: a key's proof verifies under the nonce and
+// the binding it was made for and under no other, and only as that key's.
 func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 	k, other := NewKey(), NewKey()
 	nonce, binding := NewNonce(), ChannelBinding([]byte("a leaf certificate"))
@@ -570,6 +571,11 @@ func TestADialShowsThePassForTheDoorsAuthority(t *testing.T) {
 	if !bytes.Equal(TermKey(terms, FirstTerm), authority.Public()) || TermKey(terms, FirstTerm+1) != nil ||
 		!bytes.Equal(TermKey(terms, FirstTerm+2), stranger.Public()) || TermKey(terms, FirstTerm+3) != nil || TermKey(terms, 0) != nil {
 		t.Fatal("TermKey reads the wrong term")
+	}
+	for _, past := range []AuthorityTerm{math.MaxInt64, math.MaxInt64 + 1, math.MaxInt64 + 2, math.MaxUint64} {
+		if TermKey(terms, past) != nil {
+			t.Fatalf("term %d, past every key the session carries, read one", past)
+		}
 	}
 }
 

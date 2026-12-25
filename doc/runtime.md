@@ -209,7 +209,8 @@ The joiner's acceptance therefore
 carries its own geometry (`network.JoinerReport`), and `Membership.adoptLobbyGeometry` applies the
 first person's before the roster closes, so the bounds it produces are the ones the
 offer names and the tick-zero capture contains. A seat's report names its holder and
-sizes nothing. A server that seats bots of its own starts on them at once, on a bot's
+sizes nothing, and a run a bot plays itself (`JoinerReport.Bot`) sizes nothing
+either. A server that seats bots of its own starts on them at once, on a bot's
 screen, and a person who joins later plays on that map.
 
 First rather than smallest, and the difference is the mid-run gate: guests arrive

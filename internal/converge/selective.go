@@ -995,7 +995,7 @@ func (c *Corrections) selectiveSource() uint32 {
 }
 
 // ReceiveSelective queues one selective frame. Caller holds the world lock, so it
-// takes the bytes and nothing else.
+// takes the bytes, and decodes a manifest alone, for the ticks to read the world at.
 func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 	// A request is this instance's own half to serve; the other three are a
 	// receiver's, and while this instance authors they are its own index and the

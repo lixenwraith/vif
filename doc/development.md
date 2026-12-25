@@ -675,7 +675,7 @@ Tests cover `cmd/vif`, the headless/replay application harness
 (seeded soak, mutation, bisect, reset, journal density, replay, operator-state
 comparison, staged corrections, hosting, joins, migration, mesh reach and the
 dedicated host), the network protocol and handshake, the admission tokens and
-fuzz targets over every frame a stranger's bytes reach, the router's in-band
+fuzz targets over the handshake frames a stranger's bytes reach, the router's in-band
 exchange, the account exchange against a stand-in service, convergence, snapshots, clocks,
 scheduler and time control, event journaling and authored scripts,
 input/help/mode commands, FSM staging and local-lifecycle reconciliation, the

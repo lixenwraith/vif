@@ -472,20 +472,24 @@ func TestASizingHostIsNotRefusedByItsOwnLiveSession(t *testing.T) {
 
 // TestTheFirstPersonWins holds the choice still. Guests arrive throughout the run
 // through the mid-run gate, so sizing from the smallest would mean shrinking the
-// map under participants already playing on it — which D-14 forbids for the same
-// reason a terminal may not crop a shared map.
+// map under participants already playing on it, which D-14 forbids as it forbids a
+// terminal cropping a shared map. A bot's own run ahead of the person sizes nothing.
 func TestTheFirstPersonWins(t *testing.T) {
 	// Not parallel: this binds a real socket.
-	a, addr := sizingLobby(t, 0, 0, pairScenario(t))
-
-	first := reported(t, a, addr, 1, network.JoinerReport{Width: 160, Height: 45})
-	reported(t, a, addr, 2, network.JoinerReport{Width: 80, Height: 24})
-	if _, err := first.WaitStart(); err != nil {
-		t.Fatalf("the lobby never closed on its two guests: %v", err)
-	}
-
-	if got := a.Context().Width; got != 160 {
-		t.Fatalf("geometry = %d, want the first person's 160", got)
+	person := network.JoinerReport{Width: 160, Height: 45}
+	for name, order := range map[string][]network.JoinerReport{
+		"a smaller person after": {person, {Width: 80, Height: 24}},
+		"a bot's own run before": {{Width: 100, Height: 30, Bot: true}, person},
+	} {
+		a, addr := sizingLobby(t, 0, 0, pairScenario(t))
+		first := reported(t, a, addr, 1, order[0])
+		reported(t, a, addr, 2, order[1])
+		if _, err := first.WaitStart(); err != nil {
+			t.Fatalf("%s: the lobby never closed on its two guests: %v", name, err)
+		}
+		if got := a.Context().Width; got != 160 {
+			t.Fatalf("%s: geometry = %d, want the first person's 160", name, got)
+		}
 	}
 }
 

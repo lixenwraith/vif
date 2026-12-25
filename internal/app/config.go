@@ -364,7 +364,7 @@ func (c runConfig) validateWiring() error {
 	}
 	if (c.Membership.HostAddress != "" || c.Membership.JoinAddress != "") &&
 		c.Mode != ModePlay && !c.Mode.Serves() && !scripted {
-		return fmt.Errorf("%s: network sessions require app.RunScript", c.Mode)
+		return fmt.Errorf("%s: network sessions require app.RunScript or app.RunBot", c.Mode)
 	}
 	if c.TimeScaleSpec == "" {
 		return nil

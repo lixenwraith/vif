@@ -148,7 +148,7 @@ type Membership struct {
 	// firstPerson is the geometry the first person to join reported, and personJoined
 	// whether one has, both guarded by sessionMu. A dedicated host with no -size takes
 	// its map from that report, the only real terminal the session ever sees: a seat
-	// reports its holder's screen or a bot's default, and sizes nothing.
+	// and a bot's own run report a holder's screen or a bot's default, and size nothing.
 	firstPerson  network.JoinerReport
 	personJoined bool
 
@@ -168,12 +168,11 @@ type Membership struct {
 	seatSerial uint64
 
 	relay relayDesk
-	// tunnelMu guards the -relay door: tunnelStop ends one this run publishes through
-	// a router (publishDoor), relayBound is where it bound one itself (serveRelay),
-	// and returnDoor names the session a pinned fork kept the people it relayed from,
-	// whom alone the door takes back from then on (reopenRelayDoor), and game, the
-	// host's own door a router routes, which gameStop ends (publishGameLocked), and
-	// doorKept the name its door's document is held under in DoorStore (keepDoor).
+	// tunnelMu guards the -relay door: tunnelStop ends one published through a router
+	// (publishDoor); relayBound is where the run bound one itself (serveRelay);
+	// returnDoor names the session whose people a pinned fork's door alone takes back
+	// (reopenRelayDoor); game is the host's own routed door, which gameStop ends
+	// (publishGameLocked); doorKept is its document's name in DoorStore (keepDoor).
 	tunnelMu   sync.Mutex
 	tunnelStop context.CancelFunc
 	relayBound string
