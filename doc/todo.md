@@ -2419,25 +2419,17 @@ names the relay behind it that asked for a join (`RelayJoin.Path`), which the
 authority holds only to naming nobody it has a link to: a relay can ask as any
 participant behind another.
 
-### Bind a dial's key proof to its channel and its kept places to their host
+### Offer a dial's kept places where they were kept
 
 - Priority: P2
-- Status: backlog
-- Affected files: `internal/network/admission.go`, `internal/network/session.go`
-  (`askAdmission`, `answerAdmission`), `internal/network/identity.go`,
-  `internal/app/internal/membership/place.go` (`proofs`, `keptFor`), `relay.go`
-  (`relayedKeys`), `tool/vif-router/tcp_proxy.go`, `standin.go`
-- Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys),
-  [§3.5](auth-session-design.md#35-passphrase-doors)
+- Status: ongoing
+- Affected files: `internal/network/config.go` (`Config.Kept`),
+  `internal/app/internal/membership/place.go` (`proofs`, `keptFor`)
+- Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys)
 
-`Key.Prove`, `SignProof`, `VerifyProof` and `VerifyProofs` take a `binding` every
-caller leaves nil, and a dial proves the places it keeps for whatever session a
-door's question names. Owed: where a door binds (`AuthResponse.Binds`) and the dial
-was shown a leaf, the proof signs what the passphrase exchange binds to
-(`exchangeBinding`, `AuthRequest.Bound`), the router and a relay's authority
-verifying under the same; and a dial offers a kept place only at the host it was
-kept under (`place.Link`) or one its session's chain named, a place elsewhere being
-the player's to ask for (`-place`). `ProtocolVersion` goes up.
+A dial proves the places it keeps for whatever session a door's question names. Owed:
+it offers a kept place only at the host it was kept under (`place.Link`) or one its
+session's chain named, a place elsewhere being the player's to ask for (`-place`).
 
 ### Review what a relay hosts once its host is gone
 

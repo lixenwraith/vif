@@ -14,10 +14,13 @@ import (
 
 	"github.com/lixenwraith/auth/signed"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // TestAProofIsGoodAtOneDoorForOneNonce: a key's proof verifies under the nonce and
-// the binding it was made for and under no other, and only as that key's.
+// the binding it was made for and under no other, and only as that key's. So a door
+// ending its own TLS, open to any key, takes a dial straight at it and refuses the proof
+// a stranger between carried on, whatever that did to how the two bind.
 func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 	k, other := NewKey(), NewKey()
 	nonce, binding := NewNonce(), ChannelBinding([]byte("a leaf certificate"))
@@ -38,6 +41,30 @@ func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 	}
 	if len(nonce) < 20 || nonce == NewNonce() {
 		t.Errorf("a nonce is %q", nonce)
+	}
+	door, served, ws := tlsDoors(t, nil)
+	middleTLS, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{"vifs://" + tlsListen(t, served, door), ws} {
+		scheme := strings.SplitN(at, ":", 2)[0]
+		if err := dialPhrase(at, nil)(""); err != nil {
+			t.Errorf("a dial straight at a %s door: %v", scheme, err)
+		}
+		if err := dialPhrase(at, hideTLS)(""); err != nil {
+			t.Errorf("a page's dial at a %s door: %v", scheme, err)
+		}
+		for name, tt := range unbindings() {
+			ans := func(_ AuthResponse, a *AuthRequest) {
+				if tt.ans != nil {
+					tt.ans(a)
+				}
+			}
+			if err := dialPhrase(middleOf(t, at, middleTLS, tt.ask, ans), nil)(""); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
+				t.Errorf("%s at a %s door: %v", name, scheme, err)
+			}
+		}
 	}
 }
 

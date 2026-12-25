@@ -527,12 +527,14 @@ door names `ticket` in place of `key`: the router between runs this exchange thr
 itself and puts the ticket it mints in the dial's answer (`AuthRequest.Ticket`), which
 the pod verifies under the router's key, spends and checks the proof against
 (`TicketGate`); a dial that reaches the pod by another way carries none and is
-refused. A door with a passphrase names `scram` in place of `key`, and says whether
-it binds the exchange to the TLS leaf its stream shows (`binds`): the dial's answer
-opens the exchange, saying how it bound (`bound`), a second 0x31 carries the
-challenge, a second 0x30 the proof and a third 0x31 the door's final, verified
-before the dial reads on; a pass shown skips the three ([Auth and session design
-§3.5](auth-session-design.md#35-passphrase-doors)). It is asked rather than sent
+refused. A door whose stream shows a TLS leaf names it (`leaf`), and a dial shown one
+binds its proofs to its own, saying how it bound them (`bound`,
+[Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
+door with a passphrase names `scram` in place of `key`: the dial's answer opens the
+exchange, bound as its proofs are, a second 0x31 carries the challenge, a second 0x30
+the proof and a third 0x31 the door's final, verified before the dial reads on; a pass
+shown skips the three
+([§3.5](auth-session-design.md#35-passphrase-doors)). The question is asked rather than sent
 with the route, so a front door that refuses the route has read all the dialer sent
 and its refusal arrives whole, and so the nonce is the door's. 0x06, which carried
 claims, is retired.

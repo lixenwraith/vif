@@ -130,9 +130,10 @@ timeline under one authority. The words of signing in are kept apart from it:
 - A **sign-in** is an account's proof on one device, an opaque token the service
   can revoke. chess calls it a session.
 - A **participant key** is the Ed25519 key pair a participant makes for its place
-  (`network.Key`), whose public half the roster carries; a **proof** is its
-  signature over a door's nonce, good for that one dial; it signs no session name,
-  which a front door rewrites on the way, and no channel binding.
+  (`network.Key`), whose public half the roster carries; a **proof** is its signature
+  over a door's nonce and what binds the dial to its channel (§3.3), good for that
+  one dial on that one stream; it signs no session name, which a front door rewrites
+  on the way.
 - An **admission ticket** is a short-lived capability for one session, signed by
   the router: the session, the kind of admission (play, watch, create, publish), the
   subject it admits, an account or an address, and the key it admits.
@@ -194,14 +195,15 @@ What each surface checks, and what it trusts:
   person.
 - **A participant key** (`network.Key`): the Ed25519 pair a run holds each place
   under, whose public half the roster, the cursor and every capture carry; a dial
-  proves it over the door's nonce, through its relay if it has one, which carries
-  the proofs to the authority with the challenge it asked for them. A page keeps its
-  places in the site's `localStorage`, an entry each held by one tab at a time under
-  a Web Lock of its name, a terminal or a desktop window a file each under the user's
-  state directory, held by one process at a time under the file's lock, Android in
-  the app's files, each as `[session] resume_after_restart` says. A key
-  keeps a place from another player for `WraithTimeout` (2 min of game time), except
-  where a full session of more than one place gives it to a newcomer
+  proves it over the door's nonce and the certificate the dial was shown, through its
+  relay if it has one, which carries the proofs to the authority with the challenge
+  it asked for them and what its door found them bound to. A page keeps its places in
+  the site's `localStorage`, an entry each held by one tab at a time under a Web Lock
+  of its name, a terminal or a desktop window a file each under the user's state
+  directory, held by one process at a time under the file's lock, Android in the
+  app's files, each as `[session] resume_after_restart` says. A key keeps a place
+  from another player for `WraithTimeout` (2 min of game time), except where a full
+  session of more than one place gives it to a newcomer
   ([Multiplayer §5.4](multi-player.md#54-wraiths)).
 - **A peer link** (`network.PeerAcceptor`, `converge.Reach.admitPeerLink`): a
   challenge both ways, each end proving the roster's key for itself over the
@@ -229,14 +231,14 @@ sign-in never crosses there (D5).
 ### 3.1 Primitives
 
 `internal/network/admission.go` holds them: `Key`, an Ed25519 key pair kept as its
-32-byte seed in JSON, with `Prove`/`VerifyProof` over a door's nonce and a binding
-every dial leaves empty, `VerifyProofs` over a dial's list and
+32-byte seed in JSON, with `Prove`/`VerifyProof` over a door's nonce and what binds
+the dial to its channel, `VerifyProofs` over a dial's list and
 `EncodeKey`/`DecodeKey`, the roster form; `ChannelBinding`, the SHA-256 of a leaf
-certificate, which a passphrase exchange binds to beside the dial's claim (§3.5);
-`Signed` (`signed.Token`), the body as signed and the signature under a domain tag
-(`signable`, a `signed.Message`: `vif <domain>\0`, then each field behind its
-length), so a proof, a pass, a ticket, a peer link and a succession message under
-one key never stand in for each other;
+certificate, which a dial's proofs and its passphrase exchange bind to beside its
+claim (`exchangeBinding`, `DoorBinding`, §3.3); `Signed` (`signed.Token`), the body
+as signed and the signature under a domain tag (`signable`, a `signed.Message`: `vif
+<domain>\0`, then each field behind its length), so a proof, a pass, a ticket, a peer
+link and a succession message under one key never stand in for each other;
 `PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by the term the body
 names, `PassLifetime` the cap, `Renewable` past half-life) and `TicketBody`,
 `SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each opened by a
@@ -250,9 +252,10 @@ address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x
 bodies, `MaxAuthFrame` their bound; the refusal kinds `RefusalSignIn` (retry after
 signing in), `RefusalCredential` and `RefusalDropped` (no retry). Tests, one a rule,
 and fuzz targets over the token forms, the join handshake and the peer link. A
-passphrase exchange's binding shows in a refusal alone, since a stream that hides
-its leaf leaves the exchange unbound and admitted: its tests end the dial's TLS in a
-stranger (`middleOf`, `strangerBefore`).
+binding shows in a refusal alone, since a stream that hides its leaf leaves a dial
+unbound and admitted: the tests end the dial's TLS in a stranger (`middleOf`,
+`strangerBefore`), who proves a key of its own where the passphrase exchange is what
+is tested, or in an edge ahead of the router (`edgeBefore`).
 
 A public key travels as its base64 string (`network.EncodeKey`), not `[]byte`:
 `RosterEntry` is compared with `slices.Equal` (`SameRoster`), a payload field is TOML
@@ -303,10 +306,10 @@ other, at the start gate's ask or by `-place`, or asks for a new place
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new
-dependency. A merge or a split would carry a signed redirect under the same key
-(§9). Every dial proves its keys unbound, a page's among them, which cannot read the
-leaf it connected to; its browser verified the door's certificate instead. The
-door's fresh nonce keeps a proof to one dial.
+dependency. A merge or a split would carry a signed redirect under the same key (§9).
+The door's fresh nonce keeps a proof to one dial and the certificate that dial was
+shown to one channel (§3.3), but a page's, which cannot read the leaf it connected
+to: its browser verified the door's certificate instead.
 
 ### 3.3 The admission exchange
 
@@ -316,11 +319,11 @@ step it replaced, so an open door pays no round trip it did not pay before:
 ```
 dialer                                   door
 MsgSessionRoute                          -->
-                                         <--  MsgAuthResponse{methods, nonce, binds}
-MsgAuthRequest{keys}                     -->  an open door: done
-MsgAuthRequest{keys, pass}               -->  a returning participant: done
-MsgAuthRequest{keys, ticket}             -->  a fleet join: done
-MsgAuthRequest{keys, scram first, bound} -->  a passphrase door:
+                                         <--  MsgAuthResponse{methods, nonce, leaf}
+MsgAuthRequest{keys, bound}              -->  an open door: done
+MsgAuthRequest{keys, bound, pass}        -->  a returning participant: done
+MsgAuthRequest{keys, bound, ticket}      -->  a fleet join: done
+MsgAuthRequest{keys, bound, scram first} -->  a passphrase door:
                                          <--  MsgAuthResponse{scram challenge}
 MsgAuthRequest{scram proof}              -->
                                          <--  MsgAuthResponse{scram final}, or a refusal
@@ -336,14 +339,33 @@ is left to claim. A refusal is `RefusalSignIn` when the door takes no bare key,
 keep-out list; a page shows its reason as it shows every refusal. Both frames are
 bounded (`MaxAuthFrame`) and the join handshake's fuzz target scripts them.
 
+Over TLS both ends bind what a dial proves to the leaf certificate it was shown, its
+keys at every door and its passphrase exchange (§3.5), so what a stranger who ends
+the dial's TLS carries on is refused. The door's question names its leaf
+(`AuthResponse.Leaf`): the one it serves where it ends TLS itself (`LeafBinding`),
+and where its stream is a tunnel it dialed under TLS, a relay's or a routed game's
+door, the one the tunnel was shown (`leafOf`), the front door's, which a dial over
+that TLS is shown too, the site's edge serving one certificate on 7777 and 443. The
+dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag does:
+`leaf`, to the leaf it was shown; `declined`, shown one where the question names
+none; nothing, shown none, over tcp and ws and from a page, which reads no leaf. Both
+ends take the digest of the claim and the leaf (`exchangeBinding`): the door refuses
+`leaf` where it has none and `declined` where it has one (`DoorBinding`), and a claim
+flipped or stripped on the way fails the proof, so a machine in the middle cannot
+have both ends skip binding where the dial can bind. A door that sees no TLS, as a
+session behind a front door that ends it, takes a dial shown a leaf as declined; a
+page's dial is unbound, its browser's check of the certificate standing in. The leaf
+is read from under a websocket (`tlsOf`), stopping at the `*tls.Conn`, which has a
+`NetConn` of its own.
+
 Through the router (D5) the same frames run end to end, the router placing itself
-between the question and the answer for one frame each way (`tcpRouter.exchange`):
-it reads the dialer's answer, forwards a pass whole, and turns a sign-in or nothing
-into a ticket (§3.6), every other field going on as the dial wrote it, one its
-build does not know among them (`RelayAnswer`); a passphrase door's later steps it
-splices. A stand-in pod
-in a test hands its connection to `HostAcceptor` whole, which reads the route
-frame itself.
+between the question and the answer for one frame each way (`tcpRouter.exchange`): it
+reads the dialer's answer, checks its proofs over the leaf the question named, its
+own stream showing it none behind an edge, forwards a pass whole, and turns a sign-in
+or nothing into a ticket (§3.6), every other field going on as the dial wrote it, one
+its build does not know among them (`RelayAnswer`); a passphrase door's later steps
+it splices. A stand-in pod in a test hands its connection to `HostAcceptor` whole,
+which reads the route frame itself.
 
 ### 3.4 Session passes
 
@@ -425,24 +447,11 @@ advice names the passphrase: the refusal is the prompt, a dial retries with the
 phrase. A wrong one is refused `RefusalCredential`, saying no more. A pass spares the
 exchange on every redial.
 
-Over TLS both ends bind the exchange to the leaf certificate the dial was shown, so
-a self-signed door, and one behind the router, is authenticated both ways. The
-door's question says whether it binds (`AuthResponse.Binds`): to the leaf it serves
-where it ends TLS itself (`LeafBinding`), and where its stream is a tunnel it dialed
-under TLS, a relay's or a routed game's door, to the leaf the tunnel was shown
-(`leafOf`), the front door's, which a dial over that TLS is shown too, the site's
-edge serving one certificate on 7777 and 443. The dial says how it bound
-(`AuthRequest.Bound`), as SCRAM's channel-binding flag does: `leaf`, to the leaf it
-was shown; `declined`, shown one where the question binds none; nothing, shown none,
-over tcp and ws and from a page, which reads no leaf. Both ends hand `auth` the
-digest of the claim and the leaf (`exchangeBinding`), never empty, which `auth`
-refuses rather than reading as unbound: the door refuses `leaf` with nothing to bind
-to and `declined` where it binds, and a claim flipped or stripped on the way fails
-the proof, so a machine in the middle cannot have both ends skip binding where the
-dial can bind. A door that sees no TLS, as a session behind a front door that ends
-it, takes a dial shown a leaf unbound; a page's exchange is unbound, its browser's
-check of the certificate standing in. The leaf is read from under a websocket
-(`tlsOf`), stopping at the `*tls.Conn`, which has a `NetConn` of its own.
+Over TLS both ends bind the exchange as they bind the dial's proofs (§3.3), to the
+leaf certificate the dial was shown, so a self-signed door, and one behind the
+router, is authenticated both ways. The binding is `auth`'s channel binding
+(`WithChannelBinding`), never empty, which `auth` refuses rather than reading as
+unbound.
 
 The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`:
 the salt, the cost and the two keys, never the phrase), which every participant
@@ -700,9 +709,10 @@ The threats, and the part that meets each:
 
 1. A stranger who reaches a participant's port and names a participant identity:
    keys on peer links (§3.2).
-2. A machine in the middle of a self-signed door or of the router's TLS: a
-   passphrase exchange bound to the leaf both ends were shown, the dial's claim of
-   how it bound under the proof (§3.5).
+2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
+   and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
+   of how it bound under each (§3.3), so nothing it carries on admits it; the door
+   itself is authenticated by the exchange alone (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
    tickets (§3.6), and keep-out by key or account (§3.4).
 4. Guessing and enumerating accounts, and exhausting a server's KDF memory: SCRAM
@@ -853,9 +863,8 @@ Each in [the todo list](todo.md), with what it needs from here:
   (P2): the audit of what admission grants, now that every mechanism is in place.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
-- [Bind a dial's key proof to its channel and its kept places to their host](todo.md#bind-a-dials-key-proof-to-its-channel-and-its-kept-places-to-their-host)
-  (P2): the proof signs what the passphrase exchange binds to, and a kept place is
-  offered where it was kept.
+- [Offer a dial's kept places where they were kept](todo.md#offer-a-dials-kept-places-where-they-were-kept)
+  (P2): a place is proved at the host it was kept under, elsewhere at its player's word.
 - [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
   (P3): the host's one KDF runs under the world lock.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):
@@ -886,7 +895,7 @@ The session layer, `internal/network`:
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,
   `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leafOf`, `exchangeBinding`,
-  `doorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
+  `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
 - `protocol.go`: the kinds, `MsgAuthRequest`, `MsgAuthResponse`, `MsgSessionRoute`,
   `MsgConnect`/`MsgAck`, the tunnel's kinds.
 - `session.go`: `RosterEntry` (`Key`, `Account`, `Name`), `SessionOffer` (`Pass`,

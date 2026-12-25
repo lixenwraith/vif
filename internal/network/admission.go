@@ -86,13 +86,13 @@ const (
 // AuthResponse is the MsgAuthResponse body: the door's question, the nonce every
 // proof of this dial signs and the methods it takes, with the session's first
 // authority key a pass must name, so the dialer shows the pass it holds for this
-// session and no other, whatever name the route gave it, and whether it binds the
-// passphrase exchange; then a SCRAM step; then the refusal, for what the dial showed.
+// session and no other, whatever name the route gave it; Leaf, the certificate the
+// door's stream shows, which a dial shown one binds to; then a SCRAM step or a refusal.
 type AuthResponse struct {
 	Methods   []string        `json:"methods,omitempty"`
 	Nonce     string          `json:"nonce,omitempty"`
 	Authority string          `json:"authority,omitempty"`
-	Binds     bool            `json:"binds,omitempty"`
+	Leaf      []byte          `json:"leaf,omitempty"`
 	Scram     json.RawMessage `json:"scram,omitempty"`
 	refusalField
 }
@@ -101,7 +101,7 @@ type AuthResponse struct {
 // proves over the door's nonce, its own first, then the places it may come back to,
 // one of which the door seats it in. Pass is the one it holds for the session the
 // question named (ChoosePass); it or Ticket admits a key, neither at an open door.
-// SignIn the router reads and strips; Bound says how the exchange Scram opens is bound.
+// SignIn the router reads and strips; Bound says how Keys and Scram's exchange are bound.
 type AuthRequest struct {
 	Keys   []Proof         `json:"keys,omitempty"`
 	Pass   *Signed         `json:"pass,omitempty"`
@@ -139,17 +139,17 @@ func RelayAnswer(payload []byte, ticket *Signed) ([]byte, error) {
 	return bytes.TrimSuffix(out.Bytes(), []byte{'\n'}), nil
 }
 
-// How a dial bound its passphrase exchange (AuthRequest.Bound), a claim its proof
-// covers as SCRAM's channel-binding flag is (exchangeBinding): to the leaf it was
-// shown where the door's question binds, to none though shown one where it binds
-// none, or, shown none, as on a plain stream or a page, unsaid.
+// How a dial bound its proofs and its passphrase exchange (AuthRequest.Bound), a claim
+// both cover as SCRAM's channel-binding flag is covered (exchangeBinding): to the leaf
+// it was shown where the door's question names one, to none though shown one where it
+// names none, or, shown none, as on a plain stream or a page, unsaid.
 const (
 	BoundLeaf     = "leaf"
 	BoundDeclined = "declined"
 )
 
 // Proof is one key a dial proves: the public half and its signature over the door's
-// nonce (SignProof).
+// nonce and the channel it was made on (SignProof).
 type Proof struct {
 	Key []byte `json:"key"`
 	Sig []byte `json:"sig"`
@@ -160,9 +160,10 @@ func (k Key) Prove(nonce string, binding []byte) Proof {
 	return Proof{Key: k.Public(), Sig: k.SignProof(nonce, binding)}
 }
 
-// VerifyProofs checks every proof a dial named against the door's nonce and returns
-// the keys they prove, in the dial's order and as the roster carries them: none, too
-// many, a malformed one or one whose signature fails refuses the dial whole.
+// VerifyProofs checks every proof a dial named against the door's nonce and the binding
+// the dial claimed (DoorBinding) and returns the keys they prove, in the dial's order
+// and as the roster carries them: none, too many, a malformed one or one whose
+// signature fails refuses the dial whole.
 func VerifyProofs(proofs []Proof, nonce string, binding []byte) ([]string, error) {
 	if len(proofs) == 0 || len(proofs) > parameter.PlacesKept {
 		return nil, &Refusal{Code: RefusalCredential, Reason: fmt.Sprintf("a dial proves 1 to %d keys, not %d", parameter.PlacesKept, len(proofs))}
@@ -276,9 +277,9 @@ func (k *Key) UnmarshalJSON(data []byte) error {
 func ValidPublicKey(key []byte) bool { return len(key) == ed25519.PublicKeySize }
 
 // SignProof is a dialer's proof for one dial: the key's signature over the door's nonce
-// and binding, which every dial leaves empty, a passphrase exchange being what binds
-// to the channel. A proof is good at one door for one nonce; the session's name is not
-// signed, since a front door rewrites it on the way to the door that chose the nonce.
+// and what binds the dial to its channel (exchangeBinding), so one read off a stream, or
+// carried on by who ends its TLS, is good on no other. The session's name is not signed,
+// since a front door rewrites it on the way to the door that chose the nonce.
 func (k Key) SignProof(nonce string, binding []byte) []byte {
 	return ed25519.Sign(k.private, signable("proof", []byte(nonce), binding))
 }
@@ -375,17 +376,13 @@ func (d *PassphraseDoor) Close() {
 	}
 }
 
-// serve runs the exchange a dial opened with first, bound as the dial said and to
-// leaf, the one its stream shows the door: the challenge out, the proof in, the
-// door's final out. What fails refuses the dial for what it showed, saying no more.
-func (d *PassphraseDoor) serve(conn net.Conn, first json.RawMessage, bound string, leaf []byte) error {
+// serve runs the exchange a dial opened with first, bound as the dial's proofs were: the
+// challenge out, the proof in, the door's final out. What fails refuses the dial for
+// what it showed, saying no more.
+func (d *PassphraseDoor) serve(conn net.Conn, first json.RawMessage, binding []byte) error {
 	var open auth.ClientFirstRequest
 	if json.Unmarshal(first, &open) != nil {
 		return &Refusal{Code: RefusalCredential, Reason: "the passphrase exchange opened in another form"}
-	}
-	binding, err := doorBinding(bound, leaf)
-	if err != nil {
-		return err
 	}
 	challenge, err := d.server.ProcessClientFirstMessage(open.Username, open.ClientNonce)
 	if err != nil {
@@ -462,26 +459,43 @@ func finishPassphrase(conn net.Conn, client *auth.ScramClient, msg *link.Message
 	return link.Decode(conn)
 }
 
-// exchangeBinding is what both ends bind an exchange's proof to: the dial's claim
-// and the leaf it names, so a claim flipped or stripped on the way fails the proof
-// as a stranger's leaf does. Never empty, which auth refuses rather than unbinding.
+// exchangeBinding is what both ends of a dial bind its key proofs and its passphrase
+// exchange to: the dial's claim and the leaf it names, so a claim flipped or stripped on
+// the way fails them as a stranger's leaf does. Never empty, which auth refuses rather
+// than unbinding.
 func exchangeBinding(bound string, leaf []byte) []byte {
-	sum := sha256.Sum256(signable("scram binding", []byte(bound), leaf))
+	sum := sha256.Sum256(signable("binding", []byte(bound), leaf))
 	return sum[:]
 }
 
-// doorBinding is the binding a door verifies a dial's exchange under, from the
-// dial's claim and the leaf the door's stream shows, nil for none: a claim to have
-// bound needs that leaf, and one to have declined a door that binds none, as its
-// question said; a dial shown no leaf binds to none at any door.
-func doorBinding(bound string, leaf []byte) ([]byte, error) {
+// bindTo is a dial's half on conn: how it answers ask as bound, and what its proofs and
+// its exchange sign for it. Shown a leaf, it binds to its own where the door names one,
+// and says it declined where the door names none, which a door that has one refuses: its
+// question lost it on the way.
+func (ask AuthResponse) bindTo(conn net.Conn) (bound string, binding []byte) {
+	leaf := bindingOf(conn)
 	switch {
-	case bound == BoundLeaf && leaf != nil:
+	case leaf != nil && len(ask.Leaf) != 0:
+		bound = BoundLeaf
+	case leaf != nil:
+		bound, leaf = BoundDeclined, nil
+	}
+	return bound, exchangeBinding(bound, leaf)
+}
+
+// DoorBinding is the binding a dial's proofs and its exchange are verified under, from
+// the dial's claim and the leaf the door named in its question, none for none: by the
+// door, and by a router the dial passes on the way. A claim to have bound needs that
+// leaf, and one to have declined a door that names none; a dial shown no leaf binds to
+// none at any door.
+func DoorBinding(bound string, leaf []byte) ([]byte, error) {
+	switch {
+	case bound == BoundLeaf && len(leaf) != 0:
 		return exchangeBinding(bound, leaf), nil
-	case bound == "", bound == BoundDeclined && leaf == nil:
+	case bound == "", bound == BoundDeclined && len(leaf) == 0:
 		return exchangeBinding(bound, nil), nil
 	}
-	return nil, &Refusal{Code: RefusalCredential, Reason: "the passphrase exchange was not bound as the door binds it"}
+	return nil, &Refusal{Code: RefusalCredential, Reason: "the dial did not bind what it proved as this door binds it"}
 }
 
 // writeAuth sends one question or step of the door's.
@@ -515,8 +529,8 @@ func CheckPassphrase(phrase string) error {
 // alphabet, 80 bits, shown once by the host that made it.
 func GeneratePassphrase() string { return rand.Text()[:16] }
 
-// LeafBinding is the binding a TLS door's exchange is bound to, over the certificate
-// cfg serves; nil for a door that serves none.
+// LeafBinding is the leaf a TLS door names its dials, over the certificate cfg serves;
+// nil for a door that serves none.
 func LeafBinding(cfg *tls.Config) []byte {
 	if cfg == nil || len(cfg.Certificates) == 0 || len(cfg.Certificates[0].Certificate) == 0 {
 		return nil

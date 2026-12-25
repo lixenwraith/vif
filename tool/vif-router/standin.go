@@ -109,7 +109,8 @@ func standJoin(conn net.Conn, name string) error {
 	if question.Type != network.MsgAuthResponse || json.Unmarshal(question.Payload, &ask) != nil {
 		return fmt.Errorf("the door asked with message %#x", question.Type)
 	}
-	body, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, nil)}})
+	binding, _ := network.DoorBinding("", nil) // a stand-in dials in the clear, shown no leaf
+	body, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, binding)}})
 	if err := link.NewMessage(network.MsgAuthRequest, body).Encode(conn); err != nil {
 		return err
 	}
@@ -165,7 +166,11 @@ func standServe(conn net.Conn, ticketed func()) error {
 	if answer.Type != network.MsgAuthRequest || json.Unmarshal(answer.Payload, &ans) != nil {
 		return fmt.Errorf("the dial answered with message %#x", answer.Type)
 	}
-	if _, err := network.VerifyProofs(ans.Keys, nonce, nil); err != nil {
+	binding, err := network.DoorBinding(ans.Bound, nil)
+	if err == nil {
+		_, err = network.VerifyProofs(ans.Keys, nonce, binding)
+	}
+	if err != nil {
 		return err
 	}
 	if ans.Ticket != nil && ticketed != nil {

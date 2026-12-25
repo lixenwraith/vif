@@ -188,10 +188,10 @@ const (
 )
 
 // RelayJoin is a relay's request. Nonce pairs it with its answer; Leaf names the
-// participant once Assign has. RelayReady carries what the participant reported;
-// Assign carries the keys the dial proved over Challenge, which RelayNonce was
-// answered with, so the coordinator checks the proofs and the relay can take
-// nobody's place; Door is where the relay admits people.
+// participant once Assign has. RelayReady carries what the participant reported; Assign
+// the keys the dial proved over Challenge, which RelayNonce was answered with, and what
+// its door found them bound to, so the coordinator checks the proofs and the relay can
+// take nobody's place; Door is where the relay admits people.
 type RelayJoin struct {
 	Step      RelayStep    `json:"step"`
 	Nonce     uint32       `json:"nonce"`
@@ -199,6 +199,7 @@ type RelayJoin struct {
 	Keys      []Proof      `json:"keys,omitempty"`
 	Pass      *Signed      `json:"pass,omitempty"`
 	Challenge string       `json:"challenge,omitempty"`
+	Binding   []byte       `json:"binding,omitempty"`
 	Report    JoinerReport `json:"report,omitzero"`
 	Door      string       `json:"door,omitempty"`
 	Seat      SeatChoice   `json:"seat,omitzero"`
@@ -345,7 +346,7 @@ type Coordinator struct {
 	// arrives, since a run sets it after its port is made; Gated says the session's
 	// doors take no bare key, for a door with none to check, which then admits a pass
 	// alone; Binding is the leaf this door serves where it ends TLS (LeafBinding),
-	// which the exchange is bound to there, as to a tunnel's (leafOf).
+	// which every dial's proofs are bound to there, as to a tunnel's (leafOf).
 	Passphrase func() *PassphraseDoor
 	Gated      func() bool
 	Binding    []byte
@@ -865,12 +866,14 @@ func NewFeedPort(conn net.Conn) *link.FeedPort {
 	return link.NewFeedPort(conn, kinds, FeedConfig(0))
 }
 
-// Admission is what a dial proved at the door: the nonce it was asked and the keys
-// it answered with, the first its own for a new place. A relay carries both on to
-// its authority, which checks the proofs itself.
+// Admission is what a dial proved at the door: the nonce it was asked, the keys it
+// answered with, the first its own for a new place, and what the proofs were bound to
+// (DoorBinding). A relay carries all three on to its authority, which checks the proofs
+// itself.
 type Admission struct {
-	Nonce  string
-	Proofs []Proof
+	Nonce   string
+	Proofs  []Proof
+	Binding []byte
 	// Shown is the pass the dial showed, for a relay to carry on, and Pass its body
 	// once the door's Pass hook verified it; a dial that showed none has nil for both.
 	// Ticket is the router's ticket the dial carried, verified; nil without one.
@@ -937,11 +940,9 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		door = c.Passphrase()
 	}
 	open := door == nil && c.Ticket == nil && (c.Gated == nil || !c.Gated())
-	question := AuthResponse{Nonce: nonce}
-	var leaf []byte
+	question := AuthResponse{Nonce: nonce, Leaf: leafOf(conn, c.Binding)}
 	if door != nil {
-		leaf = leafOf(conn, c.Binding)
-		question.Methods, question.Binds = append(question.Methods, MethodScram), leaf != nil
+		question.Methods = append(question.Methods, MethodScram)
 	}
 	if c.Ticket != nil {
 		question.Methods = append(question.Methods, MethodTicket)
@@ -969,12 +970,16 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 	if err := json.Unmarshal(msg.Payload, &ans); err != nil {
 		return Admission{}, fmt.Errorf("join handshake admission: %w", err)
 	}
-	keys, err := VerifyProofs(ans.Keys, nonce, nil)
+	var keys []string
+	binding, err := DoorBinding(ans.Bound, question.Leaf)
+	if err == nil {
+		keys, err = VerifyProofs(ans.Keys, nonce, binding)
+	}
 	if err != nil {
 		RefuseJoin(conn, err, timeout)
 		return Admission{}, err
 	}
-	adm := Admission{Nonce: nonce, Proofs: ans.Keys}
+	adm := Admission{Nonce: nonce, Proofs: ans.Keys, Binding: binding}
 	if ans.Pass != nil {
 		if c.Pass == nil || question.Authority == "" {
 			err = &Refusal{Code: RefusalCredential, Reason: "this door takes no pass"}
@@ -993,7 +998,7 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		case c.Ticket != nil && ans.Ticket != nil:
 			adm.Ticket, err = c.Ticket(ans.Ticket, keys)
 		case door != nil && len(ans.Scram) != 0:
-			err = door.serve(conn, ans.Scram, ans.Bound, leaf)
+			err = door.serve(conn, ans.Scram, binding)
 		case c.Ticket != nil:
 			err = &Refusal{Code: RefusalSignIn, Reason: "this door takes the site's ticket, and the dial came with none"}
 		case door != nil:
@@ -1009,9 +1014,9 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 	return adm, nil
 }
 
-// answerAdmission proves this dial's keys over the door's nonce, shows the pass it
-// holds for the session the door named, opens the passphrase exchange where the door
-// takes no bare key, and reads the frame the door answers them with.
+// answerAdmission proves this dial's keys over the door's nonce and its own channel,
+// shows the pass it holds for the session the door named, opens the passphrase exchange
+// where the door takes no bare key, and reads the frame the door answers them with.
 func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link.Message, error) {
 	var ask AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {
@@ -1028,13 +1033,14 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		kept, shown := base.Kept(ask.Authority)
 		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
 	}
+	bound, binding := ask.bindTo(conn)
 	proofs := make([]Proof, 0, len(keys))
 	for _, k := range keys {
 		if k.Valid() {
-			proofs = append(proofs, k.Prove(ask.Nonce, nil))
+			proofs = append(proofs, k.Prove(ask.Nonce, binding))
 		}
 	}
-	answer := AuthRequest{Keys: proofs}
+	answer := AuthRequest{Keys: proofs, Bound: bound}
 	if slices.Contains(ask.Methods, MethodPass) {
 		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
 	}
@@ -1051,7 +1057,6 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		answer.SignIn = base.SignIn
 	}
 	var client *auth.ScramClient
-	var binding []byte
 	if !slices.Contains(ask.Methods, MethodKey) && !slices.Contains(ask.Methods, MethodTicket) && answer.Pass == nil {
 		switch {
 		case !slices.Contains(ask.Methods, MethodScram):
@@ -1064,17 +1069,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		if err != nil {
 			return nil, err
 		}
-		// Shown a leaf, the dial binds to it where the question binds, and says it
-		// declined where the question binds none, which a door that binds refuses:
-		// its question lost the binding on the way.
-		leaf := bindingOf(conn)
-		switch {
-		case leaf != nil && ask.Binds:
-			answer.Bound = BoundLeaf
-		case leaf != nil:
-			answer.Bound, leaf = BoundDeclined, nil
-		}
-		answer.Scram, binding = rawJSON(first), exchangeBinding(answer.Bound, leaf)
+		answer.Scram = rawJSON(first)
 	}
 	body, err := json.Marshal(answer)
 	if err != nil {

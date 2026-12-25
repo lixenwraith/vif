@@ -259,7 +259,7 @@ func TestTheCoordinatorAssignsWithTheKeysADialProves(t *testing.T) {
 		}
 	}
 
-	bad := NewKey().Prove("another-challenge", nil)
+	bad := NewKey().Prove("another-challenge", exchangeBinding("", nil))
 	for name, script := range map[string][]byte{
 		"a proof over another nonce": frames(MsgAuthRequest, AuthRequest{Keys: []Proof{bad}}),
 		"no proof":                   frames(MsgAuthRequest, AuthRequest{}),
@@ -583,7 +583,7 @@ func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
 		Report:  func(link.PeerID, JoinerReport) error { panic("a report it cannot take") },
 	}, time.Second)
 	conn := &scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{},
-		MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+		MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}},
 		MsgJoinSeat, []byte{}, MsgJoinReply, sessionReply{}))}
 	func() {
 		defer func() {
@@ -1530,13 +1530,14 @@ func TestADoorAdmitsThePassItsAuthorityIssued(t *testing.T) {
 	noPass := HostAcceptor(Coordinator{Assign: assign, Nonce: fixed}, time.Second)
 	forged := &Signed{Body: issued.Body, Sig: slices.Clone(issued.Sig)}
 	forged.Sig[0] ^= 1
+	unbound := exchangeBinding("", nil) // what a scripted stream, shown no leaf, binds to
 	for name, tt := range map[string]struct {
 		accept func(net.Conn) (link.PeerID, error)
 		answer AuthRequest
 	}{
-		"a forged pass":                    {withPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, nil)}, Pass: forged}},
-		"a pass over a key not proved":     {withPass, AuthRequest{Keys: []Proof{stranger.Prove(nonce, nil)}, Pass: issued}},
-		"a pass at a door that takes none": {noPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, nil)}, Pass: issued}},
+		"a forged pass":                    {withPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, unbound)}, Pass: forged}},
+		"a pass over a key not proved":     {withPass, AuthRequest{Keys: []Proof{stranger.Prove(nonce, unbound)}, Pass: issued}},
+		"a pass at a door that takes none": {noPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, unbound)}, Pass: issued}},
 	} {
 		conn := &scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{}, MsgAuthRequest, tt.answer))}
 		if _, err := tt.accept(conn); !errors.Is(err, &Refusal{Code: RefusalCredential}) || len(seen) != 0 {
@@ -1706,9 +1707,8 @@ func TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound(t *testing.T) {
 
 // TestAMachineInTheMiddleCannotUnbindAPassphraseExchange: a stranger that ends a
 // dial's TLS under a leaf of its own and dials the door on is refused the phrase at a
-// vifs:// door and a wss:// one, relaying the frames as they are or dropping the
-// door's binding, stripping the dial's claim or flipping it: the proof covers the
-// claim, so it cannot have both ends skip binding.
+// vifs:// door and a wss:// one, whatever it does to how the two bind, a key of its own
+// proved in the dial's place: the exchange covers the claim and the leaf by itself.
 func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	door, served, ws := gatedDoors(t)
 	vifs := "vifs://" + tlsListen(t, served, door)
@@ -1716,20 +1716,18 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unbind := func(ask *AuthResponse) { ask.Binds = false }
-	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
-	for name, tt := range map[string]struct {
-		ask func(*AuthResponse)
-		ans func(*AuthRequest)
-	}{
-		"as they are":                                    {},
-		"the dial's claim stripped":                      {ans: claim("")},
-		"the door's binding dropped":                     {ask: unbind},
-		"the door's binding dropped, the claim stripped": {ask: unbind, ans: claim("")},
-		"the door's binding dropped, the claim flipped":  {ask: unbind, ans: claim(BoundLeaf)},
-	} {
+	own := NewKey()
+	for name, tt := range unbindings() {
+		ans := func(q AuthResponse, a *AuthRequest) {
+			if tt.ans != nil {
+				tt.ans(a)
+			}
+			if binding, err := DoorBinding(a.Bound, q.Leaf); err == nil {
+				a.Keys = []Proof{own.Prove(q.Nonce, binding)}
+			}
+		}
 		for _, at := range []string{vifs, ws} {
-			middle := middleOf(t, at, middleTLS, tt.ask, tt.ans)
+			middle := middleOf(t, at, middleTLS, tt.ask, ans)
 			if err := dialPhrase(middle, nil)(gatePhrase); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
 				t.Errorf("%s at %s: %v", name, strings.SplitN(at, ":", 2)[0], err)
 			}
@@ -1737,10 +1735,29 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	}
 }
 
+// unbindings is what a stranger between a dial and a door ending its own TLS may do to
+// how the two bind, relaying their frames: the leaf the door named and the dial's claim.
+func unbindings() map[string]struct {
+	ask func(*AuthResponse)
+	ans func(*AuthRequest)
+} {
+	unbind := func(ask *AuthResponse) { ask.Leaf = nil }
+	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
+	return map[string]struct {
+		ask func(*AuthResponse)
+		ans func(*AuthRequest)
+	}{
+		"as they are":                                 {},
+		"the dial's claim stripped":                   {ans: claim("")},
+		"the door's leaf dropped":                     {ask: unbind},
+		"the door's leaf dropped, the claim stripped": {ask: unbind, ans: claim("")},
+		"the door's leaf dropped, the claim flipped":  {ask: unbind, ans: claim(BoundLeaf)},
+	}
+}
+
 const gatePhrase = "open sesame now"
 
-// gatedDoors is one session behind gatePhrase at two doors: a handshake for streams
-// that end TLS under served, the leaf it binds to, and a wss:// door serving it.
+// gatedDoors is tlsDoors behind gatePhrase.
 func gatedDoors(t *testing.T) (serve func(net.Conn), served *tls.Config, ws string) {
 	t.Helper()
 	gate, err := NewPassphraseDoor(gatePhrase)
@@ -1748,7 +1765,15 @@ func gatedDoors(t *testing.T) (serve func(net.Conn), served *tls.Config, ws stri
 		t.Fatal(err)
 	}
 	t.Cleanup(gate.Close)
-	if served, err = link.SelfSignedTLS(nil); err != nil {
+	return tlsDoors(t, gate)
+}
+
+// tlsDoors is one session at two doors, gate's or, for nil, open to any key: a handshake
+// for streams that end TLS under served, the leaf it binds to, and a wss:// door serving it.
+func tlsDoors(t *testing.T, gate *PassphraseDoor) (serve func(net.Conn), served *tls.Config, ws string) {
+	t.Helper()
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	offer := testOffer()
@@ -1793,35 +1818,40 @@ func dialPhrase(addr string, over func(net.Conn) net.Conn) func(phrase string) e
 // leaf, or a front door's splice to a door that ends none.
 func hideTLS(conn net.Conn) net.Conn { return struct{ net.Conn }{conn} }
 
-// middleOf is a stranger between a dial and the door at at: it ends the dial's TLS
-// under its own leaf, dials the door, and relays each frame, the door's question
-// and the dial's answer rewritten by ask and ans where given. It returns its address.
-func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse), ans func(*AuthRequest)) string {
+// middleOf is a stranger between a dial and the door at at: it ends the dial's TLS under
+// its own leaf, dials the door, and relays each frame, the door's question and the dial's
+// answer to it rewritten by ask and ans where given, ans told the question as the door
+// asked it. It returns its address.
+func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse), ans func(AuthResponse, *AuthRequest)) string {
 	t.Helper()
-	rewrite := func(m *link.Message) {
-		switch {
-		case m.Type == MsgAuthResponse && ask != nil:
+	rewrite := func(m *link.Message, asked *atomic.Pointer[AuthResponse]) {
+		switch m.Type {
+		case MsgAuthResponse:
 			var q AuthResponse
 			if json.Unmarshal(m.Payload, &q) == nil && q.Nonce != "" {
-				ask(&q)
-				m.Payload, _ = json.Marshal(q)
+				door := q
+				asked.Store(&door)
+				if ask != nil {
+					ask(&q)
+					m.Payload, _ = json.Marshal(q)
+				}
 			}
-		case m.Type == MsgAuthRequest && ans != nil:
+		case MsgAuthRequest:
 			var a AuthRequest
-			if json.Unmarshal(m.Payload, &a) == nil && len(a.Keys) != 0 {
-				ans(&a)
+			if ans != nil && json.Unmarshal(m.Payload, &a) == nil && len(a.Keys) != 0 {
+				ans(*asked.Load(), &a)
 				m.Payload, _ = json.Marshal(a)
 			}
 		}
 	}
-	relay := func(dst, src net.Conn) {
+	relay := func(dst, src net.Conn, asked *atomic.Pointer[AuthResponse]) {
 		defer dst.Close()
 		for {
 			m, err := link.Decode(src)
 			if err != nil {
 				return
 			}
-			rewrite(m)
+			rewrite(m, asked)
 			if m.Encode(dst) != nil {
 				return
 			}
@@ -1833,8 +1863,9 @@ func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse),
 		if err != nil {
 			return
 		}
-		go relay(up, conn)
-		relay(conn, up)
+		var asked atomic.Pointer[AuthResponse]
+		go relay(up, conn, &asked)
+		relay(conn, up, &asked)
 	}
 	if strings.HasPrefix(at, "wss://") {
 		cfg := DebugConfig(link.RoleHost, "")

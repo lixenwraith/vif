@@ -190,7 +190,7 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 		Watch: func(Admission) (SessionOffer, error) { return testOffer(), nil },
 		Feed:  func(net.Conn, Admission) error { return nil },
 	}, time.Second)
-	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}},
 		MsgJoinReply, sessionReply{refusalField: refusalField{Error: long}})
 	for what, err := range map[string]error{
 		"a watcher that leaves":        watch(&scripted{in: bytes.NewReader(watcher)}),

@@ -361,12 +361,11 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 	r.closed(at, in, out, started)
 }
 
-// exchange runs the door's exchange through the router: the question goes to the
-// dialer, its answer comes back, its proofs are checked over the door's nonce, and
-// a dial showing no pass is given a ticket under the router's key naming the first
-// key it proved and the account its sign-in names, else its address. The sign-in
-// never reaches the door, the rest of the answer goes on as the dial wrote it
-// (network.RelayAnswer), and a door that asked nothing has its frame passed on.
+// exchange runs the door's exchange through the router: the question goes to the dialer
+// and its answer comes back, its proofs checked as the door will check them (DoorBinding).
+// A dial showing no pass is given a ticket naming the first key it proved and the account
+// its sign-in names, else its address. The sign-in never reaches the door, the rest goes
+// on as the dial wrote it (RelayAnswer), and a door that asked nothing is passed on.
 func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.Addr, signIn string) error {
 	deadline := time.Now().Add(routeTimeout)
 	_ = client.SetDeadline(deadline)
@@ -397,7 +396,11 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 	if err := json.Unmarshal(answer.Payload, &ans); err != nil {
 		return err
 	}
-	if _, err := network.VerifyProofs(ans.Keys, ask.Nonce, nil); err != nil {
+	binding, err := network.DoorBinding(ans.Bound, ask.Leaf)
+	if err == nil {
+		_, err = network.VerifyProofs(ans.Keys, ask.Nonce, binding)
+	}
+	if err != nil {
 		network.RefuseJoin(client, err, routeTimeout)
 		return err
 	}
@@ -438,12 +441,11 @@ func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
 		"bytes_in", in, "bytes_out", out, "seconds", int64(time.Since(started)/time.Second))...)
 }
 
-// place answers the route frame with the session's pod or door, the frame replayed
-// to it, or with a refusal the dialer reads as its reason; every refusal precedes a
-// dial, the join budget is charged to from and the ceiling to what was placed, which
-// the release gives back. A run's publication (tunnels) is taken here, holding no
-// placement, and a dial that only watches is charged and dials nothing. said gives up
-// the client's place in the waiting room once its first frame is read.
+// place answers the route frame with the session's pod or door, the frame replayed to it,
+// or with a refusal the dialer reads as its reason. Every refusal precedes a dial; the join
+// budget is charged to from and the ceiling to what was placed, which the release gives
+// back. A run's publication (tunnels) is taken here, holding no placement, and a dial that
+// only watches dials nothing. said gives up the client's place in the waiting room.
 func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn, func(), placement) {
 	_ = client.SetDeadline(time.Now().Add(routeTimeout))
 	first, err := link.DecodeWithin(client, network.MaxTunnelFrame)

@@ -86,7 +86,7 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 	proven := func(keys ...Key) AuthRequest {
 		var a AuthRequest
 		for _, k := range keys {
-			a.Keys = append(a.Keys, k.Prove(nonce, nil))
+			a.Keys = append(a.Keys, k.Prove(nonce, exchangeBinding("", nil)))
 		}
 		return a
 	}

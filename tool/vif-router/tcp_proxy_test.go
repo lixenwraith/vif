@@ -592,6 +592,7 @@ type askingPod struct {
 	addr    string
 	tickets chan network.TicketBody
 	keys    chan []string
+	ended   chan error // how each handshake it answered ended
 	gate    *network.TicketGate
 }
 
@@ -603,34 +604,38 @@ func startAskingPod(t *testing.T, router network.Key) *askingPod {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	pod := &askingPod{addr: listener.Addr().String(), tickets: make(chan network.TicketBody, 8), keys: make(chan []string, 8),
-		gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
+		ended: make(chan error, 32), gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
 	go func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			go func() {
-				defer conn.Close()
-				c := network.Coordinator{
-					Name: routedID,
-					Ticket: func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
-						body, err := pod.gate.Admit(shown, keys, network.AdmitPlay)
-						if err == nil {
-							pod.tickets <- *body
-							pod.keys <- keys
-						}
-						return body, err
-					},
-					Assign: func(network.Admission) (network.SessionOffer, error) {
-						return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
-					},
-				}
-				_, _ = network.HostAcceptor(c, 2*time.Second)(conn)
-			}()
+			go pod.answer(conn)
 		}
 	}()
 	return pod
+}
+
+// answer runs the pod's handshake on a dial, its own listener's or a tunnel's stream.
+func (pod *askingPod) answer(conn net.Conn) {
+	defer conn.Close()
+	c := network.Coordinator{
+		Name: routedID,
+		Ticket: func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
+			body, err := pod.gate.Admit(shown, keys, network.AdmitPlay)
+			if err == nil {
+				pod.tickets <- *body
+				pod.keys <- keys
+			}
+			return body, err
+		},
+		Assign: func(network.Admission) (network.SessionOffer, error) {
+			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
+		},
+	}
+	_, err := network.HostAcceptor(c, 2*time.Second)(conn)
+	pod.ended <- err
 }
 
 // TestTheFrontDoorMintsATicketForTheKeyTheDialProves: the pod's question reaches
@@ -720,7 +725,8 @@ func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
 	if _, err := link.Decode(dialer); err != nil {
 		t.Fatal(err)
 	}
-	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, nil)})
+	unbound, _ := network.DoorBinding("", nil)
+	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, unbound)})
 	const unknown = `{"account":"a <b> & c","terms":[1,2]}`
 	answer := `{"keys":` + string(proof) + `,"SIGN_IN":"secret","publish":` + unknown + `}`
 	go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
@@ -742,6 +748,73 @@ func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
 	if typed.SignIn != "" || typed.Ticket == nil {
 		t.Errorf("the door received sign-in %q and ticket %v; want none and the router's", typed.SignIn, typed.Ticket)
 	}
+}
+
+// TestTheExchangeChecksAProofAsItsDoorWill: behind an edge that ends TLS the router is
+// shown no leaf, so it checks a dial's proof over the one the door named, its tunnel's: a
+// dial through the same edge is given its ticket at the door, and one through another
+// edge, another leaf, is refused by the router and never reaches the door.
+func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
+	router := network.NewKey()
+	run := startAskingPod(t, router)
+	addr, _ := startDoorFrontDoor(t, startPod(t), 2, nil, func(r *tcpRouter) { r.ticket, r.holds = router, newHolds(4) })
+	edge, other := edgeBefore(t, addr), edgeBefore(t, addr)
+	tunnel := &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tunnel.Run(ctx, nil, run.answer, nil)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	eventually(t, "the door published", func() bool { return tunnel.Door() != "" })
+	id := tunnel.Held().ID
+
+	if err := join("vifs://"+edge, id); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+		t.Fatalf("a dial through the edge its door is published over ended %v, want the stand-in's refusal past its ticket", err)
+	}
+	if ticket, keys := <-run.tickets, <-run.keys; network.EncodeKey(ticket.Key) != keys[0] {
+		t.Fatalf("the ticket names %+v for keys %q", ticket, keys)
+	}
+	<-run.ended
+	if err := join("vifs://"+other, id); !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+		t.Fatalf("a dial through another edge ended %v, want its proof refused", err)
+	}
+	if err := <-run.ended; err == nil || errors.As(err, new(*network.Refusal)) {
+		t.Fatalf("the door ended the dial through another edge with %v, want its stream closed by the router", err)
+	}
+}
+
+// edgeBefore ends TLS under a certificate of its own ahead of the front door at addr and
+// splices on in the clear, as a site's edge does; it returns its address.
+func edgeBefore(t *testing.T, addr string) string {
+	t.Helper()
+	own, err := link.SelfSignedTLS([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				up, err := net.Dial("tcp", addr)
+				if err != nil {
+					_ = conn.Close()
+					return
+				}
+				splice(conn, up)
+			}()
+		}
+	}()
+	return listener.Addr().String()
 }
 
 // TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS: with -route-proxy-protocol the

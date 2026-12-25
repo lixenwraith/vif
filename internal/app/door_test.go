@@ -438,8 +438,9 @@ func TestARoutedGamesViewerIsToldItsHostClosedIt(t *testing.T) {
 // TestADoorBehindTheRouterTakesThePassphrase: a routed game's door and a relay's,
 // published through a front door under TLS, bind the passphrase exchange to the
 // leaf their tunnel is shown, the one a dial over that TLS is shown too: the
-// session's phrase is admitted at each, and another refused, as is the phrase
-// itself through a stranger who ends the dial's TLS on the way to the router.
+// session's phrase is admitted at each, the relay's authority seating the dial on
+// proofs bound to it, and another refused, as is the phrase itself through a stranger
+// who ends the dial's TLS on the way to the router.
 func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	router, _ := routerStandIn(t, "vifs://")
@@ -462,6 +463,11 @@ func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
 	for name, at := range map[string]string{"the routed game's door": game, "the relay's door": door} {
 		if err := previewWith(at, doorPhrase); err != nil {
 			t.Errorf("%s refused the session's passphrase: %v", name, err)
+		}
+		if at == door {
+			if id := seatWith(t, at, doorPhrase); id == 0 {
+				t.Errorf("%s seated nobody", name)
+			}
 		}
 		if err := previewWith(at, otherPhrase); !errors.Is(err, wrong) {
 			t.Errorf("%s, another phrase: %v; want it refused", name, err)
@@ -534,6 +540,24 @@ func previewWith(at, phrase string) error {
 		_ = pending.Close()
 	}
 	return err
+}
+
+// seatWith joins the door at the link at showing phrase and returns the participant its
+// seat assigned, which it gives back.
+func seatWith(t *testing.T, at, phrase string) link.PeerID {
+	t.Helper()
+	e, err := link.ParseEndpoint(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Passphrase = e.Name, phrase
+	pending, offer, err := network.DialSession(e.Dialable(), cfg)
+	if err != nil {
+		t.Fatalf("a seat at %s: %v", at, err)
+	}
+	_ = pending.Close()
+	return offer.Assigned
 }
 
 // gatedHost is a run its player opened behind doorPhrase with :host, ticking.

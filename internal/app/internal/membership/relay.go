@@ -372,7 +372,7 @@ func (m *Membership) relayNonce() (string, error) {
 // the keys the joiner proved takes back, and names this run as the far end of its
 // stream. The proofs and the challenge they answer travel whole.
 func (m *Membership) relayAssign(local link.PeerID, a network.Admission) (network.SessionOffer, error) {
-	ans, err := m.askAuthority(network.RelayJoin{Step: network.RelayAssign, Keys: a.Proofs, Pass: a.Shown, Challenge: a.Nonce, Seat: a.Seat})
+	ans, err := m.askAuthority(network.RelayJoin{Step: network.RelayAssign, Keys: a.Proofs, Pass: a.Shown, Challenge: a.Nonce, Binding: a.Binding, Seat: a.Seat})
 	if err != nil {
 		return network.SessionOffer{}, err
 	}
@@ -725,7 +725,7 @@ func (m *Membership) relayedKeys(relay link.PeerID, req network.RelayJoin) ([]st
 	if !ok || r.relay != relay || time.Since(r.issued) > relayNonceLife { // [wall]
 		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the relayed dial answered no challenge of this session's"}
 	}
-	return network.VerifyProofs(req.Keys, req.Challenge, nil)
+	return network.VerifyProofs(req.Keys, req.Challenge, req.Binding)
 }
 
 // relayedSlot is the slot of a participant joining through relay, if it is one: a

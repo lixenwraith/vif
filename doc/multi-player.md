@@ -1138,7 +1138,9 @@ a terminal's or a desktop window's in a file each under the user's state directo
 held by one process at a time, and Android's in the app's files, so a restart, a
 crash or a reboot comes back to them, unless `[session] resume_after_restart` is
 off. When the door asks (`MsgAuthResponse`, a nonce), before it assigns a place, a
-dial proves its keys over the nonce (`MsgAuthRequest`), unbound on every route: a
+dial proves its keys over the nonce and the certificate the door's stream shows it, if
+any (`MsgAuthRequest`,
+[Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)): a
 fresh one first for the place it may be given, then those it keeps of its kind for
 the session the door names, a seat its bots' and a player its own, its process's first and then those no process
 of the user's holds, lowest slot first, held for the dial until it is seated or
@@ -1236,8 +1238,8 @@ from each other in turn; a run redialing its own place, whose host has yet to se
 the link it lost stop, dials on through that answer (`redialEnds`). A place held through a relay waits for the relay to see its
 link go, or with the relay gone for the silence window, and one another dial is
 taking back is refused `RefusalReturning`. The roster carries public keys alone
-and a proof is good for one nonce at one door, so no other peer can take a place
-from what it reads; a relay carries a dial's proofs to the authority over a
+and a proof is good for one nonce on the channel it was made on, so no other peer can
+take a place from what it reads; a relay carries a dial's proofs to the authority over a
 challenge it asked the authority for (`RelayNonce`), so it can take none either. A
 proof whose signature fails is refused `RefusalCredential`. A link outside TLS stays
 plaintext by decision ([Auth and session design](auth-session-design.md)), so what
