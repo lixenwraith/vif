@@ -446,7 +446,7 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase, log *vlog.Log) 
 	resources, scenario, err := base.Prepare(cfg, pending, preview, log)
 	if err != nil {
 		d.Abandon(err)
-		return nil, err
+		return nil, link.PlainFailure(err) // it may quote the offer or the host's scenario
 	}
 	d.resources, d.scenario = resources, scenario
 	return d, nil

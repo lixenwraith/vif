@@ -131,6 +131,18 @@ func TestADifferentCorpusStillJoins(t *testing.T) {
 	}
 }
 
+// TestAnAnchorsMismatchIsOnePrintableLine: what a mismatch quotes of the anchor a host
+// sent, in an offer, a gate or a capture, is what prints of it within link.PlainLineMax.
+func TestAnAnchorsMismatchIsOnePrintableLine(t *testing.T) {
+	t.Parallel()
+	const said, want = "ab\x1b[2J\r\ncd", "ab[2Jcd"
+	err := corrector.FirstAnchorMismatch("join", []corrector.AnchorField{
+		{Name: "scenario_digest", Want: said + strings.Repeat("0", 2*link.PlainLineMax), Got: "ef"}})
+	if err == nil || !strings.Contains(err.Error(), want) || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
+		t.Fatalf("a mismatch reads %.200q; want what prints of %q within %d bytes", err, said, link.PlainLineMax)
+	}
+}
+
 // TestAJoinIgnoresTheCorpusAReplayRequires is the split between the two checks
 // that read one anchor. Glyphs are player domain, so a peer reading its own corpus
 // is still in this session. A replay is the opposite: it retypes recorded input,

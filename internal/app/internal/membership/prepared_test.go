@@ -350,6 +350,33 @@ func TestAViewersDialShowsNoSignIn(t *testing.T) {
 	}
 }
 
+// TestAJoinThatCannotPrepareSaysWhyInALine: why a run cannot prepare on the session it is
+// shown, which may quote its offer or its scenario, reaches the player and the log as what
+// prints of it within link.PlainLineMax, its cause kept.
+func TestAJoinThatCannotPrepareSaysWhyInALine(t *testing.T) {
+	t.Parallel()
+	cfg := network.DebugConfig(link.RoleHost, "127.0.0.1:0")
+	cfg.AcceptSession = network.HostAcceptor(network.Coordinator{
+		Preview: func(network.Admission) (network.SessionOffer, error) {
+			return network.SessionOffer{Host: 1, Term: network.FirstTerm, Identity: buildIdentity()}, nil
+		},
+		Assign: func(network.Admission) (network.SessionOffer, error) {
+			return network.SessionOffer{}, errors.New("no seat")
+		},
+	}, time.Second)
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("the scenario holds unknown keys\x07 " + strings.Repeat("key, ", link.PlainLineMax))
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	_, err := DialJoin(config.Membership{JoinAddress: door.Addr().String()}, wire, unpreparedBase{cause: cause}, vlog.Default())
+	if !errors.Is(err, cause) || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
+		t.Fatalf("a join that cannot prepare fails as %.200q; want what prints of its cause within %d bytes", err, link.PlainLineMax)
+	}
+}
+
 // joiningRun is a player's run that hands over what a join asks its replacement to be.
 type joiningRun struct {
 	stubRun
@@ -370,4 +397,14 @@ func (anyBase) ValidateWith(config.Membership) error { return nil }
 
 func (anyBase) Prepare(config.Membership, *network.PendingJoin, network.SessionOffer, *vlog.Log) (resource.Options, JoinScenario, error) {
 	return resource.Options{}, JoinScenario{}, nil
+}
+
+// unpreparedBase prepares on no preview, for cause.
+type unpreparedBase struct {
+	anyBase
+	cause error
+}
+
+func (b unpreparedBase) Prepare(config.Membership, *network.PendingJoin, network.SessionOffer, *vlog.Log) (resource.Options, JoinScenario, error) {
+	return resource.Options{}, JoinScenario{}, b.cause
 }
