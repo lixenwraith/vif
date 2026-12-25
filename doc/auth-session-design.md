@@ -522,12 +522,13 @@ once (`SpentTickets`) and checks the dialer's proof over the key the ticket name
 name a door's run publishes under is that run's own word, so a ticket for a dial placed
 on a door names the router's id for it (`TicketBody.Door`): a pod's gate refuses one
 that names any, and a routed host's one that names none or another than its tunnel
-holds as the dial comes (`TicketGate.Door`). A player's host may verify the site's
-tickets too, from `GET /vif/api/keys`, for a session open to the site's players
-alone. A ticket admits once; the pass it is exchanged for admits every redial after.
-A dial that only watches is given none: the router answers it itself and dials the
-pod once for them all, under a ticket of kind `watch` it signs for a key of its own
-(subject `router:feed`), which a pod's watch door alone takes
+holds as the dial comes, or any at all while that tunnel holds none
+(`TicketGate.Door`). A player's host may verify the site's tickets too, from
+`GET /vif/api/keys`, for a session open to the site's players alone. A ticket admits
+once; the pass it is exchanged for admits every redial after. A dial that only
+watches is given none: the router answers it itself and dials the pod once for them
+all, under a ticket of kind `watch` it signs for a key of its own (subject
+`router:feed`), which a pod's watch door alone takes
 ([Fleet §9](kubernetes-fleet.md#9-the-session-routes)).
 
 No relay checks a ticket. So in a session that takes them, or one taken over from a

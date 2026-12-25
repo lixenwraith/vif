@@ -76,7 +76,8 @@ func TestATicketedDoorBudgetsTheTicketsSubject(t *testing.T) {
 
 // TestATicketedDoorTakesATicketForItsOwnDoorAlone: the hook admits a ticket naming the
 // router's id for the game this run routes, as its tunnel holds it when the dial comes,
-// and in a run that routes none one naming no door; any other door's is refused.
+// and in a run that routes none one naming no door; any other door's is refused, and
+// every one while the game has no name yet.
 func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
 	router, dialer := network.NewKey(), network.NewKey()
 	m := &Membership{
@@ -87,8 +88,13 @@ func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
 	doors := []string{"", "0011223344556677", "8899aabbccddeeff"}
 	ended, end := context.WithCancel(context.Background())
 	end()
-	for _, held := range doors {
-		if held != "" {
+	const unnamed = "none yet"
+	for _, held := range append(doors, unnamed) {
+		switch held {
+		case "":
+		case unnamed:
+			m.game = &network.DoorTunnel{}
+		default:
 			// A tunnel holds the name it resumes from its start, as a rebuilt run's does.
 			m.game = &network.DoorTunnel{Resumes: network.DoorName{ID: held}}
 			_ = m.game.Run(ended, nil, nil, nil)
@@ -103,6 +109,28 @@ func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
 			if admitted := err == nil; admitted != (named == held) || !admitted && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
 				t.Errorf("a run holding door %q answered a ticket for door %q with %v", held, named, err)
 			}
+		}
+	}
+}
+
+// TestATicketedDoorGoesByItsSessionsNameNow: the doors a run opens once it left a session
+// its flags named take tickets for the session they open, which has none, and refuse the
+// left one's.
+func TestATicketedDoorGoesByItsSessionsNameNow(t *testing.T) {
+	t.Parallel()
+	router, dialer := network.NewKey(), network.NewKey()
+	m := &Membership{cfg: &config.Membership{SessionName: "s", TicketKeys: [][]byte{router.Public()}}, admissions: network.NewAdmissionLimiter()}
+	_ = m.ticketHook(network.AdmitPlay)
+	m.cfg.SessionName = ""
+	hook := m.ticketHook(network.AdmitPlay)
+	for session, open := range map[string]bool{"": true, "s": false} {
+		ticket, err := network.SignTicket(router, network.TicketBody{Session: session, Kind: network.AdmitPlay,
+			Subject: "acct:7", Key: dialer.Public()}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hook(ticket, []string{dialer.ID()}); (err == nil) != open {
+			t.Errorf("the doors opened after leaving session s answered a ticket for session %q with %v", session, err)
 		}
 	}
 }

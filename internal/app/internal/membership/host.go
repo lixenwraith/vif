@@ -161,20 +161,21 @@ func (m *Membership) gatedLocked() bool {
 	return m.cfg.Passphrase != "" || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
 }
 
-// ticketGate is the one gate this run takes its router's tickets and orders at, so an id
-// is spent once. A ticket names the door it was signed for, and this run's is the game it
-// routes, by the name its tunnel holds as the dial comes: none in a run that routes none.
+// ticketGate is the one gate this run takes its router's tickets and orders at while its
+// session keeps its name, so an id is spent once. A ticket names the door it was signed
+// for, and this run's is the game it routes, by the name its tunnel holds as the dial
+// comes: "" in a run that routes none, and what no ticket names until that game has one.
 func (m *Membership) ticketGate() *network.TicketGate {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	if m.tickets == nil {
+	if m.tickets == nil || m.tickets.Session != m.cfg.SessionName {
 		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName, Door: func() string {
 			m.tunnelMu.Lock() // a handshake's goroutine asks, which holds no lock of the run's
 			defer m.tunnelMu.Unlock()
 			if m.game == nil {
 				return ""
 			}
-			return m.game.Held().ID
+			return cmp.Or(m.game.Held().ID, "unnamed")
 		}}
 	}
 	return m.tickets
