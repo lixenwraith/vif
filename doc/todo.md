@@ -2209,8 +2209,7 @@ Rules the documents state that a test would not miss:
 - Priority: P3
 - Status: open to contribution
 - Affected files: `internal/system/network.go` (`actorSlot`, `noteOwnCommit`,
-  `receiveSessionRestart`, `addParticipant`), `internal/converge/correction.go`,
-  `internal/network/tunnel.go`
+  `receiveSessionRestart`, `addParticipant`), `internal/converge/correction.go`
 - Guide: [Multiplayer §2](multi-player.md#2-current-contract)
 
 - An input's slot stands for a cursor before it is range-checked (`actorSlot`).
@@ -2220,8 +2219,6 @@ Rules the documents state that a test would not miss:
 - A participant's name is shown as the roster carries it: the announcement's
   filter, shared, with a ceiling.
 - The correction and pump loops start without the crash handler (`core.Go`).
-- The hub compares a resume token with `==`, and one address ages other hosts'
-  kept names out: a constant-time compare, and its own oldest first.
 
 ### Run the fuzz targets and the divergence gate in CI
 

@@ -185,8 +185,9 @@ What each surface checks, and what it trusts:
   under that TLS, bound to its leaf):
   `PublishRequest` names the session, and its `Resume` token, a bearer secret, keeps
   the door's name for `NetworkTunnelResumeWindow` (the away window) after a lost control
-  connection; `-doors-per-address`, and the join budget per publication. The token
-  is the last bearer secret on the wire (§9).
+  connection, an address that loses more than the hub keeps ageing out its own names
+  first (`TunnelHub.lose`); `-doors-per-address`, and the join budget per
+  publication. The token is the last bearer secret on the wire (§9).
 - **The join handshake** (`network.HostAcceptor`): route, budget
   (`Coordinator.Admit`), the admission exchange (§3.3: the door's nonce, the dial's
   proven keys, its pass, ticket or passphrase proof), preview and seat, `Assign`, the
