@@ -608,7 +608,10 @@ them, as its preview's roster holds them (`Membership.KeptPlaces`): one, "…to 
 *host* on slot S", which any press comes back to, or several, "Press S, T or U to
 rejoin *host* on that slot", where a slot's digit takes that place and any other
 press, a touch's too, the first (`joinPlace`); a run that seats without a press
-waits for one where it keeps several. `-place <slot|new>` names the place at the
+waits for one where it keeps several, or one kept at another host. That one is named
+after them, "; S takes back your place from *link*", and this host is shown its key by
+the dial its digit asks for, any other press leaving it unproved
+(`Membership.PlacesElsewhere`). `-place <slot|new>` names the place at the
 launch. A join that waits with a place kept may reset its identity instead: its
 start screen shows a round `!` under the prompt, on every host alike, which a
 click, a tap or the `!` key opens as a question (Reset Identity:
@@ -1142,9 +1145,11 @@ dial proves its keys over the nonce and the certificate the door's stream shows 
 any (`MsgAuthRequest`,
 [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)): a
 fresh one first for the place it may be given, then those it keeps of its kind for
-the session the door names, a seat its bots' and a player its own, its process's first and then those no process
-of the user's holds, lowest slot first, held for the dial until it is seated or
-dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
+the session the door names at the host it dials, the one it was kept under or another
+that session's chain named, a seat its bots' and a player its own, its process's first
+and then those no process of the user's holds, lowest slot first, held for the dial
+until it is seated or dropped
+([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
 takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does

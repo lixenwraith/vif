@@ -1035,7 +1035,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	}
 	keys, passes := base.Keys, base.Passes
 	if base.Kept != nil {
-		kept, shown := base.Kept(ask.Authority)
+		kept, shown := base.Kept(base.Address, ask.Authority)
 		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
 	}
 	bound, binding := ask.bindTo(conn)

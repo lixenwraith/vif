@@ -445,7 +445,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	if cfg.Watch {
 		return netCfg, nil
 	}
-	proving := wire.Places.dial(wire.Holder != 0)
+	proving := wire.Places.dial(wire.Holder != 0, cfg.JoinPlace)
 	netCfg.Kept = proving.proofs
 	return netCfg, proving
 }
@@ -517,42 +517,63 @@ func (m *Membership) TakeDial(d *JoinDial) error {
 }
 
 // joinWaits says this run's seat waits for its player's press: a dial that player
-// started, in a run a person plays, with the start wait on, or with several places
-// kept and none named, which the press chooses among.
+// started, in a run a person plays, with the start wait on, or with none named of
+// several places kept, or of one kept at another host, which the press chooses.
 func (m *Membership) joinWaits() bool {
 	if !m.wiring.JoinPress || !m.run.Mode().OwnsInput() {
 		return false
 	}
-	return m.ctx.WaitStart.Load() || m.cfg.JoinPlace == config.JoinPlace{} && len(m.KeptPlaces()) > 1
+	return m.ctx.WaitStart.Load() ||
+		m.cfg.JoinPlace == config.JoinPlace{} && (len(m.KeptPlaces()) > 1 || len(m.PlacesElsewhere()) > 0)
 }
 
-// KeptPlace is a place this run may come back to in the session it dialed: one that
-// waits there, on Slot, under a key its dial proved.
+// KeptPlace is a place this run may come back to in the session it dialed, which waits
+// there on Slot: At is the link it was kept under, for one of PlacesElsewhere.
 type KeptPlace struct {
 	Slot uint8
+	At   string
 	key  string
 }
 
 // KeptPlaces is each place of a person's that waits in the dialed session under a
 // key this run's dial proved, lowest slot first, as its preview's roster holds them:
 // what its seat may ask for. None once it holds its place.
-func (m *Membership) KeptPlaces() (kept []KeptPlace) {
+func (m *Membership) KeptPlaces() []KeptPlace {
+	return m.placesWaiting(func(d *proving, key string) (string, bool) { return "", slices.Contains(d.kept, key) })
+}
+
+// PlacesElsewhere is each place that waits there as KeptPlaces' do whose key the dial
+// did not show its host, as it was kept at another: its player's to ask for, by a dial
+// that shows it (TakeSeat).
+func (m *Membership) PlacesElsewhere() []KeptPlace {
+	return m.placesWaiting(func(d *proving, key string) (at string, ok bool) { at, ok = d.elsewhere[key]; return at, ok })
+}
+
+func (m *Membership) placesWaiting(of func(d *proving, key string) (at string, ok bool)) (kept []KeptPlace) {
 	if m.proving == nil || m.sessionOffer.Assigned != 0 {
 		return nil
 	}
 	for _, p := range m.sessionOffer.Roster {
-		if p.Away && p.Holder == 0 && p.Key != "" && slices.Contains(m.proving.kept, p.Key) {
-			kept = append(kept, KeptPlace{Slot: p.Slot, key: p.Key})
+		if !p.Away || p.Holder != 0 || p.Key == "" {
+			continue
+		}
+		if at, ok := of(m.proving, p.Key); ok {
+			kept = append(kept, KeptPlace{Slot: p.Slot, At: at, key: p.Key})
 		}
 	}
 	slices.SortFunc(kept, func(a, b KeptPlace) int { return cmp.Compare(a.Slot, b.Slot) })
 	return kept
 }
 
+// errKeptElsewhere has a seat dialed again: the place its player asks for was kept at
+// another host, and that dial shows this one its key.
+var errKeptElsewhere = errors.New("the place asked for was kept at another host")
+
 // seatChoice is what a seat asks its host for place: the kept place on the slot
-// named, refused where none of this run's waits there; a new place, giving up each
-// that waits, which its dial proved and no running process holds, so the identity
-// kept in the game is cleared whole; or nothing, which is the first that waits.
+// named, refused where none of this run's waits there, and errKeptElsewhere beside it
+// where another dial has yet to prove it; a new place, giving up each that waits which
+// its dial proved and no running process holds, so the identity kept in the game is
+// cleared whole; or nothing, which is the first that waits.
 func (m *Membership) seatChoice(place config.JoinPlace) (network.SeatChoice, error) {
 	kept := m.KeptPlaces()
 	switch {
@@ -566,6 +587,11 @@ func (m *Membership) seatChoice(place config.JoinPlace) (network.SeatChoice, err
 		for _, k := range kept {
 			if k.Slot == place.Slot {
 				return network.SeatChoice{Take: k.key}, nil
+			}
+		}
+		for _, k := range m.PlacesElsewhere() {
+			if k.Slot == place.Slot {
+				return network.SeatChoice{Take: k.key}, errKeptElsewhere
 			}
 		}
 		return network.SeatChoice{}, fmt.Errorf("no place of yours waits on slot %X", place.Slot)
@@ -583,18 +609,21 @@ var ErrSessionMoved = &network.Refusal{Code: network.RefusalBehind,
 	Reason: "the session started another game while this join prepared"}
 
 // TakeSeat seats this run in the session it prepared for, in the place asked for:
-// the host assigns it now and the run replies as to an offer. Pressed for, a host
-// that dropped the handshake is dialed again at once, and a refusal after a wait
-// that grows (network.Redial) while the game is this world's and the rejoin window
-// lasts, reading Ctrl-C between dials; a seat at once leaves the retry to its caller.
+// the host assigns it now and the run replies as to an offer. Pressed for, a host that
+// dropped the handshake or has yet to be shown the place is dialed again at once, and a
+// refusal after a wait that grows (network.Redial) while the game is this world's and
+// the rejoin window lasts, reading Ctrl-C between dials; else its caller retries.
 func (m *Membership) TakeSeat(pressed bool, place config.JoinPlace, signals <-chan os.Signal) error {
 	defer func() { m.proving.done() }() // seated or dropped by the time this returns
 	pending := m.pendingJoin
+	var offer network.SessionOffer
 	choice, err := m.seatChoice(place)
-	if err != nil {
+	switch {
+	case err == nil:
+		offer, err = pending.SeatAs(choice)
+	case !errors.Is(err, errKeptElsewhere):
 		return err // nothing asked: the gate stands for another press
 	}
-	offer, err := pending.SeatAs(choice)
 	if err != nil {
 		_ = pending.Close()
 		m.proving.done()
@@ -612,7 +641,7 @@ func (m *Membership) TakeSeat(pressed bool, place config.JoinPlace, signals <-ch
 		if err := m.awaitRedial(wait, signals); err != nil {
 			return err
 		}
-		pending, offer, err = m.redialSeat(choice)
+		pending, offer, err = m.redialSeat(place, choice)
 		redial = err != nil && network.RetryOf(err) == network.RetrySoon && !errors.Is(err, ErrSessionMoved)
 		wait = pace.Next()
 	}
@@ -646,11 +675,13 @@ func (m *Membership) awaitRedial(wait time.Duration, signals <-chan os.Signal) e
 	}
 }
 
-// redialSeat dials this run's session again and seats at once, while the game there
-// is the one this run's world was built on. What it dialed is closed unless it
-// seated.
-func (m *Membership) redialSeat(choice network.SeatChoice) (*network.PendingJoin, network.SessionOffer, error) {
-	netCfg, proving := joinNetConfig(*m.cfg, *m.wiring, m.log)
+// redialSeat dials this run's session again for the place asked for and seats at once,
+// while the game there is the one this run's world was built on. What it dialed is
+// closed unless it seated.
+func (m *Membership) redialSeat(place config.JoinPlace, choice network.SeatChoice) (*network.PendingJoin, network.SessionOffer, error) {
+	cfg := *m.cfg
+	cfg.JoinPlace = place
+	netCfg, proving := joinNetConfig(cfg, *m.wiring, m.log)
 	pending, preview, err := network.PreviewSession(m.cfg.JoinAddress, netCfg)
 	if err == nil && !m.preparedFor(preview) {
 		err = ErrSessionMoved
@@ -700,7 +731,7 @@ func (m *Membership) bindSeat(pending *network.PendingJoin, offer network.Sessio
 	if p == nil {
 		p = m.places.issue(m.wiring.Holder != 0, pending.Key(), passFor(offer, pending.Key()), seatSlot(offer), sessionOf(offer))
 	}
-	m.places.joinedBy(p, joinedLink(m.cfg.JoinAddress, m.cfg.SessionName))
+	m.places.joinedBy(p, joinedLink(m.cfg.JoinAddress, m.cfg.SessionName), pending.TransportConfig().Address)
 	// The latch reads it when the first tick opens, as it would have read it from New.
 	m.world.RunSafe(func() { m.world.Resources.Network.ParticipantID = uint32(offer.Assigned) })
 	m.sessionMu.Lock()

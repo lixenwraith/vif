@@ -12,6 +12,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // PlaceKeeper is what one process comes back to its sessions with: the key each of
@@ -37,15 +38,22 @@ type place struct {
 	Session string `json:"session,omitempty"`
 	// Link is the link its run joined that session by (joinedLink), which tells a
 	// host's start screen whose game the place is in before anything is dialed.
-	Link   string              `json:"link,omitempty"`
+	Link string `json:"link,omitempty"`
+	// Hosts are the others that session was found at while its run was in it: where a
+	// listing led the dial, and each its chain named (foundAt).
+	Hosts  []string            `json:"hosts,omitempty"`
 	Record *event.CursorRecord `json:"record,omitempty"`
 	// Pass is the admission the place's last seat gave it, shown at a door that
 	// names its session's first authority key (network.ChoosePass).
 	Pass   *network.Signed `json:"pass,omitempty"`
 	held   bool
-	lent   bool      // let go for its run's redial, which proves it at whatever door it dials
+	lent   bool      // let go for its run's redial, which proves it whatever session the door names
 	stored time.Time // [wall] the last write a sync made
 }
+
+// placeHosts is how many hosts a place is kept at beside its link's: a chain's every
+// entry by its address and by its door.
+const placeHosts = 2 * parameter.MaxPlayers
 
 // id is the place's key as the roster carries it.
 func (p *place) id() string { return p.Key.ID() }
@@ -72,28 +80,39 @@ func NewPlaceKeeper(store config.PlaceStore) *PlaceKeeper {
 // process's alone from the proof until the dial's join is taken or dropped (done), so
 // no other run of the user proves them too.
 type proving struct {
-	keeper *PlaceKeeper
-	bot    bool
-	free   []string // the store's names held for the dial
-	kept   []string // the roster key of each place it proved
+	keeper    *PlaceKeeper
+	bot       bool
+	asked     config.JoinPlace  // the place its player named, proved at whatever host
+	free      []string          // the store's names held for the dial
+	kept      []string          // the roster key of each place it proved
+	elsewhere map[string]string // by roster key, where each it did not was kept, at another host
 }
 
-// dial is what a dial of the kind proves; nothing is held until it does.
-func (k *PlaceKeeper) dial(bot bool) *proving { return &proving{keeper: k, bot: bot} }
+// dial is what a dial of the kind proves, its player asking for the place asked;
+// nothing is held until it does.
+func (k *PlaceKeeper) dial(bot bool, asked config.JoinPlace) *proving {
+	return &proving{keeper: k, bot: bot, asked: asked}
+}
 
-// proofs is what the dial proves and shows a door that names session, after the fresh
-// key for the place it may be given (network.Config.Kept): each of this process's
-// places of the kind kept for that session no run holds, and the one a redial was
-// lent, then each the store keeps for it that no process holds, lowest slot first,
-// with their passes. The host gives back the first a place waits under, so a redial
-// comes back to its own place and a new process to the lowest one free.
-func (d *proving) proofs(session string) (keys []network.Key, passes []*network.Signed) {
+// proofs is what the dial proves and shows a door, the address dialed, that names
+// session, after its fresh key (network.Config.Kept): each of this process's places of
+// the kind no run holds, kept for that session or lent this redial, then each the store
+// keeps that no process holds, lowest slot first, of those kept at that host, with
+// their passes. The host gives back the first a place waits under.
+func (d *proving) proofs(door, session string) (keys []network.Key, passes []*network.Signed) {
 	k := d.keeper
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	d.doneLocked()
-	d.kept = nil
+	d.kept, d.elsewhere = nil, make(map[string]string)
 	prove := func(p *place) {
+		if !p.keptAt(door) && !(d.asked.Named && d.asked.Slot == p.Slot) {
+			d.elsewhere[p.id()] = p.Link
+			if p.Link == "" && len(p.Hosts) != 0 { // its run hosted the session
+				d.elsewhere[p.id()] = p.Hosts[0]
+			}
+			return
+		}
 		keys = append(keys, p.Key)
 		d.kept = append(d.kept, p.id())
 		if p.Pass != nil {
@@ -139,6 +158,32 @@ func (d *proving) doneLocked() {
 // keptFor reports whether p is a place of the session a door names; none is of a
 // session unnamed.
 func (p *place) keptFor(session string) bool { return session != "" && p.Session == session }
+
+// keptAt reports whether door is at the host p's run joined its session by, or at
+// another that session was found at: its key is shown elsewhere at its player's word
+// alone (JoinPlace), whatever session a door names.
+func (p *place) keptAt(door string) bool {
+	host := siteHost(door)
+	return host != "" && (host == siteHost(p.Link) || slices.Contains(p.Hosts, host))
+}
+
+// foundAt keeps p at the host of each address its session was found at, one that is no
+// address aside, the oldest giving way past placeHosts.
+func (p *place) foundAt(addrs ...string) {
+	for _, addr := range addrs {
+		if _, err := link.ParseEndpoint(addr); err == nil && !p.keptAt(addr) {
+			p.Hosts = append(p.Hosts, siteHost(addr))
+		}
+	}
+	p.Hosts = slices.Delete(p.Hosts, 0, max(0, len(p.Hosts)-placeHosts))
+}
+
+// foundIn is foundAt for each address and door chain names.
+func (p *place) foundIn(chain network.SuccessionChain) {
+	for _, e := range chain {
+		p.foundAt(e.Addr, e.Door)
+	}
+}
 
 // sessionOf is the name an offer's session goes by at each of its doors, its first
 // authority key; "" for an offer that carries none.
@@ -251,15 +296,16 @@ func (k *PlaceKeeper) issue(bot bool, key network.Key, pass *network.Signed, slo
 	return p
 }
 
-// joinedBy records the link the run of a place joined its session by.
-func (k *PlaceKeeper) joinedBy(p *place, link string) {
+// joinedBy records the link the run of a place joined its session by, the one it was
+// kept under before staying a host of its own, and the door its dial reached.
+func (k *PlaceKeeper) joinedBy(p *place, by, door string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if link == "" || p.Link == link {
-		return
+	was, hosts := p.Link, len(p.Hosts)
+	p.Link = cmp.Or(by, was)
+	if p.foundAt(was, door); p.Link != was || len(p.Hosts) != hosts {
+		k.storeLocked(p)
 	}
-	p.Link = link
-	k.storeLocked(p)
 }
 
 // seatSlot is the slot an offer seats its place on, NoPlayerSlot where it names none.
@@ -295,7 +341,7 @@ func (k *PlaceKeeper) carry(key string) *place {
 	if i < 0 {
 		return nil
 	}
-	p := &place{Key: network.NewKey(), Bot: k.places[i].Bot, Slot: parameter.NoPlayerSlot}
+	p := &place{Key: network.NewKey(), Bot: k.places[i].Bot, Slot: parameter.NoPlayerSlot, Link: k.places[i].Link}
 	if r := k.places[i].Record; r != nil {
 		record := *r
 		record.Charges = slices.Clone(r.Charges)
@@ -358,9 +404,10 @@ func (k *PlaceKeeper) trimLocked() {
 	}
 }
 
-// keep records the cursor a held place's run plays as its last sync sent it, which
-// is what the player brings back should it leave.
-func (k *PlaceKeeper) keep(p *place, r event.CursorRecord) {
+// keep records the cursor a held place's run plays as its last sync sent it, which is
+// what the player brings back should it leave, and as it stores it the hosts its
+// session's chain names.
+func (k *PlaceKeeper) keep(p *place, r event.CursorRecord, chain func() network.SuccessionChain) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if !p.held {
@@ -369,6 +416,7 @@ func (k *PlaceKeeper) keep(p *place, r event.CursorRecord) {
 	p.Record = &r
 	if now := time.Now(); now.Sub(p.stored) >= parameter.PlaceStoreInterval { // [wall] see PlaceStoreInterval
 		p.stored = now
+		p.foundIn(chain())
 		k.storeLocked(p)
 	}
 }
@@ -383,13 +431,21 @@ func (k *PlaceKeeper) release(p *place) {
 	k.storeLocked(p)
 }
 
-// lend gives a place up for its run's redial to prove at whatever door that dials:
-// its own host's, a relay's, or the session of a relay that went on without the host.
+// lend gives a place up for its run's redial to prove at a host it is kept at, whatever
+// session the door there names: a relay that went on without the host opens its own.
 func (k *PlaceKeeper) lend(p *place) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	p.held, p.lent = false, true
 	k.storeLocked(p)
+}
+
+// found keeps a place at the hosts chain names too, which its next write stores: those
+// its run's redial is about to dial.
+func (k *PlaceKeeper) found(p *place, chain network.SuccessionChain) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	p.foundIn(chain)
 }
 
 // hold takes a place back for the run that let it go to redial its host, its record

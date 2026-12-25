@@ -2220,9 +2220,10 @@ func TestARelayDoorAdmitsAsTheHostOnceItsRunHosts(t *testing.T) {
 }
 
 // TestADroppedGuestRejoinsThroughARelayingPeer: a guest whose own link to a live
-// host dropped, and whose redial cannot reach that host, rejoins by its key
-// through a candidate relaying for others, whose own port takes the join as a -relay
-// door does, and is admitted back into its own place behind it.
+// host dropped, and whose redial cannot reach that host, rejoins by its key through a
+// candidate its chain names, at another host than it joined by, relaying for others,
+// whose own port takes the join as a -relay door does, and is admitted back into its
+// own place behind it.
 func TestADroppedGuestRejoinsThroughARelayingPeer(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	addr := freeAddress(t)
@@ -2232,7 +2233,8 @@ func TestADroppedGuestRejoinsThroughARelayingPeer(t *testing.T) {
 		ListenAddress: freeAddress(t)}}, "default", nil)
 	peer.ctx.Relaying.Store(true)
 	waitForCursors(t, host, 3)
-	guest, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr}}, "default", nil)
+	joined := strings.Replace(addr, "127.0.0.1", "localhost", 1)
+	guest, _ := driveBot(t, Config{Membership: Membership{JoinAddress: joined}}, "default", nil)
 	for _, a := range []*App{host, peer, guest} {
 		waitForCursors(t, a, 4)
 	}

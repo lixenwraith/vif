@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -244,6 +245,43 @@ func TestAPressAtTheGateChoosesAmongTheKeptPlaces(t *testing.T) {
 	}
 	if got := link.PeerID(waiting.membership.LocalParticipant()); got != left[1].id {
 		t.Fatalf("the press of slot %X seated participant %d, want %d, who waited there", left[1].slot, got, left[1].id)
+	}
+}
+
+// TestAPlaceKeptAtAnotherHostIsItsPlayersToAskFor: a join that reaches the session at
+// another host's name than its user's place was kept under shows that door no key of
+// it: the gate waits though the start wait is off, says the slot and where the place
+// was kept, and the press of its digit seats the run back there, any other key anew.
+func TestAPlaceKeptAtAnotherHostIsItsPlayersToAskFor(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3045
+	for _, back := range []bool{false, true} {
+		host := hostingRun(t, seed, 4)
+		user := &keptPlaces{}
+		left := leavePlaces(t, host, seed, user, 1)[0]
+		at := strings.Replace(host.HostAddr(), "127.0.0.1", "localhost", 1)
+		cfg := joinerConfig(at, true)
+		cfg.Membership.PlaceStore, cfg.Play = user.process(), paths.DefaultPlay()
+		cfg.Play.Wait = false
+		waiting, err := newSessionApp(cfg)
+		if err != nil {
+			t.Fatalf("join: %v", err)
+		}
+		t.Cleanup(waiting.Close)
+		want := fmt.Sprintf("Click or press a key to join %s; %X takes back your place from %s", at, left.slot, host.HostAddr())
+		if got := waiting.joinPrompt(); got != want {
+			t.Fatalf("the gate asks %q, want %q", got, want)
+		}
+		key := press.Rune
+		if back {
+			key = rune(fmt.Sprintf("%x", left.slot)[0])
+		}
+		if next, err := pressGate(waiting, cfg.host.Presentation.(*pressPresentation), key).answer(t); next != nil || err != nil {
+			t.Fatalf("the press of %q was answered %v, %v", key, next, err)
+		}
+		if got := link.PeerID(waiting.membership.LocalParticipant()); (got == left.id) != back {
+			t.Fatalf("the press of %q seated participant %d, the place kept was %d's; want it taken back %t", key, got, left.id, back)
+		}
 	}
 }
 

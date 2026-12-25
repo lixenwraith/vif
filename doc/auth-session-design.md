@@ -275,34 +275,41 @@ ever opens a link.
 makes a `Key` for each place as it takes it (`PlaceKeeper`, `place.go`) and its dial
 proves a fresh one first, then each place of its kind no run holds that it keeps for
 the session the door's question names (`AuthResponse.Authority`, recorded with the
-place as its pass's is, `place.Session`): no door is shown a key another session's
-roster carries, so no host links a player across them, and a door that names no
-session is shown the fresh key alone. A run's own redial proves the place it let go
-for it whatever the door names (`lend`), since a relay that went on without its
-host opens a session of another name over the roster's keys, and a place given back
-there takes the process's other places of the session it left with it, its bots'
-(`take`). The coordinator records the key on the roster entry (`RosterEntry.Key`),
-the arrival crosses it, so every instance, cursor and capture holds it. A peer link is a
+place as its pass's is, `place.Session`) at the host it dials (`keptAt`): the one the
+place's run joined by (`place.Link`), or another that session was found at while the
+run was in it (`place.Hosts`), where a site's listing led the dial or at an address
+or door its chain named, one host whatever its case, port and scheme. So no door is
+shown a key another session's roster carries, no host links a player across them, one
+that names a session kept elsewhere is shown no key of it, and a door that names no
+session is shown the fresh key alone. A place kept at another host is its player's to
+show, by `-place` or at the start gate's ask, which dials again to prove it
+(`JoinPlace`, `Membership.PlacesElsewhere`). A run's own redial proves the place it
+let go for it at the same hosts, those its chain names by then among them, whatever
+session the door names (`lend`), since a relay that went on without its host opens a
+session of another name over the roster's keys, and a place given back there takes
+the process's other places of the session it left with it, its bots' (`take`). The
+coordinator records the key on the roster entry (`RosterEntry.Key`), the arrival
+crosses it, so every instance, cursor and capture holds it. A peer link is a
 challenge both ways, signed over the nonce and both identities, its keys read from
 the session's roster; a report and a handoff record carry their author's signature
-(`Sign`, `Verify`), checked against the roster's key for the participant they name.
-A returning dial proves its key and is seated in the place that key holds, whatever
+(`Sign`, `Verify`), checked against the roster's key for the participant they name. A
+returning dial proves its key and is seated in the place that key holds, whatever
 gate the door keeps; a relay asks the authority for the challenge its door asks
-(`RelayNonce`) and carries the proofs on, so it can take nobody's place. The
-keeper's store is every host's: a page's `localStorage`, an entry a place, each
-tab's own `sessionStorage` where Web Locks are not offered, a terminal's or a
-desktop window's `places/` under the user's state directory, a file a place for the
-user alone (`paths.PlaceDir`), Android's in the app's files, each behind
+(`RelayNonce`) and carries the proofs on, so it can take nobody's place. The keeper's
+store is every host's: a page's `localStorage`, an entry a place, each tab's own
+`sessionStorage` where Web Locks are not offered, a terminal's or a desktop window's
+`places/` under the user's state directory, a file a place for the user alone
+(`paths.PlaceDir`), Android's in the app's files, each behind
 `[session] resume_after_restart`, on by default. A process, or a tab, holds each
 place it made or took under its lock (`flock`, `LockFileEx`, a Web Lock of the
 place's name) until it forgets the place or ends, a crash included, so the user's
-other processes neither prove nor write over it, and none rewrites another's. A dial proves its process's places first, so a
-redial comes back to its own, then those no process holds, lowest slot first, each
-held for that dial (`proving`) until its seat is taken or it is dropped, so a
-second run of the user dialing beside it proves none of them: of two runs that
-dropped together, the first back takes the lower slot unless its seat names the
-other, at the start gate's ask or by `-place`, or asks for a new place
-([Multiplayer §5.4](multi-player.md#54-wraiths)).
+other processes neither prove nor write over it, and none rewrites another's. A dial
+proves its process's places first, so a redial comes back to its own, then those no
+process holds, lowest slot first, each held for that dial (`proving`) until its seat
+is taken or it is dropped, so a second run of the user dialing beside it proves none
+of them: of two runs that dropped together, the first back takes the lower slot
+unless its seat names the other, at the start gate's ask or by `-place`, or asks for
+a new place ([Multiplayer §5.4](multi-player.md#54-wraiths)).
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new
@@ -725,7 +732,8 @@ The threats, and the part that meets each:
    itself is authenticated by the exchange alone, which a dial given its session's
    passphrase requires (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
-   tickets (§3.6), and keep-out by key or account (§3.4).
+   tickets (§3.6), and keep-out by key or account (§3.4). A host that names another's
+   session is shown no key kept for it (§3.2).
 4. Guessing and enumerating accounts, and exhausting a server's KDF memory: SCRAM
    with decoy salts, no server KDF, and the identity service's limits (§3.6, §8).
 5. A compromised pod, which runs vif over a stranger's bytes: it holds the router's
@@ -874,8 +882,6 @@ Each in [the todo list](todo.md), with what it needs from here:
   (P2): the audit of what admission grants, now that every mechanism is in place.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
-- [Offer a dial's kept places where they were kept](todo.md#offer-a-dials-kept-places-where-they-were-kept)
-  (P2): a place is proved at the host it was kept under, elsewhere at its player's word.
 - [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
   (P3): the host's one KDF runs under the world lock.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):

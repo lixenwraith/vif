@@ -638,7 +638,7 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 					return true
 				}
 				if pressed = a.joinPressed(ev, intent); pressed {
-					place = joinPlace(ev, a.cfg.Membership.JoinPlace, a.membership.KeptPlaces())
+					place = joinPlace(ev, a.cfg.Membership.JoinPlace, append(a.membership.KeptPlaces(), a.membership.PlacesElsewhere()...))
 				}
 				return pressed
 			}) {
@@ -724,8 +724,20 @@ func joinPlace(ev terminal.Event, named config.JoinPlace, kept []membership.Kept
 // joinPrompt is the status line a join waiting for its press stands with, asking for
 // the press the player's last suggests, as startPrompt does, and saying which places
 // of this run's wait in the session: one, which the press comes back to, or several,
-// which it chooses among; a touch takes the first.
+// which it chooses among, a touch taking the first; then each kept at another host,
+// which this one is shown at its digit's press alone.
 func (a *App) joinPrompt() string {
+	prompt := a.joinAsk()
+	if a.cfg.Membership.JoinPlace == (config.JoinPlace{}) {
+		for _, k := range a.membership.PlacesElsewhere() {
+			prompt += fmt.Sprintf("; %X takes back your place from %s", k.Slot, link.Shown(k.At))
+		}
+	}
+	return prompt
+}
+
+// joinAsk is joinPrompt of the places this run's dial proved.
+func (a *App) joinAsk() string {
 	host := link.Shown(a.cfg.Membership.JoinAddress)
 	press := "Click or press a key"
 	switch {

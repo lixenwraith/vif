@@ -600,6 +600,7 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	door, relay := false, false
 	m.world.RunSafe(func() {
 		cfg, wire, base = *m.cfg, *m.wiring, m.run.JoinBase()
+		cfg.JoinPlace = config.JoinPlace{} // its player's word was for the join
 		door = m.redialsLocked() && !m.leaving.Load() && !m.run.Replacing()
 		relay = lost == m.joinedThrough
 	})
@@ -608,8 +609,8 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	}
 	// The relay this run joined through answers at the door it joined at; a host
 	// where the chain says, else at the door this run joined at.
-	addr := cfg.JoinAddress
-	if a, ok := m.authority.Chain().Lookup(lost); ok && !relay {
+	addr, chain := cfg.JoinAddress, m.authority.Chain()
+	if a, ok := chain.Lookup(lost); ok && !relay {
 		addr = a
 	}
 	c := m.place.Swap(nil)
@@ -617,6 +618,7 @@ func (m *Membership) redial(lost link.PeerID) bool {
 		return false
 	}
 	m.lent.Store(c)
+	m.places.found(c, chain)
 	m.places.lend(c)
 	if relay {
 		m.log.Info("session", "msg", "redialing the lost relay", "relay", uint64(lost), "dial", link.Shown(addr))
@@ -713,6 +715,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 			return false
 		}
 		chain := m.authority.Chain()
+		m.places.found(c, chain)
 		for _, id := range targets {
 			// Its door, where it admits anyone, before its port, which takes a join only
 			// while its player relays for others.
