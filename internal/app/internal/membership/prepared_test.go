@@ -2,7 +2,10 @@ package membership
 
 import (
 	"crypto/tls"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -116,36 +119,10 @@ func TestAJoinTakesItsScenarioFromTheDownloadsBeforeAskingTheHost(t *testing.T) 
 	}
 }
 
-// TestADialTrustsADoorByItsSessionsPinAtTheHostItNames: a dial runs under the pin its
-// session's site named where it dials the pin's host, by any route and in any case, and
-// under what -ca names at another host or where no site named one.
-func TestADialTrustsADoorByItsSessionsPinAtTheHostItNames(t *testing.T) {
-	t.Parallel()
-	named, pin := &tls.Config{}, config.DoorPin{Host: "site.example", TLS: &tls.Config{}}
-	for _, tt := range []struct {
-		addr string
-		pin  config.DoorPin
-		want *tls.Config
-	}{
-		{"vifs://site.example:7777", pin, pin.TLS},
-		{"wss://SITE.example/vif/ws/7f3c1a", pin, pin.TLS},
-		{"vifs://next.example:7777", pin, named},
-		{"wss://:7777/", config.DoorPin{}, named},
-	} {
-		cfg := config.Membership{JoinAddress: tt.addr, Trust: named, DoorPin: tt.pin}
-		netCfg, proving := joinNetConfig(cfg, Wiring{Places: NewPlaceKeeper(nil)}, vlog.Default())
-		proving.done()
-		if netCfg.TLS != tt.want {
-			t.Errorf("a dial of %s, pinned at %q, runs under the pin %t and -ca %t; want the pin %t",
-				tt.addr, tt.pin.Host, netCfg.TLS == pin.TLS, netCfg.TLS == named, tt.want == pin.TLS)
-		}
-	}
-}
-
 // TestAJoinPinsItsDoorByTheSiteItNamesAlone: a :join naming a site dials the door it is
-// handed under the fingerprint that came with it, and asks for a next run that holds the
-// same pin. Under a -ca, and by a link, the dial goes by what -ca names and the next run
-// holds none, whatever pin the session the run was in had for that host.
+// handed under the fingerprint that came with it, beside what -ca names, and asks for a
+// next run that holds the same pin; by a link both hold none, whatever pin the session
+// the run was in had for that door. A fingerprint of another form refuses the join.
 func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 	served, err := link.SelfSignedTLS(nil)
 	if err != nil {
@@ -162,13 +139,14 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 	if err := door.Start(); err != nil {
 		t.Fatal(err)
 	}
-	fingerprint, at := link.Fingerprint(served), door.Addr().String()+"/7f3c1a"
+	at := door.Addr().String() + "/7f3c1a"
+	var fingerprint string
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprintf(w, `{"join_target":%q,"door_fingerprint":%q}`, at, fingerprint)
 	}))
 	defer site.Close()
-	named, err := link.PinTLS(fingerprint)
+	named, err := link.PinTLS(link.Fingerprint(served))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,36 +155,135 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		name, target string
-		ca           *tls.Config
-		pinned       bool
+		name, target, fingerprint string
+		ca                        *tls.Config
+		pinned, refused           bool
 	}{
-		{"a site", site.URL, nil, true},
-		{"a site under -ca", site.URL, named, false},
-		{"a link", at, nil, false},
+		{"a site", site.URL, link.Fingerprint(served), nil, true, false},
+		{"a site under -ca", site.URL, link.Fingerprint(served), named, true, false},
+		{"a link", at, "", nil, false, false},
+		{"a site naming a file", site.URL, "issuer.pem", nil, false, true},
 	} {
+		fingerprint = tt.fingerprint
 		world, run := engine.NewWorld(), joiningRun{stubRun{mode: config.ModePlay}, make(chan *RestartAsk, 1)}
 		m := &Membership{run: run, world: world, ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()),
-			cfg:    &config.Membership{Trust: tt.ca, DoorPin: config.DoorPin{Host: "127.0.0.1", TLS: other}},
+			cfg:    &config.Membership{Trust: tt.ca, DoorPin: link.DoorPin{Addr: at, TLS: other}},
 			wiring: &Wiring{Places: NewPlaceKeeper(nil)}, log: vlog.Default()}
 		world.RunSafe(func() { err = Control{m}.Join(tt.target) })
 		if err != nil {
 			t.Fatal(err)
 		}
+		for deadline := time.Now().Add(5 * time.Second); m.dialing.Load(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("a :join of %s neither took nor ended", tt.name)
+			}
+		}
 		var ask *RestartAsk
 		select {
 		case ask = <-run.asked:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("a :join of %s did not take: %s", tt.name, m.ctx.GetStatusMessage())
+		default:
+			if said := m.ctx.GetStatusMessage(); !tt.refused || !strings.Contains(said, "a fingerprint is sha256:") {
+				t.Errorf("a :join of %s did not take: %s", tt.name, said)
+			}
+			continue
 		}
 		ask.Dialed.Abandon(errRedialEnded)
-		trust, want := ask.Dialed.TransportConfig().TLS, config.DoorPin{}
-		if tt.pinned {
-			want = config.DoorPin{Host: "127.0.0.1", TLS: trust}
+		if by := ask.Dialed.TransportConfig(); by.TLS != tt.ca || by.DoorPin != ask.DoorPin || (by.DoorPin.TLS != nil) != tt.pinned ||
+			tt.pinned && (by.DoorPin.Addr != at || by.DoorPin.TLS == other) {
+			t.Errorf("a :join of %s dials by -ca %t and the pin %+v, and hands the next run the pin %+v; want it pinned %t at %s",
+				tt.name, by.TLS == tt.ca, by.DoorPin, ask.DoorPin, tt.pinned, at)
 		}
-		if ask.DoorPin != want || (trust == tt.ca) == tt.pinned {
-			t.Errorf("a :join of %s dials by -ca %t and hands the next run the pin %+v; want it pinned %t",
-				tt.name, trust == tt.ca, ask.DoorPin, tt.pinned)
+	}
+}
+
+// TestARelayDoorIsPublishedUnderItsSessionsPin: a run that relays through the front
+// door its session's site pinned publishes there by the pin, and to no other's
+// certificate.
+func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := tls.Listen("tcp", "127.0.0.1:0", served)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer router.Close()
+	at := "vifs://" + router.Addr().String()
+	for fingerprint, theirs := range map[string]bool{link.Fingerprint(served): true, "sha256:" + strings.Repeat("00", 32): false} {
+		pin, err := link.PinTLS(fingerprint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := &Membership{cfg: &config.Membership{DoorPin: link.DoorPin{Addr: at, TLS: pin}}, log: vlog.Default()}
+		m.publishDoor(at)
+		conn, err := router.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The dialer's refusal is its alert, which the frame after its handshake is not.
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		_, err = conn.Read(make([]byte, 1))
+		_ = conn.Close()
+		m.tunnelStop()
+		if (err == nil) != theirs {
+			t.Errorf("a door published at a router pinned to %s: %v; want it published %t", fingerprint, err, theirs)
+		}
+	}
+}
+
+// TestAViewersDialShowsNoSignIn: a run signed in to a site shows a door of its, though
+// it trusts it, no sign-in in a dial that only watches, which would say who does.
+func TestAViewersDialShowsNoSignIn(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := make(chan string, 1)
+	cfg := network.DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
+	cfg.TLS = served
+	ask := func(conn net.Conn) error {
+		_, err := link.DecodeWithin(conn, network.MaxSessionName)
+		if err != nil {
+			return err
+		}
+		body, _ := json.Marshal(network.AuthResponse{Nonce: network.NewNonce(), Methods: []string{network.MethodKey}})
+		if err := link.NewMessage(network.MsgAuthResponse, body).Encode(conn); err != nil {
+			return err
+		}
+		msg, err := link.DecodeWithin(conn, network.MaxAuthFrame)
+		if err != nil {
+			return err
+		}
+		var ans network.AuthRequest
+		if err := json.Unmarshal(msg.Payload, &ans); err != nil {
+			return err
+		}
+		shown <- ans.SignIn
+		return errors.New("asked and answered")
+	}
+	cfg.AcceptWatch = ask
+	cfg.AcceptSession = func(conn net.Conn) (link.PeerID, error) { return 0, ask(conn) }
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	trusts, err := link.PinTLS(link.Fingerprint(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	if _, err := wire.SignIns.Set("https://127.0.0.1", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	for watch, want := range map[bool]string{true: "", false: "tok"} {
+		dial := config.Membership{JoinAddress: door.Addr().String() + "/7f3c1a", SessionName: "7f3c1a", Trust: trusts, Watch: watch}
+		if _, err := DialJoin(dial, wire, anyBase{}, vlog.Default()); err == nil {
+			t.Fatal("a door that only asks was joined")
+		}
+		if got := <-shown; got != want {
+			t.Errorf("a dial that only watches %t showed the sign-in %q, want %q", watch, got, want)
 		}
 	}
 }

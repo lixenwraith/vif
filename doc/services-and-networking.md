@@ -172,7 +172,7 @@ that does not print is no address, nor is a WebSocket link with userinfo or a
 fragment, typed or answered by a site. An `http(s)://` URL names a site instead:
 `network.RequestSession` posts to its `/vif/api/sessions` and the returned link is
 what `-join` or `:join` dials, pinned to the fingerprint that came with it
-(`config.DoorPin`), so a restart or rejoin follows that session, to that door, rather
+(`network.DoorPin`), so a restart or rejoin follows that session, to that door, rather
 than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
@@ -280,10 +280,11 @@ the certificate itself (`network.PinTLS`), the one form a site's `door_fingerpri
 is read in. With none, the dial trusts what the system's roots vouch for and takes a
 self-signed door as it is (`dialTLS`): encrypted, naming nobody, open to a man in the
 middle until a later handshake binds to the certificate. Such a door is joined and
-shown no sign-in: `Config.DoorVerified` asks more, that `-ca` or a pin named the
-certificate, or that the roots vouch for it as the host of the address dialed, an
-address literal's among them, and a dial moved to a link its site lists at another
-host carries none there (`dialListed`). A browser's dial consults
+shown no sign-in: `Config.DoorVerified` asks more, that `-ca` named the certificate,
+that the door's own host did over https, or that the roots vouch for it as the host of
+the address dialed, an address literal's among them. A site's pin is read at the door
+it names and no other (`Config.trust`), and a dial moved to a link its site lists at
+another host carries no sign-in there (`dialListed`). A browser's dial consults
 neither: its own trust decides, and its build holds neither, so `TrustTLS` and
 `PinTLS` return no trust there and `LoadTLS` and `SelfSignedTLS`, which only a door
 uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext whatever

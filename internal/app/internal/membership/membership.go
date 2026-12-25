@@ -271,7 +271,7 @@ type RestartAsk struct {
 
 	// DoorPin is the pin of Join's door, where a site made its session, which the next
 	// run's dials of that session read too.
-	DoorPin config.DoorPin
+	DoorPin link.DoorPin
 
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
@@ -366,7 +366,7 @@ func Joining(s config.Membership, target string) (config.Membership, error) {
 		return s, err
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
-	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, config.DoorPin{}
+	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, link.DoorPin{}
 	s.Watch, s.JoinPlace = false, config.JoinPlace{}
 	return s, nil
 }

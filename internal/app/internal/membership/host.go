@@ -756,18 +756,14 @@ func (m *Membership) joinSessionLocked(target string, players, bots int, scenari
 		defer m.dialing.Store(false)
 		door, err := target, error(nil)
 		if site.Scheme == link.SchemeSite {
-			var fingerprint string
-			if door, fingerprint, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
+			var pin link.DoorPin
+			if door, pin, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
 				m.ctx.SetStatusMessage(doing+link.Shown(door)+"...", parameter.StatusProgress)
 				if next, err = entering(next, door); err == nil {
 					err = base.ValidateWith(next)
 				}
 			}
-			// A door the router made its own certificate for is pinned by the fingerprint
-			// the site handed out with the link, for the run built on this dial too.
-			if err == nil {
-				err = next.PinDoor(fingerprint)
-			}
+			next.DoorPin = pin
 		}
 		var d *JoinDial
 		if err == nil {

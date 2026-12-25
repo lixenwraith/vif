@@ -2,6 +2,7 @@ package network
 
 import (
 	"cmp"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -1674,22 +1675,26 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 }
 
 // dialListed dials base's session by another link its site lists, once nothing
-// answered at its own address: a player may hold the link another kind of client
-// joins by. With no site answering, the failure of the address it was given stands,
-// as it does beside the word of a site that lists no such session: a private game is
-// on no list. A link is dialed and kept as its scheme says, a vifs:// door under TLS.
+// answered at its own address: a player may hold the link another kind of client joins
+// by. With no site answering, that failure stands, as it does beside the word of a site
+// that lists no such session, a private game's. A pin names its own door alone, so in
+// that door's place a route is taken only where the system's roots vouch for it.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
 	tried, _ := link.ParseEndpoint(base.Address)
+	cfg := base.Config
+	if cfg.TLS == nil && cfg.DoorPin.TLS != nil {
+		cfg.TLS = new(tls.Config)
+	}
 	for _, route := range links {
 		e, err := link.ParseEndpoint(route)
 		if err != nil || e.Addr == tried.Addr {
 			continue
 		}
-		conn, err := link.Dial(e.Dialable(), &base.Config)
+		conn, err := link.Dial(e.Dialable(), &cfg)
 		if err == nil {
 			base.Address = e.Dialable()
 			if !strings.EqualFold(e.Hostname(), tried.Hostname()) {

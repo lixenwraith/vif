@@ -342,8 +342,8 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 
 // TestALaunchPinsASitesDoorForTheSessionItJoins: a -join naming a site holds the door
 // it is handed to the fingerprint that came with it, as the session's pin, and leaves
-// what -ca names as it was; a -ca keeps the fingerprint out, and one of another form, a
-// PEM file's path here, refuses the invocation.
+// what -ca names as it was. A fingerprint of another form, a PEM file's path here,
+// refuses the invocation.
 func TestALaunchPinsASitesDoorForTheSessionItJoins(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	served, err := link.SelfSignedTLS(nil)
@@ -368,7 +368,7 @@ func TestALaunchPinsASitesDoorForTheSessionItJoins(t *testing.T) {
 		pinned, refused bool
 	}{
 		"a fingerprint":           {answer: link.Fingerprint(served), pinned: true},
-		"a fingerprint under -ca": {answer: link.Fingerprint(served), ca: &tls.Config{}},
+		"a fingerprint under -ca": {answer: link.Fingerprint(served), ca: &tls.Config{}, pinned: true},
 		"no fingerprint":          {},
 		"a PEM file's path":       {answer: issuer, refused: true},
 	} {
@@ -377,7 +377,7 @@ func TestALaunchPinsASitesDoorForTheSessionItJoins(t *testing.T) {
 		if err := requestSiteSession(&m, ""); (err != nil) != tt.refused {
 			t.Errorf("a site answering %s: %v, want it refused %t", name, err, tt.refused)
 		}
-		if m.Trust != tt.ca || (m.DoorPin.TLS != nil) != tt.pinned || tt.pinned && m.DoorTrust() != m.DoorPin.TLS {
+		if m.Trust != tt.ca || (m.DoorPin.TLS != nil) != tt.pinned || tt.pinned && m.DoorPin.Addr != m.JoinAddress {
 			t.Errorf("a site answering %s leaves -ca's trust as it was %t and pins %+v for a dial of %s; want it pinned %t",
 				name, m.Trust == tt.ca, m.DoorPin, m.JoinAddress, tt.pinned)
 		}

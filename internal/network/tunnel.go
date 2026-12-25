@@ -655,8 +655,10 @@ type DoorTunnel struct {
 	// Resumes is the name a run rebuilt in this one's place held, resumed within the
 	// router's window; zero names a new door.
 	Resumes DoorName
-	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://.
-	Dial func(addr string) (net.Conn, error)
+	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://, by
+	// DoorPin where the site of the session this run joined named that router's door.
+	Dial    func(addr string) (net.Conn, error)
+	DoorPin link.DoorPin
 	// Said is told each line the router says to everyone in this door's game
 	// (TunnelHub.Say), on the control connection's reader: it returns at once.
 	Said func(text string)
@@ -852,7 +854,7 @@ func (t *DoorTunnel) dial() (net.Conn, error) {
 		return t.Dial(t.Router)
 	}
 	cfg := link.DefaultConfig()
-	cfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
+	cfg.ConnectTimeout, cfg.DoorPin = parameter.NetworkJoinConnectTimeout, t.DoorPin
 	return link.Dial(t.Router, cfg)
 }
 

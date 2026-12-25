@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"crypto/tls"
 	"errors"
 	"os"
@@ -23,6 +22,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 func TestConfigMenuChangesStayAppliedAfterClose(t *testing.T) {
@@ -274,15 +274,15 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	}
 }
 
-// TestASitesPinHoldsForTheSessionItJoined: a run restarted into a site's session trusts
-// its door by the pin that came with it, through a rejoin and a redial, and a door at
-// another host by what -ca names; the run that follows nobody, the next :join, though
-// at the same host, and the run that join falls back to hold no pin.
+// TestASitesPinHoldsForTheSessionItJoined: a run restarted into a site's session holds
+// the pin that came with it through a rejoin, by a successor's address too, and a
+// redial; the run that follows nobody, the next :join, though at the same door, and the
+// run that join falls back to hold none.
 func TestASitesPinHoldsForTheSessionItJoined(t *testing.T) {
 	t.Parallel()
 	const door, successor = "vifs://site.example:7777", "vifs://next.example:7777"
-	named, pin := &tls.Config{}, DoorPin{Host: "site.example", TLS: &tls.Config{}}
-	line := runConfig{Config: Config{Membership: Membership{Trust: named}}}
+	pin := link.DoorPin{Addr: door, TLS: &tls.Config{}}
+	var line runConfig
 	ask := func(a membership.RestartAsk) *restartRequest { return &restartRequest{RestartAsk: a} }
 	joined, _ := line.restarted(ask(membership.RestartAsk{Join: door + "/7f3c1a", DoorPin: pin}))
 	rejoined, _ := joined.restarted(ask(membership.RestartAsk{Rejoin: true}))
@@ -293,23 +293,18 @@ func TestASitesPinHoldsForTheSessionItJoined(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		run  runConfig
-		at   string // where the run dials, its own address where empty
-		want *tls.Config
+		want link.DoorPin
 	}{
-		{"the run joined", joined, "", pin.TLS},
-		{"the run joined, at a successor's host", joined, successor, named},
-		{"its rejoin", rejoined, "", pin.TLS},
-		{"its rejoin at a successor's host", moved, "", named},
-		{"its rejoin at a successor's host, back at the door", moved, door, pin.TLS},
-		{"its redial", redialed, "", pin.TLS},
-		{"the run that follows nobody", alone, door, named},
-		{"the next :join", next, "", named},
-		{"the run that join falls back to", *solo, door, named},
+		{"the run joined", joined, pin},
+		{"its rejoin", rejoined, pin},
+		{"its rejoin at a successor's host", moved, pin},
+		{"its redial", redialed, pin},
+		{"the run that follows nobody", alone, link.DoorPin{}},
+		{"the next :join", next, link.DoorPin{}},
+		{"the run that join falls back to", *solo, link.DoorPin{}},
 	} {
-		tt.run.Membership.JoinAddress = cmp.Or(tt.at, tt.run.Membership.JoinAddress)
-		if got := tt.run.Membership.DoorTrust(); got != tt.want {
-			t.Errorf("%s trusts %s by the pin %t, by -ca %t; want the pin %t",
-				tt.name, tt.run.Membership.JoinAddress, got == pin.TLS, got == named, tt.want == pin.TLS)
+		if got := tt.run.Membership.DoorPin; got != tt.want {
+			t.Errorf("%s holds the pin of %q; want that of %q", tt.name, got.Addr, tt.want.Addr)
 		}
 	}
 }

@@ -863,6 +863,42 @@ func listingSite(t *testing.T, reply *atomic.Value) string {
 	return site.Listener.Addr().String()
 }
 
+// TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor: where the door a session's pin
+// names does not answer, a route its site lists instead goes by the system's roots, not
+// by the pin, which is that door's alone, and not self-signed as it is.
+func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := link.PinTLS("sha256:" + strings.Repeat("00", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply atomic.Value
+	site := listingSite(t, &reply)
+	for _, tt := range []struct {
+		name   string
+		served tls.Certificate
+		joined bool
+	}{
+		{"a trusted root's certificate for its host", trustedAuthority(t).issue(t, "127.0.0.1"), true},
+		{"a self-signed certificate", own.Certificates[0], false},
+	} {
+		ask := asksSignIn(make(chan string, 1))
+		route := tlsListen(t, &tls.Config{Certificates: []tls.Certificate{tt.served}}, func(conn net.Conn) {
+			defer conn.Close()
+			_, _ = ask(conn)
+		})
+		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, route))
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: "ws://" + site + "/vif/ws/7f3c1a", TLS: pin}
+		if _, _, err := DialSession(cfg.DoorPin.Addr, cfg); errors.Is(err, errAsked) != tt.joined {
+			t.Errorf("a route under %s, in a pinned door's place, ended the dial %v; want it taken %t", tt.name, err, tt.joined)
+		}
+	}
+}
+
 // asksSignIn is a door's handshake as a router runs it as far as the dial's answer,
 // whose sign-in it hands to shown before it turns the dial away with errAsked.
 func asksSignIn(shown chan<- string) func(net.Conn) (link.PeerID, error) {
@@ -1119,31 +1155,40 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 	}
 }
 
-// authority is a certificate authority of a test's own.
+// authority is a certificate authority of a test's own, and what it sends with each
+// certificate it issues where another vouches for it.
 type authority struct {
-	cert *x509.Certificate
-	key  *ecdsa.PrivateKey
+	cert  *x509.Certificate
+	key   *ecdsa.PrivateKey
+	chain [][]byte
 }
 
-func newAuthority(t *testing.T) authority {
+func newAuthority(t *testing.T, by ...authority) authority {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ca := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test authority"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: fmt.Sprintf("test authority under %d", len(by))},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
+	signer, signs := ca, key
+	for _, a := range by {
+		signer, signs = a.cert, a.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, ca, signer, &key.PublicKey, signs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ca, err = x509.ParseCertificate(der); err != nil {
 		t.Fatal(err)
 	}
-	return authority{ca, key}
+	if signs == key {
+		return authority{ca, key, nil}
+	}
+	return authority{ca, key, [][]byte{der}}
 }
 
 // issue is a certificate the authority signs for host, an address or a name, and its key.
@@ -1169,7 +1214,7 @@ func (a authority) issue(t *testing.T, host string) tls.Certificate {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	return tls.Certificate{Certificate: append([][]byte{der}, a.chain...), PrivateKey: key}
 }
 
 // trustedAuthority is the authority this process trusts as it does its system's roots,
@@ -1306,17 +1351,22 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 		t.Fatal(err)
 	}
 	for name, tt := range map[string]struct {
-		served   *tls.Config
-		ca       string // what -ca names, nothing where empty
-		hostless bool
-		shown    string
+		served          *tls.Config
+		ca              string // what -ca names, nothing where empty
+		pinned, vouched bool   // by the site's pin, which its door's own host vouched for
+		hostless        bool
+		shown           string
 	}{
-		"a trusted root's certificate for the host": {served: serves(trusted.issue(t, "127.0.0.1")), shown: "tok"},
-		"a certificate -ca pins":                    {served: own, ca: link.Fingerprint(own), shown: "tok"},
-		"a certificate whose issuer -ca names":      {served: issued, ca: caFile, shown: "tok"},
-		"a self-signed certificate":                 {served: own},
-		"a trusted root's for another host":         {served: serves(trusted.issue(t, "door.example"))},
-		"a pinned certificate, no host dialed":      {served: own, ca: link.Fingerprint(own), hostless: true},
+		"a certificate its own host's site names":     {served: own, pinned: true, vouched: true, shown: "tok"},
+		"a certificate another site names":            {served: own, pinned: true},
+		"a trusted root's another site names":         {served: serves(trusted.issue(t, "127.0.0.1")), pinned: true, shown: "tok"},
+		"a trusted root's certificate for the host":   {served: serves(trusted.issue(t, "127.0.0.1")), shown: "tok"},
+		"one from an authority that root vouches for": {served: serves(newAuthority(t, trusted).issue(t, "127.0.0.1")), shown: "tok"},
+		"a certificate -ca pins":                      {served: own, ca: link.Fingerprint(own), shown: "tok"},
+		"a certificate whose issuer -ca names":        {served: issued, ca: caFile, shown: "tok"},
+		"a self-signed certificate":                   {served: own},
+		"a trusted root's for another host":           {served: serves(trusted.issue(t, "door.example"))},
+		"a pinned certificate, no host dialed":        {served: own, ca: link.Fingerprint(own), hostless: true},
 	} {
 		shown := make(chan string, 1)
 		hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
@@ -1335,6 +1385,13 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 			if cfg.TLS, err = link.TrustTLS(tt.ca); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if tt.pinned {
+			pin, err := link.PinTLS(link.Fingerprint(tt.served))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.DoorPin = link.DoorPin{Addr: route, TLS: pin, Vouched: tt.vouched}
 		}
 		if _, _, err := DialSession(route, cfg); !errors.Is(err, errAsked) {
 			t.Fatalf("%s: the dial ended %v, want the door's own answer", name, err)

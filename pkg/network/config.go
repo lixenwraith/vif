@@ -37,6 +37,10 @@ type Config struct {
 	// one does.
 	TLS *tls.Config
 
+	// DoorPin is the certificate the site that made a session named for its front door,
+	// which a dial of that door trusts alone where TLS names nothing (trust).
+	DoorPin DoorPin
+
 	// Connection limits
 	MaxPeers int
 

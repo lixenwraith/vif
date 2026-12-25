@@ -357,9 +357,9 @@ func verifyChain(sent []*x509.Certificate, host string) error {
 
 // DoorVerified reports whether the door a dial of Address reached over conn proved by
 // its certificate to be the host Address names, more than a join asks (dialTLS). A TLS
-// configured for the dial required it in the handshake; with none, the system's roots
-// vouch for that host, read from Address, since an address literal leaves the stream's
-// ServerName empty. A page is shown no certificate, so it verifies no door.
+// or a vouched pin required it in the handshake; else the system's roots vouch for that
+// host, read from Address, since an address literal leaves the stream's ServerName
+// empty. A page is shown no certificate, so it verifies no door.
 func (c *Config) DoorVerified(conn *tls.Conn) bool {
 	if !buildDialsTCP || conn == nil {
 		return false
@@ -369,7 +369,17 @@ func (c *Config) DoorVerified(conn *tls.Conn) bool {
 	if err != nil || host == "" || len(sent) == 0 {
 		return false
 	}
-	return c.TLS != nil || verifyChain(sent, host) == nil
+	trust := c.trust(e)
+	return trust != nil && (trust != c.DoorPin.TLS || c.DoorPin.Vouched) || verifyChain(sent, host) == nil
+}
+
+// trust is what a dial of e trusts its door by: what TLS names, else DoorPin at its own
+// door; nil leaves it to dialTLS.
+func (c *Config) trust(e Endpoint) *tls.Config {
+	if c.TLS == nil && c.DoorPin.TLS != nil && strings.EqualFold(e.Dialable(), c.DoorPin.Addr) {
+		return c.DoorPin.TLS
+	}
+	return c.TLS
 }
 
 // secureClient is the TLS a vifs:// dial runs over its socket: the door's name is
@@ -428,7 +438,7 @@ func TrustTLS(spec string) (*tls.Config, error) {
 
 // PinTLS is the trust of one certificate, named as Fingerprint names it: sha256: and
 // 64 hex digits. It takes no other form and opens no file, so it is what reads a
-// fingerprint a site answers (RequestSession). A browser's is none, as TrustTLS's is.
+// fingerprint a site answers (pinDoor). A browser's is none, as TrustTLS's is.
 func PinTLS(fingerprint string) (*tls.Config, error) {
 	digest, tagged := strings.CutPrefix(fingerprint, "sha256:")
 	want, err := hex.DecodeString(digest)
@@ -448,6 +458,32 @@ func PinTLS(fingerprint string) (*tls.Config, error) {
 			return nil
 		},
 	}, nil
+}
+
+// DoorPin is a front door and the certificate its site named for it by fingerprint,
+// the door's alone: a session's other routes serve certificates of their own.
+type DoorPin struct {
+	Addr string // as Endpoint.Dialable
+	TLS  *tls.Config
+	// Vouched says the door's own host named it, over https, which a sign-in shown
+	// there asks (DoorVerified): anyone on the way may write what an http site answers.
+	Vouched bool
+}
+
+// pinDoor is the pin of the door at target that site named by fingerprint, none for
+// none; a fingerprint of another form is refused.
+func pinDoor(site, target, fingerprint string) (DoorPin, error) {
+	if fingerprint == "" {
+		return DoorPin{}, nil
+	}
+	pin, err := PinTLS(fingerprint)
+	if err != nil {
+		return DoorPin{}, err
+	}
+	by, _ := ParseEndpoint(site)
+	door, err := ParseEndpoint(target)
+	return DoorPin{Addr: door.Dialable(), TLS: pin,
+		Vouched: strings.HasPrefix(by.Addr, "https://") && strings.EqualFold(by.Hostname(), door.Hostname())}, err
 }
 
 // PlainError is what a player is told about a network failure in place of the
@@ -539,19 +575,19 @@ type wsAddr string
 func (a wsAddr) Network() string { return "websocket" }
 func (a wsAddr) String() string  { return string(a) }
 
-// RequestSession asks site's router for a new session, within timeout, and
-// returns the link this build joins it by. players, bots (the session's own) and
-// scenario choose from what the site advertises, zero for its defaults; a refusal,
-// an unauthorized one included, is its message. signIn is the process's sign-in for
-// the site, shown to an https site alone, so it budgets the account, not the address.
-func RequestSession(site string, players, bots int, scenario, signIn string, timeout time.Duration) (target, fingerprint string, err error) {
+// RequestSession asks site's router for a new session, within timeout, and returns the
+// link this build joins it by, with the pin of its front door where the site named one.
+// players, bots (the session's own) and scenario choose from what the site advertises,
+// zero for its defaults; a refusal is its message. signIn, the process's sign-in there,
+// is shown to an https site alone, so it budgets the account, not the address.
+func RequestSession(site string, players, bots int, scenario, signIn string, timeout time.Duration) (target string, pin DoorPin, err error) {
 	req, err := siteRequest(site, players, bots, scenario, signIn)
 	if err != nil {
-		return "", "", err
+		return "", pin, err
 	}
 	answer, err := fetch.Do(req, siteReplyBytes, timeout)
 	if err != nil {
-		return "", "", err
+		return "", pin, err
 	}
 	var reply struct {
 		siteSession
@@ -560,14 +596,18 @@ func RequestSession(site string, players, bots int, scenario, signIn string, tim
 	decoded := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply) == nil
 	if answer.Code != fetch.StatusCreated {
 		if reason := PlainLine(reply.Error.Message, PlainLineMax); decoded && reason != "" {
-			return "", "", errors.New(reason)
+			return "", pin, errors.New(reason)
 		}
-		return "", "", fmt.Errorf("%s answered %s", site, answer.Status)
+		return "", pin, fmt.Errorf("%s answered %s", site, answer.Status)
 	}
-	if links := sessionLinks(reply.JoinTarget, reply.WSURL); len(links) > 0 {
-		return links[0], reply.DoorFingerprint, nil
+	links := sessionLinks(reply.JoinTarget, reply.WSURL)
+	if len(links) == 0 {
+		return "", pin, fmt.Errorf("%s created a session this build has no route to", site)
 	}
-	return "", "", fmt.Errorf("%s created a session this build has no route to", site)
+	if links[0] == reply.JoinTarget {
+		pin, err = pinDoor(site, links[0], reply.DoorFingerprint)
+	}
+	return links[0], pin, err
 }
 
 // SiteScenario is a scenario a site's router offers a requested session, with the

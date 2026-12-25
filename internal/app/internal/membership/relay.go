@@ -75,7 +75,7 @@ func (m *Membership) publishDoor(router string) {
 	}
 	m.tunnelStop = cancel
 	m.tunnelMu.Unlock()
-	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName}
+	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, DoorPin: m.cfg.DoorPin}
 	core.Go(func() {
 		t.Run(ctx, func(door string) {
 			m.log.Info("session", "msg", "relaying joins through a router", "router", router, "door", door)

@@ -485,17 +485,12 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
-	target, fingerprint, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
+	target, pin, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
 	if err != nil {
 		return fmt.Errorf("-join %s: %w", site.Addr, err)
 	}
 	join := endpoint(target)
-	m.JoinAddress, m.SessionName = join.Dialable(), join.Name
-	// A front door the router made its own certificate for is pinned by the
-	// fingerprint the site handed out with the link, for this session alone.
-	if err := m.PinDoor(fingerprint); err != nil {
-		return fmt.Errorf("-join %s: %w", site.Addr, err)
-	}
+	m.JoinAddress, m.SessionName, m.DoorPin = join.Dialable(), join.Name, pin
 	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
 	return nil
 }
