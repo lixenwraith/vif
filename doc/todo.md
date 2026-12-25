@@ -3451,8 +3451,7 @@ share is measured and none of its code changed:
 - The stores' entity lookup (`sparseIndex.get`), 9.5% across the systems, a
   third of it under a position read.
 - The route graph (`RouteSolver.Compute`), 12%, and the maze a reset lays again
-  (`executeBatchSpawn`), 15%, a third of that `World.componentMask`, a Go map
-  written once a component. A reset's tick takes about 20 ms, 15 of them the wall
+  (`executeBatchSpawn`), 15%. A reset's tick takes about 20 ms, 15 of them the wall
   system's event.
 - Three allocations every tick: a `Stamp` in `EventQueue.BeginTick`, one in
   `NextBoundary`, and the system list the membership's off-tick drain copies

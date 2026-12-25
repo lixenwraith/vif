@@ -47,10 +47,10 @@ type World struct {
 
 	// nextEntityID counts per domain; index with core.Domain. Both start at 1
 	// so ID 0 is never issued and stays the "no entity" value.
-	nextEntityID  [core.DomainCount]uint64
-	componentMask map[core.Entity]uint64
-	updateMutex   UpdateMutex
-	audit         auditScope // the system a domain violation is attributed to
+	nextEntityID [core.DomainCount]uint64
+	masks        maskTable
+	updateMutex  UpdateMutex
+	audit        auditScope // the system a domain violation is attributed to
 
 	// systemsOff holds the toggled systems the last ApplySystems wanted off, a
 	// function of the FSM position it ran at; every system starts on, at
@@ -116,12 +116,12 @@ type World struct {
 // NewWorld creates a new ECS world with dynamic component store support
 func NewWorld() *World {
 	w := &World{
-		componentMask: make(map[core.Entity]uint64, 16384), // reasonable small screen size that doesn't require increase
-		Resources:     &Resource{Rand: NewRandResource(0)}, // app overwrites with the run seed
-		systems:       make([]systemEntry, 0),
-		systemsOff:    make(map[string]bool),
-		tick:          parameter.GameUpdateInterval,
+		Resources:  &Resource{Rand: NewRandResource(0)}, // app overwrites with the run seed
+		systems:    make([]systemEntry, 0),
+		systemsOff: make(map[string]bool),
+		tick:       parameter.GameUpdateInterval,
 	}
+	w.masks.init(16384) // a small screen's entities, held without growing
 	for d := range w.nextEntityID {
 		w.nextEntityID[d] = 1
 	}
@@ -173,22 +173,21 @@ func (w *World) Domain() core.Domain { return core.Domain(w.domain.Load()) }
 
 // AddComponentMask marks a component bit as active for the specified entity
 // Callers MUST hold updateMutex, matching removeEntity/wipeAll.
-func (w *World) AddComponentMask(e core.Entity, bit uint64) {
+func (w *World) AddComponentMask(e core.Entity, bit ComponentBit) {
 	if domainAudit.Load() {
 		auditComponentDomain(w, e, bit)
 		auditEntityDomain(w, e)
 	}
-	w.componentMask[e] |= bit
-	if bit&WallBit != 0 { // a wall joining or leaving its store changes the wall grids
+	w.masks.add(e, bit)
+	if bit == WallBit { // a wall joining or leaving its store changes the wall grids
 		w.Positions.WallChanged(e)
 	}
 }
 
 // GetComponentMask returns the entity signature and whether the entity is tracked
 // Caller MUST hold updateMutex
-func (w *World) GetComponentMask(e core.Entity) (uint64, bool) {
-	bit, ok := w.componentMask[e]
-	return bit, ok
+func (w *World) GetComponentMask(e core.Entity) (Mask, bool) {
+	return w.masks.get(e)
 }
 
 // HasEntity reports whether the world still holds e. A correction install destroys
@@ -196,8 +195,7 @@ func (w *World) GetComponentMask(e core.Entity) (uint64, bool) {
 // learns that it outlived its subject.
 // Caller MUST hold updateMutex
 func (w *World) HasEntity(e core.Entity) bool {
-	_, ok := w.componentMask[e]
-	return ok
+	return w.masks.has(e)
 }
 
 // Issued reports whether this world's allocator has reached e. Caller MUST hold
@@ -208,9 +206,9 @@ func (w *World) Issued(e core.Entity) bool {
 
 // RemoveComponentMask clears a component bit for the specified entity
 // Caller MUST hold updateMutex
-func (w *World) RemoveComponentMask(e core.Entity, bit uint64) {
-	w.componentMask[e] &^= bit // &^= clears unconditionally
-	if bit&WallBit != 0 {
+func (w *World) RemoveComponentMask(e core.Entity, bit ComponentBit) {
+	w.masks.remove(e, bit)
+	if bit == WallBit {
 		w.Positions.WallChanged(e)
 	}
 }
@@ -228,7 +226,7 @@ func (w *World) DestroyEntity(e core.Entity) {
 // Caller MUST hold updateMutex.
 func (w *World) DestroyDomainEntities(d core.Domain) {
 	var doomed []core.Entity
-	for e := range w.componentMask {
+	for e := range w.masks.each {
 		if e.Domain() == d {
 			doomed = append(doomed, e)
 		}

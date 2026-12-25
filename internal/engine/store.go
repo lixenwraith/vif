@@ -22,11 +22,11 @@ type Store[T any] struct {
 	removals uint64 // see Removals
 	version  uint64 // see Version
 
-	bit uint64
+	bit ComponentBit
 }
 
 // NewStore creates a new component store for type T
-func NewStore[T any](w *World, bit uint64) *Store[T] {
+func NewStore[T any](w *World, bit ComponentBit) *Store[T] {
 	return &Store[T]{
 		dense:    make([]T, 0, 256),
 		entities: make([]core.Entity, 0, 256),

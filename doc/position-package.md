@@ -218,7 +218,7 @@ Each names the choice taken and what the other would have cost.
   wall, read from the wall store when the row is made, when the wall's component
   comes, goes or is rewritten (`WallChanged`) and when rows are written whole (a
   copy in, an order installed), so a move tests a byte of the row it holds where
-  it looked the entity up in the world's component masks, a map. A destroy
+  it looked the entity up in the world's component masks. A destroy
   empties the wall store before the row goes, and the flag still names the wall
   whose cell the log takes. `WallMoves` counts what moved a flagged row's cell, a
   place, a move or a removal, and rows written whole: with the wall store's

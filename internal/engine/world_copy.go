@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"maps"
 	"slices"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -19,7 +18,7 @@ type WorldCopy struct {
 	gridD              int
 	cells              []occupiedCell
 	occupants          []core.Entity // every occupied cell's entities, cell after cell
-	mask               map[core.Entity]uint64
+	mask               maskCopy
 	next               [core.DomainCount]uint64
 	created, destroyed [core.DomainCount]int64
 
@@ -57,14 +56,8 @@ func (w *World) CopyOut(reuse *WorldCopy) *WorldCopy {
 		gridW: p.Index.Width,
 		gridH: p.Index.Height,
 		gridD: p.Index.Depth,
-		mask:  reuse.mask,
+		mask:  w.masks.copyOut(reuse.mask),
 		next:  w.nextEntityID,
-	}
-	if c.mask == nil {
-		c.mask = maps.Clone(w.componentMask)
-	} else {
-		clear(c.mask)
-		maps.Copy(c.mask, w.componentMask)
 	}
 	// Every held entity has a position, which bounds both without a pass to count them.
 	c.cells, c.occupants = sized(reuse.cells, 0, len(p.entities)), sized(reuse.occupants, 0, len(p.entities))
@@ -108,7 +101,7 @@ func (w *World) CopyIn(c *WorldCopy) {
 		p.Index.Load(oc.index, c.occupants[at:at+int(oc.count)], int(oc.shared))
 		at += int(oc.count)
 	}
-	w.componentMask = maps.Clone(c.mask)
+	w.masks.copyIn(c.mask)
 	w.nextEntityID = c.next
 	for d := range c.created {
 		w.createdCount[d].Store(c.created[d])

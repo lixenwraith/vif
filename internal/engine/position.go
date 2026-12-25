@@ -33,7 +33,7 @@ type Position struct {
 	entities []core.Entity // Dense array for cache-friendly iteration
 	wall     []bool        // beside dense: the row's entity is a wall the planes follow
 	moves    uint64        // see WallMoves
-	bit      uint64        // Component bit mask
+	bit      ComponentBit  // the store's bit in an entity's mask
 	rock     *RockField    // the cave's rock, two surfaces of the index, or nil
 	batch    PositionBatch // the one batch, begun again once committed
 	rows     []int32       // Shift's dense rows between its two phases
@@ -52,7 +52,7 @@ type Position struct {
 }
 
 // NewPosition creates a new position store with spatial indexing
-func NewPosition(w *World, bit uint64) *Position {
+func NewPosition(w *World, bit ComponentBit) *Position {
 	p := &Position{
 		dense:    make([]component.PositionComponent, 0, 64),
 		entities: make([]core.Entity, 0, 64),

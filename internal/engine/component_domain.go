@@ -89,7 +89,7 @@ func (w *World) auditScopeName() string {
 
 // auditComponentDomain reports an attachment contradicting the entity's domain
 // tag. Diagnostic only; it never blocks the write.
-func auditComponentDomain(w *World, e core.Entity, bit uint64) {
+func auditComponentDomain(w *World, e core.Entity, bit ComponentBit) {
 	rule, ok := componentDomains[bit]
 	if !ok || rule.domain == e.Domain() {
 		return

@@ -1312,7 +1312,7 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	// Entities the authority no longer holds leave whole, so no zero-component
 	// mask entry is left behind for clearSharedEntities to find later.
 	gone := make([]core.Entity, 0, 8)
-	for e := range w.componentMask {
+	for e := range w.masks.each {
 		if e.Domain() != core.DomainShared {
 			continue
 		}
@@ -1476,8 +1476,8 @@ func (w *World) ReconcileSharedFrom(src *World, record bool) *WorldReconcile {
 //
 // Caller MUST hold updateMutex.
 func (w *World) clearSharedEntities() {
-	shared := make([]core.Entity, 0, len(w.componentMask))
-	for e := range w.componentMask {
+	shared := make([]core.Entity, 0, w.masks.len())
+	for e := range w.masks.each {
 		if e.Domain() == core.DomainShared {
 			shared = append(shared, e)
 		}

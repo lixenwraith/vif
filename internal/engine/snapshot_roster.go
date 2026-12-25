@@ -115,8 +115,12 @@ func (w *World) restoreOwnedCursorState(s ownedCursorState) {
 
 // ownedCursorBit reports a store whose cells a cursor's owner authors: what
 // WithoutLocalCursorState leaves out and restoreOwnedCursorState puts back.
-func ownedCursorBit(bit uint64) bool {
-	return bit&(EnergyBit|HeatBit|ShieldBit|BoostBit|WeaponBit|CombatBit|CursorViewBit|PingBit) != 0
+func ownedCursorBit(bit ComponentBit) bool {
+	switch bit {
+	case EnergyBit, HeatBit, ShieldBit, BoostBit, WeaponBit, CombatBit, CursorViewBit, PingBit:
+		return true
+	}
+	return false
 }
 
 // WithoutLocalCursorState returns s without what RebindCursorRoster re-derives or
