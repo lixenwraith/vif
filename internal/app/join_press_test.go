@@ -567,13 +567,11 @@ func TestALatePressDialsAgainIntoTheSameGame(t *testing.T) {
 // TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne: a press that finds its session
 // playing another game than the one this run built gives back the place its seat was
 // assigned, and the run that follows joins that game seated at once, the press taken,
-// with the bots this run was to seat and in the place its press asked for.
+// with the bots this run was to seat.
 func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	host := hostingRun(t, 0x3034, 0)
 	guest, screen := waitingJoiner(t, host.HostAddr(), "default")
-	launched := guest.cfg
-	guest.cfg.Membership.JoinPlace = JoinPlace{New: true} // as its player's reset identity asks
 	// The session's next game, crossing at the playout lead while this run waits.
 	was := host.JoinAnchor().Anchor.Session
 	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
@@ -584,9 +582,6 @@ func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) {
 		t.Fatalf("a press into a replaced game was answered %+v, %v; want a rejoin, pressed, with its bot", next, err)
 	}
-	if again, _ := launched.restarted(next); again.Membership.JoinPlace != (JoinPlace{New: true}) {
-		t.Errorf("the run that follows asks for %+v; want the new place its press asked for", again.Membership.JoinPlace)
-	}
 	if guest.membership.HoldsPlace() {
 		t.Fatal("a press into a replaced game seated its run")
 	}
@@ -596,6 +591,28 @@ func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 	}
 	if n := host.membership.GuestCount(); n != 0 {
 		t.Fatalf("the host holds %d guest(s) for a seat its joiner turned down", n)
+	}
+}
+
+// TestAPlaceAPressNamedIsAskedForInTheNextGame: the slot a press named, of the places of
+// its user's that wait, is what the run that follows asks for where that press found its
+// session playing another game.
+func TestAPlaceAPressNamedIsAskedForInTheNextGame(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3042
+	host := hostingRun(t, seed, 4)
+	user := &keptPlaces{}
+	left := leavePlaces(t, host, seed, user, 2)
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
+	was := host.JoinAnchor().Anchor.Session
+	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
+	waitUntil(t, func() bool { return host.JoinAnchor().Anchor.Session != was }, "the host's next game")
+	next, err := pressGate(waiting, screen, rune(fmt.Sprintf("%x", left[1].slot)[0])).answer(t)
+	if err != nil || next == nil {
+		t.Fatalf("a press into a replaced game was answered %+v, %v; want a rejoin", next, err)
+	}
+	if again, _ := waiting.cfg.restarted(next); again.Membership.JoinPlace != (JoinPlace{Named: true, Slot: left[1].slot}) {
+		t.Fatalf("the run that follows asks for %+v; want the place on slot %X", again.Membership.JoinPlace, left[1].slot)
 	}
 }
 
