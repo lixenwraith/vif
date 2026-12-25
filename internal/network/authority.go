@@ -21,8 +21,8 @@ type AuthorityTerm uint64
 const FirstTerm AuthorityTerm = 1
 
 // maxTermUnkeyed is the last term an offer may name with no authority keys, as a
-// hand-built fixture's does: who adopts one holds an entry for every term up to it,
-// and no offer's frame carries more keys than this.
+// hand-built fixture's does: who adopts one holds an entry for every term up to it, so
+// this is near the most a frame could carry keys for.
 const maxTermUnkeyed = 1 << 10
 
 // AuthorityReport floods loss news beyond the lost authority's direct neighbors. A

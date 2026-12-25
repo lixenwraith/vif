@@ -1179,7 +1179,7 @@ not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
 `MsgJoinSeat` frame's body, carried on by a relay): nothing, the first place that
 waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
 place under its first key, each place `Drop` names given up, its Wraith dismissed at
-the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new identity gives up
+the authority's next tick (`giveUpLocked`, `nextDismissal`). A new identity gives up
 each of its user's places that waits there, which its dial proved and no running
 process holds, and the user's store forgets them (`PlaceKeeper.giveUp`), so what the
 user kept in the game is cleared whole. A holder's bots come back the same way once

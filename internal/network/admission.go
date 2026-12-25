@@ -83,11 +83,11 @@ const (
 	MethodScram  = "scram"  // the passphrase exchange
 )
 
-// AuthResponse is the MsgAuthResponse body: the door's question, the nonce every
-// proof of this dial signs and the methods it takes, with the session's first
-// authority key a pass must name, so the dialer shows the pass it holds for this
-// session and no other, whatever name the route gave it; Leaf, the certificate the
-// door's stream shows, which a dial shown one binds to; then a SCRAM step or a refusal.
+// AuthResponse is the MsgAuthResponse body: the door's question, the nonce every proof of
+// this dial signs and the methods it takes; the session's first authority key, so the
+// dialer shows the pass it holds for this session and no other, whatever name the route
+// gave it; Leaf, the digest of the certificate its dials are shown, which has each bind
+// to its own (bindTo); then a SCRAM step or a refusal.
 type AuthResponse struct {
 	Methods   []string        `json:"methods,omitempty"`
 	Nonce     string          `json:"nonce,omitempty"`
