@@ -181,6 +181,25 @@ func TestAPlaceTakenBackThroughARelayKeepsItsHolder(t *testing.T) {
 	}
 }
 
+// TestARelaysPreviewShowsWhoWaitsNow: what a dial at a relay's door is shown is the roster
+// as the relay follows it, whoever left since its own join and waits among them, which a
+// player reads its kept places off, and a host with no cursor beside it.
+func TestARelaysPreviewShowsWhoWaitsNow(t *testing.T) {
+	t.Parallel()
+	_, relay, _ := relayedSession(t)
+	relay.sessionOffer = network.SessionOffer{Host: 1, Term: network.FirstTerm, Roster: []network.RosterEntry{{ID: 1, Slot: parameter.NoPlayerSlot}, {ID: 7, Slot: 6}}}
+	key := network.NewKey().ID()
+	w := relay.world
+	e := w.CreateEntity(core.DomainShared)
+	w.Components.Cursor.SetComponent(e, component.CursorComponent{Slot: 5, PeerID: 9, Key: key})
+	w.Components.Wraith.SetComponent(e, component.WraithComponent{})
+	w.Resources.Player.Bind(5, e)
+	preview, err := relay.relayPreview(2)
+	if want := []network.RosterEntry{{ID: 1, Slot: parameter.NoPlayerSlot}, {ID: 9, Slot: 5, Away: true, Key: key}}; err != nil || !slices.Equal(preview.Roster, want) {
+		t.Fatalf("a relay's door previews %+v, %v; want %+v", preview.Roster, err, want)
+	}
+}
+
 // TestARelayedPlaceNotTakenGoesBack: a place given to a join a relay carries is that
 // joiner's for as long as its handshake, its world and its install may each take, and
 // with no arrival by relayedLife goes back as if its relay had abandoned it, on the tick

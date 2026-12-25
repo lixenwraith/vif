@@ -347,14 +347,16 @@ func (m *Membership) relayPreview(local link.PeerID) (network.SessionOffer, erro
 	if m.authority != nil && m.authority.Migrating() {
 		return network.SessionOffer{}, errSessionHandoff
 	}
-	anchor := m.JoinAnchor()
+	anchor, roster := m.JoinAnchor(), m.WorldRoster()
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	o := handshake(m.offerLocked(anchor, 0))
-	// What the authority's offers say, which this run's own carried: it does not
-	// keep the roster, nor set the ceiling.
-	o.Roster = slices.Clone(m.sessionOffer.Roster)
-	o.Players, o.Relay = m.sessionOffer.Players, local
+	// This run keeps no roster past its own join's but the cursors', which name no host
+	// that drives none, and sets no ceiling: its own offer said both.
+	if host, ok := m.sessionOffer.Entry(m.sessionOffer.Host); ok && host.Slot == parameter.NoPlayerSlot {
+		roster = append([]network.RosterEntry{host}, roster...)
+	}
+	o.Roster, o.Players, o.Relay = roster, m.sessionOffer.Players, local
 	return o, nil
 }
 
