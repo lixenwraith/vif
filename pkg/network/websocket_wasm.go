@@ -150,6 +150,11 @@ func (c *wsConn) on(event string, handle func(js.Value)) {
 }
 
 func (c *wsConn) receive(event js.Value) {
+	select {
+	case <-c.closed: // what follows a message refused would read as if none were missing
+		return
+	default:
+	}
 	data := event.Get("data")
 	if data.Type() != js.TypeObject {
 		c.fail(errors.New("websocket: the session sent a text frame"))

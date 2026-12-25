@@ -35,7 +35,8 @@ func browserLink(t *testing.T) *wsConn {
 
 // TestABrowserLinkHoldsABoundedAmountUnread: a page's link holds a feed's starting
 // point and its tail unread at most, and what is read makes room. A message past
-// that ends the link before it is copied, once what came before it was read.
+// that ends the link before it is copied, once what came before it was read, and none
+// behind it is.
 func TestABrowserLinkHoldsABoundedAmountUnread(t *testing.T) {
 	link, feed := browserLink(t), DefaultFeedConfig()
 	arrives := func(data any) {
@@ -53,8 +54,11 @@ func TestABrowserLinkHoldsABoundedAmountUnread(t *testing.T) {
 	}
 	arrives(buffer.New(read))
 	arrives(map[string]any{"byteLength": 1}) // no buffer: copied, it would read as none
-	for {
+	for late := true; ; late = false {
 		n, err := link.Read(some)
+		if late {
+			arrives(buffer.New(1)) // of which there is room again
+		}
 		if read += n; err != nil {
 			if want := feed.Head + feed.Tail + 1<<20; !errors.Is(err, errWSOverrun) || read != want {
 				t.Fatalf("the link ended after %d bytes as %v, want %d and its overrun", read, err, want)
