@@ -316,8 +316,8 @@ the page's cookie) is charged to the account under `-account-creates`, so a play
 behind a shared address is held to its own budget, not its neighbors'. Each budget
 tracks eight addresses and accounts for every player the ceiling carries, 4,096 at
 least (`keysPerPlayer`), an IPv6 /48 a sixteenth of them with its /64s past that
-sharing one row, and past them the row begun longest ago goes to the next, so a
-crowd of addresses refuses nobody else.
+sharing one row, all of IPv6 half by the same rule, and past them the row begun
+longest ago goes to the next, so a crowd of addresses refuses nobody else.
 
 ## Doors
 

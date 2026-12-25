@@ -435,7 +435,8 @@ The mechanism is `pkg/network`'s `Limiter`, which knows no session: a table of
 keys (`BudgetKey`: an address's host, an IPv6 host's /64, or a name), each row
 lasting one window from its first admission, so rows end in the order they began
 and nothing is swept. An IPv6 /48 fills a sixteenth of the table with rows of its
-own and its /64s past that share one. A session's doors bound the table by
+own and its /64s past that share one; all of IPv6 fills half by the same rule, so
+IPv4 hosts and names have the other half. A session's doors bound the table by
 `NetworkAdmitTracked` and refuse a new host past it: a completed TCP handshake
 proves the source address, so a table that wide is many real hosts at once rather
 than one forging them. A site's limiter (`NewSiteLimiter`, the router's) ends its

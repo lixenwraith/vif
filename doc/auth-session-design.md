@@ -569,10 +569,10 @@ Every budget is a fixed window per key (`AdmissionLimiter` over `pkg/network`'s
 `Limiter`), the key an address's host (an IPv6 host's /64, since a key of the
 whole host would let one prefix's addresses take a share each) or an account. A
 table's rows end in the order they began, an IPv6 /48 holds a sixteenth of them
-and shares one row past that, and a full table refuses a new key at a session's
-doors (`NetworkAdmitTracked`) and ends its oldest row at the router, whose tables
-hold eight keys for each player its ceiling carries (`keysPerPlayer`), where refusing
-would refuse the site:
+and shares one row past that, as all of IPv6 does past half of them, and a full table
+refuses a new key at a session's doors (`NetworkAdmitTracked`) and ends its oldest row
+at the router, whose tables hold eight keys for each player its ceiling carries
+(`keysPerPlayer`), where refusing would refuse the site:
 
 - **Joins at the router**: the route frame charges the dialer's address
   (`-client-joins` a minute), the front door's from the PROXY header or the socket

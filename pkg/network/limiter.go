@@ -53,13 +53,16 @@ func (k BudgetKey) String() string {
 	return k.net.String()
 }
 
-// site is the IPv6 /48 a /64's key lies in, which hands its holder 65,536 of them;
-// invalid for any other key.
-func (k BudgetKey) site() netip.Prefix {
-	if k.name != "" || !k.net.IsValid() || !k.net.Addr().Is6() || k.net.Bits() != 64 {
-		return netip.Prefix{}
+// group is the IPv6 prefix a row of k counts in: a /64's /48, which hands its holder
+// 65,536 of them, and a /48's all of IPv6; invalid for any other key.
+func (k BudgetKey) group() netip.Prefix {
+	switch k.net.Bits() { // an IPv4 host has 32, a name none
+	case 64:
+		return netip.PrefixFrom(k.net.Addr(), 48).Masked()
+	case 48:
+		return netip.PrefixFrom(k.net.Addr(), 0).Masked()
 	}
-	return netip.PrefixFrom(k.net.Addr(), 48).Masked()
+	return netip.Prefix{}
 }
 
 // Limited is a Limiter's refusal: Wait is how long until the key's window ends, or
@@ -76,9 +79,13 @@ func (e *Limited) Error() string {
 	return fmt.Sprintf("the budget is spent for %s", e.Wait.Round(time.Second))
 }
 
-// siteShare is the part of a table one IPv6 /48 may fill with rows of its own; the
-// /64s past it share one row, the /48's.
-const siteShare = 16
+// siteShare is the part of a table one IPv6 /48 may fill with its /64s' rows, and
+// ipv6Share that all of IPv6 may, its own row among them: a key that would open one
+// past that is charged to the group's own, so IPv4 hosts and names have the other half.
+const (
+	siteShare = 16
+	ipv6Share = 2
+)
 
 // Limiter admits each key burst times in a window of its own, in a table of at
 // most rows keys. A row lasts one window from its first admission, so rows end in
@@ -98,14 +105,13 @@ type Limiter struct {
 	head  int
 	n     int
 	first uint64
-	sites map[netip.Prefix]int // rows of its own each IPv6 /48 holds
+	held  map[netip.Prefix]int // the rows that count in each group
 }
 
 type limitRow struct {
 	key    BudgetKey
 	opened time.Duration // on the limiter's clock
 	count  int
-	own    bool // a /64's row, counted in its /48's share
 }
 
 // NewLimiter admits burst a window per key in a table of rows keys. With evict a
@@ -114,7 +120,7 @@ func NewLimiter(window time.Duration, burst, rows int, evict bool) *Limiter {
 	start := time.Now()
 	return &Limiter{window: window, burst: burst, rows: max(rows, 1), evict: evict,
 		clock: func() time.Duration { return time.Since(start) },
-		at:    make(map[BudgetKey]uint64), sites: make(map[netip.Prefix]int)}
+		at:    make(map[BudgetKey]uint64), held: make(map[netip.Prefix]int)}
 }
 
 // Admit records one admission under k and reports whether it may proceed: nil, or
@@ -135,7 +141,8 @@ func (l *Limiter) AdmitBurst(k BudgetKey, burst int) error {
 	defer l.mu.Unlock()
 	now := l.clock()
 	l.expire(now)
-	row := l.find(k)
+	k = l.charged(k)
+	row := l.row(k)
 	if row == nil {
 		var err error
 		if row, err = l.open(k, now); err != nil {
@@ -157,7 +164,7 @@ func (l *Limiter) Refund(k BudgetKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.expire(l.clock())
-	if row := l.find(k); row != nil && row.count > 0 {
+	if row := l.row(l.charged(k)); row != nil && row.count > 0 {
 		row.count--
 	}
 }
@@ -172,7 +179,7 @@ func (l *Limiter) Wait(k BudgetKey) time.Duration {
 	defer l.mu.Unlock()
 	now := l.clock()
 	l.expire(now)
-	if row := l.find(k); row != nil && row.count >= l.burst {
+	if row := l.row(l.charged(k)); row != nil && row.count >= l.burst {
 		return l.window - (now - row.opened)
 	}
 	return 0
@@ -208,43 +215,61 @@ func (l *Limiter) expire(now time.Duration) {
 func (l *Limiter) end() {
 	row := &l.ring[l.head]
 	delete(l.at, row.key)
-	if row.own {
-		if site := row.key.site(); l.sites[site] <= 1 {
-			delete(l.sites, site)
-		} else {
-			l.sites[site]--
-		}
-	}
+	l.hold(row.key, -1)
 	*row = limitRow{}
 	l.head = (l.head + 1) % len(l.ring)
 	l.first++
 	l.n--
 }
 
-// find is k's row: its own, or its /48's once the /48 holds its share of the
-// table, which is where its admissions are then charged. Caller holds mu.
-func (l *Limiter) find(k BudgetKey) *limitRow {
-	if at, ok := l.at[k]; ok {
-		return &l.ring[(l.head+int(at-l.first))%len(l.ring)]
-	}
-	if site := k.site(); site.IsValid() && l.sites[site] >= l.share() {
-		if at, ok := l.at[BudgetKey{net: site}]; ok {
-			return &l.ring[(l.head+int(at-l.first))%len(l.ring)]
+// charged is the key k's admissions count under: k where it has a row or may open
+// one, else that of the nearest group it lies in of which the same is so. Caller
+// holds mu.
+func (l *Limiter) charged(k BudgetKey) BudgetKey {
+	for at := k; ; {
+		if _, ok := l.at[k]; ok {
+			return k
+		}
+		group := at.group()
+		if !group.IsValid() {
+			return k
+		}
+		if at = (BudgetKey{net: group}); l.full(group) {
+			k = at
 		}
 	}
-	return nil
 }
 
-func (l *Limiter) share() int { return max(l.rows/siteShare, 1) }
-
-// open begins a row for k, or for its /48 where that holds its share, making room
-// as the table's policy has it. Caller holds mu and found no row.
-func (l *Limiter) open(k BudgetKey, now time.Duration) (*limitRow, error) {
-	site := k.site()
-	own := site.IsValid()
-	if own && l.sites[site] >= l.share() {
-		k, own = BudgetKey{net: site}, false
+// full reports a group that holds its share of the table.
+func (l *Limiter) full(group netip.Prefix) bool {
+	share := max(l.rows/siteShare, 1)
+	if group.Bits() == 0 {
+		share = l.rows/ipv6Share - 1 // and its own row
 	}
+	return l.held[group] >= share
+}
+
+// hold counts d more rows of k in every group it lies in.
+func (l *Limiter) hold(k BudgetKey, d int) {
+	for g := k.group(); g.IsValid(); g = (BudgetKey{net: g}).group() {
+		if l.held[g] += d; l.held[g] == 0 {
+			delete(l.held, g)
+		}
+	}
+}
+
+// row is k's own row, nil for none. Caller holds mu.
+func (l *Limiter) row(k BudgetKey) *limitRow {
+	at, ok := l.at[k]
+	if !ok {
+		return nil
+	}
+	return &l.ring[(l.head+int(at-l.first))%len(l.ring)]
+}
+
+// open begins a row for k, making room as the table's policy has it. Caller holds mu
+// and found no row for it.
+func (l *Limiter) open(k BudgetKey, now time.Duration) (*limitRow, error) {
 	for l.n >= l.rows {
 		if !l.evict {
 			return nil, &Limited{Full: l.n}
@@ -255,12 +280,10 @@ func (l *Limiter) open(k BudgetKey, now time.Duration) (*limitRow, error) {
 		l.grow()
 	}
 	i := (l.head + l.n) % len(l.ring)
-	l.ring[i] = limitRow{key: k, opened: now, own: own}
+	l.ring[i] = limitRow{key: k, opened: now}
 	l.at[k] = l.first + uint64(l.n)
 	l.n++
-	if own {
-		l.sites[site]++
-	}
+	l.hold(k, 1)
 	return &l.ring[i], nil
 }
 

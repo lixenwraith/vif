@@ -142,6 +142,38 @@ func TestAnIPv6SiteSharesOneRowPastItsShareOfTheTable(t *testing.T) {
 	}
 }
 
+// TestIPv6HoldsHalfTheTableAtMost: from however many sites it dials, IPv6 fills half
+// the table, one row of that half taking every key past it, a site's shared one too,
+// and IPv4 hosts and names have the other half, whether the table keeps its rows or
+// not and in one window as in the next.
+func TestIPv6HoldsHalfTheTableAtMost(t *testing.T) {
+	for _, evict := range []bool{false, true} {
+		l, now := stepped(1, 32, evict)
+		for ; *now < 2*time.Minute; *now += time.Minute {
+			_ = l.Admit(keyOf("2001:db8:0:1::1", 1)) // with the next, its site's share
+			for i := range 100 {
+				_ = l.Admit(keyOf(fmt.Sprintf("2001:db8:%x::1", i), 1))
+			}
+			for _, late := range []string{"2001:db8:ffff::1", "2001:db8:0:2::1"} {
+				if k := keyOf(late, 1); l.Wait(k) == 0 || l.Admit(k) == nil {
+					t.Errorf("evict %t: %s, past IPv6's half, has a budget the shared row has spent", evict, k)
+				}
+			}
+			if n := l.Len(); n != 16 {
+				t.Fatalf("evict %t: IPv6 fills %d rows of 32, want half", evict, n)
+			}
+			for i := range 8 {
+				if err := errors.Join(l.Admit(keyOf(fmt.Sprintf("192.0.2.%d", i), 1)), l.Admit(NameKey(fmt.Sprint("acct:", i)))); err != nil {
+					t.Fatalf("evict %t: IPv6 left no room for host and account %d: %v", evict, i, err)
+				}
+			}
+			if l.Len() != 32 || l.Admit(keyOf("2001:db8:0::1", 1)) == nil {
+				t.Errorf("evict %t: the other half filled the table to %d rows of 32, or ended an IPv6 one", evict, l.Len())
+			}
+		}
+	}
+}
+
 // TestAResizedTableEndsItsOldestRows: a table that evicts shrinks to its new bound
 // at once, and one that keeps its rows refuses new keys until they end.
 func TestAResizedTableEndsItsOldestRows(t *testing.T) {

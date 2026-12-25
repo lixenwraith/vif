@@ -298,7 +298,7 @@ A log stream                                   84 KiB
 A connection waiting to speak     5 KiB        22 KiB
 ```
 
-A budget's key holds 153 bytes for an IPv4 host and 218 for an IPv6 /64. A splice
+A budget's key holds 147 bytes for an IPv4 host and 230 for an IPv6 /64. A splice
 copying through 32 KiB buffers, as `io.Copy` gives it, held 81 and 97 KiB a player's
 connection to a pod and 89 and 104 to a door, read 2026-12-13: the 4 KiB ones
 (`spliceBuffer`) carry a session's frames, a joiner's world in a few dozen of them.

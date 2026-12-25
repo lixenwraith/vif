@@ -2186,8 +2186,6 @@ Rules the documents state that a test would not miss:
   `discovery.go`, `probe.go`), `pkg/fetch/fetch_wasm.go`, `cmd/vif/main.go`
 - Guide: [Services §10](services-and-networking.md#10-timeouts-limits-and-security)
 
-- A door's admission table gives each IPv6 /48 a sixteenth of its rows: share them
-  a level higher, so IPv6 holds half at most.
 - A nearby game's row follows the lowest address its nonce is heard from, and one
   source may fill the list: keep a nonce at its first source, and cap a source's
   rows.
