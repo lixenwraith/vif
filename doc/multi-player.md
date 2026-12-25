@@ -1182,7 +1182,8 @@ place under its first key, each place `Drop` names given up, its Wraith dismisse
 the authority's next tick (`giveUpLocked`, `nextDismissal`). A new identity gives up
 each of its user's places that waits there, which its dial proved and no running
 process holds, and the user's store forgets them (`PlaceKeeper.giveUp`), so what the
-user kept in the game is cleared whole. A holder's bots come back the same way once
+user kept in the game is cleared whole; in a full session the room is theirs to leave,
+and no other player's place is asked for. A holder's bots come back the same way once
 it seats them again.
 
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the

@@ -594,20 +594,17 @@ var errKeptElsewhere = errors.New("the place asked for was kept at another host"
 
 // seatChoice is what a seat asks its host for place: the kept place on the slot
 // named, refused where none of this run's waits there, and errKeptElsewhere beside it
-// where another dial has yet to prove it; a new place, giving up each that waits which
-// its dial proved and no running process holds, so the identity kept in the game is
-// cleared whole; or nothing, which is the first that waits.
+// where another dial has yet to prove it; a new place, giving up each its dial proved,
+// whatever a relay's preview shows waiting, so the identity kept in the game is cleared
+// whole; or nothing, which is the first that waits.
 func (m *Membership) seatChoice(place config.JoinPlace) (network.SeatChoice, error) {
-	kept := m.KeptPlaces()
 	switch {
+	case place.New && m.proving != nil:
+		return network.SeatChoice{New: true, Drop: slices.Clone(m.proving.kept)}, nil
 	case place.New:
-		choice := network.SeatChoice{New: true}
-		for _, k := range kept {
-			choice.Drop = append(choice.Drop, k.key)
-		}
-		return choice, nil
+		return network.SeatChoice{New: true}, nil
 	case place.Named:
-		for _, k := range kept {
+		for _, k := range m.KeptPlaces() {
 			if k.Slot == place.Slot {
 				return network.SeatChoice{Take: k.key}, nil
 			}
@@ -935,17 +932,23 @@ func seatKeys(keys []string, seat network.SeatChoice) []string {
 }
 
 // giveUpLocked hands the authority to dismiss each place a new one's seat drops, of those
-// the keys its dial proved name, but for the first, the new one's. Caller holds sessionMu.
-func (m *Membership) giveUpLocked(keys, drop []string) {
+// the keys its dial proved name, but for the first, the new one's, and reports whether
+// one is on its way. Caller holds sessionMu.
+func (m *Membership) giveUpLocked(keys, drop []string) (freed bool) {
 	for _, k := range drop {
 		i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k })
 		if i < 0 || slices.Index(keys, k) < 1 {
 			continue
 		}
-		if p, away := m.awayLocked(m.sessionRoster[i].ID); away && p.Holder == 0 && !slices.Contains(m.dropping, p.ID) {
+		p, away := m.awayLocked(m.sessionRoster[i].ID)
+		if !away || p.Holder != 0 {
+			continue
+		}
+		if freed = true; !slices.Contains(m.dropping, p.ID) {
 			m.dropping = append(m.dropping, p.ID)
 		}
 	}
+	return freed
 }
 
 // nextDismissal hands the authority's tick the participant whose Wraith goes next:
@@ -1076,11 +1079,10 @@ func (m *Membership) assignFor(anchor event.JoinAnchor, via relayedJoin, departi
 	if holder != 0 && m.relayedOnLocked(via.on) >= relayedKept {
 		return network.SessionOffer{}, errRelayBusy
 	}
-	if seat.New {
-		m.giveUpLocked(proved, seat.Drop) // ahead of a full session's refusal, whose retry the room is for
-	}
+	freed := seat.New && m.giveUpLocked(proved, seat.Drop)
 	if len(m.sessionRoster) >= limit {
-		if m.mayYieldLocked() && m.yieldLocked() {
+		// The room its own place leaves is its retry's, before any other player's is asked for
+		if freed || m.mayYieldLocked() && m.yieldLocked() {
 			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalYielding,
 				Reason: "session is full, and a player who left is giving up a place"}
 		}

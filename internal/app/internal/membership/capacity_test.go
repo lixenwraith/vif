@@ -148,6 +148,34 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 	}
 }
 
+// TestASeatInPlaceOfItsOwnAsksForNoOthers: in a full session a player asking for a new
+// place, giving up the one that waits for it, is told a place is on its way, which is
+// that one alone, whether it is the session's one or another player's has waited longer.
+func TestASeatInPlaceOfItsOwnAsksForNoOthers(t *testing.T) {
+	t.Parallel()
+	sc, err := resource.LoadScenario(resource.Options{Embedded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := network.NewKey().ID()
+	for _, waiting := range [][]link.PeerID{{2}, {3, 2}} {
+		m := &Membership{run: stubRun{mode: config.ModeServer}, scenario: &sc, cfg: &config.Membership{Participants: len(waiting)},
+			wiring: &Wiring{}, life: lifecycle.New(lifecycle.Policy{}), awayOrder: waiting,
+			sessionRoster: []network.RosterEntry{{ID: engine.CoordinatorParticipant, Slot: parameter.NoPlayerSlot},
+				{ID: 2, Slot: 0, Away: true, Key: own}}}
+		if len(waiting) > 1 {
+			m.sessionRoster = append(m.sessionRoster, network.RosterEntry{ID: 3, Slot: 1, Away: true, Key: network.NewKey().ID()})
+		}
+		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID(), own},
+			network.SeatChoice{New: true, Drop: []string{own}}, nil, nil, seatAnyone)
+		others := m.dismissWraith.Load()
+		if given := m.nextDismissal(); !errors.Is(err, &network.Refusal{Code: network.RefusalYielding}) || others != 0 || given != 2 {
+			t.Errorf("in a session of %d, a seat in place of its own was answered %v, %d dismissed and %d asked for; want its own, 2, on its way",
+				len(waiting), err, given, others)
+		}
+	}
+}
+
 // TestAHostsOwnOneSeatRefusesADialForGood: a host playing a scenario of one player
 // holds its one seat itself, so a dial is refused for good, the door a spectator's.
 func TestAHostsOwnOneSeatRefusesADialForGood(t *testing.T) {

@@ -243,6 +243,9 @@ func JoinNotice(notice, line string) string {
 func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.Notice, c.wiring.dialed, c.Membership.Bots, c.Play = next.Notice, nil, next.Bots, next.Play
 	c.wiring.membership.BotsCarried = c.wiring.membership.BotsCarried || next.Seated
+	if next.Seated {
+		c.Membership.JoinPlace = JoinPlace{} // its player's word was for the join that seated it
+	}
 	c.Membership.Passphrase, c.wiring.membership.Door = next.Passphrase, next.Door
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
 	c.wiring.console, c.wiring.keys = next.Console, next.keys

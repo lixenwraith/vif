@@ -476,6 +476,47 @@ func TestAPlaceIsNotProvedToAnotherHostUnasked(t *testing.T) {
 	}
 }
 
+// TestANewIdentityGivesUpEachPlaceItsDialProved: a seat asking for a new place names every
+// place its dial proved for the host to pass over what does not wait, since a relay's
+// preview shows the roster of the relay's own join.
+func TestANewIdentityGivesUpEachPlaceItsDialProved(t *testing.T) {
+	t.Parallel()
+	proved := []string{"one the preview shows waiting", "one it does not"}
+	m := &Membership{proving: &proving{kept: proved},
+		sessionOffer: network.SessionOffer{Roster: []network.RosterEntry{{ID: 2, Away: true, Key: proved[0]}}}}
+	if choice, err := m.seatChoice(config.JoinPlace{New: true}); err != nil || !choice.New || !slices.Equal(choice.Drop, proved) {
+		t.Fatalf("a new identity asks for %+v, %v; want a new place, giving up %q", choice, err, proved)
+	}
+}
+
+// TestAPlaceIsLentForItsRedialAlone: a run that leaves its session as it redials the host
+// it lost leaves the place it lent that redial to that session alone, as one no run holds
+// is, and at once: a door of another session at the same host is not shown its key.
+func TestAPlaceIsLentForItsRedialAlone(t *testing.T) {
+	t.Parallel()
+	const door = "10.0.0.9:7777"
+	for what, left := range map[string]func(run *Membership, own *place){
+		"left": func(run *Membership, own *place) { run.lent.Store(own); run.letGo(nil) },
+		"left, its redial over": func(run *Membership, own *place) {
+			run.redialDoor(config.Membership{JoinAddress: door}, Wiring{}, nil, door, 3, own, true)
+		},
+	} {
+		_, run, _ := relayedSession(t)
+		hosting(run)
+		own := run.places.issue(false, network.NewKey(), nil, 1, kept)
+		run.places.joinedBy(own, door, door)
+		run.places.lend(own)
+		left(run, own)
+		for session, want := range map[string]int{kept: 1, "another session": 0} {
+			d := run.places.dial(false, config.JoinPlace{})
+			if keys, _ := d.proofs(door, session); len(keys) != want {
+				t.Errorf("%s: a door of session %q is shown %d of the places its run let go; want %d", what, session, len(keys), want)
+			}
+			d.done()
+		}
+	}
+}
+
 // TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo: a fork goes on
 // under another name with its roster's keys, so the session a lent place is given
 // back in is the one this process's other places of the session it left are kept for.

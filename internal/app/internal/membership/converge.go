@@ -632,6 +632,16 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	return true
 }
 
+// letGo gives up the place of a session this run left: the one held, or the one its
+// redial still has on loan, which ends some wait later.
+func (m *Membership) letGo(held *place) {
+	if held != nil {
+		m.places.release(held)
+	} else if c := m.lent.Load(); c != nil {
+		m.places.unlend(c)
+	}
+}
+
 // redialDoor dials the lost host, or relay, at addr while this run waits on it, each
 // dial after a wait that grows (network.Redial). Admitted back into its own place, the
 // run is replaced by the one admitted; a refusal no retry helps, a host's door nothing
@@ -639,6 +649,7 @@ func (m *Membership) redial(lost link.PeerID) bool {
 // (rejoinThrough). A run that stays in its session holds its place again.
 func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBase, addr string, lost link.PeerID, c *place, relay bool) {
 	defer m.lent.Store(nil) // after the place is held again, where it is
+	defer m.places.unlend(c)
 	dial := cfg
 	dial.JoinAddress = addr
 	notice := "Host connection restored"

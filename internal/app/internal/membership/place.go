@@ -443,6 +443,17 @@ func (k *PlaceKeeper) lend(p *place) {
 	k.storeLocked(p)
 }
 
+// unlend ends a loan nobody took the place on, from here its session's as any place no
+// run holds is.
+func (k *PlaceKeeper) unlend(p *place) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if p.lent {
+		p.lent = false
+		k.storeLocked(p)
+	}
+}
+
 // found keeps a place at the hosts chain names too, which its next write stores: those
 // its run's redial is about to dial.
 func (k *PlaceKeeper) found(p *place, chain network.SuccessionChain) {
