@@ -2210,7 +2210,6 @@ Rules the documents state that a test would not miss:
 - Status: open to contribution
 - Affected files: `internal/system/network.go` (`actorSlot`, `noteOwnCommit`,
   `receiveSessionRestart`, `addParticipant`), `internal/converge/correction.go`,
-  `internal/app/internal/membership` (`relay.go`, `session.go`),
   `internal/network/tunnel.go`
 - Guide: [Multiplayer §2](multi-player.md#2-current-contract)
 
@@ -2221,10 +2220,6 @@ Rules the documents state that a test would not miss:
 - A participant's name is shown as the roster carries it: the announcement's
   filter, shared, with a ceiling.
 - The correction and pump loops start without the crash handler (`core.Go`).
-- One relay's challenges can push out another's (`issueRelayNonce`): a share a
-  relay.
-- A pass's kind is not checked at the door (`checkPass`).
-- A scenario is deflated anew for each request: the body kept.
 - The hub compares a resume token with `==`, and one address ages other hosts'
   kept names out: a constant-time compare, and its own oldest first.
 

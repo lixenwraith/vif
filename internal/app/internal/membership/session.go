@@ -135,18 +135,20 @@ func (m *Membership) admitHosted(addr net.Addr) error {
 }
 
 // Serve only the immutable scenario this run holds; another scenario needs a new run.
+// Deflating it is most of what a request costs, so its handshakes share one body.
 func (m *Membership) scenarioBody(digest string) ([]byte, error) {
 	if digest != m.scenario.Digest() {
 		return nil, fmt.Errorf("this session plays %s (%s), not %s",
 			m.scenario.Shown(), m.scenario.Short(), shortDigest(digest))
 	}
-	body, err := m.scenario.MarshalCompressed()
-	if err != nil {
-		return nil, err
+	d := &m.deflated
+	d.once.Do(func() { d.body, d.err = m.scenario.MarshalCompressed() })
+	if d.err != nil {
+		return nil, d.err
 	}
 	m.log.Info("app", "msg", "scenario served",
-		"scenario", m.scenario.Name, "digest", m.scenario.Short(), "bytes", len(body))
-	return body, nil
+		"scenario", m.scenario.Name, "digest", m.scenario.Short(), "bytes", len(d.body))
+	return d.body, nil
 }
 
 // shortDigest trims a digest for a message; one from a peer may be anything at all.
@@ -1216,8 +1218,9 @@ func (m *Membership) firstTermKey() string {
 }
 
 // checkPass is the door's answer to a pass a dial showed (Coordinator.Pass): good
-// under the key of the term it names, this session's, over a key the dial proved
-// and not kept out; or the refusal, which says no more than the dial showed.
+// under the key of the term it names, this session's, to play, as every door that
+// takes one seats a player, over a key the dial proved and not kept out; or the
+// refusal, which says no more than the dial showed.
 func (m *Membership) checkPass(shown *network.Signed, keys []string) (*network.PassBody, error) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
@@ -1231,6 +1234,8 @@ func (m *Membership) checkPass(shown *network.Signed, keys []string) (*network.P
 	switch {
 	case len(termKeys) == 0 || network.EncodeKey(body.Authority) != network.SessionKey(termKeys):
 		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the pass shown is another session's"}
+	case body.Kind != network.AdmitPlay:
+		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: fmt.Sprintf("the pass shown is to %s, and this door is to %s", body.Kind, network.AdmitPlay)}
 	case !slices.Contains(keys, key):
 		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the pass shown names a key the dial did not prove"}
 	case slices.Contains(m.keepOut, key) || body.Account != "" && slices.Contains(m.keepOut, "acct:"+body.Account):

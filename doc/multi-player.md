@@ -1168,8 +1168,8 @@ the session the door names at the host it dials, the one it was kept under or an
 that session's chain named, a seat its bots' and a player its own, its process's first
 and then those no process of the user's holds, lowest slot first, held for the dial
 until it is seated or dropped
-([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
-takes that place back, a full session's too: the same identity,
+([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key
+an away entry carries takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does
 not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
@@ -1267,12 +1267,12 @@ the link it lost stop, dials on through that answer (`redialEnds`). A place held
 link go, or with the relay gone for the silence window, and one another dial is
 taking back is refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce on the channel it was made on, so no other peer can
-take a place from what it reads; a relay carries a dial's proofs to the authority over a
-challenge it asked the authority for (`RelayNonce`), so it can take none either. A
-proof whose signature fails is refused `RefusalCredential`. A link outside TLS stays
-plaintext by decision ([Auth and session design](auth-session-design.md)), so what
-the key does not stop there is whoever is on the path taking the stream after the
-proof.
+take a place from what it reads; a relay carries a dial's proofs to the authority
+over a challenge it asked the authority for (`RelayNonce`), so it can take none
+either. A proof whose signature fails is refused `RefusalCredential`. A link outside
+TLS stays plaintext by decision ([Auth and session design](auth-session-design.md)),
+so what the key does not stop there is whoever is on the path taking the stream after
+the proof.
 
 **Under a hold.** A held session reaches no tick to apply a departure at (§3.6), so
 its door reads as away each participant whose last roster change scheduled is the

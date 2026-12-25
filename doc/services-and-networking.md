@@ -394,7 +394,7 @@ scenario before it reports an identity that would otherwise be refused, and befo
 it holds a place it may never take. One request fits a handshake; a dial that seats
 at once makes it between the offer and the reply instead. The coordinator serves
 only the digest it is playing, refusing anything else rather than acting as a file
-service.
+service, and deflates that scenario once for the run.
 
 The received scenario is held in memory for the life of the run, the staging
 world a correction resolves against included, and reaches disk only in the
@@ -537,47 +537,46 @@ binds its proofs to its own, saying how it bound them (`bound`,
 door with a passphrase names `scram` in place of `key`: the dial's answer opens the
 exchange, bound as its proofs are, a second 0x31 carries the challenge, a second 0x30
 the proof and a third 0x31 the door's final, verified before the dial reads on, and
-any other frame but a refusal in place of one ends the dial; a pass shown skips the three
-([§3.5](auth-session-design.md#35-passphrase-doors)). The question is asked rather than sent
-with the route, so a front door that refuses the route has read all the dialer sent
-and its refusal arrives whole, and so the nonce is the door's. 0x06, which carried
-claims, is retired.
-The coordinator then previews the session (`MsgJoinPreview`, 0x07): the offer a seat
-would carry, naming nobody, after the checks a seat makes that allocate nothing
-(`Coordinator.Preview`); a full session previews only for a dialer one of whose
-keys holds a place there, or while a player who left holds one past a session's one
-place, which waits for its own player, and whether that place is taken back or given
-up is the seat's to settle. On the preview the dialer
-checks the build identity, asks for the scenario it lacks, builds and checks its
-world, and says it is ready (`MsgJoinPrepared`, 0x08), which opens its **ready
-period**, `NetworkJoinPressWindow`, and tells the coordinator's player who is about
-to join (`Coordinator.Prepared`, a status notice naming the dialer's address), since
-nothing stands for the dialer on the map before its seat. It asks for its place (`MsgJoinSeat`, 0x09) at
-its player's press, or at once when nobody is to press, naming which of the places
-its keys hold it takes, or a new one and what it gives up (`SeatChoice`), and only
-then does the coordinator allocate; the handshake goes on as an offer and a reply. A ready period
-that runs out ends the handshake with `RefusalUnpressed`, with nothing to give back,
-so a dialer that never presses delays nobody and keeps nobody from the place. The
-dialer measures the period from its own readiness, and a press after it dials again
-and seats at once ([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)).
-A join refused before an identity is allocated — a name that is not this
-session's, a dialing host past its admission budget, a session electing a new
-authority, closing its lobby, ending, full, its one seat the host's own
-(`RefusalNoSeat`, for good), full while a Wraith gives up its place for this dial,
-a kept place whose link went quiet or already coming back, one another run of its
-player's plays under (`RefusalInUse`, for good), one through a relay whose link has
-as many on their way in as it may, or a seat asked for past its ready period — is
-answered with a `MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than
-by closing the stream. The dialer acts on
-the kind, never the wording: one table gives each kind's retry (`RetryOf`: a seat
-and a first join retry only a `RetrySoon` kind, a rejoin anything but
-`RetryNever`) and the advice its player reads after the reason, and `cmd/vif` exits
-76 (`EX_PROTOCOL`) on any refusal. Every loop that dials again waits by one rule
-(`network.Redial`): `parameter.SessionRedialBackoff`, a second, twice as long after
-each refusal since, `SessionRedialMost` (16 s) at most, so one run dials seven times
-in its first minute and leaves its address's budget to others. A state that can
-last, as a lobby does for a dial that only watches, still takes a refusal a person
-retries instead (`ErrUnstarted`,
+any other frame but a refusal in place of one ends the dial; a pass shown skips the
+three ([§3.5](auth-session-design.md#35-passphrase-doors)). The question is asked
+rather than sent with the route, so a front door that refuses the route has read all
+the dialer sent and its refusal arrives whole, and so the nonce is the door's. 0x06,
+which carried claims, is retired. The coordinator then previews the session
+(`MsgJoinPreview`, 0x07): the offer a seat would carry, naming nobody, after the
+checks a seat makes that allocate nothing (`Coordinator.Preview`); a full session
+previews only for a dialer one of whose keys holds a place there, or while a player
+who left holds one past a session's one place, which waits for its own player, and
+whether that place is taken back or given up is the seat's to settle. On the preview
+the dialer checks the build identity, asks for the scenario it lacks, builds and
+checks its world, and says it is ready (`MsgJoinPrepared`, 0x08), which opens its
+**ready period**, `NetworkJoinPressWindow`, and tells the coordinator's player who is
+about to join (`Coordinator.Prepared`, a status notice naming the dialer's address),
+since nothing stands for the dialer on the map before its seat. It asks for its place
+(`MsgJoinSeat`, 0x09) at its player's press, or at once when nobody is to press,
+naming which of the places its keys hold it takes, or a new one and what it gives up
+(`SeatChoice`), and only then does the coordinator allocate; the handshake goes on as
+an offer and a reply. A ready period that runs out ends the handshake with
+`RefusalUnpressed`, with nothing to give back, so a dialer that never presses delays
+nobody and keeps nobody from the place. The dialer measures the period from its own
+readiness, and a press after it dials again and seats at once
+([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)). A
+join refused before an identity is allocated — a name that is not this session's, a
+dialing host past its admission budget, a session electing a new authority, closing
+its lobby, ending, full, its one seat the host's own (`RefusalNoSeat`, for good),
+full while a Wraith gives up its place for this dial, a kept place whose link went
+quiet or already coming back, one another run of its player's plays under
+(`RefusalInUse`, for good), one through a relay whose link has as many on their way
+in as it may, or a seat asked for past its ready period — is answered with a
+`MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than by
+closing the stream. The dialer acts on the kind, never the wording: one table gives
+each kind's retry (`RetryOf`: a seat and a first join retry only a `RetrySoon` kind,
+a rejoin anything but `RetryNever`) and the advice its player reads after the reason,
+and `cmd/vif` exits 76 (`EX_PROTOCOL`) on any refusal. Every loop that dials again
+waits by one rule (`network.Redial`): `parameter.SessionRedialBackoff`, a second,
+twice as long after each refusal since, `SessionRedialMost` (16 s) at most, so one
+run dials seven times in its first minute and leaves its address's budget to others.
+A state that can last, as a lobby does for a dial that only watches, still takes a
+refusal a person retries instead (`ErrUnstarted`,
 [Multiplayer §5.8](multi-player.md#58-watching-a-session)). A
 relayed join's answer (`RelayAdmit`) and a peer link's `MsgAck` carry the same two
 fields. Gameplay uses `MsgEvent` for a closed crossing epoch and `MsgStateSync`

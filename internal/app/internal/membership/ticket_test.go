@@ -210,3 +210,22 @@ func TestAHoldersBotsAreAskedNoPass(t *testing.T) {
 		}
 	}
 }
+
+// TestADoorTakesAPassToPlayAlone: every door that takes a pass seats a player on it, a
+// viewer's taking none, so one the session signed for another kind of admission is
+// refused there.
+func TestADoorTakesAPassToPlayAlone(t *testing.T) {
+	t.Parallel()
+	host, _, _ := relayedSession(t)
+	key, session := network.NewKey(), network.DecodeKey(host.firstTermKey())
+	for _, kind := range []network.AdmissionKind{network.AdmitPlay, network.AdmitWatch, network.AdmitCreate, network.AdmitPublish} {
+		pass, err := network.SignPass(host.LocalKey(), network.PassBody{Authority: session, Key: key.Public(), Kind: kind, Term: network.FirstTerm}, time.Now(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = host.checkPass(pass, []string{key.ID()})
+		if want := kind == network.AdmitPlay; want && err != nil || !want && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+			t.Errorf("a pass to %s was answered %v; want it taken %t", kind, err, want)
+		}
+	}
+}

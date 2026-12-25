@@ -297,6 +297,47 @@ func TestARelaysLinkHasFewJoinsOnTheirWayIn(t *testing.T) {
 	}
 }
 
+// TestTheRelaysOnOneLinkShareTheirChallenges: the relays on one of the host's links have
+// as many challenges outstanding between them as one door holds dials from its question
+// to their seat, each good until then. One more ends that link's oldest, whenever they
+// were asked for, and never another link's.
+func TestTheRelaysOnOneLinkShareTheirChallenges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host, relay, deep := relayedSession(t)
+		door := link.DefaultConfig()
+		share := door.MaxHandshakes + door.MaxPrepared
+		ask := func(n int, apart time.Duration) (challenges []string) {
+			for i := range n {
+				c, err := []*Membership{relay, deep}[i%2].relayNonce()
+				if err != nil {
+					t.Fatal(err)
+				}
+				challenges = append(challenges, c)
+				time.Sleep(apart)
+			}
+			return challenges
+		}
+		good := func(by link.PeerID, challenge string) bool {
+			_, err := host.relayedKeys(by, network.RelayJoin{Challenge: challenge, Keys: []network.Proof{network.NewKey().Prove(challenge, nil)}})
+			return err == nil
+		}
+		other := host.issueRelayNonce(4, 4)
+		time.Sleep(time.Second)
+		if asked := ask(share, time.Millisecond); !good(2, asked[0]) || !good(3, asked[1]) {
+			t.Error("a dial of a door as full as it gets was told its challenge is none of the session's")
+		}
+		if asked := ask(share+2, time.Millisecond); good(2, asked[0]) || good(3, asked[1]) || !good(2, asked[2]) {
+			t.Error("with a link two challenges past its share, its two oldest did not give way alone")
+		}
+		if ask(2*share, 0); len(host.relayNonces) != share+1 {
+			t.Errorf("asked in one instant, a link has %d challenges outstanding, want its share of %d", len(host.relayNonces)-1, share)
+		}
+		if !good(4, other) {
+			t.Error("another link's challenge, the oldest of all, gave way to a link past its share")
+		}
+	})
+}
+
 // TestTheDoorAForkKeptTakesBackPeopleAlone: the -relay door a pinned fork keeps gives
 // a key the place of a person it holds and never a bot's, which comes back through
 // its holder, whoever the roster names that holder.

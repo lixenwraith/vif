@@ -645,7 +645,7 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	case spoken:
 		err = errors.New("a participant asks on its own link, and no relay for it")
 	case req.Step == network.RelayNonce:
-		ans.Challenge = m.issueRelayNonce(relay)
+		ans.Challenge = m.issueRelayNonce(from, relay)
 	case req.Step == network.RelayAssign && !m.lateJoins.Load():
 		err = errSessionStarting
 	case req.Step == network.RelayAssign:
@@ -669,44 +669,49 @@ func (m *Membership) linkedLocked(id link.PeerID) bool {
 }
 
 // relayNonce is one challenge issued to a relay's door, good for one dial's proofs
-// for relayNonceLife, so a relay that carries a dial proves nothing itself.
+// for relayNonceLife, so a relay that carries a dial proves nothing itself: the relay
+// that asked, and the link it was asked on, whose share it is in (relayedJoin).
 type relayNonce struct {
-	relay  link.PeerID
-	issued time.Time // [wall] a handshake's bound
+	relay, on link.PeerID
+	issued    time.Time // [wall] a handshake's bound
 }
 
 // relayNonceLife is how long a challenge waits for its proofs: a dial's connect and
-// its ready period; relayNoncesKept bounds the challenges outstanding at once.
-const (
-	relayNonceLife  = parameter.NetworkJoinConnectTimeout + parameter.NetworkJoinPressWindow
-	relayNoncesKept = 64
-)
+// its ready period.
+const relayNonceLife = parameter.NetworkJoinConnectTimeout + parameter.NetworkJoinPressWindow
 
-// issueRelayNonce makes the challenge a relay's door asks its next dial, sweeping
-// the ones that ran out; past the bound the oldest gives way.
-func (m *Membership) issueRelayNonce(relay link.PeerID) string {
+// relayNoncesKept is a link's share of the challenges outstanding, each held from a
+// door's question to its dial's seat: what one door holds at once, in a handshake or
+// waiting for a press.
+var relayNoncesKept = link.DefaultConfig().MaxHandshakes + link.DefaultConfig().MaxPrepared
+
+// issueRelayNonce makes the challenge a relay's door asks its next dial, sweeping the
+// ones that ran out; past the share of the link it is asked on, that link's oldest
+// gives way and no other's.
+func (m *Membership) issueRelayNonce(on, relay link.PeerID) string {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	now := time.Now() // [wall]
 	if m.relayNonces == nil {
 		m.relayNonces = make(map[string]relayNonce)
 	}
+	held, oldest := 0, ""
 	for n, r := range m.relayNonces {
-		if now.Sub(r.issued) > relayNonceLife {
+		switch {
+		case now.Sub(r.issued) > relayNonceLife:
 			delete(m.relayNonces, n)
-		}
-	}
-	for len(m.relayNonces) >= relayNoncesKept {
-		oldest, at := "", now
-		for n, r := range m.relayNonces {
-			if r.issued.Before(at) {
-				oldest, at = n, r.issued
+		case r.on == on:
+			held++
+			if oldest == "" || r.issued.Before(m.relayNonces[oldest].issued) {
+				oldest = n
 			}
 		}
+	}
+	if held >= relayNoncesKept {
 		delete(m.relayNonces, oldest)
 	}
 	nonce := network.NewNonce()
-	m.relayNonces[nonce] = relayNonce{relay: relay, issued: now}
+	m.relayNonces[nonce] = relayNonce{relay: relay, on: on, issued: now}
 	return nonce
 }
 

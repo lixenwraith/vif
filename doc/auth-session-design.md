@@ -298,17 +298,19 @@ the process's other places of the session it left with it, its bots' (`take`). T
 coordinator records the key on the roster entry (`RosterEntry.Key`), the arrival
 crosses it, so every instance, cursor and capture holds it. A peer link is a
 challenge both ways, each end signing both nonces and both identities in its role, the
-dialer first, its keys read from the session's roster; a report and a handoff record carry their author's signature
-(`Sign`, `Verify`), checked against the roster's key for the participant they name. A
-returning dial proves its key and is seated in the place that key holds, whatever
-gate the door keeps; a relay asks the authority for the challenge its door asks
-(`RelayNonce`) and carries the proofs on, so it can take nobody's place. The keeper's
-store is every host's: a page's `localStorage`, an entry a place, each tab's own
-`sessionStorage` where Web Locks are not offered, a terminal's or a desktop window's
-`places/` under the user's state directory, a file a place for the user alone
-(`paths.PlaceDir`), Android's in the app's files, each behind
-`[session] resume_after_restart`, on by default. A process, or a tab, holds each
-place it made or took under its lock (`flock`, `LockFileEx`, a Web Lock of the
+dialer first, its keys read from the session's roster; a report and a handoff record
+carry their author's signature (`Sign`, `Verify`), checked against the roster's key
+for the participant they name. A returning dial proves its key and is seated in the
+place that key holds, whatever gate the door keeps; a relay asks the authority for
+the challenge its door asks (`RelayNonce`) and carries the proofs on, so it can take
+nobody's place; the relays on one link have as many challenges outstanding between
+them as one door holds dials (`relayNoncesKept`), and one more ends that link's
+oldest, never another's. The keeper's store is every host's: a page's `localStorage`,
+an entry a place, each tab's own `sessionStorage` where Web Locks are not offered, a
+terminal's or a desktop window's `places/` under the user's state directory, a file a
+place for the user alone (`paths.PlaceDir`), Android's in the app's files, each
+behind `[session] resume_after_restart`, on by default. A process, or a tab, holds
+each place it made or took under its lock (`flock`, `LockFileEx`, a Web Lock of the
 place's name) until it forgets the place or ends, a crash included, so the user's
 other processes neither prove nor write over it, and none rewrites another's. A dial
 proves its process's places first, so a redial comes back to its own, then those no
@@ -410,13 +412,14 @@ the site.
 - **Checked** at every door of the session (`Coordinator.Pass`): the authority, a
   successor and a relay, each holding the authority key of every term from the offer
   or the handoff record (`SessionOffer.TermKeys`, `HandoffRecord.TermKeys`,
-  `network.TermKey`; either names one a term or none, and a record naming another
-  key for a term the receiver lived through is refused). The door verifies the pass
-  against that term's key and the clock (`VerifyPass`), then the first authority
-  key, then that the key it names is among those the dial proved, then the keep-out
-  list: one round trip and two signature checks, about a hundred microseconds on a
-  desktop core. A relay checks before it carries the dial on, and the authority
-  checks again (`RelayJoin.Pass`).
+  `network.TermKey`; either names one a term or none, and a record naming another key
+  for a term the receiver lived through is refused). The door verifies the pass
+  against that term's key and the clock (`VerifyPass`), then the first authority key,
+  then its kind, to play as every door that takes one seats a player, then that the
+  key it names is among those the dial proved, then the keep-out list: one round trip
+  and two signature checks, about a hundred microseconds on a desktop core. A relay
+  checks before it carries the dial on, and the authority checks again
+  (`RelayJoin.Pass`).
 - **Placed** by its key: back in the place the key holds, or, in a gated session, in
   a new one only while its holder is linked in none, neither in the place its key
   holds nor in the last new one it gave (`passSeatedLocked`), so a pass seats its
@@ -490,9 +493,9 @@ the salt, the cost and the two keys, never the phrase), which every participant
 proved, so a relay's door and a successor's serve the exchange from it (`OpenDoor`)
 and a newcomer joins there as at the host's; a scenario change hands it to the run
 that reopens the door (`RestartAsk.Door`), and a run's own bots, on a stream inside
-the process, are asked for none, nor for a pass. A gated door with no verifier, a fixture's, admits
-a pass alone (`Coordinator.Gated`). What a participant is trusted with, the verifier
-among it, is
+the process, are asked for none, nor for a pass. A gated door with no verifier, a
+fixture's, admits a pass alone (`Coordinator.Gated`). What a participant is trusted
+with, the verifier among it, is
 [the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to audit.
 
 A machine in the middle that answers for the door receives a proof it can test

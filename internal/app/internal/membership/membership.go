@@ -151,6 +151,14 @@ type Membership struct {
 	// joiner confirmed.
 	midRunGate sync.Mutex
 
+	// deflated is the scenario as this run's doors serve it, made for the first joiner
+	// that asks and kept for the run, whose scenario never changes (scenarioBody).
+	deflated struct {
+		once sync.Once
+		body []byte
+		err  error
+	}
+
 	// firstPerson is the geometry the first person to join reported, and personJoined
 	// whether one has, both guarded by sessionMu. A dedicated host with no -size takes
 	// its map from that report, the only real terminal the session ever sees: a seat
