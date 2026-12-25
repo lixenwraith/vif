@@ -1680,11 +1680,11 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 	return p.conn, nil
 }
 
-// dialListed dials base's session by another link its site lists, once nothing
-// answered at its own address: a player may hold the link another kind of client joins
-// by. With no site answering, that failure stands, as it does beside the word of a site
-// that lists no such session, a private game's. A pin names its own door alone, so in
-// that door's place a route is taken only where the system's roots vouch for it.
+// dialListed dials base's session by another link its site lists, once nothing answered
+// at its own address: a player may hold the link another kind of client joins by. With no
+// site answering, that failure stands, as it does beside one that lists no such session.
+// A pin names its own door alone, so a route in that door's place is one the system's
+// roots vouch for; there, and under -ca, none in the clear is taken.
 func dialListed(base *Config, failed error) (net.Conn, error) {
 	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
@@ -1697,7 +1697,7 @@ func dialListed(base *Config, failed error) (net.Conn, error) {
 	}
 	for _, route := range links {
 		e, err := link.ParseEndpoint(route)
-		if err != nil || e.Addr == tried.Addr || pinned && !e.TLS && !e.Secure() {
+		if err != nil || e.Addr == tried.Addr || cfg.TLS != nil && !e.TLS && !e.Secure() {
 			continue // no address, the one that failed, or in the clear, which nothing vouches for
 		}
 		conn, err := link.Dial(e.Dialable(), &cfg)

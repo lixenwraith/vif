@@ -865,7 +865,8 @@ func listingSite(t *testing.T, reply *atomic.Value) string {
 
 // TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor: where the door a session's pin
 // names does not answer, a route its site lists instead goes by the system's roots, not
-// by the pin, which is that door's alone, and not self-signed as it is, nor in the clear.
+// by the pin, which is that door's alone, and not self-signed as it is. None in the
+// clear is taken there, nor in the place of any door under -ca.
 func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 	own, err := link.SelfSignedTLS(nil)
 	if err != nil {
@@ -880,11 +881,13 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		served tls.Certificate
+		ca     bool // the door's certificate named by -ca, not by its site
 		joined bool
 	}{
-		{"a trusted root's certificate for its host", trustedAuthority(t).issue(t, "127.0.0.1"), true},
-		{"a self-signed certificate", own.Certificates[0], false},
-		{"no certificate", tls.Certificate{}, false},
+		{"a trusted root's certificate for its host", trustedAuthority(t).issue(t, "127.0.0.1"), false, true},
+		{"a self-signed certificate", own.Certificates[0], false, false},
+		{"no certificate", tls.Certificate{}, false, false},
+		{"no certificate and a -ca", tls.Certificate{}, true, false},
 	} {
 		cfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
 		cfg.AcceptSession = asksSignIn(make(chan string, 1))
@@ -900,7 +903,11 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, route))
 		cfg = DebugConfig(link.RolePeer, "")
 		cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: "ws://" + site + "/vif/ws/7f3c1a", TLS: pin}
-		if _, _, err := DialSession(cfg.DoorPin.Addr, cfg); errors.Is(err, errAsked) != tt.joined {
+		door := cfg.DoorPin.Addr
+		if tt.ca {
+			cfg.TLS, cfg.DoorPin = pin, link.DoorPin{}
+		}
+		if _, _, err := DialSession(door, cfg); errors.Is(err, errAsked) != tt.joined {
 			t.Errorf("a route under %s, in a pinned door's place, ended the dial %v; want it taken %t", tt.name, err, tt.joined)
 		}
 	}

@@ -494,12 +494,12 @@ file holds every authority the run dials. The fingerprint's pin is the session's
 nothing, every dial of that door goes by it, a redial, a restart's rejoin and a
 `-relay` door's tunnel among them, and the next `:join` starts with none. With no
 `-ca`, a route the site lists in that door's place is taken only where the system's
-roots vouch for it, none in the clear among them (`dialListed`). A sign-in is shown
-under the pin only where the door's own host named it over https (`DoorPin.Vouched`) or
-the roots vouch for the door. A join address keeps its scheme wherever it is
-kept or dialed (`Endpoint.Dialable`), a route its site lists among them: a bare
-host:port kept for a `:join` (`membership.Joining`) or in the flags dials a TLS door in
-the clear. `vif-router keygen` writes the seed `-ticket-key` names; `GET
+roots vouch for it; there, and in any door's place under `-ca`, none in the clear is
+taken (`dialListed`). A sign-in is shown under the pin only where the door's own host
+named it over https (`DoorPin.Vouched`) or the roots vouch for the door. A join address
+keeps its scheme wherever it is kept or dialed (`Endpoint.Dialable`), a route its site
+lists among them: a bare host:port kept for a `:join` (`membership.Joining`) or in the
+flags dials a TLS door in the clear. `vif-router keygen` writes the seed `-ticket-key` names; `GET
 /vif/api/keys` lists the public key.
 
 Accounts are the identity service's (D8), whose routes and introspection are:
