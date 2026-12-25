@@ -217,6 +217,7 @@ func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) fun
 		Authority:   m.firstTermKey,
 		Pass:        m.checkPass,
 		Scenario:    m.scenarioBody,
+		Binding:     network.LeafBinding(m.cfg.TLS),
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
@@ -284,7 +285,7 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 	local := func() link.PeerID { return link.PeerID(m.localParticipant()) }
 	// A router's door builds one for each connection, on that connection's goroutine
 	m.sessionMu.Lock()
-	name := m.cfg.SessionName
+	name, served := m.cfg.SessionName, m.cfg.TLS
 	m.sessionMu.Unlock()
 	c := network.Coordinator{
 		Preview: func(a network.Admission) (network.SessionOffer, error) {
@@ -323,6 +324,7 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 		Name:        name,
 		Authority:   m.firstTermKey,
 		Scenario:    m.scenarioBody,
+		Binding:     network.LeafBinding(served),
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {

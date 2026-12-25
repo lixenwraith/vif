@@ -1,6 +1,8 @@
 package membership
 
 import (
+	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net"
@@ -232,6 +234,48 @@ func TestNoRelaySpeaksForTheHostOrNobody(t *testing.T) {
 		if issued, crossed := len(host.relayNonces), host.world.Resources.Event.Queue.Len(); issued != 0 || crossed != 0 {
 			t.Errorf("steps passed on in the name of participant %d were issued %d challenges and crossed %d departures; want neither", named, issued, crossed)
 		}
+	}
+}
+
+// TestEveryDoorNamesTheLeafItServes: under the TLS a run ends itself, each handshake its
+// ports serve names the certificate it holds, which a dial's proofs are bound to: a
+// joiner's and a viewer's at the host's, a guest's own port, which takes the session's
+// joins once that guest took it over, and the door a pinned fork kept.
+func TestEveryDoorNamesTheLeafItServes(t *testing.T) {
+	t.Parallel()
+	served, err := link.SelfSignedTLS([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run, _ := relayedSession(t)
+	run.cfg.TLS = served
+	joins := func(accept func(net.Conn) (link.PeerID, error)) func(net.Conn) error {
+		return func(conn net.Conn) error { _, err := accept(conn); return err }
+	}
+	for name, door := range map[string]struct {
+		kind  link.MessageType
+		serve func(net.Conn) error
+	}{
+		"the host's door":      {network.MsgSessionRoute, joins(run.sessionAcceptor(nil, true))},
+		"its viewers'":         {network.MsgSessionWatch, run.watchAcceptor(nil, false)},
+		"a guest's own port":   {network.MsgSessionRoute, joins(run.relayAcceptor(nil, true))},
+		"the door a fork kept": {network.MsgSessionRoute, joins(run.returnAcceptor("", nil))},
+	} {
+		near, far := net.Pipe()
+		go func() { _ = door.serve(tls.Server(far, served)); _ = far.Close() }()
+		dial := tls.Client(near, &tls.Config{InsecureSkipVerify: true})
+		var ask network.AuthResponse
+		if err := link.NewMessage(door.kind, nil).Encode(dial); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := link.Decode(dial)
+		if err != nil || msg.Type != network.MsgAuthResponse || json.Unmarshal(msg.Payload, &ask) != nil {
+			t.Fatalf("%s answered %v, %v; want its question", name, msg, err)
+		}
+		if !bytes.Equal(ask.Leaf, network.LeafBinding(served)) {
+			t.Errorf("%s names the leaf %x, not the one it serves", name, ask.Leaf)
+		}
+		_ = near.Close()
 	}
 }
 
