@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -173,6 +174,13 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": long}})
 	}))
 	defer site.Close()
+	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_, _ = io.WriteString(conn, strings.Repeat("x", 2*link.PlainLineMax)+"\r\n\r\n")
+			_ = conn.Close()
+		}
+	}))
+	defer garbled.Close()
 	ours := PeerIdentity{Protocol: ProtocolVersion, Simulation: "ours", ScenarioDigest: "ours"}
 	other, elsewhere := ours, ours
 	other.Build, other.Simulation, elsewhere.ScenarioDigest = long, long, long
@@ -199,6 +207,9 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 		if quotes == 0 || link.PlainLine(line, len(line)) != line || len(line) > (quotes+1)*link.PlainLineMax {
 			t.Errorf("%s reads %d bytes, %.200q; want what prints of it within %d", what, len(line), line, link.PlainLineMax)
 		}
+	}
+	if err := post(garbled.URL, nil, "", http.StatusOK, nil, time.Second); err == nil || len(err.Error()) > link.PlainLineMax {
+		t.Errorf("a site that answers no HTTP fails as %q", err)
 	}
 	for _, code := range []RefusalCode{0, RefusalFull} {
 		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {

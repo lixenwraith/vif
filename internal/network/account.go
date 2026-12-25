@@ -148,7 +148,7 @@ func post(url string, body any, token string, want int, reply any, timeout time.
 	}
 	answer, err := fetch.Do(req, accountReply, timeout)
 	if err != nil {
-		return err
+		return link.PlainFailure(err)
 	}
 	if answer.Code != want {
 		var refusal struct {

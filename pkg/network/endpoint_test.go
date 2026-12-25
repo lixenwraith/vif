@@ -3,6 +3,7 @@ package network
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -82,13 +83,16 @@ func TestAnAddressNamesAHost(t *testing.T) {
 }
 
 // TestASitesLinkIsOneThisBuildReads: of the routes a site answers with, only a link
-// that parses is taken, the next best standing for one that does not.
+// that is a session's address, its host named, is taken, the next best standing for one
+// that is not.
 func TestASitesLinkIsOneThisBuildReads(t *testing.T) {
 	const front, route = "vifs://lixen.com:7777/7f3c1a", "wss://lixen.com/vif/ws/7f3c1a"
 	for _, tc := range []struct{ join, ws, want string }{
 		{front, route, front},
 		{"vifs://lixen.com:7777/7f\x1b[2J", route, route},
 		{"ssh://lixen.com/7f3c1a", "wss://lixen com/7f3c1a", ""},
+		{"https://lixen.com/7f3c1a", route, route},
+		{"vifs://:7777/7f3c1a", route, route},
 	} {
 		if got := slices.Concat(sessionLinks(tc.join, tc.ws), []string{""})[0]; got != tc.want {
 			t.Errorf("a site answering %q and %q is joined at %q, want %q", tc.join, tc.ws, got, tc.want)
@@ -130,6 +134,28 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	} {
 		if got != want {
 			t.Errorf("%s reads %q, want %q", what, got, want)
+		}
+	}
+
+	misread := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"limits": map[string]any{"scenario_descriptions": map[string]int{said: 1}}})
+	}))
+	defer misread.Close()
+	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_, _ = io.WriteString(conn, strings.Repeat("x", 2*PlainLineMax)+"\r\n\r\n")
+			_ = conn.Close()
+		}
+	}))
+	defer garbled.Close()
+	_, _, unmade := RequestSession(garbled.URL, 0, 0, "", "", 5*time.Second)
+	_, unlisted := SiteScenarios(garbled.URL, 5*time.Second)
+	_, unread := SiteScenarios(misread.URL, 5*time.Second)
+	for what, err := range map[string]error{
+		"a session no HTTP answered": unmade, "a listing no HTTP answered": unlisted, "a listing this build does not read": unread,
+	} {
+		if err == nil || !prints(err.Error()) || len(err.Error()) > PlainLineMax {
+			t.Errorf("%s fails as %q", what, err)
 		}
 	}
 

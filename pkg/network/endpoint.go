@@ -520,6 +520,10 @@ func PlainLine(text string, most int) string {
 	return text
 }
 
+// PlainFailure is why an exchange with a site failed, said as PlainLine says a far
+// end's words, since an error quotes some of them, its certificate's names among them.
+func PlainFailure(err error) error { return PlainError{PlainLine(err.Error(), PlainLineMax), err} }
+
 // prints reports text PlainLine changes nothing of.
 func prints(text string) bool { return PlainLine(text, len(text)) == text }
 
@@ -590,7 +594,7 @@ func RequestSession(site string, players, bots int, scenario, signIn string, tim
 	}
 	answer, err := fetch.Do(req, siteReplyBytes, timeout)
 	if err != nil {
-		return "", pin, err
+		return "", pin, PlainFailure(err)
 	}
 	var reply struct {
 		siteSession
@@ -624,7 +628,7 @@ type SiteScenario struct {
 func SiteScenarios(site string, timeout time.Duration) ([]SiteScenario, error) {
 	answer, err := fetch.Do(fetch.Request{URL: site + "/vif/api/sessions"}, siteReplyBytes, timeout)
 	if err != nil {
-		return nil, err
+		return nil, PlainFailure(err)
 	}
 	if answer.Code != fetch.StatusOK {
 		return nil, fmt.Errorf("%s answered %s", site, answer.Status)
@@ -636,7 +640,7 @@ func SiteScenarios(site string, timeout time.Duration) ([]SiteScenario, error) {
 		}
 	}
 	if err := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply); err != nil {
-		return nil, fmt.Errorf("%s listed nothing this build reads: %w", site, err)
+		return nil, PlainFailure(fmt.Errorf("%s listed nothing this build reads: %w", site, err))
 	}
 	out := make([]SiteScenario, len(reply.Limits.Scenarios))
 	for i, name := range reply.Limits.Scenarios {
@@ -669,15 +673,15 @@ func siteRequest(site string, players, bots int, scenario, signIn string) (fetch
 
 // sessionLinks are the routes to a site's session this build can take, best first:
 // natively the front door, then the WebSocket route for a network that blocks it. A
-// link that names no address is none.
+// link that is no address, or that no session answers at, is none.
 func sessionLinks(joinTarget, wsURL string) []string {
 	links := []string{wsURL}
 	if buildDialsTCP {
 		links = []string{joinTarget, wsURL}
 	}
 	return slices.DeleteFunc(links, func(link string) bool {
-		_, err := ParseEndpoint(link)
-		return err != nil
+		e, err := ParseEndpoint(link)
+		return err != nil || e.Scheme == SchemeSite || e.Hostless()
 	})
 }
 
