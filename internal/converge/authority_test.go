@@ -124,6 +124,33 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 	}
 }
 
+// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain under a term this
+// instance has left, or from another than the holder it follows, moves no candidate and
+// is counted as refused; that holder's is taken.
+func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
+	t.Parallel()
+	guest := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})[2]
+	if err := guest.u.adopt(record(guest.u, network.FirstTerm+1, 2, 1), 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		term  network.AuthorityTerm
+		by    link.PeerID
+		taken bool
+	}{{network.FirstTerm, 2, false}, {network.FirstTerm + 1, 1, false}, {network.FirstTerm + 1, 2, true}} {
+		body, err := network.EncodePeerList(network.PeerListRecord{Term: tt.term, Authority: tt.by, Chain: chainOf(1, 3)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := guest.stat("network.term_refused")
+		guest.u.Receive(uint8(network.MsgPeerList), 2, body)
+		taken, refused := slices.Equal(guest.u.Chain(), chainOf(1, 3)), guest.stat("network.term_refused") != before
+		if taken != tt.taken || refused == tt.taken {
+			t.Errorf("a chain of term %d from %d was taken: %t, and counted as refused: %t; want it taken: %t", tt.term, tt.by, taken, refused, tt.taken)
+		}
+	}
+}
+
 // TestASurvivorStandsFrozenThroughTheWalk: a survivor stops its run when its
 // authority goes, reading as a migration, and with no record it stands until the last
 // candidate's turn has passed on the wall clock, since no tick passes to count it;
