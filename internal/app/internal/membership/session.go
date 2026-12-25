@@ -916,32 +916,36 @@ func (m *Membership) assignWith(a network.Admission, seats seating) (network.Ses
 	var anchor event.JoinAnchor
 	var departing []uint32
 	m.world.RunSafe(func() { anchor, departing = m.joinAnchorLocked(), m.departingLocked() })
-	o, err := m.assignFor(anchor, 0, departing, a.Keys(), a.Seat, a.Pass, a.Ticket, seats)
+	o, err := m.assignFor(anchor, relayedJoin{}, departing, a.Keys(), a.Seat, a.Pass, a.Ticket, seats)
 	return o, m.settleStaleLink(err, m.SessionTransport())
 }
 
-// seatKeysLocked is the keys a seat's place is found among, of those its dial
-// proved, in its order: all of them; the one it chose, behind its first, which a new
-// place goes under; or its first alone, for a new place, each place it gives up
-// handed to the authority to dismiss. Caller holds sessionMu.
-func (m *Membership) seatKeysLocked(keys []string, seat network.SeatChoice) []string {
+// seatKeys is the keys a seat's place is found among, of those its dial proved, in its
+// order: all of them; the one it chose, behind its first, which a new place goes under;
+// or its first alone, for a new place.
+func seatKeys(keys []string, seat network.SeatChoice) []string {
 	switch {
 	case len(keys) == 0:
 	case seat.New:
-		for _, k := range seat.Drop {
-			i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k })
-			if i < 0 || k == keys[0] || !slices.Contains(keys, k) {
-				continue
-			}
-			if p, away := m.awayLocked(m.sessionRoster[i].ID); away && p.Holder == 0 && !slices.Contains(m.dropping, p.ID) {
-				m.dropping = append(m.dropping, p.ID)
-			}
-		}
 		return keys[:1]
 	case seat.Take != "" && slices.Contains(keys, seat.Take):
 		return []string{keys[0], seat.Take}
 	}
 	return keys
+}
+
+// giveUpLocked hands the authority to dismiss each place a new one's seat drops, of those
+// the keys its dial proved name, but for the first, the new one's. Caller holds sessionMu.
+func (m *Membership) giveUpLocked(keys, drop []string) {
+	for _, k := range drop {
+		i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k })
+		if i < 0 || slices.Index(keys, k) < 1 {
+			continue
+		}
+		if p, away := m.awayLocked(m.sessionRoster[i].ID); away && p.Holder == 0 && !slices.Contains(m.dropping, p.ID) {
+			m.dropping = append(m.dropping, p.ID)
+		}
+	}
 }
 
 // nextDismissal hands the authority's tick the participant whose Wraith goes next:
@@ -1020,28 +1024,30 @@ func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 	return err
 }
 
-// assignFor is the allocation itself. holder is the participant a bot joins through,
-// recorded now because the bot never reports to this instance. A key among those
-// proved takes back the place its Wraith keeps, a full session's too, or one of the
-// departing its held session has yet to turn; the first is the one a new place is held
-// under, at a door that seats anyone (passSeatedLocked). Caller must not hold sessionMu.
-func (m *Membership) assignFor(anchor event.JoinAnchor, holder link.PeerID, departing []uint32, keys []string, seat network.SeatChoice, shown *network.PassBody, ticket *network.TicketBody, seats seating) (network.SessionOffer, error) {
+// assignFor is the allocation itself. A key among those proved takes back the place its
+// Wraith keeps, a full session's too, or one of the departing its held session has yet to
+// turn; the first is the one a new place is held under, at a door that seats anyone. Only
+// a new place is refused for its pass (passSeatedLocked) or its relay's share (via, zero
+// at a door of this run's own). Caller must not hold sessionMu.
+func (m *Membership) assignFor(anchor event.JoinAnchor, via relayedJoin, departing []uint32, proved []string, seat network.SeatChoice, shown *network.PassBody, ticket *network.TicketBody, seats seating) (network.SessionOffer, error) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	if err := m.refusedLocked(seats); err != nil {
 		return network.SessionOffer{}, err
 	}
-	if k := m.keptOutLocked(keys); k != "" {
+	if k := m.keptOutLocked(proved); k != "" {
 		return network.SessionOffer{}, m.droppedRefusalLocked(k)
 	}
 	account, name := accountOf(shown, ticket)
 	if account != "" && slices.Contains(m.keepOut, "acct:"+account) {
 		return network.SessionOffer{}, &network.Refusal{Code: network.RefusalDropped, Reason: "this account was dropped from the session"}
 	}
-	keys = m.seatKeysLocked(keys, seat)
+	keys := seatKeys(proved, seat)
 
 	limit := m.SessionCapacity() + 1
 	m.openRosterLocked()
+	// A bot's holder is recorded now, because the bot never reports to this instance.
+	holder := via.relay
 	if holder != 0 {
 		i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == holder })
 		if i < 0 || m.sessionRoster[i].Holder != 0 {
@@ -1066,6 +1072,12 @@ func (m *Membership) assignFor(anchor event.JoinAnchor, holder link.PeerID, depa
 	}
 	if err := m.passSeatedLocked(shown, departing); err != nil {
 		return network.SessionOffer{}, err
+	}
+	if holder != 0 && m.relayedOnLocked(via.on) >= relayedKept {
+		return network.SessionOffer{}, errRelayBusy
+	}
+	if seat.New {
+		m.giveUpLocked(proved, seat.Drop) // ahead of a full session's refusal, whose retry the room is for
 	}
 	if len(m.sessionRoster) >= limit {
 		if m.mayYieldLocked() && m.yieldLocked() {

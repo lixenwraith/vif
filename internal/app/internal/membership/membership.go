@@ -110,7 +110,8 @@ type Membership struct {
 	relayed     map[link.PeerID]*relayedJoin
 
 	// passSeats is the key the last new place a pass gave went under, by the key that
-	// pass names, for the places the roster still holds; guarded by sessionMu.
+	// pass names, for the places the roster still holds; guarded by sessionMu. It is this
+	// run's alone: a successor knows a pass's holder by the place its own key holds.
 	passSeats map[string]string
 
 	// keepOut is the keys and accounts the session keeps out, oldest first and

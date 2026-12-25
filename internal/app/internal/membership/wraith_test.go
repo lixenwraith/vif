@@ -183,41 +183,67 @@ func TestAPlaceTakenBackThroughARelayKeepsItsHolder(t *testing.T) {
 
 // TestARelayedPlaceNotTakenGoesBack: a place given to a join a relay carries is that
 // joiner's for as long as its handshake, its world and its install may each take, and
-// with no arrival by relayedLife goes back as if its relay had abandoned it: a new
-// one's identity to the pool, one taken back to its Wraith. Given next at the host's own
-// door, it is that dial's, whatever its relay says and whenever.
+// with no arrival by relayedLife goes back as if its relay had abandoned it, on the tick
+// or, in a held session, between two: a new one's identity to the pool, one taken back to
+// its Wraith. Given next at the host's own door, it is that dial's, whatever its relay says.
 func TestARelayedPlaceNotTakenGoesBack(t *testing.T) {
 	back := network.NewKey()
-	for name, key := range map[string]network.Key{"a new place": network.NewKey(), "a place taken back": back} {
+	for name, tt := range map[string]struct {
+		key  network.Key
+		held bool
+	}{"a new place": {key: network.NewKey()}, "a place taken back": {key: back},
+		"a new place, held": {network.NewKey(), true}, "a place taken back, held": {back, true}} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				host, relay, _ := relayedSession(t)
 				host.world.AddSystem(arrivals{}, engine.SystemProfile{})
 				host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: back.ID()})
-				before := slices.Clone(host.sessionRoster)
-				leaf, err := relayedPlace(relay, nil, key)
+				before, sweep := slices.Clone(host.sessionRoster), func() { host.nextDismissal() }
+				if tt.held {
+					host.ctx.TimeCtl.SetHeld(true)
+					sweep = host.DrainOffTick
+				}
+				leaf, err := relayedPlace(relay, nil, tt.key)
 				if err != nil {
 					t.Fatal(err)
 				}
 				time.Sleep(3 * parameter.NetworkJoinReadyTimeout)
-				if host.nextDismissal(); !host.wraithKept(uint32(leaf)) {
+				if sweep(); !host.wraithKept(uint32(leaf)) {
 					t.Fatal("it went back with its joiner still inside its time")
 				}
 				time.Sleep(relayedLife)
-				if host.nextDismissal(); host.wraithKept(uint32(leaf)) || !slices.Equal(host.sessionRoster, before) {
+				if sweep(); host.wraithKept(uint32(leaf)) || !slices.Equal(host.sessionRoster, before) {
 					t.Fatalf("with no arrival by its time the roster is %+v, want %+v", host.sessionRoster, before)
 				}
-				if err := joinAt(host.sessionAcceptor(nil, true), network.JoinerReport{}, nil, key); err != nil {
+				if err := joinAt(host.sessionAcceptor(nil, true), network.JoinerReport{}, nil, tt.key); err != nil {
 					t.Fatal(err)
 				}
 				time.Sleep(relayedLife)
-				host.nextDismissal()
+				sweep()
 				if late := host.admitRelayedLocked(2, leaf, network.JoinerReport{}); late == nil || !host.wraithKept(uint32(leaf)) {
 					t.Fatalf("given at the host's door, the relay's word was answered %v, the place its dial's %t; want it refused, its dial's",
 						late, host.wraithKept(uint32(leaf)))
 				}
 			})
 		})
+	}
+}
+
+// TestARelayEndsItsBotsPlaceWhileItIsIn: a relay's word that a join failed dismisses a
+// bot of its that is in, and nobody once that bot is away, its place its Wraith's.
+func TestARelayEndsItsBotsPlaceWhileItIsIn(t *testing.T) {
+	t.Parallel()
+	for _, away := range []bool{false, true} {
+		host, _, _ := relayedSession(t)
+		host.world.AddSystem(arrivals{4}, engine.SystemProfile{})
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Holder: 2, Away: away, Key: network.NewKey().ID()})
+		host.abandonRelayedLocked(2, 4)
+		dismissed := slices.ContainsFunc(host.world.Resources.Event.Queue.Consume(), func(ev event.GameEvent) bool {
+			return ev.Type == event.EventParticipantDeparted
+		})
+		if dismissed == away {
+			t.Errorf("a relay's bot, away %t, was dismissed %t by its relay's word that its join failed", away, dismissed)
+		}
 	}
 }
 
@@ -260,13 +286,16 @@ func TestARelayedArrivalCrossesOnce(t *testing.T) {
 }
 
 // TestARelaysLinkHasFewJoinsOnTheirWayIn: the relays on one of the host's links have
-// relayedKept places given and not yet taken between them, whichever of them asks, and
+// relayedKept new places given and not yet taken between them, whichever of them asks, and
 // the next is refused as passing in a moment, which a seat and a person's dial retry. A
-// joiner that is in, or a place given back, makes room for it.
+// joiner that is in, a place given back or the link's own participant gone makes room for
+// it, and a player back for its own place takes none.
 func TestARelaysLinkHasFewJoinsOnTheirWayIn(t *testing.T) {
 	t.Parallel()
 	host, relay, deep := relayedSession(t)
 	host.world.AddSystem(arrivals{}, engine.SystemProfile{})
+	back := network.NewKey()
+	host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: back.ID()})
 	var given []link.PeerID
 	for i := range relayedKept {
 		leaf, err := relayedPlace([]*Membership{relay, deep}[i%2], nil, network.NewKey())
@@ -282,6 +311,9 @@ func TestARelaysLinkHasFewJoinsOnTheirWayIn(t *testing.T) {
 		}
 	}
 	next("with as many on their way in as a link has")
+	if leaf, err := relayedPlace(relay, nil, network.NewKey(), back); err != nil || leaf != 4 {
+		t.Fatalf("with as many on their way in as a link has, a player back for its place was given %d, %v; want it", leaf, err)
+	}
 	if err := host.admitRelayedLocked(2, given[0], network.JoinerReport{Holder: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -295,12 +327,17 @@ func TestARelaysLinkHasFewJoinsOnTheirWayIn(t *testing.T) {
 	if err := joinAt(host.sessionAcceptor(nil, true), network.JoinerReport{}, nil); err != nil {
 		t.Fatalf("a dial at the host's own door was refused for a relay's joins: %v", err)
 	}
+	host.participantDeparted(2, false)
+	host.nextDismissal()
+	if _, err := relayedPlace(relay, nil, network.NewKey()); err != nil {
+		t.Fatalf("back from a link it lost, a relay was refused for the joins that link carried: %v", err)
+	}
 }
 
 // TestTheRelaysOnOneLinkShareTheirChallenges: the relays on one of the host's links have
 // as many challenges outstanding between them as one door holds dials from its question
-// to their seat, each good until then. One more ends that link's oldest, whenever they
-// were asked for, and never another link's.
+// to their seat, each good until then. One more ends the asking relay's own oldest there,
+// the link's where it has none, whenever they were asked for, and never another link's.
 func TestTheRelaysOnOneLinkShareTheirChallenges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host, relay, deep := relayedSession(t)
@@ -328,6 +365,10 @@ func TestTheRelaysOnOneLinkShareTheirChallenges(t *testing.T) {
 		}
 		if asked := ask(share+2, time.Millisecond); good(2, asked[0]) || good(3, asked[1]) || !good(2, asked[2]) {
 			t.Error("with a link two challenges past its share, its two oldest did not give way alone")
+		}
+		asked := ask(share, time.Millisecond)
+		if _, err := deep.relayNonce(); err != nil || !good(2, asked[0]) || good(3, asked[1]) {
+			t.Errorf("one more asked by a relay (%v) ended another's challenge on its link, not its own oldest", err)
 		}
 		if ask(2*share, 0); len(host.relayNonces) != share+1 {
 			t.Errorf("asked in one instant, a link has %d challenges outstanding, want its share of %d", len(host.relayNonces)-1, share)

@@ -306,9 +306,10 @@ for the participant they name. A returning dial proves its key and is seated in 
 place that key holds, whatever gate the door keeps; a relay asks the authority for
 the challenge its door asks (`RelayNonce`) and carries the proofs on, so it can take
 nobody's place; the relays on one link have as many challenges outstanding between
-them as one door holds dials (`relayNoncesKept`), and one more ends that link's
-oldest, never another's. The keeper's store is every host's: a page's `localStorage`,
-an entry a place, each tab's own `sessionStorage` where Web Locks are not offered, a
+them as one door holds dials (`relayNoncesKept`), and one more ends the asking relay's
+own oldest there, the link's where it has none, never another link's. The keeper's store
+is every host's: a page's `localStorage`, an entry a place, each tab's own
+`sessionStorage` where Web Locks are not offered, a
 terminal's or a desktop window's `places/` under the user's state directory, a file a
 place for the user alone (`paths.PlaceDir`), Android's in the app's files, each
 behind `[session] resume_after_restart`, on by default. A process, or a tab, holds
@@ -426,8 +427,9 @@ the site.
   a new one only while its holder is linked in none, neither in the place its key
   holds nor in the last new one it gave (`passSeatedLocked`), so a pass seats its
   holder once at a time; one linked there refuses the dial as its own key's would
-  (`settleStaleLink`). A keeper given a new place on a pass forgets the old one with
-  it once the session holds it no more (`PlaceKeeper.spend`), so another run of the
+  (`settleStaleLink`), before the seat gives any place up. The last new one is the
+  host's own note, so a successor goes by the place the pass's key holds alone. A
+  keeper given a new place on a pass forgets the old one with it once the session holds it no more (`PlaceKeeper.spend`), so another run of the
   user comes in as a newcomer does. It is what spares a redial the gate: the
   passphrase exchange at a player's door (§3.5), the ticket at a pod's (§3.6). The
   stream of a run's own bots, gated by nothing, asks for none.

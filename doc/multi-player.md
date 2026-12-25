@@ -698,11 +698,13 @@ The authority keeps each relayed join from the place it gives until the arrival
 crosses (`relayedJoin`). A relay's word that its joiner is in is taken for one of
 them alone, from the relay it was given through, and once. One with no arrival by
 `relayedLife` (20 s: the handshake past the offer, the gate's world, its install, and
-the relay's questions around them) is retired on the authority's next tick as an
-abandoned one is, a place taken back to its Wraith and a new one's identity to the
-pool. The relays on one of its links have `relayedKept` (4) on their way in between
-them, counted on the link since a path is its relays' word, and the next is refused
-`RefusalStarting`, which a seat and a person's dial retry in a moment. A session
+the relay's questions around them), or whose link's participant is away, is retired as
+an abandoned one is, a place taken back to its Wraith and a new one's identity to the
+pool, on the authority's next tick or, while the session stands held, between two
+(`DrainOffTick`). The relays on one of its links have `relayedKept` (4) new places on
+their way in between them, counted on the link since a path is its relays' word, and
+the next is refused `RefusalStarting`, which a seat and a person's dial retry in a
+moment; a player back for the place its key holds takes none of them. A session
 opened, left or taken over starts with none.
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps

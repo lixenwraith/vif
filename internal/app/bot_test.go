@@ -1616,11 +1616,16 @@ func TestDefaultTypesWhatItReaches(t *testing.T) {
 }
 
 // TestAPlayerComingBackTakesBackItsWraithAndItsBots: a guest whose run left joins
-// again from the same process, proving the keys it left under, and it and its bot
-// are given their own places back, the cursors their Wraiths kept. Under a hold the
-// guest is taken back held, and its bot once the session resumes.
+// again from the same process, proving the keys it left under, and it and its bots, more
+// than a link brings in at once, are given their own places back, the cursors their
+// Wraiths kept. Under a hold the guest is taken back held, and its bot once the session
+// resumes.
 func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 	for _, held := range []bool{false, true} {
+		bots := []string{"default"}
+		if !held {
+			bots = slices.Repeat(bots, parameter.MaxPlayers/4+1)
+		}
 		host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
 		tickUntilCursor(t, host)
 		// The host's cursor stands idle throughout, and its defeat would start a new game
@@ -1636,14 +1641,14 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 		}
 		stopTicks := tickInBackground(host)
 		t.Cleanup(func() { stopTicks(); host.Close() })
-		cfg := runConfig{Config: Config{Membership: Membership{JoinAddress: host.HostAddr(), Bots: []string{"default"}}},
+		cfg := runConfig{Config: Config{Membership: Membership{JoinAddress: host.HostAddr(), Bots: bots}},
 			wiring: wiring{membership: membership.Wiring{Places: membership.NewPlaceKeeper(nil)}}}
 		guest, leave := driveRun(t, "bot", cfg, "default", nil)
 		seated := func(run *App) bool {
 			bots := run.ctx.SessionCtl.BotSummary()
 			return strings.Contains(bots, "slot") && !strings.Contains(bots, "joining")
 		}
-		waitForCursors(t, host, 3)
+		waitForCursors(t, host, 2+len(bots))
 		left := places(host, everyone)
 		hold := func(on bool) { // settled, since a held run takes no tick to dispatch its end in
 			host.world.RunSafe(func() { host.ctx.PushLocal(event.EventGameHoldRequest, &event.GamePausePayload{Paused: on}) })
@@ -1659,7 +1664,7 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 			waitUntil(t, func() bool { return slices.Contains(departing(host), id) }, "the held host crossing the lost guest out")
 		} else {
 			leave()
-			waitForWraiths(t, host, 2)
+			waitForWraiths(t, host, 1+len(bots))
 		}
 
 		back, _ := driveRun(t, "bot", cfg, "default", nil)
@@ -1670,7 +1675,7 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 			}
 			hold(false)
 		}
-		waitUntil(t, func() bool { return seated(back) }, "the guest's bot seated again")
+		waitUntil(t, func() bool { return seated(back) }, "the guest's bots seated again")
 		waitForWraiths(t, host, 0)
 		if got := places(host, everyone); !maps.Equal(got, left) {
 			t.Fatalf("held %v: after coming back the session holds %v (entity, participant by slot), want the places it left, %v", held, got, left)

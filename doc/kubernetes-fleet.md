@@ -123,7 +123,7 @@ What bounds a stranger:
 - the join identity check, which refuses a peer that is not running this session
   before it is given a roster slot;
 - a person a player's `-relay` door brings in needs a pass the pod verified or the
-  place its own key holds, and the relays on one link hold four places at most on
+  place its own key holds, and the relays on one link hold four new places at most on
   their way in, twenty seconds each;
 - fuzz targets on what a stranger's bytes reach, the join, the peer link and a
   published door's streams (`internal/network`, framed by `pkg/network`): whatever a

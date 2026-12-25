@@ -1874,7 +1874,8 @@ func (m *Membership) crossParticipantArrival(id link.PeerID, slot uint8) {
 
 // crossArrivalLocked is crossParticipantArrival under the world lock. A participant
 // back in a place its key took back is no longer away from here, and brings the
-// record it left with. Caller MUST hold updateMutex.
+// record it left with; the join a relay carried it by is spent. Caller MUST hold
+// updateMutex.
 func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionMu.Lock()
 	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
@@ -1885,6 +1886,7 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(m.sessionRoster[i].Holder),
 		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.returning[id].record}
 	delete(m.returning, id)
+	delete(m.relayed, id)
 	m.sessionRoster[i].Away = false
 	m.awayOrder = slices.DeleteFunc(m.awayOrder, func(away link.PeerID) bool { return away == id })
 	m.sessionMu.Unlock()

@@ -157,15 +157,15 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 }
 
 // TestAPassSeatsItsHolderOnceAtATime: in a gated session a pass gives a new place only
-// while its holder is linked in none, whatever the seat asks for: not in the place its
-// key holds, nor in the last new one it gave, each in use while its link answers. One
-// away bars none, and is taken back by its own key all the same. An open session asks
+// while its holder is linked in none: not in the place its key holds, nor in the last new
+// one it gave, each in use while its link answers, and a seat refused gives nothing up.
+// One away bars none, and is taken back by its own key all the same. An open session asks
 // for no pass, and gives a new place on one as it does on a bare key.
 func TestAPassSeatsItsHolderOnceAtATime(t *testing.T) {
 	t.Parallel()
 	key, anew := network.NewKey(), network.SeatChoice{New: true}
 	// session is one a holder joined under key, and a seat of its on the pass that gave.
-	session := func(gated bool) (host *Membership, first link.PeerID, seat func(network.SeatChoice) (link.PeerID, error)) {
+	session := func(gated bool) (host *Membership, first link.PeerID, seat func(network.SeatChoice, ...network.Key) (link.PeerID, error)) {
 		host, _, _ = relayedSession(t)
 		if gated {
 			host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
@@ -175,9 +175,12 @@ func TestAPassSeatsItsHolderOnceAtATime(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("the holder's first seat: %v, a pass %t", err, ok)
 		}
-		return host, offer.Assigned, func(choice network.SeatChoice) (link.PeerID, error) {
-			offer, err := host.assignWith(network.Admission{Pass: &pass, Seat: choice,
-				Proofs: []network.Proof{{Key: network.NewKey().Public()}, {Key: key.Public()}}}, seatAnyone)
+		return host, offer.Assigned, func(choice network.SeatChoice, also ...network.Key) (link.PeerID, error) {
+			dial := network.Admission{Pass: &pass, Seat: choice}
+			for _, k := range append([]network.Key{network.NewKey(), key}, also...) {
+				dial.Proofs = append(dial.Proofs, network.Proof{Key: k.Public()})
+			}
+			offer, err := host.assignWith(dial, seatAnyone)
 			return offer.Assigned, err
 		}
 	}
@@ -188,6 +191,12 @@ func TestAPassSeatsItsHolderOnceAtATime(t *testing.T) {
 		if id, err := seat(choice); !errors.Is(err, inUse) {
 			t.Errorf("with the pass's own place linked, a seat asking %+v was given %d, %v; want it in use", choice, id, err)
 		}
+	}
+	waits := network.NewKey()
+	host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 9, Slot: 9, Away: true, Key: waits.ID()})
+	id, err := seat(network.SeatChoice{New: true, Drop: []string{waits.ID()}}, waits)
+	if dismissed := host.nextDismissal(); !errors.Is(err, inUse) || dismissed != 0 {
+		t.Errorf("a seat giving up a place that waits was given %d, %v, and %d dismissed; want it in use, and nobody", id, err, dismissed)
 	}
 	host.leaveRoster(first, false)
 	second, err := seat(anew)

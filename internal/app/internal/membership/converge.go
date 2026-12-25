@@ -175,6 +175,9 @@ func (m *Membership) DrainOffTick() {
 			m.hostResumed = false
 			m.releaseHold("Resumed by the host")
 		}
+		if m.ctx.TimeCtl.Held() && m.world.IsSessionCoordinator() {
+			m.retireRelayedLocked() // no tick of a held session's does (nextDismissal)
+		}
 		feed, _ = m.sessionTransportLocked().(*link.FeedPort)
 	})
 	if feed != nil {
