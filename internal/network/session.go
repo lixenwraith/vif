@@ -135,7 +135,8 @@ type sessionReply struct {
 	Identity PeerIdentity `json:"identity"`
 
 	// Listen is the address this participant bound, empty for a leaf. Declared, not
-	// confirmed: the coordinator dials it once before publishing it.
+	// confirmed: the coordinator completes a bare port from the connection and
+	// publishes it.
 	Listen string      `json:"listen,omitempty"`
 	Holder link.PeerID `json:"holder,omitempty"`
 	Bot    bool        `json:"bot,omitempty"`
@@ -987,8 +988,8 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 }
 
 // answerAdmission proves this dial's keys over the door's nonce, shows the pass it
-// holds for the session the door named, and reads the frame the door answers them
-// with. A door that takes no bare key asks for a credential this build has none of yet.
+// holds for the session the door named, opens the passphrase exchange where the door
+// takes no bare key, and reads the frame the door answers them with.
 func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link.Message, error) {
 	var ask AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {

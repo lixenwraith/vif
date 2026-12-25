@@ -32,8 +32,9 @@ type Config struct {
 
 	// TLS is the wss route's: the certificate a wss:// listener serves, and what a
 	// wss:// dial trusts in place of the system's roots and a self-signed door taken
-	// as it is. Nil serves no wss. TCP and ws stay plaintext whatever it holds: a
-	// session is trusted-peer by decision.
+	// as it is. Nil serves no wss. A tcp or ws door stays plaintext whatever it holds,
+	// a session being trusted-peer by decision; a vifs:// dial trusts by it as a wss://
+	// one does.
 	TLS *tls.Config
 
 	// Connection limits
@@ -98,7 +99,7 @@ type Config struct {
 	// a host's Address: the bound address is declared before the transport exists.
 	PreboundListener net.Listener
 
-	// OnAdmit runs once a join this transport accepted is a peer, on the accept
+	// OnAdmit runs once a join this transport accepted is a peer, on the handshake's
 	// goroutine, and sends a mid-run join its start gate and capture. It is apart
 	// from AcceptSession because the peer must receive crossings before its world is
 	// read, or the epochs between the two are lost to it.

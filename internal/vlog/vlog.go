@@ -105,7 +105,7 @@ const (
 	commissionedMaxSizeMB = 8
 	maxTotalSizeMB        = 512
 	minDiskFreeMB         = 100
-	flushIntervalMs       = 50 // one game tick; a crash loses at most one tick of records
+	flushIntervalMs       = 50 // one tick at the default tick; a crash loses at most 50 ms of records
 	retentionHrs          = 24.0
 	heartbeatS            = 60
 

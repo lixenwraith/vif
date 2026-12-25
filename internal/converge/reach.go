@@ -435,7 +435,7 @@ func (g *PeerLinkGate) KeyOf(id link.PeerID) string {
 	return r.authority.keyOf(id)
 }
 
-// admit is the acceptor hook: it answers nothing until the run is bound.
+// Admit is the acceptor hook: it answers nothing until the run is bound.
 func (g *PeerLinkGate) Admit(from link.PeerID) error {
 	r := g.reach.Load()
 	if r == nil {

@@ -436,9 +436,9 @@ const (
 	NetworkSuccessionWindow = 5 * time.Second
 
 	// NetworkFollowWindow is how long a person a relay carries in a session pinned to
-	// its host waits on that relay once the host has gone, before it forks alone: the
-	// relay's redial of the host, one window, then its fork, which takes the person's
-	// link to it down.
+	// its host waits on that relay once the host has gone, before it forks alone: time
+	// for a redial the host's door refuses and the fork after it, which takes the
+	// person's link down. A relay redialing a host gone silent outlasts it.
 	NetworkFollowWindow = 2 * NetworkSuccessionWindow
 
 	// NetworkSuccessionTicks is how long a host that took the term plays on before
@@ -497,11 +497,10 @@ const (
 	NetworkScheduledPerTick = EventQueueSize / (4 * MaxPlayers)
 
 	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often
-	// one dialing address may be admitted: each join costs the session a whole world
-	// for one connect. Keyed by address, since an identity is released when the
-	// connection drops; one NAT is one key, so the burst covers a household, four
-	// players each joining, coming back and spectating, beside one run's redials.
-	// Tracked bounds the limiter itself, so the defense cannot become the leak.
+	// one dialing address is admitted, each join costing the session a whole world.
+	// Keyed by address, an identity being released as its connection drops; one NAT is
+	// one key, so the burst covers a household, four players each joining, coming back
+	// and spectating, beside one run's redials. Tracked bounds the limiter itself.
 	NetworkAdmitWindow  = time.Minute
 	NetworkAdmitBurst   = 20
 	NetworkAdmitTracked = 1024
