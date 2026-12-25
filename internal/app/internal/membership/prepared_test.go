@@ -198,7 +198,7 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 
 // TestARelayDoorIsPublishedUnderItsSessionsPin: a run that relays through the front
 // door its session's site pinned publishes there by the pin, and to no other's
-// certificate.
+// certificate; under a -ca it goes by what that names.
 func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
 	served, err := link.SelfSignedTLS(nil)
 	if err != nil {
@@ -210,12 +210,21 @@ func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
 	}
 	defer router.Close()
 	at := "vifs://" + router.Addr().String()
-	for fingerprint, theirs := range map[string]bool{link.Fingerprint(served): true, "sha256:" + strings.Repeat("00", 32): false} {
-		pin, err := link.PinTLS(fingerprint)
+	its, other := link.Fingerprint(served), "sha256:"+strings.Repeat("00", 32)
+	for _, tt := range []struct {
+		pin, ca string
+		theirs  bool
+	}{{its, "", true}, {other, "", false}, {its, other, false}, {other, its, true}} {
+		pin, err := link.PinTLS(tt.pin)
 		if err != nil {
 			t.Fatal(err)
 		}
 		m := &Membership{cfg: &config.Membership{DoorPin: link.DoorPin{Addr: at, TLS: pin}}, log: vlog.Default()}
+		if tt.ca != "" {
+			if m.cfg.Trust, err = link.TrustTLS(tt.ca); err != nil {
+				t.Fatal(err)
+			}
+		}
 		m.publishDoor(at)
 		conn, err := router.Accept()
 		if err != nil {
@@ -226,8 +235,8 @@ func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
 		_, err = conn.Read(make([]byte, 1))
 		_ = conn.Close()
 		m.tunnelStop()
-		if (err == nil) != theirs {
-			t.Errorf("a door published at a router pinned to %s: %v; want it published %t", fingerprint, err, theirs)
+		if (err == nil) != tt.theirs {
+			t.Errorf("a door published at a router pinned to %s, under -ca %q: %v; want it published %t", tt.pin, tt.ca, err, tt.theirs)
 		}
 	}
 }
