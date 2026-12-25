@@ -270,9 +270,10 @@ snapshot assembly, is the code a native client runs.
 
 That is why message boundaries need not be frame boundaries. `Decode` reads with
 `io.ReadFull` from a stream, so a receiver reassembles whatever chunking the path
-produced, exactly as it does from TCP. The inbound queue is bounded at
-`wsQueueMessages`: a browser offers a receiver no backpressure, so the link is
-closed rather than left growing the tab's heap. A native build dials the same
+produced, exactly as it does from TCP. The inbound queue is bounded in messages
+(`wsQueueMessages`) and in bytes (`wsQueueBytes`): a browser offers a receiver no
+backpressure, so the link is closed rather than left growing the tab's heap. A native
+build dials the same
 route with `pkg/websocket`, whose `Conn` has the same shape: a byte stream across
 messages, one frame per write, deadlines passed to the socket.
 

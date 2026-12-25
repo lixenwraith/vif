@@ -3,25 +3,22 @@
 package network
 
 import (
+	"errors"
 	"syscall/js"
 	"testing"
 	"time"
 )
 
-// TestAClosedBrowserSocketCallsNothingBack: a browser fires close after close()
-// returns, so a listener released before it is taken off would be called released.
-func TestAClosedBrowserSocketCallsNothingBack(t *testing.T) {
+// browserLink dials a page's link over a stand-in for its WebSocket, vifSocket, which
+// opens at once and carries what the test fires.
+func browserLink(t *testing.T) *wsConn {
+	t.Helper()
 	global := js.Global()
-	native, report := global.Get("WebSocket"), global.Get("console").Get("error")
-	defer func() {
-		global.Set("WebSocket", native)
-		global.Get("console").Set("error", report)
-	}()
+	native := global.Get("WebSocket")
+	t.Cleanup(func() { global.Set("WebSocket", native) })
 	global.Call("eval", `
-		globalThis.vifReported = [];
-		console.error = (...args) => { vifReported.push(args.join(" ")); };
 		globalThis.WebSocket = class {
-			constructor() { this.on = {}; setTimeout(() => this.fire("open", {}), 0); }
+			constructor() { globalThis.vifSocket = this; this.on = {}; setTimeout(() => this.fire("open", {}), 0); }
 			addEventListener(event, fn) { (this.on[event] ||= []).push(fn); }
 			removeEventListener(event, fn) { this.on[event] = (this.on[event] || []).filter(f => f !== fn); }
 			fire(event, e) { for (const fn of this.on[event] || []) fn(e); }
@@ -32,6 +29,51 @@ func TestAClosedBrowserSocketCallsNothingBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn.(*wsConn)
+}
+
+// TestABrowserLinkHoldsABoundedAmountUnread: a page's link holds a feed's starting
+// point and its tail unread at most, and what is read makes room. A message past
+// that ends the link before it is copied, once what came before it was read.
+func TestABrowserLinkHoldsABoundedAmountUnread(t *testing.T) {
+	link, feed := browserLink(t), DefaultFeedConfig()
+	arrives := func(data any) {
+		js.Global().Get("vifSocket").Call("fire", "message", map[string]any{"data": data})
+	}
+	buffer := js.Global().Get("ArrayBuffer")
+	arrives(buffer.New(feed.Head))
+	arrives(buffer.New(feed.Tail))
+	_ = link.SetReadDeadline(time.Now().Add(10 * time.Second))
+	some, read := make([]byte, 1<<20), 0
+	for n, err := link.Read(some); read < len(some); n, err = link.Read(some[:len(some)-read]) {
+		if read += n; err != nil {
+			t.Fatal(err)
+		}
+	}
+	arrives(buffer.New(read))
+	arrives(map[string]any{"byteLength": 1}) // no buffer: copied, it would read as none
+	for {
+		n, err := link.Read(some)
+		if read += n; err != nil {
+			if want := feed.Head + feed.Tail + 1<<20; !errors.Is(err, errWSOverrun) || read != want {
+				t.Fatalf("the link ended after %d bytes as %v, want %d and its overrun", read, err, want)
+			}
+			return
+		}
+	}
+}
+
+// TestAClosedBrowserSocketCallsNothingBack: a browser fires close after close()
+// returns, so a listener released before it is taken off would be called released.
+func TestAClosedBrowserSocketCallsNothingBack(t *testing.T) {
+	global := js.Global()
+	report := global.Get("console").Get("error")
+	defer func() { global.Get("console").Set("error", report) }()
+	global.Call("eval", `
+		globalThis.vifReported = [];
+		console.error = (...args) => { vifReported.push(args.join(" ")); };`)
+	conn := browserLink(t)
 	_ = conn.Close()
 	time.Sleep(20 * time.Millisecond) // the browser's turn, which fires the close
 	if reported := global.Get("vifReported"); reported.Length() != 0 {

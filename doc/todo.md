@@ -2186,8 +2186,6 @@ Rules the documents state that a test would not miss:
   `discovery.go`, `probe.go`), `pkg/fetch/fetch_wasm.go`, `cmd/vif/main.go`
 - Guide: [Services §10](services-and-networking.md#10-timeouts-limits-and-security)
 
-- A page's link bounds its unread messages by count, and its `fetch.Do` reads a
-  whole body before it cuts it: bound both in bytes.
 - A door's admission table gives each IPv6 /48 a sixteenth of its rows: share them
   a level higher, so IPv6 holds half at most.
 - A nearby game's row follows the lowest address its nonce is heard from, and one

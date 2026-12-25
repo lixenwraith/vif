@@ -65,13 +65,21 @@ func Do(r Request, limit int64, timeout time.Duration) (reply Reply, err error) 
 	}
 	reply.Code = resp.Get("status").Int()
 	reply.Status = strconv.Itoa(reply.Code) // statusText is the site's own words
-	buffer, err := await(resp.Call("arrayBuffer"))
-	if err != nil {
-		return reply, err
+	body := resp.Get("body")
+	if !body.Truthy() {
+		return reply, nil // a status that carries none
 	}
-	view := global.Get("Uint8Array").New(buffer)
-	reply.Body = make([]byte, min(int64(view.Length()), limit))
-	js.CopyBytesToGo(reply.Body, view)
+	reader := body.Call("getReader")
+	for int64(len(reply.Body)) < limit {
+		part, err := await(reader.Call("read"))
+		if err != nil || part.Get("done").Bool() {
+			return reply, err
+		}
+		at, bytes := len(reply.Body), part.Get("value")
+		reply.Body = append(reply.Body, make([]byte, min(int64(bytes.Length()), limit-int64(at)))...)
+		js.CopyBytesToGo(reply.Body[at:], bytes)
+	}
+	_, _ = await(reader.Call("cancel"))
 	return reply, nil
 }
 

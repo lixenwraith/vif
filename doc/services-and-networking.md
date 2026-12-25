@@ -303,10 +303,11 @@ description, why a feed ended.
 handshake, admission, fences, snapshot assembly — is the code a TCP client runs. A
 WebSocket message is not a frame boundary; `Decode` reassembles the stream exactly
 as it does from a socket. A browser link holds at most 1,024 arrived-but-unread
-messages and fails past that, since a page has no backpressure to offer, and it
-writes without a linger, since each write is already one message. Every admitted
-stream is keyed by the coordinator's participant ID rather than accept order. The
-peer manager enforces the configured cap and duplicate-ID rejection.
+messages and 36 MiB of them, a feed's largest starting point and its tail, and fails
+past either, since a page has no backpressure to offer. It writes without a linger,
+since each write is already one message. Every admitted stream is keyed by the
+coordinator's participant ID rather than accept order. The peer manager enforces the
+configured cap and duplicate-ID rejection.
 
 Each peer owns a bounded send queue, exact-frame read loop, encode/flush loop and
 close monitor. `Stop` closes its listeners, then ends the handshakes still in flight
