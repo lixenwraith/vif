@@ -592,6 +592,9 @@ func (m *Membership) placesWaiting(of func(d *proving, key string) (at string, o
 // another host, and that dial shows this one its key.
 var errKeptElsewhere = errors.New("the place asked for was kept at another host")
 
+// ErrPlaceGone refuses the slot a join named, where no place of its user's waits.
+var ErrPlaceGone = errors.New("the place asked for waits no more")
+
 // seatChoice is what a seat asks its host for place: the kept place on the slot
 // named, refused where none of this run's waits there, and errKeptElsewhere beside it
 // where another dial has yet to prove it; a new place, giving up each its dial proved,
@@ -614,7 +617,7 @@ func (m *Membership) seatChoice(place config.JoinPlace) (network.SeatChoice, err
 				return network.SeatChoice{Take: k.key}, errKeptElsewhere
 			}
 		}
-		return network.SeatChoice{}, fmt.Errorf("no place of yours waits on slot %X", place.Slot)
+		return network.SeatChoice{}, link.PlainError{Text: fmt.Sprintf("no place of yours waits on slot %X", place.Slot), Cause: ErrPlaceGone}
 	}
 	return network.SeatChoice{}, nil
 }

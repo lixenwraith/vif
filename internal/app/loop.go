@@ -143,9 +143,10 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 }
 
 // openRun builds the App, retrying while the coordinator this participant follows
-// rebuilds itself, each dial after a wait that grows (network.Redial). A first -join
-// retries only a refusal that passes in moments: it reports a host that is not there
-// at once, which is what an operator dialing by hand wants.
+// rebuilds itself, each dial after a wait that grows (network.Redial) and for any place
+// once the one named has run out. A first -join retries only a refusal that passes in
+// moments: it reports a host that is not there at once, which is what an operator dialing
+// by hand wants.
 func openRun(cfg runConfig, rejoin bool) (*App, error) {
 	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
 	var pace network.Redial
@@ -161,6 +162,9 @@ func openRun(cfg runConfig, rejoin bool) (*App, error) {
 		// A dial the run before handed over ends with the attempt that failed on it,
 		// as a seat refused once the world was built does: the next one dials afresh.
 		cfg.wiring.dialed = nil
+		if errors.Is(err, membership.ErrPlaceGone) {
+			cfg.Membership.JoinPlace = JoinPlace{}
+		}
 		time.Sleep(pace.Next()) // [wall] a link wait
 	}
 }

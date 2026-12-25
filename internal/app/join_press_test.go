@@ -777,6 +777,30 @@ func TestARetriedOpenDialsAfresh(t *testing.T) {
 	}
 }
 
+// TestARejoinLetsGoOfASlotThatWaitsNoMore: a slot named for a place that has run out is
+// refused to the join its player started, and a run brought back to its session with that
+// word takes a new place there.
+func TestARejoinLetsGoOfASlotThatWaitsNoMore(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	host := hostingRun(t, 0x3043, 4)
+	cfg := joinerConfig(host.HostAddr(), false)
+	cfg.Membership.JoinPlace = JoinPlace{Named: true, Slot: 9}
+	if a, err := openRun(cfg, false); !errors.Is(err, membership.ErrPlaceGone) {
+		if a != nil {
+			a.Close()
+		}
+		t.Fatalf("a join naming a slot nobody waits on was answered %v; want it refused", err)
+	}
+	a, err := openRun(cfg, true)
+	if err != nil {
+		t.Fatalf("a rejoin naming a slot nobody waits on: %v; want a new place", err)
+	}
+	t.Cleanup(a.Close)
+	if !a.membership.HoldsPlace() {
+		t.Fatal("the rejoined run holds no place")
+	}
+}
+
 // TestAJoinerLandsInAGameWaitingForItsHostsStart: a joiner arriving while its host's
 // new game waits for the host's press waits for it too, as that rather than as a
 // pause, and starts at the host's press with nothing said.
