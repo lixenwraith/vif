@@ -1590,9 +1590,10 @@ What would close it:
 - Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
 A start gate's press names a kept place by its slot's digit, which a touch cannot
-say: a tap takes the first place that waits. Closes with the waiting slots as
-buttons on each start screen and under the gate's ask, beside the one that resets
-the identity.
+say: a tap takes the first place that waits, and none kept at another host, which is
+shown one by its slot alone. Closes with the waiting slots as buttons on each start
+screen and under the gate's ask, those kept elsewhere among them, beside the one that
+resets the identity.
 
 ### Close what a relayed player's departure still leaves open
 

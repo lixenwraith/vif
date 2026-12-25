@@ -277,9 +277,9 @@ func (k *Key) UnmarshalJSON(data []byte) error {
 func ValidPublicKey(key []byte) bool { return len(key) == ed25519.PublicKeySize }
 
 // SignProof is a dialer's proof for one dial: the key's signature over the door's nonce
-// and what binds the dial to its channel (exchangeBinding), so one read off a stream, or
-// carried on by who ends its TLS, is good on no other. The session's name is not signed,
-// since a front door rewrites it on the way to the door that chose the nonce.
+// and what binds the dial to its channel (exchangeBinding), so one read off a stream, or,
+// where the door binds, carried on by who ends its TLS, is good on no other. The
+// session's name is not signed, since a front door rewrites it on the way to the door.
 func (k Key) SignProof(nonce string, binding []byte) []byte {
 	return ed25519.Sign(k.private, signable("proof", []byte(nonce), binding))
 }
