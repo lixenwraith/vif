@@ -12,7 +12,7 @@ type componentRule struct {
 
 // componentDomains is the audit table for AddComponentMask, derived from
 // manifest.Components. A bit absent here attaches in either domain.
-var componentDomains = map[uint64]componentRule{
+var componentDomains = map[ComponentBit]componentRule{
 	NuggetBit:       {"Nugget", core.DomainPlayer},
 	CursorBit:       {"Cursor", core.DomainShared},
 	WraithBit:       {"Wraith", core.DomainShared},

@@ -612,8 +612,8 @@ func (c *PlayerCoder) Install(w *World, whole bool) error {
 	w.reconcilePlayerWorld(&c.rows, &c.last, since, &c.emptied)
 	// A store that let its last row of an entity go leaves the entity's empty mask
 	for _, e := range c.emptied {
-		if mask, ok := w.componentMask[e]; ok && mask == 0 {
-			delete(w.componentMask, e)
+		if mask, ok := w.masks.get(e); ok && mask.empty() {
+			w.masks.drop(e)
 		}
 	}
 	top := uint64(0)

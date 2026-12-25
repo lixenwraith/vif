@@ -880,11 +880,10 @@ A machine adds no source of divergence and no identity of its own.
   bumps `snapshot.Schema`; a change to an event's payload bumps
   `event.JournalSchema`; a change to what `-schema` prints bumps
   `manifest.SchemaVersion`; the fingerprint moves only with `definition.go`.
-- **Component mask.** The entity mask is a `uint64`, so the manifest holds at most
-  64 components, and a 65th fails to compile (`1 << iota` overflows). Data species
-  spend no bit: all of them share `Behavior`, the program index inside. Widening
-  the mask to `[2]uint64` would touch `World.AddComponentMask`, its removal and
-  reads in `internal/engine` and the generated `Bit` constants.
+- **Component mask.** The entity mask is `engine.Mask`, 256 bits
+  ([ECS §2](ecs-and-events.md#2-entities-and-typed-stores)), so the manifest holds
+  at most 255 components, and one more stops the generator. Data species spend no
+  bit: all of them share `Behavior`, the program index inside.
 
 ## 8. Verification
 

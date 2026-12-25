@@ -494,11 +494,11 @@ func (r *WorldReconcile) compared(d SharedWorldDelta) *WorldReconcile {
 // src's. Caller MUST hold both worlds' updateMutex.
 func (r *WorldReconcile) Finish() {
 	gone := make([]core.Entity, 0, 8)
-	for e := range r.dst.componentMask {
+	for e := range r.dst.masks.each {
 		if e.Domain() != core.DomainShared {
 			continue
 		}
-		if mask, ok := r.src.componentMask[e]; !ok || mask == 0 {
+		if mask, ok := r.src.masks.get(e); !ok || mask.empty() {
 			gone = append(gone, e)
 		}
 	}

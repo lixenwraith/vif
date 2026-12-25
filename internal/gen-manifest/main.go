@@ -23,6 +23,13 @@ type ComponentDef struct {
 	Field  string
 	Type   string
 	Domain string
+	Bit    int // index of the component's bit in an entity's mask
+}
+
+// maskWord is the stores whose bits share one 64-bit word of the mask
+type maskWord struct {
+	Index      int
+	Components []ComponentDef
 }
 
 // HoldsPlayer reports whether the store can hold a player-domain entity
@@ -107,12 +114,42 @@ type RendererDef struct {
 
 type Definitions struct {
 	Components     []ComponentDef
+	MaskWords      int // the mask's 64-bit words
+	PositionBit    int
 	Equal          []EqualFunc
 	Columns        []ColumnFunc
 	Leaves         []LeafFunc
 	Systems        []SystemDef
 	ContextSystems []SystemDef
 	Renderers      []RendererDef
+}
+
+// Words groups the components by the mask word their bit sits in, a word that
+// holds any
+func (d Definitions) Words() []maskWord {
+	var words []maskWord
+	for _, c := range d.Components {
+		if w := c.Bit / 64; w == len(words) {
+			words = append(words, maskWord{Index: w})
+		}
+		words[c.Bit/64].Components = append(words[c.Bit/64].Components, c)
+	}
+	return words
+}
+
+// maskWords is the 64-bit words of an entity's mask: a bit a component and the
+// position store's
+const maskWords = 4
+
+// placeBits gives every component and the position store its bit of the mask
+func placeBits(d *Definitions) {
+	if n := len(d.Components) + 1; n > maskWords*64 {
+		panic(fmt.Sprintf("%d components and the position store need more than the mask's %d bits", n-1, maskWords*64))
+	}
+	for i := range d.Components {
+		d.Components[i].Bit = i
+	}
+	d.MaskWords, d.PositionBit = maskWords, len(d.Components)
 }
 
 func (d Definitions) CoreSystems() []SystemDef {
@@ -169,6 +206,7 @@ var eventClasses = map[string]string{
 
 func main() {
 	defs := parseDefinitions("definition.go") // cwd is 'manifest/'
+	placeBits(&defs)
 	defs.Equal = equalFuncs(defs)
 	defs.Columns = columnFuncs(defs)
 	defs.Leaves = leafFuncs(defs)
@@ -450,13 +488,16 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 )
 
-// Component ID Bitmasks Mapping for Engine-Level Entity Signatures
-// Used for O(1) destruction skipping and future fast queries
+// maskWords is the 64-bit words of an entity's mask, which holds a bit a store
+const maskWords = {{ .MaskWords }}
+
+// A store's bit in an entity's mask, by which destruction skips the stores an
+// entity is not in
 const (
-{{- range $index, $comp := .Components }}
-	{{ if eq $index 0 }}{{ $comp.Field }}Bit uint64 = 1 << iota{{ else }}{{ $comp.Field }}Bit{{ end }}
+{{- range .Components }}
+	{{ .Field }}Bit ComponentBit = {{ .Bit }}
 {{- end }}
-	PositionBit // Special index designated for spatial grid presence
+	PositionBit ComponentBit = {{ .PositionBit }} // the position store's
 )
 
 // Component provides typed component store pointers
@@ -479,58 +520,48 @@ func initComponents(w *World) {
 // removeEntity removes entity from every component store
 // Caller MUST hold updateMutex
 func (w *World) removeEntity(e core.Entity) {
-
-	// Guard against unallocated entity
-	mask, ok := w.componentMask[e]
+	mask, ok := w.masks.get(e)
 	if !ok {
 		return
 	}
-
-	// O(1) Fast-Path: If the entity has no components, exit immediately
-	if mask == 0 {
-		delete(w.componentMask, e)
-		return
-	}
-
-	// O(1) Skip: Only invoke removal on stores where the bit is strictly present
+{{- range .Words }}
+	if m := mask[{{ .Index }}]; m != 0 {
 {{- range .Components }}
-	if mask&{{ .Field }}Bit != 0 {
-		w.Components.{{ .Field }}.RemoveEntity(e, true)
+		if m&(1<<({{ .Field }}Bit&63)) != 0 {
+			w.Components.{{ .Field }}.RemoveEntity(e, true)
+		}
+{{- end }}
 	}
 {{- end }}
-	if mask&PositionBit != 0 {
+	if mask.Has(PositionBit) {
 		w.Positions.RemoveEntity(e, true)
 	}
-
-	// Remove entity from component mask
-	delete(w.componentMask, e)
+	w.masks.drop(e)
 }
 
 // removeEntitiesBatch removes entities from all stores using batch operations
 // Caller MUST hold updateMutex
 func (w *World) removeEntitiesBatch(entities []core.Entity) {
-	// Union of component signatures: skip every store no entity touches
-	var union uint64
+	// Union of the entities' masks: skip every store no entity touches
+	var union Mask
 	for _, e := range entities {
-		union |= w.componentMask[e]
+		m, _ := w.masks.get(e)
+		union.or(m)
 	}
-	if union == 0 {
-		for _, e := range entities {
-			delete(w.componentMask, e)
-		}
-		return
-	}
+{{- range .Words }}
+	if u := union[{{ .Index }}]; u != 0 {
 {{- range .Components }}
-	if union&{{ .Field }}Bit != 0 {
-		w.Components.{{ .Field }}.RemoveBatch(entities, true)
+		if u&(1<<({{ .Field }}Bit&63)) != 0 {
+			w.Components.{{ .Field }}.RemoveBatch(entities, true)
+		}
+{{- end }}
 	}
 {{- end }}
-	if union&PositionBit != 0 {
+	if union.Has(PositionBit) {
 		w.Positions.RemoveBatch(entities, true)
 	}
-
 	for _, e := range entities {
-		delete(w.componentMask, e)
+		w.masks.drop(e)
 	}
 }
 
@@ -541,9 +572,7 @@ func (w *World) wipeAll() {
 	w.Components.{{ .Field }}.ClearAllComponents()
 {{- end }}
 	w.Positions.Clear()
-	
-	// Clear component mask
-	clear(w.componentMask)
+	w.masks.clear()
 }
 
 // componentCopies is every component store detached from its world, in dense order
@@ -1071,7 +1100,7 @@ type componentRule struct {
 
 // componentDomains is the audit table for AddComponentMask, derived from
 // manifest.Components. A bit absent here attaches in either domain.
-var componentDomains = map[uint64]componentRule{
+var componentDomains = map[ComponentBit]componentRule{
 {{- range .Components }}{{ if .DomainConst }}
 	{{ .Field }}Bit: {"{{ .Field }}", {{ .DomainConst }}},
 {{- end }}{{ end }}
@@ -1370,7 +1399,7 @@ func (w *World) ReconcileSharedWorld(s SharedWorldState) {
 	// Entities the authority no longer holds leave whole, so no zero-component
 	// mask entry is left behind for clearSharedEntities to find later.
 	gone := make([]core.Entity, 0, 8)
-	for e := range w.componentMask {
+	for e := range w.masks.each {
 		if e.Domain() != core.DomainShared {
 			continue
 		}
@@ -1416,8 +1445,8 @@ func (w *World) ReconcileSharedFrom(src *World, record bool) *WorldReconcile {
 //
 // Caller MUST hold updateMutex.
 func (w *World) clearSharedEntities() {
-	shared := make([]core.Entity, 0, len(w.componentMask))
-	for e := range w.componentMask {
+	shared := make([]core.Entity, 0, w.masks.len())
+	for e := range w.masks.each {
 		if e.Domain() == core.DomainShared {
 			shared = append(shared, e)
 		}

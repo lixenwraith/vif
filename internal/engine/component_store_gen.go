@@ -7,72 +7,75 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 )
 
-// Component ID Bitmasks Mapping for Engine-Level Entity Signatures
-// Used for O(1) destruction skipping and future fast queries
+// maskWords is the 64-bit words of an entity's mask, which holds a bit a store
+const maskWords = 4
+
+// A store's bit in an entity's mask, by which destruction skips the stores an
+// entity is not in
 const (
-	GlyphBit uint64 = 1 << iota
-	SigilBit
-	NuggetBit
-	CursorBit
-	WraithBit
-	ProtectionBit
-	KineticBit
-	WallBit
-	LootBit
-	GatewayBit
-	EnergyBit
-	HeatBit
-	ShieldBit
-	BoostBit
-	WeaponBit
-	OrbBit
-	PingBit
-	CursorViewBit
-	ParticleBit
-	TracerBit
-	NavigationBit
-	CombatBit
-	GenotypeBit
-	LightningBit
-	MissileBit
-	MountBit
-	RayBit
-	PulseBit
-	SpiritBit
-	ChainBit
-	MaterializeBit
-	TargetBit
-	TargetAnchorBit
-	DrainBit
-	QuasarBit
-	SwarmBit
-	StormBit
-	StormCircleBit
-	BulletBit
-	PylonBit
-	SnakeBit
-	SnakeHeadBit
-	SnakeBodyBit
-	SnakeMemberBit
-	EyeBit
-	TowerBit
-	SquareBit
-	KrakenBit
-	DevourerBit
-	DevourerGutBit
-	BehaviorBit
-	HeaderBit
-	MemberBit
-	GoldBit
-	FlashBit
-	FadeoutBit
-	SplashBit
-	VisionBit
-	MarkerBit
-	ButtonBit
-	DeathBit
-	TimerBit
-	PositionBit // Special index designated for spatial grid presence
+	GlyphBit        ComponentBit = 0
+	SigilBit        ComponentBit = 1
+	NuggetBit       ComponentBit = 2
+	CursorBit       ComponentBit = 3
+	WraithBit       ComponentBit = 4
+	ProtectionBit   ComponentBit = 5
+	KineticBit      ComponentBit = 6
+	WallBit         ComponentBit = 7
+	LootBit         ComponentBit = 8
+	GatewayBit      ComponentBit = 9
+	EnergyBit       ComponentBit = 10
+	HeatBit         ComponentBit = 11
+	ShieldBit       ComponentBit = 12
+	BoostBit        ComponentBit = 13
+	WeaponBit       ComponentBit = 14
+	OrbBit          ComponentBit = 15
+	PingBit         ComponentBit = 16
+	CursorViewBit   ComponentBit = 17
+	ParticleBit     ComponentBit = 18
+	TracerBit       ComponentBit = 19
+	NavigationBit   ComponentBit = 20
+	CombatBit       ComponentBit = 21
+	GenotypeBit     ComponentBit = 22
+	LightningBit    ComponentBit = 23
+	MissileBit      ComponentBit = 24
+	MountBit        ComponentBit = 25
+	RayBit          ComponentBit = 26
+	PulseBit        ComponentBit = 27
+	SpiritBit       ComponentBit = 28
+	ChainBit        ComponentBit = 29
+	MaterializeBit  ComponentBit = 30
+	TargetBit       ComponentBit = 31
+	TargetAnchorBit ComponentBit = 32
+	DrainBit        ComponentBit = 33
+	QuasarBit       ComponentBit = 34
+	SwarmBit        ComponentBit = 35
+	StormBit        ComponentBit = 36
+	StormCircleBit  ComponentBit = 37
+	BulletBit       ComponentBit = 38
+	PylonBit        ComponentBit = 39
+	SnakeBit        ComponentBit = 40
+	SnakeHeadBit    ComponentBit = 41
+	SnakeBodyBit    ComponentBit = 42
+	SnakeMemberBit  ComponentBit = 43
+	EyeBit          ComponentBit = 44
+	TowerBit        ComponentBit = 45
+	SquareBit       ComponentBit = 46
+	KrakenBit       ComponentBit = 47
+	DevourerBit     ComponentBit = 48
+	DevourerGutBit  ComponentBit = 49
+	BehaviorBit     ComponentBit = 50
+	HeaderBit       ComponentBit = 51
+	MemberBit       ComponentBit = 52
+	GoldBit         ComponentBit = 53
+	FlashBit        ComponentBit = 54
+	FadeoutBit      ComponentBit = 55
+	SplashBit       ComponentBit = 56
+	VisionBit       ComponentBit = 57
+	MarkerBit       ComponentBit = 58
+	ButtonBit       ComponentBit = 59
+	DeathBit        ComponentBit = 60
+	TimerBit        ComponentBit = 61
+	PositionBit     ComponentBit = 62 // the position store's
 )
 
 // Component provides typed component store pointers
@@ -213,420 +216,406 @@ func initComponents(w *World) {
 // removeEntity removes entity from every component store
 // Caller MUST hold updateMutex
 func (w *World) removeEntity(e core.Entity) {
-
-	// Guard against unallocated entity
-	mask, ok := w.componentMask[e]
+	mask, ok := w.masks.get(e)
 	if !ok {
 		return
 	}
-
-	// O(1) Fast-Path: If the entity has no components, exit immediately
-	if mask == 0 {
-		delete(w.componentMask, e)
-		return
+	if m := mask[0]; m != 0 {
+		if m&(1<<(GlyphBit&63)) != 0 {
+			w.Components.Glyph.RemoveEntity(e, true)
+		}
+		if m&(1<<(SigilBit&63)) != 0 {
+			w.Components.Sigil.RemoveEntity(e, true)
+		}
+		if m&(1<<(NuggetBit&63)) != 0 {
+			w.Components.Nugget.RemoveEntity(e, true)
+		}
+		if m&(1<<(CursorBit&63)) != 0 {
+			w.Components.Cursor.RemoveEntity(e, true)
+		}
+		if m&(1<<(WraithBit&63)) != 0 {
+			w.Components.Wraith.RemoveEntity(e, true)
+		}
+		if m&(1<<(ProtectionBit&63)) != 0 {
+			w.Components.Protection.RemoveEntity(e, true)
+		}
+		if m&(1<<(KineticBit&63)) != 0 {
+			w.Components.Kinetic.RemoveEntity(e, true)
+		}
+		if m&(1<<(WallBit&63)) != 0 {
+			w.Components.Wall.RemoveEntity(e, true)
+		}
+		if m&(1<<(LootBit&63)) != 0 {
+			w.Components.Loot.RemoveEntity(e, true)
+		}
+		if m&(1<<(GatewayBit&63)) != 0 {
+			w.Components.Gateway.RemoveEntity(e, true)
+		}
+		if m&(1<<(EnergyBit&63)) != 0 {
+			w.Components.Energy.RemoveEntity(e, true)
+		}
+		if m&(1<<(HeatBit&63)) != 0 {
+			w.Components.Heat.RemoveEntity(e, true)
+		}
+		if m&(1<<(ShieldBit&63)) != 0 {
+			w.Components.Shield.RemoveEntity(e, true)
+		}
+		if m&(1<<(BoostBit&63)) != 0 {
+			w.Components.Boost.RemoveEntity(e, true)
+		}
+		if m&(1<<(WeaponBit&63)) != 0 {
+			w.Components.Weapon.RemoveEntity(e, true)
+		}
+		if m&(1<<(OrbBit&63)) != 0 {
+			w.Components.Orb.RemoveEntity(e, true)
+		}
+		if m&(1<<(PingBit&63)) != 0 {
+			w.Components.Ping.RemoveEntity(e, true)
+		}
+		if m&(1<<(CursorViewBit&63)) != 0 {
+			w.Components.CursorView.RemoveEntity(e, true)
+		}
+		if m&(1<<(ParticleBit&63)) != 0 {
+			w.Components.Particle.RemoveEntity(e, true)
+		}
+		if m&(1<<(TracerBit&63)) != 0 {
+			w.Components.Tracer.RemoveEntity(e, true)
+		}
+		if m&(1<<(NavigationBit&63)) != 0 {
+			w.Components.Navigation.RemoveEntity(e, true)
+		}
+		if m&(1<<(CombatBit&63)) != 0 {
+			w.Components.Combat.RemoveEntity(e, true)
+		}
+		if m&(1<<(GenotypeBit&63)) != 0 {
+			w.Components.Genotype.RemoveEntity(e, true)
+		}
+		if m&(1<<(LightningBit&63)) != 0 {
+			w.Components.Lightning.RemoveEntity(e, true)
+		}
+		if m&(1<<(MissileBit&63)) != 0 {
+			w.Components.Missile.RemoveEntity(e, true)
+		}
+		if m&(1<<(MountBit&63)) != 0 {
+			w.Components.Mount.RemoveEntity(e, true)
+		}
+		if m&(1<<(RayBit&63)) != 0 {
+			w.Components.Ray.RemoveEntity(e, true)
+		}
+		if m&(1<<(PulseBit&63)) != 0 {
+			w.Components.Pulse.RemoveEntity(e, true)
+		}
+		if m&(1<<(SpiritBit&63)) != 0 {
+			w.Components.Spirit.RemoveEntity(e, true)
+		}
+		if m&(1<<(ChainBit&63)) != 0 {
+			w.Components.Chain.RemoveEntity(e, true)
+		}
+		if m&(1<<(MaterializeBit&63)) != 0 {
+			w.Components.Materialize.RemoveEntity(e, true)
+		}
+		if m&(1<<(TargetBit&63)) != 0 {
+			w.Components.Target.RemoveEntity(e, true)
+		}
+		if m&(1<<(TargetAnchorBit&63)) != 0 {
+			w.Components.TargetAnchor.RemoveEntity(e, true)
+		}
+		if m&(1<<(DrainBit&63)) != 0 {
+			w.Components.Drain.RemoveEntity(e, true)
+		}
+		if m&(1<<(QuasarBit&63)) != 0 {
+			w.Components.Quasar.RemoveEntity(e, true)
+		}
+		if m&(1<<(SwarmBit&63)) != 0 {
+			w.Components.Swarm.RemoveEntity(e, true)
+		}
+		if m&(1<<(StormBit&63)) != 0 {
+			w.Components.Storm.RemoveEntity(e, true)
+		}
+		if m&(1<<(StormCircleBit&63)) != 0 {
+			w.Components.StormCircle.RemoveEntity(e, true)
+		}
+		if m&(1<<(BulletBit&63)) != 0 {
+			w.Components.Bullet.RemoveEntity(e, true)
+		}
+		if m&(1<<(PylonBit&63)) != 0 {
+			w.Components.Pylon.RemoveEntity(e, true)
+		}
+		if m&(1<<(SnakeBit&63)) != 0 {
+			w.Components.Snake.RemoveEntity(e, true)
+		}
+		if m&(1<<(SnakeHeadBit&63)) != 0 {
+			w.Components.SnakeHead.RemoveEntity(e, true)
+		}
+		if m&(1<<(SnakeBodyBit&63)) != 0 {
+			w.Components.SnakeBody.RemoveEntity(e, true)
+		}
+		if m&(1<<(SnakeMemberBit&63)) != 0 {
+			w.Components.SnakeMember.RemoveEntity(e, true)
+		}
+		if m&(1<<(EyeBit&63)) != 0 {
+			w.Components.Eye.RemoveEntity(e, true)
+		}
+		if m&(1<<(TowerBit&63)) != 0 {
+			w.Components.Tower.RemoveEntity(e, true)
+		}
+		if m&(1<<(SquareBit&63)) != 0 {
+			w.Components.Square.RemoveEntity(e, true)
+		}
+		if m&(1<<(KrakenBit&63)) != 0 {
+			w.Components.Kraken.RemoveEntity(e, true)
+		}
+		if m&(1<<(DevourerBit&63)) != 0 {
+			w.Components.Devourer.RemoveEntity(e, true)
+		}
+		if m&(1<<(DevourerGutBit&63)) != 0 {
+			w.Components.DevourerGut.RemoveEntity(e, true)
+		}
+		if m&(1<<(BehaviorBit&63)) != 0 {
+			w.Components.Behavior.RemoveEntity(e, true)
+		}
+		if m&(1<<(HeaderBit&63)) != 0 {
+			w.Components.Header.RemoveEntity(e, true)
+		}
+		if m&(1<<(MemberBit&63)) != 0 {
+			w.Components.Member.RemoveEntity(e, true)
+		}
+		if m&(1<<(GoldBit&63)) != 0 {
+			w.Components.Gold.RemoveEntity(e, true)
+		}
+		if m&(1<<(FlashBit&63)) != 0 {
+			w.Components.Flash.RemoveEntity(e, true)
+		}
+		if m&(1<<(FadeoutBit&63)) != 0 {
+			w.Components.Fadeout.RemoveEntity(e, true)
+		}
+		if m&(1<<(SplashBit&63)) != 0 {
+			w.Components.Splash.RemoveEntity(e, true)
+		}
+		if m&(1<<(VisionBit&63)) != 0 {
+			w.Components.Vision.RemoveEntity(e, true)
+		}
+		if m&(1<<(MarkerBit&63)) != 0 {
+			w.Components.Marker.RemoveEntity(e, true)
+		}
+		if m&(1<<(ButtonBit&63)) != 0 {
+			w.Components.Button.RemoveEntity(e, true)
+		}
+		if m&(1<<(DeathBit&63)) != 0 {
+			w.Components.Death.RemoveEntity(e, true)
+		}
+		if m&(1<<(TimerBit&63)) != 0 {
+			w.Components.Timer.RemoveEntity(e, true)
+		}
 	}
-
-	// O(1) Skip: Only invoke removal on stores where the bit is strictly present
-	if mask&GlyphBit != 0 {
-		w.Components.Glyph.RemoveEntity(e, true)
-	}
-	if mask&SigilBit != 0 {
-		w.Components.Sigil.RemoveEntity(e, true)
-	}
-	if mask&NuggetBit != 0 {
-		w.Components.Nugget.RemoveEntity(e, true)
-	}
-	if mask&CursorBit != 0 {
-		w.Components.Cursor.RemoveEntity(e, true)
-	}
-	if mask&WraithBit != 0 {
-		w.Components.Wraith.RemoveEntity(e, true)
-	}
-	if mask&ProtectionBit != 0 {
-		w.Components.Protection.RemoveEntity(e, true)
-	}
-	if mask&KineticBit != 0 {
-		w.Components.Kinetic.RemoveEntity(e, true)
-	}
-	if mask&WallBit != 0 {
-		w.Components.Wall.RemoveEntity(e, true)
-	}
-	if mask&LootBit != 0 {
-		w.Components.Loot.RemoveEntity(e, true)
-	}
-	if mask&GatewayBit != 0 {
-		w.Components.Gateway.RemoveEntity(e, true)
-	}
-	if mask&EnergyBit != 0 {
-		w.Components.Energy.RemoveEntity(e, true)
-	}
-	if mask&HeatBit != 0 {
-		w.Components.Heat.RemoveEntity(e, true)
-	}
-	if mask&ShieldBit != 0 {
-		w.Components.Shield.RemoveEntity(e, true)
-	}
-	if mask&BoostBit != 0 {
-		w.Components.Boost.RemoveEntity(e, true)
-	}
-	if mask&WeaponBit != 0 {
-		w.Components.Weapon.RemoveEntity(e, true)
-	}
-	if mask&OrbBit != 0 {
-		w.Components.Orb.RemoveEntity(e, true)
-	}
-	if mask&PingBit != 0 {
-		w.Components.Ping.RemoveEntity(e, true)
-	}
-	if mask&CursorViewBit != 0 {
-		w.Components.CursorView.RemoveEntity(e, true)
-	}
-	if mask&ParticleBit != 0 {
-		w.Components.Particle.RemoveEntity(e, true)
-	}
-	if mask&TracerBit != 0 {
-		w.Components.Tracer.RemoveEntity(e, true)
-	}
-	if mask&NavigationBit != 0 {
-		w.Components.Navigation.RemoveEntity(e, true)
-	}
-	if mask&CombatBit != 0 {
-		w.Components.Combat.RemoveEntity(e, true)
-	}
-	if mask&GenotypeBit != 0 {
-		w.Components.Genotype.RemoveEntity(e, true)
-	}
-	if mask&LightningBit != 0 {
-		w.Components.Lightning.RemoveEntity(e, true)
-	}
-	if mask&MissileBit != 0 {
-		w.Components.Missile.RemoveEntity(e, true)
-	}
-	if mask&MountBit != 0 {
-		w.Components.Mount.RemoveEntity(e, true)
-	}
-	if mask&RayBit != 0 {
-		w.Components.Ray.RemoveEntity(e, true)
-	}
-	if mask&PulseBit != 0 {
-		w.Components.Pulse.RemoveEntity(e, true)
-	}
-	if mask&SpiritBit != 0 {
-		w.Components.Spirit.RemoveEntity(e, true)
-	}
-	if mask&ChainBit != 0 {
-		w.Components.Chain.RemoveEntity(e, true)
-	}
-	if mask&MaterializeBit != 0 {
-		w.Components.Materialize.RemoveEntity(e, true)
-	}
-	if mask&TargetBit != 0 {
-		w.Components.Target.RemoveEntity(e, true)
-	}
-	if mask&TargetAnchorBit != 0 {
-		w.Components.TargetAnchor.RemoveEntity(e, true)
-	}
-	if mask&DrainBit != 0 {
-		w.Components.Drain.RemoveEntity(e, true)
-	}
-	if mask&QuasarBit != 0 {
-		w.Components.Quasar.RemoveEntity(e, true)
-	}
-	if mask&SwarmBit != 0 {
-		w.Components.Swarm.RemoveEntity(e, true)
-	}
-	if mask&StormBit != 0 {
-		w.Components.Storm.RemoveEntity(e, true)
-	}
-	if mask&StormCircleBit != 0 {
-		w.Components.StormCircle.RemoveEntity(e, true)
-	}
-	if mask&BulletBit != 0 {
-		w.Components.Bullet.RemoveEntity(e, true)
-	}
-	if mask&PylonBit != 0 {
-		w.Components.Pylon.RemoveEntity(e, true)
-	}
-	if mask&SnakeBit != 0 {
-		w.Components.Snake.RemoveEntity(e, true)
-	}
-	if mask&SnakeHeadBit != 0 {
-		w.Components.SnakeHead.RemoveEntity(e, true)
-	}
-	if mask&SnakeBodyBit != 0 {
-		w.Components.SnakeBody.RemoveEntity(e, true)
-	}
-	if mask&SnakeMemberBit != 0 {
-		w.Components.SnakeMember.RemoveEntity(e, true)
-	}
-	if mask&EyeBit != 0 {
-		w.Components.Eye.RemoveEntity(e, true)
-	}
-	if mask&TowerBit != 0 {
-		w.Components.Tower.RemoveEntity(e, true)
-	}
-	if mask&SquareBit != 0 {
-		w.Components.Square.RemoveEntity(e, true)
-	}
-	if mask&KrakenBit != 0 {
-		w.Components.Kraken.RemoveEntity(e, true)
-	}
-	if mask&DevourerBit != 0 {
-		w.Components.Devourer.RemoveEntity(e, true)
-	}
-	if mask&DevourerGutBit != 0 {
-		w.Components.DevourerGut.RemoveEntity(e, true)
-	}
-	if mask&BehaviorBit != 0 {
-		w.Components.Behavior.RemoveEntity(e, true)
-	}
-	if mask&HeaderBit != 0 {
-		w.Components.Header.RemoveEntity(e, true)
-	}
-	if mask&MemberBit != 0 {
-		w.Components.Member.RemoveEntity(e, true)
-	}
-	if mask&GoldBit != 0 {
-		w.Components.Gold.RemoveEntity(e, true)
-	}
-	if mask&FlashBit != 0 {
-		w.Components.Flash.RemoveEntity(e, true)
-	}
-	if mask&FadeoutBit != 0 {
-		w.Components.Fadeout.RemoveEntity(e, true)
-	}
-	if mask&SplashBit != 0 {
-		w.Components.Splash.RemoveEntity(e, true)
-	}
-	if mask&VisionBit != 0 {
-		w.Components.Vision.RemoveEntity(e, true)
-	}
-	if mask&MarkerBit != 0 {
-		w.Components.Marker.RemoveEntity(e, true)
-	}
-	if mask&ButtonBit != 0 {
-		w.Components.Button.RemoveEntity(e, true)
-	}
-	if mask&DeathBit != 0 {
-		w.Components.Death.RemoveEntity(e, true)
-	}
-	if mask&TimerBit != 0 {
-		w.Components.Timer.RemoveEntity(e, true)
-	}
-	if mask&PositionBit != 0 {
+	if mask.Has(PositionBit) {
 		w.Positions.RemoveEntity(e, true)
 	}
-
-	// Remove entity from component mask
-	delete(w.componentMask, e)
+	w.masks.drop(e)
 }
 
 // removeEntitiesBatch removes entities from all stores using batch operations
 // Caller MUST hold updateMutex
 func (w *World) removeEntitiesBatch(entities []core.Entity) {
-	// Union of component signatures: skip every store no entity touches
-	var union uint64
+	// Union of the entities' masks: skip every store no entity touches
+	var union Mask
 	for _, e := range entities {
-		union |= w.componentMask[e]
+		m, _ := w.masks.get(e)
+		union.or(m)
 	}
-	if union == 0 {
-		for _, e := range entities {
-			delete(w.componentMask, e)
+	if u := union[0]; u != 0 {
+		if u&(1<<(GlyphBit&63)) != 0 {
+			w.Components.Glyph.RemoveBatch(entities, true)
 		}
-		return
+		if u&(1<<(SigilBit&63)) != 0 {
+			w.Components.Sigil.RemoveBatch(entities, true)
+		}
+		if u&(1<<(NuggetBit&63)) != 0 {
+			w.Components.Nugget.RemoveBatch(entities, true)
+		}
+		if u&(1<<(CursorBit&63)) != 0 {
+			w.Components.Cursor.RemoveBatch(entities, true)
+		}
+		if u&(1<<(WraithBit&63)) != 0 {
+			w.Components.Wraith.RemoveBatch(entities, true)
+		}
+		if u&(1<<(ProtectionBit&63)) != 0 {
+			w.Components.Protection.RemoveBatch(entities, true)
+		}
+		if u&(1<<(KineticBit&63)) != 0 {
+			w.Components.Kinetic.RemoveBatch(entities, true)
+		}
+		if u&(1<<(WallBit&63)) != 0 {
+			w.Components.Wall.RemoveBatch(entities, true)
+		}
+		if u&(1<<(LootBit&63)) != 0 {
+			w.Components.Loot.RemoveBatch(entities, true)
+		}
+		if u&(1<<(GatewayBit&63)) != 0 {
+			w.Components.Gateway.RemoveBatch(entities, true)
+		}
+		if u&(1<<(EnergyBit&63)) != 0 {
+			w.Components.Energy.RemoveBatch(entities, true)
+		}
+		if u&(1<<(HeatBit&63)) != 0 {
+			w.Components.Heat.RemoveBatch(entities, true)
+		}
+		if u&(1<<(ShieldBit&63)) != 0 {
+			w.Components.Shield.RemoveBatch(entities, true)
+		}
+		if u&(1<<(BoostBit&63)) != 0 {
+			w.Components.Boost.RemoveBatch(entities, true)
+		}
+		if u&(1<<(WeaponBit&63)) != 0 {
+			w.Components.Weapon.RemoveBatch(entities, true)
+		}
+		if u&(1<<(OrbBit&63)) != 0 {
+			w.Components.Orb.RemoveBatch(entities, true)
+		}
+		if u&(1<<(PingBit&63)) != 0 {
+			w.Components.Ping.RemoveBatch(entities, true)
+		}
+		if u&(1<<(CursorViewBit&63)) != 0 {
+			w.Components.CursorView.RemoveBatch(entities, true)
+		}
+		if u&(1<<(ParticleBit&63)) != 0 {
+			w.Components.Particle.RemoveBatch(entities, true)
+		}
+		if u&(1<<(TracerBit&63)) != 0 {
+			w.Components.Tracer.RemoveBatch(entities, true)
+		}
+		if u&(1<<(NavigationBit&63)) != 0 {
+			w.Components.Navigation.RemoveBatch(entities, true)
+		}
+		if u&(1<<(CombatBit&63)) != 0 {
+			w.Components.Combat.RemoveBatch(entities, true)
+		}
+		if u&(1<<(GenotypeBit&63)) != 0 {
+			w.Components.Genotype.RemoveBatch(entities, true)
+		}
+		if u&(1<<(LightningBit&63)) != 0 {
+			w.Components.Lightning.RemoveBatch(entities, true)
+		}
+		if u&(1<<(MissileBit&63)) != 0 {
+			w.Components.Missile.RemoveBatch(entities, true)
+		}
+		if u&(1<<(MountBit&63)) != 0 {
+			w.Components.Mount.RemoveBatch(entities, true)
+		}
+		if u&(1<<(RayBit&63)) != 0 {
+			w.Components.Ray.RemoveBatch(entities, true)
+		}
+		if u&(1<<(PulseBit&63)) != 0 {
+			w.Components.Pulse.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SpiritBit&63)) != 0 {
+			w.Components.Spirit.RemoveBatch(entities, true)
+		}
+		if u&(1<<(ChainBit&63)) != 0 {
+			w.Components.Chain.RemoveBatch(entities, true)
+		}
+		if u&(1<<(MaterializeBit&63)) != 0 {
+			w.Components.Materialize.RemoveBatch(entities, true)
+		}
+		if u&(1<<(TargetBit&63)) != 0 {
+			w.Components.Target.RemoveBatch(entities, true)
+		}
+		if u&(1<<(TargetAnchorBit&63)) != 0 {
+			w.Components.TargetAnchor.RemoveBatch(entities, true)
+		}
+		if u&(1<<(DrainBit&63)) != 0 {
+			w.Components.Drain.RemoveBatch(entities, true)
+		}
+		if u&(1<<(QuasarBit&63)) != 0 {
+			w.Components.Quasar.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SwarmBit&63)) != 0 {
+			w.Components.Swarm.RemoveBatch(entities, true)
+		}
+		if u&(1<<(StormBit&63)) != 0 {
+			w.Components.Storm.RemoveBatch(entities, true)
+		}
+		if u&(1<<(StormCircleBit&63)) != 0 {
+			w.Components.StormCircle.RemoveBatch(entities, true)
+		}
+		if u&(1<<(BulletBit&63)) != 0 {
+			w.Components.Bullet.RemoveBatch(entities, true)
+		}
+		if u&(1<<(PylonBit&63)) != 0 {
+			w.Components.Pylon.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SnakeBit&63)) != 0 {
+			w.Components.Snake.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SnakeHeadBit&63)) != 0 {
+			w.Components.SnakeHead.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SnakeBodyBit&63)) != 0 {
+			w.Components.SnakeBody.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SnakeMemberBit&63)) != 0 {
+			w.Components.SnakeMember.RemoveBatch(entities, true)
+		}
+		if u&(1<<(EyeBit&63)) != 0 {
+			w.Components.Eye.RemoveBatch(entities, true)
+		}
+		if u&(1<<(TowerBit&63)) != 0 {
+			w.Components.Tower.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SquareBit&63)) != 0 {
+			w.Components.Square.RemoveBatch(entities, true)
+		}
+		if u&(1<<(KrakenBit&63)) != 0 {
+			w.Components.Kraken.RemoveBatch(entities, true)
+		}
+		if u&(1<<(DevourerBit&63)) != 0 {
+			w.Components.Devourer.RemoveBatch(entities, true)
+		}
+		if u&(1<<(DevourerGutBit&63)) != 0 {
+			w.Components.DevourerGut.RemoveBatch(entities, true)
+		}
+		if u&(1<<(BehaviorBit&63)) != 0 {
+			w.Components.Behavior.RemoveBatch(entities, true)
+		}
+		if u&(1<<(HeaderBit&63)) != 0 {
+			w.Components.Header.RemoveBatch(entities, true)
+		}
+		if u&(1<<(MemberBit&63)) != 0 {
+			w.Components.Member.RemoveBatch(entities, true)
+		}
+		if u&(1<<(GoldBit&63)) != 0 {
+			w.Components.Gold.RemoveBatch(entities, true)
+		}
+		if u&(1<<(FlashBit&63)) != 0 {
+			w.Components.Flash.RemoveBatch(entities, true)
+		}
+		if u&(1<<(FadeoutBit&63)) != 0 {
+			w.Components.Fadeout.RemoveBatch(entities, true)
+		}
+		if u&(1<<(SplashBit&63)) != 0 {
+			w.Components.Splash.RemoveBatch(entities, true)
+		}
+		if u&(1<<(VisionBit&63)) != 0 {
+			w.Components.Vision.RemoveBatch(entities, true)
+		}
+		if u&(1<<(MarkerBit&63)) != 0 {
+			w.Components.Marker.RemoveBatch(entities, true)
+		}
+		if u&(1<<(ButtonBit&63)) != 0 {
+			w.Components.Button.RemoveBatch(entities, true)
+		}
+		if u&(1<<(DeathBit&63)) != 0 {
+			w.Components.Death.RemoveBatch(entities, true)
+		}
+		if u&(1<<(TimerBit&63)) != 0 {
+			w.Components.Timer.RemoveBatch(entities, true)
+		}
 	}
-	if union&GlyphBit != 0 {
-		w.Components.Glyph.RemoveBatch(entities, true)
-	}
-	if union&SigilBit != 0 {
-		w.Components.Sigil.RemoveBatch(entities, true)
-	}
-	if union&NuggetBit != 0 {
-		w.Components.Nugget.RemoveBatch(entities, true)
-	}
-	if union&CursorBit != 0 {
-		w.Components.Cursor.RemoveBatch(entities, true)
-	}
-	if union&WraithBit != 0 {
-		w.Components.Wraith.RemoveBatch(entities, true)
-	}
-	if union&ProtectionBit != 0 {
-		w.Components.Protection.RemoveBatch(entities, true)
-	}
-	if union&KineticBit != 0 {
-		w.Components.Kinetic.RemoveBatch(entities, true)
-	}
-	if union&WallBit != 0 {
-		w.Components.Wall.RemoveBatch(entities, true)
-	}
-	if union&LootBit != 0 {
-		w.Components.Loot.RemoveBatch(entities, true)
-	}
-	if union&GatewayBit != 0 {
-		w.Components.Gateway.RemoveBatch(entities, true)
-	}
-	if union&EnergyBit != 0 {
-		w.Components.Energy.RemoveBatch(entities, true)
-	}
-	if union&HeatBit != 0 {
-		w.Components.Heat.RemoveBatch(entities, true)
-	}
-	if union&ShieldBit != 0 {
-		w.Components.Shield.RemoveBatch(entities, true)
-	}
-	if union&BoostBit != 0 {
-		w.Components.Boost.RemoveBatch(entities, true)
-	}
-	if union&WeaponBit != 0 {
-		w.Components.Weapon.RemoveBatch(entities, true)
-	}
-	if union&OrbBit != 0 {
-		w.Components.Orb.RemoveBatch(entities, true)
-	}
-	if union&PingBit != 0 {
-		w.Components.Ping.RemoveBatch(entities, true)
-	}
-	if union&CursorViewBit != 0 {
-		w.Components.CursorView.RemoveBatch(entities, true)
-	}
-	if union&ParticleBit != 0 {
-		w.Components.Particle.RemoveBatch(entities, true)
-	}
-	if union&TracerBit != 0 {
-		w.Components.Tracer.RemoveBatch(entities, true)
-	}
-	if union&NavigationBit != 0 {
-		w.Components.Navigation.RemoveBatch(entities, true)
-	}
-	if union&CombatBit != 0 {
-		w.Components.Combat.RemoveBatch(entities, true)
-	}
-	if union&GenotypeBit != 0 {
-		w.Components.Genotype.RemoveBatch(entities, true)
-	}
-	if union&LightningBit != 0 {
-		w.Components.Lightning.RemoveBatch(entities, true)
-	}
-	if union&MissileBit != 0 {
-		w.Components.Missile.RemoveBatch(entities, true)
-	}
-	if union&MountBit != 0 {
-		w.Components.Mount.RemoveBatch(entities, true)
-	}
-	if union&RayBit != 0 {
-		w.Components.Ray.RemoveBatch(entities, true)
-	}
-	if union&PulseBit != 0 {
-		w.Components.Pulse.RemoveBatch(entities, true)
-	}
-	if union&SpiritBit != 0 {
-		w.Components.Spirit.RemoveBatch(entities, true)
-	}
-	if union&ChainBit != 0 {
-		w.Components.Chain.RemoveBatch(entities, true)
-	}
-	if union&MaterializeBit != 0 {
-		w.Components.Materialize.RemoveBatch(entities, true)
-	}
-	if union&TargetBit != 0 {
-		w.Components.Target.RemoveBatch(entities, true)
-	}
-	if union&TargetAnchorBit != 0 {
-		w.Components.TargetAnchor.RemoveBatch(entities, true)
-	}
-	if union&DrainBit != 0 {
-		w.Components.Drain.RemoveBatch(entities, true)
-	}
-	if union&QuasarBit != 0 {
-		w.Components.Quasar.RemoveBatch(entities, true)
-	}
-	if union&SwarmBit != 0 {
-		w.Components.Swarm.RemoveBatch(entities, true)
-	}
-	if union&StormBit != 0 {
-		w.Components.Storm.RemoveBatch(entities, true)
-	}
-	if union&StormCircleBit != 0 {
-		w.Components.StormCircle.RemoveBatch(entities, true)
-	}
-	if union&BulletBit != 0 {
-		w.Components.Bullet.RemoveBatch(entities, true)
-	}
-	if union&PylonBit != 0 {
-		w.Components.Pylon.RemoveBatch(entities, true)
-	}
-	if union&SnakeBit != 0 {
-		w.Components.Snake.RemoveBatch(entities, true)
-	}
-	if union&SnakeHeadBit != 0 {
-		w.Components.SnakeHead.RemoveBatch(entities, true)
-	}
-	if union&SnakeBodyBit != 0 {
-		w.Components.SnakeBody.RemoveBatch(entities, true)
-	}
-	if union&SnakeMemberBit != 0 {
-		w.Components.SnakeMember.RemoveBatch(entities, true)
-	}
-	if union&EyeBit != 0 {
-		w.Components.Eye.RemoveBatch(entities, true)
-	}
-	if union&TowerBit != 0 {
-		w.Components.Tower.RemoveBatch(entities, true)
-	}
-	if union&SquareBit != 0 {
-		w.Components.Square.RemoveBatch(entities, true)
-	}
-	if union&KrakenBit != 0 {
-		w.Components.Kraken.RemoveBatch(entities, true)
-	}
-	if union&DevourerBit != 0 {
-		w.Components.Devourer.RemoveBatch(entities, true)
-	}
-	if union&DevourerGutBit != 0 {
-		w.Components.DevourerGut.RemoveBatch(entities, true)
-	}
-	if union&BehaviorBit != 0 {
-		w.Components.Behavior.RemoveBatch(entities, true)
-	}
-	if union&HeaderBit != 0 {
-		w.Components.Header.RemoveBatch(entities, true)
-	}
-	if union&MemberBit != 0 {
-		w.Components.Member.RemoveBatch(entities, true)
-	}
-	if union&GoldBit != 0 {
-		w.Components.Gold.RemoveBatch(entities, true)
-	}
-	if union&FlashBit != 0 {
-		w.Components.Flash.RemoveBatch(entities, true)
-	}
-	if union&FadeoutBit != 0 {
-		w.Components.Fadeout.RemoveBatch(entities, true)
-	}
-	if union&SplashBit != 0 {
-		w.Components.Splash.RemoveBatch(entities, true)
-	}
-	if union&VisionBit != 0 {
-		w.Components.Vision.RemoveBatch(entities, true)
-	}
-	if union&MarkerBit != 0 {
-		w.Components.Marker.RemoveBatch(entities, true)
-	}
-	if union&ButtonBit != 0 {
-		w.Components.Button.RemoveBatch(entities, true)
-	}
-	if union&DeathBit != 0 {
-		w.Components.Death.RemoveBatch(entities, true)
-	}
-	if union&TimerBit != 0 {
-		w.Components.Timer.RemoveBatch(entities, true)
-	}
-	if union&PositionBit != 0 {
+	if union.Has(PositionBit) {
 		w.Positions.RemoveBatch(entities, true)
 	}
-
 	for _, e := range entities {
-		delete(w.componentMask, e)
+		w.masks.drop(e)
 	}
 }
 
@@ -696,9 +685,7 @@ func (w *World) wipeAll() {
 	w.Components.Death.ClearAllComponents()
 	w.Components.Timer.ClearAllComponents()
 	w.Positions.Clear()
-
-	// Clear component mask
-	clear(w.componentMask)
+	w.masks.clear()
 }
 
 // componentCopies is every component store detached from its world, in dense order

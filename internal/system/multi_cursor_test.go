@@ -200,7 +200,7 @@ func TestADepartedCursorWaitsAsAWraith(t *testing.T) {
 	if !ok || wraith.X != 25 || wraith.Y != 5 || wraith.Waited != 0 {
 		t.Fatalf("Wraith = %+v (held %t), want cell 25,5 and nothing waited yet", wraith, ok)
 	}
-	if mask, _ := w.GetComponentMask(remote); mask != engine.CursorBit|engine.ProtectionBit|engine.WraithBit {
+	if mask, _ := w.GetComponentMask(remote); mask != engine.MaskOf(engine.CursorBit, engine.ProtectionBit, engine.WraithBit) {
 		t.Fatalf("the Wraith holds components %b, want its cursor, protection and Wraith alone", mask)
 	}
 	if got, _, _, ok := ClosestCursor(w, 25, 5); ok && got == remote {

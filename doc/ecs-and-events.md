@@ -83,6 +83,27 @@ Operational rules:
   changing the same store. Collect work first or use a snapshot/copy helper.
 - Entity destruction is generated from the component manifest and removes all
   bits/stores represented by the entity's mask.
+- An entity's mask is a row of a sparse set of the world's own (`maskTable`), found
+  by the entity's ID as a store finds a slot, so a component's first write hashes
+  nothing. `engine.Mask` is 256 bits, four words: a bit a component and the position
+  store's, so the manifest holds 255 components and one more stops the generator.
+  A store's `Bit` constant is its bit's index (`ComponentBit`). A world of 16,384
+  entities in three stores on one core of a shared cloud machine, an entity, the
+  medians of seven alternating rounds in ns (`go test -bench`), the masks 64 bits
+  in a Go map before:
+
+  ```
+                         before   after
+  made, three stores        130      75
+  destroyed alone           109      75
+  destroyed in a batch       89      59
+  asked of the world         11       6
+  ```
+
+  td's maze laid and taken down on its 500×254 map read 30 ms before and 20 after
+  (`BenchmarkMazeSpawn`), a td world's copy out 4.7 ms and 3.2, and an entity holds
+  16 bytes more. Two words in the Go map read a quarter slower than one, and the
+  set alike at one, two and four words.
 - Store access assumes the caller already owns the world lock; stores do not add
   nested locks.
 - A store counts what a reader would otherwise scan it for, as entities enter and
