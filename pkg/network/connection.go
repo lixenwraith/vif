@@ -77,7 +77,10 @@ type Peer struct {
 	closeOnce sync.Once
 	done      chan struct{} // closed once the writer has flushed and closed the socket
 
-	mu sync.RWMutex
+	// handing is held while a frame is handed on, and over set under it before the
+	// link's end is told, so that no frame of it follows.
+	handing sync.Mutex
+	over    bool
 }
 
 // newPeer creates a peer from an established connection
@@ -197,8 +200,20 @@ func (p *Peer) readLoop(handler func(PeerID, *Message)) {
 			p.InSeq.Store(msg.Seq)
 		}
 
+		if !p.hand(handler, msg) {
+			return
+		}
+	}
+}
+
+// hand gives handler the link's next frame, false once the link's end was told.
+func (p *Peer) hand(handler func(PeerID, *Message), msg *Message) bool {
+	p.handing.Lock()
+	defer p.handing.Unlock()
+	if !p.over {
 		handler(p.ID, msg)
 	}
+	return !p.over
 }
 
 // writeLoop sends queued messages, and on close the ones still queued, and owns
@@ -525,7 +540,8 @@ func NewPeerManager(cfg *Config) *PeerManager {
 	}
 }
 
-// SetHandlers configures event callbacks
+// SetHandlers configures event callbacks. onConnect and onDisconnect run under the
+// manager's lock, which orders an identity's links, and so call nothing of its.
 func (pm *PeerManager) SetHandlers(
 	onConnect func(id PeerID, served bool),
 	onDisconnect func(PeerID),
@@ -568,15 +584,14 @@ func (pm *PeerManager) register(conn net.Conn, id PeerID, served bool) error {
 	peer := newPeer(id, conn, pm.config)
 	peer.served = served
 	pm.peers[id] = peer
+	if pm.onConnect != nil {
+		pm.onConnect(id, served) // before its reader starts, so ahead of its first frame
+	}
 
 	// Start I/O loops
 	go peer.readLoop(pm.handleMessage)
 	go peer.writeLoop()
 	go pm.monitorPeer(peer)
-
-	if pm.onConnect != nil {
-		pm.onConnect(id, served)
-	}
 	return nil
 }
 
@@ -587,16 +602,19 @@ func (pm *PeerManager) handleMessage(id PeerID, msg *Message) {
 	}
 }
 
-// monitorPeer watches for disconnection
+// monitorPeer watches for disconnection, which it tells behind the link's last frame
+// and, under the lock a link registers under, ahead of the next link's connect.
 func (pm *PeerManager) monitorPeer(peer *Peer) {
 	<-peer.closeCh
 	peer.State.Store(uint32(StateDisconnected))
+	peer.handing.Lock()
+	peer.over = true
+	peer.handing.Unlock()
 
 	pm.mu.Lock()
+	defer pm.mu.Unlock()
 	delete(pm.peers, peer.ID)
 	pm.gone.add(peer.totals())
-	pm.mu.Unlock()
-
 	if pm.onDisconnect != nil {
 		pm.onDisconnect(peer.ID)
 	}

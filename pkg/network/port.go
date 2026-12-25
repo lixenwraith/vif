@@ -2,6 +2,7 @@ package network
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ import (
 type SocketPort struct {
 	config    Config
 	transport *Transport
-	inbound   chan Inbound
+	inbound   inbox
 	changes   chan struct{}
 	errors    chan error
 
@@ -54,6 +55,70 @@ type SocketPort struct {
 	onError func(error)
 }
 
+// inbox is what a port's links delivered and no tick has drained: a queue a
+// participant, its links' connects and disconnects among its frames as they came, so
+// that no notice overtakes a frame and a new link is read after the one before it.
+type inbox struct {
+	mu    sync.Mutex
+	share int // the frames of its own a participant may leave waiting
+	from  map[PeerID]*inboxQueue
+	turn  []*inboxQueue // those with something waiting, the next to drain first
+}
+
+type inboxQueue struct {
+	waiting []inboxItem
+	own     int // how many of waiting are in the share
+}
+
+type inboxItem struct {
+	Inbound
+	own bool
+}
+
+// put queues in behind what its participant has waiting. own says in is a frame a link
+// delivered, which counts in the share and is refused where that is spent.
+func (b *inbox) put(in Inbound, own bool) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	q := b.from[in.Peer]
+	if q == nil {
+		q = &inboxQueue{}
+		b.from[in.Peer] = q
+	}
+	if own {
+		if q.own >= b.share {
+			return false
+		}
+		q.own++
+	}
+	if q.waiting = append(q.waiting, inboxItem{in, own}); len(q.waiting) == 1 {
+		b.turn = append(b.turn, q)
+	}
+	return true
+}
+
+// take fills dst with a participant's oldest in turn, so that one with its share
+// waiting holds back nobody else's.
+func (b *inbox) take(dst []Inbound) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := 0
+	for ; n < len(dst) && len(b.turn) > 0; n++ {
+		q := b.turn[0]
+		dst[n] = q.waiting[0].Inbound
+		if q.waiting[0].own {
+			q.own--
+		}
+		q.waiting[0] = inboxItem{} // or its frame is kept as long as the slice
+		q.waiting = q.waiting[1:]
+		b.turn = append(b.turn[:0], b.turn[1:]...)
+		if len(q.waiting) > 0 {
+			b.turn = append(b.turn, q)
+		}
+	}
+	return n
+}
+
 // NewSocketPort creates a poll endpoint without starting network I/O.
 func NewSocketPort(cfg *Config) *SocketPort {
 	base := DefaultConfig()
@@ -61,12 +126,10 @@ func NewSocketPort(cfg *Config) *SocketPort {
 		copy := *cfg
 		base = &copy
 	}
-	if base.RecvQueueSize <= 0 {
-		base.RecvQueueSize = DefaultConfig().RecvQueueSize
-	}
+	base.RecvQueueSize = orDefault(base.RecvQueueSize, DefaultConfig().RecvQueueSize)
 	p := &SocketPort{
 		config:  *base,
-		inbound: make(chan Inbound, base.RecvQueueSize),
+		inbound: inbox{share: base.RecvQueueSize, from: make(map[PeerID]*inboxQueue)},
 		changes: make(chan struct{}, 1),
 		errors:  make(chan error, 8),
 		onError: base.OnError,
@@ -481,27 +544,22 @@ func (p *SocketPort) observeEcho(id PeerID, payload []byte) {
 }
 
 // Drain implements the game-side poll contract without blocking a tick.
-func (p *SocketPort) Drain(dst []Inbound) int {
-	n := 0
-	for n < len(dst) {
-		select {
-		case in := <-p.inbound:
-			dst[n] = in
-			n++
-		default:
-			return n
-		}
-	}
-	return n
+func (p *SocketPort) Drain(dst []Inbound) int { return p.inbound.take(dst) }
+
+// Ingress is the frame bytes peer's link has delivered, counted as they are decoded
+// whatever became of the frames; zero with no such link.
+func (p *SocketPort) Ingress(peer uint32) uint64 {
+	in, _, _ := p.transport.Bytes(PeerID(peer))
+	return in
 }
 
 // Inject replays a frame the join handshake read off the stream before this port
 // owned it. A mid-run joiner reads its start gate and its capture from the raw
-// connection, and the host's crossings arrive on the same stream in the meantime;
-// they are the epochs produced between admission and install, so they are held and
-// handed to the port here rather than dropped.
+// connection, and the host's crossings of the meantime arrive on the same stream, so
+// they are held and handed to the port here. They are in no share of its queue: the
+// gate bounded them.
 func (p *SocketPort) Inject(peer uint32, msgType uint8, payload []byte) {
-	p.onMessage(PeerID(peer), NewMessage(MessageType(msgType), payload))
+	p.receive(PeerID(peer), NewMessage(MessageType(msgType), payload), false)
 }
 
 // Changes wakes startup coordination after connect, disconnect or ready.
@@ -514,10 +572,12 @@ func (p *SocketPort) Confirmed(peerID uint32) bool {
 	return p.confirmed[PeerID(peerID)]
 }
 
-// Errors exposes asynchronous accept and handshake failures.
+// Errors exposes asynchronous accept and handshake failures, and the links closed for
+// what they sent, a line each.
 func (p *SocketPort) Errors() <-chan error { return p.errors }
 
-// Dropped reports transport notifications lost to a full poll buffer.
+// Dropped counts the frames past a link's share of the queue, each of which closed
+// its link.
 func (p *SocketPort) Dropped() uint64 { return p.dropped.Load() }
 
 // LinkTotals are the bytes this port's links carried, framed by kind before their
@@ -532,7 +592,7 @@ func (p *SocketPort) Received() uint64 { return p.received.Load() }
 
 func (p *SocketPort) onConnect(id PeerID, served bool) {
 	p.ever.Store(true)
-	p.push(Inbound{Kind: InboundConnect, Peer: id, Served: served})
+	p.inbound.put(Inbound{Kind: InboundConnect, Peer: id, Served: served}, false)
 	p.signal()
 }
 
@@ -542,11 +602,20 @@ func (p *SocketPort) onDisconnect(id PeerID) {
 	p.readyMu.Lock()
 	delete(p.confirmed, id)
 	p.readyMu.Unlock()
-	p.push(Inbound{Kind: InboundDisconnect, Peer: id})
+	p.inbound.put(Inbound{Kind: InboundDisconnect, Peer: id}, false)
 	p.signal()
 }
 
-func (p *SocketPort) onMessage(id PeerID, msg *Message) {
+func (p *SocketPort) onMessage(id PeerID, msg *Message) { p.receive(id, msg, true) }
+
+// ErrPastShare is why a port closed a link that left more frames waiting than its
+// share of the queue.
+var ErrPastShare = errors.New("sent more than this run takes in at once")
+
+// receive takes one frame, own where id's link delivered it to this port. A link with
+// its share waiting is closed for the next: dropping it in silence would leave the
+// two ends apart.
+func (p *SocketPort) receive(id PeerID, msg *Message, own bool) {
 	if msg == nil {
 		return
 	}
@@ -574,16 +643,13 @@ func (p *SocketPort) onMessage(id PeerID, msg *Message) {
 		return
 	}
 	p.received.Add(1)
-	p.push(Inbound{Kind: InboundMessage, Peer: id, Msg: msg})
-	p.signal()
-}
-
-func (p *SocketPort) push(in Inbound) {
-	select {
-	case p.inbound <- in:
-	default:
+	if !p.inbound.put(Inbound{Kind: InboundMessage, Peer: id, Msg: msg}, own) {
 		p.dropped.Add(1)
+		if p.transport.Disconnect(id) {
+			p.reportError(fmt.Errorf("participant %d %w", id, ErrPastShare))
+		}
 	}
+	p.signal()
 }
 
 func (p *SocketPort) signal() {

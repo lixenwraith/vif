@@ -2020,12 +2020,17 @@ func (m *Membership) BarrierLocked() bool {
 	return false
 }
 
-// logSessionError is where a port reports a dial its run's doors refused or lost, or
-// a door that failed: that run's record, under admit, since the error names the
-// address the dial came from. The port hands each to Errors too, which only shows it.
+// logSessionError is where a port reports a dial its run's doors refused or lost, a
+// door that failed or a link it closed for what it sent: that run's record, under
+// admit, since the error names the address the dial came from or the participant. The
+// port hands each to Errors too, which only shows it.
 func logSessionError(log *vlog.Log) func(error) {
 	return func(err error) {
-		if err != nil {
+		switch {
+		case err == nil:
+		case errors.Is(err, link.ErrPastShare):
+			log.Warn("admit", "msg", "link closed", "error", err.Error())
+		default:
 			log.Warn("admit", "msg", "dial not admitted", "error", err.Error())
 		}
 	}

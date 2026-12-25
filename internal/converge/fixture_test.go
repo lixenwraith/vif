@@ -71,7 +71,6 @@ type stub struct {
 	// rate is real time.
 	late    map[uint32]uint64
 	heard   map[uint32]uint64
-	ingress map[uint32]uint64
 	rate    engine.TimeScale
 	dropped []uint32
 	shed    []uint32
@@ -241,12 +240,6 @@ func (s *stub) Heard(id uint32) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.heard[id]
-}
-
-func (s *stub) Ingress(id uint32) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.ingress[id]
 }
 
 func (s *stub) DropParticipant(id uint32) bool {

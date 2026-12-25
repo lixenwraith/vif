@@ -827,9 +827,19 @@ hold yet.
 ## 9. Poll boundary and receive lead
 
 Socket goroutines never touch `World`, the event queue or component stores.
-`SocketPort` appends `Inbound` notifications to its configured bounded receive
-channel (256 by default); a full buffer increments `Dropped` rather than blocking
-the socket. `NetworkService` contributes that port through `NetworkResource`.
+`SocketPort` keeps a queue for each participant (`inbox`), of the `Inbound`
+notifications its links bring in the order they came, and a drain takes one from each
+in turn, so a link that floods delays nobody else's frames. A participant may leave
+`Config.RecvQueueSize` (512) frames of its own waiting: one more is counted (`Dropped`)
+and closes its link, which the port reports (`ErrPastShare`), since dropping it in
+silence would leave the two worlds apart. Its links' connects and disconnects, and the
+frames a join's gate held and replays (`Inject`), are in no share and never dropped.
+`NetworkService` contributes that port through `NetworkResource`.
+
+The share clears what a live link leaves waiting. A host sends a guest 2.1 frames a
+tick (`td`, three players: one stopped for 3 s found 128 on its link, and the host's
+own queue reached 48 meanwhile), so a joiner that installs as far behind as a join may
+stand (`NetworkJoinCatchUpTicks`, 200) finds some 430 in its socket.
 
 `NetworkSystem` is manifest-registered with a `dual` profile. As a tick opens,
 `WireSink.Receive` drains notifications and queues the scheduled local/peer
@@ -862,10 +872,12 @@ one convergence floor for a peer running ahead. `NetworkScheduledMax` and
 `NetworkScheduledBytes` bound what is held inside that window — a count for many
 small artifacts and a byte total for few large ones, the same pair the replay
 suffix uses — and `NetworkScheduledPerSource` gives each participant an equal share
-of the count, so a flooding peer fills its own share rather than everyone's.
-Those bound what is held, and `NetworkIngressBytesPerSecond` how fast; none bounds
-how much lands on one tick, where sixteen shares aimed together were 4,096
-crossings into an event queue of 2,048, which drops its oldest unread. So a source
+of the count, so a flooding peer fills its own share rather than everyone's, here as
+in the port's queue. Those bound what is held, and `NetworkIngressBytesPerSecond` how
+fast, read from each link's own count of the bytes it decoded, whatever became of the
+frames (`LinkMeasuringPort.Ingress`); none bounds how much lands on one tick, where
+sixteen shares aimed together were 4,096 crossings into an event queue of 2,048, which
+drops its oldest unread. So a source
 lands `NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks
 after, wherever a tick is chosen: an instance stamps its own so, the commit moves a
 guest's past it on, and an instance behind its session applies its overdue copies
@@ -1021,10 +1033,10 @@ interval, the byte rates — is a diagnostic panel rather than a glance, and
 
 Loss that happens outside the barrier is published rather than swallowed, because
 either direction would otherwise desynchronize silently:
-`network.transport_lost_in` counts
-inbound notifications a full poll buffer discarded, `network.transport_lost_out`
-counts outbound frames a peer's bounded send queue refused. A new loss is logged
-once as well as counted.
+`network.transport_lost_in` counts the frames past a participant's share of the inbound
+queue, each of which closed its link, and `network.transport_lost_out` the outbound
+frames a peer's bounded send queue refused. A new loss is logged once as well as
+counted.
 
 ## 10. Timeouts, limits and security
 

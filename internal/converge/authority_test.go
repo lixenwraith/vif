@@ -1298,6 +1298,14 @@ func TestCrossedPeerDialsKeepTheLowerIdentitysLink(t *testing.T) {
 	}
 }
 
+// metered is a mesh node whose links' byte counts a test sets.
+type metered struct {
+	*link.MeshPort
+	ingress map[uint32]uint64
+}
+
+func (p metered) Ingress(id uint32) uint64 { return p.ingress[id] }
+
 // TestALinkIsBudgetedPerParticipantItCarries: over a window a link may send the
 // ingress budget for itself, each bot it holds and each person the authority has no
 // link to; past that it is evicted.
@@ -1307,17 +1315,17 @@ func TestALinkIsBudgetedPerParticipantItCarries(t *testing.T) {
 	mesh.Link(1, 2)
 	mesh.Link(1, 4)
 	mesh.Link(2, 5)
-	host := newRun(t, 1, mesh.Node(1), []network.RosterEntry{
+	port := metered{mesh.Node(1), map[uint32]uint64{}}
+	host := newRun(t, 1, port, []network.RosterEntry{
 		{ID: 1}, {ID: 2, Slot: 1}, {ID: 3, Slot: 2, Holder: 2}, {ID: 4, Slot: 3}, {ID: 5, Slot: 4},
 	})
 	host.open(1, nil, true)
 	host.u.SetSlowPolicy(SlowPolicy{Window: time.Second})
 	host.u.ingress = 100
-	host.world.ingress = map[uint32]uint64{}
 	start := time.Unix(1_000_000, 0)
 
 	host.u.driveIngress(start)
-	host.world.ingress[2], host.world.ingress[4] = 250, 250
+	port.ingress[2], port.ingress[4] = 250, 250
 	host.u.driveIngress(start.Add(time.Second))
 	if len(host.world.dropped) != 1 || host.world.dropped[0] != 4 {
 		t.Fatalf("evicted %v, want only participant 4, which holds no bot", host.world.dropped)
@@ -1331,24 +1339,24 @@ func TestABudgetHoldsPerSecondOfPlay(t *testing.T) {
 	t.Parallel()
 	mesh := network.NewMesh()
 	mesh.Link(1, 2)
-	host := newRun(t, 1, mesh.Node(1), []network.RosterEntry{{ID: 1}, {ID: 2, Slot: 1}})
+	port := metered{mesh.Node(1), map[uint32]uint64{}}
+	host := newRun(t, 1, port, []network.RosterEntry{{ID: 1}, {ID: 2, Slot: 1}})
 	host.open(1, nil, true)
 	host.u.SetSlowPolicy(SlowPolicy{Window: time.Second})
 	host.u.ingress = 100
-	host.world.ingress = map[uint32]uint64{}
 	host.world.rate = engine.TimeScale{Num: 4, Den: 1}
 	start := time.Unix(1_000_000, 0)
 
 	host.u.driveIngress(start)
-	host.world.ingress[2] = 350
+	port.ingress[2] = 350
 	host.u.driveIngress(start.Add(time.Second))
 	host.world.rate = engine.ScaleNormal
-	host.world.ingress[2] = 700
+	port.ingress[2] = 700
 	host.u.driveIngress(start.Add(2 * time.Second))
 	if len(host.world.dropped) != 0 {
 		t.Fatalf("evicted %v for 350 a second at 4x, or across the change to 1x", host.world.dropped)
 	}
-	host.world.ingress[2] = 1050
+	port.ingress[2] = 1050
 	host.u.driveIngress(start.Add(3 * time.Second))
 	if len(host.world.dropped) != 1 || host.world.dropped[0] != 2 {
 		t.Fatalf("evicted %v for 350 a second at 1x, want participant 2", host.world.dropped)

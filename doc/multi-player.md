@@ -1763,8 +1763,8 @@ The useful runtime signals are:
 - `energy.passive_count` and `energy.passive_drained`: the one energy delta class
   no player action produces, which is what separates a stopped shield drain from a
   working one;
-- `network.transport_lost_in` and `network.transport_lost_out`: bounded queue
-  refusal;
+- `network.transport_lost_in` and `network.transport_lost_out`: the frames past a
+  link's share of the inbound queue, which closed it, and a send queue's refusals;
 - `snapshot.cadence_*` and `network.link_*`: the selected operating point and the
   measurements behind it; a holder's `snapshot.relay_*`, `shard_bytes_sent` and
   `manifest_bytes_sent` include the in-process links of its own seats;

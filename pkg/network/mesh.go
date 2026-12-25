@@ -205,6 +205,13 @@ func (p *MeshPort) ObserveTransfer(peer uint32, bytes int64, elapsed time.Durati
 	p.meterLocked(PeerID(peer)).link.ObserveTransfer(bytes, elapsed)
 }
 
+// Ingress is the frame bytes a link has delivered to this node.
+func (p *MeshPort) Ingress(peer uint32) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.inBytes[PeerID(peer)]
+}
+
 // ObserveHold records whether the sender's frames for peer are waiting on its link,
 // on the mesh's clock.
 func (p *MeshPort) ObserveHold(peer uint32, held bool) {

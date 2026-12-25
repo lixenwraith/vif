@@ -1450,6 +1450,10 @@ type LinkMeasuringPort interface {
 	// before a probe has completed a round trip.
 	ObserveTransfer(peer uint32, bytes int64, elapsed time.Duration)
 
+	// Ingress is the frame bytes one link has delivered, counted as they are decoded
+	// and zero with no such link: what the authority budgets a link by.
+	Ingress(peer uint32) uint64
+
 	// ObserveHold records whether this instance's frames for a peer are waiting on
 	// its link now, or would: the link stands past the bound the sender paces to.
 	// A paced sender never shows a backlog near the meter's own threshold; frames
@@ -1564,10 +1568,6 @@ type NetworkResource struct {
 	// Heard counts, per participant, the epochs this instance admitted while it was
 	// authoring and the roster changes it crossed: its news of one it holds no link to.
 	Heard [parameter.MaxPlayers + 2]atomic.Uint64
-
-	// Ingress counts, per link, the frame bytes this instance drained from it: what
-	// the authority budgets a link by, per participant it carries.
-	Ingress [parameter.MaxPlayers + 2]atomic.Uint64
 
 	// OnTickClosed runs under the world lock after every completed tick, so the
 	// session layer can read a world at exactly the tick a held manifest names. It

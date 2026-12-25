@@ -95,9 +95,6 @@ type Instance interface {
 	// costs, which every participant and the dropped one are told.
 	ShedParticipant(id uint32) bool
 
-	// Ingress is how many frame bytes this instance has drained from a link.
-	Ingress(id uint32) uint64
-
 	// AuthorityChanged moves the membership a handoff carries into the places the
 	// run reads it from, and via is the link it follows the new host through, zero
 	// for its own; CrossDepartures keeps as Wraiths the places a new host's group

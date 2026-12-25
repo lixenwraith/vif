@@ -2132,9 +2132,6 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 				s.noticeDeparture(uint32(in.Peer), dropped)
 			}
 		case link.InboundMessage:
-			if r := s.world.Resources.Network; r != nil && in.Msg != nil && int(in.Peer) >= 0 && int(in.Peer) < len(r.Ingress) {
-				r.Ingress[in.Peer].Add(uint64(link.HeaderSize + len(in.Msg.Payload)))
-			}
 			s.dispatchMessage(uint32(in.Peer), in.Msg)
 		}
 	}
@@ -2529,10 +2526,10 @@ func (s *NetworkSystem) receiveSessionRestart(from uint32, addr []byte) {
 	r.OnSessionRestart(from, string(addr))
 }
 
-// publishTransportLoss exposes frames the link lost outside the barrier: inbound
-// notifications a full poll buffer discarded, and outbound frames a peer's send
-// queue refused. Either one silently desynchronizes two instances, so a new loss
-// is logged as well as counted.
+// publishTransportLoss exposes frames the link lost outside the barrier: inbound ones
+// past a participant's share of the port's queue, each of which closed its link, and
+// outbound ones a peer's send queue refused, which silently desynchronize two
+// instances. A new loss is logged as well as counted.
 func (s *NetworkSystem) publishTransportLoss(p engine.NetworkPort) {
 	if p == nil {
 		return

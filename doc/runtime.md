@@ -916,7 +916,7 @@ state loss and is logged when observed.
 | Status metric values | Per-value atomics; set closed by `Registry.Freeze` | Systems cache pointers during construction; snapshots and the recorder load atomically off the world lock. |
 | Audio sequencer, voices, sounding sfx | Mixer-goroutine confinement | Other goroutines send bounded commands or read atomic mirrors. |
 | Service registry/lifecycle | `service.Hub.mu` | Composition/start/stop paths only. |
-| Network inbound buffer | Bounded channel | Transport callbacks push without blocking; active `NetworkSystem` sessions drain at the tick poll boundary. |
+| Network inbound queue | `inbox.mu` | Transport callbacks queue without blocking, a bounded share a participant; active `NetworkSystem` sessions drain at the tick poll boundary. |
 
 ### Non-reentrant router rule
 

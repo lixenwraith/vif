@@ -19,6 +19,10 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
+// A transport is asked whether it measures its links, so one short of a method would
+// turn the eviction policies off in silence.
+var _, _ engine.LinkMeasuringPort = (*link.SocketPort)(nil), (*link.MeshPort)(nil)
+
 // Authority is this instance's view of who authors and under which generation,
 // plus the succession it runs when that instance goes.
 type Authority struct {
@@ -363,7 +367,7 @@ func (u *Authority) driveIngress(now time.Time) {
 			continue
 		}
 		seen[e.ID] = true
-		in := u.inst.Ingress(uint32(e.ID))
+		in := meter.Ingress(uint32(e.ID))
 		w, ok := u.metered[e.ID]
 		if !ok || in < w.from || w.rate != played {
 			u.metered[e.ID] = slowWatch{since: now, from: in, rate: played}
