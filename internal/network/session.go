@@ -1685,14 +1685,14 @@ func dialListed(base *Config, failed error) (net.Conn, error) {
 		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
 	tried, _ := link.ParseEndpoint(base.Address)
-	cfg := base.Config
-	if cfg.TLS == nil && cfg.DoorPin.TLS != nil {
+	cfg, pinned := base.Config, base.TLS == nil && base.DoorPin.TLS != nil
+	if pinned {
 		cfg.TLS = new(tls.Config)
 	}
 	for _, route := range links {
 		e, err := link.ParseEndpoint(route)
-		if err != nil || e.Addr == tried.Addr {
-			continue
+		if err != nil || e.Addr == tried.Addr || pinned && !e.TLS && !e.Secure() {
+			continue // no address, the one that failed, or in the clear, which nothing vouches for
 		}
 		conn, err := link.Dial(e.Dialable(), &cfg)
 		if err == nil {

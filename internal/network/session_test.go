@@ -865,7 +865,7 @@ func listingSite(t *testing.T, reply *atomic.Value) string {
 
 // TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor: where the door a session's pin
 // names does not answer, a route its site lists instead goes by the system's roots, not
-// by the pin, which is that door's alone, and not self-signed as it is.
+// by the pin, which is that door's alone, and not self-signed as it is, nor in the clear.
 func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 	own, err := link.SelfSignedTLS(nil)
 	if err != nil {
@@ -884,14 +884,21 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 	}{
 		{"a trusted root's certificate for its host", trustedAuthority(t).issue(t, "127.0.0.1"), true},
 		{"a self-signed certificate", own.Certificates[0], false},
+		{"no certificate", tls.Certificate{}, false},
 	} {
-		ask := asksSignIn(make(chan string, 1))
-		route := tlsListen(t, &tls.Config{Certificates: []tls.Certificate{tt.served}}, func(conn net.Conn) {
-			defer conn.Close()
-			_, _ = ask(conn)
-		})
-		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, route))
-		cfg := DebugConfig(link.RolePeer, "")
+		cfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
+		cfg.AcceptSession = asksSignIn(make(chan string, 1))
+		clear := link.NewSocketPort(&cfg.Config)
+		defer clear.Close()
+		if err := clear.Start(); err != nil {
+			t.Fatal(err)
+		}
+		route := "vif://" + clear.Addr().String()
+		if tt.served.Certificate != nil {
+			route = "vifs://" + tlsListen(t, &tls.Config{Certificates: []tls.Certificate{tt.served}}, servedBy(clear, cfg.AcceptSession))
+		}
+		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, route))
+		cfg = DebugConfig(link.RolePeer, "")
 		cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: "ws://" + site + "/vif/ws/7f3c1a", TLS: pin}
 		if _, _, err := DialSession(cfg.DoorPin.Addr, cfg); errors.Is(err, errAsked) != tt.joined {
 			t.Errorf("a route under %s, in a pinned door's place, ended the dial %v; want it taken %t", tt.name, err, tt.joined)
