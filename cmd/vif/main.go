@@ -489,16 +489,14 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 	if err != nil {
 		return fmt.Errorf("-join %s: %w", site.Addr, err)
 	}
-	// A front door the router made its own certificate for is pinned by the
-	// fingerprint the site handed out with the link, as -ca would pin it.
-	if fingerprint != "" && m.Trust == nil {
-		if m.Trust, err = link.PinTLS(fingerprint); err != nil {
-			return fmt.Errorf("-join %s: %w", site.Addr, err)
-		}
-	}
-	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
 	join := endpoint(target)
 	m.JoinAddress, m.SessionName = join.Dialable(), join.Name
+	// A front door the router made its own certificate for is pinned by the
+	// fingerprint the site handed out with the link, for this session alone.
+	if err := m.PinDoor(fingerprint); err != nil {
+		return fmt.Errorf("-join %s: %w", site.Addr, err)
+	}
+	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
 	return nil
 }
 

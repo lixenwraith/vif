@@ -1,18 +1,26 @@
 package membership
 
 import (
+	"crypto/tls"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // TestASeatTakesOnlyTheGameItsWorldWasBuiltOn: a press seats its run in the game its
@@ -105,4 +113,121 @@ func TestAJoinTakesItsScenarioFromTheDownloadsBeforeAskingTheHost(t *testing.T) 
 	if got := cfg.Resources.Provided; got == nil || got.Digest() != sc.Digest() || got.Name != "duel" {
 		t.Fatalf("the join holds %+v; want the downloads' copy, named duel", got)
 	}
+}
+
+// TestADialTrustsADoorByItsSessionsPinAtTheHostItNames: a dial runs under the pin its
+// session's site named where it dials the pin's host, by any route and in any case, and
+// under what -ca names at another host or where no site named one.
+func TestADialTrustsADoorByItsSessionsPinAtTheHostItNames(t *testing.T) {
+	t.Parallel()
+	named, pin := &tls.Config{}, config.DoorPin{Host: "site.example", TLS: &tls.Config{}}
+	for _, tt := range []struct {
+		addr string
+		pin  config.DoorPin
+		want *tls.Config
+	}{
+		{"vifs://site.example:7777", pin, pin.TLS},
+		{"wss://SITE.example/vif/ws/7f3c1a", pin, pin.TLS},
+		{"vifs://next.example:7777", pin, named},
+		{"wss://:7777/", config.DoorPin{}, named},
+	} {
+		cfg := config.Membership{JoinAddress: tt.addr, Trust: named, DoorPin: tt.pin}
+		netCfg, proving := joinNetConfig(cfg, Wiring{Places: NewPlaceKeeper(nil)}, vlog.Default())
+		proving.done()
+		if netCfg.TLS != tt.want {
+			t.Errorf("a dial of %s, pinned at %q, runs under the pin %t and -ca %t; want the pin %t",
+				tt.addr, tt.pin.Host, netCfg.TLS == pin.TLS, netCfg.TLS == named, tt.want == pin.TLS)
+		}
+	}
+}
+
+// TestAJoinPinsItsDoorByTheSiteItNamesAlone: a :join naming a site dials the door it is
+// handed under the fingerprint that came with it, and asks for a next run that holds the
+// same pin. Under a -ca, and by a link, the dial goes by what -ca names and the next run
+// holds none, whatever pin the session the run was in had for that host.
+func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := network.DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
+	cfg.TLS = served
+	cfg.AcceptSession = network.HostAcceptor(network.Coordinator{Name: "7f3c1a",
+		Preview: func(network.Admission) (network.SessionOffer, error) {
+			return network.SessionOffer{Host: 1, Term: network.FirstTerm, Identity: buildIdentity()}, nil
+		}}, 5*time.Second)
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, at := link.Fingerprint(served), door.Addr().String()+"/7f3c1a"
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"join_target":%q,"door_fingerprint":%q}`, at, fingerprint)
+	}))
+	defer site.Close()
+	named, err := link.PinTLS(fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := link.PinTLS("sha256:" + strings.Repeat("00", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, target string
+		ca           *tls.Config
+		pinned       bool
+	}{
+		{"a site", site.URL, nil, true},
+		{"a site under -ca", site.URL, named, false},
+		{"a link", at, nil, false},
+	} {
+		world, run := engine.NewWorld(), joiningRun{stubRun{mode: config.ModePlay}, make(chan *RestartAsk, 1)}
+		m := &Membership{run: run, world: world, ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()),
+			cfg:    &config.Membership{Trust: tt.ca, DoorPin: config.DoorPin{Host: "127.0.0.1", TLS: other}},
+			wiring: &Wiring{Places: NewPlaceKeeper(nil)}, log: vlog.Default()}
+		world.RunSafe(func() { err = Control{m}.Join(tt.target) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ask *RestartAsk
+		select {
+		case ask = <-run.asked:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("a :join of %s did not take: %s", tt.name, m.ctx.GetStatusMessage())
+		}
+		ask.Dialed.Abandon(errRedialEnded)
+		trust, want := ask.Dialed.TransportConfig().TLS, config.DoorPin{}
+		if tt.pinned {
+			want = config.DoorPin{Host: "127.0.0.1", TLS: trust}
+		}
+		if ask.DoorPin != want || (trust == tt.ca) == tt.pinned {
+			t.Errorf("a :join of %s dials by -ca %t and hands the next run the pin %+v; want it pinned %t",
+				tt.name, trust == tt.ca, ask.DoorPin, tt.pinned)
+		}
+	}
+}
+
+// joiningRun is a player's run that hands over what a join asks its replacement to be.
+type joiningRun struct {
+	stubRun
+	asked chan *RestartAsk
+}
+
+func (r joiningRun) JoinBase() JoinBase { return anyBase{} }
+
+func (r joiningRun) ReplaceWith(ask *RestartAsk) bool {
+	r.asked <- ask
+	return true
+}
+
+// anyBase takes any session half and prepares on any preview.
+type anyBase struct{}
+
+func (anyBase) ValidateWith(config.Membership) error { return nil }
+
+func (anyBase) Prepare(config.Membership, *network.PendingJoin, network.SessionOffer, *vlog.Log) (resource.Options, JoinScenario, error) {
+	return resource.Options{}, JoinScenario{}, nil
 }

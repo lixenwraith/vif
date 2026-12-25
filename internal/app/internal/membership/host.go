@@ -763,17 +763,17 @@ func (m *Membership) joinSessionLocked(target string, players, bots int, scenari
 					err = base.ValidateWith(next)
 				}
 			}
-			// A door the router made its own certificate for is pinned by the
-			// fingerprint the site handed out with the link, where -ca named nothing.
-			if err == nil && fingerprint != "" && next.Trust == nil {
-				next.Trust, err = link.PinTLS(fingerprint)
+			// A door the router made its own certificate for is pinned by the fingerprint
+			// the site handed out with the link, for the run built on this dial too.
+			if err == nil {
+				err = next.PinDoor(fingerprint)
 			}
 		}
 		var d *JoinDial
 		if err == nil {
 			d, err = DialJoin(next, wire, base, m.log)
 		}
-		ask.Join, ask.Dialed = door, d
+		ask.Join, ask.Dialed, ask.DoorPin = door, d, next.DoorPin
 		switch {
 		case err != nil:
 			m.log.Warn("session", "msg", "join failed; playing on", "target", target, "error", err.Error())

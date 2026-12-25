@@ -269,6 +269,10 @@ type RestartAsk struct {
 	Join   string
 	Dialed *JoinDial
 
+	// DoorPin is the pin of Join's door, where a site made its session, which the next
+	// run's dials of that session read too.
+	DoorPin config.DoorPin
+
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
 	Press bool
@@ -353,15 +357,17 @@ type Wiring struct {
 }
 
 // Joining is s pointed at the session a :join names, as -join would have built it.
-// -players and -authority go: they set a session this run no longer hosts, and the
-// one it joins has its own, which its offer carries. A viewer that joins takes a place.
+// -players and -authority go: they set a session this run no longer hosts, and the one
+// it joins has its own, which its offer carries. The pin of the door it joined at
+// before goes too. A viewer that joins takes a place.
 func Joining(s config.Membership, target string) (config.Membership, error) {
 	e, err := link.ParseEndpoint(target)
 	if err != nil {
 		return s, err
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
-	s.JoinAddress, s.SessionName, s.Watch, s.JoinPlace = e.Dialable(), e.Name, false, config.JoinPlace{}
+	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, config.DoorPin{}
+	s.Watch, s.JoinPlace = false, config.JoinPlace{}
 	return s, nil
 }
 

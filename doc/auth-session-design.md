@@ -486,11 +486,14 @@ passphrase door's steps among them. The front door reads the edge's PROXY header
 version 1 or 2, when `-route-proxy-protocol` says an edge fronts it, and ends TLS
 itself under `-route-cert` or `-route-selfsign`; `-route-secure`, implied by either,
 has every link read `vifs://`, which the game dials with the system's roots, `-ca`
-or the fingerprint the sessions API carries (`door_fingerprint`). A join address
-keeps that scheme wherever it is kept or dialed (`Endpoint.Dialable`), a route its
-site lists among them: a bare host:port kept for a `:join` (`membership.Joining`)
-or in the flags dials a TLS door in the clear. `vif-router keygen` writes the seed
-`-ticket-key` names; `GET /vif/api/keys` lists the public key.
+or the fingerprint the sessions API carries (`door_fingerprint`). That pin is the
+session's (`config.DoorPin`): where `-ca` named nothing, every dial of the session at
+the host it was named for goes by it, a redial and a restart's rejoin among them, a
+dial of a successor's host goes by the roots, and the next `:join` starts with none. A
+join address keeps that scheme wherever it is kept or dialed (`Endpoint.Dialable`), a
+route its site lists among them: a bare host:port kept for a `:join`
+(`membership.Joining`) or in the flags dials a TLS door in the clear. `vif-router
+keygen` writes the seed `-ticket-key` names; `GET /vif/api/keys` lists the public key.
 
 Accounts are the identity service's (D8), whose routes and introspection are:
 
@@ -847,8 +850,6 @@ Each in [the todo list](todo.md), with what it needs from here:
   offered where it was kept.
 - [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
   (P3): the host's one KDF runs under the world lock.
-- [Keep a site's certificate pin for the session it joined](todo.md#keep-a-sites-certificate-pin-for-the-session-it-joined)
-  (P2): a redial dials with no pin.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):
   consent, and a budget for spectators behind one address. The `watch` kind is the
   router's own ticket (§3.6); a spectator shows no sign-in and holds no pass.
@@ -937,8 +938,9 @@ Membership, `internal/app/internal/membership`:
 - `converge.go`: `redial`, `redialDoor`, where a pass is shown.
 - `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
   `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
-- `internal/app/internal/config/membership.go`: `Membership`, `PlaceStore`,
-  `SignInStore` and its `DocumentStore`, `Passphrase`, `TicketKeys`.
+- `internal/app/internal/config/membership.go`: `Membership`, `DoorPin`, `PinDoor`,
+  `DoorTrust`, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase`,
+  `TicketKeys`.
 
 Parameters, paths, settings and commands:
 
@@ -957,7 +959,7 @@ Parameters, paths, settings and commands:
 - `cmd/vif/main.go` and `usage.go`: the `-host`, `-serve`, `-join`, `-name`,
   `-cert`, `-key`, `-selfsign`, `-ca`, `-relay`, `-authority`, `-passphrase` and
   `-admit` flags and the help table the manual is made from; `requestSiteSession`,
-  which pins a door's fingerprint and sends the sign-in; `cmd/vif/browser.go`: a
+  which pins its session's door and sends the sign-in; `cmd/vif/browser.go`: a
   page's `PlaceStore` (`tabPlaces`).
 
 Hosts:

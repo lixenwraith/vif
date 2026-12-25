@@ -449,7 +449,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
 	netCfg.Passphrase = cfg.Passphrase
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
-	netCfg.TLS = cfg.Trust
+	netCfg.TLS = cfg.DoorTrust()
 	if cfg.Watch {
 		return netCfg, nil
 	}

@@ -169,7 +169,8 @@ Every address a flag or command takes is one grammar, `network.ParseEndpoint`:
 sessions on an address and `vifs://` dialing it over TLS, or a `ws(s)://` route a browser joins by, whose last path segment is
 the name. An `http(s)://` URL names a site instead: `network.RequestSession` posts
 to its `/vif/api/sessions` and the returned link is what `-join` or `:join` dials,
-so a restart or rejoin follows that session rather than creating another. A link
+pinned to the fingerprint that came with it (`config.DoorPin`), so a restart or
+rejoin follows that session, to that door, rather than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
 of the site that issued it (the link's own origin, then its host's `https`), and the

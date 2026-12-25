@@ -3,7 +3,9 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -334,6 +336,50 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 		}
 		if got := strings.Join(requests, "\n"); got != tt.asked {
 			t.Errorf("%v asked the site %q, want %q", tt.args, got, tt.asked)
+		}
+	}
+}
+
+// TestALaunchPinsASitesDoorForTheSessionItJoins: a -join naming a site holds the door
+// it is handed to the fingerprint that came with it, as the session's pin, and leaves
+// what -ca names as it was; a -ca keeps the fingerprint out, and one of another form, a
+// PEM file's path here, refuses the invocation.
+func TestALaunchPinsASitesDoorForTheSessionItJoins(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer := filepath.Join(t.TempDir(), "issuer.pem")
+	doc := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: served.Certificates[0].Certificate[0]})
+	if err := os.WriteFile(issuer, doc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var answered string
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"join_target":"vifs://door.example:7777/7f3c1a","door_fingerprint":%q}`, answered)
+	}))
+	defer site.Close()
+	commandLine(t, "-join", site.URL)
+	for name, tt := range map[string]struct {
+		answer          string
+		ca              *tls.Config
+		pinned, refused bool
+	}{
+		"a fingerprint":           {answer: link.Fingerprint(served), pinned: true},
+		"a fingerprint under -ca": {answer: link.Fingerprint(served), ca: &tls.Config{}},
+		"no fingerprint":          {},
+		"a PEM file's path":       {answer: issuer, refused: true},
+	} {
+		answered = tt.answer
+		m := app.Membership{Trust: tt.ca}
+		if err := requestSiteSession(&m, ""); (err != nil) != tt.refused {
+			t.Errorf("a site answering %s: %v, want it refused %t", name, err, tt.refused)
+		}
+		if m.Trust != tt.ca || (m.DoorPin.TLS != nil) != tt.pinned || tt.pinned && m.DoorTrust() != m.DoorPin.TLS {
+			t.Errorf("a site answering %s leaves -ca's trust as it was %t and pins %+v for a dial of %s; want it pinned %t",
+				name, m.Trust == tt.ca, m.DoorPin, m.JoinAddress, tt.pinned)
 		}
 	}
 }

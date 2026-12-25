@@ -2565,29 +2565,6 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
-### Keep a site's certificate pin for the session it joined
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`joinSessionLocked`),
-  `membership.go` (`RestartAsk`), `converge.go` (`redial`), `internal/app/config.go`
-  (`restarted`), `internal/app/internal/config/membership.go`, `cmd/vif/main.go`
-  (`requestSiteSession`)
-- Guide: [Multi-player §5.6](multi-player.md#56-relay-doors-and-the-router),
-  [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)
-
-A site hands out a door's certificate fingerprint with its link, and the dial pins
-it where `-ca` named nothing (`joinSessionLocked`, `link.TrustTLS`). The pin lives
-on the dial's own copy of the config: the run a `:join` builds holds none, so its
-redial of that door after a dropped link dials unpinned, and a dial with no pin
-takes a self-signed certificate as it is (`dialTLS`), whoever serves it. A launch's
-`-join <site>` writes the pin onto the process's config instead
-(`requestSiteSession`), where it outlives the session and answers for the next
-`:join`'s door. What would close it: the restart carries the pin (`RestartAsk`) into
-a field of its own, which the session's dials read ahead of `Trust` and the next
-`:join` clears, the launch's taking the same field, so one site's pin never answers
-for another's door.
-
 ### Drop a participant and drain from the router
 
 - Priority: P3

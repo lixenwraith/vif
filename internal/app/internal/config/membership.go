@@ -31,6 +31,11 @@ type Membership struct {
 	// system's roots.
 	TLS, Trust *tls.Config
 
+	// DoorPin is the certificate the site that made the session this run joins named
+	// for its door (PinDoor). It is the session's, as Trust is the run's: every dial of
+	// the session reads it (DoorTrust), and the next :join starts with none.
+	DoorPin DoorPin
+
 	// JoinAddress is the session this run joins, at startup or through :join, at
 	// whatever tick the host has reached. The host's offer supplies simulation
 	// identity before the App is constructed.
@@ -122,6 +127,39 @@ type Membership struct {
 	// its life, a document a door under its name, as PlaceStore keeps places, so a host
 	// restarted within its router's window resumes the game's link; nil keeps none.
 	DoorStore PlaceStore
+}
+
+// DoorPin is a door's certificate pinned: TLS trusts it and no other, in dials of Host.
+type DoorPin struct {
+	Host string
+	TLS  *tls.Config
+}
+
+// PinDoor pins the door at JoinAddress, for the session joined there, to the
+// certificate its site names by fingerprint: where it names one, and the player named
+// nothing to trust with -ca.
+func (m *Membership) PinDoor(fingerprint string) error {
+	if fingerprint == "" || m.Trust != nil {
+		return nil
+	}
+	pin, err := link.PinTLS(fingerprint)
+	if err != nil {
+		return err
+	}
+	e, _ := link.ParseEndpoint(m.JoinAddress)
+	m.DoorPin = DoorPin{Host: e.Hostname(), TLS: pin}
+	return nil
+}
+
+// DoorTrust is what a dial of JoinAddress trusts its door by: the session's pin at the
+// host it was named for, and Trust anywhere else, a successor's address among them,
+// whose door has a certificate of its own.
+func (m Membership) DoorTrust() *tls.Config {
+	e, err := link.ParseEndpoint(m.JoinAddress)
+	if m.DoorPin.TLS != nil && err == nil && strings.EqualFold(e.Hostname(), m.DoorPin.Host) {
+		return m.DoorPin.TLS
+	}
+	return m.Trust
 }
 
 // PlaceStore keeps a process's places past the process, a document a place under its

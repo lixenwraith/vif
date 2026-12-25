@@ -45,6 +45,7 @@ type (
 	Config     = config.Config
 	Membership = config.Membership
 	JoinPlace  = config.JoinPlace
+	DoorPin    = config.DoorPin
 	PlaceStore = config.PlaceStore
 )
 
@@ -280,6 +281,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 			solo.Notice = "Join failed: " + err.Error()
 			return *solo, nil
 		}
+		joined.DoorPin = next.DoorPin
 		if next.Watch {
 			// A viewer's run holds nothing of its own: the bots and the journal of the
 			// run it replaces end with that run
@@ -290,14 +292,14 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	default:
 		// Not following anyone: a run that led its session, one that inherited it
 		// and has nobody left, and one that watched it all start over on their own.
-		c.Membership.JoinAddress, c.Membership.Watch = "", false
+		c.Membership.JoinAddress, c.Membership.Watch, c.Membership.DoorPin = "", false, DoorPin{}
 	}
 	return c, nil
 }
 
 // alone is c as a run in no session.
 func (c runConfig) alone() *runConfig {
-	c.Membership.JoinAddress, c.Membership.SessionName, c.Membership.Watch = "", "", false
+	c.Membership.JoinAddress, c.Membership.SessionName, c.Membership.Watch, c.Membership.DoorPin = "", "", false, DoorPin{}
 	c.wiring.membership.SessionPlayers, c.wiring.membership.SessionNoCheats = 0, false
 	return &c
 }
