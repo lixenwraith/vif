@@ -2106,6 +2106,22 @@ last frame and never takes the trim or the step its clock owes its host
 by `advance` taking both as `drive` does, with a test that a watched guest owing 50
 ticks stands them out.
 
+### Order one step of a guest's pace for one lateness
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/parameter/network.go` (`NetworkPaceServedTicks`),
+  `internal/system/network_commit_test.go`
+- Guide: [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
+
+An epoch read while a step is served orders none, since it measures the lateness the
+step answers (`observeAuthorityEpoch`). One a tick receives is read before that tick
+counts, so the two ticks the step is given end with the one that waits it out, and past
+some 63 ticks of it a second step answers the same gap: a guest 90 ticks ahead stood out
+89 and was owed 30 more. Closed by giving it three, read over the divergence harness's
+four shapes before and after, and by a test whose epochs arrive inside a tick, since
+`TestAGuestStepsOnceForOneLateness` holds the clock still.
+
 ### Settle a replay's placements as its run's install did
 
 - Priority: P3
