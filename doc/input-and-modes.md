@@ -81,7 +81,7 @@ A captured key is the scenario's one input hook, whatever produces it:
   or over ssh, and any terminal answering alike), and the hardware keys of the
   desktop window, the page and Android; and a Linux or FreeBSD console while a
   capture with `releases` holds, which keeps its layout, dead keys, compose and
-  Alt+F*n* but not Ctrl+Alt+Del, Scroll Lock or its mouse, with a `console-guard`
+  Alt+F*n* but not Ctrl+Alt+Del, Scroll Lock or its mouse, with a `terminal-guard`
   copy of vif standing by to restore it
   ([Development §10](development.md#10-crash-and-runtime-capture)). A bot lets go
   of each key it presses itself, at once or after the hold its graph names

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/lixenwraith/audio"
@@ -75,5 +76,20 @@ func TestPreparedSoundsRenderToTheirEnd(t *testing.T) {
 	<-g.Done()
 	if share, rendering := SoundsRendered(); rendering || share != 1 {
 		t.Fatalf("rendered %v, still rendering %v once done", share, rendering)
+	}
+}
+
+// A drum left out is silent wherever it is hit, so no pattern of the bank hits one.
+func TestTheBankHitsNoDrumLeftOut(t *testing.T) {
+	base, err := shipped()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range base.BasePatterns {
+		for _, track := range p.Tracks {
+			if slices.Contains(leftOut, track.Instr.String()) {
+				t.Errorf("%s hits the %s, which the game leaves out", p.Name, track.Instr)
+			}
+		}
 	}
 }

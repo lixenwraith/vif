@@ -2,8 +2,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/lixenwraith/ascimage v0.1.9 h1:FlvzyKimVaJYocTMe2SKA9WFimnIs+0CkUXfOnZbgzY=
 github.com/lixenwraith/ascimage v0.1.9/go.mod h1:0/fLa1Bb9pLJJtxjX4IwyeME/3Gp5ZcFpPnKJPnbHGY=
-github.com/lixenwraith/audio v0.68.1 h1:iHPfcZpQZcPSOPM76yr/opdfBUHQuHr5ueigSX9XlFw=
-github.com/lixenwraith/audio v0.68.1/go.mod h1:27J3QEkEgmDKaLO0HPzSoytC3t8f/EeqSD2T3VKAYpI=
+github.com/lixenwraith/audio v0.71.0 h1:yYEwmHFCU5ElKqgB4DeE/qgiMNWMrXSv5WPipMQpIQY=
+github.com/lixenwraith/audio v0.71.0/go.mod h1:27J3QEkEgmDKaLO0HPzSoytC3t8f/EeqSD2T3VKAYpI=
 github.com/lixenwraith/auth v0.10.0 h1:75wN7l0+72XGJXjfl/A1repGAJvZEQeLHyHBrjzl0yA=
 github.com/lixenwraith/auth v0.10.0/go.mod h1:BRktmpURDiOwu1fNz6U0k39heUZgyMr942lEn2QA6bI=
 github.com/lixenwraith/color v0.3.0 h1:i5PwavfyiU+2Kg8KkML/nK/N1T8pZQXWqqfYqrBWx/k=
@@ -16,10 +16,10 @@ github.com/lixenwraith/log v0.6.0 h1:TKlVkRe+0NFKEyEV4+/fPm0zIi67LLwq0TksXfTN6tw
 github.com/lixenwraith/log v0.6.0/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
 github.com/lixenwraith/qr v0.3.1 h1:O35dQt8noJY2gP1kY4ixDD+XIZ0qd3uT4aNdBxk11AY=
 github.com/lixenwraith/qr v0.3.1/go.mod h1:mEMVijmk1j53wAu5LZXSQSmD0VF1avwOa/fNN5UvR98=
-github.com/lixenwraith/terminal v0.37.0 h1:u0QP/6I6ISEi9RVXCXgafRm6CYs78V5r57TsXcFD4qQ=
-github.com/lixenwraith/terminal v0.37.0/go.mod h1:GaNg6ma7ACKD94B1MHgxU1nTLwyx/1TO/EZsyK3PQU0=
-github.com/lixenwraith/terminal/window v0.37.0 h1:c69wzGOdmkmZLFJxux9jlQaWruOXw4L4dDPMhBTNu+0=
-github.com/lixenwraith/terminal/window v0.37.0/go.mod h1:CIhu2P5P/ga0AM78nCp4qd0Qhp7J+8KvlEA5Zk1262o=
+github.com/lixenwraith/terminal v0.38.0 h1:zjgBzCXE29u2b+MVgAkq6Xl+r8II6Gw2X/QsVlDYFVk=
+github.com/lixenwraith/terminal v0.38.0/go.mod h1:GaNg6ma7ACKD94B1MHgxU1nTLwyx/1TO/EZsyK3PQU0=
+github.com/lixenwraith/terminal/window v0.38.0 h1:WjWI7A9NsnQzge0z6ZTNBVWmEGTlOM28R6vUGQ36NKk=
+github.com/lixenwraith/terminal/window v0.38.0/go.mod h1:8aLBuOEsZssOdOjO+OUr+JJ8ky2vdWKR0wdGcxLRbfw=
 github.com/lixenwraith/toml v0.13.0 h1:ucaM+FvejFtUOq+1cvyfvDX/Khl+hvZtTXZeyr1s3cs=
 github.com/lixenwraith/toml v0.13.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 github.com/lixenwraith/vmath v0.7.0 h1:ca6qJOwJ+yljVDTb8djAX4JQcjzR6+Wr+wP8/51BKlI=

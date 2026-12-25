@@ -954,13 +954,15 @@ because its blocking loop is especially capable of stranding raw mode.
 
 On a Linux or FreeBSD text console, a capture with `releases` switches the
 keyboard raw, and before the first switch the terminal module runs the vif binary
-again as `console-guard`. The guard puts the keyboard and the tty back if vif dies
-where no handler of its own runs: `kill -9`, the OOM killer, a Go fatal error.
-It runs the `init` of every package initialized before the terminal module's, so
-a package `init` only computes and registers: no files, goroutines, signals or
-network. On FreeBSD the guard goes by vif's name, so `pkill -9 vif` ends it too;
-kill vif by its PID. With both gone, `sudo kbd_mode -u -C /dev/ttyN` restores a
-Linux console; the terminal module's README gives FreeBSD's.
+again as `terminal-guard`. The guard puts the keyboard, the tty and the screen back
+if vif dies where no handler of its own runs: `kill -9`, the OOM killer, a Go fatal
+error. It runs the `init` of every package initialized before the terminal
+module's, so a package `init` only computes and registers: no files, goroutines,
+signals or network. On FreeBSD it runs from a link or a copy of the binary under
+the temporary directory, and where nothing runs from there it goes by vif's name,
+so `pkill -9 vif` ends it too: kill vif by its PID. With both gone,
+`sudo kbd_mode -u -C /dev/ttyN` restores a Linux console; the terminal module's
+key releases document gives FreeBSD's.
 
 Go runtime diagnostics such as race reports write directly to file descriptor
 2 and would corrupt/disappear behind an alternate screen. `-dev` redirects
@@ -1402,6 +1404,15 @@ resizes it, and the run's size is its log's `init completed` line
   record is what the browser tried. Chromium also keeps a singleton socket under
   `TMPDIR` and stops on a long one (`Socket path too long`): an agent's scratchpad
   path is too long, `/tmp` is not.
+- The page's program starts under Node with no browser, for a reading of its
+  start less a browser's own download, compile and drawing: a script defines
+  `self`, `postMessage` and an `importScripts` that evaluates the file, evaluates
+  the terminal module's `worker.js`, and sends it `start` with the wasm's bytes,
+  `hold` and the page's `features`, then `run` as the press. It answers a `zoom`
+  with a `fitted` event, which `OpenPage` otherwise waits a second for, and each
+  `frame` with `drawn`; with `menu`, `place`, `settings` and `identity` left out
+  of `features` the program asks it nothing else. Its `sounds` messages are the
+  render's share.
 
 ### The Android emulator
 
