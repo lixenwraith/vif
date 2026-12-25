@@ -1162,6 +1162,16 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 	}
 }
 
+// TestAPortsShareOutlastsTheLongestStall: four frames of each of the shortest ticks, for
+// twice the time a silent link is given, are within a participant's share of its port's
+// queue, so a stall that ended no link closes none as its guests catch up.
+func TestAPortsShareOutlastsTheLongestStall(t *testing.T) {
+	left := 4 * int(2*parameter.NetworkLinkDeadAfter/parameter.TickIntervalMin)
+	if share := DefaultConfig().RecvQueueSize; share < left {
+		t.Fatalf("a participant's share is %d frames, want at least the %d one may leave", share, left)
+	}
+}
+
 // authority is a certificate authority of a test's own, and what it sends with each
 // certificate it issues where another vouches for it.
 type authority struct {

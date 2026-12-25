@@ -60,20 +60,24 @@ type SocketPort struct {
 // that no notice overtakes a frame and a new link is read after the one before it.
 type inbox struct {
 	mu    sync.Mutex
-	share int // the frames of its own a participant may leave waiting
+	share int // the frames of its own a participant may leave waiting, within inboxBytes
 	from  map[PeerID]*inboxQueue
 	turn  []*inboxQueue // those with something waiting, the next to drain first
 }
 
 type inboxQueue struct {
-	waiting []inboxItem
-	own     int // how many of waiting are in the share
+	waiting    []inboxItem
+	own, bytes int // how many of waiting are in the share, and their frames' bytes
 }
 
 type inboxItem struct {
 	Inbound
-	own bool
+	own int // its frame's bytes where that is in the share
 }
+
+// inboxBytes is the most a participant's share holds, two of the largest transfers: the
+// frames of a share may each be MaxPayloadSize long, which a few deflated bytes make.
+const inboxBytes = 2 * MaxSnapshotBytes
 
 // put queues in behind what its participant has waiting. own says in is a frame a link
 // delivered, which counts in the share and is refused where that is spent.
@@ -85,13 +89,14 @@ func (b *inbox) put(in Inbound, own bool) bool {
 		q = &inboxQueue{}
 		b.from[in.Peer] = q
 	}
+	size := 0
 	if own {
-		if q.own >= b.share {
+		if size = HeaderSize + len(in.Msg.Payload); q.own >= b.share || q.bytes+size > inboxBytes {
 			return false
 		}
-		q.own++
+		q.own, q.bytes = q.own+1, q.bytes+size
 	}
-	if q.waiting = append(q.waiting, inboxItem{in, own}); len(q.waiting) == 1 {
+	if q.waiting = append(q.waiting, inboxItem{in, size}); len(q.waiting) == 1 {
 		b.turn = append(b.turn, q)
 	}
 	return true
@@ -106,8 +111,8 @@ func (b *inbox) take(dst []Inbound) int {
 	for ; n < len(dst) && len(b.turn) > 0; n++ {
 		q := b.turn[0]
 		dst[n] = q.waiting[0].Inbound
-		if q.waiting[0].own {
-			q.own--
+		if size := q.waiting[0].own; size > 0 {
+			q.own, q.bytes = q.own-1, q.bytes-size
 		}
 		q.waiting[0] = inboxItem{} // or its frame is kept as long as the slice
 		q.waiting = q.waiting[1:]

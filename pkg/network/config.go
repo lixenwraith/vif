@@ -82,9 +82,9 @@ type Config struct {
 	TickInterval   time.Duration
 
 	// Buffer sizes. RecvQueueSize is a participant's share of a port's queue, the
-	// frames of its own it may leave waiting for a tick to drain them: the link that
-	// sends one more is closed. It clears what a joiner finds in its socket after an
-	// install as long as a join may take, some 430 frames.
+	// frames of its own it may leave waiting for a tick to drain them, within
+	// inboxBytes: the link that sends one more is closed. It clears what a guest leaves
+	// that replays a stalled host's gap, seconds behind at the fastest pace.
 	ReadBufferSize  int
 	WriteBufferSize int
 	SendQueueSize   int
@@ -156,7 +156,7 @@ func DefaultConfig() *Config {
 		ReadBufferSize:  64 * 1024,
 		WriteBufferSize: 64 * 1024,
 		SendQueueSize:   256,
-		RecvQueueSize:   512,
+		RecvQueueSize:   4096,
 	}
 }
 

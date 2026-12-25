@@ -209,6 +209,32 @@ func TestALinkPastItsShareIsClosedAndDelaysNobody(t *testing.T) {
 	}
 }
 
+// TestALinksShareIsBoundedInBytes: a link that leaves frames of the largest size waiting
+// is closed at inboxBytes, long before it has left its share of them, and what is
+// drained is the link's to leave again.
+func TestALinksShareIsBoundedInBytes(t *testing.T) {
+	t.Parallel()
+	port := NewSocketPort(testConfigFor(RoleHost, ""))
+	send, body := linkFrom(t, port, 2), strings.Repeat("x", MaxPayloadSize)
+	const most = inboxBytes / (HeaderSize + MaxPayloadSize)
+	for round := range 2 {
+		for i := range most {
+			if err := send(body); err != nil {
+				t.Fatalf("round %d: closed at frame %d of %d: %v", round+1, i+1, most, err)
+			}
+		}
+		until(t, "the frames are read", func() bool { return port.Received() == uint64(most*(round+1)) })
+		if round == 0 {
+			drained(port, 2*most)
+		}
+	}
+	_ = send(body)
+	until(t, "the link is closed", func() bool { return !port.Connected(2) })
+	if got := len(drained(port, 2*most)[2]); got != most+1 {
+		t.Fatalf("a link left %d notifications waiting, want the %d frames within %d bytes and its end", got, most, inboxBytes)
+	}
+}
+
 // TestInjectedFramesAreInNoShare: what a join's gate held and replays is this end's
 // own, so frames past a link's share all arrive and leave the link its share, which is
 // the link's again once drained.

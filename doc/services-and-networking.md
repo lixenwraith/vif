@@ -830,16 +830,20 @@ Socket goroutines never touch `World`, the event queue or component stores.
 `SocketPort` keeps a queue for each participant (`inbox`), of the `Inbound`
 notifications its links bring in the order they came, and a drain takes one from each
 in turn, so a link that floods delays nobody else's frames. A participant may leave
-`Config.RecvQueueSize` (512) frames of its own waiting: one more is counted (`Dropped`)
-and closes its link, which the port reports (`ErrPastShare`), since dropping it in
-silence would leave the two worlds apart. Its links' connects and disconnects, and the
-frames a join's gate held and replays (`Inject`), are in no share and never dropped.
-`NetworkService` contributes that port through `NetworkResource`.
+`Config.RecvQueueSize` (4,096) frames of its own waiting, of `inboxBytes` (8 MiB, two of
+the largest transfers): one more is counted (`Dropped`) and closes its link, which the
+port reports (`ErrPastShare`), since dropping it in silence would leave the two worlds
+apart. Its links' connects and disconnects, and the frames a join's gate held and
+replays (`Inject`), are in no share and never dropped. `NetworkService` contributes that
+port through `NetworkResource`.
 
-The share clears what a live link leaves waiting. A host sends a guest 2.1 frames a
-tick (`td`, three players: one stopped for 3 s found 128 on its link, and the host's
-own queue reached 48 meanwhile), so a joiner that installs as far behind as a join may
-stand (`NetworkJoinCatchUpTicks`, 200) finds some 430 in its socket.
+The share clears what a live link leaves waiting, which outlasts the stall behind it. A
+host sends a guest 2 to 4 frames a tick, and once it has stood still for 4.5 s, under the
+5 s that end a link, its guests are ahead of it and replay that gap at each correction,
+their ticks, which alone drain, seconds late. On `td` with three guests the deepest
+queue was then 143 frames (137 kB) at the default pace, 2,105 (4.4 MB) at four times it
+and 2,170 (2.3 MB) at a tick of 10 ms; at eight times it was 3,331, and one link of the
+three was closed for its bytes.
 
 `NetworkSystem` is manifest-registered with a `dual` profile. As a tick opens,
 `WireSink.Receive` drains notifications and queues the scheduled local/peer
