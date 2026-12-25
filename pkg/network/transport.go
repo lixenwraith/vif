@@ -24,11 +24,10 @@ type Transport struct {
 	extraListeners []net.Listener
 	peers          *PeerManager
 
-	// handshakes is the concurrency budget for the pre-admission handshake, and
-	// pending is the connections currently spending one. The budget is what a
-	// flood of silent dialers costs; the set is how Stop reaches them, because a
-	// handshake blocked on its own read deadline would otherwise hold shutdown for
-	// as long as that deadline allows.
+	// handshakes is the concurrency budget for the pre-admission handshake, which is
+	// what a flood of silent dialers costs. pending is the connections in one, or
+	// closing after one that failed: how Stop ends a read, or a wait for the far end's
+	// close, that would otherwise hold it for as long as its deadline allows.
 	handshakes chan struct{}
 	pendingMu  sync.Mutex
 	pending    map[net.Conn]struct{}
@@ -40,10 +39,7 @@ type Transport struct {
 
 // NewTransport creates a transport with the given configuration
 func NewTransport(cfg *Config) *Transport {
-	slots := cfg.MaxHandshakes
-	if slots <= 0 {
-		slots = DefaultConfig().MaxHandshakes
-	}
+	slots := cfg.handshakes()
 	return &Transport{
 		config:     cfg,
 		peers:      NewPeerManager(cfg),
@@ -231,6 +227,19 @@ func (c *firstByte) Read(p []byte) (int, error) {
 // NetConn is the stream beneath, which a handshake reads a TLS binding from.
 func (c *firstByte) NetConn() net.Conn { return c.Conn }
 
+// Abort ends the stream beneath as that one can.
+func (c *firstByte) Abort() error { return abort(c.Conn) }
+
+// abort closes conn without waiting on its far end, where conn can: a WebSocket's
+// Close runs a close handshake, its Abort none. Nothing is sought beneath a stream
+// that cannot, since a tunnel's answers NetConn with the connection its siblings ride.
+func abort(conn net.Conn) error {
+	if c, ok := conn.(interface{ Abort() error }); ok {
+		return c.Abort()
+	}
+	return conn.Close()
+}
+
 // Listen binds addr as a host serves it, so a caller learns it cannot have the port
 // before anything depends on it; Config.PreboundListener then hands it to the port.
 // A wss:// address serves cfg.TLS, and is refused without one.
@@ -247,7 +256,7 @@ func Listen(addr string, cfg *Config) (net.Listener, error) {
 	case e.Secure() && cfg.TLS == nil:
 		return nil, errors.New("wss needs a certificate; start with -cert and -key")
 	case e.Scheme == SchemeWebSocket:
-		ln, err = listenWebSocket(e.Addr, cfg.ConnectTimeout, cfg.TLS)
+		ln, err = listenWebSocket(e.Addr, cfg)
 	default:
 		ln, err = net.Listen("tcp", e.Addr)
 	}
@@ -382,7 +391,7 @@ func (t *Transport) acceptLoop(ln net.Listener, d door) {
 		// every roster lookup are keyed by canonical participant ID, so admitting a
 		// stream under a connection-local number would corrupt both silently.
 		if d.peer == nil && d.join == nil && d.watch == nil {
-			_ = conn.Close()
+			_ = abort(conn)
 			t.report(errors.New("transport: host accepted a connection with no session handshake"))
 			continue
 		}
@@ -395,7 +404,7 @@ func (t *Transport) acceptLoop(ln net.Listener, d door) {
 		select {
 		case t.handshakes <- struct{}{}:
 		default:
-			_ = conn.Close()
+			_ = abort(conn)
 			t.report(fmt.Errorf("transport: refused %s, %d handshakes already in flight",
 				conn.RemoteAddr(), cap(t.handshakes)))
 			continue
@@ -415,11 +424,15 @@ func (t *Transport) handshake(conn net.Conn, d door) {
 	if err == nil {
 		id, err = accept(link)
 	}
-	t.releasePending(conn)
 	<-t.handshakes
+	if err != nil {
+		// With its far end, which so reads the refusal it was written; pending until
+		// that is over, for Stop to end.
+		_ = conn.Close()
+	}
+	t.releasePending(conn)
 	switch {
 	case err != nil:
-		_ = conn.Close()
 	case id == 0:
 		return // a dial that only watches: its handshake took the stream
 	default:
@@ -438,18 +451,18 @@ func (t *Transport) handshake(conn net.Conn, d door) {
 }
 
 // holdPending and releasePending track a connection for the length of its
-// handshake, so Stop can close it rather than waiting out its read deadline. A
-// transport already stopping closes the connection immediately, which is what
-// keeps a handshake started in that instant from outliving the listener.
+// handshake, and of its close where that failed, so Stop can end either rather than
+// wait it out. A transport already stopping ends the connection itself, which keeps a
+// handshake started in that instant from outliving the listener.
 func (t *Transport) holdPending(conn net.Conn) {
 	t.pendingMu.Lock()
-	defer t.pendingMu.Unlock()
+	t.pending[conn] = struct{}{}
+	t.pendingMu.Unlock()
 	select {
 	case <-t.stopCh:
-		_ = conn.Close()
+		go abort(conn)
 	default:
 	}
-	t.pending[conn] = struct{}{}
 }
 
 func (t *Transport) releasePending(conn net.Conn) {
@@ -458,12 +471,13 @@ func (t *Transport) releasePending(conn net.Conn) {
 	delete(t.pending, conn)
 }
 
-// closePending unblocks every handshake still reading from its stream.
+// closePending ends every handshake still reading from its stream or closing it, each
+// on a goroutine of its own: a close may wait on a writer other streams share.
 func (t *Transport) closePending() {
 	t.pendingMu.Lock()
 	defer t.pendingMu.Unlock()
 	for conn := range t.pending {
-		_ = conn.Close()
+		go abort(conn)
 	}
 }
 

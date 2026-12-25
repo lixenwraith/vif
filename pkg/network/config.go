@@ -42,7 +42,8 @@ type Config struct {
 
 	// MaxHandshakes bounds the accepted connections whose session handshake may be
 	// in flight at once. Handshakes run off the accept path, as each reads a socket
-	// the far end controls; this bounds what a flood of silent dialers costs.
+	// the far end controls; this bounds what a flood of silent dialers costs. A ws
+	// door holds four times as many before their handshake, in TLS or their request.
 	MaxHandshakes int
 
 	// ParticipantID is this end's identity, agreed by the session's handshake.
@@ -137,6 +138,14 @@ func DefaultConfig() *Config {
 		SendQueueSize:   256,
 		RecvQueueSize:   256,
 	}
+}
+
+// handshakes is MaxHandshakes, or the default's where the configuration names none.
+func (c *Config) handshakes() int {
+	if c.MaxHandshakes > 0 {
+		return c.MaxHandshakes
+	}
+	return DefaultConfig().MaxHandshakes
 }
 
 // DebugConfig returns the defaults for one role at one address.

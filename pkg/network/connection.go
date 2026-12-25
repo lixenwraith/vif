@@ -541,22 +541,28 @@ func (pm *PeerManager) SetHandlers(
 var ErrLinkStands = errors.New("a link to this participant stands or is opening")
 
 // AddConnectionAs registers a stream under its session-assigned participant ID;
-// served says the far end joined the session through this one.
+// served says the far end joined the session through this one. A stream it refuses it
+// closes, off the lock: every link's send takes that, and a close may wait.
 func (pm *PeerManager) AddConnectionAs(conn net.Conn, id PeerID, served bool) (PeerID, error) {
+	if err := pm.register(conn, id, served); err != nil {
+		_ = abort(conn)
+		return 0, err
+	}
+	return id, nil
+}
+
+func (pm *PeerManager) register(conn net.Conn, id PeerID, served bool) error {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 
 	if id == 0 {
-		_ = conn.Close()
-		return 0, errors.New("peer id must be non-zero")
+		return errors.New("peer id must be non-zero")
 	}
 	if len(pm.peers) >= pm.maxPeers {
-		_ = conn.Close()
-		return 0, errors.New("max peers reached")
+		return errors.New("max peers reached")
 	}
 	if _, exists := pm.peers[id]; exists {
-		_ = conn.Close()
-		return 0, fmt.Errorf("peer %d: %w", id, ErrLinkStands)
+		return fmt.Errorf("peer %d: %w", id, ErrLinkStands)
 	}
 
 	peer := newPeer(id, conn, pm.config)
@@ -571,8 +577,7 @@ func (pm *PeerManager) AddConnectionAs(conn net.Conn, id PeerID, served bool) (P
 	if pm.onConnect != nil {
 		pm.onConnect(id, served)
 	}
-
-	return id, nil
+	return nil
 }
 
 // handleMessage routes received messages

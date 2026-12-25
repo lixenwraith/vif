@@ -61,7 +61,7 @@ const buildDialsTCP = false
 func RouteAnswered(error) bool { return false }
 
 // listenWebSocket is refused: a page has no port to listen on.
-func listenWebSocket(string, time.Duration, *tls.Config) (net.Listener, error) {
+func listenWebSocket(string, *Config) (net.Listener, error) {
 	return nil, errors.New("websocket: a browser cannot listen")
 }
 

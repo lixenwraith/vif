@@ -361,8 +361,11 @@ is enforced by role, and `TCP_NODELAY` is set on every socket it owns.
 one binary, one protocol per listener and as many listeners as `-host` names:
 `-host :7777,wss://:7778` takes terminals at the first door and pages at the
 second, one session behind both. The upgrade feeds the TCP accept loop, so the
-handshake budget and per-address admission apply unchanged. It answers on any path
-and checks no `Origin`: it grants nothing ambient a foreign page could borrow.
+handshake budget and per-address admission apply unchanged, and what waits at the
+door before it is bounded too
+([Services §7](services-and-networking.md#7-transport-roles-and-lifecycle)). It answers
+on any path and checks no `Origin`: it grants nothing ambient a foreign page could
+borrow.
 `-join ws://host:7777/<name>` joins it from a terminal or a page served over plain
 http. A page served over https opens only `wss://`, so a terminal that hosts for
 one binds a `wss://` door and serves the certificate `-cert` and `-key` name, or one

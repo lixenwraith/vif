@@ -258,9 +258,12 @@ TCP one with `net.Listen`. It is exported so a run learns it cannot have the por
 before anything depends on it; the run then hands the bound listener to the port as
 `Config.PreboundListener`. The WebSocket listener answers upgrades on a TCP port
 with `pkg/websocket` and yields each as a stream, so the handshake budget and
-per-address admission see a WebSocket joiner as they see a TCP one; its HTTP
-request is bounded in time and size, and Origin is not checked, since the join
-handshake is the admission. A `wss://` listener wraps that port in TLS with
+per-address admission see a WebSocket joiner as they see a TCP one. What waits at the
+door before that, in TLS, in its request or upgraded, is counted from the connection
+on: past four times `Config.MaxHandshakes` the door accepts no more until one leaves,
+as each does within its request's time. The request is bounded in time and size, its
+body included, and Origin is not checked, since the join handshake is the admission. A
+`wss://` listener wraps that port in TLS with
 `Config.TLS`, the certificate `-cert` and `-key` name (`network.LoadTLS`: PEM, the
 key in the certificate's file when `-key` is not given) or the one `-selfsign` makes
 for the run (`network.SelfSignedTLS`: a P-256 key, no authority, the doors' hosts and
@@ -298,8 +301,9 @@ stream is keyed by the coordinator's participant ID rather than accept order. Th
 peer manager enforces the configured cap and duplicate-ID rejection.
 
 Each peer owns a bounded send queue, exact-frame read loop, encode/flush loop and
-close monitor. `Stop` closes its listeners, then the handshakes still in flight,
-then the peers, and waits for all of them. A closing peer still writes what was
+close monitor. `Stop` closes its listeners, then ends the handshakes still in flight
+and the connections closing after one that failed, then closes the peers, and waits
+for all of them. A closing peer still writes what was
 queued before the close, for at most a second, so a notice broadcast just before it
 arrives; peer close removes it from the manager and emits one poll notification.
 
@@ -310,9 +314,11 @@ accept goroutine, where one dialer that connected and never wrote would hold eve
 other join for a whole `ConnectTimeout`. Each accepted connection gets a goroutine,
 and `Config.MaxHandshakes` bounds how many may be in flight at once; past the budget
 a dial is refused rather than queued, because queueing would put the accept loop
-back behind the same read. The budget is released the moment the handshake returns:
-what it bounds is unauthenticated work, and everything after that point concerns a
-peer the roster ceiling already bounds.
+back behind the same read. A refused stream is aborted (`websocket.Conn.Abort`), as
+is one that `Stop` or a standing link ends: a WebSocket's own close waits on its far
+end. The budget is released the moment the handshake returns: what it bounds is
+unauthenticated work, and everything after that point concerns a peer the roster
+ceiling already bounds.
 
 The acceptance a joiner sends back (`network.JoinerReport`) carries its own
 terminal-equivalent geometry, the address it listens on for the succession chain,

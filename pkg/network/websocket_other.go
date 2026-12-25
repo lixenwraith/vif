@@ -65,17 +65,15 @@ const buildDialsTCP = true
 // bounded in time and size, the TLS handshake with it; Origin is not checked, since
 // a session's join handshake is its admission.
 type wsListener struct {
-	tcp    net.Listener
+	tcp    *wsPort
 	scheme string
 	srv    *http.Server
-	conns  chan net.Conn
-	closed chan struct{}
-	once   sync.Once
+	conns  chan *websocket.Conn
 }
 
 // listenWebSocket binds target, a ws:// or wss:// URL that Listenable accepted; the
-// latter serves tlsCfg.
-func listenWebSocket(target string, timeout time.Duration, tlsCfg *tls.Config) (net.Listener, error) {
+// latter serves cfg.TLS.
+func listenWebSocket(target string, cfg *Config) (net.Listener, error) {
 	u, err := url.Parse(target)
 	if err != nil {
 		return nil, err
@@ -84,17 +82,20 @@ func listenWebSocket(target string, timeout time.Duration, tlsCfg *tls.Config) (
 	if err != nil {
 		return nil, err
 	}
-	l := &wsListener{tcp: tcp, scheme: u.Scheme, conns: make(chan net.Conn), closed: make(chan struct{})}
+	l := &wsListener{scheme: u.Scheme, conns: make(chan *websocket.Conn),
+		tcp: &wsPort{Listener: tcp, places: make(chan struct{}, 4*cfg.handshakes()), closed: make(chan struct{})}}
+	within := cmp.Or(cfg.ConnectTimeout, DefaultConfig().ConnectTimeout)
 	l.srv = &http.Server{
 		Handler:           http.HandlerFunc(l.upgrade),
-		ReadHeaderTimeout: cmp.Or(timeout, DefaultConfig().ConnectTimeout),
+		ReadHeaderTimeout: within,
+		ReadTimeout:       within, // of a body too, which is read before the answer
 		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
 	l.srv.SetKeepAlivesEnabled(false)
-	serving := tcp
+	serving := net.Listener(l.tcp)
 	if u.Scheme == "wss" {
-		serving = tls.NewListener(tcp, tlsCfg)
+		serving = tls.NewListener(serving, cfg.TLS)
 	}
 	go func() { _ = l.srv.Serve(serving) }()
 	return l, nil
@@ -122,25 +123,74 @@ func (l *wsListener) upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case l.conns <- conn:
-	case <-l.closed:
-		_ = conn.Close()
+	case <-l.tcp.closed:
+		_ = conn.Abort()
 	}
 }
 
+// Accept takes the next upgraded stream, whose connection waits at the door no more.
 func (l *wsListener) Accept() (net.Conn, error) {
 	select {
 	case conn := <-l.conns:
+		under := conn.NetConn()
+		if t, ok := under.(*tls.Conn); ok {
+			under = t.NetConn()
+		}
+		under.(*wsWaiting).leave()
 		return conn, nil
-	case <-l.closed:
+	case <-l.tcp.closed:
 		return nil, net.ErrClosed
 	}
 }
 
 func (l *wsListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-	err := l.srv.Close()
-	_ = l.tcp.Close() // Serve may not have tracked it yet
+	err := l.tcp.Close() // first: Serve may not have tracked it yet, and may wait for a place
+	_ = l.srv.Close()
 	return err
 }
 
 func (l *wsListener) Addr() net.Addr { return wsAddr(l.scheme + "://" + l.tcp.Addr().String()) }
+
+// wsPort is the TCP port a ws door's http.Server accepts from. It counts what waits
+// at the door, in TLS, in its request or upgraded: with no place left it accepts no
+// more until one is given up.
+type wsPort struct {
+	net.Listener
+	places chan struct{}
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (p *wsPort) Accept() (net.Conn, error) {
+	select {
+	case p.places <- struct{}{}:
+	case <-p.closed:
+		return nil, net.ErrClosed
+	}
+	conn, err := p.Listener.Accept()
+	if err != nil {
+		<-p.places
+		return nil, err
+	}
+	return &wsWaiting{TCPConn: conn.(*net.TCPConn), leave: sync.OnceFunc(func() { <-p.places })}, nil
+}
+
+func (p *wsPort) Close() error {
+	p.once.Do(func() { close(p.closed) })
+	return p.Listener.Close()
+}
+
+// wsWaiting is a connection with a place at its door, which it gives up once: as it
+// closes, or as its stream is taken.
+type wsWaiting struct {
+	*net.TCPConn
+	leave func()
+}
+
+func (c *wsWaiting) Close() error {
+	defer c.leave()
+	return c.TCPConn.Close()
+}
+
+// NetConn is the socket beneath, which websocket sets its options on.
+func (c *wsWaiting) NetConn() net.Conn { return c.TCPConn }

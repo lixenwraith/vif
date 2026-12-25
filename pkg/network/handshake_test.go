@@ -1,8 +1,12 @@
 package network
 
 import (
+	"cmp"
 	"errors"
+	"io"
 	"net"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -107,47 +111,287 @@ func TestTheHandshakeBudgetIsBounded(t *testing.T) {
 	close(release)
 }
 
-// TestStopDoesNotWaitOutAHandshakeDeadline covers shutdown. A handshake blocked on
-// its own read deadline would otherwise add that deadline to the time between a
-// signal and the process exiting.
-func TestStopDoesNotWaitOutAHandshakeDeadline(t *testing.T) {
-	t.Parallel()
-
-	started := make(chan struct{}, 1)
-	cfg := DebugConfig(RoleHost, "127.0.0.1:0")
-	cfg.ConnectTimeout = time.Minute
-	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
-		select {
-		case started <- struct{}{}:
-		default:
-		}
-		// No deadline of its own: only Stop closing the connection ends this read.
-		_, err := conn.Read(make([]byte, 1))
-		return 0, err
-	}
-
+// startTransport starts cfg's transport, stopped with the test.
+func startTransport(t *testing.T, cfg *Config) *Transport {
+	t.Helper()
 	tr := NewTransport(cfg)
 	if err := tr.Start(); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	c, err := net.Dial("tcp", tr.Addr().String())
+	t.Cleanup(func() { _ = tr.Stop() })
+	return tr
+}
+
+// until waits for what a transport's goroutines bring about.
+func until(t *testing.T, what string, ready func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); !ready(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited in vain until %s", what)
+		}
+	}
+}
+
+// dialDoor opens a stream at one of a transport's doors, a WebSocket's upgraded. It
+// reads nothing by itself, so a door that closes it politely has no answer.
+func dialDoor(t *testing.T, door net.Addr) net.Conn {
+	t.Helper()
+	conn, err := Dial(door.String(), DefaultConfig())
 	if err != nil {
-		t.Fatalf("dial: %v", err)
+		t.Fatalf("dial %s: %v", door, err)
 	}
-	defer c.Close()
+	t.Cleanup(func() { abort(conn) })
+	return conn
+}
 
-	select {
-	case <-started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the handshake never started")
+// beneath is the socket under a dialed stream, read so that nothing answers a
+// WebSocket's close.
+func beneath(conn net.Conn) net.Conn {
+	if ws, ok := conn.(interface{ NetConn() net.Conn }); ok {
+		return ws.NetConn()
+	}
+	return conn
+}
+
+// dialSocket connects to a door's socket and says nothing on it.
+func dialSocket(t *testing.T, door net.Addr) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(door.String(), "ws://"))
+	if err != nil {
+		t.Fatalf("dial %s: %v", door, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+// slowClose is a stream whose Close ends its reads, says so, and returns only after
+// until, as a tunnel's stream waits on the writer its siblings share.
+type slowClose struct {
+	net.Conn
+	began func()
+	once  sync.Once
+	until <-chan struct{}
+}
+
+func (c *slowClose) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.began)
+	<-c.until
+	return err
+}
+
+// closingTogether is two streams, neither of whose Close returns until both are
+// closing, so closing one after the other never ends.
+func closingTogether(t *testing.T) (pair [2]net.Conn) {
+	t.Helper()
+	var closing sync.WaitGroup
+	closing.Add(len(pair))
+	both := make(chan struct{})
+	go func() { closing.Wait(); close(both) }()
+	for i := range pair {
+		near, far := net.Pipe()
+		t.Cleanup(func() { _ = far.Close() })
+		pair[i] = &slowClose{Conn: near, began: closing.Done, until: both}
+	}
+	return pair
+}
+
+// TestARefusedDialDoesNotHoldTheAcceptLoop: a dial past the handshake budget is
+// closed without waiting on its far end, so WebSockets that answer no close are
+// refused one after another at once, and delay no dial behind them.
+func TestARefusedDialDoesNotHoldTheAcceptLoop(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	refused := make(chan error, 4)
+	cfg := DebugConfig(RoleHost, "ws://127.0.0.1:0")
+	cfg.MaxHandshakes = 1
+	cfg.OnError = func(err error) { refused <- err }
+	cfg.AcceptSession = func(net.Conn) (PeerID, error) { <-release; return 0, errors.New("held") }
+	tr := startTransport(t, cfg)
+	defer close(release)
+
+	for range 4 { // the first holds the budget
+		dialDoor(t, tr.Addr())
+	}
+	late := time.After(200 * time.Millisecond)
+	for i := range 3 {
+		select {
+		case <-refused:
+		case <-late:
+			t.Fatalf("%d of 3 dials past the budget were refused in 200ms: the accept loop waits on their far ends", i)
+		}
+	}
+}
+
+// TestAWebSocketDoorServesNoConnectionPastItsPlaces: what waits at a ws door is
+// counted from the connection on. With as many as it has places for, the next is not
+// served until one leaves, as each does once its request's time is up whatever it
+// sent, and a stream the accept loop took holds no place.
+func TestAWebSocketDoorServesNoConnectionPastItsPlaces(t *testing.T) {
+	t.Parallel()
+
+	var admitted atomic.Uint32
+	cfg := DebugConfig(RoleHost, "ws://127.0.0.1:0")
+	cfg.MaxHandshakes, cfg.ConnectTimeout = 1, 400*time.Millisecond
+	cfg.AcceptSession = func(net.Conn) (PeerID, error) { return PeerID(admitted.Add(1)), nil }
+	tr := startTransport(t, cfg)
+
+	places := 4 * cfg.MaxHandshakes
+	for i := range places + 1 {
+		dialDoor(t, tr.Addr()) // past them all, were a peer to hold one
+		until(t, "the dial is a peer", func() bool { return tr.PeerCount() == i+1 })
 	}
 
-	done := make(chan struct{})
-	go func() { _ = tr.Stop(); close(done) }()
+	request := func(header string) net.Conn {
+		conn := dialSocket(t, tr.Addr())
+		if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: door\r\n"+header+"\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	waiting := make([]net.Conn, places)
+	for i := range waiting {
+		waiting[i] = request("Content-Length: 1\r\n") // of a body that never comes
+	}
+	next := request("")
+	_ = next.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if answer, err := io.ReadAll(next); err != nil {
+		t.Fatalf("past the time of the requests holding the door's places, the next read %q, %v", answer, err)
+	}
+	for _, conn := range waiting {
+		_ = conn.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+		if _, err := io.ReadAll(conn); err == nil {
+			return
+		}
+	}
+	t.Fatalf("a connection was served with %d waiting, as many as the door has places", places)
+}
+
+// TestStopDoesNotWaitOutAHandshakeDeadline: Stop ends every handshake at once, at a
+// tcp and a ws door, blocked in its read or failed and closing with a far end that
+// answers nothing, and a ws door's wait for a place. No stream's close waits for
+// another's, nor does that of one whose handshake starts as the transport stops.
+func TestStopDoesNotWaitOutAHandshakeDeadline(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{}, 8)
+	cfg := DebugConfig(RoleHost, "127.0.0.1:0,ws://127.0.0.1:0")
+	cfg.ConnectTimeout = time.Minute
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
+		started <- struct{}{}
+		// No deadline of its own: only Stop closing the connection ends this read.
+		_, err := conn.Read(make([]byte, 1))
+		return 0, cmp.Or(err, errors.New("refused"))
+	}
+	tr := startTransport(t, cfg)
+	join := door{join: cfg.AcceptSession}
+
+	for _, door := range tr.Addrs() {
+		dialDoor(t, door)
+		refused := dialDoor(t, door)
+		if _, err := refused.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = beneath(refused).Read(make([]byte, 1)) // its end, or its close frame: the door is closing it
+	}
+	for _, conn := range closingTogether(t) {
+		if err := tr.serveConn(conn, join); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 6 {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("a handshake never started")
+		}
+	}
+	for range 4*cfg.MaxHandshakes + 1 {
+		dialSocket(t, tr.Addrs()[1])
+	}
+	time.Sleep(20 * time.Millisecond) // the door accepts them, and waits for a place
+
+	within := func(what string, f func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { f(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(time.Second): // half what a WebSocket waits for its far end's close
+			t.Fatal(what)
+		}
+	}
+	within("Stop waited on a handshake", func() { _ = tr.Stop() })
+	for _, conn := range closingTogether(t) {
+		tr.wg.Add(1)
+		tr.handshakes <- struct{}{}
+		go tr.handshake(conn, join)
+	}
+	within("a handshake that started as the transport stopped waited on another's close", tr.wg.Wait)
+}
+
+// TestARefusedLinkHoldsBackNoSend: a link refused because one to its participant
+// stands is closed without waiting on its far end, and off the manager's lock, so a
+// send to the standing peer does not wait for one that is slow to close.
+func TestARefusedLinkHoldsBackNoSend(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfigFor(RoleHost, "ws://127.0.0.1:0")
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) { _, err := conn.Read(make([]byte, 1)); return 2, err }
+	cfg.AcceptWatch = func(net.Conn) error { return errors.New("nobody watches here") }
+	tr := startTransport(t, cfg)
+	link := func() net.Conn {
+		conn := dialDoor(t, tr.Addr())
+		if _, err := conn.Write([]byte{byte(cfg.Kinds.Join)}); err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	link()
+	until(t, "the first link stands", func() bool { return tr.Connected(2) })
+	if n, err := beneath(link()).Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Fatalf("a second link's far end read %d bytes and %v, want its end with no close to answer", n, err)
+	}
+
+	near, _ := net.Pipe()
+	closing, release, refused := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		_, err := tr.peers.AddConnectionAs(&slowClose{Conn: near, began: func() { close(closing) }, until: release}, 2, true)
+		refused <- err
+	}()
+	<-closing
+	sent := make(chan bool, 1)
+	go func() { sent <- tr.Send(2, NewMessage(testControl, nil)) }()
 	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Stop waited on a handshake blocked in its read")
+	case ok := <-sent:
+		if !ok {
+			t.Error("the standing peer refused a send as a second link to it closed")
+		}
+	case <-time.After(time.Second):
+		t.Error("a send to the standing peer waited on the close of a link refused beside it")
+	}
+	close(release)
+	if err := <-refused; !errors.Is(err, ErrLinkStands) {
+		t.Errorf("a second link to a participant was answered %v, want one stands", err)
+	}
+}
+
+// TestAClosedWebSocketDoorEndsWhatItUpgraded: a stream nobody took as its door closes
+// is ended with the door, no close handshake outliving it.
+func TestAClosedWebSocketDoorEndsWhatItUpgraded(t *testing.T) {
+	t.Parallel()
+
+	ln, err := Listen("ws://127.0.0.1:0", DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := dialDoor(t, ln.Addr())
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := beneath(conn).Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Fatalf("a stream its door left untaken read %d bytes and %v, want its end alone", n, err)
 	}
 }
 
