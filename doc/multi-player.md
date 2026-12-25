@@ -1554,7 +1554,8 @@ nobody watching the authority copies nothing. A record is `[kind][length][body]`
 
 - `FeedSync`, a **starting point** (`WatchHead`): the session as a viewer is shown
   it, the host's world at the cut before it, and the epochs and owner syncs the
-  host had committed past that tick.
+  host had committed past that tick. One whose offer is longer than a frame, or that
+  lists more of either than a session schedules (`NetworkScheduledMax`), is refused.
 - `FeedData`, frames and tick marks; `FeedCut`, the tick the stream stands at,
   where the deflate history restarts; `FeedEnd`, why the feed is over and whether
   it is served again; `FeedKeep`, a quiet feed that is alive.
