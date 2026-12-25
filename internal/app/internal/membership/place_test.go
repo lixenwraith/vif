@@ -476,6 +476,21 @@ func TestAPlaceIsNotProvedToAnotherHostUnasked(t *testing.T) {
 	}
 }
 
+// TestAPlaceIsKeptAtItsLatestHosts: a place is kept at as many hosts beside its link's as a
+// chain can name, once each, the ones its session was found at first giving way.
+func TestAPlaceIsKeptAtItsLatestHosts(t *testing.T) {
+	t.Parallel()
+	p := &place{Link: "site.example:7777"}
+	for i := range placeHosts + 2 {
+		for range 2 {
+			p.foundAt(fmt.Sprintf("10.0.0.%d:7777", i+1), "site.example:9000")
+		}
+	}
+	if len(p.Hosts) != placeHosts || p.keptAt("10.0.0.2:7777") || !p.keptAt("10.0.0.3:7777") || !p.keptAt(p.Link) {
+		t.Fatalf("a place found at %d hosts is kept at %d of them, %q first; want the latest %d", placeHosts+2, len(p.Hosts), p.Hosts[0], placeHosts)
+	}
+}
+
 // TestANewIdentityGivesUpEachPlaceItsDialProved: a seat asking for a new place names every
 // place its dial proved for the host to pass over what does not wait, since a relay's
 // preview shows the roster of the relay's own join.

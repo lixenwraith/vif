@@ -894,9 +894,9 @@ type SeatChoice struct {
 	Drop []string `json:"drop,omitempty"`
 }
 
-// maxJoinStep bounds each frame a dial sends past its proofs: a seat naming a key for
-// each place of a full roster, a scenario's digest, or its reply, whose record of the
-// place it comes back to is the most of it.
+// maxJoinStep bounds each frame a dial sends past its proofs: a seat naming each key it
+// proved (PlacesKept), a scenario's digest, or its reply, whose record of the place it
+// comes back to is the most of it.
 const maxJoinStep = 4096
 
 // payload is the choice as its seat frame carries it, nothing for the zero one.

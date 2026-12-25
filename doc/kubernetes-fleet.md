@@ -484,12 +484,15 @@ alone, so no dial goes around the router's checks.
 | Browser | `wss://<site>/vif/ws/<session-id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
 | Tunnel | `vif://<site>:7777/<session-id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
-Any of these links joins from either client. A browser cannot dial a `vif://` link,
-and a link can be typed onto another route's port, so a client that no route answers
-looks the name up in the site's `GET /vif/api/sessions` and dials the routes listed
-for it, or, for a name the list holds not, a private routed game's or a relay's
-door, the name at each route's prefix its `limits` name (`join_prefix`, `ws_prefix`);
-a route's own refusal stands, and so does its failure where the site names neither
+Any of these links joins from either client, a native one at a published door where
+the routes serve one certificate
+([Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
+browser cannot dial a `vif://` link, and a link can be typed onto another route's
+port, so a client that no route answers looks the name up in the site's
+`GET /vif/api/sessions` and dials the routes listed for it, or, for a name the list
+holds not, a private routed game's or a relay's door, the name at each route's prefix
+its `limits` name (`join_prefix`, `ws_prefix`); a route's own refusal stands, and so
+does its failure where the site names neither
 ([Services §6](services-and-networking.md#6-operator-session-surface)). A private
 game stays on no list, its name the only way in.
 
