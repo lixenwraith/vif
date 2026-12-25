@@ -348,27 +348,14 @@ func selfSigned(c *x509.Certificate) bool {
 
 // TrustTLS is what a wss:// dial trusts a host's certificate by when -ca names it,
 // in place of the system's roots and the self-signed door dialTLS takes as it is:
-// sha256:<hex> pins the certificate itself, and anything else is a PEM file of the
-// issuers to trust. A browser trusts by its own rules, so there it is none.
+// sha256:<hex> pins the certificate itself (PinTLS), and anything else is a PEM file
+// of the issuers to trust. A browser trusts by its own rules, so there it is none.
 func TrustTLS(spec string) (*tls.Config, error) {
 	if !buildDialsTCP {
 		return nil, nil
 	}
-	if digest, ok := strings.CutPrefix(spec, "sha256:"); ok {
-		want, err := hex.DecodeString(digest)
-		if err != nil || len(want) != sha256.Size {
-			return nil, fmt.Errorf("%q: a fingerprint is sha256: and 64 hex digits", spec)
-		}
-		pin := [sha256.Size]byte(want)
-		return &tls.Config{
-			InsecureSkipVerify: true, // the pin below is the verification; no authority is asked
-			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-				if len(raw) == 0 || sha256.Sum256(raw[0]) != pin {
-					return PlainError{"the host's certificate is not the one -ca pins", errors.New("certificate pin mismatch")}
-				}
-				return nil
-			},
-		}, nil
+	if strings.HasPrefix(spec, "sha256:") {
+		return PinTLS(spec)
 	}
 	pemBytes, err := os.ReadFile(spec)
 	if err != nil {
@@ -379,6 +366,30 @@ func TrustTLS(spec string) (*tls.Config, error) {
 		return nil, fmt.Errorf("%s holds no certificate", spec)
 	}
 	return &tls.Config{RootCAs: pool}, nil
+}
+
+// PinTLS is the trust of one certificate, named as Fingerprint names it: sha256: and
+// 64 hex digits. It takes no other form and opens no file, so it is what reads a
+// fingerprint a site answers (RequestSession). A browser's is none, as TrustTLS's is.
+func PinTLS(fingerprint string) (*tls.Config, error) {
+	digest, tagged := strings.CutPrefix(fingerprint, "sha256:")
+	want, err := hex.DecodeString(digest)
+	if !tagged || err != nil || len(want) != sha256.Size {
+		return nil, fmt.Errorf("%q: a fingerprint is sha256: and 64 hex digits", fingerprint[:min(len(fingerprint), 80)])
+	}
+	if !buildDialsTCP {
+		return nil, nil
+	}
+	pin := [sha256.Size]byte(want)
+	return &tls.Config{
+		InsecureSkipVerify: true, // the pin below is the verification; no authority is asked
+		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+			if len(raw) == 0 || sha256.Sum256(raw[0]) != pin {
+				return PlainError{"the host's certificate does not match the fingerprint given for it", errors.New("certificate pin mismatch")}
+			}
+			return nil
+		},
+	}, nil
 }
 
 // PlainError is what a player is told about a network failure in place of the

@@ -268,12 +268,13 @@ this machine's loopback as its names, whose fingerprint `:session` and the log
 print), TLS 1.2 or later and HTTP/1.1 alone, and is refused without one. The same
 field on a dial is what a native `wss://` join trusts when `-ca` names it
 (`network.TrustTLS`): a PEM file of the issuers to trust, or `sha256:<hex>` pinning
-the certificate itself. With none, the dial trusts what the system's roots vouch for
-and takes a self-signed door as it is (`dialTLS`): encrypted, naming nobody, open to
-a man in the middle until a later handshake binds to the certificate. A browser's
-dial consults neither: its own trust decides, and its build holds neither, so
-`TrustTLS` returns no trust there and `LoadTLS` and `SelfSignedTLS`, which only a
-door uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext whatever
+the certificate itself (`network.PinTLS`), the one form a site's `door_fingerprint`
+is read in. With none, the dial trusts what the system's roots vouch for and takes a
+self-signed door as it is (`dialTLS`): encrypted, naming nobody, open to a man in the
+middle until a later handshake binds to the certificate. A browser's dial consults
+neither: its own trust decides, and its build holds neither, so `TrustTLS` and
+`PinTLS` return no trust there and `LoadTLS` and `SelfSignedTLS`, which only a door
+uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext whatever
 either holds. A bind or dial that fails is reported as
 what the player can do (`plainNetError`): a port below 1024, a port in use, an
 address not of this machine, a name not found, nothing listening, an unreachable

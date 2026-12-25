@@ -766,7 +766,7 @@ func (m *Membership) joinSessionLocked(target string, players, bots int, scenari
 			// A door the router made its own certificate for is pinned by the
 			// fingerprint the site handed out with the link, where -ca named nothing.
 			if err == nil && fingerprint != "" && next.Trust == nil {
-				next.Trust, err = link.TrustTLS(fingerprint)
+				next.Trust, err = link.PinTLS(fingerprint)
 			}
 		}
 		var d *JoinDial

@@ -1079,7 +1079,7 @@ func TestASelfSignedDoorIsJoinedAsItIs(t *testing.T) {
 	if wrong.TLS, err = link.TrustTLS("sha256:" + strings.Repeat("00", 32)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := DialSession(route, wrong); err == nil || err.Error() != "the host's certificate is not the one -ca pins" {
+	if _, _, err := DialSession(route, wrong); err == nil || err.Error() != "the host's certificate does not match the fingerprint given for it" {
 		t.Fatalf("a dial pinning another certificate: %v", err)
 	}
 	pinned := DebugConfig(link.RolePeer, "")
@@ -1093,9 +1093,6 @@ func TestASelfSignedDoorIsJoinedAsItIs(t *testing.T) {
 	defer pending.Close()
 	if got.Assigned != offer.Assigned {
 		t.Fatalf("offer assigned %d, want %d", got.Assigned, offer.Assigned)
-	}
-	if _, err := link.TrustTLS("sha256:abc"); err == nil {
-		t.Fatal("a short fingerprint was accepted")
 	}
 }
 

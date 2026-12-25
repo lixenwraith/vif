@@ -898,7 +898,7 @@ The session layer, `internal/network`:
 The link, `pkg/network`:
 
 - `endpoint.go`: schemes (`vifs://` among them, `Dialable`), `LoadTLS`,
-  `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `RequestSession`,
+  `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `PinTLS`, `RequestSession`,
   `siteRequest`, `ListedLinks`, `linkSites`.
 - `transport.go` and `config.go`: the accept loop, `MaxHandshakes`,
   `ConnectTimeout`.

@@ -492,8 +492,8 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 	// A front door the router made its own certificate for is pinned by the
 	// fingerprint the site handed out with the link, as -ca would pin it.
 	if fingerprint != "" && m.Trust == nil {
-		if m.Trust, err = link.TrustTLS(fingerprint); err != nil {
-			return fmt.Errorf("-join %s: the door's fingerprint %q: %w", site.Addr, fingerprint, err)
+		if m.Trust, err = link.PinTLS(fingerprint); err != nil {
+			return fmt.Errorf("-join %s: %w", site.Addr, err)
 		}
 	}
 	fmt.Fprintf(say(), "joining %s, the link others join by\n", target)
