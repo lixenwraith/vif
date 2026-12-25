@@ -431,21 +431,31 @@ bytes an entry.
 printed once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The
 host derives one SCRAM credential from it when its first door opens
 (`PassphraseDoor`, `auth.NewCredential` under the fixed name `door`, Argon2id at
-`parameter.DoorArgon*`) and serves its `ScramServer` at every door of its own
-until the run ends (`Membership.ClosePassphraseDoor`),
-each reading the credential as a dial arrives (`Coordinator.Passphrase`), so a
-phrase typed once the port stands gates the door it was typed for; the
-question names `scram` alone, with `pass`. A dial given the passphrase
-(`-passphrase`, `:join <target> <passphrase>`) opens the exchange in its answer
-beside its proofs, the challenge comes back in the door's second question, the proof
-in the dial's second answer and the door's final in a third question, which the dial
-verifies before it reads the preview; the dial's KDF runs once a join, at the door's
-cost, no lower than its own and no higher than twice it (`dialCost`: 6 passes and
-128 MiB at most, as a site's sign-in takes), and the memory is returned to the
-system as each derivation ends. One with none is refused `RefusalSignIn`, whose
-advice names the passphrase: the refusal is the prompt, a dial retries with the
-phrase. A wrong one is refused `RefusalCredential`, saying no more. A pass spares the
-exchange on every redial.
+`parameter.DoorArgon*`) and serves its `ScramServer` at every door of its own until
+the run ends (`Membership.ClosePassphraseDoor`), each reading the credential as a
+dial arrives (`Coordinator.Passphrase`), so a phrase typed once the port stands gates
+the door it was typed for; the question names `scram` alone, with `pass`. A dial that
+holds the passphrase opens the exchange in its answer beside its proofs, the
+challenge comes back in the door's second question, the proof in the dial's second
+answer and the door's final in a third question, which the dial verifies before it
+reads the preview; the dial's KDF runs once a join, at the door's cost, no lower than
+its own and no higher than twice it (`dialCost`: 6 passes and 128 MiB at most, as a
+site's sign-in takes), and the memory is returned to the system as each derivation
+ends. One with none is refused `RefusalSignIn`, whose advice names the passphrase:
+the refusal is the prompt, a dial retries with the phrase. A wrong one is refused
+`RefusalCredential`, saying no more. A pass spares the exchange on every redial.
+
+A dial that opened the exchange takes its next step or a refusal (`MsgJoinReply`) and
+nothing else (`readStep`), so the door it goes on with proved it holds the passphrase.
+One its player gave for the join (`:join <target> <passphrase>`, `-passphrase` with
+`-join` or `-spectate`; `Config.PassphraseForJoin`) says whose door it dials: that
+dial, and each its run makes of that session after it, also refuses a door that names
+no exchange, `RefusalCredential`. A run's own doors' phrase, shown to a door that
+asks, asks nothing of one that does not. The redial of a lost relay asks for no
+exchange either, since the door a relay keeps once its own host is gone takes keys
+alone ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A session a
+site has yet to make takes the site's ticket (§3.6), so a phrase given with one is
+refused before the site is asked.
 
 Over TLS both ends bind the exchange as they bind the dial's proofs (§3.3), to the
 leaf certificate the dial was shown, so a self-signed door, and one behind the
@@ -712,7 +722,8 @@ The threats, and the part that meets each:
 2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
    and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
    of how it bound under each (§3.3), so nothing it carries on admits it; the door
-   itself is authenticated by the exchange alone (§3.5).
+   itself is authenticated by the exchange alone, which a dial given its session's
+   passphrase requires (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
    tickets (§3.6), and keep-out by key or account (§3.4).
 4. Guessing and enumerating accounts, and exhausting a server's KDF memory: SCRAM

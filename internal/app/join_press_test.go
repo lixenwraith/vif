@@ -559,7 +559,8 @@ func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 // TestANewGameLandingInAGateJoinsTheNewOne: a game that starts inside a join's start
 // gate is not the one its run was built on. The host refuses the gate it landed in
 // at once, the gate waiting behind hands over the new game, which its run reads as
-// that, and the run that follows joins the new game seated, with this one's bots.
+// that, and the run that follows joins the new game seated, with this one's bots and
+// the passphrase it shows.
 func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	host := mustHeadless(t, 0x3035, 120, 40)
@@ -575,7 +576,9 @@ func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 		t.Fatalf("the first joiner's reply: %v", err)
 	}
 	waitUntil(t, func() bool { return portOf(t, host).Connected(uint32(offered.Assigned)) }, "the first joiner in its gate")
-	guest, err := newSessionApp(joinerConfig(host.HostAddr(), false, "default"))
+	joiner := joinerConfig(host.HostAddr(), false, "default")
+	joiner.Membership.Passphrase = doorPhrase
+	guest, err := newSessionApp(joiner)
 	if err != nil {
 		t.Fatalf("join: %v", err)
 	}
@@ -604,8 +607,8 @@ func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 
 	t.Cleanup(tickInBackground(host))
 	next, err := guest.Loop()
-	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) {
-		t.Fatalf("a gate handing over another game ended its run with %+v, %v; want a rejoin, unpressed, with its bot", next, err)
+	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) || next.Passphrase != doorPhrase {
+		t.Fatalf("a gate handing over another game ended its run with %+v, %v; want a rejoin, unpressed, with its bot and its passphrase", next, err)
 	}
 	leave()
 	again, _ := guest.cfg.restarted(next)

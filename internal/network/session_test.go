@@ -1735,6 +1735,89 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	}
 }
 
+// TestADialJoinsNoDoorThatDidNotProveItsPhrase: once a dial opened the exchange, a
+// session shown it in place of the challenge or of the final, or a final the phrase
+// does not make, is refused, whoever's the phrase. Given its phrase for this join, a
+// dial opens it wherever it is named, and refuses a door open to any key and one that
+// asks nothing, both of which a run showing its own doors' phrase joins.
+func TestADialJoinsNoDoorThatDidNotProveItsPhrase(t *testing.T) {
+	gated, _, _ := gatedDoors(t)
+	open, _, _ := tlsDoors(t, nil)
+	preview := testOffer()
+	preview.Assigned = 0
+	shown, _ := json.Marshal(preview)
+	// at runs door on a stream that shows the dial each frame of the door's as edit has
+	// it, counted from the question at 0.
+	at := func(door func(net.Conn), edit func(int, *link.Message)) func() (net.Conn, error) {
+		return func() (net.Conn, error) {
+			dial, near := link.Pipe()
+			far, served := link.Pipe()
+			door(served)
+			go func() { _, _ = io.Copy(far, near) }()
+			go func() {
+				defer near.Close()
+				for n := 0; ; n++ {
+					m, err := link.Decode(far)
+					if err != nil {
+						return
+					}
+					edit(n, m)
+					if m.Encode(near) != nil {
+						return
+					}
+				}
+			}()
+			return dial, nil
+		}
+	}
+	asItIs := func(int, *link.Message) {}
+	previewAt := func(step int) func(int, *link.Message) {
+		return func(n int, m *link.Message) {
+			if n == step {
+				*m = *link.NewMessage(MsgJoinPreview, shown)
+			}
+		}
+	}
+	rewrite := func(m *link.Message, edit func(*AuthResponse)) {
+		var ask AuthResponse
+		_ = json.Unmarshal(m.Payload, &ask)
+		edit(&ask)
+		m.Payload, _ = json.Marshal(ask)
+	}
+	for name, tt := range map[string]struct {
+		dial           func() (net.Conn, error)
+		others, joined bool // a run showing its own doors' phrase joins, and one given it for this join
+	}{
+		"the gated door":                      {at(gated, asItIs), true, true},
+		"a preview in place of the challenge": {at(gated, previewAt(1)), false, false},
+		"a preview in place of the final":     {at(gated, previewAt(2)), false, false},
+		"a preview in place of the question":  {at(gated, previewAt(0)), true, false},
+		"a door open to any key":              {at(open, asItIs), true, false},
+		"a final that signs nothing": {at(gated, func(n int, m *link.Message) {
+			if n == 2 {
+				rewrite(m, func(ask *AuthResponse) { ask.Scram = json.RawMessage("{}") })
+			}
+		}), false, false},
+		"one that names a key too, then a preview": {at(gated, func(n int, m *link.Message) {
+			if previewAt(1)(n, m); n == 0 {
+				rewrite(m, func(ask *AuthResponse) { ask.Methods = append(ask.Methods, MethodKey) })
+			}
+		}), true, false},
+	} {
+		for given, joins := range map[bool]bool{false: tt.others, true: tt.joined} {
+			cfg := DebugConfig(link.RolePeer, "")
+			cfg.Dial, cfg.Passphrase, cfg.PassphraseForJoin = tt.dial, gatePhrase, given
+			pending, _, err := PreviewSession("holder:0", cfg)
+			if err == nil {
+				_ = pending.Close()
+			}
+			if joins && err != nil || !joins && !errors.Is(err, &Refusal{Code: RefusalCredential}) {
+				t.Errorf("%s, the phrase given for this join %t: %v; want it joined %t", name, given, err, joins)
+			}
+		}
+	}
+}
+
 // unbindings is what a stranger between a dial and a door ending its own TLS may do to
 // how the two bind, relaying their frames: the leaf the door named and the dial's claim.
 func unbindings() map[string]struct {
@@ -1777,9 +1860,12 @@ func tlsDoors(t *testing.T, gate *PassphraseDoor) (serve func(net.Conn), served 
 		t.Fatal(err)
 	}
 	offer := testOffer()
+	preview := offer
+	preview.Assigned = 0
 	hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
 	hostCfg.TLS, hostCfg.ParticipantID = served, offer.Host
 	hostCfg.AcceptSession = HostAcceptor(Coordinator{
+		Preview:    func(Admission) (SessionOffer, error) { return preview, nil },
 		Assign:     func(Admission) (SessionOffer, error) { return offer, nil },
 		Passphrase: func() *PassphraseDoor { return gate },
 		Binding:    LeafBinding(served),

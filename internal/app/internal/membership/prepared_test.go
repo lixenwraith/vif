@@ -184,7 +184,7 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 		m := &Membership{run: run, world: world, ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()),
 			cfg:    &config.Membership{Trust: tt.ca, DoorPin: link.DoorPin{Addr: at, TLS: other}},
 			wiring: &Wiring{Places: NewPlaceKeeper(nil)}, log: vlog.Default()}
-		world.RunSafe(func() { err = Control{m}.Join(tt.target) })
+		world.RunSafe(func() { err = Control{m}.Join(tt.target, "") })
 		if err != nil {
 			t.Fatal(err)
 		}

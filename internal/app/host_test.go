@@ -637,8 +637,9 @@ func TestScenarioChangeNeedsARestartLoop(t *testing.T) {
 	}
 }
 
-// TestARefusedJoinLeavesTheRunPlaying pins that :join dials while the run plays on:
-// a host that refuses it leaves the game as it was rather than ending it.
+// TestARefusedJoinLeavesTheRunPlaying pins that :join dials while the run plays on: a
+// host that refuses it, or whose door does not prove the passphrase given for the
+// join, leaves the game, and the run's own passphrase, as they were.
 func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 	t.Parallel()
 	host, err := NewHeadless(Config{Seed: 0x3021, Width: 120, Height: 40, Membership: Membership{SessionName: "this"},
@@ -655,23 +656,26 @@ func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 	defer a.Close()
 	tickUntilCursor(t, a)
 	a.cfg.Mode = ModePlay // :join serves Run's loop; the rule is its dial
+	a.cfg.Membership.Passphrase = otherPhrase
 
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr() + "/that") })
-	if err != nil {
-		t.Fatalf("join refused before dialing: %v", err)
-	}
-	deadline := time.Now().Add(socketWait) // [wall] a link bound
-	for dialing(a) {
-		if time.Now().After(deadline) {
-			t.Fatal("the dial never finished")
+	for _, join := range []struct{ name, phrase, want string }{
+		{"/that", "", "Join failed: join " + host.HostAddr()},
+		{"/this", doorPhrase, "this door takes no passphrase"},
+	} {
+		a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr()+join.name, join.phrase) })
+		if err != nil {
+			t.Fatalf("join refused before dialing: %v", err)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	if req := a.restart.Load(); req != nil {
-		t.Fatalf("a refused join replaced the run: %+v", req)
-	}
-	if got := a.Context().GetStatusMessage(); !strings.Contains(got, "Join failed") {
-		t.Fatalf("status bar says %q; want the refusal", got)
+		waitUntil(t, func() bool { return !dialing(a) }, "the dial's end")
+		if req := a.restart.Load(); req != nil {
+			t.Fatalf("a refused join replaced the run: %+v", req)
+		}
+		if got := a.Context().GetStatusMessage(); !strings.Contains(got, "Join failed") || !strings.Contains(got, join.want) {
+			t.Fatalf("status bar says %q; want the refusal, %q", got, join.want)
+		}
+		if got := a.membership.Passphrase(); got != otherPhrase {
+			t.Fatalf("after a refused join this run's doors take %q; want its own passphrase", got)
+		}
 	}
 }
 
@@ -902,7 +906,7 @@ func TestARunWithOnlyItsBotsJoinsAnotherSessionWithThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForSeats(t, a, 1)
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr()) })
+	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr(), "") })
 	if err != nil {
 		t.Fatalf(":join beside its own bot: %v", err)
 	}
@@ -2887,6 +2891,8 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 		func(c *Config) { c.Membership.PlaceStore = &keptPlaces{} })
 	person.World().RunSafe(func() {
 		person.cfg.Membership.JoinAddress = relayAddr
+		// Given for the join, as the door it redials asks for none (returnAcceptor)
+		person.cfg.Membership.Passphrase, person.cfg.Membership.PassphraseForJoin = doorPhrase, true
 		person.cfg.Mode = ModePlay // the mode whose loop takes a redial on
 	})
 	stopPerson := tickInBackground(person)

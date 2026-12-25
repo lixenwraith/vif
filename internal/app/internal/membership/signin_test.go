@@ -606,7 +606,7 @@ func TestJoiningKeepsTheSecureScheme(t *testing.T) {
 		"vif://example.com:7777/0123456789abcdef":   "example.com:7777",
 		"wss://example.com/vif/ws/0123456789abcdef": "wss://example.com/vif/ws/0123456789abcdef",
 	} {
-		s, err := Joining(base, target)
+		s, err := Joining(base, target, "")
 		if err != nil || s.JoinAddress != want {
 			t.Fatalf("%s: %q %v, want %q", target, s.JoinAddress, err, want)
 		}

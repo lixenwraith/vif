@@ -34,7 +34,7 @@ type Control struct{ m *Membership }
 func (c Control) BeginHosting(addr, authority, listing string) error {
 	return c.m.beginHostingLocked(addr, authority, listing)
 }
-func (c Control) Join(target string) error { return c.m.joinLocked(target) }
+func (c Control) Join(target, phrase string) error { return c.m.joinLocked(target, phrase) }
 func (c Control) Spectate(target string, slot uint8) error {
 	return c.m.spectateLocked(target, slot)
 }
@@ -76,9 +76,9 @@ func (c Control) JoinError() error  { return c.m.joinErrorLocked() }
 func (c Control) Leave() error      { return c.m.leaveLocked() }
 func (c Control) LeaveError() error { return c.m.leaveErrorLocked() }
 
-// SetPassphrase sets what this run's doors take and its dials show: the phrase
-// given, or one made for "new" or none, returned to be shown once. A run in a
-// session others hold keeps the one it has, which every door of that session takes.
+// SetPassphrase sets what this run's doors take, which its dials show a door that
+// asks: the phrase given, or one made for "new" or none, returned to be shown once. A
+// run in a session others hold keeps the one every door of that session takes.
 func (c Control) SetPassphrase(phrase string) (string, error) {
 	if phrase == "" || phrase == "new" {
 		phrase = network.GeneratePassphrase()
@@ -406,7 +406,7 @@ func (c Control) RequestSession(site string, players, bots int, scenario string)
 	if bots < 0 || bots >= parameter.MaxPlayers {
 		return fmt.Errorf("bots must be 0..%d, beside at least one player", parameter.MaxPlayers-1)
 	}
-	return c.m.joinSessionLocked(site, players, bots, scenario, nil)
+	return c.m.joinSessionLocked(site, "", players, bots, scenario, nil)
 }
 
 func (c Control) SiteScenarios(site string) ([]engine.SiteScenario, string) {
@@ -620,12 +620,13 @@ func (m *Membership) receiveSessionRestart(from uint32, addr string) {
 	}
 }
 
-// joinLocked dials target while this run plays on, and replaces the run only once
-// the host has admitted it: a refusal leaves the game as it was. A run left alone
-// by its session may join another, and so may one whose session is its own bots',
-// which the next run seats in the new one. Caller MUST hold updateMutex.
-func (m *Membership) joinLocked(target string) error {
-	return m.joinSessionLocked(target, 0, 0, "", nil)
+// joinLocked dials target while this run plays on, showing its door phrase where one
+// is given, and replaces the run only once the host has admitted it: a refusal leaves
+// the game, and the run's own phrase, as they were. A run left alone by its session may
+// join another, and so may one whose session is its own bots', which the next run seats
+// in the new one. Caller MUST hold updateMutex.
+func (m *Membership) joinLocked(target, phrase string) error {
+	return m.joinSessionLocked(target, phrase, 0, 0, "", nil)
 }
 
 // spectateLocked is joinLocked for a session this run only watches, looking from
@@ -635,7 +636,7 @@ func (m *Membership) spectateLocked(target string, slot uint8) error {
 	if e, err := link.ParseEndpoint(target); err == nil && e.Scheme == link.SchemeSite {
 		return errors.New("a site makes sessions to join; spectate one by its own link")
 	}
-	return m.joinSessionLocked(target, 0, 0, "", &slot)
+	return m.joinSessionLocked(target, "", 0, 0, "", &slot)
 }
 
 // sessionRole is what a run is to its session, read from what the session wrote
@@ -716,28 +717,32 @@ func (m *Membership) joinErrorLocked() error {
 // joinSessionLocked dials target off the lock, a site's new session where it names
 // one, and replaces this run with one in that session: playing in it, or only
 // watching it from the slot watch names. Caller MUST hold updateMutex.
-func (m *Membership) joinSessionLocked(target string, players, bots int, scenario string, watch *uint8) error {
+func (m *Membership) joinSessionLocked(target, phrase string, players, bots int, scenario string, watch *uint8) error {
 	if err := m.joinErrorLocked(); err != nil {
 		return err
 	}
 	entering := func(s config.Membership, target string) (config.Membership, error) {
-		s, err := Joining(s, target)
+		s, err := Joining(s, target, phrase)
 		if err == nil && watch != nil {
 			s = Watching(s, *watch)
 		}
 		return s, err
 	}
-	doing, failed, ask := "Joining ", "Join failed: ", RestartAsk{Press: true}
+	doing, failed, ask := "Joining ", "Join failed: ", RestartAsk{Press: true, JoinPhrase: phrase}
 	if watch != nil {
 		doing, failed, ask = "Spectating ", "Spectate failed: ", RestartAsk{Watch: true, Follow: *watch}
 	}
 	// A site is asked for a session off the lock, since it answers once the pod is up.
 	site, err := link.ParseEndpoint(target)
 	next, wire, base := *m.cfg, *m.wiring, m.run.JoinBase()
-	if err == nil && site.Scheme != link.SchemeSite {
+	switch {
+	case err != nil:
+	case site.Scheme != link.SchemeSite:
 		if next, err = entering(*m.cfg, target); err == nil {
 			err = base.ValidateWith(next)
 		}
+	case phrase != "":
+		err = errors.New("a session a site makes takes no passphrase; join with none")
 	}
 	if err != nil {
 		return err

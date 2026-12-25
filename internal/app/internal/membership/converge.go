@@ -627,19 +627,19 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	return true
 }
 
-// redialDoor dials the lost host, or the lost relay, at addr while this run waits on
-// it, each dial after a wait that grows (network.Redial). Admitted back into its own
-// place, the run is replaced by the one admitted; a refusal no retry helps, a host's
-// door nothing answers at, or a place that is not this run's begins the walk, which a
-// lost host's run then rejoins through (rejoinThrough). A run that stays in its
-// session holds its place again.
+// redialDoor dials the lost host, or relay, at addr while this run waits on it, each
+// dial after a wait that grows (network.Redial). Admitted back into its own place, the
+// run is replaced by the one admitted; a refusal no retry helps, a host's door nothing
+// answers at, or another place begins the walk, which a lost host's run rejoins through
+// (rejoinThrough). A run that stays in its session holds its place again.
 func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBase, addr string, lost link.PeerID, c *place, relay bool) {
 	defer m.lent.Store(nil) // after the place is held again, where it is
 	dial := cfg
 	dial.JoinAddress = addr
 	notice := "Host connection restored"
 	if relay {
-		notice = "Relay connection restored"
+		// One whose own host is gone keeps a door that asks no phrase (reopenRelayDoor).
+		notice, dial.PassphraseForJoin = "Relay connection restored", false
 	}
 	if !relay && m.authority.Fixed() {
 		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's

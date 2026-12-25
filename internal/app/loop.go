@@ -616,13 +616,11 @@ func hearRendered(hear func(share float64)) {
 	}
 }
 
-// awaitJoinPress seats this joining run at its player's press, its world built and
-// checked and its session told it is ready, in the place the press asks for
-// (joinPlace). Its keys go down the loop's pipe, so the operator's (command line,
-// menu, help, mute, quit) work over the wait as over a held game and seat nobody. A
-// press past the host's ready period dials again (TakeSeat); one made after the
-// session started another game seats the run that joins it anew, and one that seats
-// nobody leaves the gate standing with why, for the next or a quit.
+// awaitJoinPress seats this joining run, its world built and its session told, at its
+// player's press, in the place that asks for (joinPlace). Keys go down the loop's pipe,
+// so the operator's work over the wait and seat nobody. A press past the host's ready
+// period dials again (TakeSeat), one made once the session plays another game seats the
+// run that joins that, and one refused leaves the gate standing with why.
 func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) {
 	a.gate.Store(true)
 	defer a.gate.Store(false)
@@ -672,7 +670,7 @@ func (a *App) joinAnew(err error) (*restartRequest, error) {
 	}
 	a.log.Info("session", "msg", "joining the session's new game", "join", link.Shown(a.cfg.Membership.JoinAddress))
 	return &restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true, Follow: a.cfg.Membership.Follow},
-		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots}, nil
+		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots, Passphrase: a.cfg.Membership.Passphrase}, nil
 }
 
 // joinPressed reports whether ev is the press that seats a waiting join: one that
@@ -764,11 +762,10 @@ func (a *App) identityOffered() bool {
 }
 
 // askIdentity takes the events that are the identity button's and its window's, and
-// reports whether ev was one: the button's click or its key (StartIdentityKey)
-// opens the window; there Enter, Y or its first button resets the identity
-// (ResetIdentity), Escape, N, its second button or a click outside closes it, and
-// every other key and click is the window's to ignore. The command line and an
-// overlay keep their own keys.
+// reports whether ev was one. The button's click or its key (StartIdentityKey) opens
+// the window; there Enter, Y or its first button resets the identity (ResetIdentity),
+// Escape, N, its second button or a click outside closes it, and all else is the
+// window's to ignore. The command line and an overlay keep their own keys.
 func (a *App) askIdentity(ev terminal.Event) bool {
 	if a.ctx.IsCommandMode() || a.ctx.IsOverlayMode() || a.orchestrator == nil {
 		return false

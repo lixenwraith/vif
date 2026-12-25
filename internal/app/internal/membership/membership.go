@@ -269,9 +269,11 @@ type RestartAsk struct {
 	Join   string
 	Dialed *JoinDial
 
-	// DoorPin is the pin of Join's door, where a site made its session, which the next
-	// run's dials of that session read too.
-	DoorPin link.DoorPin
+	// DoorPin is the pin of Join's door, where a site made its session, and
+	// JoinPhrase the passphrase given for it, which the next run's dials of that
+	// session read too.
+	DoorPin    link.DoorPin
+	JoinPhrase string
 
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
@@ -359,11 +361,18 @@ type Wiring struct {
 // Joining is s pointed at the session a :join names, as -join would have built it.
 // -players and -authority go: they set a session this run no longer hosts, and the one
 // it joins has its own, which its offer carries. The pin of the door it joined at
-// before goes too. A viewer that joins takes a place.
-func Joining(s config.Membership, target string) (config.Membership, error) {
+// before goes too, and phrase, where one was given for this join, takes the place of
+// the run's own. A viewer that joins takes a place.
+func Joining(s config.Membership, target, phrase string) (config.Membership, error) {
 	e, err := link.ParseEndpoint(target)
+	if err == nil && phrase != "" {
+		err = network.CheckPassphrase(phrase)
+	}
 	if err != nil {
 		return s, err
+	}
+	if s.PassphraseForJoin = phrase != ""; s.PassphraseForJoin {
+		s.Passphrase = phrase
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
 	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, link.DoorPin{}

@@ -99,7 +99,7 @@ func (s *menuSession) BeginHosting(addr, authority, listing string) error {
 	s.calls = append(s.calls, "host "+addr+" "+authority+" "+listing)
 	return nil
 }
-func (s *menuSession) Join(target string) error {
+func (s *menuSession) Join(target, _ string) error {
 	s.calls = append(s.calls, "join "+target)
 	return nil
 }

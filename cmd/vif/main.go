@@ -676,6 +676,7 @@ func buildConfig() app.Config {
 	cfg.Membership.RelayAddress = relayTarget(flagSession.relay)
 	cfg.Membership.TLS, cfg.Membership.Trust = sessionTLS, sessionTrust
 	cfg.Membership.Passphrase = flagSession.passphrase
+	cfg.Membership.PassphraseForJoin = flagSession.passphrase != "" && cfg.Membership.JoinAddress != ""
 	cfg.Membership.TicketKeys = sessionTickets
 
 	cfg.ProbeAddress, cfg.Lifetime = flagSession.probe, flagSession.lifetime() // a -serve run's; Validate refuses them elsewhere
@@ -1013,6 +1014,8 @@ func (f sessionFlags) validateInvocation() error {
 		case err != nil:
 		case a.flag == "-spectate" && e.Scheme == link.SchemeSite:
 			err = errors.New("a site makes sessions to join; spectate one by its own link")
+		case a.flag == "-join" && e.Scheme == link.SchemeSite && f.passphrase != "":
+			err = errors.New("a session a site makes takes no passphrase; join with none")
 		case a.binds && e.Name != "":
 			err = errors.New("a bound address names no session; a host answers to -name")
 		case a.binds && e.Scheme == link.SchemeWebSocket:

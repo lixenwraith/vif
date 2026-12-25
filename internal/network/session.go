@@ -1016,7 +1016,8 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 
 // answerAdmission proves this dial's keys over the door's nonce and its own channel,
 // shows the pass it holds for the session the door named, opens the passphrase exchange
-// where the door takes no bare key, and reads the frame the door answers them with.
+// where the door takes no bare key or its player gave the phrase for this join, and
+// reads the frame the door answers them with.
 func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link.Message, error) {
 	var ask AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {
@@ -1027,6 +1028,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	}
 	if ask.Nonce == "" {
 		return nil, &Refusal{Code: RefusalSignIn, Reason: "this door asks for a credential this build cannot show"}
+	}
+	scram := slices.Contains(ask.Methods, MethodScram)
+	if base.PassphraseForJoin && !scram {
+		return nil, errNoExchange
 	}
 	keys, passes := base.Keys, base.Passes
 	if base.Kept != nil {
@@ -1057,9 +1062,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		answer.SignIn = base.SignIn
 	}
 	var client *auth.ScramClient
-	if !slices.Contains(ask.Methods, MethodKey) && !slices.Contains(ask.Methods, MethodTicket) && answer.Pass == nil {
+	bare := slices.Contains(ask.Methods, MethodKey) || slices.Contains(ask.Methods, MethodTicket)
+	if answer.Pass == nil && (base.PassphraseForJoin || !bare) {
 		switch {
-		case !slices.Contains(ask.Methods, MethodScram):
+		case !scram:
 			return nil, &Refusal{Code: RefusalSignIn, Reason: "this door takes a pass alone; the host's door takes the passphrase"}
 		case base.Passphrase == "":
 			return nil, &Refusal{Code: RefusalSignIn, Reason: "this door takes a passphrase, and this dial has none"}
@@ -1078,11 +1084,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if err := link.NewMessage(MsgAuthRequest, body).Encode(conn); err != nil {
 		return nil, err
 	}
-	msg, err := link.Decode(conn)
-	if err != nil || client == nil {
-		return msg, err
+	if client != nil {
+		return finishPassphrase(conn, client, binding)
 	}
-	return finishPassphrase(conn, client, msg, binding)
+	return link.Decode(conn)
 }
 
 // RefusalCode is the kind of a join refusal, which a dialer acts on rather than on
@@ -1549,8 +1554,12 @@ func openJoinOn(conn net.Conn, base *Config, kind link.MessageType) (*PendingJoi
 		return nil, err
 	}
 	msg, err := link.Decode(conn)
-	if err == nil && msg.Type == MsgAuthResponse {
+	switch {
+	case err != nil:
+	case msg.Type == MsgAuthResponse:
 		msg, err = answerAdmission(conn, base, msg)
+	case base.PassphraseForJoin && msg.Type != MsgJoinReply:
+		err = errNoExchange // it asked the dial for nothing at all
 	}
 	_ = conn.SetDeadline(time.Time{})
 	if err != nil {

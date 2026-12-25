@@ -532,8 +532,8 @@ binds its proofs to its own, saying how it bound them (`bound`,
 [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
 door with a passphrase names `scram` in place of `key`: the dial's answer opens the
 exchange, bound as its proofs are, a second 0x31 carries the challenge, a second 0x30
-the proof and a third 0x31 the door's final, verified before the dial reads on; a pass
-shown skips the three
+the proof and a third 0x31 the door's final, verified before the dial reads on, and
+any other frame but a refusal in place of one ends the dial; a pass shown skips the three
 ([§3.5](auth-session-design.md#35-passphrase-doors)). The question is asked rather than sent
 with the route, so a front door that refuses the route has read all the dialer sent
 and its refusal arrives whole, and so the nonce is the door's. 0x06, which carried

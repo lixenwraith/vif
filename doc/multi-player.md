@@ -1179,30 +1179,31 @@ identity, and what a drop holds past the keys is the account its ticket named
 
 **The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
 `-passphrase-file <file>`, read from a file of its own no other user may read and
-kept off the command line, refused when given empty or holding none; `:host <doors>
-[host|migrate] passphrase [<phrase>]`; `new` or none makes one of 16 characters,
-printed once and shown by `:session`) derives a SCRAM credential from it and serves
-the exchange at every door of its own: the question names it in place of a bare
-key, the dial given the phrase (`-passphrase`, `:join <target> <passphrase>`) runs
-Argon2id once, 64 MiB over three passes, proves the phrase and verifies that the
-door holds it too, and only then reads the preview. A dial without one is refused
-with the advice to join with it; a wrong one is refused, saying no more. Over TLS
-both ends bind the exchange to the certificate the dial was shown, the door's own or,
-behind the router, the front door's, the dial's word on how it bound under its
-proof, so a self-signed door and one behind the router are proved both ways; a page,
-which reads no certificate, runs it unbound. A pass spares the phrase on every
-redial. The offer carries the credential's verifier, never the phrase, so a relay's
-door and a successor's serve the same exchange, and a newcomer joins there as at
-the host's.
-A door reads its credential as each dial arrives (`Coordinator.Passphrase`), so a
-phrase typed after the run's port was made, behind its bots or a session it left,
-gates the door it was typed for. From there the phrase is the session's: a run in
-a session others hold sets none (`Control.SetPassphrase`), nor does a `:host` or
-`:join` the run refuses; a restart keeps the phrase its player typed
-(`restartRequest.Passphrase`), and a scenario change reopens the door under the
-verifier it took (`RestartAsk.Door`), which a host that took the session over
-holds without the phrase. A run's own bots join on a stream inside the process and
-are asked no credential (`sessionAcceptor`).
+kept off the command line, refused when given empty or holding none;
+`:host <doors> [host|migrate] passphrase [<phrase>]`; `new` or none makes one of 16
+characters, printed once and shown by `:session`) derives a SCRAM credential from it
+and serves the exchange at every door of its own: the question names it in place of a
+bare key, the dial that shows the phrase runs Argon2id once, 64 MiB over three
+passes, proves the phrase and verifies that the door holds it too, and only then
+reads the preview. A dial given the phrase for its join (`-passphrase` with `-join`,
+`:join <target> <passphrase>`) refuses a door that asks for none. One without a
+phrase is refused with the advice to join with it; a wrong one is refused, saying no
+more. Over TLS both ends bind the exchange to the certificate the dial was shown, the
+door's own or, behind the router, the front door's, the dial's word on how it bound
+under its proof, so a self-signed door and one behind the router are proved both
+ways; a page, which reads no certificate, runs it unbound. A pass spares the phrase
+on every redial. The offer carries the credential's verifier, never the phrase, so a
+relay's door and a successor's serve the same exchange, and a newcomer joins there as
+at the host's. A door reads its credential as each dial arrives
+(`Coordinator.Passphrase`), so a phrase typed after the run's port was made, behind
+its bots or a session it left, gates the door it was typed for. From there the phrase
+is the session's: a run in a session others hold sets none (`Control.SetPassphrase`),
+nor does a `:host` the run refuses. A `:join`'s phrase is its session's
+(`RestartAsk.JoinPhrase`), the joined run's from there, and one refused leaves the
+run its own; a restart keeps the phrase (`restartRequest.Passphrase`), and a scenario
+change reopens the door under the verifier it took (`RestartAsk.Door`), which a host
+that took the session over holds without the phrase. A run's own bots join on a
+stream inside the process and are asked no credential (`sessionAcceptor`).
 
 A player brings back what its cursor held when it left (`event.CursorRecord`: energy,
 heat, health and loadout), the last sync its run sent (`NetworkResource.OnOwnState`),

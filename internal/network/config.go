@@ -33,6 +33,11 @@ type Config struct {
 	// SCRAM exchange whose KDF runs here; empty shows none, and such a door refuses it.
 	Passphrase string
 
+	// PassphraseForJoin says Passphrase was given for the session this dial joins, whose
+	// door must then prove it holds it: one that names no exchange is refused. A run's
+	// own doors' phrase, shown to a door that asks, asks nothing of one that does not.
+	PassphraseForJoin bool
+
 	// Ticket is the admission ticket the dial shows a door that takes one, over the
 	// first of Keys: a router's own dial. A player's dial carries none; the router
 	// between adds it.

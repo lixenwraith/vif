@@ -274,7 +274,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 		return c, solo
 	case next.Join != "":
 		solo := c.alone()
-		joined, err := membership.Joining(c.Membership, next.Join)
+		joined, err := membership.Joining(c.Membership, next.Join, next.JoinPhrase)
 		if err != nil { // parsed when latched, so a solo run is what is left
 			next.Dialed.Abandon(err)
 			solo.Notice = "Join failed: " + err.Error()

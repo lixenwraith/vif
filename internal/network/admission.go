@@ -411,24 +411,23 @@ func (d *PassphraseDoor) serve(conn net.Conn, first json.RawMessage, binding []b
 	return writeAuth(conn, AuthResponse{Scram: rawJSON(final)})
 }
 
+// errDoorUnproven refuses a door that stopped short of proving it holds the passphrase a
+// dial opened the exchange with, and errNoExchange one that names no exchange for a
+// phrase its player gave for this join (Config.PassphraseForJoin): the phrase says whose
+// door this is, so nothing either shows is taken as its session.
+var (
+	errDoorUnproven = &Refusal{Code: RefusalCredential, Reason: "the door did not prove it holds the passphrase"}
+	errNoExchange   = &Refusal{Code: RefusalCredential, Reason: "this door takes no passphrase, and one was given for this join; join with none if its host set none"}
+)
+
 // finishPassphrase is the dial's half of the exchange past its first step: the
 // challenge in, the proof out, the door's final in and verified, then the frame the
 // door answers with. The KDF runs here, once a join, at the cost the door names
 // within the dial's own bounds (dialCost); a refusal in place of any step comes back as it is.
-func finishPassphrase(conn net.Conn, client *auth.ScramClient, msg *link.Message, binding []byte) (*link.Message, error) {
-	if msg.Type != MsgAuthResponse {
-		return msg, nil
-	}
-	var step AuthResponse
-	if err := json.Unmarshal(msg.Payload, &step); err != nil {
-		return nil, fmt.Errorf("passphrase challenge: %w", err)
-	}
-	if err := step.Refused(); err != nil {
-		return nil, err
-	}
+func finishPassphrase(conn net.Conn, client *auth.ScramClient, binding []byte) (*link.Message, error) {
 	var challenge auth.ServerFirstMessage
-	if err := json.Unmarshal(step.Scram, &challenge); err != nil {
-		return nil, fmt.Errorf("passphrase challenge: %w", err)
+	if refused, err := readStep(conn, &challenge); refused != nil || err != nil {
+		return refused, err
 	}
 	proof, err := client.ProcessServerFirstMessage(challenge, auth.WithChannelBinding(binding))
 	debug.FreeOSMemory() // the KDF's memory, garbage now, goes back at once
@@ -442,21 +441,37 @@ func finishPassphrase(conn net.Conn, client *auth.ScramClient, msg *link.Message
 	if err := link.NewMessage(MsgAuthRequest, body).Encode(conn); err != nil {
 		return nil, err
 	}
-	if msg, err = link.Decode(conn); err != nil || msg.Type != MsgAuthResponse {
-		return msg, err
-	}
-	var done AuthResponse
-	if err := json.Unmarshal(msg.Payload, &done); err != nil {
-		return nil, fmt.Errorf("passphrase final: %w", err)
-	}
-	if err := done.Refused(); err != nil {
-		return nil, err
-	}
 	var final auth.ServerFinalMessage
-	if json.Unmarshal(done.Scram, &final) != nil || client.VerifyServerFinalMessage(final) != nil {
-		return nil, &Refusal{Code: RefusalCredential, Reason: "the door did not prove it holds the passphrase"}
+	if refused, err := readStep(conn, &final); refused != nil || err != nil {
+		return refused, err
+	}
+	if client.VerifyServerFinalMessage(final) != nil {
+		return nil, errDoorUnproven
 	}
 	return link.Decode(conn)
+}
+
+// readStep reads the door's next step of the exchange into step, or returns the refusal
+// it sent in its place (MsgJoinReply) for the dial to read. Any other frame, a preview
+// above all, is a door that did not prove it holds the passphrase.
+func readStep(conn net.Conn, step any) (refused *link.Message, err error) {
+	msg, err := link.DecodeWithin(conn, MaxAuthFrame)
+	var ask AuthResponse
+	switch {
+	case err != nil:
+		return nil, err
+	case msg.Type == MsgJoinReply:
+		return msg, nil
+	case msg.Type != MsgAuthResponse || json.Unmarshal(msg.Payload, &ask) != nil:
+		return nil, errDoorUnproven
+	}
+	if err := ask.Refused(); err != nil {
+		return nil, err
+	}
+	if json.Unmarshal(ask.Scram, step) != nil {
+		return nil, errDoorUnproven
+	}
+	return nil, nil
 }
 
 // exchangeBinding is what both ends of a dial bind its key proofs and its passphrase
