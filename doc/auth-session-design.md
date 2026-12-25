@@ -135,8 +135,9 @@ timeline under one authority. The words of signing in are kept apart from it:
   one dial on that one stream; it signs no session name, which a front door rewrites
   on the way.
 - An **admission ticket** is a short-lived capability for one session, signed by
-  the router: the session, the kind of admission (play, watch, create, publish), the
-  subject it admits, an account or an address, and the key it admits.
+  the router: the session, the door it was asked at where a run published it, the kind
+  of admission (play, watch, create, publish), the subject it admits, an account or an
+  address, and the key it admits.
 - A **session pass** is a session authority's signed statement that a participant
   key was admitted, and as what. A redial shows it, with a fresh proof, in place of
   authenticating again.
@@ -510,16 +511,20 @@ on a page and a phone is a reading still to take (§9).
 ### 3.6 Admission tickets and accounts
 
 The router mints tickets in band (D5), signed by a key it alone holds, with
-`SignTicket`: the session, the kind, the subject, the dialer's key and a minute. A
-pod verifies it with the public key its Job's arguments carry
+`SignTicket`: the session, the door, the kind, the subject, the dialer's key and a
+minute. A pod verifies it with the public key its Job's arguments carry
 (`-admit ticket:<key>`), holds its session to the pod's own name, spends its id
-once (`SpentTickets`) and checks the dialer's proof over the key the ticket names. A
-player's host may verify the site's tickets too, from `GET /vif/api/keys`, for a
-session open to the site's players alone. A ticket admits once; the pass it is
-exchanged for admits every redial after. A dial that only watches is given none:
-the router answers it itself and dials the pod once for them all, under a ticket
-of kind `watch` it signs for a key of its own (subject `router:feed`), which a
-pod's watch door alone takes ([Fleet §9](kubernetes-fleet.md#9-the-session-routes)).
+once (`SpentTickets`) and checks the dialer's proof over the key the ticket names. The
+name a door's run publishes under is that run's own word, so a ticket for a dial placed
+on a door names the router's id for it (`TicketBody.Door`): a pod's gate refuses one
+that names any, and a routed host's one that names none or another than its tunnel
+holds as the dial comes (`TicketGate.Door`). A player's host may verify the site's
+tickets too, from `GET /vif/api/keys`, for a session open to the site's players
+alone. A ticket admits once; the pass it is exchanged for admits every redial after.
+A dial that only watches is given none: the router answers it itself and dials the
+pod once for them all, under a ticket of kind `watch` it signs for a key of its own
+(subject `router:feed`), which a pod's watch door alone takes
+([Fleet §9](kubernetes-fleet.md#9-the-session-routes)).
 
 No relay checks a ticket. So in a session that takes them, or one taken over from a
 host that did (`passAlone`), the authority seats a person a relay brings in on a pass

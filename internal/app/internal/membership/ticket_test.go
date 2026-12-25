@@ -1,6 +1,7 @@
 package membership
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -70,6 +71,39 @@ func TestATicketedDoorBudgetsTheTicketsSubject(t *testing.T) {
 	m.cfg.TicketKeys = nil
 	if m.joinBudget() == nil || m.ticketHook(network.AdmitPlay) != nil || hostNetwork(*m.cfg, "").HandshakeShare == 0 {
 		t.Fatal("an open door's budget, gate or share an address")
+	}
+}
+
+// TestATicketedDoorTakesATicketForItsOwnDoorAlone: the hook admits a ticket naming the
+// router's id for the game this run routes, as its tunnel holds it when the dial comes,
+// and in a run that routes none one naming no door; any other door's is refused.
+func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
+	router, dialer := network.NewKey(), network.NewKey()
+	m := &Membership{
+		cfg:        &config.Membership{SessionName: "s", TicketKeys: [][]byte{router.Public()}},
+		admissions: network.NewAdmissionLimiter(),
+	}
+	hook := m.ticketHook(network.AdmitPlay)
+	doors := []string{"", "0011223344556677", "8899aabbccddeeff"}
+	ended, end := context.WithCancel(context.Background())
+	end()
+	for _, held := range doors {
+		if held != "" {
+			// A tunnel holds the name it resumes from its start, as a rebuilt run's does.
+			m.game = &network.DoorTunnel{Resumes: network.DoorName{ID: held}}
+			_ = m.game.Run(ended, nil, nil, nil)
+		}
+		for _, named := range doors {
+			ticket, err := network.SignTicket(router, network.TicketBody{Session: "s", Door: named, Kind: network.AdmitPlay,
+				Subject: "acct:7", Key: dialer.Public()}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = hook(ticket, []string{dialer.ID()})
+			if admitted := err == nil; admitted != (named == held) || !admitted && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+				t.Errorf("a run holding door %q answered a ticket for door %q with %v", held, named, err)
+			}
+		}
 	}
 }
 

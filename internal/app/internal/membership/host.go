@@ -161,6 +161,25 @@ func (m *Membership) gatedLocked() bool {
 	return m.cfg.Passphrase != "" || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
 }
 
+// ticketGate is the one gate this run takes its router's tickets and orders at, so an id
+// is spent once. A ticket names the door it was signed for, and this run's is the game it
+// routes, by the name its tunnel holds as the dial comes: none in a run that routes none.
+func (m *Membership) ticketGate() *network.TicketGate {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	if m.tickets == nil {
+		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName, Door: func() string {
+			m.tunnelMu.Lock() // a handshake's goroutine asks, which holds no lock of the run's
+			defer m.tunnelMu.Unlock()
+			if m.game == nil {
+				return ""
+			}
+			return m.game.Held().ID
+		}}
+	}
+	return m.tickets
+}
+
 // ticketHook is the door's check of the site's ticket to play or to watch, for a
 // host whose doors take them (-admit ticket); nil for doors that take none. Every
 // dial reaches such a host from the router's address, so the join budget is charged
@@ -169,13 +188,9 @@ func (m *Membership) ticketHook(kind network.AdmissionKind) func(*network.Signed
 	if len(m.cfg.TicketKeys) == 0 {
 		return nil
 	}
-	m.sessionMu.Lock()
-	defer m.sessionMu.Unlock()
-	if m.tickets == nil {
-		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName}
-	}
+	gate := m.ticketGate()
 	return func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
-		body, err := m.tickets.Admit(shown, keys, kind)
+		body, err := gate.Admit(shown, keys, kind)
 		if err != nil {
 			return nil, err
 		}
@@ -197,13 +212,7 @@ func (m *Membership) Order(raw []byte) error {
 	if err := json.Unmarshal(raw, &shown); err != nil {
 		return errors.New("an order of another form")
 	}
-	m.sessionMu.Lock()
-	if m.tickets == nil {
-		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName}
-	}
-	gate := m.tickets
-	m.sessionMu.Unlock()
-	body, err := gate.Order(&shown)
+	body, err := m.ticketGate().Order(&shown)
 	if err != nil {
 		return err
 	}

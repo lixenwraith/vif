@@ -24,12 +24,14 @@ import (
 // feedingPod stands in for a session's pod whose door serves a dial that only
 // watches: it counts those dials and the scenarios it sent, checks the router's
 // ticket where it takes them, and feeds each dial what its test writes. serve is its
-// door's handshake, which a routed game's host runs on each stream of its door.
+// door's handshake, which a routed game's host runs on each stream of its door, and
+// gate what it takes tickets at, nil where it takes none.
 type feedingPod struct {
 	addr      string
 	hub       *link.FeedHub
 	writer    *link.FeedWriter
 	serve     func(net.Conn) error
+	gate      *network.TicketGate
 	dials     atomic.Int32
 	scenarios atomic.Int32
 	tickets   chan network.TicketBody
@@ -72,9 +74,9 @@ func startFeedingPod(t *testing.T, router network.Key) *feedingPod {
 		},
 	}
 	if router.Valid() {
-		gate := &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}
+		pod.gate = &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}
 		door.Ticket = func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
-			body, err := gate.Admit(shown, keys, network.AdmitWatch)
+			body, err := pod.gate.Admit(shown, keys, network.AdmitWatch)
 			if err == nil {
 				pod.tickets <- *body
 			}
@@ -110,6 +112,9 @@ func hostRouted(t *testing.T, addr string, pod *feedingPod, spectators int) (str
 	tunnel := &network.DoorTunnel{Router: addr, Session: routedID, Public: true, Game: func() network.GameState {
 		return network.GameState{Phase: "occupied", Guests: 1, Capacity: 3, Admits: true, Spectators: spectators}
 	}}
+	if pod.gate != nil {
+		pod.gate.Door = func() string { return tunnel.Held().ID }
+	}
 	ctx, away := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -299,8 +304,8 @@ func TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor(t *testin
 		}
 		ports = append(ports, port)
 	}
-	if ticket := <-pod.tickets; ticket.Kind != network.AdmitWatch || ticket.Subject != feedSubject || ticket.Session != routedID {
-		t.Fatalf("the router's subscription showed the ticket %+v; want its own, to watch the name the door answers to", ticket)
+	if ticket := <-pod.tickets; ticket.Kind != network.AdmitWatch || ticket.Subject != feedSubject || ticket.Session != routedID || ticket.Door != id {
+		t.Fatalf("the router's subscription showed the ticket %+v; want its own, to watch the name the door answers to at door %s", ticket, id)
 	}
 	pod.writer.Frame(network.MsgEvent, []byte("t1"))
 	pod.writer.Extra(network.MsgPlayerDomain, func(uint64) []byte { return []byte("p1") })

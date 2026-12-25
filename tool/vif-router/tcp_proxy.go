@@ -413,6 +413,9 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 			subject = network.SubjectOf(client.RemoteAddr())
 		}
 		body := network.TicketBody{Session: at.name, Kind: network.AdmitPlay, Subject: subject, Key: ans.Keys[0].Key}
+		if at.door {
+			body.Door = at.id
+		}
 		if who := r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn)); who != nil {
 			// A signed-in player's dials count against the account, not the address
 			// it shares, so the address's charge at the route frame is given back.

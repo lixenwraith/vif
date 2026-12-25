@@ -638,6 +638,46 @@ func (pod *askingPod) answer(conn net.Conn) {
 	pod.ended <- err
 }
 
+// publish has the stand-in publish tunnel until the test ends, answering each stream of
+// it as it answers a dial, its gate taking tickets for that door alone; it returns the
+// door's name.
+func (pod *askingPod) publish(t *testing.T, tunnel *network.DoorTunnel) string {
+	t.Helper()
+	pod.gate.Door = func() string { return tunnel.Held().ID }
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tunnel.Run(ctx, nil, pod.answer, nil)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	eventually(t, "the door published", func() bool { return tunnel.Door() != "" })
+	return tunnel.Held().ID
+}
+
+// TestATicketNamesTheDoorItsDialWasPlacedOn: a dial placed on a door a run published is
+// given a ticket naming the router's id for that door, which the door's gate admits, and
+// one placed on a pod a ticket naming none, though the door answers to the pod's name.
+func TestATicketNamesTheDoorItsDialWasPlacedOn(t *testing.T) {
+	router := network.NewKey()
+	pod, run := startAskingPod(t, router), startAskingPod(t, router)
+	addr, _ := startDoorFrontDoor(t, &testPod{addr: pod.addr}, 2, nil, func(r *tcpRouter) {
+		r.ticket, r.holds, r.sessions = router, newHolds(4), &fakeSessionAllocator{podIP: "127.0.0.1"}
+	})
+	door := run.publish(t, &network.DoorTunnel{Router: addr, Session: routedID})
+	for _, tc := range []struct {
+		what, dialed, door string
+		at                 *askingPod
+	}{{"a pod", routedID, "", pod}, {"a published door", door, door, run}} {
+		if err := join(addr, tc.dialed); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+			t.Fatalf("a dial placed on %s ended %v, want the stand-in's refusal past its ticket", tc.what, err)
+		}
+		if ticket := <-tc.at.tickets; ticket.Door != tc.door || ticket.Session != routedID {
+			t.Errorf("a dial placed on %s came with a ticket for door %q of session %q, want door %q", tc.what, ticket.Door, ticket.Session, tc.door)
+		}
+	}
+}
+
 // TestTheFrontDoorMintsATicketForTheKeyTheDialProves: the pod's question reaches
 // the dialer through the router, the dialer's proofs come back, and the pod receives
 // a ticket under the router's key naming the dialer's address and first key, which
@@ -759,16 +799,7 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	run := startAskingPod(t, router)
 	addr, _ := startDoorFrontDoor(t, startPod(t), 2, nil, func(r *tcpRouter) { r.ticket, r.holds = router, newHolds(4) })
 	edge, other := edgeBefore(t, addr), edgeBefore(t, addr)
-	tunnel := &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID}
-	ctx, stop := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = tunnel.Run(ctx, nil, run.answer, nil)
-	}()
-	t.Cleanup(func() { stop(); <-done })
-	eventually(t, "the door published", func() bool { return tunnel.Door() != "" })
-	id := tunnel.Held().ID
+	id := run.publish(t, &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID})
 
 	if err := join("vifs://"+edge, id); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
 		t.Fatalf("a dial through the edge its door is published over ended %v, want the stand-in's refusal past its ticket", err)

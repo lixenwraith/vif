@@ -766,10 +766,13 @@ func TermKey(keys []string, term AuthorityTerm) []byte {
 }
 
 // TicketBody is an admission ticket: the router's statement that Subject may enter
-// Session as Kind, once, within its minute. Key is the participant key the dialer
-// proved to the router, so the ticket admits that key alone; ID is spent once.
+// Session as Kind, once, within its minute. A door published through the router answers
+// to the name its run wrote, so Door is the router's own id for it; a pod's has none. Key
+// is the participant key the dialer proved to the router, so the ticket admits that key
+// alone; ID is spent once.
 type TicketBody struct {
 	Session string        `json:"session"`
+	Door    string        `json:"door,omitempty"`
 	Kind    AdmissionKind `json:"kind"`
 	Subject string        `json:"sub"`
 	Name    string        `json:"name,omitempty"`
@@ -794,6 +797,8 @@ func SignTicket(router Key, body TicketBody, now time.Time) (*Signed, error) {
 	switch {
 	case len(body.Session) > MaxSessionName:
 		return nil, errors.New("the ticket's session name is too long")
+	case body.Door != "" && !validTunnelID(body.Door):
+		return nil, errors.New("a ticket's door is one the router named")
 	case body.Subject == "" || len(body.Subject) > maxSubject || !body.Kind.Valid():
 		return nil, errors.New("a ticket names its subject and its kind")
 	case body.Key != nil && !ValidPublicKey(body.Key):
@@ -807,8 +812,8 @@ func SignTicket(router Key, body TicketBody, now time.Time) (*Signed, error) {
 
 // VerifyTicket checks a ticket against the router's public keys at once, so its
 // window is read under the key that signed it, and the clock, and returns its body;
-// the door then checks the session, spends the id and checks the dialer's proof
-// over Body.Key.
+// the door then checks the session and the door it names, spends the id and checks the
+// dialer's proof over Body.Key.
 func VerifyTicket(s *Signed, now time.Time, routerKeys ...[]byte) (TicketBody, error) {
 	var body TicketBody
 	if err := tokens("ticket", parameter.TicketLifetime, routerKeys...).Open(s, &body, now); err != nil {
@@ -827,21 +832,30 @@ func VerifyTicket(s *Signed, now time.Time, routerKeys ...[]byte) (TicketBody, e
 type TicketGate struct {
 	Keys    [][]byte
 	Session string
-	spent   SpentTickets
+	// Door is the router's id for the routed game the gate's run holds now, asked at each
+	// ticket since a tunnel that comes back may hold another; nil or "" at a pod.
+	Door  func() string
+	spent SpentTickets
 }
 
 // Admit is the door's answer to a ticket a dial carried (Coordinator.Ticket): good
-// under one of the router's keys, this session's, admitting what the door is for,
-// over a key the dial proved and unspent; or the refusal, which says no more than
-// the dial showed.
+// under one of the router's keys, this session's and this door's, admitting what the
+// door is for, over a key the dial proved and unspent; or the refusal, which says no
+// more than the dial showed.
 func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*TicketBody, error) {
 	now := time.Now() // [wall] the ticket's window
 	body, err := VerifyTicket(shown, now, g.Keys...)
+	door := ""
+	if g.Door != nil {
+		door = g.Door()
+	}
 	switch {
 	case err != nil:
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket was refused: " + err.Error()}
 	case body.Session != g.Session:
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket is another session's"}
+	case body.Door != door:
+		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket is another door's"}
 	case body.Kind != kind:
 		return nil, &Refusal{Code: RefusalCredential, Reason: fmt.Sprintf("the ticket is to %s, and this door is to %s", body.Kind, kind)}
 	case body.Key == nil || !slices.Contains(keys, EncodeKey(body.Key)):

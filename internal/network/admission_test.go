@@ -224,15 +224,22 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if _, err := SignTicket(router, TicketBody{Session: strings.Repeat("n", MaxSessionName+1), Kind: AdmitPlay, Subject: "s"}, now); err == nil {
 		t.Error("a ticket for an overlong name is signed")
 	}
+	if _, err := SignTicket(router, TicketBody{Session: "x", Door: "a name no router gives", Kind: AdmitPlay, Subject: "s"}, now); err == nil {
+		t.Error("a ticket for a door no router names is signed")
+	}
 }
 
 // TestATicketGateAdmitsAProvedKeyToItsSessionOnce: the gate admits a ticket under
-// either of the router's keys, for its session and its door's kind, over a key the
-// dial proved, once; each of those missing refuses it, and a refusal spends nothing.
-// One expired under the key a rotation left is refused as expired.
+// either of the router's keys, for its session, the door its run holds as the dial
+// comes, none at a pod, and its door's kind, over a key the dial proved, once; each of
+// those missing refuses it, and a refusal spends nothing. One expired under the key a
+// rotation left is refused as expired.
 func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	router, participant, stranger, previous := NewKey(), NewKey(), NewKey(), NewKey()
+	const door, another = "0011223344556677", "8899aabbccddeeff"
+	held := door
 	gate := &TicketGate{Keys: [][]byte{previous.Public(), router.Public()}, Session: "0123456789abcdef"}
+	routed := &TicketGate{Keys: gate.Keys, Session: gate.Session, Door: func() string { return held }}
 	own := TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:192.0.2.1", Key: participant.Public()}
 	ticket := func(signer Key, edit func(*TicketBody)) *Signed {
 		body := own
@@ -245,20 +252,25 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 		}
 		return s
 	}
-	good, proved := ticket(router, nil), []string{participant.ID()}
+	at := func(door string) *Signed { return ticket(router, func(b *TicketBody) { b.Door = door }) }
+	good, atDoor, proved := ticket(router, nil), at(door), []string{participant.ID()}
 	for why, refused := range map[string]struct {
+		gate  *TicketGate
 		shown *Signed
 		keys  []string
 		kind  AdmissionKind
 	}{
-		"another session's":                  {ticket(router, func(b *TicketBody) { b.Session = "fedcba9876543210" }), proved, AdmitPlay},
-		"to play, at a door to watch":        {good, proved, AdmitWatch},
-		"over a key the dial did not prove":  {good, []string{stranger.ID()}, AdmitPlay},
-		"naming no key":                      {ticket(router, func(b *TicketBody) { b.Key = nil }), proved, AdmitPlay},
-		"under a key the gate does not hold": {ticket(stranger, nil), proved, AdmitPlay},
+		"another session's":                  {gate, ticket(router, func(b *TicketBody) { b.Session = "fedcba9876543210" }), proved, AdmitPlay},
+		"for a door, at a pod":               {gate, atDoor, proved, AdmitPlay},
+		"for a pod, at a door":               {routed, good, proved, AdmitPlay},
+		"for another door":                   {routed, at(another), proved, AdmitPlay},
+		"to play, at a door to watch":        {gate, good, proved, AdmitWatch},
+		"over a key the dial did not prove":  {gate, good, []string{stranger.ID()}, AdmitPlay},
+		"naming no key":                      {gate, ticket(router, func(b *TicketBody) { b.Key = nil }), proved, AdmitPlay},
+		"under a key the gate does not hold": {gate, ticket(stranger, nil), proved, AdmitPlay},
 	} {
 		var refusal *Refusal
-		if body, err := gate.Admit(refused.shown, refused.keys, refused.kind); !errors.As(err, &refusal) || refusal.Code != RefusalCredential {
+		if body, err := refused.gate.Admit(refused.shown, refused.keys, refused.kind); !errors.As(err, &refusal) || refusal.Code != RefusalCredential {
 			t.Errorf("a ticket %s was answered %+v, %v", why, body, err)
 		}
 	}
@@ -267,6 +279,15 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	}
 	if body, err := gate.Admit(good, proved, AdmitPlay); err == nil {
 		t.Fatalf("a spent ticket admitted again: %+v", body)
+	}
+	// The door's tunnel comes back under another name, and then under its own.
+	held = another
+	if body, err := routed.Admit(atDoor, proved, AdmitPlay); err == nil {
+		t.Fatalf("a ticket for the name a door held before admitted: %+v", body)
+	}
+	held = door
+	if body, err := routed.Admit(atDoor, proved, AdmitPlay); err != nil || body.Door != door {
+		t.Fatalf("a ticket for the name a door holds was answered %+v, %v", body, err)
 	}
 	stale, err := SignTicket(previous, own, time.Now().Add(-parameter.TicketLifetime-parameter.AuthClockLeeway-time.Second))
 	if err != nil {
@@ -424,7 +445,7 @@ func TestAnAdmissionFrameFitsItsBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, err := SignTicket(authority, TicketBody{Session: long, Kind: AdmitPublish, Subject: strings.Repeat("s", maxSubject),
+	ticket, err := SignTicket(authority, TicketBody{Session: long, Door: "0011223344556677", Kind: AdmitPublish, Subject: strings.Repeat("s", maxSubject),
 		Name: strings.Repeat("ß", 64), Key: participant.Public()}, now)
 	if err != nil {
 		t.Fatal(err)
