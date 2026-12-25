@@ -609,6 +609,37 @@ func TestAPlaceKeepsThePassItsSeatGave(t *testing.T) {
 	}
 }
 
+// TestAPassThatGaveANewPlaceIsSpentWithItsOldOne: the place whose pass a new one was
+// given on is forgotten once the session holds it no more, and kept while its Wraith
+// waits there; a dial that showed no pass spends none.
+func TestAPassThatGaveANewPlaceIsSpentWithItsOldOne(t *testing.T) {
+	t.Parallel()
+	authority := network.NewKey()
+	for name, tt := range map[string]struct{ shown, waits, forgotten bool }{
+		"its Wraith gone": {true, false, true}, "its Wraith waiting": {true, true, false}, "no pass shown": {false, false, false},
+	} {
+		store := newPlaces()
+		k := NewPlaceKeeper(store)
+		p := person(k, 1)
+		o := network.SessionOffer{Assigned: 3, Roster: []network.RosterEntry{{ID: 3, Slot: 2, Key: network.NewKey().ID()}}}
+		if tt.waits {
+			o.Roster = append(o.Roster, network.RosterEntry{ID: 2, Slot: 1, Key: p.id(), Away: true})
+		}
+		var shown *network.Signed
+		if tt.shown {
+			var err error
+			body := network.PassBody{Authority: authority.Public(), Key: p.Key.Public(), Kind: network.AdmitPlay, Term: network.FirstTerm}
+			if shown, err = network.SignPass(authority, body, time.Now(), time.Hour); err != nil {
+				t.Fatal(err)
+			}
+		}
+		k.spend(shown, o)
+		if names, _ := store.Names(); (len(names) == 0) != tt.forgotten || (len(proved(k, false)) == 0) != tt.forgotten {
+			t.Errorf("%s: the store keeps %d places and a dial proves %d; want the old one forgotten %t", name, len(names), len(proved(k, false)), tt.forgotten)
+		}
+	}
+}
+
 // TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost: a run redialing its place while its
 // host still hears the link it lost is told the place is in use, which ends another
 // run's dial for good and not this one's: it dials again until that link has stopped.

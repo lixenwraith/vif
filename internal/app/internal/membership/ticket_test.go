@@ -121,3 +121,92 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 		}
 	}
 }
+
+// TestAPassSeatsItsHolderOnceAtATime: in a gated session a pass gives a new place only
+// while its holder is linked in none, whatever the seat asks for: not in the place its
+// key holds, nor in the last new one it gave, each in use while its link answers. One
+// away bars none, and is taken back by its own key all the same. An open session asks
+// for no pass, and gives a new place on one as it does on a bare key.
+func TestAPassSeatsItsHolderOnceAtATime(t *testing.T) {
+	t.Parallel()
+	key, anew := network.NewKey(), network.SeatChoice{New: true}
+	// session is one a holder joined under key, and a seat of its on the pass that gave.
+	session := func(gated bool) (host *Membership, first link.PeerID, seat func(network.SeatChoice) (link.PeerID, error)) {
+		host, _, _ = relayedSession(t)
+		if gated {
+			host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
+		}
+		offer, err := host.assignWith(network.Admission{Proofs: []network.Proof{{Key: key.Public()}}}, seatAnyone)
+		pass, ok := network.PeekPass(offer.Pass)
+		if err != nil || !ok {
+			t.Fatalf("the holder's first seat: %v, a pass %t", err, ok)
+		}
+		return host, offer.Assigned, func(choice network.SeatChoice) (link.PeerID, error) {
+			offer, err := host.assignWith(network.Admission{Pass: &pass, Seat: choice,
+				Proofs: []network.Proof{{Key: network.NewKey().Public()}, {Key: key.Public()}}}, seatAnyone)
+			return offer.Assigned, err
+		}
+	}
+	inUse := &network.Refusal{Code: network.RefusalInUse}
+
+	host, first, seat := session(true)
+	for _, choice := range []network.SeatChoice{{}, anew} {
+		if id, err := seat(choice); !errors.Is(err, inUse) {
+			t.Errorf("with the pass's own place linked, a seat asking %+v was given %d, %v; want it in use", choice, id, err)
+		}
+	}
+	host.leaveRoster(first, false)
+	second, err := seat(anew)
+	if err != nil {
+		t.Fatalf("with the pass's own place away, a new one was refused: %v", err)
+	}
+	if id, err := seat(anew); !errors.Is(err, inUse) {
+		t.Errorf("with the new place the pass gave linked, it gave %d, %v; want that place in use", id, err)
+	}
+	if id, err := seat(network.SeatChoice{}); err != nil || id != first {
+		t.Errorf("the pass's own place away was given back as %d, %v; want %d, by its key alone", id, err, first)
+	}
+	if id, err := seat(anew); !errors.Is(err, &network.Refusal{Code: network.RefusalReturning}) {
+		t.Errorf("with the pass's own place coming back on another dial, it gave %d, %v; want a retry", id, err)
+	}
+	host.releaseParticipant(first)
+	host.leaveRoster(second, false)
+	if _, err := seat(anew); err != nil {
+		t.Errorf("with every place the pass gave away, a new one was refused: %v", err)
+	}
+	for range parameter.MaxPlayers { // holders who come on a pass each and leave for good
+		dial := network.Admission{Pass: &network.PassBody{Key: network.NewKey().Public()}, Proofs: []network.Proof{{Key: network.NewKey().Public()}}}
+		offer, err := host.assignWith(dial, seatAnyone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host.leaveRoster(offer.Assigned, true)
+	}
+	if notes, places := len(host.passSeats), len(host.sessionRoster); notes > places {
+		t.Errorf("the host notes %d places passes gave, of the %d it holds", notes, places)
+	}
+
+	_, _, seat = session(false)
+	if _, err := seat(anew); err != nil {
+		t.Errorf("an open session refused a new place on a pass whose holder is linked: %v", err)
+	}
+}
+
+// TestAHoldersBotsAreAskedNoPass: a stream of a run's own bots, a host's or a relay's,
+// asks them nothing of a gated session's, a pass among it, so a holder whose bots keep
+// one pass between them has each of them seated.
+func TestAHoldersBotsAreAskedNoPass(t *testing.T) {
+	t.Parallel()
+	host, relay, _ := relayedSession(t)
+	host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
+	key := network.NewKey()
+	pass := host.issuePassLocked(network.RosterEntry{Key: key.ID()}, nil)
+	for i := range 2 {
+		if err := joinAt(host.sessionAcceptor(nil, false), network.JoinerReport{Holder: 1}, pass, key); err != nil {
+			t.Errorf("the host's bot %d: %v", i+1, err)
+		}
+		if err := joinAt(relay.relayAcceptor(nil, false), network.JoinerReport{Holder: 2}, pass, key); err != nil {
+			t.Errorf("the relay's bot %d: %v", i+1, err)
+		}
+	}
+}

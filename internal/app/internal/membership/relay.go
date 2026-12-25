@@ -322,12 +322,11 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 		Prepared:    m.showJoinerPrepared,
 		Name:        name,
 		Authority:   m.firstTermKey,
-		Pass:        m.checkPass,
 		Scenario:    m.scenarioBody,
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
-		c.Passphrase, c.Gated = m.passphraseDoor, m.gated
+		c.Passphrase, c.Gated, c.Pass = m.passphraseDoor, m.gated, m.checkPass
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
 }

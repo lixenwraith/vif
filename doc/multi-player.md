@@ -1188,17 +1188,19 @@ to this session, naming the session's first authority key so no other session ta
 it, good for `PassLifetime` and renewed by a redial past half of it. The keeper keeps
 it beside the key (`place.Pass`); a dial shows the one for the first authority key
 the door's question names (`network.ChoosePass`), and every door checks it under the
-key of the term it names, which the offer and the handoff record carry for every
-term (`TermKeys`), then the proof over the key it names, then the keep-out list
+key of the term it names, which the offer and the handoff record carry for every term
+(`TermKeys`), then the proof over the key it names, then the keep-out list
 (`Membership.checkPass`); a relay checks before it carries the dial on, and the
-authority again. At an open door it buys nothing yet: it is what a later gate, a
-passphrase or the site's ticket, lets a returning player skip. `:player drop` keeps
-the dropped participant's key out (`KeepOut`, carried by the offer and the record
-and fed by the departure crossing on every instance, `KeepOutKept` at most), so its
-redial is refused `RefusalDropped` at the authority's door, a successor's and a
-relay's; the dropped person plays on alone, as after `:leave`, and a dropped bot's
-run ends. A fresh key is admitted: the session name is a routing key, not an
-identity, and what a drop holds past the keys is the account its ticket named
+authority again. At an open door it buys nothing: it is what a gate, a passphrase or
+the site's ticket, lets a returning player skip. There it seats its holder once at a
+time, giving a new place only while the place its key holds and the last new one it
+gave are away (`passSeatedLocked`). `:player drop` keeps the dropped participant's
+key out (`KeepOut`, carried by the offer and the record and fed by the departure
+crossing on every instance, `KeepOutKept` at most), so its redial is refused
+`RefusalDropped` at the authority's door, a successor's and a relay's; the dropped
+person plays on alone, as after `:leave`, and a dropped bot's run ends. A fresh key
+is admitted: the session name is a routing key, not an identity, and what a drop
+holds past the keys is the account its ticket named
 ([Auth and session design §3.4](auth-session-design.md#34-session-passes)).
 
 **The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
@@ -1227,7 +1229,8 @@ nor does a `:host` the run refuses. A `:join`'s phrase is its session's
 run its own; a restart keeps the phrase (`restartRequest.Passphrase`), and a scenario
 change reopens the door under the verifier it took (`RestartAsk.Door`), which a host
 that took the session over holds without the phrase. A run's own bots join on a
-stream inside the process and are asked no credential (`sessionAcceptor`).
+stream inside the process and are asked no credential, a pass included
+(`sessionAcceptor`, `relayAcceptor`).
 
 A player brings back what its cursor held when it left (`event.CursorRecord`: energy,
 heat, health and loadout), the last sync its run sent (`NetworkResource.OnOwnState`),

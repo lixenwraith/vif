@@ -79,6 +79,10 @@ func (w wire) Send(to uint32, kind uint8, body []byte) bool {
 	return true
 }
 
+// Every participant is on a link that answers.
+func (wire) Heard(uint32) (time.Time, bool) { return time.Now(), true }
+func (wire) Disconnect(uint32) bool         { return true }
+
 // guestLinks is a network system whose way to the host is one link up, and that carries
 // whoever is behind it.
 type guestLinks struct {

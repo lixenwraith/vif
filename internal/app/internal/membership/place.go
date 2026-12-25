@@ -463,6 +463,17 @@ func (k *PlaceKeeper) hold(p *place) bool {
 	return true
 }
 
+// spend forgets the place whose pass admitted a dial to the new one o gives, once o's
+// roster holds it no more: its Wraith is gone, and all its pass has left to do is to
+// name a holder who is seated already to the next run of its user that shows it.
+func (k *PlaceKeeper) spend(shown *network.Signed, o network.SessionOffer) {
+	body, ok := network.PeekPass(shown)
+	key := network.EncodeKey(body.Key)
+	if ok && !slices.ContainsFunc(o.Roster, func(e network.RosterEntry) bool { return e.Key == key }) {
+		k.giveUp([]string{key})
+	}
+}
+
 // giveUp forgets each place under keys, which its player gave up to come in as a
 // new one: this process's that no run holds, and the store's that a dial held.
 func (k *PlaceKeeper) giveUp(keys []string) {

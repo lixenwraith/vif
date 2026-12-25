@@ -417,9 +417,15 @@ the site.
   list: one round trip and two signature checks, about a hundred microseconds on a
   desktop core. A relay checks before it carries the dial on, and the authority
   checks again (`RelayJoin.Pass`).
-- **Placed** by its key: back in the place the key holds, or a new place once the
-  Wraith was dismissed. It is what spares a redial the gate: the passphrase exchange
-  at a player's door (§3.5), the ticket at a pod's (§3.6).
+- **Placed** by its key: back in the place the key holds, or, in a gated session, in
+  a new one only while its holder is linked in none, neither in the place its key
+  holds nor in the last new one it gave (`passSeatedLocked`), so a pass seats its
+  holder once at a time; one linked there refuses the dial as its own key's would
+  (`settleStaleLink`). A keeper given a new place on a pass forgets the old one with
+  it once the session holds it no more (`PlaceKeeper.spend`), so another run of the
+  user comes in as a newcomer does. It is what spares a redial the gate: the
+  passphrase exchange at a player's door (§3.5), the ticket at a pod's (§3.6). The
+  stream of a run's own bots, gated by nothing, asks for none.
 - **Revoked** by a drop (`:player drop`), which puts the key, and the account when
   the pass names one, on the keep-out list, and by the session's end. The list is
   session state as the roster and the chain are: the offer and the handoff record
@@ -484,7 +490,7 @@ the salt, the cost and the two keys, never the phrase), which every participant
 proved, so a relay's door and a successor's serve the exchange from it (`OpenDoor`)
 and a newcomer joins there as at the host's; a scenario change hands it to the run
 that reopens the door (`RestartAsk.Door`), and a run's own bots, on a stream inside
-the process, are asked for none. A gated door with no verifier, a fixture's, admits
+the process, are asked for none, nor for a pass. A gated door with no verifier, a fixture's, admits
 a pass alone (`Coordinator.Gated`). What a participant is trusted with, the verifier
 among it, is
 [the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to audit.
@@ -718,9 +724,10 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
   to the site (D1, D13). Starting the game again on a signed-in device asks for no
   password within 30 days of its last use and 90 of its sign-in (D11).
 - Least privilege: a ticket admits one kind of admission to one session, once, for
-  one key; a pass admits one key to one session. Pods and player hosts hold no key
-  that mints a ticket; the router holds the ticket key and verifies no password; the
-  identity service verifies SCRAM proofs and holds no plaintext.
+  one key; a pass admits one key to one session, seating its holder once at a time
+  where the session is gated. Pods and player hosts hold no key that mints a ticket;
+  the router holds the ticket key and verifies no password; the identity service
+  verifies SCRAM proofs and holds no plaintext.
 - No credential in a URL, a command line, a log line, page history, a capture or a
   journal. The handshake is outside the journal, and the JSONL log records a
   refusal without its credential. A sign-in token crosses TLS alone (D4, D5).

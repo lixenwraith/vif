@@ -109,6 +109,10 @@ type Membership struct {
 	relayNonces map[string]relayNonce
 	relayed     map[link.PeerID]*relayedJoin
 
+	// passSeats is the key the last new place a pass gave went under, by the key that
+	// pass names, for the places the roster still holds; guarded by sessionMu.
+	passSeats map[string]string
+
 	// keepOut is the keys and accounts the session keeps out, oldest first and
 	// parameter.KeepOutKept at most: the offer's or the record's, then each drop of
 	// the host's as its departure applies here, so every door holds the same list.

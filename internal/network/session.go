@@ -1051,6 +1051,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	answer := AuthRequest{Keys: proofs, Bound: bound}
 	if slices.Contains(ask.Methods, MethodPass) {
 		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
+		base.shown = answer.Pass
 	}
 	// A door that takes the site's ticket is answered with the keys alone: the
 	// router between adds the ticket, and a dial that reached it by another way is
@@ -1321,6 +1322,10 @@ func (p *PendingJoin) Key() Key {
 	}
 	return p.base.Keys[0]
 }
+
+// Shown is the pass the dial showed its door, nil for none: what admitted it where
+// the door asks for more than a key.
+func (p *PendingJoin) Shown() *Signed { return p.base.shown }
 
 // Deferred returns the session traffic read off the stream during the gate, oldest
 // first. Every frame came from Peer, the only one this stream has. Valid after

@@ -24,6 +24,10 @@ type Config struct {
 	// it shows the one for the session the door names (ChoosePass), or none.
 	Passes []*Signed
 
+	// shown is the one the dial showed its door, nil until it answered or where it
+	// showed none (PendingJoin.Shown).
+	shown *Signed
+
 	// Kept is the places the dial keeps for the session a door names by its first
 	// authority key (AuthResponse.Authority), at the host of door, the address dialed:
 	// their keys, proved after Keys, and their passes, so neither another session's door

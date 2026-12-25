@@ -751,6 +751,38 @@ func TestBotsAreSeatedInAGatedSession(t *testing.T) {
 	waitForCursors(t, guest, 4)
 }
 
+// TestAReturningUsersNextRunIsSeatedBesideTheFirst: a pass gives its holder a new place
+// once its Wraith is gone, and the keeper forgets the old place with it, so another run
+// of that user, given the passphrase, shows no pass whose holder plays already.
+func TestAReturningUsersNextRunIsSeatedBesideTheFirst(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := mustHosting(t, Membership{Passphrase: doorPhrase})
+	user := &keptPlaces{}
+	join := func(what string) (*App, *keptPlaces) {
+		t.Helper()
+		process := user.process()
+		stop := tickInBackground(host)
+		defer stop()
+		run, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
+			Membership: Membership{JoinAddress: host.HostAddr(), PlaceStore: process, Passphrase: doorPhrase}}, socketWait)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		t.Cleanup(run.Close)
+		arrival(t, host, run)
+		return run, process
+	}
+	left, process := join("the user's first run")
+	slot := left.membership.LocalSlot()
+	left.Close()
+	process.end()
+	waitUntil(t, func() bool { host.Tick(1); return wraithIn(host, slot) }, "the run that left waiting as a Wraith")
+	host.Tick(int(parameter.WraithTimeout/parameter.GameUpdateInterval) + 1)
+	waitUntil(t, func() bool { host.Tick(1); return !cursorIn(host, slot) }, "its Wraith gone")
+	join("a run that comes back past the wait, on the pass")
+	join("another beside it")
+}
+
 // TestARunsDoorRecordsADialItRefusedOnceAsItsOwn: a dial a run's door turns away is
 // one record under admit, written through that run's own handle and so tagged as
 // its, in a lobby too, whose wait shows the refusal and writes nothing more.
