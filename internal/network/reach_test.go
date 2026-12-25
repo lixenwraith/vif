@@ -1,6 +1,7 @@
 package network
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"net"
@@ -150,13 +151,11 @@ func (k peerKeys) LocalKey() Key               { return k.keys[k.local] }
 func (k peerKeys) KeyOf(id link.PeerID) string { return k.keys[id].ID() }
 
 // TestPeerLinkAdmitsOnlyAParticipant covers the handshake two participants use on
-// each other: it names the far end, each proving the roster's key for itself over
-// the other's nonce, and refuses anyone the gate does not know or that holds another
-// key than the roster's.
+// each other: it names the far end, each proving the roster's key for itself, and
+// refuses anyone the gate does not know or that holds another key than the roster's.
 func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
-	// The gate holds the whole identity and the dial carries only the build half,
-	// which is what a live session does: verifying more than the build refused
-	// every peer link there was.
+	// The dial's session half is another than the gate's, as that of two participants
+	// who joined in different games is: the build half alone is compared.
 	keys := testPeerKeys(2, 3, 4)
 	accept := PeerAcceptor(PeerGate{
 		Local:    func() link.PeerID { return 2 },
@@ -219,11 +218,83 @@ func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 	if err := <-results; !errors.Is(err, ErrPeerUnproven) {
 		t.Fatalf("the acceptor refused an unproven dialer with %v", err)
 	}
-	// Whose roster names another key for the acceptor: the dialer refuses it first.
-	if _, err = dial(3, testPeerKeys(3, 2)); !errors.Is(err, ErrPeerUnproven) {
+	// Whose roster names another key for the acceptor, which takes its proof: the
+	// refusal is the dialer's own.
+	doubting := peerKeys{local: 3, keys: maps.Clone(keys.keys)}
+	doubting.keys[2] = NewKey()
+	if _, err = dial(3, doubting); !errors.Is(err, ErrPeerUnproven) {
 		t.Fatalf("a dialer took an acceptor that proved another key: %v", err)
 	}
-	<-results
+	if err := <-results; err != nil {
+		t.Fatalf("the acceptor refused a dialer that proved the roster's key: %v", err)
+	}
+}
+
+// TestAPeerProofIsGoodInItsRoleOnItsOwnLink: either end of a peer link takes the
+// other's proof in the role that end has, over both nonces and both identities as
+// they stand, and refuses one signed in its own role, over another nonce of either
+// end, for another pair, or on a link its far end chose no nonce for.
+func TestAPeerProofIsGoodInItsRoleOnItsOwnLink(t *testing.T) {
+	keys := testPeerKeys(2, 3, 4)
+	accept := PeerAcceptor(PeerGate{Local: func() link.PeerID { return 2 }, Keys: keys}, time.Second)
+	dial := PeerDialer(PeerIdentity{}, keys.as(3), time.Second)
+	// against runs one end while the test plays the far one, reading what that end sent.
+	against := func(end func(net.Conn) (link.PeerID, error), play func(far net.Conn, read func(any))) error {
+		near, far := net.Pipe()
+		defer far.Close()
+		done := make(chan error, 1)
+		go func() {
+			_, err := end(near)
+			_ = near.Close()
+			done <- err
+		}()
+		play(far, func(into any) {
+			if msg, err := link.Decode(far); err != nil || json.Unmarshal(msg.Payload, into) != nil {
+				t.Fatalf("the end under test sent no frame to read: %v", err)
+			}
+		})
+		return <-done
+	}
+	turned := map[string]string{peerDials: peerAnswers, peerAnswers: peerDials}
+	for what, c := range map[string]struct {
+		nonce string // the played end's
+		edit  func(role *string, x *peerExchange)
+		want  error
+	}{
+		"as it stands":             {"n", func(*string, *peerExchange) {}, nil},
+		"in the other end's role":  {"n", func(role *string, _ *peerExchange) { *role = turned[*role] }, ErrPeerUnproven},
+		"over another hello":       {"n", func(_ *string, x *peerExchange) { x.hello += "n" }, ErrPeerUnproven},
+		"over another welcome":     {"n", func(_ *string, x *peerExchange) { x.welcome += "n" }, ErrPeerUnproven},
+		"for another dialer":       {"n", func(_ *string, x *peerExchange) { x.dialer = 4 }, ErrPeerUnproven},
+		"for another acceptor":     {"n", func(_ *string, x *peerExchange) { x.acceptor = 4 }, ErrPeerUnproven},
+		"over no nonce of its own": {"", func(*string, *peerExchange) {}, ErrPeerUnproven},
+	} {
+		var verdict peerVerdict
+		err := against(accept, func(far net.Conn, read func(any)) {
+			var welcome peerWelcome
+			_ = writePeer(far, MsgConnect, peerHello{From: 3, Nonce: c.nonce})
+			read(&welcome)
+			role, x := peerDials, peerExchange{hello: c.nonce, welcome: welcome.Nonce, dialer: 3, acceptor: 2}
+			c.edit(&role, &x)
+			_ = writePeer(far, MsgConnect, peerBind{Proof: peerProof(keys.keys[3], role, x)})
+			read(&verdict)
+		})
+		if !errors.Is(err, c.want) || !errors.Is(verdict.Refused(), c.want) {
+			t.Errorf("a dialer's proof %s: the acceptor answered %v and returned %v", what, verdict.Refused(), err)
+		}
+		err = against(func(conn net.Conn) (link.PeerID, error) { return dial(conn, 3) }, func(far net.Conn, read func(any)) {
+			var hello peerHello
+			read(&hello)
+			_ = writePeer(far, MsgAck, peerWelcome{From: 2, Nonce: c.nonce})
+			read(new(peerBind))
+			role, x := peerAnswers, peerExchange{hello: hello.Nonce, welcome: c.nonce, dialer: 3, acceptor: 2}
+			c.edit(&role, &x)
+			_ = writePeer(far, MsgAck, peerVerdict{Proof: peerProof(keys.keys[2], role, x)})
+		})
+		if !errors.Is(err, c.want) {
+			t.Errorf("an acceptor's proof %s: the dialer returned %v", what, err)
+		}
+	}
 }
 
 // TestAParticipantsPortTakesPeerLinksAndJoins: a participant that bound a port of

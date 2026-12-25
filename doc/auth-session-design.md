@@ -206,8 +206,11 @@ What each surface checks, and what it trusts:
   session of more than one place gives it to a newcomer
   ([Multiplayer §5.4](multi-player.md#54-wraiths)).
 - **A peer link** (`network.PeerAcceptor`, `converge.Reach.admitPeerLink`): a
-  challenge both ways, each end proving the roster's key for itself over the
-  other's nonce and both identities, so a name alone opens nothing; the acceptor
+  challenge both ways, each end proving the roster's key for itself over both ends'
+  nonces and both identities (`peerExchange`), in a domain of its role's own (`peer
+  dial`, `peer answer`), the dialer first and the acceptor in its verdict, to a dialer
+  that proved itself alone. A name alone opens nothing, a proof made in one role or
+  for one link is good in no other, and one over an empty nonce is none; the acceptor
   admits any roster member but itself. A session that does not migrate, a fleet
   pod's and the default, has one port; a migrate session one more for each guest
   that takes over.
@@ -237,8 +240,9 @@ the dial to its channel, `VerifyProofs` over a dial's list and
 certificate, which a dial's proofs and its passphrase exchange bind to beside its
 claim (`exchangeBinding`, `DoorBinding`, §3.3); `Signed` (`signed.Token`), the body
 as signed and the signature under a domain tag (`signable`, a `signed.Message`: `vif
-<domain>\0`, then each field behind its length), so a proof, a pass, a ticket, a peer
-link and a succession message under one key never stand in for each other;
+<domain>\0`, then each field behind its length), so a proof, a pass, a ticket, either
+end's proof of a peer link and a succession message under one key never stand in for
+each other;
 `PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by the term the body
 names, `PassLifetime` the cap, `Renewable` past half-life) and `TicketBody`,
 `SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each opened by a
@@ -267,7 +271,7 @@ whitespace fails its signature, the refusal intended. A challenge-response hands
 cannot be fuzzed from a static script past its challenge, a proof over a random nonce
 never being in the corpus: the join target pins the nonce through `Coordinator.Nonce`
 and seeds proofs over it, and the peer link target asserts instead that no script
-ever opens a link.
+ever opens a link or is shown the acceptor's proof.
 
 ### 3.2 Participant keys
 
@@ -290,8 +294,8 @@ session of another name over the roster's keys, and a place given back there tak
 the process's other places of the session it left with it, its bots' (`take`). The
 coordinator records the key on the roster entry (`RosterEntry.Key`), the arrival
 crosses it, so every instance, cursor and capture holds it. A peer link is a
-challenge both ways, signed over the nonce and both identities, its keys read from
-the session's roster; a report and a handoff record carry their author's signature
+challenge both ways, each end signing both nonces and both identities in its role, the
+dialer first, its keys read from the session's roster; a report and a handoff record carry their author's signature
 (`Sign`, `Verify`), checked against the roster's key for the participant they name. A
 returning dial proves its key and is seated in the place that key holds, whatever
 gate the door keeps; a relay asks the authority for the challenge its door asks
@@ -924,8 +928,8 @@ The session layer, `internal/network`:
   `AdmissionLimiter`, `NewSiteLimiter` and their refusals.
 - `account.go`: `Register`, `SignIn`, `SignOut`, the client of the identity
   service's routes.
-- `reach.go`: `PeerKeys`, `PeerAcceptor`, `PeerDialer`, `peerHello`, `peerWelcome`,
-  `peerBind`, `SuccessionChain`.
+- `reach.go`: `PeerKeys`, `PeerGate`, `PeerAcceptor`, `PeerDialer`, `peerExchange`,
+  `peerHello`, `peerWelcome`, `peerBind`, `peerVerdict`, `SuccessionChain`.
 - `authority.go`: `AuthorityReport` and `HandoffRecord` with their `Sign` and
   `Verify`, the term keys and the keep-out list a record carries.
 - `identity.go`: `ProtocolVersion`, `PeerIdentity`.

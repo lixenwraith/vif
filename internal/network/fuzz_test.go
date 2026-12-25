@@ -243,15 +243,15 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 
 // FuzzAPeerLinkOpensOnlyForAnAdmittedParticipant: whatever a dialer sends, a link
 // opens only for a participant the gate admits that proved its key over the nonce
-// the gate chose, which no script written in advance can; a dialer that said who it
-// is is answered with one welcome, and one that went on with a second ack, every
-// one of them refusing, since the link never opened.
+// the gate chose, which no script written in advance can. One that said who it is is
+// answered with a welcome, and one that went on with a verdict that refuses it; no
+// ack carries the acceptor's own proof, which only a dialer that proved itself reads.
 func FuzzAPeerLinkOpensOnlyForAnAdmittedParticipant(f *testing.F) {
 	ours := sampleIdentity()
 	other := ours
 	other.Simulation = "deadbeef"
 	keys := testPeerKeys(2, 3, 4)
-	bind := peerBind{Proof: peerProof(keys.keys[3], "a-guessed-nonce", 3, 2)}
+	bind := peerBind{Proof: peerProof(keys.keys[3], peerDials, peerExchange{hello: "n", welcome: "a-guessed-nonce", dialer: 3, acceptor: 2})}
 	f.Add(frames(MsgConnect, peerHello{From: 3, Identity: ours, Nonce: "n"}))
 	f.Add(frames(MsgConnect, peerHello{From: 3, Identity: ours, Nonce: "n"}, MsgConnect, bind))
 	f.Add(frames(MsgConnect, peerHello{From: 9, Identity: ours}))
@@ -281,11 +281,12 @@ func FuzzAPeerLinkOpensOnlyForAnAdmittedParticipant(f *testing.F) {
 		for acks := 0; out.Len() > 0; acks++ {
 			ack, derr := link.Decode(out)
 			var welcome peerWelcome
-			if derr != nil || ack.Type != MsgAck || json.Unmarshal(ack.Payload, &welcome) != nil || acks > 1 {
+			var verdict peerVerdict
+			if derr != nil || ack.Type != MsgAck || json.Unmarshal(ack.Payload, &welcome) != nil || json.Unmarshal(ack.Payload, &verdict) != nil || acks > 1 {
 				t.Fatalf("answered with %q", conn.out.Bytes())
 			}
-			if welcome.From != gate.Local() || acks == 1 && welcome.Refused() == nil {
-				t.Fatalf("answered as %d, a verdict refusing %v", welcome.From, welcome.Refused())
+			if acks == 0 && welcome.From != gate.Local() || acks == 1 && verdict.Refused() == nil || verdict.Proof != nil {
+				t.Fatalf("ack %d answers as %d, refusing %v, with the proof %x", acks, welcome.From, verdict.Refused(), verdict.Proof)
 			}
 		}
 	})

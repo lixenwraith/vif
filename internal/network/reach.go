@@ -117,53 +117,74 @@ type PeerKeys interface {
 
 // peerHello is the MsgConnect body. Two participants already hold identities the
 // coordinator assigned, so a peer link admits rather than joins: nothing is
-// allocated, offered or captured. Nonce is what the acceptor proves itself over.
+// allocated, offered or captured. Nonce is the dialer's, which both proofs cover.
 type peerHello struct {
 	From     link.PeerID  `json:"from"`
 	Identity PeerIdentity `json:"identity"`
 	Nonce    string       `json:"nonce,omitempty"`
 }
 
-// peerWelcome is the MsgAck answer: who answered and its build, its proof over the
-// dialer's nonce, and the nonce the dialer proves itself over in turn; or a refusal.
+// peerWelcome is the MsgAck answer: who answered, its build and its nonce, which
+// both proofs cover too; or a refusal. The acceptor proves nothing yet, since the
+// dialer has not.
 type peerWelcome struct {
 	From link.PeerID `json:"from"`
 	refusalField
 	Identity PeerIdentity `json:"identity"`
 	Nonce    string       `json:"nonce,omitempty"`
-	Proof    []byte       `json:"proof,omitempty"`
 }
 
-// peerBind is the dialer's second MsgConnect: its proof over the acceptor's nonce.
-// The acceptor answers it with one MsgAck carrying a refusal or none.
+// peerBind is the dialer's second MsgConnect, its proof, and peerVerdict the MsgAck
+// that answers it: the acceptor's own proof, or a refusal.
 type peerBind struct {
 	Proof []byte `json:"proof"`
+}
+
+type peerVerdict struct {
+	refusalField
+	Proof []byte `json:"proof,omitempty"`
 }
 
 // maxPeerFrame bounds a peer link's frames: an identity, a nonce and a signature.
 const maxPeerFrame = 2048
 
-// peerProof is a participant's signature binding one link: the nonce the other end
-// chose, who signs and whom for, so a proof read off one link opens no other and
-// names no other pair. The session is the roster the keys are read from: a dialer
-// holds only the build half of its identity when its link is configured.
-func peerProof(k Key, nonce string, from, to link.PeerID) []byte {
-	return ed25519.Sign(k.private, peerSignable(nonce, from, to))
+// The roles a peer link's two proofs are signed in, each a domain of its own, so
+// what one end signed never stands for the other's.
+const (
+	peerDials   = "peer dial"
+	peerAnswers = "peer answer"
+)
+
+// peerExchange is what both proofs of one peer link cover, in one order for both: the
+// nonce each end chose, who dialed and who answered, so a proof read off one link
+// opens no other and names no other pair. It names no session, which is the roster the
+// keys are read from.
+type peerExchange struct {
+	hello, welcome   string
+	dialer, acceptor link.PeerID
 }
 
-func verifyPeerProof(key string, proof []byte, nonce string, from, to link.PeerID) bool {
+func (x peerExchange) message(role string) []byte {
+	return signable(role, []byte(x.hello), []byte(x.welcome),
+		binary.AppendUvarint(nil, uint64(x.dialer)), binary.AppendUvarint(nil, uint64(x.acceptor)))
+}
+
+// peerProof is a participant's signature over x in its role; verifyPeerProof checks
+// one against the roster's key for its signer, and holds none good over an exchange
+// either end chose no nonce for.
+func peerProof(k Key, role string, x peerExchange) []byte {
+	return ed25519.Sign(k.private, x.message(role))
+}
+
+func verifyPeerProof(key string, proof []byte, role string, x peerExchange) bool {
 	pub := DecodeKey(key)
-	return pub != nil && ed25519.Verify(ed25519.PublicKey(pub), peerSignable(nonce, from, to), proof)
-}
-
-func peerSignable(nonce string, from, to link.PeerID) []byte {
-	return signable("peer", []byte(nonce), binary.AppendUvarint(nil, uint64(from)), binary.AppendUvarint(nil, uint64(to)))
+	return pub != nil && x.hello != "" && x.welcome != "" && ed25519.Verify(ed25519.PublicKey(pub), x.message(role), proof)
 }
 
 // PeerGate decides whether a peer link may open here. It reads the roster and
 // allocates nothing. Local names this participant as each link opens: a joiner's
-// listener is bound before its seat names it. Keys signs the welcome and verifies
-// the dialer's bind.
+// listener is bound before its seat names it. Keys verifies the dialer's bind and
+// signs the verdict.
 type PeerGate struct {
 	Local    func() link.PeerID
 	Identity PeerIdentity
@@ -210,15 +231,6 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 				reply.Refuse(refused)
 			}
 		}
-		// Nothing to sign with refuses every link, as a gate bound to no run does.
-		var localKey Key
-		keyOf := func(link.PeerID) string { return "" }
-		if g.Keys != nil {
-			localKey, keyOf = g.Keys.LocalKey(), g.Keys.KeyOf
-		}
-		if refused == nil && localKey.Valid() && hello.Nonce != "" {
-			reply.Proof = peerProof(localKey, hello.Nonce, local, hello.From)
-		}
 		if err := writePeer(conn, MsgAck, reply); err != nil {
 			return 0, err
 		}
@@ -233,13 +245,20 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 		if msg.Type != MsgConnect || json.Unmarshal(msg.Payload, &bind) != nil {
 			return 0, fmt.Errorf("peer link: got message %#x, want the dialer's proof", msg.Type)
 		}
-		var verdict peerWelcome
-		verdict.From = local
-		if !verifyPeerProof(keyOf(hello.From), bind.Proof, reply.Nonce, hello.From, local) {
+		// Nothing to sign with refuses every link, as a gate bound to no run does.
+		var localKey Key
+		keyOf := func(link.PeerID) string { return "" }
+		if g.Keys != nil {
+			localKey, keyOf = g.Keys.LocalKey(), g.Keys.KeyOf
+		}
+		x := peerExchange{hello: hello.Nonce, welcome: reply.Nonce, dialer: hello.From, acceptor: local}
+		var verdict peerVerdict
+		if !localKey.Valid() || !verifyPeerProof(keyOf(hello.From), bind.Proof, peerDials, x) {
 			verdict.Refuse(ErrPeerUnproven)
 			_ = writePeer(conn, MsgAck, verdict)
 			return 0, ErrPeerUnproven
 		}
+		verdict.Proof = peerProof(localKey, peerAnswers, x)
 		if err := writePeer(conn, MsgAck, verdict); err != nil {
 			return 0, err
 		}
@@ -249,9 +268,9 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 
 // PeerDialer returns the dial side of the peer-link handshake, which a port runs on
 // each stream DialPeer opens (Config.ConnectPeer): it names this participant and its
-// build, reads which participant answered and that it proved the roster's key for
-// itself, then proves its own. Only the build half of the identity travels, as on
-// the accept side. A dialer with no keys opens nothing.
+// build, which the acceptor compares, proves its key to whoever answered, and takes the
+// link once that end proved the roster's key for itself. A dialer with no keys opens
+// nothing.
 func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) func(net.Conn, link.PeerID) (link.PeerID, error) {
 	return func(conn net.Conn, local link.PeerID) (link.PeerID, error) {
 		if keys == nil {
@@ -282,25 +301,26 @@ func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) fun
 		if welcome.From == 0 {
 			return 0, errors.New("peer link: the far end named no participant")
 		}
-		if !verifyPeerProof(keys.KeyOf(welcome.From), welcome.Proof, hello.Nonce, welcome.From, local) {
-			return 0, ErrPeerUnproven
-		}
 		k := keys.LocalKey()
 		if !k.Valid() {
 			return 0, errors.New("peer link: this participant holds no key yet")
 		}
-		if err := writePeer(conn, MsgConnect, peerBind{Proof: peerProof(k, welcome.Nonce, local, welcome.From)}); err != nil {
+		x := peerExchange{hello: hello.Nonce, welcome: welcome.Nonce, dialer: local, acceptor: welcome.From}
+		if err := writePeer(conn, MsgConnect, peerBind{Proof: peerProof(k, peerDials, x)}); err != nil {
 			return 0, err
 		}
 		if msg, err = link.DecodeWithin(conn, maxPeerFrame); err != nil {
 			return 0, err
 		}
-		var verdict peerWelcome
+		var verdict peerVerdict
 		if msg.Type != MsgAck || json.Unmarshal(msg.Payload, &verdict) != nil {
 			return 0, fmt.Errorf("peer link: got message %#x, want the acceptor's verdict", msg.Type)
 		}
 		if err := verdict.Refused(); err != nil {
 			return 0, err
+		}
+		if !verifyPeerProof(keys.KeyOf(welcome.From), verdict.Proof, peerAnswers, x) {
+			return 0, ErrPeerUnproven
 		}
 		return welcome.From, nil
 	}
