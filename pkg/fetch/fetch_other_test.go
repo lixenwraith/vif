@@ -40,6 +40,7 @@ func TestARequestThatCarriesACredentialFollowsNoRedirect(t *testing.T) {
 		from, to *httptest.Server
 		follows  bool
 	}{
+		{"a bare GET sent from http to https and back", bare, plain, nil, false},
 		{"a bare GET that stays on http", bare, plain, plain, true},
 		{"a bare GET that keeps https", bare, secure, secure, true},
 		{"a bare GET from http to https", bare, plain, secure, true},
@@ -51,7 +52,14 @@ func TestARequestThatCarriesACredentialFollowsNoRedirect(t *testing.T) {
 	} {
 		for _, code := range []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect} {
 			reached.Store(0)
-			tc.request.URL = tc.from.URL + "/?" + url.Values{"code": {strconv.Itoa(code)}, "to": {tc.to.URL}}.Encode()
+			sent := func(from, to string) string {
+				return from + "/?" + url.Values{"code": {strconv.Itoa(code)}, "to": {to}}.Encode()
+			}
+			if tc.to != nil {
+				tc.request.URL = sent(tc.from.URL, tc.to.URL)
+			} else {
+				tc.request.URL = sent(tc.from.URL, sent(secure.URL, tc.from.URL))
+			}
 			reply, err := Do(tc.request, 1<<10, 10*time.Second)
 			if err != nil {
 				t.Errorf("%s, answered %d: %v", tc.what, code, err)

@@ -270,7 +270,7 @@ func FuzzStreamSegments(f *testing.F) {
 	}
 	body := bytes.Repeat([]byte("VIFS a body the codec already deflated "), 8)
 	for _, frames := range [][]*Message{
-		{{Type: testEpoch, Flags: FlagNeedAck, Seq: 41, Ack: 17, Payload: []byte("an epoch")}, {Type: testReady}},
+		{{Type: testEpoch, Flags: FlagNeedAck, Seq: 0x01020304, Ack: 0x05060708, Payload: []byte("an epoch")}, {Type: testReady}},
 		{{Type: testSync, Payload: []byte("a sync")}, {Type: testCorrection, Payload: body}, {Type: testShard, Payload: body[:50]}, {Type: testControl}},
 		{{Type: testEpoch, Payload: bytes.Repeat([]byte("v"), flateWindow-3*HeaderSize)}, {Type: testReady}, {Type: testReady},
 			{Type: testCorrection, Payload: []byte("a body due as a window ends")}},

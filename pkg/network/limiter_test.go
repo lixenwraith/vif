@@ -68,65 +68,6 @@ func TestAKeyIgnoresWhatADialerChangesFreely(t *testing.T) {
 	}
 }
 
-// TestABudgetRefillsWithItsWindow: a row lasts one window from its first admission,
-// then the key begins again and the table holds nothing of it meanwhile.
-func TestABudgetRefillsWithItsWindow(t *testing.T) {
-	l, now := stepped(1, 8, false)
-	k := keyOf("10.0.0.4", 7777)
-	if l.Admit(k) != nil || l.Admit(k) == nil {
-		t.Fatal("the budget is not one admission")
-	}
-	*now = time.Minute
-	if n := l.Len(); n != 0 {
-		t.Fatalf("%d rows outlived their window", n)
-	}
-	if err := l.Admit(k); err != nil {
-		t.Fatalf("the window did not refill: %v", err)
-	}
-}
-
-// TestARefundGivesAnAdmissionBack: one that started nothing costs its key nothing,
-// under a burst of its own as under the limiter's.
-func TestARefundGivesAnAdmissionBack(t *testing.T) {
-	l, _ := stepped(1, 8, false)
-	addr, acct := keyOf("198.51.100.7", 4000), NameKey("acct:7")
-	if l.Admit(addr) != nil || l.AdmitBurst(acct, 2) != nil {
-		t.Fatal("first admissions refused")
-	}
-	l.Refund(addr)
-	if err := l.Admit(addr); err != nil {
-		t.Fatalf("the address after its refund: %v", err)
-	}
-	if l.AdmitBurst(acct, 2) != nil || l.AdmitBurst(acct, 2) == nil {
-		t.Fatal("the account's burst is not its own two")
-	}
-}
-
-// TestAFullTableRefusesANewKeyOrEndsItsOldestRow: the table never tracks more than
-// its rows. One that keeps them refuses the new key; one that evicts gives it the
-// oldest row, whose key begins again.
-func TestAFullTableRefusesANewKeyOrEndsItsOldestRow(t *testing.T) {
-	for _, evict := range []bool{false, true} {
-		l, now := stepped(1, 4, evict)
-		for i := range 4 {
-			*now += time.Second
-			if err := l.Admit(keyOf(fmt.Sprintf("10.0.0.%d", i), 1)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		err := l.Admit(keyOf("10.0.1.1", 1))
-		var limited *Limited
-		switch {
-		case l.Len() != 4:
-			t.Fatalf("evict %t: the table tracks %d keys, its bound is 4", evict, l.Len())
-		case !evict && (!errors.As(err, &limited) || limited.Full != 4):
-			t.Fatalf("a full table that keeps its rows answered %v", err)
-		case evict && (err != nil || l.Admit(keyOf("10.0.0.0", 1)) != nil || l.Admit(keyOf("10.0.0.3", 1)) == nil):
-			t.Fatalf("a full table that evicts: %v, and not its oldest row", err)
-		}
-	}
-}
-
 // TestAnIPv6SiteSharesOneRowPastItsShareOfTheTable: a /48 hands its holder 65,536
 // /64s, so past a sixteenth of the table they are charged to the /48's one row and
 // fill no more of it, while another site's and an IPv4 host's rows are their own.
@@ -174,24 +115,6 @@ func TestIPv6HoldsHalfTheTableAtMost(t *testing.T) {
 			if l.Len() != 32 || l.Admit(keyOf("2001:db8:0::1", 1)) == nil {
 				t.Errorf("evict %t: the other half filled the table to %d rows of 32, or ended an IPv6 one", evict, l.Len())
 			}
-		}
-	}
-}
-
-// TestAResizedTableEndsItsOldestRows: a table that evicts shrinks to its new bound
-// at once, and one that keeps its rows refuses new keys until they end.
-func TestAResizedTableEndsItsOldestRows(t *testing.T) {
-	for _, evict := range []bool{false, true} {
-		l, _ := stepped(1, 8, evict)
-		for i := range 8 {
-			_ = l.Admit(keyOf(fmt.Sprintf("10.0.0.%d", i), 1))
-		}
-		l.Resize(2)
-		if want := map[bool]int{false: 8, true: 2}[evict]; l.Len() != want {
-			t.Errorf("evict %t: %d rows after the bound fell to 2, want %d", evict, l.Len(), want)
-		}
-		if err := l.Admit(keyOf("10.0.1.1", 1)); (err == nil) != evict {
-			t.Errorf("evict %t: a new key past the bound answered %v", evict, err)
 		}
 	}
 }

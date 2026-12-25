@@ -170,6 +170,7 @@ func FuzzSnapshotAssembly(f *testing.F) {
 	f.Add(cutChunks(append(one[0], "more than the body"...), one[1]))
 	f.Add(cutChunks(chunkHeaderFor(9, 0, 1<<20, MaxSnapshotBytes, []byte("first"))))
 	f.Add(cutChunks(chunkHeaderFor(0, 0, 1, 9, []byte("short")), chunkHeaderFor(0, 0, 1, 5, []byte("whole")), nil))
+	f.Add(cutChunks(chunkHeaderFor(3, 0, 2, 5, []byte("more than five")), chunkHeaderFor(3, 1, 2, 5, []byte("and more"))))
 	f.Fuzz(func(t *testing.T, p []byte) {
 		type chunk struct {
 			run, tick uint64
@@ -196,6 +197,9 @@ func FuzzSnapshotAssembly(f *testing.F) {
 			tick, got := asm.Result()
 			if done && (err != nil || !took || !bytes.Equal(got, body) || len(body) != int(binary.BigEndian.Uint32(frame[24:])) || tick != binary.BigEndian.Uint64(frame[8:])) {
 				t.Fatalf("a transfer completed at tick %d with %d bytes (%v), of %d admitted; want the %d declared", tick, len(got), err, len(body), binary.BigEndian.Uint32(frame[24:]))
+			}
+			if took && len(got) > int(binary.BigEndian.Uint32(frame[24:])) {
+				t.Fatalf("an assembly holds %d bytes of a transfer that declared %d", len(got), binary.BigEndian.Uint32(frame[24:]))
 			}
 			if arrived += n; cap(got) > max(snapshotReserve, 2*arrived) {
 				t.Fatalf("an assembly holds %d bytes for the %d that arrived", cap(got), arrived)

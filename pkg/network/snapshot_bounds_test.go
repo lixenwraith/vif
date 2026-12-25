@@ -43,7 +43,7 @@ func TestAssemblyAllocatesForBytesThatArrived(t *testing.T) {
 func TestAssemblyRefusesABodyBeyondTheCeiling(t *testing.T) {
 	t.Parallel()
 	var asm SnapshotAssembly
-	if _, _, err := asm.AddChunk(chunkHeaderFor(9, 0, 1, MaxSnapshotBytes+1, []byte("x"))); err == nil {
+	if _, _, err := asm.AddChunk(chunkHeaderFor(9, 0, 2, MaxSnapshotBytes+1, []byte("x"))); err == nil {
 		t.Fatal("a body past the ceiling was admitted")
 	}
 }
