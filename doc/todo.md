@@ -2540,6 +2540,23 @@ on another door or on none. Closed by taking the door as a `:join` takes its tar
 (`membership.Joining`): the link's address, and its name where it has one, with a test
 over a router's stand-in (`routerStandIn`).
 
+### Have a published door name the certificate its dials are shown now
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/network/tunnel.go` (`DoorTunnel`),
+  `internal/network/admission.go` (`leafOf`)
+- Guide: [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)
+
+A door published through the router names the leaf its tunnel was shown as it opened,
+and a native dial binds its proofs to the one it is shown itself. Where the two
+differ, as by the site's `wss` route under a certificate of its own or once the edge
+renewed its under a standing tunnel, the dial is refused (`RefusalCredential`) until the
+control connection is dialed anew; a page, which reads no leaf, joins. Owed: the door
+learning the certificate the router's dials are shown now, as by a handshake of its own
+at the router's address under the trust its tunnel was opened by, with a test over two
+leaves.
+
 ### Drop a participant and drain from the router
 
 - Priority: P3

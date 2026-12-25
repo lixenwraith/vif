@@ -367,19 +367,22 @@ the dial's TLS carries on is refused. The door's question names its leaf
 (`AuthResponse.Leaf`): the one it serves where it ends TLS itself (`LeafBinding`),
 and where its stream is a tunnel it dialed under TLS, a relay's or a routed game's
 door, the one the tunnel was shown (`leafOf`), the front door's, which a dial over
-that TLS is shown too, the site's edge serving one certificate on 7777 and 443. The
-dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag does:
-`leaf`, to the leaf it was shown; `declined`, shown one where the question names
-none; nothing, shown none, over tcp and ws and from a page, which reads no leaf. Both
-ends take the digest of the claim and the leaf (`exchangeBinding`): the door refuses
-`leaf` where it has none and `declined` where it has one (`DoorBinding`), and a claim
-flipped or stripped on the way fails the proof, so a machine in the middle cannot
-have both ends skip binding where the dial can bind. A door that sees no TLS, as a
-pod behind a front door that ends it, takes a dial shown a leaf as declined: that dial
-is unbound, its check of the site's certificate standing in, as a page's is, its
-browser's check doing so. The leaf
-is read from under a websocket (`tlsOf`), stopping at the `*tls.Conn`, which has a
-`NetConn` of its own.
+that TLS is shown too, the site's edge serving one certificate on 7777 and 443. One
+shown another, by a route that serves its own or once the edge renewed its certificate
+under a standing tunnel, is refused there until the tunnel is dialed anew
+([todo](todo.md#have-a-published-door-name-the-certificate-its-dials-are-shown-now)).
+The dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag
+does: `leaf`, to the leaf it was shown; `declined`, shown one where the question
+names none; nothing, shown none, over tcp and ws and from a page, which reads no
+leaf. Both ends take the digest of the claim and the leaf (`exchangeBinding`): the
+door refuses `leaf` where it has none and `declined` where it has one
+(`DoorBinding`), and a claim flipped or stripped on the way fails the proof, so a
+machine in the middle cannot have both ends skip binding where the dial can bind. A
+door that sees no TLS, as a pod behind a front door that ends it, takes a dial shown
+a leaf as declined: that dial is unbound, its check of the site's certificate
+standing in, as a page's is, its browser's check doing so. The leaf is read from
+under a websocket (`tlsOf`), stopping at the `*tls.Conn`, which has a `NetConn` of
+its own.
 
 Through the router (D5) the same frames run end to end, the router placing itself
 between the question and the answer for one frame each way (`tcpRouter.exchange`): it
