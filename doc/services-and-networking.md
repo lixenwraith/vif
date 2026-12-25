@@ -1049,7 +1049,8 @@ sizes, bounded send/receive queues, peer cap, handshake budget and optional TLS.
 Every frame a stream carries after the offer, in a lobby, a join transfer or a
 session, is read within `parameter.NetworkLinkDeadAfter` (5 s). The far end answers
 each `NetworkProbeInterval` (200 ms) probe on receipt, off its tick, so a live link,
-paused or stalled, never comes near it; a stream that silent (a dropped network, an
+paused or stalled, never comes near it, though a run that drains nothing closes a link
+that leaves its share waiting (§9); a stream that silent (a dropped network, an
 expired NAT mapping, a sleeping machine, a frozen tab) closes through the normal
 disconnect path, which starts its departure or a succession. Clean EOF is observed
 immediately. A person behind a relay that left, whose link nobody sees go, departs

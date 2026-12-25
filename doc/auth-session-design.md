@@ -489,10 +489,11 @@ has every link read `vifs://`, which the game dials with the system's roots, `-c
 or the fingerprint the sessions API carries (`door_fingerprint`). That pin is the
 session's (`network.DoorPin`) and its front door's alone (`Config.trust`): where `-ca`
 named nothing, every dial of that door goes by it, a redial, a restart's rejoin and a
-`-relay` door's tunnel among them, and the next `:join` starts with none. A route the
-site lists in that door's place is taken only where the system's roots vouch for it
-(`dialListed`), and a sign-in is shown under the pin only where the door's own host
-named it over https (`DoorPin.Vouched`). A join address keeps its scheme wherever it is
+`-relay` door's tunnel among them, and the next `:join` starts with none. With no
+`-ca`, a route the site lists in that door's place is taken only where the system's
+roots vouch for it, none in the clear among them (`dialListed`). A sign-in is shown
+under the pin only where the door's own host named it over https (`DoorPin.Vouched`) or
+the roots vouch for the door. A join address keeps its scheme wherever it is
 kept or dialed (`Endpoint.Dialable`), a route its site lists among them: a bare
 host:port kept for a `:join` (`membership.Joining`) or in the flags dials a TLS door in
 the clear. `vif-router keygen` writes the seed `-ticket-key` names; `GET

@@ -2548,11 +2548,26 @@ which this lifts.
 - Guide: [Auth and session design §3.6](auth-session-design.md#36-admission-tickets-and-accounts)
 
 A run that publishes a door at a router over `vifs://` (`-host`, `:host`, `-relay`)
-dials it by its session's pin where that names the same door, and otherwise by the
-system's roots or as a self-signed door is: `-ca` is not read there, so a router under a
-private authority is refused with a line that names `-ca`. To decide: whether `-ca`
-names what every dial of the run trusts, its router's among them, or the host of its
-`-join` alone. Closed by the one line in `DoorTunnel.dial` the answer asks for.
+dials it by `-ca`, else its session's pin, where a site sent the run to that same door,
+and any other router by the system's roots or as a self-signed door is: `-ca` is not
+read there, so a router under a private authority is refused with a line that names
+`-ca`. To decide: whether `-ca` names what every dial of the run trusts, its router's
+among them, or the host of its `-join` alone. Closed by the one line in
+`DoorTunnel.dial` the answer asks for.
+
+### Rejoin through a routed door by the door's own name
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/app/internal/membership/converge.go` (`rejoinThrough`)
+- Guide: [Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)
+
+A run that lost its host dials each candidate's door for the way back into its place.
+Where a router publishes that door, the chain carries its whole link, and the dial takes
+it as its address while the route frame still names the session, so the router places it
+on another door or on none. Closed by taking the door as a `:join` takes its target
+(`membership.Joining`): the link's address, and its name where it has one, with a test
+over a router's stand-in (`routerStandIn`).
 
 ### Drop a participant and drain from the router
 
