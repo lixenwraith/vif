@@ -146,6 +146,7 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 	open := func(*Membership) {}
 	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
 	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
+	byItsOwn := func(m *Membership) { m.sessionOffer.Gated, m.cfg.Passphrase = true, "a phrase of its own" }
 	passphrase := func(m *Membership) {
 		m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: parameter.DoorArgonTime,
 			Memory: parameter.DoorArgonMemory, Threads: parameter.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
@@ -160,6 +161,7 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 	}{
 		{"a person with no pass", ticketed, newcomer, false, 0, false},
 		{"a person with no pass, the session taken over", takenOver, newcomer, false, 0, false},
+		{"a person with no pass, the session taken over by a run holding a phrase", byItsOwn, newcomer, false, 0, false},
 		{"a person with a pass", ticketed, newcomer, true, 0, true},
 		{"a person taking its own place back", ticketed, away, false, 0, true},
 		{"the relay's own bot", ticketed, newcomer, false, 2, true},

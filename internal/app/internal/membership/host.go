@@ -123,8 +123,9 @@ func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 	var d *network.PassphraseDoor
 	var err error
 	switch {
-	// A session this run opened takes its phrase before what it last offered.
-	case m.cfg.Passphrase != "" && (m.midRunPort != nil || m.sessionOffer.Door == nil):
+	// A session this run opened takes its phrase before what it last offered; one it
+	// joined that is gated by no phrase takes none, its host's gate being the ticket.
+	case m.cfg.Passphrase != "" && (m.midRunPort != nil || m.sessionOffer.Door == nil && !m.sessionOffer.Gated):
 		d, err = network.NewPassphraseDoor(m.cfg.Passphrase)
 	case m.sessionOffer.Door != nil:
 		d, err = network.OpenDoor(m.sessionOffer.Door)
