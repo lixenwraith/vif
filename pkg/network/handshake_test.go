@@ -267,29 +267,34 @@ func TestOneAddressLeavesHandshakesForTheOthers(t *testing.T) {
 }
 
 // TestAFailedDialWaitsForItsCloseWithinAShare: a dial whose handshake failed gives that
-// back and waits for its far end's close in its address's share of the dials that do; one
-// past the share is ended at once.
+// back and waits for its far end's close among the dials that do, so many of an address
+// and in all; one past either is ended at once. A join's failure is reported, and one
+// that only watches is its handler's to tell.
 func TestAFailedDialWaitsForItsCloseWithinAShare(t *testing.T) {
 	t.Parallel()
 
-	var served atomic.Int32
-	cfg := testConfigFor(RoleHost, "ws://127.0.0.1:0")
-	cfg.HandshakeShare = 2
-	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
-		served.Add(1)
-		_, err := conn.Read(make([]byte, 1))
-		return 0, cmp.Or(err, errors.New("refused"))
-	}
-	tr := startTransport(t, cfg)
-	for i := range 2 * cfg.HandshakeShare {
-		conn := dialDoor(t, tr.Addr())
-		if _, err := conn.Write([]byte{1}); err != nil {
-			t.Fatal(err)
+	for _, tt := range []struct{ all, share int }{{8, 2}, {2, 0}} {
+		var served, told atomic.Int32
+		cfg := testConfigFor(RoleHost, "ws://127.0.0.1:0")
+		cfg.MaxHandshakes, cfg.HandshakeShare = tt.all, tt.share
+		cfg.OnError = func(error) { told.Add(1) }
+		cfg.AcceptWatch = func(net.Conn) error { served.Add(1); return errors.New("refused") }
+		cfg.AcceptSession = func(conn net.Conn) (PeerID, error) { return 0, cfg.AcceptWatch(conn) }
+		tr := startTransport(t, cfg)
+		for i, kind := range []MessageType{cfg.Kinds.Join, cfg.Kinds.Watch, cfg.Kinds.Join, cfg.Kinds.Watch} {
+			conn := dialDoor(t, tr.Addr())
+			if _, err := conn.Write([]byte{byte(kind)}); err != nil {
+				t.Fatal(err)
+			}
+			n, _ := beneath(conn).Read(make([]byte, 1)) // its door's close frame, or its end alone
+			if waits, want := n == 1, i < 2; waits != want || int(served.Load()) != i+1 {
+				t.Fatalf("with %d places and a share of %d, dial %d is waited for: %t, want %t; %d were served, want each",
+					tt.all, tt.share, i+1, waits, want, served.Load())
+			}
 		}
-		n, _ := beneath(conn).Read(make([]byte, 1)) // its door's close frame, or its end alone
-		if waits, want := n == 1, i < cfg.HandshakeShare; waits != want || int(served.Load()) != i+1 {
-			t.Fatalf("with a share of %d, dial %d of an address is waited for: %t, want %t; %d were served, want each",
-				cfg.HandshakeShare, i+1, waits, want, served.Load())
+		_ = tr.Stop()
+		if told.Load() != 2 {
+			t.Errorf("%d failures were reported, want the two joins' alone", told.Load())
 		}
 	}
 }
@@ -442,14 +447,12 @@ func TestARefusedDialDoesNotHoldTheAcceptLoop(t *testing.T) {
 // TestAWebSocketDoorServesNoConnectionPastItsPlaces: what waits at a ws door is
 // counted from the connection on. With as many as it has places for, the next is not
 // served until one leaves, as each does once its request's time is up whatever it
-// sent, and a stream the accept loop took holds no place.
+// sent.
 func TestAWebSocketDoorServesNoConnectionPastItsPlaces(t *testing.T) {
 	t.Parallel()
 
-	var admitted atomic.Uint32
-	cfg := DebugConfig(RoleHost, "ws://127.0.0.1:0")
+	cfg := testConfigFor(RoleHost, "ws://127.0.0.1:0")
 	cfg.MaxHandshakes, cfg.HandshakeShare, cfg.ConnectTimeout = 1, 0, 400*time.Millisecond
-	cfg.AcceptSession = func(net.Conn) (PeerID, error) { return PeerID(admitted.Add(1)), nil }
 	tr := startTransport(t, cfg)
 
 	places := 4 * cfg.MaxHandshakes

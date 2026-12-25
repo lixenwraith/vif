@@ -98,8 +98,9 @@ type Config struct {
 	AcceptSession func(net.Conn) (PeerID, error)
 
 	// AcceptWatch runs the handshake of a dial that only watches, at every door that
-	// takes joins, and on success owns the stream: it never becomes a peer. Nil
-	// leaves such a dial unanswered.
+	// takes joins, and on success owns the stream: it never becomes a peer. The door
+	// closes one it fails, and leaves telling why to it. Nil leaves such a dial
+	// unanswered.
 	AcceptWatch func(net.Conn) error
 
 	// ListenAddress and AcceptPeer let a participant that is not the coordinator

@@ -183,7 +183,15 @@ type door struct {
 
 // watching is the watch handshake as an accept that names no peer: on success the
 // stream is its handler's and never joins the peer set.
-func (d door) watching(conn net.Conn) (PeerID, error) { return 0, d.watch(conn) }
+func (d door) watching(conn net.Conn) (PeerID, error) {
+	if err := d.watch(conn); err != nil {
+		return 0, fmt.Errorf("%w: %w", errWatchFailed, err)
+	}
+	return 0, nil
+}
+
+// errWatchFailed is a watch handshake's failure, which its handler tells whom it should.
+var errWatchFailed = errors.New("transport: a watch handshake failed")
 
 // open picks the handshake conn runs, and the stream that handshake reads: one the
 // first byte was read from gives it back. served is a join's. cfg says within what
@@ -486,7 +494,7 @@ func (t *Transport) handshake(conn net.Conn, d door, held *place) {
 		_, err = t.peers.AddConnectionAs(link, id, served)
 	}
 	if err != nil {
-		if !errors.Is(err, ErrLinkStands) {
+		if !errors.Is(err, ErrLinkStands) && !errors.Is(err, errWatchFailed) {
 			t.report(err)
 		}
 		return
