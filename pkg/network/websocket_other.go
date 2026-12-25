@@ -42,8 +42,10 @@ func dialWebSocket(target string, timeout time.Duration, tlsCfg *tls.Config) (ne
 	var body struct {
 		Error struct{ Message string } `json:"error"`
 	}
-	if errors.As(err, &refused) && json.Unmarshal(refused.Body, &body) == nil && body.Error.Message != "" {
-		return nil, PlainError{body.Error.Message, err}
+	if errors.As(err, &refused) && json.Unmarshal(refused.Body, &body) == nil {
+		if reason := PlainLine(body.Error.Message, PlainLineMax); reason != "" {
+			return nil, PlainError{reason, err}
+		}
 	}
 	return nil, err
 }

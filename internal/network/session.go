@@ -715,7 +715,8 @@ func ServeWatch(conn net.Conn, c Coordinator, timeout time.Duration) error {
 		case msg.Type == MsgJoinReply:
 			var reply sessionReply
 			_ = json.Unmarshal(msg.Payload, &reply)
-			return fmt.Errorf("the dial left before its feed: %s", cmp.Or(reply.Error, "it gave no reason"))
+			return fmt.Errorf("the dial left before its feed: %s",
+				cmp.Or(link.PlainLine(reply.Error, link.PlainLineMax), "it gave no reason"))
 		case msg.Type == MsgJoinSeat:
 			// Asked again: the session a dial prepared on may have ended, or filled.
 			if _, err := c.Watch(adm); err != nil {
@@ -1199,13 +1200,14 @@ func (f *refusalField) Refuse(err error) {
 // Refused is the refusal this frame carries, nil when it carries none, and a
 // Refusal when its kind is one this build knows.
 func (f refusalField) Refused() error {
+	reason := cmp.Or(link.PlainLine(f.Error, link.PlainLineMax), "no reason given")
 	switch {
 	case f.Error == "":
 		return nil
 	case f.Code == 0 || int(f.Code) >= len(refusals):
-		return errors.New(f.Error)
+		return errors.New(reason)
 	}
-	return &Refusal{Code: f.Code, Reason: f.Error, Wait: time.Duration(max(f.Wait, 0)) * time.Second}
+	return &Refusal{Code: f.Code, Reason: reason, Wait: time.Duration(max(f.Wait, 0)) * time.Second}
 }
 
 // RefusalReply is a MsgJoinReply's body turning a join away for cause, which a

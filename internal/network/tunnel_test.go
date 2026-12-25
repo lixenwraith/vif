@@ -571,6 +571,36 @@ func TestADoorPublishesAgainAtOnceAfterEachLoss(t *testing.T) {
 	}
 }
 
+// TestARunTakesItsDoorsLinksAsAddresses: a router's answer names a door only by a
+// link that is an address, and one for a page that is none is left out of it.
+func TestARunTakesItsDoorsLinksAsAddresses(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		link, web, held string
+		taken           bool
+	}{
+		{"vif://router.example:7777/7f3c1a", "wss://router.example/vif/ws/7f3c1a", "wss://router.example/vif/ws/7f3c1a", true},
+		{"vif://router.example:7777/7f3c1a", "wss://router.example/\x1b[2J", "", true},
+		{"vif://router.example:7777/\x1b[2J", "", "", false},
+		{"", "", "", false},
+	} {
+		run, router := net.Pipe()
+		tunnel := &DoorTunnel{Dial: func(string) (net.Conn, error) { return run, nil }}
+		go func() {
+			_, _ = link.DecodeWithin(router, MaxTunnelFrame)
+			body, _ := json.Marshal(Published{ID: "0123456789abcdef", Link: tt.link, WebLink: tt.web})
+			_ = link.NewMessage(MsgSessionPublished, body).Encode(router)
+			_ = router.Close()
+		}()
+		var named []string
+		_ = tunnel.hold(t.Context(), func(door string) { named = append(named, door) }, nil)
+		if (len(named) == 1 && named[0] == tt.link) != tt.taken || tunnel.WebDoor() != tt.held {
+			t.Errorf("a router answering %q and %q named the doors %q and %q; want it taken %t, the page's %q",
+				tt.link, tt.web, named, tunnel.WebDoor(), tt.taken, tt.held)
+		}
+	}
+}
+
 // TestADoorItsRunEndedKeepsNoName: a run that ends its door has it forgotten at once,
 // its game listed no longer, and its name resumed by nobody.
 func TestADoorItsRunEndedKeepsNoName(t *testing.T) {

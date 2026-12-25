@@ -460,6 +460,11 @@ type PlainError struct {
 func (e PlainError) Error() string { return e.Text }
 func (e PlainError) Unwrap() error { return e.Cause }
 
+// PlainLineMax is the most bytes read of what a far end says for itself: a refusal,
+// the longest of which vif writes, a mismatch of builds and their digests, takes half
+// of it, or a scenario's description.
+const PlainLineMax = 512
+
 // PlainLine is text a far end sent as one line a player may be shown: what prints of
 // it, cut to most bytes on a whole character.
 func PlainLine(text string, most int) string {
@@ -553,10 +558,10 @@ func RequestSession(site string, players, bots int, scenario, signIn string, tim
 		Error struct{ Message string }
 	}
 	decoded := json.NewDecoder(bytes.NewReader(answer.Body)).Decode(&reply) == nil
-	switch {
-	case answer.Code != fetch.StatusCreated && decoded && reply.Error.Message != "":
-		return "", "", errors.New(reply.Error.Message)
-	case answer.Code != fetch.StatusCreated:
+	if answer.Code != fetch.StatusCreated {
+		if reason := PlainLine(reply.Error.Message, PlainLineMax); decoded && reason != "" {
+			return "", "", errors.New(reason)
+		}
 		return "", "", fmt.Errorf("%s answered %s", site, answer.Status)
 	}
 	if links := sessionLinks(reply.JoinTarget, reply.WSURL); len(links) > 0 {
@@ -592,7 +597,7 @@ func SiteScenarios(site string, timeout time.Duration) ([]SiteScenario, error) {
 	}
 	out := make([]SiteScenario, len(reply.Limits.Scenarios))
 	for i, name := range reply.Limits.Scenarios {
-		out[i] = SiteScenario{Name: name, Description: reply.Limits.Descriptions[name]}
+		out[i] = SiteScenario{Name: PlainLine(name, PlainLineMax), Description: PlainLine(reply.Limits.Descriptions[name], PlainLineMax)}
 	}
 	return out, nil
 }

@@ -291,7 +291,10 @@ what the player can do (`plainNetError`): a port below 1024, a port in use, an
 address not of this machine, a name not found, nothing listening, an unreachable
 network, no answer, a certificate this machine does not trust; a dial that connects
 to something that offers no session says so, and a host's refusal is prefixed as
-one. Anything else keeps the system's words.
+one. Anything else keeps the system's words. What a far end says for itself reads as
+one line of what prints, `PlainLineMax` (512) bytes at most (`PlainLine`): a site's, a
+route's or a host's refusal, the build a mismatch quotes, a scenario's name and
+description, why a feed ended.
 
 `network.Dial` is where a WebSocket route diverges and stops diverging: a `ws://` or
 `wss://` target is opened as the page's own WebSocket in a browser, or with

@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/fetch"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // A site's account service, reached at its /vif/api/auth/ routes through the
@@ -156,8 +157,9 @@ func post(url string, body any, token string, want int, reply any, timeout time.
 		if answer.Code == fetch.StatusUnauthorized {
 			return errUnauthorized
 		}
-		if json.Unmarshal(answer.Body, &refusal) == nil && refusal.Error.Message != "" {
-			return errors.New(refusal.Error.Message)
+		err := json.Unmarshal(answer.Body, &refusal)
+		if reason := link.PlainLine(refusal.Error.Message, link.PlainLineMax); err == nil && reason != "" {
+			return errors.New(reason)
 		}
 		return fmt.Errorf("the site answered %s", answer.Status)
 	}

@@ -64,7 +64,7 @@ func Do(r Request, limit int64, timeout time.Duration) (reply Reply, err error) 
 		return Reply{}, err
 	}
 	reply.Code = resp.Get("status").Int()
-	reply.Status = strings.TrimSpace(strconv.Itoa(reply.Code) + " " + resp.Get("statusText").String())
+	reply.Status = strconv.Itoa(reply.Code) // statusText is the site's own words
 	buffer, err := await(resp.Call("arrayBuffer"))
 	if err != nil {
 		return reply, err

@@ -567,7 +567,7 @@ func feedEnded(rec []byte) FeedEnded {
 	if len(body) == 0 {
 		return FeedEnded{}
 	}
-	return FeedEnded{Reason: string(body[1:]), Again: body[0] != 0}
+	return FeedEnded{Reason: PlainLine(string(body[1:]), PlainLineMax), Again: body[0] != 0}
 }
 
 func (h *FeedHub) drop(s *feedSub) {

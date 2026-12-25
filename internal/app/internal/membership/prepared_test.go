@@ -76,6 +76,7 @@ func TestAJoinsStartScreenSaysWhatItJoins(t *testing.T) {
 		{"a dedicated host alone", offer(resource.EmbeddedLabel, 0, parameter.NoPlayerSlot), "", []string{"fighter · no one playing yet"}},
 		{"two players, the scenario served", offer("duel", 0, 0, 1), came, []string{"duel · 2 playing", came}},
 		{"a player under a ceiling", offer("duel", 4, 0), "", []string{"duel · 1 of 4 playing"}},
+		{"a name that does not print whole", offer("du\x1b[2Jel", 0), "", []string{"du[2Jel · no one playing yet"}},
 	} {
 		m := &Membership{sessionOffer: tt.offer, joinCame: tt.came, pendingJoin: &network.PendingJoin{}}
 		if got := m.JoinSteps(); !slices.Equal(got, tt.want) {

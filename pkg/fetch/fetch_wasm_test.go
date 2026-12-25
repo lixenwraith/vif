@@ -10,8 +10,8 @@ import (
 )
 
 // TestABrowserExchangeIsBoundedInBytesAndTime: the page's fetch is handed the
-// request whole, its answer comes back cut to the bound, and an exchange that
-// outlasts its timeout is aborted and reads as no answer.
+// request whole, its answer comes back cut to the bound, its status the code alone,
+// and an exchange that outlasts its timeout is aborted and reads as no answer.
 func TestABrowserExchangeIsBoundedInBytesAndTime(t *testing.T) {
 	global := js.Global()
 	native := global.Get("fetch")
@@ -28,7 +28,7 @@ func TestABrowserExchangeIsBoundedInBytesAndTime(t *testing.T) {
 
 	header := map[string]string{"Content-Type": "application/json"}
 	reply, err := Do(Request{Method: "POST", URL: "https://site.example/api", Header: header, Body: []byte(`{}`)}, 4, time.Second)
-	if err != nil || reply.Code != StatusCreated || reply.Status != "201 Created" || string(reply.Body) != "0123" {
+	if err != nil || reply.Code != StatusCreated || reply.Status != "201" || string(reply.Body) != "0123" {
 		t.Fatalf("Do = %+v, %v", reply, err)
 	}
 	if asked := global.Get("vifAsked").String(); asked != "POST application/json {}" {

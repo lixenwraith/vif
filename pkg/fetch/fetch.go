@@ -41,7 +41,7 @@ func (r Request) bare() bool {
 }
 
 // Reply is the answer: its status code, the status as a player reads it ("404 Not
-// Found", or the code alone where a browser names none), and its body up to the bound.
+// Found", or the code alone in a browser), and its body up to the bound.
 type Reply struct {
 	Code   int
 	Status string

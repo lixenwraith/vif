@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lixenwraith/vif/internal/event"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // ProtocolVersion changes when peers cannot share the session wire contract.
@@ -103,7 +104,7 @@ func (id PeerIdentity) named() string {
 	if id.Build == "" {
 		return "an older vif"
 	}
-	return "vif " + id.Build
+	return "vif " + link.PlainLine(id.Build, link.PlainLineMax)
 }
 
 // firstDifference names one field rather than all of them: they are usually one
@@ -112,7 +113,7 @@ func (id PeerIdentity) named() string {
 func firstDifference(fields []identityField) string {
 	for _, f := range fields {
 		if f.want != f.got {
-			return fmt.Sprintf("%s is %v here and %v there", f.name, f.want, f.got)
+			return link.PlainLine(fmt.Sprintf("%s is %v here and %v there", f.name, f.want, f.got), link.PlainLineMax)
 		}
 	}
 	return ""

@@ -1,11 +1,15 @@
 package network
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestALinkIsLookedUpWhereItsSiteAnswers: a front door's site is its host's https
@@ -82,6 +86,53 @@ func TestASitesLinkIsOneThisBuildReads(t *testing.T) {
 	} {
 		if got := slices.Concat(sessionLinks(tc.join, tc.ws), []string{""})[0]; got != tc.want {
 			t.Errorf("a site answering %q and %q is joined at %q, want %q", tc.join, tc.ws, got, tc.want)
+		}
+	}
+}
+
+// TestAFarEndsWordsAreOnePrintableLine: what a site, a route or a feed says of
+// itself is read as one line a player may be shown: what prints of it, cut within
+// PlainLineMax on a whole character. Words of which none print are none.
+func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
+	said := "The site is full\x1b[2J,\r\n\ttry \u202elater" + strings.Repeat("\u00e9", PlainLineMax)
+	want := "The site is full[2J,try later" + strings.Repeat("\u00e9", (PlainLineMax-29)/2)
+	words := said
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost || r.URL.Path != "/vif/api/sessions" {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": words}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"limits": map[string]any{
+			"scenarios": []string{words}, "scenario_descriptions": map[string]string{words: words}}})
+	}))
+	defer site.Close()
+	route := strings.Replace(site.URL, "http", "ws", 1) + "/7f3c1a"
+
+	_, _, refused := RequestSession(site.URL, 0, 0, "", "", 5*time.Second)
+	listed, err := SiteScenarios(site.URL, 5*time.Second)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("a site's scenarios: %+v, %v", listed, err)
+	}
+	_, turned := dialWebSocket(route, 5*time.Second, nil)
+	for what, got := range map[string]string{
+		"a site's refusal":         fmt.Sprint(refused),
+		"a scenario's name":        listed[0].Name,
+		"a scenario's description": listed[0].Description,
+		"a route's refusal":        fmt.Sprint(turned),
+		"a feed's end":             feedEnded(feedRecord(FeedEnd, []byte{1}, []byte(said))).Reason,
+	} {
+		if got != want {
+			t.Errorf("%s reads %q, want %q", what, got, want)
+		}
+	}
+
+	words = "\x1b\x07"
+	_, _, refused = RequestSession(site.URL, 0, 0, "", "", 5*time.Second)
+	_, turned = dialWebSocket(route, 5*time.Second, nil)
+	for _, err := range []error{refused, turned} {
+		if err == nil || !strings.Contains(err.Error(), "403 Forbidden") {
+			t.Errorf("a refusal of which nothing prints reads %v, want its status", err)
 		}
 	}
 }

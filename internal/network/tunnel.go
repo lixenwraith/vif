@@ -785,8 +785,11 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 	if err := ans.Refused(); err != nil {
 		return err
 	}
-	if !validTunnelID(ans.ID) || ans.Link == "" {
+	if _, err := link.ParseEndpoint(ans.Link); err != nil || !validTunnelID(ans.ID) {
 		return errors.New("the router named no door")
+	}
+	if _, err := link.ParseEndpoint(ans.WebLink); err != nil {
+		ans.WebLink = "" // none, or none a page could dial
 	}
 	_ = conn.SetDeadline(time.Time{})
 	m := newMux(conn)

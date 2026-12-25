@@ -733,7 +733,7 @@ type JoinScenario struct{ Came, Notice string }
 // the downloads hold with those bytes, whatever it is called, else the coordinator's,
 // held in memory for the run and saved in the downloads when the player asked.
 func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (JoinScenario, error) {
-	want, name := o.Anchor.Anchor.ScenarioDigest, o.Anchor.Anchor.ScenarioID
+	want, name := o.Anchor.Anchor.ScenarioDigest, link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
 	if want == "" {
 		return JoinScenario{}, nil // nothing to match against; the identity check is the verdict
 	}
@@ -783,7 +783,8 @@ func (m *Membership) JoinSteps() []string {
 	case n > 0:
 		playing = fmt.Sprintf("%d playing", n)
 	}
-	steps := []string{resource.Scenario{Name: o.Anchor.Anchor.ScenarioID}.Shown() + " · " + playing}
+	name := link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
+	steps := []string{resource.Scenario{Name: name}.Shown() + " · " + playing}
 	if m.joinCame != "" {
 		steps = append(steps, m.joinCame)
 	}
