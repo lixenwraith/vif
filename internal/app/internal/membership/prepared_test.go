@@ -80,6 +80,7 @@ func TestAJoinsStartScreenSaysWhatItJoins(t *testing.T) {
 		{"two players, the scenario served", offer("duel", 0, 0, 1), came, []string{"duel · 2 playing", came}},
 		{"a player under a ceiling", offer("duel", 4, 0), "", []string{"duel · 1 of 4 playing"}},
 		{"a name that does not print whole", offer("du\x1b[2Jel", 0), "", []string{"du[2Jel · no one playing yet"}},
+		{"a name of which nothing prints", offer("\x1b\x07", 0), "", nil},
 	} {
 		m := &Membership{sessionOffer: tt.offer, joinCame: tt.came, pendingJoin: &network.PendingJoin{}}
 		if got := m.JoinSteps(); !slices.Equal(got, tt.want) {
@@ -88,6 +89,18 @@ func TestAJoinsStartScreenSaysWhatItJoins(t *testing.T) {
 	}
 	if got := (&Membership{sessionOffer: offer("duel", 0, 0)}).JoinSteps(); got != nil {
 		t.Errorf("a run holding no dial says %q", got)
+	}
+}
+
+// TestAPeersDigestIsQuotedInWhatPrints: a digest a message names is twelve bytes at
+// most of what a peer sent as one, none of them a control, and nothing for none.
+func TestAPeersDigestIsQuotedInWhatPrints(t *testing.T) {
+	for sent, want := range map[string]string{
+		"532578da149fa54b8775": "532578da149f", "\x1b[2J\aabcdefghijkl": "[2Jabcdefghi", "": "nothing", "\x1b": "nothing",
+	} {
+		if got := shortDigest(sent); got != want {
+			t.Errorf("the digest %q is quoted as %q, want %q", sent, got, want)
+		}
 	}
 }
 

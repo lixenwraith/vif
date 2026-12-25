@@ -137,15 +137,7 @@ func (m *Membership) scenarioBody(digest string) ([]byte, error) {
 }
 
 // shortDigest trims a digest for a message; one from a peer may be anything at all.
-func shortDigest(d string) string {
-	switch {
-	case d == "":
-		return "nothing"
-	case len(d) > 12:
-		return d[:12]
-	}
-	return d
-}
+func shortDigest(d string) string { return cmp.Or(link.PlainLine(d, 12), "nothing") }
 
 // admitLateJoiner gates a dial that arrives after the startup lobby closed.
 func (m *Membership) admitLateJoiner(id link.PeerID) {
@@ -733,7 +725,8 @@ type JoinScenario struct{ Came, Notice string }
 // the downloads hold with those bytes, whatever it is called, else the coordinator's,
 // held in memory for the run and saved in the downloads when the player asked.
 func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (JoinScenario, error) {
-	want, name := o.Anchor.Anchor.ScenarioDigest, link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
+	want := o.Anchor.Anchor.ScenarioDigest
+	name := cmp.Or(link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax), "scenario")
 	if want == "" {
 		return JoinScenario{}, nil // nothing to match against; the identity check is the verdict
 	}
@@ -773,7 +766,8 @@ func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.Pen
 // it.
 func (m *Membership) JoinSteps() []string {
 	o := m.sessionOffer
-	if m.pendingJoin == nil || o.Anchor.Anchor.ScenarioID == "" {
+	name := link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
+	if m.pendingJoin == nil || name == "" {
 		return nil
 	}
 	playing := "no one playing yet"
@@ -783,7 +777,6 @@ func (m *Membership) JoinSteps() []string {
 	case n > 0:
 		playing = fmt.Sprintf("%d playing", n)
 	}
-	name := link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
 	steps := []string{resource.Scenario{Name: name}.Shown() + " · " + playing}
 	if m.joinCame != "" {
 		steps = append(steps, m.joinCame)
