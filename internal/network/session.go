@@ -1220,6 +1220,7 @@ func (f *refusalField) Refuse(err error) {
 		f.Code, f.Error = r.Code, r.Reason
 		f.Wait = int((r.Wait + time.Second - 1) / time.Second)
 	}
+	f.Error = cmp.Or(link.PlainLine(f.Error, link.PlainLineMax), "no reason given") // as its reader takes it
 }
 
 // Refused is the refusal this frame carries, nil when it carries none, and a

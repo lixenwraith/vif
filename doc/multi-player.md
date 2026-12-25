@@ -959,7 +959,8 @@ started the world.
    under, and again as the session opens so a participant admitted early is not left
    holding a prefix. It completes a declared `:7777` from the join
    connection's remote address, because a participant knows which port it bound and
-   not which address the world reaches it at.
+   not which address the world reaches it at. What reads as no address, or is longer
+   than a line, joins no chain, since everyone dials the chain and is shown it.
 3. Every participant but a seat and a browser, which dials no `host:port`, dials
    the first candidate and keeps that link warm, so the instance that will have to
    author already has one when it does. A **successor chain** rather than a full

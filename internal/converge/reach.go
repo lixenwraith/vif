@@ -172,7 +172,7 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.mu.Unlock()
 	addr, ok := resolveDeclared(door, remote)
 	if !ok {
-		if e, err := link.ParseEndpoint(door); err != nil || e.Addr == "" || e.Scheme == link.SchemeSite {
+		if e, ok := address(door); !ok || e.Addr == "" || e.Scheme == link.SchemeSite {
 			return
 		}
 		addr = door
@@ -181,20 +181,31 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.log.Info("admit", "msg", "relay door noted", "peer", uint64(id), "door", addr)
 }
 
+// address reads what a participant says it is reached at, no address where it is none
+// or longer than a line: the chain takes it to everyone, who dial it and are shown it.
+func address(text string) (link.Endpoint, bool) {
+	e, err := link.ParseEndpoint(text)
+	return e, err == nil && len(text) <= link.PlainLineMax
+}
+
 // resolveDeclared completes a declared address from the connection it arrived on.
 func resolveDeclared(declared, remote string) (string, bool) {
 	host, port, err := net.SplitHostPort(declared)
 	if err != nil || port == "" || port == "0" {
 		return "", false
 	}
-	if !unspecifiedHost(host) {
-		return declared, true
+	addr := declared
+	if unspecifiedHost(host) {
+		peer, _, err := net.SplitHostPort(remote)
+		if err != nil || peer == "" {
+			return "", false
+		}
+		addr = net.JoinHostPort(peer, port)
 	}
-	peer, _, err := net.SplitHostPort(remote)
-	if err != nil || peer == "" {
+	if e, ok := address(addr); !ok || e.Scheme != link.SchemeTCP {
 		return "", false
 	}
-	return net.JoinHostPort(peer, port), true
+	return addr, true
 }
 
 // Forget drops a departed participant's in-flight dial.

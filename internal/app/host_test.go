@@ -4422,12 +4422,27 @@ func TestAHostTakesJoinsAtEveryDoor(t *testing.T) {
 	waitForCursors(t, host, 2)
 }
 
+// TestASessionLineShowsWhatPrintsOfItsHostsChain: the doors a guest's :session names are
+// its host's word for them, shown as one line of what prints.
+func TestASessionLineShowsWhatPrintsOfItsHostsChain(t *testing.T) {
+	t.Parallel()
+	guest := meshSession(t, 0xA1A4, 2, [][2]int{{1, 2}})[1]
+	door := "vifs://router.example:7777/\x1b[2J" + strings.Repeat("n", link.PlainLineMax)
+	guest.authority.Open(network.SessionOffer{Host: 1, Assigned: 2, Term: network.FirstTerm, Chain: network.SuccessionChain{{ID: 3, Door: door}}}, 2)
+	_, said, named := strings.Cut(guest.SessionSummary(), "relaying at ")
+	if said, _, _ = strings.Cut(said, ","); !named || said != link.PlainLine(door, link.PlainLineMax) {
+		t.Fatalf(":session names its host's doors as %.80q; want what prints of them within a line", said)
+	}
+}
+
 // TestARestartNamesTheDoorAGuestCameInBy: a host's own doors are bind addresses, so
-// a guest told the session restarts there dials the address it joined by; a
-// successor's address names a host, and is where the guest goes.
+// a guest told the session restarts there dials the address it joined by, as one told
+// what no session is dialed at does; a successor's address names a host, and is where
+// the guest goes, its first door's where it names several.
 func TestARestartNamesTheDoorAGuestCameInBy(t *testing.T) {
 	t.Parallel()
-	for payload, want := range map[string]string{":7777,wss://:7778": "", "ws://:7778": "", "10.0.0.5:7777": "10.0.0.5:7777"} {
+	for payload, want := range map[string]string{":7777,wss://:7778": "", "ws://:7778": "", "10.0.0.5:7777": "10.0.0.5:7777",
+		"10.0.0.5:7777,wss://:7778": "10.0.0.5:7777", "https://site.example": "", "no\x07address:7777": ""} {
 		apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
 		localCursors(t, apps)
 		guest := apps[1]

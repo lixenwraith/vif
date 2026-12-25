@@ -620,10 +620,11 @@ func (m *Membership) receiveSessionRestart(from uint32, addr string) {
 		return // a coordinator hears its own broadcast back on a mesh; a driven run has no loop
 	}
 	// A host's own doors are bind addresses with no host or a router routing its game,
-	// and say the session stayed where this run joined it; a successor's address names
-	// a host, and says where.
-	if doors, router, err := config.HostDoors(addr); err == nil && (router != "" || doors[0].Hostless()) {
-		addr = ""
+	// and say the session stayed where this run joined it, as what is no door does; a
+	// successor's address names a host, and says where.
+	doors, router, err := config.HostDoors(addr)
+	if addr = ""; err == nil && router == "" && !doors[0].Hostless() {
+		addr = doors[0].Dialable()
 	}
 	if m.run.ReplaceWith(&RestartAsk{Rejoin: true, Join: addr}) {
 		m.ctx.SetStatusMessage("Session restarting; rejoining "+link.Shown(cmp.Or(addr, m.cfg.JoinAddress))+"...", parameter.StatusProgress)
@@ -1608,7 +1609,7 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	}
 	switch doors := m.sessionChain().Doors(); {
 	case len(doors) > 0 && shown:
-		line += ", relaying at " + strings.Join(doors, " ")
+		line += ", relaying at " + link.PlainLine(strings.Join(doors, " "), link.PlainLineMax)
 	case len(doors) > 0:
 		line += fmt.Sprintf(", relaying at %d door(s)", len(doors))
 	}

@@ -301,8 +301,9 @@ network, no answer, a certificate this machine does not trust; a dial that conne
 to something that offers no session says so, and a host's refusal is prefixed as
 one. Anything else keeps the system's words. What a far end says for itself reads as
 one line of what prints, `PlainLineMax` (512) bytes at most (`PlainLine`): a site's, a
-route's or a host's refusal, the build a mismatch quotes, a scenario's name and
-description, why a feed ended.
+route's or a host's refusal, which its writer cuts the same way, the build a mismatch
+quotes, a scenario's name and description, the doors `:session` names, why a feed
+ended.
 
 `network.Dial` is where a WebSocket route diverges and stops diverging: a `ws://` or
 `wss://` target is opened as the page's own WebSocket in a browser, or with
@@ -376,15 +377,16 @@ names, and the same name may cover an edit. The anchor's `scenario_id` is a look
 hint and what the log records say. The corpus is player domain and not compared.
 
 `MsgSessionRestart` is the coordinator saying the session is rebuilding on another
-scenario. Its payload is the address to redial — the doors the authority listens
-at, or the address it declared when it inherited the session, so a restart follows
-a migrated authority — and the offer a participant is given when it redials names
-what is being played. A host's own doors are bind addresses with no host, and a
-guest reads them as the session staying where it joined it: it redials the address
-it came in by, whichever door that was; a successor's address names a host, and is
-where it goes. It is taken only from the participant the term names,
-because one that could make its peers tear down and redial on demand could empty a
-session. See [Runtime and concurrency](runtime.md) for the restart itself.
+scenario. Its payload is the address to redial — the doors the authority listens at,
+or the address it declared when it inherited the session, so a restart follows a
+migrated authority — and the offer a participant is given when it redials names what
+is being played. A host's own doors are bind addresses with no host, and a guest
+reads them as the session staying where it joined it: it redials the address it came
+in by, whichever door that was, as it does for what is no door a session is dialed
+at; a successor's address names a host, and is where it goes. It is taken only from
+the participant the term names, because one that could make its peers tear down and
+redial on demand could empty a session. See [Runtime and concurrency](runtime.md) for
+the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks
 the coordinator for one while it prepares, on the preview and before its seat: `MsgScenarioRequest`

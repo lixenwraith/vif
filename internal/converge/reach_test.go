@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,8 @@ import (
 
 // TestADeclaredAddressIsCompletedFromTheConnection is why a guest declares a port
 // and not an address: it knows which port it bound and not which address the world
-// reaches it at, and only the far end of an established stream knows both.
+// reaches it at, and only the far end of an established stream knows both. What is no
+// address, or is longer than a line, is none: everyone is sent it, and shown it.
 func TestADeclaredAddressIsCompletedFromTheConnection(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -28,11 +30,37 @@ func TestADeclaredAddressIsCompletedFromTheConnection(t *testing.T) {
 		{":0", "203.0.113.9:51000", "", false},
 		{"nonsense", "203.0.113.9:51000", "", false},
 		{":7777", "", "", false},
+		{"a host\x07:7777", "203.0.113.9:51000", "", false},
+		{":7777", "no host, a relay's word:51000", "", false},
+		{"10.0.0.4:" + strings.Repeat("7", link.PlainLineMax), "203.0.113.9:51000", "", false},
 	} {
 		got, ok := resolveDeclared(c.declared, c.remote)
 		if ok != c.ok || got != c.want {
 			t.Errorf("resolveDeclared(%q, %q) = (%q, %t), want (%q, %t)",
 				c.declared, c.remote, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// TestADoorIsNotedAsTheLinkItIs: a relay's door joins the chain as the port it bound or
+// the link a router gave it, and as nothing where it is no link, a site or longer than
+// a line.
+func TestADoorIsNotedAsTheLinkItIs(t *testing.T) {
+	t.Parallel()
+	host := session(t, 2, [][2]int{{1, 2}})[0]
+	host.r.NoteDeclared(2, network.JoinerReport{Remote: "203.0.113.9:51000"})
+	const routed = "vifs://router.example:7777/0123456789abcdef"
+	for _, tt := range []struct{ door, want string }{
+		{"https://site.example", ""},
+		{"vifs://router.example:7777/\x1b[2J", ""},
+		{"vifs://router.example:7777/" + strings.Repeat("n", link.PlainLineMax), ""},
+		{"no link", ""},
+		{routed, routed},
+		{":7001", "203.0.113.9:7001"},
+	} {
+		host.r.NoteDoor(2, tt.door)
+		if got, _ := host.u.Chain().Door(2); got != tt.want {
+			t.Errorf("a relay's door sent as %.40q is noted as %.40q, want %q", tt.door, got, tt.want)
 		}
 	}
 }

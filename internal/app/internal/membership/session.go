@@ -337,7 +337,7 @@ func (m *Membership) noteJoinerReport(id link.PeerID, report network.JoinerRepor
 	}
 	m.reach.NoteDeclared(id, report)
 	m.log.Info("admit", "msg", "peer admitted", "peer", uint64(id), "holder", uint64(report.Holder),
-		"remote", report.Remote, "declared", report.Listen)
+		"remote", link.PlainLine(report.Remote, link.PlainLineMax), "declared", link.PlainLine(report.Listen, link.PlainLineMax))
 	return nil
 }
 

@@ -164,8 +164,8 @@ func TestATokenOfAnotherShapeIsNoSignIn(t *testing.T) {
 
 // TestAFarEndsWordsAreOnePrintableLine: a site's refusal of an account, a host's of a
 // join, whether this build knows its kind or not, and what a mismatch quotes of the
-// other build are each what prints of them, within link.PlainLineMax. A refusal of
-// which nothing prints is a refusal still.
+// other build are each what prints of them, within link.PlainLineMax, as is a refusal
+// this end writes. One of which nothing prints is a refusal still.
 func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
 	long := said + strings.Repeat("x", 2*link.PlainLineMax)
@@ -224,6 +224,13 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	for _, code := range []RefusalCode{0, RefusalFull} {
 		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {
 			t.Errorf("a refusal of kind %d of which nothing prints reads %v, want one with no reason given", code, err)
+		}
+	}
+	for cause, wrote := range map[error]string{errors.New(long): link.PlainLine(long, link.PlainLineMax),
+		&Refusal{Code: RefusalFull, Reason: long}: link.PlainLine(long, link.PlainLineMax), errors.New("\x1b"): "no reason given"} {
+		var f refusalField
+		if f.Refuse(cause); f.Error != wrote {
+			t.Errorf("a refusal is written as %d bytes, %.200q; want %.200q", len(f.Error), f.Error, wrote)
 		}
 	}
 }
