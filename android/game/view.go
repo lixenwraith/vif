@@ -106,8 +106,8 @@ func NewProbe(cols, height int32, faced bool) *Probe {
 		cells = append(cells, line[i%len(line)])
 	}
 	for i := range cells {
-		// Channels all or nothing: in any other a Canvas may round a pixel covered in part to
-		// one level off the raster's
+		// Channels all or nothing: in any other a Canvas may round a pixel covered in part a
+		// level or two off the raster's
 		c := &cells[i]
 		c.Fg.R, c.Fg.G, c.Bg.R = 255, 255, 255
 	}
