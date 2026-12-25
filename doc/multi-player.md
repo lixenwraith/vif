@@ -711,9 +711,10 @@ only where both ends asked. A relay holds a narrower reach nobody is told of, si
 nobody else is under it: it runs the join of whoever comes in behind it, passes
 their artifacts up, serves their repairs from what it proved, and, cut off from its
 own way up in a session pinned to its host, goes on as the host of that subtree
-alone, each run in it coming back through the door it joined at (§5.5). That it
-does so without its player choosing to, where taking a session over is a choice, is
-open ([todo](todo.md#review-what-a-relay-hosts-once-its-host-is-gone)).
+alone, each run in it coming back through the door it joined at (§5.5). Running
+`-relay` is its player's word for that, where taking a whole session over is asked
+apart; what the boundary still owes is
+[the todo's](todo.md#review-what-a-relay-hosts-once-its-host-is-gone).
 
 A successor is usually on another machine and cannot bind its predecessor's
 address, so a successor that authors must already be reachable at an address of its
@@ -1039,6 +1040,8 @@ instance with no link (§5.2), and the authority's own two, which it crosses onc
 - **Yield.** A dial a full session cannot otherwise admit has the participant away
   longest dismissed for it (`Membership.yieldLocked`) and is refused `RefusalYielding`,
   which seats and first joins retry in a moment; the retry takes the freed place.
+  A held session yields nothing, the pause being its host's: it takes no tick to
+  cross the dismissal at, and the dial is refused until the hold ends.
   A successor orders who is away by their Wraiths' waits. A session with no door
   yields all the same: its bots dial through no door. A session of one place yields
   nothing (`Membership.yieldsPlaces`): its place waits for its own player's key, as
@@ -1213,8 +1216,10 @@ reads no defeat, zero heat and zero energy: a cursor comes back as new, never do
 never at the door: a field added to the record that play bounds joins
 `heldInRange`. A reset starts another game, at `:n` or a defeat, so a player back
 after one, or whose arrival the reset crossed again, plays the cursor the new game
-built: leaving ahead of a loss brings nothing back. A Wraith is driven by nobody,
-its own participant included, until that arrival.
+built: leaving ahead of a loss brings nothing back. Inside one game going away
+costs nothing: a player whose link drops as its cursor is about to die waits
+untouched and returns whole, which a session's own players are left to police. A
+Wraith is driven by nobody, its own participant included, until that arrival.
 
 A key whose place is still linked closes that link only once it has stopped, carrying
 nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge

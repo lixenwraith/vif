@@ -839,6 +839,9 @@ Each in [the todo list](todo.md), with what it needs from here:
   (P2): the audit of what admission grants, now that every mechanism is in place.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
+- [Bind a dial's key proof to its channel and its kept places to their host](todo.md#bind-a-dials-key-proof-to-its-channel-and-its-kept-places-to-their-host)
+  (P2): the proof signs what the passphrase exchange binds to, and a kept place is
+  offered where it was kept.
 - [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
   (P3): the host's one KDF runs under the world lock.
 - [Keep a site's certificate pin for the session it joined](todo.md#keep-a-sites-certificate-pin-for-the-session-it-joined)
