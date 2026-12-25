@@ -1256,10 +1256,11 @@ func (m *Membership) checkPass(shown *network.Signed, keys []string) (*network.P
 	return &body, nil
 }
 
-// issuePassLocked is the pass the seat gives the dial for entry's place, signed
-// under this term by the key this run holds; none when the dial showed one for it
-// still fresh (Renewable), or when this run has nothing to sign with. Caller holds
-// sessionMu.
+// issuePassLocked is the pass the seat gives the dial for entry's place, signed under
+// this term by the key this run holds; none when the dial showed one for it still fresh
+// (Renewable), when this run has nothing to sign with, or for a place a relay holds whose
+// dial showed none where passes alone are taken: nobody vouched for it yet
+// (admitRelayedLocked). Caller holds sessionMu.
 func (m *Membership) issuePassLocked(entry network.RosterEntry, shown *network.PassBody) *network.Signed {
 	termKeys := m.termKeysLocked()
 	term := max(m.authorityTerm(), network.FirstTerm)
@@ -1267,7 +1268,8 @@ func (m *Membership) issuePassLocked(entry network.RosterEntry, shown *network.P
 	switch {
 	case entry.Key == "" || len(termKeys) == 0:
 		return nil
-	case shown != nil && shown.Term == term && network.EncodeKey(shown.Key) == entry.Key && !shown.Renewable(now):
+	case shown != nil && shown.Term == term && network.EncodeKey(shown.Key) == entry.Key && !shown.Renewable(now),
+		shown == nil && entry.Holder != 0 && m.passAloneLocked():
 		return nil
 	}
 	body := network.PassBody{Session: m.cfg.SessionName, Authority: network.DecodeKey(network.SessionKey(termKeys)),

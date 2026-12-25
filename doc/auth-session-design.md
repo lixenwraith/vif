@@ -414,8 +414,9 @@ the site.
   refuses it, the participant's key, the kind, the account and
   name when a ticket named one, the term and an expiry (`PassBody`, `PassLifetime`).
   A redial showing a pass of the current term for the place it takes, still under
-  half its life, takes none in its offer (`Renewable`); any other seat takes a fresh
-  one.
+  half its life, takes none in its offer (`Renewable`), nor does a relay's newcomer or
+  bot whose dial showed none where a relay's door takes a pass alone (§3.6), since
+  nobody vouched for it yet; any other seat takes a fresh one.
 - **Shown** by the dial the door asks: the door's question names the session's
   first authority key (`AuthResponse.Authority`), not its name, which the router
   rewrites along a published route, and the dial shows the pass it keeps for that

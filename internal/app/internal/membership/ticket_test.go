@@ -184,6 +184,49 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 	}
 }
 
+// TestARelayedNewcomerHasNoPassTillItIsIn: where a relay's door takes a pass alone, the
+// place a relay's newcomer or bot is given comes with none, since nobody has vouched for
+// it yet; a dial that showed one, and a person back in its own place, are given theirs,
+// as is everyone where the relay's word is taken.
+func TestARelayedNewcomerHasNoPassTillItIsIn(t *testing.T) {
+	t.Parallel()
+	newcomer, person, bot := network.NewKey(), network.NewKey(), network.NewKey()
+	open := func(*Membership) {}
+	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
+	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
+	for _, join := range []struct {
+		name  string
+		gate  func(*Membership)
+		key   network.Key
+		pass  bool
+		given bool
+	}{
+		{"a newcomer", ticketed, newcomer, false, false},
+		{"a newcomer, the session taken over", takenOver, newcomer, false, false},
+		{"the relay's bot back in its place", ticketed, bot, false, false},
+		{"a person back in its own", ticketed, person, false, true},
+		{"a newcomer that showed a pass", ticketed, newcomer, true, true},
+		{"a newcomer at an open session", open, newcomer, false, true},
+	} {
+		host, relay, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: person.ID()},
+			network.RosterEntry{ID: 5, Slot: 4, Away: true, Holder: 2, Key: bot.ID()})
+		join.gate(host)
+		challenge, err := relay.relayNonce()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := network.NewKey()
+		dial := network.Admission{Nonce: challenge, Proofs: []network.Proof{fresh.Prove(challenge, nil), join.key.Prove(challenge, nil)}}
+		if join.pass {
+			dial.Shown = host.issuePassLocked(network.RosterEntry{Key: join.key.ID()}, nil)
+		}
+		if offer, err := relay.relayAssign(2, dial); err != nil || (offer.Pass != nil) != join.given {
+			t.Errorf("%s was given a pass %t, %v; want %t", join.name, offer.Pass != nil, err, join.given)
+		}
+	}
+}
+
 // TestAPassSeatsItsHolderOnceAtATime: in a gated session a pass gives a new place only
 // while its holder is linked in none: not in the place its key holds, nor in the last new
 // one it gave, each in use while its link answers, and a seat refused gives nothing up.

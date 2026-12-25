@@ -840,8 +840,11 @@ var errUnvouched = &network.Refusal{Code: network.RefusalSignIn,
 func (m *Membership) passAlone() bool {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	return m.gatedLocked() && m.doorVerifierLocked() == nil
+	return m.passAloneLocked()
 }
+
+// passAloneLocked is passAlone for a caller holding sessionMu.
+func (m *Membership) passAloneLocked() bool { return m.gatedLocked() && m.doorVerifierLocked() == nil }
 
 // admitRelayedLocked crosses the arrival of a participant that installed its relay's
 // world, which spends its join. Its report settles what the assignment only guessed: a
