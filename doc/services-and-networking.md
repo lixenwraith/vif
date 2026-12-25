@@ -327,7 +327,9 @@ and `Config.MaxHandshakes` (8) bounds how many may be in flight at once,
 (`AddrKey`), so that one address leaves handshakes for the others. Past either a dial
 is refused rather than queued, because queueing would put the accept loop back behind
 the same read. A refused stream is aborted (`websocket.Conn.Abort`), as is one that
-`Stop` or a standing link ends: a WebSocket's own close waits on its far end. A door
+`Stop` or a standing link ends: a WebSocket's own close waits on its far end. A dial
+whose handshake failed gives that back and waits for that close, so its far end reads
+why, in as many places again, by address alike, and past them is aborted too. A door
 whose every dial shows one address, one a router publishes or one that takes a site's
 tickets, holds no address to a share, and a stream inside the process takes no
 handshake. The budget is released the moment the handshake returns, or its dial says

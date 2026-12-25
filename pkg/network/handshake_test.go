@@ -266,6 +266,34 @@ func TestOneAddressLeavesHandshakesForTheOthers(t *testing.T) {
 	}
 }
 
+// TestAFailedDialWaitsForItsCloseWithinAShare: a dial whose handshake failed gives that
+// back and waits for its far end's close in its address's share of the dials that do; one
+// past the share is ended at once.
+func TestAFailedDialWaitsForItsCloseWithinAShare(t *testing.T) {
+	t.Parallel()
+
+	var served atomic.Int32
+	cfg := testConfigFor(RoleHost, "ws://127.0.0.1:0")
+	cfg.HandshakeShare = 2
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
+		served.Add(1)
+		_, err := conn.Read(make([]byte, 1))
+		return 0, cmp.Or(err, errors.New("refused"))
+	}
+	tr := startTransport(t, cfg)
+	for i := range 2 * cfg.HandshakeShare {
+		conn := dialDoor(t, tr.Addr())
+		if _, err := conn.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		n, _ := beneath(conn).Read(make([]byte, 1)) // its door's close frame, or its end alone
+		if waits, want := n == 1, i < cfg.HandshakeShare; waits != want || int(served.Load()) != i+1 {
+			t.Fatalf("with a share of %d, dial %d of an address is waited for: %t, want %t; %d were served, want each",
+				cfg.HandshakeShare, i+1, waits, want, served.Load())
+		}
+	}
+}
+
 // TestAStoppedTransportTakesNoLink: a handshake that ends as its transport stops leaves
 // no link standing, and its dial reads its end.
 func TestAStoppedTransportTakesNoLink(t *testing.T) {

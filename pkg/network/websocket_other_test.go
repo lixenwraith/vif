@@ -12,8 +12,8 @@ import (
 )
 
 // TestADialLeavesNothingHeldHoweverItEnds: a dial's handshake, its place among those
-// that wait for a press, its place at a ws door and its entry among the pending go back
-// once it is a peer, refused, panicked over, let go while it waited, or only watches.
+// that wait for a press or a close, its place at a ws door and its entry among the pending
+// go back once it is a peer, refused, panicked over, let go as it waited, or only watches.
 func TestADialLeavesNothingHeldHoweverItEnds(t *testing.T) {
 	t.Parallel()
 
@@ -70,7 +70,10 @@ func TestADialLeavesNothingHeldHoweverItEnds(t *testing.T) {
 	until(t, "nothing of any dial is held", func() bool {
 		tr.pendingMu.Lock()
 		defer tr.pendingMu.Unlock()
-		held := len(tr.pending) + len(tr.handshakes.all) + len(tr.handshakes.held) + len(tr.prepared.all) + len(tr.prepared.held)
+		held := len(tr.pending)
+		for _, p := range []*places{tr.handshakes, tr.prepared, tr.closing} {
+			held += len(p.all) + len(p.held)
+		}
 		for _, ln := range append([]net.Listener{tr.listener}, tr.extraListeners...) {
 			if ws, ok := ln.(*wsListener); ok {
 				held += len(ws.tcp.places.held) + len(ws.tcp.places.all) - 1 // the one it waits for the next dial with

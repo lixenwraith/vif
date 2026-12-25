@@ -106,10 +106,10 @@ What bounds a stranger:
   pod run with `-admit ticket` spends no address budget and charges the player the
   ticket names, as the router did;
 - at most `MaxHandshakes` (8) handshakes in flight, each on its own goroutine within
-  `ConnectTimeout` (5 s), and `MaxPrepared` (16) dials waiting for their player's
-  press, `HandshakeShare` (4) of either from one address but at a pod run with
-  `-admit ticket`; and every admitted stream closed after `NetworkLinkDeadAfter` (5 s)
-  without a frame;
+  `ConnectTimeout` (5 s), as many dials closing after one that failed, and
+  `MaxPrepared` (16) waiting for their player's press, `HandshakeShare` (4) of each from
+  one address but at a pod run with `-admit ticket`; and every admitted stream closed
+  after `NetworkLinkDeadAfter` (5 s) without a frame;
 - a 16-bit frame length, bounded receive queues, and a bounded repair size, so no
   peer can make the host reserve memory by asking;
 - `admissibleFromSource`, which applies a peer's artifact only if its type is one

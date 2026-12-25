@@ -26,12 +26,13 @@ type Transport struct {
 	peers          *PeerManager
 
 	// handshakes is the concurrency budget for the pre-admission handshake, which is
-	// what a flood of silent dialers costs, and prepared the dials that wait for a
-	// person's press past it. pending is the connections in either, or closing after a
-	// handshake that failed: how Stop ends a read, or a wait for the far end's close,
-	// that would otherwise hold it for as long as its deadline allows.
+	// what a flood of silent dialers costs, prepared the dials that wait for a person's
+	// press past it, and closing those that failed and wait for their far end's close.
+	// pending is the connections in any: how Stop ends a read, or that wait, which would
+	// otherwise hold it for as long as its deadline allows.
 	handshakes *places
 	prepared   *places
+	closing    *places
 	pendingMu  sync.Mutex
 	pending    map[net.Conn]struct{}
 
@@ -48,6 +49,7 @@ func NewTransport(cfg *Config) *Transport {
 		peers:      NewPeerManager(cfg),
 		handshakes: newPlaces(orDefault(cfg.MaxHandshakes, def.MaxHandshakes), cfg.HandshakeShare),
 		prepared:   newPlaces(orDefault(cfg.MaxPrepared, def.MaxPrepared), cfg.HandshakeShare),
+		closing:    newPlaces(orDefault(cfg.MaxHandshakes, def.MaxHandshakes), cfg.HandshakeShare),
 		pending:    make(map[net.Conn]struct{}),
 		stopCh:     make(chan struct{}),
 	}
@@ -464,12 +466,16 @@ func (t *Transport) handshake(conn net.Conn, d door, held *place) {
 	t.holdPending(conn)
 
 	id, served, link, err := d.run(conn, t.config, func() bool { return held.move(t.prepared) })
-	held.leave()
-	if err != nil {
+	switch {
+	case err == nil:
+	case held.move(t.closing):
 		// With its far end, which so reads the refusal it was written; pending until
 		// that is over, for Stop to end.
 		_ = conn.Close()
+	default:
+		_ = abort(conn) // as many wait for theirs already
 	}
+	held.leave()
 	t.releasePending(conn)
 	switch {
 	case err != nil:
