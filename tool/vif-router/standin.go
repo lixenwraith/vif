@@ -77,14 +77,19 @@ func (d *standDialer) dial(from netip.Addr) (net.Conn, error) {
 }
 
 // standRefusal reads a frame that turns a dial away as a dialer does, nil for any other:
-// a question and a reply carry a refusal alike.
+// a question and a reply carry a refusal alike, which stays one where its kind is none
+// this build knows, since the load counts what the router said apart from what broke.
 func standRefusal(msg *link.Message) error {
 	var frame network.AuthResponse
 	if (msg.Type != network.MsgJoinReply && msg.Type != network.MsgAuthResponse) ||
 		json.Unmarshal(msg.Payload, &frame) != nil {
 		return nil
 	}
-	return frame.Refused()
+	err := frame.Refused()
+	if err != nil && !errors.As(err, new(*network.Refusal)) {
+		return &network.Refusal{Reason: err.Error()}
+	}
+	return err
 }
 
 // standJoin plays a joiner's dial on conn: the name, the door's question answered

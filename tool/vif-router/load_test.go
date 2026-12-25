@@ -655,7 +655,8 @@ func TestALevelsVerdictIsWhatItsReadingShows(t *testing.T) {
 
 // TestTheLoadPrintsWhatADoorRefusesWithAsOneLine: what a door says as it turns a
 // stand-in's dial away, of a kind this build knows or of none, is read as a dialer reads
-// it, so the operator is shown one line of what prints of it, within link.PlainLineMax.
+// it, so the operator is shown one line of what prints of it, within link.PlainLineMax,
+// and is a refusal, no dial that broke.
 func TestTheLoadPrintsWhatADoorRefusesWithAsOneLine(t *testing.T) {
 	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
 	door, err := net.Listen("tcp", "127.0.0.1:0")
@@ -663,7 +664,7 @@ func TestTheLoadPrintsWhatADoorRefusesWithAsOneLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = door.Close() })
-	for _, code := range []network.RefusalCode{network.RefusalFull, math.MaxUint8} {
+	for _, code := range []network.RefusalCode{0, network.RefusalFull, math.MaxUint8} {
 		go func() {
 			conn, err := door.Accept()
 			if err != nil {
@@ -677,6 +678,9 @@ func TestTheLoadPrintsWhatADoorRefusesWithAsOneLine(t *testing.T) {
 		l := &load{dial: &standDialer{door: door.Addr().String()}, refused: map[string]int{}}
 		if l.play(routedID) != nil {
 			t.Fatal("a dial turned away joined")
+		}
+		if len(l.refused) != 1 || l.failed.Load() != 0 {
+			t.Errorf("a refusal of kind %d counts as %d refused and %d failed", code, len(l.refused), l.failed.Load())
 		}
 		r := loadReading{Refused: l.refused, Failed: l.failed.Load(), Errors: l.errors}
 		r.judge(time.Second, nil)
