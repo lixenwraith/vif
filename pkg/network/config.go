@@ -84,7 +84,7 @@ type Config struct {
 	// Buffer sizes. RecvQueueSize is a participant's share of a port's queue, the
 	// frames of its own it may leave waiting for a tick to drain them, within
 	// inboxBytes: the link that sends one more is closed. It clears what a run finds
-	// waiting that stood still as long as a link may be silent, at the fastest pace.
+	// waiting that stood still as long as a link may be silent, at 160 ticks a second.
 	ReadBufferSize  int
 	WriteBufferSize int
 	SendQueueSize   int

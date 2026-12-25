@@ -704,8 +704,8 @@ func TestABotLearnsInASessionOnlyItsCursorHolds(t *testing.T) {
 }
 
 // TestADrivenGuestDrainsItsLinkWhileItWaits: a driven guest that stands out the ticks
-// its pace owes, as one a stalled host fell behind does, still takes what its link
-// brings, so that the wait fills none of its share.
+// its pace owes, as one a stalled host fell behind does, takes what its link brings at
+// each, so that the wait fills none of its share.
 func TestADrivenGuestDrainsItsLinkWhileItWaits(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
@@ -715,20 +715,15 @@ func TestADrivenGuestDrainsItsLinkWhileItWaits(t *testing.T) {
 	}
 	stopTicks := tickInBackground(host)
 	t.Cleanup(func() { stopTicks(); host.Close() })
-	var rounds atomic.Int64 // of the loop that steps the guest
-	guest, _ := driveBot(t, Config{Membership: Membership{JoinAddress: host.HostAddr()}}, "default",
-		func() bool { rounds.Add(1); return false })
+	guest, _ := driveBot(t, Config{Membership: Membership{JoinAddress: host.HostAddr()}}, "default", nil)
 	waitForCursors(t, host, 2)
 
 	const taken = "network.corrections_received"
 	pace := &guest.World().Resources.Network.PaceStep
-	pace.Add(100) // five seconds, which the host's next corrections end here
+	pace.Add(1000) // fifty seconds, past what is waited for below
 	waitUntil(t, func() bool { return pace.Load() <= 0 }, "the guest to take the step it owes")
-	had, waiting := statOf(guest, taken), rounds.Load()
-	waitUntil(t, func() bool { return statOf(guest, taken) > had+2 }, "the guest to take its host's corrections")
-	if over := rounds.Load() - waiting; over != 0 {
-		t.Fatalf("a guest standing its step out took what its link brought %d rounds after it", over)
-	}
+	had := statOf(guest, taken)
+	waitUntil(t, func() bool { return statOf(guest, taken) > had+2 }, "a guest standing its step out to take its host's corrections")
 }
 
 // driveBot plays graph on the run cfg describes, as vif -bot does, on its own
