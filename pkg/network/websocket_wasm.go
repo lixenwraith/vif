@@ -22,7 +22,7 @@ import (
 // this is where an authority that outruns this instance is refused.
 const wsQueueMessages = 1024
 
-var wsQueueBytes = int64(DefaultFeedConfig().Head + DefaultFeedConfig().Tail)
+var wsQueueBytes = DefaultFeedConfig().owed()
 
 var errWSOverrun = errors.New("websocket: inbound queue overrun")
 

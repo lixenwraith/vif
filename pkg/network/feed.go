@@ -93,6 +93,10 @@ func DefaultFeedConfig() FeedConfig {
 	}
 }
 
+// owed is the most bytes a feed owes one subscriber, a newcomer: its starting point's
+// whole record and the tail that is kept under.
+func (c FeedConfig) owed() int64 { return int64(1 + binary.MaxVarintLen64 + c.Head + c.Tail) }
+
 // FeedTotals are a feed's bytes, each counted once however many subscribers it has:
 // its frames and marks before deflate, the records they became, its starting points,
 // and its extra records, deflated and before. Out is every copy written to its
@@ -431,9 +435,9 @@ func (h *FeedHub) begin(s *feedSub) {
 }
 
 // send queues rec for one subscriber, dropping one whose queue is full, or who would
-// be owed more bytes than a starting point's record and the tail it is kept under.
+// wait for more bytes than a feed owes.
 func (h *FeedHub) send(s *feedSub, rec []byte) bool {
-	if s.owed.Add(int64(len(rec))) <= int64(1+binary.MaxVarintLen64+h.cfg.Head+h.cfg.Tail) {
+	if s.owed.Add(int64(len(rec))) <= h.cfg.owed() {
 		select {
 		case s.ch <- rec:
 			return true

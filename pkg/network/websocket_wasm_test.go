@@ -38,13 +38,13 @@ func browserLink(t *testing.T) *wsConn {
 // that ends the link before it is copied, once what came before it was read, and none
 // behind it is.
 func TestABrowserLinkHoldsABoundedAmountUnread(t *testing.T) {
-	link, feed := browserLink(t), DefaultFeedConfig()
+	link, head := browserLink(t), DefaultFeedConfig().Head
 	arrives := func(data any) {
 		js.Global().Get("vifSocket").Call("fire", "message", map[string]any{"data": data})
 	}
 	buffer := js.Global().Get("ArrayBuffer")
-	arrives(buffer.New(feed.Head))
-	arrives(buffer.New(feed.Tail))
+	arrives(buffer.New(head))
+	arrives(buffer.New(int(wsQueueBytes) - head))
 	_ = link.SetReadDeadline(time.Now().Add(10 * time.Second))
 	some, read := make([]byte, 1<<20), 0
 	for n, err := link.Read(some); read < len(some); n, err = link.Read(some[:len(some)-read]) {
@@ -60,7 +60,7 @@ func TestABrowserLinkHoldsABoundedAmountUnread(t *testing.T) {
 			arrives(buffer.New(1)) // of which there is room again
 		}
 		if read += n; err != nil {
-			if want := feed.Head + feed.Tail + 1<<20; !errors.Is(err, errWSOverrun) || read != want {
+			if want := int(wsQueueBytes) + 1<<20; !errors.Is(err, errWSOverrun) || read != want {
 				t.Fatalf("the link ended after %d bytes as %v, want %d and its overrun", read, err, want)
 			}
 			return
