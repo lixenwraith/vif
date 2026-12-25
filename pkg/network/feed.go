@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,18 @@ const (
 	feedDataMax    = 1 << 20  // the largest record but a starting point, plain or deflated
 	feedGather     = 32 << 10 // bytes a subscriber's writer gathers into one write
 	feedKeep       = 4 << 10  // of its gathering, what the writer keeps between writes
+
+	// feedHeldMax is the most a port holds beside its starting point: each frame's
+	// payload, and feedHeldItem for each frame and each tick, its entry in a slice
+	// that grows ahead of what it holds.
+	feedHeldMax  = 16 * feedDataMax
+	feedHeldItem = 64
+
+	// feedUnread is the most deflate a record leaves once its plain length is read: a
+	// flush ends the last block, a code of 15 bits at most, and adds an empty one, 3
+	// bits and then 4 bytes. A record that ends on the inflater's window is delivered
+	// before those are read, and any other after them.
+	feedUnread = 7
 )
 
 var (
@@ -83,7 +96,7 @@ func DefaultFeedConfig() FeedConfig {
 // FeedTotals are a feed's bytes, each counted once however many subscribers it has:
 // its frames and marks before deflate, the records they became, its starting points,
 // and its extra records, deflated and before. Out is every copy written to its
-// subscribers, Dropped the subscribers let go a queue behind, Refused those turned away.
+// subscribers, Dropped the subscribers let go too far behind, Refused those turned away.
 type FeedTotals struct{ Plain, Stream, Heads, Extra, ExtraPlain, Out, Dropped, Refused uint64 }
 
 // feedRecord frames one record.
@@ -283,7 +296,7 @@ func (w *FeedWriter) cut(tick uint64) {
 
 // FeedHub copies one feed to its subscribers, starting points included. It keeps the
 // newest of those and the records since its cut, which is where a newcomer begins; a
-// subscriber that falls a queue behind is dropped rather than waited for.
+// subscriber that falls too far behind is dropped rather than waited for.
 type FeedHub struct {
 	cfg FeedConfig
 
@@ -417,16 +430,19 @@ func (h *FeedHub) begin(s *feedSub) {
 	}
 }
 
-// send queues rec for one subscriber, dropping the subscriber whose queue is full.
+// send queues rec for one subscriber, dropping one whose queue is full, or who would
+// be owed more bytes than a starting point and the tail it is kept under.
 func (h *FeedHub) send(s *feedSub, rec []byte) bool {
-	select {
-	case s.ch <- rec:
-		return true
-	default:
-		h.dropped.Add(1)
-		h.dropLocked(s)
-		return false
+	if s.owed.Add(int64(len(rec))) <= int64(h.cfg.Head+h.cfg.Tail) {
+		select {
+		case s.ch <- rec:
+			return true
+		default:
+		}
 	}
+	h.dropped.Add(1)
+	h.dropLocked(s)
+	return false
 }
 
 // Subscribe copies the feed to conn from its newest starting point, or from the
@@ -601,6 +617,7 @@ type feedSub struct {
 	gone  chan struct{}
 	once  sync.Once
 	extra bool
+	owed  atomic.Int64 // bytes sent to it and not yet written
 }
 
 func (s *feedSub) takes(rec []byte) bool { return s.extra || rec[0] != FeedExtra }
@@ -646,6 +663,7 @@ func (s *feedSub) write(h *FeedHub) {
 			return
 		}
 		h.out.Add(uint64(len(out)))
+		s.owed.Add(-int64(len(out)))
 		if cap(buf) > feedKeep {
 			buf = nil // a catch-up or a starting point grew it
 		}
@@ -666,13 +684,9 @@ type FeedReader struct {
 	br   *bufio.Reader
 	head int
 
-	src   feedSource
-	z     io.Reader // the data records' inflater, made with the first one inflated
-	plain []byte
-	tick  uint64 // the last tick marked
-
-	xsrc feedSource // the extra records' deflate, and its inflater once one came
-	xz   io.Reader
+	src, xsrc feedSource // the data records' deflate, and the extra records'
+	plain     []byte
+	tick      uint64 // the last tick marked
 }
 
 // NewFeedReader reads the feed r carries. It makes no inflater until a record is
@@ -719,21 +733,12 @@ func (r *FeedReader) cut(rec []byte) error {
 		return errors.New("feed cut names no tick")
 	}
 	r.tick = tick
-	r.src, r.xsrc = feedSource{}, feedSource{}
-	if r.xz != nil {
-		if err := r.xz.(flate.Resetter).Reset(&r.xsrc, nil); err != nil {
-			return err
-		}
-	}
-	if r.z == nil {
-		return nil
-	}
-	return r.z.(flate.Resetter).Reset(&r.src, nil)
+	return cmp.Or(r.src.restart(), r.xsrc.restart())
 }
 
-// data inflates one data record and calls frame and mark in the writer's order; a
-// frame's payload is the reader's until the call returns.
-func (r *FeedReader) data(rec []byte, frame func(MessageType, []byte), mark func(uint64)) error {
+// data inflates one data record and calls frame and mark in the writer's order until
+// one refuses; a frame's payload is the reader's until the call returns.
+func (r *FeedReader) data(rec []byte, frame func(MessageType, []byte) error, mark func(uint64) error) error {
 	body := FeedBody(rec)
 	first, n := binary.Uvarint(body)
 	plain, m := binary.Uvarint(body[max(n, 0):])
@@ -743,56 +748,41 @@ func (r *FeedReader) data(rec []byte, frame func(MessageType, []byte), mark func
 	if first != r.tick+1 {
 		return fmt.Errorf("feed skipped from tick %d to %d", r.tick, first)
 	}
-	if r.z == nil {
-		r.z = flate.NewReader(&r.src)
-	}
-	r.src.add(body[n+m:])
-	if uint64(cap(r.plain)) < plain {
-		r.plain = make([]byte, plain)
-	}
-	items := r.plain[:plain]
-	if _, err := io.ReadFull(r.z, items); err != nil {
+	r.plain = slices.Grow(r.plain[:0], int(plain))[:plain]
+	if err := r.src.inflate(body[n+m:], r.plain); err != nil {
 		return fmt.Errorf("feed data record: %w", err)
 	}
-	return feedItems(items, frame, func(rest []byte) (int, error) {
+	return feedItems(r.plain, frame, func([]byte) (int, error) {
 		r.tick++
-		mark(r.tick)
-		return 0, nil
+		return 0, mark(r.tick)
 	})
 }
 
-// extra inflates one extra record and calls frame and mark in the writer's order,
-// each mark with the tick the frames before it are due by.
-func (r *FeedReader) extra(rec []byte, frame func(MessageType, []byte), mark func(uint64)) error {
+// extra inflates one extra record and calls frame and mark as data does, each mark
+// with the tick the frames before it are due by.
+func (r *FeedReader) extra(rec []byte, frame func(MessageType, []byte) error, mark func(uint64) error) error {
 	body := FeedBody(rec)
 	plain, n := binary.Uvarint(body)
 	if n <= 0 || plain == 0 || plain > feedDataMax {
 		return errors.New("feed extra record malformed")
 	}
-	if r.xz == nil {
-		r.xz = flate.NewReader(&r.xsrc)
-	}
-	r.xsrc.add(body[n:])
-	if uint64(cap(r.plain)) < plain {
-		r.plain = make([]byte, plain)
-	}
-	items := r.plain[:plain]
-	if _, err := io.ReadFull(r.xz, items); err != nil {
+	r.plain = slices.Grow(r.plain[:0], int(plain))[:plain]
+	if err := r.xsrc.inflate(body[n:], r.plain); err != nil {
 		return fmt.Errorf("feed extra record: %w", err)
 	}
-	return feedItems(items, frame, func(rest []byte) (int, error) {
+	return feedItems(r.plain, frame, func(rest []byte) (int, error) {
 		tick, k := binary.Uvarint(rest)
 		if k <= 0 {
 			return 0, errors.New("feed extra mark names no tick")
 		}
-		mark(tick)
-		return k, nil
+		return k, mark(tick)
 	})
 }
 
-// feedItems walks a record's plain bytes: each frame to frame, and each mark to
-// mark with what follows its byte, of which mark says how much is its own.
-func feedItems(items []byte, frame func(MessageType, []byte), mark func(rest []byte) (int, error)) error {
+// feedItems walks a record's plain bytes until frame or mark refuses one: each frame
+// to frame, and each mark to mark with what follows its byte, of which mark says how
+// much is its own.
+func feedItems(items []byte, frame func(MessageType, []byte) error, mark func(rest []byte) (int, error)) error {
 	for len(items) > 0 {
 		switch items[0] {
 		case feedMark:
@@ -810,7 +800,9 @@ func feedItems(items []byte, frame func(MessageType, []byte), mark func(rest []b
 				return errors.New("feed frame truncated")
 			}
 			end := 2 + k + int(size)
-			frame(MessageType(items[1]), items[2+k:end])
+			if err := frame(MessageType(items[1]), items[2+k:end]); err != nil {
+				return err
+			}
 			items = items[end:]
 		default:
 			return fmt.Errorf("feed item of kind %d", items[0])
@@ -819,16 +811,38 @@ func feedItems(items []byte, frame func(MessageType, []byte), mark func(rest []b
 	return nil
 }
 
-// feedSource is what a feed's inflater reads: each data record's deflate after the
-// last's. It is a byte reader, so flate adds no buffer that would hold a record back.
+// feedSource is one of a feed's deflate streams, each record's bytes after the last's,
+// and its inflater, made with the first record inflated. It is a byte reader, so
+// flate adds no buffer that would hold a record back.
 type feedSource struct {
 	buf []byte
 	off int
+	z   io.Reader
 }
 
-func (s *feedSource) add(p []byte) {
-	s.buf = append(s.buf[:copy(s.buf, s.buf[s.off:])], p...)
-	s.off = 0
+// inflate fills plain from a record's deflate, refused unless that ends where its
+// flush does.
+func (s *feedSource) inflate(deflate, plain []byte) error {
+	s.buf, s.off = append(s.buf[:copy(s.buf, s.buf[s.off:])], deflate...), 0
+	if s.z == nil {
+		s.z = flate.NewReader(s)
+	}
+	if _, err := io.ReadFull(s.z, plain); err != nil {
+		return err
+	}
+	if left := len(s.buf) - s.off; left > feedUnread {
+		return fmt.Errorf("%d bytes past its flush", left)
+	}
+	return nil
+}
+
+// restart begins the stream anew, as a cut does.
+func (s *feedSource) restart() error {
+	s.buf, s.off = nil, 0
+	if s.z == nil {
+		return nil
+	}
+	return s.z.(flate.Resetter).Reset(s, nil)
 }
 
 func (s *feedSource) ReadByte() (byte, error) {
@@ -867,6 +881,7 @@ type FeedPort struct {
 	xopen   []Message  // the extra frames whose mark has not come
 	extra   []feedTick // extra frames by the tick they are due, ahead of its mark
 	out     []Message  // released, awaiting Drain
+	held    int        // what open, xopen, extra, ticks and out cost, within feedHeldMax
 	granted uint64     // the tick Ready last released
 	err     error
 
@@ -879,6 +894,23 @@ type FeedPort struct {
 type feedTick struct {
 	tick   uint64
 	frames []Message
+}
+
+// nextTick takes the oldest of ticks, whose slice lets go of it.
+func nextTick(ticks *[]feedTick) feedTick {
+	next := (*ticks)[0]
+	(*ticks)[0] = feedTick{}
+	*ticks = (*ticks)[1:]
+	return next
+}
+
+// feedHeld is what frames cost a port that holds them.
+func feedHeld(frames []Message) int {
+	n := feedHeldItem * len(frames)
+	for _, m := range frames {
+		n += len(m.Payload)
+	}
+	return n
 }
 
 // NewFeedPort reads the feed conn carries, which it owns; kinds says which frames
@@ -924,8 +956,8 @@ func (p *FeedPort) take(r *FeedReader, rec []byte) error {
 	case FeedSync:
 		// Its world holds the ticks queued before its cut: a run that begins from it
 		// takes none of them
-		if !p.taken {
-			p.ticks, p.cut = p.ticks[p.cut:], 0
+		for ; !p.taken && p.cut > 0; p.cut-- {
+			p.held -= feedHeldItem + feedHeld(nextTick(&p.ticks).frames)
 		}
 		p.begun, p.head = true, FeedBody(rec)
 		select {
@@ -939,20 +971,19 @@ func (p *FeedPort) take(r *FeedReader, rec []byte) error {
 		if !p.begun {
 			return errors.New("feed data before a starting point")
 		}
-		if err := r.data(rec, p.frame, p.mark); err != nil {
-			return err
-		}
-		if len(p.ticks) > p.backlog {
-			return fmt.Errorf("the run fell %d ticks behind its feed", len(p.ticks))
-		}
+		return r.data(rec, p.frame, p.mark)
 	case FeedExtra:
 		if !p.begun {
 			return errors.New("feed frames before a starting point")
 		}
-		return r.extra(rec, func(kind MessageType, payload []byte) {
-			p.xopen = append(p.xopen, Message{Type: kind, Payload: bytes.Clone(payload)})
-		}, func(tick uint64) {
+		return r.extra(rec, func(kind MessageType, payload []byte) error {
+			return p.keep(&p.xopen, kind, payload)
+		}, func(tick uint64) error {
+			if err := p.hold(feedHeldItem); err != nil {
+				return err
+			}
 			p.extra, p.xopen = append(p.extra, feedTick{tick, p.xopen}), nil
+			return nil
 		})
 	case FeedEnd:
 		return feedEnded(rec)
@@ -960,21 +991,54 @@ func (p *FeedPort) take(r *FeedReader, rec []byte) error {
 	return nil
 }
 
-func (p *FeedPort) frame(kind MessageType, payload []byte) {
-	if !p.kinds.Traits(kind).Bundles || 3+len(payload) > MaxPayloadSize {
-		p.open.out = append(p.open.out, Message{Type: kind, Payload: bytes.Clone(payload)})
-		return
+// hold counts n more bytes held, refused past the ceiling, where the run is as far
+// behind its feed as one a backlog of ticks behind.
+func (p *FeedPort) hold(n int) error {
+	if p.held+n > feedHeldMax {
+		return fmt.Errorf("the run fell %d bytes behind its feed", p.held+n)
 	}
-	p.open.Add(kind, payload)
+	p.held += n
+	return nil
+}
+
+// keep adds a frame to those in frames, its payload copied.
+func (p *FeedPort) keep(frames *[]Message, kind MessageType, payload []byte) error {
+	if err := p.hold(feedHeldItem + len(payload)); err != nil {
+		return err
+	}
+	*frames = append(*frames, Message{Type: kind, Payload: bytes.Clone(payload)})
+	return nil
+}
+
+func (p *FeedPort) frame(kind MessageType, payload []byte) error {
+	if !p.kinds.Traits(kind).Bundles || 3+len(payload) > MaxPayloadSize {
+		return p.keep(&p.open.out, kind, payload)
+	}
+	if err := p.hold(feedHeldItem + 3 + len(payload)); err != nil {
+		return err
+	}
+	bundles := len(p.open.out)
+	if p.open.Add(kind, payload); len(p.open.out) == bundles {
+		p.held -= feedHeldItem // it joined the one before it
+	}
+	return nil
 }
 
 // mark closes tick with its frames, the extra ones due by it after the rest.
-func (p *FeedPort) mark(tick uint64) {
+func (p *FeedPort) mark(tick uint64) error {
+	if len(p.ticks) >= p.backlog {
+		return fmt.Errorf("the run fell %d ticks behind its feed", len(p.ticks)+1)
+	}
+	if err := p.hold(feedHeldItem); err != nil {
+		return err
+	}
 	frames := p.open.Take()
 	if len(p.extra) > 0 && p.extra[0].tick == tick {
-		frames, p.extra = append(frames, p.extra[0].frames...), p.extra[1:]
+		frames = append(frames, nextTick(&p.extra).frames...)
+		p.held -= feedHeldItem
 	}
 	p.ticks = append(p.ticks, feedTick{tick, frames})
+	return nil
 }
 
 // Heads signals a starting point waiting to be taken.
@@ -1004,6 +1068,7 @@ func (p *FeedPort) Inject(kind MessageType, payload []byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.out = append(p.out, Message{Type: kind, Payload: payload})
+	p.held += feedHeldItem + len(payload) // never refused: the starting point was bounded
 }
 
 // Ready reports whether tick may run: its mark has arrived, and what the feed
@@ -1015,8 +1080,8 @@ func (p *FeedPort) Ready(tick uint64) bool {
 	waits := p.taken && p.err == nil && len(p.ticks) != 0
 	switch {
 	case waits && p.ticks[0].tick == tick: // first: a new game's may bear the number last released
-		p.out = append(p.out, p.ticks[0].frames...)
-		p.ticks, p.granted = p.ticks[1:], tick
+		p.out, p.granted = append(p.out, nextTick(&p.ticks).frames...), tick
+		p.held -= feedHeldItem
 		return true
 	case tick == p.granted:
 		return true
@@ -1046,6 +1111,8 @@ func (p *FeedPort) Drain(dst []Inbound) int {
 		msg := p.out[i]
 		dst[i] = Inbound{Kind: InboundMessage, Peer: p.peer, Msg: &msg}
 	}
+	p.held -= feedHeld(p.out[:n])
+	clear(p.out[:n]) // the run's from here
 	if p.out = p.out[n:]; len(p.out) == 0 {
 		p.out = nil
 	}

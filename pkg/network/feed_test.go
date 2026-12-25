@@ -1,12 +1,18 @@
 package network
 
 import (
+	"bytes"
+	"compress/flate"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"math/rand"
 	"net"
 	"slices"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // feedConfig is a feed whose data records close every second mark and which sends
@@ -18,7 +24,7 @@ func feedConfig() FeedConfig {
 }
 
 // feedOrigin is a hub with its writer, ended with the test.
-func feedOrigin(t *testing.T, cfg FeedConfig) (*FeedHub, *FeedWriter) {
+func feedOrigin(t testing.TB, cfg FeedConfig) (*FeedHub, *FeedWriter) {
 	t.Helper()
 	hub := NewFeedHub(cfg)
 	t.Cleanup(func() { hub.End("the test is over", false) })
@@ -36,6 +42,47 @@ func feedViewer(t *testing.T, hub *FeedHub, cfg FeedConfig, extra ...bool) *Feed
 	port := NewFeedPort(client, testConfig().Kinds, cfg)
 	t.Cleanup(func() { _ = port.Close() })
 	return port
+}
+
+// feedWire is what a subscriber that takes extra records is sent of the feed play
+// writes, to its end.
+func feedWire(t testing.TB, cfg FeedConfig, play func(w *FeedWriter)) []byte {
+	t.Helper()
+	hub, w := feedOrigin(t, cfg)
+	client, server := net.Pipe()
+	if err := hub.Subscribe(server, true); err != nil {
+		t.Fatal(err)
+	}
+	sent := make(chan []byte)
+	go func() {
+		wire, _ := io.ReadAll(client)
+		sent <- wire
+	}()
+	play(w)
+	hub.End("the host left", true)
+	return <-sent
+}
+
+// feedForge deflates records of a test's own making, all in one stream.
+type feedForge struct {
+	seg bytes.Buffer
+	z   *flate.Writer
+}
+
+// record is plain as one record of kind, a data one from tick first on, with past
+// after its flush.
+func (f *feedForge) record(kind byte, first uint64, plain []byte, past ...byte) []byte {
+	if f.z == nil {
+		f.z, _ = flate.NewWriter(&f.seg, flate.DefaultCompression)
+	}
+	_, _ = f.z.Write(plain)
+	_ = f.z.Flush()
+	defer f.seg.Reset()
+	var head []byte
+	if kind == FeedData {
+		head = binary.AppendUvarint(head, first)
+	}
+	return feedRecord(kind, binary.AppendUvarint(head, uint64(len(plain))), f.seg.Bytes(), past)
 }
 
 func feedEventually(t *testing.T, what string, ok func() bool) {
@@ -368,12 +415,15 @@ func TestAReaderThatCopiesAFeedOnMakesNoInflater(t *testing.T) {
 			data = rec
 		}
 	}
-	if r.z != nil {
+	if r.src.z != nil {
 		t.Fatal("a reader that inflated nothing made an inflater")
 	}
 	var frames []string
-	err := r.data(data, func(kind MessageType, payload []byte) { frames = append(frames, string(payload)) }, func(uint64) {})
-	if err != nil || !slices.Equal(frames, []string{"t1"}) || r.z == nil {
+	err := r.data(data, func(_ MessageType, payload []byte) error {
+		frames = append(frames, string(payload))
+		return nil
+	}, func(uint64) error { return nil })
+	if err != nil || !slices.Equal(frames, []string{"t1"}) || r.src.z == nil {
 		t.Fatalf("the first record inflated: %q, %v", frames, err)
 	}
 }
@@ -467,4 +517,221 @@ func TestAQuietFeedIsAliveAndASilentOneLost(t *testing.T) {
 		t.Fatalf("a quiet feed was given up on: %v", quiet.Err())
 	default:
 	}
+}
+
+// TestASubscriberOwedTooManyBytesIsDropped: a subscriber sent more bytes than a
+// starting point and its tail with none written is let go, however few records they
+// are, and counted as one a queue behind is. One that reads is owed what is not yet
+// written alone, so the others read on past any sum.
+func TestASubscriberOwedTooManyBytesIsDropped(t *testing.T) {
+	cfg := feedConfig()
+	cfg.Marks, cfg.Head, cfg.Tail = 1, 2<<10, 2<<10
+	hub, w := feedOrigin(t, cfg)
+	w.Sync(w.Cut(0), []byte("world@0"))
+	port := feedViewer(t, hub, cfg)
+	feedHead(t, port)
+	stalled, server := net.Pipe()
+	defer stalled.Close()
+	if err := hub.Subscribe(server, false); err != nil {
+		t.Fatal(err)
+	}
+	noise := rand.New(rand.NewSource(1))
+	for n := uint64(1); n <= 16; n++ {
+		body := make([]byte, 1<<10)
+		_, _ = noise.Read(body)
+		w.Frame(testEpoch, body)
+		w.Mark(n)
+		feedWant(t, feedTickFrames(t, port, n), fmt.Sprintf("0x12:%s", body))
+	}
+	if n, dropped := hub.Subscribers(), hub.Totals().Dropped; n != 1 || dropped != 1 {
+		t.Fatalf("%d subscribers remain and %d were let go, want the one that reads and the one that does not", n, dropped)
+	}
+}
+
+// TestAFeedRecordWithDeflatePastItsFlushIsRefused: a record's deflate ends where its
+// flush does, and one that carries more is refused, a data record and an extra one alike.
+func TestAFeedRecordWithDeflatePastItsFlushIsRefused(t *testing.T) {
+	frame := []byte{feedFrame, byte(testControl), 1, 'a'}
+	for _, kind := range []byte{FeedData, FeedExtra} {
+		for past, refused := range map[int]bool{0: false, feedUnread + 1: true, 1 << 10: true} {
+			r := NewFeedReader(bytes.NewReader(new(feedForge).record(kind, 1, frame, make([]byte, past)...)), feedConfig())
+			rec, err := r.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := map[byte]func([]byte, func(MessageType, []byte) error, func(uint64) error) error{FeedData: r.data, FeedExtra: r.extra}[kind]
+			err = read(rec, func(MessageType, []byte) error { return nil }, func(uint64) error { return nil })
+			if (err != nil) != refused {
+				t.Errorf("a record of kind %d with %d bytes past its flush: %v; want it refused %v", kind, past, err, refused)
+			}
+		}
+	}
+}
+
+// TestAFeedRecordThatEndsOnTheInflatersWindowIsRead: such a record is delivered
+// before the end of its last block and its flush are read. What that leaves, feedUnread
+// at its most, is read with the next record, and neither is refused.
+func TestAFeedRecordThatEndsOnTheInflatersWindowIsRead(t *testing.T) {
+	cfg := feedConfig()
+	cfg.Marks = 1
+	noise, most := rand.New(rand.NewSource(1)), 0
+	for n := range 128 {
+		body := make([]byte, flateWindow-6) // a frame's head is 5 bytes here, its mark 1
+		for i := range body {
+			// Never the mark's byte, whose code is then as long as a code may be
+			body[i] = 1 + byte(min(noise.ExpFloat64()*float64(n%16), 254))
+		}
+		r := NewFeedReader(bytes.NewReader(feedWire(t, cfg, func(w *FeedWriter) {
+			w.Sync(w.Cut(0), []byte("world@0"))
+			w.Frame(testEpoch, body)
+			w.Mark(1)
+			w.Frame(testEpoch, []byte("next"))
+			w.Mark(2)
+		})), cfg)
+		var frames [][]byte
+		for rec, err := r.Next(); !errors.Is(err, io.EOF); rec, err = r.Next() {
+			if err == nil && rec[0] == FeedData {
+				err = r.data(rec, func(_ MessageType, payload []byte) error {
+					frames = append(frames, bytes.Clone(payload))
+					return nil
+				}, func(uint64) error { return nil })
+				most = max(most, len(r.src.buf)-r.src.off)
+			}
+			if err != nil {
+				t.Fatalf("record %d: %v", n, err)
+			}
+		}
+		if !slices.EqualFunc(frames, [][]byte{body, []byte("next")}, bytes.Equal) {
+			t.Fatalf("record %d: %d frames read, want the two written", n, len(frames))
+		}
+	}
+	if most != feedUnread {
+		t.Fatalf("a flush left %d bytes unread at most, want records that leave %d", most, feedUnread)
+	}
+}
+
+// feedHolds fails unless what p holds beside its starting point, summed from the
+// fields themselves, is under the ceiling and as p counts it, its ticks within the
+// backlog, and r keeps no more deflate than a flush unread.
+func feedHolds(t testing.TB, p *FeedPort, r *FeedReader) {
+	t.Helper()
+	payload, items, entries := 0, 0, 0
+	sum := func(frames []Message) {
+		for _, m := range frames {
+			payload, items, entries = payload+len(m.Payload), items+1, entries+int(unsafe.Sizeof(m))
+		}
+	}
+	for _, loose := range [][]Message{p.open.out, p.xopen, p.out} {
+		sum(loose)
+	}
+	for _, ticks := range [][]feedTick{p.ticks, p.extra} {
+		for _, tick := range ticks {
+			items, entries = items+1, entries+int(unsafe.Sizeof(tick))
+			sum(tick.frames)
+		}
+	}
+	if payload+entries > feedHeldMax || len(p.ticks) > p.backlog {
+		t.Fatalf("the port holds %d bytes and %d ticks, past %d or %d", payload+entries, len(p.ticks), feedHeldMax, p.backlog)
+	}
+	if want := payload + items*feedHeldItem; p.held != want {
+		t.Fatalf("the port counts %d bytes held and holds %d", p.held, want)
+	}
+	if left := max(len(r.src.buf)-r.src.off, len(r.xsrc.buf)-r.xsrc.off); left > feedUnread && p.err == nil {
+		t.Fatalf("the reader keeps %d bytes of deflate unread", left)
+	}
+}
+
+// feedFollow has a port read wire, its run taking every tick or none, and returns
+// what ended it: the port is held to feedHolds after each record and each tick, and
+// lets go of what its run took.
+func feedFollow(t testing.TB, wire []byte, followed bool) error {
+	t.Helper()
+	cfg := DefaultFeedConfig()
+	cfg.Head = 1 << 16
+	near, far := net.Pipe()
+	defer near.Close()
+	defer far.Close()
+	p := &FeedPort{conn: near, kinds: testConfig().Kinds, backlog: cfg.Backlog, heads: make(chan struct{}, 1)}
+	r := NewFeedReader(bytes.NewReader(wire), cfg)
+	for {
+		rec, err := r.Next()
+		if err == nil {
+			err = p.take(r, rec)
+		}
+		p.err = err
+		if feedHolds(t, p, r); err != nil {
+			return err
+		}
+		if followed && !p.taken && p.TakeHead() != nil {
+			p.Inject(testEpoch, []byte("what the starting point carried beside its state"))
+		}
+		var some [3]Inbound
+		for followed && p.taken && len(p.ticks) > 0 {
+			ticks := p.ticks
+			if !p.Ready(ticks[0].tick) || ticks[0].frames != nil {
+				t.Fatal("a tick whose mark came was not released, or the port keeps it still")
+			}
+			out := p.out
+			for _, drained := range out[:p.Drain(some[:])] {
+				if drained.Payload != nil {
+					t.Fatal("the port keeps a frame its run drained")
+				}
+			}
+			feedHolds(t, p, r)
+		}
+	}
+}
+
+// FuzzFeedRecords: whatever bytes a feed carries, its port ends in an error or
+// stands, and holds a bounded amount after each record, whether a run follows it or
+// not. A feed a host wrote is read to its end, and one that passes a bound ends there.
+func FuzzFeedRecords(f *testing.F) {
+	whole := feedWire(f, feedConfig(), func(w *FeedWriter) {
+		w.Sync(w.Cut(40), []byte("world@40"))
+		for tick := uint64(41); tick < 60; tick++ {
+			w.Frame(testEpoch, fmt.Appendf(nil, "epoch %d", tick))
+			w.Frame(testControl, bytes.Repeat([]byte("control"), int(tick)))
+			w.Extra(testControl, func(cut uint64) []byte { return fmt.Appendf(nil, "extra %d@%d", tick, cut) })
+			w.Mark(tick)
+			if tick == 50 {
+				w.Sync(w.Cut(tick), []byte("world@50"))
+			}
+		}
+		w.Mark(1) // a new game
+	})
+	for _, followed := range []bool{true, false} {
+		if err := feedFollow(f, whole, followed); !errors.As(err, new(FeedEnded)) {
+			f.Fatalf("a whole feed, followed %v, ended as %v", followed, err)
+		}
+		f.Add(whole, followed)
+	}
+	var (
+		alone = []byte{feedFrame, byte(testControl), 0}
+		large = bytes.Repeat(append([]byte{feedFrame, byte(testControl), 0x80, 0x80, 3}, make([]byte, 3<<14)...), 21)
+		small = bytes.Repeat(append([]byte{feedFrame, byte(testEpoch), 100}, make([]byte, 100)...), 10_000)
+	)
+	for _, past := range []struct { // a kind of record, and how many of it pass a bound
+		kind  byte
+		plain []byte
+		times int
+	}{
+		{FeedData, make([]byte, feedDataMax), 1}, // a million marks
+		{FeedData, bytes.Repeat(alone, feedDataMax/len(alone)), 1},
+		{FeedData, large, 17},
+		{FeedData, small, 17},
+		{FeedExtra, bytes.Repeat([]byte{feedMark, 9}, feedDataMax/2), 1},
+		{FeedExtra, bytes.Repeat(alone, feedDataMax/len(alone)), 1},
+		{FeedExtra, large, 17},
+	} {
+		var forge feedForge
+		wire := append(feedRecord(FeedSync, []byte("world@0")), feedRecord(FeedCut, []byte{0})...)
+		for range past.times {
+			wire = append(wire, forge.record(past.kind, 1, past.plain)...)
+		}
+		if err := feedFollow(f, wire, false); err == nil || errors.Is(err, io.EOF) {
+			f.Fatalf("%d records of kind %d and %d bytes ended as %v, want the port ended at its bound", past.times, past.kind, len(past.plain), err)
+		}
+		f.Add(wire, false)
+	}
+	f.Fuzz(func(t *testing.T, wire []byte, followed bool) { _ = feedFollow(t, wire, followed) })
 }

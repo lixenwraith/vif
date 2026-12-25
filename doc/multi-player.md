@@ -1560,9 +1560,12 @@ nobody watching the authority copies nothing. A record is `[kind][length][body]`
 The hub keeps the newest starting point and the records since its cut, which is
 where a newcomer begins, so a second viewer costs the host no capture; a port that
 read a second before its run took the first begins at that one, past the ticks
-queued before its cut (`FeedPort.take`). A subscriber
-a queue (256 records) behind, one whose write stalls 5 s and one that sends
-anything is dropped, never waited for.
+queued before its cut (`FeedPort.take`). A subscriber a queue (256 records) behind,
+one owed more bytes than a starting point and a tail at their largest
+(`FeedConfig.Head`, `Tail`), one whose write stalls 5 s and one that sends anything
+is dropped, never waited for. A port is bounded as its hub is: what it holds beside
+its starting point ends it past `feedHeldMax` (16 MiB), as falling a backlog of ticks
+behind does, and so does a record whose deflate runs past its flush.
 
 **Why a viewer is exact.** A record for tick T holds everything the authority
 committed that applies at or before T, so a viewer's world (`World.Watch`) runs a

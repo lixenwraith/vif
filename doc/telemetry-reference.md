@@ -275,7 +275,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `network.feed_viewers`, `network.feed_players` (int) | Subscribers to the feed this run serves, and of them those taking its player frames; a router repeating it to the site's spectators is one. None while nobody watches |
 | `network.feed_data_bytes`, `network.feed_extra_bytes`, `network.feed_start_bytes`, `network.feed_plain_bytes` (int) | The feed's records, each counted once however many subscribers it has: data, cut and keepalive records, extra records (the player frames) and starting points, and its frames and marks before deflate. They stand while nobody watches |
 | `network.feed_out_bytes` (int) | Every copy the feed's subscribers were written: what its audience costs this run's uplink |
-| `network.feed_dropped`, `network.feed_refused` (int) | Subscribers let go a queue behind (`FeedConfig.Queue`), and watch dials turned away with the feed full |
+| `network.feed_dropped`, `network.feed_refused` (int) | Subscribers let go a queue behind (`FeedConfig.Queue`) or owed more bytes than a starting point and a tail, and watch dials turned away with the feed full |
 | `network.feed_in_bytes`, `network.feed_backlog` (int) | On a viewer: the feed's records as they came, and the whole ticks it holds past the one it ran, whose least over a window paces it (`pace_trim_permille`) |
 | `network.link_rtt_ms` (int) | The slowest measured link's smoothed round trip. A measured one is at least 1, so zero means no link is measured. Every `link_*` cell clears when the last link goes |
 | `network.link_jitter_ms`, `network.link_bps`, `network.link_peer` (int) | That link's smoothed variation, its measured delivery rate in bytes per second, and the participant at its far end |
