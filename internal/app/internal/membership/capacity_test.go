@@ -31,6 +31,9 @@ func (r stubRun) Mode() config.Mode { return r.mode }
 // Scripted is false: no script drives the run.
 func (stubRun) Scripted() bool { return false }
 
+// Position is a run that has not ticked.
+func (stubRun) Position() event.Stamp { return event.Stamp{} }
+
 // LobbyEvents is a lobby nobody types into.
 func (stubRun) LobbyEvents() <-chan terminal.Event { return nil }
 

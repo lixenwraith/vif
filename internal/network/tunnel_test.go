@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -170,6 +172,58 @@ func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 	_ = dial.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := io.ReadFull(dial, buf); err != nil || string(buf) != "pong" {
 		t.Fatalf("the dialer read %q, %v", buf, err)
+	}
+}
+
+// TestATunnelTrustsItsRouterByWhatTheRunTrusts: a tunnel to a front door under a
+// private authority publishes where the run's trust, a -ca file's, holds that authority,
+// others beside it or none, and without it is refused in the line that names -ca.
+func TestATunnelTrustsItsRouterByWhatTheRunTrusts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	certFile, itsCA, otherCA := filepath.Join(dir, "router.pem"), filepath.Join(dir, "ca.pem"), filepath.Join(dir, "other.pem")
+	writeIssued(t, filepath.Join(dir, "elsewhere.pem"), otherCA)
+	writeIssued(t, certFile, itsCA)
+	served, err := link.LoadTLS(certFile, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	its, _ := os.ReadFile(itsCA)
+	other, _ := os.ReadFile(otherCA)
+	both := filepath.Join(dir, "both.pem")
+	if err := os.WriteFile(both, append(other, its...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, ca  string
+		published bool
+	}{{"no -ca", "", false}, {"a file of its authority", itsCA, true}, {"a file of another's", otherCA, false}, {"a file of both", both, true}} {
+		r := startDoorRouter(t, 1)
+		tunnel := &DoorTunnel{Router: "vifs://" + tlsListen(t, served, r.place)}
+		if tt.ca != "" {
+			if tunnel.Trust, err = link.TrustTLS(tt.ca); err != nil {
+				t.Fatal(err)
+			}
+		}
+		published, lost := make(chan string, 1), make(chan error, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		go tunnel.Run(ctx, func(door string) { published <- door }, nil, func(err error) {
+			select {
+			case lost <- err:
+			default: // a later try's
+			}
+		})
+		select {
+		case <-published:
+			err = nil
+		case err = <-lost:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("under %s the tunnel neither published nor said why", tt.name)
+		}
+		cancel()
+		if (err == nil) != tt.published || err != nil && err.Error() != "the host's certificate is not one this machine trusts; -ca names what to trust it by" {
+			t.Errorf("under %s the tunnel ended %v, want it published %t", tt.name, err, tt.published)
+		}
 	}
 }
 

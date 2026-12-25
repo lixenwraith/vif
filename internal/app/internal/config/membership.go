@@ -27,8 +27,8 @@ type Membership struct {
 
 	// TLS is the certificate a wss:// door serves, -cert and -key or the one -selfsign
 	// made for the run; nil opens none. It is the run's, so a door :host opens later
-	// serves it too. Trust is what a wss:// dial trusts a host by, -ca; nil is the
-	// system's roots.
+	// serves it too. Trust is what every TLS dial of the run trusts its door by, a
+	// router's among them, -ca; nil is the system's roots.
 	TLS, Trust *tls.Config
 
 	// DoorPin is the certificate the site that made the session this run joins named

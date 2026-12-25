@@ -368,10 +368,11 @@ var drawnFlags = []string{"g", "gui", "cli", "maximized", "fullscreen", "scale",
 // unreadFlag refuses a flag given that the invocation never reads: a query reads
 // its own and, but -schema, the configuration flags, the log's and -dev; a replay
 // plays its journal's session alone, so reads no session flag; a run that draws
-// nothing, headless, a dedicated host's or a script's unwatched, no drawnFlags.
+// nothing, headless, a dedicated host's or a script's unwatched, no drawnFlags; one
+// that joins nothing and takes no :host, a dedicated host's or a headless bot's, no -ca.
 func unreadFlag() error {
 	var group flag.FlagSet // what a query reads beside its own flag; of a replay, what it does not
-	asked, own, undrawn := "", "", ""
+	asked, own, undrawn, undialed := "", "", "", ""
 	switch {
 	case *flagSchema:
 		asked, own = "-schema", "schema"
@@ -381,9 +382,11 @@ func unreadFlag() error {
 		asked, own = "-bot "+flagSession.botFiles()[0], "bot"
 	case *flagWatch: // draws, as a replay not headless does
 	case *flagHeadless:
-		undrawn = "-headless"
+		if undrawn = "-headless"; flagSession.join == "" {
+			undialed = "-headless without -join"
+		}
 	case flagSession.serve != "":
-		undrawn = "-serve"
+		undrawn, undialed = "-serve", "-serve"
 	case *flagScript != "":
 		undrawn = "-script without -watch"
 	}
@@ -407,6 +410,8 @@ func unreadFlag() error {
 			err = fmt.Errorf("-replay plays its journal's session alone, reading no -%s", f.Name)
 		case own == "" && undrawn != "" && slices.Contains(drawnFlags, f.Name):
 			err = fmt.Errorf("%s draws nothing, reading no -%s", undrawn, f.Name)
+		case own == "" && undialed != "" && f.Name == "ca":
+			err = fmt.Errorf("%s dials no door over TLS, reading no -ca", undialed)
 		}
 	})
 	return err
@@ -936,9 +941,6 @@ func (f sessionFlags) validateInvocation() error {
 	}
 	if f.selfsign && f.cert != "" {
 		return fmt.Errorf("-selfsign makes a certificate for this run; -cert names one")
-	}
-	if f.ca != "" && f.join == "" && f.spectate == "" {
-		return fmt.Errorf("-ca is what a joiner trusts a wss:// host by; it takes a -join or a -spectate")
 	}
 	switch verb, rest := f.botVerb(); {
 	case verb == "drop":

@@ -404,21 +404,22 @@ func TestWhatDoesNotParseStopsTheRunInOneLine(t *testing.T) {
 	}
 }
 
-// TestAModeRefusesTheFlagsItLeavesUnused: a query, -check, -schema or a -bot verb
-// that keeps files, refuses every flag but its own, the configuration flags, the
-// log's and -dev, -schema those too; a replay every session flag; a run that draws
-// nothing the flags only a drawn one reads, a watched script reading them. Each
-// says so before anything is written, logged or announced.
+// TestAModeRefusesTheFlagsItLeavesUnused: a query, -check, -schema or a -bot verb that
+// keeps files, refuses every flag but its own, the configuration flags, the log's and
+// -dev, -schema those too; a replay every session flag; a run that draws nothing a drawn
+// one's flags; one that dials nothing over TLS -ca. Each says so before anything is
+// written, logged or announced.
 func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 	dir := t.TempDir()
 	logs, script := filepath.Join(dir, "log"), filepath.Join(dir, "s.toml")
 	if err := os.WriteFile(script, []byte("schema = 1\nticks = 40\nwidth = 80\nheight = 24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	pin := "sha256:" + strings.Repeat("00", 32)
 	for _, tt := range []struct {
 		args   []string
 		unread string // the flag refused, "" where every flag given is read
-		draws  bool   // read by a run that draws, which ends all the same: no build under test has a screen
+		draws  bool   // read by a run that ends all the same: no build under test has a screen, nor a host to join
 	}{
 		{args: []string{"-check", "-tick", "5h"}, unread: "-tick"},
 		{args: []string{"-check", "-j=" + logs}, unread: "-j"},
@@ -429,6 +430,11 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 		{args: []string{"-headless", "-replay", "j.jsonl", "-l=" + logs, "-g"}, unread: "-g"},
 		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-mute"}, unread: "-mute"},
 		{args: []string{"-script", script, "-scale", "2"}, unread: "-scale"},
+		{args: []string{"-serve", "wss://127.0.0.1:0", "-selfsign", "-first-join", "1ms", "-ca", pin}, unread: "-ca"},
+		{args: []string{"-headless", "-bot", "-games", "-1", "-ca", pin}, unread: "-ca"}, // -games ends it were -ca read
+		{args: []string{"-headless", "-bot", "-join", "wss://127.0.0.1:1/", "-ca", pin}, draws: true},
+		{args: []string{"-script", script, "-ca", pin}},
+		{args: []string{"-g", "-ca", pin}, draws: true},
 		{args: []string{"-watch", "-script", script, "-g"}, draws: true},
 		{args: []string{"-check", "-d", "-l=" + logs, "-dev=false"}},
 		{args: []string{"-bot", "list", "-config-dir=" + dir, "-lv", "info", "-l=" + logs}},
@@ -1073,7 +1079,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 	for _, f := range []sessionFlags{{join: "ftp://host.example:21"}, {host: "wss://site.example/vif/ws", cert: "host.pem"}, {host: "host.example"},
 		{host: "https://site.example"}, {host: ":7777,:7778/name"}, {host: ":7777,"},
 		{serve: "wss://:7777"}, {serve: ":7777,wss://:7778"}, {key: "host.pem"}, {host: "ws://:7777/vif/"}, {join: "host.example:7777", listen: "ws://:7778"},
-		{host: "wss://:7777", cert: "host.pem", selfsign: true}, {ca: "issuer.pem"}, {host: ":7777", ca: "issuer.pem"}} {
+		{host: "wss://:7777", cert: "host.pem", selfsign: true}} {
 		if err := f.validateInvocation(); err == nil {
 			t.Errorf("%+v was accepted", f)
 		}
@@ -1081,7 +1087,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 	for _, f := range []sessionFlags{{host: "ws://:7777"}, {serve: "ws://127.0.0.1:7777/"}, {join: "https://site.example", players: 2},
 		{serve: "wss://:7777", cert: "host.pem"}, {host: "wss://:7777", cert: "host.pem", key: "key.pem"}, {cert: "host.pem"},
 		{host: ":7777,ws://:7778"}, {serve: "tcp://127.0.0.1:7777, wss://:7778", selfsign: true}, {selfsign: true},
-		{join: "wss://host.example:7778/", ca: "sha256:00"}} {
+		{join: "wss://host.example:7778/", ca: "sha256:00"}, {host: "vifs://site.example:7777", ca: "issuer.pem"}} {
 		if err := f.validateInvocation(); err != nil {
 			t.Errorf("%+v was refused: %v", f, err)
 		}

@@ -2567,23 +2567,6 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
-### Decide what a published door trusts its router by
-
-- Priority: P3
-- Status: needs decision
-- Affected files: `internal/network/tunnel.go` (`DoorTunnel.dial`),
-  `internal/app/internal/membership/host.go` (`publishGameLocked`), `relay.go`
-  (`publishDoor`)
-- Guide: [Auth and session design §3.6](auth-session-design.md#36-admission-tickets-and-accounts)
-
-A run that publishes a door at a router over `vifs://` (`-host`, `:host`, `-relay`)
-dials it by `-ca`, else its session's pin, where a site sent the run to that same door,
-and any other router by the system's roots or as a self-signed door is: `-ca` is not
-read there, so a router under a private authority is refused with a line that names
-`-ca`. To decide: whether `-ca` names what every dial of the run trusts, its router's
-among them, or the host of its `-join` alone. Closed by the one line in
-`DoorTunnel.dial` the answer asks for.
-
 ### Rejoin through a routed door by the door's own name
 
 - Priority: P2

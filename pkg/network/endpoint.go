@@ -417,7 +417,7 @@ func selfSigned(c *x509.Certificate) bool {
 		c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
 }
 
-// TrustTLS is what a wss:// dial trusts a host's certificate by when -ca names it,
+// TrustTLS is what a run's TLS dials trust a door's certificate by when -ca names it,
 // in place of the system's roots and the self-signed door dialTLS takes as it is:
 // sha256:<hex> pins the certificate itself (PinTLS), and anything else is a PEM file
 // of the issuers to trust. A browser trusts by its own rules, so there it is none.

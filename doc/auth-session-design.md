@@ -172,9 +172,9 @@ What each surface checks, and what it trusts:
   `-route-max` connections a session. A pod admits its game port from the node
   alone, so every dial crosses this or the browser route.
 - **A player's doors**, `-host` and `-serve` at tcp, ws and wss. A wss door serves
-  `-cert`/`-key` or a `-selfsign` certificate; a dialer trusts the system's roots, a
-  self-signed certificate as it is, or what `-ca` names: an issuer's PEM, or
-  `sha256:<hex>` pinning the leaf, which the host prints and `:session` reads
+  `-cert`/`-key` or a `-selfsign` certificate; a dialer trusts the system's roots and a
+  self-signed certificate as it is, or in place of both what `-ca` names: its issuers'
+  PEM, or `sha256:<hex>` pinning the leaf, which the host prints and `:session` reads
   (`network.TrustTLS`). A ws door checks no `Origin`. A passphrase door (§3.5)
   authenticates both ends over TLS to a native dial, and the handshake alone on tcp
   and ws and to a page.
@@ -486,9 +486,12 @@ passphrase door's steps among them. The front door reads the edge's PROXY header
 version 1 or 2, when `-route-proxy-protocol` says an edge fronts it, and ends TLS
 itself under `-route-cert` or `-route-selfsign`; `-route-secure`, implied by either,
 has every link read `vifs://`, which the game dials with the system's roots, `-ca`
-or the fingerprint the sessions API carries (`door_fingerprint`). That pin is the
-session's (`network.DoorPin`) and its front door's alone (`Config.trust`): where `-ca`
-named nothing, every dial of that door goes by it, a redial, a restart's rejoin and a
+or the fingerprint the sessions API carries (`door_fingerprint`). `-ca` is the run's
+(`Membership.Trust`): it replaces the system's roots for every door the run dials over
+TLS, a router it publishes a door of its own at among them (`DoorTunnel.Trust`), so its
+file holds every authority the run dials. The fingerprint's pin is the session's
+(`network.DoorPin`) and its front door's alone (`Config.trust`): where `-ca` named
+nothing, every dial of that door goes by it, a redial, a restart's rejoin and a
 `-relay` door's tunnel among them, and the next `:join` starts with none. With no
 `-ca`, a route the site lists in that door's place is taken only where the system's
 roots vouch for it, none in the clear among them (`dialListed`). A sign-in is shown

@@ -75,11 +75,7 @@ func (m *Membership) publishDoor(router string) {
 	}
 	m.tunnelStop = cancel
 	m.tunnelMu.Unlock()
-	pin := m.cfg.DoorPin
-	if m.cfg.Trust != nil { // at the door it joined by, -ca goes ahead of the site's word here too
-		pin.TLS = m.cfg.Trust
-	}
-	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, DoorPin: pin}
+	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, Trust: m.cfg.Trust, DoorPin: m.cfg.DoorPin}
 	core.Go(func() {
 		t.Run(ctx, func(door string) {
 			m.log.Info("session", "msg", "relaying joins through a router", "router", router, "door", door)

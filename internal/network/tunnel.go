@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -656,8 +657,10 @@ type DoorTunnel struct {
 	// router's window; zero names a new door.
 	Resumes DoorName
 	// Dial opens a connection to the router; nil dials TCP, under TLS for vifs://, by
-	// DoorPin where the site of the session this run joined named that router's door.
+	// Trust, what the run's -ca names, else by DoorPin where the site of the session this
+	// run joined named that router's door.
 	Dial    func(addr string) (net.Conn, error)
+	Trust   *tls.Config
 	DoorPin link.DoorPin
 	// Said is told each line the router says to everyone in this door's game
 	// (TunnelHub.Say), on the control connection's reader: it returns at once.
@@ -854,7 +857,7 @@ func (t *DoorTunnel) dial() (net.Conn, error) {
 		return t.Dial(t.Router)
 	}
 	cfg := link.DefaultConfig()
-	cfg.ConnectTimeout, cfg.DoorPin = parameter.NetworkJoinConnectTimeout, t.DoorPin
+	cfg.ConnectTimeout, cfg.TLS, cfg.DoorPin = parameter.NetworkJoinConnectTimeout, t.Trust, t.DoorPin
 	return link.Dial(t.Router, cfg)
 }
 

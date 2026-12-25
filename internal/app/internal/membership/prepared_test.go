@@ -1,6 +1,7 @@
 package membership
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -209,10 +211,10 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 	}
 }
 
-// TestARelayDoorIsPublishedUnderItsSessionsPin: a run that relays through the front
-// door its session's site pinned publishes there by the pin, and to no other's
-// certificate; under a -ca it goes by what that names.
-func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
+// TestADoorIsPublishedUnderWhatTheRunTrusts: a run under -ca publishes a door, a relay's
+// or a routed game's, at the router whose certificate that names and at no other. Where
+// it names none, a relay's goes by its session's pin at that pin's own front door.
+func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 	served, err := link.SelfSignedTLS(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -222,23 +224,35 @@ func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer router.Close()
+	const elsewhere = "vifs://site.example:7777"
 	at := "vifs://" + router.Addr().String()
 	its, other := link.Fingerprint(served), "sha256:"+strings.Repeat("00", 32)
+	relay := func(m *Membership) context.CancelFunc { m.publishDoor(at); return m.tunnelStop }
+	host := func(m *Membership) context.CancelFunc { m.publishGameLocked(at); return m.gameStop }
 	for _, tt := range []struct {
-		pin, ca string
-		theirs  bool
-	}{{its, "", true}, {other, "", false}, {its, other, false}, {other, its, true}} {
+		publish      func(*Membership) context.CancelFunc
+		who, pin, by string // the session's pin, and the front door it names
+		ca           string
+		theirs       bool
+	}{
+		{relay, "a relay", its, at, "", true}, {relay, "a relay", other, at, "", false}, {relay, "a relay", other, elsewhere, "", true},
+		{relay, "a relay", its, at, other, false}, {relay, "a relay", other, at, its, true}, {relay, "a relay", its, elsewhere, other, false},
+		{host, "a host", its, elsewhere, other, false}, {host, "a host", its, elsewhere, its, true},
+	} {
 		pin, err := link.PinTLS(tt.pin)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := &Membership{cfg: &config.Membership{DoorPin: link.DoorPin{Addr: at, TLS: pin}}, log: vlog.Default()}
+		world := engine.NewWorld()
+		m := &Membership{run: stubRun{mode: config.ModePlay}, scenario: &resource.Scenario{MaxPlayers: 4}, world: world,
+			ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()), life: lifecycle.New(lifecycle.Policy{}),
+			cfg: &config.Membership{DoorPin: link.DoorPin{Addr: tt.by, TLS: pin}}, wiring: &Wiring{}, log: vlog.Default()}
 		if tt.ca != "" {
 			if m.cfg.Trust, err = link.TrustTLS(tt.ca); err != nil {
 				t.Fatal(err)
 			}
 		}
-		m.publishDoor(at)
+		stop := tt.publish(m)
 		conn, err := router.Accept()
 		if err != nil {
 			t.Fatal(err)
@@ -247,9 +261,9 @@ func TestARelayDoorIsPublishedUnderItsSessionsPin(t *testing.T) {
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 		_, err = conn.Read(make([]byte, 1))
 		_ = conn.Close()
-		m.tunnelStop()
+		stop()
 		if (err == nil) != tt.theirs {
-			t.Errorf("a door published at a router pinned to %s, under -ca %q: %v; want it published %t", tt.pin, tt.ca, err, tt.theirs)
+			t.Errorf("the door of %s pinned to %s at %s, under -ca %q: %v; want it published %t", tt.who, tt.pin, tt.by, tt.ca, err, tt.theirs)
 		}
 	}
 }
