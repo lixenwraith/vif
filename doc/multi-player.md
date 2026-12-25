@@ -705,7 +705,9 @@ pool, on the authority's next tick or, while the session stands held, between tw
 their way in between them, counted on the link since a path is its relays' word, and
 the next is refused `RefusalStarting`, which a seat and a person's dial retry in a
 moment; a player back for the place its key holds takes none of them. A session
-opened, left or taken over starts with none.
+opened, left or taken over starts with none, so its new host may give out again the
+identity of a join still on its way in: the relay whose link that joiner stands on
+gives it back, and has the dial it was for retry (`receiveRelayAdmit`).
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps
 are asked from the handshake's goroutine, which takes that lock to send

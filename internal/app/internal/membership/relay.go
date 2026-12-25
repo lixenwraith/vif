@@ -576,6 +576,13 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 		}
 		return
 	}
+	if e, ok := ans.Offer.Entry(ans.Offer.Assigned); ok && !e.Away && m.linkedLocked(e.ID) {
+		// A host that took the session over knows no join on its way in, and gave out
+		// again the identity of one whose link still stands here
+		m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: e.ID})
+		ans.Offer = network.SessionOffer{}
+		ans.Refuse(errSessionHandoff)
+	}
 	d := &m.relay
 	d.mu.Lock()
 	waiting := d.answer != nil && ans.Nonce == d.nonce

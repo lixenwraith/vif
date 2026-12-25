@@ -304,6 +304,50 @@ func TestARelayedArrivalCrossesOnce(t *testing.T) {
 	}
 }
 
+// peered is a wire whose run holds a link to each of peers too.
+type peered struct {
+	wire
+	peers []uint32
+}
+
+func (p peered) Peers() []uint32 { return p.peers }
+
+// TestAnIdentityOnALinkHereIsNobodyElsesYet: a host that took the session over knows no
+// join on its way in, and gives its identity out again. The relay that joiner is still on
+// a link of gives it back and has its next dial retry, until that link goes; a place taken
+// back is given whatever link stands under it.
+func TestAnIdentityOnALinkHereIsNobodyElsesYet(t *testing.T) {
+	t.Parallel()
+	host, relay, _ := relayedSession(t)
+	host.world.AddSystem(arrivals{}, engine.SystemProfile{})
+	before, own := slices.Clone(host.sessionRoster), relay.SessionTransport().(wire)
+	linked := func(peers ...uint32) {
+		relay.world.Resources.Network = engine.NewNetworkResource(peered{own, peers})
+	}
+	first, err := relayedPlace(relay, nil, network.NewKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.sessionRoster, host.relayed = slices.Clone(before), nil // the cursors', as a new host's is
+	linked(uint32(first))
+	if leaf, err := relayedPlace(relay, nil, network.NewKey()); network.RetryOf(err) != network.RetrySoon || !slices.Equal(host.sessionRoster, before) {
+		t.Fatalf("the next dial was given %d, %v, with %d on the roster; want a retry and the place gone back", leaf, err, len(host.sessionRoster))
+	}
+	if err := host.admitRelayedLocked(2, first, network.JoinerReport{Holder: 2}); err == nil {
+		t.Fatal("the joiner the lost host seated was let in as the next one")
+	}
+	linked()
+	if leaf, err := relayedPlace(relay, nil, network.NewKey()); err != nil || leaf != first {
+		t.Fatalf("its link gone, the next dial was given %d, %v; want %d", leaf, err, first)
+	}
+	back := network.NewKey()
+	host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 9, Slot: 8, Away: true, Key: back.ID()})
+	linked(9)
+	if leaf, err := relayedPlace(relay, nil, back); err != nil || leaf != 9 {
+		t.Fatalf("a player back for its place over a link that stands was given %d, %v; want 9", leaf, err)
+	}
+}
+
 // TestARelaysLinkHasFewJoinsOnTheirWayIn: the relays on one of the host's links have
 // relayedKept new places given and not yet taken between them, whichever of them asks, and
 // the next is refused as passing in a moment, which a seat and a person's dial retry. A
