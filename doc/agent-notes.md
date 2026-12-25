@@ -281,7 +281,10 @@ Tests · Locks · Docs · Git and branches.
   an App costs.
 - A fuzz target's seeds pass whether or not they reach what they were written for, as
   a script that leaves out an opening frame ends at the first read: print how each
-  one's run ends before trusting a corpus.
+  one's run ends before trusting a corpus. A `-fuzz` run that shows `0/sec` past its
+  first seconds is minimizing an input of a hundred KB and tries nothing meanwhile: set
+  the state a long opening builds up before the script, so the seeds stay short, and
+  pass `-fuzzminimizetime 1s`.
 - A test that judges what it measured by the whole machine's readings (`/proc/stat`'s
   idle share) fails whenever other packages' tests keep the runner busy: it excuses
   that reason alone and leaves the rule to a test on a reading built by hand
