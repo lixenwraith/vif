@@ -411,8 +411,9 @@ func TestADialProvesThePlacesKeptForTheSessionItsDoorNames(t *testing.T) {
 
 // TestAPlaceIsNotProvedToAnotherHostUnasked: a place is proved at the host its run
 // joined by, the one its dial reached and each its session's chain named, whatever the
-// port, scheme or case, one lent for a redial as any other. A door at another host is
-// proved the one on the slot its player named alone, the dial noting the rest.
+// port, scheme or case, an address with no host being this machine's, one lent for a
+// redial as any other. A door at another host is proved the one on the slot its player
+// named alone, the dial noting the rest.
 func TestAPlaceIsNotProvedToAnotherHostUnasked(t *testing.T) {
 	user := newPlaces()
 	gone := NewPlaceKeeper(user.process())
@@ -459,6 +460,17 @@ func TestAPlaceIsNotProvedToAnotherHostUnasked(t *testing.T) {
 			if d.elsewhere[p.id()] != p.Link {
 				t.Errorf("a dial of %s notes the place kept at %q as kept at %q", tt.door, p.Link, d.elsewhere[p.id()])
 			}
+		}
+		d.done()
+	}
+	near := NewPlaceKeeper(nil)
+	here := near.issue(false, network.NewKey(), nil, 1, kept)
+	near.joinedBy(here, ":7777", ":7777")
+	near.lend(here)
+	for door, want := range map[string]int{":7777": 1, "localhost:7001": 1, "other.example:7777": 0} {
+		d := near.dial(false, config.JoinPlace{})
+		if keys, _ := d.proofs(door, kept); len(keys) != want {
+			t.Errorf("a dial of %s proves %d places kept on this machine; want %d", door, len(keys), want)
 		}
 		d.done()
 	}

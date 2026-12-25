@@ -336,7 +336,7 @@ func accountSite(target string) (string, error) {
 		return e.Addr, nil
 	case e.Scheme != link.SchemeSite && strings.Contains(host, ":"):
 		return "https://[" + host + "]", nil // an IPv6 address
-	case e.Scheme != link.SchemeSite && host != "":
+	case e.Scheme != link.SchemeSite && !e.Hostless():
 		return "https://" + host, nil
 	}
 	return "", errors.New("a site is an https:// origin or its host")

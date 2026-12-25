@@ -601,6 +601,9 @@ func TestAnAccountCommandTakesAnHTTPSSiteAlone(t *testing.T) {
 			t.Errorf("%s names the site %q, %v; want %q", link, site, err, want)
 		}
 	}
+	if site, err := accountSite(":7777"); err == nil {
+		t.Errorf("an address with no host names the site %q", site)
+	}
 }
 
 // TestJoiningKeepsTheSecureScheme: a vifs:// link joins under TLS, so the address a
