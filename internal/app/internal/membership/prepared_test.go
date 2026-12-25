@@ -350,19 +350,19 @@ func TestAViewersDialShowsNoSignIn(t *testing.T) {
 	}
 }
 
-// TestAJoinThatCannotPrepareSaysWhyInALine: why a run cannot prepare on the session it is
-// shown, which may quote its offer or its scenario, reaches the player and the log as what
-// prints of it within link.PlainLineMax, its cause kept.
-func TestAJoinThatCannotPrepareSaysWhyInALine(t *testing.T) {
+// TestAJoinThatFailsSaysWhyInALine: why a run cannot prepare on the session it is shown, or
+// install the world its start gate hands it, may quote what the host sent, and reaches the
+// player and the log as what prints of it within link.PlainLineMax, its cause kept.
+func TestAJoinThatFailsSaysWhyInALine(t *testing.T) {
 	t.Parallel()
+	seated := network.SessionOffer{Host: 1, Assigned: 2, Term: network.FirstTerm, Identity: buildIdentity(),
+		Roster: []network.RosterEntry{{ID: 1}, {ID: 2, Slot: 1}}}
+	preview := seated
+	preview.Assigned = 0
 	cfg := network.DebugConfig(link.RoleHost, "127.0.0.1:0")
 	cfg.AcceptSession = network.HostAcceptor(network.Coordinator{
-		Preview: func(network.Admission) (network.SessionOffer, error) {
-			return network.SessionOffer{Host: 1, Term: network.FirstTerm, Identity: buildIdentity()}, nil
-		},
-		Assign: func(network.Admission) (network.SessionOffer, error) {
-			return network.SessionOffer{}, errors.New("no seat")
-		},
+		Preview: func(network.Admission) (network.SessionOffer, error) { return preview, nil },
+		Assign:  func(network.Admission) (network.SessionOffer, error) { return seated, nil },
 	}, time.Second)
 	door := link.NewSocketPort(&cfg.Config)
 	defer door.Close()
@@ -374,6 +374,23 @@ func TestAJoinThatCannotPrepareSaysWhyInALine(t *testing.T) {
 	_, err := DialJoin(config.Membership{JoinAddress: door.Addr().String()}, wire, unpreparedBase{cause: cause}, vlog.Default())
 	if !errors.Is(err, cause) || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
 		t.Fatalf("a join that cannot prepare fails as %.200q; want what prints of its cause within %d bytes", err, link.PlainLineMax)
+	}
+
+	_, run, _ := relayedSession(t)
+	run.pendingJoin, run.sessionOffer, err = network.DialSession(door.Addr().String(), network.DebugConfig(link.RolePeer, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.pendingJoin.Complete(nil, network.JoinerReport{Identity: buildIdentity()}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !door.Connected(2) && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	full := &network.Refusal{Code: network.RefusalFull, Reason: strings.Repeat("n", link.PlainLineMax)}
+	door.Send(2, uint8(network.MsgJoinReply), network.RefusalReply(full))
+	if err = run.StartJoinSession(nil); !errors.Is(err, full) || len(err.Error()) > link.PlainLineMax {
+		t.Fatalf("a gate that fails says %.80q; want its refusal within %d bytes", err, link.PlainLineMax)
 	}
 }
 

@@ -40,6 +40,9 @@ func (stubRun) BuildAnchor() event.JournalAnchor { return event.JournalAnchor{} 
 // LobbyEvents is a lobby nobody types into.
 func (stubRun) LobbyEvents() <-chan terminal.Event { return nil }
 
+// ShowJoinStatus is a screen nobody reads.
+func (stubRun) ShowJoinStatus(string) {}
+
 // TestPlayersAndTheScenarioRangeSetTheCeilingAndTheParty: -players and max_players
 // are cursor ceilings, the lower holding, of which SessionCapacity is the guest half.
 // An explicit -players on a scripted or bot-driven host is also the lobby's party,

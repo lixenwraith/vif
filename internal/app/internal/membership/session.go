@@ -1943,7 +1943,12 @@ func (m *Membership) settleLobbyHandshakes(port *link.SocketPort) {
 // stream. The roster arrives with the gate, not with the offer: a joiner that
 // dialed early saw only the participants ahead of it. A gate its session's new
 // game landed in is ErrSessionMoved: the host's word, or another game's world.
-func (m *Membership) StartJoinSession(signals <-chan os.Signal) error {
+func (m *Membership) StartJoinSession(signals <-chan os.Signal) (err error) {
+	defer func() {
+		if err != nil {
+			err = link.PlainFailure(err) // it may quote the world its host sent
+		}
+	}()
 	if m.pendingJoin == nil {
 		return errors.New("join session has no pending stream")
 	}
