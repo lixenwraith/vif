@@ -664,41 +664,52 @@ a bounded window; a peer link carries succession records and
 departure notices, which still flood. Corrections retain the authority's term,
 tick, hashes, and chunks across relays.
 
-A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a
-person at the guest's `-relay` address — is served by the guest as a coordinator
-would: it asks the authority to allocate the identity and, once
-the joiner installed the world the guest last proved, to cross its arrival with
-what the joiner reported (`MsgRelayJoin`). It asks on its link to the authority,
-or, holding none, on its up link: each relay on the way passes the question on,
-adding the link it came up on, and the answer comes back down those links
-(`RelayJoin.Path`, `Membership.passRelayJoinLocked`); the authority reads the first
-of them as the relay that asked, and refuses one naming a participant it holds a
-link to, itself or nobody. A guest that took the session over asks
-nobody, its door admitting as the host's does into the term it holds. A bot declares its holder and dials no
-peer links, since it shares its holder's fate; its holder's departure takes its
-bot group at the same crossing, to wait with it or to go with it. A person declares no holder: it keeps its slot when
-its relay leaves, and, having no link then, redials the relay's door for a window,
-walks the chain like a survivor does and plays on through whichever participant
-relays for others (§5.1), forking when none does (`Reach.cutOff`,
-`NetworkSystem.sendUp`). It is a leaf unless `-listen`
-names an address, since it could not reach the host itself. The holder identity is retained in the roster and
-Shared cursor across captures, resets and succession, and beside it whether a bot
-drives the cursor (`CursorComponent.Bot`): every held one, whatever it reports, and
-a run a graph plays itself (`-bot`), which holds nothing and says so at its seat
-(`JoinerReport.Bot`) and of the cursor it boots (`SessionState.Bot`, a note its
-replay reads). Hosts may remove any remote
-slot with `:player drop`; removing a bot alone leaves its holder and siblings.
-`:bot drop` also lets a guest remove its own bot. Both accept decimal or hex slots.
-A joiner names the holder its way in stands for and no other (`Membership.wayHolder`):
-nobody at a door, this run on a stream of its own bots', and through a relay nobody or
-that relay, so a bot joins through its holder alone. The player's view of
-these rules is [Bots](bots.md#ownership-and-leaving).
+A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
+at the guest's `-relay` address — is served by the guest as a coordinator would: it
+asks the authority to allocate the identity and, once the joiner installed the world
+the guest last proved, to cross its arrival with what the joiner reported
+(`MsgRelayJoin`). It asks on its link to the authority, or, holding none, on its up
+link: each relay on the way passes the question on, adding the link it came up on,
+and the answer comes back down those links (`RelayJoin.Path`,
+`Membership.passRelayJoinLocked`); the authority reads the first of them as the relay
+that asked, and refuses one naming a participant it holds a link to, itself or
+nobody. A guest that took the session over asks nobody, its door admitting as the
+host's does into the term it holds. A bot declares its holder and dials no peer
+links, since it shares its holder's fate; its holder's departure takes its bot group
+at the same crossing, to wait with it or to go with it. A person declares no holder:
+it keeps its slot when its relay leaves, and, having no link then, redials the
+relay's door for a window, walks the chain like a survivor does and plays on through
+whichever participant relays for others (§5.1), forking when none does
+(`Reach.cutOff`, `NetworkSystem.sendUp`). It is a leaf unless `-listen` names an
+address, since it could not reach the host itself. The holder identity is retained in
+the roster and Shared cursor across captures, resets and succession, and beside it
+whether a bot drives the cursor (`CursorComponent.Bot`): every held one, whatever it
+reports, and a run a graph plays itself (`-bot`), which holds nothing and says so at
+its seat (`JoinerReport.Bot`) and of the cursor it boots (`SessionState.Bot`, a note
+its replay reads). Hosts may remove any remote slot with `:player drop`; removing a
+bot alone leaves its holder and siblings. `:bot drop` also lets a guest remove its
+own bot. Both accept decimal or hex slots. A joiner names the holder its way in
+stands for and no other (`Membership.wayHolder`): nobody at a door, this run on a
+stream of its own bots', and through a relay nobody or that relay, so a bot joins
+through its holder alone. The player's view of these rules is
+[Bots](bots.md#ownership-and-leaving).
+
+The authority keeps each relayed join from the place it gives until the arrival
+crosses (`relayedJoin`). A relay's word that its joiner is in is taken for one of
+them alone, from the relay it was given through, and once. One with no arrival by
+`relayedLife` (20 s: the handshake past the offer, the gate's world, its install, and
+the relay's questions around them) is retired on the authority's next tick as an
+abandoned one is, a place taken back to its Wraith and a new one's identity to the
+pool. The relays on one of its links have `relayedKept` (4) on their way in between
+them, counted on the link since a path is its relays' word, and the next is refused
+`RefusalStarting`, which a seat and a person's dial retry in a moment. A session
+opened, left or taken over starts with none.
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps
 are asked from the handshake's goroutine, which takes that lock to send
 (`tellAuthority`), so a step the frame handler sends goes by `tellAuthorityLocked`. A
-place taken back through a relay keeps its own holder meanwhile (`returnPlace.via`),
-or a person with bots waiting reads as a bot holding bots.
+place taken back through a relay keeps its own holder meanwhile, the join saying which
+relay carries it, or a person with bots waiting reads as a bot holding bots.
 
 ### 5.0 Who listens, who authors, who can be reached
 
@@ -1074,22 +1085,22 @@ session keeps the order they left in.
 
 A reset clears the barrier, so the new game announces again each roster change it
 interrupted: an arrival or a departure still scheduled, a departure applied at the
-reset's own tick to a cursor already cleared, and a link whose loss was noticed
-while the cursors were cleared or its arrival waited to be crossed again
+reset's own tick to a cursor already cleared, and a link whose loss was noticed while
+the cursors were cleared or its arrival waited to be crossed again
 (`NetworkSystem.rebuilds`). Every instance keeps those its barrier would have
 applied, nothing a guest forged among them, and an arrival stands for a departure
 ahead of it (`NetworkSystem.keepLost`). The place of a participant the reset is
 rebuilding stays taken, and the session layer hears of its leaving when the new
 game's announcement applies, so it takes nobody back ahead of the Wraith
-(`PlayerResource.Restores`). At the new game's first flush the authority crosses
-each again as it was, an arrival first and a dismissal with its flags, bar a
-departure with no arrival ahead of it whose Wraith already waits or that has no
-cursor to remove (`announceLost`). So a relayed join abandoned before its arrival
-crossed gives its identity back at once, never by a dismissal a new game would drop
-with its place still taken (`NetworkSystem.CrossedIn`).
-An arrival applying at the reset's own tick joins the roster the reset rebuilds, in
-its slot or over its own cursor's entry, a Wraith or not, and the boot's spawn
-builds it with the rest from the template (`PlayerResource.JoinRestore`).
+(`PlayerResource.Restores`). At the new game's first flush the authority crosses each
+again as it was, an arrival first and a dismissal with its flags, bar a departure
+with no arrival ahead of it whose Wraith already waits or that has no cursor to
+remove (`announceLost`). So a relayed join abandoned, or out of its time, before its
+arrival crossed gives its identity back at once, never by a dismissal a new game
+would drop with its place still taken (`NetworkSystem.CrossedIn`). An arrival
+applying at the reset's own tick joins the roster the reset rebuilds, in its slot or
+over its own cursor's entry, a Wraith or not, and the boot's spawn builds it with the
+rest from the template (`PlayerResource.JoinRestore`).
 
 Between the reset's settle and that spawn no cursor stands: the reset's tick settles
 on after `MetaSystem.handleGameReset` clears the world and closes with no flush,

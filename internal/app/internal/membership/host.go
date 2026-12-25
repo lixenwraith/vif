@@ -1065,12 +1065,12 @@ func (m *Membership) GameDoor() string {
 }
 
 // openAwayLocked starts who is away from a session this run opens: whom it kept a
-// place for, longest first. Who was on the way back to the session it left stays
-// with that session, as does a place it asked a Wraith there to give up: an
-// identity it hands out again is somebody new. Caller holds sessionMu and MUST hold
-// updateMutex.
+// place for, longest first. Who was on the way back to the session it left, or in
+// through a relay, stays with that session, as does a place it asked a Wraith there to
+// give up: an identity it hands out again is somebody new. Caller holds sessionMu and
+// MUST hold updateMutex.
 func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
-	m.awayOrder, m.yielding, m.returning, m.dropping = m.awayOrderLocked(kept), 0, nil, nil
+	m.awayOrder, m.yielding, m.returning, m.relayed, m.dropping = m.awayOrderLocked(kept), 0, nil, nil, nil
 	m.dismissWraith.Store(0)
 }
 

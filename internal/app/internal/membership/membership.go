@@ -104,8 +104,10 @@ type Membership struct {
 	lent   atomic.Pointer[place]
 
 	// relayNonces are the challenges this coordinator issued to its relays' doors,
-	// each good for one dial's proofs; guarded by sessionMu.
+	// each good for one dial's proofs, and relayed the joins it gave a place to and
+	// whose arrival is still to cross, by participant; both guarded by sessionMu.
 	relayNonces map[string]relayNonce
+	relayed     map[link.PeerID]*relayedJoin
 
 	// keepOut is the keys and accounts the session keeps out, oldest first and
 	// parameter.KeepOutKept at most: the offer's or the record's, then each drop of

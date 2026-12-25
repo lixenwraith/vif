@@ -1099,7 +1099,7 @@ type RefusalCode uint8
 
 const (
 	RefusalFull       RefusalCode = iota + 1 // no room for another participant
-	RefusalStarting                          // the lobby is closing on its roster
+	RefusalStarting                          // the lobby is closing on its roster, or a relay brings in all it may
 	RefusalHandoff                           // the session is electing an authority
 	RefusalEnding                            // the session is draining or has expired
 	RefusalIdentity                          // another build, or another session

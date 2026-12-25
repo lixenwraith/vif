@@ -351,8 +351,8 @@ back brings of the game it left (`Record`). It travels with the reply rather tha
 the dial because only after construction does a joiner know the terminal it got.
 The geometry is advisory: only a dedicated host given no `-size` reads it, sizing a
 cropping map from the first person that reports one, never a bot seat (see
-[Runtime](runtime.md) §1.2). The holder is the one the joiner's way in stands for, or the
-join is refused.
+[Runtime](runtime.md) §1.2). The holder is the one the joiner's way in stands for, or
+the join is refused.
 
 ### 7.2 Join identity, and who decides it
 
@@ -565,9 +565,9 @@ session's, a dialing host past its admission budget, a session electing a new
 authority, closing its lobby, ending, full, its one seat the host's own
 (`RefusalNoSeat`, for good), full while a Wraith gives up its place for this dial,
 a kept place whose link went quiet or already coming back, one another run of its
-player's plays under (`RefusalInUse`, for good), or a seat asked for past its ready
-period — is answered
-with a `MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than
+player's plays under (`RefusalInUse`, for good), one through a relay whose link has
+as many on their way in as it may, or a seat asked for past its ready period — is
+answered with a `MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than
 by closing the stream. The dialer acts on
 the kind, never the wording: one table gives each kind's retry (`RetryOf`: a seat
 and a first join retry only a `RetrySoon` kind, a rejoin anything but

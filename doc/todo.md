@@ -2458,9 +2458,6 @@ What it still leaves:
   as pinned: `beginHostingLocked` guards only a successor asking to pin, so the
   people who came back at `returnAcceptor` give up at this host's loss while its
   newcomers walk the list. Refuse a word other than the session's, as there.
-- A relayed join whose relay loses its uplink before the join crosses in may leave
-  its roster entry on the host (`relayRelease` drops `tellAuthority`'s false), read
-  in code alone: that key would then be refused through that relay as a stale link.
 
 ### Derive a door's passphrase off the world lock
 

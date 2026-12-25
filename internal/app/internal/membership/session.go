@@ -942,8 +942,10 @@ func (m *Membership) seatKeysLocked(keys []string, seat network.SeatChoice) []st
 
 // nextDismissal hands the authority's tick the participant whose Wraith goes next:
 // the one a full session gives a newcomer the place of, else one whose player gave
-// its place up.
+// its place up. The tick retires the relayed joins out of time too, as it ends every
+// other wait. Caller MUST hold updateMutex.
 func (m *Membership) nextDismissal() uint32 {
+	m.retireRelayedLocked()
 	if id := m.dismissWraith.Swap(0); id != 0 {
 		return id
 	}
@@ -973,12 +975,10 @@ func (m *Membership) departingLocked() (departing []uint32) {
 }
 
 // returnPlace is a place a dial took back with its key, until its arrival
-// crosses: the entry as it waited, what its player brings back, and the relay the
-// dial came through, zero at a door of this run's own.
+// crosses: the entry as it waited and what its player brings back.
 type returnPlace struct {
 	entry  network.RosterEntry
 	record *event.CursorRecord
-	via    link.PeerID
 }
 
 // staleLink refuses a dial whose key holds a place still linked: whoever proves the
@@ -1330,7 +1330,7 @@ func (m *Membership) keyedLocked(keys []string, holder link.PeerID, departing []
 				m.returning = make(map[link.PeerID]returnPlace)
 			}
 			p.Away, m.sessionRoster[i].Away = true, true
-			m.returning[p.ID] = returnPlace{entry: p, via: holder}
+			m.returning[p.ID] = returnPlace{entry: p}
 			return m.sessionRoster[i], nil
 		}
 	}
@@ -1347,6 +1347,7 @@ func (m *Membership) giveBack(id link.PeerID) bool {
 		return false
 	}
 	delete(m.returning, id)
+	delete(m.relayed, id)
 	if i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id }); i >= 0 {
 		m.sessionRoster[i] = r.entry
 	}
@@ -1447,6 +1448,7 @@ func (m *Membership) leaveRoster(id link.PeerID, final bool) (back bool) {
 			if gone(p) {
 				m.awayOrder = slices.DeleteFunc(m.awayOrder, func(away link.PeerID) bool { return away == p.ID })
 				delete(m.returning, p.ID)
+				delete(m.relayed, p.ID)
 				if m.yielding == p.ID {
 					m.yielding = 0
 				}

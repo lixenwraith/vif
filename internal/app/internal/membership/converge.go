@@ -408,16 +408,16 @@ func (m *Membership) openAuthorityLocked(o network.SessionOffer, local link.Peer
 }
 
 // applyAuthorityChange adopts the membership a handoff carries exactly, which keeps
-// roster, slots and anchor identical on every survivor, and switches this
-// instance's role. Who is away is ordered by their Wraiths' waits, and a place a
-// dial was taking back is the predecessor's to have finished. via is the link this
-// run follows the new host through, zero for a link of its own.
+// roster, slots and anchor identical on every survivor, and switches this instance's
+// role. Who is away is ordered by their Wraiths' waits, and a place a dial was taking
+// back, or a relay was bringing a joiner in to, is the predecessor's to have finished.
+// via is the link this run follows the new host through, zero for a link of its own.
 func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, via link.PeerID) {
 	var away []link.PeerID
 	m.world.RunSafe(func() { away = m.awayOrderLocked(rec.Roster) })
 	m.sessionMu.Lock()
 	m.sessionRoster = slices.Clone(rec.Roster)
-	m.awayOrder, m.yielding, m.returning = away, 0, nil
+	m.awayOrder, m.yielding, m.returning, m.relayed = away, 0, nil, nil
 	m.sessionOffer.Host = rec.Authority
 	m.sessionOffer.Term = rec.Term
 	m.sessionOffer.Anchor = rec.Anchor
