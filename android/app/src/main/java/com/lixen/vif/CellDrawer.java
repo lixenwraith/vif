@@ -107,14 +107,18 @@ interface CellDrawer {
         }
     }
 
-    /** Paints each changed cell: its background, then its glyph and its lines in the foreground. */
+    /**
+     * Paints each changed cell: its background, then its glyph and its lines in the
+     * foreground. The slots a frame made join the mask before its cells, which name them.
+     */
     final class OnCanvas extends Picture {
         // A record's attributes, as terminal/glyph lays them over its two colors
         private static final int UNDERLINE = 0x08 << 24; // over the foreground
         private static final int STRIKETHROUGH = 0x04 << 24, SHAPE = 27, LEFT = 0x20 << 24, RIGHT = 0x40 << 24; // over the background
         private static final int STRUCK = 4; // a strikethrough's slot, after an underline's by its shape
+        private static final int MADE = -1; // where a cell's index would be: the slots the frame made follow
 
-        private final Bitmap atlas; // lines and glyphs one above the other, alpha only
+        private Bitmap atlas; // the mask: lines and glyphs one above the other, alpha only
         private final Paint paint = new Paint();
         private final Rect src = new Rect(), dst = new Rect();
         private Canvas canvas;
@@ -142,8 +146,14 @@ interface CellDrawer {
         @Override
         public boolean apply(byte[] frame) {
             IntBuffer f = words(frame, 0);
-            int cols = f.get(0), n = f.get(2);
+            int cols = f.get(0), n = f.get(2), behind = 3 + 4 * n;
             size(cols, f.get(1));
+            while (behind < f.limit() && f.get(behind) != MADE) {
+                behind += 2; // an underline's cell and the color of its own
+            }
+            if (behind < f.limit()) {
+                take(ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN), 4 * behind + 4);
+            }
             for (int i = 0, at = 3; i < n; i++, at += 4) {
                 int cell = f.get(at), slot = f.get(at + 1), fg = f.get(at + 2), bg = f.get(at + 3);
                 int x = cell % cols * cellWidth, y = cell / cols * cellHeight;
@@ -164,6 +174,30 @@ interface CellDrawer {
                 }
             }
             return n > 0;
+        }
+
+        // Takes what glyph.Texture.Made gave, from byte at on: how many slots there are now, then
+        // each run of those made, its first slot, how many it has and their rows, a byte a pixel
+        private void take(ByteBuffer made, int at) {
+            int height = made.getInt(at) * cellHeight;
+            if (height > atlas.getHeight()) {
+                Bitmap taller = Bitmap.createBitmap(cellWidth, height, Bitmap.Config.ALPHA_8);
+                ByteBuffer held = ByteBuffer.allocate(cellWidth * height);
+                atlas.copyPixelsToBuffer(held);
+                taller.copyPixelsFromBuffer(held.rewind());
+                atlas.recycle();
+                atlas = taller;
+            }
+            int[] texels = new int[cellWidth * cellHeight];
+            for (at += 4; at < made.limit(); ) {
+                int slot = made.getInt(at), end = slot + made.getInt(at + 4);
+                for (at += 8; slot < end; slot++) {
+                    for (int i = 0; i < texels.length; i++) {
+                        texels[i] = made.get(at++) << 24;
+                    }
+                    atlas.setPixels(texels, 0, cellWidth, 0, slot * cellHeight, cellWidth, cellHeight);
+                }
+            }
         }
 
         // Paints a slot's columns from left up to right over the cell
