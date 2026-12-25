@@ -384,10 +384,11 @@ migrated authority — and the offer a participant is given when it redials name
 is being played. A host's own doors are bind addresses with no host, and a guest
 reads them as the session staying where it joined it: it redials the address it came
 in by, whichever door that was, as it does for what is no door a session is dialed
-at; a successor's address names a host, and is where it goes. It is taken only from
-the participant the term names, because one that could make its peers tear down and
-redial on demand could empty a session. See [Runtime and concurrency](runtime.md) for
-the restart itself.
+at; an address that names a host, a successor's under its own `-listen`, is where it
+goes ([todo](todo.md#bring-a-restarted-sessions-guests-back-to-its-door)). It is
+taken only from the participant the term names, because one that could make its peers
+tear down and redial on demand could empty a session. See
+[Runtime and concurrency](runtime.md) for the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks
 the coordinator for one while it prepares, on the preview and before its seat: `MsgScenarioRequest`
