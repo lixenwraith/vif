@@ -318,7 +318,9 @@ back behind the same read. A refused stream is aborted (`websocket.Conn.Abort`),
 is one that `Stop` or a standing link ends: a WebSocket's own close waits on its far
 end. The budget is released the moment the handshake returns: what it bounds is
 unauthenticated work, and everything after that point concerns a peer the roster
-ceiling already bounds.
+ceiling already bounds. A handshake that panics ends alone (`door.run`): its
+connection is closed, the identity it was assigned goes back, and its stack is
+logged.
 
 The acceptance a joiner sends back (`network.JoinerReport`) carries its own
 terminal-equivalent geometry, the address it listens on for the succession chain,

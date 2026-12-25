@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net"
@@ -46,10 +47,16 @@ func frames(msgs ...any) []byte {
 	return b.Bytes()
 }
 
+// fixedKey is the n'th of the keys a fuzz target signs its seeds with: each process
+// that fuzzes makes the target anew, and has to make the same one.
+func fixedKey(n byte) Key {
+	return Key{private: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{n}, ed25519.SeedSize))}
+}
+
 // FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits: whatever a dialer sends, it is
 // asked first to prove its keys or told why it is not, nothing is assigned it before
-// it asks for its seat, and the identity Assign gave it is either admitted and
-// reported once, or released once.
+// it asks for its seat or on a pass its door refuses, and the identity Assign gave it
+// is either admitted and reported once, or released once.
 func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 	const name, digest, nonce = "0123456789abcdef", "sha256:2604b13fd259", "a-fixed-challenge"
 	ours := sampleIdentity()
@@ -60,9 +67,22 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 	reply := sessionReply{Identity: ours, Width: 120, Height: 40}
 	refusal := sessionReply{}
 	refusal.Refuse(errors.New("join mismatch"))
-	// proven answers the door's fixed challenge; prepared
-	// is a dialer proving one key, then sending msgs while it prepares; answered is
-	// one that seats at once, then sends msgs.
+	authority, stranger, player, second := fixedKey(1), fixedKey(2), fixedKey(3), fixedKey(4)
+	now := time.Unix(1_800_000_000, 0) // the door's clock, on which a seed's pass stays good
+	checkPass := func(shown *Signed, keys []string) (*PassBody, error) {
+		body, err := VerifyPass(shown, func(AuthorityTerm) []byte { return authority.Public() }, now)
+		if err == nil && !slices.Contains(keys, EncodeKey(body.Key)) {
+			err = errors.New("the pass shown names a key the dial did not prove")
+		}
+		if err != nil {
+			return nil, &Refusal{Code: RefusalCredential, Reason: err.Error()}
+		}
+		return &body, nil
+	}
+	// opened is a dialer that names no session; proven answers the door's fixed
+	// challenge with keys; prepared proves one, then sends msgs while it prepares;
+	// answered seats at once, then sends msgs.
+	opened := func(msgs ...any) []byte { return frames(append([]any{MsgSessionRoute, []byte{}}, msgs...)...) }
 	proven := func(keys ...Key) AuthRequest {
 		var a AuthRequest
 		for _, k := range keys {
@@ -70,51 +90,82 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 		}
 		return a
 	}
-	prepared := func(msgs ...any) []byte {
-		return frames(append([]any{MsgAuthRequest, proven(NewKey())}, msgs...)...)
-	}
+	prepared := func(msgs ...any) []byte { return opened(append([]any{MsgAuthRequest, proven(player)}, msgs...)...) }
 	answered := func(msgs ...any) []byte { return prepared(append([]any{MsgJoinSeat, []byte{}}, msgs...)...) }
+	add := func(script []byte, named, budget, room, reports bool) {
+		f.Add(script, named, budget, room, reports, true)
+	}
 	whole := answered(MsgJoinReply, reply)
-	f.Add(whole, false, true, true, true)
-	f.Add(frames(MsgSessionRoute, []byte(name), MsgAuthRequest, proven(NewKey()), MsgJoinSeat, []byte{}, MsgJoinReply, reply), true, true, true, true)
-	f.Add(frames(MsgSessionRoute, []byte(name), MsgAuthRequest, proven(NewKey()), MsgJoinReply, reply), true, true, true, true)
-	f.Add(frames(MsgSessionRoute, []byte("another"), MsgAuthRequest, proven(NewKey()), MsgJoinReply, reply), true, true, true, true)
-	f.Add(frames(MsgSessionRoute, bytes.Repeat([]byte{'n'}, MaxSessionName+1)), true, true, true, true)
-	f.Add(frames(MsgAuthRequest, proven(NewKey(), NewKey()), MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, true, true)
-	f.Add(frames(MsgAuthRequest, proven(slices.Repeat([]Key{NewKey()}, parameter.PlacesKept+1)...), MsgJoinReply, reply),
-		false, true, true, true)
-	f.Add(frames(MsgAuthRequest, AuthRequest{Keys: []Proof{{Key: []byte("not a key"), Sig: []byte("nor a signature")}}}, MsgJoinReply, reply), false, true, true, true)
-	f.Add(frames(MsgAuthRequest, AuthRequest{}, MsgJoinReply, reply), false, true, true, true)
-	f.Add(frames(MsgAuthRequest, []byte("not an answer"), MsgJoinReply, reply), false, true, true, true)
-	f.Add(frames(MsgJoinReply, reply), false, true, true, true)
-	f.Add(answered(MsgScenarioRequest, []byte(digest), MsgJoinReply, reply), false, true, true, true)
-	f.Add(answered(MsgScenarioRequest, []byte(digest), MsgScenarioRequest, []byte(digest)), false, true, true, true)
-	f.Add(answered(MsgScenarioRequest, []byte("sha256:0"), MsgJoinReply, reply), false, true, true, true)
-	f.Add(answered(MsgJoinReply, sessionReply{Identity: other}), false, true, true, true)
-	f.Add(answered(MsgJoinReply, sessionReply{Identity: elsewhere}), false, true, true, true)
-	f.Add(answered(MsgJoinReply, sessionReply{Identity: ours, Holder: 1, Listen: "192.0.2.2:7777"}), false, true, true, true)
-	f.Add(answered(MsgJoinReply, refusal), false, true, true, true)
-	f.Add(answered(MsgJoinReply, reply, MsgJoinReply, reply), false, true, true, true)
-	f.Add(prepared(MsgJoinPrepared, []byte{}, MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, true, true)
-	f.Add(prepared(MsgScenarioRequest, []byte(digest), MsgJoinPrepared, []byte{}, MsgJoinSeat, []byte{}, MsgJoinReply, reply),
-		false, true, true, true)
-	f.Add(prepared(MsgScenarioRequest, []byte(digest), MsgJoinSeat, []byte{}, MsgScenarioRequest, []byte(digest)),
-		false, true, true, true)
-	f.Add(prepared(MsgJoinPrepared, []byte{}, MsgScenarioRequest, []byte(digest)), false, true, true, true)
-	f.Add(prepared(MsgJoinPrepared, []byte{}, MsgJoinPrepared, []byte{}), false, true, true, true)
-	f.Add(prepared(MsgJoinPrepared, []byte{}), false, true, true, true)
-	f.Add(prepared(MsgJoinReply, refusal), false, true, true, true)
-	f.Add(prepared(MsgJoinReply, reply), false, true, true, true)
-	f.Add(prepared(MsgJoinPrepared, []byte{}, MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, false, true)
-	f.Add(answered(MsgJoinReply, []byte(`{"code":200,"error":"x"`)), false, true, true, true)
-	f.Add(answered(MsgEvent, []byte("not a reply")), false, true, true, true)
-	f.Add(whole[:len(whole)-1], false, true, true, true)
-	f.Add(answered()[:3], false, true, true, true)
-	f.Add([]byte{}, false, true, true, true)
-	f.Add(whole, false, false, true, true)
-	f.Add(whole, false, true, false, true)
-	f.Add(whole, false, true, true, false)
-	f.Fuzz(func(t *testing.T, script []byte, named, budget, room, reports bool) {
+	add(whole, false, true, true, true)
+	add(frames(MsgSessionRoute, []byte(name), MsgAuthRequest, proven(player), MsgJoinSeat, []byte{}, MsgJoinReply, reply), true, true, true, true)
+	add(frames(MsgSessionRoute, []byte(name), MsgAuthRequest, proven(player), MsgJoinReply, reply), true, true, true, true)
+	add(frames(MsgSessionRoute, []byte("another"), MsgAuthRequest, proven(player), MsgJoinReply, reply), true, true, true, true)
+	add(frames(MsgSessionRoute, bytes.Repeat([]byte{'n'}, MaxSessionName+1)), true, true, true, true)
+	add(opened(MsgAuthRequest, proven(player, second), MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, true, true)
+	add(opened(MsgAuthRequest, proven(slices.Repeat([]Key{player}, parameter.PlacesKept+1)...), MsgJoinReply, reply), false, true, true, true)
+	add(opened(MsgAuthRequest, AuthRequest{Keys: []Proof{{Key: []byte("not a key"), Sig: []byte("nor a signature")}}}, MsgJoinReply, reply), false, true, true, true)
+	add(opened(MsgAuthRequest, AuthRequest{}, MsgJoinReply, reply), false, true, true, true)
+	add(opened(MsgAuthRequest, []byte("not an answer"), MsgJoinReply, reply), false, true, true, true)
+	add(opened(MsgJoinReply, reply), false, true, true, true)
+	add(answered(MsgScenarioRequest, []byte(digest), MsgJoinReply, reply), false, true, true, true)
+	add(answered(MsgScenarioRequest, []byte(digest), MsgScenarioRequest, []byte(digest)), false, true, true, true)
+	add(answered(MsgScenarioRequest, []byte("sha256:0"), MsgJoinReply, reply), false, true, true, true)
+	add(answered(MsgJoinReply, sessionReply{Identity: other}), false, true, true, true)
+	add(answered(MsgJoinReply, sessionReply{Identity: elsewhere}), false, true, true, true)
+	add(answered(MsgJoinReply, sessionReply{Identity: ours, Holder: 1, Listen: "192.0.2.2:7777"}), false, true, true, true)
+	add(answered(MsgJoinReply, refusal), false, true, true, true)
+	add(answered(MsgJoinReply, reply, MsgJoinReply, reply), false, true, true, true)
+	add(prepared(MsgJoinPrepared, []byte{}, MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, true, true)
+	add(prepared(MsgScenarioRequest, []byte(digest), MsgJoinPrepared, []byte{}, MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, true, true)
+	add(prepared(MsgScenarioRequest, []byte(digest), MsgJoinSeat, []byte{}, MsgScenarioRequest, []byte(digest)), false, true, true, true)
+	add(prepared(MsgJoinPrepared, []byte{}, MsgScenarioRequest, []byte(digest)), false, true, true, true)
+	add(prepared(MsgJoinPrepared, []byte{}, MsgJoinPrepared, []byte{}), false, true, true, true)
+	add(prepared(MsgJoinPrepared, []byte{}), false, true, true, true)
+	add(prepared(MsgJoinReply, refusal), false, true, true, true)
+	add(prepared(MsgJoinReply, reply), false, true, true, true)
+	add(prepared(MsgJoinPrepared, []byte{}, MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, false, true)
+	add(answered(MsgJoinReply, []byte(`{"code":200,"error":"x"`)), false, true, true, true)
+	add(answered(MsgEvent, []byte("not a reply")), false, true, true, true)
+	add(whole[:len(whole)-1], false, true, true, true)
+	add(answered()[:3], false, true, true, true)
+	add([]byte{}, false, true, true, true)
+	add(whole, false, false, true, true)
+	add(whole, false, true, false, true)
+	add(whole, false, true, true, false)
+	// passed seats at once showing a pass for key that signer made out as its own.
+	passed := func(signer, key Key, edit func(*Signed)) []byte {
+		pass, err := SignPass(signer, PassBody{Authority: signer.Public(), Key: key.Public(), Kind: AdmitPlay, Term: FirstTerm}, now, time.Hour)
+		if err != nil {
+			f.Fatal(err)
+		}
+		if edit != nil {
+			edit(pass)
+		}
+		ans := proven(player)
+		ans.Pass = pass
+		return opened(MsgAuthRequest, ans, MsgJoinSeat, []byte{}, MsgJoinReply, reply)
+	}
+	good := passed(authority, player, nil)
+	add(good, false, true, true, true)
+	add(passed(authority, second, nil), false, true, true, true) // over a key not proved
+	add(passed(stranger, player, nil), false, true, true, true)  // another authority's
+	add(passed(authority, player, func(p *Signed) { p.Sig[0] ^= 1 }), false, true, true, true)
+	f.Add(good, false, true, true, true, false) // at a door that takes none
+	f.Fuzz(func(t *testing.T, script []byte, named, budget, room, reports, passes bool) {
+		// What the script answers its door with, and whether the pass it shows is refused.
+		var ans AuthRequest
+		in := bytes.NewReader(script)
+		if _, err := ReadSessionRoute(in); err == nil {
+			if msg, err := link.DecodeWithin(in, MaxAuthFrame); err == nil && msg.Type == MsgAuthRequest {
+				_ = json.Unmarshal(msg.Payload, &ans)
+			}
+		}
+		refused := false
+		if ans.Pass != nil {
+			_, err := checkPass(ans.Pass, Admission{Proofs: ans.Keys}.Keys())
+			refused = err != nil || !passes
+		}
+
 		offer := testOffer()
 		offer.Identity = ours
 		var assigned, released, reported []link.PeerID
@@ -126,9 +177,12 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 				preview.Assigned = 0
 				return preview, nil
 			},
-			Assign: func(Admission) (SessionOffer, error) {
+			Assign: func(a Admission) (SessionOffer, error) {
 				if !previewed {
 					t.Fatal("assigned before the preview")
+				}
+				if refused || (a.Pass != nil) != (ans.Pass != nil) {
+					t.Fatalf("assigned with a pass shown %t, refused %t, taken %t", ans.Pass != nil, refused, a.Pass != nil)
 				}
 				if !room {
 					return SessionOffer{}, &Refusal{Code: RefusalFull, Reason: "session is full"}
@@ -158,6 +212,9 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 		}
 		if named {
 			c.Name = name
+		}
+		if passes {
+			c.Authority, c.Pass = authority.ID, checkPass
 		}
 		c.Nonce = func() (string, error) { return nonce, nil }
 		conn := &scripted{in: bytes.NewReader(script)}

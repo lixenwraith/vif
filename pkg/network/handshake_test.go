@@ -395,6 +395,49 @@ func TestAClosedWebSocketDoorEndsWhatItUpgraded(t *testing.T) {
 	}
 }
 
+// TestAPanicInAHandshakeEndsItsConnectionAlone: a door whose handshake panics over
+// what a dial sent closes that dial and gives its place in the budget back, reports
+// the panic with its stack, of which a player is shown the first line, and serves on.
+func TestAPanicInAHandshakeEndsItsConnectionAlone(t *testing.T) {
+	t.Parallel()
+
+	logged := make(chan error, 1)
+	cfg := testConfigFor(RoleHost, "127.0.0.1:0")
+	cfg.MaxHandshakes = 1
+	cfg.OnError = func(err error) { logged <- err }
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
+		var kind [1]byte
+		_, err := io.ReadFull(conn, kind[:])
+		return []PeerID{2}[kind[0]], err // any kind but the first is past the end
+	}
+	port := NewSocketPort(cfg)
+	if err := port.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer port.Close()
+
+	broken := dialDoor(t, port.Addr())
+	_ = broken.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := broken.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := broken.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Fatalf("the dial its handshake panicked over read %d bytes and %v, want its end", n, err)
+	}
+	whole, shown := (<-logged).Error(), (<-port.Errors()).Error()
+	if !strings.Contains(whole, "index out of range [1]") || !strings.Contains(whole, "handshake_test.go") {
+		t.Errorf("the failure reported holds no panic with its stack: %s", whole)
+	}
+	if first, _, _ := strings.Cut(whole, "\n"); shown != first {
+		t.Errorf("a player is shown %q, want the first line alone, %q", shown, first)
+	}
+
+	if _, err := dialDoor(t, port.Addr()).Write([]byte{0}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the next dial is a peer", func() bool { return port.PeerCount() == 1 })
+}
+
 // TestAStartGateConfirmationBelongsToOneLink pins what a confirmation names. Keyed
 // by participant, a peer repeating MsgReady cannot satisfy a gate waiting on
 // another; dropped with the link, an identity that returns to the pool has to

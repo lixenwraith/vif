@@ -2149,8 +2149,7 @@ WebSocket frame and a player frame. None reads an opened stream's segments
 chunk assembly, the dialer's side of the join (`scripted`, `frames`), the mux's
 frames (`rawPeer`), the PROXY header and route frame, or `ParseEndpoint`. Owed: a
 target each that takes its input whole or refuses it, seeded from the encoder its
-package's tests hold, and a pass in the join target's corpus, which has carried
-none.
+package's tests hold.
 
 ### Pin the netcode rules only examples hold
 

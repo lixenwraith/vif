@@ -299,7 +299,7 @@ greps for rather than enumerating every refusal.
 | `msg` | Level | Fields | Source |
 |---|---|---|---|
 | `peer admitted` | INFO | `peer`, `holder`, `remote`, `declared` | `Membership.noteJoinerReport`, on the coordinator |
-| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off | a door's refusal or lost handshake, once, as the transport reports it (`logSessionError`), through the handle of the run whose door or dial it was |
+| `dial not admitted` | WARN | `error`, which names the dial's address where its budget refused it or it broke off, and carries the stack of a handshake that panicked | a door's refusal or lost handshake, once, as the transport reports it (`logSessionError`), through the handle of the run whose door or dial it was |
 | `watch dial not served` | INFO | `remote`, `error` | a dial that only watches, refused at this run's door |
 | `relay door noted` | INFO | `peer`, `door` | `Reach.NoteDoor`: the coordinator put a relay's door in the chain, completed from the relay's connection (Multiplayer §5.6) |
 | `peer link opened` / `peer dial failed` | INFO / DEBUG | `peer`, `address`, plus `error` on a failure | `Reach.dial`, a link to the port a participant declared |

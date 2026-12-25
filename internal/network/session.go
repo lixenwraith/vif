@@ -426,7 +426,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 			return 0, err
 		}
 		defer func() {
-			if err != nil && c.Release != nil {
+			if id == 0 && c.Release != nil { // not admitted: err is nil in a panic
 				c.Release(o.Assigned)
 			}
 		}()

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -207,6 +208,22 @@ func (d door) open(conn net.Conn, cfg *Config) (accept func(net.Conn) (PeerID, e
 	}
 	return nil, false, nil, fmt.Errorf("transport: %s opened with message %#x, which this door takes no dial by",
 		conn.RemoteAddr(), first.b[0])
+}
+
+// run picks the handshake conn runs and runs it. A panic there is that dial's failure,
+// its stack for the log: nothing a dialer sends ends the run it dials.
+func (d door) run(conn net.Conn, cfg *Config) (id PeerID, served bool, link net.Conn, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("transport: a fault of this build ended the handshake of %s: %v\n%s",
+				conn.RemoteAddr(), r, debug.Stack())
+		}
+	}()
+	accept, served, link, err := d.open(conn, cfg)
+	if err == nil {
+		id, err = accept(link)
+	}
+	return id, served, link, err
 }
 
 // firstByte is a stream whose first byte door.open read, read again first.
@@ -419,11 +436,7 @@ func (t *Transport) handshake(conn net.Conn, d door) {
 	defer t.wg.Done()
 	t.holdPending(conn)
 
-	accept, served, link, err := d.open(conn, t.config)
-	var id PeerID
-	if err == nil {
-		id, err = accept(link)
-	}
+	id, served, link, err := d.run(conn, t.config)
 	<-t.handshakes
 	if err != nil {
 		// With its far end, which so reads the refusal it was written; pending until

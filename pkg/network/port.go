@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -595,6 +596,10 @@ func (p *SocketPort) signal() {
 func (p *SocketPort) reportError(err error) {
 	if p.onError != nil {
 		p.onError(err)
+	}
+	// What Errors shows is a line; the rest, a panic's stack, is the log's alone.
+	if line, _, more := strings.Cut(err.Error(), "\n"); more {
+		err = PlainError{line, err}
 	}
 	select {
 	case p.errors <- err:

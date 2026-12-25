@@ -521,6 +521,35 @@ func TestAPreparingDialHoldsNothingUntilItsSeat(t *testing.T) {
 	waitFor(t, func() bool { return guest.Connected(uint32(offer.Host)) }, guest.Changes(), "the port on the join's stream")
 }
 
+// TestAHandshakeThatPanicsHoldsNoIdentity: the identity a seat was assigned goes back
+// once when its handshake ends without admitting it, by a panic as by an error, and
+// the panic goes on to the transport, which reports it.
+func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
+	const nonce = "a-fixed-challenge"
+	offer := testOffer()
+	var released []link.PeerID
+	accept := HostAcceptor(Coordinator{
+		Nonce:   func() (string, error) { return nonce, nil },
+		Assign:  func(Admission) (SessionOffer, error) { return offer, nil },
+		Release: func(id link.PeerID) { released = append(released, id) },
+		Report:  func(link.PeerID, JoinerReport) error { panic("a report it cannot take") },
+	}, time.Second)
+	conn := &scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{},
+		MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+		MsgJoinSeat, []byte{}, MsgJoinReply, sessionReply{}))}
+	func() {
+		defer func() {
+			if r := recover(); r != "a report it cannot take" {
+				t.Errorf("the handshake ended with %v, want its panic", r)
+			}
+		}()
+		_, _ = accept(conn)
+	}()
+	if !slices.Equal(released, []link.PeerID{offer.Assigned}) {
+		t.Fatalf("a handshake that panicked gave back %v, want the %d it was assigned", released, offer.Assigned)
+	}
+}
+
 // TestAPressAfterTheReadyPeriodLeavesNothingHeld: a prepared dial nobody presses for
 // is dropped when its ready period ends, with nothing assigned or given back, and a
 // press after that is told so; one past the period as this end measures it does not
