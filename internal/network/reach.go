@@ -204,8 +204,8 @@ var ErrPeerUnproven = &Refusal{Code: RefusalCredential, Reason: "the far end did
 
 // PeerAcceptor returns the accept handshake for links from participants rather
 // than joiners, which a guest's port runs beside HostAcceptor's. Only the build half
-// of the identity is verified, as on the join path: the session half is settled by
-// the roster the gate admits against, and the signatures by the keys it carries.
+// of the identity is said and verified: the session half is settled by the roster the
+// gate admits against, and the signatures by the keys it carries.
 func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID, error) {
 	return func(conn net.Conn) (link.PeerID, error) {
 		if timeout > 0 {
@@ -230,7 +230,7 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 			return 0, fmt.Errorf("peer link hello: %w", err)
 		}
 		local := g.Local()
-		reply := peerWelcome{From: local, Identity: g.Identity, Nonce: NewNonce()}
+		reply := peerWelcome{From: local, Identity: g.Identity.buildHalf(), Nonce: NewNonce()}
 		var refused error
 		if g.Identity.Protocol != 0 {
 			if refused = g.Identity.VerifyBuild(hello.Identity); refused != nil {
@@ -295,7 +295,7 @@ func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) fun
 			_ = conn.SetDeadline(time.Now().Add(timeout))
 			defer conn.SetDeadline(time.Time{})
 		}
-		hello := peerHello{From: local, Identity: identity, Nonce: NewNonce()}
+		hello := peerHello{From: local, Identity: identity.buildHalf(), Nonce: NewNonce()}
 		if err := writePeer(conn, MsgConnect, hello); err != nil {
 			return 0, err
 		}

@@ -230,6 +230,47 @@ func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 	}
 }
 
+// TestAPeerLinkNamesItsBuildAlone: before either end proved itself, a dial's hello and
+// the welcome that answers it, admitting or refusing, say which build sent them, which
+// the other end compares, and nothing of the session their participants are in.
+func TestAPeerLinkNamesItsBuildAlone(t *testing.T) {
+	keys, whole := testPeerKeys(2, 3), sampleIdentity()
+	build := whole
+	build.TickIntervalNS, build.Seed, build.Session, build.ScenarioDigest = 0, 0, 0, ""
+	said := func(end func(net.Conn) (link.PeerID, error), hello any) (shown struct {
+		Identity PeerIdentity `json:"identity"`
+	}) {
+		near, far := net.Pipe()
+		defer far.Close()
+		go func() { _, _ = end(near) }()
+		if hello != nil {
+			if err := writePeer(far, MsgConnect, hello); err != nil {
+				t.Fatal(err)
+			}
+		}
+		msg, err := link.DecodeWithin(far, maxPeerFrame)
+		if err != nil || json.Unmarshal(msg.Payload, &shown) != nil {
+			t.Fatalf("a peer link's first frame: %v", err)
+		}
+		return shown
+	}
+	dial := PeerDialer(whole, keys.as(3), time.Second)
+	if got := said(func(c net.Conn) (link.PeerID, error) { return dial(c, 3) }, nil); got.Identity != build {
+		t.Errorf("a hello says %+v; want its build alone", got.Identity)
+	}
+	accept := PeerAcceptor(PeerGate{Local: func() link.PeerID { return 2 }, Identity: whole, Keys: keys, Admit: func(from link.PeerID) error {
+		if from != 3 {
+			return errors.New("not in this session")
+		}
+		return nil
+	}}, time.Second)
+	for _, from := range []link.PeerID{3, 9} {
+		if got := said(accept, peerHello{From: from, Identity: build, Nonce: NewNonce()}); got.Identity != build {
+			t.Errorf("the welcome of a dial that names participant %d says %+v; want its build alone", from, got.Identity)
+		}
+	}
+}
+
 // TestAPeerProofIsGoodInItsRoleOnItsOwnLink: either end of a peer link takes the
 // other's proof in the role that end has, over both nonces and both identities as
 // they stand, and refuses one signed in its own role, over another nonce of either

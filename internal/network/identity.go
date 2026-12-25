@@ -41,6 +41,9 @@ func (local PeerIdentity) SessionFrom(an event.JournalAnchor) PeerIdentity {
 	return local
 }
 
+// buildHalf is what a peer says of itself to an end that has proved nothing.
+func (local PeerIdentity) buildHalf() PeerIdentity { return local.SessionFrom(event.JournalAnchor{}) }
+
 // identityField is one comparable pair, named for the refusal message.
 type identityField struct {
 	name      string
