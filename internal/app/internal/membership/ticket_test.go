@@ -9,6 +9,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -69,5 +70,54 @@ func TestATicketedDoorBudgetsTheTicketsSubject(t *testing.T) {
 	m.cfg.TicketKeys = nil
 	if m.joinBudget() == nil || m.ticketHook(network.AdmitPlay) != nil || hostNetwork(*m.cfg, "").HandshakeShare == 0 {
 		t.Fatal("an open door's budget, gate or share an address")
+	}
+}
+
+// TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass: where the doors take the
+// site's ticket, which no relay checks, a person a relay brings in shows a pass of the
+// session's or takes its own place back, under a host the session moved to as well: the
+// relay's word is for its own bots. A session open or gated by a passphrase, which a
+// relay's door takes as the host's does, takes its word for a person too.
+func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
+	t.Parallel()
+	newcomer, away := network.NewKey(), network.NewKey()
+	open := func(*Membership) {}
+	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
+	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
+	passphrase := func(m *Membership) {
+		m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: parameter.DoorArgonTime,
+			Memory: parameter.DoorArgonMemory, Threads: parameter.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
+	}
+	for _, join := range []struct {
+		name   string
+		gate   func(*Membership)
+		key    network.Key
+		pass   bool // the dial shows the session's pass over its key
+		holder link.PeerID
+		in     bool
+	}{
+		{"a person with no pass", ticketed, newcomer, false, 0, false},
+		{"a person with no pass, the session taken over", takenOver, newcomer, false, 0, false},
+		{"a person with a pass", ticketed, newcomer, true, 0, true},
+		{"a person taking its own place back", ticketed, away, false, 0, true},
+		{"the relay's own bot", ticketed, newcomer, false, 2, true},
+		{"a person at a passphrase session", passphrase, newcomer, false, 0, true},
+		{"a person at an open session", open, newcomer, false, 0, true},
+	} {
+		host, relay, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+		join.gate(host)
+		var pass *network.Signed
+		if join.pass {
+			pass = host.issuePassLocked(network.RosterEntry{Key: join.key.ID()}, nil)
+		}
+		leaf, err := relayedPlace(relay, pass, join.key)
+		if err != nil {
+			t.Fatalf("%s was given no place: %v", join.name, err)
+		}
+		err = host.admitRelayedLocked(2, leaf, network.JoinerReport{Holder: join.holder})
+		if join.in && err != nil || !join.in && !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+			t.Errorf("%s was answered %v; want it taken %t, or else told to sign in", join.name, err, join.in)
+		}
 	}
 }

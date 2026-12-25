@@ -122,6 +122,9 @@ What bounds a stranger:
   then takes only as D-20 allows, never a `Tick` one;
 - the join identity check, which refuses a peer that is not running this session
   before it is given a roster slot;
+- a person a player's `-relay` door brings in needs a pass the pod verified or the
+  place its own key holds, and the relays on one link hold four places at most on
+  their way in, twenty seconds each;
 - fuzz targets on the two handshakes a stranger's bytes reach, the join and the peer
   link (`internal/network`, framed by `pkg/network`): whatever a dialer sends, malformed, oversized, replayed
   or cut short, is answered with an offer or a reason, and holds an identity or a

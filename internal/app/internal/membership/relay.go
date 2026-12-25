@@ -726,10 +726,12 @@ func (m *Membership) relayedKeys(relay link.PeerID, req network.RelayJoin) ([]st
 
 // relayedJoin is a join a relay carries, from the place it is given until its arrival
 // crosses or the place goes back: the relay it came in by, and the link it was asked
-// on, which its joins are counted against since a path is its relays' own word.
+// on, which its joins are counted against since a path is its relays' own word. vouched
+// says its dial showed a pass of this session's, or took its own place back.
 type relayedJoin struct {
 	relay, on link.PeerID
 	given     time.Time // [wall] a handshake's bound
+	vouched   bool
 }
 
 // relayedKept is how many joins the relays on one link have on their way in at once: a
@@ -767,7 +769,8 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 		if m.relayed == nil {
 			m.relayed = make(map[link.PeerID]*relayedJoin)
 		}
-		m.relayed[offer.Assigned] = &relayedJoin{relay: relay, on: on, given: time.Now()}
+		_, back := m.returning[offer.Assigned]
+		m.relayed[offer.Assigned] = &relayedJoin{relay: relay, on: on, given: time.Now(), vouched: pass != nil || back}
 		m.sessionMu.Unlock()
 	}
 	return offer, m.settleStaleLink(err, m.sessionTransportLocked())
@@ -819,14 +822,31 @@ func (m *Membership) relayedSlot(relay, leaf link.PeerID) (slot uint8, join *rel
 	return m.sessionRoster[i].Slot, join, through == relay
 }
 
+// errUnvouched refuses a person a relay brings in to a session that takes the site's
+// ticket, whose dial showed this run nothing of its own.
+var errUnvouched = &network.Refusal{Code: network.RefusalSignIn,
+	Reason: "this session takes the site's ticket, and the dial its relay carried showed no pass"}
+
+// passAlone reports a session a relay's door takes a pass alone for, being gated with no
+// passphrase to ask: its host takes the site's ticket, which no relay checks, this run
+// or the one it took the session over from.
+func (m *Membership) passAlone() bool {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	return m.gatedLocked() && m.doorVerifierLocked() == nil
+}
+
 // admitRelayedLocked crosses the arrival of a participant that installed its relay's
 // world, which spends its join. Its report settles what the assignment only guessed: a
-// bot keeps the relay as its holder, a person holds nothing and may declare an address.
-// Caller MUST hold updateMutex.
+// bot keeps the relay as its holder, a person holds nothing and may declare an address,
+// and is not the relay's to vouch for (passAlone). Caller MUST hold updateMutex.
 func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.JoinerReport) error {
 	slot, join, ok := m.relayedSlot(relay, leaf)
 	if !ok || join == nil {
 		return fmt.Errorf("participant %d is not joining through participant %d", leaf, relay)
+	}
+	if report.Holder == 0 && !join.vouched && m.passAlone() {
+		return errUnvouched
 	}
 	if err := m.noteJoinerReport(leaf, report, 0, relay); err != nil {
 		return err

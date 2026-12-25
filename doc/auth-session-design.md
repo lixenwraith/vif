@@ -512,6 +512,12 @@ the router answers it itself and dials the pod once for them all, under a ticket
 of kind `watch` it signs for a key of its own (subject `router:feed`), which a
 pod's watch door alone takes ([Fleet §9](kubernetes-fleet.md#9-the-session-routes)).
 
+No relay checks a ticket. So in a session that takes them, or one taken over from a
+host that did (`passAlone`), the authority seats a person a relay brings in on a pass
+it verified itself or in the place its own key took back, and refuses another
+`RefusalSignIn`; the relay's own bots are its to seat. A passphrase session takes its
+relays' word, their doors asking the same exchange (§3.5).
+
 An anonymous ticket's subject is the dial's address (`SubjectOf`), so the router
 names the player to the pod, and a pod run with `-admit ticket` refuses a new
 admission that went around the router, which D3 leaves no route for. The router
