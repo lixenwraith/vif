@@ -181,15 +181,21 @@ func verifyPeerProof(key string, proof []byte, role string, x peerExchange) bool
 	return pub != nil && x.hello != "" && x.welcome != "" && ed25519.Verify(ed25519.PublicKey(pub), x.message(role), proof)
 }
 
-// PeerGate decides whether a peer link may open here. It reads the roster and
-// allocates nothing. Local names this participant as each link opens: a joiner's
-// listener is bound before its seat names it. Keys verifies the dialer's bind and
-// signs the verdict.
+// PeerGate decides whether a peer link may open here, and allocates nothing. Local
+// names this participant as each link opens: a joiner's listener is bound before its
+// seat names it. Keys verifies the dialer's bind and signs the verdict.
 type PeerGate struct {
 	Local    func() link.PeerID
 	Identity PeerIdentity
-	Admit    func(from link.PeerID) error
 	Keys     PeerKeys
+
+	// Charge spends the dialing address's budget before anything is asked of the dial.
+	// Admit checks the participant its hello names, which is a claim yet; Opened records
+	// the link once that participant's key is proved, or refuses it for what changed
+	// since the hello. A nil hook refuses nothing.
+	Charge func(net.Addr) error
+	Admit  func(from link.PeerID) error
+	Opened func(from link.PeerID) error
 }
 
 // ErrPeerUnproven refuses a peer link whose far end could not prove the key the
@@ -209,6 +215,12 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 		msg, err := link.DecodeWithin(conn, maxPeerFrame)
 		if err != nil {
 			return 0, err
+		}
+		if g.Charge != nil {
+			if err := g.Charge(conn.RemoteAddr()); err != nil {
+				refusePeer(conn, err)
+				return 0, fmt.Errorf("%s: %w", conn.RemoteAddr(), err)
+			}
 		}
 		if msg.Type != MsgConnect {
 			return 0, fmt.Errorf("peer link: got message %#x, want connect", msg.Type)
@@ -252,14 +264,17 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 			localKey, keyOf = g.Keys.LocalKey(), g.Keys.KeyOf
 		}
 		x := peerExchange{hello: hello.Nonce, welcome: reply.Nonce, dialer: hello.From, acceptor: local}
-		var verdict peerVerdict
 		if !localKey.Valid() || !verifyPeerProof(keyOf(hello.From), bind.Proof, peerDials, x) {
-			verdict.Refuse(ErrPeerUnproven)
-			_ = writePeer(conn, MsgAck, verdict)
+			refusePeer(conn, ErrPeerUnproven)
 			return 0, ErrPeerUnproven
 		}
-		verdict.Proof = peerProof(localKey, peerAnswers, x)
-		if err := writePeer(conn, MsgAck, verdict); err != nil {
+		if g.Opened != nil {
+			if err := g.Opened(hello.From); err != nil {
+				refusePeer(conn, err)
+				return 0, err
+			}
+		}
+		if err := writePeer(conn, MsgAck, peerVerdict{Proof: peerProof(localKey, peerAnswers, x)}); err != nil {
 			return 0, err
 		}
 		return hello.From, nil
@@ -324,6 +339,14 @@ func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) fun
 		}
 		return welcome.From, nil
 	}
+}
+
+// refusePeer answers a peer link's dialer with why it is turned away, in either ack's
+// place. A failure to write it is not worth reporting: the connection is being closed.
+func refusePeer(conn net.Conn, cause error) {
+	var verdict peerVerdict
+	verdict.Refuse(cause)
+	_ = writePeer(conn, MsgAck, verdict)
 }
 
 func writePeer(conn net.Conn, kind link.MessageType, body any) error {

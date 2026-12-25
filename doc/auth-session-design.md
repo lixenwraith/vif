@@ -205,15 +205,18 @@ What each surface checks, and what it trusts:
   from another player for `WraithTimeout` (2 min of game time), except where a full
   session of more than one place gives it to a newcomer
   ([Multiplayer §5.4](multi-player.md#54-wraiths)).
-- **A peer link** (`network.PeerAcceptor`, `converge.Reach.admitPeerLink`): a
-  challenge both ways, each end proving the roster's key for itself over both ends'
-  nonces and both identities (`peerExchange`), in a domain of its role's own (`peer
-  dial`, `peer answer`), the dialer first and the acceptor in its verdict, to a dialer
-  that proved itself alone. A name alone opens nothing, a proof made in one role or
-  for one link is good in no other, and one over an empty nonce is none; the acceptor
-  admits any roster member but itself. A session that does not migrate, a fleet
-  pod's and the default, has one port; a migrate session one more for each guest
-  that takes over.
+- **A peer link** (`network.PeerAcceptor`, `converge.PeerLinkGate`): the dialing
+  address spends a budget of its own first, `NetworkAdmitBurst` a
+  `NetworkAdmitWindow` as at a join door and apart from it, before its build, the
+  roster or a signature is looked at. Then a challenge both ways, each end proving
+  the roster's key for itself over both ends' nonces and both identities
+  (`peerExchange`), in a domain of its role's own (`peer dial`, `peer answer`), the
+  dialer first and the acceptor in its verdict, to a dialer that proved itself alone.
+  A name alone opens nothing and records nobody, a proof made in one role or for one
+  link is good in no other, and one over an empty nonce is none; the acceptor admits
+  any roster member but itself. A session that does not migrate, a fleet pod's and
+  the default, has one port; a migrate session one more for each guest that takes
+  over.
 - **Succession messages** (`MsgAuthorityReport`, `MsgAuthorityHandoff`) carry
   their author's signature, which a receiver checks against the roster's key for
   the participant they name before it acts; `MsgPeerList` is unsigned, and a forged
@@ -731,7 +734,8 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
 The threats, and the part that meets each:
 
 1. A stranger who reaches a participant's port and names a participant identity:
-   keys on peer links (§3.2).
+   keys on peer links, which record nobody before the proof, and a budget of dials an
+   address (§2, §3.2).
 2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
    and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
    of how it bound under each (§3.3), so nothing it carries on admits it; the door

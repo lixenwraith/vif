@@ -478,30 +478,30 @@ WebSocket, is exposed through `-host`, `-join`, `-serve` and `-players`, and in 
 running game through `:host` and `:join`; a viewer watches one with `-spectate` or
 `:spectate`, holding no place in it, from a feed its host encodes once for every
 viewer, which carries the player domains the host's own process plays where its
-spectate domain says so ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). The join
-handshake resolves the host anchor before the joining world is constructed, the
-roster every instance builds from arrives with the start gate, a server's scheduler
-stays at tick zero until its lobby's first guest while an interactive host plays
-from its first tick, and the manifest-registered `NetworkSystem` drains framed input
-only at the simulation's poll boundary. Every participant holds an Ed25519 key for
-its place, proven over the door's nonce at every dial and carried on the roster, so
-a redial, a peer link and a succession message are the participant's own; a session
-pass brings it back after a crash or a reboot without its gate; a door is open to
-any key, gated by a passphrase (Argon2-SCRAM, bound to the door's certificate over
-TLS) or, on the fleet, by the router's ticket, and a drop keeps a key and its
-account out. A dial is budgeted per address, or per account where a sign-in names
-one, the handshake is bounded and off the accept path, and every buffer an arriving
-frame can reach is capped. Trusted-peer now means what admission grants: a
-participant once admitted is trusted with the session, which [the
-todo](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) is to audit.
-The artifact barrier exchanges crossings without a synchronous per-tick round trip,
-and because every artifact names the absolute tick it applies at, the authority
-commits each one and relays it, so a participant reaches instances its producer
-never linked to. A participant stamps its own crossings with the lead its own link
-asks for and applies each at that tick; every other instance applies it at the tick
-the authority committed it to, which for one that missed its lead is later, or never
-when it is too late to commit, and the next correction repairs the producer's early
-copy. The D-18 prediction is what makes local input feel local. See
+spectate domain says so ([Multiplayer §5.8](multi-player.md#58-watching-a-session)).
+The join handshake resolves the host anchor before the joining world is constructed,
+the roster every instance builds from arrives with the start gate, a server's
+scheduler stays at tick zero until its lobby's first guest while an interactive host
+plays from its first tick, and the manifest-registered `NetworkSystem` drains framed
+input only at the simulation's poll boundary. Every participant holds an Ed25519 key
+for its place, proven over the door's nonce at every dial and carried on the roster,
+so a redial, a peer link and a succession message are the participant's own; a
+session pass brings it back after a crash or a reboot without its gate; a door is
+open to any key, gated by a passphrase (Argon2-SCRAM, bound to the door's certificate
+over TLS) or, on the fleet, by the router's ticket, and a drop keeps a key and its
+account out. A dial, a join's or a peer link's, is budgeted per address, or per
+account where a sign-in names one, the handshake is bounded and off the accept path,
+and every buffer an arriving frame can reach is capped. Trusted-peer now means what
+admission grants: a participant once admitted is trusted with the session, which
+[the todo](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) is to
+audit. The artifact barrier exchanges crossings without a synchronous per-tick round
+trip, and because every artifact names the absolute tick it applies at, the authority
+commits each one and relays it, so a participant reaches instances its producer never
+linked to. A participant stamps its own crossings with the lead its own link asks for
+and applies each at that tick; every other instance applies it at the tick the
+authority committed it to, which for one that missed its lead is later, or never when
+it is too late to commit, and the next correction repairs the producer's early copy.
+The D-18 prediction is what makes local input feel local. See
 [Multiplayer](multi-player.md) §3.5 and §8.
 
 A participant may also arrive at any tick. `:host <addr>` opens a run that is

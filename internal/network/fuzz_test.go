@@ -271,6 +271,9 @@ func FuzzAPeerLinkOpensOnlyForAnAdmittedParticipant(f *testing.F) {
 				return errors.New("peer link: participant is not in this session")
 			}
 			return nil
+		}, Opened: func(from link.PeerID) error {
+			t.Fatalf("a script is recorded as participant %d's link", from)
+			return nil
 		}}
 		conn := &scripted{in: bytes.NewReader(script)}
 		id, err := PeerAcceptor(gate, time.Second)(conn)

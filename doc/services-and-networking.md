@@ -430,15 +430,18 @@ made about a dialer before it costs the session anything. The expensive part of 
 join is not the handshake but what follows it: on a running host the admission
 sends a whole world, so a peer that joins and leaves in a loop costs one capture
 per connect.
-`network.AdmissionLimiter` gives each dialing host
-`parameter.NetworkAdmitBurst` admissions per `NetworkAdmitWindow`, keyed by address
-rather than by identity — an identity is what the attack consumes and is released
-the moment the connection drops. A holder's bot seats join on in-process streams
-(`network.Pipe`), which have no dialer and spend nothing. A refusal is written back
-as a `MsgJoinReply` carrying its reason and what is left of the window
-(`Refusal.Wait`, read as "retry in 37s"), for the same reason a mid-succession
-refusal is: a dialer that can read why it was turned away backs off, where one that
-only sees the stream end retries immediately.
+`network.AdmissionLimiter` gives each dialing host `parameter.NetworkAdmitBurst`
+admissions per `NetworkAdmitWindow`, keyed by address rather than by identity — an
+identity is what the attack consumes and is released the moment the connection drops.
+A holder's bot seats join on in-process streams (`network.Pipe`), which have no
+dialer and spend nothing. A refusal is written back as a `MsgJoinReply` carrying its
+reason and what is left of the window (`Refusal.Wait`, read as "retry in 37s"), for
+the same reason a mid-succession refusal is: a dialer that can read why it was turned
+away backs off, where one that only sees the stream end retries immediately. A
+participant's own port budgets peer links by the same rule in a table of its run's
+own (`converge.Reach`, `PeerGate.Charge`): a dial is charged as its hello is read,
+and a join at the same port spends the join budget alone, so a survivor's walk, a
+dial a second, costs its address no join.
 
 The mechanism is `pkg/network`'s `Limiter`, which knows no session: a table of
 keys (`BudgetKey`: an address's host, an IPv6 host's /64, or a name), each row

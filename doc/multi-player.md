@@ -958,15 +958,21 @@ started the world.
    authority go; another first candidate, or a link that stood and dropped, starts
    the attempts over.
 4. Two participants that dial each other exchange `MsgConnect`/`MsgAck` — who is
-   calling, running which build — and nothing else: they already hold identities the
-   coordinator assigned, so a peer link allocates nothing, offers nothing and
-   captures nothing. Each signs with its own key, a run built on a dial the run
-   before it made included, a `:join`'s or a redial's (`openDial`). Admission is roster membership, read from the world rather than
-   from the coordinator's own list, and deliberately *not* the term: a survivor
-   still electing is exactly who needs to open one. Two that dial each other at
-   once, as a new host dials its successor while that survivor walks to it, keep
-   the lower identity's link: it refuses the other's while its own dial is out, and
-   neither dials one whose link it admitted until that link has had a pass to land.
+   calling, running which build, and each end's proof of its key, the dialer's first
+   — and nothing else: they already hold identities the coordinator assigned, so a
+   peer link allocates nothing, offers nothing and captures nothing. Each signs with
+   its own key, a run built on a dial the run before it made included, a `:join`'s or
+   a redial's (`openDial`). Admission is roster membership, read from the world
+   rather than from the coordinator's own list, and deliberately *not* the term: a
+   survivor still electing is exactly who needs to open one. A dial spends its
+   address's budget of peer links as its hello is read, as many as a join door's and
+   apart from them, since a walk dials once a second; one past it reads how long to
+   wait (`RefusalBudget`), which the dialer does, spending no attempt. Two that dial
+   each other at once, as a new host dials its successor while that survivor walks to
+   it, keep the lower identity's link: it refuses the other's while its own dial is
+   out, at the hello and again at the proof, since that dial may start between the
+   two, or have landed, and neither dials one that proved its link here until that
+   link has had a pass to land. A hello alone marks nobody and holds back no dial.
 5. The same port takes joins, which open with the session's name
    (`MsgSessionRoute`, empty for none) where a peer link opens with `MsgConnect`, so
    its first byte says which handshake runs. A join is turned away until this
@@ -2099,11 +2105,13 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
   - A host admits `NetworkAdmitBurst` (20) dials from one address per
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
     test lobby past a burst of dials fills a window more per burst (`lobbySession`
-    sizes its wait so); a dial refused after admission counts and a budget refusal does not. A
-    dial reaching a host with `MaxHandshakes` (8) handshakes in flight, or
-    `HandshakeShare` (4) from its own address, is closed unanswered, which the dialer
-    reads as `io.EOF` ("connected, but no vif session answered there"), and is retried
-    as a refusal is (`scriptedRun`).
+    sizes its wait so); a dial refused after admission counts and a budget refusal
+    does not. A participant's own port takes as many peer links from one address,
+    counted the same way and apart from joins. A dial reaching a host with
+    `MaxHandshakes` (8) handshakes in flight, or `HandshakeShare` (4) from its own
+    address, is closed unanswered, which the dialer reads as `io.EOF` ("connected,
+    but no vif session answered there"), and is retried as a refusal is
+    (`scriptedRun`).
   - A guest joined through `quietable` (`host_test.go`) is a run whose machine slept
     once `quiet` stops the link carrying: its host's transport still holds the link,
     which a `Close` would end at once.
