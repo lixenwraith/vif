@@ -504,7 +504,7 @@ func drive(cfg runConfig, kind, name string, signals <-chan os.Signal, hold func
 			trim, step := a.scheduler.TakePace()
 			tick := a.ctx.TimeCtl.Scale().Wall(a.ctx.World.TickInterval())
 			// A guest ahead of its host stands the ticks out, seconds of them after a
-			// stall, and drains its link at each, as a presenting run's loop does.
+			// stall, and drains its link at each, as a played run's corrector does.
 			for ; step > 0; step-- {
 				nextTick = nextTick.Add(tick)
 				if !membership.WaitScriptTick(signals, time.Until(nextTick)) {

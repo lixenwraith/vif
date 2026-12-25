@@ -2093,6 +2093,19 @@ joiner's first tick waits part of an interval, or the catch-up stops a tick shor
 read over the divergence harness's four shapes and a socket seat's
 `network.barrier_late`; and a held relay serves the proof it holds.
 
+### Pace a watched bot or script as its headless run is
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/app/play.go` (`player.advance`)
+- Guide: [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
+
+A bot or a script under `-watch` that joined a session plays the wall time since its
+last frame and never takes the trim or the step its clock owes its host
+(`Scheduler.TakePace`), so whatever distance a stall leaves between them stands. Closed
+by `advance` taking both as `drive` does, with a test that a watched guest owing 50
+ticks stands them out.
+
 ### Settle a replay's placements as its run's install did
 
 - Priority: P3

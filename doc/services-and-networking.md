@@ -844,9 +844,9 @@ tick, and a link may stand still for just under the 5 s that end it, so a run st
 that long finds some 3,000 at eight times the default pace. On `td` with three guests, a
 host or a guest stopped for 4.5 s, the deepest queue was 160 frames at the default pace,
 597 at four times it, 751 at a tick of 10 ms and 846 (304 kB) at eight times. A guest
-ahead of the host that stopped stands the gap out in one step of its pace, and a driven
-one drains its link at each tick of it (`drive`); with that drain left out, its queue
-reached 3,331 frames and its link was closed for its bytes.
+ahead of the host that stopped stands the gap out in one step of its pace, and a
+headless bot's drains its link at each tick of it (`drive`); with that drain left out,
+its queue reached 3,331 frames and its link was closed for its bytes.
 
 `NetworkSystem` is manifest-registered with a `dual` profile. As a tick opens,
 `WireSink.Receive` drains notifications and queues the scheduled local/peer
