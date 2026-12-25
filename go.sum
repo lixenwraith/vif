@@ -16,10 +16,10 @@ github.com/lixenwraith/log v0.6.0 h1:TKlVkRe+0NFKEyEV4+/fPm0zIi67LLwq0TksXfTN6tw
 github.com/lixenwraith/log v0.6.0/go.mod h1:EE8i5nSAW2yZBTytKuhdgehmgzrby6kW1k5DyH1SvBg=
 github.com/lixenwraith/qr v0.3.1 h1:O35dQt8noJY2gP1kY4ixDD+XIZ0qd3uT4aNdBxk11AY=
 github.com/lixenwraith/qr v0.3.1/go.mod h1:mEMVijmk1j53wAu5LZXSQSmD0VF1avwOa/fNN5UvR98=
-github.com/lixenwraith/terminal v0.38.0 h1:zjgBzCXE29u2b+MVgAkq6Xl+r8II6Gw2X/QsVlDYFVk=
-github.com/lixenwraith/terminal v0.38.0/go.mod h1:GaNg6ma7ACKD94B1MHgxU1nTLwyx/1TO/EZsyK3PQU0=
-github.com/lixenwraith/terminal/window v0.38.0 h1:WjWI7A9NsnQzge0z6ZTNBVWmEGTlOM28R6vUGQ36NKk=
-github.com/lixenwraith/terminal/window v0.38.0/go.mod h1:8aLBuOEsZssOdOjO+OUr+JJ8ky2vdWKR0wdGcxLRbfw=
+github.com/lixenwraith/terminal v0.39.1 h1:NMPpmSVkofKN8x1r7hgiGWyQTCzj4VTVk+rwTmXnRbM=
+github.com/lixenwraith/terminal v0.39.1/go.mod h1:GaNg6ma7ACKD94B1MHgxU1nTLwyx/1TO/EZsyK3PQU0=
+github.com/lixenwraith/terminal/window v0.39.1 h1:qzT0pcFdATMSVR7++hTsfwYnNCVHUsF+zfCL8p8Ut5A=
+github.com/lixenwraith/terminal/window v0.39.1/go.mod h1:hoc/OfpoOcUYk+bGkwNjrnUInBitJu5aZdhbC/TkWPU=
 github.com/lixenwraith/toml v0.13.0 h1:ucaM+FvejFtUOq+1cvyfvDX/Khl+hvZtTXZeyr1s3cs=
 github.com/lixenwraith/toml v0.13.0/go.mod h1:itcT/Vt5mwmX9KVGCMsWZr6vbU/JgZ24wV/I0J5cMt0=
 github.com/lixenwraith/vmath v0.7.0 h1:ca6qJOwJ+yljVDTb8djAX4JQcjzR6+Wr+wP8/51BKlI=
