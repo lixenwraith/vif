@@ -106,9 +106,10 @@ func (m *Membership) Passphrase() string {
 }
 
 // passphraseDoor is the credential this run's doors take, derived once: its own
-// passphrase's in a session it opened, the session's verifier in one it joined or
-// reopened holding no phrase (SessionOffer.Door); nil opens them. One that cannot
-// be had leaves the doors gated rather than open, since what gates them stands.
+// passphrase's in a session it opened or joined open, the session's verifier in one it
+// joined or reopened holding no phrase (SessionOffer.Door), nil in one gated without a
+// phrase, or by nothing. One that cannot be had leaves the doors gated rather than open,
+// since what gates them stands.
 func (m *Membership) passphraseDoor() *network.PassphraseDoor {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()

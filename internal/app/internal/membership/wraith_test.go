@@ -374,6 +374,14 @@ func TestARelaysLinkHasFewJoinsOnTheirWayIn(t *testing.T) {
 		}
 	}
 	next("with as many on their way in as a link has")
+	challenge, err := relay.relayNonce()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := relay.relayAssign(2, network.Admission{Nonce: challenge, Seat: network.SeatChoice{New: true, Drop: []string{back.ID()}},
+		Proofs: []network.Proof{network.NewKey().Prove(challenge, nil), back.Prove(challenge, nil)}}); err == nil || len(host.dropping) != 0 {
+		t.Fatalf("a seat past the link's share was answered %v, and gives up %v; want it refused, and nothing", err, host.dropping)
+	}
 	if leaf, err := relayedPlace(relay, nil, network.NewKey(), back); err != nil || leaf != 4 {
 		t.Fatalf("with as many on their way in as a link has, a player back for its place was given %d, %v; want it", leaf, err)
 	}
@@ -432,6 +440,9 @@ func TestTheRelaysOnOneLinkShareTheirChallenges(t *testing.T) {
 		asked := ask(share, time.Millisecond)
 		if _, err := deep.relayNonce(); err != nil || !good(2, asked[0]) || good(3, asked[1]) {
 			t.Errorf("one more asked by a relay (%v) ended another's challenge on its link, not its own oldest", err)
+		}
+		if _, err := host.relayedKeys(3, network.RelayJoin{Challenge: asked[1]}); network.RetryOf(err) != network.RetrySoon {
+			t.Errorf("a dial whose challenge gave way was answered %v; want it told to retry in a moment", err)
 		}
 		if ask(2*share, 0); len(host.relayNonces) != share+1 {
 			t.Errorf("asked in one instant, a link has %d challenges outstanding, want its share of %d", len(host.relayNonces)-1, share)

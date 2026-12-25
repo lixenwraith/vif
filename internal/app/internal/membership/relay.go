@@ -728,6 +728,11 @@ func (m *Membership) issueRelayNonce(on, relay link.PeerID) string {
 	return nonce
 }
 
+// errChallengeGone refuses a relayed dial whose challenge this run holds no more, or never
+// issued: it gave way to a newer (issueRelayNonce), ran out, or was the host's before.
+var errChallengeGone = &network.Refusal{Code: network.RefusalStarting,
+	Reason: "the challenge the relayed dial answered is held no more"}
+
 // relayedKeys checks the proofs a relay carried on against the challenge this
 // coordinator issued its door, spent here, and returns the keys they prove.
 func (m *Membership) relayedKeys(relay link.PeerID, req network.RelayJoin) ([]string, error) {
@@ -735,8 +740,11 @@ func (m *Membership) relayedKeys(relay link.PeerID, req network.RelayJoin) ([]st
 	r, ok := m.relayNonces[req.Challenge]
 	delete(m.relayNonces, req.Challenge)
 	m.sessionMu.Unlock()
-	if !ok || r.relay != relay || time.Since(r.issued) > relayNonceLife { // [wall]
-		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the relayed dial answered no challenge of this session's"}
+	switch {
+	case !ok || time.Since(r.issued) > relayNonceLife: // [wall]
+		return nil, errChallengeGone
+	case r.relay != relay:
+		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the relayed dial answered another relay's challenge"}
 	}
 	return network.VerifyProofs(req.Keys, req.Challenge, req.Binding)
 }
@@ -752,7 +760,7 @@ type relayedJoin struct {
 }
 
 // relayedKept is how many joins the relays on one link have on their way in at once: a
-// quarter of a session, so a link whose joins stall leaves places for the others, and
+// quarter of a full roster, so a link whose joins stall leaves places for the others, and
 // a holder that seats a whole session of bots has them all in within playSeat's retries.
 const relayedKept = parameter.MaxPlayers / 4
 

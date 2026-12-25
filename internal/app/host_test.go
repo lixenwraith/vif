@@ -3883,7 +3883,7 @@ func TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting(t *testing.T) {
 	}
 	proofs := []network.Proof{network.NewKey().Prove(challenge, nil), a.key.Prove(challenge, nil)}
 	relayStep(a.host, relayID, network.RelayJoin{Step: network.RelayAssign, Nonce: 8, Keys: proofs, Challenge: "not issued"})
-	if ans := relayAnswerAny(t, relayPort, 8); !errors.Is(ans.Refused(), &network.Refusal{Code: network.RefusalCredential}) || kept() {
+	if ans := relayAnswerAny(t, relayPort, 8); network.RetryOf(ans.Refused()) != network.RetrySoon || kept() {
 		t.Fatalf("proofs over a challenge the coordinator never issued were answered %v, the place held %t", ans.Refused(), kept())
 	}
 	relayStep(a.host, relayID, network.RelayJoin{Step: network.RelayAssign, Nonce: 9, Keys: proofs, Challenge: challenge})

@@ -135,6 +135,12 @@ func TestATicketedDoorGoesByItsSessionsNameNow(t *testing.T) {
 	}
 }
 
+// phraseGated has m's session take a passphrase, whose verifier its offers carry.
+func phraseGated(m *Membership) {
+	m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: parameter.DoorArgonTime,
+		Memory: parameter.DoorArgonMemory, Threads: parameter.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
+}
+
 // TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass: where the doors take the
 // site's ticket, which no relay checks, a person a relay brings in shows a pass of the
 // session's or takes its own place back, under a host the session moved to as well: the
@@ -147,10 +153,6 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
 	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
 	byItsOwn := func(m *Membership) { m.sessionOffer.Gated, m.cfg.Passphrase = true, "a phrase of its own" }
-	passphrase := func(m *Membership) {
-		m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: parameter.DoorArgonTime,
-			Memory: parameter.DoorArgonMemory, Threads: parameter.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
-	}
 	for _, join := range []struct {
 		name   string
 		gate   func(*Membership)
@@ -165,7 +167,7 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 		{"a person with a pass", ticketed, newcomer, true, 0, true},
 		{"a person taking its own place back", ticketed, away, false, 0, true},
 		{"the relay's own bot", ticketed, newcomer, false, 2, true},
-		{"a person at a passphrase session", passphrase, newcomer, false, 0, true},
+		{"a person at a passphrase session", phraseGated, newcomer, false, 0, true},
 		{"a person at an open session", open, newcomer, false, 0, true},
 	} {
 		host, relay, _ := relayedSession(t)
@@ -208,6 +210,7 @@ func TestARelayedNewcomerHasNoPassTillItIsIn(t *testing.T) {
 		{"the relay's bot back in its place", ticketed, bot, false, false},
 		{"a person back in its own", ticketed, person, false, true},
 		{"a newcomer that showed a pass", ticketed, newcomer, true, true},
+		{"a newcomer at a passphrase session", phraseGated, newcomer, false, true},
 		{"a newcomer at an open session", open, newcomer, false, true},
 	} {
 		host, relay, _ := relayedSession(t)
