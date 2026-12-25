@@ -3,8 +3,6 @@ package membership
 import (
 	"encoding/json"
 	"maps"
-	"net"
-	"net/url"
 	"slices"
 	"sync"
 
@@ -13,9 +11,9 @@ import (
 )
 
 // SignInKeeper is what a process signs in to sites with: one token a site, kept
-// past the process where the host has a file for it, and shown to that site's
-// front door over TLS alone (Config.SignIn). A page keeps none here: its browser
-// holds the cookie the site set.
+// past the process where the host has a file for it, and shown to that site's front
+// door alone, once its certificate proved it is that site's (Config.SignIn). A page
+// keeps none here: its browser holds the cookie the site set.
 type SignInKeeper struct {
 	mu     sync.Mutex
 	tokens map[string]string        // by the site's host
@@ -151,14 +149,5 @@ func siteHost(target string) string {
 	if err != nil {
 		return target
 	}
-	if e.Scheme == link.SchemeTCP {
-		if host, _, err := net.SplitHostPort(e.Addr); err == nil {
-			return host
-		}
-		return e.Addr
-	}
-	if u, err := url.Parse(e.Addr); err == nil && u.Hostname() != "" {
-		return u.Hostname()
-	}
-	return e.Addr
+	return e.Hostname()
 }

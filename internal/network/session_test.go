@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -701,20 +702,11 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 	private := fmt.Sprintf(`{"sessions":[],"limits":{"join_prefix":"vifs://%s/"}}`, door)
 	var reply atomic.Value
 	reply.Store(listed)
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/vif/api/sessions" {
-			_, _ = io.WriteString(w, reply.Load().(string))
-			return
-		}
-		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
-			_ = conn.Close()
-		}
-	}))
-	defer site.Close()
+	site := listingSite(t, &reply)
 	join := func(name string) (*PendingJoin, SessionOffer, error) {
 		cfg := DebugConfig(link.RolePeer, "")
 		cfg.SessionName = name
-		return DialSession("ws"+strings.TrimPrefix(site.URL, "http")+"/vif/ws/"+name, cfg)
+		return DialSession("ws://"+site+"/vif/ws/"+name, cfg)
 	}
 
 	for _, named := range []string{listed, private} {
@@ -734,10 +726,91 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 	if err == nil {
 		t.Fatal("a session the site names no route to was joined")
 	}
-	if own, _, said := strings.Cut(err.Error(), "; "+site.URL+" lists no session 1a3c7f"); !said || own == "" {
+	if own, _, said := strings.Cut(err.Error(), "; http://"+site+" lists no session 1a3c7f"); !said || own == "" {
 		t.Fatalf("joining a session the site names no route to: %v; want its route's failure, then the site's word", err)
 	}
 }
+
+// TestASignInStaysWithItsSitesHostWhenAListedLinkIsDialed: a dial whose own route
+// never answers shows its sign-in at the door its site lists where that is at the host
+// the dial named, in whatever case, and none at another host's, though the door is the
+// one pinned.
+func TestASignInStaysWithItsSitesHostWhenAListedLinkIsDialed(t *testing.T) {
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := link.PinTLS(link.Fingerprint(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := make(chan string, 1)
+	ask := asksSignIn(shown)
+	_, doorPort, _ := net.SplitHostPort(tlsListen(t, served, func(conn net.Conn) {
+		defer conn.Close()
+		_, _ = ask(conn)
+	}))
+	var reply atomic.Value
+	_, sitePort, _ := net.SplitHostPort(listingSite(t, &reply))
+	for _, tt := range []struct{ named, listed, shown string }{
+		{"127.0.0.1", "127.0.0.1", "tok"},
+		{"localhost", "LOCALHOST", "tok"},
+		{"127.0.0.1", "localhost", ""},
+	} {
+		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s:%s/7f3c1a"}]}`, tt.listed, doorPort))
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.SessionName, cfg.SignIn, cfg.TLS = "7f3c1a", "tok", pin
+		if _, _, err := DialSession("ws://"+tt.named+":"+sitePort+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
+			t.Fatalf("a dial at %s did not reach the door its site lists at %s: %v", tt.named, tt.listed, err)
+		}
+		if got := <-shown; got != tt.shown {
+			t.Errorf("a dial at %s showed the door its site lists at %s %q, want %q", tt.named, tt.listed, got, tt.shown)
+		}
+	}
+}
+
+// listingSite is a site that lists its sessions as reply holds them and whose routes
+// never answer, at the address returned.
+func listingSite(t *testing.T, reply *atomic.Value) string {
+	t.Helper()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/vif/api/sessions" {
+			_, _ = io.WriteString(w, reply.Load().(string))
+			return
+		}
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(site.Close)
+	return site.Listener.Addr().String()
+}
+
+// asksSignIn is a door's handshake as a router runs it as far as the dial's answer,
+// whose sign-in it hands to shown before it turns the dial away with errAsked.
+func asksSignIn(shown chan<- string) func(net.Conn) (link.PeerID, error) {
+	return func(conn net.Conn) (link.PeerID, error) {
+		if _, err := ReadSessionRoute(conn); err != nil {
+			return 0, err
+		}
+		if err := writeAuth(conn, AuthResponse{Nonce: NewNonce(), Methods: []string{MethodKey}}); err != nil {
+			return 0, err
+		}
+		msg, err := link.DecodeWithin(conn, MaxAuthFrame)
+		if err != nil {
+			return 0, err
+		}
+		var ans AuthRequest
+		if err := json.Unmarshal(msg.Payload, &ans); err != nil {
+			return 0, err
+		}
+		shown <- ans.SignIn
+		RefuseJoin(conn, errAsked, time.Second)
+		return 0, errAsked
+	}
+}
+
+var errAsked = &Refusal{Code: RefusalFull, Reason: "asked and answered"}
 
 // tlsListen serves each stream behind a TLS listener of its own, which ends TLS
 // under served as a vifs:// front door does, and returns the listener's address.
@@ -952,7 +1025,32 @@ func TestAWssHostIsJoinedByADialerThatTrustsItsCertificate(t *testing.T) {
 // caFile as -ca reads it.
 func writeIssued(t *testing.T, certFile, caFile string) {
 	t.Helper()
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca := newAuthority(t)
+	issued := ca.issue(t, "127.0.0.1")
+	keyDER, err := x509.MarshalECPrivateKey(issued.PrivateKey.(*ecdsa.PrivateKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pemFile bytes.Buffer
+	_ = pem.Encode(&pemFile, &pem.Block{Type: "CERTIFICATE", Bytes: issued.Certificate[0]})
+	_ = pem.Encode(&pemFile, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	if err := os.WriteFile(certFile, pemFile.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.cert.Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// authority is a certificate authority of a test's own.
+type authority struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+}
+
+func newAuthority(t *testing.T) authority {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -961,14 +1059,19 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true,
 	}
-	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err = x509.ParseCertificate(caDER)
-	if err != nil {
+	if ca, err = x509.ParseCertificate(der); err != nil {
 		t.Fatal(err)
 	}
+	return authority{ca, key}
+}
+
+// issue is a certificate the authority signs for host, an address or a name, and its key.
+func (a authority) issue(t *testing.T, host string) tls.Certificate {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -979,25 +1082,36 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 		NotAfter:     time.Now().Add(time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
+	if ip := net.ParseIP(host); ip != nil {
+		leaf.IPAddresses = []net.IP{ip}
+	} else {
+		leaf.DNSNames = []string{host}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, a.cert, &key.PublicKey, a.key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pemFile bytes.Buffer
-	_ = pem.Encode(&pemFile, &pem.Block{Type: "CERTIFICATE", Bytes: der})
-	_ = pem.Encode(&pemFile, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	if err := os.WriteFile(certFile, pemFile.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// trustedAuthority is the authority this process trusts as it does its system's roots,
+// one for its life: no other test's certificate comes from it.
+func trustedAuthority(t *testing.T) authority {
+	t.Helper()
+	t.Setenv("GODEBUG", "x509usefallbackroots=1") // read as the roots are set
+	trustedRoot.Do(func() {
+		trustedRoot.authority = newAuthority(t)
+		roots := x509.NewCertPool()
+		roots.AddCert(trustedRoot.cert)
+		x509.SetFallbackRoots(roots)
+	})
+	return trustedRoot.authority
+}
+
+var trustedRoot struct {
+	sync.Once
+	authority
 }
 
 // TestAHostServesEveryDoorItNames: a tcp door and a ws door in one -host serve one
@@ -1093,6 +1207,65 @@ func TestASelfSignedDoorIsJoinedAsItIs(t *testing.T) {
 	defer pending.Close()
 	if got.Assigned != offer.Assigned {
 		t.Fatalf("offer assigned %d, want %d", got.Assigned, offer.Assigned)
+	}
+}
+
+// TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned: a dial shows its
+// sign-in to a door whose certificate a root this machine trusts issued for the host
+// dialed, or that -ca names by its fingerprint or its issuer. A self-signed door, one
+// certified for another host, and one dialed by no host are joined and shown none.
+func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.T) {
+	trusted := trustedAuthority(t)
+	serves := func(cert tls.Certificate) *tls.Config { return &tls.Config{Certificates: []tls.Certificate{cert}} }
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
+	writeIssued(t, certFile, caFile)
+	issued, err := link.LoadTLS(certFile, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		served   *tls.Config
+		ca       string // what -ca names, nothing where empty
+		hostless bool
+		shown    string
+	}{
+		"a trusted root's certificate for the host": {served: serves(trusted.issue(t, "127.0.0.1")), shown: "tok"},
+		"a certificate -ca pins":                    {served: own, ca: link.Fingerprint(own), shown: "tok"},
+		"a certificate whose issuer -ca names":      {served: issued, ca: caFile, shown: "tok"},
+		"a self-signed certificate":                 {served: own},
+		"a trusted root's for another host":         {served: serves(trusted.issue(t, "door.example"))},
+		"a pinned certificate, no host dialed":      {served: own, ca: link.Fingerprint(own), hostless: true},
+	} {
+		shown := make(chan string, 1)
+		hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
+		hostCfg.TLS, hostCfg.AcceptSession = tt.served, asksSignIn(shown)
+		host := link.NewSocketPort(&hostCfg.Config)
+		if err := host.Start(); err != nil {
+			t.Fatal(err)
+		}
+		route := host.Addr().String() + "/"
+		if tt.hostless {
+			route = strings.Replace(route, "127.0.0.1", "", 1)
+		}
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.SignIn = "tok"
+		if tt.ca != "" {
+			if cfg.TLS, err = link.TrustTLS(tt.ca); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := DialSession(route, cfg); !errors.Is(err, errAsked) {
+			t.Fatalf("%s: the dial ended %v, want the door's own answer", name, err)
+		}
+		if got := <-shown; got != tt.shown {
+			t.Errorf("%s: the door was shown %q, want %q", name, got, tt.shown)
+		}
+		_ = host.Close()
 	}
 }
 

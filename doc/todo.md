@@ -948,8 +948,8 @@ Unchecked without an emulator or a phone, so not built yet.
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`Login`),
-  `internal/network/session.go` (a sign-in is shown over TLS alone, and a
-  page's `wss://` socket reads as none), `cmd/vif/browser.go` and `web/vif.js`
+  `internal/network/session.go` (a sign-in is shown to a door whose certificate
+  verified, and a page's `wss://` socket shows none), `cmd/vif/browser.go` and `web/vif.js`
   (a kept document for the token, as `places`)
 
 A player signed in at the site joins from the Chrome extension unnamed: the

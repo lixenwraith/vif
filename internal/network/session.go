@@ -1022,9 +1022,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if slices.Contains(ask.Methods, MethodTicket) {
 		answer.Ticket = base.Ticket
 	}
-	// A sign-in crosses TLS alone: the router reads it on its front door and never
-	// passes it on, and a plain stream would show it to whoever listens.
-	if base.SignIn != "" && tlsOf(conn) != nil {
+	// A sign-in is shown only to a door whose certificate proved it the host dialed,
+	// which a self-signed one joined as it is does not; the router that reads it there
+	// never passes it on.
+	if base.SignIn != "" && base.DoorVerified(tlsOf(conn)) {
 		answer.SignIn = base.SignIn
 	}
 	var client *auth.ScramClient
@@ -1682,6 +1683,9 @@ func dialListed(base *Config, failed error) (net.Conn, error) {
 		conn, err := link.Dial(e.Dialable(), &base.Config)
 		if err == nil {
 			base.Address = e.Dialable()
+			if !strings.EqualFold(e.Hostname(), tried.Hostname()) {
+				base.SignIn = "" // a sign-in stays with its site's host
+			}
 			return conn, nil
 		}
 		failed = fmt.Errorf("%s: %w", route, err)

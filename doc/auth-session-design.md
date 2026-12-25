@@ -515,8 +515,9 @@ Accounts are the identity service's (D8), whose routes and introspection are:
   registration, sign-in and deletion as chess bounds them; a `-max-accounts` cap.
 
 The router asks introspection which account a sign-in names (`identityClient`),
-from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown
-to a TLS door alone) or a page's `vif_sign_in` cookie, and the ticket names the
+from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown to
+a door whose certificate proved it the host dialed alone: `Config.DoorVerified`) or a
+page's `vif_sign_in` cookie, and the ticket names the
 account (`acct:<id>`) and its name; the token is stripped before the pod, and an
 unknown token or a silent service mints an anonymous ticket. A request's sign-in is
 read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
@@ -900,8 +901,8 @@ The session layer, `internal/network`:
 The link, `pkg/network`:
 
 - `endpoint.go`: schemes (`vifs://` among them, `Dialable`), `LoadTLS`,
-  `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `PinTLS`, `RequestSession`,
-  `siteRequest`, `ListedLinks`, `linkSites`.
+  `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `PinTLS`,
+  `Config.DoorVerified`, `RequestSession`, `siteRequest`, `ListedLinks`, `linkSites`.
 - `transport.go` and `config.go`: the accept loop, `MaxHandshakes`,
   `ConnectTimeout`.
 - `connection.go`: `PeerManager.AddConnectionAs`, `ErrLinkStands`.

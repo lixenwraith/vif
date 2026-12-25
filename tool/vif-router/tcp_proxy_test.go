@@ -825,7 +825,7 @@ func TestASignedInJoinIsChargedToTheAccountNotTheAddress(t *testing.T) {
 	go door.serve(listener)
 	dial := func(token string) error {
 		cfg := network.DebugConfig(link.RolePeer, "")
-		cfg.SessionName, cfg.SignIn = routedID, token
+		cfg.SessionName, cfg.SignIn, cfg.TLS = routedID, token, pinned(t, door.tls)
 		pending, _, err := network.DialSession("vifs://"+listener.Addr().String(), cfg)
 		if err == nil {
 			_ = pending.Close()
@@ -853,11 +853,22 @@ func TestASignedInJoinIsChargedToTheAccountNotTheAddress(t *testing.T) {
 	}
 }
 
+// pinned is a dial's trust in the front door that serves this certificate, by the
+// fingerprint its site hands out.
+func pinned(t *testing.T, served *tls.Config) *tls.Config {
+	t.Helper()
+	trust, err := link.PinTLS(link.Fingerprint(served))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trust
+}
+
 // TestASignInNamesTheTicketsAccountOverTLSAlone: a dial that holds a site's sign-in
-// shows it to a TLS front door, the router asks the identity service which account
-// it names and the ticket names that account; over a plain stream the dial keeps the
-// token back and the ticket names the address; a token the service does not know
-// names the address too, and the pod never sees the token.
+// shows it to a TLS front door it pins, the router asks the identity service which
+// account it names and the ticket names that account; over a plain stream the dial
+// keeps the token back and the ticket names the address; a token the service does not
+// know names the address too, and the pod never sees the token.
 func TestASignInNamesTheTicketsAccountOverTLSAlone(t *testing.T) {
 	router := network.NewKey()
 	pod := startAskingPod(t, router)
@@ -876,6 +887,10 @@ func TestASignInNamesTheTicketsAccountOverTLSAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	served, err := link.SelfSignedTLS([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	serve := func(serverTLS bool) string {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -886,16 +901,14 @@ func TestASignInNamesTheTicketsAccountOverTLSAlone(t *testing.T) {
 		_, door.game, _ = net.SplitHostPort(pod.addr)
 		door.ticket, door.accounts = router, accounts
 		if serverTLS {
-			if door.tls, err = link.SelfSignedTLS([]string{"127.0.0.1"}); err != nil {
-				t.Fatal(err)
-			}
+			door.tls = served
 		}
 		go door.serve(listener)
 		return listener.Addr().String()
 	}
 	dial := func(addr, token string) error {
 		cfg := network.DebugConfig(link.RolePeer, "")
-		cfg.SessionName, cfg.SignIn = routedID, token
+		cfg.SessionName, cfg.SignIn, cfg.TLS = routedID, token, pinned(t, served)
 		pending, _, err := network.DialSession(addr, cfg)
 		if err == nil {
 			_ = pending.Close()
@@ -1015,7 +1028,7 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 	join := func(id, signIn string, keys ...network.Key) {
 		t.Helper()
 		cfg := network.DebugConfig(link.RolePeer, "")
-		cfg.SessionName, cfg.SignIn, cfg.Keys = id, signIn, keys
+		cfg.SessionName, cfg.SignIn, cfg.Keys, cfg.TLS = id, signIn, keys, pinned(t, secure)
 		cfg.Dial = func() (net.Conn, error) { return overTLS(addr) }
 		if pending, _, err := network.DialSession("vifs://"+addr, cfg); err == nil {
 			_ = pending.Close()

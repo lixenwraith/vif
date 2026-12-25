@@ -125,17 +125,24 @@ func withHost(target string) string {
 	return target
 }
 
+// Hostname is the host e names, whatever its scheme, without its port or an IPv6
+// address's brackets; empty where it names none.
+func (e Endpoint) Hostname() string {
+	if e.Scheme == SchemeTCP {
+		host, _, _ := net.SplitHostPort(e.Addr)
+		return host
+	}
+	u, err := url.Parse(e.Addr)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 // Hostless reports a bind address naming a port and no host, every interface: it
 // says where a run listens, never where to dial it.
 func (e Endpoint) Hostless() bool {
-	host := ""
-	if e.Scheme == SchemeWebSocket {
-		if u, err := url.Parse(e.Addr); err == nil {
-			host = u.Hostname()
-		}
-	} else if h, _, err := net.SplitHostPort(e.Addr); err == nil {
-		host = h
-	}
+	host := e.Hostname()
 	ip := net.ParseIP(host)
 	return host == "" || ip != nil && ip.IsUnspecified()
 }
@@ -300,18 +307,41 @@ func dialTLS() *tls.Config {
 			if len(cs.PeerCertificates) == 0 {
 				return errors.New("the host sent no certificate")
 			}
-			leaf := cs.PeerCertificates[0]
-			opts := x509.VerifyOptions{DNSName: cs.ServerName, Intermediates: x509.NewCertPool()}
-			for _, c := range cs.PeerCertificates[1:] {
-				opts.Intermediates.AddCert(c)
-			}
-			_, err := leaf.Verify(opts)
-			if err == nil || selfSigned(leaf) {
+			err := verifyChain(cs.PeerCertificates, cs.ServerName)
+			if err == nil || selfSigned(cs.PeerCertificates[0]) {
 				return nil
 			}
 			return PlainError{"the host's certificate is not one this machine trusts; -ca names what to trust it by", err}
 		},
 	}
+}
+
+// verifyChain checks the certificates a door sent, its leaf first, against the
+// system's roots for host, or for any host where it is empty.
+func verifyChain(sent []*x509.Certificate, host string) error {
+	opts := x509.VerifyOptions{DNSName: host, Intermediates: x509.NewCertPool()}
+	for _, c := range sent[1:] {
+		opts.Intermediates.AddCert(c)
+	}
+	_, err := sent[0].Verify(opts)
+	return err
+}
+
+// DoorVerified reports whether the door a dial of Address reached over conn proved by
+// its certificate to be the host Address names, more than a join asks (dialTLS). A TLS
+// configured for the dial required it in the handshake; with none, the system's roots
+// vouch for that host, read from Address, since an address literal leaves the stream's
+// ServerName empty. A page is shown no certificate, so it verifies no door.
+func (c *Config) DoorVerified(conn *tls.Conn) bool {
+	if !buildDialsTCP || conn == nil {
+		return false
+	}
+	e, err := ParseEndpoint(c.Address)
+	host, sent := e.Hostname(), conn.ConnectionState().PeerCertificates
+	if err != nil || host == "" || len(sent) == 0 {
+		return false
+	}
+	return c.TLS != nil || verifyChain(sent, host) == nil
 }
 
 // secureClient is the TLS a vifs:// dial runs over its socket: the door's name is

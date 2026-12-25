@@ -271,7 +271,11 @@ field on a dial is what a native `wss://` join trusts when `-ca` names it
 the certificate itself (`network.PinTLS`), the one form a site's `door_fingerprint`
 is read in. With none, the dial trusts what the system's roots vouch for and takes a
 self-signed door as it is (`dialTLS`): encrypted, naming nobody, open to a man in the
-middle until a later handshake binds to the certificate. A browser's dial consults
+middle until a later handshake binds to the certificate. Such a door is joined and
+shown no sign-in: `Config.DoorVerified` asks more, that `-ca` or a pin named the
+certificate, or that the roots vouch for it as the host of the address dialed, an
+address literal's among them, and a dial moved to a link its site lists at another
+host carries none there (`dialListed`). A browser's dial consults
 neither: its own trust decides, and its build holds neither, so `TrustTLS` and
 `PinTLS` return no trust there and `LoadTLS` and `SelfSignedTLS`, which only a door
 uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext whatever
@@ -1037,9 +1041,9 @@ What the operator surface does not cover:
 - plaintext peers over tcp and `ws`; a participant key proves a place, never a
   person, so an open door admits whoever dials it, and a `wss://` door's
   certificate names the host to a browser, not the player to the host. A
-  self-signed door encrypts and names nobody: a native join takes it as it is, open
-  to a man in the middle unless `-ca` pins it or a passphrase bound to that
-  certificate authenticates both ends
+  self-signed door encrypts and names nobody: a native join takes it as it is, showing
+  it no sign-in, open to a man in the middle unless `-ca` pins it or a passphrase
+  bound to that certificate authenticates both ends
   ([Auth and session design §3.5](auth-session-design.md#35-passphrase-doors));
 - host loss hands the term down the succession list (§8), and every survivor
   that reaches no candidate, or every survivor when the session pinned its

@@ -303,8 +303,8 @@ type Wiring struct {
 	// they hold shares; Normalize gives a run built another way one of its own.
 	Places *PlaceKeeper
 
-	// SignIns is the process's sign-ins by site, which a dial to a site's front door
-	// shows over TLS; every run of the process shares one.
+	// SignIns is the process's sign-ins by site, which a dial shows that site's front
+	// door (Config.SignIn); every run of the process shares one.
 	SignIns *SignInKeeper
 
 	// Links signs this run's peer links and checks the far end's against the roster,

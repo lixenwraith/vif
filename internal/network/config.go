@@ -38,9 +38,9 @@ type Config struct {
 	// between adds it.
 	Ticket *Signed
 
-	// SignIn is the site's sign-in the dial shows a front door reached over TLS
-	// (AuthRequest.SignIn), which the router between reads and strips; over a plain
-	// stream it is kept back. Empty dials anonymously.
+	// SignIn is the site's sign-in the dial shows a front door whose certificate proved
+	// it the host dialed (DoorVerified), which the router between reads and strips
+	// (AuthRequest.SignIn); it is kept back from any other. Empty dials anonymously.
 	SignIn string
 
 	// Identity is the build half of what this peer is (wire contract, manifest and
