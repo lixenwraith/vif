@@ -76,18 +76,15 @@ func (d *standDialer) dial(from netip.Addr) (net.Conn, error) {
 	return conn, nil
 }
 
-// standRefusal reads a frame that turns a dial away, nil for any other.
+// standRefusal reads a frame that turns a dial away as a dialer does, nil for any other:
+// a question and a reply carry a refusal alike.
 func standRefusal(msg *link.Message) error {
-	var body struct {
-		Code  network.RefusalCode `json:"code"`
-		Error string              `json:"error"`
-		Wait  int                 `json:"wait"`
-	}
+	var frame network.AuthResponse
 	if (msg.Type != network.MsgJoinReply && msg.Type != network.MsgAuthResponse) ||
-		json.Unmarshal(msg.Payload, &body) != nil || body.Error == "" {
+		json.Unmarshal(msg.Payload, &frame) != nil {
 		return nil
 	}
-	return &network.Refusal{Code: body.Code, Reason: body.Error, Wait: time.Duration(body.Wait) * time.Second}
+	return frame.Refused()
 }
 
 // standJoin plays a joiner's dial on conn: the name, the door's question answered

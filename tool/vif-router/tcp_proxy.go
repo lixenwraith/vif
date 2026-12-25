@@ -202,14 +202,16 @@ func namedByHub(h *network.TunnelHub, id string) []any {
 	return named(id, n != 0, n)
 }
 
-// plain is err's text without the two ends a connection error names: a record names
-// an address only where the router refuses a connection.
+// plain is err as a record says it: one line of what prints (link.PlainLine), since an
+// error quotes a far end's words, and without the two ends a connection error names, an
+// address being a record's only where the router refuses a connection.
 func plain(err error) string {
+	text := err.Error()
 	var op *net.OpError
-	if !errors.As(err, &op) || op.Err == nil {
-		return err.Error()
+	if errors.As(err, &op) && op.Err != nil {
+		text = strings.Replace(text, op.Error(), op.Op+": "+op.Err.Error(), 1)
 	}
-	return strings.Replace(err.Error(), op.Error(), op.Op+": "+op.Err.Error(), 1)
+	return link.PlainLine(text, link.PlainLineMax)
 }
 
 // tcpRouter is the native front door: one port for every session, which places a
@@ -304,7 +306,7 @@ func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 		src, err := readProxyHeader(conn)
 		said()
 		if err != nil {
-			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", err)
+			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", plain(err))
 			_ = conn.Close()
 			return nil, nil, nil, false
 		}
@@ -558,10 +560,10 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 	case err == nil || errors.As(err, &refused):
 	case errors.Is(err, errSessionUnroutable):
 		// Which check found the pod out of reach is for the log.
-		r.log.Warn("session unroutable", append(namedByHub(r.tunnels, id), "error", err)...)
+		r.log.Warn("session unroutable", append(namedByHub(r.tunnels, id), "error", plain(err))...)
 		err = errSessionUnroutable
 	default:
-		r.log.Error("route session", append(namedByHub(r.tunnels, id), "error", err)...)
+		r.log.Error("route session", append(namedByHub(r.tunnels, id), "error", plain(err))...)
 		err = errors.New("could not resolve the session")
 	}
 	return podIP, err
@@ -633,7 +635,7 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 		if err != nil {
 			release()
 			refund()
-			r.log.Info("door refused", "game", req.Game != nil, "error", err)
+			r.log.Info("door refused", "game", req.Game != nil, "error", plain(err))
 			return
 		}
 		r.log.Info("door published", "door", door.Number(), "doors", r.tunnels.Count(),

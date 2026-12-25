@@ -213,12 +213,29 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	}))
 	defer misread.Close()
 	var rows struct{ Rows map[string]string }
+	number := []byte(`{"host":` + strings.Repeat("7", 2*link.PlainLineMax) + `}`)
+	dial := func(script []byte) (*PendingJoin, error) {
+		cfg := DefaultConfig()
+		cfg.Dial = func() (net.Conn, error) { return &scripted{in: bytes.NewReader(script)}, nil }
+		p, _, err := PreviewSession("holder:0", cfg)
+		return p, err
+	}
+	previewed := testOffer()
+	previewed.Assigned = 0
+	_, previews := dial(frames(MsgJoinPreview, number))
+	seated, err := dial(frames(MsgJoinPreview, previewed, MsgJoinOffer, number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, offers := seated.Seat()
 	for what, err := range map[string]error{
-		"answers no HTTP":                  post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
-		"answers what this build misreads": post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
+		"a site that answers no HTTP":              post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
+		"a site whose answer this build misreads":  post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
+		"a host whose preview this build misreads": previews,
+		"a host whose offer this build misreads":   offers,
 	} {
 		if err == nil || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
-			t.Errorf("a site that %s fails as %q", what, err)
+			t.Errorf("%s fails as %q", what, err)
 		}
 	}
 	for _, code := range []RefusalCode{0, RefusalFull} {

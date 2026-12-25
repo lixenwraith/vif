@@ -1591,7 +1591,7 @@ func openJoinOn(conn net.Conn, base *Config, kind link.MessageType) (*PendingJoi
 	var preview SessionOffer
 	if err := json.Unmarshal(msg.Payload, &preview); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("join handshake preview: %w", err)
+		return nil, link.PlainFailure(fmt.Errorf("join handshake preview: %w", err))
 	}
 	return &PendingJoin{conn: link.NewStream(conn), base: *base, offer: preview}, nil
 }
@@ -1652,7 +1652,7 @@ func (p *PendingJoin) SeatAs(choice SeatChoice) (SessionOffer, error) {
 	}
 	var offer SessionOffer
 	if err := json.Unmarshal(msg.Payload, &offer); err != nil {
-		return SessionOffer{}, fmt.Errorf("join handshake offer: %w", err)
+		return SessionOffer{}, link.PlainFailure(fmt.Errorf("join handshake offer: %w", err))
 	}
 	if err := offer.Validate(); err != nil {
 		return SessionOffer{}, err
@@ -1831,7 +1831,7 @@ func (p *PendingJoin) WaitStart() (SessionOffer, error) {
 	}
 	var final SessionOffer
 	if err := json.Unmarshal(msg.Payload, &final); err != nil {
-		return SessionOffer{}, fmt.Errorf("join start roster: %w", err)
+		return SessionOffer{}, link.PlainFailure(fmt.Errorf("join start roster: %w", err))
 	}
 	if err := final.Validate(); err != nil {
 		return SessionOffer{}, err

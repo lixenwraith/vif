@@ -1117,7 +1117,9 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		t.Fatal(err)
 	}
 	watched := newAudiences(8, 8)
+	var front *tcpRouter
 	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames, func(r *tcpRouter) {
+		front = r
 		r.log, r.sessions, r.ticket, r.accounts, r.tls, r.audiences = logger, &fakeSessionAllocator{podIP: "127.0.0.1"},
 			router, accounts, secure, watched
 		_, r.game, _ = net.SplitHostPort(pod.addr)
@@ -1150,6 +1152,15 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		_ = raw.(*net.TCPConn).SetLinger(0)
 		_ = raw.Close()
 	}
+
+	// A run that hung up before its door was named.
+	gone, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = gone.Close()
+	published, _ := json.Marshal(network.PublishRequest{Protocol: network.ProtocolVersion})
+	front.tunnel(gone, gone.RemoteAddr(), link.NewMessage(network.MsgSessionPublish, published))
 
 	// A private routed game, whose door serves the feed of a host showing it.
 	feeding := startFeedingPod(t, network.Key{})
@@ -1245,10 +1256,77 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 			t.Errorf("the router's record names an address: %s", line)
 		}
 	}
-	for _, want := range []string{"door published", "door route opened", "session feed opened", "session watched",
+	for _, want := range []string{"door refused", "door published", "door route opened", "session feed opened", "session watched",
 		"door dropped", "session route closed", "session route admission ended", refusedWithoutAHeader} {
 		if !strings.Contains(logs.String(), `"msg":"`+want+`"`) {
 			t.Errorf("no %q record among the router's:\n%s", want, logs.String())
+		}
+	}
+}
+
+// TestAFarEndsWordsReachARecordAsOnePrintableLine: why a pod says it is not live, what a
+// failed lookup quotes, a pod's question and its preview that no build reads, and the
+// source an edge's header names are each, in the router's records, what prints of them
+// within link.PlainLineMax.
+func TestAFarEndsWordsReachARecordAsOnePrintableLine(t *testing.T) {
+	const said, want = "not\x1b[2J ready\r\n\u202e yet", "not[2J ready yet"
+	long := said + strings.Repeat("x", 2*link.PlainLineMax)
+	logs := &accountingLog{}
+	logged := func(r *tcpRouter) { r.log = slog.New(slog.NewJSONHandler(logs, nil)) }
+	// asking is a pod whose question, or its preview for the router's watch, names a number
+	// no field holds.
+	asking, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = asking.Close() })
+	go func() {
+		for {
+			conn, err := asking.Accept()
+			if err != nil {
+				return
+			}
+			kind, field := network.MsgAuthResponse, "code"
+			if first, err := link.DecodeWithin(conn, network.MaxSessionName); err == nil && first.Type == network.MsgSessionWatch {
+				kind, field = network.MsgJoinPreview, "host"
+			}
+			_ = link.NewMessage(kind, []byte(`{"`+field+`":`+strings.Repeat("7", 2*link.PlainLineMax)+`}`)).Encode(conn)
+			_ = conn.Close()
+		}
+	}()
+	pod := &testPod{addr: asking.Addr().String()}
+	at := func(sessions sessionAllocator, with ...func(*tcpRouter)) string {
+		return startFrontDoor(t, sessions, newHolds(4), network.NewAdmissionLimiter(), pod, append(with, logged)...)
+	}
+	up := &fakeSessionAllocator{podIP: "127.0.0.1"}
+	_ = join(at(&fakeSessionAllocator{routeErr: fmt.Errorf("%w: a pod is not live: %s", errSessionUnroutable, long)}), routedID)
+	_ = join(at(&fakeSessionAllocator{routeErr: errors.New("list Pods: " + long)}), routedID)
+	_ = join(at(up, func(r *tcpRouter) { r.ticket = network.NewKey() }), routedID)
+	_, _, _ = spectate(at(up, func(r *tcpRouter) { r.audiences = newAudiences(1, 0) }), routedID, nil)
+	edge, err := net.Dial("tcp", at(up, func(r *tcpRouter) { r.proxyProtocol = true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer edge.Close()
+	_, _ = io.WriteString(edge, "PROXY TCP4 not\x1b[2J\u202e 10.9.9.9 4000 7777\r\n")
+	for message, quoted := range map[string]string{
+		"session unroutable":                           want,
+		"route session":                                want,
+		"session route admission ended":                "number 777",
+		"session feed not opened":                      "number 777",
+		"front door connection without a PROXY header": "not[2J:4000",
+	} {
+		var record struct{ Msg, Error string }
+		eventually(t, "the record "+message, func() bool {
+			for _, line := range strings.Split(logs.String(), "\n") {
+				if json.Unmarshal([]byte(line), &record) == nil && record.Msg == message {
+					return true
+				}
+			}
+			return false
+		})
+		if text := record.Error; !strings.Contains(text, quoted) || link.PlainLine(text, link.PlainLineMax) != text {
+			t.Errorf("%q records %d bytes, %.200q; want what prints of %q within %d", message, len(text), text, quoted, link.PlainLineMax)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -648,6 +649,47 @@ func TestALevelsVerdictIsWhatItsReadingShows(t *testing.T) {
 	} {
 		if tc.reading.judge(250*time.Millisecond, &before); tc.reading.Verdict != tc.verdict {
 			t.Errorf("%s: %s %v, want %s", name, tc.reading.Verdict, tc.reading.Why, tc.verdict)
+		}
+	}
+}
+
+// TestTheLoadPrintsWhatADoorRefusesWithAsOneLine: what a door says as it turns a
+// stand-in's dial away, of a kind this build knows or of none, is read as a dialer reads
+// it, so the operator is shown one line of what prints of it, within link.PlainLineMax.
+func TestTheLoadPrintsWhatADoorRefusesWithAsOneLine(t *testing.T) {
+	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
+	door, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = door.Close() })
+	for _, code := range []network.RefusalCode{network.RefusalFull, math.MaxUint8} {
+		go func() {
+			conn, err := door.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = network.ReadSessionRoute(conn)
+			body, _ := json.Marshal(map[string]any{"code": code, "error": said + strings.Repeat("x", 2*link.PlainLineMax)})
+			_ = link.NewMessage(network.MsgJoinReply, body).Encode(conn)
+		}()
+		l := &load{dial: &standDialer{door: door.Addr().String()}, refused: map[string]int{}}
+		if l.play(routedID) != nil {
+			t.Fatal("a dial turned away joined")
+		}
+		r := loadReading{Refused: l.refused, Failed: l.failed.Load(), Errors: l.errors}
+		r.judge(time.Second, nil)
+		var shown bytes.Buffer
+		r.print(&shown)
+		if !strings.Contains(shown.String(), want) {
+			t.Errorf("a refusal of kind %d is not shown:\n%q", code, shown.String())
+		}
+		for _, line := range strings.Split(shown.String(), "\n") {
+			// The load's own words around it are under a hundred bytes.
+			if link.PlainLine(line, link.PlainLineMax+100) != line {
+				t.Errorf("a refusal of kind %d prints %d bytes, %.200q; want what prints of it", code, len(line), line)
+			}
 		}
 	}
 }

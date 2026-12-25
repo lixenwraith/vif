@@ -66,7 +66,7 @@ func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func
 	return func(conn net.Conn) error {
 		err := serve(conn)
 		if err != nil {
-			m.log.Info("admit", "msg", "watch dial not served", "remote", conn.RemoteAddr().String(), "error", err.Error())
+			m.log.Info("admit", "msg", "watch dial not served", "remote", conn.RemoteAddr().String(), "error", link.PlainFailure(err).Error())
 		}
 		return err
 	}

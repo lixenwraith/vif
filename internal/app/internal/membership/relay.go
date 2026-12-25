@@ -613,7 +613,7 @@ func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin
 func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	var req network.RelayJoin
 	if err := json.Unmarshal(body, &req); err != nil {
-		m.log.Warn("session", "msg", "relayed join step unreadable", "relay", from, "error", err.Error())
+		m.log.Warn("session", "msg", "relayed join step unreadable", "relay", from, "error", link.PlainFailure(err).Error())
 		return
 	}
 	if !m.world.IsSessionCoordinator() {

@@ -303,7 +303,8 @@ one. Anything else keeps the system's words. What a far end says for itself read
 one line of what prints, `PlainLineMax` (512) bytes at most (`PlainLine`): a site's, a
 route's or a host's refusal, which its writer cuts the same way, the build a mismatch
 quotes, a scenario's name and description, the doors `:session` names, why a feed
-ended.
+ended, and why a handshake failed (`PlainFailure`), since an error quotes a number a
+frame holds whole: on a status line as in a run's log and the router's.
 
 `network.Dial` is where a WebSocket route diverges and stops diverging: a `ws://` or
 `wss://` target is opened as the page's own WebSocket in a browser, or with

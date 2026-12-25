@@ -224,8 +224,9 @@ func (d door) open(conn net.Conn, cfg *Config) (accept func(net.Conn) (PeerID, e
 }
 
 // run picks the handshake conn runs and runs it; a join's reads a stream that calls
-// prepared once its dial waits for a person. A panic there is that dial's failure, its
-// stack for the log: nothing a dialer sends ends the run it dials.
+// prepared once its dial waits for a person. Its failure is a line, since it may quote
+// what the dialer sent. A panic there is that dial's failure too, its stack for the log:
+// nothing a dialer sends ends the run it dials.
 func (d door) run(conn net.Conn, cfg *Config, prepared func() bool) (id PeerID, served bool, link net.Conn, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -240,6 +241,9 @@ func (d door) run(conn net.Conn, cfg *Config, prepared func() bool) (id PeerID, 
 		id, err = accept(joining{link, prepared})
 	default:
 		id, err = accept(link)
+	}
+	if err != nil {
+		err = PlainFailure(err)
 	}
 	return id, served, link, err
 }

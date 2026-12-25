@@ -3,6 +3,7 @@ package network
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -679,6 +680,33 @@ func TestAPanicInAHandshakeEndsItsConnectionAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, "the next dial is a peer", func() bool { return port.PeerCount() == 1 })
+}
+
+// TestAFailedHandshakeIsReportedAsOneLine: why a dial was not admitted, which may quote
+// what it sent, is told to the log and to a player as what prints of it within
+// PlainLineMax, its cause kept.
+func TestAFailedHandshakeIsReportedAsOneLine(t *testing.T) {
+	t.Parallel()
+
+	const said, want = "sent \x1b[2J a number\r\n", "sent [2J a number"
+	cause := errors.New(said + strings.Repeat("7", 2*PlainLineMax))
+	logged := make(chan error, 1)
+	cfg := testConfigFor(RoleHost, "127.0.0.1:0")
+	cfg.OnError = func(err error) { logged <- err }
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) { return 0, fmt.Errorf("handshake: %w", cause) }
+	port := NewSocketPort(cfg)
+	if err := port.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer port.Close()
+	if _, err := dialDoor(t, port.Addr()).Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	for who, err := range map[string]error{"the log": <-logged, "a player": <-port.Errors()} {
+		if line := err.Error(); !strings.Contains(line, want) || PlainLine(line, PlainLineMax) != line || !errors.Is(err, cause) {
+			t.Errorf("%s is told %d bytes, %.80q; want what prints of its cause within %d", who, len(line), line, PlainLineMax)
+		}
+	}
 }
 
 // TestAStartGateConfirmationBelongsToOneLink pins what a confirmation names. Keyed
