@@ -32,7 +32,8 @@ const (
 	// and the scheduler and event goroutines.
 	ModePlay Mode = iota
 	// ModeHeadless has no presentation or audio and runs on a manual clock the
-	// caller ticks. An authored script may still attach the network service.
+	// caller ticks. An authored script's run or a bot's may still attach the network
+	// service.
 	ModeHeadless
 	// ModeReplay presents a recorded run: terminal and renderer, but a manual clock
 	// the caller ticks and geometry taken from the journal rather than the terminal
