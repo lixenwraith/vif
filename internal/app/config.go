@@ -138,7 +138,7 @@ func configForJoin(local runConfig, o network.SessionOffer) (runConfig, error) {
 	// The corpus is not taken at all: what a player types is resolved here, from
 	// this machine's roots or -d, and never reconciled with the coordinator.
 	if !local.Resources.Embedded {
-		local.Resources.Scenario = fromAnchor.Resources.Scenario
+		local.Resources.NameScenario(fromAnchor.Resources.Scenario)
 	}
 	// The map latch travels with identity rather than being adopted afterwards: the
 	// FSM boots inside New and spawns cursor slot zero at the center of whatever map

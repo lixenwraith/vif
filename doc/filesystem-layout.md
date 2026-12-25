@@ -122,8 +122,9 @@ A relative `XDG_CONFIG_HOME` is passed over for `$HOME/.config/vif`; it, a relat
 `VIF_SYSTEM_ROOTS` entry (each once), a root that cannot be examined and a `[paths]`
 `~/` value with no home are each said once: the start's status line opens `Passed
 over: ...`, and `-check` prints `passed over: ...` before its `settings` line. A
-scenario or keymap name `vif.toml` gives is looked up in the roots, then embedded,
-never in the working directory; a flag's (`-s`, `-k`) is a file there first, and so
+scenario or keymap name `vif.toml` gives, or the scenario's a joined session gives, is
+looked up in the roots, then embedded, never in the working directory, and a session's
+that is a path or a link nowhere; a flag's (`-s`, `-k`) is a file there first, and so
 is a restart's (`:n td`), unless `vif.toml` named the same.
 
 | Resource | Path in each root | Final fallback |

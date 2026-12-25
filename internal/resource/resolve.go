@@ -48,8 +48,9 @@ type Options struct {
 	// one is read up to date, never written back.
 	ForeignDir, ForeignKeymap bool
 
-	// settingsScenario and settingsKeymap are what a vif.toml named Scenario and Keymap:
-	// while they stand, a name is found in the roots alone, never where the run started.
+	// settingsScenario and settingsKeymap are what a vif.toml, or a session's offer
+	// (NameScenario), named Scenario and Keymap: while they stand, a name is found in the
+	// roots alone, never where the run started.
 	settingsScenario, settingsKeymap string
 
 	// Embedded forces the built-in scenario and corpus.
@@ -277,6 +278,15 @@ func (o *Options) ApplySettings(s paths.Settings, store *paths.SettingsStore) {
 		o.Scenario, o.Content, o.settingsScenario = p.Scenario, p.Content, named("paths.scenario", p.Scenario)
 	}
 	o.Downloads, o.SaveDownloads = cmp.Or(p.Downloads, paths.DefaultDownloadsDir()), s.Session.SaveDownloads
+}
+
+// NameScenario has the scenario a far end names looked for below the roots alone, and
+// none where that is a path or a web link, which are this machine's own to give.
+func (o *Options) NameScenario(name string) {
+	if !paths.IsScenarioName(name) {
+		name = ""
+	}
+	o.Scenario, o.settingsScenario = name, name
 }
 
 // UpgradeKeymap brings the player's own keymap up to this build's in place
