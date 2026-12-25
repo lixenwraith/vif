@@ -1945,7 +1945,7 @@ func (m *Membership) waitForStartup(port *link.SocketPort, signals <-chan os.Sig
 				return ErrSessionCanceled
 			}
 		case err := <-port.Errors():
-			m.run.ShowStartupStatus("Join rejected: " + err.Error() + "; still waiting")
+			m.run.ShowStartupStatus(PortReport(err) + "; still waiting")
 		case <-port.Changes():
 		}
 	}
@@ -1982,6 +1982,19 @@ func (m *Membership) DoorErrors() <-chan error {
 		return nil
 	}
 	return port.Errors()
+}
+
+// PortReport is what a run's player is told of a port's report: a dial its door refused,
+// a link it closed for what that sent, or a dial it lost.
+func PortReport(err error) string {
+	var refused *network.Refusal
+	switch {
+	case errors.As(err, &refused):
+		return "Refused a join: " + refused.Reason
+	case errors.Is(err, link.ErrPastShare):
+		return "Link closed: " + err.Error()
+	}
+	return "A join failed: " + err.Error()
 }
 
 // ActivateNetworkSession closes the crossing window before terminal input is read,

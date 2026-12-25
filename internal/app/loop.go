@@ -373,15 +373,7 @@ func (a *App) Loop() (*restartRequest, error) {
 }
 
 func (a *App) showDoorError(err error) {
-	said := "A join failed: " + err.Error()
-	var refused *network.Refusal
-	switch {
-	case errors.As(err, &refused):
-		said = "Refused a join: " + refused.Reason
-	case errors.Is(err, link.ErrPastShare):
-		said = "Link closed: " + err.Error()
-	}
-	a.ctx.SetStatusMessage(said, parameter.StatusAlert)
+	a.ctx.SetStatusMessage(membership.PortReport(err), parameter.StatusAlert)
 }
 
 // takeEvent passes a presentation's event down the dumb pipe: key event → machine →

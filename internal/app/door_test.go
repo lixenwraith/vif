@@ -742,7 +742,7 @@ func TestARunsDoorRecordsADialItRefusedOnceAsItsOwn(t *testing.T) {
 	if _, err := stranger.Write([]byte{0xff}); err != nil { // no dial a door takes opens with it
 		t.Fatal(err)
 	}
-	waitUntil(t, func() bool { return strings.Contains(a.Context().GetStatusMessage(), "Join rejected") },
+	waitUntil(t, func() bool { return strings.Contains(a.Context().GetStatusMessage(), "A join failed") },
 		"the lobby showing the dial its door refused")
 	vlog.Shutdown(time.Second)
 
