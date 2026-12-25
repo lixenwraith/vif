@@ -280,20 +280,21 @@ of the issuers to trust, or `sha256:<hex>` pinning the certificate itself
 the system's roots for the whole run: every door it dials over TLS goes by it, one it
 joins or spectates, one it comes back to and the router it publishes its own at
 (`DoorTunnel.Trust`), so its file holds every authority the run dials, and a fingerprint
-serves a run whose doors show the one certificate. A request of a site over https is no
-door's dial, and goes by the system's roots (`pkg/fetch`). With no `-ca`, a dial trusts
-what the system's roots vouch for and takes a self-signed door as it is (`dialTLS`):
-encrypted, naming nobody, open to a man in the middle until a later handshake binds to
-the certificate. Such a door is joined and shown no sign-in: `Config.DoorVerified` asks
-more, that `-ca` named the certificate, that the door's own host did over https, or that
-the roots vouch for it as the host of the address dialed, an address literal's among
-them, and it holds for no stream that `Config.Dial` opened in that address's place. A
-site's pin is read at the door it names and no other (`Config.trust`), and a dial moved
-to a link its site lists at another host carries no sign-in there (`dialListed`). A
-browser's dial consults neither: its own trust decides, and its build holds neither, so
-`TrustTLS` and `PinTLS` return no trust there and `LoadTLS` and `SelfSignedTLS`, which
-only a door uses, are unavailable in a browser. A tcp and a `ws` door stay plaintext
-whatever either holds. A bind or dial that fails is reported as
+serves a run whose doors show the one certificate; given empty, as an unset variable
+leaves it, `-ca` is refused. A request of a site over https is no door's dial, and goes
+by the system's roots (`pkg/fetch`). With no `-ca`, a dial trusts what the system's roots
+vouch for and takes a self-signed door as it is (`dialTLS`): encrypted, naming nobody,
+open to a man in the middle until a later handshake binds to the certificate. Such a
+door is joined and shown no sign-in: `Config.DoorVerified` asks more, that `-ca` named
+the certificate, that the door's own host did over https, or that the roots vouch for it
+as the host of the address dialed, an address literal's among them, and it holds for no
+stream that `Config.Dial` opened in that address's place. A site's pin is read at the
+door it names and no other (`Config.trust`). A dial moved to a link its site lists takes
+none in the clear in that door's place or under `-ca`, and carries no sign-in to another
+host (`dialListed`). A browser's dial consults neither: its own trust decides, and its
+build holds neither, so `TrustTLS` and `PinTLS` return no trust there and `LoadTLS` and
+`SelfSignedTLS`, which only a door uses, are unavailable in a browser. A tcp and a `ws`
+door stay plaintext whatever either holds. A bind or dial that fails is reported as
 what the player can do (`plainNetError`): a port below 1024, a port in use, an
 address not of this machine, a name not found, nothing listening, an unreachable
 network, no answer, a certificate this machine does not trust; a dial that connects

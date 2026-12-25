@@ -312,6 +312,7 @@ func TestARefusedInvocationChangesNothing(t *testing.T) {
 		{args: []string{"-l=" + logs, "-log-stdout", "-check"}},
 		{args: []string{"-color", "256", "-serve", "127.0.0.1:0", "-first-join", "1ms"}},
 		{args: []string{"-serve", "127.0.0.1:0", "-first-join", "1ms", "-passphrase-file="}},
+		{args: []string{"-join", site.URL, "-headless", "-bot", "-ca="}},
 		{args: []string{"-headless", "-bot", "-host", "127.0.0.1:0", "-passphrase", "new", "-probe", ":7778"}},
 		{args: []string{"-host", "127.0.0.1:0", "-passphrase", "new", "-l=" + filepath.Join(root, paths.SettingsFile, "log")}},
 		{args: []string{"-script", filepath.Join(dir, "none.toml")}},

@@ -167,9 +167,6 @@ func main() {
 				link.Fingerprint(sessionTLS)))
 		}
 	}
-	if sessionErr == nil && flagSession.ca != "" {
-		sessionTrust, sessionErr = link.TrustTLS(flagSession.ca)
-	}
 	if sessionErr == nil && flagSession.passphrase == "new" {
 		if flagSession.join != "" || flagSession.spectate != "" {
 			sessionErr = errors.New("-passphrase new makes a host's passphrase; a joiner gives the host's")
@@ -178,8 +175,14 @@ func main() {
 			announce = append(announce, fmt.Sprintf("-passphrase: the doors take %s; :session shows it, and a joiner gives it with -passphrase or :join <target> <passphrase>", flagSession.passphrase))
 		}
 	}
-	flag.Visit(func(f *flag.Flag) { // given empty, as an unset variable leaves it, it names no file
-		if sessionErr == nil && f.Name == "passphrase-file" {
+	flag.Visit(func(f *flag.Flag) { // one given empty, as an unset variable leaves it, names no file
+		switch {
+		case sessionErr != nil:
+		case f.Name == "ca" && flagSession.ca == "":
+			sessionErr = errors.New("-ca names no file or fingerprint")
+		case f.Name == "ca":
+			sessionTrust, sessionErr = link.TrustTLS(flagSession.ca)
+		case f.Name == "passphrase-file":
 			flagSession.passphrase, sessionErr = readPassphrase(flagSession.passphraseFile)
 		}
 	})
