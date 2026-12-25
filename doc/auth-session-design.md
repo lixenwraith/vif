@@ -307,8 +307,8 @@ place that key holds, whatever gate the door keeps; a relay asks the authority f
 the challenge its door asks (`RelayNonce`) and carries the proofs on, so it can take
 nobody's place; the relays on one link have as many challenges outstanding between
 them as one door holds dials (`relayNoncesKept`), and one more ends the asking relay's
-own oldest there, the link's where it has none, never another link's. The keeper's store
-is every host's: a page's `localStorage`, an entry a place, each tab's own
+own oldest there, the link's where it has none, never another link's. The keeper's
+store is every host's: a page's `localStorage`, an entry a place, each tab's own
 `sessionStorage` where Web Locks are not offered, a
 terminal's or a desktop window's `places/` under the user's state directory, a file a
 place for the user alone (`paths.PlaceDir`), Android's in the app's files, each
@@ -429,10 +429,11 @@ the site.
   holder once at a time; one linked there refuses the dial as its own key's would
   (`settleStaleLink`), before the seat gives any place up. The last new one is the
   host's own note, so a successor goes by the place the pass's key holds alone. A
-  keeper given a new place on a pass forgets the old one with it once the session holds it no more (`PlaceKeeper.spend`), so another run of the
-  user comes in as a newcomer does. It is what spares a redial the gate: the
-  passphrase exchange at a player's door (§3.5), the ticket at a pod's (§3.6). The
-  stream of a run's own bots, gated by nothing, asks for none.
+  keeper given a new place on a pass forgets the old one with it once the session
+  holds it no more (`PlaceKeeper.spend`), so another run of the user comes in as a
+  newcomer does. It is what spares a redial the gate: the passphrase exchange at a
+  player's door (§3.5), the ticket at a pod's (§3.6). The stream of a run's own bots,
+  gated by nothing, asks for none.
 - **Revoked** by a drop (`:player drop`), which puts the key, and the account when
   the pass names one, on the keep-out list, and by the session's end. The list is
   session state as the roster and the chain are: the offer and the handoff record
@@ -651,6 +652,10 @@ at the router, whose tables hold eight keys for each player its ceiling carries
 - **At a pod**: every dial arrives from the node's address, so a pod run with
   `-admit ticket` spends no address budget and charges the ticket's subject, the
   player the router named; a pass, a participant's own redial, spends none.
+- **At a run's own port**: an address's joins and, apart from them, its peer links
+  (`PeerLinkGate.Charge`) are `NetworkAdmitBurst` a `NetworkAdmitWindow` each, charged
+  before a key or a proof is read; a participant refused a peer link so dials that end
+  again once its window is over.
 - **Doors**: `-doors-per-address` publications an address holds, an IPv6 one's
   /64, and the join budget per publication; a routed game's new name spends the
   create budget instead; by account once the publish ticket lands (§9).
@@ -965,8 +970,8 @@ The session layer, `internal/network`:
   token.
 - `config.go`: `Config.Keys`, `Config.Identity`, `Config.SignIn`, `RequestSession`.
 - `fuzz_test.go`, `mux_test.go`, `admission_test.go` and `account_test.go`: the fuzz
-  targets over both ends of the handshake, the peer link, a control connection's streams
-  and the tokens, the account exchange against a stand-in.
+  targets over both ends of the handshake, the peer link, a control connection's
+  streams and the tokens, the account exchange against a stand-in.
 
 The link, `pkg/network`:
 
@@ -983,7 +988,8 @@ The link, `pkg/network`:
 
 The protocol and the run:
 
-- `internal/converge/reach.go`: `Reach.admitPeerLink`.
+- `internal/converge/reach.go`: `PeerLinkGate`, `Reach.admitPeerLink` and
+  `Reach.openPeerLink`, the addresses a chain takes (`resolveDeclared`, `NoteDoor`).
 - `internal/converge/authority.go`: `onReport`, `takeBack`, where reports and
   handoffs are flooded and forwarded.
 - `internal/system/network.go`: `crossingRules`, `admissibleFromSource`,
@@ -997,14 +1003,16 @@ Membership, `internal/app/internal/membership`:
 
 - `place.go`: `PlaceKeeper`, which keeps keys, passes and slots, each place held by
   its process, and `proving`, a dial's hold on what it proves (`dial`, `proofs`,
-  `take`).
+  `take`, `spend`).
 - `signin.go`: `SignInKeeper`, the sign-ins by site.
 - `identity.go`: `buildIdentity`, `joinerReport`.
 - `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
   `keepOutKey`, `issuePassLocked`, `checkPass`, `keyedLocked`, `ownKey`, `LocalKey`,
-  `settleStaleLink`, `yieldLocked`, `redialSeat`.
+  `settleStaleLink`, `yieldLocked`, `redialSeat`, `wayHolder`, `passSeatedLocked`,
+  `takenLocked`, `PlacesElsewhere`.
 - `relay.go`: a relay's acceptor, `relayNonce`, and the proofs it carries to the
-  authority, which `issueRelayNonce` and `relayedKeys` check.
+  authority, which `issueRelayNonce` and `relayedKeys` check; the joins on their way in
+  (`relayedJoin`, `assignRelayedLocked`, `retireRelayedLocked`) and `passAlone`.
 - `converge.go`: `redial`, `redialDoor`, where a pass is shown.
 - `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
   `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
