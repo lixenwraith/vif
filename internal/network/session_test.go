@@ -435,8 +435,9 @@ func TestSocketSessionHandshakeAndDisconnect(t *testing.T) {
 }
 
 // pressHost serves offer through a coordinator that previews it, counting the
-// places it assigns and gives back, with window as its ready period.
-func pressHost(t *testing.T, offer SessionOffer, window time.Duration) (host *link.SocketPort, assigned, released *atomic.Int32) {
+// places it assigns and gives back, with window as its ready period and its port's
+// configuration as edit leaves it.
+func pressHost(t *testing.T, offer SessionOffer, window time.Duration, edit ...func(*Config)) (host *link.SocketPort, assigned, released *atomic.Int32) {
 	t.Helper()
 	preview := offer
 	preview.Assigned = 0
@@ -452,6 +453,9 @@ func pressHost(t *testing.T, offer SessionOffer, window time.Duration) (host *li
 		Release:     func(link.PeerID) { released.Add(1) },
 		PressWindow: window,
 	}, time.Second)
+	for _, f := range edit {
+		f(hostCfg)
+	}
 	host = link.NewSocketPort(&hostCfg.Config)
 	t.Cleanup(func() { _ = host.Close() })
 	if err := host.Start(); err != nil {
@@ -519,6 +523,50 @@ func TestAPreparingDialHoldsNothingUntilItsSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return guest.Connected(uint32(offer.Host)) }, guest.Changes(), "the port on the join's stream")
+}
+
+// TestAPreparedDialKeepsNoHandshake: at a door with one handshake to give, a dial
+// waiting for its player's press keeps no other from its preview, and one that
+// prepares past as many as may wait is answered at its press as one that lapsed,
+// which its dialer dials again on. The one that waited is seated.
+func TestAPreparedDialKeepsNoHandshake(t *testing.T) {
+	host, assigned, _ := pressHost(t, testOffer(), 0, func(cfg *Config) { cfg.MaxHandshakes, cfg.MaxPrepared = 1, 1 })
+	prepare := func() *PendingJoin {
+		t.Helper()
+		// Refused while the host has yet to read that the dial before it prepared.
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+			pending, _, err := PreviewSession(host.Addr().String(), DebugConfig(link.RolePeer, ""))
+			switch {
+			case err == nil:
+				t.Cleanup(func() { _ = pending.Close() })
+				if err := pending.Prepared(); err != nil {
+					t.Fatal(err)
+				}
+				return pending
+			case time.Now().After(deadline):
+				t.Fatalf("a dial that waits for its press kept the next from its preview: %v", err)
+			}
+		}
+	}
+	first, second := prepare(), prepare()
+	unpressed := &Refusal{Code: RefusalUnpressed}
+	for late := time.After(2 * time.Second); ; {
+		select {
+		case err := <-host.Errors():
+			if !errors.Is(err, unpressed) {
+				continue // a dial that came before the one ahead of it was read
+			}
+		case <-late:
+			t.Fatal("a dial prepared past as many as may wait was not refused")
+		}
+		break
+	}
+	if _, err := second.Seat(); !errors.Is(err, unpressed) || RetryOf(err) != RetrySoon || assigned.Load() != 0 {
+		t.Fatalf("a press on a dial the door let go: %v, %d assigned; want it told to press again", err, assigned.Load())
+	}
+	if _, err := first.Seat(); err != nil || assigned.Load() != 1 {
+		t.Fatalf("a press on the dial that waited: %v, %d assigned; want its seat", err, assigned.Load())
+	}
 }
 
 // TestAHandshakeThatPanicsHoldsNoIdentity: the identity a seat was assigned goes back

@@ -85,7 +85,8 @@ func listenWebSocket(target string, cfg *Config) (net.Listener, error) {
 		return nil, err
 	}
 	l := &wsListener{scheme: u.Scheme, conns: make(chan *websocket.Conn),
-		tcp: &wsPort{Listener: tcp, places: make(chan struct{}, 4*cfg.handshakes()), closed: make(chan struct{})}}
+		tcp: &wsPort{Listener: tcp, closed: make(chan struct{}),
+			places: newPlaces(4*orDefault(cfg.MaxHandshakes, DefaultConfig().MaxHandshakes), cfg.HandshakeShare)}}
 	within := cmp.Or(cfg.ConnectTimeout, DefaultConfig().ConnectTimeout)
 	l.srv = &http.Server{
 		Handler:           http.HandlerFunc(l.upgrade),
@@ -155,26 +156,30 @@ func (l *wsListener) Addr() net.Addr { return wsAddr(l.scheme + "://" + l.tcp.Ad
 
 // wsPort is the TCP port a ws door's http.Server accepts from. It counts what waits
 // at the door, in TLS, in its request or upgraded: with no place left it accepts no
-// more until one is given up.
+// more until one is given up, and a connection past its address's share it closes.
 type wsPort struct {
 	net.Listener
-	places chan struct{}
+	places *places
 	closed chan struct{}
 	once   sync.Once
 }
 
 func (p *wsPort) Accept() (net.Conn, error) {
-	select {
-	case p.places <- struct{}{}:
-	case <-p.closed:
+	if !p.places.wait(p.closed) {
 		return nil, net.ErrClosed
 	}
-	conn, err := p.Listener.Accept()
-	if err != nil {
-		<-p.places
-		return nil, err
+	for {
+		conn, err := p.Listener.Accept()
+		if err != nil {
+			p.places.leave(BudgetKey{})
+			return nil, err
+		}
+		held := &place{in: p.places, key: AddrKey(conn.RemoteAddr())}
+		if p.places.charge(held.key) {
+			return &wsWaiting{TCPConn: conn.(*net.TCPConn), leave: sync.OnceFunc(held.leave)}, nil
+		}
+		_ = conn.Close() // and its place is the next one's
 	}
-	return &wsWaiting{TCPConn: conn.(*net.TCPConn), leave: sync.OnceFunc(func() { <-p.places })}, nil
 }
 
 func (p *wsPort) Close() error {

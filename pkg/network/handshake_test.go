@@ -66,51 +66,6 @@ func TestASilentDialerDoesNotStallTheAcceptLoop(t *testing.T) {
 	t.Fatal("a talking dialer was not admitted while a silent one held a handshake")
 }
 
-// TestTheHandshakeBudgetIsBounded pins what a flood of silent dialers costs: this
-// many goroutines and buffered readers, and no more. Past the budget a dial is
-// refused rather than queued, because queueing would put the accept loop back
-// behind a read the far end controls.
-func TestTheHandshakeBudgetIsBounded(t *testing.T) {
-	t.Parallel()
-
-	release := make(chan struct{})
-	var inFlight, peak atomic.Int64
-	cfg := DebugConfig(RoleHost, "127.0.0.1:0")
-	cfg.MaxHandshakes = 2
-	cfg.AcceptSession = func(net.Conn) (PeerID, error) {
-		n := inFlight.Add(1)
-		for {
-			if p := peak.Load(); n <= p || peak.CompareAndSwap(p, n) {
-				break
-			}
-		}
-		<-release
-		inFlight.Add(-1)
-		return 0, errors.New("held")
-	}
-
-	tr := NewTransport(cfg)
-	if err := tr.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	defer func() { _ = tr.Stop() }()
-
-	addr := tr.Addr().String()
-	for range 8 {
-		c, err := net.Dial("tcp", addr)
-		if err != nil {
-			continue // refused past the budget is the behavior under test
-		}
-		defer c.Close()
-	}
-
-	time.Sleep(150 * time.Millisecond)
-	if got := peak.Load(); got > int64(cfg.MaxHandshakes) {
-		t.Fatalf("%d handshakes ran at once, budget is %d", got, cfg.MaxHandshakes)
-	}
-	close(release)
-}
-
 // startTransport starts cfg's transport, stopped with the test.
 func startTransport(t *testing.T, cfg *Config) *Transport {
 	t.Helper()
@@ -196,6 +151,213 @@ func closingTogether(t *testing.T) (pair [2]net.Conn) {
 	return pair
 }
 
+// addressed is a listener whose streams come from the addresses a test names, since
+// not every platform has a second loopback address.
+type addressed chan net.Conn
+
+func (l addressed) Accept() (net.Conn, error) {
+	if conn, open := <-l; open {
+		return conn, nil
+	}
+	return nil, net.ErrClosed
+}
+func (l addressed) Close() error   { close(l); return nil }
+func (l addressed) Addr() net.Addr { return &net.TCPAddr{} }
+
+// streamFrom is a stream whose dialer shows host, and that dialer's end.
+type streamFrom struct {
+	net.Conn
+	host string
+}
+
+func (c streamFrom) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.ParseIP(c.host), Port: 1} }
+
+func dialFrom(t *testing.T, host string) (near, far net.Conn) {
+	t.Helper()
+	near, far = net.Pipe()
+	t.Cleanup(func() { _ = far.Close() })
+	return streamFrom{near, host}, far
+}
+
+// TestTheHandshakeBudgetIsBounded pins what a flood of silent dialers costs: this
+// many goroutines and buffered readers, and no more, one address holding them all
+// where it has no share. Past the budget a dial is refused rather than queued, because
+// queueing would put the accept loop back behind a read the far end controls.
+func TestTheHandshakeBudgetIsBounded(t *testing.T) {
+	t.Parallel()
+
+	release, refused := make(chan struct{}), make(chan error, 8)
+	var inFlight atomic.Int64
+	cfg := DebugConfig(RoleHost, "127.0.0.1:0")
+	cfg.MaxHandshakes, cfg.HandshakeShare = 2, 0
+	cfg.OnError = func(err error) { refused <- err }
+	cfg.AcceptSession = func(net.Conn) (PeerID, error) {
+		inFlight.Add(1)
+		<-release
+		return 0, errors.New("held")
+	}
+	tr := startTransport(t, cfg)
+	defer close(release)
+
+	for range cfg.MaxHandshakes {
+		dialDoor(t, tr.Addr())
+	}
+	until(t, "the budget is held", func() bool { return inFlight.Load() == int64(cfg.MaxHandshakes) })
+	for i := range 6 {
+		dialDoor(t, tr.Addr())
+		select {
+		case <-refused:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("dial %d past the budget was not refused", i+1)
+		}
+	}
+	if got := inFlight.Load(); got != int64(cfg.MaxHandshakes) {
+		t.Fatalf("%d handshakes ran at once, budget is %d", got, cfg.MaxHandshakes)
+	}
+}
+
+// TestOneAddressLeavesHandshakesForTheOthers: an address holds its share of the
+// handshakes in flight and no more, while another is served, and a stream that shows
+// none is in no share, up to the budget; one that ends is its address's to use again.
+func TestOneAddressLeavesHandshakesForTheOthers(t *testing.T) {
+	t.Parallel()
+
+	served, ended := make(chan struct{}, 8), make(chan error, 8)
+	door := make(addressed)
+	cfg := DebugConfig(RoleHost, "")
+	cfg.PreboundListener = door
+	cfg.MaxHandshakes, cfg.HandshakeShare = 7, 2
+	cfg.OnError = func(err error) { ended <- err }
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
+		served <- struct{}{}
+		_, err := conn.Read(make([]byte, 1))
+		return 0, err
+	}
+	startTransport(t, cfg)
+
+	const a, b, c, none = "192.0.2.1", "192.0.2.2", "2001:db8::1", ""
+	dial := func(host string) (far net.Conn, ok bool) {
+		t.Helper()
+		near, far := dialFrom(t, host)
+		door <- near
+		select {
+		case <-served:
+			return far, true
+		case <-ended:
+			return far, false
+		case <-time.After(2 * time.Second):
+			t.Fatalf("a dial from %s was neither served nor refused", host)
+			return nil, false
+		}
+	}
+	first, _ := dial(a)
+	for i, tt := range []struct {
+		host   string
+		served bool
+	}{{a, true}, {a, false}, {b, true}, {b, true}, {b, false}, {none, true}, {none, true}, {none, true}, {c, false}} {
+		if _, ok := dial(tt.host); ok != tt.served {
+			t.Fatalf("dial %d, from %s, was served: %t, want %t", i+2, tt.host, ok, tt.served)
+		}
+	}
+	_ = first.Close()
+	<-ended
+	if _, ok := dial(a); !ok {
+		t.Fatal("an address whose handshake ended was not served its next")
+	}
+}
+
+// TestAPreparedDialGivesItsHandshakeBack: a dial that waits for its player's press
+// leaves the handshakes for a cap of its own, of which an address holds its share too.
+func TestAPreparedDialGivesItsHandshakeBack(t *testing.T) {
+	t.Parallel()
+
+	waits, ended := make(chan bool, 8), make(chan error, 8)
+	door := make(addressed)
+	cfg := DebugConfig(RoleHost, "")
+	cfg.PreboundListener = door
+	cfg.MaxHandshakes, cfg.HandshakeShare, cfg.MaxPrepared = 1, 1, 2
+	cfg.OnError = func(err error) { ended <- err }
+	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
+		ok := conn.(interface{ Prepared() bool }).Prepared()
+		waits <- ok
+		if !ok {
+			return 0, errors.New("as many wait already")
+		}
+		_, err := conn.Read(make([]byte, 1))
+		return 0, err
+	}
+	startTransport(t, cfg)
+
+	for i, tt := range []struct {
+		host  string
+		waits bool
+	}{{"192.0.2.1", true}, {"192.0.2.1", false}, {"192.0.2.2", true}, {"192.0.2.3", false}} {
+		near, _ := dialFrom(t, tt.host)
+		door <- near
+		select {
+		case ok := <-waits:
+			if ok != tt.waits {
+				t.Fatalf("dial %d, from %s, was let wait: %t, want %t", i+1, tt.host, ok, tt.waits)
+			}
+			if !ok {
+				<-ended
+			}
+		case err := <-ended:
+			t.Fatalf("dial %d, from %s, found no handshake beside the dials that wait: %v", i+1, tt.host, err)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("dial %d, from %s, was not answered", i+1, tt.host)
+		}
+	}
+}
+
+// TestAStreamHandedToAPortTakesNoShare: one this process opened to itself has
+// no dialer, so it is served while every handshake is held; those of a door a router
+// publishes all show the router's address, so they fill the budget past a share and
+// the next waits for one to end.
+func TestAStreamHandedToAPortTakesNoShare(t *testing.T) {
+	t.Parallel()
+
+	served := make(chan string, 8)
+	cfg := DebugConfig(RoleHost, "")
+	cfg.MaxHandshakes, cfg.HandshakeShare = 2, 1
+	tr := startTransport(t, cfg)
+	hand := func(name string, conn net.Conn) {
+		go tr.serveConn(conn, door{join: func(conn net.Conn) (PeerID, error) {
+			served <- name
+			_, err := conn.Read(make([]byte, 1))
+			return 0, err
+		}})
+	}
+	serves := func(want string) {
+		t.Helper()
+		select {
+		case name := <-served:
+			if name != want {
+				t.Fatalf("%s was served, want %s", name, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s was not served", want)
+		}
+	}
+
+	var routed [2]net.Conn
+	for i := range routed {
+		var near net.Conn
+		near, routed[i] = dialFrom(t, "192.0.2.1")
+		hand("a routed stream", near)
+		serves("a routed stream")
+	}
+	near, _ := dialFrom(t, "192.0.2.1")
+	hand("a routed stream past the budget", near)
+	time.Sleep(20 * time.Millisecond) // it waits
+	own, far := Pipe()
+	t.Cleanup(func() { _ = far.Close() })
+	hand("this process's own stream", own)
+	serves("this process's own stream")
+	_ = routed[0].Close()
+	serves("a routed stream past the budget")
+}
+
 // TestARefusedDialDoesNotHoldTheAcceptLoop: a dial past the handshake budget is
 // closed without waiting on its far end, so WebSockets that answer no close are
 // refused one after another at once, and delay no dial behind them.
@@ -233,7 +395,7 @@ func TestAWebSocketDoorServesNoConnectionPastItsPlaces(t *testing.T) {
 
 	var admitted atomic.Uint32
 	cfg := DebugConfig(RoleHost, "ws://127.0.0.1:0")
-	cfg.MaxHandshakes, cfg.ConnectTimeout = 1, 400*time.Millisecond
+	cfg.MaxHandshakes, cfg.HandshakeShare, cfg.ConnectTimeout = 1, 0, 400*time.Millisecond
 	cfg.AcceptSession = func(net.Conn) (PeerID, error) { return PeerID(admitted.Add(1)), nil }
 	tr := startTransport(t, cfg)
 
@@ -277,7 +439,7 @@ func TestStopDoesNotWaitOutAHandshakeDeadline(t *testing.T) {
 
 	started := make(chan struct{}, 8)
 	cfg := DebugConfig(RoleHost, "127.0.0.1:0,ws://127.0.0.1:0")
-	cfg.ConnectTimeout = time.Minute
+	cfg.ConnectTimeout, cfg.HandshakeShare = time.Minute, 0
 	cfg.AcceptSession = func(conn net.Conn) (PeerID, error) {
 		started <- struct{}{}
 		// No deadline of its own: only Stop closing the connection ends this read.
@@ -325,8 +487,7 @@ func TestStopDoesNotWaitOutAHandshakeDeadline(t *testing.T) {
 	within("Stop waited on a handshake", func() { _ = tr.Stop() })
 	for _, conn := range closingTogether(t) {
 		tr.wg.Add(1)
-		tr.handshakes <- struct{}{}
-		go tr.handshake(conn, join)
+		go tr.handshake(conn, join, &place{})
 	}
 	within("a handshake that started as the transport stopped waited on another's close", tr.wg.Wait)
 }
@@ -375,6 +536,37 @@ func TestARefusedLinkHoldsBackNoSend(t *testing.T) {
 	if err := <-refused; !errors.Is(err, ErrLinkStands) {
 		t.Errorf("a second link to a participant was answered %v, want one stands", err)
 	}
+}
+
+// TestOneAddressLeavesPlacesAtAWebSocketDoor: a connection past its address's share
+// of what waits at the door is closed at once, and the door goes on, serving that
+// address again once one of its connections left.
+func TestOneAddressLeavesPlacesAtAWebSocketDoor(t *testing.T) {
+	t.Parallel()
+
+	cfg := DefaultConfig()
+	cfg.ConnectTimeout, cfg.HandshakeShare = time.Minute, 2
+	ln, err := Listen("ws://127.0.0.1:0", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	first := dialSocket(t, ln.Addr())
+	dialSocket(t, ln.Addr())
+	past := dialSocket(t, ln.Addr())
+	_ = past.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if n, err := past.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Fatalf("a connection past its address's share read %d bytes and %v, want its end at once", n, err)
+	}
+	_ = first.Close()
+	until(t, "the address is served again", func() bool {
+		conn, err := Dial(ln.Addr().String(), cfg)
+		if err != nil {
+			return false
+		}
+		_ = abort(conn)
+		return true
+	})
 }
 
 // TestAClosedWebSocketDoorEndsWhatItUpgraded: a stream nobody took as its door closes

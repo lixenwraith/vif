@@ -627,7 +627,7 @@ page has it as a row (`SessionController.ResetIdentity`). The press then joins
 under a new identity.
 The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
-any joiner does. The host keeps the handshake for a ready period of 30 s, and tells
+any joiner does. The host keeps the dial for a ready period of 30 s, and tells
 its player who is ready to join and waiting for their press; a press
 after it dials again and seats the world already built while the session plays the
 game it was built for, and a session that started another game meanwhile is joined
@@ -2089,9 +2089,10 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
     test lobby past a burst of dials fills a window more per burst (`lobbySession`
     sizes its wait so); a dial refused after admission counts and a budget refusal does not. A
-    dial reaching a host with `MaxHandshakes` (8) handshakes in flight is closed
-    unanswered, which the dialer reads as `io.EOF` ("connected, but no vif session
-    answered there"), and is retried as a refusal is (`scriptedRun`).
+    dial reaching a host with `MaxHandshakes` (8) handshakes in flight, or
+    `HandshakeShare` (4) from its own address, is closed unanswered, which the dialer
+    reads as `io.EOF` ("connected, but no vif session answered there"), and is retried
+    as a refusal is (`scriptedRun`).
   - A guest joined through `quietable` (`host_test.go`) is a run whose machine slept
     once `quiet` stops the link carrying: its host's transport still holds the link,
     which a `Close` would end at once.

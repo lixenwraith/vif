@@ -244,7 +244,7 @@ state, peer count and connected state.
 | Role | Behavior |
 |---|---|
 | `RoleNone` | Disabled/no-op. |
-| `RoleHost` | Listener with `HostAcceptor`: admits the dialing address against a per-host budget, asks the dialer to prove its keys and previews the session, then, at the dialer's seat, allocates a participant identity and slot, or the place a key takes back, and offers the anchor. Each handshake runs on a goroutine of its own, bounded by `Config.MaxHandshakes`; `Config.OnAdmit` then runs the mid-run gate, which `Membership.midRunGate` serializes. A dial that only watches runs `WatchAcceptor` (`Config.AcceptWatch`) at the same doors and never becomes a peer. |
+| `RoleHost` | Listener with `HostAcceptor`: admits the dialing address against a per-host budget, asks the dialer to prove its keys and previews the session, then, at the dialer's seat, allocates a participant identity and slot, or the place a key takes back, and offers the anchor. Each handshake runs on a goroutine of its own, bounded by `Config.MaxHandshakes` and an address's share of them; `Config.OnAdmit` then runs the mid-run gate, which `Membership.midRunGate` serializes. A dial that only watches runs `WatchAcceptor` (`Config.AcceptWatch`) at the same doors and never becomes a peer. |
 | `RolePeer` | The dialed (or preconnected) stream to the coordinator, or to the holder a guest's bot joins through, admitted after the join and start gates. With `AcceptPeer` set it also listens, on a port the caller bound or `ListenAddress`, for the participants the succession chain sends to it, and runs `AcceptSession` there for a join, which the opening frame tells from a peer link and the app admits once this participant hosts; `DialPeer` opens a link to one of them. A bind that fails leaves it a leaf rather than failing the run. |
 | `RoleRelay` | A *session* role rather than a transport mode: a participant with others behind it — its bots, people who joined at its `-relay` address — which carries their raw artifacts up, the authority's artifacts down to them and retains what it forwards so it can answer their selective requests. The transport starts it exactly as `RolePeer`, because what makes it a relay is what it does with the artifacts, not how the stream was established. `network.SessionRole(authoring, behind)` is what the protocol reads. |
 
@@ -265,7 +265,8 @@ with `pkg/websocket` and yields each as a stream, so the handshake budget and
 per-address admission see a WebSocket joiner as they see a TCP one. What waits at the
 door before that, in TLS, in its request or upgraded, is counted from the connection
 on: past four times `Config.MaxHandshakes` the door accepts no more until one leaves,
-as each does within its request's time. The request is bounded in time and size, its
+as each does within its request's time, and past `Config.HandshakeShare` it closes the
+next from the same address. The request is bounded in time and size, its
 body included, and Origin is not checked, since the join handshake is the admission. A
 `wss://` listener wraps that port in TLS with
 `Config.TLS`, the certificate `-cert` and `-key` name (`network.LoadTLS`: PEM, the
@@ -319,15 +320,19 @@ arrives; peer close removes it from the manager and emits one poll notification.
 The handshake reads from a socket the far end controls, so it does not run on the
 accept goroutine, where one dialer that connected and never wrote would hold every
 other join for a whole `ConnectTimeout`. Each accepted connection gets a goroutine,
-and `Config.MaxHandshakes` bounds how many may be in flight at once; past the budget
-a dial is refused rather than queued, because queueing would put the accept loop
-back behind the same read. A refused stream is aborted (`websocket.Conn.Abort`), as
-is one that `Stop` or a standing link ends: a WebSocket's own close waits on its far
-end. The budget is released the moment the handshake returns: what it bounds is
-unauthenticated work, and everything after that point concerns a peer the roster
-ceiling already bounds. A handshake that panics ends alone (`door.run`): its
-connection is closed, the identity it was assigned goes back, and its stack is
-logged.
+and `Config.MaxHandshakes` (8) bounds how many may be in flight at once,
+`Config.HandshakeShare` (4) of them from one address, as the join budget keys it
+(`AddrKey`), so that one address leaves handshakes for the others. Past either a dial
+is refused rather than queued, because queueing would put the accept loop back behind
+the same read. A refused stream is aborted (`websocket.Conn.Abort`), as is one that
+`Stop` or a standing link ends: a WebSocket's own close waits on its far end. A door
+whose every dial shows one address, one a router publishes or one that takes a site's
+tickets, holds no address to a share, and a stream inside the process takes no
+handshake. The budget is released the moment the handshake returns, or its dial says
+it is ready and waits for its player (§10): what it bounds is unauthenticated work,
+and everything after that point concerns a peer the roster ceiling already bounds. A
+handshake that panics ends alone (`door.run`): its connection is closed, the identity
+it was assigned goes back, and its stack is logged.
 
 The acceptance a joiner sends back (`network.JoinerReport`) carries its own
 terminal-equivalent geometry, the address it listens on for the succession chain,
@@ -1034,9 +1039,11 @@ once the authority has had no news of it for `NetworkSilenceWindow` (15 s, [Mult
 The one wait in a handshake a person paces is a join's ready period,
 `parameter.NetworkJoinPressWindow` (30 s, a person's reading of the gate, under
 the minute an edge keeps an idle stream): the coordinator keeps a prepared dialer's
-stream that long for its seat and holds nothing else for it, a handshake of its
-`MaxHandshakes` and, behind a router, a connection of `-route-max`. Every other
-handshake read is bounded by `ConnectTimeout`.
+stream that long for its seat and holds nothing else for it but one of its
+`Config.MaxPrepared` (16) places, shared by address as its handshakes are, and,
+behind a router, a connection of `-route-max`. A dial with no place left to wait in is
+refused `RefusalUnpressed`, as one its period ran out on is, and dials again at its
+press. Every other handshake read is bounded by `ConnectTimeout`.
 
 What the operator surface does not cover:
 

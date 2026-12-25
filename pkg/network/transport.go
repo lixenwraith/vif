@@ -26,10 +26,12 @@ type Transport struct {
 	peers          *PeerManager
 
 	// handshakes is the concurrency budget for the pre-admission handshake, which is
-	// what a flood of silent dialers costs. pending is the connections in one, or
-	// closing after one that failed: how Stop ends a read, or a wait for the far end's
-	// close, that would otherwise hold it for as long as its deadline allows.
-	handshakes chan struct{}
+	// what a flood of silent dialers costs, and prepared the dials that wait for a
+	// person's press past it. pending is the connections in either, or closing after a
+	// handshake that failed: how Stop ends a read, or a wait for the far end's close,
+	// that would otherwise hold it for as long as its deadline allows.
+	handshakes *places
+	prepared   *places
 	pendingMu  sync.Mutex
 	pending    map[net.Conn]struct{}
 
@@ -40,12 +42,13 @@ type Transport struct {
 
 // NewTransport creates a transport with the given configuration
 func NewTransport(cfg *Config) *Transport {
-	slots := cfg.handshakes()
+	def := DefaultConfig()
 	return &Transport{
 		config:     cfg,
 		peers:      NewPeerManager(cfg),
-		handshakes: make(chan struct{}, slots),
-		pending:    make(map[net.Conn]struct{}, slots),
+		handshakes: newPlaces(orDefault(cfg.MaxHandshakes, def.MaxHandshakes), cfg.HandshakeShare),
+		prepared:   newPlaces(orDefault(cfg.MaxPrepared, def.MaxPrepared), cfg.HandshakeShare),
+		pending:    make(map[net.Conn]struct{}),
 		stopCh:     make(chan struct{}),
 	}
 }
@@ -210,9 +213,10 @@ func (d door) open(conn net.Conn, cfg *Config) (accept func(net.Conn) (PeerID, e
 		conn.RemoteAddr(), first.b[0])
 }
 
-// run picks the handshake conn runs and runs it. A panic there is that dial's failure,
-// its stack for the log: nothing a dialer sends ends the run it dials.
-func (d door) run(conn net.Conn, cfg *Config) (id PeerID, served bool, link net.Conn, err error) {
+// run picks the handshake conn runs and runs it; a join's reads a stream that calls
+// prepared once its dial waits for a person. A panic there is that dial's failure, its
+// stack for the log: nothing a dialer sends ends the run it dials.
+func (d door) run(conn net.Conn, cfg *Config, prepared func() bool) (id PeerID, served bool, link net.Conn, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("transport: a fault of this build ended the handshake of %s: %v\n%s",
@@ -220,11 +224,29 @@ func (d door) run(conn net.Conn, cfg *Config) (id PeerID, served bool, link net.
 		}
 	}()
 	accept, served, link, err := d.open(conn, cfg)
-	if err == nil {
+	switch {
+	case err != nil:
+	case served:
+		id, err = accept(joining{link, prepared})
+	default:
 		id, err = accept(link)
 	}
 	return id, served, link, err
 }
+
+// joining is a join's stream for the length of its handshake; the peer it becomes
+// reads the one beneath.
+type joining struct {
+	net.Conn
+	prepared func() bool
+}
+
+// Prepared gives the dial's handshake back as it begins to wait for its player's
+// press, false where as many as may wait do already.
+func (c joining) Prepared() bool { return c.prepared() }
+
+// NetConn is the stream beneath, which a handshake reads a TLS binding from.
+func (c joining) NetConn() net.Conn { return c.Conn }
 
 // firstByte is a stream whose first byte door.open read, read again first.
 type firstByte struct {
@@ -349,25 +371,32 @@ func (t *Transport) closeSession(bound string) bool {
 	return true
 }
 
-// serveConn runs d's handshake on a stream this process opened to itself, as the
-// accept loop runs one on a stream a listener took. It waits for a handshake slot
-// rather than refusing: the dialer is this process, not a flood.
+// serveConn runs d's handshake on a stream this port was handed, as the accept loop
+// runs one on a stream a listener took. One this process opened to itself takes no
+// handshake; one from a door a router publishes, which shows the router's address
+// whoever dialed it, waits for one and is in no address's share.
 func (t *Transport) serveConn(conn net.Conn, d door) error {
-	select {
-	case t.handshakes <- struct{}{}:
-	case <-t.stopCh:
-		_ = conn.Close()
-		return errors.New("transport is stopped")
+	stopped := errors.New("transport is stopped")
+	held := &place{}
+	if !InProcess(conn.RemoteAddr()) {
+		if !t.handshakes.wait(t.stopCh) {
+			_ = conn.Close()
+			return stopped
+		}
+		held.in = t.handshakes
 	}
 	t.listenMu.Lock()
-	defer t.listenMu.Unlock()
-	if !t.running.Load() {
-		<-t.handshakes
-		_ = conn.Close()
-		return errors.New("transport is stopped")
+	running := t.running.Load()
+	if running {
+		t.wg.Add(1)
 	}
-	t.wg.Add(1)
-	go t.handshake(conn, d)
+	t.listenMu.Unlock()
+	if !running {
+		held.leave()
+		_ = conn.Close()
+		return stopped
+	}
+	go t.handshake(conn, d, held)
 	return nil
 }
 
@@ -413,31 +442,30 @@ func (t *Transport) acceptLoop(ln net.Listener, d door) {
 			continue
 		}
 
-		// Refused rather than queued when the budget is spent. Queueing would put
-		// the accept loop back behind a read the far end controls, which is the
-		// whole of what moving the handshake off it was for; a dialer turned away
-		// here can retry, and one that cannot is indistinguishable from the flood
-		// that spent the budget.
-		select {
-		case t.handshakes <- struct{}{}:
-		default:
+		// Refused rather than queued when the budget, or its address's share of it, is
+		// spent. Queueing would put the accept loop back behind a read the far end
+		// controls, which is the whole of what moving the handshake off it was for; a
+		// dialer turned away here can retry, and one that cannot is indistinguishable
+		// from the flood that spent the budget.
+		held := &place{in: t.handshakes, key: AddrKey(conn.RemoteAddr())}
+		if err := t.handshakes.take(held.key); err != nil {
 			_ = abort(conn)
-			t.report(fmt.Errorf("transport: refused %s, %d handshakes already in flight",
-				conn.RemoteAddr(), cap(t.handshakes)))
+			t.report(fmt.Errorf("transport: refused %s, too many handshakes in flight: %w", conn.RemoteAddr(), err))
 			continue
 		}
 		t.wg.Add(1)
-		go t.handshake(conn, d)
+		go t.handshake(conn, d, held)
 	}
 }
 
-// Release the unauthenticated budget before running the bounded participant gate.
-func (t *Transport) handshake(conn net.Conn, d door) {
+// handshake runs d's on conn and gives back what an unauthenticated dial held before
+// the bounded participant gate runs.
+func (t *Transport) handshake(conn net.Conn, d door, held *place) {
 	defer t.wg.Done()
 	t.holdPending(conn)
 
-	id, served, link, err := d.run(conn, t.config)
-	<-t.handshakes
+	id, served, link, err := d.run(conn, t.config, func() bool { return held.move(t.prepared) })
+	held.leave()
 	if err != nil {
 		// With its far end, which so reads the refusal it was written; pending until
 		// that is over, for Stop to end.
@@ -491,6 +519,102 @@ func (t *Transport) closePending() {
 	defer t.pendingMu.Unlock()
 	for conn := range t.pending {
 		go abort(conn)
+	}
+}
+
+// places bounds what a door holds for the dials it has not admitted: so many in all
+// and, given a share, so many of them an address, so that one address leaves places
+// for the others. The zero key is no address's and is in no share.
+type places struct {
+	all   chan struct{}
+	share int
+	mu    sync.Mutex
+	held  map[BudgetKey]int
+}
+
+func newPlaces(all, share int) *places {
+	return &places{all: make(chan struct{}, all), share: share, held: make(map[BudgetKey]int)}
+}
+
+// take takes a place for key, or says which bound leaves it none.
+func (p *places) take(key BudgetKey) error {
+	if !p.charge(key) {
+		return fmt.Errorf("%d already from its address", p.share)
+	}
+	select {
+	case p.all <- struct{}{}:
+		return nil
+	default:
+		p.credit(key)
+		return fmt.Errorf("%d already", cap(p.all))
+	}
+}
+
+// wait takes a place in no share once one is free, false where stop closes first.
+func (p *places) wait(stop <-chan struct{}) bool {
+	select {
+	case p.all <- struct{}{}:
+		return true
+	case <-stop:
+		return false
+	}
+}
+
+// leave gives back a place charged to key.
+func (p *places) leave(key BudgetKey) {
+	p.credit(key)
+	<-p.all
+}
+
+// charge counts a place in key's share, false where that is spent; credit takes one
+// back out of it.
+func (p *places) charge(key BudgetKey) bool {
+	if p.share <= 0 || key.IsZero() {
+		return true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held[key] >= p.share {
+		return false
+	}
+	p.held[key]++
+	return true
+}
+
+func (p *places) credit(key BudgetKey) {
+	if p.share <= 0 || key.IsZero() {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held[key]--; p.held[key] == 0 {
+		delete(p.held, key)
+	}
+}
+
+// place is the one a dial holds among places, charged to key. The zero place is an
+// in-process stream's, which holds none: its dialer is this process.
+type place struct {
+	in  *places
+	key BudgetKey
+}
+
+// move takes the dial to a place among to's, false with none for it there.
+func (p *place) move(to *places) bool {
+	if p.in == nil {
+		return true
+	}
+	if to.take(p.key) != nil {
+		return false
+	}
+	p.leave()
+	p.in = to
+	return true
+}
+
+func (p *place) leave() {
+	if p.in != nil {
+		p.in.leave(p.key)
 	}
 }
 

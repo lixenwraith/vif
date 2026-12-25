@@ -549,6 +549,13 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 				return err
 			}
 		case msg.Type == MsgJoinPrepared && !prepared:
+			// The door takes its handshake back for the next dial, or has as many waiting
+			// for a press as it keeps: this one is told to press again, which dials anew.
+			if door, ok := h.conn.(interface{ Prepared() bool }); ok && !door.Prepared() {
+				err := &Refusal{Code: RefusalUnpressed, Reason: "this door keeps no more joins waiting for their press"}
+				RefuseJoin(h.conn, err, h.timeout)
+				return err
+			}
 			prepared = true
 			window = cmp.Or(h.c.PressWindow, parameter.NetworkJoinPressWindow)
 			if h.c.Prepared != nil {

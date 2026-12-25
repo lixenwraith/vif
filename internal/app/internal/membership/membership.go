@@ -379,10 +379,15 @@ func Watching(s config.Membership, slot uint8) config.Membership {
 	return s
 }
 
-// hostNetwork is the transport the doors s's run opens at addr are served with.
+// hostNetwork is the transport the doors s's run opens at addr are served with. A
+// door that takes the site's tickets holds no address to a share of its handshakes,
+// since every dial reaches it from the router's.
 func hostNetwork(s config.Membership, addr string) *link.Config {
 	cfg := network.DebugConfig(link.RoleHost, addr)
 	cfg.TLS = s.TLS
+	if len(s.TicketKeys) != 0 {
+		cfg.HandshakeShare = 0
+	}
 	return &cfg.Config
 }
 

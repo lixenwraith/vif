@@ -11,15 +11,16 @@ import (
 
 // A door that takes tickets charges the join budget to the player the ticket
 // names, since every dial reaches it from the router's address: two tickets for
-// one subject spend that subject's budget, and the address spends none.
+// one subject spend that subject's budget, and the address spends none and has no
+// share of the handshakes to spend.
 func TestATicketedDoorBudgetsTheTicketsSubject(t *testing.T) {
 	router, dialer := network.NewKey(), network.NewKey()
 	m := &Membership{
 		cfg:        &config.Membership{SessionName: "s", TicketKeys: [][]byte{router.Public()}},
 		admissions: network.NewAdmissionLimiterOf(time.Minute, 1),
 	}
-	if m.joinBudget() != nil {
-		t.Fatal("a ticketed door charges the address")
+	if m.joinBudget() != nil || hostNetwork(*m.cfg, "").HandshakeShare != 0 {
+		t.Fatal("a ticketed door charges the address, or holds it to a share of its handshakes")
 	}
 	hook := m.ticketHook(network.AdmitPlay)
 	mint := func(subject string) *network.Signed {
@@ -44,7 +45,7 @@ func TestATicketedDoorBudgetsTheTicketsSubject(t *testing.T) {
 		t.Fatalf("the subject's second ticket in the window: %v", err)
 	}
 	m.cfg.TicketKeys = nil
-	if m.joinBudget() == nil || m.ticketHook(network.AdmitPlay) != nil {
-		t.Fatal("an open door's budget or gate")
+	if m.joinBudget() == nil || m.ticketHook(network.AdmitPlay) != nil || hostNetwork(*m.cfg, "").HandshakeShare == 0 {
+		t.Fatal("an open door's budget, gate or share an address")
 	}
 }

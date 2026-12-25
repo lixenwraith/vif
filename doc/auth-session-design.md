@@ -905,7 +905,7 @@ The link, `pkg/network`:
   `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `PinTLS`,
   `Config.DoorVerified`, `RequestSession`, `siteRequest`, `ListedLinks`, `linkSites`.
 - `transport.go` and `config.go`: the accept loop, `MaxHandshakes`,
-  `ConnectTimeout`.
+  `HandshakeShare`, `MaxPrepared`, `ConnectTimeout`.
 - `connection.go`: `PeerManager.AddConnectionAs`, `ErrLinkStands`.
 - `limiter.go`: `Limiter`, the budgets' table, and `BudgetKey`, `AddrKey` and
   `NameKey`, what it counts under.

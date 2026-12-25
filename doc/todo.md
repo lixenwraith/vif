@@ -2158,8 +2158,7 @@ package's tests hold.
 - Affected files: `internal/network/reach_test.go`,
   `internal/converge/authority_test.go`, `internal/system/network_commit_test.go`,
   `network_bounds_test.go`, `pkg/network/limiter_test.go`,
-  `pkg/network/handshake_test.go`, `internal/app/divergence_test.go`,
-  `correction_test.go`
+  `internal/app/divergence_test.go`, `correction_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
@@ -2178,7 +2177,6 @@ Rules the documents state that a test would not miss:
   bound.
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under
   three selective-repair tests, three codec tests): fail there.
-- `TestTheHandshakeBudgetIsBounded` passes with no handshake started.
 
 ### Bound and filter what the transport takes as it comes
 
