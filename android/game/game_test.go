@@ -2,6 +2,7 @@ package game
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,6 +26,65 @@ func TestARunsFirstAskHandsTheDrawerItsTexture(t *testing.T) {
 	got := v.AtlasChanged()
 	if !bytes.Equal(got, v.Atlas()) || bytes.Equal(got, Atlas()) || v.AtlasChanged() != nil {
 		t.Fatalf("the first ask handed %d bytes, the run's texture being %d and the app's %d", len(got), len(v.Atlas()), len(Atlas()))
+	}
+}
+
+// TestAFacedProbesFramesBringTheirSlots: behind the cells of a faced probe's first frame, and of
+// the next, come the word no cell's index is and the slots the frame made, which with the texture
+// from before it are glyph.Raster's pixels; the texture asked for after has them, and its frame
+// nothing behind it, as the shipped font's has.
+func TestAFacedProbesFramesBringTheirSlots(t *testing.T) {
+	word := func(b []byte, i int) int { return int(int32(binary.LittleEndian.Uint32(b[4*i:]))) }
+	for _, height := range []int32{12, 16, 24} {
+		p := NewProbe(16, height, true)
+		texture := p.Atlas()
+		w, h, slots := word(texture, 0), word(texture, 1), word(texture, 2)
+		mask, pix := bytes.Clone(texture[12:]), make([]byte, 4*16*w*h)
+		for i, made := range []int{4, 1} {
+			frame := p.Frame()
+			cells, behind := frame[12:][:16*word(frame, 2)], frame[12+16*word(frame, 2):]
+			var head []byte // the marker, how many slots there are now, and the run of those made
+			for _, n := range []int{-1, slots + made, slots, made} {
+				head = binary.LittleEndian.AppendUint32(head, uint32(n))
+			}
+			if !bytes.HasPrefix(behind, head) || len(behind) != len(head)+made*w*h {
+				t.Fatalf("%d px, frame %d: %d bytes behind its cells, % x..., want % x and %d slots", height, i, len(behind), behind[:min(16, len(behind))], head, made)
+			}
+			mask, slots = append(mask, behind[len(head):]...), slots+made
+			for ; len(cells) > 0; cells = cells[16:] {
+				fg, bg := word(cells, 2), word(cells, 3)
+				paint := func(slot, color int) {
+					for px := range w * h {
+						shade := 64 // all of the pixel
+						if slot >= 0 {
+							shade = (int(mask[slot*w*h+px])*64 + 127) / 255
+						}
+						to := pix[4*(px/w*16*w+word(cells, 0)*w+px%w):][:4]
+						for c := range 3 {
+							to[c] = byte((color>>(16-8*c)&0xff*shade + int(to[c])*(64-shade) + 32) / 64)
+						}
+						to[3] = 0xff
+					}
+				}
+				paint(-1, bg)
+				paint(word(cells, 1), fg)
+				if fg>>24&0x08 != 0 { // underlined, in slot 0
+					paint(0, fg)
+				}
+				if bg>>24&0x04 != 0 { // struck through
+					paint(4, fg)
+				}
+			}
+			if !bytes.Equal(pix, p.Pixels()) {
+				t.Errorf("%d px: frame %d painted from the slots handed over is not the raster's pixels", height, i)
+			}
+		}
+		if after, frame := p.Atlas(), p.Frame(); !bytes.Equal(after[12:], mask) || len(frame) != 12+16*16 {
+			t.Errorf("%d px: the texture asked for after has %d bytes of slots, want %d, and its frame is %d long", height, len(after)-12, len(mask), len(frame))
+		}
+		if frame := NewProbe(16, height, false).Frame(); len(frame) != 12+16*word(frame, 2) {
+			t.Errorf("%d px: the shipped font's frame has %d bytes behind its cells", height, len(frame)-12-16*word(frame, 2))
+		}
 	}
 }
 

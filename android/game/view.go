@@ -3,6 +3,7 @@ package game
 import (
 	"sync/atomic"
 
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/android"
 	"github.com/lixenwraith/terminal/atlas"
 	"github.com/lixenwraith/terminal/glyph"
@@ -69,24 +70,99 @@ func (v *view) setAway(away bool) {
 	}
 }
 
-// Probe is glyph.Probe over a strike of the shipped font: the oracle the
-// instrumented test checks a Java drawer against, same frame, same pixels
+// Probe is a run of frames as a view hands its drawer them, with glyph.Raster's pixels for each:
+// the oracle the instrumented test checks a Java drawer against, same frame, same pixels
 type Probe struct {
-	tex   *glyph.Texture
-	probe *glyph.Probe
+	view   *android.View
+	strike *glyph.Atlas
+	cols   int
+	cells  []terminal.Cell   // the last frame
+	next   [][]terminal.Cell // those to come
 }
 
-// NewProbe lays the probe out cols cells wide in the strike height pixels tall
-func NewProbe(cols, height int32) *Probe {
-	tex := glyph.NewTexture(atlas.Hack().Strike(int(height)))
-	return &Probe{tex, glyph.NewProbe(tex, int(cols))}
+// The cluster a faced probe has in its cells
+const probeCluster, probeRunes = terminal.ClusterFirst, "e\u0301"
+
+// NewProbe lays the probe out cols cells wide in the strike height pixels tall: glyph.NewProbe's
+// frame over the shipped font, which brings no slot, or where faced two of what a face draws, a
+// glyph of one column, one of a pair and a cluster, then one more that moves those along
+func NewProbe(cols, height int32, faced bool) *Probe {
+	font := atlas.Hack()
+	if faced {
+		font = facedFont()
+	}
+	p := &Probe{strike: font.Strike(int(height)), cols: int(cols)}
+	p.view = android.NewView(android.Config{Font: font, Density: 1, Cell: float64(height)})
+	if !faced {
+		cells, _, _ := glyph.NewProbe(glyph.NewTexture(p.strike), p.cols).Cells()
+		p.next = [][]terminal.Cell{cells}
+		return p
+	}
+	p.view.SetCluster(probeCluster, probeRunes)
+	line := []terminal.Cell{{Rune: 'x', Attrs: terminal.AttrUnderline}, {Rune: '一', Attrs: terminal.AttrWide},
+		{Attrs: terminal.AttrSpacer}, {Rune: probeCluster, Attrs: terminal.AttrStrikethrough}}
+	cells := []terminal.Cell{{Rune: 'Q'}}
+	for i := range p.cols {
+		cells = append(cells, line[i%len(line)])
+	}
+	for i := range cells {
+		// Channels all or nothing: in any other a Canvas may round a pixel covered in part to
+		// one level off the raster's
+		c := &cells[i]
+		c.Fg.R, c.Fg.G, c.Bg.R = 255, 255, 255
+	}
+	p.next = [][]terminal.Cell{cells[1:], cells[:p.cols]}
+	return p
 }
 
-// Atlas is the texture the probe's frame names the slots of
-func (p *Probe) Atlas() []byte { return p.tex.Bytes() }
+// facedFont has the shipped font's cell sizes and no glyph of its own: a face draws them all
+func facedFont() *glyph.Font {
+	strikes := atlas.Hack().Strikes()
+	file := append([]byte("TGF1"), byte(len(strikes)), 0, 0, 0, 0, 0, 0, 0) // no name, no runes
+	for _, s := range strikes {
+		file = append(file, byte(s.Width), 0, byte(s.Height), 0)
+	}
+	font, err := glyph.Parse(file)
+	if err != nil {
+		panic("probe: " + err.Error())
+	}
+	font.Fallback = []glyph.Face{probeFace{}}
+	return font
+}
 
-// Frame is the probe as a whole cell frame
-func (p *Probe) Frame() []byte { return p.probe.Frame() }
+// probeFace draws any runes, in every share of a pixel there is
+type probeFace struct{}
 
-// Pixels is the frame as glyph.Raster draws it, RGBA rows top first
-func (p *Probe) Pixels() []byte { return p.probe.Pixels() }
+func (probeFace) Cover(mask []byte, runes []rune, _, _, _ int) bool {
+	for i := range mask {
+		mask[i] = byte(i * 37)
+		for _, r := range runes {
+			mask[i] += byte(r)
+		}
+	}
+	return true
+}
+
+// Atlas is the texture as a drawer made now is handed it, with the slots of the frames so far:
+// the next frame is whole
+func (p *Probe) Atlas() []byte {
+	p.view.Sync()
+	return p.view.Atlas()
+}
+
+// Frame is the next frame as the drawer takes it, nil past the last until Atlas has it again
+func (p *Probe) Frame() []byte {
+	if len(p.next) > 0 {
+		p.cells, p.next = p.next[0], p.next[1:]
+	}
+	p.view.Flush(p.cells, p.cols, len(p.cells)/p.cols)
+	return p.view.Take()
+}
+
+// Pixels is the last frame as glyph.Raster draws it, RGBA rows top first
+func (p *Probe) Pixels() []byte {
+	r := glyph.NewRaster(p.strike)
+	r.SetCluster(probeCluster, probeRunes)
+	r.Flush(p.cells, p.cols, len(p.cells)/p.cols)
+	return r.Pix()
+}

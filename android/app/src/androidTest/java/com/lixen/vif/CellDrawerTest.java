@@ -18,17 +18,29 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public class CellDrawerTest {
-    /** The Canvas drawer paints each strike's probe to the pixels Go's raster draws for it. */
+    /**
+     * The Canvas drawer paints the raster's pixels at each of the font's cell sizes: glyph's own
+     * probe, and one whose frames bring what a face drew to a mask made before they came. A drawer
+     * made of the texture after them, as a zoom hands it over, holds those from the start.
+     */
     @Test
     public void theCanvasDrawerPaintsTheRastersPixels() {
         for (int height : new int[] {12, 16, 24}) {
-            Probe probe = Game.newProbe(16, height);
-            CellDrawer.OnCanvas drawer = new CellDrawer.OnCanvas(probe.atlas());
-            assertEquals("the font has no strike of this height", height, drawer.cellHeight);
-            drawer.apply(probe.frame());
-            ByteBuffer got = ByteBuffer.allocate(drawer.screen.getByteCount());
-            drawer.screen.copyPixelsToBuffer(got);
-            assertArrayEquals("the strike " + height + " pixels tall", probe.pixels(), got.array());
+            for (boolean faced : new boolean[] {false, true}) {
+                String of = "the strike " + height + " pixels tall, faced " + faced;
+                Probe probe = Game.newProbe(16, height, faced);
+                CellDrawer.OnCanvas drawer = new CellDrawer.OnCanvas(probe.atlas());
+                assertEquals("the font has no strike of this height", height, drawer.cellHeight);
+                int frames = 0;
+                for (byte[] frame; (frame = probe.frame()) != null; frames++) {
+                    drawer.apply(frame);
+                    assertArrayEquals(of + ", frame " + frames, probe.pixels(), shown(drawer));
+                }
+                assertEquals(of + ", frames", faced ? 2 : 1, frames);
+                drawer = new CellDrawer.OnCanvas(probe.atlas());
+                drawer.apply(probe.frame());
+                assertArrayEquals(of + ", from the texture after", probe.pixels(), shown(drawer));
+            }
         }
     }
 
@@ -63,6 +75,12 @@ public class CellDrawerTest {
 
     private static ByteBuffer bytes(int n) {
         return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static byte[] shown(CellDrawer.OnCanvas drawer) {
+        ByteBuffer shown = ByteBuffer.allocate(drawer.screen.getByteCount());
+        drawer.screen.copyPixelsToBuffer(shown);
+        return shown.array();
     }
 
     private static int[] pixels(CellDrawer.OnCanvas drawer) {
