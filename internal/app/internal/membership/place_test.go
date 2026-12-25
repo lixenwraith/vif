@@ -2,6 +2,7 @@ package membership
 
 import (
 	"fmt"
+	"net"
 	"slices"
 	"sync"
 	"syscall"
@@ -12,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // memoryPlaces is one user's places as its state directory keeps them, seen by one
@@ -455,6 +457,56 @@ func TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo(t *testing.T
 	if k.take(o, false) != own || own.Session != fork || bot.Session != fork || elsewhere.Session == fork {
 		t.Fatalf("after the fork gave the place back the sessions are %q, %q and %q; want the bot's carried to the fork, the third left",
 			own.Session, bot.Session, elsewhere.Session)
+	}
+}
+
+// TestAnOfferGivesBackOnlyAPlaceItsDialProved: a seat is offered a place under a key
+// its dial proved, the fresh one or one kept, or under none; an offer under another of
+// its user's is refused, that place not taken and still its own session's.
+func TestAnOfferGivesBackOnlyAPlaceItsDialProved(t *testing.T) {
+	t.Parallel()
+	const other = "another session"
+	k := NewPlaceKeeper(newPlaces())
+	own, elsewhere := person(k, 1), placed(k, false, 2, other)
+	k.release(elsewhere)
+	for name, tt := range map[string]struct {
+		key   func(a network.Admission) string
+		taken *place
+		given bool
+	}{
+		"the dial's own key":       {func(a network.Admission) string { return a.Keys()[0] }, nil, true},
+		"no key":                   {func(network.Admission) string { return "" }, nil, true},
+		"a place it proved":        {func(network.Admission) string { return own.id() }, own, true},
+		"another session's place":  {func(network.Admission) string { return elsewhere.id() }, nil, false},
+		"a key of somebody else's": {func(network.Admission) string { return network.NewKey().ID() }, nil, false},
+	} {
+		offer := network.SessionOffer{Host: 1, Term: network.FirstTerm, Identity: buildIdentity(), TermKeys: []string{kept}}
+		accept := network.HostAcceptor(network.Coordinator{
+			Authority: func() string { return kept },
+			Preview:   func(network.Admission) (network.SessionOffer, error) { return offer, nil },
+			Assign: func(a network.Admission) (network.SessionOffer, error) {
+				seated := offer
+				seated.Assigned, seated.Roster = 2, []network.RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 3, Key: tt.key(a)}}
+				return seated, nil
+			}}, time.Second)
+		near, far := link.Pipe()
+		go func() { _, _ = accept(far) }()
+		cfg := network.DebugConfig(link.RolePeer, "")
+		cfg.Dial = func() (net.Conn, error) { return near, nil }
+		proving := k.dial(false, config.JoinPlace{})
+		cfg.Kept = proving.proofs
+		pending, preview, err := network.PreviewSession(keptAt, cfg)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		d := &JoinDial{pending: pending, offer: preview, places: k, proving: proving}
+		if err := d.seat(false); (err == nil) != tt.given || d.place != tt.taken {
+			t.Errorf("an offer under %s: %v, a kept place taken %t; want it seated %t, taking %t", name, err, d.place != nil, tt.given, tt.taken != nil)
+		}
+		if elsewhere.held || elsewhere.Session != other {
+			t.Fatalf("an offer under %s holds another session's place %t, kept for %q", name, elsewhere.held, elsewhere.Session)
+		}
+		d.Abandon(errRedialEnded)
 	}
 }
 

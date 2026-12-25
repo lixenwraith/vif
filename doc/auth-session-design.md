@@ -338,13 +338,15 @@ MsgAuthRequest{scram proof}              -->
 ```
 
 Every answer carries the keys the dial proves (`Proof`), the first its own for a new
-place and the rest the places it may come back to in the session the question
-names (`Config.Kept`), at most `PlacesKept`; a pass or a
-ticket says what admits one of them. A key on the roster names its place, so nothing
-is left to claim. A refusal is `RefusalSignIn` when the door takes no bare key,
-`RefusalCredential` for what was shown, `RefusalDropped` for a key or account on the
-keep-out list; a page shows its reason as it shows every refusal. Both frames are
-bounded (`MaxAuthFrame`) and the join handshake's fuzz target scripts them.
+place and the rest the places it may come back to in the session the question names
+(`Config.Kept`), at most `PlacesKept`; a pass or a ticket says what admits one of
+them. A key on the roster names its place, so nothing is left to claim, and the dial
+takes no offer of a place under a key it did not prove (`PendingJoin.SeatAs`), so its
+keeper gives its run no other. A refusal is `RefusalSignIn` when the door takes no
+bare key, `RefusalCredential` for what was shown, `RefusalDropped` for a key or
+account on the keep-out list; a page shows its reason as it shows every refusal. Both
+frames are bounded (`MaxAuthFrame`) and the join handshake's fuzz target scripts
+them.
 
 Over TLS both ends bind what a dial proves to the leaf certificate it was shown, its
 keys at every door and its passphrase exchange (§3.5), so what a stranger who ends

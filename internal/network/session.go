@@ -1037,6 +1037,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if base.Kept != nil {
 		kept, shown := base.Kept(base.Address, ask.Authority)
 		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
+		base.Keys = keys // what a seat's offer may give back (SeatAs)
 	}
 	bound, binding := ask.bindTo(conn)
 	proofs := make([]Proof, 0, len(keys))
@@ -1657,6 +1658,12 @@ func (p *PendingJoin) SeatAs(choice SeatChoice) (SessionOffer, error) {
 	if p.offer.Host != 0 && (offer.Host != p.offer.Host || offer.Relay != p.offer.Relay) {
 		return SessionOffer{}, fmt.Errorf("join handshake: seated by participant %d through %d, previewed by %d through %d",
 			offer.Host, offer.Relay, p.offer.Host, p.offer.Relay)
+	}
+	// The offer's place is one the dial proved it holds, or a new one under its own key:
+	// a keeper gives its run the place that key names (network.Config.Kept).
+	if e, _ := offer.Entry(offer.Assigned); e.Key != "" &&
+		!slices.ContainsFunc(p.base.Keys, func(k Key) bool { return k.Valid() && k.ID() == e.Key }) {
+		return SessionOffer{}, errors.New("join handshake: seated under a key this dial did not prove")
 	}
 	p.offer = offer
 	return offer, nil
