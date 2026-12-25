@@ -1691,7 +1691,7 @@ func dialListed(base *Config, failed error) (net.Conn, error) {
 		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
 	tried, _ := link.ParseEndpoint(base.Address)
-	cfg, pinned := base.Config, base.TLS == nil && base.DoorPin.TLS != nil
+	cfg, pinned := base.Config, base.TLS == nil && base.DoorPin.TLS != nil && strings.EqualFold(tried.Dialable(), base.DoorPin.Addr)
 	if pinned {
 		cfg.TLS = new(tls.Config)
 	}
@@ -1708,7 +1708,7 @@ func dialListed(base *Config, failed error) (net.Conn, error) {
 			}
 			return conn, nil
 		}
-		failed = fmt.Errorf("%s: %w", route, err)
+		failed = fmt.Errorf("%v; %s: %w", failed, route, err) // what is told apart by its kind is the last
 	}
 	return nil, failed
 }

@@ -52,7 +52,7 @@ type Endpoint struct {
 	Addr   string // host:port; a WebSocket route's whole URL; a site's origin
 	Name   string
 	// TLS marks a vifs:// endpoint: TCP under TLS to the door, whose certificate is
-	// verified as a wss door's is, by the system's roots or Config.TLS.
+	// verified as a wss door's is (Config.trust).
 	TLS bool
 }
 
@@ -327,7 +327,7 @@ func Fingerprint(cfg *tls.Config) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// dialTLS is what a wss:// dial trusts with no -ca: a certificate the system's roots
+// dialTLS is what a dial trusts with no -ca or pin: a certificate the system's roots
 // vouch for, or a self-signed one taken as it is, which encrypts the link and names
 // nobody; what authenticates a self-signed door is a later handshake bound to its
 // certificate, or -ca pinning it.
@@ -687,7 +687,7 @@ func sessionLinks(joinTarget, wsURL string) []string {
 
 // siteSession is a session as its site describes it: the links each client takes,
 // and the fingerprint of the front door's certificate where the router made one,
-// which a dial pins as -ca would.
+// which pins that door alone (DoorPin).
 type siteSession struct {
 	ID              string `json:"id"`
 	JoinTarget      string `json:"join_target"`

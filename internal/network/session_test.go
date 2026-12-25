@@ -904,6 +904,32 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 			t.Errorf("a route under %s, in a pinned door's place, ended the dial %v; want it taken %t", tt.name, err, tt.joined)
 		}
 	}
+
+	// The pinned door is dialed by its pin where another address of its session failed
+	shown := make(chan string, 1)
+	its, err := link.PinTLS(link.Fingerprint(own))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _, _ = asksSignIn(shown)(conn); _ = conn.Close() })
+	reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, pinned))
+	cfg := DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: pinned, TLS: its}
+	if _, _, err := DialSession("ws://"+site+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
+		t.Errorf("the door a session's pin names, listed for another address of it, ended the dial %v", err)
+	}
+
+	// A pinned door that shows another certificate is named as that beside the route's own failure
+	front := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _ = conn.(*tls.Conn).Handshake(); _ = conn.Close() })
+	other := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _ = conn.(*tls.Conn).Handshake(); _ = conn.Close() })
+	base := DebugConfig(link.RolePeer, "")
+	base.Address, base.DoorPin = front, link.DoorPin{Addr: front, TLS: pin}
+	_, failed := link.Dial(front, &base.Config)
+	base.Address, base.DoorPin.Addr, base.SessionName = "ws://"+site+"/vif/ws/7f3c1a", "ws://"+site+"/vif/ws/7f3c1a", "7f3c1a"
+	reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, other))
+	if _, err := dialListed(base, failed); err == nil || !strings.HasPrefix(err.Error(), failed.Error()+"; "+other) {
+		t.Errorf("with the route its site lists refused too, a pinned door's own failure, %q, is told as %q", failed, err)
+	}
 }
 
 // asksSignIn is a door's handshake as a router runs it as far as the dial's answer,
