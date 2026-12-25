@@ -499,6 +499,7 @@ func (d PlaceDir) Store(name string, doc []byte) error {
 		}
 		if ok, err := lockPlace(f, at); !ok {
 			_ = f.Close()
+			_ = os.Remove(at) // made here, on a file system that keeps no modes among others
 			return cmp.Or(err, fmt.Errorf("place %s is held already", name))
 		}
 		h = &placeHold{f: f, holds: 1}
