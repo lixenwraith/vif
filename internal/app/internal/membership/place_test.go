@@ -317,6 +317,29 @@ func TestADialProvesItsOwnPlacesThenTheFreeLowestSlotFirst(t *testing.T) {
 	}
 }
 
+// TestADialProvesNoMorePlacesThanADoorTakes: a full keeper's places are proved, lowest
+// slot first, as many as a door takes keys beside the dial's fresh one.
+func TestADialProvesNoMorePlacesThanADoorTakes(t *testing.T) {
+	user := newPlaces()
+	gone := NewPlaceKeeper(user.process())
+	for i := range parameter.PlacesKept {
+		person(gone, uint8(i))
+	}
+	gone.store.(*memoryPlaces).end()
+	k := NewPlaceKeeper(user.process())
+	dial := k.dial(false, config.JoinPlace{})
+	defer dial.done()
+	keys, _ := dial.proofs(keptAt, kept)
+	nonce, proofs := network.NewNonce(), []network.Proof(nil)
+	for _, key := range append([]network.Key{network.NewKey()}, keys...) {
+		proofs = append(proofs, key.Prove(nonce, nil))
+	}
+	if taken, err := network.VerifyProofs(proofs, nonce, nil); err != nil || len(taken) != parameter.PlacesKept || len(dial.kept) != len(keys) {
+		t.Fatalf("a keeper of %d places proves %d, of which the seat may ask for %d: %v; want all a door takes beside a fresh key",
+			parameter.PlacesKept, len(keys), len(dial.kept), err)
+	}
+}
+
 // TestAPlaceADialProvesIsNoOtherDialsUntilItsJoinIsTakenOrDropped: a free place a
 // dial proves is that dial's process's alone from then, so a second rerun of the user
 // proves none of them; once the join is seated the rest are free again, as all are

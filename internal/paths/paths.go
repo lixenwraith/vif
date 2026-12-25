@@ -413,6 +413,9 @@ type placeHold struct {
 
 const placeExt = ".json"
 
+// placeMost bounds a place's file, which holds a few kilobytes at most.
+const placeMost = 64 << 10
+
 // Names are the places the directory keeps, the longest unwritten first.
 func (d PlaceDir) Names() ([]string, error) {
 	entries, err := os.ReadDir(d.Path)
@@ -561,7 +564,8 @@ func placeName(name string) bool {
 }
 
 // lockPlace takes f's lock and reports it held where f is still the regular file at
-// path: one removed or replaced while its lock was taken holds no place.
+// path, for its user alone and within placeMost: one removed or replaced while its lock
+// was taken, a link in its place and one others may use hold no place.
 func lockPlace(f *os.File, path string) (bool, error) {
 	if ok, err := tryLock(f); !ok {
 		return false, err
@@ -570,11 +574,12 @@ func lockPlace(f *os.File, path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	there, err := os.Stat(path)
+	there, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	return err == nil && held.Mode().IsRegular() && os.SameFile(held, there), err
+	return err == nil && held.Mode().IsRegular() && held.Mode().Perm()&closedTo(0o077, 0).RefusePerm == 0 &&
+		held.Size() <= placeMost && os.SameFile(held, there), err
 }
 
 // readPlace reads a held place's file whole.

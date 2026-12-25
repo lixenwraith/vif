@@ -453,7 +453,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 		if err = link.NewMessage(MsgJoinOffer, body).Encode(conn); err != nil {
 			return 0, err
 		}
-		msg, err := link.Decode(conn)
+		msg, err := link.DecodeWithin(conn, maxJoinStep)
 		if err != nil {
 			return 0, err
 		}
@@ -465,7 +465,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 			if err = serveScenario(conn, c, string(msg.Payload), timeout); err != nil {
 				return 0, err
 			}
-			if msg, err = link.Decode(conn); err != nil {
+			if msg, err = link.DecodeWithin(conn, maxJoinStep); err != nil {
 				return 0, err
 			}
 		}
@@ -537,7 +537,7 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 		if window > 0 {
 			_ = h.conn.SetDeadline(time.Now().Add(window))
 		}
-		msg, err := link.Decode(h.conn)
+		msg, err := link.DecodeWithin(h.conn, maxJoinStep)
 		if ne := net.Error(nil); prepared && errors.As(err, &ne) && ne.Timeout() {
 			err = &Refusal{Code: RefusalUnpressed, Reason: fmt.Sprintf("no press came within %s", window)}
 			RefuseJoin(h.conn, err, h.timeout)
@@ -548,7 +548,7 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 		}
 		switch {
 		case msg.Type == MsgJoinSeat:
-			if len(msg.Payload) > maxSeatChoice || len(msg.Payload) > 0 && json.Unmarshal(msg.Payload, &a.Seat) != nil {
+			if len(msg.Payload) > 0 && json.Unmarshal(msg.Payload, &a.Seat) != nil {
 				return errors.New("join handshake: a seat of another form")
 			}
 			return nil
@@ -718,7 +718,7 @@ func ServeWatch(conn net.Conn, c Coordinator, timeout time.Duration) error {
 		return err
 	}
 	for asked := false; ; {
-		msg, err := link.Decode(conn)
+		msg, err := link.DecodeWithin(conn, maxJoinStep)
 		if err != nil {
 			return err
 		}
@@ -894,8 +894,10 @@ type SeatChoice struct {
 	Drop []string `json:"drop,omitempty"`
 }
 
-// maxSeatChoice bounds a seat's frame: a key, or one for each place of a full roster.
-const maxSeatChoice = 2048
+// maxJoinStep bounds each frame a dial sends past its proofs: a seat naming a key for
+// each place of a full roster, a scenario's digest, or its reply, whose record of the
+// place it comes back to is the most of it.
+const maxJoinStep = 4096
 
 // payload is the choice as its seat frame carries it, nothing for the zero one.
 func (c SeatChoice) payload() []byte {

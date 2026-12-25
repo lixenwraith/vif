@@ -2211,7 +2211,7 @@ Rules the documents state that a test would not miss:
 - Affected files: `internal/system/network.go` (`actorSlot`, `noteOwnCommit`,
   `receiveSessionRestart`, `addParticipant`), `internal/converge/correction.go`,
   `internal/app/internal/membership` (`relay.go`, `session.go`),
-  `internal/network` (`session.go`, `tunnel.go`), `internal/paths/paths.go`
+  `internal/network/tunnel.go`
 - Guide: [Multiplayer §2](multi-player.md#2-current-contract)
 
 - An input's slot stands for a cursor before it is range-checked (`actorSlot`).
@@ -2224,12 +2224,7 @@ Rules the documents state that a test would not miss:
 - One relay's challenges can push out another's (`issueRelayNonce`): a share a
   relay.
 - A pass's kind is not checked at the door (`checkPass`).
-- Handshake frames past the admission are read at the wire's ceiling, and a
-  scenario is deflated anew for each request: a bound a step, and the body kept.
-- A dial proves every place it keeps, past the count a door takes (`PlacesKept`).
-- A received scenario is parsed before its digest is compared.
-- A place file's mode, a link in its place and its size are not looked at
-  (`lockPlace`): `Lstat`, refuse what others may read, bound the read.
+- A scenario is deflated anew for each request: the body kept.
 - The hub compares a resume token with `==`, and one address ages other hosts'
   kept names out: a constant-time compare, and its own oldest first.
 

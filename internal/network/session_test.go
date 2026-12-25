@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -595,6 +596,48 @@ func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
 	}()
 	if !slices.Equal(released, []link.PeerID{offer.Assigned}) {
 		t.Fatalf("a handshake that panicked gave back %v, want the %d it was assigned", released, offer.Assigned)
+	}
+}
+
+// TestAStepPastAdmissionIsReadWithinItsBound: what a dial sends once its proofs are
+// taken, to a seat or for a feed, is refused by its header past maxJoinStep, which the
+// reply of a joiner that says all it can, its place's record too, stays within.
+func TestAStepPastAdmissionIsReadWithinItsBound(t *testing.T) {
+	const nonce = "a-fixed-challenge"
+	offer := testOffer()
+	offer.Identity = sampleIdentity()
+	door := Coordinator{
+		Nonce:    func() (string, error) { return nonce, nil },
+		Assign:   func(Admission) (SessionOffer, error) { return offer, nil },
+		Scenario: func(string) ([]byte, error) { return []byte("a deflated scenario"), nil },
+		Watch:    func(Admission) (SessionOffer, error) { return SessionOffer{}, nil },
+		Feed:     func(net.Conn, Admission) error { return nil },
+	}
+	join := HostAcceptor(door, time.Second)
+	proofs := AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}}
+	long := bytes.Repeat([]byte(" "), maxJoinStep+1)
+	for name, tt := range map[string]struct {
+		before []any
+		serve  func(net.Conn) error
+	}{
+		"before its offer": {[]any{MsgSessionRoute, []byte{}, MsgAuthRequest, proofs}, func(c net.Conn) error { _, err := join(c); return err }},
+		"after it":         {[]any{MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}}, func(c net.Conn) error { _, err := join(c); return err }},
+		"after its scenario": {[]any{MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}, MsgScenarioRequest, []byte("digest")},
+			func(c net.Conn) error { _, err := join(c); return err }},
+		"for a feed": {[]any{MsgAuthRequest, proofs}, func(c net.Conn) error { return ServeWatch(c, door, time.Second) }},
+	} {
+		for _, kind := range []link.MessageType{MsgJoinSeat, MsgJoinPrepared, MsgScenarioRequest, MsgJoinReply} {
+			conn := &scripted{in: bytes.NewReader(frames(append(slices.Clone(tt.before), kind, long)...))}
+			if err := tt.serve(conn); err == nil || conn.in.Len() != len(long) {
+				t.Errorf("message %#x of %d bytes %s: %v, %d of them read; want it refused unread", kind, len(long), name, err, len(long)-conn.in.Len())
+			}
+		}
+	}
+	whole := sessionReply{Identity: offer.Identity, Width: math.MaxInt32, Height: math.MaxInt32, Holder: math.MaxUint32, Bot: true,
+		Listen: "vifs://" + strings.Repeat("a", 253) + ":65535/" + strings.Repeat("n", MaxSessionName),
+		Record: &event.CursorRecord{Charges: slices.Repeat([]int{math.MaxInt}, 16), Run: math.MaxUint64, Energy: math.MinInt64, Heat: math.MinInt, HitPoints: math.MinInt}}
+	if id, err := join(&scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}, MsgJoinReply, whole))}); err != nil || id != offer.Assigned {
+		t.Fatalf("a joiner that said all it can was admitted as %d, %v; want %d", id, err, offer.Assigned)
 	}
 }
 

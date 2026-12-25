@@ -483,10 +483,10 @@ func read(t *testing.T, dir string) Scenario {
 }
 
 // TestATransferCarriesBytesByLengthNotByScanning is why the whole container is
-// deflated as one stream rather than one per file: the framing is length-prefixed,
-// so a file holding the container's own magic, a NUL or an unbalanced quote is
-// taken by its declared length and cannot run into its neighbor. It also bounds
-// the inflation, so a few compressed bytes cannot be made to allocate a megabyte.
+// deflated as one stream, not one per file: the framing is length-prefixed, so a file
+// holding the container's own magic, a NUL or an unbalanced quote is taken by its
+// declared length and cannot run into its neighbor. It also bounds the inflation, and
+// reads no body but the one its digest names.
 func TestATransferCarriesBytesByLengthNotByScanning(t *testing.T) {
 	adversarial := scenarioRegion +
 		"\n# VIFSCEN\x00\x00\x01 unbalanced \" and a lone ' in a comment\n" +
@@ -500,7 +500,7 @@ func TestATransferCarriesBytesByLengthNotByScanning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compress: %v", err)
 	}
-	back, err := UnmarshalScenarioCompressed(src.Name, body)
+	back, err := UnmarshalScenarioCompressed(src.Name, src.Digest(), body)
 	if err != nil {
 		t.Fatalf("inflate: %v", err)
 	}
@@ -522,12 +522,20 @@ func TestATransferCarriesBytesByLengthNotByScanning(t *testing.T) {
 		t.Error("one file's bytes reached the next")
 	}
 
-	var bomb bytes.Buffer
-	w, _ := flate.NewWriter(&bomb, flate.BestCompression)
-	_, _ = w.Write(make([]byte, parameter.ScenarioMaxBytes*4))
-	_ = w.Close()
-	if _, err := UnmarshalScenarioCompressed("bomb", bomb.Bytes()); err == nil {
-		t.Fatalf("a %d-byte body inflating to %d was accepted", bomb.Len(), parameter.ScenarioMaxBytes*4)
+	deflated := func(plain []byte) []byte {
+		var out bytes.Buffer
+		w, _ := flate.NewWriter(&out, flate.BestCompression)
+		_, _ = w.Write(plain)
+		_ = w.Close()
+		return out.Bytes()
+	}
+	bomb := deflated(make([]byte, parameter.ScenarioMaxBytes*4))
+	if _, err := UnmarshalScenarioCompressed("bomb", src.Digest(), bomb); err == nil {
+		t.Fatalf("a %d-byte body inflating to %d was accepted", len(bomb), parameter.ScenarioMaxBytes*4)
+	}
+	// Told by its digest before anything reads it: this one is no scenario at all.
+	if _, err := UnmarshalScenarioCompressed("other", src.Digest(), deflated([]byte("no scenario"))); err == nil || !strings.Contains(err.Error(), "arrived as") {
+		t.Fatalf("a body of another digest than the one asked for: %v; want it refused as another", err)
 	}
 }
 

@@ -773,13 +773,9 @@ func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.Pen
 	if err != nil {
 		return JoinScenario{}, fmt.Errorf("scenario transfer: %w", err)
 	}
-	sc, err := resource.UnmarshalScenarioCompressed(name, body)
+	sc, err := resource.UnmarshalScenarioCompressed(name, want, body)
 	if err != nil {
-		return JoinScenario{}, err
-	}
-	if sc.Digest() != want {
-		return JoinScenario{}, fmt.Errorf("scenario transfer: arrived as %s, the offer named %s",
-			sc.Short(), shortDigest(want))
+		return JoinScenario{}, fmt.Errorf("scenario transfer: the offer named %s: %w", shortDigest(want), err)
 	}
 	cfg.Resources.Provided = &sc
 	log.Info("app", "msg", "scenario received",

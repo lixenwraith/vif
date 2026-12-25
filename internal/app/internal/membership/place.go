@@ -113,6 +113,9 @@ func (d *proving) proofs(door, session string) (keys []network.Key, passes []*ne
 			}
 			return
 		}
+		if len(keys) == parameter.PlacesKept-1 {
+			return // beside the dial's fresh key, all a door takes (network.VerifyProofs)
+		}
 		keys = append(keys, p.Key)
 		d.kept = append(d.kept, p.id())
 		if p.Pass != nil {
