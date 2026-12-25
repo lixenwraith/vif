@@ -2567,6 +2567,20 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
+### Show a player why a door is not published
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/app/internal/membership/host.go` (`publishGameLocked`),
+  `relay.go` (`publishDoor`)
+- Guide: [Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)
+
+A router that does not answer, or whose certificate the run does not trust, is told to
+the log alone (`router door lost`): while the run tries again, the status line keeps
+`Publishing this game through ...`, and a relay's says nothing. Closed by both showing
+the reason too, once a loss, with a test that reads the status line past a refused
+certificate.
+
 ### Rejoin through a routed door by the door's own name
 
 - Priority: P2
