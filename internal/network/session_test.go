@@ -1190,7 +1190,7 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 
 // TestAPortsShareOutlastsTheLongestStall: four frames of each of the shortest ticks, for
 // twice the time a silent link is given, are within a participant's share of its port's
-// queue, so a stall that ended no link closes none as its guests catch up.
+// queue, so a run that stood still and lost no link closes none as it goes on.
 func TestAPortsShareOutlastsTheLongestStall(t *testing.T) {
 	left := 4 * int(2*parameter.NetworkLinkDeadAfter/parameter.TickIntervalMin)
 	if share := DefaultConfig().RecvQueueSize; share < left {

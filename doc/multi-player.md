@@ -453,9 +453,10 @@ and the dropped one starts a local game saying so. `-shed-window 0` turns it off
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
-ticks that advances. One that crosses needs a running transport, which a replay has
-none of, and restarts its own watch as it crosses, since the roster it reads
-(`WorldRoster`) shows the crossing only as it applies, a lead later.
+ticks that advances, and at each tick its pace has it stand out. One that crosses needs
+a running transport, which a replay has none of, and restarts its own watch as it
+crosses, since the roster it reads (`WorldRoster`) shows the crossing only as it
+applies, a lead later.
 
 ### 3.6 Holding a session
 

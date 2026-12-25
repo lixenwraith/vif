@@ -839,13 +839,14 @@ apart. Its links' connects and disconnects, and the frames a join's gate held an
 replays (`Inject`), are in no share and never dropped. `NetworkService` contributes that
 port through `NetworkResource`.
 
-The share clears what a live link leaves waiting, which outlasts the stall behind it. A
-host sends a guest 2 to 4 frames a tick, and once it has stood still for 4.5 s, under the
-5 s that end a link, its guests are ahead of it and replay that gap at each correction,
-their ticks, which alone drain, seconds late. On `td` with three guests the deepest
-queue was then 143 frames (137 kB) at the default pace, 2,105 (4.4 MB) at four times it
-and 2,170 (2.3 MB) at a tick of 10 ms; at eight times it was 3,331, and one link of the
-three was closed for its bytes.
+The share clears what a live link leaves waiting. A host sends a guest 2 to 4 frames a
+tick, and a link may stand still for just under the 5 s that end it, so a run stopped
+that long finds some 3,000 at eight times the default pace. On `td` with three guests, a
+host or a guest stopped for 4.5 s, the deepest queue was 160 frames at the default pace,
+597 at four times it, 751 at a tick of 10 ms and 846 (304 kB) at eight times. A guest
+ahead of the host that stopped stands the gap out in one step of its pace, and a driven
+one drains its link at each tick of it (`drive`); with that drain left out, its queue
+reached 3,331 frames and its link was closed for its bytes.
 
 `NetworkSystem` is manifest-registered with a `dual` profile. As a tick opens,
 `WireSink.Receive` drains notifications and queues the scheduled local/peer
