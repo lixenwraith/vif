@@ -2188,8 +2188,6 @@ Rules the documents state that a test would not miss:
   `discovery.go`, `probe.go`), `pkg/fetch/fetch_wasm.go`, `cmd/vif/main.go`
 - Guide: [Services §10](services-and-networking.md#10-timeouts-limits-and-security)
 
-- `ParseEndpoint` takes any host text: refuse one that is neither an address nor a
-  name, and a WebSocket link with userinfo or a fragment.
 - A site's and a host's words reach stderr as sent (`complain`, the joining line):
   one printable-line helper where they are decoded.
 - A page's link bounds its unread messages by count, and its `fetch.Do` reads a

@@ -17,11 +17,14 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lixenwraith/vif/pkg/fetch"
 )
@@ -63,23 +66,24 @@ const (
 
 // ParseEndpoint reads [tcp://|vif://|vifs://]host:port[/name] or a ws(s):// URL, whose
 // last path segment is the name as a vif:// path is; one ending in '/' names none. An
-// http(s):// URL is its site, whatever page it names. A bare host:port is TCP, and
-// any other scheme is refused rather than read as a host.
+// http(s):// URL is its site, whatever page it names. A bare host:port is TCP. Any
+// other scheme, a host namesHost refuses and text that does not print are no address.
 func ParseEndpoint(target string) (Endpoint, error) {
+	if !prints(target) {
+		return Endpoint{}, noAddress(target)
+	}
 	if strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "http://") {
 		u, err := url.Parse(target)
-		if err != nil {
-			return Endpoint{}, err
+		if err != nil || u.Host == "" || u.User != nil || !namesHost(u.Hostname()) {
+			return Endpoint{}, noAddress(target)
 		}
-		if u.Host == "" || u.User != nil {
-			return Endpoint{}, fmt.Errorf("%q: a site is scheme://host[:port]", target)
-		}
-		return Endpoint{Scheme: SchemeSite, Addr: u.Scheme + "://" + u.Host}, nil
+		host := strings.ReplaceAll(u.Host, "%", "%25") // an IPv6 zone's, as a URL has it
+		return Endpoint{Scheme: SchemeSite, Addr: u.Scheme + "://" + host}, nil
 	}
 	if strings.HasPrefix(target, "ws://") || strings.HasPrefix(target, "wss://") {
 		u, err := url.Parse(target)
-		if err != nil {
-			return Endpoint{}, err
+		if err != nil || u.User != nil || strings.Contains(target, "#") || !prints(u.Path) || !namesHost(u.Hostname()) {
+			return Endpoint{}, noAddress(target)
 		}
 		name := u.Path[strings.LastIndex(u.Path, "/")+1:]
 		return Endpoint{Scheme: SchemeWebSocket, Addr: target, Name: name}, nil
@@ -93,10 +97,34 @@ func ParseEndpoint(target string) (Endpoint, error) {
 		rest = after
 	}
 	e.Addr, e.Name, _ = strings.Cut(rest, "/")
-	if _, _, err := net.SplitHostPort(e.Addr); err != nil {
-		return Endpoint{}, fmt.Errorf("%q: %w", target, err)
+	if host, _, err := net.SplitHostPort(e.Addr); err != nil || !namesHost(host) {
+		return Endpoint{}, noAddress(target)
 	}
 	return e, nil
+}
+
+// noAddress refuses target, and says what an address is.
+func noAddress(target string) error {
+	return fmt.Errorf("%q: an address is [scheme://]host:port[/name] or a site, http(s)://host, its host a name or an IP address", target)
+}
+
+// namesHost reports a host an address may give: none, which is every interface or
+// this machine; an IP address; or a name, its labels letters, digits, - and _ of any
+// script, since a page and an https site take one in its own, 63 bytes each and 253
+// in all.
+func namesHost(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil || host == "" {
+		return true
+	}
+	name := strings.TrimSuffix(host, ".")
+	for label := range strings.SplitSeq(name, ".") {
+		if label == "" || len(label) > 63 || strings.ContainsFunc(label, func(r rune) bool {
+			return r != '-' && r != '_' && !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r)
+		}) {
+			return false
+		}
+	}
+	return len(name) <= 253
 }
 
 // Dialable is the address Dial takes for e: a host:port, under vifs:// where the
@@ -205,7 +233,7 @@ func (e Endpoint) Listenable() error {
 	switch {
 	case err != nil:
 		return err
-	case strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil:
+	case strings.Trim(u.Path, "/") != "" || u.RawQuery != "":
 		return errors.New("a WebSocket host binds ws(s)://host:port and answers on every path")
 	}
 	_, _, err = net.SplitHostPort(u.Host)
@@ -432,6 +460,25 @@ type PlainError struct {
 func (e PlainError) Error() string { return e.Text }
 func (e PlainError) Unwrap() error { return e.Cause }
 
+// PlainLine is text a far end sent as one line a player may be shown: what prints of
+// it, cut to most bytes on a whole character.
+func PlainLine(text string, most int) string {
+	text = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, text)
+	for len(text) > most {
+		_, size := utf8.DecodeLastRuneInString(text)
+		text = text[:len(text)-size]
+	}
+	return text
+}
+
+// prints reports text PlainLine changes nothing of.
+func prints(text string) bool { return PlainLine(text, len(text)) == text }
+
 // plainNetError names what a player can do about a bind or a dial that failed. An
 // error it does not know passes through as it is.
 func plainNetError(err error) error {
@@ -573,13 +620,17 @@ func siteRequest(site string, players, bots int, scenario, signIn string) (fetch
 }
 
 // sessionLinks are the routes to a site's session this build can take, best first:
-// natively the front door, then the WebSocket route for a network that blocks it.
+// natively the front door, then the WebSocket route for a network that blocks it. A
+// link that names no address is none.
 func sessionLinks(joinTarget, wsURL string) []string {
 	links := []string{wsURL}
 	if buildDialsTCP {
 		links = []string{joinTarget, wsURL}
 	}
-	return slices.DeleteFunc(links, func(link string) bool { return link == "" })
+	return slices.DeleteFunc(links, func(link string) bool {
+		_, err := ParseEndpoint(link)
+		return err != nil
+	})
 }
 
 // siteSession is a session as its site describes it: the links each client takes,

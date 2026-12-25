@@ -167,10 +167,13 @@ flags so no caller can bypass the start/ready gate. The entry points:
 Every address a flag or command takes is one grammar, `network.ParseEndpoint`:
 `[tcp://|vif://|vifs://]host:port[/name]`, the name routing to one of several
 sessions on an address and `vifs://` dialing it over TLS, or a `ws(s)://` route a browser joins by, whose last path segment is
-the name. An `http(s)://` URL names a site instead: `network.RequestSession` posts
-to its `/vif/api/sessions` and the returned link is what `-join` or `:join` dials,
-pinned to the fingerprint that came with it (`config.DoorPin`), so a restart or
-rejoin follows that session, to that door, rather than creating another. A link
+the name. The host is an IP address, a name in any script or none (`namesHost`). Text
+that does not print is no address, nor is a WebSocket link with userinfo or a
+fragment, typed or answered by a site. An `http(s)://` URL names a site instead:
+`network.RequestSession` posts to its `/vif/api/sessions` and the returned link is
+what `-join` or `:join` dials, pinned to the fingerprint that came with it
+(`config.DoorPin`), so a restart or rejoin follows that session, to that door, rather
+than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
 of the site that issued it (the link's own origin, then its host's `https`), and the
