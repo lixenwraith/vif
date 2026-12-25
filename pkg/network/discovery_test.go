@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -23,7 +24,7 @@ var testBeacon = Beacon{
 func loopbackDiscovery(t *testing.T, cfg DiscoveryConfig) *Discovery {
 	t.Helper()
 	cfg.Subnets = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")} }
-	cfg.Rows, cfg.ProbeWindow, cfg.ProbesPerSource, cfg.Probes = 8, time.Minute, 4, 8
+	cfg.Rows, cfg.RowsPerSource, cfg.ProbeWindow, cfg.ProbesPerSource, cfg.Probes = 8, 3, time.Minute, 4, 8
 	d := NewDiscovery(cfg)
 	d.limited = netip.Addr{}
 	t.Cleanup(d.Close)
@@ -153,21 +154,56 @@ func TestALookingRunListsAVisibleHostAtOnce(t *testing.T) {
 	}
 }
 
-// TestASessionIsListedOnceWhateverAddressesItAnswersFrom: a host on several
-// networks answers from each, and the list holds its session once, at the lowest.
-func TestASessionIsListedOnceWhateverAddressesItAnswersFrom(t *testing.T) {
-	d := loopbackDiscovery(t, DiscoveryConfig{Interval: time.Hour, Expiry: time.Hour})
-	other := testBeacon
-	other.Nonce = "ffeeddccbbaa0099"
-	for _, f := range []Found{
-		{testBeacon, netip.MustParseAddr("192.168.122.1")}, {testBeacon, netip.MustParseAddr("192.168.1.72")},
-		{other, netip.MustParseAddr("192.168.1.80")},
-	} {
-		d.note(f)
+// TestASessionIsListedWhereItWasFirstHeard: a session is listed once, at the address
+// its first beacon came from, and one of its nonce from another changes nothing until
+// it has expired there. One address lists its share of the sessions at most, each
+// still renewed, and leaves the others theirs, as far as the list goes.
+func TestASessionIsListedWhereItWasFirstHeard(t *testing.T) {
+	playing := func(session int, scenario, from string) Found {
+		b := testBeacon
+		b.Nonce, b.Scenario = fmt.Sprintf("%016x", session), scenario
+		return Found{b, netip.MustParseAddr(from)}
 	}
-	found := d.Look()
-	if len(found) != 2 || found[0].Address() != "192.168.1.72:7777" || found[1].Address() != "192.168.1.80:7777" {
-		t.Fatalf("two sessions, one answering from two addresses, are listed as %+v", found)
+	heard := func(session int, from string) Found { return playing(session, "fighter", from) }
+	late := playing(1, "td", "192.168.1.9")
+	for _, tc := range []struct {
+		what    string
+		beacons []Found
+		expired bool // what was heard before the last beacon
+		want    []string
+	}{
+		{"two sessions, one answering from two addresses",
+			[]Found{heard(1, "192.168.122.1"), heard(2, "192.168.1.80"), late}, false,
+			[]string{"192.168.1.80 2 fighter", "192.168.122.1 1 fighter"}},
+		{"a session heard elsewhere once it expired",
+			[]Found{heard(1, "192.168.122.1"), late}, true, []string{"192.168.1.9 1 td"}},
+		{"one address naming five sessions, and another one",
+			[]Found{heard(1, "10.0.0.1"), heard(2, "10.0.0.1"), heard(3, "10.0.0.1"), heard(4, "10.0.0.1"), heard(5, "10.0.0.1"),
+				playing(3, "td", "10.0.0.1"), heard(6, "10.0.0.2")}, false,
+			[]string{"10.0.0.1 1 fighter", "10.0.0.1 2 fighter", "10.0.0.1 3 td", "10.0.0.2 6 fighter"}},
+		{"nine sessions at three addresses, past the list's eight",
+			[]Found{heard(1, "10.0.0.1"), heard(2, "10.0.0.1"), heard(3, "10.0.0.1"), heard(4, "10.0.0.2"), heard(5, "10.0.0.2"),
+				heard(6, "10.0.0.2"), heard(7, "10.0.0.3"), heard(8, "10.0.0.3"), heard(9, "10.0.0.3")}, false,
+			[]string{"10.0.0.1 1 fighter", "10.0.0.1 2 fighter", "10.0.0.1 3 fighter", "10.0.0.2 4 fighter", "10.0.0.2 5 fighter",
+				"10.0.0.2 6 fighter", "10.0.0.3 7 fighter", "10.0.0.3 8 fighter"}},
+	} {
+		d := loopbackDiscovery(t, DiscoveryConfig{Interval: time.Hour, Expiry: time.Hour})
+		for i, f := range tc.beacons {
+			if tc.expired && i == len(tc.beacons)-1 {
+				for key, row := range d.found {
+					row.seen = row.seen.Add(-2 * time.Hour)
+					d.found[key] = row
+				}
+			}
+			d.note(f)
+		}
+		var listed []string
+		for _, f := range d.Look() {
+			listed = append(listed, fmt.Sprintf("%s %s %s", f.Source, strings.TrimLeft(f.Nonce, "0"), f.Scenario))
+		}
+		if !slices.Equal(listed, tc.want) {
+			t.Errorf("%s: listed %q, want %q", tc.what, listed, tc.want)
+		}
 	}
 }
 

@@ -1502,12 +1502,13 @@ session stream and the simulation are unchanged.
 - **A looking run** probes at once and every 2 s while the Multiplayer page shows
   its list, on a host that draws its own menu while the menu is open, or after
   `:lan` asked, and for `NetworkLanExpiry` (5 s) more. It lists each session once,
-  at the lowest address it answered from, until 5 s after its last beacon,
-  `NetworkLanRows` (64) at most. A row joins as `:join` joins, at the datagram's
-  source and the session's tcp door, else its first WebSocket one; a session of
-  another protocol is listed with why its row joins nothing. A beacon proves
-  nothing of who sent it: what authenticates the host a row joins is its door, a
-  passphrase's as for an address typed
+  at the address it was first heard from, until 5 s after its last beacon there,
+  whatever another address says under its nonce: `NetworkLanRows` (64) at most, and
+  `NetworkLanRowsPerSource` (8) from one address. A row joins as `:join` joins, at
+  the datagram's source and the session's tcp door, else its first WebSocket one; a
+  session of another protocol is listed with why its row joins nothing. A beacon
+  proves nothing of who sent it: what authenticates the host a row joins is its door,
+  a passphrase's as for an address typed
   ([Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)),
   and such a door refuses the row's join as it refuses a `:join` showing none.
 - **One socket** serves both, open only while the run announces or looks: bound

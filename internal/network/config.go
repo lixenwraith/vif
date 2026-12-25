@@ -94,6 +94,7 @@ func DiscoveryConfig() link.DiscoveryConfig {
 		Interval:        parameter.NetworkLanInterval,
 		Expiry:          parameter.NetworkLanExpiry,
 		Rows:            parameter.NetworkLanRows,
+		RowsPerSource:   parameter.NetworkLanRowsPerSource,
 		ProbeWindow:     parameter.NetworkLanProbeWindow,
 		ProbesPerSource: parameter.NetworkLanProbesPerSource,
 		Probes:          parameter.NetworkLanProbes,

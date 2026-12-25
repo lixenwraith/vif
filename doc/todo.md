@@ -2186,9 +2186,6 @@ Rules the documents state that a test would not miss:
   `discovery.go`, `probe.go`), `pkg/fetch/fetch_wasm.go`, `cmd/vif/main.go`
 - Guide: [Services §10](services-and-networking.md#10-timeouts-limits-and-security)
 
-- A nearby game's row follows the lowest address its nonce is heard from, and one
-  source may fill the list: keep a nonce at its first source, and cap a source's
-  rows.
 - An echo's figures are taken whole: read the round trip from the send time kept
   for its sequence.
 

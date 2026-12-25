@@ -212,11 +212,15 @@ const (
 	// on, the default game port's twin. NetworkLanInterval is a visible host's
 	// beacon period and a looking run's probe period; NetworkLanExpiry is how long a
 	// game stays listed after its last beacon, and a run keeps looking after its
-	// list was last read; NetworkLanRows is the most games listed.
+	// list was last read.
 	NetworkLanPort     = 7777
 	NetworkLanInterval = 2 * time.Second
 	NetworkLanExpiry   = 5 * time.Second
-	NetworkLanRows     = 64
+
+	// NetworkLanRows is the most games a looking run lists, and
+	// NetworkLanRowsPerSource the most from one address.
+	NetworkLanRows          = 64
+	NetworkLanRowsPerSource = 8
 
 	// NetworkLanProbeWindow, NetworkLanProbesPerSource and NetworkLanProbes bound
 	// the probes a visible host answers in each window, from one address and in
