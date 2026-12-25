@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -177,9 +178,10 @@ func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 
 // TestATunnelTrustsItsRouterByWhatTheRunTrusts: a tunnel to a front door under a
 // private authority publishes where the run's trust, a -ca file's, holds that authority,
-// others beside it or none, and without it is refused in the line that names -ca.
+// others beside it or none, and without it is refused in the line that names -ca. The
+// file replaces the system's roots, so a router they vouch for is refused too.
 func TestATunnelTrustsItsRouterByWhatTheRunTrusts(t *testing.T) {
-	t.Parallel()
+	vouched := &tls.Config{Certificates: []tls.Certificate{trustedAuthority(t).issue(t, "127.0.0.1")}}
 	dir := t.TempDir()
 	certFile, itsCA, otherCA := filepath.Join(dir, "router.pem"), filepath.Join(dir, "ca.pem"), filepath.Join(dir, "other.pem")
 	writeIssued(t, filepath.Join(dir, "elsewhere.pem"), otherCA)
@@ -196,10 +198,15 @@ func TestATunnelTrustsItsRouterByWhatTheRunTrusts(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name, ca  string
+		router    *tls.Config
 		published bool
-	}{{"no -ca", "", false}, {"a file of its authority", itsCA, true}, {"a file of another's", otherCA, false}, {"a file of both", both, true}} {
+	}{
+		{"no -ca", "", served, false}, {"a file of its authority", itsCA, served, true},
+		{"a file of another's", otherCA, served, false}, {"a file of both", both, served, true},
+		{"no -ca, the system's roots vouching", "", vouched, true}, {"a file of another's, the roots vouching", otherCA, vouched, false},
+	} {
 		r := startDoorRouter(t, 1)
-		tunnel := &DoorTunnel{Router: "vifs://" + tlsListen(t, served, r.place)}
+		tunnel := &DoorTunnel{Router: "vifs://" + tlsListen(t, tt.router, r.place)}
 		if tt.ca != "" {
 			if tunnel.Trust, err = link.TrustTLS(tt.ca); err != nil {
 				t.Fatal(err)

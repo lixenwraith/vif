@@ -419,7 +419,7 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 	for _, tt := range []struct {
 		args   []string
 		unread string // the flag refused, "" where every flag given is read
-		draws  bool   // read by a run that ends all the same: no build under test has a screen, nor a host to join
+		ends   bool   // read, by a run that ends all the same: no build under test has a screen, nor a host to join
 	}{
 		{args: []string{"-check", "-tick", "5h"}, unread: "-tick"},
 		{args: []string{"-check", "-j=" + logs}, unread: "-j"},
@@ -432,18 +432,18 @@ func TestAModeRefusesTheFlagsItLeavesUnused(t *testing.T) {
 		{args: []string{"-script", script, "-scale", "2"}, unread: "-scale"},
 		{args: []string{"-serve", "wss://127.0.0.1:0", "-selfsign", "-first-join", "1ms", "-ca", pin}, unread: "-ca"},
 		{args: []string{"-headless", "-bot", "-games", "-1", "-ca", pin}, unread: "-ca"}, // -games ends it were -ca read
-		{args: []string{"-headless", "-bot", "-join", "wss://127.0.0.1:1/", "-ca", pin}, draws: true},
+		{args: []string{"-headless", "-bot", "-join", "wss://127.0.0.1:1/", "-ca", pin}, ends: true},
 		{args: []string{"-script", script, "-ca", pin}},
 		{args: []string{"-headless", "-bot", "-script", script, "-ca", pin}},
-		{args: []string{"-g", "-ca", pin}, draws: true},
-		{args: []string{"-watch", "-script", script, "-g"}, draws: true},
+		{args: []string{"-g", "-ca", pin}, ends: true},
+		{args: []string{"-watch", "-script", script, "-g", "-ca", pin}, ends: true},
 		{args: []string{"-check", "-d", "-l=" + logs, "-dev=false"}},
 		{args: []string{"-bot", "list", "-config-dir=" + dir, "-lv", "info", "-l=" + logs}},
 	} {
 		os.RemoveAll(logs)
 		out, complaint, ok := invoke(dir, tt.args...)
 		_, logged := os.Stat(logs)
-		if tt.unread == "" && (ok == tt.draws || strings.Contains(complaint, "reading no ")) ||
+		if tt.unread == "" && (ok == tt.ends || strings.Contains(complaint, "reading no ")) ||
 			tt.unread != "" && (ok || out != "" || logged == nil || !strings.Contains(complaint, "reading no "+tt.unread+"\n")) {
 			t.Errorf("%q, exit zero %t:\n%s%s", tt.args, ok, out, complaint)
 		}
@@ -962,11 +962,12 @@ func TestSpectateFlags(t *testing.T) {
 }
 
 // TestHostTakesARouterAndItsListing: -host names a router, vif:// or vifs://, beside
-// doors of its own, to publish its game through, and -listing how the site lists it:
-// refused without a router, as a second router and a router naming a game are.
+// doors of its own, to publish its game through, by what -ca names, and -listing how the
+// site lists it: refused without a router, as a second router and a router naming a game
+// are.
 func TestHostTakesARouterAndItsListing(t *testing.T) {
-	saved := flagSession
-	t.Cleanup(func() { flagSession = saved })
+	saved, trust := flagSession, sessionTrust
+	t.Cleanup(func() { flagSession, sessionTrust = saved, trust })
 	for _, ok := range []sessionFlags{{host: "vifs://lixen.com:7777", listing: "public"},
 		{host: ":7777,vif://router.example:7777", listing: "private"}, {host: "vifs://lixen.com:7777"}} {
 		if err := ok.validateInvocation(); err != nil {
@@ -979,9 +980,34 @@ func TestHostTakesARouterAndItsListing(t *testing.T) {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
-	flagSession = sessionFlags{host: " :7777 , vifs://lixen.com:7777", listing: "public"}
-	if m := buildConfig().Membership; m.HostAddress != ":7777,vifs://lixen.com:7777" || m.Listing != "public" {
-		t.Fatalf("-host and -listing built host %q listing %q", m.HostAddress, m.Listing)
+	flagSession, sessionTrust = sessionFlags{host: " :7777 , vifs://lixen.com:7777", listing: "public"}, new(tls.Config)
+	if m := buildConfig().Membership; m.HostAddress != ":7777,vifs://lixen.com:7777" || m.Listing != "public" || m.Trust != sessionTrust {
+		t.Fatalf("-host, -listing and -ca built host %q listing %q, -ca's trust held %t", m.HostAddress, m.Listing, m.Trust == sessionTrust)
+	}
+}
+
+// TestARunTrustsWhatItsCaNames: what -ca names is what the run dials by, from its command
+// line on: a self-signed door, taken as it is without it, is refused under the
+// fingerprint of another.
+func TestARunTrustsWhatItsCaNames(t *testing.T) {
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	door, err := tls.Listen("tcp", "127.0.0.1:0", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer door.Close()
+	go func() {
+		for conn, err := door.Accept(); err == nil; conn, err = door.Accept() {
+			_ = conn.(*tls.Conn).Handshake()
+			_ = conn.Close()
+		}
+	}()
+	_, complaint, ok := invoke(t.TempDir(), "-headless", "-bot", "-join", "vifs://"+door.Addr().String(), "-ca", "sha256:"+strings.Repeat("00", 32))
+	if ok || !strings.Contains(complaint, "does not match the fingerprint given for it") {
+		t.Fatalf("a join under another door's -ca, exit zero %t: %s", ok, complaint)
 	}
 }
 
@@ -1088,7 +1114,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 	for _, f := range []sessionFlags{{host: "ws://:7777"}, {serve: "ws://127.0.0.1:7777/"}, {join: "https://site.example", players: 2},
 		{serve: "wss://:7777", cert: "host.pem"}, {host: "wss://:7777", cert: "host.pem", key: "key.pem"}, {cert: "host.pem"},
 		{host: ":7777,ws://:7778"}, {serve: "tcp://127.0.0.1:7777, wss://:7778", selfsign: true}, {selfsign: true},
-		{join: "wss://host.example:7778/", ca: "sha256:00"}, {host: "vifs://site.example:7777", ca: "issuer.pem"}} {
+		{join: "wss://host.example:7778/"}} {
 		if err := f.validateInvocation(); err != nil {
 			t.Errorf("%+v was refused: %v", f, err)
 		}

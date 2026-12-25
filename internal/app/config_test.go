@@ -277,12 +277,12 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 // TestASitesPinHoldsForTheSessionItJoined: a run restarted into a site's session holds
 // the pin that came with it through a rejoin, by a successor's address too, and a
 // redial; the run that follows nobody, the next :join, though at the same door, and the
-// run that join falls back to hold none.
+// run that join falls back to hold none. What -ca names is the run's, and each holds it.
 func TestASitesPinHoldsForTheSessionItJoined(t *testing.T) {
 	t.Parallel()
 	const door, successor = "vifs://site.example:7777", "vifs://next.example:7777"
 	pin := link.DoorPin{Addr: door, TLS: &tls.Config{}}
-	var line runConfig
+	line := runConfig{Config: Config{Membership: Membership{Trust: new(tls.Config)}}}
 	ask := func(a membership.RestartAsk) *restartRequest { return &restartRequest{RestartAsk: a} }
 	joined, _ := line.restarted(ask(membership.RestartAsk{Join: door + "/7f3c1a", DoorPin: pin}))
 	rejoined, _ := joined.restarted(ask(membership.RestartAsk{Rejoin: true}))
@@ -303,8 +303,8 @@ func TestASitesPinHoldsForTheSessionItJoined(t *testing.T) {
 		{"the next :join", next, link.DoorPin{}},
 		{"the run that join falls back to", *solo, link.DoorPin{}},
 	} {
-		if got := tt.run.Membership.DoorPin; got != tt.want {
-			t.Errorf("%s holds the pin of %q; want that of %q", tt.name, got.Addr, tt.want.Addr)
+		if got := tt.run.Membership; got.DoorPin != tt.want || got.Trust != line.Membership.Trust {
+			t.Errorf("%s holds the pin of %q, and -ca's trust %t; want the pin of %q, and -ca's", tt.name, got.DoorPin.Addr, got.Trust == line.Membership.Trust, tt.want.Addr)
 		}
 	}
 }
