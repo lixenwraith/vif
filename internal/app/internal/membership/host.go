@@ -324,6 +324,8 @@ func accountSite(target string) (string, error) {
 	switch host := siteHost(target); {
 	case e.Scheme == link.SchemeSite && strings.HasPrefix(e.Addr, "https://"):
 		return e.Addr, nil
+	case e.Scheme != link.SchemeSite && strings.Contains(host, ":"):
+		return "https://[" + host + "]", nil // an IPv6 address
 	case e.Scheme != link.SchemeSite && host != "":
 		return "https://" + host, nil
 	}
