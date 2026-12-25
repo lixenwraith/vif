@@ -77,7 +77,10 @@ func ParseEndpoint(target string) (Endpoint, error) {
 		if err != nil || u.Host == "" || u.User != nil || !namesHost(u.Hostname()) {
 			return Endpoint{}, noAddress(target)
 		}
-		host := strings.ReplaceAll(u.Host, "%", "%25") // an IPv6 zone's, as a URL has it
+		host := target[len(u.Scheme+"://"):] // as it was written, its escapes with it
+		if end := strings.IndexAny(host, "/?#"); end >= 0 {
+			host = host[:end]
+		}
 		return Endpoint{Scheme: SchemeSite, Addr: u.Scheme + "://" + host}, nil
 	}
 	if strings.HasPrefix(target, "ws://") || strings.HasPrefix(target, "wss://") {
