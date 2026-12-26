@@ -1634,6 +1634,10 @@ behind. What those rules leave:
   run's redial of its relay one (`NetworkFollowWindow`, `cutRedialOpenLocked`), where
   a direct link's redial of a pinned host lasts the away window: the relayed one
   forks long before its place lapses.
+- **A person cut off** applies no departure crossed after its link went, its own
+  relay's first. A next host's record then has that relay away where the person holds
+  it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
+  the person forks though it is linked to that host.
 - **Telemetry.** A guest that takes a departure from a capture rather than its
   crossing never marks the source, and it marks no participant it was not carrying:
   a person whose relay left, playing on behind another guest, counts that relay in

@@ -2,6 +2,7 @@ package converge
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -85,6 +86,9 @@ type Authority struct {
 	// than applied over the first.
 	accepted map[network.AuthorityTerm]network.HandoffRecord
 
+	// passed is the last record passed over, for the link it came on; see takePassed.
+	passed passedRecord
+
 	// fork marks a local continuation: this instance lost the authority, no
 	// succession was possible, and what it is running is its own game from the last
 	// authoritative state. It is what makes a later encounter with a higher term a
@@ -147,6 +151,13 @@ type Authority struct {
 	statFork       *atomic.Bool
 	statMigrating  *atomic.Bool
 	statHostLost   *atomic.Bool
+}
+
+// passedRecord is a handoff record this instance passed over, since the link it came
+// on was not its way up, and that link, zero for none.
+type passedRecord struct {
+	rec  network.HandoffRecord
+	from uint32
 }
 
 // newAuthority builds the authority half of a session. Like the correction half
@@ -472,7 +483,7 @@ func (u *Authority) Open(o network.SessionOffer, local link.PeerID) {
 	u.fixed = o.FixedAuthority
 	u.direct, u.relay = o.Relay == 0 && o.Host != local, o.Relay
 	u.fork = false
-	u.record = network.HandoffRecord{}
+	u.record, u.passed = network.HandoffRecord{}, passedRecord{}
 	clear(u.accepted)
 	u.contested, u.lost, u.opened, u.walkFrom = 0, 0, time.Time{}, time.Time{}
 	u.redialing, u.published, u.cutSince, u.cutRedialing = false, false, time.Time{}, false
@@ -859,6 +870,7 @@ func (u *Authority) reportedLocked(id link.PeerID, term network.AuthorityTerm) b
 // from each succession frame that arrives — so the walk proceeds on evidence as
 // well as on its deadlines.
 func (u *Authority) drive() {
+	u.takePassed()
 	u.mu.Lock()
 	contested := u.contested
 	badge, reconcile := u.badgeUntil, u.reconcileAt
@@ -1161,7 +1173,7 @@ func (u *Authority) giveUp(why string) {
 // from is the link the record arrived on, or zero when this instance produced it.
 func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	roster := u.currentRoster()
-	direct := from == 0 || u.linked(rec.Authority)
+	direct, heeded := from == 0 || u.linked(rec.Authority), from == 0 || u.heeds(from)
 	u.mu.Lock()
 	// The conflict check comes first, and the order is the invariant rather than a
 	// preference: a rival record for a term this instance has already adopted is
@@ -1179,6 +1191,17 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	// followed another host through, or none, is a group it did not join: past its
 	// window a survivor follows only the host it joined.
 	if rec.Term <= u.term || u.fork || rec.Predecessor != u.holder {
+		u.mu.Unlock()
+		return nil
+	}
+	if u.fixed {
+		u.mu.Unlock()
+		return errors.New("the session is pinned to its host")
+	}
+	// Passed over and not lost: this instance's own notice, once its walk opens, is
+	// answered with it, and where none opens takePassed reads it again.
+	if u.contested == 0 && !heeded {
+		u.passed = passedRecord{rec, from}
 		u.mu.Unlock()
 		return nil
 	}
@@ -1209,7 +1232,7 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	} else {
 		u.termKeys = extendTermKeys(u.termKeys, rec.Term, rosterKey(rec.Roster, rec.Authority))
 	}
-	u.record = rec
+	u.record, u.passed = rec, passedRecord{}
 	u.accepted[rec.Term] = rec
 	// An instance the record reaches before any notice sees its authority go only now.
 	learned := u.contested == 0
@@ -1460,10 +1483,19 @@ func (u *Authority) Receive(kind uint8, from uint32, body []byte) {
 	}
 }
 
+// heeds reports whether news that came on from may move this instance off its
+// authority with no walk open: on its way up, or on any link while it has none, as one
+// whose relay went with its host hears of the next on a link it dialed. Asked off mu,
+// since both answers take the world lock.
+func (u *Authority) heeds(from uint32) bool {
+	return u.inst.WayUp(from) || !u.inst.Reaches()
+}
+
 // onReport notes one report and acts on it. A notice says its sender lost the
 // authority of the term it names: a survivor two links from that authority learns
 // of the loss here, and a host, or a survivor that carries the sender, answers with
-// the record it follows. A membership report names the term its sender joined.
+// the record it follows. A membership report names the term its sender joined, and the
+// relay it follows its host through, if any.
 func (u *Authority) onReport(from uint32, body []byte) {
 	rep, err := network.DecodeAuthorityReport(body)
 	if err != nil || rep.From == 0 {
@@ -1489,18 +1521,25 @@ func (u *Authority) onReport(from uint32, body []byte) {
 	held, contested, holder, local, base := u.term, u.contested, u.holder, u.local, u.reportsFor
 	resolved := contested == 0 && u.record.Term != 0 && u.record.Predecessor == rep.Lost
 	u.mu.Unlock()
+	opens := contested == 0 && rep.Lost == holder && rep.Term == held
 	switch {
 	case rep.Lost == local || rep.Lost != holder && !resolved:
 		return // a loss this instance is no survivor of
-	case contested == 0 && rep.Lost == holder && rep.Term == held:
-		u.beginSuccession(rep.Lost)
+	case opens && !u.heeds(from):
+		return // neither noted nor passed on, so it acts once it comes on the way up
 	case resolved && rep.Term == base:
 		// Answered before the duplicate test: a survivor sends its notice again on
 		// each link it opens, and a new one may be how it reaches a host.
 		u.answer(from)
 	}
 	if !u.recordReport(rep) {
-		return
+		return // read already, so it opens no second walk
+	}
+	if rep.Via != 0 && rep.Via != local {
+		u.inst.CarriedOn(uint32(rep.From), uint32(rep.Via))
+	}
+	if opens {
+		u.beginSuccession(rep.Lost)
 	}
 	u.takeBack(rep)
 	u.flood(network.MsgAuthorityReport, from, body)
@@ -1552,11 +1591,11 @@ func (u *Authority) answer(to uint32) {
 }
 
 // onHandoff adopts, or refuses, one record. One whose predecessor is still linked
-// here is another group's, this one's host being alive; should that link go, this
-// instance's notice is answered with it.
+// here, or is this instance, is another group's, this one's host being alive; should
+// that link go, this instance's notice is answered with it.
 func (u *Authority) onHandoff(from uint32, body []byte) {
 	rec, err := network.DecodeHandoff(body)
-	if err != nil || u.linked(rec.Predecessor) {
+	if err != nil || rec.Predecessor == u.Local() || u.linked(rec.Predecessor) {
 		return
 	}
 	// The successor's word or nobody's: a record another participant wrote in its
@@ -1568,6 +1607,30 @@ func (u *Authority) onHandoff(from uint32, body []byte) {
 			"error", "the record is not signed by the participant it names")
 		return
 	}
+	u.follow(rec, from)
+}
+
+// takePassed reads the record passed over last again, once this instance finds itself
+// cut off: the way up that was to say the same went first, and a run whose walk never
+// opened asks nobody. Only while the link it came on stands, its author's or that of one
+// that carries this instance to it.
+func (u *Authority) takePassed() {
+	u.mu.Lock()
+	passed := u.passed
+	u.mu.Unlock()
+	if passed.from == 0 || !u.reach.cutOff() {
+		return
+	}
+	u.mu.Lock()
+	u.passed = passedRecord{}
+	u.mu.Unlock()
+	if u.linked(link.PeerID(passed.from)) {
+		u.follow(passed.rec, passed.from)
+	}
+}
+
+// follow adopts a record its author signed, or counts and says why it is refused.
+func (u *Authority) follow(rec network.HandoffRecord, from uint32) {
 	if err := u.adopt(rec, from); err != nil {
 		u.statRefused.Add(1)
 		u.log.Warn("session", "msg", "handoff refused",

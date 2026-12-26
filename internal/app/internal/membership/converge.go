@@ -159,6 +159,13 @@ func (m *Membership) Carries(id uint32) (carries bool) {
 
 func (m *Membership) Carry(id uint32) { m.links(func(l relayLinks) { l.Carry(id) }) }
 
+func (m *Membership) CarriedOn(id, on uint32) { m.links(func(l relayLinks) { l.CarriedOn(id, on) }) }
+
+func (m *Membership) WayUp(from uint32) (up bool) {
+	m.links(func(l relayLinks) { up = l.WayUp(from) })
+	return up
+}
+
 // DrainOffTick translates whatever the endpoint holds without advancing a tick, so
 // a manifest, a request or a repair is acted on the moment it lands, and a resume
 // once the drain that carried it is done. A hold come late lands here, settled at

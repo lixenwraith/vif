@@ -814,7 +814,9 @@ or not at all. The host's first act under its term is to cross that departure
 itself. A membership report is how the host counts its group: it resumes once every
 survivor's has reached it ([Multiplayer](multi-player.md#51-succession) §5.1), and a
 survivor that follows it through a relay names that relay, which passes on to it from
-then on if it is one the relay carries at all.
+then on if it is one the relay carries at all, and on whose link each instance the
+report reaches takes the survivor from then on ([Multiplayer
+§5](multi-player.md#5-membership-topology-and-authority-continuity)).
 
 There is no vote. `network.SuccessionCandidates` lists the chain's participants in
 join order, less the one lost, one away and a bot, and candidate *k* takes the lost
@@ -824,9 +826,11 @@ from state it already holds, so no two candidates claim one term, without a roun
 trip. A quorum could not supply that here anyway: in a session of two the one
 survivor is half the closed roster, so a rule requiring a strict majority elects
 nobody. A host's one self-check is retention, because an instance with nothing
-retained has no baseline for a delta to name; a receiver's check is that the record
-names the candidate its own list puts at that term, and that it replaces the host
-this receiver followed. A survivor whose turn passes and to which no record came
+retained has no baseline for a delta to name; a receiver's checks are that the record
+names the candidate its own list puts at that term, that it replaces the host this
+receiver followed, and that it came on the receiver's way up unless its own walk is
+open or it has none. A session pinned to its host takes no record at all.
+A survivor whose turn passes and to which no record came
 continues locally, and says so. A session pins its authority unless its host asked
 for `migrate` (`-authority migrate`, `:host <addr> migrate`): the loss is still
 flooded, and every survivor continues locally once its redial of the host ends.

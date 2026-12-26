@@ -1,8 +1,11 @@
 package converge
 
 import (
+	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -81,12 +84,17 @@ func TestASurvivorFollowsOneRecordPerLoss(t *testing.T) {
 	}
 }
 
-func TestLossReportsCannotReplaceALinkedAuthority(t *testing.T) {
+// TestNewsCannotReplaceALinkedAuthority: a participant with a link to its host is moved
+// off it by no loss notice and no handoff record, brought by the relay it joined through
+// included, which it still hears that host on.
+func TestNewsCannotReplaceALinkedAuthority(t *testing.T) {
 	t.Parallel()
-	guest := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})[2]
-	guest.u.Receive(uint8(network.MsgAuthorityReport), 2, signed(network.AuthorityReport{Term: network.FirstTerm, From: 2, Lost: 1}))
-	if guest.u.Migrating() || guest.u.Term() != network.FirstTerm {
-		t.Fatal("a neighbor's loss report displaced the connected authority")
+	guest, mesh := follower(t, false)
+	mesh.Peer(1, 3)
+	for kind, body := range news(guest) {
+		if guest.u.Receive(uint8(kind), 2, body); moved(guest, mesh, body) {
+			t.Errorf("message %#x on its relay's link displaced the authority it is linked to", kind)
+		}
 	}
 }
 
@@ -256,16 +264,191 @@ func TestARunWaitingForItsArrivalFollowsNoSuccessor(t *testing.T) {
 	}
 }
 
-// TestARecordAheadOfTheNoticeFreezesItsReader: a survivor the handoff reaches before
-// it saw its authority go stands still with the rest, since its new authority does.
-func TestARecordAheadOfTheNoticeFreezesItsReader(t *testing.T) {
-	t.Parallel()
-	guest := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})[2]
-	if err := guest.u.adopt(record(guest.u, network.FirstTerm+1, 2, 1), 0); err != nil {
-		t.Fatalf("the successor's record: %v", err)
+// follower is participant 3 of five: it follows host 1 through participant 2, is linked
+// beside to participant 4, the first candidate, and carries participant 5.
+func follower(t *testing.T, fixed bool) (*run, *link.Mesh) {
+	t.Helper()
+	mesh := network.NewMesh()
+	mesh.Link(1, 2)
+	mesh.Link(2, 3)
+	mesh.Link(3, 5)
+	mesh.Peer(3, 4)
+	r := newRun(t, 3, mesh.Node(3), roster(5))
+	r.openThrough(2, 1, chainOf(4, 2, 3), fixed)
+	return r, mesh
+}
+
+// news is each kind of succession frame by which participant 4 says that host 1 is gone:
+// its notice of the loss, and the record it takes the next term with.
+func news(r *run) map[link.MessageType][]byte {
+	return map[link.MessageType][]byte{
+		network.MsgAuthorityReport:  signed(network.AuthorityReport{Term: network.FirstTerm, From: 4, Lost: 1}),
+		network.MsgAuthorityHandoff: handoff(record(r.u, network.FirstTerm+1, 4, 1)),
 	}
-	if !guest.world.frozen {
-		t.Fatal("the record moved this run's authority and left it playing on")
+}
+
+// moved reports whether a succession frame changed anything on a follower: its walk or
+// its host, its clock, the reports and records it notes as read, or what it passed on.
+func moved(r *run, mesh *link.Mesh, body []byte) bool {
+	r.u.mu.Lock()
+	kept := len(r.u.reports) + len(r.u.accepted)
+	r.u.mu.Unlock()
+	return passed(mesh, body) != 0 || kept != 0 || r.world.frozen || r.u.Migrating() || r.u.Holder() != 1
+}
+
+// passed counts the neighbors of a follower that were sent body, as its author signed it.
+func passed(mesh *link.Mesh, body []byte) (n int) {
+	for _, id := range []link.PeerID{2, 4, 5} {
+		in := make([]link.Inbound, 32)
+		for _, m := range in[:mesh.Node(id).Drain(in)] {
+			if m.Msg != nil && bytes.Equal(m.Msg.Payload, body) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// TestNewsOfTheAuthorityIsTakenFromTheWayUp: with no walk open, a loss notice and a
+// handoff record are taken off the link this instance hears its authority on, the relay it
+// joined through or the one a path was found through since, or off any once it has none.
+// Off any other neither moves it, is noted as read, passed on or refused, so it acts once
+// it comes on the way up. The host itself is moved by neither.
+func TestNewsOfTheAuthorityIsTakenFromTheWayUp(t *testing.T) {
+	t.Parallel()
+	const relay, beside = 2, 4
+	for _, c := range []struct {
+		where string
+		from  uint32
+		path  uint32 // the relay a path was found through since, zero for none
+		cut   bool
+		taken bool
+	}{
+		{"on the relay it joined through", relay, 0, false, true},
+		{"on a link beside", beside, 0, false, false},
+		{"on the link a path was found through since", beside, beside, false, true},
+		{"on the relay it joined through, its path another since", relay, beside, false, false},
+		{"on a link beside, with no way up left", beside, 0, true, true},
+	} {
+		for _, kind := range []link.MessageType{network.MsgAuthorityReport, network.MsgAuthorityHandoff} {
+			r, mesh := follower(t, false)
+			r.world.path, r.world.cut = c.path, c.cut
+			body, from := news(r)[kind], c.from
+			if !c.taken {
+				if r.u.Receive(uint8(kind), from, body); moved(r, mesh, body) || r.stat("network.term_refused") != 0 {
+					t.Errorf("message %#x %s moved a follower, was noted, passed on or refused", kind, c.where)
+				}
+				from = cmp.Or(c.path, relay)
+			}
+			r.u.Receive(uint8(kind), from, body)
+			walks, follows, onward := r.u.Migrating(), r.u.Holder() == 4, passed(mesh, body) != 0
+			if notice := kind == network.MsgAuthorityReport; walks != notice || follows == notice || !onward || !r.world.frozen {
+				t.Errorf("message %#x on participant %d's link, first sent %s: walking %t, following its sender %t, passed on %t, frozen %t",
+					kind, from, c.where, walks, follows, onward, r.world.frozen)
+			}
+		}
+	}
+
+	// The host has no way up to be told on, and is gone in nobody's word but its own.
+	_, mesh := follower(t, false)
+	mesh.Link(1, 4)
+	host := newRun(t, 1, mesh.Node(1), roster(5))
+	host.open(1, chainOf(4, 2, 3), false)
+	for kind, body := range news(host) {
+		if host.u.Receive(uint8(kind), beside, body); moved(host, mesh, body) {
+			t.Errorf("message %#x, its first candidate's, moved the host it says is gone", kind)
+		}
+	}
+}
+
+// TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes: the next host's record reaches a
+// survivor beside its way up before any word of the loss, and is passed over. It follows
+// that host once its relay's notice opens its walk, its own answered with the record, or
+// once that relay goes too with nothing said, the record read again, once, while the link
+// that brought it stands. Another session forgets it.
+func TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes(t *testing.T) {
+	t.Parallel()
+	const relay, survivor, next = 1, 2, 3
+	for _, c := range []struct {
+		then    string
+		happens func(mesh *link.Mesh, runs []*run)
+		follows link.PeerID
+	}{
+		{"its relay says so", func(_ *link.Mesh, runs []*run) { runs[relay].c.QueuePeerLost(1) }, 4},
+		{"its relay goes", func(*link.Mesh, []*run) {}, 4},
+		{"its relay goes, and the next host with it", func(mesh *link.Mesh, _ []*run) { _ = mesh.Node(4).Close() }, 1},
+		{"it is in another session as its relay goes", func(_ *link.Mesh, runs []*run) {
+			runs[survivor].openThrough(2, 1, chainOf(4, 2, 3), false)
+		}, 1},
+	} {
+		mesh := network.NewMesh()
+		mesh.Link(1, 2)
+		mesh.Link(2, 3)
+		mesh.Link(1, 4)
+		mesh.Peer(3, 4)
+		runs := make([]*run, 4)
+		for i := range runs {
+			runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(4))
+			runs[i].openThrough([]link.PeerID{0, 0, 2, 0}[i], 1, chainOf(4, 2, 3), false)
+		}
+		if err := runs[0].c.PublishDue(); err != nil {
+			t.Fatalf("keyframe: %v", err)
+		}
+		deliver(runs, 3)
+		_ = mesh.Node(1).Close()
+		runs[next].c.QueuePeerLost(1)
+		deliver([]*run{runs[next], runs[survivor]}, 3)
+		far := runs[survivor]
+		if runs[next].u.Holder() != 4 || far.u.Holder() != 1 || far.u.Migrating() {
+			t.Fatalf("the first candidate follows %d; the survivor %d, walking %t; want the one hosting and the other told nothing by its relay yet",
+				runs[next].u.Holder(), far.u.Holder(), far.u.Migrating())
+		}
+		if c.happens(mesh, runs); c.then != "its relay says so" {
+			_ = mesh.Node(2).Close()
+			far.world.cut = true
+			far.c.QueuePeerLost(2)
+		}
+		deliver(runs[1:], 4)
+		far.u.mu.Lock()
+		kept := far.u.passed.from
+		far.u.mu.Unlock()
+		if got := far.u.Holder(); got != c.follows || len(far.world.handoffs) != int(c.follows/4) || kept != 0 {
+			t.Errorf("%s: the survivor follows %d after %d handoffs, a record of participant %d's link kept; want it following participant %d and none kept",
+				c.then, got, len(far.world.handoffs), kept, c.follows)
+		}
+	}
+}
+
+// TestASuccessionFrameItsAuthorDidNotSignMovesNothing: a loss notice and a handoff record
+// brought on the way up are refused and counted where they are unsigned, signed by the
+// relay that brought them, altered since, or in the name of nobody the roster holds.
+func TestASuccessionFrameItsAuthorDidNotSignMovesNothing(t *testing.T) {
+	t.Parallel()
+	const relay = 2
+	for what, key := range map[string]network.Key{"unsigned": {}, "signed by its relay": keyOf(relay), "altered since": keyOf(4), "in a stranger's name": keyOf(9)} {
+		for _, kind := range []link.MessageType{network.MsgAuthorityReport, network.MsgAuthorityHandoff} {
+			r, mesh := follower(t, false)
+			author := link.PeerID(4)
+			if what == "in a stranger's name" {
+				author = 9
+			}
+			rep := network.AuthorityReport{Term: network.FirstTerm, From: author, Lost: 1}.Sign(key)
+			rec := record(r.u, network.FirstTerm+1, author, 1).Sign(key)
+			if what == "altered since" {
+				rep.Via, rec.EvidenceTick = 5, rec.EvidenceTick+1
+			}
+			body, err := network.EncodeAuthorityReport(rep)
+			if kind == network.MsgAuthorityHandoff {
+				body, err = network.EncodeHandoff(rec)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.u.Receive(uint8(kind), relay, body)
+			if refused := r.stat("network.term_refused"); refused != 1 || moved(r, mesh, body) {
+				t.Errorf("message %#x %s was refused %d times; want once, and a follower left as it was", kind, what, refused)
+			}
+		}
 	}
 }
 
@@ -354,6 +537,23 @@ func TestAPinnedAuthorityDoesNotMove(t *testing.T) {
 	if !redialing.u.State().Fork {
 		t.Fatal("a pinned guest whose redial was refused did not fork")
 	}
+
+	// No record moves it either, one a candidate signed and its way up brought included,
+	// before the loss or while it waits on its relay.
+	for _, lost := range []bool{false, true} {
+		following, _ := follower(t, true)
+		body := news(following)
+		if lost {
+			following.u.Receive(uint8(network.MsgAuthorityReport), 2, body[network.MsgAuthorityReport])
+		}
+		for i, from := range []uint32{2, 4} {
+			following.u.Receive(uint8(network.MsgAuthorityHandoff), from, body[network.MsgAuthorityHandoff])
+			if refused, said := following.stat("network.term_refused"), len(following.world.said); following.u.Holder() != 1 || refused != int64(i+1) || said != i+1 {
+				t.Errorf("its host lost %t, a pinned follower handed %d record(s) follows %d, refused %d and said %d; want its host, each refused and that said",
+					lost, i+1, following.u.Holder(), refused, said)
+			}
+		}
+	}
 }
 
 // TestAPinnedRelayedPersonFollowsItsRelay: a person a relay carries in a pinned
@@ -413,7 +613,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	if !lostHost(gone) || !strings.Contains(gone.u.Summary(), "redialing its relay") {
 		t.Fatalf("redialing its relay, the person does not read as having lost a pinned host: %q", gone.u.Summary())
 	}
-	gone.u.onReport(2, notice) // the notice again, as a frame the relay sent first is read late
+	mesh.Peer(2, 3)
+	gone.u.onReport(2, notice) // the notice again, on a link to that relay since: read once, it opens no second wait
 	if gone.u.State().Fork || !slices.Equal(gone.world.redials, []link.PeerID{2}) || !gone.u.Redialing(2) {
 		t.Fatalf("its relay unlinked: fork %v, redials %v, redialing %v; want the relay redialed and no fork",
 			gone.u.State().Fork, gone.world.redials, gone.u.Redialing(2))
@@ -988,6 +1189,42 @@ func TestASurvivorCarriesOnlyWhomItRelaysFor(t *testing.T) {
 	host.u.mu.Unlock()
 	if !in {
 		t.Fatal("the host did not count the carried survivor in its group")
+	}
+}
+
+// TestAReportNamesWhoCarriesItsSender: a survivor's word that it follows its host through
+// a relay names the link its artifacts come on, at the host and at each relay it passes,
+// whichever link brought it: that relay's own, or two relays deep the one that relay said
+// it is carried on.
+func TestAReportNamesWhoCarriesItsSender(t *testing.T) {
+	t.Parallel()
+	mesh := network.NewMesh()
+	runs := make([]*run, 6)
+	for i := range runs {
+		if i > 0 {
+			mesh.Link(1, link.PeerID(i+1))
+		}
+		if i > 1 {
+			mesh.Peer(link.PeerID(i), link.PeerID(i+1))
+		}
+		runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(6))
+		runs[i].open(1, chainOf(2, 3), false)
+		runs[i].world.relaying = i == 2 || i == 3
+	}
+	mesh.Peer(2, 6) // which relays for nobody, and brings participant 5's report first
+	if err := runs[0].c.PublishDue(); err != nil {
+		t.Fatalf("keyframe: %v", err)
+	}
+	deliver(runs, 2)
+	_ = mesh.Node(1).Close()
+	for _, r := range runs[1:] {
+		r.c.QueuePeerLost(1)
+	}
+	deliver(runs[1:], 8)
+	for i, want := range []map[uint32]uint32{1: {4: 3, 5: 3}, 2: {5: 4}} {
+		if got := runs[i].world.carriedOn; want != nil && !maps.Equal(got, want) {
+			t.Errorf("participant %d has survivors carried on %v, want %v", i+1, got, want)
+		}
 	}
 }
 

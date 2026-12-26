@@ -823,7 +823,11 @@ The procedure on each survivor is:
    neighbor of the authority sees the link drop, and the departure crossing that
    would have carried that news is produced by the participant that is gone, so a
    survivor two links away opens the same walk from the notice, which names the lost
-   term.
+   term. With no walk open it takes that news, and a record, from its way up alone
+   (§3.5), or from any link while it has none (`Authority.heeds`). Off it, a notice is
+   dropped and a record passed over: the answer to the survivor's own notice brings the
+   record again (step 3), and one cut off before any notice reads it then. A host still
+   running takes neither.
 2. **Redial the host.** A person's run with a link of its own to its host redials
    it under the key its place waits under (§5.4), the first host at the door the
    run came in by and a host that took the session over where the chain says: a link
