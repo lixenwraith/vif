@@ -673,12 +673,14 @@ tick, hashes, and chunks across relays.
 
 Every instance takes a participant's raw artifacts on one link
 (`NetworkSystem.ingress`): its own, or for a bot its holder's, where that link is down,
-since one beside brings none; else the link that **carries** it. A person behind a relay
-is carried on the link its join was asked on, named as it is given its place, at the
-authority and at each relay between (`CarriedOn`), so nobody else speaks for it before
-its first epoch. Another link carries it only once that one has gone, another relayed
-join names one, or `NetworkEpochWindow` ticks passed with no epoch of its taken there,
-as when its run found another path (§5.1). A departure, or a join given up, clears the
+since one beside brings none; else the link that **carries** it, whichever leads here
+from whom it is behind. A person is behind the relay it joined at, named as it is given
+its place, at the authority and at each relay between, or as its membership report
+names one (`CarriedOn`), so nobody else speaks for it before its first epoch, and a
+relay whose own path moves takes those behind it along. Another link carries it only
+once that one has gone, another relay is named, or `NetworkEpochWindow` ticks passed
+with no epoch of its taken there, as when its run found another path (§5.1). A
+departure, or a join given up, clears the
 record, and none is made for a place away until its return names one; a run whose relay
 departed forgets that one as its way up too, since the identity may be another's next.
 
@@ -689,17 +691,18 @@ the guest last proved, to cross its arrival with what the joiner reported
 (`MsgRelayJoin`). It asks on its link to the authority, or, holding none, on its up
 link: each relay on the way passes the question on, adding the link it came up on,
 and the answer comes back down those links (`RelayJoin.Path`,
-`Membership.passRelayJoinLocked`); the authority reads the first of them as the relay
-that asked, which it must hear on the link the step came on. One it hears on another,
-as it does for a moment a relay whose own path moved, is refused to be asked again; a
-path that names nobody, a link twice, or more links than an artifact travels is
-dropped. A guest that took the session over asks nobody, its door admitting as the
-host's does into the term it holds. A bot declares its holder and dials no peer
-links, since it shares its holder's fate; its holder's departure takes its bot group
-at the same crossing, to wait with it or to go with it. A person declares no holder:
-it keeps its slot when its relay leaves, and, having no link then, redials the
-relay's door for a window, walks the chain like a survivor does and plays on through
-whichever participant relays for others (§5.1), forking when none does
+`Membership.passRelayJoinLocked`); the first of them is the relay that asked, which the
+authority, and each relay on the way, must hear on the link the step came on. One heard
+on another, as for a moment a relay whose own path moved is, is refused as mid-handoff,
+which its joiner's dial retries past; a path that names nobody, a link twice, or more
+links than an artifact travels is dropped. A guest that took the session over asks
+nobody, its door admitting as the host's does into the term it holds. A bot declares its
+holder and dials no peer links, since it shares its holder's fate; its holder's
+departure takes its bot group at the same crossing, to wait with it or to go with it. A
+person declares no holder: it keeps its slot when its relay leaves, and, having no link
+then, redials the relay's door for a window, then where the session migrates walks the
+chain like a survivor does and plays on through whichever participant relays for others
+(§5.1), forking when none does
 (`Reach.cutOff`, `NetworkSystem.sendUp`). It is a leaf unless `-listen` names an
 address, since it could not reach the host itself. The holder identity is retained in
 the roster and Shared cursor across captures, resets and succession, and beside it
@@ -718,16 +721,16 @@ The authority keeps each relayed join from the place it gives until the arrival
 crosses (`relayedJoin`). A relay's word that its joiner is in is taken for one of
 them alone, from the relay it was given through, and once. One with no arrival by
 `relayedLife` (20 s: the handshake past the offer, the gate's world, its install, and
-the relay's questions around them), or whose link's participant is away, is retired as
-an abandoned one is, a place taken back to its Wraith and a new one's identity to the
-pool, on the authority's next tick or, while the session stands held, between two
-(`DrainOffTick`). The relays on one of its links have `relayedKept` (4) new places on
-their way in between them, counted on the link since a path is its relays' word, and
-the next is refused `RefusalStarting`, which a seat and a person's dial retry in a
-moment; a player back for the place its key holds takes none of them. A session
-opened, left or taken over starts with none, so its new host may give out again the
-identity of a join still on its way in: the relay whose link that joiner stands on
-gives it back, and has the dial it was for retry (`receiveRelayAdmit`).
+the relay's questions around them), or whose relay, or the participant on the link it
+was asked on, has gone, is retired as an abandoned one is, a place taken back to its
+Wraith and a new one's identity to the pool, on the authority's next tick or, while the
+session stands held, between two (`DrainOffTick`). The relays on one of its links have
+`relayedKept` (4) new places on their way in between them, counted on the link since a
+path is its relays' word, and the next is refused `RefusalStarting`, which a seat and a
+person's dial retry in a moment; a player back for the place its key holds takes none of
+them. A session opened, left or taken over starts with none, so its new host may give
+out again the identity of a join still on its way in: the relay whose link that joiner
+stands on gives it back, and has the dial it was for retry (`receiveRelayAdmit`).
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps
 are asked from the handshake's goroutine, which takes that lock to send
@@ -1463,11 +1466,11 @@ link (`MsgRelayJoin`, step `RelayDoor`); the authority completes a bare `:port` 
 the run's join connection and holds it to the rule of a declared port, a router's link
 naming its session, and the chain goes out
 as it always has, on `MsgPeerList`, in the offer and in the handoff record, so every
-participant holds every door, `:session` names them, and a run with no path to its
-authority rejoins at one (`Membership.rejoinThrough` dials a candidate's door before
-its port). A door is an attribute of an entry and not a candidacy: a participant with
-a door and no port is still a leaf. A relayed person tells the authority through
-its relay, which passes the step on with the link it came up on
+participant holds every door, `:session` names them, and where the session migrates a
+run with no path to its authority rejoins at one (`Membership.rejoinThrough` dials a
+candidate's door before its port). A door is an attribute of an entry and not a
+candidacy: a participant with a door and no port is still a leaf. A relayed person tells
+the authority through its relay, which passes the step on with the link it came up on
 (`passRelayJoinLocked`).
 
 **The router routes doors.** `vif-router` places a dial by the name in its first

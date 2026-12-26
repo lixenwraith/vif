@@ -988,7 +988,9 @@ The session layer, `internal/network`:
 - `account.go`: `Register`, `SignIn`, `SignOut`, the client of the identity
   service's routes.
 - `reach.go`: `PeerKeys`, `PeerGate`, `PeerAcceptor`, `PeerDialer`, `peerExchange`,
-  `peerHello`, `peerWelcome`, `peerBind`, `peerVerdict`, `SuccessionChain`.
+  `peerHello`, `peerWelcome`, `peerBind`, `peerVerdict`, `SuccessionChain` with its
+  `Valid`, `ChainAddr` and `ChainDoor`, and `PeerListRecord` with its `Sign` and
+  `Verify`.
 - `authority.go`: `AuthorityReport` and `HandoffRecord` with their `Sign` and
   `Verify`, the term keys and the keep-out list a record carries.
 - `identity.go`: `ProtocolVersion`, `PeerIdentity`.
@@ -1015,7 +1017,8 @@ The link, `pkg/network`:
 The protocol and the run:
 
 - `internal/converge/reach.go`: `PeerLinkGate`, `Reach.admitPeerLink` and
-  `Reach.openPeerLink`, the addresses a chain takes (`resolveDeclared`, `NoteDoor`).
+  `Reach.openPeerLink`, the addresses a chain takes (`resolveDeclared`, `NoteDoor`,
+  `othersReach`).
 - `internal/converge/authority.go`: `onReport`, `takeBack`, where reports and
   handoffs are flooded and forwarded.
 - `internal/system/network.go`: `crossingRules`, `admissibleFromSource`,

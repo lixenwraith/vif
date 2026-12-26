@@ -251,8 +251,8 @@ type NetworkSystem struct {
 	// carries only once its player turned relaying on; see carries.
 	served [participantSlots]bool
 
-	// carriers is, per participant, the link its last raw epoch was taken on, or the
-	// session layer named it on since: who speaks for one with no link here (carrier).
+	// carriers is, per participant with no link here, whom it is behind: the one the
+	// session layer named, or whose link its last raw epoch was taken on (lead).
 	carriers [participantSlots]carrierRecord
 
 	// leadWindow holds the own lead's reading at each of the last
@@ -422,11 +422,11 @@ type lostChange struct {
 	arrived, marked, crossed bool
 }
 
-// carrierRecord is the link a participant is carried on and the tick it was last heard
-// there.
+// carrierRecord is the participant another is behind, and the tick that was named or an
+// epoch of the other's last taken.
 type carrierRecord struct {
-	on uint32
-	at uint64
+	via uint32
+	at  uint64
 }
 
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
@@ -563,7 +563,7 @@ func (s *NetworkSystem) Init() {
 	s.pathAge, s.pathEpoch = 0, 0
 	s.downAt = [participantSlots]uint64{}
 	for i := range s.carriers {
-		s.carriers[i].at = 1 // the links stand; the ticks they were heard at start over
+		s.carriers[i].at = 1 // who is behind whom stands; the ticks they were heard at start over
 	}
 	s.leadCount, s.leadPushed = 0, 0
 	s.snapshot = link.SnapshotAssembly{}
@@ -856,9 +856,13 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
 	}
 	if !back && int(p.Participant) >= 0 && int(p.Participant) < len(s.carriers) {
-		// Its identity may be another's next, whose link is neither its carrier's nor
-		// this run's way up
-		s.carriers[p.Participant] = carrierRecord{}
+		// Its identity may be another's next, whose link leads to nobody this one's did
+		// and is not this run's way up
+		for id := range s.carriers {
+			if uint32(id) == p.Participant || s.carriers[id].via == p.Participant {
+				s.carriers[id] = carrierRecord{}
+			}
+		}
 		if s.relay == p.Participant {
 			s.relay = 0
 		}
@@ -2734,7 +2738,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.mu.Unlock()
 		s.statUncommitted.Add(1)
 		if fresh {
-			s.carriers[batch.Source] = carrierRecord{on: from, at: s.localTick()}
+			s.noteCarrier(batch.Source, from)
 			s.relayRaw(network.MsgEvent, batch)
 		}
 		return
@@ -2834,7 +2838,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if committing && admitted {
 		s.heard(batch.Source)
-		s.carriers[batch.Source] = carrierRecord{on: from, at: s.localTick()}
+		s.noteCarrier(batch.Source, from)
 	}
 	if late > 0 {
 		s.statCommitLate.Add(int64(late))
@@ -3117,7 +3121,7 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 	case raw && local != authority && !s.carries(from):
 		s.statUncarried.Add(1)
 		return false
-	case raw && from == s.ingress(batch.Source, from), !raw && s.WayUp(from):
+	case raw && from != 0 && from == s.ingress(batch.Source, from), !raw && s.WayUp(from):
 		return true
 	case raw && local != authority:
 		taken = &s.rawEpochs[batch.Source]
@@ -3143,11 +3147,9 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 // gone, or quiet for an epoch window, gives way to the link from; an identity nobody
 // holds, one away until its key is back included, has none. Caller MUST hold updateMutex.
 func (s *NetworkSystem) ingress(source, from uint32) uint32 {
-	on, heard := s.carrier(source)
+	on, heard := s.carrier(source, from)
 	switch {
-	case on == from, source == from && s.linked(source): // a peer link too, once it brings one
-		return from
-	case heard:
+	case heard || on == from:
 		return on
 	case s.CrossedIn(source) && !s.away(source) && !s.world.Resources.Player.Restores(source):
 		return from // one a new game is rebuilding may be away, which no cursor says yet
@@ -3156,56 +3158,86 @@ func (s *NetworkSystem) ingress(source, from uint32) uint32 {
 }
 
 // carrier is the link that speaks for a participant here, zero for none, and whether it
-// has of late: its own, or a bot's holder's, where that is down, since a guest's peer
-// link carries no raw artifact; else the one recorded for either, while it stands and
-// however long quiet. Caller MUST hold updateMutex.
-func (s *NetworkSystem) carrier(id uint32) (on uint32, heard bool) {
-	var holder uint32
-	s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
-		if c.PeerID == id {
-			holder = c.Holder
-			return false
-		}
-		return true
-	})
-	for _, of := range [...]uint32{id, holder} {
-		if s.linked(of) && s.down(of) {
-			return of, true
-		}
-	}
-	for _, of := range [...]uint32{holder, id} {
-		if int(of) >= 0 && int(of) < len(s.carriers) && s.linked(s.carriers[of].on) {
-			c := s.carriers[of]
-			return c.on, s.localTick() <= c.at+parameter.NetworkEpochWindow
+// has of late: its own always, another within the epoch window of the last epoch taken
+// there. A bot goes with its holder, where that leads anywhere. from is a link that
+// brought something, zero for none; see lead. Caller MUST hold updateMutex.
+func (s *NetworkSystem) carrier(id, from uint32) (on uint32, heard bool) {
+	if on = s.lead(id, from); on != id {
+		var holder uint32
+		s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
+			if c.PeerID == id {
+				holder = c.Holder
+				return false
+			}
+			return true
+		})
+		if with := s.lead(holder, from); with != 0 {
+			id, on = holder, with
 		}
 	}
-	return 0, false
+	switch on {
+	case 0:
+		return 0, false
+	case id:
+		return on, s.down(on)
+	}
+	return on, s.localTick() <= s.carriers[id].at+parameter.NetworkEpochWindow
+}
+
+// lead follows whom a participant is behind to a link here: the first of its own and
+// theirs that is down or is from, which one that turns to its peer link brings its first
+// on. Another peer link is the last resort, where no record leads past it. Two may name
+// each other, which leads nowhere. Caller MUST hold updateMutex.
+func (s *NetworkSystem) lead(id, from uint32) (on uint32) {
+	for range s.carriers {
+		if int(id) <= 0 || int(id) >= len(s.carriers) {
+			break
+		}
+		if s.linked(id) {
+			if on = id; id == from || s.down(id) {
+				break
+			}
+		}
+		id = s.carriers[id].via
+	}
+	return on
 }
 
 // Carrier is carrier for the session layer, zero for nobody carried here. Caller holds
 // the world lock.
 func (s *NetworkSystem) Carrier(id uint32) uint32 {
-	on, _ := s.carrier(id)
+	on, _ := s.carrier(id, 0)
 	return on
 }
 
-// CarriedOn names the link a participant with none here is carried on: on's own, or the
-// one that carries on, whom nobody carrying leaves the record as it was. Zero is a place
-// given back, carried on none, as this instance itself is. Caller holds the world lock.
+// CarriedOn names whom a participant with no link here is behind, who may be behind
+// another in turn. One that leads nowhere here, itself included, leaves the record as it
+// was; zero is a place given back. This instance is behind nobody. Caller holds the
+// world lock.
 func (s *NetworkSystem) CarriedOn(id, on uint32) {
-	if id == s.participantID() || int(id) < 0 || int(id) >= len(s.carriers) {
+	if id == s.participantID() || id == on || int(id) < 0 || int(id) >= len(s.carriers) {
 		return
 	}
-	if on == 0 {
+	switch {
+	case on == 0:
 		s.carriers[id] = carrierRecord{}
+	case s.lead(on, 0) != 0:
+		s.carriers[id] = carrierRecord{via: on, at: s.localTick()}
+	}
+}
+
+// noteCarrier records that an epoch of source's was just taken on from: it is behind
+// whoever it was while that leads there, else behind from, and nobody on its own link.
+func (s *NetworkSystem) noteCarrier(source, from uint32) {
+	c := &s.carriers[source]
+	switch {
+	case source == from:
+		*c = carrierRecord{}
 		return
+	case s.lead(c.via, from) != from:
+		c.via = from
 	}
-	if !s.linked(on) {
-		on = s.Carrier(on)
-	}
-	if on != 0 {
-		s.carriers[id] = carrierRecord{on: on, at: s.localTick()}
-	}
+	c.at = s.localTick()
 }
 
 // linked reports whether a participant is on a direct link of this instance.

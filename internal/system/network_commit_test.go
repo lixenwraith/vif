@@ -369,6 +369,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 		{name: "the run's before in its place, returned with no way up", local: 3, peers: []uint32{4, 5},
 			given:   func(s *NetworkSystem) { s.world.RunSafe(func() { s.world.Supersede(true) }) },
 			refused: envelope{4, 3, true}, real: envelope{1, 3, true}},
+		{name: "a raw one on no link", local: 1, peers: []uint32{2, 3},
+			refused: envelope{0, 4, false}, real: envelope{3, 3, false}},
 		{name: "a guest's raw one at the authority", local: 1, peers: []uint32{2, 3}, given: crossedIn(2, 0),
 			refused: envelope{3, 2, false}, real: envelope{2, 2, false}},
 		{name: "one of a person linked since a relay carried it", local: 1, peers: []uint32{2, 4}, given: carried(4, 2),
@@ -387,6 +389,11 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 				crossedIn(4, 6)(s)
 				s.CarriedOn(6, 2)
 			}, refused: envelope{3, 4, false}, real: envelope{2, 4, false}},
+		{name: "one of a bot heard ahead of its holder", local: 1, peers: []uint32{2, 3},
+			given: func(s *NetworkSystem) {
+				crossedIn(4, 6)(s)
+				s.CarriedOn(4, 2)
+			}, refused: envelope{3, 4, false}, real: envelope{2, 4, false}},
 		{name: "one of nobody in the session", local: 1, peers: []uint32{2, 3},
 			refused: envelope{3, 4, false}, real: envelope{3, 3, false}},
 		{name: "one a link left behind it, closed as its participant was dismissed", local: 1, peers: []uint32{2, 3},
@@ -401,6 +408,11 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			refused: envelope{3, 4, false}, real: envelope{5, 4, false}},
 		{name: "one of that person, turned to its peer link", local: 2, peers: []uint32{1, 3, 4, 5}, given: carried(4, 5),
 			refused: envelope{3, 4, false}, real: envelope{4, 4, false}},
+		{name: "one of a participant behind that person", local: 2, peers: []uint32{1, 3, 4, 5},
+			given: func(s *NetworkSystem) {
+				s.CarriedOn(4, 5)
+				s.CarriedOn(6, 4)
+			}, refused: envelope{3, 6, false}, real: envelope{5, 6, false}},
 		{name: "one of nobody in the session, at a relay", local: 2, peers: []uint32{1, 3, 5},
 			refused: envelope{3, 4, false}, real: envelope{3, 3, false}},
 	} {
@@ -523,15 +535,99 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 			}
 		}
 
-		// One behind another is carried where that one is; behind nobody here, as before.
+		// One behind another is carried where that one is; behind nobody here, or itself, as before.
 		s.CarriedOn(6, 4)
 		s.CarriedOn(6, 9)
+		s.CarriedOn(6, 6)
 		copied := sessionSystem(t, local, 100, port)
 		if err := copied.RestoreState(s.CopyState()); err != nil {
 			t.Fatal(err)
 		}
 		if got, kept := s.Carrier(6), copied.Carrier(6); got != 2 || kept != 2 {
 			t.Fatalf("%s: one behind participant 4 is carried on link %d, on %d in a copy of the run; want 4's, 2", name, got, kept)
+		}
+	}
+}
+
+// TestWhoIsBehindAParticipantIsTakenWhereItIs: a record names whom a participant is
+// behind, so those behind one, however deep and its bots, are taken where it is from the
+// moment it has a link here or is heard on another, not after a window of their own, and
+// no more where it was. A departed one leads nowhere, whoever has its identity next, and
+// neither do two who name each other.
+func TestWhoIsBehindAParticipantIsTakenWhereItIs(t *testing.T) {
+	t.Parallel()
+	const x, p, q, deep, bot, y = 2, 3, 4, 5, 6, 7 // p behind x, q behind p, deep behind q, and q's bot
+	for name, local := range map[string]uint32{"at the authority": 1, "at a relay": 9} {
+		port := &linkedPort{}
+		links := func(on ...uint32) {
+			if port.peers = on; local != 1 {
+				port.peers = append([]uint32{1}, on...)
+			}
+		}
+		links(x, y)
+		s := sessionSystem(t, local, 100, port)
+		s.world.Resources.Network.Relaying = func() bool { return true }
+		for slot, id := range []uint32{p, q, deep, bot} {
+			c, _ := s.world.Components.Cursor.GetPtr(spawnRemoteCursor(t, s.world, uint8(slot+2), 10, 10, id))
+			if id == bot {
+				c.Holder = q
+			}
+		}
+		s.CarriedOn(p, x)
+		s.CarriedOn(q, p)
+		s.CarriedOn(deep, q)
+		// taken sends one epoch of each on a link, the deepest first as a relay bundles
+		// them, and lists whose went on from here
+		taken := func(on uint32, tick uint64, of ...uint32) (out []uint32) {
+			s.world.Resources.Game.State.SetGameTicks(tick)
+			for _, id := range of {
+				before := len(port.sent)
+				if s.scheduleCrossings(on, rawBatch(t, id, tick)); len(port.sent) > before {
+					out = append(out, id)
+				}
+			}
+			return out
+		}
+		group := []uint32{deep, bot, q, p}
+		for _, step := range []struct {
+			name  string
+			given func()
+			on    uint32
+			tick  uint64
+			of    []uint32
+			want  []uint32
+		}{
+			{name: "behind its relay", on: x, tick: 100, of: group, want: group},
+			{name: "on a link of its own", given: func() { links(x, y, p) }, on: p, tick: 101, of: group, want: group},
+			{name: "on its relay's since", on: x, tick: 102, of: group},
+			{name: "behind another relay it was named on", given: func() {
+				if links(x, y); s.Carrier(p) != 0 {
+					t.Fatalf("%s: heard on its own link, closed since, participant %d is carried on link %d", name, p, s.Carrier(p))
+				}
+				s.CarriedOn(p, y)
+			}, on: y, tick: 103, of: group, want: group},
+			{name: "on that one's, itself quiet there", on: y, tick: 103 + parameter.NetworkEpochWindow, of: group[:3], want: group[:3]},
+			{name: "on the first one's, where it is heard now", on: x, tick: 104 + parameter.NetworkEpochWindow, of: []uint32{p, q, bot, deep},
+				want: []uint32{p, q, bot, deep}},
+			{name: "on another's, it departed and its identity a newcomer's", given: func() {
+				s.removeParticipant(&event.ParticipantDepartedPayload{Participant: p, Slot: 2, Dismissed: true})
+				links(x, y, p)
+			}, on: y, tick: 105 + parameter.NetworkEpochWindow, of: []uint32{q}, want: []uint32{q}},
+			{name: "on a relay's, two naming each other", given: func() {
+				s.CarriedOn(q, y)
+				s.CarriedOn(deep, q)
+				s.CarriedOn(q, deep)
+				if on, on2 := s.Carrier(q), s.Carrier(deep); on != 0 || on2 != 0 {
+					t.Fatalf("%s: two who name each other are carried on links %d and %d", name, on, on2)
+				}
+			}, on: y, tick: 106 + parameter.NetworkEpochWindow, of: []uint32{q, bot, deep}, want: []uint32{q, bot, deep}},
+		} {
+			if step.given != nil {
+				step.given()
+			}
+			if got := taken(step.on, step.tick, step.of...); !slices.Equal(got, step.want) {
+				t.Fatalf("%s, those behind participant %d %s: of %v taken %v, want %v", name, p, step.name, step.of, got, step.want)
+			}
 		}
 	}
 }
