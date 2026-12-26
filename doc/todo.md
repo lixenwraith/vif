@@ -1618,11 +1618,13 @@ behind. What those rules leave:
   passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
 - **An arrival and a departure applying in one tick**, as those crossed under a
   hold do, both run before the arrival's cursor is made. A bot arriving as its
-  holder departs is missed by the holder's group (`removeParticipant`) and stays
-  live and undriven until its holder returns or is dismissed, the window judging no
-  bot. A seat its holder drops before its arrival applies is read as no seat
-  (`receiveDeparture`) and waits a Wraith's two minutes. An arrival whose spawn
-  finds no free cell leaves the door's entry away with no Wraith to time it out.
+  holder departs is missed by the holder's group (`removeParticipant`), as one its
+  relay seats behind that departure is, and stays live and undriven, the window
+  judging no bot: until its holder returns, or for good where the departure was
+  the holder's dismissal, which gives its identity to the next arrival. A seat its
+  holder drops before its arrival applies is read as no seat (`receiveDeparture`)
+  and waits a Wraith's two minutes. An arrival whose spawn finds no free cell
+  leaves the door's entry away with no Wraith to time it out.
 - **A relay more than a redial behind its authority** applies the departure a
   returned player came back from after that player's gate, a tick ahead of the
   arrival, and closes the new link, leaving the player to the window and a second
@@ -2163,20 +2165,15 @@ successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorSt
 does on a direct link, and show under `go test -overlay` that the test then fails
 with each guard off.
 
-### Fuzz what decodes a peer's bytes past the handshake
+### Fuzz the router's PROXY header and route frame
 
 - Priority: P2
 - Status: open to contribution
 - Affected files: `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
-Fuzz targets stand over both ends of the handshake, the peer link, a control
-connection's streams, the signed tokens, a beacon, a WebSocket frame, a player frame, a
-wire batch and its payloads, a peer's crossings, a capture, an index, a repair and a
-request, and what `pkg/network` decodes: an opened stream's segments, a feed's records,
-the chunk assembly and an address. None reads the router's PROXY header and route frame.
-Owed: a target each that takes its input whole or refuses it, seeded from the encoder
-its package's tests hold.
+No fuzz target reads either. Owed: a target each that takes its input whole or refuses
+it, seeded from the encoder its package's tests hold.
 
 ### Publish the succession chain as an entry goes with no departure
 
