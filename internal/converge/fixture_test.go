@@ -215,9 +215,16 @@ func (s *stub) Redial(lost link.PeerID) bool {
 	return redial
 }
 
+// CaptureShared is the stub's world under the term and authority its run holds, as a
+// run's capture is stamped.
 func (s *stub) CaptureShared() (snapshot.SharedCapture, error) {
+	term, host := s.u.Term(), uint32(s.u.Holder())
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if world := s.world; term > world.Header.Term {
+		world.Header.Term, world.Header.Authority = term, host
+		return seal(world), nil
+	}
 	return s.world, nil
 }
 
@@ -294,13 +301,18 @@ func (s *stub) ShedParticipant(id uint32) bool {
 	return true
 }
 
-// AuthorityChanged records the move, which gives the run a way up again: the link the
-// record came on.
+// AuthorityChanged records the move, which gives the run a way up again, the link the
+// record came on, and turns its corrections to it as a run does.
 func (s *stub) AuthorityChanged(rec network.HandoffRecord, mine bool, via link.PeerID) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.handoffs = append(s.handoffs, adopted{rec: rec, mine: mine, via: via})
 	s.cut = false
+	s.mu.Unlock()
+	if mine {
+		s.u.corrections.BecomeAuthority(rec)
+	} else {
+		s.u.corrections.FollowAuthority(rec)
+	}
 }
 
 func (s *stub) CrossDepartures(away []network.RosterEntry) {

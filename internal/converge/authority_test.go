@@ -43,7 +43,7 @@ func record(u *Authority, term network.AuthorityTerm, authority, predecessor lin
 func rewind(r *run, d time.Duration) {
 	r.u.mu.Lock()
 	defer r.u.mu.Unlock()
-	for _, at := range []*time.Time{&r.u.opened, &r.u.walkFrom, &r.u.cutSince} {
+	for _, at := range []*time.Time{&r.u.opened, &r.u.walkFrom, &r.u.cutSince, &r.u.nextAsk} {
 		if !at.IsZero() {
 			*at = at.Add(-d)
 		}
@@ -364,8 +364,8 @@ func TestNewsOfTheAuthorityIsTakenFromTheWayUp(t *testing.T) {
 // TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes: the next host's record reaches a
 // survivor beside its way up before any word of the loss, and is passed over. It follows
 // that host once its relay's notice opens its walk, its own answered with the record, or
-// once that relay goes too with nothing said, the record read again, once, while the link
-// that brought it stands. Another session forgets it.
+// once that relay goes too with nothing said and the next host publishes, which it asks
+// for that record.
 func TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes(t *testing.T) {
 	t.Parallel()
 	const relay, survivor, next = 1, 2, 3
@@ -377,9 +377,6 @@ func TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes(t *testing.T) {
 		{"its relay says so", func(_ *link.Mesh, runs []*run) { runs[relay].c.QueuePeerLost(1) }, 4},
 		{"its relay goes", func(*link.Mesh, []*run) {}, 4},
 		{"its relay goes, and the next host with it", func(mesh *link.Mesh, _ []*run) { _ = mesh.Node(4).Close() }, 1},
-		{"it is in another session as its relay goes", func(_ *link.Mesh, runs []*run) {
-			runs[survivor].openThrough(2, 1, chainOf(4, 2, 3), false)
-		}, 1},
 	} {
 		mesh := network.NewMesh()
 		mesh.Link(1, 2)
@@ -408,14 +405,94 @@ func TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes(t *testing.T) {
 			far.world.cut = true
 			far.c.QueuePeerLost(2)
 		}
-		deliver(runs[1:], 4)
-		far.u.mu.Lock()
-		kept := far.u.passed.from
-		far.u.mu.Unlock()
-		if got := far.u.Holder(); got != c.follows || len(far.world.handoffs) != int(c.follows/4) || kept != 0 {
-			t.Errorf("%s: the survivor follows %d after %d handoffs, a record of participant %d's link kept; want it following participant %d and none kept",
-				c.then, got, len(far.world.handoffs), kept, c.follows)
+		if err := runs[next].c.PublishDue(); err != nil {
+			t.Fatal(err)
 		}
+		deliver(runs[1:], 4)
+		if got := far.u.Holder(); got != c.follows || len(far.world.handoffs) != int(c.follows/4) {
+			t.Errorf("%s: the survivor follows %d after %d handoffs; want it following participant %d", c.then, got, len(far.world.handoffs), c.follows)
+		}
+	}
+}
+
+// TestALaterTermIsAskedForWhereItsNewsIsTaken: an instance that meets an artifact of a
+// later term with no record of it asks the link it came on, that one alone, with its own
+// notice, where it would take the record there: on its way up, or anywhere with none. It
+// asks once a pass, and not in a walk, which asks everyone, nor where no record moves it:
+// its host linked, a pinned session, a fork, a viewer, the host itself.
+func TestALaterTermIsAskedForWhereItsNewsIsTaken(t *testing.T) {
+	t.Parallel()
+	const relay, beside = 2, 4
+	notice := signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Lost: 1})
+	for _, c := range []struct {
+		when string
+		from uint32
+		set  func(r *run, mesh *link.Mesh)
+		asks int
+	}{
+		{"on its way up", relay, func(*run, *link.Mesh) {}, 1},
+		{"on a link beside", beside, func(*run, *link.Mesh) {}, 0},
+		{"on a link beside, with no way up", beside, func(r *run, _ *link.Mesh) { r.world.cut = true }, 1},
+		{"in a walk", relay, func(r *run, _ *link.Mesh) { r.u.mu.Lock(); r.u.contested, r.u.lost = r.u.term, 1; r.u.mu.Unlock() }, 0},
+		{"with its host linked", relay, func(_ *run, mesh *link.Mesh) { mesh.Peer(1, 3) }, 0},
+		{"in a session pinned to its host", relay, func(r *run, _ *link.Mesh) { r.u.Pin(true) }, 0},
+		{"as a fork", relay, func(r *run, _ *link.Mesh) { r.u.giveUp("criterion") }, 0},
+		{"as a viewer", relay, func(r *run, _ *link.Mesh) { r.world.local = 0; r.openThrough(2, 1, nil, false) }, 0},
+		{"as the host", relay, func(r *run, _ *link.Mesh) { r.open(3, chainOf(4, 2, 3), false) }, 0},
+	} {
+		r, mesh := follower(t, false)
+		c.set(r, mesh)
+		for _, pass := range []int{1, 1, 2} { // twice in a pass, then in the next
+			if pass == 2 {
+				rewind(r, parameter.NetworkRejoinPassInterval)
+			}
+			// A body names no link, and nobody is asked for it.
+			if r.u.admit(network.FirstTerm+1, 0) || r.u.admit(network.FirstTerm+1, c.from) {
+				t.Fatalf("%s, an artifact of a later term was acted on", c.when)
+			}
+		}
+		asked, others := 0, 0
+		for _, id := range []link.PeerID{2, 4, 5} {
+			in := make([]link.Inbound, 32)
+			for _, m := range in[:mesh.Node(id).Drain(in)] {
+				switch {
+				case m.Msg == nil || m.Msg.Type != network.MsgAuthorityReport:
+				case uint32(id) == c.from && bytes.Equal(m.Msg.Payload, notice):
+					asked++
+				default:
+					others++
+				}
+			}
+		}
+		if asked != 2*c.asks || others != 0 || len(r.u.reports) != 0 {
+			t.Errorf("met %s, a later term was asked for %d times in two passes, with %d notices beside and %d noted here; want %d and none",
+				c.when, asked, others, len(r.u.reports), 2*c.asks)
+		}
+	}
+
+	// The relay took the term, and what it said of that was lost on the way.
+	runs := session(t, 3, [][2]int{{1, 2}, {2, 3}})
+	host, next, follower := runs[0], runs[1], runs[2]
+	follower.openThrough(2, 1, chainOf(2, 3), false)
+	if err := host.c.PublishDue(); err != nil {
+		t.Fatal(err)
+	}
+	deliver(runs, 3)
+	_ = host.world.port.(*link.MeshPort).Close()
+	follower.world.port.(*link.MeshPort).SetShape(link.LinkShape{LossEvery: 1})
+	next.c.QueuePeerLost(1)
+	deliver(runs[1:], 3)
+	follower.world.port.(*link.MeshPort).SetShape(link.LinkShape{})
+	if next.u.Holder() != 2 || follower.u.Holder() != 1 || follower.u.Migrating() {
+		t.Fatalf("the relay follows %d and its follower %d, walking %t; want the one hosting and the other told nothing",
+			next.u.Holder(), follower.u.Holder(), follower.u.Migrating())
+	}
+	if err := next.c.PublishDue(); err != nil {
+		t.Fatal(err)
+	}
+	deliver(runs[1:], 4)
+	if follower.u.Holder() != 2 || follower.u.Term() != network.FirstTerm+1 {
+		t.Fatalf("sent its relay's world, a follower told nothing follows %d under term %d; want its relay's", follower.u.Holder(), follower.u.Term())
 	}
 }
 

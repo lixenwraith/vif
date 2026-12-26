@@ -796,7 +796,9 @@ request and the shard set. A receiver ignores an artifact from a term it has lef
 (`network.term_stale`), acts on one from the term it holds, and *refuses* one from
 a term it was never handed (`network.term_refused`) — a term is granted by a
 handoff record and never adopted from an artifact, so an unheralded higher term is
-a split brain to report rather than a fast successor to follow.
+a split brain to report rather than a fast successor to follow. Where the record of it
+would be taken from that link, the receiver asks for it there, once a second, with its
+own loss notice (`Authority.ask`).
 
 | Message | Payload | Sent by |
 |---|---|---|

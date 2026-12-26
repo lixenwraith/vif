@@ -810,11 +810,12 @@ Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only w
 its turn comes: *k − 1* windows (`parameter.NetworkSuccessionWindow`, 5 s on the wall
 clock, since the session stands frozen) after the walk began. A receiver refuses a
 record whose authority is not the candidate its own list puts at that term, so no
-two hosts ever share one. That is the split-brain rule, and it needs no quorum, which
-could not serve the smallest session anyway: one survivor of a roster of two is not a
-majority of two. A survivor follows the first record that reaches it for the host it
-followed, and only that host from then on, so survivors that reach different
-candidates play on as different games, each keeping the others' places (§5.2).
+two hosts whose survivors read one list ever share one. That is the split-brain rule,
+and it needs no quorum, which could not serve the smallest session anyway: one survivor
+of a roster of two is not a majority of two. A survivor follows the first record that
+reaches it for the host it followed, and only that host from then on, so survivors that
+reach different candidates play on as different games, each keeping the others' places
+(§5.2).
 
 The procedure on each survivor is:
 
@@ -830,8 +831,9 @@ The procedure on each survivor is:
    term. With no walk open it takes that news, and a record, from its way up alone
    (§3.5), or from any link while it has none (`Authority.heeds`). Off it, a notice is
    dropped and a record passed over: the answer to the survivor's own notice brings the
-   record again (step 3), and one cut off before any notice reads it then. A host still
-   running takes neither.
+   record again (step 3). One with no walk open that meets a later term where it would
+   take the record, cut off before any notice came or its relay's record lost, asks that
+   link with its own notice (`Authority.ask`). A host still running takes neither.
 2. **Redial the host.** A person's run with a link of its own to its host redials
    it under the key its place waits under (§5.4), the first host at the door the
    run came in by and a host that took the session over where the chain says: a link
