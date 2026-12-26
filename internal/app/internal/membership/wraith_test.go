@@ -334,17 +334,17 @@ func TestARelayGoneForGoodIsNoWayUp(t *testing.T) {
 }
 
 // TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn: a place given to a relayed join
-// names the link its joiner's artifacts come on: at the host the one the join was asked
-// on, and at each relay between them the one the question came up on. The relay it
-// joins at holds a link to it and names none, a join refused names nobody, and one
-// abandoned leaves the host with no link for its joiner.
+// names whom its joiner is behind, the relay it joins at, so its artifacts come on that
+// relay's link wherever it moves: at the host, and at each relay between them. That relay
+// holds a link to it and names none, a join refused names nobody, and one abandoned
+// leaves the host with no link for its joiner.
 func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
 	t.Parallel()
 	host, relay, deep := relayedSession(t)
 	for _, tt := range []struct {
 		at   *Membership
-		want [3]uint32 // the link named at the host, the relay and the one behind it
-	}{{deep, [3]uint32{2, 3, 0}}, {relay, [3]uint32{2, 0, 0}}} {
+		want [3]uint32 // whom the host, the relay and the one behind it name
+	}{{deep, [3]uint32{3, 3, 0}}, {relay, [3]uint32{2, 0, 0}}} {
 		leaf, err := relayedPlace(tt.at, nil, network.NewKey())
 		if err != nil {
 			t.Fatal(err)
@@ -354,16 +354,16 @@ func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
 			got[i] = linksOf(m).carried[uint32(leaf)]
 		}
 		if got != tt.want {
-			t.Errorf("a join at relay %d names the links %v, want %v", tt.at.localParticipant(), got, tt.want)
+			t.Errorf("a join at relay %d names its joiner behind %v, want %v", tt.at.localParticipant(), got, tt.want)
 		}
 		host.abandonRelayedLocked(link.PeerID(tt.at.localParticipant()), leaf)
 		if on := linksOf(host).carried[uint32(leaf)]; on != 0 {
-			t.Errorf("a join relay %d abandoned leaves its joiner carried on link %d", tt.at.localParticipant(), on)
+			t.Errorf("a join relay %d abandoned leaves its joiner behind %d", tt.at.localParticipant(), on)
 		}
 	}
 	_, err := deep.relayAssign(3, network.Admission{Nonce: "not issued"})
 	if on, named := linksOf(relay).carried[0]; err == nil || named {
-		t.Errorf("a join answered %v named nobody carried on link %d at the relay it passed", err, on)
+		t.Errorf("a join answered %v named nobody as behind %d at the relay it passed", err, on)
 	}
 }
 
@@ -377,11 +377,11 @@ func (p peered) Peers() []uint32 { return p.peers }
 
 // TestAnIdentityOnALinkHereIsNobodyElsesYet: a host that took the session over knows no
 // join on its way in, and gives its identity out again. The relay that joiner is still on
-// a link of gives it back and has its next dial retry, until that link goes; a place taken
-// back is given whatever link stands under it.
+// a link of gives it back and has the next dial retry, its own or that of a relay behind
+// it, until that link goes; a place taken back is given whatever link stands under it.
 func TestAnIdentityOnALinkHereIsNobodyElsesYet(t *testing.T) {
 	t.Parallel()
-	host, relay, _ := relayedSession(t)
+	host, relay, deep := relayedSession(t)
 	host.world.AddSystem(arrivals{}, engine.SystemProfile{})
 	before, own := slices.Clone(host.sessionRoster), relay.SessionTransport().(wire)
 	linked := func(peers ...uint32) {
@@ -393,8 +393,11 @@ func TestAnIdentityOnALinkHereIsNobodyElsesYet(t *testing.T) {
 	}
 	host.sessionRoster, host.relayed = slices.Clone(before), nil // the cursors', as a new host's is
 	linked(uint32(first))
-	if leaf, err := relayedPlace(relay, nil, network.NewKey()); network.RetryOf(err) != network.RetrySoon || !slices.Equal(host.sessionRoster, before) {
-		t.Fatalf("the next dial was given %d, %v, with %d on the roster; want a retry and the place gone back", leaf, err, len(host.sessionRoster))
+	for _, at := range []*Membership{relay, deep} {
+		if leaf, err := relayedPlace(at, nil, network.NewKey()); network.RetryOf(err) != network.RetrySoon || !slices.Equal(host.sessionRoster, before) {
+			t.Fatalf("the next dial, at relay %d, was given %d, %v, with %d on the roster; want a retry and the place gone back",
+				at.localParticipant(), leaf, err, len(host.sessionRoster))
+		}
 	}
 	if err := host.admitRelayedLocked(2, first, network.JoinerReport{Holder: 2}); err == nil {
 		t.Fatal("the joiner the lost host seated was let in as the next one")
@@ -408,6 +411,36 @@ func TestAnIdentityOnALinkHereIsNobodyElsesYet(t *testing.T) {
 	linked(9)
 	if leaf, err := relayedPlace(relay, nil, back); err != nil || leaf != 9 {
 		t.Fatalf("a player back for its place over a link that stands was given %d, %v; want 9", leaf, err)
+	}
+}
+
+// TestARelayedJoinEndsWithItsRelay: a place given to a joiner of a relay that is away, or
+// has left for good, a new one or one taken back, goes back on the host's next tick,
+// though the link it was asked on stands: that relay's word is taken no more, nor
+// another's for it.
+func TestARelayedJoinEndsWithItsRelay(t *testing.T) {
+	t.Parallel()
+	for _, final := range []bool{false, true} {
+		for _, back := range []bool{false, true} {
+			host, _, deep := relayedSession(t)
+			host.world.AddSystem(arrivals{}, engine.SystemProfile{})
+			key, kept := network.NewKey(), network.NewKey()
+			host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: kept.ID()})
+			if back {
+				key = kept
+			}
+			leaf, err := relayedPlace(deep, nil, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if host.nextDismissal(); !host.wraithKept(uint32(leaf)) {
+				t.Fatal("it went back with its relay there")
+			}
+			host.participantDeparted(deep.localParticipant(), final)
+			if host.nextDismissal(); host.relayed[leaf] != nil || host.wraithKept(uint32(leaf)) {
+				t.Errorf("its relay gone, for good %t, a place taken back %t is still held", final, back)
+			}
+		}
 	}
 }
 
