@@ -127,6 +127,7 @@ type relayLinks interface {
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
 	LetGo(id uint32)
+	Gone(id uint32) bool
 }
 
 // links runs fn on the network system under the world lock; a run without one
@@ -160,7 +161,15 @@ func (m *Membership) Carries(id uint32) (carries bool) {
 
 func (m *Membership) Carry(id uint32) { m.links(func(l relayLinks) { l.Carry(id) }) }
 
-func (m *Membership) CarriedOn(id, on uint32) { m.links(func(l relayLinks) { l.CarriedOn(id, on) }) }
+// CarriedOn is a survivor's own word of whom it is behind. It is of the run that has its
+// place now, so for a place that waits, or is about to, it names nobody.
+func (m *Membership) CarriedOn(id, on uint32) {
+	m.links(func(l relayLinks) {
+		if !l.Gone(id) {
+			l.CarriedOn(id, on)
+		}
+	})
+}
 
 func (m *Membership) LetGo(id uint32) { m.links(func(l relayLinks) { l.LetGo(id) }) }
 

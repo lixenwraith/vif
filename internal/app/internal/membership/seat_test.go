@@ -98,6 +98,7 @@ type sessionLinks struct {
 	behind
 	up      uint32
 	carried map[uint32]uint32
+	gone    uint32 // whose place waits
 	stopped bool
 }
 
@@ -105,6 +106,7 @@ func (l *sessionLinks) Up() uint32              { return l.up }
 func (l *sessionLinks) WayUp(from uint32) bool  { return from != 0 && from == l.up }
 func (l *sessionLinks) Carries(uint32) bool     { return !l.stopped }
 func (l *sessionLinks) CarriedOn(id, on uint32) { l.carried[id] = on }
+func (l *sessionLinks) Gone(id uint32) bool     { return id == l.gone }
 func (l *sessionLinks) Carrier(id uint32) (on uint32) {
 	for on = l.carried[id]; on != l.up+2 && l.carried[on] != 0; on = l.carried[on] {
 	}

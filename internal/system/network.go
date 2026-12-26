@@ -959,6 +959,16 @@ func (s *NetworkSystem) rosterBehind(participant uint32) (arrival, departure boo
 	return arrival, departure
 }
 
+// Gone reports a participant whose place waits, or is about to: away, or its departure
+// still to apply here, with no arrival of its behind. Caller holds the world lock.
+func (s *NetworkSystem) Gone(participant uint32) bool {
+	if _, back := s.arrivalScheduled(participant); back {
+		return false
+	}
+	_, leaving := s.rosterBehind(participant)
+	return leaving || s.away(participant)
+}
+
 // arrivalScheduled reports that the last roster change scheduled for participant is
 // its arrival, and the slot it arrives in: a link it loses from here on is a
 // departure of its own, from that slot while its cursor is still to make.

@@ -119,6 +119,33 @@ func TestTheDepartingAreThoseTheAuthorityCrossedOutAndNothingBroughtBack(t *test
 	}
 }
 
+// TestAPlaceIsGoneWhileItWaitsOrIsAboutTo: a participant that is away, or whose departure
+// is still to apply, is gone, a dismissal's included, until an arrival stands behind that.
+func TestAPlaceIsGoneWhileItWaitsOrIsAboutTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changes []rosterChange
+		waits   bool
+		want    bool
+	}{
+		"in":                                {},
+		"crossed out":                       {changes: []rosterChange{leaves}, want: true},
+		"dropped":                           {changes: []rosterChange{dropped}, want: true},
+		"brought back":                      {changes: []rosterChange{leaves, arrives}},
+		"away":                              {waits: true, want: true},
+		"away, its arrival crossed":         {waits: true, changes: []rosterChange{arrives}},
+		"away, back and crossed out behind": {waits: true, changes: []rosterChange{arrives, leaves}, want: true},
+	} {
+		w, net, _ := holderWorld(t)
+		if tc.waits {
+			w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
+		}
+		crossRoster(net, 1, tc.changes...)
+		if got := net.Gone(7); got != tc.want {
+			t.Errorf("a participant %s is gone %t, want %t", name, got, tc.want)
+		}
+	}
+}
+
 // TestADepartureItsArrivalStandsBehindLeavesItsPlaceLinked: a departure with its
 // participant's arrival behind it, due at its tick or a later one, tells the session
 // layer nothing and closes no link, and neither does one whose place a dial is

@@ -137,6 +137,7 @@ func (behind) Carries(uint32) bool     { return false }
 func (behind) Carry(uint32)            {}
 func (behind) CarriedOn(_, _ uint32)   {}
 func (behind) LetGo(uint32)            {}
+func (behind) Gone(uint32) bool        { return false }
 func (behind) WayUp(uint32) bool       { return false }
 func (behind) Carrier(uint32) uint32   { return 0 }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
@@ -391,7 +392,8 @@ func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
 
 // TestNobodySpeaksForAPlaceGivenUp: a place a dial at this run's own door gives up, a new
 // one or one taken back, and each that a handoff's roster has away or lacks, is left
-// behind nobody, whoever spoke for it before; one that is in is heard where it was.
+// behind nobody, whoever spoke for it before; one that is in is heard where it was. The
+// word of its last run names nobody for a place that waits, as one's that is in does.
 func TestNobodySpeaksForAPlaceGivenUp(t *testing.T) {
 	t.Parallel()
 	host, _, _ := relayedSession(t) // where 2 speaks for 3
@@ -402,6 +404,13 @@ func TestNobodySpeaksForAPlaceGivenUp(t *testing.T) {
 	host.releaseParticipant(5)
 	if got := [4]uint32{carried[4], carried[5], carried[6], carried[7]}; got != [4]uint32{0, 0, 2, 2} {
 		t.Errorf("with participants 4 and 5 given up, 4 to 7 are behind %v, want nobody for those two alone", got)
+	}
+	linksOf(host).gone = 4
+	for _, id := range []uint32{4, 5} {
+		host.CarriedOn(id, 2)
+	}
+	if carried[4] != 0 || carried[5] != 2 {
+		t.Errorf("by their own reports 4, whose place waits, and 5, which is in, are behind %d and %d, want 0 and 2", carried[4], carried[5])
 	}
 	roster := append(slices.Clone(host.sessionRoster), network.RosterEntry{ID: 6, Slot: 5, Away: true})
 	host.applyAuthorityChange(network.HandoffRecord{Authority: 1, Term: 2, Roster: roster}, false, 0)
