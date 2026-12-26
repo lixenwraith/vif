@@ -3,6 +3,7 @@ package system
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -10,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -414,6 +416,27 @@ func mustFrame(t *testing.T, ev event.GameEvent, seq uint64) event.WireFrame {
 	}
 	frame.Seq = seq
 	return frame
+}
+
+// TestAParticipantIsNamedOnALine: the name an arrival carries is shown on every screen,
+// so its cursor takes what prints of it, ParticipantNameMax bytes at most and no part of
+// a rune, the same on every instance.
+func TestAParticipantIsNamedOnALine(t *testing.T) {
+	most := strings.Repeat("n", parameter.ParticipantNameMax)
+	for name, want := range map[string]string{"Ada": "Ada", "": "", most: most, most + "n": most,
+		most[1:] + "é": most[1:], "A\x1b[31mda\n": "A[31mda", "\u202eadA": "adA"} {
+		w, net, _ := holderWorld(t)
+		slot, _ := w.Resources.Player.FreeSlot()
+		crossed := event.GameEvent{Type: event.EventParticipantJoined, Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: slot, Name: name}}
+		net.HandleEvent(crossed)
+		cursors := ready(NewCursorSystem(w)).(*CursorSystem)
+		for _, asked := range w.Resources.Event.Queue.Consume() {
+			cursors.HandleEvent(asked)
+		}
+		if c, ok := w.Components.Cursor.GetComponent(w.Resources.Player.Slot(slot)); !ok || c.Name != want {
+			t.Errorf("an arrival named %q has a cursor named %q, want %q", name, c.Name, want)
+		}
+	}
 }
 
 // TestAnArrivalLandsWhereTheBootPlacedItsCursor: the boot's request is the template,

@@ -732,7 +732,8 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	t := s.world.Resources.Player.Template()
 	s.world.PushEvent(event.EventCursorSpawnRequest, &event.CursorSpawnRequestPayload{
 		Slot: p.Slot, Origin: t.Origin, X: t.X, Y: t.Y, Control: uint8(control), PeerID: p.Participant, Holder: p.Holder,
-		Bot: p.Bot, Heat: t.Heat, Energy: t.Energy, Key: p.Key, Name: p.Name, Record: p.Record,
+		Bot: p.Bot, Heat: t.Heat, Energy: t.Energy, Key: p.Key, Record: p.Record,
+		Name: link.PlainLine(p.Name, parameter.ParticipantNameMax), // shown on every screen
 	})
 	if control == component.ControlLocal {
 		s.world.PushEvent(event.EventCursorSetLocalRequest, &event.CursorSetLocalPayload{Slot: p.Slot})
@@ -2563,11 +2564,12 @@ func (s *NetworkSystem) receiveSessionRestart(from uint32, addr []byte) {
 		s.statDrop.Add(1)
 		return
 	}
-	if len(addr) > network.MaxSessionName {
-		s.statDrop.Add(1) // an address, not a document
+	to := string(addr)
+	if link.PlainLine(to, network.MaxSessionName) != to {
+		s.statDrop.Add(1) // an address, which prints on a line
 		return
 	}
-	r.OnSessionRestart(from, string(addr))
+	r.OnSessionRestart(from, to)
 }
 
 // publishTransportLoss exposes frames the link lost outside the barrier: inbound ones
@@ -2754,19 +2756,17 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	installed, superseded, refused, overflowed, late, void, repeated := 0, 0, 0, 0, 0, 0, 0
 	sourceFence := s.snapshotFences.Seq(link.PeerID(batch.Source))
 	held, arrivedLate := 0, false
-	if committing {
-		clear(s.tickLoad)
-	}
-	for _, a := range s.scheduled {
-		if a.source != batch.Source {
-			continue
-		}
-		held++
-		if committing && !a.void {
-			s.tickLoad[a.applyTick]++
-		}
-	}
 	if admitted {
+		clear(s.tickLoad)
+		for _, a := range s.scheduled {
+			if a.source != batch.Source {
+				continue
+			}
+			held++
+			if committing && !a.void {
+				s.tickLoad[a.applyTick]++
+			}
+		}
 		for i := range batch.Frames {
 			f := &batch.Frames[i]
 			// A batch inside the window may still carry a frame outside it: the
@@ -3361,11 +3361,17 @@ func (s *NetworkSystem) ownLead() uint64 {
 
 // noteOwnCommit records an own epoch returned committed, reporting whether this is
 // its first copy, and takes the newest one's age at commit, and the worst since
-// the last reading, as the lead's.
+// the last reading, as the lead's. A copy of one this instance has yet to close is
+// claimed, and none of its own.
 func (s *NetworkSystem) noteOwnCommit(batch event.WireBatch) bool {
 	s.mu.Lock()
-	fresh := s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
+	made := batch.ProducedTick < s.productionEpoch
+	fresh := made && s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
 	s.mu.Unlock()
+	if !made {
+		s.statForged.Add(int64(max(1, len(batch.Frames))))
+		return false
+	}
 	if batch.ProducedTick > s.pathEpoch {
 		s.pathEpoch, s.pathAge = batch.ProducedTick, batch.Age
 	}
@@ -3685,7 +3691,8 @@ func actorEntity[T any](field func(*T) core.Entity) func(*engine.World, any) (co
 func actorSlot[T any](field func(*T) uint8) func(*engine.World, any) (core.Entity, bool) {
 	return func(w *engine.World, p any) (core.Entity, bool) {
 		if v, ok := p.(*T); ok {
-			return w.Resources.Player.Slot(field(v)), true
+			slot := field(v)
+			return w.Resources.Player.Slot(slot), int(slot) < parameter.MaxPlayers
 		}
 		return 0, true
 	}

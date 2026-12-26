@@ -3,6 +3,7 @@ package system
 import (
 	"math"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -432,6 +433,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			if tc.given != nil {
 				tc.given(s)
 			}
+			s.Flush(100) // so it has made the epoch some rows return
+			port.sent = nil
 			send := func(e envelope) (held int) {
 				body := stateBatch(t, e.source, 1, 104, e.committed)
 				if kind == network.MsgEvent {
@@ -801,6 +804,7 @@ func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 	t.Parallel()
 	port := &linkedPort{peers: []uint32{2}}
 	guest := sessionSystem(t, 3, 100, port)
+	guest.Flush(100) // the copies below are of epochs it made
 	if got := guest.ownLead(); got != parameter.NetworkBarrierDelayTicks {
 		t.Fatalf("lead before any copy returned = %d, want the default %d", got, parameter.NetworkBarrierDelayTicks)
 	}
@@ -834,6 +838,38 @@ func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 	authority := sessionSystem(t, 1, 100, port)
 	if got := authority.ownLead(); got != parameter.NetworkBarrierMinDelayTicks {
 		t.Fatalf("the authority's own lead is %d, want %d", got, parameter.NetworkBarrierMinDelayTicks)
+	}
+}
+
+// TestACopyOfAnEpochNotMadeYetIsRefused: a copy that says it is of the epoch this run has
+// open, or of a later one, is none of its own coming back: it is counted, and moves
+// neither what came back, the path's age nor the relay, on the way up or with none.
+func TestACopyOfAnEpochNotMadeYetIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, peers := range map[string][]uint32{"on the way up": {1, 5}, "with no way up": {4, 5}} {
+		port := &linkedPort{peers: peers}
+		guest := sessionSystem(t, 3, 100, port)
+		guest.Flush(100)
+		guest.Carry(5) // who hears a copy that is this run's
+		returned := func(produced uint64) int {
+			body, err := event.EncodeWireBatch(event.WireBatch{Source: 3, ProducedTick: produced, Committed: true, Age: 9})
+			if err != nil {
+				t.Fatal(err)
+			}
+			port.sent = nil
+			guest.scheduleCrossings(peers[0], body)
+			return len(port.sent)
+		}
+		for i, produced := range []uint64{101, 102, 1 << 40} {
+			if on := returned(produced); on != 0 || guest.ownCommitted.newest() != 0 || guest.pathEpoch != 0 || guest.pathWorst != 0 ||
+				guest.relay != 0 || guest.statForged.Load() != int64(i+1) {
+				t.Fatalf("%s, a copy of epoch %d with 101 open: passed on %d, newest back %d, path read at %d aged %d, relay %d, %d counted; want none of it, and %d",
+					name, produced, on, guest.ownCommitted.newest(), guest.pathEpoch, guest.pathWorst, guest.relay, guest.statForged.Load(), i+1)
+			}
+		}
+		if on := returned(100); on != 1 || guest.pathEpoch != 100 {
+			t.Fatalf("%s, the copy of the last epoch made was passed on %d times and the path read at %d, want once and 100", name, on, guest.pathEpoch)
+		}
 	}
 }
 
@@ -959,6 +995,22 @@ func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 	if len(guest.suffix) != 3 || len(guest.scheduled) != 3 {
 		t.Fatalf("the handoff left %d retained and %d scheduled own crossings, want all 3 of each",
 			len(guest.suffix), len(guest.scheduled))
+	}
+}
+
+// TestARepeatedEpochWalksNoSchedule: what a source holds in the schedule, and its load
+// tick by tick, is counted for an epoch the authority takes, not for one it took already,
+// which any link may send again as often as it likes.
+func TestARepeatedEpochWalksNoSchedule(t *testing.T) {
+	t.Parallel()
+	s := sessionSystem(t, 1, 100, &linkedPort{peers: []uint32{2}})
+	s.scheduleCrossings(2, seqBatch(t, 2, 99, 104, 1, 2))
+	clear(s.tickLoad)
+	if s.scheduleCrossings(2, seqBatch(t, 2, 99, 104, 1, 2)); len(s.tickLoad) != 0 {
+		t.Fatalf("an epoch taken already had its source's load counted, %v", s.tickLoad)
+	}
+	if s.scheduleCrossings(2, seqBatch(t, 2, 100, 104, 3)); s.tickLoad[104] != 3 {
+		t.Fatalf("a new epoch was committed beside a load of %v at its tick, want its source's 2 and its own", s.tickLoad)
 	}
 }
 
@@ -1677,6 +1729,23 @@ func TestAnInstallLeavesWhatNoCaptureHoldsToApply(t *testing.T) {
 	}
 }
 
+// TestARestartNoticeNamesAnAddressThatPrints: the address a rebuilding authority says to
+// come back to is dialed and shown, so one longer than a link's name may be, or holding
+// what a line does not print, is dropped and counted; no address is one too.
+func TestARestartNoticeNamesAnAddressThatPrints(t *testing.T) {
+	t.Parallel()
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	heard := []string{}
+	s.world.Resources.Network.OnSessionRestart = func(_ uint32, addr string) { heard = append(heard, addr) }
+	longest := strings.Repeat("a", network.MaxSessionName)
+	for _, addr := range []string{"", "host.example:7777", longest, longest + "a", "host\n:7777", "host\x1b[2J:7777", "host\xff:7777"} {
+		s.dispatchMessage(1, &link.Message{Type: network.MsgSessionRestart, Payload: []byte(addr)})
+	}
+	if want := []string{"", "host.example:7777", longest}; !slices.Equal(heard, want) || s.statDrop.Load() != 4 {
+		t.Fatalf("the session layer was told to come back to %q with %d dropped, want %q and 4", heard, s.statDrop.Load(), want)
+	}
+}
+
 // forgedByAGuest crosses what forge makes to the authority as participant 2's, applies
 // its tick and reports whether it was dispatched and the claims the authority counted
 func forgedByAGuest(t *testing.T, forge func(*engine.World) event.GameEvent) (applied bool, claims int64) {
@@ -1728,8 +1797,8 @@ func TestWhatTheAuthorityAloneCrossesIsRefusedFromAGuest(t *testing.T) {
 // TestAPeersArtifactIsOneAProducerCouldSend: a type crosses only where a producer
 // sends it (crossingRules), a Bus artifact tagged Player or a Stamped one tagged
 // Shared (event.OnWire). A peer's frame of a Shared or Local type, of one every
-// instance derives, of either tag swapped or of a payload its receiver derives is
-// an event made to look applied, and is refused; a real crossing applies.
+// instance derives, of either tag swapped, of a payload its receiver derives or of
+// a slot no roster has is made up, and is refused; a real crossing applies.
 func TestAPeersArtifactIsOneAProducerCouldSend(t *testing.T) {
 	t.Parallel()
 	for name, forged := range map[string]event.GameEvent{
@@ -1741,6 +1810,8 @@ func TestAPeersArtifactIsOneAProducerCouldSend(t *testing.T) {
 			Payload: &event.CombatAttackDirectRequestPayload{}},
 		"a species' death, which every instance derives": {Type: event.EventSpeciesKilled, Payload: &event.SpeciesKilledPayload{}},
 		"a derived hit": {Type: event.EventCombatAttackDirectRequest, Payload: &event.CombatAttackDirectRequestPayload{ChainDepth: 1}},
+		"a press from a slot past the roster": {Type: event.EventInputPressed, Domain: core.DomainPlayer,
+			Payload: &event.InputPayload{Slot: parameter.MaxPlayers, Key: "1"}},
 	} {
 		if applied, claims := forgedByAGuest(t, as(forged)); applied || claims != 1 {
 			t.Errorf("%s from a guest: applied %t, %d claims counted; want it refused as one", name, applied, claims)

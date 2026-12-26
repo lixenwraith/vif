@@ -387,7 +387,8 @@ in by, whichever door that was, as it does for what is no door a session is dial
 at; an address that names a host, a successor's under its own `-listen`, is where it
 goes ([todo](todo.md#bring-a-restarted-sessions-guests-back-to-its-door)). It is
 taken only from the participant the term names, because one that could make its peers
-tear down and redial on demand could empty a session. See
+tear down and redial on demand could empty a session, and only where the address prints,
+no longer than a session's name (`MaxSessionName`), since it is dialed and shown. See
 [Runtime and concurrency](runtime.md) for the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks
@@ -923,7 +924,9 @@ source holds across its lead instead of what it lands at once. Both
 refusals are counted separately from a decode failure
 (`network.artifacts_refused_tick`, `network.artifacts_schedule_full`), because a
 frame this instance read and refused is a different diagnosis from one it could not
-read.
+read. What a source holds in the schedule, and its load a tick, are counted only for an
+epoch not taken already: one sent again against a full schedule costs 0.2 µs, and 6.3 µs
+where the counting comes first.
 
 The barrier is engaged for the life of a session run rather than while a peer is
 attached: the tick an artifact applies at is what a replay or a mid-run catch-up
