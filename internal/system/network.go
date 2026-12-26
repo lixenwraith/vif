@@ -600,7 +600,10 @@ func (s *NetworkSystem) Init() {
 		s.carriers[i].at = 1 // who is behind whom stands; the ticks they were heard at start over
 	}
 	s.leadCount, s.leadPushed = 0, 0
-	s.snapshot, s.authorityTick, s.farTick = link.SnapshotAssembly{}, 0, 0
+	s.authorityTick, s.farTick = 0, 0
+	if s.snapshot.Run() != s.localRun() { // the first world of the run entered may be half here
+		s.snapshot = link.SnapshotAssembly{}
+	}
 
 	// Held derivations go for the reason the replay suffix below does: a reward the
 	// authority never proved belongs to the run that predicted it, and that run has

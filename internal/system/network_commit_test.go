@@ -548,6 +548,29 @@ func TestACorrectionIsTakenOffTheWayUpWhereThereIsOne(t *testing.T) {
 	}
 }
 
+// TestAResetKeepsTheFirstWorldOfTheRunItEnters: the next run's first world comes as a
+// guest's own reset is on its way, which may land between two of its chunks. What came of
+// it is kept, and what came of the run that ends goes with that.
+func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
+	t.Parallel()
+	for run, taken := range []int{0, 1} {
+		s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+		var took int
+		s.world.Resources.Network.OnCorrection = func(uint32, []byte) { took++ }
+		chunks, err := link.EncodeSnapshotChunksOf(uint64(run), 100, true, []byte("a world"), 4)
+		if err != nil || len(chunks) != 2 {
+			t.Fatalf("%d chunks: %v", len(chunks), err)
+		}
+		s.dispatchMessage(1, &link.Message{Type: network.MsgStateCorrection, Payload: chunks[0]})
+		s.world.Resources.Event.Queue.NextRun()
+		s.Init()
+		s.dispatchMessage(1, &link.Message{Type: network.MsgStateCorrection, Payload: chunks[1]})
+		if took != taken {
+			t.Errorf("entering run 1 between two chunks of a world of run %d, %d were taken, want %d", run, took, taken)
+		}
+	}
+}
+
 // TestTheSelectiveExchangeIsTakenWhereItMayBeSaid: an index, a repair and a refusal come on
 // the way up, and a request on a link behind this instance, whom it answers; the authority,
 // whom every link is behind, takes requests alone. A run with no way up still reads an

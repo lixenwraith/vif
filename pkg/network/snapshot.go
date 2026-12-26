@@ -184,5 +184,6 @@ func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (adm
 // Result returns the reassembled body and the tick it describes.
 func (s *SnapshotAssembly) Result() (uint64, []byte) { return s.tick, s.body }
 
-// Tick names the transfer in progress, zero before the first chunk.
+// Tick names the transfer in progress, zero before the first chunk, and Run its run.
 func (s *SnapshotAssembly) Tick() uint64 { return s.tick }
+func (s *SnapshotAssembly) Run() uint64  { return s.run }
