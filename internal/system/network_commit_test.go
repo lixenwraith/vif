@@ -1726,19 +1726,35 @@ func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testin
 	}
 }
 
-// TestARunWhoseRelayFollowsItHasNoWayUp: two cut off together may each follow the other. A
-// run that hears its own raw epoch off the relay it follows looks for another path from then
-// on, and one that hears it off any other link keeps the one it has.
-func TestARunWhoseRelayFollowsItHasNoWayUp(t *testing.T) {
+// TestARunInARingOfRelaysHasNoWayUp: runs cut off together may each follow the next. One
+// that hears its own raw epoch off the relay it follows looks for another path from then
+// on, and so does one that hears it off any other link once none of its epochs came back
+// committed for as long as one may take; before that it keeps the path it has.
+func TestARunInARingOfRelaysHasNoWayUp(t *testing.T) {
 	t.Parallel()
-	port := &linkedPort{peers: []uint32{2, 4, 5}}
-	s := sessionSystem(t, 3, 100, port)
-	s.world.Resources.Network.Relay = 4 // the relay it joined through
-	s.refreshLink(port)
-	for _, step := range []struct{ on, up uint32 }{{5, 4}, {4, 0}} {
-		s.scheduleCrossings(step.on, rawBatch(t, 3, 100))
-		if s.refreshLink(port); s.up() != step.up {
-			t.Errorf("its own raw epoch heard off link %d, a run that follows 4 has %d as its way up, want %d", step.on, s.up(), step.up)
+	for _, tc := range []struct {
+		on     uint32
+		silent uint64 // epochs made since the last one that came back
+		up     uint32
+	}{{5, parameter.NetworkCommitLateTicks, 4}, {5, parameter.NetworkCommitLateTicks + 1, 0}, {4, 1, 0}} {
+		port := &linkedPort{peers: []uint32{2, 4, 5}}
+		s := sessionSystem(t, 3, 99, port)
+		s.world.Resources.Network.Relay = 4 // the relay it joined through
+		s.refreshLink(port)
+		s.Flush(99) // the epochs number from the tick after this one
+		s.Flush(100)
+		copied, err := event.EncodeWireBatch(event.WireBatch{Source: 3, ProducedTick: 100, Committed: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.scheduleCrossings(4, copied)
+		for n := uint64(101); n < 100+tc.silent; n++ {
+			s.Flush(n)
+		}
+		s.scheduleCrossings(tc.on, rawBatch(t, 3, 100))
+		if s.refreshLink(port); s.up() != tc.up {
+			t.Errorf("its own raw epoch heard off link %d, %d epochs after the last committed, a run that follows 4 has %d as its way up, want %d",
+				tc.on, tc.silent, s.up(), tc.up)
 		}
 	}
 }

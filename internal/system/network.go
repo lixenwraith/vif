@@ -3010,6 +3010,14 @@ func (s *NetworkSystem) LetGo(id uint32) {
 	s.leaveRelay(id)
 }
 
+// unheard reports that no epoch of this instance's came back committed for longer than
+// one may stand uncommitted.
+func (s *NetworkSystem) unheard() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.productionEpoch > s.ownCommitted.newest()+parameter.NetworkCommitLateTicks
+}
+
 // leaveRelay has the relay this instance follows, where it is id, be its way up no more.
 func (s *NetworkSystem) leaveRelay(id uint32) {
 	if s.relay == id {
@@ -3188,9 +3196,10 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 	switch {
 	case raw && own:
 		// Back round the mesh, or the run's before in this one's place. Off the relay this run
-		// follows, that one follows this run in turn, and neither has a way up
-		if from == s.relay {
-			s.leaveRelay(from)
+		// follows, or off any while none of its epochs comes back committed, it went round
+		// runs that each follow the next, and none of them has a way up
+		if from == s.relay || s.unheard() {
+			s.leaveRelay(s.relay)
 		}
 		return false
 	case raw && local != authority && !s.carries(from):

@@ -2209,21 +2209,6 @@ second's come at one moment, and both may host, each a game of its own. Shown on
 walk's model (`FuzzAWalkEndsWithOneHostAGroup`), whose promise it does not break: each
 takes its own term.
 
-### End a ring of relays that follow one another
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/system/network.go` (`mayBring`, `offered`)
-- Guide: [Services §9](services-and-networking.md#9-poll-boundary-and-receive-lead)
-
-Participants cut off together, linked to one another and each relaying for others, may
-each take another's link as its way up. Two let go of each other, as each hears its own
-raw epochs off the relay it follows. Three in a ring do not (10 of 300 random phases):
-each hears its own off the one it does not follow, and reads a way up until the silence
-window retires it. An own epoch off any link would end a ring too, where none of the
-run's came back committed for `NetworkCommitLateTicks`, without which a participant
-beside could move this run's path.
-
 ### Have an epoch name the term it was committed under
 
 - Priority: P3
