@@ -73,7 +73,9 @@ Tests · Locks · Docs · Git and branches.
 - Agents whose files share a Go package each take a worktree of their own (`git
   worktree add --detach`): one's half-written file stops every other's build and
   tests. Each writes a patch an item through an index of its own (`GIT_INDEX_FILE`,
-  `git diff --cached`), which the parent applies.
+  `git diff --cached`), which the parent applies. One that moves onto a later commit
+  carries its work there in a commit (`git cherry-pick -n`), never a stash, whose one
+  stack every worktree shares.
 - A recipe that removes files is read with `make -n`
   (`make -n install-config purge VIF_CONFIG_DIR=<any path>`), but GNU make's `-n`
   still runs a line that holds `$(MAKE)`, as `WINDOW_PACKAGE`'s does (`steam-linux`,
@@ -245,6 +247,10 @@ Tests · Locks · Docs · Git and branches.
   moving one under `wad/scenario/` passes green while testing nothing: run those
   tests with `-v` and read the SKIP lines, and search the
   `filepath.Join(..., "scenario", ...)` form beside the slash one.
+- CI tests every package as 32 bits too, and a vet at that width finds a constant that
+  overflows, not a test that then stands elsewhere: one that puts something far off takes
+  how far from `math.MaxInt` or `bits.UintSize`, holds where a float rounds the sum and
+  where it is exact, and is run as `GOARCH=386 CGO_ENABLED=0 go test -tags vif_nogui`.
 - A store test points `HOME` and `AppData` at its scratch root beside
   `XDG_CONFIG_HOME`, which `os.UserConfigDir` reads only on Linux and the BSDs, or
   writes a `-config-dir` root instead. It never names `/dev/null`, which a broken
