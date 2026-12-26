@@ -275,3 +275,41 @@ func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
 		t.Errorf("a partition at the bound was answered with %d sections and %+v", len(req.Sections), req.Sections[i])
 	}
 }
+
+// TestARequestIsHeldToTheIndexItAnswers: a request names sections of the build's index,
+// each once and with a hash a page, and no more participants behind its sender than a
+// session holds; anything else is refused where it is read.
+func TestARequestIsHeldToTheIndexItAnswers(t *testing.T) {
+	m, err := BuildManifest(SharedCapture{World: filledWorld(t, 3, 32)}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := m.Summary()
+	want.Root++
+	read := func(change func(*CorrectionRequest)) error {
+		t.Helper()
+		req, _, _ := CompareRequest(m, want)
+		req.Relayed = make([]RelayedLeaf, parameter.MaxPlayers)
+		change(&req)
+		body, err := EncodeCorrectionRequest(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = DecodeCorrectionRequest(body)
+		return err
+	}
+	if err := read(func(r *CorrectionRequest) {}); err != nil {
+		t.Fatalf("a request naming the whole index was refused: %v", err)
+	}
+	for what, change := range map[string]func(*CorrectionRequest){
+		"a section this build lacks":             func(r *CorrectionRequest) { r.Sections[1].ID = StoreSectionPrefix + "none" },
+		"a section twice":                        func(r *CorrectionRequest) { r.Sections[1] = r.Sections[0] },
+		"more hashes than pages":                 func(r *CorrectionRequest) { r.Sections[1].Hash = append(r.Sections[1].Hash, 1) },
+		"fewer hashes than pages":                func(r *CorrectionRequest) { r.Sections[1].Hash = nil },
+		"more participants than a session holds": func(r *CorrectionRequest) { r.Relayed = append(r.Relayed, RelayedLeaf{ID: 1}) },
+	} {
+		if err := read(change); err == nil {
+			t.Errorf("a request naming %s was read", what)
+		}
+	}
+}

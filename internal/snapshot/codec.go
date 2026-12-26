@@ -17,7 +17,7 @@ import (
 // [magic:4][version:1][codec:1][plain bytes:4][body]: one JSON document, deflated
 // or plain, or a capture as sections, each part's name, plain length, blob length
 // and its own deflate, so a store unchanged since the last capture is sent from the
-// bytes made then. A receiver bounds expansion by the declared plain sizes.
+// bytes made then. A reader takes one codec, and names the most it may expand to.
 const (
 	snapshotWireHeader    = 10
 	snapshotWireVersion   = 1
@@ -29,7 +29,7 @@ const (
 )
 
 // sectionPart is one part of a capture in the sections codec: its name, the length
-// of its JSON and the bytes that JSON deflates to, or the JSON itself once decoded.
+// of its body and the bytes that deflates to, or the body itself once decoded.
 type sectionPart struct {
 	name  string
 	plain int
@@ -69,9 +69,9 @@ func encodeJSON(v any, codec byte) ([]byte, error) {
 
 // encodePlain wraps a marshaled body in the envelope.
 func encodePlain(plain []byte, codec byte) ([]byte, error) {
-	if len(plain) == 0 || len(plain) > link.MaxSnapshotPlainBytes {
+	if len(plain) == 0 || len(plain) > link.MaxSnapshotJSONBytes {
 		return nil, fmt.Errorf("snapshot encode: %d plain bytes is outside 1..%d",
-			len(plain), link.MaxSnapshotPlainBytes)
+			len(plain), link.MaxSnapshotJSONBytes)
 	}
 
 	var out bytes.Buffer
@@ -176,10 +176,10 @@ func encodeSections(parts []sectionPart) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// decodeSections validates the envelope and expands each part to its JSON, every
-// length checked against the declared plain size before anything is allocated.
+// decodeSections validates the envelope and expands each part, every length checked
+// against the declared plain size before anything is allocated.
 func decodeSections(body []byte) ([]sectionPart, error) {
-	plainBytes, err := envelopePlain(body, snapshotCodecSections)
+	plainBytes, err := envelopePlain(body, snapshotCodecSections, link.MaxSnapshotPlainBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -225,8 +225,9 @@ func decodeSections(body []byte) ([]sectionPart, error) {
 	return parts, nil
 }
 
-// envelopePlain checks the header for one codec and returns the plain size it names.
-func envelopePlain(body []byte, codec byte) (uint32, error) {
+// envelopePlain checks the header for one codec and returns the plain size it names,
+// most at the most.
+func envelopePlain(body []byte, codec byte, most uint32) (uint32, error) {
 	if len(body) < snapshotWireHeader {
 		return 0, fmt.Errorf("snapshot envelope: %d bytes, want at least %d", len(body), snapshotWireHeader)
 	}
@@ -236,12 +237,12 @@ func envelopePlain(body []byte, codec byte) (uint32, error) {
 	if body[4] != snapshotWireVersion {
 		return 0, fmt.Errorf("snapshot envelope: unsupported version %d", body[4])
 	}
-	if body[5] != codec && !(codec == snapshotCodecFlate && body[5] == snapshotCodecPlain) {
-		return 0, fmt.Errorf("snapshot envelope: unsupported codec %d", body[5])
+	if body[5] != codec {
+		return 0, fmt.Errorf("snapshot envelope: codec %d, want %d", body[5], codec)
 	}
 	plainBytes := binary.BigEndian.Uint32(body[6:10])
-	if plainBytes == 0 || plainBytes > link.MaxSnapshotPlainBytes {
-		return 0, fmt.Errorf("snapshot envelope: names %d plain bytes", plainBytes)
+	if plainBytes == 0 || plainBytes > most {
+		return 0, fmt.Errorf("snapshot envelope: names %d plain bytes, want 1..%d", plainBytes, most)
 	}
 	return plainBytes, nil
 }
@@ -250,21 +251,27 @@ func envelopePlain(body []byte, codec byte) (uint32, error) {
 // is checked before allocation and enforced while reading, so a small compressed
 // body cannot expand past the expansion ceiling.
 func DecodeJSON(body []byte, dst any) error {
-	plainBytes, err := envelopePlain(body, snapshotCodecFlate)
+	plainBytes, err := envelopePlain(body, snapshotCodecFlate, link.MaxSnapshotJSONBytes)
 	if err != nil {
 		return err
 	}
-	if body[5] == snapshotCodecPlain {
-		if len(body)-snapshotWireHeader != int(plainBytes) {
-			return fmt.Errorf("snapshot envelope: carries %d plain bytes, names %d",
-				len(body)-snapshotWireHeader, plainBytes)
-		}
-		return json.Unmarshal(body[snapshotWireHeader:], dst)
-	}
-
 	plain, err := inflateBytes(body[snapshotWireHeader:], int(plainBytes))
 	if err != nil {
 		return err
 	}
 	return json.Unmarshal(plain, dst)
+}
+
+// DecodePlainJSON parses what EncodePlainJSON wrote for one frame, which expands to no
+// more than the frame it came in.
+func DecodePlainJSON(body []byte, dst any) error {
+	plainBytes, err := envelopePlain(body, snapshotCodecPlain, link.MaxPayloadSize-snapshotWireHeader)
+	if err != nil {
+		return err
+	}
+	if len(body)-snapshotWireHeader != int(plainBytes) {
+		return fmt.Errorf("snapshot envelope: carries %d plain bytes, names %d",
+			len(body)-snapshotWireHeader, plainBytes)
+	}
+	return json.Unmarshal(body[snapshotWireHeader:], dst)
 }

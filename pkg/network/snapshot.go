@@ -18,23 +18,27 @@ const SnapshotChunkHeader = 28
 // accounted for by MaxPayloadSize.
 const SnapshotChunkBody = MaxPayloadSize - SnapshotChunkHeader
 
-// MaxSnapshotBytes bounds a transfer either end handles at all, the bytes on the
-// wire: four times the 1.1 MiB the largest world measured, MaxMapCells walled, as
-// headroom for a world that grows. The defense is snapshotReserve: a receiver
-// allocates for the bytes that arrived rather than the ones a sender names, so what
-// one peer can make a receiver hold is bounded by what it sends.
+// MaxSnapshotBytes bounds a transfer either end handles at all, the bytes on the wire:
+// three times the 1.3 MiB of the largest world measured, a picture of noise walling
+// MaxMapCells, as headroom for a world that grows. The defense is snapshotReserve: a
+// receiver allocates for the bytes that arrived rather than the ones a sender names, so
+// what one peer can make a receiver hold is bounded by what it sends.
 const MaxSnapshotBytes = 4 << 20
 
-// MaxSnapshotPlainBytes bounds the body a capture expands to: a walled map's capture
-// compresses past 20:1, so a transfer well inside the wire ceiling expands past it,
-// to 24.3 MiB at worst, and this is the next power of two. It is the decompression
-// bound, so it is a ratio of the wire's; flate's own worst case is 1032 to one.
-const MaxSnapshotPlainBytes = 8 * MaxSnapshotBytes
+// MaxSnapshotPlainBytes bounds what a capture or a delta expands to, its rows in columns:
+// twice the 4.1 MiB of that world. It stands apart from the wire's since a walled map
+// deflates 3:1 to 250:1 by what its walls show; flate's own worst case is 1032 to one.
+const MaxSnapshotPlainBytes = 2 * MaxSnapshotBytes
+
+// MaxSnapshotJSONBytes bounds a body whose rows are JSON, a repair's shards or the world a
+// journal records: a map walled a cell at a time takes 24 MiB of them. A repair past it is
+// answered with the whole world, in columns.
+const MaxSnapshotJSONBytes = 8 * MaxSnapshotBytes
 
 // snapshotReserve is the most a receiver reserves up front for a transfer it has
 // only seen the first chunk of. An ordinary world's capture fits inside it and is
-// allocated once; a walled map's is several times it and grows by append, which
-// costs a few copies on a path that runs once per keyframe and removes the last
+// allocated once; a map walled by a picture is several times it and grows by append,
+// which costs a few copies on a path that runs once per keyframe and removes the last
 // place a peer could name a number and have it allocated.
 const snapshotReserve = 64 << 10
 

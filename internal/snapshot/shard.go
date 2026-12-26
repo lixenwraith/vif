@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // SectionRequest is one section's page hashes as the requester computed them, under
@@ -111,25 +112,25 @@ type CorrectionUnserved struct {
 }
 
 // EncodeUnserved renders one cannot-serve answer.
-func EncodeUnserved(u CorrectionUnserved) ([]byte, error) { return EncodeJSON(u) }
+func EncodeUnserved(u CorrectionUnserved) ([]byte, error) { return EncodePlainJSON(u) }
 
 // DecodeUnserved parses what EncodeUnserved produced.
 func DecodeUnserved(b []byte) (CorrectionUnserved, error) {
 	var u CorrectionUnserved
-	if err := DecodeJSON(b, &u); err != nil {
+	if err := DecodePlainJSON(b, &u); err != nil {
 		return CorrectionUnserved{}, fmt.Errorf("unserved answer decode: %w", err)
 	}
 	return u, nil
 }
 
-// EncodeManifest renders a manifest summary in the bounded, compressed envelope.
+// EncodeManifest renders a manifest summary, left plain as a request is.
 func EncodeManifest(m CorrectionManifest) ([]byte, error) { return EncodePlainJSON(m) }
 
 // DecodeManifest parses what EncodeManifest produced. Its partition sizes this
 // instance's answer, so each page count is one a section this build indexes may have.
 func DecodeManifest(b []byte) (CorrectionManifest, error) {
 	var m CorrectionManifest
-	if err := DecodeJSON(b, &m); err != nil {
+	if err := DecodePlainJSON(b, &m); err != nil {
 		return CorrectionManifest{}, fmt.Errorf("manifest decode: %w", err)
 	}
 	for id, pages := range m.Partition {
@@ -143,11 +144,25 @@ func DecodeManifest(b []byte) (CorrectionManifest, error) {
 // EncodeCorrectionRequest renders one answer to a manifest.
 func EncodeCorrectionRequest(r CorrectionRequest) ([]byte, error) { return EncodePlainJSON(r) }
 
-// DecodeCorrectionRequest parses what EncodeCorrectionRequest produced.
+// DecodeCorrectionRequest parses what EncodeCorrectionRequest produced: the build's
+// sections, each once and with a hash a page, and the leaves of one session at most.
 func DecodeCorrectionRequest(b []byte) (CorrectionRequest, error) {
 	var r CorrectionRequest
-	if err := DecodeJSON(b, &r); err != nil {
+	if err := DecodePlainJSON(b, &r); err != nil {
 		return CorrectionRequest{}, fmt.Errorf("correction request decode: %w", err)
+	}
+	if len(r.Relayed) > parameter.MaxPlayers {
+		return CorrectionRequest{}, fmt.Errorf("correction request answers for %d participants", len(r.Relayed))
+	}
+	seen := make(map[string]bool)
+	for _, s := range r.Sections {
+		switch {
+		case !isSection(s.ID) || seen[s.ID]:
+			return CorrectionRequest{}, fmt.Errorf("correction request names section %q, unknown or twice", s.ID)
+		case len(s.Hash) != int(s.Pages):
+			return CorrectionRequest{}, fmt.Errorf("correction request hashes %d of %q's %d pages", len(s.Hash), s.ID, s.Pages)
+		}
+		seen[s.ID] = true
 	}
 	return r, nil
 }

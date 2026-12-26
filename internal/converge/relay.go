@@ -2,6 +2,7 @@ package converge
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/lixenwraith/vif/internal/engine"
@@ -73,28 +74,23 @@ func behindLinks(peers []uint32, from uint32) []uint32 {
 }
 
 // relayedParticipants is who this instance can answer for, carried upstream in its
-// own answer with each one's proof, and what they relay in turn. A statement of
-// capability rather than a record of what was forwarded: the authority withholds the
-// index while a participant is unanswerable, so a relay reporting only past forwards
-// could never forward anything to report.
+// own answer: each participant behind it once, on a link or through a relay, with its
+// newest proof. A statement of capability rather than a record of what was forwarded:
+// the authority withholds the index while a participant is unanswerable, so a relay
+// reporting only past forwards could never forward anything to report.
 func (c *Corrections) relayedParticipants() []snapshot.RelayedLeaf {
 	_, peers := c.links()
 	if !c.canRelay(peers) {
 		return nil
 	}
-	behind := behindLinks(peers, c.selectiveSource())
-	out := make([]snapshot.RelayedLeaf, 0, len(behind))
 	c.publishMu.Lock()
-	defer c.publishMu.Unlock()
-	for _, id := range behind {
-		leaf := snapshot.RelayedLeaf{ID: id}
-		if p := c.peers[id]; p != nil {
-			leaf.Proved = p.provedTick
-			out = append(out, p.relayed...)
-		}
-		out = append(out, leaf)
+	proved := c.provedLocked(behindLinks(peers, c.selectiveSource()))
+	c.publishMu.Unlock()
+	out := make([]snapshot.RelayedLeaf, 0, len(proved))
+	for _, id := range slices.Sorted(maps.Keys(proved)) {
+		out = append(out, snapshot.RelayedLeaf{ID: id, Proved: proved[id]})
 	}
-	return out
+	return out[:min(len(out), parameter.MaxPlayers)] // the most a request may name
 }
 
 // provedLocked maps every participant this instance can answer, on a link of its

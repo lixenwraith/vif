@@ -709,12 +709,17 @@ columns, the entities as deltas and then each field over every row, generated pe
 component ([netcode §4](netcode-design.md#a-columnar-keyframe-codec)); a delta
 correction is one part, its JSON behind a length and its world delta in the same
 columns; the manifest's rows and the shards that repair them stay JSON. The
-reassembled wire size is capped at `MaxSnapshotBytes` and the declared plain size
-at `MaxSnapshotPlainBytes`, which is eight times it. The two differ because the
-ratio is large and world-dependent: the storm high water's 352 KiB as JSON travels
-in 4.1 KiB, and the largest map the grid holds — 500x250 walled, which
-`wad/scenario/base/td` approaches — from 24.3 MiB to 1.1 MiB. One cap for both would
-refuse at the encoder a world whose bytes fit on the wire four times over.
+reassembled wire size is capped at `MaxSnapshotBytes`, 4 MiB, and what it expands to
+by its codec, of which each reader takes its own alone: a capture or a delta, its
+rows in columns, at `MaxSnapshotPlainBytes`, twice the wire's; a body whose rows are
+JSON, a repair or the world a journal records, at `MaxSnapshotJSONBytes`, eight times
+it; and a body of one frame, which travels plain, at that frame. The largest world is
+the largest map, 500x250, walled by a picture, a row a cell in four stores: 4.1 MiB
+plain, and 0.36 MiB on the wire, or 1.3 MiB where no two of its cells look alike.
+Walled a cell at a time in one style it is 2.5 MiB and 10 kB, and
+`wad/scenario/base/td` at its largest, the most a shipped scenario makes, 1.2 MiB and
+29 kB. As JSON the two walled maps' rows are 37 MiB and 24, and a repair past its
+ceiling is answered with the whole world.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
@@ -767,10 +772,12 @@ correction body is (`SnapshotCorrectionChunkBytes`), so on a slow link an epoch
 behind it waits a few chunks, and it is bounded by the keyframe it stands in for:
 the one the authority has measured, or at a relay, which measures none, the whole
 worlds it installed. A repair wider than that is not a repair: the host answers it
-with a keyframe, which is self-sufficient. All three use a capture's 10-byte
-envelope. A shard set is deflated in it and passes the link raw; a manifest and a
-request carry the plain codec, because they repeat their predecessors and compress
-against them on the link's stream.
+with a keyframe, which is self-sufficient. All use a capture's 10-byte envelope. A
+shard set is deflated in it and passes the link raw; a manifest, a request and a
+relay's unserved notice carry the plain codec, because they repeat their predecessors
+and compress against them on the link's stream. A request names sections the build
+indexes, each once and with a hash a page, and each participant behind its sender
+once, `MaxPlayers` at most; any other is refused as it is read.
 
 A manifest travels outward one link at a time. A participant with more than one
 link forwards the newest one it answered to the participants behind it — but only

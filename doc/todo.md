@@ -2356,19 +2356,6 @@ would close it: manifests sent before a link's participant installed its gate wo
 count toward no silence, and a peer fed deltas alone is owed the keyframe a fallback
 took.
 
-### Re-measure the largest world's capture under the columnar codec
-
-- Priority: P2
-- Status: backlog
-- Affected files: `pkg/network/snapshot.go`, `doc/services-and-networking.md`
-
-`MaxSnapshotBytes`, `MaxSnapshotPlainBytes` and services §8 rest on a walled
-500x250 world measured at 24.3 MiB plain and 1.1 MiB on the wire, figures from the
-JSON-row codec the column keyframes replaced. Owed: that world's capture read again,
-plain and on the wire, and the two ceilings and their comments grounded on it, with
-a one-frame envelope (a manifest, a request, an unserved notice) held to a plain
-size of its own and not the capture's.
-
 ### Lay services-and-networking's tables out for a terminal
 
 - Priority: P3

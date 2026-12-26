@@ -3,12 +3,14 @@ package snapshot
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"math/rand/v2"
 	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/lixenwraith/color"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -43,7 +45,7 @@ func TestSnapshotWireEnvelopeRoundTripsAndIsBounded(t *testing.T) {
 		{"version", func(b []byte) { b[4]++ }},
 		{"codec", func(b []byte) { b[5]++ }},
 		{"plain size", func(b []byte) {
-			binary.BigEndian.PutUint32(b[6:10], link.MaxSnapshotPlainBytes+1)
+			binary.BigEndian.PutUint32(b[6:10], link.MaxSnapshotJSONBytes+1)
 		}},
 	} {
 		t.Run(mutate.name, func(t *testing.T) {
@@ -59,44 +61,136 @@ func TestSnapshotWireEnvelopeRoundTripsAndIsBounded(t *testing.T) {
 	}
 }
 
-// TestACaptureExpandingPastTheWireCeilingTravels pins the split between the two
-// ceilings. A walled map's capture compresses better than 20:1, so its plain body
-// is past what may travel while the bytes that travel are nowhere near it. One
-// ceiling for both refuses the transfer at the encoder, before a byte is sent.
-func TestACaptureExpandingPastTheWireCeilingTravels(t *testing.T) {
-	type cell struct {
-		Entity uint64 `json:"e"`
-		Mask   int    `json:"m"`
-		Rune   int    `json:"r"`
+// TestEachArtifactTakesOneCodecUpToItsCeiling: a capture's columns, a repair's JSON and an
+// artifact of one frame, which travels plain, are each read in the codec their encoder
+// writes and no other, and expand to a ceiling of their own, a frame's being the frame.
+func TestEachArtifactTakesOneCodecUpToItsCeiling(t *testing.T) {
+	const frame = link.MaxPayloadSize - snapshotWireHeader
+	var h CaptureHeader
+	for _, tt := range []struct {
+		name   string
+		codec  byte
+		most   int
+		plain  []byte // the artifact's JSON, a capture's being its rest
+		encode func() ([]byte, error)
+		decode func([]byte) error
+	}{
+		{"capture", snapshotCodecSections, link.MaxSnapshotPlainBytes, mustJSON(map[string]any{partHeader: h}),
+			func() ([]byte, error) { return EncodeCapture(SharedCapture{Header: h}) },
+			func(b []byte) error { _, err := DecodeCapture(b); return err }},
+		{"shard set", snapshotCodecFlate, link.MaxSnapshotJSONBytes, mustJSON(CorrectionShardSet{Header: h}),
+			func() ([]byte, error) { return EncodeShardSet(CorrectionShardSet{Header: h}) },
+			func(b []byte) error { _, err := DecodeShardSet(b); return err }},
+		{"manifest", snapshotCodecPlain, frame, mustJSON(CorrectionManifest{Header: h}),
+			func() ([]byte, error) { return EncodeManifest(CorrectionManifest{Header: h}) },
+			func(b []byte) error { _, err := DecodeManifest(b); return err }},
+		{"request", snapshotCodecPlain, frame, mustJSON(CorrectionRequest{}),
+			func() ([]byte, error) { return EncodeCorrectionRequest(CorrectionRequest{}) },
+			func(b []byte) error { _, err := DecodeCorrectionRequest(b); return err }},
+		{"unserved notice", snapshotCodecPlain, frame, mustJSON(CorrectionUnserved{}),
+			func() ([]byte, error) { return EncodeUnserved(CorrectionUnserved{}) },
+			func(b []byte) error { _, err := DecodeUnserved(b); return err }},
+	} {
+		body, err := tt.encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.decode(body); err != nil {
+			t.Errorf("%s: what its encoder wrote was refused: %v", tt.name, err)
+		}
+		for codec := range byte(3) {
+			if err := tt.decode(enveloped(t, codec, tt.plain, len(tt.plain))); (err == nil) != (codec == tt.codec) {
+				t.Errorf("%s: in codec %d, want codec %d alone read: %v", tt.name, codec, tt.codec, err)
+			}
+		}
+		if err := tt.decode(enveloped(t, tt.codec, tt.plain, tt.most)); err != nil {
+			t.Errorf("%s: a body at its ceiling was refused: %v", tt.name, err)
+		}
+		if err := tt.decode(enveloped(t, tt.codec, tt.plain, tt.most+1)); err == nil {
+			t.Errorf("%s: a body past its ceiling was read", tt.name)
+		}
 	}
-	// Distinct entities, so the body is a real store rather than one value repeated.
-	want := make([]cell, link.MaxSnapshotBytes/8)
-	for i := range want {
-		want[i] = cell{Entity: uint64(i + 1), Mask: 255, Rune: 9484}
+}
+
+// enveloped is a JSON object spaced out to n plain bytes in one codec's envelope, which an
+// encoder here refuses past the ceiling the test reads it at.
+func enveloped(t *testing.T, codec byte, object []byte, n int) []byte {
+	t.Helper()
+	plain := append(slices.Clone(object), bytes.Repeat([]byte{' '}, n-len(object))...)
+	out := append(slices.Clone(snapshotWireMagic[:]), snapshotWireVersion, codec)
+	out = binary.BigEndian.AppendUint32(out, uint32(n))
+	if codec == snapshotCodecPlain {
+		return append(out, plain...)
 	}
-	plain, err := json.Marshal(want)
+	blob, err := deflateBytes(plain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plain) <= link.MaxSnapshotBytes {
-		t.Fatalf("body is %d plain bytes; the test needs one past the %d-byte wire ceiling",
-			len(plain), link.MaxSnapshotBytes)
+	if codec == snapshotCodecSections {
+		out = append(append(out, 1, byte(len(partRest))), partRest...)
+		out = binary.AppendUvarint(binary.AppendUvarint(out, uint64(n)), uint64(len(blob)))
 	}
+	return append(out, blob...)
+}
 
-	body, err := EncodeJSON(want)
+// TestTheLargestWorldTravels: a map of MaxMapCells walled by one picture, no two cells
+// alike, is the most rows the grid holds and the least they deflate: its capture is sent
+// inside both ceilings and read back equal, as is the repair, its rows JSON, that gives a
+// map walled a cell at a time whole.
+func TestTheLargestWorldTravels(t *testing.T) {
+	const width = 500
+	r := rand.New(rand.NewPCG(1, 2))
+	ink := func() color.RGB { return color.RGB{R: uint8(r.Uint32()), G: uint8(r.Uint32()), B: uint8(r.Uint32())} }
+	var w engine.SharedWorldState
+	members := make([]component.MemberEntry, parameter.MaxMapCells)
+	for i := range members {
+		e, x, y := core.Entity(i+2), i%width, i/width
+		members[i] = component.MemberEntry{Entity: e, OffsetX: x, OffsetY: y}
+		w.Positions = append(w.Positions, engine.StoreEntry[component.PositionComponent]{Entity: e, Value: component.PositionComponent{X: x, Y: y}})
+		w.Wall = append(w.Wall, engine.StoreEntry[component.WallComponent]{Entity: e, Value: component.WallComponent{
+			BlockMask: component.WallBlockAll, Rune: 0x2580 + r.Int32N(32), FgColor: ink(), RenderFg: true, BgColor: ink(), RenderBg: true}})
+	}
+	walls := SharedCapture{World: w}
+	w.Header = []engine.StoreEntry[component.HeaderComponent]{{Entity: 1, Value: component.HeaderComponent{MemberEntries: members}}}
+	for _, m := range members {
+		w.Member = append(w.Member, engine.StoreEntry[component.MemberComponent]{Entity: m.Entity, Value: component.MemberComponent{HeaderEntity: 1}})
+		w.Protection = append(w.Protection, engine.StoreEntry[component.ProtectionComponent]{Entity: m.Entity, Value: component.ProtectionComponent{Mask: component.ProtectAll}})
+	}
+	picture := SharedCapture{World: w}
+
+	body, err := EncodeCapture(picture)
 	if err != nil {
-		t.Fatalf("encode: %v", err)
+		t.Fatal(err)
 	}
-	if len(body) > link.MaxSnapshotBytes {
-		t.Fatalf("wire body is %d bytes, past the %d-byte ceiling", len(body), link.MaxSnapshotBytes)
+	back, err := DecodeCapture(body)
+	if err != nil || !reflect.DeepEqual(back.World, picture.World) {
+		t.Fatalf("a capture of %d bytes was not read back equal: %v", len(body), err)
 	}
-	var got []cell
-	if err := DecodeJSON(body, &got); err != nil {
-		t.Fatalf("decode: %v", err)
+	t.Logf("a map walled by one picture: %d bytes plain, %d on the wire", binary.BigEndian.Uint32(body[6:]), len(body))
+
+	theirs, err := BuildManifest(walls, 1)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(got, want) {
-		t.Fatal("the decoded body is not the one encoded")
+	mine, err := BuildManifest(SharedCapture{}, 1)
+	if err != nil {
+		t.Fatal(err)
 	}
+	req, _, _ := CompareRequest(mine, theirs.Summary())
+	set, _, err := BuildShardSet(theirs, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err = EncodeShardSet(set); err != nil {
+		t.Fatal(err)
+	}
+	if set, err = DecodeShardSet(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateShardSet(set, 0, 1, theirs.Root(), CaptureHeader{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("a map walled a cell at a time, repaired: %d bytes plain, %d on the wire", binary.BigEndian.Uint32(body[6:]), len(body))
 }
 
 // TestACaptureTravelsAsSectionsFromCachedBlobs: a capture round-trips through the
