@@ -120,7 +120,9 @@ func (m *Membership) Downstream() (out []uint32) {
 type relayLinks interface {
 	Reaches() bool
 	Up() uint32
+	WayUp(from uint32) bool
 	Carries(id uint32) bool
+	Carrier(id uint32) uint32
 	Relays(id uint32) bool
 	Carry(id uint32)
 	CarriedOn(id, on uint32)

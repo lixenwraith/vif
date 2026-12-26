@@ -686,8 +686,10 @@ the guest last proved, to cross its arrival with what the joiner reported
 link: each relay on the way passes the question on, adding the link it came up on,
 and the answer comes back down those links (`RelayJoin.Path`,
 `Membership.passRelayJoinLocked`); the authority reads the first of them as the relay
-that asked, and refuses one naming a participant it holds a link to, itself or
-nobody. A guest that took the session over asks nobody, its door admitting as the
+that asked, which it must hear on the link the step came on. One it hears on another,
+as it does for a moment a relay whose own path moved, is refused to be asked again; a
+path that names nobody, a link twice, or more links than an artifact travels is
+dropped. A guest that took the session over asks nobody, its door admitting as the
 host's does into the term it holds. A bot declares its holder and dials no peer
 links, since it shares its holder's fate; its holder's departure takes its bot group
 at the same crossing, to wait with it or to go with it. A person declares no holder:

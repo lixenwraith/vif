@@ -2400,10 +2400,7 @@ port and through relays' doors. The scope: list what each role can do that the
 admission did not grant it, decide which of it needs a check (the authority
 confirming a relay's admission, a successor's record carrying no more than the
 roster lets it, the verifier's reach), which needs a limit, and which is accepted as
-the price of play without a server; then plug the holes found, one PR each. A relay
-names the relay behind it that asked for a join (`RelayJoin.Path`), which the
-authority holds only to naming a participant, not itself, that it has no link to: a
-relay can ask as any participant behind another.
+the price of play without a server; then plug the holes found, one PR each.
 
 ### Review what a relay hosts once its host is gone
 
