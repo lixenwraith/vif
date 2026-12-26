@@ -630,8 +630,8 @@ func (s *NetworkSystem) Init() {
 	s.snapshotAuthority = 0
 	s.snapshotFences = nil
 	s.appliedPeerSeq = [participantSlots]uint64{}
-	// A run's first tick is 1; a reset reaches this handler before MetaSystem
-	// re-bases the tick counter, which still holds the replaced run's count.
+	// A run's first tick is 1. A reset's settle re-based the tick counter ahead of this,
+	// and the epoch held the replaced run's count until here.
 	s.productionEpoch = 1
 	s.lastApplyTick, s.lastApplyCount = 0, 0
 	s.crossSeq = 0
@@ -3018,10 +3018,16 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 }
 
 // noteDown records that a raw artifact was taken on from, or a participant joined
-// through it: it is behind this instance until the epoch window passes in silence.
+// through it: it is behind this instance until the epoch window passes in silence. Between
+// a reset's settle and Init the clock is the new game's and the epoch the last one's, which
+// Init judges by: one heard there is heard as that game ended.
 func (s *NetworkSystem) noteDown(from uint32) {
 	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
-		s.downAt[from] = max(1, s.localTick())
+		at := max(1, s.localTick())
+		if s.productionEpoch > at+1 {
+			at = s.productionEpoch - 1
+		}
+		s.downAt[from] = at
 	}
 }
 

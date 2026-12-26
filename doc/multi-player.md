@@ -1180,7 +1180,8 @@ empties the barrier bar what `keepLost` keeps. What a crossing applied at that t
 raised, and a goroutine in between (a correction's off-tick drain, the accept loop),
 meet only the roster waiting in `PlayerResource.Restores`, so an event that writes
 every cursor or Wraith writes that roster too (`JoinRestore`, `RestartWaits`); a
-queue event pushed in between goes with the queue.
+queue event pushed in between goes with the queue. A link heard in between is noted at
+the last game's epoch, by which `Init` judges who stays behind (`noteDown`).
 
 A notice dismisses only a seat, which its holder dropped; a player whose link
 closed is only ever away. A Wraith holds its seat and a dedicated host's clock runs
