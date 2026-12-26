@@ -634,11 +634,11 @@ func (w *World) capturePlayerLeaves(f *playerFrame, order *[]int32) {
 }
 
 // restorePlayerRows reads f's rows into s over its storage, false where a row's
-// leaves do not make its component or make one outside its ranges.
+// leaves do not make its component.
 func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 	ok := true
 {{- range $i, $l := .Leaves }}
-	s.{{ $l.Field }}, ok = restoreRows(s.{{ $l.Field }}[:0], &f[{{ $i }}], setLeaves{{ $l.Field }}, {{ $l.Outside }}, ok)
+	s.{{ $l.Field }}, ok = restoreRows(s.{{ $l.Field }}[:0], &f[{{ $i }}], setLeaves{{ $l.Field }}, ok)
 {{- end }}
 	return ok
 }
@@ -650,7 +650,7 @@ func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 func (w *World) reconcilePlayerWorld(s *PlayerWorldState, f *playerFrame, since uint32, emptied *[]core.Entity) {
 	reconcilePlayerPositions(w.Positions, s.Positions, f[0].stamps, since, emptied)
 {{- range $i, $l := .Leaves }}{{ if ne $i 0 }}
-	reconcilePlayerStore(w.Components.{{ $l.Field }}, s.{{ $l.Field }}, f[{{ $i }}].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.{{ $l.Field }}, s.{{ $l.Field }}, f[{{ $i }}].stamps, since, {{ $l.Outside }}, emptied)
 {{- end }}{{ end }}
 }
 {{ range .Leaves }}

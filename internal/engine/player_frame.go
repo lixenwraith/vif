@@ -68,22 +68,22 @@ func captureLeaves[T any](dst *storeLeaves, dense []T, entities []core.Entity, o
 	*order = rows
 }
 
-// restoreRows reads a store's rows back as components over dst's storage, each inside
-// the ranges outside holds it to, nil for none.
-func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *leafReader), outside func(*T) string, ok bool) ([]StoreEntry[T], bool) {
+// restoreRows reads a store's rows back as components over dst's storage.
+func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *leafReader), ok bool) ([]StoreEntry[T], bool) {
 	for i, e := range s.entities {
 		row, r := StoreEntry[T]{Entity: e}, leafReader{src: s.row(i)}
 		restore(&row.Value, &r)
-		ok = ok && !r.bad && r.pos == len(r.src) && (outside == nil || outside(&row.Value) == "")
+		ok = ok && !r.bad && r.pos == len(r.src)
 		dst = append(dst, row)
 	}
 	return dst, ok
 }
 
-// reconcilePlayerStore brings a store's player rows to rows, which are by entity:
-// those it lacks leave, named in emptied, then each one stamped past since, or that
-// the store does not hold, is written.
-func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uint32, since uint32, emptied *[]core.Entity) {
+// reconcilePlayerStore brings a store's player rows to rows, which are by entity: those it
+// lacks leave, named in emptied, then each one stamped past since, or that the store does
+// not hold, is written. One past the ranges outside holds it to, nil for none, is left out
+// until it is back inside them, with the rows beside it written.
+func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uint32, since uint32, outside func(*T) string, emptied *[]core.Entity) {
 	n := len(*emptied)
 	for _, e := range s.entities {
 		if e.Domain() == core.DomainPlayer && !holdsRow(rows, e) {
@@ -94,8 +94,13 @@ func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uin
 		s.RemoveEntity(e)
 	}
 	for i := range rows {
-		if stamps[i] > since || !s.HasEntity(rows[i].Entity) {
-			s.SetComponent(rows[i].Entity, rows[i].Value)
+		switch e := rows[i].Entity; {
+		case stamps[i] <= since && s.HasEntity(e):
+		case outside != nil && outside(&rows[i].Value) != "":
+			s.RemoveEntity(e)
+			*emptied = append(*emptied, e)
+		default:
+			s.SetComponent(e, rows[i].Value)
 		}
 	}
 }
@@ -112,8 +117,13 @@ func reconcilePlayerPositions(p *Position, rows []StoreEntry[component.PositionC
 		p.RemoveEntity(e)
 	}
 	for i := range rows {
-		if stamps[i] > since || !p.HasPosition(rows[i].Entity) {
-			p.SetPosition(rows[i].Entity, rows[i].Value)
+		switch e := rows[i].Entity; {
+		case stamps[i] <= since && p.HasPosition(e):
+		case outsidePositions(&rows[i].Value) != "":
+			p.RemoveEntity(e)
+			*emptied = append(*emptied, e)
+		default:
+			p.SetPosition(e, rows[i].Value)
 		}
 	}
 }
@@ -595,7 +605,7 @@ func (c *PlayerCoder) Install(w *World, whole bool) error {
 	var view component.CursorViewComponent
 	if !restorePlayerRows(&c.rows, &c.last) || !c.restoreScene(&view) {
 		c.held = false
-		return errors.New("player frame: leaves that make no component, or one outside its ranges")
+		return errors.New("player frame: leaves that make no component")
 	}
 	if t := w.Resources.Transient; t != nil && (whole || c.blasted > c.installed) {
 		late := int64(c.frames-c.blasted) * w.Resources.Time.DeltaTimeNano()
