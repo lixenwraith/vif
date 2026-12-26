@@ -112,8 +112,9 @@ type Config struct {
 	AcceptPeer    func(net.Conn) (PeerID, error)
 
 	// ConnectPeer is the dial side of the peer-link handshake, run on the stream
-	// DialPeer opened as local; it answers the far end's identity. Nil dials none.
-	ConnectPeer func(conn net.Conn, local PeerID) (PeerID, error)
+	// DialPeer opened as local to peer, and takes no other that answers there. Nil
+	// dials none.
+	ConnectPeer func(conn net.Conn, local, peer PeerID) error
 
 	// PreboundListener is a port the caller bound, served instead of ListenAddress or
 	// a host's Address: the bound address is declared before the transport exists.

@@ -341,13 +341,13 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 
 // PeerDialer returns the dial side of the peer-link handshake, which a port runs on
 // each stream DialPeer opens (Config.ConnectPeer): it names this participant and its
-// build, which the acceptor compares, proves its key to whoever answered, and takes the
-// link once that end proved the roster's key for itself. A dialer with no keys opens
-// nothing.
-func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) func(net.Conn, link.PeerID) (link.PeerID, error) {
-	return func(conn net.Conn, local link.PeerID) (link.PeerID, error) {
+// build, which the acceptor compares, proves its key to the participant dialed and to no
+// other that answers, and takes the link once that end proved the roster's key for
+// itself. A dialer with no keys opens nothing.
+func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) func(conn net.Conn, local, peer link.PeerID) error {
+	return func(conn net.Conn, local, peer link.PeerID) error {
 		if keys == nil {
-			return 0, errors.New("peer link: this participant holds no keys to dial with")
+			return errors.New("peer link: this participant holds no keys to dial with")
 		}
 		if timeout > 0 {
 			_ = conn.SetDeadline(time.Now().Add(timeout))
@@ -355,47 +355,47 @@ func PeerDialer(identity PeerIdentity, keys PeerKeys, timeout time.Duration) fun
 		}
 		hello := peerHello{From: local, Identity: identity.buildHalf(), Nonce: NewNonce()}
 		if err := writePeer(conn, MsgConnect, hello); err != nil {
-			return 0, err
+			return err
 		}
 		msg, err := link.DecodeWithin(conn, maxPeerFrame)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if msg.Type != MsgAck {
-			return 0, fmt.Errorf("peer link: got message %#x, want ack", msg.Type)
+			return fmt.Errorf("peer link: got message %#x, want ack", msg.Type)
 		}
 		var welcome peerWelcome
 		if err := json.Unmarshal(msg.Payload, &welcome); err != nil {
-			return 0, fmt.Errorf("peer link ack: %w", err)
+			return fmt.Errorf("peer link ack: %w", err)
 		}
 		if err := welcome.Refused(); err != nil {
-			return 0, err
+			return err
 		}
-		if welcome.From == 0 {
-			return 0, errors.New("peer link: the far end named no participant")
+		if welcome.From != peer {
+			return fmt.Errorf("peer link: participant %d answered a dial of participant %d", welcome.From, peer)
 		}
 		k := keys.LocalKey()
 		if !k.Valid() {
-			return 0, errors.New("peer link: this participant holds no key yet")
+			return errors.New("peer link: this participant holds no key yet")
 		}
-		x := peerExchange{hello: hello.Nonce, welcome: welcome.Nonce, dialer: local, acceptor: welcome.From}
+		x := peerExchange{hello: hello.Nonce, welcome: welcome.Nonce, dialer: local, acceptor: peer}
 		if err := writePeer(conn, MsgConnect, peerBind{Proof: peerProof(k, peerDials, x)}); err != nil {
-			return 0, err
+			return err
 		}
 		if msg, err = link.DecodeWithin(conn, maxPeerFrame); err != nil {
-			return 0, err
+			return err
 		}
 		var verdict peerVerdict
 		if msg.Type != MsgAck || json.Unmarshal(msg.Payload, &verdict) != nil {
-			return 0, fmt.Errorf("peer link: got message %#x, want the acceptor's verdict", msg.Type)
+			return fmt.Errorf("peer link: got message %#x, want the acceptor's verdict", msg.Type)
 		}
 		if err := verdict.Refused(); err != nil {
-			return 0, err
+			return err
 		}
-		if !verifyPeerProof(keys.KeyOf(welcome.From), verdict.Proof, peerAnswers, x) {
-			return 0, ErrPeerUnproven
+		if !verifyPeerProof(keys.KeyOf(peer), verdict.Proof, peerAnswers, x) {
+			return ErrPeerUnproven
 		}
-		return welcome.From, nil
+		return nil
 	}
 }
 

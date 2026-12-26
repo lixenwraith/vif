@@ -130,7 +130,7 @@ func peerDial(from, to *run, key func() network.Key) (dialed, accepted error) {
 		_ = far.Close()
 		done <- err
 	}()
-	_, dialed = network.PeerDialer(network.PeerIdentity{}, proving{&dialer, key}, time.Second)(near, dialer.Local())
+	dialed = network.PeerDialer(network.PeerIdentity{}, proving{&dialer, key}, time.Second)(near, dialer.Local(), gate.Local())
 	_ = near.Close()
 	return dialed, <-done
 }

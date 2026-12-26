@@ -729,10 +729,11 @@ func (u *Authority) RedialAdmitted(lost link.PeerID) bool {
 
 // Rejoins is whom a run that lost lost may rejoin its host through now: the
 // candidates whose turn has come, while its walk for that loss is open and its
-// redial of the host has ended.
+// redial of the host has ended. In a session pinned to that host it is nobody, as
+// nothing its chain names is dialed there (Reach.dial).
 func (u *Authority) Rejoins(lost link.PeerID) ([]link.PeerID, bool) {
 	u.mu.Lock()
-	open := u.walkOpenLocked(lost) && !u.walkFrom.IsZero()
+	open := !u.fixed && u.walkOpenLocked(lost) && !u.walkFrom.IsZero()
 	u.mu.Unlock()
 	if !open {
 		return nil, false

@@ -400,7 +400,7 @@ func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string)
 			delete(r.dialing, id)
 			r.mu.Unlock()
 		}()
-		if err := dialer.DialPeer(addr); err != nil {
+		if err := dialer.DialPeer(uint32(id), addr); err != nil {
 			if refused := new(*network.Refusal); errors.As(err, refused) && (*refused).Wait > 0 {
 				// The far end's word, held to a budget's window
 				until := time.Now().Add(min((*refused).Wait, parameter.NetworkAdmitWindow)) // [wall]

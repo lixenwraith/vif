@@ -214,6 +214,7 @@ What each surface checks, and what it trusts:
   the roster's key for itself over both ends' nonces and both identities
   (`peerExchange`), in a domain of its role's own (`peer dial`, `peer answer`), the
   dialer first and the acceptor in its verdict, to a dialer that proved itself alone.
+  The dial names whom the chain puts at the address, and proves itself to no other.
   A name alone opens nothing and records nobody, a proof made in one role or for one
   link is good in no other, and one over an empty nonce is none; the acceptor admits
   any roster member but itself. A session that does not migrate, a fleet pod's and

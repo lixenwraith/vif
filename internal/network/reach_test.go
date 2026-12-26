@@ -151,8 +151,9 @@ func (k peerKeys) LocalKey() Key               { return k.keys[k.local] }
 func (k peerKeys) KeyOf(id link.PeerID) string { return k.keys[id].ID() }
 
 // TestPeerLinkAdmitsOnlyAParticipant covers the handshake two participants use on
-// each other: it names the far end, each proving the roster's key for itself, and
-// refuses anyone the gate does not know or that holds another key than the roster's.
+// each other: each end proves the roster's key for itself, and refuses anyone the gate
+// does not know, that holds another key than the roster's or that is not the one dialed,
+// who is shown no proof.
 func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 	// The dial's session half is another than the gate's, as that of two participants
 	// who joined in different games is: the build half alone is compared.
@@ -188,31 +189,37 @@ func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 		}
 	}()
 
-	dial := func(local link.PeerID, with PeerKeys) (link.PeerID, error) {
+	dial := func(local, peer link.PeerID, with PeerKeys) error {
 		conn, err := net.Dial("tcp", ln.Addr().String())
 		if err != nil {
 			t.Fatalf("dial: %v", err)
 		}
 		defer conn.Close()
-		return PeerDialer(PeerIdentity{Protocol: ProtocolVersion, Session: 7}, with, time.Second)(conn, local)
+		return PeerDialer(PeerIdentity{Protocol: ProtocolVersion, Session: 7}, with, time.Second)(conn, local, peer)
 	}
-	from, err := dial(3, keys.as(3))
-	if err != nil || from != 2 {
-		t.Fatalf("peer link = (%d, %v), want participant 2", from, err)
+	if err := dial(3, 2, keys.as(3)); err != nil {
+		t.Fatalf("a dial of participant 2, which answers: %v", err)
 	}
 	if err := <-results; err != nil {
 		t.Fatalf("the acceptor refused a participant it knows: %v", err)
 	}
 
-	if _, err = dial(9, keys.as(9)); err == nil {
+	if err := dial(9, 2, keys.as(9)); err == nil {
 		t.Fatal("a participant the gate does not know opened a link")
 	}
 	<-results
+	// Participant 2 answers a dial of participant 4, and would prove its own key.
+	if err := dial(3, 4, keys.as(3)); err == nil {
+		t.Fatal("a dial of participant 4 opened a link to participant 2")
+	}
+	if err := <-results; err == nil || errors.Is(err, ErrPeerUnproven) {
+		t.Fatalf("a dialer went on to prove itself to a participant it did not dial (%v)", err)
+	}
 	// Participant 4 is in the session, but this dialer holds another key for itself
 	// than the roster's: the acceptor's verdict refuses it, and reaches it.
 	forged := peerKeys{local: 4, keys: maps.Clone(keys.keys)}
 	forged.keys[4] = NewKey()
-	if _, err = dial(4, forged); !errors.Is(err, ErrPeerUnproven) {
+	if err := dial(4, 2, forged); !errors.Is(err, ErrPeerUnproven) {
 		t.Fatalf("a dialer holding another key than the roster's was answered %v", err)
 	}
 	if err := <-results; !errors.Is(err, ErrPeerUnproven) {
@@ -222,7 +229,7 @@ func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 	// refusal is the dialer's own.
 	doubting := peerKeys{local: 3, keys: maps.Clone(keys.keys)}
 	doubting.keys[2] = NewKey()
-	if _, err = dial(3, doubting); !errors.Is(err, ErrPeerUnproven) {
+	if err := dial(3, 2, doubting); !errors.Is(err, ErrPeerUnproven) {
 		t.Fatalf("a dialer took an acceptor that proved another key: %v", err)
 	}
 	if err := <-results; err != nil {
@@ -255,7 +262,7 @@ func TestAPeerLinkNamesItsBuildAlone(t *testing.T) {
 		return shown
 	}
 	dial := PeerDialer(whole, keys.as(3), time.Second)
-	if got := said(func(c net.Conn) (link.PeerID, error) { return dial(c, 3) }, nil); got.Identity != build {
+	if got := said(func(c net.Conn) (link.PeerID, error) { return 0, dial(c, 3, 2) }, nil); got.Identity != build {
 		t.Errorf("a hello says %+v; want its build alone", got.Identity)
 	}
 	accept := PeerAcceptor(PeerGate{Local: func() link.PeerID { return 2 }, Identity: whole, Keys: keys, Admit: func(from link.PeerID) error {
@@ -323,7 +330,7 @@ func TestAPeerProofIsGoodInItsRoleOnItsOwnLink(t *testing.T) {
 		if !errors.Is(err, c.want) || !errors.Is(verdict.Refused(), c.want) {
 			t.Errorf("a dialer's proof %s: the acceptor answered %v and returned %v", what, verdict.Refused(), err)
 		}
-		err = against(func(conn net.Conn) (link.PeerID, error) { return dial(conn, 3) }, func(far net.Conn, read func(any)) {
+		err = against(func(conn net.Conn) (link.PeerID, error) { return 0, dial(conn, 3, 2) }, func(far net.Conn, read func(any)) {
 			var hello peerHello
 			read(&hello)
 			_ = writePeer(far, MsgAck, peerWelcome{From: 2, Nonce: c.nonce})
@@ -386,7 +393,7 @@ func TestAParticipantsPortTakesPeerLinksAndJoins(t *testing.T) {
 	})
 	dialer := port("127.0.0.1:0", 3, nil)
 
-	if err := dialer.DialPeer(listener.ListenAddr()); err != nil {
+	if err := dialer.DialPeer(2, listener.ListenAddr()); err != nil {
 		t.Fatalf("peer dial: %v", err)
 	}
 	if !dialer.Connected(2) {
@@ -480,8 +487,7 @@ func TestAnAddressPastItsBudgetOpensNoPeerLink(t *testing.T) {
 			t.Fatalf("dial: %v", err)
 		}
 		defer conn.Close()
-		_, err = PeerDialer(build, keys.as(local), time.Second)(conn, local)
-		return err
+		return PeerDialer(build, keys.as(local), time.Second)(conn, local, 2)
 	}
 	if err := dial(3, ours); err != nil {
 		t.Fatalf("a dial within the budget was refused: %v", err)

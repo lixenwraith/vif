@@ -136,7 +136,7 @@ func TestARefusalIsToldInItsReadersTerms(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_, err = PeerDialer(theirs, keys.as(3), time.Second)(conn, 3)
+	err = PeerDialer(theirs, keys.as(3), time.Second)(conn, 3, 2)
 	check("dialer", err, readsTheirs)
 	check("acceptor", <-accepted, readsOurs)
 }

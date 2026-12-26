@@ -982,6 +982,7 @@ started the world.
    the attempts over.
 4. Two participants that dial each other exchange `MsgConnect`/`MsgAck` — who is
    calling, running which build, and each end's proof of its key, the dialer's first
+   and to no other than the participant the chain puts at that address
    — and nothing else: they already hold identities the coordinator assigned, so a
    peer link allocates nothing, offers nothing and captures nothing. Each signs with
    its own key, a run built on a dial the run before it made included, a `:join`'s or

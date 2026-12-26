@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -994,7 +993,8 @@ func TestASurvivorCarriesOnlyWhomItRelaysFor(t *testing.T) {
 
 // dialingNode is a mesh node that opens links as a socket port does: a dial names
 // a participant, which the node links to, or refuses while down, as a connect that
-// does not go through, or with the refusal its far end answers.
+// does not go through, or with the refusal its far end answers. Each is recorded as
+// whom it named and where, "2 at 2" of participant 2 at the address 2.
 type dialingNode struct {
 	*link.MeshPort
 	mesh *link.Mesh
@@ -1005,9 +1005,9 @@ type dialingNode struct {
 	dialed  []string
 }
 
-func (d *dialingNode) DialPeer(addr string) error {
+func (d *dialingNode) DialPeer(peerID uint32, addr string) error {
 	d.mu.Lock()
-	d.dialed = append(d.dialed, addr)
+	d.dialed = append(d.dialed, fmt.Sprintf("%d at %s", peerID, addr))
 	down, refusal := d.down, d.refusal
 	d.mu.Unlock()
 	if refusal != nil {
@@ -1016,11 +1016,7 @@ func (d *dialingNode) DialPeer(addr string) error {
 	if down {
 		return errors.New("no route")
 	}
-	id, err := strconv.Atoi(addr)
-	if err != nil {
-		return err
-	}
-	d.mesh.Peer(link.PeerID(d.ParticipantID()), link.PeerID(id))
+	d.mesh.Peer(link.PeerID(d.ParticipantID()), link.PeerID(peerID))
 	return nil
 }
 
@@ -1044,7 +1040,7 @@ func (d *dialingNode) refuse(err error) {
 
 // waitDials waits for the n-th dial, which runs off the loop that decided on it, and
 // for every dial in flight to end, so the next decision is not held back by one. It
-// returns the addresses dialed: the log is read only once no dial is writing it.
+// returns the dials made: the log is read only once no dial is writing it.
 func waitDials(t *testing.T, r *run, d *dialingNode, n int) []string {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
@@ -1100,7 +1096,7 @@ func followThroughRelay(t *testing.T) (*run, *dialingNode) {
 		r.c.QueuePeerLost(1)
 	}
 	deliver(survivors, 4)
-	if dialed := waitDials(t, runs[3], far, 0); !runs[3].u.Migrating() || slices.ContainsFunc(dialed, func(a string) bool { return a != "2" }) {
+	if dialed := waitDials(t, runs[3], far, 0); !runs[3].u.Migrating() || slices.ContainsFunc(dialed, func(d string) bool { return d != "2 at 2" }) {
 		t.Fatalf("the far survivor dialed %v and migrating is %t; want the first candidate alone, refused, and a walk", dialed, runs[3].u.Migrating())
 	}
 	runs[2].world.relaying = true
@@ -1130,7 +1126,7 @@ func TestAFollowerThroughARelayDialsItsHost(t *testing.T) {
 		base := len(node.dials())
 		node.setDown(false)
 		far.u.drive()
-		if dialed := waitDials(t, far, node, base+1); !node.Connected(2) || dialed[base] != "2" {
+		if dialed := waitDials(t, far, node, base+1); !node.Connected(2) || dialed[base] != "2 at 2" {
 			t.Fatalf("dialed %v and linked to the host is %t; want the host's chain address, linked", dialed[base:], node.Connected(2))
 		}
 		far.u.drive()
@@ -1193,9 +1189,10 @@ func TestABotDialsNobody(t *testing.T) {
 }
 
 // TestAPinnedSessionDialsNobodyItsChainNames: nobody takes a session pinned to its host
-// over, so nobody dials there whatever its chain names, neither the host followed through
-// a relay, nor the first candidate, nor the walk's or a cut-off participant's, where one
-// that migrates has each dialed. The notice of a lost host goes again all the same.
+// over, so whatever its chain names is dialed by nobody: the host followed through a
+// relay, the first candidate, the walk's and a cut-off participant's, and those a run
+// rejoins its host through, each dialed where the session migrates. The notice of a lost
+// host goes again all the same.
 func TestAPinnedSessionDialsNobodyItsChainNames(t *testing.T) {
 	t.Parallel()
 	for _, pinned := range []bool{false, true} {
@@ -1211,9 +1208,9 @@ func TestAPinnedSessionDialsNobodyItsChainNames(t *testing.T) {
 			set  func()
 			want []string
 		}{
-			{"following its host through a relay", func() {}, []string{"1", "3"}},
-			{"cut off", func() { r.world.cut = true }, []string{"3"}},
-			{"its host lost", func() { r.world.cut = false; r.u.beginSuccession(1) }, []string{"3"}},
+			{"following its host through a relay", func() {}, []string{"1 at 1", "3 at 3"}},
+			{"cut off", func() { r.world.cut = true }, []string{"3 at 3"}},
+			{"its host lost", func() { r.world.cut = false; r.u.beginSuccession(1) }, []string{"3 at 3"}},
 		} {
 			from := len(node.dials())
 			pass.set()
@@ -1237,6 +1234,15 @@ func TestAPinnedSessionDialsNobodyItsChainNames(t *testing.T) {
 		}
 		if notices < 2 {
 			t.Errorf("pinned %t, a survivor said %d time(s) that its host went; want it said again on a later pass", pinned, notices)
+		}
+
+		refused := session(t, 3, nil)[2]
+		refused.u.Pin(pinned)
+		refused.world.redial = true
+		refused.u.beginSuccession(1)
+		refused.u.RedialRefused(1)
+		if through, open := refused.u.Rejoins(1); open == pinned || slices.Contains(through, 2) == pinned {
+			t.Errorf("pinned %t, a run its host's door refused rejoins through %v (open %t)", pinned, through, open)
 		}
 	}
 }
@@ -1329,7 +1335,7 @@ func TestTheSuccessorDialIsPaced(t *testing.T) {
 		far.r.mu.Lock()
 		next := far.r.nextSucc
 		far.r.mu.Unlock()
-		if want := parameter.NetworkRejoinPassInterval << (i - 1); !dueAfter(next, from, to, want) || dialed[i-1] != "2" {
+		if want := parameter.NetworkRejoinPassInterval << (i - 1); !dueAfter(next, from, to, want) || dialed[i-1] != "2 at 2" {
 			t.Fatalf("dial %d went to %q and waits %v to %v before the next; want the first candidate and %v",
 				i, dialed[i-1], next.Sub(to), next.Sub(from), want)
 		}
@@ -1345,7 +1351,7 @@ func TestTheSuccessorDialIsPaced(t *testing.T) {
 	far.u.mu.Unlock()
 	far.u.drive()
 	dialed := waitDials(t, far, node, parameter.NetworkHostDialAttempts+1)
-	if last := dialed[len(dialed)-1]; last != "3" {
+	if last := dialed[len(dialed)-1]; last != "3 at 3" {
 		t.Fatalf("another successor was dialed at %q, want its own address", last)
 	}
 
@@ -1487,7 +1493,7 @@ func TestCrossedPeerDialsKeepTheLowerIdentitysLink(t *testing.T) {
 	high.r.admitted[2] = high.r.admitted[2].Add(-parameter.NetworkRejoinPassInterval)
 	high.r.mu.Unlock()
 	high.r.dial(d, 2, "2")
-	if dialed := waitDials(t, high, d, 1); !slices.Equal(dialed, []string{"2"}) {
+	if dialed := waitDials(t, high, d, 1); !slices.Equal(dialed, []string{"2 at 2"}) {
 		t.Fatalf("a pass after admitting participant 2's link, participant 3 dialed %v", dialed)
 	}
 }
