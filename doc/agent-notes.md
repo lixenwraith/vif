@@ -150,8 +150,9 @@ Tests · Locks · Docs · Git and branches.
   reader: with no row every instance refuses it, its producer's own included
   (`TestEveryCrossingASystemPushesHasItsRule`). One only the authority may make is
   `byAuthority`, and joins `barrierBound` when it sets shared state from one tick
-  on. A frame a test builds by hand carries the tag its producer stamps, Player on a
-  Bus type and Shared on a Stamped one.
+  on; one held to neither the authority nor a cursor is named in
+  `TestEveryRuleRefusesWhoMayNotAuthorIt`. A frame a test builds by hand carries the
+  tag its producer stamps, Player on a Bus type and Shared on a Stamped one.
 - Take the next version past main's, and check again after merging main, where
   another PR may have taken it:
   - A new event type moves the number of every one declared after it:

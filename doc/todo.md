@@ -2199,8 +2199,8 @@ too.
 - Priority: P2
 - Status: open to contribution
 - Affected files: `internal/network/reach_test.go`,
-  `internal/converge/authority_test.go`, `internal/system/network_commit_test.go`,
-  `network_bounds_test.go`, `internal/app/divergence_test.go`, `correction_test.go`
+  `internal/converge/authority_test.go`, `internal/app/divergence_test.go`,
+  `correction_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
@@ -2208,32 +2208,20 @@ Rules the documents state that a test would not miss:
 - Every survivor reads one succession list and a walk ends with one host a group,
   shown on four rosters: an exhaustive test of the list, then a fuzz of the walk
   over link cuts (`session`, `route`, `dialingNode`).
-- Frames due at one tick apply by `(ApplyTick, Source, Seq)` whatever order they
-  came in: no unit test.
-- Each `crossingRules` row refuses who may not author it: 5 of 11 authority rows and
-  2 of 16 actor rows have a refusal. Range the table itself (`forgedByAGuest`).
-- A loss report or a handoff record its author did not sign, and a restart notice
-  from another than the authority, are refused by lines no test reaches.
-- The sequence window, against a model of ten lines.
 - The divergence harness asserts nothing: hold each shape's late commits to a
   bound.
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under
   three selective-repair tests, three codec tests): fail there.
 
-### Hold a session's small inputs to their ranges
+### Start the correction and pump loops under the crash handler
 
 - Priority: P3
 - Status: open to contribution
-- Affected files: `internal/system/network.go` (`actorSlot`, `noteOwnCommit`,
-  `addParticipant`), `internal/converge/correction.go`
-- Guide: [Multiplayer §2](multi-player.md#2-current-contract)
+- Affected files: `internal/converge/correction.go`
+- Guide: [Multiplayer §4](multi-player.md#4-correction-pipeline)
 
-- An input's slot stands for a cursor before it is range-checked (`actorSlot`).
-- An own epoch's returned copy is believed about its number (`noteOwnCommit`):
-  refuse one at or past the epoch being produced.
-- A participant's name is shown as the roster carries it: the announcement's
-  filter, shared, with a ceiling.
-- The correction and pump loops start without the crash handler (`core.Go`).
+The two loops start with a plain `go`, so a panic in one ends the process with no crash
+record and a terminal left raw. Start each with `core.Go`.
 
 ### Run the fuzz targets and the divergence gate in CI
 

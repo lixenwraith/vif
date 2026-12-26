@@ -2,6 +2,7 @@ package system
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1729,6 +1730,28 @@ func TestAnInstallLeavesWhatNoCaptureHoldsToApply(t *testing.T) {
 	}
 }
 
+// TestARestartNoticeIsTheAuthoritysAlone: a rebuild has everyone tear down and dial back
+// in, so it is taken from the participant authoring now, on its own link: not from a
+// guest, the relay this run follows, the authority before, or no link.
+func TestARestartNoticeIsTheAuthoritysAlone(t *testing.T) {
+	t.Parallel()
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1, 3, 4}})
+	s.FollowThrough(4)
+	r, told := s.world.Resources.Network, []uint32{}
+	r.OnSessionRestart = func(from uint32, _ string) { told = append(told, from) }
+	for authority, want := range map[uint32][]uint32{1: {1}, 3: {3}, 0: nil} {
+		told = nil
+		r.Authority.Store(authority)
+		dropped := s.statDrop.Load()
+		for from := range uint32(5) {
+			s.dispatchMessage(from, &link.Message{Type: network.MsgSessionRestart, Payload: []byte("host.example:7777")})
+		}
+		if got := s.statDrop.Load() - dropped; !slices.Equal(told, want) || got != int64(5-len(want)) {
+			t.Fatalf("with %d authoring a restart was taken from %v and %d dropped, want from %v and the rest", authority, told, got, want)
+		}
+	}
+}
+
 // TestARestartNoticeNamesAnAddressThatPrints: the address a rebuilding authority says to
 // come back to is dialed and shown, so one longer than a link's name may be, or holding
 // what a line does not print, is dropped and counted; no address is one too.
@@ -1775,45 +1798,123 @@ func as(ev event.GameEvent) func(*engine.World) event.GameEvent {
 	return func(*engine.World) event.GameEvent { return ev }
 }
 
-// TestWhatTheAuthorityAloneCrossesIsRefusedFromAGuest: a Shared FSM moves on what the
-// authority's machine took, a Wraith's wait is the authority's to start over, a game
-// the authority's to end and a species its script's to spawn, so any crossed by
-// another participant applies nowhere.
-func TestWhatTheAuthorityAloneCrossesIsRefusedFromAGuest(t *testing.T) {
+// TestEveryRuleRefusesWhoMayNotAuthorIt: every row of crossingRules holds its type to its
+// author and to the tag its producer stamps: the authority's from no guest, a player's
+// from none with no cursor, and one that acts as a cursor, by its Entity, OwnerEntity or
+// Slot, only as its source's, whomever else it names. Each is taken from who may, a type
+// with no row from nobody, and one held to neither authority nor cursor is named here.
+func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 	t.Parallel()
-	for _, forged := range []event.GameEvent{
-		{Type: event.EventFSMTransition, Payload: &event.FSMTransitionPayload{Region: "storm", Owner: 3}},
-		{Type: event.EventWraithWaitRestart},
-		{Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{}},
-		{Type: event.EventSwarmSpawnRequest, Payload: &event.SwarmSpawnRequestPayload{X: 4, Y: 4}},
-	} {
-		forged.Domain = core.DomainPlayer
-		if applied, claims := forgedByAGuest(t, as(forged)); applied || claims != 1 {
-			t.Fatalf("a guest's %s: applied %t, %d claims counted; want it refused as one", event.GetEventName(forged.Type), applied, claims)
+	const player, onlooker, another = 2, 5, 4 // the onlooker holds no cursor
+	loose := map[event.EventType]crossingAuthor{event.EventFSMTransitionRequest: byPlayer,
+		event.EventDeathBatch: byParticipant, event.EventSpeciesLandRequest: byParticipant, event.EventCombatHealRequest: byParticipant}
+	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
+	own := spawnRemoteCursor(t, s.world, 1, 10, 10, player)
+	others := spawnRemoteCursor(t, s.world, 2, 12, 10, another)
+	// acting is et's payload acting as one cursor, every other entity in it the other's
+	acting := func(et event.EventType, as, other core.Entity, slot uint8) any {
+		p := event.NewPayloadStruct(et)
+		if p == nil {
+			return nil
+		}
+		for v, i := reflect.ValueOf(p).Elem(), 0; i < v.NumField(); i++ {
+			switch name, f := v.Type().Field(i).Name, v.Field(i); {
+			case name == "Entity" || name == "OwnerEntity" || name == "OriginEntity":
+				f.SetUint(uint64(as))
+			case f.Type() == reflect.TypeFor[core.Entity]():
+				f.SetUint(uint64(other))
+			case name == "Slot":
+				f.SetUint(uint64(slot))
+			}
+		}
+		return p
+	}
+	tick := uint64(100)
+	// taken has this guest hear one artifact of source's in a tick of its own, and reports
+	// it dispatched, or refused and counted
+	taken := func(et event.EventType, tag core.Domain, payload any, source uint32) bool {
+		t.Helper()
+		s.world.Resources.Game.State.SetGameTicks(tick)
+		tick++
+		f, msg := event.NewWireFrame(event.GameEvent{Type: et, Domain: tag, Payload: payload})
+		if msg != "" {
+			t.Fatalf("encode %s: %s", event.GetEventName(et), msg)
+		}
+		f.Seq = tick
+		body, err := event.EncodeWireBatch(event.WireBatch{Source: source, ProducedTick: tick, Committed: source != 1,
+			Frames: []event.ScheduledWireFrame{{Frame: f, ApplyTick: tick}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims := s.statForged.Load()
+		s.scheduleCrossings(1, body)
+		s.applyDue(tick)
+		dispatched := slices.ContainsFunc(s.world.Resources.Event.Queue.Consume(), func(ev event.GameEvent) bool { return ev.Type == et })
+		if refused := s.statForged.Load() - claims; dispatched != (refused == 0) || refused > 1 {
+			t.Fatalf("%s from %d: dispatched %t and %d claims counted", event.GetEventName(et), source, dispatched, refused)
+		}
+		return dispatched
+	}
+	for et := event.EventType(1); et < event.EventTypeCount; et++ {
+		name, tag, swapped := event.GetEventName(et), core.DomainPlayer, core.DomainShared
+		if event.ClassOf(et) == event.ClassStamped {
+			tag, swapped = swapped, tag
+		}
+		its, theirs := acting(et, own, others, 1), acting(et, others, own, 2)
+		rule, ruled := crossingRules[et]
+		if !ruled {
+			for _, source := range []uint32{1, player} {
+				if taken(et, tag, its, source) || taken(et, swapped, its, source) {
+					t.Errorf("%s, which has no rule, was taken from %d", name, source)
+				}
+			}
+			continue
+		}
+		if by, named := loose[et]; rule.by != byAuthority && rule.actor == nil && (!named || by != rule.by) {
+			t.Errorf("%s is held to neither the authority nor its source's cursor, and is not one meant to be", name)
+		}
+		may, mayNot := uint32(player), uint32(0)
+		switch rule.by {
+		case byAuthority:
+			may, mayNot = 1, player
+		case byPlayer:
+			mayNot = onlooker
+		case byParticipant:
+		default:
+			t.Errorf("%s is for %d to author, which this test knows nobody as", name, rule.by)
+			continue
+		}
+		if !taken(et, tag, its, may) {
+			t.Errorf("%s was refused from %d, who may author it", name, may)
+		}
+		if mayNot != 0 && taken(et, tag, its, mayNot) {
+			t.Errorf("%s was taken from %d, who may not author it", name, mayNot)
+		}
+		if rule.actor != nil && taken(et, tag, theirs, may) {
+			t.Errorf("%s was taken from %d acting as another's cursor", name, may)
+		}
+		if taken(et, swapped, its, may) {
+			t.Errorf("%s was taken under a tag its producer never stamps", name)
 		}
 	}
 }
 
-// TestAPeersArtifactIsOneAProducerCouldSend: a type crosses only where a producer
-// sends it (crossingRules), a Bus artifact tagged Player or a Stamped one tagged
-// Shared (event.OnWire). A peer's frame of a Shared or Local type, of one every
-// instance derives, of either tag swapped, of a payload its receiver derives or of
-// a slot no roster has is made up, and is refused; a real crossing applies.
-func TestAPeersArtifactIsOneAProducerCouldSend(t *testing.T) {
+// TestAPeersPayloadIsOneItsProducerCouldMake: a payload its receiver derives, though it
+// is its sender's own hit in all else, or of a slot no roster has, is made up whoever
+// sends it, and is refused; a real crossing applies.
+func TestAPeersPayloadIsOneItsProducerCouldMake(t *testing.T) {
 	t.Parallel()
-	for name, forged := range map[string]event.GameEvent{
-		"a region operation":       {Type: event.EventFSMRegionRequest, Payload: &event.FSMRegionPayload{Op: event.RegionTerminate, Region: "main"}},
-		"a Shared outcome":         {Type: event.EventGoldCompleted, Domain: core.DomainPlayer},
-		"a Local edit":             {Type: event.EventDeleteRequest, Domain: core.DomainPlayer},
-		"a Bus type tagged Shared": {Type: event.EventGoldJumpRequest},
-		"a Stamped one tagged Player": {Type: event.EventCombatAttackDirectRequest, Domain: core.DomainPlayer,
-			Payload: &event.CombatAttackDirectRequestPayload{}},
-		"a species' death, which every instance derives": {Type: event.EventSpeciesKilled, Payload: &event.SpeciesKilledPayload{}},
-		"a derived hit": {Type: event.EventCombatAttackDirectRequest, Payload: &event.CombatAttackDirectRequestPayload{ChainDepth: 1}},
-		"a press from a slot past the roster": {Type: event.EventInputPressed, Domain: core.DomainPlayer,
-			Payload: &event.InputPayload{Slot: parameter.MaxPlayers, Key: "1"}},
+	for name, forge := range map[string]func(*engine.World) event.GameEvent{
+		"a derived hit": func(w *engine.World) event.GameEvent {
+			own := w.CreateEntity(core.DomainShared)
+			w.Components.Cursor.SetComponent(own, component.CursorComponent{PeerID: 2})
+			return event.GameEvent{Type: event.EventCombatAttackDirectRequest,
+				Payload: &event.CombatAttackDirectRequestPayload{OwnerEntity: own, OriginEntity: own, ChainDepth: 1}}
+		},
+		"a press from a slot past the roster": as(event.GameEvent{Type: event.EventInputPressed, Domain: core.DomainPlayer,
+			Payload: &event.InputPayload{Slot: parameter.MaxPlayers, Key: "1"}}),
 	} {
-		if applied, claims := forgedByAGuest(t, as(forged)); applied || claims != 1 {
+		if applied, claims := forgedByAGuest(t, forge); applied || claims != 1 {
 			t.Errorf("%s from a guest: applied %t, %d claims counted; want it refused as one", name, applied, claims)
 		}
 	}
@@ -1824,7 +1925,7 @@ func TestAPeersArtifactIsOneAProducerCouldSend(t *testing.T) {
 
 // TestACombatCrossingNamesItsSendersCursorAsOwnerAndEmitter: a hit's allowance, kill
 // and profile are its owner's and its emitter's, which every producer names as its
-// own cursor, so one naming another's cursor, no cursor, or another emitter is refused.
+// own cursor, so one naming no cursor, or another emitter, is refused.
 func TestACombatCrossingNamesItsSendersCursorAsOwnerAndEmitter(t *testing.T) {
 	t.Parallel()
 	cursor := func(w *engine.World, peer uint32) core.Entity {
@@ -1832,18 +1933,16 @@ func TestACombatCrossingNamesItsSendersCursorAsOwnerAndEmitter(t *testing.T) {
 		w.Components.Cursor.SetComponent(e, component.CursorComponent{PeerID: peer})
 		return e
 	}
-	hit := func(owner, emitter func(own, other, none core.Entity) core.Entity) func(*engine.World) event.GameEvent {
+	hit := func(owner, emitter func(own, none core.Entity) core.Entity) func(*engine.World) event.GameEvent {
 		return func(w *engine.World) event.GameEvent {
-			own, other, none := cursor(w, 2), cursor(w, 1), w.CreateEntity(core.DomainShared)
+			own, none := cursor(w, 2), w.CreateEntity(core.DomainShared)
 			return event.GameEvent{Type: event.EventCombatAttackDirectRequest, Payload: &event.CombatAttackDirectRequestPayload{
-				OwnerEntity: owner(own, other, none), OriginEntity: emitter(own, other, none)}}
+				OwnerEntity: owner(own, none), OriginEntity: emitter(own, none)}}
 		}
 	}
-	own := func(own, _, _ core.Entity) core.Entity { return own }
-	other := func(_, other, _ core.Entity) core.Entity { return other }
-	none := func(_, _, none core.Entity) core.Entity { return none }
+	own := func(own, _ core.Entity) core.Entity { return own }
+	none := func(_, none core.Entity) core.Entity { return none }
 	for name, forge := range map[string]func(*engine.World) event.GameEvent{
-		"another's cursor as its owner":  hit(other, other),
 		"no cursor as its owner":         hit(none, none),
 		"another emitter than its owner": hit(own, none),
 	} {

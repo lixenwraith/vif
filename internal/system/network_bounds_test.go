@@ -2,6 +2,7 @@ package system
 
 import (
 	"cmp"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -224,26 +225,82 @@ func TestAnInstanceBehindAppliesASourcesShareATick(t *testing.T) {
 	}
 }
 
-// TestAWindowAdmitsEachNumberOnceWithinItsWidth: a number is taken once however
-// far it lags the newest within the width, across the words of the backlog, and
-// one further behind is refused as unknowable rather than taken again.
-func TestAWindowAdmitsEachNumberOnceWithinItsWidth(t *testing.T) {
+// TestWhatIsDueAtOneTickAppliesInOneOrder: whatever order epochs come in, what a tick
+// finds due applies by its apply tick, then its source, then its source's sequence, which
+// is what has every instance apply it alike.
+func TestWhatIsDueAtOneTickAppliesInOneOrder(t *testing.T) {
 	t.Parallel()
-	const width = parameter.NetworkSequenceWindow
-	var w window
-	for _, c := range []struct {
-		n    uint64
-		want bool
-	}{
-		{0, false}, {1, true}, {1, false}, {300, true}, {299, true}, {299, false}, {2, true},
-		{1, false}, {300 + width, true}, {300, false}, {299, false}, {301, true}, {300 + width - 1, true},
-	} {
-		if got := w.admit(c.n, width); got != c.want {
-			t.Fatalf("admit(%d) = %t, want %t", c.n, got, c.want)
+	type due struct {
+		tick, seq uint64
+		source    uint32
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 20 {
+		s := boundsSystem(t)
+		var bodies [][]byte
+		var want []due
+		for source := uint32(2); source <= 5; source++ {
+			for produced := uint64(1); produced <= 3; produced++ {
+				at := 4 + rng.Uint64N(3) // a source's later epoch may be due before its earlier one
+				bodies = append(bodies, boundsBatch(t, source, produced, at, 2, 0))
+				want = append(want, due{at, 2*produced + 1, source}, due{at, 2*produced + 2, source})
+			}
+		}
+		slices.SortFunc(want, func(a, b due) int {
+			return cmp.Or(cmp.Compare(a.tick, b.tick), cmp.Compare(a.source, b.source), cmp.Compare(a.seq, b.seq))
+		})
+		rng.Shuffle(len(bodies), func(i, j int) { bodies[i], bodies[j] = bodies[j], bodies[i] })
+		for _, body := range bodies {
+			s.scheduleCrossings(1, body)
+		}
+		s.applyDue(6)
+		var got []due
+		for _, a := range s.applied {
+			got = append(got, due{a.applyTick, a.frame.Seq, a.source})
+		}
+		if pushed := len(s.world.Resources.Event.Queue.Consume()); !slices.Equal(got, want) || pushed != len(want) {
+			t.Fatalf("%d of %d crossings due were applied, in the order %v, want %v", pushed, len(want), got, want)
 		}
 	}
-	if !w.has(301, width) || !w.has(300, width) || w.has(299, width) || w.newest() != 300+width {
-		t.Fatalf("the window holds 301 %t, 300 %t, 299 %t and newest %d",
-			w.has(301, width), w.has(300, width), w.has(299, width), w.newest())
+}
+
+// TestAWindowAdmitsEachNumberOnceWithinItsWidth: a number is taken once however
+// far it lags the newest within the width, across the words of the backlog and
+// whatever came between, and one further behind is refused as unknowable rather than
+// taken again: as a set of every number taken answers, at both widths a caller names.
+func TestAWindowAdmitsEachNumberOnceWithinItsWidth(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(3, 4))
+	for _, width := range []uint64{parameter.NetworkEpochWindow, parameter.NetworkSequenceWindow} {
+		var w window
+		var newest uint64
+		took := map[uint64]bool{}
+		knows := func(n uint64) bool { return n != 0 && n+width >= newest }
+		for step := range 60000 {
+			var n uint64
+			switch draw := rng.Uint64N(128); {
+			case draw == 0: // a jump, past the whole backlog at times
+				n = newest + rng.Uint64N(3*width)
+			case draw < 48: // the next few
+				n = newest + rng.Uint64N(4)
+			case draw < 64: // either side of the width's edge
+				n = newest - min(newest, width-1+rng.Uint64N(3))
+			default: // some way behind
+				n = newest - min(newest, rng.Uint64N(width))
+			}
+			if got, want := w.has(n, width), took[n] && knows(n); got != want {
+				t.Fatalf("width %d, step %d: has(%d) = %t with %d the newest, want %t", width, step, n, got, newest, want)
+			}
+			want := knows(n) && !took[n]
+			if got := w.admit(n, width); got != want {
+				t.Fatalf("width %d, step %d: admit(%d) = %t with %d the newest, want %t", width, step, n, got, newest, want)
+			}
+			if want {
+				took[n], newest = true, max(newest, n)
+			}
+			if w.newest() != newest {
+				t.Fatalf("width %d, step %d: the newest reads %d, want %d", width, step, w.newest(), newest)
+			}
+		}
 	}
 }
