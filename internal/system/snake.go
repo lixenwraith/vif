@@ -728,6 +728,9 @@ func (s *SnakeSystem) applyBodySpringPhysics(bodyComp *component.SnakeBodyCompon
 					parameter.SnakeSpringStiffness, parameter.SnakeSpringVelocityScale,
 					parameter.SnakeSpringMaxForce, dtSec)
 				physics.IntegratePosition(&kineticComp.Kinetic, dtSec)
+				// No edge stops it: it goes no further than a placement may say
+				kineticComp.PreciseX = vmath.Clamp(kineticComp.PreciseX, component.CellMin, component.CellMax)
+				kineticComp.PreciseY = vmath.Clamp(kineticComp.PreciseY, component.CellMin, component.CellMax)
 			} else {
 				// Direct follow: snap to rest position
 				kineticComp.PreciseX = memberRestX

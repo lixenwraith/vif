@@ -635,6 +635,13 @@ func (s *BehaviorSystem) integrate(c *behaviorCtx) {
 	}
 }
 
+// chargeTo flies a body at x, y over what is left of its charge, no faster than bodySpeedMax:
+// a wind or a wall may leave it short of there with a sliver of the time.
+func chargeTo(k *physics.Kinetic, x, y float64, left time.Duration) {
+	seconds := max(left, parameter.BehaviorChargeRemainingMin).Seconds()
+	k.VelX, k.VelY = vmath.ClampMagnitude((x-k.PreciseX)/seconds, (y-k.PreciseY)/seconds, bodySpeedMax)
+}
+
 // teleport moves the composite to the stored cell, or the nearest place its
 // footprint fits, clearing the landing with a flash
 func (s *BehaviorSystem) teleport(c *behaviorCtx) {
@@ -1276,18 +1283,16 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		if m.Duration <= 0 {
 			return
 		}
-		remaining := max(m.Duration-m.Elapsed, parameter.BehaviorChargeRemainingMin).Seconds()
 		x, y := vmath.Point{X: c.behavior.TargetX, Y: c.behavior.TargetY}.Center()
-		c.kinetic.VelX = (x - c.kinetic.PreciseX) / remaining
-		c.kinetic.VelY = (y - c.kinetic.PreciseY) / remaining
+		chargeTo(&c.kinetic.Kinetic, x, y, m.Duration-m.Elapsed)
 	}))
 	v.Sustained("Orbit", func(a *orbitArgs) (func(*behaviorCtx), error) {
 		center, err := aim(a.To)
 		switch {
 		case err != nil:
 			return nil, err
-		case !(a.Radius > 0) || math.IsInf(a.Radius, 1):
-			return nil, fmt.Errorf("radius %v is not a positive number of cells", a.Radius)
+		case !(a.Radius > 0) || a.Radius > parameter.MaxMapWidth:
+			return nil, fmt.Errorf("radius %v is not a positive number of cells, %d at most", a.Radius, parameter.MaxMapWidth)
 		case a.LapMs <= 0:
 			return nil, fmt.Errorf("lap_ms %d is not positive", a.LapMs)
 		}
@@ -1306,8 +1311,8 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		switch {
 		case pace == 0:
 			pace = 1
-		case !(pace > 0) || math.IsInf(pace, 1):
-			return nil, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed", a.Pace)
+		case !(pace > 0) || pace > component.SpeedMax:
+			return nil, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed, %v at most", a.Pace, float64(component.SpeedMax))
 		}
 		return func(c *behaviorCtx) {
 			nav, ok := c.sys.world.Components.Navigation.GetPtr(c.entity)

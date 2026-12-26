@@ -700,6 +700,37 @@ func TestAKilledSnakesHeadLeavesItsEffectAsItsBodyFades(t *testing.T) {
 	}
 }
 
+// TestAThrownSegmentStaysWhereAPlacementMaySay: no edge stops a snake's segment while a hit
+// throws it, either way at the fastest one may, so what stops it is what its row may hold.
+func TestAThrownSegmentStaysWhereAPlacementMaySay(t *testing.T) {
+	for _, way := range []float64{-1, 1} {
+		w := engine.NewWorld()
+		engine.NewGameContextWithClock(w, 80, 40, engine.NewManualClock())
+		s := ready(NewSnakeSystem(w)).(*SnakeSystem)
+		s.HandleEvent(event.GameEvent{Type: event.EventSnakeSpawnRequest, Payload: &event.SnakeSpawnRequestPayload{X: 40, Y: 20}})
+		w.Resources.Time.DeltaTime = parameter.TickIntervalMax
+		snake, _ := w.Components.Snake.GetPtr(w.Components.Snake.Entities()[0])
+		header, _ := w.Components.Header.GetPtr(snake.BodyEntity)
+		for grown := 0; len(header.MemberEntries) == 0; grown++ { // as its head draws it out
+			if s.Update(); grown > 200 {
+				t.Fatal("the snake grew no segment")
+			}
+		}
+		segment := header.MemberEntries[0].Entity
+		k, _ := w.Components.Kinetic.GetPtr(segment)
+		combat, _ := w.Components.Combat.GetPtr(segment)
+		k.VelX, k.VelY = way*bodySpeedMax/2, way*bodySpeedMax/2
+		combat.RemainingKineticImmunity = time.Second
+		for tick := range 4 {
+			s.Update()
+			world := w.CaptureSharedWorld()
+			if err := w.ValidateSharedWorld(&world); err != nil {
+				t.Fatalf("%d ticks after a segment is thrown at (%g, %g): %v", tick+1, k.VelX, k.VelY, err)
+			}
+		}
+	}
+}
+
 // TestAKilledStormCircleLeavesItsEffect: a circle whose last member is found dead
 // ends with the storm's kill effect, the storm killed with its last circle; a
 // cancel leaves nothing of any

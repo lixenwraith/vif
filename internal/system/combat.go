@@ -375,12 +375,13 @@ func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, 
 	return vmath.ClampMagnitude(x, y, bodySpeedMax)
 }
 
-// bodySpeedMax is the most a data species moves at or a hit throws a body at, whatever a
-// program or a crossing asks: half what a row may say, room for a push before it moves again.
+// bodySpeedMax is the most a body is left flying at, whatever a program, a crossing or pushes
+// that add up ask of it: half what its row may say, room to steer it before it moves.
 const bodySpeedMax = component.SpeedMax / 2
 
-// throw lands a knockback on a body, which flies no faster for one that adds to its speed.
-func throw(k *physics.Kinetic, impulseX, impulseY float64, mode physics.ImpulseMode) {
+// impel lands an impulse on a body, which flies no faster than bodySpeedMax for it: the
+// system that would brake or bounce the body may be off, and what pushes it goes on.
+func impel(k *physics.Kinetic, impulseX, impulseY float64, mode physics.ImpulseMode) {
 	physics.ApplyImpulseMode(k, impulseX, impulseY, mode)
 	k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, bodySpeedMax)
 }
@@ -883,8 +884,7 @@ func (s *CombatSystem) kick(e core.Entity) {
 	}
 	draw := vmath.MixChain(s.world.Resources.Game.State.GetGameTicks(), uint64(e), s.world.Resources.Rand.DomainRoot(e.Domain()))
 	angle := float64(draw>>11) / (1 << 53) * vmath.TwoPi
-	k.VelX += vmath.Cos(angle) * parameter.ConfuseKick
-	k.VelY += vmath.Sin(angle) * parameter.ConfuseKick
+	impel(&k.Kinetic, vmath.Cos(angle)*parameter.ConfuseKick, vmath.Sin(angle)*parameter.ConfuseKick, physics.ImpulseAdditive)
 }
 
 // haul draws a body a step toward the ring its status's magnitude in columns round
@@ -1009,7 +1009,7 @@ func (s *CombatSystem) applyCollision(id event.CrossingID, salt uint64, target *
 		s.statKineticImmune.Add(1)
 		return false
 	}
-	throw(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
+	impel(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
 	s.statKnock.Add(1)
 	return true
 }
@@ -1076,7 +1076,7 @@ func (s *CombatSystem) applyAreaKnockback(payload *event.CombatAttackAreaRequest
 		s.statKineticImmune.Add(1)
 		return false
 	}
-	throw(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
+	impel(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
 	s.statKnock.Add(1)
 	return true
 }

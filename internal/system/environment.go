@@ -16,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // EnvironmentSystem applies gameplay effects whose source is global to the map.
@@ -329,8 +330,7 @@ func (s *EnvironmentSystem) applyStormWind(seconds float64) {
 			}
 			if kinetic, ok := s.world.Components.Kinetic.GetPtr(entity); ok {
 				x, y := s.pull(entity, profile.MassStorm)
-				kinetic.VelX += x * seconds
-				kinetic.VelY += y * seconds
+				impel(&kinetic.Kinetic, x*seconds, y*seconds, physics.ImpulseAdditive)
 			}
 		}
 	})

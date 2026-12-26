@@ -405,16 +405,25 @@ on_update = [{ action = "Flee", payload = { pace = ` + pace + ` } }]
 	if math.Abs(pull[1]-2*pull[0]) > 1e-12 {
 		t.Fatalf("twice the pace pulled %.4f, once %.4f", pull[1], pull[0])
 	}
+}
 
-	doc, err := toml.NewParser([]byte(wardenHead("Run") + `
-[states.Run]
-on_update = [{ action = "Flee", payload = { pace = -1.0 } }]
-`)).Parse()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := CompileBehaviors(map[string]map[string]any{"warden": doc}, nil); err == nil || !strings.Contains(err.Error(), "pace") {
-		t.Fatalf("a negative pace compiled: %v", err)
+// TestAVerbAsksWhatABodyCanFly: a pace is a multiple of the prototype's speed and an orbit a
+// circle a map may hold, so no speed made of either is anything but a number.
+func TestAVerbAsksWhatABodyCanFly(t *testing.T) {
+	for verb, want := range map[string]string{
+		`{ action = "Flee", payload = { pace = -1.0 } }`:                                    "pace -1 is not a positive multiple",
+		`{ action = "Flee", payload = { pace = 1e155 } }`:                                   "pace 1e+155 is not a positive multiple",
+		`{ action = "Orbit", payload = { to = "stored", radius = 1e305, lap_ms = 1 } }`:     "radius 1e+305 is not a positive number of cells",
+		`{ action = "Orbit", payload = { to = "stored", radius = 2000.0, lap_ms = 1000 } }`: "",
+		`{ action = "Flee", payload = { pace = 100.0 } }`:                                   "",
+	} {
+		doc, err := toml.NewParser([]byte(wardenHead("Run") + "\n[states.Run]\non_update = [" + verb + "]\n")).Parse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CompileBehaviors(map[string]map[string]any{"warden": doc}, nil); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s compiled with %v, want %q", verb, err, want)
+		}
 	}
 }
 
