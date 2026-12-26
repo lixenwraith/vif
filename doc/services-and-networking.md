@@ -709,17 +709,16 @@ columns, the entities as deltas and then each field over every row, generated pe
 component ([netcode §4](netcode-design.md#a-columnar-keyframe-codec)); a delta
 correction is one part, its JSON behind a length and its world delta in the same
 columns; the manifest's rows and the shards that repair them stay JSON. The
-reassembled wire size is capped at `MaxSnapshotBytes`, 4 MiB, and what it expands to
-by its codec, of which each reader takes its own alone: a capture or a delta, its
-rows in columns, at `MaxSnapshotPlainBytes`, twice the wire's; a body whose rows are
-JSON, a repair or the world a journal records, at `MaxSnapshotJSONBytes`, eight times
-it; and a body of one frame, which travels plain, at that frame. The largest world is
-the largest map, 500x250, walled by a picture, a row a cell in four stores: 4.1 MiB
-plain, and 0.36 MiB on the wire, or 1.3 MiB where no two of its cells look alike.
-Walled a cell at a time in one style it is 2.5 MiB and 10 kB, and
-`wad/scenario/base/td` at its largest, the most a shipped scenario makes, 1.2 MiB and
-29 kB. As JSON the two walled maps' rows are 37 MiB and 24, and a repair past its
-ceiling is answered with the whole world.
+reassembled wire size is capped at `MaxSnapshotBytes`, 4 MiB, and what it expands to at
+`MaxSnapshotPlainBytes`, eight times it, or at its frame for a body of one, which
+travels plain; each reader takes its own codec alone. The largest map, 500x250, walled
+by one picture is a row a cell in four stores: 4.1 MiB plain, and 0.36 MiB on the wire,
+or 1.3 MiB where no two of its cells look alike. Walls that block nothing stack in a
+cell, so two such pictures take 8.2 MiB and 2.6. Walled a cell at a time in one style
+the map is 2.5 MiB and 10 kB, and `wad/scenario/base/td` at its largest, the most a
+shipped scenario makes, 1.2 MiB and 29 kB. As the JSON a repair and the world a journal
+records carry, one picture's rows are 37 MiB and a map's walled a cell at a time 24; a
+repair past the ceiling is answered with the whole world.
 
 What a capture carries beside its rows is held, as it is read, to what one is taken
 from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, and its
@@ -736,7 +735,7 @@ names a region or a state this scenario lacks.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
-twenty-byte header make a receiver hold the whole ceiling. The reservation is
+28-byte header make a receiver hold the whole ceiling. The reservation is
 bounded by `snapshotReserve` and the buffer grows with the bytes that actually
 arrive, so what a peer can make a receiver hold is what that peer sends. Each chunk
 carries a 28-byte header before its payload:
@@ -767,7 +766,7 @@ clock where that is later: one further on would order ahead of every real transf
 after it. An epoch refused for standing past the apply window is believed of the
 authority's clock once another stands within a window of it (`NetworkSystem.Horizon`),
 so a run that stopped takes the world that brings it back, whatever it missed, and no
-single epoch moves the horizon. With no way up a chunk is read off any link, as a later
+single epoch past that window moves the horizon. With no way up a chunk is read off any link, as a later
 host's comes beside its record, and its body is refused off all but the way up as it is
 resolved. The gate's `SessionOffer`
 names `snapshot_tick` and `snapshot_bytes` before the transfer starts, so a stream
@@ -794,7 +793,8 @@ shard set is deflated in it and passes the link raw; a manifest, a request and a
 relay's unserved notice carry the plain codec, because they repeat their predecessors
 and compress against them on the link's stream. A request names sections the build
 indexes, each once and with a hash a page, and each participant behind its sender
-once, `MaxPlayers` at most; any other is refused as it is read.
+once, in the order of their identities and `MaxPlayers` at most; any other is refused as
+it is read.
 
 A manifest travels outward one link at a time. A participant with more than one
 link forwards the newest one it answered to the participants behind it — but only
@@ -1031,7 +1031,7 @@ person's run in a session of its own and any other as a local fork that keeps
 
 The host publishes its world as a whole capture and a delta against the last whole
 one in between, chunked under `MsgStateCorrection` and reassembled once per node,
-each chunk taken on its way up alone (§8). A node passes the chunks it admitted down
+each chunk taken where §8 says. A node passes the chunks it admitted down
 to the links behind it, as it does committed epochs, so the authority reaches a
 participant the host is not linked to directly. A guest queues what arrives and
 installs the newest that resolves between two ticks, into a staging world built once

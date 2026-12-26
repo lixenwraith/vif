@@ -25,15 +25,11 @@ const SnapshotChunkBody = MaxPayloadSize - SnapshotChunkHeader
 // what one peer can make a receiver hold is bounded by what it sends.
 const MaxSnapshotBytes = 4 << 20
 
-// MaxSnapshotPlainBytes bounds what a capture or a delta expands to, its rows in columns:
-// twice the 4.1 MiB of that world. It stands apart from the wire's since a walled map
-// deflates 3:1 to 250:1 by what its walls show; flate's own worst case is 1032 to one.
-const MaxSnapshotPlainBytes = 2 * MaxSnapshotBytes
-
-// MaxSnapshotJSONBytes bounds a body whose rows are JSON, a repair's shards or the world a
-// journal records: a map walled a cell at a time takes 24 MiB of them. A repair past it is
-// answered with the whole world, in columns.
-const MaxSnapshotJSONBytes = 8 * MaxSnapshotBytes
+// MaxSnapshotPlainBytes bounds what a body expands to. That world is 4.1 MiB of columns and
+// walls that block nothing may stack more in its cells; walled a cell at a time, it is
+// 24 MiB of the JSON a repair's rows and a journal's are. It stands apart from the wire's
+// since a wall deflates 3:1 to 250:1 by what it shows; flate's own worst case is 1032 to one.
+const MaxSnapshotPlainBytes = 8 * MaxSnapshotBytes
 
 // snapshotReserve is the most a receiver reserves up front for a transfer it has
 // only seen the first chunk of. An ordinary world's capture fits inside it and is

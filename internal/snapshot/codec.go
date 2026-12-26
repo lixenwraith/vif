@@ -69,9 +69,9 @@ func encodeJSON(v any, codec byte) ([]byte, error) {
 
 // encodePlain wraps a marshaled body in the envelope.
 func encodePlain(plain []byte, codec byte) ([]byte, error) {
-	if len(plain) == 0 || len(plain) > link.MaxSnapshotJSONBytes {
+	if len(plain) == 0 || len(plain) > link.MaxSnapshotPlainBytes {
 		return nil, fmt.Errorf("snapshot encode: %d plain bytes is outside 1..%d",
-			len(plain), link.MaxSnapshotJSONBytes)
+			len(plain), link.MaxSnapshotPlainBytes)
 	}
 
 	var out bytes.Buffer
@@ -251,7 +251,7 @@ func envelopePlain(body []byte, codec byte, most uint32) (uint32, error) {
 // is checked before allocation and enforced while reading, so a small compressed
 // body cannot expand past the expansion ceiling.
 func DecodeJSON(body []byte, dst any) error {
-	plainBytes, err := envelopePlain(body, snapshotCodecFlate, link.MaxSnapshotJSONBytes)
+	plainBytes, err := envelopePlain(body, snapshotCodecFlate, link.MaxSnapshotPlainBytes)
 	if err != nil {
 		return err
 	}

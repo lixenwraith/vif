@@ -47,10 +47,6 @@ func TestSnapshotWireEnvelopeRoundTripsAndIsBounded(t *testing.T) {
 	}{
 		{"magic", func(b []byte) { b[0] ^= 0xff }},
 		{"version", func(b []byte) { b[4]++ }},
-		{"codec", func(b []byte) { b[5]++ }},
-		{"plain size", func(b []byte) {
-			binary.BigEndian.PutUint32(b[6:10], link.MaxSnapshotJSONBytes+1)
-		}},
 	} {
 		t.Run(mutate.name, func(t *testing.T) {
 			bad := append([]byte(nil), body...)
@@ -82,7 +78,7 @@ func TestEachArtifactTakesOneCodecUpToItsCeiling(t *testing.T) {
 		{"capture", snapshotCodecSections, link.MaxSnapshotPlainBytes, mustJSON(map[string]any{partHeader: h}),
 			func() ([]byte, error) { return EncodeCapture(SharedCapture{Header: h}) },
 			func(b []byte) error { _, err := DecodeCapture(b); return err }},
-		{"shard set", snapshotCodecFlate, link.MaxSnapshotJSONBytes, mustJSON(CorrectionShardSet{Header: h}),
+		{"shard set", snapshotCodecFlate, link.MaxSnapshotPlainBytes, mustJSON(CorrectionShardSet{Header: h}),
 			func() ([]byte, error) { return EncodeShardSet(CorrectionShardSet{Header: h}) },
 			func(b []byte) error { _, err := DecodeShardSet(b); return err }},
 		{"manifest", snapshotCodecPlain, frame, mustJSON(CorrectionManifest{Header: h}),
@@ -103,7 +99,8 @@ func TestEachArtifactTakesOneCodecUpToItsCeiling(t *testing.T) {
 			t.Errorf("%s: what its encoder wrote was refused: %v", tt.name, err)
 		}
 		for codec := range byte(3) {
-			if err := tt.decode(enveloped(t, codec, tt.plain, len(tt.plain))); (err == nil) != (codec == tt.codec) {
+			body[5] = codec // the same bytes under another name, which the codec alone refuses
+			if err := tt.decode(body); (err == nil) != (codec == tt.codec) {
 				t.Errorf("%s: in codec %d, want codec %d alone read: %v", tt.name, codec, tt.codec, err)
 			}
 		}
@@ -137,25 +134,26 @@ func enveloped(t *testing.T, codec byte, object []byte, n int) []byte {
 	return append(out, blob...)
 }
 
-// TestTheLargestWorldTravels: a map of MaxMapCells walled by one picture, no two cells
-// alike, is the most rows the grid holds and the least they deflate: its capture is sent
-// inside both ceilings and read back equal, as is the repair, its rows JSON, that gives a
-// map walled a cell at a time whole.
+// TestTheLargestWorldTravels: a map of MaxMapCells walled by two pictures, one over the
+// other as walls that block nothing stand, no two cells alike so that they deflate the
+// least: its capture is sent inside both ceilings and read back equal, as is the repair, its
+// rows JSON, that gives a map walled a cell at a time whole.
 func TestTheLargestWorldTravels(t *testing.T) {
 	const width, height = 500, parameter.MaxMapCells / 500
 	h := CaptureHeader{MapWidth: width, MapHeight: height}
 	r := rand.New(rand.NewPCG(1, 2))
 	ink := func() color.RGB { return color.RGB{R: uint8(r.Uint32()), G: uint8(r.Uint32()), B: uint8(r.Uint32())} }
 	var w engine.SharedWorldState
-	members := make([]component.MemberEntry, parameter.MaxMapCells)
+	members := make([]component.MemberEntry, 2*parameter.MaxMapCells)
 	for i := range members {
-		e, x, y := core.Entity(i+2), i%width, i/width
+		e, x, y := core.Entity(i+2), i%width, i/width%height
 		members[i] = component.MemberEntry{Entity: e, OffsetX: x, OffsetY: y}
 		w.Positions = append(w.Positions, engine.StoreEntry[component.PositionComponent]{Entity: e, Value: component.PositionComponent{X: x, Y: y}})
 		w.Wall = append(w.Wall, engine.StoreEntry[component.WallComponent]{Entity: e, Value: component.WallComponent{
 			BlockMask: component.WallBlockAll, Rune: 0x2580 + r.Int32N(32), FgColor: ink(), RenderFg: true, BgColor: ink(), RenderBg: true}})
 	}
 	walls := SharedCapture{Header: h, World: w}
+	walls.World.Positions, walls.World.Wall = w.Positions[:parameter.MaxMapCells], w.Wall[:parameter.MaxMapCells]
 	w.Header = []engine.StoreEntry[component.HeaderComponent]{{Entity: 1, Value: component.HeaderComponent{MemberEntries: members}}}
 	for _, m := range members {
 		w.Member = append(w.Member, engine.StoreEntry[component.MemberComponent]{Entity: m.Entity, Value: component.MemberComponent{HeaderEntity: 1}})
@@ -171,7 +169,7 @@ func TestTheLargestWorldTravels(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(back.World, picture.World) {
 		t.Fatalf("a capture of %d bytes was not read back equal: %v", len(body), err)
 	}
-	t.Logf("a map walled by one picture: %d bytes plain, %d on the wire", binary.BigEndian.Uint32(body[6:]), len(body))
+	t.Logf("a map walled by two pictures: %d bytes plain, %d on the wire", binary.BigEndian.Uint32(body[6:]), len(body))
 
 	theirs, err := BuildManifest(walls, 1)
 	if err != nil {
