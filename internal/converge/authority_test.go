@@ -132,10 +132,11 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 	}
 }
 
-// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken, off any link,
-// only of exactly the term held, under its authority's key, a dedicated host's with no
-// cursor included, and naming each participant once, where it could be dialed; any other
-// moves no candidate and counts as refused. The holder takes none, and counts none.
+// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly
+// the term held, under its authority's key, a dedicated host's with no cursor included,
+// and naming each participant once, where it could be dialed; any other moves no candidate
+// and counts as refused. One off a link beside the way up is passed over and not counted,
+// but off any link by one with no way up. The holder takes none, and counts none.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
 	const held, routed = network.FirstTerm + 1, "vifs://router.example:7777/0123456789abcdef"
@@ -146,7 +147,7 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		}
 		r.world.roster = slices.DeleteFunc(r.world.roster, func(p network.RosterEntry) bool { return p.ID == 2 })
 	}
-	check := func(what string, r *run, rec network.PeerListRecord, taken, refused bool) {
+	check := func(what string, r *run, from uint32, rec network.PeerListRecord, taken, refused bool) {
 		t.Helper()
 		body, err := network.EncodePeerList(rec)
 		if err != nil {
@@ -156,7 +157,7 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		r.u.chain = nil
 		r.u.mu.Unlock()
 		before := r.stat("network.term_refused")
-		r.u.Receive(uint8(network.MsgPeerList), 1, body) // never the holder's link
+		r.u.Receive(uint8(network.MsgPeerList), from, body)
 		if took, counted := len(r.u.Chain()) != 0, r.stat("network.term_refused") != before; took != taken || counted != refused {
 			t.Errorf("a chain %s was taken: %t, and counted as refused: %t; want %t and %t", what, took, counted, taken, refused)
 		}
@@ -173,9 +174,10 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	altered := by(holder, held, 2, whole...)
 	altered.Chain = whole[:1]
 
-	check("its holder's", runs[2], by(holder, held, 2, whole...), true, false)
-	check("its holder's, of everyone a session has a place for", runs[2], by(holder, held, 2, crowd[1:]...), true, false)
-	check("its holder's, come back to it", runs[1], by(holder, held, 2, whole...), false, false)
+	check("its holder's", runs[2], 2, by(holder, held, 2, whole...), true, false)
+	check("its holder's, of everyone a session has a place for", runs[2], 2, by(holder, held, 2, crowd[1:]...), true, false)
+	check("its holder's, off a link beside the way up", runs[2], 1, by(holder, held, 2, whole...), false, false)
+	check("its holder's, come back to it", runs[1], 3, by(holder, held, 2, whole...), false, false)
 	for what, rec := range map[string]network.PeerListRecord{
 		"of the term before":                    by(holder, held-1, 2, whole...),
 		"of a term ahead":                       by(holder, held+1, 2, whole...),
@@ -192,24 +194,49 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		"with a link for an address":            by(holder, held, 2, network.ChainEntry{ID: 3, Addr: routed}),
 		"with a WebSocket for an address":       by(holder, held, 2, network.ChainEntry{ID: 3, Addr: "ws://10.0.0.3:7777"}),
 		"with a site for a door":                by(holder, held, 2, network.ChainEntry{ID: 3, Door: "https://site.example"}),
+		"with a door at a port no dial takes":   by(holder, held, 2, network.ChainEntry{ID: 3, Door: "vifs://router.example:vif/0123456789abcdef"}),
 		"with a door longer than a line":        by(holder, held, 2, network.ChainEntry{ID: 3, Door: routed + strings.Repeat("n", link.PlainLineMax)}),
 	} {
-		check(what, runs[2], rec, false, true)
+		check(what, runs[2], 2, rec, false, true)
 	}
+	runs[2].world.cut = true
+	check("its holder's, off any link with no way up", runs[2], 1, by(holder, held, 2, whole...), true, false)
 }
 
-// TestAPublishedChainIsItsHoldersOnEveryLink: the chain a holder publishes is signed as
-// its own, so one linked to another participant alone takes it as that one passed it on,
-// and coming back to its holder round a mesh it counts as no refusal anywhere.
-func TestAPublishedChainIsItsHoldersOnEveryLink(t *testing.T) {
+// TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes at once,
+// everyone holds the second in the end, one behind a relay or two as they passed it on,
+// and neither goes round a ring of guests for good: a relayed one, its relay and the first
+// candidate, or three that each joined through another, one of them relayed again since.
+func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	t.Parallel()
-	runs := session(t, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}})
-	runs[0].u.appendChain(4, "10.0.0.4:7777")
-	want := runs[0].u.Chain()
-	deliver(runs, 3)
-	for i, r := range runs {
-		if refused := r.stat("network.term_refused"); refused != 0 || !slices.Equal(r.u.Chain(), want) {
-			t.Errorf("participant %d holds the chain %v and refused %d; want the holder's %v and none", i+1, r.u.Chain(), refused, want)
+	for ring, c := range map[string]struct {
+		links [][2]int
+		up    map[int]uint32 // whom each follows the holder through, or once did
+	}{
+		"of a relay":    {[][2]int{{1, 2}, {1, 4}, {2, 3}, {2, 4}, {3, 4}, {3, 5}}, map[int]uint32{3: 2, 5: 3}},
+		"of old relays": {[][2]int{{1, 3}, {1, 4}, {2, 3}, {2, 4}, {3, 4}, {2, 5}}, map[int]uint32{2: 4, 3: 2, 4: 3, 5: 2}},
+	} {
+		runs := session(t, 5, c.links)
+		for id, up := range c.up {
+			runs[id-1].world.path = up
+		}
+		for _, addr := range []string{"10.0.0.4:7777", "10.0.0.4:7778"} {
+			runs[0].u.appendChain(4, addr)
+			runs[0].u.PublishChain()
+		}
+		want := runs[0].u.Chain()
+		deliver(runs, 6)
+		for i, r := range runs {
+			in, left := make([]link.Inbound, 64), 0
+			for _, m := range in[:r.world.port.(*link.MeshPort).Drain(in)] {
+				if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
+					left++
+				}
+			}
+			if refused := r.stat("network.term_refused"); refused != 0 || left != 0 || !slices.Equal(r.u.Chain(), want) {
+				t.Errorf("round a ring %s, participant %d holds %v, refused %d and is sent %d more; want the holder's %v and none",
+					ring, i+1, r.u.Chain(), refused, left, want)
+			}
 		}
 	}
 }

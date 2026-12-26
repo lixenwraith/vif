@@ -111,23 +111,25 @@ func (c SuccessionChain) Valid() bool {
 }
 
 // ChainDoor reads a door a chain names, an address or a link: everyone is sent it, dials
-// it and is shown it, so it is a line at most, names a host and is no site.
+// it and is shown it, so it is a line at most, names a host and is no site, and a tcp
+// one's port is a number a dial takes.
 func ChainDoor(text string) (link.Endpoint, bool) {
 	e, err := link.ParseEndpoint(text)
-	return e, err == nil && len(text) <= link.PlainLineMax && e.Scheme != link.SchemeSite && !e.Hostless()
+	_, port, _ := net.SplitHostPort(e.Addr)
+	n, none := strconv.ParseUint(port, 10, 16)
+	return e, err == nil && len(text) <= link.PlainLineMax && e.Scheme != link.SchemeSite && !e.Hostless() &&
+		(e.Scheme != link.SchemeTCP || none == nil && n != 0)
 }
 
 // ChainAddr reports an address a chain names a participant at, held to what a door is: a
-// tcp host:port with nothing else to it, the port a number a dial takes.
+// tcp host:port with nothing else to it.
 func ChainAddr(text string) bool {
 	e, ok := ChainDoor(text)
-	_, port, _ := net.SplitHostPort(text)
-	n, err := strconv.ParseUint(port, 10, 16)
-	return ok && e.Scheme == link.SchemeTCP && e.Addr == text && err == nil && n != 0
+	return ok && e.Scheme == link.SchemeTCP && e.Addr == text
 }
 
 // PeerListRecord is the MsgPeerList body: the chain as the holder of Term publishes
-// it. A receiver takes one of the term it holds alone, whichever link brought it.
+// it. A receiver takes one of the term it holds alone, on its way up to that holder.
 type PeerListRecord struct {
 	Term      AuthorityTerm   `json:"term"`
 	Authority link.PeerID     `json:"authority"`

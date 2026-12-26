@@ -66,8 +66,8 @@ func TestADeclaredAddressIsCompletedFromTheConnection(t *testing.T) {
 
 // TestADoorIsNotedAsTheLinkItIs: a relay's door joins the chain as the port it bound,
 // held to a declared address's rule, or as the link a router gave it, which names a
-// session, at a host the others reach. What is no link, a site or longer than a line
-// joins as nothing.
+// session, at a host the others reach and a port a dial takes. What is no link, a site or
+// longer than a line joins as nothing.
 func TestADoorIsNotedAsTheLinkItIs(t *testing.T) {
 	t.Parallel()
 	const name, afar, here = "/0123456789abcdef", "203.0.113.9:51000", "127.0.0.1:51000"
@@ -82,7 +82,10 @@ func TestADoorIsNotedAsTheLinkItIs(t *testing.T) {
 		{"vif://10.0.0.4:7001", afar, ""},
 		{"vif://127.0.0.1:7777" + name, afar, ""},
 		{"vif://[::%eth0]:7777" + name, afar, ""},
+		{"vifs://router.example:0" + name, afar, ""},
+		{"vifs://router.example:65536" + name, afar, ""},
 		{"vifs://router.example:7777" + name, afar, "vifs://router.example:7777" + name},
+		{"wss://router.example" + name, afar, "wss://router.example" + name},
 		{":7001", afar, "203.0.113.9:7001"},
 		{"vif://127.0.0.1:7777" + name, here, "vif://127.0.0.1:7777" + name},
 	} {

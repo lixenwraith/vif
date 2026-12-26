@@ -1460,17 +1460,17 @@ func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Unlock()
 }
 
-// onPeerList adopts one chain broadcast, of exactly the term this instance holds, so one
-// of a term it left resurrects no departed peer, and under that term's authority key, so
-// any link may bring it; not the roster's key, since a dedicated host drives no cursor.
-// Checked and taken under one lock, as a session opens or moves beside it. The holder
-// takes none, its own coming back round a mesh.
+// onPeerList adopts one chain broadcast of exactly the term held, so one of a term it left
+// resurrects no departed peer, under that term's authority key, which the roster lacks for
+// a dedicated host. It comes down the ways up, or two would go round a ring of guests for
+// good: taken on a link this instance heeds, and passed on off its holder's own link where
+// that stands, an old relay's being a way up still. The holder takes none.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
-	if err != nil {
+	if err != nil || !u.heeds(from) {
 		return
 	}
-	u.mu.Lock()
+	u.mu.Lock() // checked and taken under one, as a session opens or moves beside it
 	mine := u.holder == u.local
 	taken := !mine && rec.Term == u.term && rec.Authority == u.holder && rec.Chain.Valid() &&
 		rec.Verify(network.EncodeKey(network.TermKey(u.termKeys, u.term)))
@@ -1480,7 +1480,7 @@ func (u *Authority) onPeerList(from uint32, body []byte) {
 	}
 	u.mu.Unlock()
 	switch {
-	case changed:
+	case changed && (from == uint32(rec.Authority) || !u.linked(rec.Authority)):
 		u.flood(network.MsgPeerList, from, body)
 	case !mine && !taken:
 		u.statRefused.Add(1)
