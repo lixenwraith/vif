@@ -792,13 +792,13 @@ func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
 
 // TestTheExchangeChecksAProofAsItsDoorWill: behind an edge that ends TLS the router is
 // shown no leaf, so it checks a dial's proof over the one the door named, its tunnel's: a
-// dial through the same edge is given its ticket at the door, and one through another
-// edge, another leaf, is refused by the router and never reaches the door.
+// dial through the same edge is given its ticket at the door, and a proof made over
+// another leaf is refused by the router and never reaches the door.
 func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	router := network.NewKey()
 	run := startAskingPod(t, router)
 	addr, _ := startDoorFrontDoor(t, startPod(t), 2, nil, func(r *tcpRouter) { r.ticket, r.holds = router, newHolds(4) })
-	edge, other := edgeBefore(t, addr), edgeBefore(t, addr)
+	edge := edgeBefore(t, addr)
 	id := run.publish(t, &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID})
 
 	if err := join("vifs://"+edge, id); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
@@ -808,11 +808,25 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 		t.Fatalf("the ticket names %+v for keys %q", ticket, keys)
 	}
 	<-run.ended
-	if err := join("vifs://"+other, id); !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
-		t.Fatalf("a dial through another edge ended %v, want its proof refused", err)
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = link.NewMessage(network.MsgSessionRoute, []byte(id)).Encode(conn)
+	question, err := link.Decode(conn)
+	var ask network.AuthResponse
+	if err != nil || json.Unmarshal(question.Payload, &ask) != nil {
+		t.Fatalf("the door asked %+v, %v", question, err)
+	}
+	elsewhere, _ := network.DoorBinding(network.BoundLeaf, []byte("another leaf"))
+	answer, _ := json.Marshal(network.AuthRequest{Bound: network.BoundLeaf, Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, elsewhere)}})
+	_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(conn)
+	if reply, err := link.Decode(conn); err != nil || reply.Type != network.MsgJoinReply {
+		t.Fatalf("a proof over another leaf was answered %+v, %v; want it refused", reply, err)
 	}
 	if err := <-run.ended; err == nil || errors.As(err, new(*network.Refusal)) {
-		t.Fatalf("the door ended the dial through another edge with %v, want its stream closed by the router", err)
+		t.Fatalf("the door ended the dial of a proof over another leaf with %v, want its stream closed by the router", err)
 	}
 }
 

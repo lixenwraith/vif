@@ -1744,7 +1744,8 @@ func TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound(t *testing.T) {
 // TestAMachineInTheMiddleCannotUnbindAPassphraseExchange: a stranger that ends a
 // dial's TLS under a leaf of its own and dials the door on is refused the phrase at a
 // vifs:// door and a wss:// one, whatever it does to how the two bind, a key of its own
-// proved in the dial's place: the exchange covers the claim and the leaf by itself.
+// proved in the dial's place: the exchange covers the claim and the leaf by itself, and
+// opens at no door that names another leaf than the dial was shown.
 func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	door, served, ws := gatedDoors(t)
 	vifs := "vifs://" + tlsListen(t, served, door)
@@ -1753,19 +1754,20 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	own := NewKey()
-	for name, tt := range unbindings() {
-		ans := func(q AuthResponse, a *AuthRequest) {
-			if tt.ans != nil {
-				tt.ans(a)
-			}
-			if binding, err := DoorBinding(a.Bound, q.Leaf); err == nil {
-				a.Keys = []Proof{own.Prove(q.Nonce, binding)}
-			}
-		}
+	for name, tt := range unbindings(middleTLS) {
 		for _, at := range []string{vifs, ws} {
-			middle := middleOf(t, at, middleTLS, tt.ask, ans)
-			if err := dialPhrase(middle, nil)(gatePhrase); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
-				t.Errorf("%s at %s: %v", name, strings.SplitN(at, ":", 2)[0], err)
+			var answered atomic.Bool
+			middle := middleOf(t, at, middleTLS, tt.ask, func(q AuthResponse, a *AuthRequest) {
+				answered.Store(true)
+				if tt.ans != nil {
+					tt.ans(a)
+				}
+				if binding, err := DoorBinding(a.Bound, q.Leaf); err == nil {
+					a.Keys = []Proof{own.Prove(q.Nonce, binding)}
+				}
+			})
+			if err := dialPhrase(middle, nil)(gatePhrase); !unbound(err, answered.Load(), tt.stops) {
+				t.Errorf("%s at %s: %v, the dial's answer sent %t", name, strings.SplitN(at, ":", 2)[0], err, answered.Load())
 			}
 		}
 	}
@@ -1873,24 +1875,36 @@ func TestADialJoinsNoDoorThatDidNotProveItsPhrase(t *testing.T) {
 	}
 }
 
+// unbinding is what a stranger did to how a dial and its door bind: to the leaf the door
+// named, and to the dial's claim. stops says the dial read another leaf than it was shown.
+type unbinding struct {
+	ask   func(*AuthResponse)
+	ans   func(*AuthRequest)
+	stops bool
+}
+
 // unbindings is what a stranger between a dial and a door ending its own TLS may do to
-// how the two bind, relaying their frames: the leaf the door named and the dial's claim.
-func unbindings() map[string]struct {
-	ask func(*AuthResponse)
-	ans func(*AuthRequest)
-} {
+// how the two bind, relaying their frames under own, its leaf.
+func unbindings(own *tls.Config) map[string]unbinding {
 	unbind := func(ask *AuthResponse) { ask.Leaf = nil }
+	rename := func(ask *AuthResponse) { ask.Leaf = LeafBinding(own) }
 	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
-	return map[string]struct {
-		ask func(*AuthResponse)
-		ans func(*AuthRequest)
-	}{
-		"as they are":                                 {},
-		"the dial's claim stripped":                   {ans: claim("")},
+	return map[string]unbinding{
+		"as they are":                                 {stops: true},
+		"its own leaf named":                          {ask: rename},
+		"its own leaf named, the claim stripped":      {ask: rename, ans: claim("")},
 		"the door's leaf dropped":                     {ask: unbind},
 		"the door's leaf dropped, the claim stripped": {ask: unbind, ans: claim("")},
 		"the door's leaf dropped, the claim flipped":  {ask: unbind, ans: claim(BoundLeaf)},
 	}
+}
+
+// unbound reports a dial a stranger was between refused as it has to be: by the door once
+// it answered, or, reading another leaf than it was shown, by itself and before that,
+// saying where to join.
+func unbound(err error, answered, stops bool) bool {
+	return errors.Is(err, &Refusal{Code: RefusalCredential}) && answered != stops &&
+		strings.Contains(err.Error(), "join by the link its host shares") == stops
 }
 
 const gatePhrase = "open sesame now"

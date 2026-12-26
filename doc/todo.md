@@ -2572,7 +2572,7 @@ A scenario change tells the guests where the session reopens, and two notices mi
 
 A door published through the router names the leaf its tunnel was shown as it opened,
 and a native dial binds its proofs to the one it is shown itself. Where the two
-differ the dial is refused (`RefusalCredential`): by a `wss` route that serves a
+differ the dial stops, and says so (`errOtherLeaf`): on a `wss` route that serves a
 certificate of its own always, and once the edge renewed its own under a standing
 tunnel until the control connection is dialed anew. A page, which reads no leaf,
 joins. A pod, which the router dials in the clear, names none, so a dial's proofs

@@ -86,8 +86,8 @@ const (
 // AuthResponse is the MsgAuthResponse body: the door's question, the nonce every proof of
 // this dial signs and the methods it takes; the session's first authority key, so the
 // dialer shows the pass it holds for this session and no other, whatever name the route
-// gave it; Leaf, the digest of the certificate its dials are shown, which has each bind
-// to its own (bindTo); then a SCRAM step or a refusal.
+// gave it; Leaf, the digest of the certificate its dials are shown, which each binds to
+// where it was shown that one (bindTo); then a SCRAM step or a refusal.
 type AuthResponse struct {
 	Methods   []string        `json:"methods,omitempty"`
 	Nonce     string          `json:"nonce,omitempty"`
@@ -483,19 +483,26 @@ func exchangeBinding(bound string, leaf []byte) []byte {
 	return sum[:]
 }
 
+// errOtherLeaf stops a dial whose door names another leaf than the dial was shown, and so
+// refuses all it would prove: a route that serves its own stands between, one renewed
+// since the door's tunnel opened, or a stranger.
+var errOtherLeaf = &Refusal{Code: RefusalCredential, Reason: "this address shows another certificate than the game's door names; join by the link its host shares, or have the host reopen its door"}
+
 // bindTo is a dial's half on conn: how it answers ask as bound, and what its proofs and
-// its exchange sign for it. Shown a leaf, it binds to its own where the door names one,
-// and says it declined where the door names none, which a door that has one refuses: its
-// question lost it on the way.
-func (ask AuthResponse) bindTo(conn net.Conn) (bound string, binding []byte) {
+// its exchange sign for it. Shown a leaf, it binds to it where the door names the same,
+// goes no further where the door names another, and says it declined where the door names
+// none, which a door that has one refuses: its question lost it on the way.
+func (ask AuthResponse) bindTo(conn net.Conn) (bound string, binding []byte, err error) {
 	leaf := bindingOf(conn)
 	switch {
+	case leaf != nil && len(ask.Leaf) != 0 && !bytes.Equal(leaf, ask.Leaf):
+		return "", nil, errOtherLeaf
 	case leaf != nil && len(ask.Leaf) != 0:
 		bound = BoundLeaf
 	case leaf != nil:
 		bound, leaf = BoundDeclined, nil
 	}
-	return bound, exchangeBinding(bound, leaf)
+	return bound, exchangeBinding(bound, leaf), nil
 }
 
 // DoorBinding is the binding a dial's proofs and its exchange are verified under, from

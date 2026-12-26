@@ -1031,6 +1031,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if ask.Nonce == "" {
 		return nil, &Refusal{Code: RefusalSignIn, Reason: "this door asks for a credential this build cannot show"}
 	}
+	bound, binding, err := ask.bindTo(conn)
+	if err != nil {
+		return nil, err
+	}
 	scram := slices.Contains(ask.Methods, MethodScram)
 	if base.PassphraseForJoin && !scram {
 		return nil, errNoExchange
@@ -1041,7 +1045,6 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
 		base.Keys = keys // what a seat's offer may give back (SeatAs)
 	}
-	bound, binding := ask.bindTo(conn)
 	proofs := make([]Proof, 0, len(keys))
 	for _, k := range keys {
 		if k.Valid() {

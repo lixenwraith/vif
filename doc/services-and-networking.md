@@ -535,8 +535,9 @@ door names `ticket` in place of `key`: the router between runs this exchange thr
 itself and puts the ticket it mints in the dial's answer (`AuthRequest.Ticket`), which
 the pod verifies under the router's key, spends and checks the proof against
 (`TicketGate`); a dial that reaches the pod by another way carries none and is
-refused. A door whose stream shows a TLS leaf names it (`leaf`), and a dial shown one
-binds its proofs to its own, saying how it bound them (`bound`,
+refused. A door whose stream shows a TLS leaf names it (`leaf`): a dial shown the same
+binds its proofs to it, one shown another stops there, and the answer says how they
+were bound (`bound`,
 [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
 door with a passphrase names `scram` in place of `key`: the dial's answer opens the
 exchange, bound as its proofs are, a second 0x31 carries the challenge, a second 0x30

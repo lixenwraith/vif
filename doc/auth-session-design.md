@@ -370,9 +370,11 @@ names the door's leaf (`AuthResponse.Leaf`): the one it serves where it ends TLS
 itself (`LeafBinding`), and where its stream is a tunnel it dialed under TLS, a
 relay's or a routed game's door, the one the tunnel was shown (`leafOf`), the front
 door's, which a dial over that TLS is shown too, the site's edge serving one
-certificate on 7777 and 443. One shown another is refused there: by a route that
-serves a certificate of its own, always, and once the edge renewed its own under a
-standing tunnel, until that tunnel is dialed anew
+certificate on 7777 and 443. A dial shown another stops there, before it proves
+anything, and says so and what to do: join by the link the host shares, or have the
+host reopen its door (`errOtherLeaf`). A route that serves a certificate of its own
+stops every one, and so does an edge that renewed its own under a standing tunnel,
+until that tunnel is dialed anew
 ([todo](todo.md#have-each-door-behind-the-router-name-the-certificate-its-dials-are-shown)).
 The dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag
 does: `leaf`, to the leaf it was shown; `declined`, shown one where the question

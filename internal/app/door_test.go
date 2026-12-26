@@ -439,7 +439,7 @@ func TestARoutedGamesViewerIsToldItsHostClosedIt(t *testing.T) {
 // published through a front door under TLS, bind the passphrase exchange to the leaf
 // their tunnel is shown, which a dial over that TLS is shown too: each admits the
 // session's phrase, the relay's authority seating the dial on proofs bound to it, and
-// refuses another, and the phrase itself where a stranger ends the dial's TLS.
+// refuses another. A dial whose TLS a stranger ends shows it to neither.
 func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	router, _ := routerStandIn(t, "vifs://")
@@ -472,7 +472,7 @@ func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
 			t.Errorf("%s, another phrase: %v; want it refused", name, err)
 		}
 		if err := previewWith(strings.Replace(at, router, stranger, 1), doorPhrase); !errors.Is(err, wrong) {
-			t.Errorf("%s through a stranger's TLS: %v; want it refused", name, err)
+			t.Errorf("%s through a stranger's TLS: %v; want the dial stopped", name, err)
 		}
 	}
 }

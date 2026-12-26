@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +21,8 @@ import (
 // TestAProofIsGoodAtOneDoorForOneNonce: a key's proof verifies under the nonce and
 // the binding it was made for and under no other, and only as that key's. So a door
 // ending its own TLS, open to any key, takes a dial straight at it and refuses the proof
-// a stranger between carried on, whatever that did to how the two bind.
+// a stranger between carried on, whatever that did to how the two bind; a dial that reads
+// another leaf in the door's question than it was shown proves nothing there.
 func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 	k, other := NewKey(), NewKey()
 	nonce, binding := NewNonce(), ChannelBinding([]byte("a leaf certificate"))
@@ -55,14 +57,16 @@ func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 		if err := dialPhrase(at, hideTLS)(""); err != nil {
 			t.Errorf("a page's dial at a %s door: %v", scheme, err)
 		}
-		for name, tt := range unbindings() {
-			ans := func(_ AuthResponse, a *AuthRequest) {
+		for name, tt := range unbindings(middleTLS) {
+			var answered atomic.Bool
+			middle := middleOf(t, at, middleTLS, tt.ask, func(_ AuthResponse, a *AuthRequest) {
+				answered.Store(true)
 				if tt.ans != nil {
 					tt.ans(a)
 				}
-			}
-			if err := dialPhrase(middleOf(t, at, middleTLS, tt.ask, ans), nil)(""); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
-				t.Errorf("%s at a %s door: %v", name, scheme, err)
+			})
+			if err := dialPhrase(middle, nil)(""); !unbound(err, answered.Load(), tt.stops) {
+				t.Errorf("%s at a %s door: %v, the dial's answer sent %t", name, scheme, err, answered.Load())
 			}
 		}
 	}
