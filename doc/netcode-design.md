@@ -249,7 +249,7 @@ tick it names (`Corrections.TickClosed`, under the tick's lock), so a guest that
 past that tick before the corrector answers still answers for it. Each manifest also
 promises the tick of the next one (`CorrectionManifest.Next`), which a guest reads as
 it closes too, so an index that arrives late is still compared tick-exactly. One whose
-tick was read neither way, or was read of a world an install has moved since, is left
+tick was read neither way, or was read of a world a body has moved since, is left
 to the next where that one's tick is yet to close: against the present every row that
 moves would differ, and buy a whole world. With none to wait for, as under a hold, it
 is compared so and counted in `snapshot.manifests_off_tick`; the repair it buys is

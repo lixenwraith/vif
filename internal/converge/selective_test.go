@@ -255,6 +255,37 @@ func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 	}
 }
 
+// TestARepairLeavesWhatTicksWereReadOf: on a link a cadence long a repair lands past the
+// tick of the index after its own, which is answered as that tick was read all the same: a
+// guest that goes astray again and again is repaired at every index, not at every other.
+func TestARepairLeavesWhatTicksWereReadOf(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	for _, r := range []*run{host, guest} {
+		r.world.moves = true
+	}
+	diverge(guest, 9)
+	repair, _ := outstandingRepair(t, host, guest, nil)
+	guest.c.selectiveMu.Lock()
+	next := guest.c.selective.newest.Next
+	guest.c.selectiveMu.Unlock()
+	for guest.world.Position().Tick <= next {
+		guest.world.advance(1)
+		guest.c.TickClosed(guest.world.Position().Tick)
+	}
+	installs, asked := guest.world.installs(), guest.stat("snapshot.request_bytes")
+	guest.c.applyRepair(repair)
+	host.world.advance(next - host.world.Position().Tick)
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver([]*run{guest}, 1)
+	if n, off := guest.world.installs()-installs, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != 0 || guest.stat("snapshot.request_bytes") == asked {
+		t.Fatalf("past the index of tick %d the guest installed %d repairs and answered it in %d bytes, %d read off their tick, want one and an answer at its own",
+			next, n, guest.stat("snapshot.request_bytes")-asked, off)
+	}
+}
+
 // TestAKeyframeIsMadeOnRequestOnceACadence: one capture answers every link's request for a
 // whole world it is new enough for, and one that needs a newer inside the fastest cadence is
 // left for the peer's next answer, the peer kept in the exchange that brings it. A held
