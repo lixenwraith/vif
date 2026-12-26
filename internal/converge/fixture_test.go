@@ -48,7 +48,6 @@ type stub struct {
 	world    snapshot.SharedCapture
 	enc      snapshot.Encoder
 	stages   uint64 // the ticks its clock goes on while a capture is staged
-	moves    bool   // a placement of every page goes a column on each tick, as a world's do
 	fails    error  // what every install ends in, nil for a run that can stage one
 
 	installed []snapshot.SharedCapture
@@ -296,14 +295,11 @@ func (s *stub) InstallCapture(cap snapshot.SharedCapture) (engine.WorldDifferenc
 	if cap.Header.Tick >= s.stamp.Tick {
 		s.stamp.Tick = cap.Header.Tick
 	} else {
-		cap = s.after(cap, s.stamp.Tick-cap.Header.Tick)
-	}
-	var diff engine.WorldDifference
-	if !slices.Equal(s.world.World.Positions, cap.World.Positions) {
-		diff = engine.WorldDifference{Entries: 1, Entities: 1}
+		cap.Header.Tick = s.stamp.Tick
+		cap = seal(cap)
 	}
 	s.world = cap
-	return diff, nil
+	return engine.WorldDifference{Entries: 1, Entities: 1}, nil
 }
 
 func (s *stub) VerifyCaptureIdentity(snapshot.CaptureHeader) error { return nil }
@@ -425,24 +421,15 @@ func (s *stub) setWorld(cap snapshot.SharedCapture) {
 	s.stamp.Tick = cap.Header.Tick
 }
 
-// after is world as ticks more leave it.
-func (s *stub) after(world snapshot.SharedCapture, ticks uint64) snapshot.SharedCapture {
-	if world.Header.Tick += ticks; s.moves {
-		world.World.Positions = slices.Clone(world.World.Positions)
-		for i := 1; i < len(world.World.Positions); i += parameter.SnapshotManifestPageRows {
-			x := &world.World.Positions[i].Value.X
-			*x = (*x + int(ticks)) % 100
-		}
-	}
-	return seal(world)
-}
-
-// advance moves the tick the schedule and every containment rule read, and the world by it.
+// advance moves the tick the schedule and every containment rule read.
 func (s *stub) advance(ticks uint64) {
 	s.mu.Lock()
-	world := s.after(s.world, s.stamp.Tick+ticks-s.world.Header.Tick)
+	s.stamp.Tick += ticks
+	tick := s.stamp.Tick
+	world := s.world
 	s.mu.Unlock()
-	s.setWorld(world)
+	world.Header.Tick = tick
+	s.setWorld(seal(world))
 }
 
 func (s *stub) installs() int {

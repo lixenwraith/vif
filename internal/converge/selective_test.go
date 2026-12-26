@@ -180,109 +180,73 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 	}
 }
 
-// TestAnIndexIsComparedWithTheWorldAsInstalled: a body one drain brings with an index is
-// installed over what the ticks it names were read of. At its tick still, the index is
-// compared with the world as installed; past it, where every row that moves would differ, it
-// waits for the next, whose tick is read as it closes, unless the install moved nothing. One
-// with none to wait for, or whose guest wants a whole world, is answered off its tick.
+// TestAnIndexIsComparedWithTheWorldAsInstalled: the tick an index names is read as it
+// closes, and a body the same drain brought is installed after that. The index is compared
+// with the world the body left at that tick, so a guest asks for nothing it was just sent.
 func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 	t.Parallel()
-	const cadence = parameter.SnapshotCorrectionTicks
-	for _, tc := range []struct {
-		past               uint64 // of the index's tick, as it is answered
-		level, wants       bool
-		proves, left, asks bool
-	}{
-		{past: 0, proves: true},
-		{past: 1, left: true},
-		{past: 1, level: true, proves: true},
-		{past: 1, wants: true, asks: true},
-		{past: cadence, asks: true},
-	} {
-		host, guest := exchange(t)
-		runs := []*run{host, guest}
-		for _, r := range runs {
-			r.world.moves = true
-			r.world.advance(cadence - 2)
-		}
-		before, err := snapshot.EncodeCapture(host.world.world)
-		if err != nil {
-			t.Fatal(err)
-		}
-		host.world.advance(1)
-		tick := host.world.Position().Tick
-		if !tc.level {
-			diverge(guest, 9)
-		}
-		guest.c.selectiveMu.Lock()
-		guest.c.selective.want = []uint64{tick, tick + 1}
-		guest.c.selectiveMu.Unlock()
-		closes := func(until uint64) {
-			for guest.world.Position().Tick < until {
-				guest.world.advance(1)
-				guest.c.TickClosed(guest.world.Position().Tick)
-			}
-		}
-		closes(tick + tc.past)
-		if err := host.c.Publish(); err != nil {
-			t.Fatal(err)
-		}
-		proved, off, asked := guest.stat("snapshot.corrections_hash_only"), guest.stat("snapshot.manifests_off_tick"), guest.stat("snapshot.request_bytes")
-		guest.c.Receive(1, before)
-		guest.c.applyBodies()
-		if tc.wants {
-			guest.c.wantWholeWorld()
-		}
-		deliver([]*run{guest}, 1)
-		proves, counted := guest.stat("snapshot.corrections_hash_only") > proved, guest.stat("snapshot.manifests_off_tick") > off
-		if answered := guest.stat("snapshot.request_bytes") > asked; proves != tc.proves || counted != tc.asks || answered == tc.left {
-			t.Errorf("%d ticks past the index of tick %d: proved %t, compared off its tick %t, answered %t, want %+v",
-				tc.past, tick, proves, counted, answered, tc)
-		}
-		if !tc.left {
-			continue
-		}
-		installs, made := guest.world.installs(), host.stat("snapshot.keyframes")
-		host.world.advance(cadence)
-		closes(tick + cadence)
-		if err := host.c.Publish(); err != nil {
-			t.Fatal(err)
-		}
-		deliver(runs, 3)
-		if n, worlds := guest.world.installs()-installs, host.stat("snapshot.keyframes")-made; guest.stat("snapshot.corrections_hash_only") == proved || n != 0 || worlds != 0 {
-			t.Errorf("the index after the one left brings %d installs and %d whole worlds, want it proved with neither", n, worlds)
-		}
-	}
-}
-
-// TestARepairLeavesWhatTicksWereReadOf: on a link a cadence long a repair lands past the
-// tick of the index after its own, which is answered as that tick was read all the same: a
-// guest that goes astray again and again is repaired at every index, not at every other.
-func TestARepairLeavesWhatTicksWereReadOf(t *testing.T) {
-	t.Parallel()
 	host, guest := exchange(t)
-	for _, r := range []*run{host, guest} {
-		r.world.moves = true
+	host.world.advance(1)
+	before, err := snapshot.EncodeCapture(host.world.world)
+	if err != nil {
+		t.Fatal(err)
 	}
+	host.world.advance(1)
+	guest.world.advance(2)
 	diverge(guest, 9)
-	repair, _ := outstandingRepair(t, host, guest, nil)
+	tick := guest.world.Position().Tick
 	guest.c.selectiveMu.Lock()
-	next := guest.c.selective.newest.Next
+	guest.c.selective.want = []uint64{tick}
 	guest.c.selectiveMu.Unlock()
-	for guest.world.Position().Tick <= next {
-		guest.world.advance(1)
-		guest.c.TickClosed(guest.world.Position().Tick)
-	}
-	installs, asked := guest.world.installs(), guest.stat("snapshot.request_bytes")
-	guest.c.applyRepair(repair)
-	host.world.advance(next - host.world.Position().Tick)
+	guest.c.TickClosed(tick)
 	if err := host.c.Publish(); err != nil {
 		t.Fatal(err)
 	}
+	proved := guest.stat("snapshot.corrections_hash_only")
+	guest.c.Receive(1, before)
 	deliver([]*run{guest}, 1)
-	if n, off := guest.world.installs()-installs, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != 0 || guest.stat("snapshot.request_bytes") == asked {
-		t.Fatalf("past the index of tick %d the guest installed %d repairs and answered it in %d bytes, %d read off their tick, want one and an answer at its own",
-			next, n, guest.stat("snapshot.request_bytes")-asked, off)
+	if n, off := guest.stat("snapshot.corrections_hash_only")-proved, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != 0 {
+		t.Fatalf("the index of tick %d, beside the whole world of the one before it, was proved %d times and read %d off its tick, want it proved there", tick, n, off)
+	}
+
+	host.world.advance(1)
+	guest.world.advance(2) // past the tick of the next, which nothing read
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	if deliver([]*run{guest}, 1); guest.stat("snapshot.manifests_off_tick") != 1 {
+		t.Fatalf("an index compared a tick past its own counts %d off its tick, want one", guest.stat("snapshot.manifests_off_tick"))
+	}
+}
+
+// TestARepairLeavesWhatTicksWereReadOf: on a link a cadence long a repair lands at the tick
+// of the index after its own, or past it. That index is answered as its tick was read all
+// the same, so a guest that goes astray again and again is repaired at every index, not at
+// every other.
+func TestARepairLeavesWhatTicksWereReadOf(t *testing.T) {
+	t.Parallel()
+	for past := range uint64(2) {
+		host, guest := exchange(t)
+		diverge(guest, 9)
+		repair, _ := outstandingRepair(t, host, guest, nil)
+		guest.c.selectiveMu.Lock()
+		next := guest.c.selective.newest.Next
+		guest.c.selectiveMu.Unlock()
+		for guest.world.Position().Tick < next+past {
+			guest.world.advance(1)
+			guest.c.TickClosed(guest.world.Position().Tick)
+		}
+		installs, level := guest.world.installs(), guest.stat("snapshot.corrections_hash_only")
+		guest.c.applyRepair(repair)
+		host.world.advance(next - host.world.Position().Tick)
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver([]*run{guest}, 1)
+		if n, off := guest.world.installs()-installs, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != 0 || guest.stat("snapshot.corrections_hash_only") != level {
+			t.Errorf("%d ticks past the index of tick %d the guest installed %d repairs, read %d indexes off their tick and proved %d, want one, and that index answered as read",
+				past, next, n, off, guest.stat("snapshot.corrections_hash_only")-level)
+		}
 	}
 }
 
@@ -1128,30 +1092,6 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			}
 			runs[2].c.ReceiveSelective(uint8(network.MsgStateShard), 1, repair[0])
 			return succeeds(runs)
-		},
-		"a guest past the tick, whose reading of it an install wrote over": func() (*run, *run, []*run) {
-			host, guest := exchange(t)
-			for _, r := range []*run{host, guest} {
-				r.world.moves = true
-				r.world.advance(3)
-			}
-			before, err := snapshot.EncodeCapture(host.world.world)
-			if err != nil {
-				t.Fatal(err)
-			}
-			host.world.advance(1)
-			host.world.setHeld(true)
-			diverge(guest, 9)
-			guest.c.selectiveMu.Lock()
-			guest.c.selective.want = []uint64{host.world.Position().Tick}
-			guest.c.selectiveMu.Unlock()
-			for range 2 {
-				guest.world.advance(1)
-				guest.c.TickClosed(guest.world.Position().Tick)
-			}
-			guest.world.setHeld(true)
-			guest.c.Receive(1, before)
-			return host, guest, []*run{host, guest}
 		},
 		"a peer out of the exchange whose world waits behind a repair": func() (*run, *run, []*run) {
 			host, guest, runs := slowLink(t)

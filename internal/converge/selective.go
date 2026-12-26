@@ -54,9 +54,6 @@ type readWorld struct {
 	index   *snapshot.Manifest // nil over a whole capture
 }
 
-// errLeftToNext leaves an index unanswered for the one after it; see worldAt.
-var errLeftToNext = errors.New("no reading of the index's tick stands, and the next is yet to close")
-
 // selectiveState is the exchange half of the correction protocol, on whichever side
 // this run turns out to be. selectiveMu rather than publishMu covers it, and that is
 // a lock-order rule: the order here is publishMu then the world lock, and inbound
@@ -673,10 +670,8 @@ func (c *Corrections) holdsRetention(tick uint64) bool {
 }
 
 // worldAt is this instance's world at the tick want names: the reading TickClosed
-// took there, with its index when one was built in place against want, or the present.
-// Off its tick every row that moves would differ, and buy a whole world: with no reading,
-// want is left to the next index where that is of a tick yet to close, and is counted where
-// it is not, where a hold brings none, or where a whole world is asked for whatever it says.
+// took there, with its index when one was built in place against want, or the
+// present when neither stands, which is counted where the clock is past the tick.
 func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.SharedCapture, *snapshot.Manifest, error) {
 	var (
 		at    readWorld
@@ -693,7 +688,6 @@ func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.Shared
 		}
 	}
 	c.selective.at = kept
-	asks := c.selective.wantKeyframe
 	c.selectiveMu.Unlock()
 	if found && at.index == nil {
 		return at.capture, nil, nil
@@ -703,12 +697,10 @@ func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.Shared
 		return at.capture, at.index, nil
 	}
 	// An index built against another manifest proves nothing about this one, and
-	// its capture holds no rows to repair: the present answers.
+	// its capture holds no rows to repair: the present answers, off its tick unless an
+	// install took the reading of the tick that stands.
 	cap, err := c.inst.CaptureShared()
 	if cap.Header.Tick != want.Header.Tick {
-		if want.Next > cap.Header.Tick && !asks && !c.inst.Held() {
-			return cap, nil, errLeftToNext
-		}
 		c.tel.ManifestsOffTick.Add(1)
 	}
 	return cap, nil, err
@@ -845,10 +837,6 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) (t
 
 	started := time.Now() // [wall] telemetry only; outside the world lock
 	mine, index, err := c.worldAt(want)
-	if errors.Is(err, errLeftToNext) {
-		m.BaselineRefusals.Add(1)
-		return 0, false
-	}
 	if err != nil {
 		c.log.Warn("converge", "msg", "manifest comparison not captured", "error", err.Error())
 		return 0, false

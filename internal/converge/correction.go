@@ -1377,12 +1377,12 @@ func (c *Corrections) commit(cap snapshot.SharedCapture, proved bool) error {
 	}
 	c.offerProvedLocked(cap)
 	c.installedMu.Unlock()
-	// An index of a tick read before a body moved this world would ask for all it brought. A
-	// repair costs its few pages again, and dropping the readings for one would leave every
-	// other index unanswered where a round trip is a cadence long.
-	if !proved && diff.Entries > 0 {
+	// What was read of this tick is of the world before a body, which an index of it would
+	// have this guest ask for all over again: the present answers, that tick's as it stands.
+	// A repair costs its few pages again, and may bring what went astray since.
+	if at := c.inst.Position().Tick; !proved {
 		c.selectiveMu.Lock()
-		c.selective.at = nil
+		c.selective.at = slices.DeleteFunc(c.selective.at, func(r readWorld) bool { return r.capture.Header.Tick == at })
 		c.selectiveMu.Unlock()
 	}
 

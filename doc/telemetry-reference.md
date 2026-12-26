@@ -318,7 +318,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.predictions_confirmed` (int) | Held kills released as `EventSpeciesKillConfirmed`: proved by an authoritative capture, paid out past `PredictionLedgerMax`, or released once nothing corrects this instance |
 | `snapshot.predictions_dropped` (int) | Held kills an authoritative capture refuted: the entity is still alive a convergence floor (`SnapshotFloorKeyframeTicks`) later, or the authority's allocator never issued it |
 | `snapshot.manifests_sent`, `snapshot.manifests_received` (int) | Correction indexes published, and indexes received, including superseded ones |
-| `snapshot.manifests_off_tick` (int) | Indexes compared against this receiver's present because no reading at their tick was held and no later index was to be waited for |
+| `snapshot.manifests_off_tick` (int) | Indexes compared against this receiver's present because no reading at their tick was held |
 | `snapshot.manifest_bytes_sent`, `snapshot.manifest_bytes_received` (int) | What the indexes cost. On a converged link, this is the whole of a correction |
 | `snapshot.corrections_hash_only` (int) | Corrections that carried no state because the roots agreed |
 | `snapshot.manifests_in_place` (int) | Ticks a guest read off its live world as they closed, because the index it held for the tick agreed with its root: the hash-only answer, with no capture copied |

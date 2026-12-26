@@ -201,18 +201,15 @@ func TestAWorldThatCameTooLateIsNotAskedForAgain(t *testing.T) {
 		}
 
 		diverge(guest, 9)
-		for range 2 * parameter.SnapshotCadenceMinTicks { // one index to promise a tick, one to be read at it
-			for _, r := range runs {
-				r.world.advance(1)
-			}
-			guest.c.TickClosed(guest.world.Position().Tick)
-			if err := host.c.PublishDue(); err != nil {
-				t.Fatal(err)
-			}
-			deliver(runs, 3)
+		for _, r := range runs {
+			r.world.advance(1)
 		}
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 3)
 		if pages, again := guest.stat("snapshot.pages_repaired"), host.stat("snapshot.keyframes")-made; pages == 0 || again != 0 {
-			t.Fatalf("staged in %d ticks, the indexes after it repaired %d pages with %d whole worlds made, want its pages alone", stages, pages, again)
+			t.Fatalf("staged in %d ticks, the index after it repaired %d pages with %d whole worlds made, want its pages alone", stages, pages, again)
 		}
 	}
 }
