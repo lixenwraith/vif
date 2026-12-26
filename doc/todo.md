@@ -2179,6 +2179,21 @@ capture, a manifest, a shard set and a request (`filledWorld`), or the PROXY hea
 route frame. Owed: a target each that takes its input whole or refuses it, seeded from
 the encoder its package's tests hold.
 
+### Publish the succession chain as an entry goes with no departure
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/authority.go` (`ForgetReachable`, `appendChain`,
+  `PublishChain`)
+- Guide: [Multiplayer §5.3](multi-player.md#53-reachability-under--authority-migrate)
+
+A joiner's address is noted and published as its handshake ends. One that then fails its
+gate is dropped on the host alone, no departure crossing for it, so every guest lists it
+until the next list and waits a window for it after a loss. A place taken back as a hold
+ends does the reverse: the host keeps its entry and the guests drop it. The holder marks
+the chain due whenever it drops an entry or takes one back, and publishes an empty chain
+too.
+
 ### Pin the netcode rules only examples hold
 
 - Priority: P2

@@ -555,37 +555,53 @@ func TestADialProvesEveryKeyItNamesOrNone(t *testing.T) {
 	}
 }
 
-// TestASuccessionMessageIsItsAuthorsAlone: a report, a handoff record and a chain
+// TestASuccessionMessageIsItsAuthorsAlone: a report, a handoff record and a chain each
 // verify under the key of the participant they name as author, as encoded and decoded,
 // and under no other key, altered, unsigned, or signed as another kind of message.
 func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
+	signedAs(t, "report", AuthorityReport{Term: FirstTerm, From: 3, Lost: 1, Via: 2},
+		func(r AuthorityReport) (AuthorityReport, error) {
+			body, _ := EncodeAuthorityReport(r)
+			return DecodeAuthorityReport(body)
+		},
+		func(r *AuthorityReport) { r.Lost = 2 }, func(r *AuthorityReport) *[]byte { return &r.Sig })
+	signedAs(t, "handoff", HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Roster: []RosterEntry{{ID: 2, Slot: 1}}},
+		func(r HandoffRecord) (HandoffRecord, error) {
+			body, _ := EncodeHandoff(r)
+			return DecodeHandoff(body)
+		},
+		func(r *HandoffRecord) { r.Authority = 3 }, func(r *HandoffRecord) *[]byte { return &r.Sig })
+	signedAs(t, "peers", PeerListRecord{Term: FirstTerm, Authority: 1, Chain: SuccessionChain{{ID: 2, Addr: "10.0.0.2:7777"}}},
+		func(r PeerListRecord) (PeerListRecord, error) {
+			body, _ := EncodePeerList(r)
+			return DecodePeerList(body)
+		},
+		func(r *PeerListRecord) { r.Chain = nil }, func(r *PeerListRecord) *[]byte { return &r.Sig })
+}
+
+// signedAs holds one kind of succession message to its author's signature in its domain.
+func signedAs[T interface {
+	Sign(Key) T
+	Verify(string) bool
+}](t *testing.T, domain string, m T, wire func(T) (T, error), alter func(*T), sig func(*T) *[]byte) {
+	t.Helper()
 	author, other := NewKey(), NewKey()
-	rep := AuthorityReport{Term: FirstTerm, From: 3, Lost: 1, Via: 2}.Sign(author)
-	body, _ := EncodeAuthorityReport(rep)
-	back, err := DecodeAuthorityReport(body)
+	back, err := wire(m.Sign(author))
 	if err != nil || !back.Verify(author.ID()) {
-		t.Fatalf("a signed report does not verify after the wire: %v", err)
+		t.Fatalf("a signed %s does not verify after the wire: %v", domain, err)
 	}
-	back.Lost = 2
-	if back.Verify(author.ID()) || rep.Verify(other.ID()) || rep.Verify("") || (AuthorityReport{From: 3}).Verify(author.ID()) {
-		t.Fatal("an altered, another's or an unsigned report verifies")
+	if back.Verify(other.ID()) || back.Verify("") || m.Verify(author.ID()) {
+		t.Errorf("another's or an unsigned %s verifies", domain)
 	}
-	rec := HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Roster: []RosterEntry{{ID: 2, Slot: 1, Key: author.ID()}}}.Sign(author)
-	raw, _ := EncodeHandoff(rec)
-	got, err := DecodeHandoff(raw)
-	if err != nil || !got.Verify(author.ID()) {
-		t.Fatalf("a signed record does not verify after the wire: %v", err)
+	if alter(&back); back.Verify(author.ID()) {
+		t.Errorf("an altered %s verifies", domain)
 	}
-	got.Authority = 3
-	if got.Verify(author.ID()) || rec.Verify(other.ID()) {
-		t.Fatal("an altered or another's record verifies")
-	}
-	list := PeerListRecord{Term: FirstTerm, Authority: 1, Chain: SuccessionChain{{ID: 2, Addr: "10.0.0.2:7777"}}}
-	plain, _ := json.Marshal(list)
-	reported := list
-	reported.Sig = ed25519.Sign(author.private, signable("report", plain))
-	if list = list.Sign(author); !list.Verify(author.ID()) || reported.Verify(author.ID()) {
-		t.Fatal("a chain does not verify as its holder's list, or does under a signature made for a report")
+	plain, _ := json.Marshal(m)
+	for _, as := range []string{"report", "handoff", "peers"} {
+		*sig(&m) = ed25519.Sign(author.private, signable(as, plain))
+		if got := m.Verify(author.ID()); got != (as == domain) {
+			t.Errorf("a %s signed as a %s verifies %t", domain, as, got)
+		}
 	}
 }
 

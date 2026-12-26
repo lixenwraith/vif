@@ -401,8 +401,9 @@ raw one on toward the authority. It takes both from its **way up** alone, the
 authority's link or the relay's it follows (`NetworkSystem.WayUp`), whatever an
 envelope says of itself, and the authority takes neither from anyone; one with no way
 up takes nothing but an epoch of its own back, from the link it then follows (§5). A
-producer with a link of its own is heard only on it, a bot behind its holder only on
-the holder's, and a person behind a relay on the link that carries it (§5); its
+producer with a link of its own is heard only on it, where that is no peer link that
+brings nothing, a bot behind its holder only on the holder's, and a person behind a
+relay on the link that carries it (§5); its
 identity on another is refused, at the authority and at each relay on the way, and one
 nobody holds has no link. A slow or stalling participant therefore delays only its own
 actions and pays for the corrections that repair its own early copies.
@@ -679,8 +680,9 @@ its place, at the authority and at each relay between, or as its membership repo
 names one (`CarriedOn`), so nobody else speaks for it before its first epoch, and a
 relay whose own path moves takes those behind it along. Another link carries it only
 once that one has gone, another relay is named, or `NetworkEpochWindow` ticks passed
-with no epoch of its taken there, as when its run found another path (§5.1). A
-departure, or a join given up, clears the
+with no epoch of its taken there, as when its run found another path (§5.1); a link of
+its own takes over as soon as it brings one, a peer link too. A departure, or a join
+given up, clears the
 record, and none is made for a place away until its return names one; a run whose relay
 departed forgets that one as its way up too, since the identity may be another's next.
 
