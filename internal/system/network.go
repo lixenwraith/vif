@@ -197,8 +197,9 @@ type NetworkSystem struct {
 	snapshot link.SnapshotAssembly
 
 	// authorityTick is the newest tick of this run the authority is known to have
-	// closed, by its epochs; see noteAuthorityTick.
-	authorityTick uint64
+	// closed, by its epochs, and farTick what the last one past the apply window named;
+	// see noteAuthorityTick.
+	authorityTick, farTick uint64
 
 	// suffix retains ordinary crossings for projection; barrier-bound artifacts
 	// are retained in applied instead. lostSeq marks the newest evicted sequence:
@@ -599,7 +600,7 @@ func (s *NetworkSystem) Init() {
 		s.carriers[i].at = 1 // who is behind whom stands; the ticks they were heard at start over
 	}
 	s.leadCount, s.leadPushed = 0, 0
-	s.snapshot, s.authorityTick = link.SnapshotAssembly{}, 0
+	s.snapshot, s.authorityTick, s.farTick = link.SnapshotAssembly{}, 0, 0
 
 	// Held derivations go for the reason the replay suffix below does: a reward the
 	// authority never proved belongs to the run that predicted it, and that run has
@@ -2537,12 +2538,12 @@ func (s *NetworkSystem) dispatchMessage(from uint32, msg *link.Message) {
 }
 
 // receiveCorrection queues a complete authoritative body for installation between
-// ticks: draining holds the world lock an install takes itself. Its chunks come on the
-// way up alone, so the authority takes none, and describe no tick past the horizon. A
+// ticks: draining holds the world lock an install takes itself. Its chunks come where
+// exchanges says, so the authority takes none, and describe no tick past the horizon. A
 // malformed transfer resets the assembly, because every keyframe is self-sufficient and
 // the recovery is the next one.
 func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
-	if !s.WayUp(from) {
+	if !s.exchanges(network.MsgStateCorrection, from) {
 		s.statForged.Add(1)
 		return
 	}
@@ -2585,7 +2586,7 @@ func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
 // not ask names pages it retains nothing for, so forwarding a manifest is a
 // retention decision the session layer makes (Corrections.forwardManifest).
 func (s *NetworkSystem) receiveSelective(kind link.MessageType, from uint32, body []byte) {
-	if from == 0 || !s.exchanges(kind, from) {
+	if !s.exchanges(kind, from) {
 		s.statForged.Add(1)
 		return
 	}
@@ -2594,27 +2595,35 @@ func (s *NetworkSystem) receiveSelective(kind link.MessageType, from uint32, bod
 	}
 }
 
-// exchanges reports whether the link from may bring one kind of the selective exchange:
-// a request where that link is behind this instance, all else on its way up, so never at
-// the authority. With no way up an index is read off any link, as a succession frame is:
-// what a later host sends is how a run whose relay went over to it hears of its term.
+// exchanges reports whether the link from may bring one kind of correction artifact: a
+// request where that link is behind this instance, all else on its way up, so never at
+// the authority. With no way up an index and a body are read off any link, as a
+// succession frame is: a later host's come beside its record, before that is adopted, or
+// are how a run whose relay went over to it hears of its term.
 func (s *NetworkSystem) exchanges(kind link.MessageType, from uint32) bool {
 	switch {
+	case from == 0 || kind != network.MsgStateRequest && s.isCoordinator():
+		return false
 	case kind == network.MsgStateRequest:
 		return s.down(from)
-	case s.isCoordinator():
-		return false
+	case kind == network.MsgStateManifest || kind == network.MsgStateCorrection:
+		return s.WayUp(from) || s.up() == 0
 	}
-	return s.WayUp(from) || kind == network.MsgStateManifest && s.up() == 0
+	return s.WayUp(from)
 }
 
 // noteAuthorityTick takes what an epoch of the authority's says of its clock. One past
-// the apply window, which is refused, still took a tick to make: it counts for that one
-// whatever it names, so a run that stopped hears how far behind it is and no single
-// epoch moves the horizon out of reach.
+// the apply window is refused, and one alone could name any tick, so it is believed once
+// another stands within a window of it: a run that stopped hears how far behind it is,
+// whatever it missed, and no single epoch moves the horizon.
 func (s *NetworkSystem) noteAuthorityTick(produced uint64) {
-	if window := s.localTick() + parameter.NetworkApplyWindowTicks; produced > window {
-		produced = min(produced, max(window, s.authorityTick+1))
+	const window = parameter.NetworkApplyWindowTicks
+	produced = min(produced, parameter.SnapshotTickMax)
+	if produced > s.localTick()+window {
+		far := s.farTick
+		if s.farTick = produced; far == produced || max(far, produced)-min(far, produced) > window {
+			return
+		}
 	}
 	s.authorityTick = max(s.authorityTick, produced)
 }

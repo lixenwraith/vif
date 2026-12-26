@@ -472,8 +472,9 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 
 // TestACorrectionIsTakenOffTheWayUpAlone: a correction's chunk is assembled, and passed to
 // those behind this instance, off its way up, the authority's link or its relay's, and off
-// no other link. The authority takes none, so it passes none on. One describing a tick past
-// the horizon, or a run past the next, is refused, and a transfer after it completes.
+// no other link; with no way up off any, as a later host's comes beside its record. The
+// authority takes none, so it passes none on. One describing a tick past the horizon, or a
+// run past the next, is refused, and a transfer after it completes.
 func TestACorrectionIsTakenOffTheWayUpAlone(t *testing.T) {
 	t.Parallel()
 	const tick = 100
@@ -489,11 +490,12 @@ func TestACorrectionIsTakenOffTheWayUpAlone(t *testing.T) {
 		local uint32
 		peers []uint32
 		relay uint32
-		up    uint32 // the link a correction is taken on, none at the authority
+		takes []uint32 // the links a correction is taken on
 	}{
 		{name: "at the authority", local: 1, peers: []uint32{2, 5}},
-		{name: "with a link to the authority", local: 3, peers: []uint32{1, 2, 5}, up: 1},
-		{name: "behind a relay", local: 3, peers: []uint32{2, 4, 5}, relay: 2, up: 2},
+		{name: "with a link to the authority", local: 3, peers: []uint32{1, 2, 5}, takes: []uint32{1}},
+		{name: "behind a relay", local: 3, peers: []uint32{2, 4, 5}, relay: 2, takes: []uint32{2}},
+		{name: "with no way up", local: 3, peers: []uint32{4, 5}, takes: []uint32{4, 5}},
 	} {
 		port := &linkedPort{peers: tc.peers}
 		s := sessionSystem(t, tc.local, tick, port)
@@ -514,7 +516,7 @@ func TestACorrectionIsTakenOffTheWayUpAlone(t *testing.T) {
 			}
 			return len(port.sent)
 		}
-		beside := slices.DeleteFunc(append([]uint32{0}, tc.peers...), func(id uint32) bool { return id == tc.up && id != 0 })
+		beside := slices.DeleteFunc(append([]uint32{0}, tc.peers...), func(id uint32) bool { return slices.Contains(tc.takes, id) })
 		for _, from := range beside {
 			if sent := bring(from, chunks(0, tick)); sent != 0 || len(took) != 0 {
 				t.Errorf("%s: a correction on link %d was assembled for %v and passed on %d times, want neither", tc.name, from, took, sent)
@@ -523,21 +525,23 @@ func TestACorrectionIsTakenOffTheWayUpAlone(t *testing.T) {
 		if refused := s.statForged.Load(); refused != int64(2*len(beside)) {
 			t.Errorf("%s: %d chunks counted refused, want both on each of links %v", tc.name, refused, beside)
 		}
-		if tc.up == 0 {
+		if len(tc.takes) == 0 {
 			continue
 		}
+		up := tc.takes[0]
 		horizon := uint64(tick + parameter.NetworkApplyWindowTicks)
 		for _, past := range [][][]byte{chunks(0, horizon+1), chunks(1, horizon+1), chunks(2, 1)} {
-			if sent := bring(tc.up, past); sent != 0 || len(took) != 0 {
+			if sent := bring(up, past); sent != 0 || len(took) != 0 {
 				t.Errorf("%s: a correction past the horizon was taken for %v and passed on %d times, want neither", tc.name, took, sent)
 			}
 		}
 		if refused := s.statRefusedTick.Load(); refused != 6 {
 			t.Errorf("%s: %d chunks past the horizon counted, want all 6", tc.name, refused)
 		}
-		for _, frames := range [][][]byte{chunks(0, tick+4), chunks(0, horizon), chunks(1, 1)} { // the next run's first world too
-			if sent := bring(tc.up, frames); sent != len(frames) || !slices.Equal(took, []uint32{tc.up}) {
-				t.Errorf("%s: a correction on link %d was taken for %v and passed on %d times, want once and in each chunk", tc.name, tc.up, took, sent)
+		for i, frames := range [][][]byte{chunks(0, tick+4), chunks(0, horizon), chunks(1, 1)} { // the next run's first world too
+			on := tc.takes[i%len(tc.takes)]
+			if sent := bring(on, frames); on != 5 && sent != len(frames) || !slices.Equal(took, []uint32{on}) {
+				t.Errorf("%s: a correction on link %d was taken for %v and passed on %d times, want once and in each chunk", tc.name, on, took, sent)
 			}
 			took = nil
 		}
@@ -587,31 +591,38 @@ func TestTheSelectiveExchangeIsTakenWhereItMayBeSaid(t *testing.T) {
 	}
 }
 
-// TestAStoppedRunHearsHowFarItsAuthorityWent: an epoch past the apply window is refused and
-// still took its authority a tick, so a run that stopped learns from their count which tick
-// a correction may bring it to; one naming a far tick counts for that one tick alone, and
-// a participant's own for none.
+// TestAStoppedRunHearsHowFarItsAuthorityWent: an epoch past the apply window is refused, and
+// believed of its authority's clock once another stands within a window of it, so a run that
+// stopped learns which tick a correction may bring it to, whatever it missed meanwhile. One
+// alone, a copy of it, or a participant's own moves nothing, and a new run starts over.
 func TestAStoppedRunHearsHowFarItsAuthorityWent(t *testing.T) {
 	t.Parallel()
-	const tick, window = 100, parameter.NetworkApplyWindowTicks
+	const tick, window, went = 100, parameter.NetworkApplyWindowTicks, 10 * parameter.NetworkApplyWindowTicks
 	s := sessionSystem(t, 3, tick, &linkedPort{peers: []uint32{1}})
 	s.scheduleCrossings(1, boundsBatch(t, 2, tick+window, tick+window, 1, 0))
 	if got := s.Horizon(); got != tick+window {
 		t.Fatalf("a run that heard no epoch of its authority's takes a correction up to %d, want its clock's window %d", got, tick+window)
 	}
-	const missed = 3 * window
-	for at := uint64(tick + 1); at <= tick+missed; at++ {
-		s.scheduleCrossings(1, rawBatch(t, 1, at))
+	for _, heard := range []struct {
+		what      string
+		at, takes uint64
+	}{
+		{"one in step", tick + 4, tick + 4 + window},
+		{"one naming the last tick there is", math.MaxUint64, tick + 4 + window},
+		{"a copy of it", math.MaxUint64, tick + 4 + window},
+		{"the first after a stop", tick + went, tick + 4 + window},
+		{"another, a window of epochs missed between them", tick + went + window, tick + went + 2*window},
+		{"an earlier one by a second way up", tick + went + 1, tick + went + 2*window},
+		{"the next", tick + went + window + 1, tick + went + 2*window + 1},
+	} {
+		s.scheduleCrossings(1, rawBatch(t, 1, heard.at))
+		if got := s.Horizon(); got != heard.takes {
+			t.Fatalf("after %s a correction may describe tick %d, want %d", heard.what, got, heard.takes)
+		}
 	}
-	if s.statRefusedTick.Load() == 0 {
-		t.Fatal("no epoch was past the apply window: the run missed too little to test")
-	}
-	if got := s.Horizon(); got != tick+missed+window {
-		t.Fatalf("after %d of its authority's epochs a correction may describe tick %d, want %d", missed, got, tick+missed+window)
-	}
-	s.scheduleCrossings(1, rawBatch(t, 1, math.MaxUint64))
-	if got := s.Horizon(); got != tick+missed+window+1 {
-		t.Fatalf("one epoch naming the last tick there is moved the horizon to %d, want one tick on", got)
+	s.Init()
+	if got := s.Horizon(); got != tick+window {
+		t.Fatalf("in a new run a correction may describe tick %d, want its clock's window %d", got, tick+window)
 	}
 }
 

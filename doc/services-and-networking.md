@@ -757,9 +757,12 @@ a run's way up alone ([Multiplayer
 takes none, and only up to the next run and the horizon, `NetworkApplyWindowTicks`
 past the newest tick the authority is known to have closed, or past this run's own
 clock where that is later: one further on would order ahead of every real transfer
-after it. An epoch refused for standing past the apply window still counts as the one
-tick it took to make (`NetworkSystem.Horizon`), so a run that stopped takes the world
-that brings it back. The gate's `SessionOffer`
+after it. An epoch refused for standing past the apply window is believed of the
+authority's clock once another stands within a window of it (`NetworkSystem.Horizon`),
+so a run that stopped takes the world that brings it back, whatever it missed, and no
+single epoch moves the horizon. With no way up a chunk is read off any link, as a later
+host's comes beside its record, and its body is refused off all but the way up as it is
+resolved. The gate's `SessionOffer`
 names `snapshot_tick` and `snapshot_bytes` before the transfer starts, so a stream
 that stops halfway is a failed join rather than a world installed from a prefix.
 
