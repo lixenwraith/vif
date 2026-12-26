@@ -98,7 +98,6 @@ type Corrections struct {
 	haveBase       bool
 	lastInstalled  uint64
 	keyTick        uint64
-	haveKeyTick    bool
 	refusedAt      uint64
 	haveRefused    bool
 	guestBreached  bool
@@ -210,10 +209,9 @@ type peerPublisher struct {
 	owed   *owedSend
 
 	// worldTick is the newest tick this peer had been sent, a whole world's or an index's,
-	// as the last frame of its last whole world left, if worldLeft; see answered. wholeTick
-	// is the tick of the newest whole world it was owed, the one baseline it is known to hold.
+	// as the last frame of its last whole world left; see answered. wholeTick is the tick of
+	// the newest whole world it was owed, the one baseline it is known to hold.
 	worldTick, wholeTick uint64
-	worldLeft            bool
 }
 
 // owedSend is one thing a peer is owed: a correction body in chunks, or one answer
@@ -245,7 +243,7 @@ func (p *peerPublisher) owe(s owedSend) {
 // made without: one owed, one leaving, or one that left behind the index of that tick,
 // which the peer reads after it.
 func (p *peerPublisher) answered(tick uint64) bool {
-	return p.flight.whole && len(p.flight.frames) > 0 || p.owed != nil && p.owed.whole || p.worldLeft && tick <= p.worldTick
+	return p.flight.whole && len(p.flight.frames) > 0 || p.owed != nil && p.owed.whole || tick <= p.worldTick
 }
 
 // drains reports whether this peer's link delivers size bytes within
@@ -419,9 +417,10 @@ func (c *Corrections) publishRound(force bool) error {
 	// A body owed to a link still delivering waits behind it. A keyframe the link
 	// could not deliver within SnapshotKeyframeDrain is not sent on schedule: the
 	// index and its pages lead it, and a whole world goes on request. A keyframe no
-	// due link takes now waits.
+	// due link takes now waits. The round that opens a held game goes whole to all: no
+	// epoch waits behind it, and a guest whose own reset is on its way keeps a body alone.
 	keySize := c.sizesLocked().Keyframe
-	drains := func(id uint32) bool { return c.peers[id].drains(keySize) }
+	drains := func(id uint32) bool { return held && !c.haveKey || c.peers[id].drains(keySize) }
 	due := c.dueLocked(ids, tick, force, keyframe)
 	if keyframe && !slices.ContainsFunc(due, func(id uint32) bool { return drains(id) && !c.busyLocked(port, id) }) {
 		keyframe, due = false, c.dueLocked(ids, tick, force, false)
@@ -463,8 +462,6 @@ func (c *Corrections) publishRound(force bool) error {
 		switch {
 		case mErr != nil:
 			c.log.Warn("converge", "msg", "correction index not published", "error", mErr.Error())
-		case !keyframe && !c.haveKey:
-			bodyPeers = nil // no whole world was read in this run for a difference to name
 		case !keyframe && c.canAnswerEveryParticipantLocked(ids):
 			bodyPeers = owed
 		default:
@@ -476,7 +473,8 @@ func (c *Corrections) publishRound(force bool) error {
 		}
 	}
 
-	body, encodeDur, err := c.encodeBodyLocked(cap, keyframe, keyframe || len(bodyPeers) > 0)
+	// No difference is made until a whole world was read in this run for it to name
+	body, encodeDur, err := c.encodeBodyLocked(cap, keyframe, keyframe || c.haveKey && len(bodyPeers) > 0)
 	if err != nil {
 		return err
 	}
@@ -664,7 +662,7 @@ func (c *Corrections) releaseLocked(port engine.NetworkPort) {
 				break
 			}
 			if p.flight.frames = p.flight.frames[1:]; len(p.flight.frames) == 0 && p.flight.whole {
-				p.worldTick, p.worldLeft = max(p.flight.tick, p.manifestTick), true
+				p.worldTick = max(p.flight.tick, p.manifestTick)
 			}
 		}
 		// What the link did not take waits on it, and a link past the bound would hold
@@ -951,8 +949,8 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	c.nextBroadcast = 0
 	for _, p := range c.peers {
 		p.nextTick, p.manifestTick, p.answeredTick, p.provedTick = 0, 0, 0, 0
-		p.flight, p.owed, p.worldTick, p.worldLeft, p.wholeTick = owedSend{}, nil, 0, false, 0
-		p.silence, p.wide = 0, 0
+		p.flight, p.owed, p.worldTick, p.wholeTick = owedSend{}, nil, 0, 0
+		p.silence, p.wide, p.capacityTick = 0, 0, 0
 		for i := range p.relayed {
 			p.relayed[i].Proved = 0
 		}
@@ -965,7 +963,7 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	// integrity hash, which a world from another run cannot, and a successor seeds
 	// from it only within its run (BecomeAuthority).
 	c.installedMu.Lock()
-	c.lastInstalled, c.keyTick, c.haveKeyTick, c.haveRefused = 0, 0, false, false
+	c.lastInstalled, c.keyTick, c.haveRefused = 0, 0, false
 	c.held, c.haveHeld = snapshot.SharedCapture{}, false
 	c.lastProved, c.haveProved = snapshot.SharedCapture{}, false
 	c.installedMu.Unlock()
@@ -1000,7 +998,7 @@ func (c *Corrections) KeyframeAt(run, minTick uint64, deadline time.Time) ([]byt
 		if minTick > at.Tick && c.inst.Held() {
 			minTick = at.Tick
 		}
-		if c.haveKey && c.baseline.Header.Tick >= minTick {
+		if c.keyReadLocked() && c.baseline.Header.Tick >= minTick {
 			var err error
 			if c.keyBody == nil {
 				c.keyBody, err = c.inst.Encoder().EncodeCapture(c.baseline)
@@ -1031,6 +1029,12 @@ func (c *Corrections) KeyframeAt(run, minTick uint64, deadline time.Time) ([]byt
 		case <-poll.C:
 		}
 	}
+}
+
+// keyReadLocked reports whether the baseline is a world read under the term held: the one
+// a successor is seeded with was not, and is refused as stale. Caller MUST hold publishMu.
+func (c *Corrections) keyReadLocked() bool {
+	return c.haveKey && c.baseline.Header.Term == c.authority.Term()
 }
 
 // takeKeyframe reads the world and makes the result this host's baseline.
@@ -1364,18 +1368,17 @@ func (c *Corrections) commit(cap snapshot.SharedCapture, proved bool) error {
 	c.drainTransport()
 	c.installedMu.Lock()
 	c.lastInstalled = cap.Header.Tick
-	if proved {
-		c.provedWorldLocked(cap.Header.Tick)
-	} else if c.haveBase {
-		c.provedWorldLocked(min(cap.Header.Tick, c.installed.Header.Tick))
+	if at := cap.Header.Tick; proved {
+		c.keyTick = max(c.keyTick, at)
+	} else {
+		c.keyTick = max(c.keyTick, min(at, c.installed.Header.Tick))
 	}
 	c.offerProvedLocked(cap)
 	c.installedMu.Unlock()
-	// The reading kept of this tick is of the world before it: an index of it is compared
-	// against the present, which is that tick's as installed.
-	at := c.inst.Position().Tick
+	// Each reading kept is of the world before it, which an index would have this guest ask
+	// all of this one for: the present answers, that tick's as installed or near it.
 	c.selectiveMu.Lock()
-	c.selective.at = slices.DeleteFunc(c.selective.at, func(r readWorld) bool { return r.capture.Header.Tick == at })
+	c.selective.at = nil
 	c.selectiveMu.Unlock()
 
 	// What was just installed is provably the authority's world at that tick — a
@@ -1488,21 +1491,16 @@ func (c *Corrections) allProvedLocked(ids []uint32, tick uint64) bool {
 // meets the convergence floor as a whole keyframe would.
 func (c *Corrections) proved(tick uint64) {
 	c.installedMu.Lock()
-	c.provedWorldLocked(tick)
+	c.keyTick = max(c.keyTick, tick)
 	c.installedMu.Unlock()
 }
 
-// provedWorldLocked is proved for a caller that holds installedMu.
-func (c *Corrections) provedWorldLocked(tick uint64) {
-	c.keyTick, c.haveKeyTick = max(c.keyTick, tick), true
-}
-
 // provedTick is the newest tick this instance has proved it holds the authority's
-// world at, by a whole world, a repair or a matching root, and whether there is one.
-func (c *Corrections) provedTick() (uint64, bool) {
+// world at: by a whole world, a repair or a matching root.
+func (c *Corrections) provedTick() uint64 {
 	c.installedMu.Lock()
 	defer c.installedMu.Unlock()
-	return c.keyTick, c.haveKeyTick
+	return c.keyTick
 }
 
 // provedWait is one join waiting for a proved world at or past tick.

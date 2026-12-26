@@ -345,7 +345,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.cadence_links`, `snapshot.cadence_constrained_links` (int) | Links the schedule plans for, and how many of them are worse than nominal |
 | `snapshot.cadence_budget_bps` (int) | What the tightest link allows after the utilization share, priced on the rate it delivered while it was the limit (a join's capture, or frames held behind a backlog) and doubled every `SnapshotLinkCapacityTicks` a constrained plan goes without the link holding them again. Zero means no link has been read as the limit |
 | `snapshot.cadence_constrained` (bool) | A link moved the operating point worse than nominal. While a cadence is in force and no worse qualifier applies, the status bar shows `slow` |
-| `snapshot.cadence_floor_breached` (bool) | No schedule delivers a whole world inside the guaranteed window, or none arrived. The status bar shows `slow!` while a cadence is in force, and `:session` prints `BELOW THE CONVERGENCE FLOOR` |
+| `snapshot.cadence_floor_breached` (bool) | No schedule delivers a whole world inside the guaranteed window, or none was installed or proved here. The status bar shows `slow!` while a cadence is in force, and `:session` prints `BELOW THE CONVERGENCE FLOOR` |
 
 ### Engine, event and process
 

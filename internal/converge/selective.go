@@ -515,7 +515,7 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 	}
 	c.publishMu.Lock()
 	at := c.followRunLocked()
-	made := c.haveKey && c.baseline.Header.Term == c.authority.Term() // a successor's seed was not
+	made := c.keyReadLocked()
 	if !made || c.baseline.Header.Tick < minTick {
 		if made && at.Tick < c.lastKeyTick+parameter.SnapshotCadenceMinTicks && !c.inst.Held() {
 			c.publishMu.Unlock()
@@ -802,7 +802,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 	}
 	// A manifest or index no newer than the world this instance has proved buys
 	// nothing: compared off its tick, it would ask for a repair refused on arrival.
-	if proved, ok := c.provedTick(); ok && want.Header.Tick <= proved {
+	if proved := c.provedTick(); want.Header.Tick <= proved {
 		m.BaselineRefusals.Add(1)
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", "manifest names a tick this instance has proved past",
@@ -1023,6 +1023,7 @@ func (c *Corrections) requestKeyframe(from uint32, want snapshot.CorrectionManif
 		Version: snapshot.ManifestVersion, Schema: snapshot.Schema,
 		Tick: want.Header.Tick, Run: want.Header.Run,
 		Session: want.Header.Session, Term: want.Header.Term, Keyframe: true,
+		Relayed: c.relayedParticipants(),
 	})
 }
 

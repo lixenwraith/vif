@@ -299,12 +299,12 @@ func TestAHeldRepairMeetsTheFloorWhereItIsInstalled(t *testing.T) {
 	if guest.c.applyRepair(repair); !guest.c.holding() {
 		t.Fatalf("a repair of tick %d was not held at tick %d", tick, tick-2)
 	}
-	if at, _ := guest.c.provedTick(); at >= tick {
+	if guest.c.provedTick() >= tick {
 		t.Fatalf("a repair of tick %d counts as held there as it waits, at tick %d", tick, tick-2)
 	}
 	guest.world.advance(2)
 	guest.c.Apply()
-	if at, _ := guest.c.provedTick(); at != tick {
+	if at := guest.c.provedTick(); at != tick {
 		t.Fatalf("a repair of tick %d, installed there, counts for tick %d", tick, at)
 	}
 }

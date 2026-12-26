@@ -48,6 +48,9 @@ func TestBaselineBytesFollowTheirBaseline(t *testing.T) {
 			if err != nil || !done || !bytes.Equal(got, want) {
 				t.Fatalf("fallback differs from its current baseline: complete=%t err=%v", done, err)
 			}
+			if served, err := snapshot.DecodeCapture(got); err != nil || served.Header.Term != host.u.Term() {
+				t.Fatalf("a request was served a world of term %d, want the one held, %d: %v", served.Header.Term, host.u.Term(), err)
+			}
 		}
 		join, tick, err := host.c.KeyframeAt(host.world.Position().Run, host.c.baseline.Header.Tick, time.Now())
 		want, wantErr := snapshot.EncodeCapture(host.c.baseline)
@@ -76,8 +79,12 @@ func TestBaselineBytesFollowTheirBaseline(t *testing.T) {
 	host.c.BecomeAuthority(network.HandoffRecord{Term: cap.Header.Term})
 	made := host.stat("snapshot.keyframes")
 	check() // Succession replaces the baseline even at the same tick.
-	if host.stat("snapshot.keyframes") != made+1 {
-		t.Fatal("a request was answered with the world a successor was seeded with, of another term than it holds")
+	host.c.baseline.Header.Term++
+	if _, _, err := host.c.KeyframeAt(host.world.Position().Run, host.c.baseline.Header.Tick, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := host.stat("snapshot.keyframes") - made; n != 2 {
+		t.Fatalf("a request and a join had %d worlds read for them, want one each: a successor's seed is of another term than it holds", n)
 	}
 }
 
@@ -173,42 +180,40 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 	}
 }
 
-// TestAnIndexIsComparedWithTheWorldAsInstalled: the tick an index names is read as it
-// closes, and a body the same drain brought is installed after that. The index is compared
-// with the world the body left at that tick, so a guest asks for nothing it was just sent.
+// TestAnIndexIsComparedWithTheWorldAsInstalled: ticks an index names or promises are read as
+// they close, and a body the same drain brought is installed after that. The index is
+// compared with the world the body left, however many closed meanwhile, so a guest asks for
+// nothing it was just sent; one compared past its own tick is counted.
 func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 	t.Parallel()
-	host, guest := exchange(t)
-	host.world.advance(1)
-	before, err := snapshot.EncodeCapture(host.world.world)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host.world.advance(1)
-	guest.world.advance(2)
-	diverge(guest, 9)
-	tick := guest.world.Position().Tick
-	guest.c.selectiveMu.Lock()
-	guest.c.selective.want = []uint64{tick}
-	guest.c.selectiveMu.Unlock()
-	guest.c.TickClosed(tick)
-	if err := host.c.Publish(); err != nil {
-		t.Fatal(err)
-	}
-	proved := guest.stat("snapshot.corrections_hash_only")
-	guest.c.Receive(1, before)
-	deliver([]*run{guest}, 1)
-	if n, off := guest.stat("snapshot.corrections_hash_only")-proved, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != 0 {
-		t.Fatalf("the index of tick %d, beside the whole world of the one before it, was proved %d times and read %d off its tick, want it proved there", tick, n, off)
-	}
-
-	host.world.advance(1)
-	guest.world.advance(2) // past the tick of the next, which nothing read
-	if err := host.c.Publish(); err != nil {
-		t.Fatal(err)
-	}
-	if deliver([]*run{guest}, 1); guest.stat("snapshot.manifests_off_tick") != 1 {
-		t.Fatalf("an index compared a tick past its own counts %d off its tick, want one", guest.stat("snapshot.manifests_off_tick"))
+	for _, past := range []int64{0, 1} {
+		host, guest := exchange(t)
+		host.world.advance(1)
+		before, err := snapshot.EncodeCapture(host.world.world)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host.world.advance(1)
+		tick := host.world.Position().Tick
+		guest.world.advance(1)
+		diverge(guest, 9)
+		guest.c.selectiveMu.Lock()
+		guest.c.selective.want = []uint64{tick, tick + 1}
+		guest.c.selectiveMu.Unlock()
+		for range past + 1 {
+			guest.world.advance(1)
+			guest.c.TickClosed(guest.world.Position().Tick)
+		}
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		proved := guest.stat("snapshot.corrections_hash_only")
+		guest.c.Receive(1, before)
+		deliver([]*run{guest}, 1)
+		if n, off := guest.stat("snapshot.corrections_hash_only")-proved, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != past {
+			t.Errorf("%d ticks past the index of tick %d, beside the whole world of the one before it, it was proved %d times and read %d off its tick, want once and %d",
+				past, tick, n, off, past)
+		}
 	}
 }
 
@@ -546,8 +551,7 @@ func TestAManifestNoNewerThanTheProvedWorldIsRefused(t *testing.T) {
 		t.Fatal("the guest did not prove the published tick")
 	}
 	host.c.publishMu.Lock()
-	at, _ := guest.c.provedTick()
-	held, ok := host.c.retainedAtLocked(at)
+	held, ok := host.c.retainedAtLocked(guest.c.provedTick())
 	host.c.publishMu.Unlock()
 	if !ok {
 		t.Fatal("the host retained no index for the proved tick")
@@ -627,8 +631,8 @@ func TestARequestThePeerHasOutgrownIsNotServed(t *testing.T) {
 	}
 	deliver([]*run{guest}, 1)
 	deliver([]*run{host}, 1)
-	if proved, _ := guest.c.provedTick(); proved <= tick {
-		t.Fatalf("the guest proved %d, not past %d", proved, tick)
+	if guest.c.provedTick() <= tick {
+		t.Fatalf("the guest proved %d, not past %d", guest.c.provedTick(), tick)
 	}
 	sent, refused := host.stat("snapshot.shards_sent"), host.stat("snapshot.shards_refused")
 	host.c.ReceiveSelective(uint8(network.MsgStateRequest), 2, body)
@@ -976,7 +980,11 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			runs[0].c.publishMu.Lock()
 			runs[0].c.peers[3].capacity = 1
 			runs[0].c.publishMu.Unlock()
-			for _, r := range runs {
+			for i, r := range runs {
+				if i == 2 { // whose own reset is late, the held round there ahead of it
+					ticks := 0
+					rounds(runs[0], runs, func() bool { ticks++; return ticks > 20 })
+				}
 				world := capture(0, 0)
 				world.Header.Run++
 				r.world.setWorld(seal(world))
@@ -1024,6 +1032,37 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 	}
 }
 
+// TestARelaysOwnNeedNamesThoseBehindIt: a relay that asks for a whole world still answers for
+// those behind it, so the authority floods no body for want of somebody to answer.
+func TestARelaysOwnNeedNamesThoseBehindIt(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 3, [][2]int{{1, 2}, {2, 3}})
+	for range 3 {
+		for _, r := range runs {
+			r.world.advance(parameter.SnapshotCorrectionTicks)
+		}
+		if err := runs[0].c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 4)
+	}
+	behind := func() uint64 {
+		runs[0].c.publishMu.Lock()
+		defer runs[0].c.publishMu.Unlock()
+		return runs[0].c.provedLocked([]uint32{2})[3]
+	}
+	if behind() == 0 {
+		t.Fatal("the relay never answered for the one behind it")
+	}
+	runs[1].c.selectiveMu.Lock()
+	newest := runs[1].c.selective.newest
+	runs[1].c.selectiveMu.Unlock()
+	runs[1].c.requestKeyframe(1, newest)
+	if deliver(runs[:1], 1); behind() == 0 {
+		t.Fatal("a relay that asked for a whole world answers for nobody behind it")
+	}
+}
+
 // TestAPeersStandingEndsWithItsGame: a peer read as silent, or out of the exchange for a
 // wide repair, is in it again from the next game's first round. On a link too slow for a
 // keyframe that round is the index alone, whoever nobody can answer for: no whole world of
@@ -1037,7 +1076,8 @@ func TestAPeersStandingEndsWithItsGame(t *testing.T) {
 	host.world.mu.Unlock()
 	host.c.widen(2)
 	host.c.publishMu.Lock()
-	host.c.peers[2].capacity, host.c.peers[2].silence = 1, 99
+	p := host.c.peers[2]
+	p.capacity, p.capacityTick, p.silence, p.plan.Constrained = 1, 400, 99, true
 	host.c.publishMu.Unlock()
 	for i, r := range runs {
 		world := capture(1, 9*i)
@@ -1048,8 +1088,8 @@ func TestAPeersStandingEndsWithItsGame(t *testing.T) {
 	if err := host.c.Publish(); err != nil {
 		t.Fatal(err)
 	}
-	if silence := host.c.Selective().PeerState[2].Silence; silence != 1 {
-		t.Errorf("a peer sent the first index of a game reads as silent for %d", silence)
+	if p.silence != 1 || p.capacity != 1 {
+		t.Errorf("a peer sent the first index of a game reads as silent for %d, its link at %g bytes a second, want one and what it showed", p.silence, p.capacity)
 	}
 	deliver(runs, 3)
 	if pages, refused := guest.stat("snapshot.pages_repaired"), guest.stat("snapshot.corrections_refused"); pages == 0 || refused != 0 {
