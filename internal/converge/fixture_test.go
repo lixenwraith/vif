@@ -70,6 +70,7 @@ type stub struct {
 	carriedOn map[uint32]uint32
 	cut       bool
 	path      uint32
+	letGo     []uint32 // who is no path since the last record
 
 	// What the eviction and silence policies read, and what eviction decided; a zero
 	// rate is real time.
@@ -175,11 +176,13 @@ func (s *stub) WayUp(from uint32) bool {
 	return from != 0 && host != local && (from == uint32(host) || from == s.path)
 }
 
-// LetGo drops the relay the run follows, which leaves it no way up but a link to its host.
+// LetGo marks from as no path, the relay the run follows or not: as that relay it leaves
+// the run no way up but a link to its host.
 func (s *stub) LetGo(from uint32) {
 	linked := s.u.linked(s.u.Holder())
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.letGo = append(s.letGo, from)
 	if from != 0 && from == s.path {
 		s.path, s.cut = 0, !linked
 	}
@@ -315,7 +318,7 @@ func (s *stub) ShedParticipant(id uint32) bool {
 func (s *stub) AuthorityChanged(rec network.HandoffRecord, mine bool, via link.PeerID) {
 	s.mu.Lock()
 	s.handoffs = append(s.handoffs, adopted{rec: rec, mine: mine, via: via})
-	s.cut = false
+	s.cut, s.letGo = false, nil
 	if via != 0 {
 		s.path = uint32(via)
 	}

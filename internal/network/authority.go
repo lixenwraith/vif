@@ -200,9 +200,9 @@ func SameRoster(a, b []RosterEntry) bool {
 
 // SuccessionCandidates is the list a lost authority's survivors walk: every
 // surviving independent chain member, in chain order. The k-th takes the term k past
-// the lost one's, so two hosts' records never tie. One away is no survivor, and a
-// participant with no port is no candidate, since nobody could dial it. Local reach
-// is never an input.
+// the lost one's, so the records of two hosts down one list never tie. One away is no
+// survivor, and a participant with no port is no candidate, since nobody could dial it.
+// Local reach is never an input.
 func SuccessionCandidates(roster []RosterEntry, lost link.PeerID, chain SuccessionChain) []link.PeerID {
 	var out []link.PeerID
 	for _, e := range chain {

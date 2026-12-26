@@ -453,11 +453,10 @@ func TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes(t *testing.T) {
 }
 
 // TestALaterTermIsAskedForWhereItsNewsIsTaken: an instance that meets an artifact of a
-// later term with no record of it asks the link it came on, that one alone, with its own
-// notice, where it would take the record there: on its way up, or anywhere with none. It
-// asks once a pass, and not in a walk, which asks everyone, nor where no record moves it:
-// its host linked, a pinned session, a fork, a viewer, the host itself. The relay it came
-// off is no way up from then on, asked or not.
+// later term asks the link it came on, that one alone, with its own notice, where it would
+// take the record there: on its way up, or anywhere with none. Once a pass, and not in a
+// walk, which asks everyone, nor where no record moves it: its host linked, a session
+// pinned, a fork, a viewer, the host. Asked or not, that link is no way up from then on.
 func TestALaterTermIsAskedForWhereItsNewsIsTaken(t *testing.T) {
 	t.Parallel()
 	const relay, beside = 2, 4
@@ -506,8 +505,8 @@ func TestALaterTermIsAskedForWhereItsNewsIsTaken(t *testing.T) {
 			t.Errorf("met %s, a later term was asked for %d times in two passes, with %d notices beside and %d noted here; want %d and none",
 				c.when, asked, others, len(r.u.reports), 2*c.asks)
 		}
-		if up := r.world.WayUp(relay); up != (c.from != relay) {
-			t.Errorf("a later term met %s leaves its relay its way up: %t", c.when, up)
+		if up := r.world.WayUp(relay); up != (c.from != relay) || !slices.Contains(r.world.letGo, c.from) {
+			t.Errorf("a later term met %s leaves its relay its way up: %t, and let go of %v, want %d", c.when, up, r.world.letGo, c.from)
 		}
 	}
 }
@@ -737,14 +736,35 @@ func TestAPinnedAuthorityDoesNotMove(t *testing.T) {
 					lost, i+1, following.u.Holder(), refused, said)
 			}
 		}
-		following.u.Receive(uint8(network.MsgAuthorityHandoff), 2, handoff(record(following.u, network.FirstTerm+2, 2, 1)))
-		another := len(following.world.said)
-		following.openThrough(2, 1, chainOf(4, 2, 3), true)
-		following.u.Receive(uint8(network.MsgAuthorityHandoff), 2, handoff(record(following.u, network.FirstTerm+2, 2, 1)))
-		if again := len(following.world.said); another != 2 || again != 3 {
-			t.Errorf("another term's record refused, a pinned follower has said %d refusals, and in another session %d; want 2 and 3", another, again)
+	}
+}
+
+// TestARefusedRecordIsSaidOnceATerm: a record asked for each pass and refused each time is
+// said once, another term's anew, and so is a rival's for a term whose own record was
+// refused first and followed since, or any in another session.
+func TestARefusedRecordIsSaidOnceATerm(t *testing.T) {
+	t.Parallel()
+	r, _ := follower(t, false)
+	hand := func(body []byte, times, refused, said int) {
+		t.Helper()
+		for range times {
+			r.u.Receive(uint8(network.MsgAuthorityHandoff), 2, body)
+		}
+		says := slices.DeleteFunc(slices.Clone(r.world.said), func(s string) bool { return !strings.HasPrefix(s, "Refused a conflicting") })
+		if got := int(r.stat("network.term_refused")); got != refused || len(says) != said {
+			t.Errorf("%d records refused and %d said, want %d and %d: %q", got, len(says), refused, said, says)
 		}
 	}
+	first := handoff(record(r.u, network.FirstTerm+1, 4, 1))
+	rival, another := handoff(record(r.u, network.FirstTerm+1, 2, 1)), handoff(record(r.u, network.FirstTerm+2, 2, 1))
+	r.world.roster[4].Away = true // a departure the record's author has not applied
+	hand(another, 2, 2, 1)
+	hand(first, 2, 4, 2)
+	r.world.roster[4].Away = false
+	hand(first, 1, 4, 2)
+	hand(rival, 2, 6, 3)
+	r.openThrough(2, 1, chainOf(4, 2, 3), true)
+	hand(rival, 1, 7, 4)
 }
 
 // TestAPinnedRelayedPersonFollowsItsRelay: a person a relay carries in a pinned
@@ -1225,8 +1245,8 @@ func TestACandidateWhosePlayerTurnedTakingOverOffPassesItsTurn(t *testing.T) {
 	}
 }
 
-// TestALateSurvivorIsTakenBack: a survivor whose membership report reaches the host
-// after the floor, a hop or a wait too late for it, is given its place back as a
+// TestALateSurvivorIsTakenBack: a survivor whose membership report reaches the host after
+// the floor, on the link of another it follows it through, is given its place back as a
 // key's return gives one, and with it its entry in the chain, which went at everyone as
 // its departure applied: at the next loss the group reads one list. The same report
 // again, or one from a participant the floor kept, changes nothing.
@@ -1248,7 +1268,7 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 	}
 	deliver(runs, 2)
 	_ = mesh.Node(1).Close()
-	host, near, far := runs[1], runs[2], runs[3]
+	host, near := runs[1], runs[2]
 	group := []*run{host, near} // the far survivor reaches nobody until its report does
 	for _, r := range group {
 		r.c.QueuePeerLost(1)
@@ -1266,14 +1286,14 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 		r.u.ForgetReachable(4) // as its departure applies
 	}
 
-	mesh.Peer(2, 4)
-	far.c.QueuePeerLost(1)
-	deliver(append(group, far), 5) // its notice, the answer, its report, the chain
+	late := signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 4, Lost: 1, Via: 3})
+	host.u.onReport(3, late)
 	if len(host.world.returned) != 1 || len(host.world.returned[0]) != 1 || host.world.returned[0][0].ID != 4 {
 		t.Fatalf("the late report gave back %v; want the far survivor's place", host.world.returned)
 	}
 	near.world.roster = host.world.WorldRoster() // as its return applies
-	for _, r := range []*run{host, near, far} {
+	deliver(group, 1)
+	for _, r := range group {
 		list := network.SuccessionCandidates(r.world.WorldRoster(), r.u.Holder(), r.u.Chain())
 		if door, _ := r.u.Chain().Door(4); !slices.Equal(list, []link.PeerID{3, 4}) || door != "10.0.0.4:7001" {
 			t.Errorf("the far survivor back, participant %d would walk down %v with its door at %q; want 3, then 4 with the door it had",
@@ -1281,7 +1301,7 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 		}
 	}
 	clear(host.u.reports) // each read as new
-	host.u.onReport(3, signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 4, Lost: 1}))
+	host.u.onReport(3, late)
 	host.u.onReport(3, signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 3, Lost: 1}))
 	if len(host.world.returned) != 1 {
 		t.Fatalf("reports that give nothing back gave back %v", host.world.returned[1:])

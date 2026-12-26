@@ -534,8 +534,8 @@ its redial of the host ends. With `migrate`, which a host asks for, the survivor
 walk the succession list — the participants that declared an address, in join
 order; a bot is never a candidate — and candidate *k* takes the lost term plus *k*
 in its turn, a window after the one above it. Every survivor reads the list from
-the roster and chain it holds, so no vote is needed and no two instances can claim
-one term; a survivor that reaches no candidate continues alone. In a migrate
+the roster and chain it holds, so no vote is needed and no two that read one list
+claim one term; a survivor that reaches no candidate continues alone. In a migrate
 session a guest whose player lets it take over (`[play] takeover`, `-listen`)
 binds a port of its own, never a bot, a browser or a guest that joined through a
 relay without `-listen`, and the chain carries the addresses, so migration moves

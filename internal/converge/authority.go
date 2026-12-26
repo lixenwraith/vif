@@ -1099,8 +1099,8 @@ func (u *Authority) restartRun(tick uint64) {
 
 // trySucceed takes a term when this instance's turn on the list has come and no
 // record reached it first. Candidate k takes the term k past the lost one's once
-// k-1 turns of a window each passed, so no two records share a term and an earlier
-// candidate's wins wherever it arrives in time. Its turn passes with no baseline to
+// k-1 turns of a window each passed, so no two down one list share a term, and an
+// earlier one's wins wherever it arrives in time. Its turn passes with no baseline to
 // author from, or once its player lets no session move here (Instance.TakesOver).
 func (u *Authority) trySucceed(now time.Time) {
 	roster := u.currentRoster()
@@ -1262,7 +1262,7 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	} else {
 		u.termKeys = extendTermKeys(u.termKeys, rec.Term, rosterKey(rec.Roster, rec.Authority))
 	}
-	u.record = rec
+	u.record, u.refused = rec, 0 // a rival's for a term refused before is said again
 	u.accepted[rec.Term] = rec
 	// An instance the record reaches before any notice sees its authority go only now.
 	learned := u.contested == 0

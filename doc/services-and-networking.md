@@ -826,8 +826,8 @@ There is no vote. `network.SuccessionCandidates` lists the chain's participants 
 join order, less the one lost, one away and a bot, and candidate *k* takes the lost
 term plus *k* once *k − 1* windows of `parameter.NetworkSuccessionWindow` (5 s on
 the wall, since the session stands frozen) passed. Every survivor reads the list
-from state it already holds, so no two candidates claim one term, without a round
-trip. A quorum could not supply that here anyway: in a session of two the one
+from state it already holds, so no two that read one list claim one term, without a
+round trip. A quorum could not supply that here anyway: in a session of two the one
 survivor is half the closed roster, so a rule requiring a strict majority elects
 nobody. A host's one self-check is retention, because an instance with nothing
 retained has no baseline for a delta to name; a receiver's checks are that the record
