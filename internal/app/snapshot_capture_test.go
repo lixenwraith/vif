@@ -746,6 +746,49 @@ func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
 	}
 }
 
+// TestACaptureThatBreaksItsStagingIsRefused: a panic as a capture is staged is that
+// capture's refusal, by the join's path and the correction's: the world it was half written
+// into goes, the live one stands as it was, and the correction is counted refused and a
+// whole world asked for. The next is staged in a world of its own and installed.
+func TestACaptureThatBreaksItsStagingIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+	deliverCorrection(t, host, []*App{guest}, advance)
+	advance()
+	cap := mustCaptureShared(t, host)
+	broken := func() *App {
+		staged, err := guest.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		staging := stagingOf(staged)
+		staged.Discard()
+		staging.world.Resources.Rand = nil // what an install reads once the stores are written
+		return staging
+	}
+
+	first := broken()
+	if _, err := guest.StageShared(cap); err == nil {
+		t.Fatal("a capture whose staging panicked was staged")
+	}
+	second := broken()
+	if second == first {
+		t.Fatal("the staging world a capture broke was used again")
+	}
+	before, at, refused := guest.SnapshotShared(), guest.Position(), statOf(guest, "snapshot.corrections_refused")
+	guest.corrections.Receive(1, mustEncodeCorrection(t, cap))
+	guest.ApplyPendingCorrections()
+	if got := statOf(guest, "snapshot.corrections_refused") - refused; got != 1 || !guest.corrections.Selective().Keyframe {
+		t.Fatalf("a correction whose staging panicked was refused %d times, a whole world wanted %t, want once and so", got, guest.corrections.Selective().Keyframe)
+	}
+	if idx, want, got, differs := snapshot.FirstDiff(before, guest.SnapshotShared()); differs || guest.Position() != at {
+		t.Fatalf("a correction whose staging panicked moved the live world, line %d\n  before: %s\n  after:  %s", idx, want, got)
+	}
+
+	advance()
+	installCorrection(t, guest, mustCaptureShared(t, host))
+}
+
 // withUnregisterableGeneticState rewrites one carrier's record so that no build can
 // install it: a population for a species with no declaration beside it.
 //

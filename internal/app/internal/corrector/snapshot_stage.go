@@ -3,6 +3,7 @@ package corrector
 import (
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -50,7 +51,18 @@ func (c *Corrector) StageShared(cap snapshot.SharedCapture) (*StagedInstall, err
 // stageProved is StageShared for a capture the correction protocol has proved: a
 // body's integrity is checked as it is resolved and a repair reproduces the
 // authority's root, so hashing it again would prove nothing new.
-func (c *Corrector) stageProved(cap snapshot.SharedCapture) (*StagedInstall, error) {
+func (c *Corrector) stageProved(cap snapshot.SharedCapture) (st *StagedInstall, err error) {
+	// A panic in here is the capture's refusal: nothing of the live world is written before
+	// Commit, which has no such net, and the staging one, half written by then, goes. Its
+	// lock went with the panic (World.RunSafe).
+	defer func() {
+		if p := recover(); p != nil {
+			c.log.Error("converge", "msg", "capture panicked its staging", "tick", cap.Header.Tick,
+				"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			c.DiscardStaging()
+			st, err = nil, fmt.Errorf("stage: capture panicked its staging: %v", p)
+		}
+	}()
 	started := time.Now() // [wall] telemetry only; the install carries no instant
 	if err := c.VerifyCaptureIdentity(cap.Header); err != nil {
 		return nil, err
@@ -72,7 +84,7 @@ func (c *Corrector) stageProved(cap snapshot.SharedCapture) (*StagedInstall, err
 		return nil, fmt.Errorf("stage: %w", err)
 	}
 
-	st := &StagedInstall{live: c, staging: staging, capture: cap, stageDur: time.Since(started)}
+	st = &StagedInstall{live: c, staging: staging, capture: cap, stageDur: time.Since(started)}
 	c.log.Info("converge", "msg", "capture staged",
 		"tick", cap.Header.Tick, "streams", len(cap.Streams), "systems", len(cap.Systems),
 		"stage_us", st.stageDur.Microseconds())

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
@@ -320,7 +322,7 @@ func cadenceBounds(tick time.Duration) linkpace.Bounds {
 // the cadence is a property of the simulation: a paused or slowed run should not
 // keep publishing a world that is not moving.
 func (c *Corrections) StartPump() {
-	c.pumpOnce.Do(func() { go c.pump() })
+	c.pumpOnce.Do(func() { core.Go(c.pump) })
 }
 
 // pump publishes on the cadence and whenever a join asks for a keyframe. It runs
@@ -1083,7 +1085,7 @@ func keepNewest[T any](q []T, n int) []T {
 // acquisition of the update mutex, so a commit that takes it is between two ticks
 // by construction — which is why this can be its own goroutine.
 func (c *Corrections) StartCorrector() {
-	c.correctOnce.Do(func() { go c.correct() })
+	c.correctOnce.Do(func() { core.Go(c.correct) })
 }
 
 func (c *Corrections) correct() {
@@ -1229,9 +1231,18 @@ var errRunAhead = errors.New("correction describes the run after this one")
 
 // resolve turns one correction body into a whole capture proved by its own integrity
 // hash, reconstructing a delta against the baseline this instance holds, so a corrupt
-// keyframe or a delta applied to the wrong baseline is refused rather than installed
-// as a world nobody has.
-func (c *Corrections) resolve(r received) (snapshot.SharedCapture, error) {
+// keyframe or a delta applied to the wrong baseline is refused rather than installed as a
+// world nobody has. One that panics what reads it is refused too, with nothing written
+// here yet, and a whole world asked for.
+func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			c.log.Error("converge", "msg", "correction body panicked its reader", "peer", r.from,
+				"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			c.wantWholeWorld()
+			cap, err = snapshot.SharedCapture{}, fmt.Errorf("correction body panicked its reader: %v", p)
+		}
+	}()
 	kind, full, delta, err := snapshot.DecodeCorrection(r.body)
 	if err != nil {
 		return snapshot.SharedCapture{}, err
@@ -1275,11 +1286,7 @@ func (c *Corrections) resolve(r received) (snapshot.SharedCapture, error) {
 	if !ok {
 		return snapshot.SharedCapture{}, errors.New("correction delta arrived before any keyframe")
 	}
-	cap, err := c.inst.Encoder().ApplyCaptureDelta(base, delta)
-	if err != nil {
-		return snapshot.SharedCapture{}, err
-	}
-	return cap, nil
+	return c.inst.Encoder().ApplyCaptureDelta(base, delta)
 }
 
 // install stages a correction into the persistent staging world and commits it,
@@ -1587,6 +1594,11 @@ func (c *Corrections) holdingThrough(tick uint64) bool {
 // tick the convergence floor is measured from.
 func (c *Corrections) SetBaseline(cap snapshot.SharedCapture, bytes int) {
 	c.followRun()
+	// Retained for the same reason an installed correction is: this capture came
+	// off the gate as the authority's own world and is what a delta will be named
+	// against. It is also what makes a guest electable from the moment it joins, since
+	// a successor needs a baseline. First, so one that cannot be indexed is no baseline.
+	c.retainInstalled(cap)
 	c.installedMu.Lock()
 	c.installed, c.haveBase, c.keyTick = cap, true, cap.Header.Tick
 	c.installedMu.Unlock()
@@ -1600,12 +1612,6 @@ func (c *Corrections) SetBaseline(cap snapshot.SharedCapture, bytes int) {
 	// A whole world is the answer to every request the selective exchange can
 	// make, so whatever this instance was waiting for it is no longer waiting.
 	c.clearKeyframeWait()
-	// Retained for the same reason an installed correction is: this capture came
-	// off the gate as the authority's own world and is what a delta will be named
-	// against. It is also what makes a guest electable from the moment it joins —
-	// a successor needs a baseline, and until this a participant admitted seconds
-	// before the host went had none.
-	c.retainInstalled(cap)
 }
 
 // observeFloor is the guest's half of the convergence guarantee: the controller

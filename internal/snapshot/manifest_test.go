@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
@@ -180,6 +181,52 @@ func moveLeaves(v reflect.Value, path string, moved func(string)) {
 		return
 	}
 	moved(path)
+}
+
+// TestAnEncoderOutlivesAPanic: what reads a correction takes a panic for that correction's
+// refusal, so the encoder it went through goes on as a new one would: its lock is free, and
+// no cell whose copy had moved by then passes for the one its last row was encoded from.
+func TestAnEncoderOutlivesAPanic(t *testing.T) {
+	panics := func(what string, call func()) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Fatalf("%s did not panic", what)
+			}
+		}()
+		call()
+	}
+	var enc Encoder
+	cap := SharedCapture{Header: runHeader(), World: filledWorld(t, 3, 5)}
+	if _, err := enc.Build(cap, 1); err != nil {
+		t.Fatal(err)
+	}
+	for i := range cap.World.Positions {
+		cap.World.Positions[i].Value.X++
+	}
+	hashed := 0
+	panics("the second cell that moved", func() {
+		_, _ = enc.rows.Encode(&cap.World, func(e core.Entity, v []byte) uint64 {
+			if hashed++; hashed == 2 {
+				panic("criterion")
+			}
+			return storeRowHash(e, v)
+		})
+	})
+	panics("a store past the last", func() {
+		_, _ = enc.sectionsOver(cap, nil, make([][]engine.StoreRow, engine.SharedWorldStoreCount+1), nil)
+	})
+	if !enc.mu.TryLock() {
+		t.Fatal("a panic as a store was indexed left the encoder locked")
+	}
+	enc.mu.Unlock()
+	got, err := enc.Build(cap, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, err := BuildManifest(cap, 1); err != nil || got.Root() != want.Root() {
+		t.Fatalf("the encoder indexes the world after a panic at root %x, want a fresh one's %x (%v)", got.Root(), want.Root(), err)
+	}
 }
 
 // TestHashesAreDomainSeparated pins the construction the proofs rest on: the same

@@ -396,25 +396,24 @@ func (e *Encoder) sectionsOver(cap SharedCapture, want map[string]bool, stores [
 		}
 		return nil
 	}
-	if err := fixed(fixedSections[:1]); err != nil {
-		return nil, err
-	}
-	e.mu.Lock()
-	if e.sections == nil {
-		e.sections = make([]*storeSection, len(stores))
-	}
-	for i, rows := range stores {
-		if id := StoreSectionPrefix + engine.SharedWorldStoreNames[i]; wants(id) {
-			sec, err := e.storeSectionLocked(i, rows, cursors)
-			if err != nil {
-				e.mu.Unlock()
-				return nil, fmt.Errorf("manifest %s: %w", id, err)
-			}
-			out = append(out, sec)
+	overStores := func() error {
+		e.mu.Lock()
+		defer e.mu.Unlock() // over a panic too, which a correction's reader takes for a refusal
+		if e.sections == nil {
+			e.sections = make([]*storeSection, len(stores))
 		}
+		for i, rows := range stores {
+			if id := StoreSectionPrefix + engine.SharedWorldStoreNames[i]; wants(id) {
+				sec, err := e.storeSectionLocked(i, rows, cursors)
+				if err != nil {
+					return fmt.Errorf("manifest %s: %w", id, err)
+				}
+				out = append(out, sec)
+			}
+		}
+		return nil
 	}
-	e.mu.Unlock()
-	if err := fixed(fixedSections[1:]); err != nil {
+	if err := cmp.Or(fixed(fixedSections[:1]), overStores(), fixed(fixedSections[1:])); err != nil {
 		return nil, err
 	}
 	return out, nil

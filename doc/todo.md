@@ -2239,16 +2239,6 @@ Rules the documents state that a test would not miss:
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under
   three selective-repair tests, three codec tests): fail there.
 
-### Start the correction and pump loops under the crash handler
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/converge/correction.go`
-- Guide: [Multiplayer §4](multi-player.md#4-correction-pipeline)
-
-The two loops start with a plain `go`, so a panic in one ends the process with no crash
-record and a terminal left raw. Start each with `core.Go`.
-
 ### Run the fuzz targets and the divergence gate in CI
 
 - Priority: P3

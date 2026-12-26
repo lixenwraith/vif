@@ -3,9 +3,15 @@
 package converge
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -284,5 +290,68 @@ func TestATamperedKeyframeInstallsNothing(t *testing.T) {
 	}
 	if _, ok := guest.c.baselineCapture(); ok {
 		t.Fatal("a keyframe that fails its integrity hash became the baseline deltas name")
+	}
+}
+
+// breaking is a run whose encoder is not there at its left-th use from now, zero for none:
+// something in the reading of a body that panics.
+type breaking struct {
+	*stub
+	left int
+}
+
+func (b *breaking) Encoder() *snapshot.Encoder {
+	if b.left--; b.left == 0 {
+		panic("criterion")
+	}
+	return b.stub.Encoder()
+}
+
+// TestABodyThatBreaksItsReaderIsRefused: a panic as a body is resolved, at its proof or at
+// the index kept of it, is that body's refusal: counted as any other, with no baseline left
+// of it and a whole world asked for, and the next body is taken as if it had never come.
+func TestABodyThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	for at := 1; at <= 2; at++ {
+		guest := receiver(t)
+		run := &breaking{stub: guest.world, left: at}
+		guest.c.inst = run
+		deliverBody(t, guest, capture(1, 3))
+		_, based := guest.c.baselineCapture()
+		if refused := guest.stat("snapshot.corrections_refused"); refused != 1 || based || guest.world.installs() != 0 || !guest.c.Selective().Keyframe {
+			t.Fatalf("a panic at use %d of the encoder: %d refused, a baseline kept %t, %d installed, a whole world wanted %t; want one, neither and it",
+				at, refused, based, guest.world.installs(), guest.c.Selective().Keyframe)
+		}
+		deliverBody(t, guest, capture(2, 3))
+		if guest.world.advance(1); guest.world.installs() != 1 {
+			guest.c.Apply()
+		}
+		if n, want := guest.world.installs(), guest.c.Selective().Keyframe; n != 1 || want {
+			t.Fatalf("the body after a panic at use %d installed %d times, a whole world still wanted %t", at, n, want)
+		}
+	}
+}
+
+// loopEnv names the loop a child process of TestALoopThatPanicsLeavesACrashRecord starts.
+const loopEnv = "VIF_CONVERGE_LOOP"
+
+// TestALoopThatPanicsLeavesACrashRecord: the pump and the corrector run under the crash
+// handler, which records what ended the process and gives the terminal back. Each panics in
+// a process of its own, since the handler ends it.
+func TestALoopThatPanicsLeavesACrashRecord(t *testing.T) {
+	if loop := os.Getenv(loopEnv); loop != "" {
+		core.SetCrashHook(func(r any, _ []byte) { fmt.Println("recorded:", r) })
+		r := receiver(t)
+		r.c.inst = draining{r.world, func() { panic("criterion") }}
+		map[string]func(){"pump": r.c.StartPump, "corrector": r.c.StartCorrector}[loop]()
+		time.Sleep(10 * time.Second)
+		return
+	}
+	for _, loop := range []string{"pump", "corrector"} {
+		child := exec.Command(os.Args[0], "-test.run=^TestALoopThatPanicsLeavesACrashRecord$")
+		child.Env = append(os.Environ(), loopEnv+"="+loop)
+		if out, err := child.CombinedOutput(); err == nil || !strings.Contains(string(out), "recorded: criterion") {
+			t.Errorf("the %s's panic ended its process with %v and no crash record:\n%s", loop, err, out)
+		}
 	}
 }

@@ -159,7 +159,9 @@ round rate is its fastest peer's:
    proof or its install asks its manifest's sender for a whole world. A relay
    cannot author one, so it answers `MsgStateUnserved`, as it does for a tick it
    does not retain, and asks its own source for a whole world in its next answer,
-   which reaches the receiver through it.
+   which reaches the receiver through it. A panic as a body is resolved or a capture
+   staged is that correction's refusal too, its staging world thrown away; a commit
+   has no such net, since it writes the live world.
 
 The environment is a declared system-state carrier. A capture therefore includes
 its base force, normalized direction, remaining duration and application phase;
