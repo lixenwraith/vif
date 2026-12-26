@@ -2165,6 +2165,21 @@ successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorSt
 does on a direct link, and show under `go test -overlay` that the test then fails
 with each guard off.
 
+### Hold an authored payload to what its system can run
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/system/missile.go`, `wall.go`, `navigation.go`, `particle.go`
+- Guide: [FSM reference](fsm-reference.md),
+  [Development §3](development.md#3-generated-code)
+
+`-check` reads a payload's names and types and not its values, which its system takes as
+they come. A mount and a wind are held to what one can be (`mountFault`,
+`WindForceMax`). Owed, the same of a missile request with targets and no hit entities, a
+maze's rooms by its map, a route graph's header by its footprint and a particle's cell
+by the map: refused by the handler and, where the value is in the scenario, by `-check`.
+Fuzz each as `FuzzAPeersCrossingAppliesOrIsRefused` does a crossing.
+
 ### Fuzz the router's PROXY header and route frame
 
 - Priority: P2
