@@ -79,7 +79,14 @@ func (c *Corrector) stageProved(cap snapshot.SharedCapture) (st *StagedInstall, 
 		// one has settled it already and never ticked since.
 		staging.Settle()
 	}
-	if err := staging.Corrector().installSharedResolved(cap); err != nil {
+	// Held to what this world could run before a row of it is written, so one refused here
+	// leaves the staging world as it was, to the next
+	sg := staging.Corrector()
+	sg.world.RunSafe(func() { err = sg.world.ValidateSharedWorld(&cap.World) })
+	if err != nil {
+		return nil, fmt.Errorf("stage: %w", err)
+	}
+	if err := sg.installSharedResolved(cap); err != nil {
 		c.DiscardStaging()
 		return nil, fmt.Errorf("stage: %w", err)
 	}

@@ -21,17 +21,17 @@ const (
 
 // SwarmComponent holds swarm-specific runtime state, composite structure managed via HeaderComponent
 type SwarmComponent struct {
-	Machine machine.Instance[SwarmState]
+	Machine machine.Instance[SwarmState] `in:"State: ..SwarmStateArrive"`
 
 	PatternIndex   int           // glyph pattern shown
-	PatternElapsed time.Duration // time the pattern has shown
+	PatternElapsed time.Duration `in:"..parameter.SwarmPatternDuration"` // time the pattern has shown
 
-	LockedTargetX, LockedTargetY int // the cell the lock stored, which the attack goes to
+	LockedTargetX, LockedTargetY int `in:"CellMin..CellMax"` // the cell the lock stored, which the attack goes to
 
 	ChargeStartX, ChargeStartY   float64 // sub-cell position the charge left from
 	ChargeTargetX, ChargeTargetY float64 // the stored cell's center
 
-	TeleportTargetX, TeleportTargetY int // header cell the teleport aims at, which the arrival takes while clear
+	TeleportTargetX, TeleportTargetY int `in:"CellMin..CellMax"` // header cell the teleport aims at, which the arrival takes while clear
 
 	ChargesCompleted int // Decelerate and Arrive entries: charges, teleports and locks that could do neither
 

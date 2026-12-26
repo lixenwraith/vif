@@ -274,6 +274,31 @@ func TestADecoderHoldsOneDomainsWorth(t *testing.T) {
 	}
 }
 
+// TestAViewersRowIsHeldToItsRanges: a player's row is written into a viewer's world inside
+// the ranges a decoded shared one is held to, and past one the frame writes nothing there
+// and is held no more, so the next whole one starts the domain again.
+func TestAViewersRowIsHeldToItsRanges(t *testing.T) {
+	played := NewWorld()
+	glyph := played.CreateEntity(core.DomainPlayer)
+	for _, tc := range []struct {
+		kind  component.GlyphType
+		taken bool
+	}{{component.GlyphGold, true}, {component.GlyphGold + 1, false}} {
+		played.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'a', Type: tc.kind})
+		var enc, dec PlayerCoder
+		if err := dec.Decode(enc.Encode(nil, played, true, 0)); err != nil {
+			t.Fatal(err)
+		}
+		viewer := NewWorld()
+		if err := dec.Install(viewer, true); (err == nil) != tc.taken || viewer.Components.Glyph.HasEntity(glyph) != tc.taken {
+			t.Fatalf("a glyph of type %d was written %t (%v), want %t", tc.kind, viewer.Components.Glyph.HasEntity(glyph), err, tc.taken)
+		}
+		if err := dec.Decode(enc.Encode(nil, played, false, 0)); (err == nil) != tc.taken {
+			t.Fatalf("the differences after a glyph of type %d were read with %v, want %t", tc.kind, err, tc.taken)
+		}
+	}
+}
+
 // TestALengthIsHeldToTheLeavesItsElementsTake: a row that names more of a slice's elements
 // than the leaves behind the length lay out is refused at the length, with none made.
 func TestALengthIsHeldToTheLeavesItsElementsTake(t *testing.T) {

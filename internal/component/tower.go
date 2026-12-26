@@ -20,8 +20,8 @@ type TowerComponent struct {
 	// Spawn parameters preserved for death event and renderer
 	SpawnX  int
 	SpawnY  int
-	RadiusX int
-	RadiusY int
+	RadiusX int `in:"..parameter.MaxMapWidth/2"`
+	RadiusY int `in:"..parameter.MaxMapHeight/2"`
 	MinHP   int
 	MaxHP   int
 	Type    TowerType

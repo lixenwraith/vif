@@ -11,9 +11,9 @@ import (
 // MaterializeComponent is a materialize over a body's footprint with its header on
 // X, Y, which its deadline timer runs and completes
 type MaterializeComponent struct {
-	X, Y      int
-	Footprint vmath.Footprint
-	Type      SpawnType // the style it plays, which its completion carries
+	X, Y      int             `in:"CellMin..CellMax"`
+	Footprint vmath.Footprint `in:"Width, Height, HeaderX, HeaderY: 0..CellMax"`
+	Type      SpawnType       // the style it plays, which its completion carries
 	// Species is the species its end lands, so the materialize itself holds the
 	// spawn; SpeciesNone lands nothing. HP is what it lands with, 0 its default.
 	Species SpeciesType

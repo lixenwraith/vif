@@ -15,7 +15,7 @@ const (
 // CursorComponent marks an entity as a player cursor
 type CursorComponent struct {
 	// Slot is the roster index this cursor occupies
-	Slot uint8
+	Slot uint8 `in:"..parameter.MaxPlayers-1"`
 
 	// Control identifies what drives this cursor
 	Control ControlKind

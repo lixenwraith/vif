@@ -726,6 +726,13 @@ from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, and
 crossing fences to their normal form, one an identity; its streams to the Shared
 domain; its status cells to the keys `SharedKey` admits, once each, with the machine's
 state inside its count. An index's header, and what a repair carries, are held alike.
+Its rows are held as it is staged, before one is written: each names an entity the
+Shared allocator issued, once in its store, every float is a number, every field is
+inside the range its component's tag gives ([Development
+§3](development.md#3-generated-code)), and a data species stands at a program, a state
+and a frame this scenario declares (`World.ValidateSharedWorld`). A system's importer
+refuses a record no run leaves before it takes any of it, and the machine's one that
+names a region or a state this scenario lacks.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one

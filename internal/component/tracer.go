@@ -36,8 +36,8 @@ type TracerComponent struct {
 
 	// Ring buffer trail (zero-allocation updates)
 	TrailRing [parameter.TracerTrailLength]vmath.Point
-	TrailHead int // Most recent point index
-	TrailLen  int // Valid point count
+	TrailHead int `in:"0..parameter.TracerTrailLength-1"` // Most recent point index
+	TrailLen  int `in:"0..parameter.TracerTrailLength"`   // Valid point count
 
 	Palette WeaponPalette // the cursor's polarity when fired: selects the glyph effect and the gradient
 

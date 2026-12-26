@@ -82,9 +82,9 @@ type SquareComponent struct {
 	Digits   [SquareBlocks]uint8
 	Kinds    [SquareBlocks]SquareKind // by digit, less one
 	Selected [parameter.MaxPlayers]uint8
-	Lines    [SquareLines]uint8 // 1 + the kind a line holds three of and fires, 0 for none
+	Lines    [SquareLines]uint8 `in:"..SquareKindCount"` // 1 + the kind a line holds three of and fires, 0 for none
 	Effects  [SquareKindCount]SquareEffect
-	Dust     time.Duration // its dust meter's charge, full at parameter.SquareDustFull
+	Dust     time.Duration `in:"..parameter.SquareDustFull"` // its dust meter's charge, full at parameter.SquareDustFull
 
 	// The spell: the places it lights, a bit each, whether they are lit, what is
 	// left of its phase, the wait until they light or the time left to fill them, that
@@ -95,9 +95,10 @@ type SquareComponent struct {
 	SpellWait  time.Duration
 	SpellCast  uint8
 
-	X, Y          int // the top-left cell
-	Width, Height int // a block's cells
-	MaxHeight     int // the block's rows asked, of which Fit keeps what the map has room for
+	X, Y      int `in:"CellMin..CellMax"`                    // the top-left cell
+	Width     int `in:"1..parameter.MaxMapWidth/SquareSide"` // a block's cells
+	Height    int `in:"1..parameter.MaxMapHeight/SquareSide"`
+	MaxHeight int // the block's rows asked, of which Fit keeps what the map has room for
 
 	ShieldStep int64 // the ShieldComponent.Step it gives its cursor's shield
 }
@@ -174,7 +175,7 @@ func (s *SquareComponent) Line(kind SquareKind) int {
 // Fit sets the block's height to the most, down to one row, under which its
 // cursor's orbs circle on a map of mapW by mapH about a middle at (cx, cy)
 func (s *SquareComponent) Fit(cx, cy, mapW, mapH int, aspect vmath.Aspect) {
-	for s.Height = max(s.MaxHeight, 1); s.Height > 1; s.Height-- {
+	for s.Height = max(min(s.MaxHeight, mapH), 1); s.Height > 1; s.Height-- {
 		orbit := s.ShieldRadius(aspect) + parameter.OrbOrbitRadiusX - parameter.PlayerShieldRadius
 		if orbit < room(cx, mapW)+vmath.CellCenter && aspect.FromCircular(orbit) < room(cy, mapH)+vmath.CellCenter {
 			return
@@ -199,7 +200,7 @@ func (s *SquareComponent) OrbAt(angle float64, aspect vmath.Aspect, mapW, mapH i
 // into the run: the middle of the side its line faces, or turning round the outer
 // orbit once each SquareOrbIdlePeriod while no line holds the kind
 func (s *SquareComponent) OrbOf(kind SquareKind, elapsed time.Duration, aspect vmath.Aspect, mapW, mapH int) vmath.Point {
-	if l := s.Line(kind); l >= 0 {
+	if l := s.Line(kind); l >= 0 && l < SquareEdges {
 		return s.Orb(l, aspect, mapW, mapH)
 	}
 	turn := float64(elapsed%parameter.SquareOrbIdlePeriod) / float64(parameter.SquareOrbIdlePeriod)

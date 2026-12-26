@@ -606,7 +606,9 @@ A correction exchange is selective:
 3. a receiver whose root differs answers with the page hashes of its every section,
    and is returned the pages that differ;
 4. returned pages prove their own hash and must reconstruct the authority root;
-5. any refusal leaves the live world untouched and falls back to a keyframe.
+5. the world they make is held to what this one could run before a row of it is
+   staged;
+6. any refusal leaves the live world untouched and falls back to a keyframe.
 
 The manifest root excludes tick-local header values so worlds at different
 prediction ticks can compare. A repair must match the manifest's authority term,

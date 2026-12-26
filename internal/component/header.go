@@ -71,7 +71,7 @@ const (
 
 // HeaderComponent is on Phantom Head entity, which is invisible, protected and manages composite lifecycle
 type HeaderComponent struct {
-	Behavior Behavior
+	Behavior Behavior `in:"..BehaviorData"`
 
 	// Explicit type to control combat/targeting logic
 	Type CompositeType
@@ -93,8 +93,8 @@ type HeaderComponent struct {
 // MemberEntry represents a single member in a composite group
 type MemberEntry struct {
 	Entity  core.Entity
-	OffsetX int // Relative to Phantom Head
-	OffsetY int // Relative to Phantom Head
+	OffsetX int `in:"CellMin..CellMax"` // Relative to Phantom Head
+	OffsetY int `in:"CellMin..CellMax"` // Relative to Phantom Head
 }
 
 // DetachSnapshot returns a copy whose member table shares no storage with this

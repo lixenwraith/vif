@@ -39,11 +39,11 @@ const (
 
 // StormCircleComponent holds per-circle 3D physics state, attached to each circle header entity
 type StormCircleComponent struct {
-	Pos3D vmath.Vec3
+	Pos3D vmath.Vec3 `in:"X, Y: CellMin..CellMax"`
 	Vel3D vmath.Vec3
-	Index int // 0, 1, or 2 - position in parent storm
+	Index int `in:"0..StormCircleCount-1"` // position in parent storm
 
-	Machine machine.Instance[StormCircleState]
+	Machine machine.Instance[StormCircleState] `in:"State: ..StormCircleActive"`
 
 	IsInvulnerable bool // Written from the machine's flags each step: concave and not attacking
 	// Anti-deadlock: continuous invulnerability duration, cleared when vulnerable

@@ -44,6 +44,10 @@ const (
 	// PlayerShieldRadius is the cursor shield's and the ember's reach in columns
 	PlayerShieldRadius = 10.0
 
+	// ShieldRadiusMax is past any shield a game sizes or a sync carries, the largest
+	// map's diagonal in columns with its rows several columns tall
+	ShieldRadiusMax = 4 * (MaxMapWidth + MaxMapHeight)
+
 	// ShieldMaxOpacity is peak alpha at the shield's edge
 	ShieldMaxOpacity = 0.3
 

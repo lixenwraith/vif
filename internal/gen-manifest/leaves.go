@@ -14,6 +14,7 @@ type LeafFunc struct {
 	Type    string
 	Flatten string
 	Restore string
+	Outside string // its generated range check, nil with none (rangeFuncs)
 }
 
 // leafFuncs renders, for the placements and every store a player entity may sit
@@ -29,6 +30,14 @@ func leafFuncs(defs Definitions) []LeafFunc {
 	}
 	if len(out) > 64 {
 		panic(fmt.Sprintf("%d player stores: a frame names the stores it carries in 64 bits", len(out)))
+	}
+	for i := range out {
+		out[i].Outside = "nil"
+		for _, r := range defs.Ranges {
+			if r.Field == out[i].Field && r.Body != "" {
+				out[i].Outside = "outside" + r.Field
+			}
+		}
 	}
 	return out
 }

@@ -26,7 +26,7 @@ type ParticleComponent struct {
 	LastIntX int
 	LastIntY int
 	Rune     rune
-	Behavior ParticleBehavior
+	Behavior ParticleBehavior `in:"..ParticleBehaviorCount-1"`
 
 	// Orbiting holds while an anchor pulls the particle. OrbitRadius is drawn for the
 	// orbit of the anchor kind Anchor names, so entering another kind draws it anew.

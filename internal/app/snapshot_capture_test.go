@@ -746,6 +746,54 @@ func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
 	}
 }
 
+// TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten: a decoded world is held to what this one
+// could run before a row of it is written anywhere, by the join's path and the correction's:
+// the live world stands as it was, the correction is counted refused with a whole world
+// asked for, and the staging world serves the next, which is installed.
+func TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten(t *testing.T) {
+	t.Parallel()
+	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+	deliverCorrection(t, host, []*App{guest}, advance)
+	advance()
+	staged, err := guest.StageShared(mustCaptureShared(t, host))
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	staging := stagingOf(staged)
+	staged.Discard()
+	for what, spoil := range map[string]func(*engine.SharedWorldState){
+		"a cursor of no slot":            func(w *engine.SharedWorldState) { w.Cursor[0].Value.Slot = parameter.MaxPlayers },
+		"a cursor in its store twice":    func(w *engine.SharedWorldState) { w.Cursor = append(w.Cursor, w.Cursor[0]) },
+		"an entity past the allocator's": func(w *engine.SharedWorldState) { w.NextEntity = w.Cursor[0].Entity.ID() },
+	} {
+		cap := mustCaptureShared(t, host)
+		spoil(&cap.World)
+		if cap.Header.Integrity, err = snapshot.Integrity(cap); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := guest.StageShared(cap); err == nil {
+			t.Errorf("%s was staged", what)
+		}
+		before, at, refused := guest.SnapshotShared(), guest.Position(), statOf(guest, "snapshot.corrections_refused")
+		guest.corrections.Receive(1, mustEncodeCorrection(t, cap))
+		guest.ApplyPendingCorrections()
+		if got := statOf(guest, "snapshot.corrections_refused") - refused; got != 1 || !guest.corrections.Selective().Keyframe {
+			t.Errorf("a correction of %s was refused %d times, a whole world wanted %t, want once and so", what, got, guest.corrections.Selective().Keyframe)
+		}
+		if idx, want, got, differs := snapshot.FirstDiff(before, guest.SnapshotShared()); differs || guest.Position() != at {
+			t.Errorf("a correction of %s moved the live world, line %d\n  before: %s\n  after:  %s", what, idx, want, got)
+		}
+	}
+
+	advance()
+	if staged, err = guest.StageShared(mustCaptureShared(t, host)); err != nil || stagingOf(staged) != staging {
+		t.Fatalf("the capture after them was staged in another world, or not: %v", err)
+	}
+	if err := staged.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestACaptureThatBreaksItsStagingIsRefused: a panic as a capture is staged is that
 // capture's refusal, by the join's path and the correction's: the world it was half written
 // into goes, the live one stands as it was, and the correction is counted refused and a

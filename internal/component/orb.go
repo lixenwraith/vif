@@ -8,7 +8,7 @@ import (
 
 // OrbComponent tracks orbital state for weapon visualization orbs
 type OrbComponent struct {
-	WeaponType  WeaponType
+	WeaponType  WeaponType `in:"WeaponRod..WeaponCount-1"`
 	OwnerEntity core.Entity
 
 	// Current angle on orbit radian

@@ -190,7 +190,7 @@ var StatusSpecs = [StatusCount]StatusSpec{
 type Status struct {
 	Remaining time.Duration    // zero: inactive
 	Period    time.Duration    // between ticks of a periodic effect; zero: none
-	Timer     time.Duration    // until the next tick
+	Timer     time.Duration    `in:"0.."` // until the next tick
 	Magnitude int              // what a tick applies
 	Source    core.Entity      // crediting cursor; Shared, so capture-safe
 	Attack    CombatAttackType // family a tick records under and checks immunity against

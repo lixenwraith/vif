@@ -1804,8 +1804,9 @@ content among it.
   its host's domain changed or nobody taking it, so a run whose last frame is older,
   or was another slot's, sends its domain whole again; and looking from another
   player it takes that one's whole, or none. It holds `FeedPlayerHeld` (1,048,576)
-  rows and leaves of a domain at most, what one record could carry whole, so a frame
-  that would pass that is refused and the next whole one awaited.
+  rows and leaves of a domain at most, what one record could carry whole, and writes a
+  row inside the ranges a decoded shared one is held to, so a frame that would pass
+  either is refused and the next whole one awaited.
 
 Its cost is [Netcode design §3.8](netcode-design.md#38-the-feed).
 

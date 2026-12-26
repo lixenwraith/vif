@@ -68,12 +68,13 @@ func captureLeaves[T any](dst *storeLeaves, dense []T, entities []core.Entity, o
 	*order = rows
 }
 
-// restoreRows reads a store's rows back as components over dst's storage.
-func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *leafReader), ok bool) ([]StoreEntry[T], bool) {
+// restoreRows reads a store's rows back as components over dst's storage, each inside
+// the ranges outside holds it to, nil for none.
+func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *leafReader), outside func(*T) string, ok bool) ([]StoreEntry[T], bool) {
 	for i, e := range s.entities {
 		row, r := StoreEntry[T]{Entity: e}, leafReader{src: s.row(i)}
 		restore(&row.Value, &r)
-		ok = ok && !r.bad && r.pos == len(r.src)
+		ok = ok && !r.bad && r.pos == len(r.src) && (outside == nil || outside(&row.Value) == "")
 		dst = append(dst, row)
 	}
 	return dst, ok
@@ -594,7 +595,7 @@ func (c *PlayerCoder) Install(w *World, whole bool) error {
 	var view component.CursorViewComponent
 	if !restorePlayerRows(&c.rows, &c.last) || !c.restoreScene(&view) {
 		c.held = false
-		return errors.New("player frame: leaves that make no component")
+		return errors.New("player frame: leaves that make no component, or one outside its ranges")
 	}
 	if t := w.Resources.Transient; t != nil && (whole || c.blasted > c.installed) {
 		late := int64(c.frames-c.blasted) * w.Resources.Time.DeltaTimeNano()

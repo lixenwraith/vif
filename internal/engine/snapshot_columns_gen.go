@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // SharedWorldEncodeStoreColumns appends store i's rows laid out in columns: the
@@ -143,8 +144,8 @@ func SharedWorldEncodeStoreColumns(dst []byte, s *SharedWorldState, i int) []byt
 	return dst
 }
 
-// SharedWorldDecodeStoreColumns parses store i's columns into s, refusing a body
-// cut short, running past its columns or claiming more rows than it has bytes.
+// SharedWorldDecodeStoreColumns parses store i's columns into s, refusing a body cut
+// short, running past its columns, or naming more rows than its bytes hold or a store may.
 func SharedWorldDecodeStoreColumns(s *SharedWorldState, i int, data []byte) error {
 	r := newColumnReader(data)
 	switch i {
@@ -5186,4 +5187,744 @@ func decodeColumnsTimer(r *columnReader) []StoreEntry[component.TimerComponent] 
 		}
 	}
 	return rows
+}
+
+// ValidateSharedWorld refuses a world this one could not run, naming the store, the
+// entity and the field at fault: a row whose entity no shared allocator issued or
+// that its store holds twice, a field outside the range its component's tag gives,
+// and what no field says alone (worldCheck.scenario). It writes nothing.
+func (w *World) ValidateSharedWorld(s *SharedWorldState) error {
+	c := &worldCheck{next: s.NextEntity}
+	c.allocator()
+	checkRows(c, "positions", s.Positions, outsidePositions)
+	checkRows(c, "glyph", s.Glyph, outsideGlyph)
+	checkRows(c, "sigil", s.Sigil, nil)
+	checkNone(c, "nugget", s.Nugget)
+	checkRows(c, "cursor", s.Cursor, outsideCursor)
+	checkRows(c, "wraith", s.Wraith, nil)
+	checkRows(c, "protection", s.Protection, nil)
+	checkRows(c, "kinetic", s.Kinetic, outsideKinetic)
+	checkRows(c, "wall", s.Wall, nil)
+	checkNone(c, "loot", s.Loot)
+	checkRows(c, "gateway", s.Gateway, outsideGateway)
+	checkRows(c, "energy", s.Energy, nil)
+	checkRows(c, "heat", s.Heat, outsideHeat)
+	checkRows(c, "shield", s.Shield, outsideShield)
+	checkRows(c, "boost", s.Boost, nil)
+	checkRows(c, "weapon", s.Weapon, outsideWeapon)
+	checkNone(c, "orb", s.Orb)
+	checkRows(c, "ping", s.Ping, nil)
+	checkRows(c, "cursorview", s.CursorView, nil)
+	checkNone(c, "particle", s.Particle)
+	checkNone(c, "tracer", s.Tracer)
+	checkRows(c, "navigation", s.Navigation, outsideNavigation)
+	checkRows(c, "combat", s.Combat, outsideCombat)
+	checkRows(c, "genotype", s.Genotype, outsideGenotype)
+	checkNone(c, "lightning", s.Lightning)
+	checkNone(c, "missile", s.Missile)
+	checkRows(c, "mount", s.Mount, outsideMount)
+	checkRows(c, "ray", s.Ray, outsideRay)
+	checkRows(c, "pulse", s.Pulse, outsidePulse)
+	checkRows(c, "spirit", s.Spirit, outsideSpirit)
+	checkNone(c, "chain", s.Chain)
+	checkRows(c, "materialize", s.Materialize, outsideMaterialize)
+	checkRows(c, "target", s.Target, nil)
+	checkRows(c, "targetanchor", s.TargetAnchor, nil)
+	checkNone(c, "drain", s.Drain)
+	checkRows(c, "quasar", s.Quasar, outsideQuasar)
+	checkRows(c, "swarm", s.Swarm, outsideSwarm)
+	checkRows(c, "storm", s.Storm, nil)
+	checkRows(c, "stormcircle", s.StormCircle, outsideStormCircle)
+	checkNone(c, "bullet", s.Bullet)
+	checkRows(c, "pylon", s.Pylon, outsidePylon)
+	checkRows(c, "snake", s.Snake, outsideSnake)
+	checkRows(c, "snakehead", s.SnakeHead, outsideSnakeHead)
+	checkRows(c, "snakebody", s.SnakeBody, outsideSnakeBody)
+	checkRows(c, "snakemember", s.SnakeMember, outsideSnakeMember)
+	checkRows(c, "eye", s.Eye, outsideEye)
+	checkRows(c, "tower", s.Tower, outsideTower)
+	checkRows(c, "square", s.Square, outsideSquare)
+	checkRows(c, "kraken", s.Kraken, outsideKraken)
+	checkRows(c, "devourer", s.Devourer, outsideDevourer)
+	checkRows(c, "devourergut", s.DevourerGut, outsideDevourerGut)
+	checkRows(c, "behavior", s.Behavior, outsideBehavior)
+	checkRows(c, "header", s.Header, outsideHeader)
+	checkRows(c, "member", s.Member, nil)
+	checkRows(c, "gold", s.Gold, nil)
+	checkNone(c, "flash", s.Flash)
+	checkNone(c, "fadeout", s.Fadeout)
+	checkNone(c, "splash", s.Splash)
+	checkNone(c, "vision", s.Vision)
+	checkRows(c, "marker", s.Marker, outsideMarker)
+	checkRows(c, "button", s.Button, nil)
+	checkRows(c, "death", s.Death, nil)
+	checkRows(c, "timer", s.Timer, nil)
+	c.scenario(w, s)
+	return c.err
+}
+
+// The outside functions name a component's first field outside its range, "" for none.
+
+func outsidePositions(v *component.PositionComponent) string {
+	if v.X < component.CellMin || v.X > component.CellMax {
+		return "X"
+	}
+	if v.Y < component.CellMin || v.Y > component.CellMax {
+		return "Y"
+	}
+	return ""
+}
+
+func outsideGlyph(v *component.GlyphComponent) string {
+	if v.Type < component.GlyphGreen || v.Type > component.GlyphGold {
+		return "Type"
+	}
+	if v.Level < component.GlyphDark || v.Level > component.GlyphBright {
+		return "Level"
+	}
+	return ""
+}
+
+func outsideCursor(v *component.CursorComponent) string {
+	if v.Slot > parameter.MaxPlayers-1 {
+		return "Slot"
+	}
+	return ""
+}
+
+func outsideKinetic(v *component.KineticComponent) string {
+	if !Finite(v.Kinetic.PreciseX) || v.Kinetic.PreciseX < component.CellMin || v.Kinetic.PreciseX > component.CellMax {
+		return "Kinetic.PreciseX"
+	}
+	if !Finite(v.Kinetic.PreciseY) || v.Kinetic.PreciseY < component.CellMin || v.Kinetic.PreciseY > component.CellMax {
+		return "Kinetic.PreciseY"
+	}
+	if !Finite(v.Kinetic.VelX) || v.Kinetic.VelX < -component.SpeedMax || v.Kinetic.VelX > component.SpeedMax {
+		return "Kinetic.VelX"
+	}
+	if !Finite(v.Kinetic.VelY) || v.Kinetic.VelY < -component.SpeedMax || v.Kinetic.VelY > component.SpeedMax {
+		return "Kinetic.VelY"
+	}
+	if !Finite(v.Kinetic.AccelX) || v.Kinetic.AccelX < -component.SpeedMax || v.Kinetic.AccelX > component.SpeedMax {
+		return "Kinetic.AccelX"
+	}
+	if !Finite(v.Kinetic.AccelY) || v.Kinetic.AccelY < -component.SpeedMax || v.Kinetic.AccelY > component.SpeedMax {
+		return "Kinetic.AccelY"
+	}
+	return ""
+}
+
+func outsideLoot(v *component.LootComponent) string {
+	if !Finite(v.FlowX) {
+		return "FlowX"
+	}
+	if !Finite(v.FlowY) {
+		return "FlowY"
+	}
+	return ""
+}
+
+func outsideGateway(v *component.GatewayComponent) string {
+	if !Finite(v.RateMultiplier) {
+		return "RateMultiplier"
+	}
+	return ""
+}
+
+func outsideHeat(v *component.HeatComponent) string {
+	if v.Current < 0 {
+		return "Current"
+	}
+	if v.Overheat < 0 {
+		return "Overheat"
+	}
+	return ""
+}
+
+func outsideShield(v *component.ShieldComponent) string {
+	if !Finite(v.Radius) || v.Radius > parameter.ShieldRadiusMax {
+		return "Radius"
+	}
+	if v.Type > component.ShieldTypeCount-1 {
+		return "Type"
+	}
+	return ""
+}
+
+func outsideWeapon(v *component.WeaponComponent) string {
+	for i := range v.Charges {
+		if v.Charges[i] > parameter.GunPathMax {
+			return "Charges"
+		}
+	}
+	if v.GunLevels > parameter.GunPathMax {
+		return "GunLevels"
+	}
+	return ""
+}
+
+func outsideOrb(v *component.OrbComponent) string {
+	if v.WeaponType < component.WeaponRod || v.WeaponType > component.WeaponCount-1 {
+		return "WeaponType"
+	}
+	if !Finite(v.OrbitAngle) {
+		return "OrbitAngle"
+	}
+	if !Finite(v.TargetAngle) {
+		return "TargetAngle"
+	}
+	if !Finite(v.OrbitRadiusX) {
+		return "OrbitRadiusX"
+	}
+	if !Finite(v.OrbitRadiusY) {
+		return "OrbitRadiusY"
+	}
+	if !Finite(v.OrbitSpeed) {
+		return "OrbitSpeed"
+	}
+	if !Finite(v.StartAngle) {
+		return "StartAngle"
+	}
+	return ""
+}
+
+func outsideParticle(v *component.ParticleComponent) string {
+	if v.Behavior > component.ParticleBehaviorCount-1 {
+		return "Behavior"
+	}
+	if !Finite(v.OrbitRadius) {
+		return "OrbitRadius"
+	}
+	if !Finite(v.ChaseBoost) {
+		return "ChaseBoost"
+	}
+	return ""
+}
+
+func outsideTracer(v *component.TracerComponent) string {
+	if !Finite(v.TargetX) {
+		return "TargetX"
+	}
+	if !Finite(v.TargetY) {
+		return "TargetY"
+	}
+	if v.TrailHead < 0 || v.TrailHead > parameter.TracerTrailLength-1 {
+		return "TrailHead"
+	}
+	if v.TrailLen < 0 || v.TrailLen > parameter.TracerTrailLength {
+		return "TrailLen"
+	}
+	if !Finite(v.DrainSpeed) {
+		return "DrainSpeed"
+	}
+	if !Finite(v.DrainRemaining) {
+		return "DrainRemaining"
+	}
+	if !Finite(v.DrainTotal) {
+		return "DrainTotal"
+	}
+	return ""
+}
+
+func outsideNavigation(v *component.NavigationComponent) string {
+	if !Finite(v.FlowX) {
+		return "FlowX"
+	}
+	if !Finite(v.FlowY) {
+		return "FlowY"
+	}
+	if v.Footprint.Width > parameter.BehaviorFootprintMax {
+		return "Footprint.Width"
+	}
+	if v.Footprint.Height > parameter.BehaviorFootprintMax {
+		return "Footprint.Height"
+	}
+	if !Finite(v.FlowLookahead) {
+		return "FlowLookahead"
+	}
+	if !Finite(v.FleeX) {
+		return "FleeX"
+	}
+	if !Finite(v.FleeY) {
+		return "FleeY"
+	}
+	return ""
+}
+
+func outsideCombat(v *component.CombatComponent) string {
+	if !Finite(v.KineticStrength) {
+		return "KineticStrength"
+	}
+	for i := range v.Status {
+		if v.Status[i].Timer < 0 {
+			return "Status.Timer"
+		}
+	}
+	return ""
+}
+
+func outsideGenotype(v *component.GenotypeComponent) string {
+	for i := range v.Genes {
+		if !Finite(v.Genes[i]) {
+			return "Genes"
+		}
+	}
+	if !Finite(v.CumulativeDistSq) {
+		return "CumulativeDistSq"
+	}
+	return ""
+}
+
+func outsideLightning(v *component.LightningComponent) string {
+	if v.OriginX < component.CellMin || v.OriginX > component.CellMax {
+		return "OriginX"
+	}
+	if v.OriginY < component.CellMin || v.OriginY > component.CellMax {
+		return "OriginY"
+	}
+	if v.TargetX < component.CellMin || v.TargetX > component.CellMax {
+		return "TargetX"
+	}
+	if v.TargetY < component.CellMin || v.TargetY > component.CellMax {
+		return "TargetY"
+	}
+	if v.ColorType > component.LightningPurple {
+		return "ColorType"
+	}
+	return ""
+}
+
+func outsideMissile(v *component.MissileComponent) string {
+	for i := range v.Trail {
+		if !Finite(v.Trail[i].X) || v.Trail[i].X < component.CellMin || v.Trail[i].X > component.CellMax {
+			return "Trail.X"
+		}
+		if !Finite(v.Trail[i].Y) || v.Trail[i].Y < component.CellMin || v.Trail[i].Y > component.CellMax {
+			return "Trail.Y"
+		}
+	}
+	if v.TrailHead < 0 || v.TrailHead > component.TrailCapacity-1 {
+		return "TrailHead"
+	}
+	if v.TrailLen < 0 || v.TrailLen > component.TrailCapacity {
+		return "TrailLen"
+	}
+	return ""
+}
+
+func outsideMount(v *component.MountComponent) string {
+	if v.Weapon < component.WeaponRod || v.Weapon > component.WeaponCount-1 {
+		return "Weapon"
+	}
+	if !Finite(v.Range) {
+		return "Range"
+	}
+	if !Finite(v.Muzzle) || v.Muzzle < -parameter.MaxMapWidth || v.Muzzle > parameter.MaxMapWidth {
+		return "Muzzle"
+	}
+	if !Finite(v.Pulse.Radius) {
+		return "Pulse.Radius"
+	}
+	if !Finite(v.Pulse.Start) {
+		return "Pulse.Start"
+	}
+	if v.Lane > uint8(component.MountLanes) {
+		return "Lane"
+	}
+	if v.Width > parameter.MaxMapWidth {
+		return "Width"
+	}
+	return ""
+}
+
+func outsideRay(v *component.RayComponent) string {
+	if !Finite(v.Ray.DX) {
+		return "Ray.DX"
+	}
+	if !Finite(v.Ray.DY) {
+		return "Ray.DY"
+	}
+	if v.Ray.Length > parameter.MaxMapWidth+parameter.MaxMapHeight {
+		return "Ray.Length"
+	}
+	if v.Ray.Near > parameter.MaxMapWidth {
+		return "Ray.Near"
+	}
+	if v.Ray.Far > parameter.MaxMapWidth {
+		return "Ray.Far"
+	}
+	return ""
+}
+
+func outsidePulse(v *component.PulseComponent) string {
+	if !Finite(v.PulseSpec.Radius) {
+		return "PulseSpec.Radius"
+	}
+	if !Finite(v.PulseSpec.Start) {
+		return "PulseSpec.Start"
+	}
+	return ""
+}
+
+func outsideSpirit(v *component.SpiritComponent) string {
+	if v.Color < component.SpiritRed || v.Color > component.SpiritWhite {
+		return "Color"
+	}
+	for i := range v.Parts {
+		if !Finite(v.Parts[i].FromX) {
+			return "Parts.FromX"
+		}
+		if !Finite(v.Parts[i].FromY) {
+			return "Parts.FromY"
+		}
+		if !Finite(v.Parts[i].ToX) {
+			return "Parts.ToX"
+		}
+		if !Finite(v.Parts[i].ToY) {
+			return "Parts.ToY"
+		}
+	}
+	return ""
+}
+
+func outsideChain(v *component.ChainComponent) string {
+	if v.ToX < component.CellMin || v.ToX > component.CellMax {
+		return "ToX"
+	}
+	if v.ToY < component.CellMin || v.ToY > component.CellMax {
+		return "ToY"
+	}
+	return ""
+}
+
+func outsideMaterialize(v *component.MaterializeComponent) string {
+	if v.X < component.CellMin || v.X > component.CellMax {
+		return "X"
+	}
+	if v.Y < component.CellMin || v.Y > component.CellMax {
+		return "Y"
+	}
+	if v.Footprint.Width < 0 || v.Footprint.Width > component.CellMax {
+		return "Footprint.Width"
+	}
+	if v.Footprint.Height < 0 || v.Footprint.Height > component.CellMax {
+		return "Footprint.Height"
+	}
+	if v.Footprint.HeaderX < 0 || v.Footprint.HeaderX > component.CellMax {
+		return "Footprint.HeaderX"
+	}
+	if v.Footprint.HeaderY < 0 || v.Footprint.HeaderY > component.CellMax {
+		return "Footprint.HeaderY"
+	}
+	return ""
+}
+
+func outsideDrain(v *component.DrainComponent) string {
+	if v.LastIntX < component.CellMin || v.LastIntX > component.CellMax {
+		return "LastIntX"
+	}
+	if v.LastIntY < component.CellMin || v.LastIntY > component.CellMax {
+		return "LastIntY"
+	}
+	return ""
+}
+
+func outsideQuasar(v *component.QuasarComponent) string {
+	if v.Machine.State > component.QuasarZapping {
+		return "Machine.State"
+	}
+	if !Finite(v.SpeedMultiplier) {
+		return "SpeedMultiplier"
+	}
+	if v.SpeedElapsed > parameter.QuasarSpeedIncreaseTicks*parameter.TickIntervalMax {
+		return "SpeedElapsed"
+	}
+	if !Finite(v.ZapRadius) || v.ZapRadius > max(parameter.MaxMapWidth/2, parameter.MaxMapHeight) {
+		return "ZapRadius"
+	}
+	return ""
+}
+
+func outsideSwarm(v *component.SwarmComponent) string {
+	if v.Machine.State > component.SwarmStateArrive {
+		return "Machine.State"
+	}
+	if v.PatternElapsed > parameter.SwarmPatternDuration {
+		return "PatternElapsed"
+	}
+	if v.LockedTargetX < component.CellMin || v.LockedTargetX > component.CellMax {
+		return "LockedTargetX"
+	}
+	if v.LockedTargetY < component.CellMin || v.LockedTargetY > component.CellMax {
+		return "LockedTargetY"
+	}
+	if !Finite(v.ChargeStartX) {
+		return "ChargeStartX"
+	}
+	if !Finite(v.ChargeStartY) {
+		return "ChargeStartY"
+	}
+	if !Finite(v.ChargeTargetX) {
+		return "ChargeTargetX"
+	}
+	if !Finite(v.ChargeTargetY) {
+		return "ChargeTargetY"
+	}
+	if v.TeleportTargetX < component.CellMin || v.TeleportTargetX > component.CellMax {
+		return "TeleportTargetX"
+	}
+	if v.TeleportTargetY < component.CellMin || v.TeleportTargetY > component.CellMax {
+		return "TeleportTargetY"
+	}
+	return ""
+}
+
+func outsideStormCircle(v *component.StormCircleComponent) string {
+	if !Finite(v.Pos3D.X) || v.Pos3D.X < component.CellMin || v.Pos3D.X > component.CellMax {
+		return "Pos3D.X"
+	}
+	if !Finite(v.Pos3D.Y) || v.Pos3D.Y < component.CellMin || v.Pos3D.Y > component.CellMax {
+		return "Pos3D.Y"
+	}
+	if !Finite(v.Pos3D.Z) {
+		return "Pos3D.Z"
+	}
+	if !Finite(v.Vel3D.X) {
+		return "Vel3D.X"
+	}
+	if !Finite(v.Vel3D.Y) {
+		return "Vel3D.Y"
+	}
+	if !Finite(v.Vel3D.Z) {
+		return "Vel3D.Z"
+	}
+	if v.Index < 0 || v.Index > component.StormCircleCount-1 {
+		return "Index"
+	}
+	if v.Machine.State > component.StormCircleActive {
+		return "Machine.State"
+	}
+	return ""
+}
+
+func outsidePylon(v *component.PylonComponent) string {
+	if v.SpawnX < component.CellMin || v.SpawnX > component.CellMax {
+		return "SpawnX"
+	}
+	if v.SpawnY < component.CellMin || v.SpawnY > component.CellMax {
+		return "SpawnY"
+	}
+	if v.RadiusX > parameter.MaxMapWidth/2 {
+		return "RadiusX"
+	}
+	if v.RadiusY > parameter.MaxMapHeight/2 {
+		return "RadiusY"
+	}
+	return ""
+}
+
+func outsideSnake(v *component.SnakeComponent) string {
+	if v.SpawnOriginX < component.CellMin || v.SpawnOriginX > component.CellMax {
+		return "SpawnOriginX"
+	}
+	if v.SpawnOriginY < component.CellMin || v.SpawnOriginY > component.CellMax {
+		return "SpawnOriginY"
+	}
+	return ""
+}
+
+func outsideSnakeHead(v *component.SnakeHeadComponent) string {
+	for i := range v.Trail {
+		if v.Trail[i].X < component.CellMin || v.Trail[i].X > component.CellMax {
+			return "Trail.X"
+		}
+		if v.Trail[i].Y < component.CellMin || v.Trail[i].Y > component.CellMax {
+			return "Trail.Y"
+		}
+	}
+	if v.TrailHead < 0 || v.TrailHead > component.SnakeTrailCapacity-1 {
+		return "TrailHead"
+	}
+	if !Finite(v.FacingX) || v.FacingX < -2 || v.FacingX > 2 {
+		return "FacingX"
+	}
+	if !Finite(v.FacingY) || v.FacingY < -2 || v.FacingY > 2 {
+		return "FacingY"
+	}
+	return ""
+}
+
+func outsideSnakeBody(v *component.SnakeBodyComponent) string {
+	for i := range v.Segments {
+		if !Finite(v.Segments[i].RestX) || v.Segments[i].RestX < component.CellMin || v.Segments[i].RestX > component.CellMax {
+			return "Segments.RestX"
+		}
+		if !Finite(v.Segments[i].RestY) || v.Segments[i].RestY < component.CellMin || v.Segments[i].RestY > component.CellMax {
+			return "Segments.RestY"
+		}
+	}
+	return ""
+}
+
+func outsideSnakeMember(v *component.SnakeMemberComponent) string {
+	if v.SegmentIndex < 0 {
+		return "SegmentIndex"
+	}
+	return ""
+}
+
+func outsideEye(v *component.EyeComponent) string {
+	if v.Type > parameter.EyeTypeCount-1 {
+		return "Type"
+	}
+	if v.FrameIndex < 0 || v.FrameIndex > 1<<15-1 {
+		return "FrameIndex"
+	}
+	return ""
+}
+
+func outsideTower(v *component.TowerComponent) string {
+	if v.RadiusX > parameter.MaxMapWidth/2 {
+		return "RadiusX"
+	}
+	if v.RadiusY > parameter.MaxMapHeight/2 {
+		return "RadiusY"
+	}
+	return ""
+}
+
+func outsideSquare(v *component.SquareComponent) string {
+	for i := range v.Lines {
+		if v.Lines[i] > uint8(component.SquareKindCount) {
+			return "Lines"
+		}
+	}
+	if v.Dust > parameter.SquareDustFull {
+		return "Dust"
+	}
+	if v.X < component.CellMin || v.X > component.CellMax {
+		return "X"
+	}
+	if v.Y < component.CellMin || v.Y > component.CellMax {
+		return "Y"
+	}
+	if v.Width < 1 || v.Width > parameter.MaxMapWidth/component.SquareSide {
+		return "Width"
+	}
+	if v.Height < 1 || v.Height > parameter.MaxMapHeight/component.SquareSide {
+		return "Height"
+	}
+	return ""
+}
+
+func outsideKraken(v *component.KrakenComponent) string {
+	if !Finite(v.TargetX) {
+		return "TargetX"
+	}
+	if !Finite(v.TargetY) {
+		return "TargetY"
+	}
+	if !Finite(v.TurnDir) {
+		return "TurnDir"
+	}
+	if !Finite(v.Angle) {
+		return "Angle"
+	}
+	if !Finite(v.Time) {
+		return "Time"
+	}
+	if !Finite(v.RotSpeed) {
+		return "RotSpeed"
+	}
+	if !Finite(v.MoveBlend) {
+		return "MoveBlend"
+	}
+	if !Finite(v.AttackT) {
+		return "AttackT"
+	}
+	return ""
+}
+
+func outsideDevourer(v *component.DevourerComponent) string {
+	if !Finite(v.Omen.From) {
+		return "Omen.From"
+	}
+	if !Finite(v.Omen.To) {
+		return "Omen.To"
+	}
+	return ""
+}
+
+func outsideDevourerGut(v *component.DevourerGutComponent) string {
+	if !Finite(v.From) {
+		return "From"
+	}
+	if !Finite(v.To) {
+		return "To"
+	}
+	if !Finite(v.Phase) {
+		return "Phase"
+	}
+	return ""
+}
+
+func outsideBehavior(v *component.BehaviorComponent) string {
+	if v.TargetX < component.CellMin || v.TargetX > component.CellMax {
+		return "TargetX"
+	}
+	if v.TargetY < component.CellMin || v.TargetY > component.CellMax {
+		return "TargetY"
+	}
+	if v.PostX < component.CellMin || v.PostX > component.CellMax {
+		return "PostX"
+	}
+	if v.PostY < component.CellMin || v.PostY > component.CellMax {
+		return "PostY"
+	}
+	return ""
+}
+
+func outsideHeader(v *component.HeaderComponent) string {
+	if v.Behavior > component.BehaviorData {
+		return "Behavior"
+	}
+	for i := range v.MemberEntries {
+		if v.MemberEntries[i].OffsetX < component.CellMin || v.MemberEntries[i].OffsetX > component.CellMax {
+			return "MemberEntries.OffsetX"
+		}
+		if v.MemberEntries[i].OffsetY < component.CellMin || v.MemberEntries[i].OffsetY > component.CellMax {
+			return "MemberEntries.OffsetY"
+		}
+	}
+	return ""
+}
+
+func outsideSplash(v *component.SplashComponent) string {
+	if v.Font > component.SplashSmall {
+		return "Font"
+	}
+	if !Finite(v.Turned) {
+		return "Turned"
+	}
+	if !Finite(v.Rate) {
+		return "Rate"
+	}
+	return ""
+}
+
+func outsideVision(v *component.VisionComponent) string {
+	if !Finite(v.Radius) {
+		return "Radius"
+	}
+	return ""
+}
+
+func outsideMarker(v *component.MarkerComponent) string {
+	if !Finite(v.Intensity) {
+		return "Intensity"
+	}
+	if !Finite(v.PulseRate) {
+		return "PulseRate"
+	}
+	return ""
 }
