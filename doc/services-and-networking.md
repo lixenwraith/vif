@@ -749,10 +749,11 @@ chunk. What `AddChunk` admitted is exactly what a relay forwards. A chunk is tak
 a run's way up alone ([Multiplayer
 §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)), so the authority
 takes none, and only up to the next run and the horizon, `NetworkApplyWindowTicks`
-past the newest tick the authority is known to have closed: one further on would
-order ahead of every real transfer after it. An epoch refused for standing past the
-apply window still counts as the one tick it took to make (`NetworkSystem.Horizon`),
-so a run that stopped takes the world that brings it back. The gate's `SessionOffer`
+past the newest tick the authority is known to have closed, or past this run's own
+clock where that is later: one further on would order ahead of every real transfer
+after it. An epoch refused for standing past the apply window still counts as the one
+tick it took to make (`NetworkSystem.Horizon`), so a run that stopped takes the world
+that brings it back. The gate's `SessionOffer`
 names `snapshot_tick` and `snapshot_bytes` before the transfer starts, so a stream
 that stops halfway is a failed join rather than a world installed from a prefix.
 
@@ -1013,15 +1014,16 @@ person's run in a session of its own and any other as a local fork that keeps
 
 The host publishes its world as a whole capture and a delta against the last whole
 one in between, chunked under `MsgStateCorrection` and reassembled once per node,
-whichever link a chunk arrives on. A node passes the chunks it admitted down to
-the links behind it, as it does committed epochs, so the authority reaches a
-participant the host is not linked to directly. A guest queues what arrives and installs the newest
-that resolves between two ticks, into a staging world built once and re-used; the
-`snapshot.correction` group carries what it cost and how far its prediction had
-drifted. Measured at the storm high water (`TestCostAtTheStormHighWater`), the
-schema's 25 KiB delta and 352 KiB keyframe compress to about 3.0 KiB and 4.1 KiB.
-With one keyframe in ten that is about 15.6 KiB/s at the 5 Hz nominal cadence;
-full compressed keyframes would be about 20.4 KiB/s.
+each chunk taken on its way up alone (§8). A node passes the chunks it admitted down
+to the links behind it, as it does committed epochs, so the authority reaches a
+participant the host is not linked to directly. A guest queues what arrives and
+installs the newest that resolves between two ticks, into a staging world built once
+and re-used; the `snapshot.correction` group carries what it cost and how far its
+prediction had drifted. Measured at the storm high water
+(`TestCostAtTheStormHighWater`), the schema's 25 KiB delta and 352 KiB keyframe
+compress to about 3.0 KiB and 4.1 KiB. With one keyframe in ten that is about 15.6
+KiB/s at the 5 Hz nominal cadence; full compressed keyframes would be about 20.4
+KiB/s.
 
 **The cadence is chosen, not fixed.** `SnapshotCorrectionTicks` and
 `SnapshotKeyframeCorrections` are the *nominal* operating point; what a peer

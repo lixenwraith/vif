@@ -407,10 +407,10 @@ const (
 	// amount of wire however large the store grows.
 	SnapshotManifestMaxPages = 64
 
-	// SnapshotStoreMaxRows bounds the entities one store of a capture may name, twice
-	// what the largest map holds of one kind: a wall on every cell is MaxMapCells rows
-	// of walls and of placements, and what else a world stands shares the open cells.
-	SnapshotStoreMaxRows = 2 * MaxMapCells
+	// SnapshotStoreMaxRows bounds the entities one store of a capture may name at all the
+	// grid holds, since a wall that blocks nothing stacks in its cell. A store a run could
+	// fill reaches the capture's plain ceiling first, which its encoder says.
+	SnapshotStoreMaxRows = MaxEntitiesPerCell * MaxMapCells
 
 	// SnapshotManifestRetention is how many recent captures and manifests a host
 	// keeps so it can answer a request naming an earlier one. A peer's indexes are

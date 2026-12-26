@@ -38,7 +38,7 @@ func (c *Corrections) ReceiveAuthorityFrame(kind uint8, from uint32, body []byte
 // Caller holds the world lock.
 func (c *Corrections) QueuePeerLost(id uint32) {
 	c.authorityMu.Lock()
-	if !slices.Contains(c.peersLost, id) && len(c.peersLost) < maxQueuedAuthorityFrames {
+	if !slices.Contains(c.peersLost, id) && len(c.peersLost) < parameter.MaxPlayers {
 		c.peersLost = append(c.peersLost, id)
 	}
 	c.authorityMu.Unlock()

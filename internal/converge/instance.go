@@ -62,7 +62,7 @@ type Instance interface {
 	// one it hears that authority on, by identity, since a frame is read after its link
 	// closed and a path found since the join moves it. LetGo has from be none until a
 	// record is adopted. Horizon is the last tick what that authority sends may describe
-	// here, past the newest it is known to have closed.
+	// here, past the newest it is known to have closed or this run's own where later.
 	Reaches() bool
 	WayUp(from uint32) bool
 	LetGo(from uint32)

@@ -1041,8 +1041,8 @@ func (c *Corrections) takeKeyframe() ([]byte, uint64, error) {
 
 // === guest: reception ===
 
-// received is one body the transport handed over and the link it came on, zero for none:
-// queued under the world lock as bytes, and decoded between two ticks.
+// received is one body and the link it came on, zero for none, as a viewer's feed has:
+// queued as bytes and decoded between two ticks.
 type received struct {
 	from uint32
 	body []byte
