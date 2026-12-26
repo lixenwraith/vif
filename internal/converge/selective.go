@@ -787,6 +787,17 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		return 0
 	}
 
+	// A copy, by a second way up, of an index another link was asked about: two repairs of
+	// one tick would share the one assembly.
+	c.selectiveMu.Lock()
+	awaited := slices.ContainsFunc(c.selective.awaiting, func(a *awaitingRepair) bool {
+		return a.tick == want.Header.Tick && a.manifest.Root == want.Root
+	})
+	c.selectiveMu.Unlock()
+	if awaited {
+		return 0
+	}
+
 	started := time.Now() // [wall] telemetry only; outside the world lock
 	mine, index, err := c.worldAt(want)
 	if err != nil {
@@ -818,6 +829,14 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 	}
 	// What this instance can answer for, stated where the authority will read it.
 	req.Relayed = c.relayedParticipants()
+	if !req.Converged() { // ahead of its request, whose answer a tick may read at once
+		c.selectiveMu.Lock()
+		c.selective.awaiting = keepNewest(append(c.selective.awaiting, &awaitingRepair{
+			tick: want.Header.Tick, capture: mine, index: index,
+			manifest: want, from: from,
+		}), parameter.SnapshotCorrectionQueue)
+		c.selectiveMu.Unlock()
+	}
 	c.sendRequest(from, req)
 
 	if req.Converged() {
@@ -838,15 +857,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		c.selectiveMu.Lock()
 		c.selective.awaiting = nil
 		c.selectiveMu.Unlock()
-		return want.Header.Tick
 	}
-
-	c.selectiveMu.Lock()
-	c.selective.awaiting = keepNewest(append(c.selective.awaiting, &awaitingRepair{
-		tick: want.Header.Tick, capture: mine, index: index,
-		manifest: want, from: from,
-	}), parameter.SnapshotCorrectionQueue)
-	c.selectiveMu.Unlock()
 	return want.Header.Tick
 }
 
@@ -1018,10 +1029,20 @@ func (c *Corrections) selectiveSource() uint32 {
 	return c.selective.source
 }
 
+// asked is the newest repair awaited off one link, nil for none. Caller holds selectiveMu.
+func (s *selectiveState) asked(from uint32) *awaitingRepair {
+	for _, a := range slices.Backward(s.awaiting) {
+		if a.from == from {
+			return a
+		}
+	}
+	return nil
+}
+
 // ReceiveSelective queues one selective frame. Caller holds the world lock, so it
 // takes the bytes, and decodes a manifest alone, for the ticks to read the world at. A
-// repair and a refusal answer what this instance asked its manifests' sender, so they
-// are that one's, and no repair describes a tick past the newest manifest.
+// repair and a refusal answer what this instance asked, so they are taken off a link it
+// asked alone, and no repair describes a tick past the newest it asked that one about.
 func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 	frame := link.MessageType(kind)
 	// A request is this instance's own half to serve; the other three are a
@@ -1031,7 +1052,8 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 		return
 	}
 	c.selectiveMu.Lock()
-	if (frame == network.MsgStateShard || frame == network.MsgStateUnserved) && from != c.selective.source {
+	asked := c.selective.asked(from)
+	if (frame == network.MsgStateShard || frame == network.MsgStateUnserved) && asked == nil {
 		c.selectiveMu.Unlock()
 		c.tel.ShardsRefused.Add(1)
 		return
@@ -1053,8 +1075,7 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 	case network.MsgStateShard:
 		// Chunked as a body is, one transfer at a time: a repair is never forwarded,
 		// so no second path brings a copy of a chunk.
-		last := c.selective.newest.Header
-		admitted, done, err := c.selective.shards.AddChunk(body, last.Run, last.Tick)
+		admitted, done, err := c.selective.shards.AddChunk(body, asked.manifest.Header.Run, asked.tick)
 		switch {
 		case err != nil:
 			c.selective.shards = link.SnapshotAssembly{}
@@ -1070,9 +1091,17 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 			c.selective.unserved = append(c.selective.unserved, body)
 		}
 	case network.MsgStateRequest:
-		if len(c.selective.requests) < parameter.MaxPlayers*parameter.SnapshotCorrectionQueue {
-			c.selective.requests = append(c.selective.requests, received{from, body})
+		// A share a link, its oldest giving way, since a newer answer supersedes it
+		mine, held := -1, 0
+		for i, r := range slices.Backward(c.selective.requests) {
+			if r.from == from {
+				mine, held = i, held+1
+			}
 		}
+		if held >= parameter.SnapshotCorrectionQueue {
+			c.selective.requests = slices.Delete(c.selective.requests, mine, mine+1)
+		}
+		c.selective.requests = append(c.selective.requests, received{from, body})
 	}
 	c.selectiveMu.Unlock()
 	select {

@@ -795,12 +795,13 @@ once it can itself answer that tick, so a question is never passed to someone wh
 neighbor would have to refuse it — and their requests come back to that neighbor,
 which serves them from its retention. A relay behind a relay does the same, and
 each answer upstream names who it answers for, nested. A manifest is answered on the
-way up alone and inside the horizon a correction's chunk is held to; a repair and an
-unserved notice are taken from the link the newest manifest came on, and a request
-from a link behind its reader. A request and a repair are never forwarded: a relay
-that does not hold the manifest a request names answers `MsgStateUnserved` rather
-than routing the request onward, and the receiver degrades to the whole world the
-keyframe cadence is flooding anyway.
+way up alone and inside the horizon a correction's chunk is held to, and a copy of one
+already asked about, by a second way up, asks nothing; a repair and an unserved notice
+are taken from the link they were asked of, and a request from a link behind its reader,
+`SnapshotCorrectionQueue` waiting a link. A request and a repair are never forwarded:
+a relay that does not hold the manifest a request names answers `MsgStateUnserved`
+rather than routing the request onward, and the receiver degrades to the whole world
+the keyframe cadence is flooding anyway.
 
 Retention is what makes a relayed answer sound. Every instance keeps an index over
 each authoritative capture it can *prove* it holds — a whole correction that

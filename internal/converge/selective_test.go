@@ -5,6 +5,7 @@ package converge
 
 import (
 	"bytes"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -714,12 +715,14 @@ func TestALaterTermIsChargedToTheLinkThatBroughtIt(t *testing.T) {
 }
 
 // TestARepairIsTakenFromWhomItWasAskedOf: a repair, and a refusal of one, answer what this
-// instance asked its index's sender, so off any other link neither is read; nor is a repair
-// of a tick past that index, and the one asked for lands after each.
+// instance asked one link, so off any other neither is read, nor is a repair of a tick past
+// the one it asked about, and the one asked for lands after each. A second way up brings a
+// copy of the index in between, which asks nothing again and turns no answer away.
 func TestARepairIsTakenFromWhomItWasAskedOf(t *testing.T) {
 	t.Parallel()
 	const beside = 3
 	host, guest := exchange(t)
+	guest.world.path = beside // a relay's link, which it still hears its authority on
 	diverge(guest, 9)
 	from := uint32(host.world.local)
 	repair, tick := outstandingRepair(t, host, guest, nil)
@@ -737,6 +740,16 @@ func TestARepairIsTakenFromWhomItWasAskedOf(t *testing.T) {
 		}
 		guest.c.Apply()
 	}
+	index, err := snapshot.EncodeManifest(guest.c.selective.awaiting[0].manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := guest.stat("snapshot.request_bytes")
+	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), beside, index)
+	guest.c.Apply()
+	if again := guest.stat("snapshot.request_bytes") - asked; again != 0 {
+		t.Fatalf("a copy of the index asked again in %d bytes", again)
+	}
 	guest.c.ReceiveSelective(uint8(network.MsgStateUnserved), beside, refusal)
 	bring(beside, tick)
 	if guest.stat("snapshot.pages_repaired") != 0 || guest.c.Selective().Keyframe {
@@ -752,43 +765,77 @@ func TestARepairIsTakenFromWhomItWasAskedOf(t *testing.T) {
 	}
 }
 
-// TestAnIndexIsAnsweredOnTheWayUpInsideTheHorizon: an index of the term held is answered
-// where this instance hears its authority and up to the last tick that one may have
-// reached. Off another link, as a run with no way up reads one, or past that tick, it is
-// asked nothing, and the next that is neither is answered.
-func TestAnIndexIsAnsweredOnTheWayUpInsideTheHorizon(t *testing.T) {
+// TestALinksRequestsKeepToItsShare: the requests waiting to be served are a share a link,
+// its oldest giving way to its newest, so one that brings many holds up no other's.
+func TestALinksRequestsKeepToItsShare(t *testing.T) {
+	t.Parallel()
+	const many, other = 2, 3
+	host, _ := exchange(t)
+	for n := range byte(parameter.MaxPlayers * parameter.SnapshotCorrectionQueue) {
+		host.c.ReceiveSelective(uint8(network.MsgStateRequest), many, []byte{n})
+	}
+	host.c.ReceiveSelective(uint8(network.MsgStateRequest), other, []byte{0})
+	const share = parameter.SnapshotCorrectionQueue
+	var kept []received
+	for n := range byte(share) {
+		kept = append(kept, received{many, []byte{parameter.MaxPlayers*share - share + n}})
+	}
+	if got, want := host.c.selective.requests, append(kept, received{other, []byte{0}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v wait to be served, want the newest %d of link %d and the one of link %d", got, share, many, other)
+	}
+}
+
+// TestACorrectionIsTakenOnTheWayUpInsideTheHorizon: an index is answered, and a body
+// installed, where this instance hears its authority and up to the last tick that one may
+// have reached. Off another link, as a run with no way up reads either, or past that tick,
+// it is refused, and the next that is neither is taken.
+func TestACorrectionIsTakenOnTheWayUpInsideTheHorizon(t *testing.T) {
 	t.Parallel()
 	const beside = 3
-	host, guest := exchange(t)
-	guest.world.horizon = 40
-	index := func(tick uint64) []byte {
-		world := capture(tick, 0)
-		m, err := snapshot.BuildManifest(world, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, err := snapshot.EncodeManifest(m.Summary())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return body
-	}
-	discard(host)
-	for _, tc := range []struct {
-		when     string
-		from     uint32
-		tick     uint64
-		answered bool
+	for what, bring := range map[string]struct {
+		kind    link.MessageType
+		refused string
+		taken   string
 	}{
-		{"off a link that is no way up", beside, 30, false},
-		{"past the horizon", 1, 41, false},
-		{"at the horizon", 1, 40, true},
+		"an index": {network.MsgStateManifest, "snapshot.baseline_refusals", "snapshot.request_bytes"},
+		"a body":   {network.MsgStateCorrection, "snapshot.corrections_refused", "snapshot.corrections_applied"},
 	} {
-		refused, asked := guest.stat("snapshot.baseline_refusals"), guest.stat("snapshot.request_bytes")
-		guest.c.ReceiveSelective(uint8(network.MsgStateManifest), tc.from, index(tc.tick))
-		guest.c.Apply()
-		if answered := guest.stat("snapshot.request_bytes") != asked; answered != tc.answered || (guest.stat("snapshot.baseline_refusals") == refused) != tc.answered {
-			t.Errorf("an index %s was answered %t, with %d refused, want %t", tc.when, answered, guest.stat("snapshot.baseline_refusals")-refused, tc.answered)
+		host, guest := exchange(t)
+		guest.world.horizon = 40
+		discard(host)
+		for _, tc := range []struct {
+			when  string
+			from  uint32
+			tick  uint64
+			taken bool
+		}{
+			{"off a link that is no way up", beside, 30, false},
+			{"past the horizon", 1, 41, false},
+			{"at the horizon", 1, 40, true},
+		} {
+			refused, taken := guest.stat(bring.refused), guest.stat(bring.taken)
+			world := capture(tc.tick, 0)
+			if bring.kind == network.MsgStateManifest {
+				m, err := snapshot.BuildManifest(world, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := snapshot.EncodeManifest(m.Summary())
+				if err != nil {
+					t.Fatal(err)
+				}
+				guest.c.ReceiveSelective(uint8(bring.kind), tc.from, body)
+			} else {
+				body, err := snapshot.EncodeCapture(seal(world))
+				if err != nil {
+					t.Fatal(err)
+				}
+				guest.c.Receive(tc.from, body)
+			}
+			guest.c.Apply()
+			if took := guest.stat(bring.taken) != taken; took != tc.taken || (guest.stat(bring.refused) == refused) != tc.taken {
+				t.Errorf("%s %s was taken %t, with %d refused, want %t", what, tc.when, took, guest.stat(bring.refused)-refused, tc.taken)
+			}
 		}
 	}
 }

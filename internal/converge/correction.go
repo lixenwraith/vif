@@ -79,9 +79,9 @@ type Corrections struct {
 	// describing, so the first driven publish retires the pump.
 	driven atomic.Bool
 
-	// inbox holds reassembled correction bodies a guest has not applied yet: written
-	// under the world lock by the tick that drained the last chunk, read between two
-	// ticks by whatever drives this instance. It holds nothing but bytes and their link.
+	// inbox holds reassembled correction bodies a guest has not applied yet: written as a
+	// tick drains the last chunk or a viewer's feed brings one, read between two ticks by
+	// whatever drives this instance. It holds nothing but bytes and their link.
 	inboxMu sync.Mutex
 	inbox   []received
 	dropped int64
@@ -1048,9 +1048,9 @@ type received struct {
 	body []byte
 }
 
-// Receive takes one reassembled correction body under the world lock, from the tick
-// that drained the last chunk, so it does exactly one thing. A full queue drops the
-// oldest: a correction supersedes every earlier one, so a guest that cannot keep up
+// Receive takes one reassembled correction body, off the wire under the world lock from
+// the tick that drained its last chunk, so it does exactly one thing. A full queue drops
+// the oldest: a correction supersedes every earlier one, so a guest that cannot keep up
 // should lose the stale ones rather than the fresh.
 func (c *Corrections) Receive(from uint32, body []byte) {
 	if c.authority.isAuthority() {
@@ -1247,6 +1247,10 @@ func (c *Corrections) resolve(r received) (snapshot.SharedCapture, error) {
 	}
 	if !c.authority.admit(header.Term, r.from) {
 		return snapshot.SharedCapture{}, errors.New("correction carries a term this instance does not hold")
+	}
+	// One read with no way up may be of the term held off any link, as an index may
+	if r.from != 0 && !c.inst.WayUp(r.from) {
+		return snapshot.SharedCapture{}, errors.New("correction came on a link that is not the way up")
 	}
 	if at := c.followRun(); header.Run != at.Run {
 		if header.Run == at.Run+1 {

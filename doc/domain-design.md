@@ -600,10 +600,11 @@ root, so neither is hashed again to stage.
 
 A correction exchange is selective:
 
-1. the authority sends the root of a deterministic manifest, and its section hashes
-   to a receiver whose root differs;
+1. the authority sends the root of a deterministic manifest, and the page count of
+   each section paged more than once;
 2. an equal root produces a hash-only acknowledgment and no state body;
-3. a mismatch descends only into differing sections and pages;
+3. a receiver whose root differs answers with the page hashes of its every section,
+   and is returned the pages that differ;
 4. returned pages prove their own hash and must reconstruct the authority root;
 5. any refusal leaves the live world untouched and falls back to a keyframe.
 

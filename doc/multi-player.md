@@ -704,9 +704,9 @@ link too. A departure, or a join given up, clears the record, but one named whil
 departure was still to apply is its next holder's and stays; none is made for a place
 away until its return names one. A run forgets a relay that departed as its way up too,
 since the identity may be another's next, and one that turns out to follow it (Services
-§9). A link whose index names a term the run was not handed is no way up either
-(`NetworkSystem.LetGo`), until a record moves the run or that participant's place ends,
-since an epoch names no term
+§9). A link whose index, request or correction names a term the run was not handed
+is no way up either (`NetworkSystem.LetGo`), until a record moves the run or that
+participant's place ends, since an epoch names no term
 ([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)).
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
