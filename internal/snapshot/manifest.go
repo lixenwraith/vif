@@ -3,6 +3,7 @@ package snapshot
 import (
 	"encoding/json"
 	"fmt"
+	"math/bits"
 	"slices"
 	"strings"
 
@@ -33,6 +34,16 @@ const (
 // StoreSectionPrefix separates a component store's section id from the fixed
 // sections above, so a component named "status" could not collide with one.
 const StoreSectionPrefix = "w."
+
+// isSection reports whether this build indexes a section named id.
+func isSection(id string) bool {
+	switch id {
+	case SectionMeta, SectionStreams, SectionSystems, SectionStatus, SectionFSM:
+		return true
+	}
+	store, ok := strings.CutPrefix(id, StoreSectionPrefix)
+	return ok && slices.Contains(engine.SharedWorldStoreNames, store)
+}
 
 // Hash domain separators. Each level absorbs its own prefix first, so a value
 // hashed at one level cannot compare equal to the same bytes hashed at another.
@@ -255,6 +266,12 @@ func pageCount(n int) int {
 	return pages
 }
 
+// validPages reports whether a section may stand in so many pages: a power of two, which
+// rowPage masks by, up to the bound pageCount keeps.
+func validPages(pages uint32) bool {
+	return bits.OnesCount32(pages) == 1 && pages <= parameter.SnapshotManifestMaxPages
+}
+
 // rowPage is the page a row belongs to, mixed so that consecutively allocated
 // entities do not land in one page.
 func rowPage(row ManifestRow, pages uint32) uint32 {
@@ -402,10 +419,7 @@ func (m *Manifest) SectionRows(id string) ([]ManifestRow, bool) {
 // different content instead of differences caused only by page counts.
 func (m *Manifest) repartition(id string, pages uint32) ([]uint64, bool) {
 	sec, ok := m.sections[id]
-	if !ok {
-		return nil, false
-	}
-	if pages == 0 {
+	if !ok || !validPages(pages) {
 		return nil, false
 	}
 	if uint32(len(sec.pageHash)) == pages {

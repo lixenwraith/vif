@@ -13,7 +13,6 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // SectionRequest is one section's page hashes as the requester computed them, under
@@ -126,11 +125,17 @@ func DecodeUnserved(b []byte) (CorrectionUnserved, error) {
 // EncodeManifest renders a manifest summary in the bounded, compressed envelope.
 func EncodeManifest(m CorrectionManifest) ([]byte, error) { return EncodePlainJSON(m) }
 
-// DecodeManifest parses what EncodeManifest produced.
+// DecodeManifest parses what EncodeManifest produced. Its partition sizes this
+// instance's answer, so each page count is one a section this build indexes may have.
 func DecodeManifest(b []byte) (CorrectionManifest, error) {
 	var m CorrectionManifest
 	if err := DecodeJSON(b, &m); err != nil {
 		return CorrectionManifest{}, fmt.Errorf("manifest decode: %w", err)
+	}
+	for id, pages := range m.Partition {
+		if !isSection(id) || !validPages(pages) {
+			return CorrectionManifest{}, fmt.Errorf("manifest partitions %q into %d pages", id, pages)
+		}
 	}
 	return m, nil
 }
@@ -206,12 +211,9 @@ func BuildShardSet(mine *Manifest, req CorrectionRequest) (CorrectionShardSet, i
 		if _, ok := mine.section(sr.ID); !ok {
 			return CorrectionShardSet{}, 0, fmt.Errorf("request names section %q, which this capture has no page for", sr.ID)
 		}
-		if sr.Pages == 0 || sr.Pages > parameter.SnapshotManifestMaxPages {
-			return CorrectionShardSet{}, 0, fmt.Errorf("request partitions %q into %d pages", sr.ID, sr.Pages)
-		}
 		ours, ok := mine.repartition(sr.ID, sr.Pages)
 		if !ok {
-			return CorrectionShardSet{}, 0, fmt.Errorf("cannot repartition %q into %d pages", sr.ID, sr.Pages)
+			return CorrectionShardSet{}, 0, fmt.Errorf("request partitions %q into %d pages", sr.ID, sr.Pages)
 		}
 		for p := range uint32(len(ours)) {
 			if int(p) < len(sr.Hash) && sr.Hash[p] == ours[p] {
@@ -369,7 +371,7 @@ func ValidateShardSet(set CorrectionShardSet, tick uint64, authority uint32, roo
 
 	partition := make(map[string]uint32, len(set.Sections))
 	for _, s := range set.Sections {
-		if s.Pages == 0 || s.Pages > parameter.SnapshotManifestMaxPages {
+		if !validPages(s.Pages) {
 			return fmt.Errorf("section %q declares %d pages", s.ID, s.Pages)
 		}
 		partition[s.ID] = s.Pages

@@ -225,3 +225,53 @@ func TestPagesStayBounded(t *testing.T) {
 		t.Fatal("the partition does not grow with the row count")
 	}
 }
+
+// TestAManifestsPartitionIsHeldToItsBound: a page count sizes what its reader makes and
+// rowPage masks by it, so one that is zero, no power of two or past the protocol's bound is
+// refused where it is read and by whatever repartitions, answers or takes pages under it,
+// as is a section this build does not index; one at the bound is answered in full.
+func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
+	const id, most = StoreSectionPrefix + "wall", parameter.SnapshotManifestMaxPages
+	m, err := BuildManifest(SharedCapture{World: filledWorld(t, 3, 31)}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(id string, pages uint32) (CorrectionManifest, error) {
+		t.Helper()
+		sum := m.Summary()
+		sum.Root, sum.Partition = sum.Root+1, map[string]uint32{id: pages}
+		body, err := EncodeManifest(sum)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return DecodeManifest(body)
+	}
+	for _, pages := range []uint32{0, 3, 2 * most} {
+		if _, err := read(id, pages); err == nil {
+			t.Errorf("a manifest of %d pages was read", pages)
+		}
+		if _, ok := m.repartition(id, pages); ok {
+			t.Errorf("an index was repartitioned into %d pages", pages)
+		}
+		if _, _, err := BuildShardSet(m, CorrectionRequest{Sections: []SectionRequest{{ID: id, Pages: pages}}}); err == nil {
+			t.Errorf("a request of %d pages was answered", pages)
+		}
+		set := CorrectionShardSet{Version: ManifestVersion, Schema: Schema, Sections: []SectionSummary{{ID: id, Pages: pages}}}
+		set.Root = manifestRoot(set.Header, set.Authority, set.Sections)
+		if err := ValidateShardSet(set, 0, 0, set.Root, set.Header); err == nil {
+			t.Errorf("a shard set of %d pages passed", pages)
+		}
+	}
+	if _, err := read(StoreSectionPrefix+"none", 1); err == nil {
+		t.Error("a manifest paging a section this build lacks was read")
+	}
+	want, err := read(id, most)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _, _ := CompareRequest(m, want)
+	i := slices.IndexFunc(req.Sections, func(s SectionRequest) bool { return s.ID == id })
+	if len(req.Sections) != len(m.list) || req.Sections[i].Pages != most || len(req.Sections[i].Hash) != most {
+		t.Errorf("a partition at the bound was answered with %d sections and %+v", len(req.Sections), req.Sections[i])
+	}
+}

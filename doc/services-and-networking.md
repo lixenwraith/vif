@@ -756,10 +756,11 @@ the selective exchange, and they are the only three messages in this
 protocol that form a request/response pair carrying game state. A manifest is a
 compact index over the same capture a correction would have carried: the root, the
 capture header and the partition, each section's page count where it is more than
-one. A request is a receiver's answer to one: an acknowledgment that the roots
-agreed, or the page hashes of every section of its own index under that partition.
-A shard set is the repair the second kind provokes, so a repair is one round trip
-from its root.
+one, a power of two up to `SnapshotManifestMaxPages`, refused otherwise as it is
+read. A request is a receiver's answer to one: an acknowledgment that the roots
+agreed, or the page hashes of every section of its own index under that partition. A
+shard set is the repair the second kind provokes, so a repair is one round trip from
+its root.
 
 A manifest and a request are one frame each. A shard set is chunked and paced as a
 correction body is (`SnapshotCorrectionChunkBytes`), so on a slow link an epoch
