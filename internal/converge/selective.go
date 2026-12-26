@@ -96,10 +96,12 @@ type selectiveState struct {
 	at     []readWorld
 	newest snapshot.CorrectionManifest
 
-	// wantKeyframe records that this receiver has asked for a whole world and is
-	// waiting for one, so a manifest arriving in the meantime is answered with the
-	// same request rather than starting a repair that cannot help.
+	// wantKeyframe records that this receiver wants a whole world, asked for or not, so a
+	// manifest arriving in the meantime is answered with a request for one rather than
+	// starting a repair that cannot help. askedHeld is the index a hold's ask named last
+	// (askHeld), until a whole world is installed.
 	wantKeyframe bool
+	askedHeld    heldAsk
 
 	// source is the participant this receiver's manifests arrive from, which is
 	// where its answers go. It is the authority on a direct link and the relaying
@@ -375,7 +377,8 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	if !authored {
 		if req.Keyframe {
 			c.sendUnserved(port, pending.from, req, "a relay cannot author a whole world")
-			if asked := c.wantWholeWorld(); !asked && c.inst.Held() {
+			c.wantWholeWorld()
+			if c.inst.Held() {
 				c.askHeld()
 			}
 			return
@@ -452,28 +455,39 @@ func (c *Corrections) widen(id uint32) {
 
 // wantWholeWorld makes this instance's next answer to its source ask for a whole
 // world: a relay asked for one it cannot author passes the need up this way, since
-// the keyframe it is sent goes down to the participants behind it. It reports whether one
-// was wanted already.
-func (c *Corrections) wantWholeWorld() (already bool) {
+// the keyframe it is sent goes down to the participants behind it.
+func (c *Corrections) wantWholeWorld() {
 	c.selectiveMu.Lock()
-	defer c.selectiveMu.Unlock()
-	already, c.selective.wantKeyframe = c.selective.wantKeyframe, true
-	return already
+	c.selective.wantKeyframe = true
+	c.selectiveMu.Unlock()
+}
+
+// heldAsk names the index a hold's ask was made of.
+type heldAsk struct {
+	run, tick uint64
+	term      network.AuthorityTerm
+	asked     bool
 }
 
 // askHeld asks for the whole world of the newest index this instance was sent, for a hold,
 // which brings no later one to carry the need: the authority where it has a link to it, since
-// the source may be hearing it from this instance, and else that source.
+// the source may be hearing it from this instance, and else that source. An index is asked
+// of once, whatever wanted a whole world before, until one is installed.
 func (c *Corrections) askHeld() {
+	run := c.inst.Position().Run
 	c.selectiveMu.Lock()
 	newest, from := c.selective.newest, c.selective.source
+	ask := heldAsk{newest.Header.Run, newest.Header.Tick, newest.Header.Term, true}
+	if ask == c.selective.askedHeld || ask.run != run {
+		c.selectiveMu.Unlock()
+		return
+	}
+	c.selective.askedHeld = ask
 	c.selectiveMu.Unlock()
 	if host := c.authority.Holder(); c.authority.linked(host) {
 		from = uint32(host)
 	}
-	if newest.Header.Run == c.inst.Position().Run {
-		c.requestKeyframe(from, newest)
-	}
+	c.requestKeyframe(from, newest)
 }
 
 // repairIsWorthSending reports whether a repair of this size is still cheaper than
@@ -1150,7 +1164,7 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 // answer a keyframe request was waiting for.
 func (c *Corrections) clearKeyframeWait() {
 	c.selectiveMu.Lock()
-	c.selective.wantKeyframe = false
+	c.selective.wantKeyframe, c.selective.askedHeld = false, heldAsk{}
 	c.selective.awaiting = nil
 	c.selectiveMu.Unlock()
 }
