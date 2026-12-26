@@ -470,6 +470,151 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 	}
 }
 
+// TestACorrectionIsTakenOffTheWayUpAlone: a correction's chunk is assembled, and passed to
+// those behind this instance, off its way up, the authority's link or its relay's, and off
+// no other link. The authority takes none, so it passes none on. One describing a tick past
+// the horizon, or a run past the next, is refused, and a transfer after it completes.
+func TestACorrectionIsTakenOffTheWayUpAlone(t *testing.T) {
+	t.Parallel()
+	const tick = 100
+	chunks := func(run, tick uint64) [][]byte {
+		out, err := link.EncodeSnapshotChunksOf(run, tick, []byte("a world"), 4)
+		if err != nil || len(out) != 2 {
+			t.Fatalf("%d chunks: %v", len(out), err)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name  string
+		local uint32
+		peers []uint32
+		relay uint32
+		up    uint32 // the link a correction is taken on, none at the authority
+	}{
+		{name: "at the authority", local: 1, peers: []uint32{2, 5}},
+		{name: "with a link to the authority", local: 3, peers: []uint32{1, 2, 5}, up: 1},
+		{name: "behind a relay", local: 3, peers: []uint32{2, 4, 5}, relay: 2, up: 2},
+	} {
+		port := &linkedPort{peers: tc.peers}
+		s := sessionSystem(t, tc.local, tick, port)
+		if tc.relay != 0 {
+			s.FollowThrough(tc.relay)
+		}
+		s.Carry(5) // whom this instance passes the authority's word to
+		var took []uint32
+		s.world.Resources.Network.OnCorrection = func(from uint32, body []byte) {
+			if took = append(took, from); string(body) != "a world" {
+				t.Errorf("%s: assembled %q", tc.name, body)
+			}
+		}
+		bring := func(from uint32, frames [][]byte) (sent int) {
+			port.sent = nil
+			for _, frame := range frames {
+				s.dispatchMessage(from, &link.Message{Type: network.MsgStateCorrection, Payload: frame})
+			}
+			return len(port.sent)
+		}
+		beside := slices.DeleteFunc(append([]uint32{0}, tc.peers...), func(id uint32) bool { return id == tc.up && id != 0 })
+		for _, from := range beside {
+			if sent := bring(from, chunks(0, tick)); sent != 0 || len(took) != 0 {
+				t.Errorf("%s: a correction on link %d was assembled for %v and passed on %d times, want neither", tc.name, from, took, sent)
+			}
+		}
+		if refused := s.statForged.Load(); refused != int64(2*len(beside)) {
+			t.Errorf("%s: %d chunks counted refused, want both on each of links %v", tc.name, refused, beside)
+		}
+		if tc.up == 0 {
+			continue
+		}
+		horizon := uint64(tick + parameter.NetworkApplyWindowTicks)
+		for _, past := range [][][]byte{chunks(0, horizon+1), chunks(1, horizon+1), chunks(2, 1)} {
+			if sent := bring(tc.up, past); sent != 0 || len(took) != 0 {
+				t.Errorf("%s: a correction past the horizon was taken for %v and passed on %d times, want neither", tc.name, took, sent)
+			}
+		}
+		if refused := s.statRefusedTick.Load(); refused != 6 {
+			t.Errorf("%s: %d chunks past the horizon counted, want all 6", tc.name, refused)
+		}
+		for _, frames := range [][][]byte{chunks(0, tick+4), chunks(0, horizon), chunks(1, 1)} { // the next run's first world too
+			if sent := bring(tc.up, frames); sent != len(frames) || !slices.Equal(took, []uint32{tc.up}) {
+				t.Errorf("%s: a correction on link %d was taken for %v and passed on %d times, want once and in each chunk", tc.name, tc.up, took, sent)
+			}
+			took = nil
+		}
+	}
+}
+
+// TestTheSelectiveExchangeIsTakenWhereItMayBeSaid: an index, a repair and a refusal come on
+// the way up, and a request on a link behind this instance, whom it answers; the authority,
+// whom every link is behind, takes requests alone. A run with no way up still reads an
+// index, whose term may be a later host's, and nothing else.
+func TestTheSelectiveExchangeIsTakenWhereItMayBeSaid(t *testing.T) {
+	t.Parallel()
+	up := []link.MessageType{network.MsgStateManifest, network.MsgStateShard, network.MsgStateUnserved}
+	request, index := []link.MessageType{network.MsgStateRequest}, up[:1]
+	for _, tc := range []struct {
+		name  string
+		local uint32
+		peers []uint32
+		relay uint32
+		takes map[uint32][]link.MessageType
+	}{
+		{name: "at the authority", local: 1, peers: []uint32{2, 5}, takes: map[uint32][]link.MessageType{2: request, 5: request}},
+		{name: "with a link to the authority", local: 3, peers: []uint32{1, 2, 5}, takes: map[uint32][]link.MessageType{1: up, 5: request}},
+		{name: "behind a relay", local: 3, peers: []uint32{2, 4, 5}, relay: 2, takes: map[uint32][]link.MessageType{2: up, 5: request}},
+		{name: "with no way up", local: 3, peers: []uint32{4, 5},
+			takes: map[uint32][]link.MessageType{4: index, 5: append(slices.Clone(index), request...)}},
+	} {
+		s := sessionSystem(t, tc.local, 100, &linkedPort{peers: tc.peers})
+		if tc.relay != 0 {
+			s.FollowThrough(tc.relay)
+		}
+		s.Carry(5)
+		got, refused := map[uint32][]link.MessageType{}, int64(0)
+		s.world.Resources.Network.OnSelective = func(kind uint8, from uint32, _ []byte) {
+			got[from] = append(got[from], link.MessageType(kind))
+		}
+		for _, from := range append([]uint32{0}, tc.peers...) {
+			for _, kind := range append(slices.Clone(up), request...) {
+				s.dispatchMessage(from, &link.Message{Type: kind})
+				refused++
+			}
+			refused -= int64(len(tc.takes[from]))
+		}
+		if !reflect.DeepEqual(got, tc.takes) || s.statForged.Load() != refused {
+			t.Errorf("%s: took %v with %d refused, want %v and %d", tc.name, got, s.statForged.Load(), tc.takes, refused)
+		}
+	}
+}
+
+// TestAStoppedRunHearsHowFarItsAuthorityWent: an epoch past the apply window is refused and
+// still took its authority a tick, so a run that stopped learns from their count which tick
+// a correction may bring it to; one naming a far tick counts for that one tick alone, and
+// a participant's own for none.
+func TestAStoppedRunHearsHowFarItsAuthorityWent(t *testing.T) {
+	t.Parallel()
+	const tick, window = 100, parameter.NetworkApplyWindowTicks
+	s := sessionSystem(t, 3, tick, &linkedPort{peers: []uint32{1}})
+	s.scheduleCrossings(1, boundsBatch(t, 2, tick+window, tick+window, 1, 0))
+	if got := s.Horizon(); got != tick+window {
+		t.Fatalf("a run that heard no epoch of its authority's takes a correction up to %d, want its clock's window %d", got, tick+window)
+	}
+	const missed = 3 * window
+	for at := uint64(tick + 1); at <= tick+missed; at++ {
+		s.scheduleCrossings(1, rawBatch(t, 1, at))
+	}
+	if s.statRefusedTick.Load() == 0 {
+		t.Fatal("no epoch was past the apply window: the run missed too little to test")
+	}
+	if got := s.Horizon(); got != tick+missed+window {
+		t.Fatalf("after %d of its authority's epochs a correction may describe tick %d, want %d", missed, got, tick+missed+window)
+	}
+	s.scheduleCrossings(1, rawBatch(t, 1, math.MaxUint64))
+	if got := s.Horizon(); got != tick+missed+window+1 {
+		t.Fatalf("one epoch naming the last tick there is moved the horizon to %d, want one tick on", got)
+	}
+}
+
 // TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet: a participant with no link here is
 // taken on the one it was named on, or its first epoch came on. Another takes that one's
 // place once it is gone, or an epoch window after the last epoch taken there; until one

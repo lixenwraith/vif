@@ -154,7 +154,7 @@ func (c *Corrections) canAnswerEveryParticipantLocked(ids []uint32) bool {
 // world it authored. The answer carries the authority's header, root and section
 // summaries, which is what the receiver validates against; Served names this
 // instance, so the bytes are priced against the edge that carried them.
-func (c *Corrections) serveRelayed(port engine.NetworkPort, pending pendingRequest, req snapshot.CorrectionRequest) bool {
+func (c *Corrections) serveRelayed(port engine.NetworkPort, pending received, req snapshot.CorrectionRequest) bool {
 	c.publishMu.Lock()
 	held, ok := c.retainedAtLocked(req.Tick)
 	c.publishMu.Unlock()

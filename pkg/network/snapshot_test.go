@@ -77,16 +77,16 @@ func TestSnapshotAssemblyOrdersTransfersByRunThenTick(t *testing.T) {
 	}
 	old, next, late := encode(0, 175), encode(1, 1), encode(0, 200)
 	var asm SnapshotAssembly
-	if admitted, _, err := asm.AddChunk(old[0]); err != nil || !admitted {
+	if admitted, _, err := asm.AddChunk(old[0], anyTick, anyTick); err != nil || !admitted {
 		t.Fatalf("the old run's transfer did not start: admitted=%t err=%v", admitted, err)
 	}
-	if admitted, _, err := asm.AddChunk(next[0]); err != nil || !admitted {
+	if admitted, _, err := asm.AddChunk(next[0], anyTick, anyTick); err != nil || !admitted {
 		t.Fatalf("the next run's tick-one world did not supersede the old run's: admitted=%t err=%v", admitted, err)
 	}
-	if admitted, _, err := asm.AddChunk(late[0]); err != nil || admitted {
+	if admitted, _, err := asm.AddChunk(late[0], anyTick, anyTick); err != nil || admitted {
 		t.Fatalf("a chunk of the old run was taken after the next run's: admitted=%t err=%v", admitted, err)
 	}
-	if _, done, err := asm.AddChunk(next[1]); err != nil || !done {
+	if _, done, err := asm.AddChunk(next[1], anyTick, anyTick); err != nil || !done {
 		t.Fatalf("the next run's transfer did not complete: done=%t err=%v", done, err)
 	}
 	if tick, got := asm.Result(); tick != 1 || !bytes.Equal(got, body) {
@@ -183,7 +183,7 @@ func FuzzSnapshotAssembly(f *testing.F) {
 			n := min(int(binary.BigEndian.Uint16(p)), len(p)-2)
 			frame := p[2 : 2+n]
 			p = p[2+n:]
-			took, done, err := asm.AddChunk(frame)
+			took, done, err := asm.AddChunk(frame, anyTick, anyTick)
 			if took {
 				c := chunk{binary.BigEndian.Uint64(frame), binary.BigEndian.Uint64(frame[8:]), binary.BigEndian.Uint32(frame[16:])}
 				if admitted[c] {

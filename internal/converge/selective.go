@@ -33,15 +33,6 @@ type retainedCapture struct {
 	authored bool
 }
 
-// pendingRequest is one receiver's answer to a manifest, waiting to be served.
-// Requests arrive under the world lock, inside the tick that drained the frame, and
-// building a repair hashes and compresses — so they are queued as bytes and served
-// outside the lock.
-type pendingRequest struct {
-	from uint32
-	body []byte
-}
-
 // awaitingRepair is what a receiver keeps between sending a request and the repair
 // arriving: the capture it compared, the index over it, and the manifest it answers.
 // A bounded few are outstanding, because a round trip longer than one cadence is
@@ -69,9 +60,10 @@ type readWorld struct {
 // frames arrive the other way round, so a queue they append to may not sit behind
 // publishMu. selectiveMu is never taken while acquiring the world lock.
 type selectiveState struct {
-	// Host: the retention ring and the request queue.
+	// Host: the retention ring, and the receivers' answers to its manifests waiting to
+	// be served, which hashes and compresses and so runs off the world lock.
 	retained []retainedCapture
-	requests []pendingRequest
+	requests []received
 
 	// Guest: the newest manifest that has arrived and not been answered, the
 	// baselines whose repairs are outstanding, the repair arriving in chunks and
@@ -280,7 +272,7 @@ func (c *Corrections) serveRequests() {
 
 // serveOne answers one request, falling back to a keyframe whenever a repair
 // cannot be built or would not be worth building.
-func (c *Corrections) serveOne(port engine.NetworkPort, pending pendingRequest) {
+func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	m := c.tel
 	req, err := snapshot.DecodeCorrectionRequest(pending.body)
 	if err != nil {
@@ -737,7 +729,10 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		}
 		return 0
 	}
-	if !c.authority.admit(want.Header.Term, from) || want.Header.Run != c.followRun().Run {
+	// An index of the term held is its authority's word, so it is answered where that
+	// is heard alone, and names no tick that authority is not known to be near.
+	if !c.authority.admit(want.Header.Term, from) || !c.inst.WayUp(from) ||
+		want.Header.Run != c.followRun().Run || want.Header.Tick > c.inst.Horizon() {
 		m.BaselineRefusals.Add(1)
 		return 0
 	}
@@ -995,16 +990,24 @@ func (c *Corrections) selectiveSource() uint32 {
 }
 
 // ReceiveSelective queues one selective frame. Caller holds the world lock, so it
-// takes the bytes, and decodes a manifest alone, for the ticks to read the world at.
+// takes the bytes, and decodes a manifest alone, for the ticks to read the world at. A
+// repair and a refusal answer what this instance asked its manifests' sender, so they
+// are that one's, and no repair describes a tick past the newest manifest.
 func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
+	frame := link.MessageType(kind)
 	// A request is this instance's own half to serve; the other three are a
 	// receiver's, and while this instance authors they are its own index and the
 	// repairs answering it, come back round a mesh flood with cycles.
-	if link.MessageType(kind) != network.MsgStateRequest && c.authority.isAuthority() {
+	if frame != network.MsgStateRequest && c.authority.isAuthority() {
 		return
 	}
 	c.selectiveMu.Lock()
-	switch link.MessageType(kind) {
+	if (frame == network.MsgStateShard || frame == network.MsgStateUnserved) && from != c.selective.source {
+		c.selectiveMu.Unlock()
+		c.tel.ShardsRefused.Add(1)
+		return
+	}
+	switch frame {
 	case network.MsgStateManifest:
 		c.selective.source = from
 		c.selective.manifests = keepNewest(
@@ -1021,7 +1024,8 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 	case network.MsgStateShard:
 		// Chunked as a body is, one transfer at a time: a repair is never forwarded,
 		// so no second path brings a copy of a chunk.
-		admitted, done, err := c.selective.shards.AddChunk(body)
+		last := c.selective.newest.Header
+		admitted, done, err := c.selective.shards.AddChunk(body, last.Run, last.Tick)
 		switch {
 		case err != nil:
 			c.selective.shards = link.SnapshotAssembly{}
@@ -1038,7 +1042,7 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 		}
 	case network.MsgStateRequest:
 		if len(c.selective.requests) < parameter.MaxPlayers*parameter.SnapshotCorrectionQueue {
-			c.selective.requests = append(c.selective.requests, pendingRequest{from: from, body: body})
+			c.selective.requests = append(c.selective.requests, received{from, body})
 		}
 	}
 	c.selectiveMu.Unlock()

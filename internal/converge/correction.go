@@ -81,9 +81,9 @@ type Corrections struct {
 
 	// inbox holds reassembled correction bodies a guest has not applied yet: written
 	// under the world lock by the tick that drained the last chunk, read between two
-	// ticks by whatever drives this instance. It holds nothing but bytes.
+	// ticks by whatever drives this instance. It holds nothing but bytes and their link.
 	inboxMu sync.Mutex
-	inbox   [][]byte
+	inbox   []received
 	dropped int64
 
 	// installed is the guest's baseline: the last capture it installed whole; a delta
@@ -1025,16 +1025,23 @@ func (c *Corrections) takeKeyframe() ([]byte, uint64, error) {
 
 // === guest: reception ===
 
+// received is one body the transport handed over and the link it came on, zero for none:
+// queued under the world lock as bytes, and decoded between two ticks.
+type received struct {
+	from uint32
+	body []byte
+}
+
 // Receive takes one reassembled correction body under the world lock, from the tick
 // that drained the last chunk, so it does exactly one thing. A full queue drops the
 // oldest: a correction supersedes every earlier one, so a guest that cannot keep up
 // should lose the stale ones rather than the fresh.
-func (c *Corrections) Receive(body []byte) {
+func (c *Corrections) Receive(from uint32, body []byte) {
 	if c.authority.isAuthority() {
 		return // this instance's own publication, back round a mesh flood with cycles
 	}
 	c.inboxMu.Lock()
-	c.inbox = append(c.inbox, body)
+	c.inbox = append(c.inbox, received{from, body})
 	if n := len(c.inbox); n > parameter.SnapshotCorrectionQueue {
 		c.inbox = keepNewest(c.inbox, parameter.SnapshotCorrectionQueue)
 		c.dropped += int64(n - len(c.inbox))
@@ -1141,12 +1148,12 @@ func (c *Corrections) Apply() {
 	var (
 		newest snapshot.SharedCapture
 		found  bool
-		ahead  [][]byte
+		ahead  []received
 	)
-	for _, body := range pending {
-		cap, err := c.resolve(body)
+	for _, r := range pending {
+		cap, err := c.resolve(r)
 		if errors.Is(err, errRunAhead) {
-			ahead = append(ahead, body)
+			ahead = append(ahead, r)
 			continue
 		}
 		if err != nil {
@@ -1194,8 +1201,8 @@ var errRunAhead = errors.New("correction describes the run after this one")
 // hash, reconstructing a delta against the baseline this instance holds, so a corrupt
 // keyframe or a delta applied to the wrong baseline is refused rather than installed
 // as a world nobody has.
-func (c *Corrections) resolve(body []byte) (snapshot.SharedCapture, error) {
-	kind, full, delta, err := snapshot.DecodeCorrection(body)
+func (c *Corrections) resolve(r received) (snapshot.SharedCapture, error) {
+	kind, full, delta, err := snapshot.DecodeCorrection(r.body)
 	if err != nil {
 		return snapshot.SharedCapture{}, err
 	}
@@ -1208,7 +1215,7 @@ func (c *Corrections) resolve(body []byte) (snapshot.SharedCapture, error) {
 	if kind == snapshot.CorrectionDelta {
 		header = delta.Header
 	}
-	if !c.authority.admit(header.Term, 0) {
+	if !c.authority.admit(header.Term, r.from) {
 		return snapshot.SharedCapture{}, errors.New("correction carries a term this instance does not hold")
 	}
 	if at := c.followRun(); header.Run != at.Run {
@@ -1221,7 +1228,7 @@ func (c *Corrections) resolve(body []byte) (snapshot.SharedCapture, error) {
 		if !c.inst.Encoder().Verify(full) {
 			return snapshot.SharedCapture{}, errors.New("correction keyframe does not match its integrity hash")
 		}
-		c.SetBaseline(full, len(body))
+		c.SetBaseline(full, len(r.body))
 		return full, nil
 	}
 	base, ok := c.baselineCapture()
@@ -1570,12 +1577,10 @@ func (c *Corrections) observeFloor() {
 	m := c.tel
 	m.KeyframeAge.Store(int64(age))
 
-	// The authoring instance is not a receiver: it produces the world every floor
-	// window is measured against, so a successor that installed until it took the
-	// term would report its own publication as an absence. Nor is a viewer held to
-	// the floor: it predicts nothing, and its worlds come on its feed's period.
-	// Nor one whose authority is lost: that is said already, nothing arrives until the
-	// loss ends, and its end is another run's or this one's own term, a fork's too.
+	// The authoring instance is no receiver: a successor that installed until it took the
+	// term would report its own publication as an absence. Nor is a viewer held to the
+	// floor, whose worlds come on its feed's period, nor one whose authority is lost:
+	// that is said already, and its end is another run's or this one's own term.
 	lost := c.authority.awaitsNone()
 	breached := !lost && !c.authority.isAuthority() && !c.authority.watching() &&
 		age > parameter.SnapshotFloorKeyframeTicks+parameter.SnapshotFloorGraceTicks

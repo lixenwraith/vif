@@ -1490,10 +1490,10 @@ type NetworkResource struct {
 	OnDropped func(key string, slot uint8)
 
 	// OnCorrection hands one reassembled authoritative correction to the session
-	// layer, under the world lock from the tick that drained its last chunk, so it
-	// only takes the bytes: decoding is costly and installing needs the lock it
-	// already holds. The corrector drains the queue between two ticks.
-	OnCorrection func(tick uint64, body []byte)
+	// layer, with the link its last chunk came on, under the world lock from the tick
+	// that drained it, so it only takes the bytes: decoding is costly and installing
+	// needs the lock it already holds. The corrector drains the queue between two ticks.
+	OnCorrection func(from uint32, body []byte)
 
 	// OnSelective hands one selective-correction frame — a manifest, an answer or a
 	// repair — to the session layer. Like OnCorrection it runs under the world lock

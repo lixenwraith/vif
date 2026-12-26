@@ -58,14 +58,15 @@ type Instance interface {
 	Downstream() []uint32
 	DrainOffTick()
 
-	// Reaches reports a path to the authority: a link to it, or a relay that carries
-	// this instance. WayUp reports a link it hears that authority on, the authority's
-	// own or that relay's, by identity: a frame is read after its link closed, and a
-	// path found since the join moves it. LetGo has from be no such path, the relay or
-	// not, until a record is adopted.
+	// Reaches reports a path to the authority: a link to it, or a relay's. WayUp reports
+	// one it hears that authority on, by identity, since a frame is read after its link
+	// closed and a path found since the join moves it. LetGo has from be none until a
+	// record is adopted. Horizon is the last tick what that authority sends may describe
+	// here, past the newest it is known to have closed.
 	Reaches() bool
 	WayUp(from uint32) bool
 	LetGo(from uint32)
+	Horizon() uint64
 	// Carries reports a link whose participant this instance carries: one that joined
 	// through it, or any once its player turned relaying on. Carry marks one behind it,
 	// which the authority's artifacts then flow down to. CarriedOn names whom one it holds

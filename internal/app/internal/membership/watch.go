@@ -562,7 +562,7 @@ func (m *Membership) followFeed(port *link.FeedPort) {
 		case err != nil:
 			m.log.Warn("session", "msg", "feed starting point not read", "error", err.Error())
 		case m.corrections != nil:
-			m.corrections.Receive(head.World)
+			m.corrections.Receive(0, head.World)
 		}
 	}
 	select {

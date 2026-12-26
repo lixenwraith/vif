@@ -25,7 +25,7 @@ func deliverBody(t *testing.T, r *run, cap snapshot.SharedCapture) {
 	if err != nil {
 		t.Fatalf("correction encode: %v", err)
 	}
-	r.c.Receive(body)
+	r.c.Receive(1, body)
 	r.c.Apply()
 }
 
@@ -95,7 +95,7 @@ func TestTheNextRunsKeyframeWaitsForTheReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	installs, refused := guest.world.installs(), guest.stat("snapshot.corrections_refused")
-	guest.c.Receive(body)
+	guest.c.Receive(1, body)
 	guest.c.Apply()
 	if guest.stat("snapshot.corrections_refused") != refused || guest.world.installs() != installs {
 		t.Fatal("the next run's keyframe was refused or installed before the reset")

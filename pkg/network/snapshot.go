@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 )
 
 // SnapshotChunkHeader precedes each frame of a capture in transit:
@@ -85,10 +86,13 @@ type SnapshotAssembly struct {
 	started bool
 }
 
+// ErrSnapshotAhead refuses a chunk of a transfer past the last its receiver may be sent.
+var ErrSnapshotAhead = errors.New("snapshot chunk: describes a tick past its receiver's horizon")
+
 // Add admits one chunk and reports whether the transfer is complete. It is the
 // join's form: a chunk this assembly cannot take in order is an error.
 func (s *SnapshotAssembly) Add(frame []byte) (done bool, err error) {
-	admitted, done, err := s.AddChunk(frame)
+	admitted, done, err := s.AddChunk(frame, math.MaxUint64, math.MaxUint64)
 	if err == nil && !admitted && !done {
 		return false, errors.New("snapshot chunk: out of the transfer's order")
 	}
@@ -97,9 +101,10 @@ func (s *SnapshotAssembly) Add(frame []byte) (done bool, err error) {
 
 // AddChunk admits one chunk and reports whether it was new to this assembly and
 // whether the transfer is complete. The first is what a relay forwards on, as the
-// artifact flood terminates: a copy arriving by another path is neither taken nor
-// forwarded again, so each node handles each chunk once whatever the topology.
-func (s *SnapshotAssembly) AddChunk(frame []byte) (admitted, done bool, err error) {
+// artifact flood terminates: a copy by another path is neither taken nor forwarded
+// again. lastRun and lastTick are the last a transfer may name: one past either would
+// order ahead of every real one after it, so it is refused before anything is kept.
+func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (admitted, done bool, err error) {
 	if len(frame) < SnapshotChunkHeader {
 		return false, false, fmt.Errorf("snapshot chunk: %d bytes, want at least %d", len(frame), SnapshotChunkHeader)
 	}
@@ -119,6 +124,8 @@ func (s *SnapshotAssembly) AddChunk(frame []byte) (admitted, done bool, err erro
 		return false, false, fmt.Errorf("snapshot chunk: names a %d-byte body", total)
 	case index >= count:
 		return false, false, fmt.Errorf("snapshot chunk %d of %d is past the end", index, count)
+	case run > lastRun || tick > lastTick:
+		return false, false, ErrSnapshotAhead
 	}
 	// A newer transfer supersedes whatever is half-assembled, and must start at its
 	// own first chunk: joining one in the middle would build a body from two.

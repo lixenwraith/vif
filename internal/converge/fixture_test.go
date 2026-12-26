@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -71,6 +72,7 @@ type stub struct {
 	cut       bool
 	path      uint32
 	letGo     []uint32 // who is no path since the last record
+	horizon   uint64   // the last tick its authority's word may describe, none when zero
 	// behind lists who sends this run its raw artifacts where its ways up stand and fall
 	// with its links, as a network system's do: path is then the relay it follows, and
 	// cut says nothing. Nil where a criterion says both.
@@ -185,6 +187,13 @@ func (s *stub) WayUp(from uint32) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return from != 0 && host != local && (from == uint32(host) || from == s.path)
+}
+
+// Horizon stands past every tick a criterion names unless it sets one.
+func (s *stub) Horizon() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cmp.Or(s.horizon, math.MaxUint64)
 }
 
 // LetGo marks from as no path, the relay the run follows or not: as that relay it leaves
@@ -571,11 +580,18 @@ func seal(cap snapshot.SharedCapture) snapshot.SharedCapture {
 }
 
 // session links n participants into a mesh and returns their runs, every one
-// already in the first term under coordinator 1, every guest on the chain in
-// identity order, as guests that each declared a port are.
+// already in the first term under coordinator 1, through the far end of its first
+// link, and every guest on the chain in identity order, as guests that each declared a
+// port are.
 func session(t *testing.T, n int, links [][2]int) []*run {
 	t.Helper()
 	mesh := network.NewMesh()
+	through := make(map[int]link.PeerID, n)
+	for _, l := range slices.Backward(links) {
+		if through[l[1]] = link.PeerID(l[0]); l[0] == 1 {
+			through[l[1]] = 0
+		}
+	}
 	for _, l := range links {
 		mesh.Link(link.PeerID(l[0]), link.PeerID(l[1]))
 	}
@@ -586,7 +602,7 @@ func session(t *testing.T, n int, links [][2]int) []*run {
 	runs := make([]*run, n)
 	for i := range runs {
 		runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(n))
-		runs[i].open(1, chain, false)
+		runs[i].openThrough(through[i+1], 1, chain, false)
 	}
 	return runs
 }
@@ -630,7 +646,7 @@ func route(r *run, in link.Inbound) {
 		if done, err := r.chunks.Add(in.Msg.Payload); err == nil && done {
 			_, body := r.chunks.Result()
 			r.chunks = link.SnapshotAssembly{}
-			r.c.Receive(body)
+			r.c.Receive(uint32(in.Peer), body)
 		}
 	case network.MsgStateManifest, network.MsgStateRequest,
 		network.MsgStateShard, network.MsgStateUnserved:

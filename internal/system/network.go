@@ -3,6 +3,7 @@ package system
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -195,6 +196,10 @@ type NetworkSystem struct {
 	// node relays only chunks it admitted, and an assembly per peer admits the same
 	// chunk once per path instead, which is a cycle the mesh closes.
 	snapshot link.SnapshotAssembly
+
+	// authorityTick is the newest tick of this run the authority is known to have
+	// closed, by its epochs; see noteAuthorityTick.
+	authorityTick uint64
 
 	// suffix retains ordinary crossings for projection; barrier-bound artifacts
 	// are retained in applied instead. lostSeq marks the newest evicted sequence:
@@ -595,7 +600,7 @@ func (s *NetworkSystem) Init() {
 		s.carriers[i].at = 1 // who is behind whom stands; the ticks they were heard at start over
 	}
 	s.leadCount, s.leadPushed = 0, 0
-	s.snapshot = link.SnapshotAssembly{}
+	s.snapshot, s.authorityTick = link.SnapshotAssembly{}, 0
 
 	// Held derivations go for the reason the replay suffix below does: a reward the
 	// authority never proved belongs to the run that predicted it, and that run has
@@ -2528,16 +2533,21 @@ func (s *NetworkSystem) dispatchMessage(from uint32, msg *link.Message) {
 }
 
 // receiveCorrection queues a complete authoritative body for installation between
-// ticks: draining holds the world lock an install takes itself. A malformed
-// transfer resets the assembly, because every keyframe is self-sufficient and the
-// recovery is the next one.
+// ticks: draining holds the world lock an install takes itself. Its chunks come on the
+// way up alone, so the authority takes none, and describe no tick past the horizon. A
+// malformed transfer resets the assembly, because every keyframe is self-sufficient and
+// the recovery is the next one.
 func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
-	if from == 0 || int(from) < 0 || int(from) >= participantSlots {
-		s.statDrop.Add(1)
+	if !s.WayUp(from) {
+		s.statForged.Add(1)
 		return
 	}
 	asm := &s.snapshot
-	admitted, done, err := asm.AddChunk(body)
+	admitted, done, err := asm.AddChunk(body, s.localRun()+1, s.Horizon())
+	if errors.Is(err, link.ErrSnapshotAhead) {
+		s.statRefusedTick.Add(1)
+		return
+	}
 	if err != nil {
 		*asm = link.SnapshotAssembly{}
 		s.statDrop.Add(1)
@@ -2559,10 +2569,10 @@ func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
 	}
 	// The completed transfer is kept rather than cleared: it is what recognizes a
 	// copy that still arrives by a second path.
-	tick, whole := asm.Result()
+	_, whole := asm.Result()
 	s.statCorrections.Add(1)
 	if r := s.world.Resources.Network; r != nil && r.OnCorrection != nil {
-		r.OnCorrection(tick, whole)
+		r.OnCorrection(from, whole)
 	}
 }
 
@@ -2571,13 +2581,45 @@ func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
 // not ask names pages it retains nothing for, so forwarding a manifest is a
 // retention decision the session layer makes (Corrections.forwardManifest).
 func (s *NetworkSystem) receiveSelective(kind link.MessageType, from uint32, body []byte) {
-	if from == 0 {
-		s.statDrop.Add(1)
+	if from == 0 || !s.exchanges(kind, from) {
+		s.statForged.Add(1)
 		return
 	}
 	if r := s.world.Resources.Network; r != nil && r.OnSelective != nil {
 		r.OnSelective(uint8(kind), from, body)
 	}
+}
+
+// exchanges reports whether the link from may bring one kind of the selective exchange:
+// a request where that link is behind this instance, all else on its way up, so never at
+// the authority. With no way up an index is read off any link, as a succession frame is:
+// what a later host sends is how a run whose relay went over to it hears of its term.
+func (s *NetworkSystem) exchanges(kind link.MessageType, from uint32) bool {
+	switch {
+	case kind == network.MsgStateRequest:
+		return s.down(from)
+	case s.isCoordinator():
+		return false
+	}
+	return s.WayUp(from) || kind == network.MsgStateManifest && s.up() == 0
+}
+
+// noteAuthorityTick takes what an epoch of the authority's says of its clock. One past
+// the apply window, which is refused, still took a tick to make: it counts for that one
+// whatever it names, so a run that stopped hears how far behind it is and no single
+// epoch moves the horizon out of reach.
+func (s *NetworkSystem) noteAuthorityTick(produced uint64) {
+	if window := s.localTick() + parameter.NetworkApplyWindowTicks; produced > window {
+		produced = min(produced, max(window, s.authorityTick+1))
+	}
+	s.authorityTick = max(s.authorityTick, produced)
+}
+
+// Horizon is the last tick a correction or an index may describe here: the apply window
+// past the newest the authority is known to have closed, or past this run's own clock,
+// which a join sets ahead of any epoch it hears. Caller holds the world lock.
+func (s *NetworkSystem) Horizon() uint64 {
+	return max(s.localTick(), s.authorityTick) + parameter.NetworkApplyWindowTicks
 }
 
 // receiveAuthority queues a succession frame for the session layer, which dedupes
@@ -2764,6 +2806,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if batch.Source == authority {
 		s.noteOwnRoster(batch.Frames) // ahead of any window: a refused epoch's world still comes
+		s.noteAuthorityTick(batch.ProducedTick)
 	}
 	if batch.Source == local && !s.superseding() {
 		// Committed and returned: those behind this instance need it once, it

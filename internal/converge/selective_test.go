@@ -467,9 +467,10 @@ type draining struct {
 
 func (d draining) DrainOffTick() { d.then() }
 
-// TestALaterTermIsChargedToTheLinkThatBroughtIt: an index of a term never handed over is
-// its own link's, which is no way up from then on, whichever link brings the next while a
-// repair read with it lands. A repair's is nobody's, whomever it names as its server.
+// TestALaterTermIsChargedToTheLinkThatBroughtIt: an index or a world of a term never
+// handed over is its own link's, which is no way up from then on, whichever link brings
+// the next index while a repair read with it lands. A repair's is nobody's, whomever it
+// names as its server.
 func TestALaterTermIsChargedToTheLinkThatBroughtIt(t *testing.T) {
 	t.Parallel()
 	const relay, beside = 3, 4
@@ -513,6 +514,98 @@ func TestALaterTermIsChargedToTheLinkThatBroughtIt(t *testing.T) {
 	if guest.stat("network.term_refused") != 2 || !guest.world.WayUp(relay) {
 		t.Errorf("a repair of a later term that names the relay was refused %d times in all and left it the way up %t, want 2 and so",
 			guest.stat("network.term_refused"), guest.world.WayUp(relay))
+	}
+
+	world := capture(tick+4, 0)
+	world.Header.Term++
+	body, err := snapshot.EncodeCapture(seal(world))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.c.Receive(relay, body)
+	if guest.c.Apply(); guest.stat("network.term_refused") != 3 || guest.world.WayUp(relay) {
+		t.Errorf("a world of a later term off the relay's link was refused %d times in all and left it the way up %t, want 3 and not",
+			guest.stat("network.term_refused"), guest.world.WayUp(relay))
+	}
+}
+
+// TestARepairIsTakenFromWhomItWasAskedOf: a repair, and a refusal of one, answer what this
+// instance asked its index's sender, so off any other link neither is read; nor is a repair
+// of a tick past that index, and the one asked for lands after each.
+func TestARepairIsTakenFromWhomItWasAskedOf(t *testing.T) {
+	t.Parallel()
+	const beside = 3
+	host, guest := exchange(t)
+	diverge(guest, 9)
+	from := uint32(host.world.local)
+	repair, tick := outstandingRepair(t, host, guest, nil)
+	refusal, err := snapshot.EncodeUnserved(snapshot.CorrectionUnserved{Version: snapshot.ManifestVersion, Tick: tick, Term: network.FirstTerm, From: beside})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bring := func(from uint32, tick uint64) {
+		chunks, err := link.EncodeSnapshotChunks(1, tick, repair)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, chunk := range chunks {
+			guest.c.ReceiveSelective(uint8(network.MsgStateShard), from, chunk)
+		}
+		guest.c.Apply()
+	}
+	guest.c.ReceiveSelective(uint8(network.MsgStateUnserved), beside, refusal)
+	bring(beside, tick)
+	if guest.stat("snapshot.pages_repaired") != 0 || guest.c.Selective().Keyframe {
+		t.Fatalf("off a link it asked nothing of, %d pages were repaired and a whole world is waited for %t, want none and not",
+			guest.stat("snapshot.pages_repaired"), guest.c.Selective().Keyframe)
+	}
+	bring(from, tick+1)
+	if refused := guest.stat("snapshot.shards_refused"); refused != 3 {
+		t.Fatalf("%d repairs and refusals were turned away, want the two off another link and the one past the index", refused)
+	}
+	if bring(from, tick); guest.stat("snapshot.pages_repaired") == 0 {
+		t.Fatal("the repair it asked for was not taken after those it did not")
+	}
+}
+
+// TestAnIndexIsAnsweredOnTheWayUpInsideTheHorizon: an index of the term held is answered
+// where this instance hears its authority and up to the last tick that one may have
+// reached. Off another link, as a run with no way up reads one, or past that tick, it is
+// asked nothing, and the next that is neither is answered.
+func TestAnIndexIsAnsweredOnTheWayUpInsideTheHorizon(t *testing.T) {
+	t.Parallel()
+	const beside = 3
+	host, guest := exchange(t)
+	guest.world.horizon = 40
+	index := func(tick uint64) []byte {
+		world := capture(tick, 0)
+		m, err := snapshot.BuildManifest(world, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := snapshot.EncodeManifest(m.Summary())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	discard(host)
+	for _, tc := range []struct {
+		when     string
+		from     uint32
+		tick     uint64
+		answered bool
+	}{
+		{"off a link that is no way up", beside, 30, false},
+		{"past the horizon", 1, 41, false},
+		{"at the horizon", 1, 40, true},
+	} {
+		refused, asked := guest.stat("snapshot.baseline_refusals"), guest.stat("snapshot.request_bytes")
+		guest.c.ReceiveSelective(uint8(network.MsgStateManifest), tc.from, index(tc.tick))
+		guest.c.Apply()
+		if answered := guest.stat("snapshot.request_bytes") != asked; answered != tc.answered || (guest.stat("snapshot.baseline_refusals") == refused) != tc.answered {
+			t.Errorf("an index %s was answered %t, with %d refused, want %t", tc.when, answered, guest.stat("snapshot.baseline_refusals")-refused, tc.answered)
+		}
 	}
 }
 

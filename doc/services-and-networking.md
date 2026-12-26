@@ -740,10 +740,16 @@ else owns. A correction arrives over a mesh, where the same tick reaches a node 
 several paths, so `AddChunk` passes over a chunk it already took, any chunk of a
 tick it already assembled whole, and a transfer already in flight when it started
 listening; a newer transfer supersedes a half-assembled one from its own first
-chunk. What `AddChunk` admitted is exactly what a relay forwards. The gate's
-`SessionOffer` names `snapshot_tick` and `snapshot_bytes` before the transfer
-starts, so a stream that stops halfway is a failed join rather than a world
-installed from a prefix.
+chunk. What `AddChunk` admitted is exactly what a relay forwards. A chunk is taken on
+a run's way up alone ([Multiplayer
+§3.5](multi-player.md#35-command-frames-the-commit-and-pacing)), so the authority
+takes none, and only up to the next run and the horizon, `NetworkApplyWindowTicks`
+past the newest tick the authority is known to have closed: one further on would
+order ahead of every real transfer after it. An epoch refused for standing past the
+apply window still counts as the one tick it took to make (`NetworkSystem.Horizon`),
+so a run that stopped takes the world that brings it back. The gate's `SessionOffer`
+names `snapshot_tick` and `snapshot_bytes` before the transfer starts, so a stream
+that stops halfway is a failed join rather than a world installed from a prefix.
 
 `MsgStateManifest` (0x28), `MsgStateRequest` (0x29) and `MsgStateShard` (0x2A) are
 the selective exchange, and they are the only three messages in this
@@ -770,10 +776,13 @@ link forwards the newest one it answered to the participants behind it — but o
 once it can itself answer that tick, so a question is never passed to someone whose
 neighbor would have to refuse it — and their requests come back to that neighbor,
 which serves them from its retention. A relay behind a relay does the same, and
-each answer upstream names who it answers for, nested. A request and a repair are
-never forwarded: a relay that does not hold the manifest a request names answers
-`MsgStateUnserved` rather than routing the request onward, and the receiver
-degrades to the whole world the keyframe cadence is flooding anyway.
+each answer upstream names who it answers for, nested. A manifest is answered on the
+way up alone and inside the horizon a correction's chunk is held to; a repair and an
+unserved notice are taken from the link the newest manifest came on, and a request
+from a link behind its reader. A request and a repair are never forwarded: a relay
+that does not hold the manifest a request names answers `MsgStateUnserved` rather
+than routing the request onward, and the receiver degrades to the whole world the
+keyframe cadence is flooding anyway.
 
 Retention is what makes a relayed answer sound. Every instance keeps an index over
 each authoritative capture it can *prove* it holds — a whole correction that
@@ -800,8 +809,10 @@ handoff record and never adopted from an artifact, so an unheralded higher term 
 a split brain to report rather than a fast successor to follow. Where an index or a
 request brings one, its link is no way up until a record moves the receiver, which asks
 for that record there, once a second, with its own loss notice (`Authority.ask`), if it
-would take it off that link. A correction's body and a repair name no link they came on,
-and move nothing.
+would take it off that link; a run with no way up reads an index off any link for that
+alone. A correction's body does the same on the link its last chunk came on, and a
+repair, which answers a request made under the held term, names no link and moves
+nothing.
 
 | Message | Payload | Sent by |
 |---|---|---|
