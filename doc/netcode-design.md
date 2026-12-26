@@ -151,17 +151,19 @@ round rate is its fastest peer's:
    index under that partition, and the authority returns the pages that differ,
    chunked as a body is: one round trip from the root to the repair. A repair wider
    than the keyframe it stands in for is not sent: the peer gets the keyframe, and
-   whole bodies for a few publications. A relay, which has no whole world to send
-   instead, bounds by the transfer ceiling alone.
+   bodies naming it for a few publications, or the index again once a world made for
+   another link is what they name. A relay, which has no whole world to send instead,
+   bounds by the transfer ceiling alone.
 5. Validate every page hash, reconstruct the authority root, stage the result and
    commit it between ticks. A set is one baseline, applied whole or not at all.
 6. Refuse stale, foreign, malformed, or unverifiable repairs. One that fails its
-   proof or its install asks its manifest's sender for a whole world. A relay
+   proof asks its manifest's sender for a whole world, as whatever fails its install
+   does, once a convergence floor, its pages answering the indexes between. A relay
    cannot author one, so it answers `MsgStateUnserved`, as it does for a tick it
    does not retain, and asks its own source for a whole world in its next answer,
    which reaches the receiver through it. A panic as a body is resolved or a capture
    staged is that correction's refusal too, its staging world thrown away; a commit
-   has no such net, since it writes the live world.
+   has no such net, since it settles the live world's predictions and then writes it.
 
 The environment is a declared system-state carrier. A capture therefore includes
 its base force, normalized direction, remaining duration and application phase;
@@ -191,8 +193,9 @@ another run: a correction by its header (`Corrections.followRun`), an epoch or o
 sync by the run its batch names, since a guest's last epochs of a run reach the
 authority a round trip after the reset applied there. The run after this one is
 the exception: its first world and epochs reach a guest whose reset is still on its
-way, so the chunk header carries the run, the assembly orders transfers by run then
-tick, `Apply` keeps such a body at the head of its inbox until the reset enters
+way, so the chunk header carries the run, the assembly orders transfers by run, then
+tick, then a whole world after a difference of its tick, whose baseline a receiver may
+not hold, `Apply` keeps such a body at the head of its inbox until the reset enters
 it, and the barrier keeps the epochs and syncs for it, and ends the run itself on
 the authority's word where no reset comes (multi-player §3.2). A
 body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
@@ -210,13 +213,17 @@ refuse as outgrown, as it refuses an index or a repair no newer than the world i
 last proved rather than comparing it off its tick. One naming a tick past the clock
 is refused, and a proof it relays from past the clock is none. A peer with a whole
 world on its way, owed, leaving or sent since the index it answers, is sent nothing
-more, since that world drops whatever it waits for. The world a request is sent is
+more, since that world drops whatever it waits for; under a hold, which brings no later
+index, the held tick's follows one of an earlier. The world a request is sent is
 the last keyframe while that is new enough; a newer is captured once every
 `SnapshotCadenceMinTicks` at most, for all links together, and a peer left without
 asks again in its next answer. Indexes to a peer are spaced by its round trip, so
 a descent's request finds its tick retained. A link that cannot deliver a
-keyframe within `SnapshotKeyframeDrain` takes none on schedule: it meets the
-floor with proofs, takes a whole world on request and reports constrained. Echoes
+keyframe within `SnapshotKeyframeDrain` takes none on schedule: it has that round's
+index, meets the floor with proofs, takes a whole world on request and reports
+constrained. A receiver takes what one drain brings it in the order it can use it, the
+repairs, then the bodies, then the newest index, so it asks for no world it has in hand;
+and it measures the floor from the last world it installed or proved. Echoes
 carry the answering side's clock, and delivery rate is timed on it, since echoes
 a stalled path releases together arrive microseconds apart.
 

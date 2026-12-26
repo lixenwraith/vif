@@ -1,6 +1,7 @@
 package network
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -8,11 +9,11 @@ import (
 )
 
 // SnapshotChunkHeader precedes each frame of a capture in transit:
-// [Run:8][Tick:8][Index:4][Count:4][Total:4]. A capture's size is a function of
-// the world, so it is the message that has to be split; the header names the whole
-// transfer — the run and tick it describes, which piece this is, how many there are
-// and the body's length — so a receiver sizes its buffer once and orders transfers.
-const SnapshotChunkHeader = 28
+// [Run:8][Tick:8][Index:4][Count:4][Total:4][Whole:1]. A capture's size is a function
+// of the world, so it is the message that has to be split; the header names the whole
+// transfer — the run and tick it describes, which piece this is, how many there are, the
+// body's length and whether it needs a baseline — so a receiver orders transfers.
+const SnapshotChunkHeader = 29
 
 // SnapshotChunkBody is the payload each chunk carries. The frame header is already
 // accounted for by MaxPayloadSize.
@@ -42,11 +43,12 @@ const snapshotReserve = 64 << 10
 // order transfers on an assembly that sees several; a join's sees one, and passes
 // zero.
 func EncodeSnapshotChunks(run, tick uint64, body []byte) ([][]byte, error) {
-	return EncodeSnapshotChunksOf(run, tick, body, SnapshotChunkBody)
+	return EncodeSnapshotChunksOf(run, tick, true, body, SnapshotChunkBody)
 }
 
-// EncodeSnapshotChunksOf splits body into frames carrying at most size bytes of it.
-func EncodeSnapshotChunksOf(run, tick uint64, body []byte, size int) ([][]byte, error) {
+// EncodeSnapshotChunksOf splits body into frames carrying at most size bytes of it. whole
+// marks a body read with no baseline, which orders after a difference of its tick.
+func EncodeSnapshotChunksOf(run, tick uint64, whole bool, body []byte, size int) ([][]byte, error) {
 	if len(body) == 0 {
 		return nil, errors.New("snapshot: empty body")
 	}
@@ -65,20 +67,24 @@ func EncodeSnapshotChunksOf(run, tick uint64, body []byte, size int) ([][]byte, 
 		binary.BigEndian.PutUint32(frame[16:20], uint32(i))
 		binary.BigEndian.PutUint32(frame[20:24], uint32(count))
 		binary.BigEndian.PutUint32(frame[24:28], uint32(len(body)))
+		if whole {
+			frame[28] = 1
+		}
 		copy(frame[SnapshotChunkHeader:], body[lo:hi])
 		out = append(out, frame)
 	}
 	return out, nil
 }
 
-// SnapshotAssembly reassembles a chunked capture or correction; the zero value is
-// ready. A join's capture comes on one stream, so a chunk out of order is a confused
-// sender (Add). A correction comes over a mesh by several paths (AddChunk): a chunk
-// taken already, one of a tick assembled whole, and a newer transfer, which supersedes,
-// are expected. Transfers order by run, then tick: a reset restarts the tick count.
+// SnapshotAssembly reassembles a chunked capture or correction; the zero value is ready. A
+// join's comes on one stream, so a chunk out of order is a confused sender (Add). One over a
+// mesh comes by several paths (AddChunk), copies and newer transfers, which supersede, among
+// it. Transfers order by run, a reset restarting the ticks, then tick, then a whole world
+// after a difference, whose baseline its receiver may not hold.
 type SnapshotAssembly struct {
 	run     uint64
 	tick    uint64
+	whole   byte
 	count   uint32
 	next    uint32
 	total   uint32
@@ -113,9 +119,9 @@ func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (adm
 	index := binary.BigEndian.Uint32(frame[16:20])
 	count := binary.BigEndian.Uint32(frame[20:24])
 	total := binary.BigEndian.Uint32(frame[24:28])
+	whole := frame[28]
 	payload := frame[SnapshotChunkHeader:]
-	newer := run > s.run || (run == s.run && tick > s.tick)
-	older := run < s.run || (run == s.run && tick < s.tick)
+	order := cmp.Or(cmp.Compare(run, s.run), cmp.Compare(tick, s.tick), cmp.Compare(whole, s.whole))
 
 	switch {
 	case count == 0:
@@ -124,12 +130,14 @@ func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (adm
 		return false, false, fmt.Errorf("snapshot chunk: names a %d-byte body", total)
 	case index >= count:
 		return false, false, fmt.Errorf("snapshot chunk %d of %d is past the end", index, count)
+	case whole > 1:
+		return false, false, fmt.Errorf("snapshot chunk: names a body of shape %d", whole)
 	case run > lastRun || tick > lastTick:
 		return false, false, ErrSnapshotAhead
 	}
 	// A newer transfer supersedes whatever is half-assembled, and must start at its
 	// own first chunk: joining one in the middle would build a body from two.
-	if s.started && newer {
+	if s.started && order > 0 {
 		if index != 0 {
 			return false, false, nil
 		}
@@ -142,17 +150,14 @@ func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (adm
 			// next one starts at its own first chunk.
 			return false, false, nil
 		}
-		s.run, s.tick, s.count, s.total, s.started = run, tick, count, total, true
+		s.run, s.tick, s.whole, s.count, s.total, s.started = run, tick, whole, count, total, true
 		s.body = make([]byte, 0, min(int(total), snapshotReserve))
-		older = false
+		order = 0
 	}
-	// Already taken, or moved past. Two paths can carry differently shaped bodies
-	// for the same tick — a delta down one and the keyframe down another — and once
-	// either is whole the other describes a world this node already holds.
-	if older || (tick == s.tick && s.next == s.count) {
-		return false, false, nil
+	if order < 0 || s.next == s.count {
+		return false, false, nil // moved past, or a copy of the body already taken
 	}
-	if run != s.run || tick != s.tick || count != s.count || total != s.total {
+	if count != s.count || total != s.total {
 		return false, false, fmt.Errorf("snapshot chunk %d: transfer changed to tick %d, %d chunks, %d bytes",
 			index, tick, count, total)
 	}

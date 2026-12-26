@@ -127,14 +127,14 @@ func TestWhatABusyLinkIsOwedFollowsWithoutAPublication(t *testing.T) {
 // TestAWholeWorldOnItsWayAnswersItsPeer: a guest asks for a whole world in each answer
 // until it has read one, so while its link is owed one behind another transfer, is being
 // sent it, or has yet to deliver it, what the guest asks is answered already: one is made
-// for it and sent once, however many indexes the link brings it meanwhile.
+// for it and sent once, however many indexes the link brings it meanwhile or beside it.
 func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 	t.Parallel()
 	host, guest, runs := slowLink(t)
 	for _, r := range runs {
 		r.world.port.(*link.MeshPort).SetShape(link.LinkShape{BytesPerTick: 5000})
 	}
-	repair, err := link.EncodeSnapshotChunksOf(1, 1, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+	repair, err := link.EncodeSnapshotChunksOf(1, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,13 +154,10 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 		if err := host.c.Publish(); err != nil {
 			t.Fatal(err)
 		}
-		deliver(runs, 1)
-		switch landed := guest.world.installs() > 0; {
-		case !landed:
+		deliver(runs, 1) // the round the world lands in brings the index behind it too
+		if waits {
 			asked = guest.stat("snapshot.request_bytes")
-		case waits:
-			discard(host) // an index read beside the world's last chunk is answered ahead of it
-		default:
+		} else {
 			since++
 		}
 	}
@@ -233,6 +230,10 @@ func TestAKeyframeIsMadeOnRequestOnceACadence(t *testing.T) {
 		cap.Header.Run++
 		r.world.setWorld(seal(cap))
 		r.world.stamp.Run++
+		r.c.wantWholeWorld()
+		if r.c.followRun(); r.c.Selective().Keyframe {
+			t.Fatal("the need of a whole world outlived the game it was for")
+		}
 	}
 	host.c.publishMu.Lock()
 	for _, p := range host.c.peers {
@@ -786,57 +787,189 @@ func TestALinksRequestsKeepToItsShare(t *testing.T) {
 }
 
 // TestACorrectionIsTakenOnTheWayUpInsideTheHorizon: an index is answered, and a body
-// installed, where this instance hears its authority and up to the last tick that one may
-// have reached. Off another link, as a run with no way up reads either, or past that tick,
-// it is refused, and the next that is neither is taken.
+// installed, where this instance hears its authority alone, though a run with no way up
+// reads either off any link, and an index up to the last tick that one may have reached
+// (a body: TestAJumpGoesNoFurtherThanTheHorizon). Another is refused.
 func TestACorrectionIsTakenOnTheWayUpInsideTheHorizon(t *testing.T) {
 	t.Parallel()
-	const beside = 3
-	for what, bring := range map[string]struct {
-		kind    link.MessageType
-		refused string
-		taken   string
+	const up, beside, horizon = 1, 3, 40
+	index := func(guest *run, from uint32, cap snapshot.SharedCapture) error {
+		m, err := snapshot.BuildManifest(cap, 1)
+		if err != nil {
+			return err
+		}
+		body, err := snapshot.EncodeManifest(m.Summary())
+		guest.c.ReceiveSelective(uint8(network.MsgStateManifest), from, body)
+		return err
+	}
+	body := func(guest *run, from uint32, cap snapshot.SharedCapture) error {
+		body, err := snapshot.EncodeCapture(cap)
+		guest.c.Receive(from, body)
+		return err
+	}
+	for _, tc := range []struct {
+		what  string
+		bring func(*run, uint32, snapshot.SharedCapture) error
+		from  uint32
+		tick  uint64
+		taken bool
 	}{
-		"an index": {network.MsgStateManifest, "snapshot.baseline_refusals", "snapshot.request_bytes"},
-		"a body":   {network.MsgStateCorrection, "snapshot.corrections_refused", "snapshot.corrections_applied"},
+		{"an index off a link that is no way up", index, beside, 30, false},
+		{"an index past the horizon", index, up, horizon + 1, false},
+		{"an index at the horizon", index, up, horizon, true},
+		{"a body off a link that is no way up", body, beside, 30, false},
+		{"a body off the way up", body, up, 30, true},
 	} {
-		host, guest := exchange(t)
-		guest.world.horizon = 40
-		discard(host)
-		for _, tc := range []struct {
-			when  string
-			from  uint32
-			tick  uint64
-			taken bool
-		}{
-			{"off a link that is no way up", beside, 30, false},
-			{"past the horizon", 1, 41, false},
-			{"at the horizon", 1, 40, true},
-		} {
-			refused, taken := guest.stat(bring.refused), guest.stat(bring.taken)
-			world := capture(tc.tick, 0)
-			if bring.kind == network.MsgStateManifest {
-				m, err := snapshot.BuildManifest(world, 1)
-				if err != nil {
-					t.Fatal(err)
-				}
-				body, err := snapshot.EncodeManifest(m.Summary())
-				if err != nil {
-					t.Fatal(err)
-				}
-				guest.c.ReceiveSelective(uint8(bring.kind), tc.from, body)
-			} else {
-				body, err := snapshot.EncodeCapture(seal(world))
-				if err != nil {
-					t.Fatal(err)
-				}
-				guest.c.Receive(tc.from, body)
+		_, guest := exchange(t)
+		guest.world.horizon = horizon
+		asked, applied := guest.stat("snapshot.request_bytes"), guest.stat("snapshot.corrections_applied")
+		if err := tc.bring(guest, tc.from, capture(tc.tick, 0)); err != nil {
+			t.Fatal(err)
+		}
+		guest.c.Apply()
+		took := guest.stat("snapshot.request_bytes") != asked || guest.stat("snapshot.corrections_applied") != applied
+		if refused := guest.stat("snapshot.baseline_refusals") + guest.stat("snapshot.corrections_refused"); took != tc.taken || (refused == 0) != tc.taken {
+			t.Errorf("%s was taken %t, with %d refused, want %t", tc.what, took, refused, tc.taken)
+		}
+	}
+}
+
+// TestAWholeWorldFollowsTheDifferenceOfItsTick: a peer that answers nothing is sent a
+// difference beside the index, on a baseline it may not hold. The whole world its first
+// answer asks for may be made at that same tick, and is no copy of what it could not read.
+func TestAWholeWorldFollowsTheDifferenceOfItsTick(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	for _, ticks := range []uint64{1, parameter.SnapshotCorrectionTicks} {
+		host.c.publishMu.Lock()
+		_, _, err := host.c.takeKeyframe() // another link's
+		host.c.peers[2].silence = silenceLimit(host.c.peers[2], host.world.TickInterval())
+		host.c.publishMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range runs {
+			r.world.advance(ticks)
+		}
+	}
+	guest.c.wantWholeWorld()
+	refused := guest.stat("snapshot.corrections_refused")
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver(runs, 3)
+	at, got, n := host.world.Position().Tick, guest.world.installedTick(), guest.stat("snapshot.corrections_refused")-refused
+	if got != at || n != 1 {
+		t.Fatalf("at tick %d the guest holds the world of %d with %d bodies refused, want that tick's behind the one difference", at, got, n)
+	}
+}
+
+// TestAHeldTickIsProvedWhateverWasOnItsWay: a hold brings its links one round. A link whose
+// answer to it meets an older world still leaving, or one just landed, is owed the held
+// tick's behind that, and one too slow for the keyframe that round may be has its index
+// instead: each ends holding the held world proved, which a join through it is served.
+func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
+	t.Parallel()
+	rounds := func(host *run, runs []*run, until func() bool) bool {
+		t.Helper()
+		for range 400 {
+			if err := host.c.PublishDue(); err != nil {
+				t.Fatal(err)
 			}
-			guest.c.Apply()
-			if took := guest.stat(bring.taken) != taken; took != tc.taken || (guest.stat(bring.refused) == refused) != tc.taken {
-				t.Errorf("%s %s was taken %t, with %d refused, want %t", what, tc.when, took, guest.stat(bring.refused)-refused, tc.taken)
+			if deliver(runs, 1); until() {
+				return true
 			}
 		}
+		return false
+	}
+	for what, hold := range map[string]func() (host, guest *run, runs []*run){
+		"a world asked for again as an older one leaves": func() (*run, *run, []*run) {
+			host, guest, runs := slowLink(t)
+			host.c.sendKeyframeTo(host.world.port, 2, host.world.Position().Tick)
+			guest.c.wantWholeWorld()
+			for _, r := range runs {
+				r.world.advance(4)
+				r.world.setHeld(true)
+			}
+			return host, guest, runs
+		},
+		"pages asked for once an older one landed": func() (*run, *run, []*run) {
+			host, guest, runs := slowLink(t)
+			host.c.sendKeyframeTo(host.world.port, 2, host.world.Position().Tick)
+			world := host.world.world
+			world.World.Positions = slices.Clone(world.World.Positions)
+			world.World.Positions[0].Value.X++
+			world.Header.Tick = 5
+			host.world.setWorld(seal(world))
+			host.world.setHeld(true)
+			guest.world.advance(3) // a tick short of the hold, whose index waits
+			if !rounds(host, runs, func() bool { return guest.world.installs() > 0 }) {
+				t.Fatal("the older world never landed")
+			}
+			guest.world.advance(1)
+			guest.world.setHeld(true)
+			guest.c.TickClosed(5)
+			return host, guest, runs
+		},
+		"a round that is a keyframe's, on a link too slow for one": func() (*run, *run, []*run) {
+			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}})
+			rounds(runs[0], runs, func() bool { return true })
+			runs[0].c.publishMu.Lock()
+			runs[0].c.peers[3].capacity = 1
+			runs[0].c.publishMu.Unlock()
+			for _, r := range runs {
+				r.world.advance(parameter.SnapshotFloorKeyframeTicks)
+				r.world.setHeld(true)
+			}
+			return runs[0], runs[2], runs
+		},
+	} {
+		host, guest, runs := hold()
+		at := host.world.Position().Tick
+		if !rounds(host, runs, func() bool {
+			guest.c.installedMu.Lock()
+			defer guest.c.installedMu.Unlock()
+			_, ok := guest.c.lastProvedLocked(at)
+			return ok
+		}) {
+			t.Errorf("%s: the guest never proved the held tick %d, the world it installed last is of %d", what, at, guest.world.installedTick())
+		}
+	}
+}
+
+// TestAWidenedPeerTakesTheIndexOnceItsBaselineMoved: the bodies a peer out of the exchange
+// is owed name the last whole world made. Once that is one another link was sent, this peer
+// could read none of them, so it is sent the index and repaired by its pages.
+func TestAWidenedPeerTakesTheIndexOnceItsBaselineMoved(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}})
+	host, wide := runs[0], runs[1]
+	if err := host.c.PublishDue(); err != nil {
+		t.Fatal(err)
+	}
+	for id := uint32(2); id <= 3; id++ {
+		deliver(runs, 1)
+		for _, r := range runs {
+			r.world.advance(parameter.SnapshotCadenceMinTicks)
+		}
+		host.c.sendKeyframeTo(host.world.port, id, host.world.Position().Tick)
+		if id == 2 {
+			host.c.widen(id)
+		}
+	}
+	deliver(runs, 1)
+	refused := wide.stat("snapshot.corrections_refused")
+	for _, r := range runs {
+		r.world.advance(parameter.SnapshotCorrectionTicks)
+	}
+	host.world.setWorld(capture(host.world.Position().Tick, 1))
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver(runs, 3)
+	if at, got, n := host.world.Position().Tick, wide.world.installedTick(), wide.stat("snapshot.corrections_refused")-refused; got != at || n != 0 {
+		t.Fatalf("the publication at tick %d left the widened peer at the world of %d with %d bodies refused, want it repaired", at, got, n)
 	}
 }
 
@@ -1013,7 +1146,7 @@ func TestARepairTravelsInChunksAndIsBoundedByTheKeyframe(t *testing.T) {
 	diverge(guest, 9)
 	body, tick := outstandingRepair(t, host, guest, nil)
 
-	chunks, err := link.EncodeSnapshotChunksOf(1, tick, body, 64)
+	chunks, err := link.EncodeSnapshotChunksOf(1, tick, false, body, 64)
 	if err != nil || len(chunks) < 3 {
 		t.Fatalf("chunking the repair: %v (%d chunks)", err, len(chunks))
 	}
@@ -1021,12 +1154,12 @@ func TestARepairTravelsInChunksAndIsBoundedByTheKeyframe(t *testing.T) {
 	for _, chunk := range chunks[:len(chunks)-1] {
 		guest.c.ReceiveSelective(uint8(network.MsgStateShard), from, chunk)
 	}
-	guest.c.applySelective()
+	guest.c.applyAnswers()
 	if guest.stat("snapshot.pages_repaired") != 0 {
 		t.Fatal("a repair was applied before its last chunk arrived")
 	}
 	guest.c.ReceiveSelective(uint8(network.MsgStateShard), from, chunks[len(chunks)-1])
-	guest.c.applySelective()
+	guest.c.applyAnswers()
 	if guest.stat("snapshot.pages_repaired") == 0 {
 		t.Fatal("the assembled repair was not applied")
 	}

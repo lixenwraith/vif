@@ -735,10 +735,10 @@ names a region or a state this scenario lacks.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
-28-byte header make a receiver hold the whole ceiling. The reservation is
+29-byte header make a receiver hold the whole ceiling. The reservation is
 bounded by `snapshotReserve` and the buffer grows with the bytes that actually
 arrive, so what a peer can make a receiver hold is what that peer sends. Each chunk
-carries a 28-byte header before its payload:
+carries a 29-byte header before its payload:
 
 | Byte range | Width | Field |
 |---|---:|---|
@@ -747,6 +747,7 @@ carries a 28-byte header before its payload:
 | 16–19 | 4 | chunk index |
 | 20–23 | 4 | chunk count |
 | 24–27 | 4 | total body length |
+| 28 | 1 | 1 for a whole world, 0 for a difference or a repair, which name a baseline |
 
 `SnapshotAssembly` refuses a skipped predecessor, a frame that changes the
 transfer's shape, a body that overruns its declared length and a frame shorter than
@@ -754,10 +755,10 @@ the header. Each of those would otherwise reassemble into a world that looks
 installed and is not, which is worse than a refused join. The join's form (`Add`)
 also refuses anything out of order, because its chunks arrive on one stream nothing
 else owns. A correction arrives over a mesh, where the same tick reaches a node by
-several paths, so `AddChunk` passes over a chunk it already took, any chunk of a
-tick it already assembled whole, and a transfer already in flight when it started
-listening; a newer transfer supersedes a half-assembled one from its own first
-chunk. What `AddChunk` admitted is exactly what a relay forwards. A chunk is taken on
+several paths, so `AddChunk` passes over a chunk it already took, any copy of a body it
+already assembled, any older one's, and a transfer already in flight when it started
+listening; a newer transfer supersedes a half-assembled one from its own first chunk,
+and the whole world of a tick is newer than the difference of it. What `AddChunk` admitted is exactly what a relay forwards. A chunk is taken on
 a run's way up alone ([Multiplayer
 §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)), so the authority
 takes none, and only up to the next run and the horizon, `NetworkApplyWindowTicks`
@@ -804,7 +805,7 @@ which serves them from its retention. A relay behind a relay does the same, and
 each answer upstream names who it answers for, nested. A manifest is answered on the
 way up alone and inside the horizon a correction's chunk is held to, and a copy of one
 already asked about, by a second way up, asks nothing; a repair and an unserved notice
-are taken from the link they were asked of, and a request from a link behind its reader,
+are taken from the link a repair was asked of, and a request from a link behind its reader,
 `SnapshotCorrectionQueue` waiting a link. A request and a repair are never forwarded:
 a relay that does not hold the manifest a request names answers `MsgStateUnserved`
 rather than routing the request onward, and the receiver degrades to the whole world

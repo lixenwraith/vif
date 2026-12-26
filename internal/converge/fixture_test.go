@@ -48,6 +48,7 @@ type stub struct {
 	world    snapshot.SharedCapture
 	enc      snapshot.Encoder
 	stages   uint64 // the ticks its clock goes on while a capture is staged
+	fails    error  // what every install ends in, nil for a run that can stage one
 
 	installed []snapshot.SharedCapture
 	adopted   []snapshot.CaptureHeader
@@ -282,6 +283,9 @@ func (s *stub) IndexSharedLocked(authority uint32, term network.AuthorityTerm) (
 func (s *stub) InstallCapture(cap snapshot.SharedCapture) (engine.WorldDifference, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.fails != nil {
+		return engine.WorldDifference{}, s.fails
+	}
 	s.stamp.Tick += s.stages
 	if err := cap.Header.Outrun(s.stamp.Tick); err != nil {
 		return engine.WorldDifference{}, fmt.Errorf("commit a staged capture: %w", err)
@@ -450,8 +454,8 @@ type run struct {
 	reg   *status.Registry
 
 	// chunks reassembles a correction the way NetworkSystem does on a run that has
-	// one: a capture is the one message whose size is a function of the world, so
-	// it is the one that arrives in pieces.
+	// one, kept past a completed transfer to know a copy of it by: a capture is the one
+	// message whose size is a function of the world, so it arrives in pieces.
 	chunks link.SnapshotAssembly
 }
 
@@ -648,9 +652,10 @@ func deliver(runs []*run, rounds int) {
 func route(r *run, in link.Inbound) {
 	switch in.Msg.Type {
 	case network.MsgStateCorrection:
-		if done, err := r.chunks.Add(in.Msg.Payload); err == nil && done {
-			_, body := r.chunks.Result()
+		if admitted, done, err := r.chunks.AddChunk(in.Msg.Payload, math.MaxUint64, math.MaxUint64); err != nil {
 			r.chunks = link.SnapshotAssembly{}
+		} else if admitted && done {
+			_, body := r.chunks.Result()
 			r.c.Receive(uint32(in.Peer), body)
 		}
 	case network.MsgStateManifest, network.MsgStateRequest,

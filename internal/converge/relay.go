@@ -169,7 +169,7 @@ func (c *Corrections) serveRelayed(port engine.NetworkPort, pending received, re
 	// long ago: it cannot send a whole world instead, so a repair that fits the
 	// link is the only answer that ends the leaf's wait.
 	if err == nil && len(body) <= link.MaxSnapshotBytes {
-		chunks, err = link.EncodeSnapshotChunksOf(set.Header.Run, req.Tick, body, parameter.SnapshotCorrectionChunkBytes)
+		chunks, err = link.EncodeSnapshotChunksOf(set.Header.Run, req.Tick, false, body, parameter.SnapshotCorrectionChunkBytes)
 	}
 	if err != nil || chunks == nil {
 		c.sendUnserved(port, pending.from, req, "the repair is wider than a relayed answer may carry")

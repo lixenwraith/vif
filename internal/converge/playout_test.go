@@ -3,6 +3,7 @@
 package converge
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -208,6 +209,36 @@ func TestAWorldThatCameTooLateIsNotAskedForAgain(t *testing.T) {
 		if pages, again := guest.stat("snapshot.pages_repaired"), host.stat("snapshot.keyframes")-made; pages == 0 || again != 0 {
 			t.Fatalf("staged in %d ticks, the index after it repaired %d pages with %d whole worlds made, want its pages alone", stages, pages, again)
 		}
+	}
+}
+
+// TestAWorldNotInstalledMeetsNoFloor: a whole world counts toward the convergence floor
+// where it is installed, not as it resolves. A guest whose every install fails says that it
+// is predicting alone, and asks for a whole world once a floor, not in every answer.
+func TestAWorldNotInstalledMeetsNoFloor(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	guest.world.fails = errors.New("the staging world would not take it")
+	diverge(guest, 9)
+	made, refused, floors := host.stat("snapshot.keyframes"), guest.stat("snapshot.corrections_refused"), int64(4)
+	for range floors * parameter.SnapshotFloorKeyframeTicks {
+		for _, r := range runs {
+			r.world.advance(1)
+		}
+		if err := host.c.PublishDue(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 3)
+	}
+	if n := guest.stat("snapshot.corrections_refused") - refused; n < floors {
+		t.Fatalf("%d corrections were refused over %d floors; the guest was brought too few", n, floors)
+	}
+	if age := guest.stat("snapshot.cadence_keyframe_age_ticks"); age < (floors-1)*parameter.SnapshotFloorKeyframeTicks || !guest.reg.Bools.Get("snapshot.cadence_floor_breached").Load() {
+		t.Errorf("a guest that installed nothing over %d floors reads its last whole world as %d ticks old, breached %t", floors, age, guest.reg.Bools.Get("snapshot.cadence_floor_breached").Load())
+	}
+	if n := host.stat("snapshot.keyframes") - made; n > 2*floors {
+		t.Errorf("%d whole worlds were made for it over %d floors, want one asked for and one on schedule in each", n, floors)
 	}
 }
 

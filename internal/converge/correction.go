@@ -88,15 +88,17 @@ type Corrections struct {
 	inbox   []received
 	dropped int64
 
-	// installed is the guest's baseline: the last capture it installed whole; a delta
-	// naming any other tick is counted rather than applied. keyTick is the receiving
-	// end of the convergence floor — the last whole authoritative world that arrived
-	// — so the distance from it to now is whether the floor is being met here.
+	// installed is the guest's baseline: the last capture that reached it whole; a delta
+	// naming any other tick is counted rather than applied. keyTick is the receiving end of
+	// the convergence floor, the last whole authoritative world installed or proved here, so
+	// the distance from it to now is whether the floor is met; refusedAt is the tick a
+	// failed install last had a whole world asked for at.
 	installedMu    sync.Mutex
 	installed      snapshot.SharedCapture
 	haveBase       bool
 	lastInstalled  uint64
 	keyTick        uint64
+	refusedAt      uint64
 	guestBreached  bool
 	saidGuestFloor bool
 
@@ -205,8 +207,9 @@ type peerPublisher struct {
 	owed   *owedSend
 
 	// worldTick is the newest tick this peer had been sent, a whole world's or an index's,
-	// as the last frame of its last whole world left; see answered.
-	worldTick uint64
+	// as the last frame of its last whole world left; see answered. wholeTick is the tick of
+	// the newest whole world it was owed, the one baseline it is known to hold.
+	worldTick, wholeTick uint64
 }
 
 // owedSend is one thing a peer is owed: a correction body in chunks, or one answer
@@ -229,7 +232,9 @@ func (p *peerPublisher) owe(s owedSend) {
 	if o := p.owed; o != nil && (o.whole && !s.whole || s.tick < o.tick) {
 		return
 	}
-	p.owed = &s
+	if p.owed = &s; s.whole {
+		p.wholeTick = s.tick
+	}
 }
 
 // answered reports a whole world on its way to this peer that a request naming tick was
@@ -436,19 +441,26 @@ func (c *Corrections) publishRound(force bool) error {
 	}
 	c.retainLocked(cap, index, true)
 
-	// A non-keyframe cadence leads with the index rather than the body. A peer
-	// still answering manifests is repaired selectively, which on a converged link
-	// moves no state at all; only the peers the index did not reach, or that answer
-	// none, are owed the whole difference. The keyframe cadence is untouched: it is
-	// the convergence floor.
-	bodyPeers := due
-	if !keyframe {
-		missed, mErr := c.publishManifest(port, index, due)
+	// The index leads rather than the body. A peer still answering manifests is repaired
+	// selectively, which on a converged link moves no state at all; only the peers the
+	// index did not reach, or that answer none, are owed the whole difference. A keyframe,
+	// which is the convergence floor, goes alone to the links that drain one; it resets
+	// every peer's standing, since the next difference names it.
+	indexed, bodyPeers := due, due
+	if keyframe {
+		indexed = slices.DeleteFunc(slices.Clone(due), drains)
+		bodyPeers = slices.DeleteFunc(slices.Clone(due), func(id uint32) bool { return !drains(id) })
+		for _, p := range c.peers {
+			p.silence, p.wide = 0, 0
+		}
+	}
+	if len(indexed) > 0 {
+		owed, mErr := c.publishManifest(port, index, indexed)
 		switch {
 		case mErr != nil:
 			c.log.Warn("converge", "msg", "correction index not published", "error", mErr.Error())
-		case c.canAnswerEveryParticipantLocked(ids):
-			bodyPeers = missed
+		case !keyframe && c.canAnswerEveryParticipantLocked(ids):
+			bodyPeers = owed
 		default:
 			// A participant nobody can answer is still owed an authority, and the
 			// only thing that reaches it is the flood. The index still goes to the
@@ -458,14 +470,13 @@ func (c *Corrections) publishRound(force bool) error {
 		}
 	}
 
-	bodyPeers = slices.DeleteFunc(slices.Clone(bodyPeers), func(id uint32) bool { return keyframe && !drains(id) })
 	body, encodeDur, err := c.encodeBodyLocked(cap, keyframe, keyframe || len(bodyPeers) > 0)
 	if err != nil {
 		return err
 	}
 	var chunks [][]byte
 	if len(body) > 0 {
-		if chunks, err = link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, body, parameter.SnapshotCorrectionChunkBytes); err != nil {
+		if chunks, err = link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, keyframe, body, parameter.SnapshotCorrectionChunkBytes); err != nil {
 			return fmt.Errorf("correction chunk: %w", err)
 		}
 	}
@@ -490,14 +501,6 @@ func (c *Corrections) publishRound(force bool) error {
 	c.releaseLocked(port)
 
 	c.recordPublicationLocked(cap, keyframe, body, encodeDur, sent)
-	if keyframe {
-		// A whole world resets every peer's standing in the selective exchange: it
-		// is the state each one now holds, so the next manifest is answered against
-		// it rather than against whatever the peer had drifted to.
-		for _, p := range c.peers {
-			p.silence, p.wide = 0, 0
-		}
-	}
 	c.publishPlanTelemetryLocked(ids)
 	if c.log.On("converge", vlog.LevelDebug) {
 		c.log.Debug("converge", "msg", "correction published",
@@ -525,7 +528,7 @@ func (c *Corrections) publishBroadcast(port engine.NetworkPort, tick uint64, for
 	if err != nil {
 		return err
 	}
-	chunks, err := link.EncodeSnapshotChunks(cap.Header.Run, cap.Header.Tick, body)
+	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, keyframe, body, link.SnapshotChunkBody)
 	if err != nil {
 		return fmt.Errorf("correction chunk: %w", err)
 	}
@@ -646,6 +649,9 @@ func (c *Corrections) releaseLocked(port engine.NetworkPort) {
 			if !port.Send(id, uint8(p.flight.typ), p.flight.frames[0]) {
 				if p.flight.typ == network.MsgStateShard {
 					c.tel.ShardsRefused.Add(1)
+				}
+				if p.flight.whole && p.wholeTick == p.flight.tick {
+					p.wholeTick = 0 // cut short, it is no world this peer holds
 				}
 				p.flight.frames = nil
 				p.refused++
@@ -939,7 +945,7 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	c.nextBroadcast = 0
 	for _, p := range c.peers {
 		p.nextTick, p.manifestTick, p.answeredTick, p.provedTick = 0, 0, 0, 0
-		p.flight, p.owed, p.worldTick = owedSend{}, nil, 0
+		p.flight, p.owed, p.worldTick, p.wholeTick = owedSend{}, nil, 0, 0
 		for i := range p.relayed {
 			p.relayed[i].Proved = 0
 		}
@@ -952,7 +958,7 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	// integrity hash, which a world from another run cannot, and a successor seeds
 	// from it only within its run (BecomeAuthority).
 	c.installedMu.Lock()
-	c.lastInstalled, c.keyTick = 0, 0
+	c.lastInstalled, c.keyTick, c.refusedAt = 0, 0, 0
 	c.held, c.haveHeld = snapshot.SharedCapture{}, false
 	c.lastProved, c.haveProved = snapshot.SharedCapture{}, false
 	c.installedMu.Unlock()
@@ -960,7 +966,7 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	c.selectiveMu.Lock()
 	s := &c.selective
 	s.want, s.at, s.awaiting, s.heldManifest = nil, nil, nil, nil
-	s.forward, s.forwardTick = nil, 0
+	s.forward, s.forwardTick, s.wantKeyframe = nil, 0, false
 	c.selectiveMu.Unlock()
 
 	c.authority.restartRun(at.Tick)
@@ -1143,11 +1149,17 @@ func (c *Corrections) Apply() {
 	// Both halves of the manifest exchange belong between two ticks: serving a
 	// request means hashing and compressing, answering one means reading this
 	// instance's own world. A host reaches this from its pump or driver and serves
-	// requests; a guest reaches it the same way and answers manifests.
+	// requests; a guest reaches it the same way and answers manifests, the newest index
+	// last, since a body the same drain brought may be the world it would ask for.
 	c.serveRequests()
-	c.applySelective()
+	indexes, from := c.applyAnswers()
 	c.release()
+	c.applyBodies()
+	c.answerNewest(indexes, from)
+}
 
+// applyBodies resolves the bodies waiting, in order, and installs the newest.
+func (c *Corrections) applyBodies() {
 	c.inboxMu.Lock()
 	pending := c.inbox
 	c.inbox = nil
@@ -1205,19 +1217,29 @@ func (c *Corrections) Apply() {
 	}
 }
 
-// refuse counts and says a correction that resolved and was not installed. One whose
-// install failed is asked for whole in the next answer. One outrun is not: the next index
-// is as far behind and left unanswered, or near enough to be compared (answerManifest).
-func (c *Corrections) refuse(msg string, tick uint64, err error) {
+// refuse counts and says a correction that resolved and was not installed, and reports
+// whether a whole world is asked for in its place: once a convergence floor where its install
+// failed, since the next may fail alike, its pages answering the indexes between. One outrun
+// asks none: the next index is as far behind and left unanswered, or near enough to compare.
+func (c *Corrections) refuse(msg string, tick uint64, err error) (asks bool) {
 	c.tel.Refused.Add(1)
 	if errors.Is(err, snapshot.ErrOutrun) {
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", msg, "tick", tick, "error", err.Error())
 		}
-		return
+		return false
 	}
-	c.wantWholeWorld()
 	c.log.Warn("converge", "msg", msg, "tick", tick, "error", err.Error())
+	at := c.inst.Position().Tick
+	c.installedMu.Lock()
+	if asks = c.refusedAt == 0 || at >= c.refusedAt+parameter.SnapshotFloorKeyframeTicks; asks {
+		c.refusedAt = at
+	}
+	c.installedMu.Unlock()
+	if asks {
+		c.wantWholeWorld()
+	}
+	return asks
 }
 
 // drainTransport translates whatever the endpoint is holding without advancing a
@@ -1279,7 +1301,7 @@ func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error
 		if !c.inst.Encoder().Verify(full) {
 			return snapshot.SharedCapture{}, errors.New("correction keyframe does not match its integrity hash")
 		}
-		c.SetBaseline(full, len(r.body))
+		c.setBaseline(full, len(r.body))
 		return full, nil
 	}
 	base, ok := c.baselineCapture()
@@ -1326,6 +1348,9 @@ func (c *Corrections) commit(cap snapshot.SharedCapture) error {
 	c.drainTransport()
 	c.installedMu.Lock()
 	c.lastInstalled = cap.Header.Tick
+	if c.installed.Header.Tick == cap.Header.Tick {
+		c.keyTick = max(c.keyTick, cap.Header.Tick) // whole: a difference's index is answered still
+	}
 	c.offerProvedLocked(cap)
 	c.installedMu.Unlock()
 
@@ -1581,9 +1606,15 @@ func (c *Corrections) holdingThrough(tick uint64) bool {
 	return c.haveHeld && c.held.Header.Tick <= tick
 }
 
-// SetBaseline records the keyframe later deltas are computed against, and the
-// tick the convergence floor is measured from.
+// SetBaseline is setBaseline for the world a join installed, which the convergence floor
+// is measured from.
 func (c *Corrections) SetBaseline(cap snapshot.SharedCapture, bytes int) {
+	c.setBaseline(cap, bytes)
+	c.proved(cap.Header.Tick)
+}
+
+// setBaseline records the keyframe later deltas are computed against, installed or not.
+func (c *Corrections) setBaseline(cap snapshot.SharedCapture, bytes int) {
 	c.followRun()
 	// Retained for the same reason an installed correction is: this capture came
 	// off the gate as the authority's own world and is what a delta will be named
@@ -1591,7 +1622,7 @@ func (c *Corrections) SetBaseline(cap snapshot.SharedCapture, bytes int) {
 	// a successor needs a baseline. First, so one that cannot be indexed is no baseline.
 	c.retainInstalled(cap)
 	c.installedMu.Lock()
-	c.installed, c.haveBase, c.keyTick = cap, true, cap.Header.Tick
+	c.installed, c.haveBase = cap, true
 	c.installedMu.Unlock()
 	// What the whole world cost on the wire is what a relay, which measures no
 	// keyframe of its own, bounds the repairs it serves by.

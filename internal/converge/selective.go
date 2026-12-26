@@ -126,9 +126,9 @@ func silenceLimit(p *peerPublisher, tick time.Duration) int {
 }
 
 // publishManifest sends the index for one capture to the due peers in the selective
-// protocol and returns the ones the caller owes a whole body too: it did not reach them,
-// or they answer none, and the index alone would leave them holding nothing they can act
-// on. Naming them here keeps the skip recorded where it is made.
+// protocol and returns the ones owed a body too: it did not reach them, or they answer
+// none, and the index alone would leave them holding nothing they can act on. Naming them
+// here keeps the skip recorded where it is made.
 // Caller MUST hold publishMu, and MUST NOT hold the world lock.
 func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.Manifest, due []uint32) ([]uint32, error) {
 	started := time.Now() // [wall] telemetry only; outside the world lock
@@ -154,7 +154,7 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 		return b, nil
 	}
 
-	var missed []uint32
+	var owed []uint32
 	sent, bytes := 0, 0
 	for _, id := range due {
 		p := c.peers[id]
@@ -166,6 +166,9 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 			return due, err
 		}
 		silent := p.silence >= silenceLimit(p, c.bounds.TickInterval)
+		if p.wholeTick != c.lastKeyTick {
+			p.wide = 0 // a world made for another link moved the baseline a body names
+		}
 		switch {
 		case p.wide > 0:
 			// Diverged too widely to repair last time; owed a body instead.
@@ -183,7 +186,7 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 			// Answering nothing, so owed a body too. The index goes on beside it: a body names a
 			// baseline this peer may not hold, and the first index it answers ends the silence.
 		}
-		missed = append(missed, id)
+		owed = append(owed, id)
 	}
 	m := c.tel
 	m.HashUS.Store(time.Since(started).Microseconds())
@@ -192,7 +195,7 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 		m.ManifestBytesSent.Add(int64(bytes))
 		c.recordSelectiveSizeLocked(bytes / sent)
 	}
-	return missed, nil
+	return owed, nil
 }
 
 // retainLocked adds one capture and its index to the bounded ring.
@@ -328,8 +331,14 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		return // the cheapest correction there is: the receiver already agrees
 	}
 	if p != nil && p.answered(req.Tick) {
+		// By the whole world on its way, which drops whatever the receiver waits for. A hold
+		// brings no later index to ask again at, so there the held tick's follows an earlier.
+		short := p.wholeTick < req.Tick && c.inst.Held()
 		c.publishMu.Unlock()
-		return // by the whole world on its way, which drops whatever the receiver waits for
+		if short {
+			c.sendKeyframeTo(port, pending.from, req.Tick)
+		}
+		return
 	}
 	// A repair for a tick the peer has since proved it holds would be refused on
 	// arrival as outgrown; only a whole world is still worth sending.
@@ -403,7 +412,7 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	body, err := snapshot.EncodeShardSet(set)
 	var chunks [][]byte
 	if err == nil && c.repairIsWorthSending(len(body)) {
-		chunks, err = link.EncodeSnapshotChunksOf(set.Header.Run, req.Tick, body, parameter.SnapshotCorrectionChunkBytes)
+		chunks, err = link.EncodeSnapshotChunksOf(set.Header.Run, req.Tick, false, body, parameter.SnapshotCorrectionChunkBytes)
 	}
 	if err != nil || chunks == nil {
 		// A repair wider than the world it stands in for is not repairing anything.
@@ -515,7 +524,7 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 	}
 	// The peer is being served a whole world, so its standing in the selective
 	// exchange starts again from the state it is about to hold.
-	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, body, parameter.SnapshotCorrectionChunkBytes)
+	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, true, body, parameter.SnapshotCorrectionChunkBytes)
 	if p := c.peerLocked(id); p != nil && err == nil {
 		p.silence = 0
 		p.owe(owedSend{typ: network.MsgStateCorrection, frames: chunks, tick: cap.Header.Tick, whole: true})
@@ -539,20 +548,20 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 
 // === guest: answering the index ===
 
-// applySelective drains whatever selective traffic has arrived. The order is
-// deliberate: an arrived repair is applied before a newer manifest is answered,
-// because the repair is state and the manifest only a question. A newer manifest
+// applyAnswers drains whatever selective traffic has arrived, applies the repairs and the
+// refusals, and returns the manifests and the link they came on for answerNewest. The order
+// is deliberate: a repair is state and a manifest only a question, and a newer manifest
 // then supersedes the awaited repair, so nothing older lands after something newer.
-func (c *Corrections) applySelective() {
+func (c *Corrections) applyAnswers() (manifests [][]byte, from uint32) {
 	c.selectiveMu.Lock()
-	manifests := c.selective.manifests
+	manifests = c.selective.manifests
 	if len(manifests) == 0 && c.selective.heldManifest != nil {
 		manifests = [][]byte{c.selective.heldManifest}
 	}
 	c.selective.heldManifest = nil
 	shardSets := c.selective.shardSets
 	unserved := c.selective.unserved
-	from := c.selective.source
+	from = c.selective.source
 	c.selective.manifests, c.selective.shardSets, c.selective.unserved = nil, nil, nil
 	c.selectiveMu.Unlock()
 
@@ -562,6 +571,11 @@ func (c *Corrections) applySelective() {
 	for _, body := range unserved {
 		c.applyUnserved(body)
 	}
+	return manifests, from
+}
+
+// answerNewest answers the newest of the manifests one drain brought.
+func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	if len(manifests) == 0 {
 		return
 	}
@@ -955,8 +969,7 @@ func (c *Corrections) applyRepair(body []byte) {
 	// and the commit does not index the same capture again.
 	c.retain(repaired, index, false)
 	if err := c.install(repaired); err != nil {
-		c.refuse("repair not installed", repaired.Header.Tick, err)
-		if !errors.Is(err, snapshot.ErrOutrun) {
+		if c.refuse("repair not installed", repaired.Header.Tick, err) {
 			c.requestKeyframe(awaiting.from, awaiting.manifest)
 		}
 		return

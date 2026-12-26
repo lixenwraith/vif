@@ -479,7 +479,7 @@ func TestACorrectionIsTakenOffTheWayUpWhereThereIsOne(t *testing.T) {
 	t.Parallel()
 	const tick = 100
 	chunks := func(run, tick uint64) [][]byte {
-		out, err := link.EncodeSnapshotChunksOf(run, tick, []byte("a world"), 4)
+		out, err := link.EncodeSnapshotChunksOf(run, tick, true, []byte("a world"), 4)
 		if err != nil || len(out) != 2 {
 			t.Fatalf("%d chunks: %v", len(out), err)
 		}

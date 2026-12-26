@@ -26,7 +26,7 @@ func chunkHeaderFor(tick uint64, index, count, total uint32, payload []byte) []b
 
 // TestAssemblyAllocatesForBytesThatArrived: a declared length is the sender's claim,
 // so the receiver's buffer grows with the bytes that arrive rather than reserving for
-// it, or one 28-byte header would make it hold the whole ceiling, per source.
+// it, or one 29-byte header would make it hold the whole ceiling, per source.
 func TestAssemblyAllocatesForBytesThatArrived(t *testing.T) {
 	t.Parallel()
 	var asm SnapshotAssembly
