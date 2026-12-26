@@ -418,9 +418,15 @@ func (m *Membership) takeShown() {
 			held = st
 		}
 	}
-	if held != nil && held.coder.Install(m.world, m.showed != held) == nil {
-		m.showed = held
-		return
+	if held != nil {
+		err := held.coder.Install(m.world, m.showed != held)
+		if err == nil {
+			m.showed = held
+			return
+		}
+		if !errors.Is(err, engine.ErrPlayerFrameUnkeyed) {
+			m.log.Warn("session", "msg", "player frame not shown", "slot", m.world.Resources.Player.ViewSlot(), "error", err.Error())
+		}
 	}
 	if m.showed != nil {
 		engine.Uninstall(m.world)
