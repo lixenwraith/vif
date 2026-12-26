@@ -16,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vmath"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 // EnvironmentSystem applies gameplay effects whose source is global to the map.
@@ -220,11 +221,11 @@ func (s *EnvironmentSystem) updateWind(delta time.Duration) {
 // startWind starts a field in place of the one of its form, the uniform one or the
 // radial one about its cell turned its way, and beside every other
 func (s *EnvironmentSystem) startWind(payload *event.WindStartPayload) {
-	if payload == nil || !finite(payload.Force) || payload.Force <= 0 ||
-		!finite(payload.Direction) || payload.Duration <= 0 {
+	if payload == nil || !engine.Finite(payload.Force) || payload.Force <= 0 ||
+		!engine.Finite(payload.Direction) || !engine.Finite(payload.Reach) || payload.Duration <= 0 {
 		return
 	}
-	field := wind{Force: payload.Force, Direction: vmath.NormalizeAngle(payload.Direction), Remaining: payload.Duration}
+	field := wind{Force: min(payload.Force, parameter.WindForceMax), Direction: vmath.NormalizeAngle(payload.Direction), Remaining: payload.Duration}
 	if payload.Radial {
 		field.Radial, field.X, field.Y, field.Reach = true, payload.X, payload.Y, max(payload.Reach, 0)
 	}
@@ -272,6 +273,13 @@ func (s *EnvironmentSystem) windOn(entity core.Entity) (x, y float64) {
 	return x, y
 }
 
+// pull is what the tick's wind gives a body of a mass, however little of it there is and
+// however many fields blow, within what a body may hold.
+func (s *EnvironmentSystem) pull(entity core.Entity, mass profile.Mass) (x, y float64) {
+	x, y = s.windOn(entity)
+	return vmath.Clamp(x/mass, -component.SpeedMax, component.SpeedMax), vmath.Clamp(y/mass, -component.SpeedMax, component.SpeedMax)
+}
+
 // applyPlanarWind writes acceleration only to the mobile species currently
 // backed by the ordinary 2D integrators. In particular it deliberately does not
 // range every Kinetic component, so tracers, missiles, bullets, loot, weapon
@@ -279,9 +287,7 @@ func (s *EnvironmentSystem) windOn(entity core.Entity) (x, y float64) {
 func (s *EnvironmentSystem) applyPlanarWind() {
 	push := func(entity core.Entity, mass profile.Mass) {
 		if kinetic, ok := s.world.Components.Kinetic.GetPtr(entity); ok {
-			x, y := s.windOn(entity)
-			kinetic.AccelX = x / mass
-			kinetic.AccelY = y / mass
+			kinetic.AccelX, kinetic.AccelY = s.pull(entity, mass)
 		}
 	}
 	apply := func(entities []core.Entity, mass profile.Mass) {
@@ -323,9 +329,8 @@ func (s *EnvironmentSystem) applyStormWind(seconds float64) {
 				continue
 			}
 			if kinetic, ok := s.world.Components.Kinetic.GetPtr(entity); ok {
-				x, y := s.windOn(entity)
-				kinetic.VelX += x / profile.MassStorm * seconds
-				kinetic.VelY += y / profile.MassStorm * seconds
+				x, y := s.pull(entity, profile.MassStorm)
+				impel(&kinetic.Kinetic, x*seconds, y*seconds, physics.ImpulseAdditive)
 			}
 		}
 	})
@@ -346,7 +351,7 @@ func (s *EnvironmentSystem) clearPlanarWind() {
 
 // startDrift replaces any drift, easing each layer from how it drifts now
 func (s *EnvironmentSystem) startDrift(payload *event.DriftStartPayload) {
-	if payload == nil || !finite(payload.Direction) || !finite(payload.Speed) || payload.Speed <= 0 ||
+	if payload == nil || !engine.Finite(payload.Direction) || !engine.Finite(payload.Speed) || payload.Speed <= 0 ||
 		!validMs(payload.DurationMs) || !validMs(payload.EaseMs) {
 		return
 	}
@@ -586,10 +591,6 @@ func (s *EnvironmentSystem) publishStatus() {
 	drift.Phase, drift.Rate, drift.Step = s.drift.Phase, rate, s.driftStep
 }
 
-func finite(v float64) bool {
-	return !math.IsNaN(v) && !math.IsInf(v, 0)
-}
-
 // environmentSnapshot is the D-19 continuation point. Shared capture already
 // includes every shared Kinetic component and the environment RNG stream; this
 // record carries the fields blowing, whether one tick's acceleration still needs
@@ -614,8 +615,8 @@ func (s *EnvironmentSystem) LoadShared(data []byte) error {
 		return fmt.Errorf("environment: %w", err)
 	}
 	for _, f := range snap.Winds {
-		if !finite(f.Force) || !finite(f.Direction) || !finite(f.Reach) || f.Force <= 0 || f.Remaining <= 0 || f.Reach < 0 {
-			return fmt.Errorf("environment: a wind needs a finite positive force and a duration")
+		if !engine.Finite(f.Force) || !engine.Finite(f.Direction) || !engine.Finite(f.Reach) || f.Force <= 0 || f.Force > parameter.WindForceMax || f.Remaining <= 0 || f.Reach < 0 {
+			return fmt.Errorf("environment: a wind needs a force in 0..%g and a duration", parameter.WindForceMax)
 		}
 	}
 	if err := snap.Drift.validate(s.world.Resources.Config.CellAspect); err != nil {
@@ -646,7 +647,7 @@ func (d driftState) validate(aspect vmath.Aspect) error {
 		return nil
 	}
 	easing := d.Span > 0
-	if !finite(d.Speed) || d.Speed < 0 || d.Speed == 0 && !easing || d.Speed > parameter.DriftMaxSpeed ||
+	if !engine.Finite(d.Speed) || d.Speed < 0 || d.Speed == 0 && !easing || d.Speed > parameter.DriftMaxSpeed ||
 		!(d.Direction >= 0 && d.Direction <= vmath.TwoPi) || d.Remaining < 0 || d.Endless != (d.Remaining == 0) ||
 		d.Done < 0 || easing && d.Done >= d.Span || !easing && (d.Done != 0 || d.From != [driftLevels][2]int64{}) {
 		return fmt.Errorf("environment: invalid drift state")

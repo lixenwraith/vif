@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/machine"
+	"github.com/lixenwraith/vif/pkg/position"
 	"github.com/lixenwraith/vmath"
 	"github.com/lixenwraith/vmath/physics"
 )
@@ -90,6 +92,30 @@ func TestSwarmKeepsIntegratingWhenLockCannotResolve(t *testing.T) {
 
 	if stalls := w.Resources.Status.Ints.Get("swarm.transition_stalls").Load(); stalls == 0 {
 		t.Fatal("a refused lock entry was not counted; the condition is invisible in a session log")
+	}
+}
+
+// TestAChargesLastSliverAsksNoMoreThanItsBodyMay: a tick that does not divide a charge
+// leaves nanoseconds of it, in which what a wind carried the body off is still to be flown.
+// It lands by its cell all the same, and one left far short flies no faster than its row says.
+func TestAChargesLastSliverAsksNoMoreThanItsBodyMay(t *testing.T) {
+	const tick = 10 * time.Millisecond
+	for _, tc := range []struct{ short, lands float64 }{{0.4, 4}, {150, 500}} {
+		w, s, header := newStalledSwarm(t)
+		w.SetupMap(position.MaxWidth, 40, false, false, false)
+		sw, _ := w.Components.Swarm.GetPtr(header)
+		k, _ := w.Components.Kinetic.GetPtr(header)
+		sw.Machine = machine.Instance[component.SwarmState]{State: component.SwarmStateCharge,
+			Duration: parameter.SwarmChargeDuration, Elapsed: parameter.SwarmChargeDuration - tick - 8}
+		sw.ChargeTargetX, sw.ChargeTargetY = k.PreciseX+tc.short, k.PreciseY
+		w.Resources.Time.Update(engine.SimTime(0, tick), engine.SimTime(0, tick), tick)
+		s.Update()
+		if off := math.Abs(k.PreciseX - sw.ChargeTargetX); off > tc.lands {
+			t.Errorf("%g columns short with nanoseconds left, a charge lands %g from its cell, want %g at most", tc.short, off, tc.lands)
+		}
+		if speed := math.Hypot(k.VelX, k.VelY); speed > bodySpeedMax*(1+1e-9) {
+			t.Errorf("%g columns short with nanoseconds left, a charge flies at %g, want %g at most", tc.short, speed, bodySpeedMax)
+		}
 	}
 }
 

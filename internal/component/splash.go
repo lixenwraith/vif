@@ -46,7 +46,7 @@ type SplashComponent struct {
 	Content [parameter.SplashMaxLength]rune // Content buffer
 	Length  int                             // Active character count
 	Color   color.RGB                       // Render color
-	Font    SplashFont
+	Font    SplashFont                      `in:"SplashLarge..SplashSmall"`
 	Effect  SplashEffect
 
 	// A turning its holder asks for: the turns run by the last tick, and the turns a

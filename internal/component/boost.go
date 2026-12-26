@@ -174,7 +174,7 @@ type ChainComponent struct {
 	Owner  core.Entity // the cursor that threw it
 	Target core.Entity // the hauled body, a composite's header
 	Attack CombatAttackType
-	ToX    int
-	ToY    int
+	ToX    int `in:"CellMin..CellMax"`
+	ToY    int `in:"CellMin..CellMax"`
 	Hauled bool
 }

@@ -48,6 +48,9 @@ func applyStreamShard(mine *SharedCapture, sh CorrectionShard) error {
 		if err := json.Unmarshal(row.Value, &st); err != nil {
 			return fmt.Errorf("stream shard: %w", err)
 		}
+		if err := validStream(st); err != nil {
+			return fmt.Errorf("stream shard: %w", err)
+		}
 		if streamRowName(st) != row.Name {
 			return fmt.Errorf("stream shard row %q describes stream %q", row.Name, streamRowName(st))
 		}

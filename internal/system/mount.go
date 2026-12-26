@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -91,8 +92,10 @@ func mountFault(p *event.MountRequestPayload) string {
 	switch {
 	case p.Weapon < 0 || p.Weapon >= component.WeaponCount:
 		return "weapon names no kind"
-	case p.Lane < 0 || p.Lane > len(vmath.Octants):
-		return fmt.Sprintf("lane %d is not 0, which aims, or 1..%d", p.Lane, len(vmath.Octants))
+	case p.Lane < 0 || p.Lane > component.MountLanes:
+		return fmt.Sprintf("lane %d is not 0, which aims, or 1..%d", p.Lane, component.MountLanes)
+	case p.Width > parameter.MaxMapWidth || math.Abs(p.Muzzle) > parameter.MaxMapWidth:
+		return fmt.Sprintf("width %d or muzzle %v is wider than any map", p.Width, p.Muzzle)
 	case pulse.Radius < 0 || pulse.DurationMs < 0 || pulse.GrowMs < 0 || pulse.HitIntervalMs < 0:
 		return "pulse radius and timings are not negative"
 	case pulse.Style >= component.PulseStyleCount || pulse.Attack < 0 || pulse.Attack >= component.CombatAttackTypeCount:

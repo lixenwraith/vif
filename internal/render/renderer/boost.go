@@ -91,12 +91,14 @@ func turnUnits(angle float64) uint16 {
 }
 
 // boostField is the half-cell samples about a cursor's cell out to the farthest a
-// boost draws, built once for a shield radius and a cell aspect: each sample's
-// offset from the cell's middle in columns, its distance and its angle. The shapes
-// each kind reads hang off it, so a frame spends on arithmetic, not on geometry.
+// boost draws, none past the map from any cell of it, built once for a shield radius,
+// a cell aspect and a map: each sample's offset from the cell's middle in columns, its
+// distance and its angle. The shapes each kind reads hang off it, so a frame spends
+// on arithmetic, not on geometry.
 type boostField struct {
 	radius       float64
 	aspect       vmath.Aspect
+	mapW, mapH   int // the map it was cut to
 	spanX, spanY int
 	w, h         int
 	dx, dy, rad  []float32
@@ -110,11 +112,11 @@ type boostField struct {
 	chain *chainShape
 }
 
-func newBoostField(radius float64, aspect vmath.Aspect) *boostField {
+func newBoostField(radius float64, aspect vmath.Aspect, mapW, mapH int) *boostField {
 	blade := &component.BoostSpecs[component.BoostBlade]
 	reach := max(radius+max(visual.BoostGuardMargin, visual.BoostQuadMargin, visual.BoostChainRingOut), (blade.Orbit+blade.Width)*radius) + 1
-	f := &boostField{radius: radius, aspect: aspect}
-	f.spanX, f.spanY = int(math.Ceil(reach)), int(math.Ceil(aspect.FromCircular(reach)))
+	f := &boostField{radius: radius, aspect: aspect, mapW: mapW, mapH: mapH}
+	f.spanX, f.spanY = min(int(math.Ceil(reach)), mapW), min(int(math.Ceil(aspect.FromCircular(reach))), mapH)
 	f.w, f.h = 2*f.spanX+1, 2*(2*f.spanY+1)
 	n := f.w * f.h
 	f.dx, f.dy, f.rad, f.ang = make([]float32, n), make([]float32, n), make([]float32, n), make([]uint16, n)
@@ -150,7 +152,7 @@ func (f *boostFrame) run(kind component.BoostKind) time.Duration { return f.b.Ru
 // 0 to 1: at the pace visual.BoostLooks gives it whatever the burn, a burn shorter
 // than the two sharing itself between them
 func (f *boostFrame) phase(kind component.BoostKind) (in, left float64) {
-	look, total := &visual.BoostLooks[kind], f.b.Total[kind]
+	look, total := &visual.BoostLooks[kind], max(f.b.Total[kind], 1)
 	share := min(float64(total)/float64(look.In+look.Out), 1)
 	run := f.run(kind)
 	return vmath.Clamp(float64(run)/(share*float64(look.In)), 0, 1), vmath.Clamp(float64(total-run)/(share*float64(look.Out)), 0, 1)
@@ -236,18 +238,18 @@ func (r *BoostRenderer) Render(ctx render.RenderContext, buf *render.RenderBuffe
 	}
 }
 
-// fieldFor is the field of a shield radius at the frame's aspect, kept for the
-// cursors that share it
-func (r *BoostRenderer) fieldFor(radius float64, aspect vmath.Aspect) *boostField {
+// fieldFor is the field of a shield radius at the frame's aspect and map, kept for
+// the cursors that share it
+func (r *BoostRenderer) fieldFor(radius float64, ctx *render.RenderContext) *boostField {
 	for _, f := range r.fields {
-		if f.radius == radius && f.aspect == aspect {
+		if f.radius == radius && f.aspect == ctx.CellAspect && f.mapW == ctx.MapWidth && f.mapH == ctx.MapHeight {
 			return f
 		}
 	}
 	if len(r.fields) >= visual.ShieldGeometryCacheMax {
 		r.fields = r.fields[1:]
 	}
-	f := newBoostField(radius, aspect)
+	f := newBoostField(radius, ctx.CellAspect, ctx.MapWidth, ctx.MapHeight)
 	r.fields = append(r.fields, f)
 	return f
 }
@@ -280,7 +282,7 @@ func (r *BoostRenderer) renderCursor(ctx *render.RenderContext, buf *render.Rend
 	}
 	buf.SetWriteMask(visual.MaskField)
 	if fielded || b.Lit(component.BoostGale) {
-		f.field = r.fieldFor(f.radius, ctx.CellAspect)
+		f.field = r.fieldFor(f.radius, ctx)
 	}
 	if b.Lit(component.BoostGale) {
 		r.drawGale(ctx, buf, f)

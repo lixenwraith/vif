@@ -91,6 +91,12 @@ func (c *rowEncoder[T]) encodeLive(w *World, hash RowHash) ([]StoreRow, error) {
 
 // encodeRows encodes n rows read through entity and value against the owned copies.
 func (c *rowEncoder[T]) encodeRows(n int, hash RowHash, entity func(int) core.Entity, value func(int) *T) ([]StoreRow, error) {
+	whole := false
+	defer func() {
+		if !whole { // by an error or a panic, some copies may already have moved
+			c.values, c.held, c.rows = nil, nil, nil
+		}
+	}()
 	old := c.values
 	fresh := n != len(old)
 	values, held, rows := old, c.held, []StoreRow(nil)
@@ -119,7 +125,6 @@ func (c *rowEncoder[T]) encodeRows(n int, hash RowHash, entity func(int) core.En
 		}
 		row, err := encodeRow(e, v, hash)
 		if err != nil {
-			c.values, c.held, c.rows = nil, nil, nil // some copies may already have moved
 			return nil, err
 		}
 		own, h := c.own(e, v)
@@ -148,7 +153,6 @@ func (c *rowEncoder[T]) encodeRows(n int, hash RowHash, entity func(int) core.En
 			}
 			row, err := encodeRow(e, v, hash)
 			if err != nil {
-				c.values, c.held, c.rows = nil, nil, nil
 				return nil, err
 			}
 			own, h := c.own(e, v)
@@ -158,7 +162,7 @@ func (c *rowEncoder[T]) encodeRows(n int, hash RowHash, entity func(int) core.En
 			set(i, pending[k].row, pending[k].v, pending[k].h)
 		}
 	}
-	if rows == nil {
+	if whole = true; rows == nil {
 		return c.rows, nil
 	}
 	c.values, c.held, c.rows = values, held, rows

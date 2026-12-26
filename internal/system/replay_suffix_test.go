@@ -1,18 +1,18 @@
 package system
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
-// The retention half of the correction replay, tested where it lives.
-//
-// The app-level suite proves a guest's own actions survive a correction. These
-// prove the three things retention itself promises, without a session: what it
-// refuses to hold, what it offers, and what it does when a bound is reached.
+// The retention half of the correction replay, tested where it lives: what it refuses to
+// hold, what it offers, and what it does when a bound is reached. The app-level suite proves
+// that a guest's own actions survive a correction.
 
 // TestWorldDefiningArtifactsAreNeverRetained is deliverable 2's exclusion. An
 // artifact deciding what the world *is* applies at one agreed tick on every
@@ -74,18 +74,10 @@ func TestReplayMembershipUsesTheSourceSequence(t *testing.T) {
 	}
 }
 
-// TestALateCrossingSurvivesACorrectionThatMissedIt is the regression this fence
-// exists for, at the level where the decision is made.
-//
-// A participant produces a crossing for apply tick 103 and its link misses the
-// playout lead. The authority reads its world at tick 110 without having received
-// it, so the capture cannot contain it — but its apply tick is seven ticks in the
-// past. Judged by tick, the producer concludes the correction already holds its
-// action and discards it; the action disappears until the authority applies the late
-// frame and publishes another capture, which is the visible undo-and-redo.
-//
-// Judged by the fence, the producer knows the authority had completed only sequence
-// 1 and replays the rest. Nothing disappears.
+// TestALateCrossingSurvivesACorrectionThatMissedIt: a crossing whose link missed the playout
+// lead is due before the tick of a capture that lacks it. Judged by that tick its producer
+// would take the correction to hold it, and the action would go until the next. Judged by the
+// fence, which names the last sequence the authority had completed, it is replayed.
 func TestALateCrossingSurvivesACorrectionThatMissedIt(t *testing.T) {
 	s := &NetworkSystem{}
 	s.retainLocked(frameAt(1), 99, 102, event.OriginInput)  // arrived; the capture has it
@@ -157,17 +149,37 @@ func TestADroppedRecordMakesTheSuffixUnavailable(t *testing.T) {
 	}
 }
 
-// TestTheTickSpanBoundsRetention pins the second bound: a record older than the
-// window is dropped even when the count and the byte bounds are nowhere near.
-func TestTheTickSpanBoundsRetention(t *testing.T) {
+// TestRetentionFeedsTheLongestProjection: all that a capture as far behind the clock as one
+// is projected may lack is kept: an own crossing committed as late as one is, one sent out
+// again at a handoff, and a peer's due the tick after it. A tick older each goes, whatever
+// room the counts leave.
+func TestRetentionFeedsTheLongestProjection(t *testing.T) {
+	const captured = 1000
+	now, late := uint64(captured+parameter.SnapshotProjectTicks), uint64(captured+1-parameter.NetworkCommitLateTicks)
+	for what, retain := range map[string]func(*NetworkSystem){
+		"one committed as late as one is": func(s *NetworkSystem) { s.retainLocked(frameAt(1), late-3, late, event.OriginInput) },
+		"one sent out again at a handoff": func(s *NetworkSystem) {
+			s.retainLocked(frameAt(1), 1, 4, event.OriginInput)
+			s.ResendUncommitted()
+		},
+	} {
+		s := &NetworkSystem{world: engine.NewWorld(), productionEpoch: late}
+		retain(s)
+		s.retainLocked(frameAt(2), now+1, now+4, event.OriginInput) // the epoch open at the clock
+		if frames, _, ok := s.LocalReplaySuffix(0); !ok || !slices.Equal(frameSequences(frames), []uint64{1, 2}) {
+			t.Fatalf("%s: a capture %d ticks behind is offered own crossings %v (whole %t), want both", what, now-captured, frameSequences(frames), ok)
+		}
+		s.retainLocked(frameAt(3), now+2, now+5, event.OriginInput)
+		if retained, dropped := s.ReplaySuffixSize(); retained != 2 || dropped != 1 {
+			t.Fatalf("%s: a tick on %d own crossings are kept and %d dropped, want it gone", what, retained, dropped)
+		}
+	}
+
 	s := &NetworkSystem{}
-	s.retainLocked(frameAt(1), 1, 4, event.OriginInput)
-	s.retainLocked(frameAt(2), parameter.SnapshotReplayTicks+10, parameter.SnapshotReplayTicks+13,
-		event.OriginInput)
-	retained, dropped := s.ReplaySuffixSize()
-	if retained != 1 || dropped != 1 {
-		t.Fatalf("a record %d ticks old left %d retained and %d dropped",
-			parameter.SnapshotReplayTicks+9, retained, dropped)
+	s.retainApplied([]barrierArtifact{{source: 1, applyTick: late - 2}, {source: 1, applyTick: captured + 1, frame: frameAt(1)}})
+	s.retainApplied([]barrierArtifact{{source: 1, applyTick: now, frame: frameAt(2)}})
+	if frames, _, _ := s.RetainedAfter(captured, nil); !slices.Equal(frameSequences(frames), []uint64{1, 2}) || len(s.applied) != 2 {
+		t.Fatalf("it is offered a peer's %v of the %d kept, want both due after it and none older", frameSequences(frames), len(s.applied))
 	}
 }
 

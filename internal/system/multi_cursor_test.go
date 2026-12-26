@@ -3,6 +3,7 @@ package system
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/position"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 func TestSnakePursuitKeepsItsRouteUntilAReachableTargetIsMuchCloser(t *testing.T) {
@@ -144,6 +146,17 @@ func spawnRemoteCursor(t *testing.T, w *engine.World, slot uint8, x, y int, peer
 		t.Fatalf("remote cursor component = %#v, want remote control for peer %d", c, peer)
 	}
 	return e
+}
+
+// TestACursorsHeatIsNoneAtTheLeast: a cursor asked for with less heat than none has none
+func TestACursorsHeatIsNoneAtTheLeast(t *testing.T) {
+	w := engine.NewWorld()
+	engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+	ready(NewCursorSystem(w)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 5, Y: 5, Heat: -3, Control: uint8(component.ControlLocal)}})
+	if heat, ok := w.Components.Heat.GetComponent(w.Resources.Player.Slot(0)); !ok || heat.Current != 0 {
+		t.Fatalf("the cursor stands with heat %+v, want none", heat)
+	}
 }
 
 // TestRemoteCursorJoinsTheRosterWithoutBecomingLocal asserts the roster half of
@@ -1042,6 +1055,61 @@ func TestDamageImmunityBudgetIsPerAttacker(t *testing.T) {
 	if got.RemainingDamageImmunity != parameter.CombatDamageImmunityDuration {
 		t.Fatalf("window = %v, want %v: a later attacker extended it",
 			got.RemainingDamageImmunity, parameter.CombatDamageImmunityDuration)
+	}
+}
+
+// TestAHitOfNoVelocityMovesNothing: a participant's hit that names a velocity which is
+// no number leaves its target moving as it was, and one that names one moves it
+func TestAHitOfNoVelocityMovesNothing(t *testing.T) {
+	w, first, _ := testCursorWorld(t)
+	combat := ready(NewCombatSystem(w)).(*CombatSystem)
+	target := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(target, component.PositionComponent{X: 8, Y: 5})
+	w.Components.Kinetic.SetComponent(target, component.KineticComponent{})
+	for _, v := range [][2]float64{{math.NaN(), 0}, {0, math.Inf(1)}, {math.Inf(-1), math.Inf(1)}, {40, 8}} {
+		w.Components.Combat.SetComponent(target, component.CombatComponent{
+			OwnerEntity: target, CombatEntityType: component.CombatEntitySwarm, HitPoints: 1 << 20,
+		})
+		combat.applyHitDirect(&event.CombatAttackDirectRequestPayload{
+			OwnerEntity: first, OriginEntity: first, TargetEntity: target, HitEntity: target,
+			OriginVelX: v[0], OriginVelY: v[1], HasVelocity: true, AttackType: component.CombatAttackTracer,
+		})
+		got, _ := w.Components.Kinetic.GetComponent(target)
+		if moved := got != (component.KineticComponent{}); moved != (v[0] == 40) {
+			t.Errorf("a hit at %v leaves its target at %+v", v, got)
+		}
+	}
+}
+
+// TestAHitThrowsNoFasterThanARowSays: a gale throws at the speed its hit carries, which a
+// participant's crossing names, and a tracer adds to what a drain flies at. However great
+// either is, the target ends at bodySpeedMax at most, its window opened at no more.
+func TestAHitThrowsNoFasterThanARowSays(t *testing.T) {
+	w, first, _ := testCursorWorld(t)
+	combat := ready(NewCombatSystem(w)).(*CombatSystem)
+	target := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(target, component.PositionComponent{X: 8, Y: 5})
+	for _, tc := range []struct {
+		attack  component.CombatAttackType
+		carried float64
+	}{
+		{component.CombatAttackGale, parameter.BoostGaleWind}, {component.CombatAttackGale, 1e7},
+		{component.CombatAttackGale, 1e99}, {component.CombatAttackTracer, 40},
+	} {
+		w.Components.Kinetic.SetComponent(target, component.KineticComponent{Kinetic: physics.Kinetic{VelX: bodySpeedMax}})
+		w.Components.Combat.SetComponent(target, component.CombatComponent{
+			OwnerEntity: target, CombatEntityType: component.CombatEntityDrain, HitPoints: 1 << 20,
+		})
+		combat.applyHitDirect(&event.CombatAttackDirectRequestPayload{
+			OwnerEntity: first, OriginEntity: first, TargetEntity: target, HitEntity: target,
+			OriginVelX: tc.carried, HasVelocity: true, AttackType: tc.attack,
+		})
+		k, _ := w.Components.Kinetic.GetComponent(target)
+		c, _ := w.Components.Combat.GetComponent(target)
+		speed, strength := math.Hypot(k.VelX, k.VelY), c.KineticStrength
+		if most := bodySpeedMax * (1 + 1e-9); !(speed > 0 && speed <= most && strength > 0 && strength <= most) {
+			t.Errorf("a %v at %g throws its target at %g with strength %g, want neither past %g", tc.attack, tc.carried, speed, strength, bodySpeedMax)
+		}
 	}
 }
 

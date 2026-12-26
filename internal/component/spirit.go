@@ -54,7 +54,7 @@ type SpiritPart struct {
 type SpiritComponent struct {
 	Pattern SpiritPattern
 	// Color is the gradient a converging flight's parts cycle through
-	Color SpiritColor
+	Color SpiritColor `in:"SpiritRed..SpiritWhite"`
 	Parts []SpiritPart
 
 	// Species is the species the flight's arrival lands, its header on LandX, LandY;

@@ -16,7 +16,7 @@ type SnakeComponent struct {
 	BodyEntity core.Entity
 
 	// Spawn state
-	SpawnOriginX, SpawnOriginY int
+	SpawnOriginX, SpawnOriginY int  `in:"CellMin..CellMax"`
 	SpawnRemaining             int  // Segments left to spawn
 	SpawnTickCounter           int  // Ticks since last segment spawn
 	SpawnComplete              bool // True when initial spawn finished or interrupted
@@ -28,12 +28,12 @@ type SnakeComponent struct {
 // SnakeHeadComponent holds head-specific state, attached to head header entity
 type SnakeHeadComponent struct {
 	// Movement trail (ring buffer of segment center positions)
-	Trail     [SnakeTrailCapacity]vmath.Point
-	TrailHead int // Next write index
-	TrailLen  int // Current valid entries
+	Trail     [SnakeTrailCapacity]vmath.Point `in:"X, Y: CellMin..CellMax"`
+	TrailHead int                             `in:"0..SnakeTrailCapacity-1"` // Next write index
+	TrailLen  int                             // Current valid entries
 
 	// Facing direction for perpendicular member placement
-	FacingX, FacingY float64
+	FacingX, FacingY float64 `in:"-2..2"`
 
 	// Growth queue (pending segments from glyph consumption)
 	GrowthPending int
@@ -46,7 +46,7 @@ type SnakeHeadComponent struct {
 // Member entity resolution via HeaderComponent.MemberEntries + SnakeMemberComponent
 type SnakeSegment struct {
 	// Rest position from trail
-	RestX, RestY float64
+	RestX, RestY float64 `in:"CellMin..CellMax"`
 
 	// Connectivity state
 	Connected bool
@@ -66,7 +66,7 @@ func (b SnakeBodyComponent) DetachSnapshot() SnakeBodyComponent {
 
 // SnakeMemberComponent provides segment and lateral info for each body member
 type SnakeMemberComponent struct {
-	SegmentIndex  int // Which segment (0 = closest to head)
+	SegmentIndex  int `in:"0.."` // Which segment (0 = closest to head)
 	LateralOffset int // -1, 0, +1 perpendicular to direction
 	MaxHitPoints  int // Initial HP for health ratio calculation
 }

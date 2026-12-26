@@ -228,3 +228,19 @@ func TestABoltEndsWhereTheLocalCursorIsDrawn(t *testing.T) {
 		t.Fatalf("bolt end = (%d,%d), want the drawn cursor at (9,3)", x, y)
 	}
 }
+
+// TestALifeFadesThroughTheStepsThereAre: a life is at one of the fade's steps however
+// much of it is left, the first before it began and the last once it is over
+func TestALifeFadesThroughTheStepsThereAre(t *testing.T) {
+	last := len(visual.LightningFade) - 1
+	for _, c := range []struct {
+		remaining, since time.Duration
+		want             int
+	}{
+		{time.Second, 0, 0}, {time.Hour, 0, 0}, {time.Second, -time.Hour, 0}, {0, 0, last}, {-time.Hour, time.Hour, last},
+	} {
+		if got := fadeStep(component.Countdown{Remaining: c.remaining, Duration: time.Second}, c.since); got != c.want {
+			t.Errorf("%v left and %v on, a life of a second is at step %d, want %d", c.remaining, c.since, got, c.want)
+		}
+	}
+}

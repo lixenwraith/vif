@@ -81,40 +81,40 @@ func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 	return ok
 }
 
-// reconcilePlayerWorld brings this world's player domain to s, the rows of f, a
-// store at a time: the rows s lacks leave, then each of its rows f stamps past since,
-// or that the store lacks, is written. emptied names the entities a store let go.
-// Caller MUST hold updateMutex.
+// reconcilePlayerWorld brings this world's player domain to s, the rows of f, a store at a
+// time: the rows s lacks leave, then each of its rows f stamps past since, or that the store
+// lacks, is written, but for one past its ranges. emptied names the entities a store let go
+// or was left without. Caller MUST hold updateMutex.
 func (w *World) reconcilePlayerWorld(s *PlayerWorldState, f *playerFrame, since uint32, emptied *[]core.Entity) {
 	reconcilePlayerPositions(w.Positions, s.Positions, f[0].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Glyph, s.Glyph, f[1].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Sigil, s.Sigil, f[2].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Nugget, s.Nugget, f[3].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Protection, s.Protection, f[4].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Kinetic, s.Kinetic, f[5].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Loot, s.Loot, f[6].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Shield, s.Shield, f[7].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Orb, s.Orb, f[8].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Particle, s.Particle, f[9].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Tracer, s.Tracer, f[10].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Navigation, s.Navigation, f[11].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Combat, s.Combat, f[12].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Lightning, s.Lightning, f[13].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Missile, s.Missile, f[14].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Ray, s.Ray, f[15].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Pulse, s.Pulse, f[16].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Spirit, s.Spirit, f[17].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Chain, s.Chain, f[18].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Materialize, s.Materialize, f[19].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Drain, s.Drain, f[20].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Bullet, s.Bullet, f[21].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Flash, s.Flash, f[22].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, f[23].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Splash, s.Splash, f[24].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Vision, s.Vision, f[25].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Marker, s.Marker, f[26].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Death, s.Death, f[27].stamps, since, emptied)
-	reconcilePlayerStore(w.Components.Timer, s.Timer, f[28].stamps, since, emptied)
+	reconcilePlayerStore(w.Components.Glyph, s.Glyph, f[1].stamps, since, outsideGlyph, emptied)
+	reconcilePlayerStore(w.Components.Sigil, s.Sigil, f[2].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Nugget, s.Nugget, f[3].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Protection, s.Protection, f[4].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Kinetic, s.Kinetic, f[5].stamps, since, outsideKinetic, emptied)
+	reconcilePlayerStore(w.Components.Loot, s.Loot, f[6].stamps, since, outsideLoot, emptied)
+	reconcilePlayerStore(w.Components.Shield, s.Shield, f[7].stamps, since, outsideShield, emptied)
+	reconcilePlayerStore(w.Components.Orb, s.Orb, f[8].stamps, since, outsideOrb, emptied)
+	reconcilePlayerStore(w.Components.Particle, s.Particle, f[9].stamps, since, outsideParticle, emptied)
+	reconcilePlayerStore(w.Components.Tracer, s.Tracer, f[10].stamps, since, outsideTracer, emptied)
+	reconcilePlayerStore(w.Components.Navigation, s.Navigation, f[11].stamps, since, outsideNavigation, emptied)
+	reconcilePlayerStore(w.Components.Combat, s.Combat, f[12].stamps, since, outsideCombat, emptied)
+	reconcilePlayerStore(w.Components.Lightning, s.Lightning, f[13].stamps, since, outsideLightning, emptied)
+	reconcilePlayerStore(w.Components.Missile, s.Missile, f[14].stamps, since, outsideMissile, emptied)
+	reconcilePlayerStore(w.Components.Ray, s.Ray, f[15].stamps, since, outsideRay, emptied)
+	reconcilePlayerStore(w.Components.Pulse, s.Pulse, f[16].stamps, since, outsidePulse, emptied)
+	reconcilePlayerStore(w.Components.Spirit, s.Spirit, f[17].stamps, since, outsideSpirit, emptied)
+	reconcilePlayerStore(w.Components.Chain, s.Chain, f[18].stamps, since, outsideChain, emptied)
+	reconcilePlayerStore(w.Components.Materialize, s.Materialize, f[19].stamps, since, outsideMaterialize, emptied)
+	reconcilePlayerStore(w.Components.Drain, s.Drain, f[20].stamps, since, outsideDrain, emptied)
+	reconcilePlayerStore(w.Components.Bullet, s.Bullet, f[21].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Flash, s.Flash, f[22].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Fadeout, s.Fadeout, f[23].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Splash, s.Splash, f[24].stamps, since, outsideSplash, emptied)
+	reconcilePlayerStore(w.Components.Vision, s.Vision, f[25].stamps, since, outsideVision, emptied)
+	reconcilePlayerStore(w.Components.Marker, s.Marker, f[26].stamps, since, outsideMarker, emptied)
+	reconcilePlayerStore(w.Components.Death, s.Death, f[27].stamps, since, nil, emptied)
+	reconcilePlayerStore(w.Components.Timer, s.Timer, f[28].stamps, since, nil, emptied)
 }
 
 func leavesPositions(dst []int64, v *component.PositionComponent) []int64 {
@@ -627,7 +627,7 @@ func leavesSpirit(dst []int64, v *component.SpiritComponent) []int64 {
 func setLeavesSpirit(v *component.SpiritComponent, r *leafReader) {
 	takeUint(&v.Pattern, r)
 	takeInt(&v.Color, r)
-	takeSlice(&v.Parts, r)
+	takeSlice(&v.Parts, r, 8)
 	for i := range v.Parts {
 		takeFloat(&v.Parts[i].FromX, r)
 		takeFloat(&v.Parts[i].FromY, r)
@@ -741,7 +741,7 @@ func leavesFlash(dst []int64, v *component.FlashComponent) []int64 {
 }
 
 func setLeavesFlash(v *component.FlashComponent, r *leafReader) {
-	takeSlice(&v.Cells, r)
+	takeSlice(&v.Cells, r, 10)
 	for i := range v.Cells {
 		takeInt(&v.Cells[i].X, r)
 		takeInt(&v.Cells[i].Y, r)
@@ -774,7 +774,7 @@ func leavesFadeout(dst []int64, v *component.FadeoutComponent) []int64 {
 }
 
 func setLeavesFadeout(v *component.FadeoutComponent, r *leafReader) {
-	takeSlice(&v.Cells, r)
+	takeSlice(&v.Cells, r, 10)
 	for i := range v.Cells {
 		takeInt(&v.Cells[i].X, r)
 		takeInt(&v.Cells[i].Y, r)

@@ -36,7 +36,7 @@ type Telemetry struct {
 	Constrained, FloorBreached                     *atomic.Bool
 
 	// KeyframeAge is the receiving end of the floor: ticks since a whole
-	// authoritative world last arrived. Held is how many corrections the playout
+	// authoritative world was last installed or proved. Held is how many corrections the playout
 	// buffer deferred, Jumped how many moved the clock forward past it, and
 	// Projected how far behind the clock the last one arrived — the ticks the
 	// staging world simulated so the live one never revisited them.
@@ -45,7 +45,7 @@ type Telemetry struct {
 	// The index exchange: what it cost, and how often it proved convergence
 	// outright. HashOnly is the case the design is for, InPlace the share of it
 	// indexed off the live world as its tick closed, with no capture; ManifestsOffTick
-	// counts the ones that arrived after their tick and were compared against a later world.
+	// counts the ones compared against the world of a tick past their own.
 	ManifestSent, ManifestRecv, ManifestBytesSent, ManifestBytesRecv     *atomic.Int64
 	HashOnly, InPlace, SectionsCompared, PagesCompared, ManifestsOffTick *atomic.Int64
 
@@ -55,7 +55,8 @@ type Telemetry struct {
 	ShardBytesSent, ShardBytesRecv, RequestBytes, SelectiveBytes          *atomic.Int64
 
 	// What a repair moved, and what refused one. Neither refusal is an error
-	// condition: both end at the keyframe fallback.
+	// condition: a failed proof ends at the keyframe fallback, a baseline this
+	// instance has moved past at the next index.
 	PagesRepaired, EntitiesRepaired, CellsRepaired    *atomic.Int64
 	RepairSections                                    *status.AtomicString // the sections the last repair moved
 	ProofFailures, BaselineRefusals, KeyframeFallback *atomic.Int64

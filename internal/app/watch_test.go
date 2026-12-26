@@ -222,11 +222,9 @@ func TestAViewerHoldsItsHostsWorldTickForTick(t *testing.T) {
 
 // TestAFeedOverAFightReadsItsCost is the feed's reading, run with VIF_FEED=1: a
 // session of VIF_FEED_PLAYERS (2) fights for VIF_FEED_TICKS (2400) with a viewer in
-// step. It prints the feed's bytes, counted once however many viewers it is copied
-// to, beside what the host sent each guest, and each starting point: its size, its
-// capture's stall on the host, its encoding, and what it moved of the viewer's world.
-// VIF_FEED_DOMAIN=player has the host show its own player domain, whose extra
-// records it prints.
+// step. It prints the feed's bytes beside what the host sent each guest, and each
+// starting point: its size, its stall on the host, its encoding and what it moved.
+// VIF_FEED_DOMAIN=player adds the host's own player domain.
 func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	if os.Getenv("VIF_FEED") == "" {
 		t.Skip("set VIF_FEED=1 to run the feed's reading")
@@ -864,6 +862,35 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 	play(1, players...)
 	holds(want, viewer)
 	holds(want, mustWatching(t, host.HostAddr())) // from that point and the frames since
+}
+
+// TestAPlayerDomainShownAgainGoesWhole: a host that shows its player domain again after its
+// viewers let go of it sends it whole, under the cut it stopped under, rather than the
+// differences from a frame nobody holds.
+func TestAPlayerDomainShownAgainGoesWhole(t *testing.T) {
+	t.Parallel()
+	host, guest, viewer := watchedSession(t)
+	began := host.Position().Tick
+	show := func(shown bool, ticks int) (viewed, played int) {
+		host.Context().SpectatePlayer.Store(shown)
+		play(ticks, host, guest)
+		played = playerGlyphs(host) // a viewer holds what its player held a tick before
+		play(1, host, guest)
+		followTo(t, host, viewer)
+		return playerGlyphs(viewer), played
+	}
+	if n, want := show(true, parameter.FeedRecordTicks); n == 0 || n != want {
+		t.Fatalf("a viewer holds %d of its host's %d player glyphs", n, want)
+	}
+	if n, _ := show(false, parameter.FeedPlayerStaleTicks+parameter.FeedRecordTicks); n != 0 {
+		t.Fatalf("a viewer holds %d player glyphs of a domain its host shows no more", n)
+	}
+	if n, want := show(true, parameter.FeedRecordTicks); n == 0 || n != want {
+		t.Fatalf("shown again, a viewer holds %d of its host's %d player glyphs", n, want)
+	}
+	if at := host.Position().Tick; at >= began+parameter.FeedSyncTicks {
+		t.Fatalf("the host ran to tick %d, past the cut the domain was hidden under", at)
+	}
 }
 
 // TestABotsPlayerDomainReachesItsHoldersSpectators: a bot is a run of its own in its

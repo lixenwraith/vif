@@ -17,13 +17,13 @@ const (
 
 // QuasarComponent holds quasar-specific runtime state, composite structure managed via HeaderComponent
 type QuasarComponent struct {
-	Machine machine.Instance[QuasarState]
+	Machine machine.Instance[QuasarState] `in:"State: ..QuasarZapping"`
 
 	SpeedMultiplier float64       // Current speed scale factor (starts at 1.0)
-	SpeedElapsed    time.Duration // Movement time toward the next speed increase
+	SpeedElapsed    time.Duration `in:"..parameter.QuasarSpeedIncreaseTicks*parameter.TickIntervalMax"` // Movement time toward the next speed increase
 
 	IsShielded bool // Written from the machine's flags each step: damage and stun immunity, mirrored by the shield component
 
 	// Dynamic resize support
-	ZapRadius float64 // Visual radius of zap circle in cells (dynamic on resize)
+	ZapRadius float64 `in:"..max(parameter.MaxMapWidth/2, parameter.MaxMapHeight)"` // Visual radius of zap circle in cells (dynamic on resize)
 }

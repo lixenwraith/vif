@@ -891,8 +891,8 @@ The boost renderer draws every rostered cursor's lit kinds from its
 the surge is the shield's own turning glow. A guard, a blade, a quad and a chain's
 ring are painted into a field about their cursor, each over the one before, over a
 gale's wind and under a sweep's rays, which both run past it: the half-cell samples
-out to the farthest any reaches, built once for a shield radius and an aspect
-(`boostField`) with each sample's distance and its angle in 1/65536 of a turn, and
+out to the farthest any reaches or the map's size, built once for a shield radius, an
+aspect and a map (`boostField`) with each sample's distance and its angle in 1/65536 of a turn, and
 beside it the shape each kind reads (`guardShape`, `bladeShape`, `quadShape`,
 `chainShape`). A frame is then integer arithmetic on those tables, in a few flat
 tones a kind (`boostTone`): a shape in flat tones changes a cell only as a tone's

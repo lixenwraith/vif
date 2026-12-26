@@ -79,10 +79,11 @@ func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *l
 	return dst, ok
 }
 
-// reconcilePlayerStore brings a store's player rows to rows, which are by entity:
-// those it lacks leave, named in emptied, then each one stamped past since, or that
-// the store does not hold, is written.
-func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uint32, since uint32, emptied *[]core.Entity) {
+// reconcilePlayerStore brings a store's player rows to rows, which are by entity: those it
+// lacks leave, then each one stamped past since, or that the store does not hold, is
+// written. One past the ranges outside holds it to, nil for none, is left out until it is
+// back inside them, with the rows beside it written. emptied names both.
+func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uint32, since uint32, outside func(*T) string, emptied *[]core.Entity) {
 	n := len(*emptied)
 	for _, e := range s.entities {
 		if e.Domain() == core.DomainPlayer && !holdsRow(rows, e) {
@@ -93,8 +94,13 @@ func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uin
 		s.RemoveEntity(e)
 	}
 	for i := range rows {
-		if stamps[i] > since || !s.HasEntity(rows[i].Entity) {
-			s.SetComponent(rows[i].Entity, rows[i].Value)
+		switch e := rows[i].Entity; {
+		case stamps[i] <= since && s.HasEntity(e):
+		case outside != nil && outside(&rows[i].Value) != "":
+			s.RemoveEntity(e)
+			*emptied = append(*emptied, e)
+		default:
+			s.SetComponent(e, rows[i].Value)
 		}
 	}
 }
@@ -111,8 +117,13 @@ func reconcilePlayerPositions(p *Position, rows []StoreEntry[component.PositionC
 		p.RemoveEntity(e)
 	}
 	for i := range rows {
-		if stamps[i] > since || !p.HasPosition(rows[i].Entity) {
-			p.SetPosition(rows[i].Entity, rows[i].Value)
+		switch e := rows[i].Entity; {
+		case stamps[i] <= since && p.HasPosition(e):
+		case outsidePositions(&rows[i].Value) != "":
+			p.RemoveEntity(e)
+			*emptied = append(*emptied, e)
+		default:
+			p.SetPosition(e, rows[i].Value)
 		}
 	}
 }
@@ -426,8 +437,10 @@ func appendChanges(dst []byte, moved []int32, last, next *storeLeaves) []byte {
 	return dst
 }
 
-// Decode takes one frame Encode wrote and holds what it makes of the frame held. A
-// frame it cannot apply drops that: the next whole one starts it again.
+// Decode takes one frame Encode wrote and holds what it makes of the frame held, of
+// parameter.FeedPlayerHeld rows and leaves at most, as frames of differences could add
+// to it without end. A frame it cannot apply drops that: the next whole one starts it
+// again.
 func (c *PlayerCoder) Decode(frame []byte) error {
 	if len(frame) == 0 || frame[0]&^(playerFrameKey|playerFramePartial|playerFrameBlasts|playerFrameView) != 0 {
 		c.held = false
@@ -447,9 +460,15 @@ func (c *PlayerCoder) Decode(frame []byte) error {
 	if stores>>playerStoreCount != 0 {
 		r.fail("a store past the last")
 	}
+	held := 0
 	for i := range c.next {
+		holds := &c.last[i]
 		if stores&(1<<i) != 0 {
-			c.decodeStore(r, &c.last[i], &c.next[i])
+			c.decodeStore(r, holds, &c.next[i])
+			holds = &c.next[i]
+		}
+		if held += len(holds.entities) + len(holds.leaves); held > parameter.FeedPlayerHeld {
+			r.fail("a domain of over %d rows and leaves", parameter.FeedPlayerHeld)
 		}
 	}
 	if frame[0]&playerFrameBlasts != 0 {
@@ -744,11 +763,12 @@ func takeString[T ~string](p *T, r *leafReader) {
 	*p = T(b)
 }
 
-func takeSlice[T any](p *[]T, r *leafReader) {
+// takeSlice reads a slice's length, an element taking least leaves or more.
+func takeSlice[T any](p *[]T, r *leafReader, least int) {
 	switch n := r.next(); {
 	case n == 0:
 		*p = nil
-	case n < 0 || n-1 > int64(len(r.src)-r.pos):
+	case n < 0 || n-1 > int64((len(r.src)-r.pos)/least):
 		r.bad = true
 		*p = nil
 	default:

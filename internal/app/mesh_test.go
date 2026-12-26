@@ -9,6 +9,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/journal"
+	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -562,6 +563,68 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 			t.Fatalf("half a window after the relay left, the host holds as Wraiths %s", got)
 		}
 		host.Tick(1)
+	}
+}
+
+// TestAStalledEndComesBackOntoTheAuthoritysWorld: one end stands still for 720 ticks while
+// the rest play on, then each runs as its scheduler paces it. A guest that stood still
+// takes the authority's clock in one jump, inside the horizon its epochs moved, behind a
+// relay too, which sends a quiet link none. One whose host did is further ahead than a
+// correction may be projected over: it waits the gap out, asking for nothing meanwhile.
+func TestAStalledEndComesBackOntoTheAuthoritysWorld(t *testing.T) {
+	t.Parallel()
+	const stall = 720
+	for _, tc := range []struct {
+		name   string
+		links  [][2]int
+		stands int // which of them stands still
+		within int
+	}{
+		{"the guest", [][2]int{{1, 2}}, 1, 2 * parameter.NetworkCommitLateTicks},
+		{"a relay's guest", [][2]int{{1, 2}, {2, 3}}, 2, 2 * parameter.NetworkCommitLateTicks},
+		{"the host", [][2]int{{1, 2}}, 0, stall + 2*parameter.NetworkPaceWindow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, len(tc.links)+1, tc.links)
+			host, guest := apps[0], apps[len(apps)-1]
+			fight, _ := shapedFightOf(t, apps, link.LinkShape{})
+			mode.ExecuteCommand(host.Context(), "speed 8") // the stall inside what a link and a silent person are given
+			fight(100)
+			for range stall {
+				for i, a := range apps {
+					if i == tc.stands {
+						continue
+					}
+					if a.Tick(1); a == host {
+						_ = host.corrections.PublishDue()
+					} else {
+						a.ApplyPendingCorrections()
+					}
+				}
+			}
+
+			made, projected := statOf(host, "snapshot.keyframes"), int64(0)
+			for range tc.within {
+				fight(1)
+				projected = max(projected, statOf(guest, "snapshot.projected_ticks"))
+			}
+			made = statOf(host, "snapshot.keyframes") - made
+			if ahead := int64(tickOf(guest)) - int64(tickOf(host)); ahead < -parameter.NetworkHoldTicks || ahead > parameter.NetworkHoldTicks {
+				t.Fatalf("%d ticks after %s stood still the guest is %d ahead of its host", tc.within, tc.name, ahead)
+			}
+			if projected > parameter.SnapshotProjectTicks {
+				t.Fatalf("a correction was projected over %d ticks, want %d at most", projected, parameter.SnapshotProjectTicks)
+			}
+			if most := int64(2 * tc.within / parameter.SnapshotFloorKeyframeTicks); made > most {
+				t.Fatalf("the host made %d whole worlds in %d ticks, want %d at most, two a convergence floor", made, tc.within, most)
+			}
+			proofs := statOf(guest, "snapshot.corrections_hash_only")
+			fight(parameter.SnapshotFloorKeyframeTicks)
+			if statOf(guest, "snapshot.corrections_hash_only") == proofs || statBoolOf(guest, "snapshot.cadence_floor_breached") {
+				t.Fatalf("after %s stood still the guest never proved it holds its authority's world again", tc.name)
+			}
+		})
 	}
 }
 

@@ -360,7 +360,7 @@ func TestALetterInABoostsAirStaysTheGrayouts(t *testing.T) {
 // would; they stay one pattern while it burns and differ for another cursor
 func TestAGuardsCracksRunFromItsMiddleToItsRimAllRound(t *testing.T) {
 	t.Parallel()
-	f := newBoostField(parameter.PlayerShieldRadius, vmath.RefAspect)
+	f := newBoostField(parameter.PlayerShieldRadius, vmath.RefAspect, 80, 24)
 	rg := f.radius + visual.BoostGuardMargin
 	edge := rg * visual.BoostGuardCrackRim
 	var r BoostRenderer
@@ -412,6 +412,38 @@ func TestAGuardsCracksRunFromItsMiddleToItsRimAllRound(t *testing.T) {
 	}
 	if other := r.cracksFor(2, f, 2*time.Second); slices.Equal(other, r.cracksFor(1, f, 2*time.Second)) {
 		t.Fatal("two cursors' guards cracked alike")
+	}
+}
+
+// TestABoostsFieldEndsWithItsMap: a field reaches no sample past the map from any cell
+// of it, however wide the shield, and one map's field serves no other
+func TestABoostsFieldEndsWithItsMap(t *testing.T) {
+	t.Parallel()
+	gameCtx, _ := peerWorld(t, 1)
+	rc, r := peerContext(gameCtx), NewBoostRenderer(gameCtx)
+	for _, size := range [][2]int{{rc.MapWidth, rc.MapHeight}, {rc.MapWidth + 20, rc.MapHeight}, {rc.MapWidth + 20, rc.MapHeight + 5}} {
+		rc.MapWidth, rc.MapHeight = size[0], size[1]
+		if f := r.fieldFor(parameter.ShieldRadiusMax, &rc); f.spanX != size[0] || f.spanY != size[1] {
+			t.Fatalf("on a map of %v a field spans %d by %d cells each way", size, f.spanX, f.spanY)
+		}
+	}
+}
+
+// TestABoostOfNoTotalKeepsItsPhases: a kind lit with no length of burn to measure by
+// is still a share of the way in and out
+func TestABoostOfNoTotalKeepsItsPhases(t *testing.T) {
+	t.Parallel()
+	var b component.BoostComponent
+	f := boostFrame{b: &b}
+	for kind, look := range visual.BoostLooks {
+		for _, left := range []time.Duration{0, 1, time.Second} {
+			if b.Remaining[kind] = left; look.In == 0 {
+				continue // drawn alike its whole burn
+			}
+			if in, out := f.phase(component.BoostKind(kind)); !(in >= 0 && in <= 1) || !(out >= 0 && out <= 1) {
+				t.Errorf("%s with %v left is %g in and has %g of its way out", component.BoostSpecs[kind].Name, left, in, out)
+			}
+		}
 	}
 }
 

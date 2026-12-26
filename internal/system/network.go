@@ -3,6 +3,7 @@ package system
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -95,7 +96,6 @@ type NetworkSystem struct {
 	// aheadSince. aheadAt is the tick the authority's first one came at, zero with
 	// none: its word that this run has ended, whatever became of the reset (leaveRun).
 	ahead      []aheadMessage
-	aheadBytes int
 	aheadRun   uint64
 	aheadSince uint64
 	aheadAt    uint64
@@ -196,6 +196,11 @@ type NetworkSystem struct {
 	// chunk once per path instead, which is a cycle the mesh closes.
 	snapshot link.SnapshotAssembly
 
+	// authorityTick is the newest tick of this run the authority is known to have
+	// closed, by its epochs, and farTick what the last one past the apply window named;
+	// see noteAuthorityTick.
+	authorityTick, farTick uint64
+
 	// suffix retains ordinary crossings for projection; barrier-bound artifacts
 	// are retained in applied instead. lostSeq marks the newest evicted sequence:
 	// a suffix with a gap beyond the correction fence must never be replayed.
@@ -289,10 +294,10 @@ type NetworkSystem struct {
 type localCrossing struct {
 	frame event.ScheduledWireFrame
 
-	// produced is the tick this instance published the artifact on — the epoch it
-	// belongs to, not the tick the session applies it at. It bounds retention age;
-	// the frame's source-local sequence, compared against the capture's fence for
-	// this source, decides whether a particular correction already contains it.
+	// produced is the tick this instance published the artifact on, or again at a
+	// handoff: the epoch it belongs to, not the tick the session applies it at. The
+	// frame's source-local sequence, compared against the capture's fence for this
+	// source, decides whether a particular correction already contains it.
 	produced uint64
 	origin   event.Origin
 	bytes    int
@@ -460,9 +465,9 @@ func (r *search) on(epoch uint64) uint32 {
 
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
 type aheadMessage struct {
-	from uint32
-	kind link.MessageType
-	body []byte
+	from, source uint32
+	kind         link.MessageType
+	body         []byte
 }
 
 // barrierArtifact is one encoded local or peer crossing waiting for its apply tick,
@@ -590,12 +595,14 @@ func (s *NetworkSystem) Init() {
 	s.barrierActive.Store(false)
 	s.paceCount, s.paceLatest, s.paceKnown, s.paceSettled, s.paceStale = 0, 0, false, 0, false
 	s.pathAge, s.pathEpoch = 0, 0
-	s.downAt = [participantSlots]uint64{}
-	for i := range s.carriers {
-		s.carriers[i].at = 1 // who is behind whom stands; the ticks they were heard at start over
+	for i := range s.carriers { // who is behind whom stands; the ticks they were heard at start over
+		stood := s.behind(uint32(i), s.productionEpoch) // as the last game ended, whose epoch this is still
+		if s.carriers[i].at, s.downAt[i] = 1, 0; stood {
+			s.downAt[i] = 1
+		}
 	}
 	s.leadCount, s.leadPushed = 0, 0
-	s.snapshot = link.SnapshotAssembly{}
+	s.authorityTick, s.farTick = 0, 0 // the chunk assembly orders by run: the new one's first world may be half here
 
 	// Held derivations go for the reason the replay suffix below does: a reward the
 	// authority never proved belongs to the run that predicted it, and that run has
@@ -833,23 +840,36 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 	if p.Participant == 0 {
 		return
 	}
-	if r := s.world.Resources.Network; r != nil && p.Dismissed && p.Participant == r.ParticipantID && r.OnDismissed != nil {
-		// A dismissed instance must not relay its closing links as fresh departures.
-		s.enabled = false
-		r.OnDismissed(p.Shed, p.Dropped)
-	}
+	s.noteDismissal(p)
 	// One crossing retires the whole holder group at the same simulation boundary,
-	// in the same way: a holder's bots wait with it, or go with it.
+	// in the same way: a holder's bots wait with it, or go with it. A group is one deep,
+	// whomever its cursors name, since who is held holds nobody.
 	var children []event.ParticipantDepartedPayload
 	for _, e := range s.world.Components.Cursor.Entities() {
 		c, ok := s.world.Components.Cursor.GetComponent(e)
-		if ok && c.Holder == p.Participant {
+		if ok && c.Holder == p.Participant && c.PeerID != p.Participant {
 			children = append(children, event.ParticipantDepartedPayload{Participant: c.PeerID, Slot: c.Slot, Dismissed: p.Dismissed, Dropped: p.Dropped})
 		}
 	}
 	for i := range children {
-		s.removeParticipant(&children[i])
+		s.noteDismissal(&children[i])
+		s.retire(&children[i])
 	}
+	s.retire(p)
+}
+
+// noteDismissal tells the session layer of this instance's own dismissal. A dismissed
+// instance must not relay its closing links as fresh departures.
+func (s *NetworkSystem) noteDismissal(p *event.ParticipantDepartedPayload) {
+	if r := s.world.Resources.Network; r != nil && p.Dismissed && p.Participant == r.ParticipantID && r.OnDismissed != nil {
+		s.enabled = false
+		r.OnDismissed(p.Shed, p.Dropped)
+	}
+}
+
+// retire is one participant's part in a departure: its records here, its place, its link
+// and its cursor.
+func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload) {
 	s.forgetParticipant(p.Participant)
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant] = true, false
@@ -1045,7 +1065,7 @@ func (s *NetworkSystem) LeaveSession() {
 	s.enabled = true
 	s.states = s.states[:0] // owner syncs are other participants'; an own one is only forwarded
 	s.lost = [participantSlots]lostChange{}
-	s.ahead, s.aheadBytes, s.aheadAt = nil, 0, 0
+	s.ahead, s.aheadAt = nil, 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	local := s.localSource
@@ -1385,10 +1405,11 @@ func barrierBound(et event.EventType) bool {
 	}
 }
 
-// retainLocked keeps an own crossing for projection. Ticks hold the suffix inside
-// what a correction can rebase onto, records bound a fast producer and bytes a
-// pathological payload. lostSeq refuses a suffix with a hole past the correction
-// fence: that is a different history, not a shorter one. Caller holds mu.
+// retainLocked keeps an own crossing for projection. Ticks, from the one it is due at
+// or went out again on, hold the suffix inside what a correction can rebase onto,
+// records bound a fast producer and bytes a pathological payload. lostSeq refuses a
+// suffix with a hole past the correction fence: that is a different history, not a
+// shorter one. Caller holds mu.
 func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick uint64, origin event.Origin) {
 	rec := localCrossing{
 		frame:    event.ScheduledWireFrame{Frame: frame, ApplyTick: applyTick},
@@ -1399,13 +1420,9 @@ func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick 
 	s.suffix = append(s.suffix, rec)
 	s.suffixBytes += rec.bytes
 
-	horizon := uint64(0)
-	if produced > parameter.SnapshotReplayTicks {
-		horizon = produced - parameter.SnapshotReplayTicks
-	}
 	cut, bytes := 0, s.suffixBytes
 	drop := func() { bytes -= s.suffix[cut].bytes; cut++ }
-	for cut < len(s.suffix) && s.suffix[cut].produced < horizon {
+	for max(s.suffix[cut].produced, s.suffix[cut].frame.ApplyTick)+parameter.SnapshotReplayTicks < produced {
 		drop()
 	}
 	for len(s.suffix)-cut > parameter.SnapshotReplayRecords {
@@ -1426,9 +1443,9 @@ func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick 
 }
 
 // retainApplied keeps a tick's applied peer and barrier-bound artifacts, in apply
-// order, so a projection over a capture that lacks one can re-apply it. Bounded by
-// age and by count, like the local suffix; a peer frame the next capture holds is
-// pruned by its fence.
+// order, so a projection over a capture that lacks one can re-apply it. Each source's
+// are bounded as the local suffix is, by age, count and bytes, its oldest going first; a
+// peer frame the next capture holds is pruned by its fence.
 func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	if len(batch) == 0 {
 		return
@@ -1437,16 +1454,19 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	defer s.mu.Unlock()
 	s.applied = append(s.applied, batch...)
 	newest := batch[len(batch)-1].applyTick
-	kept := s.applied[:0]
-	for _, r := range s.applied {
-		if r.applyTick+parameter.SnapshotReplayTicks >= newest {
-			kept = append(kept, r)
+	var records, bytes [participantSlots]int
+	first := len(s.applied) // what is kept gathers from the end, in its order
+	for i := len(s.applied) - 1; i >= 0; i-- {
+		a := &s.applied[i]
+		records[a.source], bytes[a.source] = records[a.source]+1, bytes[a.source]+frameBytes(a.frame)
+		if a.applyTick+parameter.SnapshotReplayTicks >= newest && records[a.source] <= parameter.SnapshotReplayRecords && bytes[a.source] <= parameter.SnapshotReplayBytes {
+			if first--; first != i {
+				s.applied[first] = *a
+			}
 		}
 	}
-	s.applied = kept
-	if n := len(s.applied); n > parameter.SnapshotReplayRecords {
-		s.applied = append(s.applied[:0], s.applied[n-parameter.SnapshotReplayRecords:]...)
-	}
+	clear(s.applied[:first]) // cut off the front, the rest moving only as an append outgrows it
+	s.applied = s.applied[first:]
 }
 
 // RetainedAfter returns the applied artifacts a capture at tick with these fences
@@ -1826,26 +1846,31 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 	return s.barrierActive.Load()
 }
 
-// otherRun takes a batch of another run than this instance's and reports whether
-// it did. A reset applies at one agreed tick, so the next run's first epochs can
-// come before a late reset has landed: one of the next run is kept for it, within
-// the schedule's bounds, and any other refused, as what a guest sent a round trip
-// before the reset reaches its authority after.
+// otherRun takes a batch of another run than this instance's and reports whether it did. A
+// reset applies at one agreed tick, so the next run's first epochs can come before a late
+// one has landed: they are kept for it, each source's within its share of the schedule, so
+// a link fills those of whom it speaks for alone. Any other run's is refused, as what a
+// guest sent a round trip before the reset reaches its authority after.
 func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte, batch event.WireBatch) bool {
 	run := s.localRun()
-	switch {
-	case batch.Run == run:
+	if batch.Run == run {
 		return false
-	case batch.Run != run+1 || len(s.ahead) >= parameter.NetworkScheduledMax ||
-		s.aheadBytes+len(body) > parameter.NetworkScheduledBytes:
+	}
+	held, bytes := 0, len(body)
+	for _, m := range s.ahead {
+		if m.source == batch.Source {
+			held, bytes = held+1, bytes+len(m.body)
+		}
+	}
+	if batch.Run != run+1 || held >= parameter.NetworkScheduledPerSource || bytes > parameter.NetworkScheduledBytes/parameter.MaxPlayers {
 		s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
 		return true
 	}
 	if len(s.ahead) == 0 {
 		s.aheadSince = s.localTick()
 	}
-	s.ahead = append(s.ahead, aheadMessage{from: from, kind: kind, body: slices.Clone(body)})
-	s.aheadBytes, s.aheadRun = s.aheadBytes+len(body), batch.Run
+	s.ahead = append(s.ahead, aheadMessage{from: from, source: batch.Source, kind: kind, body: slices.Clone(body)})
+	s.aheadRun = batch.Run
 	// The authority's own batch says its run has ended this one and is under way:
 	// a held instance goes on from it, as from any epoch its host produced past it
 	if authority := s.authorityParticipant(); batch.Source == authority && s.participantID() != authority {
@@ -1865,7 +1890,7 @@ func (s *NetworkSystem) takeAhead() {
 		return
 	}
 	kept := s.ahead
-	s.ahead, s.aheadBytes, s.aheadAt = nil, 0, 0
+	s.ahead, s.aheadAt = nil, 0
 	for _, m := range kept {
 		s.dispatchMessage(m.from, &link.Message{Type: m.kind, Payload: m.body})
 	}
@@ -1880,7 +1905,7 @@ func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 	if len(s.ahead) != 0 && nextTick > s.aheadSince+parameter.NetworkCommitLateTicks {
 		// A reset this long after would commit none of what waited for it
 		s.statRefusedTick.Add(int64(len(s.ahead)))
-		s.ahead, s.aheadBytes, s.aheadAt = nil, 0, 0
+		s.ahead, s.aheadAt = nil, 0
 	}
 	if !s.enabled || s.aheadAt == 0 || nextTick <= s.aheadAt+1 {
 		return false
@@ -2528,16 +2553,21 @@ func (s *NetworkSystem) dispatchMessage(from uint32, msg *link.Message) {
 }
 
 // receiveCorrection queues a complete authoritative body for installation between
-// ticks: draining holds the world lock an install takes itself. A malformed
-// transfer resets the assembly, because every keyframe is self-sufficient and the
-// recovery is the next one.
+// ticks: draining holds the world lock an install takes itself. Its chunks come where
+// exchanges says, so the authority takes none, and describe no tick past the horizon. A
+// malformed transfer resets the assembly, because every keyframe is self-sufficient and
+// the recovery is the next one.
 func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
-	if from == 0 || int(from) < 0 || int(from) >= participantSlots {
-		s.statDrop.Add(1)
+	if !s.exchanges(network.MsgStateCorrection, from) {
+		s.statForged.Add(1)
 		return
 	}
 	asm := &s.snapshot
-	admitted, done, err := asm.AddChunk(body)
+	admitted, done, err := asm.AddChunk(body, s.localRun()+1, s.Horizon())
+	if errors.Is(err, link.ErrSnapshotAhead) {
+		s.statRefusedTick.Add(1)
+		return
+	}
 	if err != nil {
 		*asm = link.SnapshotAssembly{}
 		s.statDrop.Add(1)
@@ -2559,10 +2589,10 @@ func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
 	}
 	// The completed transfer is kept rather than cleared: it is what recognizes a
 	// copy that still arrives by a second path.
-	tick, whole := asm.Result()
+	_, whole := asm.Result()
 	s.statCorrections.Add(1)
 	if r := s.world.Resources.Network; r != nil && r.OnCorrection != nil {
-		r.OnCorrection(tick, whole)
+		r.OnCorrection(from, whole)
 	}
 }
 
@@ -2571,13 +2601,53 @@ func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
 // not ask names pages it retains nothing for, so forwarding a manifest is a
 // retention decision the session layer makes (Corrections.forwardManifest).
 func (s *NetworkSystem) receiveSelective(kind link.MessageType, from uint32, body []byte) {
-	if from == 0 {
-		s.statDrop.Add(1)
+	if !s.exchanges(kind, from) {
+		s.statForged.Add(1)
 		return
 	}
 	if r := s.world.Resources.Network; r != nil && r.OnSelective != nil {
 		r.OnSelective(uint8(kind), from, body)
 	}
+}
+
+// exchanges reports whether the link from may bring one kind of correction artifact: a
+// request where that link is behind this instance, all else on its way up, so never at
+// the authority. With no way up an index and a body are read off any link, as a
+// succession frame is: a later host's come beside its record, before that is adopted, or
+// are how a run whose relay went over to it hears of its term.
+func (s *NetworkSystem) exchanges(kind link.MessageType, from uint32) bool {
+	switch {
+	case from == 0 || kind != network.MsgStateRequest && s.isCoordinator():
+		return false
+	case kind == network.MsgStateRequest:
+		return s.down(from)
+	case kind == network.MsgStateManifest || kind == network.MsgStateCorrection:
+		return s.WayUp(from) || s.up() == 0
+	}
+	return s.WayUp(from)
+}
+
+// noteAuthorityTick takes what an epoch of the authority's says of its clock. One past
+// the apply window is refused, and one alone could name any tick, so it is believed once
+// another stands within a window of it: a run that stopped hears how far behind it is,
+// whatever it missed, and no single epoch past that window moves the horizon.
+func (s *NetworkSystem) noteAuthorityTick(produced uint64) {
+	const window = parameter.NetworkApplyWindowTicks
+	produced = min(produced, parameter.SnapshotTickMax)
+	if produced > s.localTick()+window {
+		far := s.farTick
+		if s.farTick = produced; far == produced || max(far, produced)-min(far, produced) > window {
+			return
+		}
+	}
+	s.authorityTick = max(s.authorityTick, produced)
+}
+
+// Horizon is the last tick a correction or an index may describe here: the apply window
+// past the newest the authority is known to have closed, or past this run's own clock,
+// which a join sets ahead of any epoch it hears. Caller holds the world lock.
+func (s *NetworkSystem) Horizon() uint64 {
+	return max(s.localTick(), s.authorityTick) + parameter.NetworkApplyWindowTicks
 }
 
 // receiveAuthority queues a succession frame for the session layer, which dedupes
@@ -2764,6 +2834,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if batch.Source == authority {
 		s.noteOwnRoster(batch.Frames) // ahead of any window: a refused epoch's world still comes
+		s.noteAuthorityTick(batch.ProducedTick)
 	}
 	if batch.Source == local && !s.superseding() {
 		// Committed and returned: those behind this instance need it once, it
@@ -2800,14 +2871,14 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	admitted := s.epochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
 	installed, superseded, refused, overflowed, late, void, repeated := 0, 0, 0, 0, 0, 0, 0
 	sourceFence := s.snapshotFences.Seq(link.PeerID(batch.Source))
-	held, arrivedLate := 0, false
+	held, heldBytes, arrivedLate := 0, 0, false
 	if admitted {
 		clear(s.tickLoad)
 		for _, a := range s.scheduled {
 			if a.source != batch.Source {
 				continue
 			}
-			held++
+			held, heldBytes = held+1, heldBytes+frameBytes(a.frame)
 			if committing && !a.void {
 				s.tickLoad[a.applyTick]++
 			}
@@ -2862,8 +2933,8 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 				continue
 			}
 			n := frameBytes(a.frame)
-			if held >= parameter.NetworkScheduledPerSource || len(s.scheduled) >= parameter.NetworkScheduledMax ||
-				s.scheduledBytes+n > parameter.NetworkScheduledBytes {
+			if held >= parameter.NetworkScheduledPerSource || heldBytes+n > parameter.NetworkScheduledBytes/parameter.MaxPlayers ||
+				len(s.scheduled) >= parameter.NetworkScheduledMax || s.scheduledBytes+n > parameter.NetworkScheduledBytes {
 				overflowed++
 				if committing {
 					f.Frame.Event = event.EventNone // refused here, so committed to nobody
@@ -2872,7 +2943,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 			}
 			s.scheduled = append(s.scheduled, a)
 			s.scheduledBytes += n
-			held++
+			held, heldBytes = held+1, heldBytes+n
 			if committing && !a.void {
 				s.tickLoad[a.applyTick]++
 			}
@@ -2912,7 +2983,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statScheduleFull.Add(int64(overflowed))
 		s.world.Log().Warn("net", "msg", "barrier schedule full",
 			"source", batch.Source, "produced_tick", batch.ProducedTick,
-			"dropped", overflowed, "held", held, "bytes", s.scheduledBytes)
+			"dropped", overflowed, "held", held, "bytes", heldBytes)
 	}
 	if superseded > 0 {
 		s.statSuperseded.Add(int64(superseded))

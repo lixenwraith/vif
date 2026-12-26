@@ -255,9 +255,9 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `network.barrier_delay_ticks` (int) | The playout lead in force, in ticks |
 | `network.barrier_ran_without_peer` (int) | Tick boundaries reached before every required peer epoch marker. The authority requires none |
 | `network.barrier_peer_lag_ticks`, `network.barrier_peer_artifacts`, `network.barrier_peer_applied` | Closed-epoch lag beyond this instance's lead (zero on the authority), and the peer artifacts admitted at the latest boundary |
-| `network.artifacts_refused` (int) | Peer artifacts refused: an arrival or departure from a participant that is not the coordinator, a crossing or cursor sync acting as another participant's cursor or for its slot, or an epoch or sync on a link that may not bring it: a committed copy or one naming the authority off this instance's way up, any at the authority, or a raw one off the link that carries its producer, or under an identity nobody holds. Also a returned copy of an epoch this run has yet to make |
-| `network.artifacts_refused_tick` (int) | Peer artifacts, owner syncs among them, naming an apply tick more than `NetworkApplyWindowTicks` ahead, or a run that is neither this instance's nor its next: a reset's last epochs, sent a round trip before it applied. Also the next run's batches, kept for its reset and dropped past `NetworkCommitLateTicks` or the schedule's bounds |
-| `network.artifacts_schedule_full` (int) | Peer artifacts turned away because their source held its `NetworkScheduledPerSource` share, the schedule held `NetworkScheduledMax` entries, or the artifact would take it past `NetworkScheduledBytes`; and owner syncs past the `NetworkStatesPerSlot` waiting for one slot |
+| `network.artifacts_refused` (int) | Peer artifacts refused: an arrival or departure from a participant that is not the coordinator, a crossing or cursor sync acting as another participant's cursor or for its slot, or an epoch or sync on a link that may not bring it: a committed copy or one naming the authority off this instance's way up, any at the authority, or a raw one off the link that carries its producer, or under an identity nobody holds. Also a returned copy of an epoch this run has yet to make, and a correction's chunk, an index, a repair or an unserved notice off this instance's way up, or a request off a link that is not behind it |
+| `network.artifacts_refused_tick` (int) | Peer artifacts, owner syncs among them, naming an apply tick more than `NetworkApplyWindowTicks` ahead, or a run that is neither this instance's nor its next: a reset's last epochs, sent a round trip before it applied. Also the next run's batches, kept for its reset and dropped past `NetworkCommitLateTicks` or its source's share of the schedule, and a correction's chunk past the next run or `NetworkSystem.Horizon` |
+| `network.artifacts_schedule_full` (int) | Peer artifacts turned away because their source held its share of the schedule, in entries (`NetworkScheduledPerSource`) or in bytes (`NetworkScheduledBytes` over `MaxPlayers`), or the schedule held `NetworkScheduledMax` entries or `NetworkScheduledBytes`; and owner syncs past the `NetworkStatesPerSlot` waiting for one slot |
 | `network.artifacts_pre_install` (int) | Scheduled or arriving artifacts the installed world already contains: a barrier-bound one due at or before the capture's tick (D-22), any other at or below its source's fence. Non-zero on a joiner is the ordering working |
 | `network.artifacts_authority_superseded` (int) | The part of `artifacts_pre_install` that a source fence, rather than the capture's tick, proved contained |
 | `network.commit_late`, `network.commit_void` (int) | On the authority: guest crossings committed past their own tick, because they arrived after it or their source had landed its `NetworkScheduledPerTick` on it, and the subset too late to apply, which only closed their source's fence |
@@ -305,14 +305,14 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 |---|---|
 | `snapshot.bytes`, `snapshot.capture_us`, `snapshot.encode_us` (int) | The last shared-world capture this instance read: its encoded length, its cost under the world lock (the one stall a join is allowed), and its encoding cost outside the lock |
 | `snapshot.stage_us`, `snapshot.commit_us`, `snapshot.project_us`, `snapshot.write_us`, `snapshot.install_tick`, `snapshot.catch_up_ticks` (int) | The last install: staging cost, commit cost and its two parts under the live lock (the ticks the staging world simulated, then the comparison of its stores against the live ones in place and the write), the tick it described, and the ticks simulated afterwards to close the gap |
-| `snapshot.keyframes` (int) | Whole captures this host published, as a join gate or a cadence keyframe |
+| `snapshot.keyframes` (int) | Whole captures this host made, for a join, the keyframe cadence or a peer's request |
 | `snapshot.corrections_sent`, `snapshot.correction_bytes_sent` (int) | Corrections broadcast, keyframes and deltas together, and their total size |
 | `snapshot.corrections_applied` (int) | Corrections this instance installed |
-| `snapshot.corrections_refused` (int) | Corrections that could not be resolved: a delta against a keyframe not held, or a body its header does not describe. The next keyframe is self-sufficient |
+| `snapshot.corrections_refused` (int) | Corrections that could not be resolved: a delta against a keyframe not held, a body that does not read, one its header does not describe, one of another term or run, off a link that is not the way up, or past the horizon; and those that resolved and were not installed, one further behind than `SnapshotProjectTicks` among them. The next keyframe is self-sufficient |
 | `snapshot.corrections_superseded` (int) | Corrections a fresher one overtook before they applied, plus any the queue dropped |
 | `snapshot.corrections_held` (int) | Corrections the playout buffer deferred until this instance reached their tick. A steady rise with no applications beside it is the buffer stalling |
-| `snapshot.corrections_jumped` (int) | Corrections more than `parameter.NetworkHoldTicks` ahead of the clock, adopted at their own tick: a join, or a clock that had fallen behind |
-| `snapshot.projected_ticks` (int) | How far behind the clock the last correction was, which is how far staging simulated it forward |
+| `snapshot.corrections_jumped` (int) | Corrections more than `parameter.NetworkHoldTicks` ahead of the clock and inside the horizon, adopted at their own tick: a join, or a clock that had fallen behind |
+| `snapshot.projected_ticks` (int) | How far behind the clock the last correction was, which is how far staging simulated it forward, `parameter.SnapshotProjectTicks` at most |
 | `snapshot.correction_entries`, `snapshot.correction_entities`, `snapshot.correction_cells`, `snapshot.correction_tick` (int) | The last applied correction: component cells moved, distinct shared entities behind them, the largest placement move, and its tick. `NetworkSystem` reports `correction_entities` to peers as the correction magnitude |
 | `snapshot.predictions_pending` (int) | Predicted species kills held for authoritative confirmation |
 | `snapshot.predictions_confirmed` (int) | Held kills released as `EventSpeciesKillConfirmed`: proved by an authoritative capture, paid out past `PredictionLedgerMax`, or released once nothing corrects this instance |
@@ -322,30 +322,30 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.manifest_bytes_sent`, `snapshot.manifest_bytes_received` (int) | What the indexes cost. On a converged link, this is the whole of a correction |
 | `snapshot.corrections_hash_only` (int) | Corrections that carried no state because the roots agreed |
 | `snapshot.manifests_in_place` (int) | Ticks a guest read off its live world as they closed, because the index it held for the tick agreed with its root: the hash-only answer, with no capture copied |
-| `snapshot.sections_compared`, `snapshot.pages_compared` (int) | Section hashes examined, and page hashes computed while descending into disagreeing sections |
+| `snapshot.sections_compared`, `snapshot.pages_compared` (int) | Sections of its own world a receiver indexed to answer, and page hashes it computed where the roots differed |
 | `snapshot.hash_us` (int) | What indexing and comparing a capture cost outside the world lock. Read it beside `capture_us` |
 | `snapshot.selective_bytes` (int) | The measured wire cost of a non-keyframe correction, which the cadence controller and admission are priced from |
-| `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, pages in a repair that was not applied, and pages spliced into a capture whose root then verified |
+| `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, one for each repair that did not verify or answered nothing awaited, each request refused, each chunk or unserved notice that came with no repair awaited off its link, each chunk its assembly refused and each repair the link would not take, and pages spliced into a capture whose root then verified |
 | `snapshot.shard_bytes_sent`, `snapshot.shard_bytes_received`, `snapshot.request_bytes` (int) | Repair cost per peer from each end, and what this instance's own answers to indexes cost; a holder's sent figures include the in-process links of its own seats |
 | `snapshot.{pages,entities,cells}_repaired` (int), `snapshot.repair_sections` (string) | Pages a verified repair replaced, the distinct entities behind them and the rows it wrote, and the sections the last one moved, which the debug record `repair rows` names row by row |
 | `snapshot.proof_failures` (int) | Repairs whose rows or result did not reproduce their declared hash. Nothing was written |
-| `snapshot.baseline_refusals` (int) | Indexes or repairs describing a run, session or baseline this instance does not hold |
+| `snapshot.baseline_refusals` (int) | Indexes or repairs describing a run, session or baseline this instance does not hold, and an index that does not read, came on a link that is not the way up, or names a tick this instance has proved past, one past `NetworkSystem.Horizon` or one further behind than `SnapshotProjectTicks` |
 | `snapshot.keyframe_fallbacks` (int) | Times the exchange gave up and a whole world was sent or asked for |
 | `snapshot.relay_retained` (int) | Authoritative records held for a neighbor to ask about. An index enters the ring only once its capture is provably the authority's |
 | `snapshot.relay_served`, `snapshot.relay_unserved` (int) | Repairs answered from that retention, and requests refused because the tick is not held |
 | `snapshot.relay_bytes_sent`, `snapshot.relay_bytes_received` (int) | Relayed answer cost, priced against the relaying participant's own link |
 | `snapshot.replay_suffix_records` (int) | Crossings retained for replay |
 | `snapshot.replay_records` (int) | Crossings re-applied in a projection, cumulative |
-| `snapshot.replay_overflow` (int) | Retained crossings dropped by the tick, count or byte bound |
+| `snapshot.replay_overflow` (int) | Retained crossings of its own this instance dropped by the tick, count or byte bound |
 | `snapshot.replay_skipped` (int), `snapshot.replay_suffix_unavailable` (bool) | Corrections installed without replay because the suffix was incomplete, and whether that was so at the last correction |
 | `snapshot.cadence_ticks` (int) | The correction cadence in force: the publication timeline's base, the fastest peer's plan |
 | `snapshot.cadence_keyframe_interval`, `snapshot.cadence_keyframe_period_ticks` (int) | Corrections between whole captures, and the product of the two: ticks between whole authoritative worlds. A period above `SnapshotFloorKeyframeTicks` is a controller defect |
-| `snapshot.cadence_keyframe_age_ticks` (int) | How long this instance has actually gone without a whole authoritative world |
+| `snapshot.cadence_keyframe_age_ticks` (int) | How long this instance has actually gone without a whole authoritative world installed or proved here |
 | `snapshot.cadence_uplink_bps`, `snapshot.cadence_floor_bps` (int) | What the schedule costs, and what the convergence floor costs, summed over the planned links |
 | `snapshot.cadence_links`, `snapshot.cadence_constrained_links` (int) | Links the schedule plans for, and how many of them are worse than nominal |
 | `snapshot.cadence_budget_bps` (int) | What the tightest link allows after the utilization share, priced on the rate it delivered while it was the limit (a join's capture, or frames held behind a backlog) and doubled every `SnapshotLinkCapacityTicks` a constrained plan goes without the link holding them again. Zero means no link has been read as the limit |
 | `snapshot.cadence_constrained` (bool) | A link moved the operating point worse than nominal. While a cadence is in force and no worse qualifier applies, the status bar shows `slow` |
-| `snapshot.cadence_floor_breached` (bool) | No schedule delivers a whole world inside the guaranteed window, or none arrived. The status bar shows `slow!` while a cadence is in force, and `:session` prints `BELOW THE CONVERGENCE FLOOR` |
+| `snapshot.cadence_floor_breached` (bool) | No schedule delivers a whole world inside the guaranteed window, or none was installed or proved here. The status bar shows `slow!` while a cadence is in force, and `:session` prints `BELOW THE CONVERGENCE FLOOR` |
 
 ### Engine, event and process
 

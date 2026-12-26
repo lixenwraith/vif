@@ -11,7 +11,7 @@ const TrailCapacity = 24
 
 // MissileTrailPoint stores position snapshot for trail rendering
 type MissileTrailPoint struct {
-	X, Y float64       // Sub-cell precise position
+	X, Y float64       `in:"CellMin..CellMax"` // Sub-cell precise position
 	Age  time.Duration // Time since creation
 }
 
@@ -33,6 +33,6 @@ type MissileComponent struct {
 
 	// Trail ring buffer
 	Trail     [TrailCapacity]MissileTrailPoint
-	TrailHead int // Next write index
-	TrailLen  int // Current valid entries (0..TrailCapacity))
+	TrailHead int `in:"0..TrailCapacity-1"` // Next write index
+	TrailLen  int `in:"0..TrailCapacity"`   // Current valid entries
 }

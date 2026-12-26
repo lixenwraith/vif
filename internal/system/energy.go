@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"sync/atomic"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -556,10 +557,10 @@ func (s *EnergySystem) pushDefeatTransition(cursor core.Entity, was bool) {
 	})
 }
 
-// absI64 returns the magnitude of v
+// absI64 returns the magnitude of v, the least value's the greatest there is
 func absI64(v int64) int64 {
 	if v < 0 {
-		return -v
+		return -max(v, -math.MaxInt64)
 	}
 	return v
 }

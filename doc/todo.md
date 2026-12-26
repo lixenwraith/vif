@@ -1618,11 +1618,13 @@ behind. What those rules leave:
   passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
 - **An arrival and a departure applying in one tick**, as those crossed under a
   hold do, both run before the arrival's cursor is made. A bot arriving as its
-  holder departs is missed by the holder's group (`removeParticipant`) and stays
-  live and undriven until its holder returns or is dismissed, the window judging no
-  bot. A seat its holder drops before its arrival applies is read as no seat
-  (`receiveDeparture`) and waits a Wraith's two minutes. An arrival whose spawn
-  finds no free cell leaves the door's entry away with no Wraith to time it out.
+  holder departs is missed by the holder's group (`removeParticipant`), as one its
+  relay seats behind that departure is, and stays live and undriven, the window
+  judging no bot: until its holder returns, or for good where the departure was
+  the holder's dismissal, which gives its identity to the next arrival. A seat its
+  holder drops before its arrival applies is read as no seat (`receiveDeparture`)
+  and waits a Wraith's two minutes. An arrival whose spawn finds no free cell
+  leaves the door's entry away with no Wraith to time it out.
 - **A relay more than a redial behind its authority** applies the departure a
   returned player came back from after that player's gate, a tick ahead of the
   arrival, and closes the new link, leaving the player to the window and a second
@@ -2163,21 +2165,30 @@ successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorSt
 does on a direct link, and show under `go test -overlay` that the test then fails
 with each guard off.
 
-### Fuzz what decodes a peer's bytes past the handshake
+### Hold an authored payload to what its system can run
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/system/missile.go`, `wall.go`, `navigation.go`, `particle.go`
+- Guide: [FSM reference](fsm-reference.md),
+  [Development §3](development.md#3-generated-code)
+
+`-check` reads a payload's names and types and not its values, which its system takes as
+they come. A mount and a wind are held to what one can be (`mountFault`,
+`WindForceMax`). Owed, the same of a missile request with targets and no hit entities, a
+maze's rooms by its map, a route graph's header by its footprint and a particle's cell
+by the map: refused by the handler and, where the value is in the scenario, by `-check`.
+Fuzz each as `FuzzAPeersCrossingAppliesOrIsRefused` does a crossing.
+
+### Fuzz the router's PROXY header and route frame
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `internal/event` (`wire_test.go`), `internal/snapshot`
-  (`codec_test.go`), `tool/vif-router` (`proxy_protocol_test.go`)
+- Affected files: `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
-Fuzz targets stand over both ends of the handshake, the peer link, a control
-connection's streams, the signed tokens, a beacon, a WebSocket frame, a player frame,
-and what `pkg/network` decodes: an opened stream's segments, a feed's records, the chunk
-assembly and an address. None reads a wire batch and its payloads (`fillValue`), a
-capture, a manifest, a shard set and a request (`filledWorld`), or the PROXY header and
-route frame. Owed: a target each that takes its input whole or refuses it, seeded from
-the encoder its package's tests hold.
+No fuzz target reads either. Owed: a target each that takes its input whole or refuses
+it, seeded from the encoder its package's tests hold.
 
 ### Publish the succession chain as an entry goes with no departure
 
@@ -2225,29 +2236,49 @@ index it sends names a later term, a correction's cadence after that host's firs
 epochs. The term beside `Run`, stamped as a batch is committed and read where `Run` is,
 holds from the first. It moves `ProtocolVersion`.
 
+### Have a chunk name the term it was made under
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `pkg/network/snapshot.go` (`SnapshotAssembly`),
+  `internal/converge/correction.go`, `internal/converge/selective.go`
+- Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline),
+  [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)
+
+A chunk names its run, its tick and whether its body is whole, so under a hold the next
+host's world of the held tick goes by the name its predecessor's did. A guest on a slow
+link that had part of that one takes neither, and stands unproved until the resume. The
+term beside the tick, ordered after it so that a far one holds up no other tick, tells
+them apart. Clearing the assembly as the record is followed does not: the next host's
+first chunks may come ahead of its record, or by the relay that brought the last one's.
+It moves `ProtocolVersion`.
+
+### Compare the first index after a gap at its own tick
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/selective.go` (`worldAt`, `flushForward`)
+- Guide: [Netcode design §2.1](netcode-design.md#21-the-playout-buffer)
+
+An index's tick is read as it closes where the index before it promised that tick. The
+first after a gap, as behind the bodies a widened peer is sent, may come a tick past its
+own and is compared with the present, where every row that moves differs: it buys a
+whole world, and with it the next gap. In a model of the exchange at 4x, with installs a
+cadence long and a guest apart everywhere, that never ended; left to the next index, it
+took four installs. What leaves one has to spare an index ahead of the clock, which is
+answered for its jump, one beside a body of its own tick, and one behind a relay, which
+passes on only the indexes it retains, so that the next may never come.
+
 ### Pin the netcode rules only examples hold
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `internal/app/divergence_test.go`, `correction_test.go`
+- Affected files: `internal/app/divergence_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
-Rules the documents state that a test would not miss:
-- The divergence harness asserts nothing: hold each shape's late commits to a
-  bound.
-- Six tests skip themselves green where a fixture is missing (`divergeGuest` under
-  three selective-repair tests, three codec tests): fail there.
-
-### Start the correction and pump loops under the crash handler
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/converge/correction.go`
-- Guide: [Multiplayer §4](multi-player.md#4-correction-pipeline)
-
-The two loops start with a plain `go`, so a panic in one ends the process with no crash
-record and a terminal left raw. Start each with `core.Go`.
+The divergence harness asserts nothing, so a shape that lands its commits later is
+only read by whoever runs it. Owed: each shape's late commits held to a bound.
 
 ### Run the fuzz targets and the divergence gate in CI
 
@@ -2331,43 +2362,6 @@ What would close them: the capture header carries the hold, its kind and the rat
 beside the run, an install adopts them, and a whole world naming another run is
 taken as a join's is; the header's new fields bump `snapshot.Schema` and
 `ProtocolVersion`.
-
-### Correct a guest that joined while its link read as silent
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/converge/selective.go` (`publishManifest`, `silenceLimit`,
-  `serveOne`, `sendKeyframeTo`), `internal/converge/correction.go` (`publishRound`,
-  `takeKeyframe`)
-- Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline)
-
-A person that rejoins at its pinned fork's `-relay` door can go seconds with no
-authoritative world. Its link is in the relay's publication set while its run still
-joins, so the manifests sent meanwhile go unanswered, and past `silenceLimit` it is
-sent bodies alone, deltas. A keyframe the relay takes for its own lagging bot
-(`serveOne`, `takeKeyframe`) moves their baseline past the one the person holds and
-keeps the scheduled keyframe from coming due, so each is refused until the limit's
-jitter lets a manifest through. A bot the person adds meanwhile waits in its relayed
-start gate (`Corrections.ProvedWorld`) until a proof comes or, past
-`NetworkJoinReadyTimeout`, the gate refuses it as behind and its seat dials again.
-Probed runs of
-`TestAPinnedForkTakesThePeopleItRelayedAlong` stalled 2 to 3.4 s in 3 of 5. What
-would close it: manifests sent before a link's participant installed its gate world
-count toward no silence, and a peer fed deltas alone is owed the keyframe a fallback
-took.
-
-### Re-measure the largest world's capture under the columnar codec
-
-- Priority: P2
-- Status: backlog
-- Affected files: `pkg/network/snapshot.go`, `doc/services-and-networking.md`
-
-`MaxSnapshotBytes`, `MaxSnapshotPlainBytes` and services §8 rest on a walled
-500x250 world measured at 24.3 MiB plain and 1.1 MiB on the wire, figures from the
-JSON-row codec the column keyframes replaced. Owed: that world's capture read again,
-plain and on the wire, and the two ceilings and their comments grounded on it, with
-a one-frame envelope (a manifest, a request, an unserved notice) held to a plain
-size of its own and not the capture's.
 
 ### Lay services-and-networking's tables out for a terminal
 

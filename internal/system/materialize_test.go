@@ -62,6 +62,7 @@ func TestAMaterializeCoversTheFootprintItsRequestResolves(t *testing.T) {
 		{"its own", &event.MaterializeRequestPayload{X: 30, Y: 12, Footprint: big, Species: component.SpeciesSwarm}, big},
 		{"its species'", &event.MaterializeRequestPayload{X: 30, Y: 12, Species: component.SpeciesKraken}, component.Footprints[component.SpeciesKraken]},
 		{"one cell", &event.MaterializeRequestPayload{X: 30, Y: 12, Footprint: vmath.Footprint{Width: 3}}, vmath.CellFootprint},
+		{"one cell for a body past every map", &event.MaterializeRequestPayload{X: 30, Y: 12, Footprint: vmath.Footprint{Width: component.CellMax + 1, Height: 1}}, vmath.CellFootprint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, _, _ := testCursorWorld(t)

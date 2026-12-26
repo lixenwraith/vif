@@ -276,6 +276,30 @@ func TestStagingImportHasNoLocalSideEffects(t *testing.T) {
 	}
 }
 
+// TestAnImportNamesRegionsAndStatesThisMachineHas: a position in a region or a state
+// the configuration lacks, or in one region twice, is refused whole, and the machine
+// stands where it did.
+func TestAnImportNamesRegionsAndStatesThisMachineHas(t *testing.T) {
+	source, sourceTrace := newReconcileMachine(t)
+	spawnState(t, source, sourceTrace, "storm", "StormLive")
+	for name, bad := range map[string]func(r *fsm.RegionSnapshot){
+		"a state none defines":   func(r *fsm.RegionSnapshot) { r.ActiveState = "StormGone" },
+		"a region none declares": func(r *fsm.RegionSnapshot) { r.Name = "tornado" },
+		"a region twice":         func(r *fsm.RegionSnapshot) { r.Name = "base" },
+	} {
+		state := source.Export()
+		bad(&state.Regions[len(state.Regions)-1])
+		m, trace := newReconcileMachine(t)
+		before := m.Export()
+		if err := m.Import(trace, state); err == nil {
+			t.Errorf("%s: imported", name)
+		}
+		if after := m.Export(); !reflect.DeepEqual(after, before) {
+			t.Errorf("%s: the machine moved to %+v from %+v", name, after, before)
+		}
+	}
+}
+
 func TestDelayedActionsRoundTripByCompiledIdentity(t *testing.T) {
 	event.EnsureRegistry()
 	tests := []struct {

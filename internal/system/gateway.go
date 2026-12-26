@@ -1,6 +1,7 @@
 package system
 
 import (
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -242,12 +243,11 @@ func (s *GatewaySystem) Update() {
 		// Rate acceleration
 		if gw.RateAccelInterval > 0 && gw.RateMultiplier != 1.0 {
 			gw.RateAccelElapsed += dt
-			for gw.RateAccelElapsed >= gw.RateAccelInterval {
+			// An interval is whole milliseconds, so a tick holds no more of them
+			for n := dt / time.Millisecond; n >= 0 && gw.RateAccelElapsed >= gw.RateAccelInterval; n-- {
 				gw.RateAccelElapsed -= gw.RateAccelInterval
-				gw.BaseInterval = time.Duration(float64(gw.BaseInterval) * gw.RateMultiplier)
-				if gw.BaseInterval < gw.MinInterval {
-					gw.BaseInterval = gw.MinInterval
-				}
+				// Slowed for as long as a scenario likes, short of what a duration holds
+				gw.BaseInterval = max(time.Duration(min(float64(gw.BaseInterval)*gw.RateMultiplier, math.MaxInt64/2)), gw.MinInterval)
 			}
 		}
 

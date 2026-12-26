@@ -270,10 +270,10 @@ func (s *BehaviorSystem) Update() {
 
 		// A stun freezes the animation as it freezes the step
 		if !c.combat.Held() && len(c.proto.Look.Frames) > 1 {
-			b.PatternElapsed += dt
-			for b.PatternElapsed >= c.proto.Pattern {
-				b.PatternElapsed -= c.proto.Pattern
-				b.PatternIndex = (b.PatternIndex + 1) % len(c.proto.Look.Frames)
+			if b.PatternElapsed += dt; b.PatternElapsed >= c.proto.Pattern {
+				frames := len(c.proto.Look.Frames)
+				b.PatternIndex = (b.PatternIndex + int(b.PatternElapsed/c.proto.Pattern%time.Duration(frames))) % frames
+				b.PatternElapsed %= c.proto.Pattern
 			}
 		}
 
@@ -609,6 +609,8 @@ func (s *BehaviorSystem) leave(header core.Entity, program uint8, effect compone
 // column and row keep the footprint inside the map, and the edge's reflection
 // sets it back on the cell it stood on, which the walls left free.
 func (s *BehaviorSystem) integrate(c *behaviorCtx) {
+	k := &c.kinetic.Kinetic
+	k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, bodySpeedMax)
 	pos, ok := s.world.Positions.GetPosition(c.entity)
 	if c.frozen || !ok {
 		return
@@ -618,7 +620,7 @@ func (s *BehaviorSystem) integrate(c *behaviorCtx) {
 		return s.world.Positions.BlocksArea(vmath.Area{X: left, Y: top, Width: foot.Width, Height: foot.Height}, component.WallBlockKinetic)
 	}
 	x, y, motion := physics.IntegrateWithBounce(
-		&c.kinetic.Kinetic,
+		k,
 		c.dtSec,
 		foot.HeaderX, foot.HeaderY,
 		foot.HeaderX, config.MapWidth-(foot.Width-foot.HeaderX),
@@ -631,6 +633,13 @@ func (s *BehaviorSystem) integrate(c *behaviorCtx) {
 	if x != pos.X || y != pos.Y {
 		s.place(c.entity, x, y)
 	}
+}
+
+// chargeTo flies a body at x, y over what is left of its charge, no faster than bodySpeedMax:
+// a wind or a wall may leave it short of there with a sliver of the time.
+func chargeTo(k *physics.Kinetic, x, y float64, left time.Duration) {
+	seconds := max(left, parameter.BehaviorChargeRemainingMin).Seconds()
+	k.VelX, k.VelY = vmath.ClampMagnitude((x-k.PreciseX)/seconds, (y-k.PreciseY)/seconds, bodySpeedMax)
 }
 
 // teleport moves the composite to the stored cell, or the nearest place its
@@ -1274,18 +1283,16 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		if m.Duration <= 0 {
 			return
 		}
-		remaining := max(m.Duration-m.Elapsed, parameter.BehaviorChargeRemainingMin).Seconds()
 		x, y := vmath.Point{X: c.behavior.TargetX, Y: c.behavior.TargetY}.Center()
-		c.kinetic.VelX = (x - c.kinetic.PreciseX) / remaining
-		c.kinetic.VelY = (y - c.kinetic.PreciseY) / remaining
+		chargeTo(&c.kinetic.Kinetic, x, y, m.Duration-m.Elapsed)
 	}))
 	v.Sustained("Orbit", func(a *orbitArgs) (func(*behaviorCtx), error) {
 		center, err := aim(a.To)
 		switch {
 		case err != nil:
 			return nil, err
-		case !(a.Radius > 0) || math.IsInf(a.Radius, 1):
-			return nil, fmt.Errorf("radius %v is not a positive number of cells", a.Radius)
+		case !(a.Radius > 0) || a.Radius > parameter.MaxMapWidth:
+			return nil, fmt.Errorf("radius %v is not a positive number of cells, %d at most", a.Radius, parameter.MaxMapWidth)
 		case a.LapMs <= 0:
 			return nil, fmt.Errorf("lap_ms %d is not positive", a.LapMs)
 		}
@@ -1304,8 +1311,8 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		switch {
 		case pace == 0:
 			pace = 1
-		case !(pace > 0) || math.IsInf(pace, 1):
-			return nil, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed", a.Pace)
+		case !(pace > 0) || pace > component.SpeedMax:
+			return nil, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed, %v at most", a.Pace, float64(component.SpeedMax))
 		}
 		return func(c *behaviorCtx) {
 			nav, ok := c.sys.world.Components.Navigation.GetPtr(c.entity)

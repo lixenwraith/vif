@@ -321,10 +321,11 @@ file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 
 | `msg` | Level | Fields | Emitted by |
 |---|---|---|---|
-| `capture staged` / `capture installed` | INFO | `tick`, `streams`, `systems`, `stage_us` / `tick`, `projected_ticks`, `stage_us`, `commit_us`, `project_us`, `write_us`, `correction_entries`, `correction_entities`, `correction_cells` | `Corrector.stageProved`, `StagedInstall.Commit` |
+| `capture staged` / `capture installed` | INFO | `tick`, `streams`, `systems`, `stage_us` / `tick`, `projected_ticks`, `stage_us`, `commit_us`, `project_us`, `write_us`, `correction_entries`, `correction_entities`, `correction_cells` | `Corrector.stage`, `StagedInstall.Commit` |
 | `session captured` | INFO | `tick`, `bytes`, `streams`, `systems` | the authority taking a keyframe outside the cadence: a join's snapshot, a fallback |
 | `correction published` / `repair applied` | DEBUG | `tick`, `keyframe`, `bytes`, `chunks`, `whole_bodies`, `peers`, `of`, `cadence_ticks`, `keyframe_period_ticks`, `encode_us` / `tick`, `pages`, `sections`, `cells` | `Corrections` |
-| `correction not applied` / `repair failed its proof` | WARN | `tick`, `error` / `error` | `Corrections`; a failed proof asks the authority for a keyframe |
+| `correction not applied` / `repair not installed` / `repair failed its proof` | WARN; the first two DEBUG for one further behind than `SnapshotProjectTicks` | `tick`, `error` / `tick`, `error` / `error` | `Corrections`; a failed proof asks the authority for a keyframe |
+| `correction body panicked its reader` / `capture panicked its staging` | ERROR | `peer` / `tick`, plus `panic`, `stack` | `Corrections.resolve` / `Corrector.stage`: that correction, or the join it was for, is refused and the run goes on |
 | `keyframe fallback sent` | DEBUG | `peer`, `tick`, `bytes` | the authority answering a peer selective repair could not serve |
 | `link cannot sustain the convergence floor` / `link is carrying the convergence floor again` | WARN / INFO | `peer`, `floor_ticks`, `floor_bps`, `budget_bps` / `floor_ticks` | the relevance budget, once on onset and once on recovery |
 | `no authoritative world inside the convergence floor` / `authoritative world arrived inside the convergence floor` | WARN / INFO | `age_ticks`, plus `floor_ticks`, `grace_ticks` on the loss | `Corrections`; the instance predicts alone between them, and one that takes the term meanwhile, as a successor or in a fork, logs no arrival, since it authors the world |

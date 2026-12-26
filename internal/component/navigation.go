@@ -22,7 +22,7 @@ type NavigationComponent struct {
 
 	// The body's footprint, set at spawn from its species': area line of sight and
 	// the passability tier it steers by read it
-	Footprint vmath.Footprint
+	Footprint vmath.Footprint `in:"Width, Height: ..parameter.BehaviorFootprintMax"`
 
 	// FlowLookahead is how far along the flow vector, in cells, the homing target is
 	// placed while HasDirectPath is false

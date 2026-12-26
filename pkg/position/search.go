@@ -401,12 +401,11 @@ func exclusionSlots(objectW, objectH int, exclusion Exclusion, padding int) [8][
 	}
 }
 
-// FindPlacementAroundExclusion finds a place on the anchor's layer for a
-// width×height object outside the exclusion around the anchor, padding cells off
-// it, and returns its offset from the anchor: the 8 slots in pattern order, then
-// at twice the distance, then without additionalCheck, then clamped to the map,
-// then, with found false, the slot overlapping the fewest blocked cells. A slot
-// the clamp moved onto the exclusion is taken only where it moved every one there.
+// FindPlacementAroundExclusion finds a place on the anchor's layer for a width×height object
+// outside the exclusion around the anchor, padding cells off it, and returns its offset from
+// the anchor: the 8 slots in pattern order, then at twice the distance, then without
+// additionalCheck, then clamped to the map, a slot moved onto the exclusion only where every
+// one was; then, with found false, the slot overlapping the fewest blocked cells.
 func (x *Index[E]) FindPlacementAroundExclusion[P Coord](
 	anchor P,
 	objectW, objectH int,
@@ -446,7 +445,7 @@ func (x *Index[E]) FindPlacementAroundExclusion[P Coord](
 		for _, idx := range order {
 			dx, dy := offsets[idx][0]*pass.scale, offsets[idx][1]*pass.scale
 			slot := vmath.Area{X: a.X + dx, Y: a.Y + dy, Width: objectW, Height: objectH}
-			if slot.X < 0 || slot.X+objectW > w || slot.Y < 0 || slot.Y+objectH > h {
+			if slot.X < 0 || slot.X > w-objectW || slot.Y < 0 || slot.Y > h-objectH {
 				continue
 			}
 			if pass.checked && additionalCheck != nil && !additionalCheck(as[P](Point3{X: slot.X, Y: slot.Y, Z: a.Z}), objectW, objectH) {

@@ -953,7 +953,7 @@ func divergeGuest(t *testing.T, guest *App) {
 		moved = true
 	})
 	if !moved {
-		t.Skip("the fixture session holds no mirrored cursor to perturb")
+		t.Fatal("the fixture session holds no mirrored cursor to perturb")
 	}
 }
 

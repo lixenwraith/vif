@@ -7,8 +7,8 @@ import (
 // HeatComponent tracks the heat state, and the burst meter a scenario spends, which
 // heat gained and shield hits fill (parameter.BurstFull)
 type HeatComponent struct {
-	Current  int
-	Overheat int
+	Current  int `in:"0.."`
+	Overheat int `in:"0.."`
 	Burst    int
 
 	// Owed is a hit's heat past zero, which a heat gain pays before it raises heat:

@@ -470,6 +470,228 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 	}
 }
 
+// TestACorrectionIsTakenOffTheWayUpWhereThereIsOne: a correction's chunk is assembled, and passed to
+// those behind this instance, off its way up, the authority's link or its relay's, and off
+// no other link; with no way up off any, as a later host's comes beside its record. The
+// authority takes none, so it passes none on. One describing a tick past the horizon, or a
+// run past the next, is refused, and a transfer after it completes.
+func TestACorrectionIsTakenOffTheWayUpWhereThereIsOne(t *testing.T) {
+	t.Parallel()
+	const tick = 100
+	chunks := func(run, tick uint64) [][]byte {
+		out, err := link.EncodeSnapshotChunksOf(run, tick, true, []byte("a world"), 4)
+		if err != nil || len(out) != 2 {
+			t.Fatalf("%d chunks: %v", len(out), err)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name  string
+		local uint32
+		peers []uint32
+		relay uint32
+		takes []uint32 // the links a correction is taken on
+	}{
+		{name: "at the authority", local: 1, peers: []uint32{2, 5}},
+		{name: "with a link to the authority", local: 3, peers: []uint32{1, 2, 5}, takes: []uint32{1}},
+		{name: "behind a relay", local: 3, peers: []uint32{2, 4, 5}, relay: 2, takes: []uint32{2}},
+		{name: "with no way up", local: 3, peers: []uint32{4, 5}, takes: []uint32{4, 5}},
+	} {
+		port := &linkedPort{peers: tc.peers}
+		s := sessionSystem(t, tc.local, tick, port)
+		if tc.relay != 0 {
+			s.FollowThrough(tc.relay)
+		}
+		s.Carry(5) // whom this instance passes the authority's word to
+		var took []uint32
+		s.world.Resources.Network.OnCorrection = func(from uint32, body []byte) {
+			if took = append(took, from); string(body) != "a world" {
+				t.Errorf("%s: assembled %q", tc.name, body)
+			}
+		}
+		bring := func(from uint32, frames [][]byte) (sent int) {
+			port.sent = nil
+			for _, frame := range frames {
+				s.dispatchMessage(from, &link.Message{Type: network.MsgStateCorrection, Payload: frame})
+			}
+			return len(port.sent)
+		}
+		beside := slices.DeleteFunc(append([]uint32{0}, tc.peers...), func(id uint32) bool { return slices.Contains(tc.takes, id) })
+		for _, from := range beside {
+			if sent := bring(from, chunks(0, tick)); sent != 0 || len(took) != 0 {
+				t.Errorf("%s: a correction on link %d was assembled for %v and passed on %d times, want neither", tc.name, from, took, sent)
+			}
+		}
+		if refused := s.statForged.Load(); refused != int64(2*len(beside)) {
+			t.Errorf("%s: %d chunks counted refused, want both on each of links %v", tc.name, refused, beside)
+		}
+		if len(tc.takes) == 0 {
+			continue
+		}
+		up := tc.takes[0]
+		horizon := uint64(tick + parameter.NetworkApplyWindowTicks)
+		for _, past := range [][][]byte{chunks(0, horizon+1), chunks(1, horizon+1), chunks(2, 1)} {
+			if sent := bring(up, past); sent != 0 || len(took) != 0 {
+				t.Errorf("%s: a correction past the horizon was taken for %v and passed on %d times, want neither", tc.name, took, sent)
+			}
+		}
+		if refused := s.statRefusedTick.Load(); refused != 6 {
+			t.Errorf("%s: %d chunks past the horizon counted, want all 6", tc.name, refused)
+		}
+		for i, frames := range [][][]byte{chunks(0, tick+4), chunks(0, horizon), chunks(1, 1)} { // the next run's first world too
+			on := tc.takes[i%len(tc.takes)]
+			if sent := bring(on, frames); on != 5 && sent != len(frames) || !slices.Equal(took, []uint32{on}) {
+				t.Errorf("%s: a correction on link %d was taken for %v and passed on %d times, want once and in each chunk", tc.name, on, took, sent)
+			}
+			took = nil
+		}
+	}
+}
+
+// TestAResetKeepsTheFirstWorldOfTheRunItEnters: the next run's first world comes as a
+// guest's own reset is on its way, which may land between two of its chunks: the transfer
+// completes past it, behind a half of the last run's as ahead of it.
+func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
+	t.Parallel()
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	var took []string
+	s.world.Resources.Network.OnCorrection = func(_ uint32, body []byte) { took = append(took, string(body)) }
+	chunk := func(run uint64, body string, i int) {
+		t.Helper()
+		chunks, err := link.EncodeSnapshotChunksOf(run, 100, true, []byte(body), 4)
+		if err != nil || len(chunks) != 2 {
+			t.Fatalf("%d chunks: %v", len(chunks), err)
+		}
+		s.dispatchMessage(1, &link.Message{Type: network.MsgStateCorrection, Payload: chunks[i]})
+	}
+	chunk(0, "the old", 0)
+	chunk(1, "the new", 0)
+	s.world.Resources.Event.Queue.NextRun()
+	s.Init()
+	chunk(1, "the new", 1)
+	if !slices.Equal(took, []string{"the new"}) {
+		t.Errorf("a reset between two chunks of the next run's world left %q taken, want that world", took)
+	}
+}
+
+// TestWhoeverIsBehindARunStaysSoOverAReset: a new game that waits for its host's press runs
+// no tick, so one behind a guest says nothing there until it is started, by the host's first
+// epoch, which its holder passes down. Its last of the game before may be the last word heard
+// of it: it stands behind its holder all the same, and starts as it does. One whose window
+// had closed by then stands there no more.
+func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
+	const end = 100
+	port := &linkedPort{peers: []uint32{1, 3, 4}}
+	s := sessionSystem(t, 2, end-parameter.NetworkEpochWindow-1, port)
+	s.served[3], s.served[4] = true, true
+	s.scheduleCrossings(4, rawBatch(t, 4, end-parameter.NetworkEpochWindow-1))
+	s.world.Resources.Game.State.SetGameTicks(end)
+	s.Flush(end)
+	s.scheduleCrossings(3, rawBatch(t, 3, end))
+	passed := func(kind link.MessageType, body []byte) (to [2]int) {
+		port.sent = nil
+		s.dispatchMessage(1, &link.Message{Type: kind, Payload: body})
+		for _, f := range port.sent {
+			if f.kind == kind && f.to >= 3 {
+				to[f.to-3]++
+			}
+		}
+		return to
+	}
+	world, err := link.EncodeSnapshotChunksOf(1, 0, true, []byte("the game's first world"), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := passed(network.MsgStateCorrection, world[0]) // ahead of this run's own reset
+	s.world.Resources.Event.Queue.NextRun()
+	s.world.Resources.Game.State.SetGameTicks(0)
+	s.Init()
+	after, epoch := passed(network.MsgStateCorrection, world[1]), passed(network.MsgEvent, inRun(t, rawBatch(t, 1, 1), 1))
+	if once := [2]int{1, 0}; before != once || after != once || epoch != once {
+		t.Fatalf("over a reset the one behind this run and the one no longer there were passed %v and %v chunks of the opening world and %v of the epoch that starts it, want one each and none",
+			before, after, epoch)
+	}
+}
+
+// TestTheSelectiveExchangeIsTakenWhereItMayBeSaid: an index, a repair and a refusal come on
+// the way up, and a request on a link behind this instance, whom it answers; the authority,
+// whom every link is behind, takes requests alone. A run with no way up still reads an
+// index, whose term may be a later host's, and nothing else.
+func TestTheSelectiveExchangeIsTakenWhereItMayBeSaid(t *testing.T) {
+	t.Parallel()
+	up := []link.MessageType{network.MsgStateManifest, network.MsgStateShard, network.MsgStateUnserved}
+	request, index := []link.MessageType{network.MsgStateRequest}, up[:1]
+	for _, tc := range []struct {
+		name  string
+		local uint32
+		peers []uint32
+		relay uint32
+		takes map[uint32][]link.MessageType
+	}{
+		{name: "at the authority", local: 1, peers: []uint32{2, 5}, takes: map[uint32][]link.MessageType{2: request, 5: request}},
+		{name: "with a link to the authority", local: 3, peers: []uint32{1, 2, 5}, takes: map[uint32][]link.MessageType{1: up, 5: request}},
+		{name: "behind a relay", local: 3, peers: []uint32{2, 4, 5}, relay: 2, takes: map[uint32][]link.MessageType{2: up, 5: request}},
+		{name: "with no way up", local: 3, peers: []uint32{4, 5},
+			takes: map[uint32][]link.MessageType{4: index, 5: append(slices.Clone(index), request...)}},
+	} {
+		s := sessionSystem(t, tc.local, 100, &linkedPort{peers: tc.peers})
+		if tc.relay != 0 {
+			s.FollowThrough(tc.relay)
+		}
+		s.Carry(5)
+		got, refused := map[uint32][]link.MessageType{}, int64(0)
+		s.world.Resources.Network.OnSelective = func(kind uint8, from uint32, _ []byte) {
+			got[from] = append(got[from], link.MessageType(kind))
+		}
+		for _, from := range append([]uint32{0}, tc.peers...) {
+			for _, kind := range append(slices.Clone(up), request...) {
+				s.dispatchMessage(from, &link.Message{Type: kind})
+				refused++
+			}
+			refused -= int64(len(tc.takes[from]))
+		}
+		if !reflect.DeepEqual(got, tc.takes) || s.statForged.Load() != refused {
+			t.Errorf("%s: took %v with %d refused, want %v and %d", tc.name, got, s.statForged.Load(), tc.takes, refused)
+		}
+	}
+}
+
+// TestAStoppedRunHearsHowFarItsAuthorityWent: an epoch past the apply window is refused, and
+// believed of its authority's clock once another stands within a window of it, so a run that
+// stopped learns which tick a correction may bring it to, whatever it missed meanwhile. One
+// alone, a copy of it, or a participant's own moves nothing, and a new run starts over.
+func TestAStoppedRunHearsHowFarItsAuthorityWent(t *testing.T) {
+	t.Parallel()
+	const tick, window, went = 100, parameter.NetworkApplyWindowTicks, 10 * parameter.NetworkApplyWindowTicks
+	s := sessionSystem(t, 3, tick, &linkedPort{peers: []uint32{1}})
+	s.scheduleCrossings(1, boundsBatch(t, 2, tick+window, tick+window, 1, 0))
+	if got := s.Horizon(); got != tick+window {
+		t.Fatalf("a run that heard no epoch of its authority's takes a correction up to %d, want its clock's window %d", got, tick+window)
+	}
+	for _, heard := range []struct {
+		what      string
+		at, takes uint64
+	}{
+		{"one in step", tick + 4, tick + 4 + window},
+		{"one naming the last tick there is", math.MaxUint64, tick + 4 + window},
+		{"a copy of it", math.MaxUint64, tick + 4 + window},
+		{"the first after a stop", tick + went, tick + 4 + window},
+		{"another, a window of epochs missed between them", tick + went + window, tick + went + 2*window},
+		{"an earlier one by a second way up", tick + went + 1, tick + went + 2*window},
+		{"the next", tick + went + window + 1, tick + went + 2*window + 1},
+	} {
+		s.scheduleCrossings(1, rawBatch(t, 1, heard.at))
+		if got := s.Horizon(); got != heard.takes {
+			t.Fatalf("after %s a correction may describe tick %d, want %d", heard.what, got, heard.takes)
+		}
+	}
+	s.Init()
+	s.scheduleCrossings(1, rawBatch(t, 1, tick+went+window+2)) // beside the last far one of the run before
+	if got := s.Horizon(); got != tick+window {
+		t.Fatalf("in a new run a correction may describe tick %d, want its clock's window %d", got, tick+window)
+	}
+}
+
 // TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet: a participant with no link here is
 // taken on the one it was named on, or its first epoch came on. Another takes that one's
 // place once it is gone, or an epoch window after the last epoch taken there; until one
@@ -1470,6 +1692,85 @@ func TestAGuestFollowsItsAuthorityIntoTheNextRun(t *testing.T) {
 	}
 	if kept, reset := len(authority.ahead), len(authority.world.Resources.Event.Queue.Consume()); kept != 0 || reset != 0 {
 		t.Fatalf("past the commit bound the authority keeps %d of a guest's next run and pushed %d event(s), want neither", kept, reset)
+	}
+}
+
+// TestTheNextRunWaitsInItsSourcesShare: what comes of the run after this one waits within
+// its source's share of the schedule, in count and in bytes, so a link fills the shares of
+// those it speaks for and no other's. A share holds every epoch a source closes and every
+// sync it sends before a run still waiting for its reset gives them up.
+func TestTheNextRunWaitsInItsSourcesShare(t *testing.T) {
+	t.Parallel()
+	const share = parameter.NetworkScheduledPerSource
+	for name, tc := range map[string]struct{ pad, sent, kept int }{
+		"by count": {pad: 0, sent: share + 40, kept: share},
+		"by bytes": {pad: 4 << 10, sent: 100, kept: parameter.NetworkScheduledBytes / parameter.MaxPlayers / (4<<10 + 24)},
+	} {
+		s := sessionSystem(t, 1, 100, &linkedPort{peers: []uint32{2, 3}})
+		for i := range tc.sent {
+			s.scheduleCrossings(2, inRun(t, uncommitted(t, boundsBatch(t, 2, uint64(i+1), uint64(i+1), 1, tc.pad)), 1))
+		}
+		if got := len(s.ahead); got > tc.kept || got < tc.kept-2 {
+			t.Errorf("%s: %d of a source's %d epochs wait, want its share, %d", name, got, tc.sent, tc.kept)
+		}
+		filled := len(s.ahead)
+		s.scheduleCrossings(3, inRun(t, rawBatch(t, 3, 1, 4), 1))
+		if len(s.ahead) != filled+1 {
+			t.Errorf("%s: with one source's share full another's epoch was refused", name)
+		}
+	}
+
+	guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	for at := range uint64(parameter.NetworkCommitLateTicks) {
+		for source := range uint32(parameter.MaxPlayers) {
+			guest.scheduleCrossings(1, inRun(t, boundsBatch(t, source+1, at+1, at+1, 1, 0), 1))
+			if at%parameter.NetworkSyncTicks == 0 {
+				guest.scheduleCursorState(1, inRun(t, stateBatch(t, source+1, at+1, at+1, true), 1))
+			}
+		}
+	}
+	if refused := guest.statRefusedTick.Load(); refused != 0 {
+		t.Errorf("a full roster's epochs and syncs up to the commit bound had %d refused, want every one kept", refused)
+	}
+}
+
+// uncommitted is a batch as its producer sends it, no authority having committed it.
+func uncommitted(t *testing.T, body []byte) []byte {
+	t.Helper()
+	batch, err := event.DecodeWireBatch(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.Committed = false
+	if body, err = event.EncodeWireBatch(batch); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// TestWhatAProjectionAppliesAgainIsBounded: of the applied artifacts kept for a projection
+// each source's keep to the replay suffix's records and to its bytes, its oldest going
+// first and no other's with them, and all of them to its ticks.
+func TestWhatAProjectionAppliesAgainIsBounded(t *testing.T) {
+	t.Parallel()
+	const applied, tick = 2 * parameter.SnapshotReplayRecords, 100
+	for _, tc := range []struct{ pad, kept int }{
+		{0, parameter.SnapshotReplayRecords},
+		{1 << 10, parameter.SnapshotReplayBytes >> 10},
+	} {
+		s := sessionSystem(t, 3, tick, &linkedPort{peers: []uint32{1}})
+		s.retainApplied([]barrierArtifact{{source: 1, applyTick: tick}})
+		for i := range uint64(applied) {
+			s.retainApplied([]barrierArtifact{{source: 2, applyTick: tick, frame: event.WireFrame{Seq: i + 1, Payload: make([]byte, tc.pad)}}})
+		}
+		if got := len(s.applied) - 1; got != tc.kept || s.applied[0].source != 1 || s.applied[1].frame.Seq != uint64(applied-tc.kept+1) {
+			t.Errorf("of %d artifacts of %d bytes, %d are kept from number %d behind one of source %d, want the newest %d behind source 1's",
+				applied, tc.pad, got, s.applied[1].frame.Seq, s.applied[0].source, tc.kept)
+		}
+		s.retainApplied([]barrierArtifact{{source: 1, applyTick: tick + parameter.SnapshotReplayTicks + 1}})
+		if got := len(s.applied); got != 1 {
+			t.Errorf("%d artifacts are kept past the replay suffix's ticks, want the newest alone", got)
+		}
 	}
 }
 

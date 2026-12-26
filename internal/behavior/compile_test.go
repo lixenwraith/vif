@@ -407,6 +407,7 @@ func TestACompileErrorNamesProgramPlaceAndKey(t *testing.T) {
 		{"homing name", `mass = 2.0`, "mass = 2.0\nhoming = \"swarm\"", `behaviors.warden.prototype: unknown key "homing"`, 1},
 		{"physics key", `mass = 2.0`, "mass = 2.0\nphysics = { sped = 9.0 }", `behaviors.warden.prototype.physics: unknown key "sped"`, 1},
 		{"negative physics", `mass = 2.0`, "mass = 2.0\nphysics = { drag = -1.0 }", `behaviors.warden.prototype: physics: drag -1 is negative`, 1},
+		{"physics past any body's", `mass = 2.0`, "mass = 2.0\nphysics = { speed = 100001.0 }", `behaviors.warden.prototype: physics: speed 100001 is past 100000`, 1},
 		{"no accel", `mass = 2.0`, "mass = 2.0\nphysics = { accel = 0.0 }", `behaviors.warden.prototype: physics: accel 0 never homes`, 1},
 		{"restitution", `mass = 2.0`, "mass = 2.0\nphysics = { restitution = 1.5 }", `behaviors.warden.prototype: physics: restitution 1.5 keeps more speed than a bounce met`, 1},
 		{"arrival drag alone", `mass = 2.0`, "mass = 2.0\nphysics = { arrival_drag = 2.0 }", `behaviors.warden.prototype: physics: arrival_drag 2 ramps in over an arrival_radius, and that is 0`, 1},

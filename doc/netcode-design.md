@@ -151,19 +151,23 @@ round rate is its fastest peer's:
    index under that partition, and the authority returns the pages that differ,
    chunked as a body is: one round trip from the root to the repair. A repair wider
    than the keyframe it stands in for is not sent: the peer gets the keyframe, and
-   whole bodies for a few publications. A relay, which has no whole world to send
-   instead, bounds by the transfer ceiling alone.
+   bodies naming it for a few publications, or the index again once a world made for
+   another link is what they name. A relay, which has no whole world to send instead,
+   bounds by the transfer ceiling alone.
 5. Validate every page hash, reconstruct the authority root, stage the result and
    commit it between ticks. A set is one baseline, applied whole or not at all.
 6. Refuse stale, foreign, malformed, or unverifiable repairs. One that fails its
-   proof or its install asks its manifest's sender for a whole world. A relay
+   proof asks its manifest's sender for a whole world, as whatever fails its install
+   does, once a convergence floor, its pages answering the indexes between. A relay
    cannot author one, so it answers `MsgStateUnserved`, as it does for a tick it
    does not retain, and asks its own source for a whole world in its next answer,
-   which reaches the receiver through it.
+   which reaches the receiver through it. A panic as a body is resolved or a capture
+   staged is that correction's refusal too, its staging world thrown away; a commit
+   has no such net, since it settles the live world's predictions and then writes it.
 
 The environment is a declared system-state carrier. A capture therefore includes
-its base force, normalized direction, remaining duration and application phase;
-the general RNG section includes the environment stream position, and Shared
+each wind field's force, normalized direction, form and remaining duration, and the
+application phase; the general RNG section includes the environment stream position, and Shared
 component pages include the species kinetic result. Player drains remain local
 and resume from the same per-tick samples after an install. The capture also
 carries an active drift and its per-level phases; installing them moves no glyph,
@@ -182,43 +186,60 @@ match the manifest's authority term, participant, and crossing fence; this binds
 the ordering metadata used to prune queued events. Its capture integrity may
 differ on a relay whose equal canonical state has another dense-store order.
 
-Nothing acknowledges or retransmits a correction; the newest in the run supersedes,
-so loss costs freshness rather than correctness. A reset restarts the tick count, so
-on a run change each end drops what it keyed by tick and refuses an artifact naming
-another run: a correction by its header (`Corrections.followRun`), an epoch or owner
-sync by the run its batch names, since a guest's last epochs of a run reach the
-authority a round trip after the reset applied there. The run after this one is
-the exception: its first world and epochs reach a guest whose reset is still on its
-way, so the chunk header carries the run, the assembly orders transfers by run then
-tick, `Apply` keeps such a body at the head of its inbox until the reset enters
-it, and the barrier keeps the epochs and syncs for it, and ends the run itself on
-the authority's word where no reset comes (multi-player §3.2). A
-body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
+Nothing acknowledges or retransmits a correction; the newest in the run supersedes, so
+loss costs freshness rather than correctness. A reset restarts the tick count, so on a
+run change each end drops what it keyed by tick, a peer's standing in the exchange
+with it, and refuses an artifact naming another run: a correction by its header
+(`Corrections.followRun`), an epoch or owner sync by the run its batch names, since a
+guest's last epochs of a run reach the authority a round trip after the reset applied
+there. The run after this one is the exception: its first world and epochs reach a
+guest whose reset is still on its way, so the chunk header carries the run, the
+assembly orders transfers by run, then tick, then a whole world after a difference of
+its tick, whose baseline a receiver may not hold, `Apply` keeps such a body at the
+head of its inbox until the reset enters it, and the barrier keeps the epochs and
+syncs for it, and ends the run itself on the authority's word where no reset comes
+(multi-player §3.2).
+
+A body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
 backlog, the bytes sent beyond what its latest echo reports received, is within
-`SnapshotBulkQueueBytes` or drains within `SnapshotBulkQueue` past the round trip
-and a probe interval, so on a slow link an epoch waits behind a few chunks, not a
-world. What a link still delivering one is owed next, whether body, index answer or
-repair, waits behind it, the newest replacing the older and nothing partial
-replacing a whole world, and leaves once the link drains, released between every
-two ticks rather than by the next publication: a late or lost frame costs a round
-trip, never a stall. A request naming a tick the authority has let go was overtaken
-by the index since and is not answered unless it asks for a whole world, nor is one
-naming a tick the peer has since proved it holds, whose answer the receiver would
-refuse as outgrown, as it refuses an index or a repair no newer than the world it
-last proved rather than comparing it off its tick. Indexes to a peer are spaced by
-its round trip, so a descent's request finds its tick retained. A link that cannot
-deliver a keyframe within `SnapshotKeyframeDrain` takes none on schedule: it meets
-the floor with proofs, takes a whole world on request and reports constrained.
-Echoes carry the answering side's clock, and delivery rate is timed on it, since
-echoes a stalled path releases together arrive microseconds apart.
+`SnapshotBulkQueueBytes` or drains within `SnapshotBulkQueue` past the round trip and
+a probe interval, so on a slow link an epoch waits behind a few chunks, not a world.
+What a link still delivering one is owed next, whether body, index answer or repair,
+waits behind it, the newest replacing the older and nothing partial replacing a whole
+world, and leaves once the link drains, released between every two ticks rather than
+by the next publication: a late or lost frame costs a round trip, never a stall.
+
+A request naming a tick the authority has let go was overtaken by the index since and
+is not answered unless it asks for a whole world, nor is one naming a tick the peer
+has since proved it holds, whose answer the receiver would refuse as outgrown, as it
+refuses an index or a repair no newer than the world it last proved rather than
+comparing it off its tick. One naming a tick past the clock is refused, and a proof it
+relays from past the clock is none. A peer with a whole world on its way, owed,
+leaving or sent since the index it answers, is sent nothing more, since that world
+drops whatever it waits for; under a hold, which brings no later index, the held
+tick's follows one of an earlier, and a relay asked for a world it cannot author asks
+for it at once, the authority itself where they are linked. The world a request is
+sent is the last keyframe read under the term held while that is new enough; a newer
+is captured once every `SnapshotCadenceMinTicks` at most, for all links together, and
+a peer left without asks again in its next answer. Indexes to a peer are spaced by its
+round trip, so a descent's request finds its tick retained. A link that cannot deliver
+a keyframe within `SnapshotKeyframeDrain` takes none on schedule but a held game's
+first, which no epoch waits behind: it has each round's index, meets the floor with
+proofs, takes a whole world on request and reports constrained. A receiver takes what
+one drain brings it in the order it can use it, the repairs, then the bodies, then the
+newest index, so it asks for no world it has in hand; and it measures the floor from
+the last world it installed or proved. Echoes carry the answering side's clock, and
+delivery rate is timed on it, since echoes a stalled path releases together arrive
+microseconds apart.
 
 ### 2.1 The playout buffer
 
 The paths deliver worlds of different ages: a whole body is one one-way delay old,
 a selective repair three, the root and then a round trip for the page hashes.
 Adopting each capture's tick would step the clock by up to two one-way delays and
-every shared actor with it, so a capture behind the clock is projected
-(multi-player §3.3) and moves nothing; the buffer is for the other direction.
+every shared actor with it, so a capture behind the clock is projected,
+`SnapshotProjectTicks` at most (multi-player §3.3), and moves nothing; the buffer
+is for the other direction.
 
 A correction describing a tick this instance has not reached, within
 `NetworkHoldTicks`, is held until it has. A manifest ahead of the clock is held the
@@ -231,11 +252,11 @@ whose tick was read neither way is compared against the present and counted in
 `snapshot.manifests_off_tick`; the repair it buys is correct but carries state a
 tick-exact comparison would not have. The newest arrival while one waits replaces
 it, so at most one is ever delayed and never by more than the hold window. One
-further ahead is adopted at its own tick as the jump it is, counted in
-`snapshot.corrections_jumped`, and supersedes the one still waiting: installed
-after it, that one would rewind the world past every crossing applied since. A
-hash-only acknowledgment behind the clock is not adopted: the world already equals
-it, and adopting its tick would be the rewind.
+further ahead, inside the horizon, is adopted at its own tick as the jump it is,
+counted in `snapshot.corrections_jumped`, and supersedes the one still waiting:
+installed after it, that one would rewind the world past every crossing applied
+since. A hash-only acknowledgment behind the clock is not adopted: the world
+already equals it, and adopting its tick would be the rewind.
 
 The host publishes at the close of the tick it describes rather than on a timer's
 phase: `TickClosed` wakes its pump, so an index leaves with the epoch of the same
@@ -1128,10 +1149,14 @@ The approaches are in three batches, and §5 orders them.
   their rows hold; the smaller travel together in one part; a delta correction is
   one part, its JSON behind a length and then the world delta in the same columns,
   each store's changed rows, removed entities and order. A receiver bounds every
-  count by the bytes left, each row and element costing a byte at least. The
-  manifest's rows, the shards and the journals stay JSON, so the manifest version
-  and the journal schema hold; the integrity hash stays over the rows' hashes in
-  capture order, which a receiver's row encoder reuses for every cell that held.
+  count by the bytes left, at the fewest a row or an element of it takes in its
+  columns, which the generator writes beside the count, and the entities a store
+  names by `parameter.SnapshotStoreMaxRows`; holding the rows to their ranges
+  (`World.ValidateSharedWorld`) takes 1.0 ms of the 12.6 a td world's stage does. The
+  manifest's rows, the shards and the
+  journals stay JSON, so the manifest version and the journal schema hold; the
+  integrity hash stays over the rows' hashes in capture order, which a receiver's
+  row encoder reuses for every cell that held.
   `vif-log` reads journals, which no wire body reaches, so it renders nothing new.
   A repair is worth sending while it costs less than the keyframe it stands in for
   (`repairIsWorthSending`), so with the world a twentieth of its bytes a repair

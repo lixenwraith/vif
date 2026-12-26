@@ -2,8 +2,13 @@ package network
 
 import (
 	"encoding/binary"
+	"errors"
+	"math"
 	"testing"
 )
+
+// anyTick is the horizon of a receiver that would take a transfer of any run and tick.
+const anyTick = math.MaxUint64
 
 // chunkHeaderFor builds a chunk header that declares a transfer of total bytes and
 // carries payload of its own. It is written by hand rather than through
@@ -21,13 +26,13 @@ func chunkHeaderFor(tick uint64, index, count, total uint32, payload []byte) []b
 
 // TestAssemblyAllocatesForBytesThatArrived: a declared length is the sender's claim,
 // so the receiver's buffer grows with the bytes that arrive rather than reserving for
-// it, or one 28-byte header would make it hold the whole ceiling, per source.
+// it, or one 29-byte header would make it hold the whole ceiling, per source.
 func TestAssemblyAllocatesForBytesThatArrived(t *testing.T) {
 	t.Parallel()
 	var asm SnapshotAssembly
 
 	// One first chunk of a transfer declaring the largest body the protocol allows.
-	admitted, done, err := asm.AddChunk(chunkHeaderFor(9, 0, 4096, MaxSnapshotBytes, []byte("first")))
+	admitted, done, err := asm.AddChunk(chunkHeaderFor(9, 0, 4096, MaxSnapshotBytes, []byte("first")), anyTick, anyTick)
 	if err != nil || !admitted || done {
 		t.Fatalf("first chunk: admitted=%v done=%v err=%v", admitted, done, err)
 	}
@@ -43,8 +48,38 @@ func TestAssemblyAllocatesForBytesThatArrived(t *testing.T) {
 func TestAssemblyRefusesABodyBeyondTheCeiling(t *testing.T) {
 	t.Parallel()
 	var asm SnapshotAssembly
-	if _, _, err := asm.AddChunk(chunkHeaderFor(9, 0, 2, MaxSnapshotBytes+1, []byte("x"))); err == nil {
+	if _, _, err := asm.AddChunk(chunkHeaderFor(9, 0, 2, MaxSnapshotBytes+1, []byte("x")), anyTick, anyTick); err == nil {
 		t.Fatal("a body past the ceiling was admitted")
+	}
+}
+
+// TestAChunkPastTheHorizonLeavesItsAssemblyAsItWas: a transfer naming a tick, or a run,
+// past the last its receiver may be sent would order ahead of every real one after it. It
+// is refused with the one under way kept, and one at the horizon completes.
+func TestAChunkPastTheHorizonLeavesItsAssemblyAsItWas(t *testing.T) {
+	t.Parallel()
+	const run, last = 0, 60
+	var asm SnapshotAssembly
+	if admitted, _, err := asm.AddChunk(chunkHeaderFor(9, 0, 2, 10, []byte("first")), run, last); err != nil || !admitted {
+		t.Fatalf("the transfer under way: admitted=%v err=%v", admitted, err)
+	}
+	later := chunkHeaderFor(1, 0, 1, 5, []byte("later"))
+	binary.BigEndian.PutUint64(later[0:8], run+1)
+	for what, frame := range map[string][]byte{
+		"tick": chunkHeaderFor(last+1, 0, 1, 5, []byte("later")), "run": later,
+	} {
+		if admitted, done, err := asm.AddChunk(frame, run, last); admitted || done || !errors.Is(err, ErrSnapshotAhead) {
+			t.Fatalf("a %s past the horizon: admitted=%v done=%v err=%v, want it refused", what, admitted, done, err)
+		}
+	}
+	if _, done, err := asm.AddChunk(chunkHeaderFor(9, 1, 2, 10, []byte("again")), run, last); err != nil || !done {
+		t.Fatalf("the transfer under way did not complete past a refused one: done=%v err=%v", done, err)
+	}
+	if _, done, err := asm.AddChunk(chunkHeaderFor(last, 0, 1, 5, []byte("whole")), run, last); err != nil || !done {
+		t.Fatalf("a transfer at the horizon did not complete: done=%v err=%v", done, err)
+	}
+	if tick, body := asm.Result(); tick != last || string(body) != "whole" {
+		t.Fatalf("the assembly holds tick %d and %q, want the last transfer's", tick, body)
 	}
 }
 

@@ -133,6 +133,7 @@ func (behind) Name() string            { return "behind" }
 func (behind) Update()                 {}
 func (behind) Reaches() bool           { return true }
 func (behind) Up() uint32              { return 0 }
+func (behind) Horizon() uint64         { return parameter.NetworkApplyWindowTicks }
 func (behind) Carries(uint32) bool     { return false }
 func (behind) Carry(uint32)            {}
 func (behind) CarriedOn(_, _ uint32)   {}

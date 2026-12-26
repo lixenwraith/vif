@@ -129,9 +129,14 @@ func (c *Corrector) Encoder() *snapshot.Encoder { return &c.encoder }
 
 // AdoptAuthority takes a header whose world this instance already holds: the
 // barrier's fences move to it and the ledger is settled against this world, which
-// the authority has just proved is its own.
+// the authority has just proved is its own. A game that ended since is none of this one's.
 func (c *Corrector) AdoptAuthority(h snapshot.CaptureHeader) {
-	c.world.RunSafe(func() { c.adoptSnapshotBarrierLocked(h) })
-	c.confirmPredictions(h.Tick, c.world)
-	c.world.RunSafe(func() { c.telemetry.InstallTick.Store(int64(h.Tick)) })
+	c.world.RunSafe(func() {
+		if c.run.Position().Run != h.Run {
+			return
+		}
+		c.adoptSnapshotBarrierLocked(h)
+		c.confirmPredictionsLocked(h.Tick, c.world)
+		c.telemetry.InstallTick.Store(int64(h.Tick))
+	})
 }

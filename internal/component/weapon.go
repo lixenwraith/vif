@@ -121,7 +121,7 @@ type GunLevel struct {
 // WeaponComponent is a cursor's loadout: charges and cooldown per kind, and main fire's cooldown.
 // Charges[wt] == 0 means weapon not owned; availability derives from Charges, no separate flag
 type WeaponComponent struct {
-	Charges          [WeaponCount]int
+	Charges          [WeaponCount]int `in:"..parameter.GunPathMax"`
 	Cooldown         [WeaponCount]time.Duration
 	Stream           [WeaponCount]time.Duration // until a capped kind's next stream shot; runs only while its Cooldown does, and stays with its author
 	MainFireCooldown time.Duration
@@ -130,7 +130,7 @@ type WeaponComponent struct {
 	// A scenario's upgrade path for the gun, GunLevels long: a gun of n charges fires
 	// level n and holds a charge per level; zero levels leave it on Aim
 	GunPath   [parameter.GunPathMax]GunLevel
-	GunLevels int
+	GunLevels int `in:"..parameter.GunPathMax"`
 }
 
 // ChargeCap is the charges the loadout holds of a kind at most: its spec's, or a

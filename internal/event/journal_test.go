@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 )
 
 // TestJournalPayloadRoundTrip populates every registered prototype, encodes it
@@ -34,7 +35,7 @@ func TestJournalPayloadRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatalf("decode: %v", err)
 				}
-				if !reflect.DeepEqual(proto, back) {
+				if !sameBits(reflect.ValueOf(proto), reflect.ValueOf(back)) {
 					t.Fatalf("round trip mismatch\nwant %#v\ngot  %#v", proto, back)
 				}
 			}
@@ -102,4 +103,93 @@ func fillValue(v reflect.Value, n *int) {
 			}
 		}
 	}
+}
+
+// sameBits reports two payloads alike field by field, a float by its bits, which the codec
+// carries: reflect.DeepEqual finds a NaN unlike itself.
+func sameBits(a, b reflect.Value) bool {
+	switch a.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+	case reflect.Pointer:
+		return a.IsNil() == b.IsNil() && (a.IsNil() || sameBits(a.Elem(), b.Elem()))
+	case reflect.Struct:
+		for i := range a.NumField() {
+			if !sameBits(a.Field(i), b.Field(i)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Slice, reflect.Array:
+		if a.Len() != b.Len() {
+			return false
+		}
+		for i := range a.Len() {
+			if !sameBits(a.Index(i), b.Index(i)) {
+				return false
+			}
+		}
+		return true
+	}
+	return a.Equal(b)
+}
+
+// FuzzAPayloadIsReadWholeOrRefused: whatever bytes come as a peer's epoch, the batch and
+// each payload it frames are read whole or refused, and one read is written back and read
+// again the same. A seed frames each event's payload, every field of it set.
+func FuzzAPayloadIsReadWholeOrRefused(f *testing.F) {
+	InitRegistry()
+	for et := EventNone + 1; et < EventTypeCount; et++ {
+		payload := NewPayloadStruct(et)
+		if payload != nil {
+			n := 0
+			fillValue(reflect.ValueOf(payload).Elem(), &n)
+		}
+		frame, encErr := NewWireFrame(GameEvent{Type: et, Domain: core.DomainPlayer, Seq: 7, Payload: payload})
+		if encErr != "" {
+			f.Fatalf("encode %s: %s", GetEventName(et), encErr)
+		}
+		body, err := EncodeWireBatch(WireBatch{Source: 2, Run: 1, ProducedTick: 100, Age: -3, Committed: true, Frames: []ScheduledWireFrame{
+			{Frame: frame, ApplyTick: 103},
+			{Frame: WireFrame{Event: et, Domain: core.DomainShared, Seq: 5}, ApplyTick: 101}, // bare, and a step back
+		}})
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(body)
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		batch, err := DecodeWireBatch(body)
+		if err != nil {
+			return
+		}
+		wrote, err := EncodeWireBatch(batch)
+		if err != nil {
+			t.Fatalf("a batch was read and is not written: %v", err)
+		}
+		if back, err := DecodeWireBatch(wrote); err != nil || !reflect.DeepEqual(back, batch) {
+			t.Fatalf("a batch written back reads %+v (%v), want %+v", back, err, batch)
+		}
+		if _, err := DecodeWireBatch(append(body[:len(body):len(body)], 0)); err == nil {
+			t.Fatalf("a batch of %d bytes was read with one more behind it", len(body))
+		}
+		for _, sent := range batch.Frames {
+			et, b := sent.Frame.Event, sent.Frame.Payload
+			p, err := DecodePayload(et, b)
+			if err != nil || p == nil {
+				continue
+			}
+			wrote, encErr := encodePayload(et, p)
+			if encErr != "" {
+				t.Fatalf("%s's payload was read and is not written: %s", GetEventName(et), encErr)
+			}
+			if back, err := DecodePayload(et, wrote); err != nil || !sameBits(reflect.ValueOf(back), reflect.ValueOf(p)) {
+				t.Fatalf("%s's payload written back reads %+v (%v), want %+v", GetEventName(et), back, err, p)
+			}
+			_, more := DecodePayload(et, append(b[:len(b):len(b)], 0))
+			if _, less := DecodePayload(et, b[:len(b)-1]); more == nil || less == nil && len(b) > 1 {
+				t.Fatalf("%s's payload was read in part: of %d bytes, one more %v, one fewer %v", GetEventName(et), len(b), more, less)
+			}
+		}
+	})
 }

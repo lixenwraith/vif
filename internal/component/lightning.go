@@ -25,15 +25,15 @@ var LightningColorNames = [...]string{
 // LightningComponent represents a transient electrical effect between two points
 type LightningComponent struct {
 	// Endpoint positions - used as fallback when entity is 0
-	OriginX, OriginY int
-	TargetX, TargetY int
+	OriginX, OriginY int `in:"CellMin..CellMax"`
+	TargetX, TargetY int `in:"CellMin..CellMax"`
 
 	// Entity tracking - resolved each frame by renderer (0 = use static position)
 	OriginEntity core.Entity
 	TargetEntity core.Entity
 
 	// Visual color variant (indexes into renderer LUTs)
-	ColorType LightningColorType
+	ColorType LightningColorType `in:"..LightningPurple"`
 
 	// Path determinism
 	PathSeed  uint64 // Seed for fractal path generation

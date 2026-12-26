@@ -14,6 +14,7 @@ type LeafFunc struct {
 	Type    string
 	Flatten string
 	Restore string
+	Outside string // its generated range check, nil with none (rangeFuncs)
 }
 
 // leafFuncs renders, for the placements and every store a player entity may sit
@@ -29,6 +30,14 @@ func leafFuncs(defs Definitions) []LeafFunc {
 	}
 	if len(out) > 64 {
 		panic(fmt.Sprintf("%d player stores: a frame names the stores it carries in 64 bits", len(out)))
+	}
+	for i := range out {
+		out[i].Outside = "nil"
+		for _, r := range defs.Ranges {
+			if r.Field == out[i].Field && r.Body != "" {
+				out[i].Outside = "outside" + r.Field
+			}
+		}
 	}
 	return out
 }
@@ -74,12 +83,13 @@ func (g *leafGen) walk(t types.Type, expr, where string, depth int) {
 	case *types.Array:
 		g.elements(u.Elem(), expr, where, depth)
 	case *types.Slice:
-		// An element costs a leaf at least, which bounds what a length may claim.
-		if leaves(u.Elem()) == 0 {
+		// What an element takes at the least bounds what a length may claim.
+		n := least(u.Elem(), false)
+		if n == 0 {
 			panic(fmt.Sprintf("%s: a slice of %s, which has no leaf, cannot be bounded", where, u.Elem()))
 		}
 		g.put = append(g.put, "dst = putLen(dst, "+expr+")")
-		g.take = append(g.take, "takeSlice(&"+expr+", r)")
+		g.take = append(g.take, fmt.Sprintf("takeSlice(&%s, r, %d)", expr, n))
 		g.elements(u.Elem(), expr, where, depth)
 	default:
 		panic(fmt.Sprintf("%s: %s has no leaf layout", where, t))

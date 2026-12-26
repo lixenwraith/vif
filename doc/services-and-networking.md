@@ -709,19 +709,37 @@ columns, the entities as deltas and then each field over every row, generated pe
 component ([netcode §4](netcode-design.md#a-columnar-keyframe-codec)); a delta
 correction is one part, its JSON behind a length and its world delta in the same
 columns; the manifest's rows and the shards that repair them stay JSON. The
-reassembled wire size is capped at `MaxSnapshotBytes` and the declared plain size
-at `MaxSnapshotPlainBytes`, which is eight times it. The two differ because the
-ratio is large and world-dependent: the storm high water's 352 KiB as JSON travels
-in 4.1 KiB, and the largest map the grid holds — 500x250 walled, which
-`wad/scenario/base/td` approaches — from 24.3 MiB to 1.1 MiB. One cap for both would
-refuse at the encoder a world whose bytes fit on the wire four times over.
+reassembled wire size is capped at `MaxSnapshotBytes`, 4 MiB, and what it expands to at
+`MaxSnapshotPlainBytes`, eight times it, or at its frame for a body of one, which
+travels plain; each reader takes its own codec alone. The largest map, 500x250, walled
+by one picture is a row a cell in four stores: 4.1 MiB plain, and 0.36 MiB on the wire,
+or 1.3 MiB where no two of its cells look alike. Walls that block nothing stack in a
+cell, so two such pictures take 8.2 MiB and 2.6. Walled a cell at a time in one style
+the map is 2.5 MiB and 10 kB, and `wad/scenario/base/td` at its largest, the most a
+shipped scenario makes, 1.2 MiB and 29 kB. As the JSON a repair and the world a journal
+records carry, one picture's rows are 37 MiB and a map's walled a cell at a time 24; a
+repair past the ceiling is answered with the whole world.
+
+What a capture carries beside its rows is held, as it is read, to what one is taken
+from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, and its
+crossing fences to their normal form, one an identity; its streams to the Shared
+domain; its status cells to the keys `SharedKey` admits, once each, with the machine's
+state inside its count. An index's header, and what a repair carries, are held alike.
+Its rows are held as it is staged, before one is written: each names an entity the
+Shared allocator issued, once in its store, every float is a number, every field is
+inside the range its component's tag gives ([Development
+§3](development.md#3-generated-code)), and a data species stands at a program, a
+state and a frame this scenario declares (`World.ValidateSharedWorld`). The systems
+whose record steers a loop or an index, adaptation, navigation, the wall and the
+environment, refuse one no run leaves before they take any of it, as the machine does
+one that names a region or a state this scenario lacks.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
-twenty-byte header make a receiver hold the whole ceiling. The reservation is
+29-byte header make a receiver hold the whole ceiling. The reservation is
 bounded by `snapshotReserve` and the buffer grows with the bytes that actually
 arrive, so what a peer can make a receiver hold is what that peer sends. Each chunk
-carries a 28-byte header before its payload:
+carries a 29-byte header before its payload:
 
 | Byte range | Width | Field |
 |---|---:|---|
@@ -730,6 +748,7 @@ carries a 28-byte header before its payload:
 | 16–19 | 4 | chunk index |
 | 20–23 | 4 | chunk count |
 | 24–27 | 4 | total body length |
+| 28 | 1 | 1 for a whole world, 0 for a difference or a repair, which name a baseline |
 
 `SnapshotAssembly` refuses a skipped predecessor, a frame that changes the
 transfer's shape, a body that overruns its declared length and a frame shorter than
@@ -737,43 +756,61 @@ the header. Each of those would otherwise reassemble into a world that looks
 installed and is not, which is worse than a refused join. The join's form (`Add`)
 also refuses anything out of order, because its chunks arrive on one stream nothing
 else owns. A correction arrives over a mesh, where the same tick reaches a node by
-several paths, so `AddChunk` passes over a chunk it already took, any chunk of a
-tick it already assembled whole, and a transfer already in flight when it started
-listening; a newer transfer supersedes a half-assembled one from its own first
-chunk. What `AddChunk` admitted is exactly what a relay forwards. The gate's
-`SessionOffer` names `snapshot_tick` and `snapshot_bytes` before the transfer
-starts, so a stream that stops halfway is a failed join rather than a world
-installed from a prefix.
+several paths, so `AddChunk` passes over a chunk it already took, any copy of a body it
+already assembled, any older one's, and a transfer already in flight when it started
+listening; a newer transfer supersedes a half-assembled one from its own first chunk,
+and the whole world of a tick is newer than the difference of it. What `AddChunk` admitted is exactly what a relay forwards. A chunk is taken on
+a run's way up alone ([Multiplayer
+§3.5](multi-player.md#35-command-frames-the-commit-and-pacing)), so the authority
+takes none, and only up to the next run and the horizon, `NetworkApplyWindowTicks`
+past the newest tick the authority is known to have closed, or past this run's own
+clock where that is later: one further on would order ahead of every real transfer
+after it. An epoch refused for standing past the apply window is believed of the
+authority's clock once another stands within a window of it (`NetworkSystem.Horizon`),
+so a run that stopped takes the world that brings it back, whatever it missed, and no
+single epoch past that window moves the horizon. With no way up a chunk is read off any link, as a later
+host's comes beside its record, and its body is refused off all but the way up as it is
+resolved. The gate's `SessionOffer`
+names `snapshot_tick` and `snapshot_bytes` before the transfer starts, so a stream
+that stops halfway is a failed join rather than a world installed from a prefix.
 
 `MsgStateManifest` (0x28), `MsgStateRequest` (0x29) and `MsgStateShard` (0x2A) are
 the selective exchange, and they are the only three messages in this
 protocol that form a request/response pair carrying game state. A manifest is a
 compact index over the same capture a correction would have carried: the root, the
 capture header and the partition, each section's page count where it is more than
-one. A request is a receiver's answer to one: an acknowledgment that the roots
-agreed, or the page hashes of every section of its own index under that partition.
-A shard set is the repair the second kind provokes, so a repair is one round trip
-from its root.
+one, a power of two up to `SnapshotManifestMaxPages`, refused otherwise as it is
+read. A request is a receiver's answer to one: an acknowledgment that the roots
+agreed, or the page hashes of every section of its own index under that partition. A
+shard set is the repair the second kind provokes, so a repair is one round trip from
+its root.
 
 A manifest and a request are one frame each. A shard set is chunked and paced as a
 correction body is (`SnapshotCorrectionChunkBytes`), so on a slow link an epoch
-behind it waits a few chunks, and it is bounded by the keyframe it stands in for:
-the one the authority has measured, or at a relay, which measures none, the whole
-worlds it installed. A repair wider than that is not a repair: the host answers it
-with a keyframe, which is self-sufficient. All three use a capture's 10-byte
-envelope. A shard set is deflated in it and passes the link raw; a manifest and a
-request carry the plain codec, because they repeat their predecessors and compress
-against them on the link's stream.
+behind it waits a few chunks, and it is bounded by the keyframe it stands in for, or
+at a relay, which has no whole world to send instead, by the transfer ceiling alone. A
+repair wider than that is not a repair: the host answers it with a keyframe, which is
+self-sufficient. All use a capture's 10-byte envelope. A
+shard set is deflated in it and passes the link raw; a manifest, a request and a
+relay's unserved notice carry the plain codec, because they repeat their predecessors
+and compress against them on the link's stream. A request names sections the build
+indexes, each once and with a hash a page, and each participant behind its sender
+once, in the order of their identities and `MaxPlayers` at most; any other is refused as
+it is read.
 
 A manifest travels outward one link at a time. A participant with more than one
 link forwards the newest one it answered to the participants behind it — but only
 once it can itself answer that tick, so a question is never passed to someone whose
 neighbor would have to refuse it — and their requests come back to that neighbor,
 which serves them from its retention. A relay behind a relay does the same, and
-each answer upstream names who it answers for, nested. A request and a repair are
-never forwarded: a relay that does not hold the manifest a request names answers
-`MsgStateUnserved` rather than routing the request onward, and the receiver
-degrades to the whole world the keyframe cadence is flooding anyway.
+each answer upstream names who it answers for, nested. A manifest is answered on the
+way up alone and inside the horizon a correction's chunk is held to, and a copy of one
+already asked about, by a second way up, asks nothing; a repair and an unserved notice
+are taken from the link a repair was asked of, and a request from a link behind its reader,
+`SnapshotCorrectionQueue` waiting a link. A request and a repair are never forwarded:
+a relay that does not hold the manifest a request names answers `MsgStateUnserved`
+rather than routing the request onward, and the receiver degrades to the whole world
+the keyframe cadence is flooding anyway.
 
 Retention is what makes a relayed answer sound. Every instance keeps an index over
 each authoritative capture it can *prove* it holds — a whole correction that
@@ -800,8 +837,10 @@ handoff record and never adopted from an artifact, so an unheralded higher term 
 a split brain to report rather than a fast successor to follow. Where an index or a
 request brings one, its link is no way up until a record moves the receiver, which asks
 for that record there, once a second, with its own loss notice (`Authority.ask`), if it
-would take it off that link. A correction's body and a repair name no link they came on,
-and move nothing.
+would take it off that link; a run with no way up reads an index off any link for that
+alone. A correction's body does the same on the link its last chunk came on, and a
+repair, which answers a request made under the held term, names no link and moves
+nothing.
 
 | Message | Payload | Sent by |
 |---|---|---|
@@ -811,16 +850,18 @@ and move nothing.
 Both are flooded and deduplicated by content rather than by a hop count: a report
 says one thing once, kept only for a term the session can be at, from the lost one to
 the last its list could reach, and a handoff is adopted once; a survivor forwards a
-record only to the links it carries. A notice carries no election input, because the
-election has none — it carries the *news*, which is load-bearing on its own: the
-departure crossing that would have said the authority is gone has exactly one producer
-and that producer is what went, so a participant two links away learns of the loss here
-or not at all. The host's first act under its term is to cross that departure
-itself. A membership report is how the host counts its group: it resumes once every
-survivor's has reached it ([Multiplayer](multi-player.md#51-succession) §5.1), and a
-survivor that follows it through a relay names that relay, which passes on to it from
-then on if it is one the relay carries at all, and on whose link each instance the
-report reaches takes the survivor from then on ([Multiplayer
+record only to the links it carries. They wait to be read in a queue where each link
+has a share of its own (`maxQueuedAuthorityFrames`). A notice carries no election
+input, because the election has none — it carries the *news*, which is load-bearing
+on its own: the departure crossing that would have said the authority is gone has
+exactly one producer and that producer is what went, so a participant two links away
+learns of the loss here or not at all. The host's first act under its term is to
+cross that departure itself. A membership report is how the host counts its group: it
+resumes once every survivor's has reached it
+([Multiplayer](multi-player.md#51-succession) §5.1), and a survivor that follows it
+through a relay names that relay, which passes on to it from then on if it is one the
+relay carries at all, and on whose link each instance the report reaches takes the
+survivor from then on ([Multiplayer
 §5](multi-player.md#5-membership-topology-and-authority-continuity)).
 
 There is no vote. `network.SuccessionCandidates` lists the chain's participants in
@@ -907,28 +948,28 @@ ceiling, which is the largest gap two participants legitimately hold at once, pl
 one convergence floor for a peer running ahead. `NetworkScheduledMax` and
 `NetworkScheduledBytes` bound what is held inside that window — a count for many
 small artifacts and a byte total for few large ones, the same pair the replay
-suffix uses — and `NetworkScheduledPerSource` gives each participant an equal share
-of the count, so a flooding peer fills its own share rather than everyone's, here as
-in the port's queue. Those bound what is held, and `NetworkIngressBytesPerSecond` how
-fast, read from each link's own count of the bytes it decoded, whatever became of the
-frames (`LinkMeasuringPort.Ingress`); none bounds how much lands on one tick, where
-sixteen shares aimed together were 4,096 crossings into an event queue of 2,048, which
-drops its oldest unread. So a source
-lands `NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks
-after, wherever a tick is chosen: an instance stamps its own so, the commit moves a
-guest's past it on, and an instance behind its session applies its overdue copies
-a share a tick, oldest first. Every share landing at once is a quarter of the queue
-(`EventQueueSize / (4 * MaxPlayers)`), the rest left to the tick's own events and
-to what the crossings' handlers push, and a fight's most from one source on one
-tick was 19 (netcode design §3.5's harness). A larger queue would hold such a tick
-and still run it whole, and a schedule under the queue's size would bound what a
-source holds across its lead instead of what it lands at once. Both
-refusals are counted separately from a decode failure
-(`network.artifacts_refused_tick`, `network.artifacts_schedule_full`), because a
-frame this instance read and refused is a different diagnosis from one it could not
-read. What a source holds in the schedule, and its load a tick, are counted only for an
-epoch not taken already: one sent again against a full schedule costs 0.2 µs, and 6.3 µs
-where the counting comes first.
+suffix uses — and each participant has an equal share of both
+(`NetworkScheduledPerSource`), so a flooding peer fills its own rather than
+everyone's, here as in the port's queue. Those bound what is held, and
+`NetworkIngressBytesPerSecond` how fast, read from each link's own count of the bytes
+it decoded, whatever became of the frames (`LinkMeasuringPort.Ingress`); none bounds
+how much lands on one tick, where sixteen shares aimed together were 4,096 crossings
+into an event queue of 2,048, which drops its oldest unread. So a source lands
+`NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks after,
+wherever a tick is chosen: an instance stamps its own so, the commit moves a guest's
+past it on, and an instance behind its session applies its overdue copies a share a
+tick, oldest first. Every share landing at once is a quarter of the queue
+(`EventQueueSize / (4 * MaxPlayers)`), the rest left to the tick's own events and to
+what the crossings' handlers push, and a fight's most from one source on one tick was
+19 (netcode design §3.5's harness). A larger queue would hold such a tick and still
+run it whole, and a schedule under the queue's size would bound what a source holds
+across its lead instead of what it lands at once. Both refusals are counted
+separately from a decode failure (`network.artifacts_refused_tick`,
+`network.artifacts_schedule_full`), because a frame this instance read and refused is
+a different diagnosis from one it could not read. What a source holds in the
+schedule, and its load a tick, are counted only for an epoch not taken already: one
+sent again against a full schedule costs 0.2 µs, and 6.3 µs where the counting comes
+first.
 
 The barrier is engaged for the life of a session run rather than while a peer is
 attached: the tick an artifact applies at is what a replay or a mid-run catch-up
@@ -992,15 +1033,16 @@ person's run in a session of its own and any other as a local fork that keeps
 
 The host publishes its world as a whole capture and a delta against the last whole
 one in between, chunked under `MsgStateCorrection` and reassembled once per node,
-whichever link a chunk arrives on. A node passes the chunks it admitted down to
-the links behind it, as it does committed epochs, so the authority reaches a
-participant the host is not linked to directly. A guest queues what arrives and installs the newest
-that resolves between two ticks, into a staging world built once and re-used; the
-`snapshot.correction` group carries what it cost and how far its prediction had
-drifted. Measured at the storm high water (`TestCostAtTheStormHighWater`), the
-schema's 25 KiB delta and 352 KiB keyframe compress to about 3.0 KiB and 4.1 KiB.
-With one keyframe in ten that is about 15.6 KiB/s at the 5 Hz nominal cadence;
-full compressed keyframes would be about 20.4 KiB/s.
+each chunk taken where §8 says. A node passes the chunks it admitted down
+to the links behind it, as it does committed epochs, so the authority reaches a
+participant the host is not linked to directly. A guest queues what arrives and
+installs the newest that resolves between two ticks, into a staging world built once
+and re-used; the `snapshot.correction` group carries what it cost and how far its
+prediction had drifted. Measured at the storm high water
+(`TestCostAtTheStormHighWater`), the schema's 25 KiB delta and 352 KiB keyframe
+compress to about 3.0 KiB and 4.1 KiB. With one keyframe in ten that is about 15.6
+KiB/s at the 5 Hz nominal cadence; full compressed keyframes would be about 20.4
+KiB/s.
 
 **The cadence is chosen, not fixed.** `SnapshotCorrectionTicks` and
 `SnapshotKeyframeCorrections` are the *nominal* operating point; what a peer
@@ -1024,8 +1066,8 @@ never cross it. A link that cannot carry one whole world per floor window is
 refused at admission — measured from the join's own transfer, which is the only
 rate available before a probe has completed a round trip — and reported as an
 unrecoverable operating condition mid-session, on the host from its estimate and
-on the guest from `snapshot.cadence_keyframe_age_ticks`, which is whether one
-actually arrived.
+on the guest from `snapshot.cadence_keyframe_age_ticks`, which is how long since one
+was installed or proved there.
 
 Beside them the authority surface says who is publishing at all.
 `network.authority` groups the term this instance holds, the participant it

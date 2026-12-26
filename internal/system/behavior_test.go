@@ -198,6 +198,25 @@ func TestAWardenWindsUpPastItsRangeThenChargesTheCellItStored(t *testing.T) {
 	}
 }
 
+// TestADataSpeciesMovesWithinWhatItsRowSays: whatever its physics, its charge and what hit
+// it add up to, a body moves at bodySpeedMax at most, every bounce kept, so its row stays one
+// a peer's decoded world may hold.
+func TestADataSpeciesMovesWithinWhatItsRowSays(t *testing.T) {
+	ctx, s, header := newWardenWorld(t, wardenX+8, wardenY)
+	w := ctx.World
+	b, _ := w.Components.Behavior.GetPtr(header)
+	w.Resources.Behaviors[b.Program].Restitution = 1
+	k, _ := w.Components.Kinetic.GetPtr(header)
+	for tick := range 20 {
+		k.VelX, k.VelY = 3*component.SpeedMax, -component.SpeedMax
+		stepBehaviors(w, s)
+		world := w.CaptureSharedWorld()
+		if err := w.ValidateSharedWorld(&world); err != nil || math.Hypot(k.VelX, k.VelY) > bodySpeedMax*(1+1e-9) {
+			t.Fatalf("tick %d: a body moves at %g, %g, want %g at most: %v", tick, k.VelX, k.VelY, bodySpeedMax, err)
+		}
+	}
+}
+
 // TestALandingProbedAtItsPostFliesTheBodyBackToItsSpawnCell: to = "post" names the
 // cell the header spawned on, so a sortie that stored its target's cell stores its
 // post next
@@ -386,16 +405,25 @@ on_update = [{ action = "Flee", payload = { pace = ` + pace + ` } }]
 	if math.Abs(pull[1]-2*pull[0]) > 1e-12 {
 		t.Fatalf("twice the pace pulled %.4f, once %.4f", pull[1], pull[0])
 	}
+}
 
-	doc, err := toml.NewParser([]byte(wardenHead("Run") + `
-[states.Run]
-on_update = [{ action = "Flee", payload = { pace = -1.0 } }]
-`)).Parse()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := CompileBehaviors(map[string]map[string]any{"warden": doc}, nil); err == nil || !strings.Contains(err.Error(), "pace") {
-		t.Fatalf("a negative pace compiled: %v", err)
+// TestAVerbAsksWhatABodyCanFly: a pace is a multiple of the prototype's speed and an orbit a
+// circle a map may hold, so no speed made of either is anything but a number.
+func TestAVerbAsksWhatABodyCanFly(t *testing.T) {
+	for verb, want := range map[string]string{
+		`{ action = "Flee", payload = { pace = -1.0 } }`:                                    "pace -1 is not a positive multiple",
+		`{ action = "Flee", payload = { pace = 1e155 } }`:                                   "pace 1e+155 is not a positive multiple",
+		`{ action = "Orbit", payload = { to = "stored", radius = 1e305, lap_ms = 1 } }`:     "radius 1e+305 is not a positive number of cells",
+		`{ action = "Orbit", payload = { to = "stored", radius = 2000.0, lap_ms = 1000 } }`: "",
+		`{ action = "Flee", payload = { pace = 100.0 } }`:                                   "",
+	} {
+		doc, err := toml.NewParser([]byte(wardenHead("Run") + "\n[states.Run]\non_update = [" + verb + "]\n")).Parse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CompileBehaviors(map[string]map[string]any{"warden": doc}, nil); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s compiled with %v, want %q", verb, err, want)
+		}
 	}
 }
 
@@ -436,6 +464,28 @@ transitions = [{ trigger = "Timeout", target = "Fire" }]
 		armed := flags != `[]`
 		if shots[fire] == 0 || armed != (shots[1-fire] == 0) {
 			t.Fatalf("flags %s: %d shots in Fire and %d in Hold, want Hold firing only when no state is armed", flags, shots[fire], shots[1-fire])
+		}
+	}
+}
+
+// TestAMountsRayIsNoWiderThanAMap: a mount names a lane there is, and a ray's width
+// and a muzzle no map is wider than, or no host carries it
+func TestAMountsRayIsNoWiderThanAMap(t *testing.T) {
+	const most = parameter.MaxMapWidth
+	for _, c := range []struct {
+		lane, width int
+		muzzle      float64
+		taken       bool
+	}{
+		{component.MountLanes, most, most, true},
+		{0, 0, -most, true},
+		{component.MountLanes + 1, 0, 0, false},
+		{0, most + 1, 0, false},
+		{0, 0, most + 1, false},
+		{0, 0, -most - 1, false},
+	} {
+		if fault := mountFault(&event.MountRequestPayload{Weapon: component.WeaponRod, Lane: c.lane, Width: c.width, Muzzle: c.muzzle}); (fault == "") != c.taken {
+			t.Errorf("%+v: fault %q", c, fault)
 		}
 	}
 }
@@ -569,6 +619,26 @@ transitions = [{ trigger = "Timeout", target = "Fly" }]
 	reg := w.Resources.Status.Ints
 	if left, count := reg.Get("behavior.warden.left").Load(), reg.Get("behavior.warden.count").Load(); left != 1 || count != 0 {
 		t.Fatalf("behavior.warden.left = %d and count = %d, want 1 and 0", left, count)
+	}
+}
+
+// TestABodyFarBehindShowsTheFrameItIsAt: a body whose frame has shown for many of its
+// pattern's lengths is at the frame that many on, however many, in one step
+func TestABodyFarBehindShowsTheFrameItIsAt(t *testing.T) {
+	ctx, s, warden := newWardenWorld(t, wardenX+2, wardenY)
+	b, _ := ctx.World.Components.Behavior.GetPtr(warden)
+	proto := &ctx.World.Resources.Behaviors[b.Program]
+	frames, started := time.Duration(len(proto.Look.Frames)), time.Now()
+	for _, behind := range []time.Duration{0, proto.Pattern, 8*proto.Pattern - parameter.GameUpdateInterval, math.MaxInt64 - parameter.GameUpdateInterval} {
+		b.PatternIndex, b.PatternElapsed = 1, behind
+		stepBehaviors(ctx.World, s)
+		shown := behind + parameter.GameUpdateInterval
+		if want := int((1 + shown/proto.Pattern) % frames); b.PatternIndex != want || b.PatternElapsed != shown%proto.Pattern {
+			t.Errorf("%v on, a body shows frame %d for %v, want %d for %v", shown, b.PatternIndex, b.PatternElapsed, want, shown%proto.Pattern)
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("four steps took %v, a frame at a time", took)
 	}
 }
 

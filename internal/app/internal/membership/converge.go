@@ -115,12 +115,14 @@ func (m *Membership) Downstream() (out []uint32) {
 }
 
 // relayLinks is the network system as the session layer asks it about paths:
-// whether this run reaches its authority and on which link, whose artifacts it
-// carries there, and on which link one it holds none to is carried here.
+// whether this run reaches its authority and on which link, how late a tick what that
+// sends may describe, whose artifacts it carries there, and on which link one it holds
+// none to is carried here.
 type relayLinks interface {
 	Reaches() bool
 	Up() uint32
 	WayUp(from uint32) bool
+	Horizon() uint64
 	Carries(id uint32) bool
 	Carrier(id uint32) uint32
 	Relays(id uint32) bool
@@ -176,6 +178,11 @@ func (m *Membership) LetGo(id uint32) { m.links(func(l relayLinks) { l.LetGo(id)
 func (m *Membership) WayUp(from uint32) (up bool) {
 	m.links(func(l relayLinks) { up = l.WayUp(from) })
 	return up
+}
+
+func (m *Membership) Horizon() (tick uint64) {
+	m.links(func(l relayLinks) { tick = l.Horizon() })
+	return tick
 }
 
 // DrainOffTick translates whatever the endpoint holds without advancing a tick, so
@@ -309,9 +316,9 @@ func (m *Membership) SetStatusMessage(msg string, kind parameter.StatusKind) {
 // receiveCorrection queues one reassembled correction. It is the seam every
 // transport binds to, so a correction reaches the same queue however this run came
 // to be in a session. Caller holds the world lock: take the bytes and nothing else.
-func (m *Membership) receiveCorrection(_ uint64, body []byte) {
+func (m *Membership) receiveCorrection(from uint32, body []byte) {
 	if m.corrections != nil {
-		m.corrections.Receive(body)
+		m.corrections.Receive(from, body)
 	}
 }
 

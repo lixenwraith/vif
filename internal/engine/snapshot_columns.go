@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // A store's rows travel in columns (SharedWorldEncodeStoreColumns): the row count,
@@ -71,8 +72,8 @@ func appendEntities(dst []byte, es []core.Entity) []byte {
 }
 
 // columnReader reads columns back, keeping the first fault: a read after it does
-// nothing, so a decoder reads to its end and asks once. promised is every row and
-// element a count has claimed, which the bytes must cover at one each.
+// nothing, so a decoder reads to its end and asks once. promised is the least every
+// row and element a count has claimed takes, which the bytes must cover.
 type columnReader struct {
 	data     []byte
 	pos      int
@@ -129,20 +130,36 @@ func (r *columnReader) bytes(n int) []byte {
 	return b
 }
 
-// promise admits a count of rows or elements the bytes left can cover.
-func (r *columnReader) promise(n uint64) int {
+// promise admits a count of what takes a byte each or more, where the bytes left
+// cover it.
+func (r *columnReader) promise(n uint64) int { return r.promiseOf(n, 1) }
+
+// promiseOf is promise for rows or elements that take least bytes each or more.
+func (r *columnReader) promiseOf(n uint64, least int) int {
 	if r.err != nil {
 		return 0
 	}
-	if n > uint64(r.left()) || r.promised+int(n) > len(r.data) {
+	if n > uint64(r.left()/least) || r.promised+int(n)*least > len(r.data) {
 		r.fail("%d rows claimed of %d bytes", n, r.left())
 		return 0
 	}
-	r.promised += int(n)
+	r.promised += int(n) * least
 	return int(n)
 }
 
+// promiseEntities is promiseOf for the entities one store names.
+func (r *columnReader) promiseEntities(n uint64, least int) int {
+	if n > parameter.SnapshotStoreMaxRows {
+		r.fail("%d rows claimed of the %d a store may name", n, parameter.SnapshotStoreMaxRows)
+		return 0
+	}
+	return r.promiseOf(n, least)
+}
+
 func (r *columnReader) rows() int { return r.promise(r.uvarint()) }
+
+// rowsOf reads a store's row count, a row taking least bytes or more.
+func (r *columnReader) rowsOf(least int) int { return r.promiseEntities(r.uvarint(), least) }
 
 // done reports the first fault, or a body with bytes past its last column.
 func (r *columnReader) done() error {
@@ -201,13 +218,14 @@ func readString[T ~string](p *T, r *columnReader) {
 	}
 }
 
-func readSlice[T any](p *[]T, r *columnReader) {
+// readSlice reads a slice's length, an element taking least bytes or more.
+func readSlice[T any](p *[]T, r *columnReader, least int) {
 	n := r.uvarint()
 	if n == 0 {
 		*p = nil
 		return
 	}
-	*p = make([]T, r.promise(n-1))
+	*p = make([]T, r.promiseOf(n-1, least))
 }
 
 func readEntityColumn[T any](rows []StoreEntry[T], r *columnReader) {
@@ -223,7 +241,7 @@ func readEntities(r *columnReader) []core.Entity {
 	if n == 0 {
 		return nil
 	}
-	out := make([]core.Entity, r.promise(n-1))
+	out := make([]core.Entity, r.promiseEntities(n-1, 1))
 	var prev int64
 	for i := range out {
 		prev += r.varint()

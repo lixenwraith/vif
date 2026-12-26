@@ -1,8 +1,10 @@
 package system
 
 import (
+	"math"
 	"testing"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
@@ -183,6 +185,46 @@ func TestASteppedShieldsEnergyOnlyRunsDown(t *testing.T) {
 	energies.addEnergy(stepped, 100*step, false, component.EnergyDeltaReward)
 	if energy, _ := w.Components.Energy.GetPtr(stepped); energy.Current != 5*step+step/2 {
 		t.Fatalf("a reward leaves a stepped shield %d, want the %d it held", energy.Current, 5*step+step/2)
+	}
+}
+
+// TestABoltStandsOnCellsAComponentMayHold: a bolt asked for or moved further off than
+// any cell a component holds stands at the nearest, and one of no color there is stays out
+func TestABoltStandsOnCellsAComponentMayHold(t *testing.T) {
+	w, cursor, _ := testCursorWorld(t)
+	bolts := ready(NewLightningSystem(w)).(*LightningSystem)
+	spawn := func(c component.LightningColorType) {
+		bolts.HandleEvent(event.GameEvent{Type: event.EventLightningSpawnRequest, Payload: &event.LightningSpawnRequestPayload{
+			Owner: cursor, OriginX: math.MinInt, OriginY: 5, TargetX: math.MaxInt, TargetY: component.CellMax + 1, ColorType: c}})
+	}
+	if spawn(component.LightningPurple + 1); w.Components.Lightning.CountEntities() != 0 {
+		t.Fatal("a bolt of no color stands")
+	}
+	spawn(component.LightningPurple)
+	bolt, ok := w.Components.Lightning.GetPtr(w.Components.Lightning.Entities()[0])
+	if !ok || bolt.OriginX != component.CellMin || bolt.OriginY != 5 || bolt.TargetX != component.CellMax || bolt.TargetY != component.CellMax {
+		t.Fatalf("the bolt runs %+v", bolt)
+	}
+	bolts.HandleEvent(event.GameEvent{Type: event.EventLightningUpdateRequest, Payload: &event.LightningUpdateRequestPayload{
+		Owner: cursor, TargetX: 7, TargetY: math.MinInt}})
+	if bolt.TargetX != 7 || bolt.TargetY != component.CellMin {
+		t.Fatalf("moved, the bolt runs to %d,%d", bolt.TargetX, bolt.TargetY)
+	}
+}
+
+// TestAShieldShowsTheLeastEnergyAsTheMost: a stepped shield is colored by how much
+// energy it holds of either sign, down to the least a count goes
+func TestAShieldShowsTheLeastEnergyAsTheMost(t *testing.T) {
+	w, cursor, _ := testCursorWorld(t)
+	shields := ready(NewShieldSystem(w)).(*ShieldSystem)
+	shield, _ := w.Components.Shield.GetPtr(cursor)
+	shield.Active, shield.Step = true, 1
+	for _, energy := range []int64{math.MinInt64, -math.MaxInt64, math.MaxInt64} {
+		w.Components.Energy.SetComponent(cursor, component.EnergyComponent{Current: energy})
+		shield.Color = color.RGB{}
+		if shields.Update(); shield.Color != visual.ShieldRamp[len(visual.ShieldRamp)-1] {
+			t.Errorf("a shield of %d energy shows %v, want the ramp's last", energy, shield.Color)
+		}
 	}
 }
 

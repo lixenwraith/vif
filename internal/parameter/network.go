@@ -392,6 +392,11 @@ const (
 	// should cost freshness, never the newest authority.
 	SnapshotCorrectionQueue = 4
 
+	// SnapshotTickMax is the last tick a capture may describe. The clock an install sets
+	// from it stands 217 years past its epoch at the longest tick, inside the 262 an
+	// instant's nanoseconds hold, and no sum on a tick wraps.
+	SnapshotTickMax = 1 << 36
+
 	// === Hash-guided selective correction ===
 
 	// SnapshotManifestPageRows is how many rows a manifest page holds at the nominal
@@ -407,6 +412,11 @@ const (
 	// amount of wire however large the store grows.
 	SnapshotManifestMaxPages = 64
 
+	// SnapshotStoreMaxRows bounds the entities one store of a capture may name at all the
+	// grid holds, since a wall that blocks nothing stacks in its cell. A store a run could
+	// fill reaches the capture's plain ceiling first, which its encoder says.
+	SnapshotStoreMaxRows = MaxEntitiesPerCell * MaxMapCells
+
 	// SnapshotManifestRetention is how many recent captures and manifests a host
 	// keeps so it can answer a request naming an earlier one. A peer's indexes are
 	// spaced so its descent, two round trips, stays inside them; a request naming a
@@ -414,18 +424,23 @@ const (
 	SnapshotManifestRetention = 4
 
 	// SnapshotManifestSilenceCorrections is how many manifests, beyond those its
-	// round trip and backlog hold in flight, a peer may leave unanswered before it
-	// is sent whole bodies again. Every manifest is answered, so silence means the
-	// answer cannot get back — a peer reached only by relay, or an uplink that
-	// failed — and neither is repaired selectively.
+	// round trip and backlog hold in flight, a peer may leave unanswered before it is
+	// sent whole bodies beside them. Silence means an answer that cannot get back, or a
+	// guest too far past its host to install one (SnapshotProjectTicks), and neither is
+	// repaired selectively until it answers again.
 	SnapshotManifestSilenceCorrections = 3
 
-	// SnapshotReplayTicks, SnapshotReplayRecords and SnapshotReplayBytes bound the
-	// suffix of its own crossings an instance retains for replay after a correction:
-	// the useful span (one convergence floor), a participant acting far faster than
-	// the cadence, and a pathological payload. A replay that needs a dropped record
-	// is refused whole rather than run partial, since a partial replay is a guess.
-	SnapshotReplayTicks   = SnapshotFloorKeyframeTicks
+	// SnapshotProjectTicks is how far behind its receiver's clock a capture may be and
+	// still be projected to it: one convergence floor, and the ticks a crossing may land
+	// late past it. One further behind is refused, and what retention keeps feeds the rest.
+	SnapshotProjectTicks = SnapshotFloorKeyframeTicks + NetworkCommitLateTicks
+
+	// SnapshotReplayTicks, SnapshotReplayRecords and SnapshotReplayBytes bound what an
+	// instance retains of one source's crossings for replay after a correction: the longest
+	// projection's ticks and those its first may have been committed late by, a participant
+	// acting far faster than the cadence, and a pathological payload. With one of its own
+	// dropped it replays none, a partial replay being a guess; the others' go as they reach.
+	SnapshotReplayTicks   = SnapshotProjectTicks + NetworkCommitLateTicks
 	SnapshotReplayRecords = 512
 	SnapshotReplayBytes   = 256 << 10
 
@@ -493,8 +508,8 @@ const (
 	NetworkScheduledMax   = 4096
 	NetworkScheduledBytes = 4 << 20
 
-	// NetworkScheduledPerSource is one participant's share of the schedule, so a
-	// flooding peer fills its own share rather than everyone's.
+	// NetworkScheduledPerSource is one participant's share of the schedule's count, as an
+	// equal part of its bytes is, so a flooding peer fills its own rather than everyone's.
 	NetworkScheduledPerSource = NetworkScheduledMax / MaxPlayers
 
 	// NetworkStatesPerSlot bounds the owner syncs one slot may have waiting for their
@@ -612,6 +627,11 @@ const (
 	// FeedPlayerStaleTicks is how many of its ticks a viewer shows a player domain
 	// its feed has sent no frame of: the run that played it left, or shows it no more.
 	FeedPlayerStaleTicks = 2 * FeedRecordTicks
+
+	// FeedPlayerHeld is the most rows and leaves a viewer holds of one player domain:
+	// what the largest record could carry whole at a byte each, so a domain grown past
+	// it is one its host could not send the next viewer either.
+	FeedPlayerHeld = 1 << 20
 
 	// FeedPlayerFrameBytes is what the changed rows of one tick's player frame may
 	// weigh before its larger stores take turns: a calm tick's fit whole, and in a

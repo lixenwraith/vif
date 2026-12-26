@@ -5,11 +5,17 @@ package membership
 
 import (
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
@@ -189,5 +195,107 @@ func TestAHostsOwnOneSeatRefusesADialForGood(t *testing.T) {
 	if err := m.fullLocked(); !errors.Is(err, &network.Refusal{Code: network.RefusalNoSeat}) || network.RetryOf(err) != network.RetryNever ||
 		!strings.Contains(err.Error(), "seats one player, so others can only spectate") {
 		t.Fatalf("a dial at a host whose one seat is its own was refused %v; want no seat, for good, others spectating", err)
+	}
+}
+
+// TestAViewerLetsGoOfADomainItsFeedShowsNoMore: a slot a viewer's feed has sent no frame
+// of for parameter.FeedPlayerStaleTicks is let go with what its coder held, the one shown
+// emptied from the viewer's world, and the slot's next whole frame starts it again.
+func TestAViewerLetsGoOfADomainItsFeedShowsNoMore(t *testing.T) {
+	t.Parallel()
+	const slot = 1
+	played := engine.NewWorld()
+	glyph := played.CreateEntity(core.DomainPlayer)
+	played.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'a'})
+	var enc engine.PlayerCoder
+	frame := func(whole bool) []byte { return enc.Encode([]byte{slot}, played, whole, 0) }
+
+	m := wraithWorld(component.CursorComponent{Slot: slot, PeerID: 2})(-1)
+	m.world.Watch()
+	m.world.Follow(slot, 0)
+	holds := func() bool { return m.world.Components.Glyph.HasEntity(glyph) }
+	m.receivePlayerFrame(frame(true))
+	for range parameter.FeedPlayerStaleTicks {
+		if m.takeShown(); !holds() {
+			t.Fatal("a viewer let go of the domain it looks at before it was stale")
+		}
+	}
+	if m.takeShown(); m.showings[slot] != nil || holds() {
+		t.Fatalf("past the stale ticks the slot is kept %t and its domain shown %t, want neither", m.showings[slot] != nil, holds())
+	}
+	m.receivePlayerFrame(frame(false))
+	if m.takeShown(); holds() {
+		t.Fatal("differences from a domain let go of were shown")
+	}
+	m.receivePlayerFrame(frame(true))
+	if m.takeShown(); !holds() {
+		t.Fatal("a whole frame did not show the slot again")
+	}
+}
+
+// TestAPlayerDomainItsViewersLackGoesWhole: a run makes no frame while no subscriber takes
+// its feed's extra records, and the first it makes past the ticks a viewer keeps the last
+// is whole, as is the first for another slot, so a viewer that began at the feed's
+// starting point holds the domain again.
+func TestAPlayerDomainItsViewersLackGoesWhole(t *testing.T) {
+	t.Parallel()
+	const slot, other = 1, 2
+	world := wraithWorld(component.CursorComponent{Slot: slot, PeerID: 2}, component.CursorComponent{Slot: other, PeerID: 3})
+	for _, untaken := range []int{parameter.FeedPlayerStaleTicks - 1, parameter.FeedPlayerStaleTicks} {
+		hub := link.NewFeedHub(network.FeedConfig(1))
+		a := &audience{hub: hub, writer: link.NewFeedWriter(hub)}
+		host, viewer := world(-1, -1), world(-1, -1)
+		host.wiring = &Wiring{fed: func() *audience { return a }}
+		viewer.world.Watch()
+
+		tick := uint64(0)
+		var laid []core.Entity
+		play := func(from uint8, ticks int) {
+			host.world.Resources.Player.SetLocal(from)
+			viewer.world.Follow(from, 0)
+			for range ticks {
+				tick++
+				glyph := host.world.CreateEntity(core.DomainPlayer)
+				host.world.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'a'})
+				laid = append(laid, glyph)
+				a.writer.Mark(tick)
+				if host.showPlayer(); host.shown.tick == tick {
+					viewer.receivePlayerFrame(host.shown.frame)
+				}
+				viewer.takeShown()
+			}
+		}
+		take := func() (leave func() error) {
+			near, far := net.Pipe()
+			if err := hub.Subscribe(near, true); err != nil {
+				t.Fatal(err)
+			}
+			go func() { _, _ = io.Copy(io.Discard, far) }()
+			return far.Close
+		}
+		holds := func(when string) {
+			t.Helper()
+			for _, glyph := range laid {
+				if !viewer.world.Components.Glyph.HasEntity(glyph) {
+					t.Fatalf("%s, a viewer lacks a glyph of the %d laid", when, len(laid))
+				}
+			}
+		}
+		leave := take()
+		play(slot, 3)
+		_ = leave()
+		for end := time.Now().Add(5 * time.Second); hub.Extras() != 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the subscriber never left")
+			}
+		}
+		play(slot, untaken)
+		leave = take()
+		play(slot, 1)
+		holds(fmt.Sprintf("after %d ticks nobody took", untaken))
+		play(other, 1)
+		holds("from another slot")
+		_ = leave()
+		hub.End("over", false)
 	}
 }

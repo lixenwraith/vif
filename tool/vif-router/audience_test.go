@@ -246,7 +246,7 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 		t.Fatalf("the router's subscription showed the ticket %+v", ticket)
 	}
 	pod.writer.Frame(network.MsgEvent, []byte("t1"))
-	pod.writer.Extra(network.MsgPlayerDomain, func(uint64) []byte { return []byte("p1") })
+	pod.writer.Extra(network.MsgPlayerDomain, func(_, _ uint64) []byte { return []byte("p1") })
 	pod.writer.Mark(1)
 	pod.writer.Flush()
 	for i, port := range ports {
@@ -308,7 +308,7 @@ func TestARoutedGamesSpectatorsAreFedFromOneSubscriptionThroughItsDoor(t *testin
 		t.Fatalf("the router's subscription showed the ticket %+v; want its own, to watch the name the door answers to at door %s", ticket, id)
 	}
 	pod.writer.Frame(network.MsgEvent, []byte("t1"))
-	pod.writer.Extra(network.MsgPlayerDomain, func(uint64) []byte { return []byte("p1") })
+	pod.writer.Extra(network.MsgPlayerDomain, func(_, _ uint64) []byte { return []byte("p1") })
 	pod.writer.Mark(1)
 	pod.writer.Flush()
 	for _, port := range ports {

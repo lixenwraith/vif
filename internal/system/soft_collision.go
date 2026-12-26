@@ -569,7 +569,7 @@ func (s *SoftCollisionSystem) tryApplyCollision(src, tgt *collisionEntry, rule *
 	impulseX, impulseY := physics.ImpulseFromProfile(radialX, radialY, rule.Profile,
 		s.impulseStream(src.entity, tgt.entity))
 
-	physics.ApplyImpulse(&tgt.kinetic.Kinetic, impulseX, impulseY)
+	impel(&tgt.kinetic.Kinetic, impulseX, impulseY, physics.ImpulseAdditive)
 	s.collisions++
 
 	// Steering and flocking read this window as displacement
@@ -672,8 +672,7 @@ func (s *SoftCollisionSystem) processAllFlocking(dtSec float64) {
 	// Integrate and apply accumulated acceleration
 	for k := range s.sums {
 		if sum := &s.sums[k]; sum.any {
-			s.near[k].kinetic.VelX += sum.x * dtSec
-			s.near[k].kinetic.VelY += sum.y * dtSec
+			impel(&s.near[k].kinetic.Kinetic, sum.x*dtSec, sum.y*dtSec, physics.ImpulseAdditive)
 		}
 	}
 }

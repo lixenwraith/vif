@@ -78,7 +78,7 @@ identity, and giving it a second name would cost the identity space its sentinel
 | Local FSM lifecycle | A live install replays only config-marked persistent `ClassLocal` exit/entry events for crossed state paths; staging and all ordinary actions remain side-effect free. |
 | Join and reconnect | A running game can begin hosting; join and reconnect install a current capture through the same staging path. Every host arms the same mid-run gate once its own lobby is done, so a reconnect takes one path whether the session started with `-host`, `-serve`, a script, or `:host`. A person's join prepares on a preview that holds no place and is seated at their press (§5). |
 | Roster | Every admitted peer holds an identity; a roster slot binds it to a cursor and makes it a participant. The coordinator of a dedicated host holds no slot, so it is a peer and not a participant, and a session of one guest has one participant in a roster of two. |
-| Cadence | Each direct link gets a bounded correction plan derived from round-trip time, variation, delivered bytes, saturation, and correction demand. The whole-world convergence floor is fixed: a join whose link cannot carry one whole world per floor window is refused (`Corrections.AdmitLink`). Past admission it is reported as `snapshot.cadence_floor_breached` (D-24): by the authority for a link whose plan cannot hold it, and by a guest no whole world reached within the floor plus its grace. |
+| Cadence | Each direct link gets a bounded correction plan derived from round-trip time, variation, delivered bytes, saturation, and correction demand. The whole-world convergence floor is fixed: a join whose link cannot carry one whole world per floor window is refused (`Corrections.AdmitLink`). Past admission it is reported as `snapshot.cadence_floor_breached` (D-24): by the authority for a link whose plan cannot hold it, and by a guest that installed or proved no whole world within the floor plus its grace. |
 | Playout lead | Per participant (§3.5): the worst recent age at which the authority committed its epochs, read off the committed copies, plus a relay tick; a participant behind a relay reads it off the same copies. The authority's is one tick. Nobody defers by anyone else's. Changes are local, journaled events. |
 | Commit and pacing | The authority commits every guest crossing — as stamped, late at its next tick, or void past `NetworkCommitLateTicks` — and relays only the committed copy. Every guest paces its tick interval so the authority's epochs land inside its band. A participant whose own crossings stay late is evicted by policy (§3.5). |
 | Mesh and relay | The session is a tree rooted at the authority. Raw epochs and syncs go up a participant's one link toward it — the authority, else the relay it joined through or adopted — bundled with those of the participants behind it; committed epochs, owner state, correction chunks and the producer's own committed copy go down, to the links that send raw artifacts or were served a join, a leaf's own copy as its age alone; succession records and departure notices flood every link. Each has its own duplicate suppression (epoch and sequence windows, sync sequence, chunk assembly, record content). A relay serves selective repair to the participants behind it from retained authority content, bounded by the transfer ceiling since it has no whole world to send instead, asks the authority for a whole world it cannot author, which reaches them through it, forwards its own committed copies to them, and names each with the tick it last proved in its own answer, which the authority's floor and flood count as a direct answer. The authority, and each relay on the way, takes a participant's raw artifacts on its own link where that is down, else its holder's, else — a person behind a relay — on the one that carries it (§5), and the authority retires one it holds no link to once it has had no news of it for the silence window (§5.4). |
@@ -249,19 +249,20 @@ Two deliberate asymmetries in how the fences are computed:
 A batch names its run and one naming another is refused, so a run has to end on
 every instance. The reset applies at one agreed tick, and a guest it reaches late
 is still in the old run as its host's first epochs of the next arrive: they and
-their syncs are kept for the guest's own reset, `NetworkCommitLateTicks` at most,
-and taken as it lands (`otherRun`, `takeAhead`), as the host keeps those of a guest
-that ran a tick ahead. Only the authority ends a run, by its reset or a transition
-its machine took into one, and all it sent of a run precedes its first epoch of the
-next. A guest still in the old run a tick after that epoch, its clock past the
-authority's last epoch of it, has lost what would have ended it (a refused epoch, a
-relay that left, a transition its own machine refused), which nothing sends again:
-it ends the run itself (`leaveRun`), applying nothing more of it, and the new
-game's first correction brings what its roster missed. Two resets settled in one
-tick would advance the run twice, so the tick that leaves a run applies nothing
-else, and a new path to a reset is checked against that. A held guest takes that
-epoch as its resume: a new game its host starts from a hold sends a guest standing
-a tick past that hold no later epoch of the old one.
+their syncs are kept for the guest's own reset, `NetworkCommitLateTicks` at most and
+each source's within its share of the schedule (`NetworkScheduledPerSource`, and as
+much of `NetworkScheduledBytes`), and taken as it lands (`otherRun`, `takeAhead`), as
+the host keeps those of a guest that ran a tick ahead. Only the authority ends a run,
+by its reset or a transition its machine took into one, and all it sent of a run
+precedes its first epoch of the next. A guest still in the old run a tick after that
+epoch, its clock past the authority's last epoch of it, has lost what would have
+ended it (a refused epoch, a relay that left, a transition its own machine refused),
+which nothing sends again: it ends the run itself (`leaveRun`), applying nothing more
+of it, and the new game's first correction brings what its roster missed. Two resets
+settled in one tick would advance the run twice, so the tick that leaves a run
+applies nothing else, and a new path to a reset is checked against that. A held guest
+takes that epoch as its resume: a new game its host starts from a hold sends a guest
+standing a tick past that hold no later epoch of the old one.
 
 ### 3.3 Projection
 
@@ -280,17 +281,19 @@ late-arriving record lives.
 
 The projection is fed what the capture does not contain and this instance applied
 after it: its own ordinary crossings past the capture's fence for its source, the
-other participants' ordinary crossings past theirs, and the barrier-bound artifacts
-due after the capture's tick, each at its own apply tick. Fences, not ticks, choose
-membership; production ticks only bound retention age. The live barrier is the one
-source: it retains each artifact until a capture read at or past it is installed,
-and the staging world's barrier, which outlives an install, schedules nothing of
-its own, so each projection applies an artifact once. A crossing still pending on
-the live barrier is not fed — the barrier applies it at its tick, or its next once
-that has passed, and an install leaves the barrier and the D-18 queue alone. Retention is bounded by ticks, records
-and bytes; if the local suffix has a hole, none of this instance's own crossings
-are fed and the replay is reported skipped, rather than guessing at a partial
-history; the others' and the barrier-bound ones still are.
+other participants' ordinary crossings past theirs, and the barrier-bound
+artifacts due after the capture's tick, each at its own apply tick. Fences, not
+ticks, choose membership; the tick a crossing was due at only bounds its age. The
+live barrier is the one source: it retains each artifact until a capture read at
+or past it is installed, and the staging world's barrier, which outlives an
+install, schedules nothing of its own, so each projection applies an artifact
+once. A crossing still pending on the live barrier is not fed — the barrier
+applies it at its tick, or its next once that has passed, and an install leaves
+the barrier and the D-18 queue alone. Retention is bounded by ticks, and each
+source's by records and bytes, so one that crosses far faster than the rest drops
+its own; if the local suffix has a hole, none of this instance's own crossings are
+fed and the replay is reported skipped, rather than guessing at a partial history;
+the others' and the barrier-bound ones still are.
 
 The whole commit — projection and write — runs under the live world lock, so no
 live tick can land between the tick the projection reached and the write. The write
@@ -303,8 +306,23 @@ an install does not write, as the run's tick: `World.tick` stays as built, and t
 header's `TickInterval` moves only the clock. Without it a projection plays ticks
 the live world does not (`TestAStagingWorldPlaysItsRunsTick`).
 
-A capture ahead of the clock is a join or a jump and is adopted at its own tick;
-within `NetworkHoldTicks` it waits ([Netcode design §2.1](netcode-design.md#21-the-playout-buffer)).
+A projection goes no further than `SnapshotProjectTicks` (80), and retention keeps
+all that one as long may lack, `SnapshotReplayTicks` (100) of crossings, the first of
+which may have been committed `NetworkCommitLateTicks` past the tick it was due at. A
+capture further behind the clock is refused ahead of its staging, and again under the
+live lock, since the clock went on meanwhile; so is one whose game a reset ended
+there. Nothing of the live world has moved by then. A guest whose host stood still is
+that far past everything it is sent: it installs nothing and answers no index while
+its pacing stands the gap out (§3.5), since nothing it asked for could be installed,
+and the first index inside the span it answers with the need of a whole world. Its
+host reads the silence as it does a lost answer's, and sends it bodies with the index
+beside each, so the first it answers ends that.
+
+A capture ahead of the clock is a join or a jump and is adopted at its own tick, a
+jump's no further than the horizon its chunks were taken inside ([Services
+§8](services-and-networking.md#8-wire-frame-and-session-messages)), which its header
+is held to as it is resolved; within `NetworkHoldTicks` it waits ([Netcode design
+§2.1](netcode-design.md#21-the-playout-buffer)).
 
 Consecutive simulation events are not coalesced on the wire. Two cursor placements
 may consume different glyphs or cause different collision and progression effects;
@@ -657,21 +675,20 @@ the map; its cursor appears with its arrival.
 
 The session is a tree rooted at the authority: the shipped CLI builds a star, a
 guest seating bots or relaying people (`-relay`) adds a level, as a run behind it
-does again, to `NetworkRelayHopLimit` levels, and in a migrate
-session every participant but a seat or a browser also holds a peer link to the
-first candidate (§5.3). So
-the authority sees links, each a run with a cursor and any mix of bots and people
-behind it, and seats each cursor alike, whatever drives it and however far it is. Every
-link is up, down or beside. A participant's **up** link is the authority if it
-holds one, else the relay it joined through (`NetworkResource.Relay`) or adopted;
-its **down** links are those that send it raw artifacts or were served a join
-within the epoch window, every link at the authority. Raw artifacts go up;
-committed epochs and owner syncs go down with the sender's own; a link bundles
-them, released when a drain ends, when the tick closes and before any other frame,
-and correction chunks travel beside them, each admitted once within
-a bounded window; a peer link carries succession records and
-departure notices, which still flood. Corrections retain the authority's term,
-tick, hashes, and chunks across relays.
+does again, to `NetworkRelayHopLimit` levels, and in a migrate session every
+participant but a seat or a browser also holds a peer link to the first candidate
+(§5.3). So the authority sees links, each a run with a cursor and any mix of bots and
+people behind it, and seats each cursor alike, whatever drives it and however far it
+is. Every link is up, down or beside. A participant's **up** link is the authority if
+it holds one, else the relay it joined through (`NetworkResource.Relay`) or adopted;
+its **down** links are those that send it raw artifacts or were served a join within
+the epoch window, which a reset starts over for one still in it, every link at the
+authority. Raw artifacts go up; committed epochs and owner syncs go down with the
+sender's own; a link bundles them, released when a drain ends, when the tick closes
+and before any other frame, and correction chunks travel beside them, each admitted
+once within a bounded window; a peer link carries succession records and departure
+notices, which still flood. Corrections retain the authority's term, tick, hashes, and
+chunks across relays.
 
 Every instance takes a participant's raw artifacts on one link
 (`NetworkSystem.ingress`): its own, or for a bot its holder's, where that link is down,
@@ -687,9 +704,9 @@ link too. A departure, or a join given up, clears the record, but one named whil
 departure was still to apply is its next holder's and stays; none is made for a place
 away until its return names one. A run forgets a relay that departed as its way up too,
 since the identity may be another's next, and one that turns out to follow it (Services
-§9). A link whose index names a term the run was not handed is no way up either
-(`NetworkSystem.LetGo`), until a record moves the run or that participant's place ends,
-since an epoch names no term
+§9). A link whose index, request or correction names a term the run was not handed
+is no way up either (`NetworkSystem.LetGo`), until a record moves the run or that
+participant's place ends, since an epoch names no term
 ([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)).
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
@@ -1747,20 +1764,22 @@ content among it.
   writes as it closes each tick: its slot, then every store a player entity may sit
   in as integers, a row a component's leaves in declaration order
   (`player_frame_gen.go`), a float as its count of `FeedPlayerQuantum` (1/256), an
-  entity as its step from the one before, a leaf a column. A coder's first frame,
-  and the first under each cut of the feed, is whole, so a viewer that begins at any
-  starting point holds it; any other carries each store's rows gone, rows set and,
-  of a row that changed, every leaf's difference. After the stores comes what its
-  player sees that no store holds: the explosion centers, whole, as they change and
-  never as they age (`TransientResource.ExplosionSeq`), so a blast only its player's
-  instance drew, a special fire's, is drawn too, and the view of the cursor it drives
+  entity as its step from the one before, a leaf a column. A coder's first frame, the
+  first under each cut of the feed, so that a viewer that begins at any starting
+  point holds it, and one more than `FeedPlayerStaleTicks` after the last are whole;
+  any other carries each store's rows gone, rows set and, of a row that changed,
+  every leaf's difference. After the stores comes what its player sees that no store
+  holds: the explosion centers, whole, as they change and never as they age
+  (`TransientResource.ExplosionSeq`), so a blast only its player's instance drew, a
+  special fire's, is drawn too, and the view of the cursor it drives
   (`CursorViewComponent`: error flash, burst, energy blink) as that changes; a whole
   frame carries both.
 - **A frame's budget** is `FeedPlayerFrameBytes` (512) of changed rows: the stores
   that fit go smallest first, so a shot's or a drain's few rows never wait, then of
   those left the one whose turn it is, whatever its size, and the rest wait for a
   later frame (`PlayerCoder.choose`). Rows gone and set never wait, so an entity a
-  viewer holds is whole, and a frame that left changes waiting says it is partial.
+  viewer holds is whole but for a row past its ranges, and a frame that left changes
+  waiting says it is partial.
   A storm of particles is what meets it: hundreds of rows a tick in three or four
   stores, each then sent one frame in that many.
 - **Extra records** (`link.FeedExtra`, `FeedWriter.Extra`) carry the frames: beside
@@ -1783,8 +1802,14 @@ content among it.
   are written, and its own systems move what waits. Nothing Shared reads the
   player domain (D-1, D-12) and a viewer crosses nothing, so its shared world stays
   its host's. A domain its feed sent no frame of for `FeedPlayerStaleTicks` (20) is
-  emptied with the views (`engine.Uninstall`), its run gone or its host's domain
-  changed, and looking from another player it takes that one's whole, or none.
+  emptied with the views (`engine.Uninstall`) and its frames let go, its run gone,
+  its host's domain changed or nobody taking it, so a run whose last frame is older,
+  or was another slot's, sends its domain whole again; and looking from another
+  player it takes that one's whole, or none. It holds `FeedPlayerHeld` (1,048,576)
+  rows and leaves of a domain at most, what one record could carry whole, so a frame
+  that would pass that is refused and the next whole one awaited; and it writes a row
+  inside the ranges a decoded shared one is held to, one past them left out until it is
+  back inside.
 
 Its cost is [Netcode design §3.8](netcode-design.md#38-the-feed).
 

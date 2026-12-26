@@ -483,7 +483,7 @@ func TestALaterTermIsAskedForWhereItsNewsIsTaken(t *testing.T) {
 			if pass == 2 {
 				rewind(r, parameter.NetworkRejoinPassInterval)
 			}
-			// A body names no link, and nobody is asked for it.
+			// A repair names no link, and nobody is asked for it.
 			if r.u.admit(network.FirstTerm+1, 0) || r.u.admit(network.FirstTerm+1, c.from) {
 				t.Fatalf("%s, an artifact of a later term was acted on", c.when)
 			}
@@ -632,6 +632,21 @@ func TestASuccessionFrameItsAuthorDidNotSignMovesNothing(t *testing.T) {
 				t.Errorf("message %#x %s was refused %d times; want once, and a follower left as it was", kind, what, refused)
 			}
 		}
+	}
+}
+
+// TestALinkFillsItsOwnShareOfTheSuccessionQueue: a link that floods succession messages
+// leaves room for another's, whose notice is then read as it would have been alone.
+func TestALinkFillsItsOwnShareOfTheSuccessionQueue(t *testing.T) {
+	t.Parallel()
+	r, mesh := follower(t, false)
+	for range 20 * maxQueuedAuthorityFrames {
+		r.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 4, []byte("a flood"))
+	}
+	_ = mesh.Node(1).Close()
+	r.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 2, signed(network.AuthorityReport{Term: network.FirstTerm, From: 2, Lost: 1}))
+	if r.c.Apply(); !r.u.Migrating() {
+		t.Fatal("its relay's notice of the loss went unread behind another link's flood")
 	}
 }
 
@@ -887,7 +902,7 @@ func TestALeavingInstanceAuthorsOnlyTheSessionItReopens(t *testing.T) {
 	if !guest.u.State().Fork {
 		t.Fatal("a pinned guest did not fork on losing its host; the case below proves nothing")
 	}
-	guest.c.Receive([]byte("a correction the left session sent"))
+	guest.c.Receive(1, []byte("a correction the left session sent"))
 	guest.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 1, []byte("a report it sent"))
 
 	err := guest.c.Leave(func() error {

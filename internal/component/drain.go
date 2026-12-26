@@ -7,6 +7,6 @@ type DrainComponent struct {
 	SpawnOrder int
 
 	// Cell-entry detection for interaction dedup
-	LastIntX int
-	LastIntY int
+	LastIntX int `in:"CellMin..CellMax"`
+	LastIntY int `in:"CellMin..CellMax"`
 }

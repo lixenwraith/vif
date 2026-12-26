@@ -2,12 +2,14 @@ package system
 
 import (
 	"bytes"
+	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/pkg/navigation"
 )
 
 func newAdaptationFixture(t *testing.T) *AdaptationSystem {
@@ -47,5 +49,50 @@ func TestAdaptationCaptureCarriesTrackedRoutesAndPendingDeaths(t *testing.T) {
 	}
 	if !bytes.Equal(again, record) {
 		t.Fatalf("the joiner's record differs from the authority's:\n%s\n%s", again, record)
+	}
+}
+
+// TestARecordOfRoutesNoGraphHoldsIsRefused: an entry has no more routes than a graph
+// holds, a population a weight for each of them, and a head inside its pool, or the
+// record is refused and the system left as it stood; a graph computed for more routes
+// than one holds makes no entry either.
+func TestARecordOfRoutesNoGraphHoldsIsRefused(t *testing.T) {
+	const most = navigation.RouteGraphMaxRoutes
+	s := newAdaptationFixture(t)
+	s.HandleEvent(event.GameEvent{Type: event.EventRouteGraphComputed, Payload: &event.RouteGraphComputedPayload{RouteGraphID: 4, RouteCount: most}})
+	s.tracking[7] = trackedRoute{GraphID: 4, SubType: 2}
+	good, err := s.SaveShared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LoadShared(good); err != nil {
+		t.Fatalf("a record at every bound: %v", err)
+	}
+	for i, bad := range []func(e *engine.AdaptationEntryState){
+		func(e *engine.AdaptationEntryState) { e.RouteCount, e.Populations = -1, nil },
+		func(e *engine.AdaptationEntryState) { e.RouteCount, e.Populations = most+1, nil },
+		func(e *engine.AdaptationEntryState) { e.Populations[0].Weights = e.Populations[0].Weights[1:] },
+		func(e *engine.AdaptationEntryState) { e.Populations[0].Head = -1 },
+		func(e *engine.AdaptationEntryState) { e.Populations[0].Head = len(e.Populations[0].Pool) + 1 },
+	} {
+		var snap adaptationSnapshot
+		if err := json.Unmarshal(good, &snap); err != nil {
+			t.Fatal(err)
+		}
+		bad(&snap.Entries[0])
+		snap.Tracking = nil
+		record, _ := json.Marshal(snap)
+		if err := s.LoadShared(record); err == nil {
+			t.Errorf("record %d loaded", i)
+		}
+		if held, _ := s.SaveShared(); !bytes.Equal(held, good) {
+			t.Fatalf("record %d left the system at\n%s\nwant\n%s", i, held, good)
+		}
+	}
+	for _, routes := range []int{-1, most + 1} {
+		s.HandleEvent(event.GameEvent{Type: event.EventRouteGraphComputed, Payload: &event.RouteGraphComputedPayload{RouteGraphID: 5, RouteCount: routes}})
+		if e := s.world.Resources.Adaptation.Entries[5]; e != nil {
+			t.Errorf("a graph of %d routes made an entry of %d", routes, e.RouteCount)
+		}
 	}
 }

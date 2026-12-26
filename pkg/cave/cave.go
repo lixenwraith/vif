@@ -61,6 +61,14 @@ type Column struct {
 // MaxWavelength keeps the smoothstep numerator times a knot step inside int64
 const MaxWavelength = 1 << 12
 
+// MaxLength bounds every length: a check's sums of a few stay inside a 32-bit int, and
+// a column's products of two inside int64
+const MaxLength = 1 << 29
+
+// MaxColumn is the last column a cave scrolls to, so what adds a map to it stays far
+// inside int64
+const MaxColumn = 1 << 53
+
 // MaxOctaves is the most a jagged wall sums; past it an octave is under a row
 const MaxOctaves = 8
 
@@ -100,8 +108,10 @@ const (
 // Validate reports a configuration whose rows cannot hold its gaps and walls
 func (c Config) Validate() error {
 	switch {
-	case c.MinWall < 0 || c.Swing < 0 || c.Detail < 0 || c.Ramp < 0 || c.Reach < 0 || c.Mouth < 0:
-		return errors.New("cave: negative wall, swing, detail, ramp, reach or mouth")
+	case min(c.Height, c.MinWall, c.Swing, c.Detail, c.Ramp, c.Reach, c.Mouth) < 0:
+		return errors.New("cave: negative height, wall, swing, detail, ramp, reach or mouth")
+	case max(c.Height, c.MinGap, c.MaxGap, c.MinWall, c.Swing, c.Detail, c.Ramp, c.Reach, c.Mouth, c.Open.Gap, c.Open.Ramp) > MaxLength:
+		return errors.New("cave: length out of range")
 	case c.Reach > 0 && c.Octaves == 0:
 		return errors.New("cave: a reach shapes only a jagged cave's walls")
 	case c.MinGap < 1 || c.MaxGap < c.MinGap+2*c.Detail:

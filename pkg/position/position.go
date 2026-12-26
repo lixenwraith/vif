@@ -339,7 +339,8 @@ func (x *Index[E]) BlocksArea[R Region](r R, mask Mask) bool {
 // the volume and p blocks none of them; one layer, a flat map's every body, is
 // one probe
 func (x *Index[E]) clear(p *plane, a vmath.Area, z, depth int) bool {
-	if a.X < 0 || a.Y < 0 || z < 0 || a.X+a.Width > x.Width || a.Y+a.Height > x.Height || z+depth > x.Depth {
+	// No sum of a cell and a size, which wraps for one at the end of an int
+	if a.X < 0 || a.Y < 0 || z < 0 || a.X > x.Width-a.Width || a.Y > x.Height-a.Height || z > x.Depth-depth {
 		return false
 	}
 	if a.Width <= 0 || a.Height <= 0 {

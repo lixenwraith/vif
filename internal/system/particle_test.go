@@ -498,6 +498,40 @@ func TestDustCirclesNoFixedCursor(t *testing.T) {
 	}
 }
 
+// TestAGaleTurnsBlossomNoFasterThanItFlies: a cursor that jumps lands beside blossom at any
+// distance and pace, where a tick is longer than the turn. It is turned at the pace it has
+// and thrown clear, never faster and faster.
+func TestAGaleTurnsBlossomNoFasterThanItFlies(t *testing.T) {
+	f := newBoostField(t)
+	particles := ready(NewParticleSystem(f.w)).(*ParticleSystem)
+	aspect := f.w.Resources.Config.CellAspect
+	const count = 80
+	for i := range count {
+		particles.spawnOne(event.ParticleSpawnEntry{Behavior: component.ParticleBlossom, X: f.at.X, Y: f.at.Y, Char: rune('a' + i%26)}, 0, 0)
+	}
+	f.light(component.BoostGale, time.Minute)
+	f.step()
+	particles.Update()
+	cx, cy := vmath.Point{X: f.at.X, Y: f.at.Y}.Center()
+	fastest := 0.0
+	for i, e := range f.w.Components.Particle.Entities() { // off a hundredth of a cell to three, at up to 400 cells a second
+		k, _ := f.w.Components.Kinetic.GetPtr(e)
+		off, pace, angle := 0.01*math.Pow(300, float64(i%10)/9), 50*float64(1+i/10), float64(i)
+		k.PreciseX, k.PreciseY = cx+off*vmath.Cos(angle), cy+aspect.FromCircular(off*vmath.Sin(angle))
+		k.VelX, k.VelY = -pace*vmath.Sin(angle), aspect.FromCircular(pace*vmath.Cos(angle))
+		fastest = max(fastest, pace)
+	}
+	for tick := range 60 {
+		f.step()
+		particles.Update()
+		for _, e := range f.w.Components.Particle.Entities() {
+			if k, _ := f.w.Components.Kinetic.GetPtr(e); !(math.Hypot(k.VelX, aspect.Circular(k.VelY)) <= 2*fastest) {
+				t.Fatalf("%d ticks after the cursor landed beside it, blossom that flew at %g at most flies at %g, %g", tick+1, fastest, k.VelX, k.VelY)
+			}
+		}
+	}
+}
+
 // TestBlossomCirclesTheShieldWhileItsCursorsGaleBurns: blossom anywhere is drawn to
 // orbits past the cursor's shield, all the wind's way at paces of their own, follows
 // the cursor, and in a corner of the map bounces where a free one dies; as the gale

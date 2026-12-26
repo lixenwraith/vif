@@ -1,6 +1,7 @@
 package render
 
 import (
+	"math"
 	"testing"
 
 	"github.com/lixenwraith/color"
@@ -136,6 +137,21 @@ func TestQuantizeLeavesNoStyleToRecolor(t *testing.T) {
 		if cell.Fg.R != want[0] || cell.Bg.R != want[1] || cell.Attrs != terminal.AttrFg256|terminal.AttrBg256 {
 			t.Errorf("cell %d: fg %d bg %d attrs %#x, want fg %d bg %d and palette flags only",
 				x, cell.Fg.R, cell.Bg.R, cell.Attrs, want[0], want[1])
+		}
+	}
+}
+
+// TestAnIndexOutsideARainbowTakesAnEnd: any index of any total picks a color of the
+// range, one outside the total an end's
+func TestAnIndexOutsideARainbowTakesAnEnd(t *testing.T) {
+	const total = 9
+	first, last := RainbowIndexColor(0, total, color.White), RainbowIndexColor(total-1, total, color.White)
+	if below, past := RainbowIndexColor(-1, total, color.White), RainbowIndexColor(total, total, color.White); below != first || past != last {
+		t.Fatalf("one below the first is %v and one past the last %v, want %v and %v", below, past, first, last)
+	}
+	for _, index := range []int64{math.MinInt64, -1 << 40, 1 << 40, math.MaxInt64 / 7, math.MaxInt64} {
+		if c := RainbowIndexColor(index, total, color.White); c != first && c != last {
+			t.Errorf("index %d of %d is %v, want an end's", index, total, c)
 		}
 	}
 }

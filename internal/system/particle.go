@@ -858,7 +858,9 @@ func (s *ParticleSystem) steer(prof *particleProfile, p *component.ParticleCompo
 			wayX, wayY := vmath.Perpendicular(outX*c.spin, outY*c.spin)
 			pace := k.VelX*wayX + velYCirc*wayY
 			gain := (orbit.speed*(c.edge+orbit.radiusMin)/p.OrbitRadius - pace) * min(orbit.carry*dtSec, 1)
-			hold := pace * pace / dist * dtSec * (1 - orbit.damping*dtSec/2)
+			// No more than the pace it turns: beside the center a tick is longer than the turn,
+			// and would add to the speed each time.
+			hold := min(pace*pace/dist*dtSec, math.Abs(pace)) * (1 - orbit.damping*dtSec/2)
 			k.VelX, velYCirc = k.VelX+gain*wayX-hold*outX, velYCirc+gain*wayY-hold*outY
 		}
 		k.VelY = aspect.FromCircular(velYCirc)

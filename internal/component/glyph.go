@@ -3,8 +3,8 @@ package component
 // GlyphComponent represents a typeable spawned character entity
 type GlyphComponent struct {
 	Rune  rune
-	Type  GlyphType
-	Level GlyphLevel
+	Type  GlyphType  `in:"GlyphGreen..GlyphGold"`
+	Level GlyphLevel `in:"GlyphDark..GlyphBright"`
 }
 
 // GlyphRune reports a rune a glyph can hold: printable ASCII past the space, which

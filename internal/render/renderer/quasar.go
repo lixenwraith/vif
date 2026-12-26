@@ -96,8 +96,9 @@ func (r *QuasarRenderer) renderZapRange(ctx render.RenderContext, buf *render.Re
 	// Adaptive threshold calculation for consistent visual border width, target visual width in cells
 	borderHalfWidth := float64(parameter.QuasarZapBorderWidthCells) / 2.0
 
-	// Calculate delta in normalized space: visual_width / radius
-	if quasar.ZapRadius == 0.0 {
+	// Calculate delta in normalized space: visual_width / radius. A circle under a cell
+	// has no band, and its reciprocal may be no number
+	if quasar.ZapRadius < 1 {
 		return
 	}
 	borderDelta := borderHalfWidth / quasar.ZapRadius
@@ -301,7 +302,11 @@ func (r *QuasarRenderer) renderMembers(ctx render.RenderContext, buf *render.Ren
 			continue
 		}
 		dx, dy := int(member.OffsetX), int(member.OffsetY)
-		ch := visual.QuasarChars[dy+parameter.QuasarHeaderOffsetY][dx+parameter.QuasarHeaderOffsetX]
+		row, col := dy+parameter.QuasarHeaderOffsetY, dx+parameter.QuasarHeaderOffsetX
+		if row < 0 || row >= parameter.QuasarHeight || col < 0 || col >= parameter.QuasarWidth {
+			continue
+		}
+		ch := visual.QuasarChars[row][col]
 		if r.console {
 			l.cell256(buf, screenX, screenY, dx, dy, ch)
 			continue

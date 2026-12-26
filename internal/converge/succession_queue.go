@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // authorityFrame is one queued succession message.
@@ -17,7 +19,13 @@ type authorityFrame struct {
 // lock, so it takes the bytes and nothing else.
 func (c *Corrections) ReceiveAuthorityFrame(kind uint8, from uint32, body []byte) {
 	c.authorityMu.Lock()
-	if len(c.authorityIn) < maxQueuedAuthorityFrames {
+	held := 0
+	for _, f := range c.authorityIn {
+		if f.from == from {
+			held++
+		}
+	}
+	if held < maxQueuedAuthorityFrames {
 		c.authorityIn = append(c.authorityIn, authorityFrame{kind: kind, from: from, body: body})
 	}
 	c.authorityMu.Unlock()
@@ -31,7 +39,7 @@ func (c *Corrections) ReceiveAuthorityFrame(kind uint8, from uint32, body []byte
 // Caller holds the world lock.
 func (c *Corrections) QueuePeerLost(id uint32) {
 	c.authorityMu.Lock()
-	if !slices.Contains(c.peersLost, id) && len(c.peersLost) < maxQueuedAuthorityFrames {
+	if !slices.Contains(c.peersLost, id) && len(c.peersLost) < parameter.MaxPlayers {
 		c.peersLost = append(c.peersLost, id)
 	}
 	c.authorityMu.Unlock()
@@ -41,11 +49,11 @@ func (c *Corrections) QueuePeerLost(id uint32) {
 	}
 }
 
-// maxQueuedAuthorityFrames bounds what one succession may buffer. A report is
-// idempotent and a handoff adopted once, so the ceiling is far
-// above what a roster can produce; reaching it means a peer that is not running a
-// succession.
-const maxQueuedAuthorityFrames = 256
+// maxQueuedAuthorityFrames bounds what one link may have waiting here, so one that floods
+// fills its own share: a notice, a membership report, a record and a chain for every
+// participant whose word it passes on, twice what a succession of a full roster brings on
+// one link, since a report past it is lost and only a notice is sent again.
+const maxQueuedAuthorityFrames = 4 * parameter.MaxPlayers
 
 // driveAuthority drains the succession queue and advances the election. It runs
 // between two ticks, from whichever loop this instance has.
@@ -86,11 +94,11 @@ func (c *Corrections) Leave(reopen func() error) error {
 	return nil
 }
 
-// BecomeAuthority turns a receiver into the publisher for a new term, seeded from
-// the last whole capture it installed in this run. That capture is the one every
-// other survivor installed too, so it is already the baseline a delta may name —
-// without it the successor would publish a keyframe to everyone at once. A plan is
-// a statement about this instance's links, so the per-peer schedule is not inherited.
+// BecomeAuthority turns a receiver into the publisher for a new term, seeded from the last
+// whole capture that reached it in this run. It reached the other survivors too, so a delta
+// may name it already, without which the successor would publish a keyframe to everyone at
+// once; no request is answered with it, since it is of the term that ended. A plan is a
+// statement about this instance's links, so the per-peer schedule is not inherited.
 func (c *Corrections) BecomeAuthority(rec network.HandoffRecord) {
 	c.publishMu.Lock()
 	run := c.followRunLocked().Run
@@ -134,6 +142,7 @@ func (c *Corrections) BecomeAuthority(rec network.HandoffRecord) {
 func (c *Corrections) FollowAuthority(rec network.HandoffRecord) {
 	c.selectiveMu.Lock()
 	c.selective.awaiting = nil
+	c.selective.shards = link.SnapshotAssembly{} // a repair of a held tick goes by its name again
 	c.selective.wantKeyframe = false
 	c.selective.source = 0
 	c.selectiveMu.Unlock()
@@ -143,8 +152,12 @@ func (c *Corrections) FollowAuthority(rec network.HandoffRecord) {
 	c.publishMu.Unlock()
 
 	// Whatever is waiting on the clock was authored under the term this instance
-	// has just left, and the successor's first correction supersedes it anyway.
+	// has just left, and the successor's first correction supersedes it anyway. What was
+	// asked in place of a world refused was asked of the authority that went.
 	c.dropHeld()
+	c.installedMu.Lock()
+	c.haveRefused = false
+	c.installedMu.Unlock()
 
 	c.log.Info("session", "msg", "following a new authority",
 		"term", uint64(rec.Term), "authority", uint64(rec.Authority))

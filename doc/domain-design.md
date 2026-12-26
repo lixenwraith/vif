@@ -474,19 +474,20 @@ Declared system carriers are:
 | System | Private Shared state |
 |---|---|
 | `wall` | maze and cave seed generator position; the cave's profile, period, carried phase and columns |
-| `adaptation` | route weights, sample pool, consumer head, fallback rotation |
+| `adaptation` | route weights, sample pool, consumer head, fallback rotation, the route each live eye took and the deaths not yet scored |
 | `genetic` | streaming checkpoints, archives, pending evaluations, IDs, scout state, fitness accumulators |
 | `navigation` | group and cursor-pursuit cache phases, targets, route rebuild budget, route endpoints |
 | `gold` | sequence liveness, header, per-slot work; the deadline rides the header's timer and each member's pickup time its `GoldComponent`, in the stores |
 | `storm` | live root entity; a blue attack's pending swarm is its materialize, in the stores |
 | `meta` | kill tallies, defeat latches and the tick each was set, reset tick, cycle damage multiplier |
-| `environment` | active base wind, remaining duration, enable/applied phase; drift speed, direction, remaining duration, scenery flag and per-level sub-cell phases |
+| `environment` | every wind field blowing, its force, direction, remaining duration and a radial one's cell and reach, with the enable/applied phase; drift speed, direction, remaining duration, scenery flag and per-level sub-cell phases |
 
 A carrier is also where a status cell the compared surface excludes has to live.
 `SharedKey` answers what two instances must agree on, and a capture reads through
 it, so an excluded cell is carried by nobody: `kills.*` is a mixed-domain
 aggregate and `energy.damage_multiplier` sits under a player-profile prefix, yet
-both steer shared FSM regions. `meta` carries them.
+both steer shared FSM regions. `meta` carries them, and a capture that names an
+excluded cell is refused as it is read.
 
 A capture also carries every Shared RNG stream position (D-8), FSM runtime state,
 Shared component stores, allocator counters, the compared status surface, and one
@@ -599,12 +600,17 @@ root, so neither is hashed again to stage.
 
 A correction exchange is selective:
 
-1. the authority sends the root of a deterministic manifest, and its section hashes
-   to a receiver whose root differs;
+1. the authority sends the root of a deterministic manifest, and the page count of
+   each section paged more than once;
 2. an equal root produces a hash-only acknowledgment and no state body;
-3. a mismatch descends only into differing sections and pages;
+3. a receiver whose root differs answers with the page hashes of its every section,
+   and is returned the pages that differ;
 4. returned pages prove their own hash and must reconstruct the authority root;
-5. any refusal leaves the live world untouched and falls back to a keyframe.
+5. the world they make is held to what this one could run before a row of it is
+   staged;
+6. any refusal leaves the live world untouched: a proof that fails falls back to a
+   keyframe, an install that fails to one a convergence floor, and a repair the clock has
+   outrun waits for the next index.
 
 The manifest root excludes tick-local header values so worlds at different
 prediction ticks can compare. A repair must match the manifest's authority term,

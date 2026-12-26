@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -243,5 +244,37 @@ func TestARelayAnswersOnlyForThoseBehindIt(t *testing.T) {
 	}
 	if got := far.stat("snapshot.manifests_received"); got != 1 {
 		t.Fatalf("the far end of the peer link received %d indexes, want the authority's alone", got)
+	}
+}
+
+// TestARelayNamesEachOneBehindItOnce: somebody who went over from one relay to another
+// stands in both their answers for a while, and the answer that carries them on names it
+// once, at the newest proof either holds, and names no more than a request may.
+func TestARelayNamesEachOneBehindItOnce(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 4, [][2]int{{1, 2}, {2, 3}, {2, 4}})
+	host, relay := runs[0], runs[1]
+	if err := host.c.PublishDue(); err != nil {
+		t.Fatalf("keyframe: %v", err)
+	}
+	deliver(runs, 2)
+	report := func(id uint32, leaves ...snapshot.RelayedLeaf) {
+		relay.c.publishMu.Lock()
+		defer relay.c.publishMu.Unlock()
+		relay.c.peerLocked(id).relayed = leaves
+	}
+	report(3, snapshot.RelayedLeaf{ID: 5, Proved: 4}, snapshot.RelayedLeaf{ID: 6})
+	report(4, snapshot.RelayedLeaf{ID: 5, Proved: 9})
+	want := []snapshot.RelayedLeaf{{ID: 3}, {ID: 4}, {ID: 5, Proved: 9}, {ID: 6}}
+	if got := relay.c.relayedParticipants(); !slices.Equal(got, want) {
+		t.Fatalf("the relay answers for %v, want %v", got, want)
+	}
+	full := make([]snapshot.RelayedLeaf, parameter.MaxPlayers)
+	for i := range full {
+		full[i].ID = uint32(10 + i)
+	}
+	report(3, full...)
+	if got := len(relay.c.relayedParticipants()); got != parameter.MaxPlayers {
+		t.Fatalf("the relay answers for %d, want the %d a request may name", got, parameter.MaxPlayers)
 	}
 }

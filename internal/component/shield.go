@@ -29,10 +29,10 @@ type ShieldComponent struct {
 	// with no reward, and its cursor's kills earn no boost; zero is fighter's
 	Step int64
 
-	Radius float64
+	Radius float64 `in:"..parameter.ShieldRadiusMax"`
 	Color  color.RGB
 
-	Type   ShieldType
+	Type   ShieldType `in:"..ShieldTypeCount-1"`
 	Active bool
 
 	// Stemless draws its cursor's rays from their orbs out, clear of what it covers

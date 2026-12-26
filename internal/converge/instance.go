@@ -58,14 +58,15 @@ type Instance interface {
 	Downstream() []uint32
 	DrainOffTick()
 
-	// Reaches reports a path to the authority: a link to it, or a relay that carries
-	// this instance. WayUp reports a link it hears that authority on, the authority's
-	// own or that relay's, by identity: a frame is read after its link closed, and a
-	// path found since the join moves it. LetGo has from be no such path, the relay or
-	// not, until a record is adopted.
+	// Reaches reports a path to the authority: a link to it, or a relay's. WayUp reports
+	// one it hears that authority on, by identity, since a frame is read after its link
+	// closed and a path found since the join moves it. LetGo has from be none until a
+	// record is adopted. Horizon is the last tick what that authority sends may describe
+	// here, past the newest it is known to have closed or this run's own where later.
 	Reaches() bool
 	WayUp(from uint32) bool
 	LetGo(from uint32)
+	Horizon() uint64
 	// Carries reports a link whose participant this instance carries: one that joined
 	// through it, or any once its player turned relaying on. Carry marks one behind it,
 	// which the authority's artifacts then flow down to. CarriedOn names whom one it holds
@@ -75,11 +76,11 @@ type Instance interface {
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
 
-	// InstallCapture projects a capture proved by its integrity hash or the
-	// authority's root to this instance's tick, writes it, and reports the drift.
-	// AdoptAuthority takes a header whose world this instance provably holds;
-	// VerifyCaptureIdentity answers whether a header describes this session; Encoder
-	// is the capture encodings every seal, index and body here shares.
+	// InstallCapture projects a capture proved by its integrity hash or the authority's root
+	// to this instance's tick, writes it and reports the drift, or refuses it with nothing
+	// here moved, one its clock outran meanwhile as snapshot.ErrOutrun. AdoptAuthority takes
+	// a header whose world this instance provably holds; VerifyCaptureIdentity answers whether
+	// one describes this session; Encoder is what every seal, index and body here shares.
 	CaptureShared() (snapshot.SharedCapture, error)
 	// CaptureSharedLocked is the read without its seal, for TickClosed, which runs
 	// under the world lock; a comparison needs no integrity hash, only the index.

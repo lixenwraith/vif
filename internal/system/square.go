@@ -179,17 +179,21 @@ func (s *SquareSystem) await(sq *component.SquareComponent) {
 	sq.SpellLit, sq.SpellTimer = false, sq.SpellWait
 }
 
+// spellDraws is how many places a spell draws before it lights what it drew, which a
+// square of one kind alone, filling any places it lights, would never stop at
+const spellDraws = 64
+
 // spellPlaces draws the places a spell lights from the tick, alike on every
 // instance: SquareSpellPlaces of them no kind's blocks fill already, not the last
 func (s *SquareSystem) spellPlaces(sq *component.SquareComponent) uint16 {
 	draw := vmath.MixChain(s.world.Resources.Game.State.GetGameTicks(), s.world.Resources.Rand.DomainRoot(core.DomainShared))
-	for {
+	for n := 1; ; n++ {
 		var places uint16
 		for bits.OnesCount16(places) < parameter.SquareSpellPlaces {
 			draw = vmath.Mix64(draw)
 			places |= 1 << (draw % component.SquareBlocks)
 		}
-		if places != sq.Spell && sq.SpellKind(places) == component.SquareKindCount {
+		if n == spellDraws || places != sq.Spell && sq.SpellKind(places) == component.SquareKindCount {
 			return places
 		}
 	}

@@ -2,6 +2,7 @@ package position
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -563,6 +564,35 @@ func TestABodyWithDepthStandsWhereEachLayerOfItDoes(t *testing.T) {
 	}
 }
 
+// TestAnAreaPastTheMapIsNeverFree: an area whose cell lies off the map, as far as an int
+// goes on either axis or its layer, is not free, as it does not lie whole inside, and a
+// placement around an anchor that far off asks its caller of no such area.
+func TestAnAreaPastTheMapIsNeverFree(t *testing.T) {
+	x := New[entity](frame{}, func(entity) (Mask, bool) { return 0, false })
+	x.Resize(20, 10, 2)
+	body := func(at Point3) vmath.Box {
+		return vmath.Box{X: at.X, Y: at.Y, Z: at.Z, Width: 3, Height: 2, Depth: 1}
+	}
+	if in := (Point3{X: 17, Y: 8, Z: 1}); !x.IsAreaFree(body(in), 1) {
+		t.Fatalf("an area at %v, whole inside an empty map, is not free", in)
+	}
+	for _, far := range []int{math.MinInt, -1, 18, math.MaxInt - 1, math.MaxInt} {
+		for _, at := range []Point3{{X: far}, {Y: far}, {Z: far}} {
+			if x.IsAreaFree(body(at), 1) {
+				t.Errorf("an area at %v of a 20x10 map two layers deep is free", at)
+			}
+		}
+		for _, anchor := range []Point{{X: far, Y: 5}, {X: 5, Y: far}} {
+			x.FindPlacementAroundExclusion(anchor, 3, 2, Exclusion{Left: 1, Right: 1, Top: 1, Bottom: 1}, 1, PatternCardinalFirst, 1, func(p Point, w, h int) bool {
+				if p.X < 0 || p.X > 20-w || p.Y < 0 || p.Y > 10-h {
+					t.Errorf("around %v the caller is asked of an area at %v", anchor, p)
+				}
+				return true
+			})
+		}
+	}
+}
+
 // TestARayStopsBeforeTheFirstCellThatBlocks: a ray from a start, taken as free,
 // toward an end names the last cell of the line before the first that blocks,
 // the end when none does, and reports whether none did
@@ -589,12 +619,11 @@ func TestARayStopsBeforeTheFirstCellThatBlocks(t *testing.T) {
 	}
 }
 
-// TestAPlacementAroundAnExclusionTakesItsPassesInOrder: the first of the 8 slots, in
-// the pattern's order turning away from the map's center column, that lies inside
-// the map, the caller's check takes and no wall stands in; then at twice the
-// distance; then without the check; then clamped to the map, off the exclusion;
-// then, found false, the slot off the exclusion if any is and over the fewest
-// blocked cells, the first among equals; on its layer
+// TestAPlacementAroundAnExclusionTakesItsPassesInOrder: the first of the 8 slots, in the
+// pattern's order turning away from the map's center column, that lies inside the map, the
+// caller's check takes and no wall stands in; then at twice the distance; then without the
+// check; then clamped to the map, off the exclusion; then, found false, the slot off the
+// exclusion if any is and over the fewest blocked cells, the first among equals; on its layer
 func TestAPlacementAroundAnExclusionTakesItsPassesInOrder(t *testing.T) {
 	rng := rand.New(rand.NewPCG(11, 13))
 	orders := map[Pattern][2][8]int{

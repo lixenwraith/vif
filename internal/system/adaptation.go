@@ -253,8 +253,12 @@ func sortedKeys[K cmp.Ordered, V any](dst []K, m map[K]V) []K {
 }
 
 // handleGraphComputed creates the bandit entry for a computed graph and seeds
-// SubType 0 with topological route weights; PopRoute lazily clones this baseline
+// SubType 0 with topological route weights; PopRoute lazily clones this baseline.
+// A count no graph holds, which a scenario may name, makes none.
 func (s *AdaptationSystem) handleGraphComputed(graphID uint32, routeCount int) {
+	if routeCount < 0 || routeCount > navigation.RouteGraphMaxRoutes {
+		return
+	}
 	ar := s.world.Resources.Adaptation
 	if ar.Entries == nil {
 		ar.Entries = make(map[uint32]*engine.AdaptationEntry)
@@ -714,9 +718,11 @@ func (s *AdaptationSystem) LoadShared(data []byte) error {
 		}
 		tracking[t.Entity] = trackedRoute{GraphID: t.GraphID, RouteID: t.RouteID, SubType: t.SubType}
 	}
+	if err := res.LoadState(snap.AdaptationState, s.world.Resources.Time.GameTime); err != nil {
+		return fmt.Errorf("adaptation: %w", err)
+	}
 	s.tracking = tracking
 	s.pendingDeaths = append(s.pendingDeaths[:0], snap.PendingDeaths...)
-	res.LoadState(snap.AdaptationState, s.world.Resources.Time.GameTime)
 	return nil
 }
 

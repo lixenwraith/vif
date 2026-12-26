@@ -264,7 +264,7 @@ func (s *CombatSystem) Update() {
 				continue
 			}
 			slot.Remaining -= dt
-			if slot.Period > 0 {
+			if slot.Period >= parameter.GameUpdateInterval { // the shortest a status ticks at
 				for slot.Timer -= dt; slot.Timer <= 0; slot.Timer += slot.Period {
 					s.tickStatus(combatEntity, combatComp, component.StatusKind(k), slot)
 				}
@@ -370,8 +370,20 @@ func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, 
 	if attack.Wind {
 		ratio *= math.Hypot(dirX, dirY)
 	}
-	return physics.OffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
+	x, y := physics.OffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
 		ratio, p.AngleSpread, p.ImpulseMin, p.ImpulseMax, rng)
+	return vmath.ClampMagnitude(x, y, bodySpeedMax)
+}
+
+// bodySpeedMax is the most a body is left flying at, whatever a program, a crossing or pushes
+// that add up ask of it: half what its row may say, room to steer it before it moves.
+const bodySpeedMax = component.SpeedMax / 2
+
+// impel lands an impulse on a body, which flies no faster than bodySpeedMax for it: the
+// system that would brake or bounce the body may be off, and what pushes it goes on.
+func impel(k *physics.Kinetic, impulseX, impulseY float64, mode physics.ImpulseMode) {
+	physics.ApplyImpulseMode(k, impulseX, impulseY, mode)
+	k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, bodySpeedMax)
 }
 
 // attack is the profile an attack family from attacker lands on target with: a data
@@ -872,8 +884,7 @@ func (s *CombatSystem) kick(e core.Entity) {
 	}
 	draw := vmath.MixChain(s.world.Resources.Game.State.GetGameTicks(), uint64(e), s.world.Resources.Rand.DomainRoot(e.Domain()))
 	angle := float64(draw>>11) / (1 << 53) * vmath.TwoPi
-	k.VelX += vmath.Cos(angle) * parameter.ConfuseKick
-	k.VelY += vmath.Sin(angle) * parameter.ConfuseKick
+	impel(&k.Kinetic, vmath.Cos(angle)*parameter.ConfuseKick, vmath.Sin(angle)*parameter.ConfuseKick, physics.ImpulseAdditive)
 }
 
 // haul draws a body a step toward the ring its status's magnitude in columns round
@@ -968,9 +979,12 @@ func (s *CombatSystem) applyEnergyDrain(ownerEntity, targetEntity core.Entity, c
 
 // applyCollision lands a direct hit's knockback: on the hit member's own kinetic
 // when it has one (a snake body segment), else on the target's, pushed from the
-// struck member's side of the header. False when the window refused it or
-// nothing kinetic was there to push.
+// struck member's side of the header. False when the window refused it, nothing
+// kinetic was there to push, or the velocity its sender gave is no number.
 func (s *CombatSystem) applyCollision(id event.CrossingID, salt uint64, target *component.CombatComponent, originVelX, originVelY float64, targetEntity, hitEntity core.Entity, attack *profile.AttackProfile) bool {
+	if !engine.Finite(originVelX) || !engine.Finite(originVelY) {
+		return false
+	}
 	body := targetEntity
 	offsetX, offsetY := 0, 0
 	if hitEntity != targetEntity {
@@ -995,7 +1009,7 @@ func (s *CombatSystem) applyCollision(id event.CrossingID, salt uint64, target *
 		s.statKineticImmune.Add(1)
 		return false
 	}
-	physics.ApplyImpulseMode(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
+	impel(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
 	s.statKnock.Add(1)
 	return true
 }
@@ -1062,7 +1076,7 @@ func (s *CombatSystem) applyAreaKnockback(payload *event.CombatAttackAreaRequest
 		s.statKineticImmune.Add(1)
 		return false
 	}
-	physics.ApplyImpulseMode(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
+	impel(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
 	s.statKnock.Add(1)
 	return true
 }

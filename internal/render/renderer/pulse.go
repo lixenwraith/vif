@@ -237,13 +237,13 @@ func renderWave(ctx render.RenderContext, buf *render.RenderBuffer, p *component
 		if inner := back*back - dy*dy; inner > 0 {
 			near = int(math.Sqrt(inner)) + 1
 		}
-		for dx := -far; dx <= far; dx++ {
+		for dx := max(-far, startX-p.X); dx <= min(far, endX-p.X); dx++ {
 			if dx > -near && dx < near {
 				dx = near
 			}
 			mapX := p.X + dx
-			if mapX < startX || mapX > endX {
-				continue
+			if mapX > endX {
+				break
 			}
 			alpha := waveWakeAlpha
 			if float64(dx*dx)+dy*dy > rim*rim {

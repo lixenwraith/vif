@@ -28,8 +28,8 @@ type BehaviorComponent struct {
 	PatternIndex   int           // glyph frame shown
 	PatternElapsed time.Duration // time the frame has shown
 
-	TargetX, TargetY int // the cell StoreTarget kept, which a charge or teleport goes to
-	PostX, PostY     int // the cell its header spawned on, which `to = "post"` aims at
+	TargetX, TargetY int `in:"CellMin..CellMax"` // the cell StoreTarget kept, which a charge or teleport goes to
+	PostX, PostY     int `in:"CellMin..CellMax"` // the cell its header spawned on, which `to = "post"` aims at
 
 	Signals uint8 // the signals raised on it, a bit each in its program's order, until an edge takes one
 

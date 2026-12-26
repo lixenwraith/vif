@@ -6,13 +6,19 @@
 package snapshot
 
 import (
+	"cmp"
+	"errors"
+	"fmt"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/fsm"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	"github.com/lixenwraith/vif/pkg/position"
 )
 
 // Capture and journal schemas are separate so compatibility errors identify
@@ -116,6 +122,92 @@ type CaptureHeader struct {
 	// intact" and "does this describe my build" are separate questions and an
 	// install answers both.
 	Integrity uint64 `json:"integrity"`
+}
+
+// validate refuses a header no run writes: a map the grid does not hold, a tick past
+// parameter.SnapshotTickMax, or fences out of their normal form or of more sources than the
+// identities a coordinator hands out, one more than the players it seats.
+func (h CaptureHeader) validate() error {
+	width, height := position.Clamp(h.MapWidth, h.MapHeight)
+	switch {
+	case min(width, height) < 1 || width != h.MapWidth || height != h.MapHeight:
+		return fmt.Errorf("the header names a map of %dx%d", h.MapWidth, h.MapHeight)
+	case h.Tick > parameter.SnapshotTickMax:
+		return fmt.Errorf("the header names tick %d", h.Tick)
+	case len(h.Crossings) > parameter.MaxPlayers+1 || !h.Crossings.Equal(h.Crossings.Normalize()):
+		return fmt.Errorf("the header's %d crossing fences are not one a participant in order", len(h.Crossings))
+	}
+	return nil
+}
+
+// ErrOutrun refuses a capture its receiver's clock has outrun; see Outrun.
+var ErrOutrun = errors.New("the capture is further behind this instance than a projection of it is fed")
+
+// Outrun refuses a capture a clock at tick has run further past than what its instance kept
+// could feed a projection over, as a guest's whose host stood still has. Pacing stands the
+// gap out, and nothing sent meanwhile could be installed.
+func (h CaptureHeader) Outrun(tick uint64) error {
+	if tick > h.Tick+parameter.SnapshotProjectTicks {
+		return ErrOutrun
+	}
+	return nil
+}
+
+// validStream refuses a stream of any domain but the shared one, whose streams are all a
+// capture is read from: a row is named by its domain, and an install resumes no other.
+func validStream(st engine.StreamState) error {
+	if st.Domain != core.DomainShared {
+		return fmt.Errorf("stream %q is of domain %d", st.Label, st.Domain)
+	}
+	return nil
+}
+
+// validate refuses cells a capture is not read from: a key the compared surface leaves
+// out, one twice, which the key order shows, or a machine's state past the ones it counts.
+func (s StatusState) validate() error {
+	index, count := int64(0), int64(0)
+	for _, c := range s.Ints {
+		switch c.Key {
+		case "fsm.state_index":
+			index = c.Value
+		case "fsm.state_count":
+			count = c.Value
+		}
+	}
+	if index < 0 || index >= max(count, 1) {
+		return fmt.Errorf("the status cells stand in state %d of %d", index, count)
+	}
+	return cmp.Or(
+		validKeys(s.Ints, func(c IntCell) string { return c.Key }),
+		validKeys(s.Bools, func(c BoolCell) string { return c.Key }),
+		validKeys(s.Floats, func(c FloatCell) string { return c.Key }),
+		validKeys(s.Strings, func(c StringCell) string { return c.Key }))
+}
+
+func validKeys[C any](cells []C, key func(C) string) error {
+	last := ""
+	for _, c := range cells {
+		k := key(c)
+		if !SharedKey(k) || k <= last {
+			return fmt.Errorf("status cell %q is not shared, or is out of the key order", k)
+		}
+		last = k
+	}
+	return nil
+}
+
+// validParts holds what a keyframe or a delta carries beside its rows to what a capture is
+// read from; the world itself is the install's to check.
+func validParts(h CaptureHeader, streams []engine.StreamState, status StatusState) error {
+	if err := h.validate(); err != nil {
+		return err
+	}
+	for _, st := range streams {
+		if err := validStream(st); err != nil {
+			return err
+		}
+	}
+	return status.validate()
 }
 
 // SystemStateRecord is one system's declared private state (D-19), named by the

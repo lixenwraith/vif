@@ -151,3 +151,40 @@ func TestAQuasarsGlowStandsRoundItsBody(t *testing.T) {
 		t.Fatalf("the glow reaches %d columns left of the body's core and %d right, want as far each way", left, right)
 	}
 }
+
+// TestAZapRangeUnderACellIsNone: a ring needs a cell of radius, and one of less,
+// down to the least a number holds, draws nothing
+func TestAZapRangeUnderACellIsNone(t *testing.T) {
+	ctx := render.RenderContext{ViewportWidth: 20, ViewportHeight: 12, MapWidth: 20, MapHeight: 12, CellAspect: vmath.RefAspect}
+	for _, radius := range []float64{math.SmallestNonzeroFloat64, 0.5, 0, -5} {
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 20, 12)
+		(&QuasarRenderer{zapCell: zapCellTrueColor}).renderZapRange(ctx, buf, 10, 6, &component.QuasarComponent{ZapRadius: radius})
+		for y := range 12 {
+			for x := range 20 {
+				if buf.CellAt(x, y).Bg != (color.RGB{}) {
+					t.Fatalf("a range of %g columns drew cell %d,%d", radius, x, y)
+				}
+			}
+		}
+	}
+}
+
+// TestAQuasarDrawsTheMembersOfItsOwnBody: a member standing off the body's cells is
+// none the quasar has a glyph for and is left undrawn
+func TestAQuasarDrawsTheMembersOfItsOwnBody(t *testing.T) {
+	w := engine.NewWorld()
+	gameCtx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
+	ctx := peerContext(gameCtx)
+	r, l := NewQuasarRenderer(gameCtx), &quasarLook{aspect: ctx.CellAspect}
+	for x, off := range [][2]int{{0, 0}, {parameter.QuasarHeaderOffsetX + 1, 0}, {-parameter.QuasarHeaderOffsetX - 1, 0},
+		{0, parameter.QuasarHeaderOffsetY + 1}, {0, component.CellMin}} {
+		m := w.CreateEntity(core.DomainShared)
+		w.Positions.SetPosition(m, component.PositionComponent{X: 10 + x, Y: 5})
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24)
+		r.renderMembers(ctx, buf, &component.HeaderComponent{MemberEntries: []component.MemberEntry{{Entity: m, OffsetX: off[0], OffsetY: off[1]}}}, l)
+		sx, sy, _ := ctx.MapToScreen(10+x, 5)
+		if drawn := buf.CellAt(sx, sy) != (terminal.Cell{}); drawn != (x == 0) {
+			t.Errorf("a member %v off the core is drawn %t", off, drawn)
+		}
+	}
+}

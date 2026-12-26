@@ -289,7 +289,7 @@ func TestReorderedRowsFailTheProof(t *testing.T) {
 		}
 	}
 	if target < 0 {
-		t.Skip("the injected mismatch produced no page with two rows to swap")
+		t.Fatal("the injected mismatch produced no page with two rows to swap")
 	}
 	rows := set.Shards[target].Rows
 	rows[0], rows[1] = rows[1], rows[0]

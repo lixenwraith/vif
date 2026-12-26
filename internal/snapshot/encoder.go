@@ -200,9 +200,9 @@ func appendMember(dst []byte, name string, plain []byte) []byte {
 	return append(append(strconv.AppendQuote(dst, name), ':'), plain...)
 }
 
-// DecodeCapture parses what EncodeCapture produced, part by part. It validates
-// nothing about the world: the caller passes the result to VerifyCapture or
-// InstallShared.
+// DecodeCapture parses what EncodeCapture produced, part by part, held beside its rows
+// to what a capture is read from. It says nothing of the world: the caller passes the
+// result to VerifyCapture or InstallShared.
 func DecodeCapture(b []byte) (SharedCapture, error) {
 	parts, err := decodeSections(b)
 	if err != nil {
@@ -251,6 +251,9 @@ func captureFromParts(parts []sectionPart) (SharedCapture, error) {
 		if err != nil {
 			return SharedCapture{}, fmt.Errorf("capture decode: %w", err)
 		}
+	}
+	if err := validParts(cap.Header, cap.Streams, cap.Status); err != nil {
+		return SharedCapture{}, fmt.Errorf("capture decode: %w", err)
 	}
 	return cap, nil
 }
@@ -349,8 +352,8 @@ func (e *Encoder) build(cap SharedCapture, authority uint32, stores [][]engine.S
 		},
 		authority: authority,
 		enc:       e,
-		sections:  make(map[string]*section, engine.SharedWorldStoreCount+5),
-		index:     make(map[string]int, engine.SharedWorldStoreCount+5),
+		sections:  make(map[string]*section, engine.SharedWorldStoreCount+len(fixedSections)),
+		index:     make(map[string]int, engine.SharedWorldStoreCount+len(fixedSections)),
 	}
 	secs, err := e.sectionsOver(cap, nil, stores, cursors)
 	if err != nil {
@@ -379,41 +382,39 @@ func (e *Encoder) sectionsFor(cap SharedCapture, want map[string]bool) ([]*secti
 // order the root absorbs them, over rows already encoded.
 func (e *Encoder) sectionsOver(cap SharedCapture, want map[string]bool, stores [][]engine.StoreRow, cursors map[core.Entity]bool) ([]*section, error) {
 	wants := func(id string) bool { return want == nil || want[id] }
-	out := make([]*section, 0, engine.SharedWorldStoreCount+5)
-	if wants(SectionMeta) {
-		rows, err := metaRows(cap)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, newSection(SectionMeta, rows))
-	}
-	e.mu.Lock()
-	if e.sections == nil {
-		e.sections = make([]*storeSection, len(stores))
-	}
-	for i, rows := range stores {
-		if id := StoreSectionPrefix + engine.SharedWorldStoreNames[i]; wants(id) {
-			sec, err := e.storeSectionLocked(i, rows, cursors)
-			if err != nil {
-				e.mu.Unlock()
-				return nil, fmt.Errorf("manifest %s: %w", id, err)
+	out := make([]*section, 0, engine.SharedWorldStoreCount+len(fixedSections))
+	fixed := func(sections []fixedSection) error {
+		for _, s := range sections {
+			if !wants(s.id) {
+				continue
 			}
-			out = append(out, sec)
+			rows, err := s.rows(cap)
+			if err != nil {
+				return err
+			}
+			out = append(out, newSection(s.id, rows))
 		}
+		return nil
 	}
-	e.mu.Unlock()
-	for _, part := range []struct {
-		id   string
-		rows func(SharedCapture) ([]ManifestRow, error)
-	}{{SectionStreams, streamRows}, {SectionSystems, systemRows}, {SectionStatus, statusRows}, {SectionFSM, fsmRows}} {
-		if !wants(part.id) {
-			continue
+	overStores := func() error {
+		e.mu.Lock()
+		defer e.mu.Unlock() // over a panic too, which a correction's reader takes for a refusal
+		if e.sections == nil {
+			e.sections = make([]*storeSection, len(stores))
 		}
-		rows, err := part.rows(cap)
-		if err != nil {
-			return nil, err
+		for i, rows := range stores {
+			if id := StoreSectionPrefix + engine.SharedWorldStoreNames[i]; wants(id) {
+				sec, err := e.storeSectionLocked(i, rows, cursors)
+				if err != nil {
+					return fmt.Errorf("manifest %s: %w", id, err)
+				}
+				out = append(out, sec)
+			}
 		}
-		out = append(out, newSection(part.id, rows))
+		return nil
+	}
+	if err := cmp.Or(fixed(fixedSections[:1]), overStores(), fixed(fixedSections[1:])); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

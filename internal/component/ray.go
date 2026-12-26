@@ -18,7 +18,7 @@ const (
 // Shared host a mounted one leaves from. Its weapon rewrites it each tick and removes
 // it when the ray ends; renderers only read it.
 type RayComponent struct {
-	Ray         vmath.Ray
+	Ray         vmath.Ray `in:"Length: ..parameter.MaxMapWidth+parameter.MaxMapHeight; Near, Far: ..parameter.MaxMapWidth"`
 	Phase       RayPhase
 	Remaining   time.Duration // of this phase
 	Duration    time.Duration // of this phase

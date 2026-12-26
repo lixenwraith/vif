@@ -1,13 +1,17 @@
 package system
 
 import (
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vmath"
 )
 
@@ -250,5 +254,71 @@ func TestABodyOnItsSourcesCellPartsEveryWay(t *testing.T) {
 	}
 	if left == 0 || right == 0 {
 		t.Fatalf("a body on its source's cell parted left %d and right %d times in 16 ticks, want both", left, right)
+	}
+}
+
+// TestPushesThatAddUpLeaveABodyWithinItsRow: a body whose own system is off is braked and
+// bounced by nothing, and its pushes add up tick after tick. Whichever pushes it, one that
+// flies at bodySpeedMax already is left no faster.
+func TestPushesThatAddUpLeaveABodyWithinItsRow(t *testing.T) {
+	field := func() *engine.World {
+		w := engine.NewWorld()
+		engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+		return w
+	}
+	for _, tc := range []struct {
+		source string
+		stand  func() (w *engine.World, body core.Entity, push func())
+	}{
+		{"a soft collision", func() (*engine.World, core.Entity, func()) {
+			w := field()
+			body, pylon := softTarget(w, 10, 10), w.CreateEntity(core.DomainShared)
+			w.Components.Pylon.SetComponent(pylon, component.PylonComponent{SpawnX: 9, SpawnY: 11})
+			s := ready(NewSoftCollisionSystem(w)).(*SoftCollisionSystem)
+			return w, body, func() {
+				w.Components.Combat.SetComponent(body, component.CombatComponent{HitPoints: 1})
+				s.rebuildCaches()
+				s.processAllCollisions()
+			}
+		}},
+		{"a flock", func() (*engine.World, core.Entity, func()) {
+			w := field()
+			body, _ := softTarget(w, 10, 10), softTarget(w, 9, 11)
+			s := ready(NewSoftCollisionSystem(w)).(*SoftCollisionSystem)
+			return w, body, func() {
+				s.rebuildCaches()
+				s.processAllFlocking(parameter.GameUpdateInterval.Seconds())
+			}
+		}},
+		{"a wind on a storm's circle", func() (*engine.World, core.Entity, func()) {
+			w, s := newEnvironmentWorld(1)
+			body := addWindKinetic(w, core.DomainShared)
+			w.Components.StormCircle.SetComponent(body, component.StormCircleComponent{})
+			s.HandleEvent(event.GameEvent{Type: event.EventWindStart, Payload: &event.WindStartPayload{Force: 80, Duration: time.Minute}})
+			return w, body, func() {
+				setEnvironmentDelta(w, 1, parameter.GameUpdateInterval)
+				s.Update()
+			}
+		}},
+		{"a confuse", func() (*engine.World, core.Entity, func()) {
+			w := field()
+			body := softTarget(w, 10, 10)
+			s := ready(NewCombatSystem(w)).(*CombatSystem)
+			return w, body, func() { s.kick(body) }
+		}},
+	} {
+		w, body, push := tc.stand()
+		k, _ := w.Components.Kinetic.GetPtr(body)
+		k.VelX, k.VelY = 0, 0
+		push()
+		x, y := vmath.Normalize2D(k.VelX, k.VelY)
+		if x == 0 && y == 0 {
+			t.Fatalf("%s pushed its body nowhere", tc.source)
+		}
+		k.VelX, k.VelY = x*bodySpeedMax, y*bodySpeedMax
+		push()
+		if speed := math.Hypot(k.VelX, k.VelY); speed > bodySpeedMax*(1+1e-9) {
+			t.Errorf("%s leaves a body that flew at %g at %g", tc.source, bodySpeedMax, speed)
+		}
 	}
 }

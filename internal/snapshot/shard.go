@@ -39,8 +39,8 @@ type CorrectionRequest struct {
 	Term    network.AuthorityTerm `json:"term,omitempty"`
 
 	// Keyframe asks for a whole world instead of a repair. A receiver sets it when
-	// it has nothing to compare against, when a repair failed its proof, or when
-	// the convergence floor has elapsed without one arriving.
+	// it has nothing to compare against, or a repair or a world failed its proof or
+	// its install.
 	Keyframe bool `json:"keyframe,omitempty"`
 
 	// Sections is empty exactly when the roots matched, which is the healthy case
@@ -82,7 +82,7 @@ type CorrectionShard struct {
 // CorrectionShardSet is one atomic repair: one set, one baseline, all or nothing.
 // It repeats the manifest's header, root and section summaries, so it is validated
 // on its own and can never be read against, or merged with, another; a newer set
-// replaces an older one, and every refusal ends at the keyframe fallback.
+// replaces an older one, and one that fails its proof ends at the keyframe fallback.
 type CorrectionShardSet struct {
 	Version int           `json:"version"`
 	Schema  int           `json:"schema"`
@@ -112,25 +112,34 @@ type CorrectionUnserved struct {
 }
 
 // EncodeUnserved renders one cannot-serve answer.
-func EncodeUnserved(u CorrectionUnserved) ([]byte, error) { return EncodeJSON(u) }
+func EncodeUnserved(u CorrectionUnserved) ([]byte, error) { return EncodePlainJSON(u) }
 
 // DecodeUnserved parses what EncodeUnserved produced.
 func DecodeUnserved(b []byte) (CorrectionUnserved, error) {
 	var u CorrectionUnserved
-	if err := DecodeJSON(b, &u); err != nil {
+	if err := DecodePlainJSON(b, &u); err != nil {
 		return CorrectionUnserved{}, fmt.Errorf("unserved answer decode: %w", err)
 	}
 	return u, nil
 }
 
-// EncodeManifest renders a manifest summary in the bounded, compressed envelope.
+// EncodeManifest renders a manifest summary, left plain as a request is.
 func EncodeManifest(m CorrectionManifest) ([]byte, error) { return EncodePlainJSON(m) }
 
-// DecodeManifest parses what EncodeManifest produced.
+// DecodeManifest parses what EncodeManifest produced. Its partition sizes this
+// instance's answer, so each page count is one a section this build indexes may have.
 func DecodeManifest(b []byte) (CorrectionManifest, error) {
 	var m CorrectionManifest
-	if err := DecodeJSON(b, &m); err != nil {
+	if err := DecodePlainJSON(b, &m); err != nil {
 		return CorrectionManifest{}, fmt.Errorf("manifest decode: %w", err)
+	}
+	if err := m.Header.validate(); err != nil {
+		return CorrectionManifest{}, fmt.Errorf("manifest decode: %w", err)
+	}
+	for id, pages := range m.Partition {
+		if !isSection(id) || !validPages(pages) {
+			return CorrectionManifest{}, fmt.Errorf("manifest partitions %q into %d pages", id, pages)
+		}
 	}
 	return m, nil
 }
@@ -138,11 +147,33 @@ func DecodeManifest(b []byte) (CorrectionManifest, error) {
 // EncodeCorrectionRequest renders one answer to a manifest.
 func EncodeCorrectionRequest(r CorrectionRequest) ([]byte, error) { return EncodePlainJSON(r) }
 
-// DecodeCorrectionRequest parses what EncodeCorrectionRequest produced.
+// DecodeCorrectionRequest parses what EncodeCorrectionRequest produced: the build's
+// sections, each once and with a hash a page, and the leaves of one session at most, each
+// once and in the order of their identities.
 func DecodeCorrectionRequest(b []byte) (CorrectionRequest, error) {
 	var r CorrectionRequest
-	if err := DecodeJSON(b, &r); err != nil {
+	if err := DecodePlainJSON(b, &r); err != nil {
 		return CorrectionRequest{}, fmt.Errorf("correction request decode: %w", err)
+	}
+	if len(r.Relayed) > parameter.MaxPlayers {
+		return CorrectionRequest{}, fmt.Errorf("correction request answers for %d participants", len(r.Relayed))
+	}
+	last := uint32(0)
+	for _, leaf := range r.Relayed {
+		if leaf.ID <= last {
+			return CorrectionRequest{}, fmt.Errorf("correction request names participant %d after %d", leaf.ID, last)
+		}
+		last = leaf.ID
+	}
+	seen := make(map[string]bool)
+	for _, s := range r.Sections {
+		switch {
+		case !isSection(s.ID) || seen[s.ID]:
+			return CorrectionRequest{}, fmt.Errorf("correction request names section %q, unknown or twice", s.ID)
+		case len(s.Hash) != int(s.Pages):
+			return CorrectionRequest{}, fmt.Errorf("correction request hashes %d of %q's %d pages", len(s.Hash), s.ID, s.Pages)
+		}
+		seen[s.ID] = true
 	}
 	return r, nil
 }
@@ -154,6 +185,9 @@ func EncodeShardSet(s CorrectionShardSet) ([]byte, error) { return EncodeJSON(s)
 func DecodeShardSet(b []byte) (CorrectionShardSet, error) {
 	var s CorrectionShardSet
 	if err := DecodeJSON(b, &s); err != nil {
+		return CorrectionShardSet{}, fmt.Errorf("shard set decode: %w", err)
+	}
+	if err := s.Header.validate(); err != nil {
 		return CorrectionShardSet{}, fmt.Errorf("shard set decode: %w", err)
 	}
 	return s, nil
@@ -206,12 +240,9 @@ func BuildShardSet(mine *Manifest, req CorrectionRequest) (CorrectionShardSet, i
 		if _, ok := mine.section(sr.ID); !ok {
 			return CorrectionShardSet{}, 0, fmt.Errorf("request names section %q, which this capture has no page for", sr.ID)
 		}
-		if sr.Pages == 0 || sr.Pages > parameter.SnapshotManifestMaxPages {
-			return CorrectionShardSet{}, 0, fmt.Errorf("request partitions %q into %d pages", sr.ID, sr.Pages)
-		}
 		ours, ok := mine.repartition(sr.ID, sr.Pages)
 		if !ok {
-			return CorrectionShardSet{}, 0, fmt.Errorf("cannot repartition %q into %d pages", sr.ID, sr.Pages)
+			return CorrectionShardSet{}, 0, fmt.Errorf("request partitions %q into %d pages", sr.ID, sr.Pages)
 		}
 		for p := range uint32(len(ours)) {
 			if int(p) < len(sr.Hash) && sr.Hash[p] == ours[p] {
@@ -271,10 +302,7 @@ func RepairRows(before, after SharedCapture, limit int) []string {
 			}
 		}
 	}
-	for _, part := range []struct {
-		id   string
-		rows func(SharedCapture) ([]ManifestRow, error)
-	}{{SectionMeta, metaRows}, {SectionStreams, streamRows}, {SectionSystems, systemRows}, {SectionStatus, statusRows}, {SectionFSM, fsmRows}} {
+	for _, part := range fixedSections {
 		a, errA := part.rows(before)
 		b, errB := part.rows(after)
 		if errA != nil || errB != nil {
@@ -369,7 +397,7 @@ func ValidateShardSet(set CorrectionShardSet, tick uint64, authority uint32, roo
 
 	partition := make(map[string]uint32, len(set.Sections))
 	for _, s := range set.Sections {
-		if s.Pages == 0 || s.Pages > parameter.SnapshotManifestMaxPages {
+		if !validPages(s.Pages) {
 			return fmt.Errorf("section %q declares %d pages", s.ID, s.Pages)
 		}
 		partition[s.ID] = s.Pages
@@ -438,6 +466,11 @@ func ApplyShardSet(mine *SharedCapture, index *Manifest, set CorrectionShardSet)
 		rep.Sections = append(rep.Sections, id)
 	}
 	slices.Sort(rep.Sections)
+	if touched[SectionStatus] { // whole again only once every page of it is in
+		if err := mine.Status.validate(); err != nil {
+			return ShardRepair{}, err
+		}
+	}
 
 	mine.Header = set.Header
 	mine.Header.Integrity = 0
@@ -478,17 +511,10 @@ func applyShard(mine *SharedCapture, cursors map[core.Entity]bool, sh Correction
 		return len(entities), nil
 	}
 
-	switch sh.Section {
-	case SectionMeta:
-		return 0, applyMetaShard(mine, sh)
-	case SectionStreams:
-		return 0, applyStreamShard(mine, sh)
-	case SectionSystems:
-		return 0, applySystemShard(mine, sh)
-	case SectionStatus:
-		return 0, applyStatusShard(mine, sh)
-	case SectionFSM:
-		return 0, applyFSMShard(mine, sh)
+	for _, s := range fixedSections {
+		if s.id == sh.Section {
+			return 0, s.apply(mine, sh)
+		}
 	}
 	return 0, fmt.Errorf("shard names section %q, which this build does not index", sh.Section)
 }

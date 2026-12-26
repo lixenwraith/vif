@@ -59,14 +59,14 @@ func LerpRGB(a, b color.RGB, t float64) color.RGB {
 	return a.Lerp(b, t)
 }
 
-// RainbowIndexColor returns a color from HeatGradientLUT mapped to index/total
-// Uses bounded range to avoid dark extremes for text readability
-// Returns fallback color when total <= 1
+// RainbowIndexColor returns a color from HeatGradientLUT mapped to index/total, an
+// index outside it an end's. The range stops short of the dark extremes, for text to
+// read on, and a total of one or none takes the fallback.
 func RainbowIndexColor(index, total int64, fallback color.RGB) color.RGB {
 	if total <= 1 {
 		return fallback
 	}
-	lutIdx := min(visual.RainbowLUTMin+int((index*visual.RainbowLUTRange)/(total-1)), visual.RainbowLUTMax)
+	lutIdx := min(max(visual.RainbowLUTMin+int((index*visual.RainbowLUTRange)/(total-1)), visual.RainbowLUTMin), visual.RainbowLUTMax)
 	return HeatGradientLUT[lutIdx]
 }
 

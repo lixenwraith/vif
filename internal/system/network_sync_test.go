@@ -336,6 +336,27 @@ func TestALinkLossTurnsAHoldersGroupWraithAndADismissalDespawnsIt(t *testing.T) 
 	}
 }
 
+// TestAHoldersGroupIsOneDeep: whoever goes with a holder holds nobody, so where a cursor
+// names itself its holder, or two name each other, one's departure retires each once.
+func TestAHoldersGroupIsOneDeep(t *testing.T) {
+	for name, holder := range map[string]uint32{"itself": 7, "its own bot": 8} {
+		w, net, finals := holderWorld(t)
+		if c, ok := w.Components.Cursor.GetPtr(w.Resources.Player.Slot(2)); ok {
+			c.Holder = holder
+		}
+		net.removeParticipant(&event.ParticipantDepartedPayload{Participant: 7, Slot: 2})
+		var asked []uint8
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.CursorWraithRequestPayload); ok {
+				asked = append(asked, p.Slot)
+			}
+		}
+		if want := []uint8{3, 2}; !slices.Equal(asked, want) || len(finals) != 2 {
+			t.Errorf("a holder held by %s left with slots %v asked to wait and %d told of, want %v and both", name, asked, len(finals), want)
+		}
+	}
+}
+
 // wraithWorld is holderWorld with both cursors turned Wraith, and wait, which ages
 // every Wraith through one cursor tick of the given length.
 func wraithWorld(t *testing.T) (w *engine.World, net *NetworkSystem, wait func(time.Duration)) {
