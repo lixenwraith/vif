@@ -480,7 +480,7 @@ func (d PlaceDir) Hold(name string) ([]byte, bool, error) {
 }
 
 // Store writes the place name whole, in place under its lock: one this process holds,
-// or a new one, held from then on.
+// or a new one, held from then on. Refused for its file's mode or size, it says so.
 func (d PlaceDir) Store(name string, doc []byte) error {
 	at := d.path(name)
 	if at == "" {
@@ -494,13 +494,17 @@ func (d PlaceDir) Store(name string, doc []byte) error {
 			return err
 		}
 		f, err := os.OpenFile(at, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			return cmp.Or(noPlace(at), err)
+		}
 		if err != nil {
 			return err
 		}
 		if ok, err := lockPlace(f, at); !ok {
 			_ = f.Close()
+			err = cmp.Or(err, noPlace(at), fmt.Errorf("place %s is held already", name))
 			_ = os.Remove(at) // made here, on a file system that keeps no modes among others
-			return cmp.Or(err, fmt.Errorf("place %s is held already", name))
+			return err
 		}
 		h = &placeHold{f: f, holds: 1}
 		placeHolds.files[at] = h
@@ -581,6 +585,15 @@ func lockPlace(f *os.File, path string) (bool, error) {
 	}
 	return err == nil && held.Mode().IsRegular() && held.Mode().Perm()&closedTo(0o077, 0).RefusePerm == 0 &&
 		held.Size() <= placeMost && os.SameFile(held, there), err
+}
+
+// noPlace is why the file at path may hold no place, others' use of it or its size, as
+// any private file's refusal words it; nil for one that may.
+func noPlace(path string) error {
+	if _, err := (config.FileStore{Path: path, Security: closedTo(0o077, placeMost)}).Load(); err != nil {
+		return named(path, err)
+	}
+	return nil
 }
 
 // readPlace reads a held place's file whole.

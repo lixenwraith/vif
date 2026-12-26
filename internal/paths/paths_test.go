@@ -829,7 +829,7 @@ func TestThePlaceStoreRemovesWhatHoldsNoPlace(t *testing.T) {
 
 // TestAPlaceFileIsItsUsersAloneOrNoPlace: a file at a place's name that others may
 // read or write, that a link stands for or that is larger than any place is holds
-// none, and is left as it is.
+// none, and is left as it is, a store there refused with its mode or size as the reason.
 func TestAPlaceFileIsItsUsersAloneOrNoPlace(t *testing.T) {
 	d := PlaceDir{Path: t.TempDir()}
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere"+placeExt)
@@ -838,13 +838,14 @@ func TestAPlaceFileIsItsUsersAloneOrNoPlace(t *testing.T) {
 		size int
 		link bool
 		held bool
+		says string
 	}{
-		"own":     {0o600, 0, false, true},
-		"shown":   {0o644, 0, false, runtime.GOOS == "windows"}, // whose files keep no such modes
-		"shared":  {0o620, 0, false, runtime.GOOS == "windows"},
-		"largest": {0o600, placeMost, false, true},
-		"larger":  {0o600, placeMost + 1, false, false},
-		"linked":  {0o600, 0, true, false},
+		"own":     {0o600, 0, false, true, ""},
+		"shown":   {0o644, 0, false, runtime.GOOS == "windows", "may read it"}, // whose files keep no such modes
+		"shared":  {0o620, 0, false, runtime.GOOS == "windows", "may write it"},
+		"largest": {0o600, placeMost, false, true, ""},
+		"larger":  {0o600, placeMost + 1, false, false, "maximum size"},
+		"linked":  {0o600, 0, true, false, ""},
 	} {
 		at := filepath.Join(d.Path, name+placeExt)
 		doc := append(bytes.Repeat([]byte(" "), max(0, file.size-2)), "{}"...)
@@ -865,6 +866,9 @@ func TestAPlaceFileIsItsUsersAloneOrNoPlace(t *testing.T) {
 			t.Errorf("the %s file is held %t, %v; want %t", name, held, err, file.held)
 		}
 		d.Release(name)
+		if err := d.Store(name, []byte(`{}`)); err == nil || !held && !strings.Contains(err.Error(), file.says) {
+			t.Errorf("a store over the %s file: %v; want it refused, saying %q", name, err, file.says)
+		}
 		if left, err := os.ReadFile(at); err != nil || !bytes.Equal(left, doc) {
 			t.Errorf("the %s file was not left as it was: %v", name, err)
 		}
