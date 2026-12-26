@@ -43,6 +43,7 @@ type stub struct {
 	declines bool
 	roster   []network.RosterEntry
 	port     engine.NetworkPort
+	u        *Authority // whose offer and records name this run's way up
 	world    snapshot.SharedCapture
 	enc      snapshot.Encoder
 
@@ -57,15 +58,23 @@ type stub struct {
 	said      []string
 
 	// What a walk asks of the run: whether it redials the authority it lost and
-	// which, whether it relays for others and whom it marked behind it, and whether
-	// it has lost every path to its authority. dialing is a redial's first look at
-	// its wait, made before Redial returns as a run's dial loop may make it.
-	redial   bool
-	redials  []link.PeerID
-	dialing  func(lost link.PeerID)
-	relaying bool
-	carried  []uint32
-	cut      bool
+	// which, whether it relays for others, whom it marked behind it and the link each
+	// one it holds none to is carried on, whether it has lost every path to its
+	// authority, and the relay it follows it through. dialing is a redial's first look
+	// at its wait, made before Redial returns as a run's dial loop may make it.
+	redial    bool
+	redials   []link.PeerID
+	dialing   func(lost link.PeerID)
+	relaying  bool
+	carried   []uint32
+	carriedOn map[uint32]uint32
+	cut       bool
+	path      uint32
+	letGo     []uint32 // who is no path since the last record
+	// behind lists who sends this run its raw artifacts where its ways up stand and fall
+	// with its links, as a network system's do: path is then the relay it follows, and
+	// cut says nothing. Nil where a criterion says both.
+	behind func() []uint32
 
 	// What the eviction and silence policies read, and what eviction decided; a zero
 	// rate is real time.
@@ -143,6 +152,9 @@ func (s *stub) Transport() engine.NetworkPort { return s.port }
 // Downstream is the links this stub serves, which in a tree built from the host
 // outward is everyone behind it.
 func (s *stub) Downstream() []uint32 {
+	if s.behind != nil {
+		return s.behind()
+	}
 	if port, ok := s.port.(*link.MeshPort); ok {
 		return port.Served()
 	}
@@ -151,11 +163,40 @@ func (s *stub) Downstream() []uint32 {
 
 func (s *stub) DrainOffTick() {}
 
-// Reaches is true unless a criterion cuts this instance off.
+// Reaches is true unless a criterion cuts this instance off, or it is the authority,
+// which has no link to itself.
 func (s *stub) Reaches() bool {
+	hosts, host := s.u.isAuthority(), uint32(s.u.Holder())
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.cut
+	if p, ok := s.port.(interface{ Peers() []uint32 }); ok && s.behind != nil {
+		up := p.Peers()
+		return !hosts && (slices.Contains(up, host) || slices.Contains(up, s.path))
+	}
+	return !s.cut && !hosts
+}
+
+// WayUp is the link of the authority the run follows, or of the relay it follows it
+// through: the one its offer or its record named, or a path was found through since.
+func (s *stub) WayUp(from uint32) bool {
+	s.u.mu.Lock()
+	host, local := s.u.holder, s.u.local
+	s.u.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return from != 0 && host != local && (from == uint32(host) || from == s.path)
+}
+
+// LetGo marks from as no path, the relay the run follows or not: as that relay it leaves
+// the run no way up but a link to its host.
+func (s *stub) LetGo(from uint32) {
+	linked := s.u.linked(s.u.Holder())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.letGo = append(s.letGo, from)
+	if from != 0 && from == s.path {
+		s.path, s.cut = 0, !linked
+	}
 }
 
 // Carries is a link served here, or any once relaying is on.
@@ -172,6 +213,20 @@ func (s *stub) Carry(id uint32) {
 	s.carried = append(s.carried, id)
 }
 
+// CarriedOn resolves on as a network system does: its own link, or the one it is
+// carried on itself. This run named to itself is kept, for a criterion to see.
+func (s *stub) CarriedOn(id, on uint32) {
+	p, ok := s.port.(interface{ Peers() []uint32 })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if on != s.local && (!ok || !slices.Contains(p.Peers(), on)) {
+		on = s.carriedOn[on]
+	}
+	if on != 0 {
+		s.carriedOn[id] = on
+	}
+}
+
 func (s *stub) Redial(lost link.PeerID) bool {
 	s.mu.Lock()
 	s.redials = append(s.redials, lost)
@@ -183,9 +238,16 @@ func (s *stub) Redial(lost link.PeerID) bool {
 	return redial
 }
 
+// CaptureShared is the stub's world under the term and authority its run holds, as a
+// run's capture is stamped.
 func (s *stub) CaptureShared() (snapshot.SharedCapture, error) {
+	term, host := s.u.Term(), uint32(s.u.Holder())
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if world := s.world; term > world.Header.Term {
+		world.Header.Term, world.Header.Authority = term, host
+		return seal(world), nil
+	}
 	return s.world, nil
 }
 
@@ -262,10 +324,21 @@ func (s *stub) ShedParticipant(id uint32) bool {
 	return true
 }
 
+// AuthorityChanged records the move, which gives the run a way up again, the link the
+// record came on, and turns its corrections to it as a run does.
 func (s *stub) AuthorityChanged(rec network.HandoffRecord, mine bool, via link.PeerID) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.handoffs = append(s.handoffs, adopted{rec: rec, mine: mine, via: via})
+	s.cut, s.letGo = false, nil
+	if via != 0 {
+		s.path = uint32(via)
+	}
+	s.mu.Unlock()
+	if mine {
+		s.u.corrections.BecomeAuthority(rec)
+	} else {
+		s.u.corrections.FollowAuthority(rec)
+	}
 }
 
 func (s *stub) CrossDepartures(away []network.RosterEntry) {
@@ -379,17 +452,27 @@ func newRun(t *testing.T, local uint32, port engine.NetworkPort, roster []networ
 		key:    keyOf(link.PeerID(local)),
 		roster: roster,
 		port:   port,
-		world:  capture(1, 0),
+		world:  firstWorld(),
+
+		carriedOn: make(map[uint32]uint32),
 	}
+	w.world.World.Positions = slices.Clone(w.world.World.Positions) // a repair writes them in place
 	c, u, r := New(w, snapshot.NewTelemetry(reg), reg)
+	w.u = u
 	t.Cleanup(c.Close)
 	return &run{world: w, c: c, u: u, r: r, reg: reg}
 }
 
 // open puts this run in a session under the first term, with the given coordinator.
 func (r *run) open(host link.PeerID, chain network.SuccessionChain, fixed bool) {
+	r.openThrough(0, host, chain, fixed)
+}
+
+// openThrough is open for a run that joined through relay, zero for its host's own door.
+func (r *run) openThrough(relay, host link.PeerID, chain network.SuccessionChain, fixed bool) {
+	r.world.path = uint32(relay)
 	r.u.Open(network.SessionOffer{
-		Host: host, Assigned: link.PeerID(r.world.local), Term: network.FirstTerm,
+		Host: host, Assigned: link.PeerID(r.world.local), Relay: relay, Term: network.FirstTerm,
 		Roster: r.world.WorldRoster(), Chain: chain, FixedAuthority: fixed,
 	}, link.PeerID(r.world.local))
 }
@@ -426,6 +509,18 @@ func signed(rep network.AuthorityReport) []byte {
 	}
 	return body
 }
+
+// handoff is one record as the successor it names would flood it.
+func handoff(rec network.HandoffRecord) []byte {
+	body, err := network.EncodeHandoff(rec.Sign(keyOf(rec.Authority)))
+	if err != nil {
+		panic(err)
+	}
+	return body
+}
+
+// firstWorld is the capture every run boots on, sealed once.
+var firstWorld = sync.OnceValue(func() snapshot.SharedCapture { return capture(1, 0) })
 
 // captureRows is how many placements the fixture world holds. It is many manifest
 // pages' worth on purpose: a one-page repair has to be cheaper than the whole
@@ -486,7 +581,7 @@ func session(t *testing.T, n int, links [][2]int) []*run {
 	}
 	var chain network.SuccessionChain
 	for id := 2; id <= n; id++ {
-		chain = append(chain, network.ChainEntry{ID: link.PeerID(id), Addr: "mesh"})
+		chain = append(chain, network.ChainEntry{ID: link.PeerID(id), Addr: "mesh:7777"})
 	}
 	runs := make([]*run, n)
 	for i := range runs {

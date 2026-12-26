@@ -214,6 +214,7 @@ What each surface checks, and what it trusts:
   the roster's key for itself over both ends' nonces and both identities
   (`peerExchange`), in a domain of its role's own (`peer dial`, `peer answer`), the
   dialer first and the acceptor in its verdict, to a dialer that proved itself alone.
+  The dial names whom the chain puts at the address, and proves itself to no other.
   A name alone opens nothing and records nobody, a proof made in one role or for one
   link is good in no other, and one over an empty nonce is none; the acceptor admits
   any roster member but itself. A session that does not migrate, a fleet pod's and
@@ -221,8 +222,10 @@ What each surface checks, and what it trusts:
   over.
 - **Succession messages** (`MsgAuthorityReport`, `MsgAuthorityHandoff`) carry
   their author's signature, which a receiver checks against the roster's key for
-  the participant they name before it acts; `MsgPeerList` is unsigned, and a forged
-  chain costs a dial that no key answers.
+  the participant they name before it acts. `MsgPeerList` carries its term's holder's,
+  checked as a pass is, against the term's authority key, since a dedicated host drives
+  no cursor for the roster to name; it lists an entry a participant at most, each at an
+  address that reads as one.
 - `MsgAuthRequest` (0x30) and `MsgAuthResponse` (0x31) carry the exchange: the
   methods `key`, `pass`, `ticket` and `scram`.
 
@@ -985,7 +988,9 @@ The session layer, `internal/network`:
 - `account.go`: `Register`, `SignIn`, `SignOut`, the client of the identity
   service's routes.
 - `reach.go`: `PeerKeys`, `PeerGate`, `PeerAcceptor`, `PeerDialer`, `peerExchange`,
-  `peerHello`, `peerWelcome`, `peerBind`, `peerVerdict`, `SuccessionChain`.
+  `peerHello`, `peerWelcome`, `peerBind`, `peerVerdict`, `SuccessionChain` with its
+  `Valid`, `ChainAddr` and `ChainDoor`, and `PeerListRecord` with its `Sign` and
+  `Verify`.
 - `authority.go`: `AuthorityReport` and `HandoffRecord` with their `Sign` and
   `Verify`, the term keys and the keep-out list a record carries.
 - `identity.go`: `ProtocolVersion`, `PeerIdentity`.
@@ -1012,7 +1017,8 @@ The link, `pkg/network`:
 The protocol and the run:
 
 - `internal/converge/reach.go`: `PeerLinkGate`, `Reach.admitPeerLink` and
-  `Reach.openPeerLink`, the addresses a chain takes (`resolveDeclared`, `NoteDoor`).
+  `Reach.openPeerLink`, the addresses a chain takes (`resolveDeclared`, `NoteDoor`,
+  `othersReach`).
 - `internal/converge/authority.go`: `onReport`, `takeBack`, where reports and
   handoffs are flooded and forwarded.
 - `internal/system/network.go`: `crossingRules`, `admissibleFromSource`,

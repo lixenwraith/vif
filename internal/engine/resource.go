@@ -1390,10 +1390,11 @@ type BundlingPort interface {
 // PeerDialingPort is a transport a participant may open its own links on, which is
 // what makes a session more than the star `-join` builds. It is asserted for rather
 // than required for the same reason LinkMeasuringPort is: a transport that cannot
-// dial is still a perfectly good one, and a session on it is simply a star.
+// dial is still a perfectly good one, and a session on it is simply a star. A dial
+// names whom it expects at addr, and links nobody else that answers there.
 type PeerDialingPort interface {
 	Connected(peerID uint32) bool
-	DialPeer(addr string) error
+	DialPeer(peerID uint32, addr string) error
 }
 
 // PeerDroppingPort is a transport the session may close one link on, rather than
@@ -1467,7 +1468,8 @@ type NetworkResource struct {
 	ParticipantID     uint32
 	BarrierDelayTicks uint64
 	// Relay is the participant this instance joined through when that is not the
-	// authority: its path to the authority until a link to it exists.
+	// authority: its path to the authority until a link to it exists. Zero again once
+	// the network system knows that relay for no way up.
 	Relay uint32
 
 	// Superseding is set while this run holds a place whose cursor the run it took

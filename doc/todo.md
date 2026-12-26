@@ -1553,9 +1553,10 @@ with `MeshPort.Disconnect` and linked again with `Mesh.Peer`, ended with 2 on te
 linked again as 2 takes the term, does not split: neither guest marks the other,
 and both end on term 2.
 
-A relayed person the silence window retired (§5.4) that finds another path only
-afterwards is a third case, with no split: the host admits its epochs for a Wraith,
-and it plays on unseen until its key comes back through a door. Its authority is
+A relayed person the silence window retired (§5.4) is a third case, with no split.
+Through another's link the host hears it no more, and it goes on alone as its walk
+ends; over a link of its own opened since, the host admits its epochs for a Wraith and
+it plays on unseen until its key comes back through a door. Its authority is
 not lost, so it walks nothing and sends no notice for the remedy below to answer;
 an epoch it produced after its departure applied is the evidence a host has.
 
@@ -1614,11 +1615,7 @@ that applies, and hears of a lost link only from the instance its participant is
 behind. What those rules leave:
 - **Under a hold** the window does not run, a held authority taking no tick. A
   person whose relay left under one stays live until the hold ends and the window
-  passes, its key refused `RefusalReturning` meanwhile, past its dial's window. And a
-  departure the window crosses within a lead of a hold stays scheduled through it,
-  the relay's link standing: a key that comes back through another door, its old
-  link dropping after, is announced by the old relay behind its arrival
-  (`announceDeparture`) and retired again as the hold ends, which costs it a redial.
+  passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
 - **An arrival and a departure applying in one tick**, as those crossed under a
   hold do, both run before the arrival's cursor is made. A bot arriving as its
   holder departs is missed by the holder's group (`removeParticipant`) and stays
@@ -1634,6 +1631,10 @@ behind. What those rules leave:
   run's redial of its relay one (`NetworkFollowWindow`, `cutRedialOpenLocked`), where
   a direct link's redial of a pinned host lasts the away window: the relayed one
   forks long before its place lapses.
+- **A person cut off** applies no departure crossed after its link went, its own
+  relay's first. A next host's record then has that relay away where the person holds
+  it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
+  the person forks though it is linked to that host.
 - **Telemetry.** A guest that takes a departure from a capture rather than its
   crossing never marks the source, and it marks no participant it was not carrying:
   a person whose relay left, playing on behind another guest, counts that relay in
@@ -1641,7 +1642,7 @@ behind. What those rules leave:
   rest of the run. No code reads either, and two tests the first.
 
 What would close them: under a hold, the first rule below kept to one, the door
-reading as departing a person whose epochs last came in on a link that is; for one
+reading as departing a person carried on a link that is (`Carrier`); for one
 tick, the handlers asking what an arrival of that tick is about to make (`rosterDue`
 keeping its holder, and the spawn's refusal reaching the door); for telemetry, the
 capture's rebind marking each Wraith's source.
@@ -2178,46 +2179,75 @@ capture, a manifest, a shard set and a request (`filledWorld`), or the PROXY hea
 route frame. Owed: a target each that takes its input whole or refuses it, seeded from
 the encoder its package's tests hold.
 
+### Publish the succession chain as an entry goes with no departure
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/authority.go` (`ForgetReachable`, `appendChain`,
+  `PublishChain`)
+- Guide: [Multiplayer §5.3](multi-player.md#53-reachability-under--authority-migrate)
+
+A joiner's address is noted and published as its handshake ends. One that then fails its
+gate is dropped on the host alone, no departure crossing for it, so every guest lists it
+until the next list and waits a window for it after a loss. A place taken back as a hold
+ends does the reverse: the host keeps its entry and the guests drop it. So does a guest
+that applies a departure after the list that has the late survivor back (`takeBack`).
+The holder marks the chain due whenever it drops an entry and as a return applies, and
+publishes an empty chain too.
+
+### Count a relayed candidate's turns from where a direct one's begin
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/authority.go` (`driveWalk`, `redialWindowLocked`)
+- Guide: [Multiplayer §5.1](multi-player.md#51-succession)
+
+A survivor with a link of its own redials the lost host for a window before its walk
+begins, unless that host's door refuses it, and one a relay carries walks from the
+notice on. After a host that only went silent, a first candidate's turn and a relayed
+second's come at one moment, and both may host, each a game of its own. Shown on the
+walk's model (`FuzzAWalkEndsWithOneHostAGroup`), whose promise it does not break: each
+takes its own term.
+
+### Have an epoch name the term it was committed under
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/event/wire.go` (`WireBatch`), `internal/system/network.go`
+  (`otherRun`, `mayBring`, `adoptRelay`), `internal/network/protocol.go`
+- Guide: [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity),
+  [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
+
+A correction, a manifest and a record name their authority term; an epoch and an owner
+sync name their game (`Run`) alone, so a run knows its host's copies by the link they
+came on. A relay that went over to a host the run does not follow is let go as the next
+index it sends names a later term, a correction's cadence after that host's first
+epochs. The term beside `Run`, stamped as a batch is committed and read where `Run` is,
+holds from the first. It moves `ProtocolVersion`.
+
 ### Pin the netcode rules only examples hold
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `internal/network/reach_test.go`,
-  `internal/converge/authority_test.go`, `internal/system/network_commit_test.go`,
-  `network_bounds_test.go`, `internal/app/divergence_test.go`, `correction_test.go`
+- Affected files: `internal/app/divergence_test.go`, `correction_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
 Rules the documents state that a test would not miss:
-- Every survivor reads one succession list and a walk ends with one host a group,
-  shown on four rosters: an exhaustive test of the list, then a fuzz of the walk
-  over link cuts (`session`, `route`, `dialingNode`).
-- Frames due at one tick apply by `(ApplyTick, Source, Seq)` whatever order they
-  came in: no unit test.
-- Each `crossingRules` row refuses who may not author it: 5 of 11 authority rows and
-  2 of 16 actor rows have a refusal. Range the table itself (`forgedByAGuest`).
-- A loss report or a handoff record its author did not sign, and a restart notice
-  from another than the authority, are refused by lines no test reaches.
-- The sequence window, against a model of ten lines.
 - The divergence harness asserts nothing: hold each shape's late commits to a
   bound.
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under
   three selective-repair tests, three codec tests): fail there.
 
-### Hold a session's small inputs to their ranges
+### Start the correction and pump loops under the crash handler
 
 - Priority: P3
 - Status: open to contribution
-- Affected files: `internal/system/network.go` (`actorSlot`, `noteOwnCommit`,
-  `addParticipant`), `internal/converge/correction.go`
-- Guide: [Multiplayer §2](multi-player.md#2-current-contract)
+- Affected files: `internal/converge/correction.go`
+- Guide: [Multiplayer §4](multi-player.md#4-correction-pipeline)
 
-- An input's slot stands for a cursor before it is range-checked (`actorSlot`).
-- An own epoch's returned copy is believed about its number (`noteOwnCommit`):
-  refuse one at or past the epoch being produced.
-- A participant's name is shown as the roster carries it: the announcement's
-  filter, shared, with a ceiling.
-- The correction and pump loops start without the crash handler (`core.Go`).
+The two loops start with a plain `go`, so a panic in one ends the process with no crash
+record and a terminal left raw. Start each with `core.Go`.
 
 ### Run the fuzz targets and the divergence gate in CI
 
@@ -2400,10 +2430,7 @@ port and through relays' doors. The scope: list what each role can do that the
 admission did not grant it, decide which of it needs a check (the authority
 confirming a relay's admission, a successor's record carrying no more than the
 roster lets it, the verifier's reach), which needs a limit, and which is accepted as
-the price of play without a server; then plug the holes found, one PR each. A relay
-names the relay behind it that asked for a join (`RelayJoin.Path`), which the
-authority holds only to naming a participant, not itself, that it has no link to: a
-relay can ask as any participant behind another.
+the price of play without a server; then plug the holes found, one PR each.
 
 ### Review what a relay hosts once its host is gone
 

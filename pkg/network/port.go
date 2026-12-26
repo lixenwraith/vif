@@ -275,9 +275,9 @@ func (p *SocketPort) ListenAddr() string {
 }
 
 // DialPeer opens a link to a participant already in this session, from the
-// succession chain rather than from an operator's -join.
-func (p *SocketPort) DialPeer(addr string) error {
-	return p.transport.DialPeer(addr, p.config.ParticipantID)
+// succession chain rather than from an operator's -join, and to no other at addr.
+func (p *SocketPort) DialPeer(peerID uint32, addr string) error {
+	return p.transport.DialPeer(addr, p.config.ParticipantID, PeerID(peerID))
 }
 
 // Send queues one framed message for a canonical participant: a kind that bundles

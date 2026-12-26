@@ -2118,11 +2118,11 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 		waitForCursors(t, a, 5)
 	}
 	id, nextID := person.membership.LocalParticipant(), link.PeerID(next.membership.LocalParticipant())
-	waitUntil(t, func() bool { _, ok := person.authority.Chain().Lookup(nextID); return ok }, "the next host in the person's chain")
+	waitUntil(t, func() bool { return person.membership.SessionTransport().PeerCount() == 2 }, "the person's early link to the next host")
 
-	// The person's chain names the next host where nothing answers, which is what a
-	// walk whose dial does not go through holds; the record it follows brings the
-	// address. From its relay, so the person floods the list to nobody.
+	// The person's chain names the next host where nothing answers and its early link
+	// there drops, which is what a walk whose dial does not go through holds; the record
+	// it follows brings the address. The next host passes the list over, its way up another.
 	chain := person.authority.Chain()
 	for i := range chain {
 		if chain[i].ID == nextID {
@@ -2130,7 +2130,8 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 		}
 	}
 	held := authorityOf(person)
-	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Chain: chain})
+	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Chain: chain}.
+		Sign(host.membership.LocalKey()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2138,6 +2139,14 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 	if got, _ := person.authority.Chain().Lookup(nextID); got != "127.0.0.1:1" {
 		t.Fatalf("the person's chain names the next host at %q, want the address nothing answers at", got)
 	}
+	if !person.instance().DropParticipant(uint32(nextID)) {
+		t.Fatal("the person's early link to the next host would not drop")
+	}
+	waitUntil(t, func() bool { return person.membership.SessionTransport().PeerCount() == 1 }, "the person on its relay's link alone")
+	// What that link brought is read while the next host's own stands, off which it heeds none
+	waitUntil(t, func() bool { return !next.membership.SessionTransport().(engine.PeerDialingPort).Connected(id) }, "the next host seeing that link close")
+	read := next.Position().Tick + 2
+	waitUntil(t, func() bool { return next.Position().Tick >= read }, "the next host past what that link brought")
 
 	leave() // the host and its bot go
 	for _, a := range []*App{next, relay, person} {

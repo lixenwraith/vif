@@ -8,7 +8,7 @@ import (
 )
 
 // ProtocolVersion changes when peers cannot share the session wire contract.
-const ProtocolVersion uint32 = 79
+const ProtocolVersion uint32 = 80
 
 // PeerIdentity is the simulation contract verified by both sides before admission.
 // Build identity is checked before construction; session identity after construction.

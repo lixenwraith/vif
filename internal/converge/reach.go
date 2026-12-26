@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -83,10 +85,7 @@ func BindAdvertised(log *vlog.Log, want, hostAddr string) (net.Listener, string)
 		}
 		want = ":" + port
 	}
-	explicit := true
-	if host, _, err := net.SplitHostPort(want); err == nil && unspecifiedHost(host) {
-		explicit = false
-	}
+	explicit := !link.Endpoint{Addr: want}.Hostless()
 	ln, err := link.BindPeer(want)
 	if err != nil {
 		// A port a participant could not take makes it a leaf, never an error.
@@ -105,13 +104,13 @@ func BindAdvertised(log *vlog.Log, want, hostAddr string) (net.Listener, string)
 	return ln, ":" + port
 }
 
-// unspecifiedHost reports an address naming a port and no reachable host.
-func unspecifiedHost(host string) bool {
-	if host == "" {
-		return true
+// hostIP is the address host names: a loopback for localhost, none for another name.
+func hostIP(host string) netip.Addr {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return netip.IPv6Loopback()
 	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsUnspecified()
+	ip, _ := netip.ParseAddr(host)
+	return ip
 }
 
 // AdoptListener records the bound port and says what will be done with it.
@@ -161,7 +160,8 @@ func (r *Reach) NoteDeclared(id link.PeerID, report network.JoinerReport) {
 }
 
 // NoteDoor puts one participant's door in the chain: a bare port completed from the
-// stream it joined on, as a declared port is, or a link reached as it is written.
+// stream it joined on, as a declared port is, or a link a router gave it, which names a
+// session, as it is written. One another host admitted is where the door it has says.
 // Only the coordinator runs it, under the world lock the step arrived under.
 func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	if r == nil || id == 0 || door == "" {
@@ -172,7 +172,13 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.mu.Unlock()
 	addr, ok := resolveDeclared(door, remote)
 	if !ok {
-		if e, ok := address(door); !ok || e.Addr == "" || e.Scheme == link.SchemeSite {
+		own, _, _ := net.SplitHostPort(remote)
+		if remote == "" {
+			had, _ := r.authority.Chain().Door(id)
+			e, _ := link.ParseEndpoint(had)
+			own = e.Hostname()
+		}
+		if e, ok := network.ChainDoor(door); !ok || e.Name == "" || !othersReach(e.Hostname(), own) {
 			return
 		}
 		addr = door
@@ -181,31 +187,40 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.log.Info("admit", "msg", "relay door noted", "peer", uint64(id), "door", addr)
 }
 
-// address reads what a participant says it is reached at, no address where it is none
-// or longer than a line: the chain takes it to everyone, who dial it and are shown it.
-func address(text string) (link.Endpoint, bool) {
-	e, err := link.ParseEndpoint(text)
-	return e, err == nil && len(text) <= link.PlainLineMax
-}
-
-// resolveDeclared completes a declared address from the connection it arrived on.
+// resolveDeclared completes a declared address from the connection it arrived on, and
+// refuses one no other participant could use.
 func resolveDeclared(declared, remote string) (string, bool) {
 	host, port, err := net.SplitHostPort(declared)
-	if err != nil || port == "" || port == "0" {
+	if err != nil {
 		return "", false
 	}
+	own, _, _ := net.SplitHostPort(remote)
 	addr := declared
-	if unspecifiedHost(host) {
-		peer, _, err := net.SplitHostPort(remote)
-		if err != nil || peer == "" {
-			return "", false
-		}
-		addr = net.JoinHostPort(peer, port)
+	if (link.Endpoint{Addr: declared}).Hostless() {
+		host, addr = own, net.JoinHostPort(own, port)
 	}
-	if e, ok := address(addr); !ok || e.Scheme != link.SchemeTCP {
+	if !network.ChainAddr(addr) || !othersReach(host, own) {
 		return "", false
 	}
 	return addr, true
+}
+
+// othersReach reports whether the session's others could reach host, named by one whose
+// stream came from own. A loopback or a link-local address is each dialer's own machine
+// or link, so it is good only from one that came from a loopback, or a link-local one, as
+// two runs on one machine or one link do. A multicast group reaches nobody, and a chain
+// names no unspecified address (network.ChainDoor).
+func othersReach(host, own string) bool {
+	at, from := hostIP(host), hostIP(own)
+	switch {
+	case at.IsMulticast():
+		return false
+	case at.IsLoopback():
+		return from.IsLoopback()
+	case at.IsLinkLocalUnicast():
+		return from.IsLinkLocalUnicast()
+	}
+	return true
 }
 
 // Forget drops a departed participant's in-flight dial.
@@ -384,12 +399,26 @@ func (r *Reach) retrySuccession() {
 	r.statAttempts.Add(1)
 }
 
+// await has the next pass of a walk wait one from now: what was asked of a relay let go
+// is a round trip away, and may be the way up back.
+func (r *Reach) await(now time.Time) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.nextPass = now.Add(parameter.NetworkRejoinPassInterval)
+	r.mu.Unlock()
+}
+
 // dial opens one peer link off this loop, one attempt per participant at a time, as a
 // connect nothing answers takes the whole timeout, on the transport it was decided on,
-// which a :leave may have replaced since. One refused for a time waits that out. A link
-// opened during a succession is announced: the record naming the new host was flooded
-// before the link existed, so the far end has to be asked.
+// which a :leave may have replaced since; none in a session pinned to its host, which
+// nobody takes over. One refused for a time waits that out. A link opened is announced:
+// a record naming the new host was flooded before it, so the far end has to be asked.
 func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string) {
+	if r.authority.Fixed() {
+		return
+	}
 	r.mu.Lock()
 	if r.dialing[id] || time.Since(r.admitted[id]) < parameter.NetworkRejoinPassInterval || time.Now().Before(r.told[id]) { // [wall]
 		r.mu.Unlock()
@@ -404,7 +433,7 @@ func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string)
 			delete(r.dialing, id)
 			r.mu.Unlock()
 		}()
-		if err := dialer.DialPeer(addr); err != nil {
+		if err := dialer.DialPeer(uint32(id), addr); err != nil {
 			if refused := new(*network.Refusal); errors.As(err, refused) && (*refused).Wait > 0 {
 				// The far end's word, held to a budget's window
 				until := time.Now().Add(min((*refused).Wait, parameter.NetworkAdmitWindow)) // [wall]

@@ -174,8 +174,8 @@ func (e Endpoint) Hostname() string {
 // says where a run listens, never where to dial it.
 func (e Endpoint) Hostless() bool {
 	host := e.Hostname()
-	ip := net.ParseIP(host)
-	return host == "" || ip != nil && ip.IsUnspecified()
+	ip, _ := netip.ParseAddr(host)
+	return host == "" || ip.Unmap().WithZone("").IsUnspecified()
 }
 
 // Doors reads the addresses a host binds, comma-separated, each tcp, ws or wss and

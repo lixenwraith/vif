@@ -2,6 +2,7 @@ package system
 
 import (
 	"cmp"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -54,25 +55,23 @@ func scheduledCount(s *NetworkSystem) int {
 	return len(s.scheduled)
 }
 
-// TestTheScheduleRefusesATickItWillNotReach covers the forward window.
-//
-// The schedule keeps what is not yet due, so an apply tick beyond anything this
-// run reaches is not a schedule but a reservation nothing retires. The window has
-// to admit a fresh join — the largest gap two participants legitimately hold — and
-// refuse the tick that is only a number.
+// TestTheScheduleRefusesATickItWillNotReach: the schedule keeps what is not yet due,
+// so an apply tick beyond anything this run reaches is a reservation nothing retires.
+// The window admits a fresh join, the largest gap two participants hold, and refuses
+// the tick that is only a number.
 func TestTheScheduleRefusesATickItWillNotReach(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 
 	inside := uint64(parameter.NetworkApplyWindowTicks)
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1, inside, 3, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1, inside, 3, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("artifacts inside the window scheduled = %d, want 3", got)
 	}
 
 	// A frame past the horizon inside a batch that is not: the apply tick is per
 	// frame and is not derived from the epoch's.
-	s.scheduleCrossings(2, boundsBatch(t, 2, 2, inside+1, 4, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 2, inside+1, 4, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("a frame past the horizon was scheduled: held %d, want 3", got)
 	}
@@ -81,44 +80,60 @@ func TestTheScheduleRefusesATickItWillNotReach(t *testing.T) {
 	}
 }
 
-// TestTheTopParticipantIdentityIsAdmitted covers a full roster's last guest.
-//
-// The coordinator hands out 1..MaxPlayers+1, and the arrays this system indexes by
-// identity did not all have room for the top of that range. Participant
-// MaxPlayers+1 therefore had its epochs, corrections, digests and departure dropped
-// by whichever array was one short — a dedicated host holding the whole roster
-// silently ignored one of its players, and nothing said so.
+// TestTheTopParticipantIdentityIsAdmitted: the coordinator hands out 1..MaxPlayers+1,
+// so every array indexed by identity has room for the top of that range, a full
+// roster's last guest on a dedicated host: where its copies apply, and where its raw
+// epochs are committed and passed on by the link it is named behind.
 func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 	top := uint32(parameter.MaxPlayers + 1)
 
-	s.scheduleCrossings(top, boundsBatch(t, top, 1, 2, 3, 0))
+	s.scheduleCrossings(1, boundsBatch(t, top, 1, 2, 3, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("participant %d had %d of its 3 artifacts scheduled", top, got)
 	}
+	for _, local := range []uint32{1, 2} {
+		port := &linkedPort{peers: []uint32{1, 3}[2-local:]}
+		s := sessionSystem(t, local, 100, port)
+		s.Carry(3)
+		s.CarriedOn(top, 3)
+		s.scheduleCrossings(3, rawBatch(t, top, 100))
+		if on := s.Carrier(top); on != 3 || !slices.Equal(sourcesOf(port), []uint32{top}) {
+			t.Fatalf("at %d participant %d is carried on link %d and epochs of %v went on, want link 3 and one of its", local, top, on, sourcesOf(port))
+		}
+	}
 }
 
-// TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource is the reason the window
-// runs before the epoch window rather than after it.
-//
-// admit() takes any tick above a source's high-water mark. A single frame naming a
-// tick near the end of the range would carry that mark there, and every ordinary
-// epoch that followed — on this instance and on everything it relays to — would
-// then be refused as late.
+// TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource: the forward window comes
+// before the epoch window, which takes any tick above a source's newest, so an epoch
+// near the end of the range leaves that where it was: a committed copy where it applies
+// and a raw one at a relay.
 func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1<<62, 1<<62, 1, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1<<62, 1<<62, 1, 0))
 	if got := scheduledCount(s); got != 0 {
 		t.Fatalf("an epoch from beyond the horizon scheduled %d artifacts", got)
 	}
 
 	// The source is still usable, which is the whole point.
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1, 2, 2, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1, 2, 2, 0))
 	if got := scheduledCount(s); got != 2 {
 		t.Fatalf("ordinary artifacts after a refused epoch scheduled = %d, want 2", got)
+	}
+
+	port := &linkedPort{peers: []uint32{1, 3}}
+	relay := sessionSystem(t, 2, 100, port)
+	relay.Carry(3)
+	relay.scheduleCrossings(3, rawBatch(t, 3, 1<<62))
+	if got := relay.statRefusedTick.Load(); len(port.sent) != 0 || got != 1 {
+		t.Fatalf("a relay passed on %d raw epochs from beyond the horizon and counted %d, want none and one", len(port.sent), got)
+	}
+	relay.scheduleCrossings(3, rawBatch(t, 3, 100))
+	if len(port.sent) != 1 {
+		t.Fatalf("a relay passed on %d of its source's ordinary epochs after a refused one, want 1", len(port.sent))
 	}
 }
 
@@ -132,7 +147,7 @@ func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 		t.Parallel()
 		s := boundsSystem(t)
 		for epoch := range uint64(64) {
-			s.scheduleCrossings(2, boundsBatch(t, 2, epoch+1, 10, 128, 0))
+			s.scheduleCrossings(1, boundsBatch(t, 2, epoch+1, 10, 128, 0))
 		}
 		if got := scheduledCount(s); got > parameter.NetworkScheduledPerSource {
 			t.Fatalf("held %d artifacts from one peer, its share is %d", got, parameter.NetworkScheduledPerSource)
@@ -146,7 +161,7 @@ func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 		t.Parallel()
 		s := boundsSystem(t)
 		for epoch := range uint64(64) {
-			s.scheduleCrossings(2, boundsBatch(t, 2, epoch+1, 10, 8, 8<<10))
+			s.scheduleCrossings(1, boundsBatch(t, 2, epoch+1, 10, 8, 8<<10))
 		}
 		s.mu.Lock()
 		held := s.scheduledBytes
@@ -166,7 +181,7 @@ func TestDrainingTheScheduleReturnsItsBudget(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1, 4, 6, 1<<10))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1, 4, 6, 1<<10))
 	s.mu.Lock()
 	before := s.scheduledBytes
 	s.mu.Unlock()
@@ -191,7 +206,7 @@ func TestAnInstanceBehindAppliesASourcesShareATick(t *testing.T) {
 	const share, pad = parameter.NetworkScheduledPerTick, 8
 	s := boundsSystem(t)
 	for _, tick := range []uint64{4, 5, 6, 20} {
-		s.scheduleCrossings(2, boundsBatch(t, 2, tick, tick, share, pad))
+		s.scheduleCrossings(1, boundsBatch(t, 2, tick, tick, share, pad))
 	}
 	for i, c := range []struct{ tick, oldest uint64 }{{6, 5}, {7, 6}, {8, 20}} {
 		s.applyDue(c.tick)
@@ -210,26 +225,82 @@ func TestAnInstanceBehindAppliesASourcesShareATick(t *testing.T) {
 	}
 }
 
-// TestAWindowAdmitsEachNumberOnceWithinItsWidth: a number is taken once however
-// far it lags the newest within the width, across the words of the backlog, and
-// one further behind is refused as unknowable rather than taken again.
-func TestAWindowAdmitsEachNumberOnceWithinItsWidth(t *testing.T) {
+// TestWhatIsDueAtOneTickAppliesInOneOrder: whatever order epochs come in, what a tick
+// finds due applies by its apply tick, then its source, then its source's sequence, which
+// is what has every instance apply it alike.
+func TestWhatIsDueAtOneTickAppliesInOneOrder(t *testing.T) {
 	t.Parallel()
-	const width = parameter.NetworkSequenceWindow
-	var w window
-	for _, c := range []struct {
-		n    uint64
-		want bool
-	}{
-		{0, false}, {1, true}, {1, false}, {300, true}, {299, true}, {299, false}, {2, true},
-		{1, false}, {300 + width, true}, {300, false}, {299, false}, {301, true}, {300 + width - 1, true},
-	} {
-		if got := w.admit(c.n, width); got != c.want {
-			t.Fatalf("admit(%d) = %t, want %t", c.n, got, c.want)
+	type due struct {
+		tick, seq uint64
+		source    uint32
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 20 {
+		s := boundsSystem(t)
+		var bodies [][]byte
+		var want []due
+		for source := uint32(2); source <= 5; source++ {
+			for produced := uint64(1); produced <= 3; produced++ {
+				at := 4 + rng.Uint64N(3) // a source's later epoch may be due before its earlier one
+				bodies = append(bodies, boundsBatch(t, source, produced, at, 2, 0))
+				want = append(want, due{at, 2*produced + 1, source}, due{at, 2*produced + 2, source})
+			}
+		}
+		slices.SortFunc(want, func(a, b due) int {
+			return cmp.Or(cmp.Compare(a.tick, b.tick), cmp.Compare(a.source, b.source), cmp.Compare(a.seq, b.seq))
+		})
+		rng.Shuffle(len(bodies), func(i, j int) { bodies[i], bodies[j] = bodies[j], bodies[i] })
+		for _, body := range bodies {
+			s.scheduleCrossings(1, body)
+		}
+		s.applyDue(6)
+		var got []due
+		for _, a := range s.applied {
+			got = append(got, due{a.applyTick, a.frame.Seq, a.source})
+		}
+		if pushed := len(s.world.Resources.Event.Queue.Consume()); !slices.Equal(got, want) || pushed != len(want) {
+			t.Fatalf("%d of %d crossings due were applied, in the order %v, want %v", pushed, len(want), got, want)
 		}
 	}
-	if !w.has(301, width) || !w.has(300, width) || w.has(299, width) || w.newest() != 300+width {
-		t.Fatalf("the window holds 301 %t, 300 %t, 299 %t and newest %d",
-			w.has(301, width), w.has(300, width), w.has(299, width), w.newest())
+}
+
+// TestAWindowAdmitsEachNumberOnceWithinItsWidth: a number is taken once however
+// far it lags the newest within the width, across the words of the backlog and
+// whatever came between, and one further behind is refused as unknowable rather than
+// taken again: as a set of every number taken answers, at both widths a caller names.
+func TestAWindowAdmitsEachNumberOnceWithinItsWidth(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(3, 4))
+	for _, width := range []uint64{parameter.NetworkEpochWindow, parameter.NetworkSequenceWindow} {
+		var w window
+		var newest uint64
+		took := map[uint64]bool{}
+		knows := func(n uint64) bool { return n != 0 && n+width >= newest }
+		for step := range 60000 {
+			var n uint64
+			switch draw := rng.Uint64N(128); {
+			case draw == 0: // a jump, past the whole backlog at times
+				n = newest + rng.Uint64N(3*width)
+			case draw < 48: // the next few
+				n = newest + rng.Uint64N(4)
+			case draw < 64: // either side of the width's edge
+				n = newest - min(newest, width-1+rng.Uint64N(3))
+			default: // some way behind
+				n = newest - min(newest, rng.Uint64N(width))
+			}
+			if got, want := w.has(n, width), took[n] && knows(n); got != want {
+				t.Fatalf("width %d, step %d: has(%d) = %t with %d the newest, want %t", width, step, n, got, newest, want)
+			}
+			want := knows(n) && !took[n]
+			if got := w.admit(n, width); got != want {
+				t.Fatalf("width %d, step %d: admit(%d) = %t with %d the newest, want %t", width, step, n, got, newest, want)
+			}
+			if want {
+				took[n], newest = true, max(newest, n)
+			}
+			if w.newest() != newest {
+				t.Fatalf("width %d, step %d: the newest reads %d, want %d", width, step, w.newest(), newest)
+			}
+		}
 	}
 }

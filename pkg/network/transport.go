@@ -330,11 +330,11 @@ func BindPeer(addr string) (net.Listener, error) {
 	return net.Listen("tcp", net.JoinHostPort(host, "0"))
 }
 
-// DialPeer opens one outbound link to a participant that is already in this
-// session, running ConnectPeer on it and admitting the stream under the identity
-// the far end answered with: the coordinator is dialed by its guests, and a guest
-// by whoever the chain says to.
-func (t *Transport) DialPeer(addr string, local PeerID) error {
+// DialPeer opens one outbound link to peer, a participant already in this session,
+// running ConnectPeer on it and admitting the stream under that identity once the far
+// end proved it: the coordinator is dialed by its guests, and a guest by whoever the
+// chain says to.
+func (t *Transport) DialPeer(addr string, local, peer PeerID) error {
 	switch {
 	case !t.running.Load():
 		return errors.New("transport: not running")
@@ -345,12 +345,11 @@ func (t *Transport) DialPeer(addr string, local PeerID) error {
 	if err != nil {
 		return err
 	}
-	id, err := t.config.ConnectPeer(conn, local)
-	if err != nil {
+	if err := t.config.ConnectPeer(conn, local, peer); err != nil {
 		_ = conn.Close()
 		return err
 	}
-	_, err = t.peers.AddConnectionAs(conn, id, false)
+	_, err = t.peers.AddConnectionAs(conn, peer, false)
 	return err
 }
 

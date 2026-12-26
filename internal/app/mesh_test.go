@@ -677,12 +677,12 @@ func mustCaptureSession(a *App) (s uint64) {
 	return s
 }
 
-// meshChain renders identities as chain entries; an in-process mesh needs no
-// addresses because its links already exist.
+// meshChain renders identities as chain entries, at an address nobody dials: an
+// in-process mesh's links already exist.
 func meshChain(ids []link.PeerID) network.SuccessionChain {
 	var out network.SuccessionChain
 	for _, id := range ids {
-		out = append(out, network.ChainEntry{ID: id, Addr: "mesh"})
+		out = append(out, network.ChainEntry{ID: id, Addr: "mesh:7777"})
 	}
 	return out
 }

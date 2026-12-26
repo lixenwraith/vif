@@ -387,7 +387,8 @@ in by, whichever door that was, as it does for what is no door a session is dial
 at; an address that names a host, a successor's under its own `-listen`, is where it
 goes ([todo](todo.md#bring-a-restarted-sessions-guests-back-to-its-door)). It is
 taken only from the participant the term names, because one that could make its peers
-tear down and redial on demand could empty a session. See
+tear down and redial on demand could empty a session, and only where the address prints,
+no longer than a session's name (`MaxSessionName`), since it is dialed and shown. See
 [Runtime and concurrency](runtime.md) for the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks
@@ -515,7 +516,7 @@ history on a flushed block under 128 bytes, which is most bursts; 7 keeps it.
 
 Control messages carry join offer/reply, start/ready gates and disconnect notices
 (`MsgDisconnect`, 0x03: the lost link of a participant behind the sender, passed
-on until the coordinator crosses the departure, [Multiplayer
+on by who carries it until the coordinator crosses the departure, [Multiplayer
 §5](multi-player.md#5-membership-topology-and-authority-continuity)).
 `MsgSessionRoute` (0x05) is the exception to the coordinator speaking first: every
 join sends it as one frame before it reads, with the session name it was given or
@@ -595,20 +596,20 @@ checked against the roster's key for it; a record carries the authority key of e
 term and the keep-out list whole, as the offer does (`TermKeys`, `KeepOut`), so a
 successor's door verifies every pass the session issued; 0x2D is retired rather
 than reused.
-`MsgPeerList` (0x20) is the address map and `MsgConnect`/`MsgAck` (0x02/0x04) open
-a peer link ([Multiplayer](multi-player.md) §5.3) in two round trips: a hello with the
-dialer's nonce, a welcome with the acceptor's, the dialer's proof, and the acceptor's
-verdict, its own proof or a refusal. Either proof covers both nonces and both
-identities under its role's domain, and is checked against the roster's key for its
-signer. The port packs the epochs and syncs a link
-is sent (`Traits.Bundles`) into one `MsgBundle` (0x19) while they fit a frame
-and releases each link's when a drain ends and when the tick closes: raw epochs go
-up and committed copies down with the sender's own, a frame or two a link a tick
-whatever the roster. A frame of any other kind releases the link's bundle before
-it, so a link reads its frames in the order they were sent; a correction chunk
-travels alone. A guest admitting a participant, its own bot or a dial at its
-`-relay` door, asks the coordinator with `MsgRelayJoin` (0x21), on its own link or up
-the relays it is behind, for the challenge that dial proves its keys over
+`MsgPeerList` (0x20) is the address map, which its term's holder signs under the
+authority key of that term and each receiver takes on its way up. `MsgConnect`/`MsgAck`
+(0x02/0x04) open a peer link ([Multiplayer](multi-player.md) §5.3) in two round trips: a
+hello with the dialer's nonce, a welcome with the acceptor's, the dialer's proof, and
+the acceptor's verdict, its own proof or a refusal. Either proof covers both nonces and
+both identities under its role's domain, and is checked against the roster's key for its
+signer. The port packs the epochs and syncs a link is sent (`Traits.Bundles`) into one
+`MsgBundle` (0x19) while they fit a frame and releases each link's when a drain ends and
+when the tick closes: raw epochs go up and committed copies down with the sender's own,
+a frame or two a link a tick whatever the roster. A frame of any other kind releases the
+link's bundle before it, so a link reads its frames in the order they were sent; a
+correction chunk travels alone. A guest admitting a participant, its own bot or a dial
+at its `-relay` door, asks the coordinator with `MsgRelayJoin` (0x21), on its own link
+or up the relays it is behind, for the challenge that dial proves its keys over
 (`RelayNonce`), to allocate it, cross its arrival or retire a failed join, and, once
 its door is open, to name that door in the chain (`RelayDoor`); all but the
 retirement and the door are answered with `MsgRelayAdmit` (0x2F), back down the
@@ -796,7 +797,11 @@ request and the shard set. A receiver ignores an artifact from a term it has lef
 (`network.term_stale`), acts on one from the term it holds, and *refuses* one from
 a term it was never handed (`network.term_refused`) — a term is granted by a
 handoff record and never adopted from an artifact, so an unheralded higher term is
-a split brain to report rather than a fast successor to follow.
+a split brain to report rather than a fast successor to follow. Where an index or a
+request brings one, its link is no way up until a record moves the receiver, which asks
+for that record there, once a second, with its own loss notice (`Authority.ask`), if it
+would take it off that link. A correction's body and a repair name no link they came on,
+and move nothing.
 
 | Message | Payload | Sent by |
 |---|---|---|
@@ -804,28 +809,33 @@ a split brain to report rather than a fast successor to follow.
 | `MsgAuthorityHandoff` (0x2E) | term, authority, predecessor, the roster, the anchor, the succession chain without the predecessor, and the newest tick the host retains | the candidate whose turn came, before it publishes anything |
 
 Both are flooded and deduplicated by content rather than by a hop count: a report
-says one thing once and a handoff is adopted once; a survivor forwards a record only
-to the links it carries. A notice carries no election input, because the election
-has none — it carries the *news*, which is load-bearing on its own: the departure
-crossing that would have said the authority is gone has exactly one producer and
-that producer is what went, so a participant two links away learns of the loss here
+says one thing once, kept only for a term the session can be at, from the lost one to
+the last its list could reach, and a handoff is adopted once; a survivor forwards a
+record only to the links it carries. A notice carries no election input, because the
+election has none — it carries the *news*, which is load-bearing on its own: the
+departure crossing that would have said the authority is gone has exactly one producer
+and that producer is what went, so a participant two links away learns of the loss here
 or not at all. The host's first act under its term is to cross that departure
 itself. A membership report is how the host counts its group: it resumes once every
 survivor's has reached it ([Multiplayer](multi-player.md#51-succession) §5.1), and a
-survivor that follows it through a relay names that relay, which carries it from
-then on.
+survivor that follows it through a relay names that relay, which passes on to it from
+then on if it is one the relay carries at all, and on whose link each instance the
+report reaches takes the survivor from then on ([Multiplayer
+§5](multi-player.md#5-membership-topology-and-authority-continuity)).
 
 There is no vote. `network.SuccessionCandidates` lists the chain's participants in
 join order, less the one lost, one away and a bot, and candidate *k* takes the lost
 term plus *k* once *k − 1* windows of `parameter.NetworkSuccessionWindow` (5 s on
 the wall, since the session stands frozen) passed. Every survivor reads the list
-from state it already holds, so no two candidates claim one term, without a round
-trip. A quorum could not supply that here anyway: in a session of two the one
+from state it already holds, so no two that read one list claim one term, without a
+round trip. A quorum could not supply that here anyway: in a session of two the one
 survivor is half the closed roster, so a rule requiring a strict majority elects
 nobody. A host's one self-check is retention, because an instance with nothing
-retained has no baseline for a delta to name; a receiver's check is that the record
-names the candidate its own list puts at that term, and that it replaces the host
-this receiver followed. A survivor whose turn passes and to which no record came
+retained has no baseline for a delta to name; a receiver's checks are that the record
+names the candidate its own list puts at that term, that it replaces the host this
+receiver followed, and that it came on the receiver's way up unless its own walk is
+open or it has none. A session pinned to its host takes no record at all.
+A survivor whose turn passes and to which no record came
 continues locally, and says so. A session pins its authority unless its host asked
 for `migrate` (`-authority migrate`, `:host <addr> migrate`): the loss is still
 flooded, and every survivor continues locally once its redial of the host ends.
@@ -883,8 +893,10 @@ journaled `EventPlayoutLead`. The authority commits: it applies a guest's raw
 crossing at its stamped tick when on time, at its own next tick when late, at the
 next with room past its source's share of a tick, and as void past
 `NetworkCommitLateTicks`, and every other instance applies another's
-crossings only from the authority's committed copy ([Multiplayer](multi-player.md)
-§3.1, §3.5). An arriving epoch is admitted only inside a forward window. The schedule keeps what
+crossings only from the authority's committed copy, taken from its way up
+([Multiplayer](multi-player.md) §3.1, §3.5).
+
+An arriving epoch is admitted only inside a forward window. The schedule keeps what
 is not yet due, so an apply tick beyond anything this run reaches is not a schedule
 but a reservation nothing retires — and `window.admit` takes any tick above a
 source's high-water mark, so one frame naming a large one would carry that mark
@@ -914,7 +926,9 @@ source holds across its lead instead of what it lands at once. Both
 refusals are counted separately from a decode failure
 (`network.artifacts_refused_tick`, `network.artifacts_schedule_full`), because a
 frame this instance read and refused is a different diagnosis from one it could not
-read.
+read. What a source holds in the schedule, and its load a tick, are counted only for an
+epoch not taken already: one sent again against a full schedule costs 0.2 µs, and 6.3 µs
+where the counting comes first.
 
 The barrier is engaged for the life of a session run rather than while a peer is
 attached: the tick an artifact applies at is what a replay or a mid-run catch-up
@@ -930,8 +944,10 @@ An instance sends only to the peers it is linked to, and knows each link as up,
 down or beside. A guest sends its own raw epochs and those of the participants
 behind it up its one link — the authority, else the relay it joined through or
 adopted (`NetworkResource.Relay`) — and a guest with no such link and the
-authority alive offers them on every link not behind it, adopting the first that
-returns them committed; with the authority lost it holds them for the handoff to
+authority alive offers each tick's on one of the links not behind it in turn, following
+the one the newest of those epochs to come back committed went out on, which is where it
+is heard, and leaving it where its own raw epochs come round to it, as between runs that
+each follow the next; with the authority lost it holds them for the handoff to
 resend. The authority sends a committed copy down every link, the producer's
 included, which reads it for its age: a producer with nobody behind it (`Leaf`) gets
 its epoch's copy without the frames it holds and its sync's not at all. Each node
@@ -946,7 +962,12 @@ produced only by the coordinator so it has one apply tick.
 `MsgStateSync` periodically copies the D-13 owner-authored cursor set but its
 presentation, is written at the tick the authority committed it to, and only when
 the payload's entity and roster slot agree, its sequence is newer than that slot's
-last and each value lies in the range its owner's systems produce (D-13).
+last and each value lies in the range its owner's systems produce (D-13). It waits for
+that tick only where the slot's cursor is its source's or nobody's, or its source's
+arrival there is scheduled, inside the apply window and `NetworkStatesPerSlot` a slot:
+all read, at a relay as at the authority, before it counts as the slot's newest, so no
+other's holds the owner's back.
+
 Disconnect drains through the same poll boundary and raises a local alert on the
 status bar. While the coordinator remains reachable, its roster crossing turns only
 the cursors of that participant and the bots it held into Wraiths, or despawns them

@@ -81,12 +81,12 @@ identity, and giving it a second name would cost the identity space its sentinel
 | Cadence | Each direct link gets a bounded correction plan derived from round-trip time, variation, delivered bytes, saturation, and correction demand. The whole-world convergence floor is fixed: a join whose link cannot carry one whole world per floor window is refused (`Corrections.AdmitLink`). Past admission it is reported as `snapshot.cadence_floor_breached` (D-24): by the authority for a link whose plan cannot hold it, and by a guest no whole world reached within the floor plus its grace. |
 | Playout lead | Per participant (§3.5): the worst recent age at which the authority committed its epochs, read off the committed copies, plus a relay tick; a participant behind a relay reads it off the same copies. The authority's is one tick. Nobody defers by anyone else's. Changes are local, journaled events. |
 | Commit and pacing | The authority commits every guest crossing — as stamped, late at its next tick, or void past `NetworkCommitLateTicks` — and relays only the committed copy. Every guest paces its tick interval so the authority's epochs land inside its band. A participant whose own crossings stay late is evicted by policy (§3.5). |
-| Mesh and relay | The session is a tree rooted at the authority. Raw epochs and syncs go up a participant's one link toward it — the authority, else the relay it joined through or adopted — bundled with those of the participants behind it; committed epochs, owner state, correction chunks and the producer's own committed copy go down, to the links that send raw artifacts or were served a join, a leaf's own copy as its age alone; succession records and departure notices flood every link. Each has its own duplicate suppression (epoch and sequence windows, sync sequence, chunk assembly, record content). A relay serves selective repair to the participants behind it from retained authority content, bounded by the transfer ceiling since it has no whole world to send instead, asks the authority for a whole world it cannot author, which reaches them through it, forwards its own committed copies to them, and names each with the tick it last proved in its own answer, which the authority's floor and flood count as a direct answer. The authority takes a participant's raw artifacts on its own link, else its holder's, else — a person behind a relay — on any, and retires one it holds no link to once it has had no news of it for the silence window (§5.4). |
+| Mesh and relay | The session is a tree rooted at the authority. Raw epochs and syncs go up a participant's one link toward it — the authority, else the relay it joined through or adopted — bundled with those of the participants behind it; committed epochs, owner state, correction chunks and the producer's own committed copy go down, to the links that send raw artifacts or were served a join, a leaf's own copy as its age alone; succession records and departure notices flood every link. Each has its own duplicate suppression (epoch and sequence windows, sync sequence, chunk assembly, record content). A relay serves selective repair to the participants behind it from retained authority content, bounded by the transfer ceiling since it has no whole world to send instead, asks the authority for a whole world it cannot author, which reaches them through it, forwards its own committed copies to them, and names each with the tick it last proved in its own answer, which the authority's floor and flood count as a direct answer. The authority, and each relay on the way, takes a participant's raw artifacts on its own link where that is down, else its holder's, else — a person behind a relay — on the one that carries it (§5), and the authority retires one it holds no link to once it has had no news of it for the silence window (§5.4). |
 | Reachability | In a migrate session a guest whose player lets it take over (`[play] takeover`, or a pinned `-listen`) binds a port of its own and declares it, and the coordinator publishes the whole succession chain on `MsgPeerList` and with the start gate. Every participant but a seat or a browser holds a link to the first candidate. A guest that did not ask, one that joined through a relay without `-listen`, a failed bind, or a host-policy session leaves a participant a leaf: it plays normally and is never a candidate (§5.1, §5.3). |
 | Host loss | The session's policy, its host's to choose and `host` unless it asked for `migrate`. `host`: nobody takes the session, and every survivor continues alone once its redial ends. `migrate` (`-authority migrate`, `:host <doors> migrate`): every survivor walks **the succession list**, each candidate taking a term of its own in its turn, with no vote, because every survivor reads the list from state it already holds identically; a guest whose own link dropped redials its host first. |
 | Hold | Only the host stops a session: its `:pause` crosses, every participant stops after the same tick, a joiner lands held, and the host's next epoch resumes everyone (§3.6). |
 | Audience | A session is watched by viewers that are no part of it. While anyone watches, the authority copies what it commits into one feed, encoded once, and a hub sends every viewer the same bytes: the host's own hub, or the router's for a fleet session, whose pod then serves one subscriber. A viewer runs each tick from all the authority committed for it, about 0.7 s behind at the default tick, and predicts nothing; it takes each later starting point as a correction (§5.8). |
-| Trust | A player's own tcp and ws doors are plaintext, TLS carrying wss doors and a `vifs://` front door, and a door without a passphrase or a ticket gate admits any key by decision; what a participant proves is the key its place waits under (§5.4), and the passphrase where the host set one, and peer links, reports and handoff records are proved and signed under it. What the coordinator *does* check beside that is identity: a joiner reports its protocol, simulation fingerprint, capture and journal schemas, and the tick interval, seed, session and scenario digest its built world carries, and a peer that does not match the offer is refused before it takes a roster slot. The tick interval, seed, session and scenario are adopted from the offer first, so that half catches a world that came out different; a scenario no local root holds arrives over the wire, as does any but the built-in one under `-d`. The corpus is neither adopted nor compared: glyphs are player domain, so each participant reads its own and a peer with different text still joins. Every instance refuses, where it applies, a crossing or cursor sync that acts as another participant's cursor, and applies a peer's artifact only if its type is one a producer sends, tagged as it sends it, from one who may author it (`crossingRules`, `event.Crosses`): the authority, a participant that plays or any, a combat hit naming its sender's cursor as owner and, if any, emitter. What an artifact names inside that is not yet held to what its sender could mean ([todo](todo.md#hold-a-crossings-content-to-what-its-sender-could-mean)). A crossing names its producer's entities, which an instance that applied an arrival late holds under other numbers until a correction: a handler that destroys what a crossed number names checks it is what was meant, as a typed member's end ends only what is that header's member where it applies (`CompositeSystem.destroyMember`), or a guest's typed letter would end a cursor. |
+| Trust | A player's own tcp and ws doors are plaintext, TLS carrying wss doors and a `vifs://` front door, and a door without a passphrase or a ticket gate admits any key by decision; what a participant proves is the key its place waits under (§5.4), and the passphrase where the host set one, and peer links, reports and handoff records are proved and signed under it. What the coordinator *does* check beside that is identity: a joiner reports its protocol, simulation fingerprint, capture and journal schemas, and the tick interval, seed, session and scenario digest its built world carries, and a peer that does not match the offer is refused before it takes a roster slot. The tick interval, seed, session and scenario are adopted from the offer first, so that half catches a world that came out different; a scenario no local root holds arrives over the wire, as does any but the built-in one under `-d`. The corpus is neither adopted nor compared: glyphs are player domain, so each participant reads its own and a peer with different text still joins. Every instance refuses, where it applies, a crossing or cursor sync that acts as another participant's cursor, and applies a peer's artifact only if its type is one a producer sends, tagged as it sends it, from one who may author it (`crossingRules`, `event.Crosses`): the authority, a participant that plays or any, a combat hit naming its sender's cursor as owner and, if any, emitter, and an input a slot of the roster. A participant's name goes on its cursor as what prints of it, `ParticipantNameMax` bytes at most. That a batch is committed, or the authority's own, is believed of the way up alone, and whose a raw one is of the link that carries that participant (§3.5, §5). What an artifact names inside that is not yet held to what its sender could mean ([todo](todo.md#hold-a-crossings-content-to-what-its-sender-could-mean)). A crossing names its producer's entities, which an instance that applied an arrival late holds under other numbers until a correction: a handler that destroys what a crossed number names checks it is what was meant, as a typed member's end ends only what is that header's member where it applies (`CompositeSystem.destroyMember`), or a guest's typed letter would end a cursor. |
 | Allocated lifetime | A dedicated host may bound its own life: a first-guest window, an empty-roster grace, and a drain a termination signal opens. Draining and expired sessions refuse a dial as ending (`RefusalEnding`), distinct from the retryable `errSessionStarting`. See [Runtime](runtime.md) §1.2. |
 
 The central choice is that guests keep simulating. Determinism fills time between
@@ -397,10 +397,17 @@ producer stamps its own to that share, so the commit moves only a late or an
 overfull epoch, and an instance behind applies its overdue copies a share a tick. It
 relays the committed copy with the ticks it chose. Every other participant applies
 another's crossings only from that copy or the authority's own epochs, and passes a
-raw one on toward the authority. A producer with a link of its own is heard only on
-it, and a bot behind its holder only on the holder's; its identity on another is
-refused. A slow or stalling participant therefore delays only its own actions and
-pays for the corrections that repair its own early copies.
+raw one on toward the authority. It takes both from its **way up** alone, the
+authority's link or the relay's it follows (`NetworkSystem.WayUp`), whatever an
+envelope says of itself, and the authority takes neither from anyone; one with no way
+up takes nothing but an epoch of its own back, and follows the link that one went out
+on (§5), and, off a link it offered one on, the host's of the next game, which ends its
+own (§3.2). A producer with a link of its own is heard only on it, where that is no peer
+link that brings nothing, a bot behind its holder only on the holder's, and a person
+behind a relay on the link that carries it (§5); its identity on another is refused, at
+the authority and at each relay on the way, and one nobody holds has no link. A slow or
+stalling participant therefore delays only its own actions and pays for the corrections
+that repair its own early copies.
 
 A guest paces its clock against the authority (`observeAuthorityEpoch`): it trims its
 tick interval, by up to `NetworkPacePermilleMax`, until the latest authority epoch of
@@ -559,8 +566,10 @@ Roster changes are shared artifacts produced by the coordinator. The instance a
 participant is behind reports its lost link: the authority any link it holds, a
 guest one that joined through it or was behind it (`NetworkSystem.down`), since the
 loss of a link beside leaves the participant carried and its departure would close
-every link it has. The authority turns the report into one departure at one apply
-tick, which leaves the participant's cursor waiting as a **Wraith** (§5.4). A
+every link it has. A guest's report is a notice it floods, taken only on the link that
+carries the participant it names (below), at each relay it passes and at the authority;
+anyone else it reaches drops it. The authority turns the report into one departure at
+one apply tick, which leaves the participant's cursor waiting as a **Wraith** (§5.4). A
 person nobody is left to report, its relay gone, the authority retires on its own
 word once it has had no news of it for the silence window (§5.4).
 A mid-run join is admitted to transport before its capture is read, so
@@ -664,6 +673,25 @@ a bounded window; a peer link carries succession records and
 departure notices, which still flood. Corrections retain the authority's term,
 tick, hashes, and chunks across relays.
 
+Every instance takes a participant's raw artifacts on one link
+(`NetworkSystem.ingress`): its own, or for a bot its holder's, where that link is down,
+one it joined by however quiet, since one beside brings none; else the link that
+**carries** it, whichever leads here from whom it is behind. A person is behind the
+relay it joined at, named as it is given its place, at the authority and at each relay
+between, or as its membership report names one (`CarriedOn`), so nobody else speaks for
+it before its first epoch, and a relay whose own path moves takes those behind it along.
+Another link carries it only once that one has gone, another relay is named, or
+`NetworkEpochWindow` ticks passed with no epoch of its taken there, as when its run
+found another path (§5.1); a link of its own takes over as soon as it brings one, a peer
+link too. A departure, or a join given up, clears the record, but one named while that
+departure was still to apply is its next holder's and stays; none is made for a place
+away until its return names one. A run forgets a relay that departed as its way up too,
+since the identity may be another's next, and one that turns out to follow it (Services
+§9). A link whose index names a term the run was not handed is no way up either
+(`NetworkSystem.LetGo`), until a record moves the run or that participant's place ends,
+since an epoch names no term
+([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)).
+
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
 asks the authority to allocate the identity and, once the joiner installed the world
@@ -671,15 +699,18 @@ the guest last proved, to cross its arrival with what the joiner reported
 (`MsgRelayJoin`). It asks on its link to the authority, or, holding none, on its up
 link: each relay on the way passes the question on, adding the link it came up on,
 and the answer comes back down those links (`RelayJoin.Path`,
-`Membership.passRelayJoinLocked`); the authority reads the first of them as the relay
-that asked, and refuses one naming a participant it holds a link to, itself or
-nobody. A guest that took the session over asks nobody, its door admitting as the
-host's does into the term it holds. A bot declares its holder and dials no peer
-links, since it shares its holder's fate; its holder's departure takes its bot group
-at the same crossing, to wait with it or to go with it. A person declares no holder:
-it keeps its slot when its relay leaves, and, having no link then, redials the
-relay's door for a window, walks the chain like a survivor does and plays on through
-whichever participant relays for others (§5.1), forking when none does
+`Membership.passRelayJoinLocked`); the first of them is the relay that asked, which the
+authority, and each relay on the way, must hear on the link the step came on. One heard
+on another, as for a moment a relay whose own path moved is, is refused as mid-handoff,
+which its joiner's dial retries past; a path that names nobody, a link twice, or more
+links than an artifact travels is dropped. A guest that took the session over asks
+nobody, its door admitting as the host's does into the term it holds. A bot declares its
+holder and dials no peer links, since it shares its holder's fate; its holder's
+departure takes its bot group at the same crossing, to wait with it or to go with it. A
+person declares no holder: it keeps its slot when its relay leaves, and, having no link
+then, redials the relay's door for a window, then where the session migrates walks the
+chain like a survivor does and plays on through whichever participant relays for others
+(§5.1), forking when none does
 (`Reach.cutOff`, `NetworkSystem.sendUp`). It is a leaf unless `-listen` names an
 address, since it could not reach the host itself. The holder identity is retained in
 the roster and Shared cursor across captures, resets and succession, and beside it
@@ -698,16 +729,16 @@ The authority keeps each relayed join from the place it gives until the arrival
 crosses (`relayedJoin`). A relay's word that its joiner is in is taken for one of
 them alone, from the relay it was given through, and once. One with no arrival by
 `relayedLife` (20 s: the handshake past the offer, the gate's world, its install, and
-the relay's questions around them), or whose link's participant is away, is retired as
-an abandoned one is, a place taken back to its Wraith and a new one's identity to the
-pool, on the authority's next tick or, while the session stands held, between two
-(`DrainOffTick`). The relays on one of its links have `relayedKept` (4) new places on
-their way in between them, counted on the link since a path is its relays' word, and
-the next is refused `RefusalStarting`, which a seat and a person's dial retry in a
-moment; a player back for the place its key holds takes none of them. A session
-opened, left or taken over starts with none, so its new host may give out again the
-identity of a join still on its way in: the relay whose link that joiner stands on
-gives it back, and has the dial it was for retry (`receiveRelayAdmit`).
+the relay's questions around them), or whose relay, or the participant on the link it
+was asked on, has gone, is retired as an abandoned one is, a place taken back to its
+Wraith and a new one's identity to the pool, on the authority's next tick or, while the
+session stands held, between two (`DrainOffTick`). The relays on one of its links have
+`relayedKept` (4) new places on their way in between them, counted on the link since a
+path is its relays' word, and the next is refused `RefusalStarting`, which a seat and a
+person's dial retry in a moment; a player back for the place its key holds takes none of
+them. A session opened, left or taken over starts with none, so its new host may give
+out again the identity of a join still on its way in: the relay whose link that joiner
+stands on gives it back, and has the dial it was for retry (`receiveRelayAdmit`).
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps
 are asked from the handshake's goroutine, which takes that lock to send
@@ -724,7 +755,7 @@ answers:
 |---|---|
 | Who binds a port? | The coordinator: the instance started with `-host` or `-serve`, or a solo run that opened itself with `:host`; a session a solo run opens for its bots, or goes on in after `:leave` or a fork, binds none until `:host` opens it, but for a relay's fork from a host-policy session, whose `-relay` door goes on for the people it relayed (§5.5). In a **migrate** session a participant whose player turned Take over as host on binds one too, for peer links and joins, which it takes once it hosts, and while its player relays for others as its `-relay` door would (§5.3): `-listen` pins it, and asks for it by itself, the default is the coordinator's own port, and a machine already using that port falls back to an OS-assigned one; a successor's `:host` can open a second beside it. A player who did not ask, a bind that fails, a bot, a browser build, a person who joined through a relay without `-listen`, and every host-policy session leave a participant with no port of its own. A joined participant may also bind a `-relay` address, which admits people who cannot reach the host, and as the host's door once its run hosts. |
 | Who authors? | The participant holding the current term. It is the coordinator until a handoff moves it, and a handoff moves *authorship only*. |
-| How is a participant reached? | The coordinator is reached by `-join <address>`, or by the `vif://address/name` link a deployment issues when one address serves several sessions, `vifs://` where TLS fronts it, or through a guest's `-relay` door when the coordinator's cannot be, which the chain names and `vif-router` reaches through a reverse tunnel (§5.6); on one local network a visible host is also found with no address typed (§5.7). A participant that took the session over is joined the same way, at the address its `:session` names. Everyone else is reached through the **succession chain**: every participant that declared a port, in join order, with the address it declared and the door it admits people at, if one. The coordinator publishes it whole on `MsgPeerList` and carries it in the start gate's offer and the handoff record, beside the roster; a preview and a seat's offer carry none of it (`handshake`, which clears the chain alone: a new offer field only a seated participant should hold is cleared there too), so a dial learns where a session's players listen only once it holds a place and its build was checked. |
+| How is a participant reached? | The coordinator is reached by `-join <address>`, or by the `vif://address/name` link a deployment issues when one address serves several sessions, `vifs://` where TLS fronts it, or through a guest's `-relay` door when the coordinator's cannot be, which the chain names and `vif-router` reaches through a reverse tunnel (§5.6); on one local network a visible host is also found with no address typed (§5.7). A participant that took the session over is joined the same way, at the address its `:session` names. Everyone else is reached through the **succession chain**: every participant that declared a port, in join order, with the address it declared and the door it admits people at, if one. The coordinator publishes it whole on `MsgPeerList`, signed, and carries it in the start gate's offer and the handoff record, beside the roster; a preview and a seat's offer carry none of it (`handshake`, which clears the chain alone: a new offer field only a seated participant should hold is cleared there too), so a dial learns where a session's players listen only once it holds a place and its build was checked. |
 
 **A relay authors nothing and still answers for what is behind it.** The term
 holder is the session's one authority, named to every participant, and it moves
@@ -754,15 +785,16 @@ whose player turned **Take over as host** on (`[play] takeover`, `:takeover on`,
 saved and off by default) or pinned `-listen`. Both are off unless asked because a
 migrating session shares the address of each guest that may take it over with the
 other players, and a session whose host drops would otherwise expose a guest's
-address on the open internet for a game its player never offered to host. With no
-guest willing, nobody takes a migrate session over: each survivor redials, finds no
-candidate and forks, as under `host`, but it reads `Migrating` meanwhile and its
-fork keeps every other player's place (§5.5). The policy is the
-session's from its first offer (`SessionOffer.FixedAuthority`, `Authority.Fixed`):
-a successor keeps offering it, a scenario change reopens the door under it
-(`RestartAsk.Migrate`), and `:session` names it. Under `host` the address *is* the
-session: an orchestrator replacing a pod at the same address is the reconnect its
-guests want, and a guest's own port would be for nothing.
+address on the open internet for a game its player never offered to host; nobody in a
+session under `host` dials whom its chain names. With no guest willing, nobody takes a
+migrate session over: each survivor redials, finds no candidate and forks, as under
+`host`, but it reads `Migrating` meanwhile and its fork keeps every other player's
+place (§5.5). The policy is the session's from its first offer
+(`SessionOffer.FixedAuthority`, `Authority.Fixed`): a successor keeps offering it, a
+scenario change reopens the door under it (`RestartAsk.Migrate`), and `:session` names
+it. Under `host` the address *is* the session: an orchestrator replacing a pod at the
+same address is the reconnect its guests want, and a guest's own port would be for
+nothing.
 
 A host started with `-no-cheats` refuses the grants (`:god`, `:demon`, `:energy`,
 `:heat`, `:boost`, `:w`) to the whole session the same way: every offer carries it
@@ -789,11 +821,12 @@ Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only w
 its turn comes: *k − 1* windows (`parameter.NetworkSuccessionWindow`, 5 s on the wall
 clock, since the session stands frozen) after the walk began. A receiver refuses a
 record whose authority is not the candidate its own list puts at that term, so no
-two hosts ever share one. That is the split-brain rule, and it needs no quorum, which
-could not serve the smallest session anyway: one survivor of a roster of two is not a
-majority of two. A survivor follows the first record that reaches it for the host it
-followed, and only that host from then on, so survivors that reach different
-candidates play on as different games, each keeping the others' places (§5.2).
+two hosts whose survivors read one list ever share one. That is the split-brain rule,
+and it needs no quorum, which could not serve the smallest session anyway: one survivor
+of a roster of two is not a majority of two. A survivor follows the first record that
+reaches it for the host it followed, and only that host from then on, so survivors that
+reach different candidates play on as different games, each keeping the others' places
+(§5.2).
 
 The procedure on each survivor is:
 
@@ -806,7 +839,12 @@ The procedure on each survivor is:
    neighbor of the authority sees the link drop, and the departure crossing that
    would have carried that news is produced by the participant that is gone, so a
    survivor two links away opens the same walk from the notice, which names the lost
-   term.
+   term. With no walk open it takes that news, and a record, from its way up alone
+   (§3.5), or from any link while it has none (`Authority.heeds`). Off it, a notice is
+   dropped and a record passed over: the answer to the survivor's own notice brings the
+   record again (step 3). One with no walk open that meets a later term where it would
+   take the record, cut off before any notice came or its relay's record lost, asks that
+   link with its own notice (`Authority.ask`). A host still running takes neither.
 2. **Redial the host.** A person's run with a link of its own to its host redials
    it under the key its place waits under (§5.4), the first host at the door the
    run came in by and a host that took the session over where the chain says: a link
@@ -891,7 +929,9 @@ A participant with no path to its authority, a person whose relay's link went,
 first redials the door it joined that relay at for one window, as step 2 redials a
 host, and a relay still running admits it back into its place; refused, nothing
 answering, or past the window, it walks every candidate for one that carries it and
-forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`).
+forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`). One
+that let its relay go with the link standing (§5) walks at once, and redials that door
+as the link closes, its walk's time started over.
 A guest whose own link to a host still running dropped, and whose redial cannot
 reach that host, rejoins under its key through the candidates it walks to
 (`Membership.rejoinThrough`): the port of one relaying for others takes the join as
@@ -921,8 +961,9 @@ term departs the same way, its bots with it: a survivor that followed another ho
 or forked. The floor comes after play resumes rather than at once, so a survivor
 still arriving through a relay hop is not sent away. One whose report reaches the
 host after the floor is given its place back, with its bots', as a key's return
-gives one (`Authority.takeBack`, `Instance.CrossReturns`): the floor is the deadline
-for the report, not for the survivor.
+gives one, and its entry in the chain, which went at everyone with that departure
+(`Authority.takeBack`, `Instance.CrossReturns`): the floor is the deadline for the
+report, not for the survivor.
 
 A fork with no loop to take it into a session of its own (§5.1), left with **no link
 at all**, drops every cursor it does not simulate. Having no link is what makes the
@@ -959,12 +1000,14 @@ started the world.
    the next session's, and turned off it passes this run's turn on the list
    (`Authority.trySucceed`).
 2. The coordinator puts every declared address, and every door a relay tells it of
-   (§5.6), in the chain and publishes the whole chain on `MsgPeerList` between two ticks, never under the lock it took the address
-   under, and again as the session opens so a participant admitted early is not left
-   holding a prefix. It completes a declared `:7777` from the join
-   connection's remote address, because a participant knows which port it bound and
-   not which address the world reaches it at. What reads as no address, or is longer
-   than a line, joins no chain, since everyone dials the chain and is shown it.
+   (§5.6), in the chain and publishes the whole chain, signed, on `MsgPeerList` between
+   two ticks, never under the lock it took the address under, and again as the session
+   opens so a participant admitted early is not left holding a prefix. It completes a
+   declared `:7777` from the join connection's remote address, because a participant
+   knows which port it bound and not which address the world reaches it at. What reads
+   as no address, gives its port as no number or is longer than a line joins no chain,
+   since everyone dials the chain and is shown it, nor does a multicast address, or a
+   loopback or link-local one but from a joiner whose own is one (`resolveDeclared`).
 3. Every participant but a seat and a browser, which dials no `host:port`, dials
    the first candidate and keeps that link warm, so the instance that will have to
    author already has one when it does. A **successor chain** rather than a full
@@ -977,6 +1020,7 @@ started the world.
    the attempts over.
 4. Two participants that dial each other exchange `MsgConnect`/`MsgAck` — who is
    calling, running which build, and each end's proof of its key, the dialer's first
+   and to no other than the participant the chain puts at that address
    — and nothing else: they already hold identities the coordinator assigned, so a
    peer link allocates nothing, offers nothing and captures nothing. Each signs with
    its own key, a run built on a dial the run before it made included, a `:join`'s or
@@ -1015,10 +1059,15 @@ so any two participants hold a chain and one of its prefixes — and a prefix an
 extension list the same candidates in the same order as far as the prefix goes. That
 is the whole of the agreement, and it needs no barrier crossing.
 
-**A stale chain must not resurrect a departed peer.** `MsgPeerList` carries the
-authority's term and is refused below the term the receiver holds, like every other
-authoritative artifact. A departure drops the entry locally on every instance,
-because the departure crossing already reaches every instance at one agreed tick.
+**A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
+holder of the term it names and taken only for the term the receiver holds
+(`Authority.onPeerList`), each entry held to what a dial can use
+(`SuccessionChain.Valid`). It is taken where news of the authority is (§5.1), and passed
+on only as the way up brought it, the holder's own link where that stands, so it comes
+down a tree: of two published close together everyone ends on the newer, and neither
+goes round a ring of guests. A
+departure drops the entry locally on every instance, because the departure crossing
+already reaches every instance at one agreed tick.
 
 **Binding is eager, not lazy.** Binding at the moment of succession would fail at
 the worst possible time. The port is held for the session and used only after a
@@ -1149,8 +1198,10 @@ one cut off redials its relay for one and dials every candidate through two more
 (§5.1), and the dial of a key coming back, retried for `SessionRejoinWindow`,
 outlasts it. A run that sends nothing that long with its links up, a frozen loop,
 waits as a Wraith as well: its relay closes its link as the departure applies, and
-a player's run redials the relay's door and takes the place back by its key. One
-that finds another path only after the window plays on unheard
+a player's run redials the relay's door and takes the place back by its key. Nobody
+speaks for a place that waits, so one that finds another path only after the window is
+not heard through it: it goes on alone as its walk ends, and its key takes the place
+back; over a link of its own to the authority it plays on unheard
 ([todo](todo.md#hear-a-participant-again-once-its-link-reopens)).
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the
@@ -1426,13 +1477,14 @@ close that, and they compose.
 declared, its **door**: the address it admits people at, as the world reaches it
 (`ChainEntry.Door`). A run tells the authority its door once it has one, on its own
 link (`MsgRelayJoin`, step `RelayDoor`); the authority completes a bare `:port` from
-the run's join connection as it completes a declared port, and the chain goes out
+the run's join connection and holds it to the rule of a declared port, a router's link
+naming its session, and the chain goes out
 as it always has, on `MsgPeerList`, in the offer and in the handoff record, so every
-participant holds every door, `:session` names them, and a run with no path to its
-authority rejoins at one (`Membership.rejoinThrough` dials a candidate's door before
-its port). A door is an attribute of an entry and not a candidacy: a participant with
-a door and no port is still a leaf. A relayed person tells the authority through
-its relay, which passes the step on with the link it came up on
+participant holds every door, `:session` names them, and where the session migrates a
+run with no path to its authority rejoins at one (`Membership.rejoinThrough` dials a
+candidate's door before its port). A door is an attribute of an entry and not a
+candidacy: a participant with a door and no port is still a leaf. A relayed person tells
+the authority through its relay, which passes the step on with the link it came up on
 (`passRelayJoinLocked`).
 
 **The router routes doors.** `vif-router` places a dial by the name in its first
@@ -1864,8 +1916,9 @@ could make the netcode cheaper in [Netcode design](netcode-design.md).
    plaintext
    ([Auth and session design §2](auth-session-design.md#2-what-authenticates)).
    A participant proves its key at admission, peer links are proved both ways and
-   reports and handoff records are signed (§5.4); loss notices are structurally
-   checked alone. What bounds a stranger at the deployed fleet, and what does not,
+   reports and handoff records are signed (§5.4); a departure notice is taken only on
+   the link that carries the participant it names (§5).
+   What bounds a stranger at the deployed fleet, and what does not,
    is the [session fleet](kubernetes-fleet.md#4-security-posture)'s.
 
    §5.3 enlarges the surface and is stated as such rather than partly mitigated. A
@@ -1936,11 +1989,14 @@ domain a capture's RNG streams may carry, the placement budget and the storm bur
 a shared stream draws before it reads a live position, the owner-state sync an
 install must not stall, the agreed tick a shared-identity crossing waits for on its
 own producer, the peer link and succession chain rules that make a successor
-reachable, and the feed a viewer runs its host's world from, tick for tick, with
-the audience a router repeats it to. It also forces a capture to enter and retire a quasar while the receiver
-skips the release transition, and round-trips a delayed transition action by
-compiled identity. Run the generation and repository gates after focused network
-tests:
+reachable, the link each artifact, notice, list and record is taken on, and the
+feed a viewer runs its host's world from, tick for tick, with the audience a router
+repeats it to. It also forces a capture to enter and retire a quasar while the
+receiver skips the release transition, and round-trips a delayed transition action
+by compiled identity. The list survivors walk is checked over every session of four
+(`TestSuccessionReadsTheChain`), and the walk is fuzzed over links cut and
+participants gone (`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
+repository gates after focused network tests:
 
 ```sh
 go generate ./internal/manifest

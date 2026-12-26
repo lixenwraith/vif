@@ -115,14 +115,19 @@ func (m *Membership) Downstream() (out []uint32) {
 }
 
 // relayLinks is the network system as the session layer asks it about paths:
-// whether this run reaches its authority and on which link, and whose artifacts it
-// carries there.
+// whether this run reaches its authority and on which link, whose artifacts it
+// carries there, and on which link one it holds none to is carried here.
 type relayLinks interface {
 	Reaches() bool
 	Up() uint32
+	WayUp(from uint32) bool
 	Carries(id uint32) bool
+	Carrier(id uint32) uint32
 	Relays(id uint32) bool
 	Carry(id uint32)
+	CarriedOn(id, on uint32)
+	LetGo(id uint32)
+	Gone(id uint32) bool
 }
 
 // links runs fn on the network system under the world lock; a run without one
@@ -155,6 +160,23 @@ func (m *Membership) Carries(id uint32) (carries bool) {
 }
 
 func (m *Membership) Carry(id uint32) { m.links(func(l relayLinks) { l.Carry(id) }) }
+
+// CarriedOn is a survivor's own word of whom it is behind. It is of the run that has its
+// place now, so for a place that waits, or is about to, it names nobody.
+func (m *Membership) CarriedOn(id, on uint32) {
+	m.links(func(l relayLinks) {
+		if !l.Gone(id) {
+			l.CarriedOn(id, on)
+		}
+	})
+}
+
+func (m *Membership) LetGo(id uint32) { m.links(func(l relayLinks) { l.LetGo(id) }) }
+
+func (m *Membership) WayUp(from uint32) (up bool) {
+	m.links(func(l relayLinks) { up = l.WayUp(from) })
+	return up
+}
 
 // DrainOffTick translates whatever the endpoint holds without advancing a tick, so
 // a manifest, a request or a repair is acted on the moment it lands, and a resume
@@ -395,7 +417,10 @@ func (m *Membership) openAuthority(o network.SessionOffer, local link.PeerID) {
 	}
 	m.joinedThrough = o.Relay
 	m.authority.Open(o, local)
-	m.publishAuthorityResource()
+	m.world.RunSafe(func() {
+		m.nameRelayLocked()
+		m.publishAuthorityResourceLocked()
+	})
 }
 
 // openAuthorityLocked is openAuthority for a caller that already holds the world
@@ -407,7 +432,17 @@ func (m *Membership) openAuthorityLocked(o network.SessionOffer, local link.Peer
 	}
 	m.joinedThrough = o.Relay
 	m.authority.Open(o, local)
+	m.nameRelayLocked()
 	m.publishAuthorityResourceLocked()
+}
+
+// nameRelayLocked names the relay this run joined through to the network system, as its
+// session opens and not as its authority changes, since that system forgets one it knows
+// for no way up (NetworkSystem.LetGo). Caller MUST hold updateMutex.
+func (m *Membership) nameRelayLocked() {
+	if r := m.world.Resources.Network; r != nil {
+		r.Relay = uint32(m.joinedThrough)
+	}
 }
 
 // applyAuthorityChange adopts the membership a handoff carries exactly, which keeps
@@ -430,7 +465,15 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 	m.sessionOffer.KeepOut = slices.Clone(m.keepOut)
 	m.sessionMu.Unlock()
 
-	m.publishAuthorityResource()
+	m.world.RunSafe(func() {
+		m.publishAuthorityResourceLocked()
+		// Nobody speaks for a place that waits, or one the predecessor gave and did not finish
+		for id := link.PeerID(1); id <= parameter.MaxPlayers+1; id++ {
+			if !slices.ContainsFunc(rec.Roster, func(p network.RosterEntry) bool { return p.ID == id && !p.Away }) {
+				m.carriedOnLocked(id, 0)
+			}
+		}
+	})
 	if m.corrections == nil {
 		return
 	}
@@ -767,20 +810,14 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 	}
 }
 
-// publishAuthorityResource hands the transport the two cells the barrier reads:
+// publishAuthorityResourceLocked hands the transport the two cells the barrier reads:
 // which participant may produce a roster crossing, and under which generation.
-func (m *Membership) publishAuthorityResource() {
-	m.world.RunSafe(m.publishAuthorityResourceLocked)
-}
-
-// publishAuthorityResourceLocked is the same write for a caller that holds the
-// world lock. Caller MUST hold updateMutex.
+// Caller MUST hold updateMutex.
 func (m *Membership) publishAuthorityResourceLocked() {
 	term, holder := m.AuthorityStamp()
 	if r := m.world.Resources.Network; r != nil {
 		r.Authority.Store(holder)
 		r.Term.Store(uint64(term))
-		r.Relay = uint32(m.joinedThrough)
 	}
 	m.world.LatchSession()
 }

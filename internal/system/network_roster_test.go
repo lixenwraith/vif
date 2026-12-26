@@ -3,6 +3,7 @@ package system
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -10,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -113,6 +115,33 @@ func TestTheDepartingAreThoseTheAuthorityCrossedOutAndNothingBroughtBack(t *test
 		}
 		if got := net.Departing(); !slices.Equal(got, tc.want) {
 			t.Fatalf("%s: departing %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// TestAPlaceIsGoneWhileItWaitsOrIsAboutTo: a participant that is away, or whose departure
+// is still to apply, is gone, a dismissal's included, until an arrival stands behind that.
+func TestAPlaceIsGoneWhileItWaitsOrIsAboutTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changes []rosterChange
+		waits   bool
+		want    bool
+	}{
+		"in":                                {},
+		"crossed out":                       {changes: []rosterChange{leaves}, want: true},
+		"dropped":                           {changes: []rosterChange{dropped}, want: true},
+		"brought back":                      {changes: []rosterChange{leaves, arrives}},
+		"away":                              {waits: true, want: true},
+		"away, its arrival crossed":         {waits: true, changes: []rosterChange{arrives}},
+		"away, back and crossed out behind": {waits: true, changes: []rosterChange{arrives, leaves}, want: true},
+	} {
+		w, net, _ := holderWorld(t)
+		if tc.waits {
+			w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
+		}
+		crossRoster(net, 1, tc.changes...)
+		if got := net.Gone(7); got != tc.want {
+			t.Errorf("a participant %s is gone %t, want %t", name, got, tc.want)
 		}
 	}
 }
@@ -325,6 +354,13 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 	if w.Resources.Event.Queue.Consume(); net.statAppliedLocal.Load() != local {
 		t.Fatal("the crossing of the run it replaced applied as this run's own")
 	}
+	// A raw one comes back round the mesh, and is nobody's to pass on
+	net.Carry(9)
+	net.scheduleCrossings(9, rawBatch(t, 7, 1))
+	net.scheduleCursorState(9, stateBatch(t, 7, 1, 0, false))
+	if raw, claims := net.rawEpochs[7].newest(), net.statForged.Load(); raw != 0 || net.rawStateSeen[1] != 0 || claims != 0 {
+		t.Fatalf("a superseding run passed on raw epoch %d and sync %d of its own identity, %d claims counted", raw, net.rawStateSeen[1], claims)
+	}
 
 	crossRoster(net, 1, leaves, arrives, leaves)
 	if applyRoster(w, net); drives(w) || !w.Session().Superseding {
@@ -347,11 +383,12 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 // the tick the run's own arrival applies at holds that arrival, so the cursor is
 // the run's to drive from the install, or from the arrival's late frames. A world
 // short of it leaves it, and so does an arrival its identity's departure follows,
-// another's, one no authority crossed, or one of the game before.
+// another's, one no authority crossed, one off the way up, or one of the game before.
 func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		changes   []rosterChange
 		who, from uint32 // whose changes, and who crossed them: 7's and its authority's unless named
+		on        uint32 // the link the changes come on: the authority's unless named
 		installed uint64 // the tick of the world installed, the arrival applying at 5
 		late      bool   // the arrival's frames reach the run after the install
 		reset     bool   // a new game starts between the arrival's frames and the install
@@ -363,6 +400,7 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 		"its departure behind the arrival": {changes: []rosterChange{leaves, arrives, leaves}, installed: 5},
 		"another's arrival":                {changes: []rosterChange{arrives}, who: 9, installed: 5},
 		"an arrival a guest crossed":       {changes: []rosterChange{leaves, arrives}, from: 9, installed: 5},
+		"an arrival on another's link":     {changes: []rosterChange{leaves, arrives}, on: 9, installed: 5},
 		"an arrival of the game before":    {changes: []rosterChange{leaves, arrives}, reset: true, installed: 5},
 	} {
 		who := cmp.Or(tc.who, 7)
@@ -381,7 +419,7 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 		}
 		w, net := returnedWorld(t)
 		if !tc.late {
-			net.scheduleCrossings(1, body)
+			net.scheduleCrossings(cmp.Or(tc.on, 1), body)
 		}
 		if tc.reset {
 			net.Init()
@@ -405,6 +443,27 @@ func mustFrame(t *testing.T, ev event.GameEvent, seq uint64) event.WireFrame {
 	}
 	frame.Seq = seq
 	return frame
+}
+
+// TestAParticipantIsNamedOnALine: the name an arrival carries is shown on every screen,
+// so its cursor takes what prints of it, ParticipantNameMax bytes at most and no part of
+// a rune, the same on every instance.
+func TestAParticipantIsNamedOnALine(t *testing.T) {
+	most := strings.Repeat("n", parameter.ParticipantNameMax)
+	for name, want := range map[string]string{"Ada": "Ada", "": "", most: most, most + "n": most,
+		most[1:] + "é": most[1:], "A\x1b[31mda\n": "A[31mda", "\u202eadA": "adA"} {
+		w, net, _ := holderWorld(t)
+		slot, _ := w.Resources.Player.FreeSlot()
+		crossed := event.GameEvent{Type: event.EventParticipantJoined, Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: slot, Name: name}}
+		net.HandleEvent(crossed)
+		cursors := ready(NewCursorSystem(w)).(*CursorSystem)
+		for _, asked := range w.Resources.Event.Queue.Consume() {
+			cursors.HandleEvent(asked)
+		}
+		if c, ok := w.Components.Cursor.GetComponent(w.Resources.Player.Slot(slot)); !ok || c.Name != want {
+			t.Errorf("an arrival named %q has a cursor named %q, want %q", name, c.Name, want)
+		}
+	}
 }
 
 // TestAnArrivalLandsWhereTheBootPlacedItsCursor: the boot's request is the template,

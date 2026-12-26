@@ -155,6 +155,10 @@ const (
 	// bytes: one status line, which nobody's terminal wraps.
 	SessionAnnounceMax = 120
 
+	// ParticipantNameMax bounds the account name a participant is shown under, in
+	// bytes: the longest a site's accounts take.
+	ParticipantNameMax = 32
+
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install
 	// bound: a participant that needs longer cannot keep the playout lead, and its
@@ -435,8 +439,8 @@ const (
 	// NetworkSuccessionWindow is one turn of a succession on the wall clock, since
 	// the session stands frozen through it: a survivor redials its lost host for one,
 	// each candidate on the list hosts one turn after the one above it, and a host
-	// resumes its group within one. Each candidate takes a term of its own, so turns
-	// that overlap on skewed clocks never put two hosts on one term.
+	// resumes its group within one. Each candidate on a list takes a term of its own, so
+	// turns that overlap on skewed clocks never put two of them on one term.
 	NetworkSuccessionWindow = 5 * time.Second
 
 	// NetworkFollowWindow is how long a person a relay carries in a session pinned to
@@ -492,6 +496,11 @@ const (
 	// NetworkScheduledPerSource is one participant's share of the schedule, so a
 	// flooding peer fills its own share rather than everyone's.
 	NetworkScheduledPerSource = NetworkScheduledMax / MaxPlayers
+
+	// NetworkStatesPerSlot bounds the owner syncs one slot may have waiting for their
+	// tick: as many as an owner sends in the window one may wait inside, so a guest
+	// catching up holds every one and an owner that sends more fills its own share.
+	NetworkStatesPerSlot = NetworkApplyWindowTicks/NetworkSyncTicks + 1
 
 	// NetworkScheduledPerTick is one participant's share of one tick: the crossings
 	// it stamps for it, the authority commits to it and an instance behind applies

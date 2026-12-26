@@ -565,23 +565,28 @@ func (m *Membership) onRelayJoin(kind uint8, from uint32, body []byte) {
 // back to the authority. Caller MUST hold updateMutex.
 func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 	var ans network.RelayAdmit
-	if json.Unmarshal(body, &ans) != nil || from != m.authorityID() && from != m.upLinkLocked() {
-		return
-	}
-	if n := len(ans.Path); n > 0 {
-		down := ans
-		down.Path = ans.Path[:n-1]
-		if !m.sendDeskLocked(ans.Path[n-1], network.MsgRelayAdmit, down) && ans.Offer.Assigned != 0 {
-			m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: ans.Offer.Assigned, Path: ans.Path})
-		}
+	up := false
+	m.linksLocked(func(l relayLinks) { up = l.WayUp(uint32(from)) })
+	if !up || json.Unmarshal(body, &ans) != nil {
 		return
 	}
 	if e, ok := ans.Offer.Entry(ans.Offer.Assigned); ok && !e.Away && m.linkedLocked(e.ID) {
 		// A host that took the session over knows no join on its way in, and gave out
 		// again the identity of one whose link still stands here
-		m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: e.ID})
+		m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: e.ID, Path: ans.Path})
 		ans.Offer = network.SessionOffer{}
 		ans.Refuse(errSessionHandoff)
+	}
+	if n := len(ans.Path); n > 0 {
+		down, on := ans, ans.Path[n-1]
+		down.Path = ans.Path[:n-1]
+		m.carriedOnLocked(ans.Offer.Assigned, on)
+		m.carriedOnLocked(ans.Offer.Assigned, ans.Path[0]) // the relay it joins at, wherever that moves
+		if !m.sendDeskLocked(on, network.MsgRelayAdmit, down) && ans.Offer.Assigned != 0 {
+			m.carriedOnLocked(ans.Offer.Assigned, 0)
+			m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: ans.Offer.Assigned, Path: ans.Path})
+		}
+		return
 	}
 	d := &m.relay
 	d.mu.Lock()
@@ -597,13 +602,18 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 }
 
 // passRelayJoinLocked sends a step asked on a link behind this run on toward the
-// authority, that link added to its path so the answer finds its way back. With no
-// path up, or from a link this run does not carry, a step that waits is refused as
-// mid-handoff, which its joiner retries past. Caller MUST hold updateMutex.
+// authority, that link added to its path so the answer finds its way back. With no path
+// up, or from a link this run does not carry, or does not hear the asking relay on, a
+// step that waits is refused as mid-handoff, which its joiner retries past. Caller MUST
+// hold updateMutex.
 func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin) {
+	if req.Step == network.RelayAbandon && m.askedOnLocked(from, []link.PeerID{req.Leaf}) {
+		m.carriedOnLocked(req.Leaf, 0) // given up on the link its joiner is heard on
+	}
 	carried := false
 	m.linksLocked(func(l relayLinks) { carried = l.Carries(uint32(from)) })
-	if up := m.upLinkLocked(); carried && up != from && len(req.Path) < parameter.NetworkRelayHopLimit {
+	if up := m.upLinkLocked(); carried && up != from && m.askedOnLocked(from, req.Path) &&
+		len(req.Path) < parameter.NetworkRelayHopLimit {
 		pass := req
 		pass.Path = append(slices.Clone(req.Path), from)
 		if m.sendDeskLocked(up, network.MsgRelayJoin, pass) {
@@ -618,9 +628,26 @@ func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin
 	m.sendDeskLocked(from, network.MsgRelayAdmit, ans)
 }
 
+// askedOnLocked reports whether the relay that asked a step, the first its path names, is
+// heard here on the link the step came on; one with no path is that link's own.
+// Caller MUST hold updateMutex.
+func (m *Membership) askedOnLocked(from link.PeerID, path []link.PeerID) (heard bool) {
+	if len(path) == 0 {
+		return true
+	}
+	m.linksLocked(func(l relayLinks) { heard = l.Carrier(uint32(path[0])) == uint32(from) })
+	return heard
+}
+
+// errRelayElsewhere refuses a step in the name of a relay this run hears on another link
+// than the one it came on, or on none: a relay whose path moved is heard on the new one
+// in a moment, and its joiner's next dial is asked there.
+var errRelayElsewhere = &network.Refusal{Code: network.RefusalHandoff, Reason: "the relay's way to the session is changing"}
+
 // decideRelayJoinLocked answers one step a holder asks: on its own link, or up the
-// relays its path names, the first of them the holder. A run that does not
-// coordinate passes it on. Caller MUST hold updateMutex.
+// relays its path names, the first of them the holder, which this run must hear on the
+// link the step came on. A path no relays wrote is dropped, there being nobody to answer.
+// A run that does not coordinate passes it on. Caller MUST hold updateMutex.
 func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	var req network.RelayJoin
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -631,21 +658,23 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 		m.passRelayJoinLocked(from, req)
 		return
 	}
-	relay := from
+	if !relaysWrote(req.Path, from) {
+		m.log.Warn("session", "msg", "relayed join step names no path", "relay", from, "links", len(req.Path))
+		return
+	}
+	// One with a link here is heard on it, and this run, which seats its own bots, on none
+	relay, heard := from, m.askedOnLocked(from, req.Path)
 	if len(req.Path) > 0 {
 		relay = req.Path[0]
 	}
-	// A participant this run holds a link to asks on it: no relay speaks for one, nor
-	// for this run, which seats its own bots, nor for nobody
-	spoken := relay != from && (relay == 0 || relay == m.authorityID() || m.linkedLocked(relay))
 	switch req.Step {
 	case network.RelayAbandon:
-		if !spoken {
+		if heard {
 			m.abandonRelayedLocked(relay, req.Leaf)
 		}
 		return
 	case network.RelayDoor:
-		if !spoken {
+		if heard {
 			m.reach.NoteDoor(relay, req.Door)
 		}
 		return
@@ -653,8 +682,8 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	ans := network.RelayAdmit{Nonce: req.Nonce, Path: req.Path}
 	var err error
 	switch {
-	case spoken:
-		err = errors.New("a participant asks on its own link, and no relay for it")
+	case !heard:
+		err = errRelayElsewhere
 	case req.Step == network.RelayNonce:
 		ans.Challenge = m.issueRelayNonce(from, relay)
 	case req.Step == network.RelayAssign && !m.lateJoins.Load():
@@ -670,6 +699,17 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 		ans.Refuse(err)
 	}
 	m.sendDeskLocked(from, network.MsgRelayAdmit, ans)
+}
+
+// relaysWrote reports a path the relays between a question and the link it came on could
+// have written: no longer than an artifact travels, each on it once and none nobody.
+func relaysWrote(path []link.PeerID, from link.PeerID) bool {
+	for i, id := range path {
+		if id == 0 || id == from || slices.Contains(path[:i], id) {
+			return false
+		}
+	}
+	return len(path) <= parameter.NetworkRelayHopLimit
 }
 
 // linkedLocked reports a participant on a link of this run's own.
@@ -796,8 +836,20 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 		join.vouched = join.vouched || back
 		m.relayed[offer.Assigned] = &join
 		m.sessionMu.Unlock()
+		m.carriedOnLocked(offer.Assigned, relay)
 	}
 	return offer, m.settleStaleLink(err, m.sessionTransportLocked())
+}
+
+// carriedOnLocked names whom a relayed joiner is behind, and so the link its artifacts
+// come on, from the moment it is given its place, at the authority and at each relay its
+// offer passes on the way down, so nobody else speaks for it first; an answer with no
+// place in it names none. Behind 0, as its join is abandoned, nobody does. Caller MUST
+// hold updateMutex.
+func (m *Membership) carriedOnLocked(leaf, behind link.PeerID) {
+	if leaf != 0 {
+		m.linksLocked(func(l relayLinks) { l.CarriedOn(uint32(leaf), uint32(behind)) })
+	}
 }
 
 // relayedOnLocked counts the joins on their way in to a new place on one link; one that
@@ -811,13 +863,18 @@ func (m *Membership) relayedOnLocked(on link.PeerID) (n int) {
 	return n
 }
 
-// retireRelayedLocked abandons each relayed join out of time, or whose link's participant
-// is away, as its relay would, which may never say. Caller MUST hold updateMutex.
+// retireRelayedLocked abandons each relayed join out of time, or whose relay, or the
+// participant on the link it was asked on, has gone, as that relay would, which may never
+// say. Caller MUST hold updateMutex.
 func (m *Membership) retireRelayedLocked() {
 	late := make(map[link.PeerID]link.PeerID)
 	m.sessionMu.Lock()
+	gone := func(id link.PeerID) bool {
+		_, away := m.awayLocked(id)
+		return away || !slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
+	}
 	for leaf, j := range m.relayed {
-		if _, away := m.awayLocked(j.on); away || time.Since(j.given) > relayedLife { // [wall]
+		if gone(j.on) || gone(j.relay) || time.Since(j.given) > relayedLife { // [wall]
 			late[leaf] = j.relay
 		}
 	}
@@ -890,7 +947,11 @@ func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.
 // stay taken, and one that crossed in is dismissed. Caller MUST hold updateMutex.
 func (m *Membership) abandonRelayedLocked(relay, leaf link.PeerID) {
 	slot, _, ok := m.relayedSlot(relay, leaf)
-	if !ok || m.giveBack(leaf) {
+	if !ok {
+		return
+	}
+	m.carriedOnLocked(leaf, 0)
+	if m.giveBack(leaf) {
 		return
 	}
 	for _, sys := range m.world.Systems() {

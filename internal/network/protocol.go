@@ -90,8 +90,8 @@ const (
 
 	// MsgPeerList is the succession chain, flooded whole: the eligible participants
 	// in join order and where each listens, so a survivor can dial the successor a
-	// handoff names. It rides the authority's term and is refused below the term the
-	// receiver holds, like every other authoritative artifact. See reach.go.
+	// handoff names. Its term's holder signs it, and a receiver of that term takes it on
+	// its way up, and no other term's. See reach.go.
 	MsgPeerList link.MessageType = 0x20 // Live: the succession chain and its addresses
 
 	// MsgRelayJoin and MsgRelayAdmit admit a participant on the link of the one it

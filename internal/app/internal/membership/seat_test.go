@@ -77,23 +77,47 @@ type wire struct {
 func (w wire) ParticipantID() uint32 { return w.id }
 
 func (w wire) Send(to uint32, kind uint8, body []byte) bool {
-	w.runs[to].onRelayJoin(kind, w.id, body)
-	return true
+	far, linked := w.runs[to]
+	if linked {
+		far.onRelayJoin(kind, w.id, body)
+	}
+	return linked
 }
 
 // Every participant is on a link that answers.
 func (wire) Heard(uint32) (time.Time, bool) { return time.Now(), true }
 func (wire) Disconnect(uint32) bool         { return true }
+func (wire) IsRunning() bool                { return true }
+func (w wire) PeerCount() int               { return len(w.runs) - 1 }
 
-// guestLinks is a network system whose way to the host is one link up, and that carries
-// whoever is behind it.
-type guestLinks struct {
+// sessionLinks is a network system of relayedSession's row: its way to the host is one
+// link up, the host's own none, and it carries whoever is behind it, one link down, each
+// behind whom carried names, unless its player stopped relaying. One behind whom carried
+// names nobody has a link of its own.
+type sessionLinks struct {
 	behind
-	up uint32
+	up      uint32
+	carried map[uint32]uint32
+	gone    uint32 // whose place waits
+	stopped bool
 }
 
-func (g guestLinks) Up() uint32        { return g.up }
-func (guestLinks) Carries(uint32) bool { return true }
+func (l *sessionLinks) Up() uint32              { return l.up }
+func (l *sessionLinks) WayUp(from uint32) bool  { return from != 0 && from == l.up }
+func (l *sessionLinks) Carries(uint32) bool     { return !l.stopped }
+func (l *sessionLinks) CarriedOn(id, on uint32) { l.carried[id] = on }
+func (l *sessionLinks) Gone(id uint32) bool     { return id == l.gone }
+func (l *sessionLinks) Carrier(id uint32) (on uint32) {
+	for on = l.carried[id]; on != l.up+2 && l.carried[on] != 0; on = l.carried[on] {
+	}
+	return on
+}
+
+// linksOf is the network system relayedSession gave a run.
+func linksOf(m *Membership) (links *sessionLinks) {
+	m.linksLocked(func(l relayLinks) { links = l.(*sessionLinks) })
+	return links
+}
 
 // relayedSession is a session in memory of three runs in a row, each over a bare world
 // and linked to the one before it: the host, participant 1, a guest that relays for
@@ -111,9 +135,7 @@ func relayedSession(t *testing.T) (host, relay, deep *Membership) {
 		m.run, m.scenario, m.cfg, m.wiring = stubRun{mode: config.ModeHeadless}, &sc, &config.Membership{}, &Wiring{}
 		m.life, m.places, m.log = lifecycle.New(lifecycle.Policy{}), NewPlaceKeeper(nil), vlog.Default()
 		m.world.Resources.Network = engine.NewNetworkResource(wire{id: id, runs: runs})
-		if id != engine.CoordinatorParticipant {
-			m.world.AddSystem(guestLinks{up: id - 1}, engine.SystemProfile{})
-		}
+		m.world.AddSystem(&sessionLinks{up: id - 1, carried: make(map[uint32]uint32)}, engine.SystemProfile{})
 		runs[id] = m
 		roster = append(roster, network.RosterEntry{ID: link.PeerID(id), Slot: uint8(id - 1), Key: m.ownKey()})
 	}
@@ -121,6 +143,8 @@ func relayedSession(t *testing.T) (host, relay, deep *Membership) {
 		m.sessionRoster = slices.Clone(roster)
 	}
 	runs[1].lateJoins.Store(true)
+	linksOf(runs[1]).carried[3] = 2 // as its own join named it
+	linksOf(runs[2]).carried[3] = 3 // its own link
 	return runs[1], runs[2], runs[3]
 }
 
@@ -217,22 +241,138 @@ func TestABotJoinsThroughItsHolderAlone(t *testing.T) {
 	}
 }
 
-// TestNoRelaySpeaksForTheHostOrNobody: a step passed on names the relay that asked, never
-// the host itself or nobody, so none is issued a challenge to seat a bot the host holds
-// with, or ends the play of the host's bot or of a person, whom no relay holds.
-func TestNoRelaySpeaksForTheHostOrNobody(t *testing.T) {
+// TestARelayedStepIsTakenOnTheLinkItsRelayIsHeardOn: a step passed on is its relay's word
+// where the host hears that relay on the link the step came on. In the name of one heard
+// on another, of the host itself or of nobody, or up a path no relays could have written,
+// it is issued no challenge to seat a bot with, ends the play of nobody and names no door.
+func TestARelayedStepIsTakenOnTheLinkItsRelayIsHeardOn(t *testing.T) {
 	t.Parallel()
-	const relay, person, bot = 2, 3, 4
-	for _, named := range []link.PeerID{0, engine.CoordinatorParticipant} {
+	const relay, deep, held = 2, 3, 4
+	long := make([]link.PeerID, parameter.NetworkRelayHopLimit+1)
+	for i := range long {
+		long[i] = deep + link.PeerID(i)
+	}
+	for name, tt := range map[string]struct {
+		path []link.PeerID
+		on   uint32 // the link the host hears participant 3 on
+		want int
+	}{
+		"a relay behind the link":                  {[]link.PeerID{deep}, relay, 1},
+		"a relay two behind it":                    {[]link.PeerID{deep, 9}, relay, 1},
+		"a relay heard on another link":            {[]link.PeerID{deep}, 9, 0},
+		"a relay heard on none":                    {[]link.PeerID{deep}, 0, 0},
+		"the host":                                 {[]link.PeerID{engine.CoordinatorParticipant}, relay, 0},
+		"nobody":                                   {[]link.PeerID{0}, relay, 0},
+		"a relay past nobody":                      {[]link.PeerID{deep, 0}, relay, 0},
+		"a relay on its path twice":                {[]link.PeerID{deep, 9, deep}, relay, 0},
+		"a relay past the link":                    {[]link.PeerID{deep, relay}, relay, 0},
+		"a relay further than an artifact travels": {long, relay, 0},
+	} {
 		host, _, _ := relayedSession(t)
-		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: bot, Slot: 3, Holder: engine.CoordinatorParticipant, Bot: true})
-		for _, step := range []network.RelayJoin{{Step: network.RelayNonce}, {Step: network.RelayAbandon, Leaf: person}, {Step: network.RelayAbandon, Leaf: bot}} {
-			step.Path = []link.PeerID{named}
+		linksOf(host).carried[deep] = tt.on
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: held, Slot: 3, Holder: tt.path[0]})
+		_, host.authority, host.reach = converge.New(tickless{}, snapshot.Telemetry{}, host.world.Resources.Status)
+		host.authority.Open(network.SessionOffer{Host: 1, Term: network.FirstTerm, Roster: host.sessionRoster}, 1)
+		for _, step := range []network.RelayJoin{{Step: network.RelayNonce}, {Step: network.RelayAbandon, Leaf: held},
+			{Step: network.RelayDoor, Door: "10.0.0.4:7001"}} {
+			step.Path = tt.path
 			body, _ := json.Marshal(step) // plain data cannot fail to encode
 			host.decideRelayJoinLocked(relay, body)
 		}
-		if issued, crossed := len(host.relayNonces), host.world.Resources.Event.Queue.Len(); issued != 0 || crossed != 0 {
-			t.Errorf("steps passed on in the name of participant %d were issued %d challenges and crossed %d departures; want neither", named, issued, crossed)
+		if issued, crossed, doors := len(host.relayNonces), host.world.Resources.Event.Queue.Len(), len(host.authority.Chain()); issued != tt.want || crossed != tt.want || doors != tt.want {
+			t.Errorf("steps in the name of %s were issued %d challenges, crossed %d departures and named %d doors, want %d of each", name, issued, crossed, doors, tt.want)
+		}
+	}
+}
+
+// TestARelayedStepNotTakenIsAnswered: the step a relayed dial waits on is refused by who
+// cannot take it, the host or a relay on the way to it, with what the dialer may do: ask
+// again in a moment, or not at all.
+func TestARelayedStepNotTakenIsAnswered(t *testing.T) {
+	t.Parallel()
+	ask := func(step network.RelayStep) func(_, _, deep *Membership) error {
+		return func(_, _, deep *Membership) error {
+			_, err := deep.askAuthority(network.RelayJoin{Step: step})
+			return err
+		}
+	}
+	for name, tt := range map[string]struct {
+		ask  func(host, relay, deep *Membership) error
+		want network.Retry
+	}{
+		"a relay heard on another link": {func(host, _, deep *Membership) error {
+			linksOf(host).carried[3] = 9
+			return ask(network.RelayNonce)(host, nil, deep)
+		}, network.RetrySoon},
+		"a relay the one before it does not carry": {func(_, relay, deep *Membership) error {
+			linksOf(relay).stopped = true
+			return ask(network.RelayNonce)(nil, relay, deep)
+		}, network.RetrySoon},
+		"a place, the host's game taking no joins yet": {func(host, _, deep *Membership) error {
+			host.lateJoins.Store(false)
+			_, err := relayedPlace(deep, nil, network.NewKey())
+			return err
+		}, network.RetrySoon},
+		"a step the host's build does not take": {ask(network.RelayNonce + 1), network.RetryLater},
+		"proofs over another relay's challenge": {func(_, relay, deep *Membership) error {
+			challenge, err := relay.relayNonce()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = deep.relayAssign(3, network.Admission{Nonce: challenge, Proofs: []network.Proof{network.NewKey().Prove(challenge, nil)}})
+			return err
+		}, network.RetryNever},
+	} {
+		if err := tt.ask(relayedSession(t)); err == nil || network.RetryOf(err) != tt.want {
+			t.Errorf("%s was answered %v; want a refusal its dialer retries as %d", name, err, tt.want)
+		}
+	}
+}
+
+// TestARelayedStepsAnswerComesFromTheWayUp: a relay takes the answer to a step from the
+// link it reaches the host on, never from one behind it: its own, which wakes the wait,
+// and one it passes down, which names the joiner as behind the relay that asked.
+func TestARelayedStepsAnswerComesFromTheWayUp(t *testing.T) {
+	t.Parallel()
+	const host, behind, asked, joiner = 1, 3, 9, 4
+	_, relay, _ := relayedSession(t)
+	answer := make(chan network.RelayAdmit, 1)
+	relay.relay.nonce, relay.relay.answer = 7, answer
+	own, _ := json.Marshal(network.RelayAdmit{Nonce: 7, Challenge: "asked"}) // plain data cannot fail to encode
+	passed, _ := json.Marshal(network.RelayAdmit{Path: []link.PeerID{asked, behind}, Offer: network.SessionOffer{Assigned: joiner}})
+	for _, tt := range []struct{ from, woken, named uint32 }{{behind, 0, 0}, {host, 1, asked}} {
+		relay.onRelayJoin(uint8(network.MsgRelayAdmit), tt.from, own)
+		relay.onRelayJoin(uint8(network.MsgRelayAdmit), tt.from, passed)
+		if woken, named := uint32(len(answer)), linksOf(relay).carried[joiner]; woken != tt.woken || named != tt.named {
+			t.Errorf("answers from participant %d woke %d waits and named a joiner behind %d, want %d and %d", tt.from, woken, named, tt.woken, tt.named)
+		}
+	}
+}
+
+// TestARelayPassesOnAStepOnlyOfWhomItHearsThere: a relay sends a step on toward the host
+// where it hears the relay that asked on the link the step came on. In the name of one it
+// hears elsewhere, or nowhere, the step goes no further and its asker is told to ask again
+// in a moment.
+func TestARelayPassesOnAStepOnlyOfWhomItHearsThere(t *testing.T) {
+	t.Parallel()
+	const behind, asked = 3, 9
+	for name, tt := range map[string]struct {
+		on   uint32 // whom the relay hears participant 9 behind
+		want int
+	}{"heard there": {behind, 1}, "heard on another link": {5, 0}, "heard on none": {0, 0}} {
+		host, relay, _ := relayedSession(t)
+		_, _, asker := relayedSession(t)
+		linksOf(host).carried[asked], linksOf(relay).carried[asked] = 2, tt.on
+		linksOf(asker).up, relay.SessionTransport().(wire).runs[asked] = behind, asker
+		waits := make(chan network.RelayAdmit, 1)
+		asker.relay.nonce, asker.relay.answer = 7, waits
+		relay.passRelayJoinLocked(behind, network.RelayJoin{Step: network.RelayNonce, Nonce: 7, Path: []link.PeerID{asked}})
+		if len(waits) != 1 {
+			t.Fatalf("a step of a relay %s was answered %d times, want once", name, len(waits))
+		}
+		issued, refused := len(host.relayNonces), (<-waits).Refused()
+		if issued != tt.want || (refused == nil) != (tt.want == 1) || refused != nil && network.RetryOf(refused) != network.RetrySoon {
+			t.Errorf("a step of a relay %s was issued %d challenges and answered %v, want %d, or a retry in a moment", name, issued, refused, tt.want)
 		}
 	}
 }

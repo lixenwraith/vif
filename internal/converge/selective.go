@@ -568,7 +568,7 @@ func (c *Corrections) applySelective() {
 		c.selectiveMu.Unlock()
 		return
 	}
-	tick := c.answerManifest(newest, int64(len(manifests)))
+	tick := c.answerManifest(newest, from, int64(len(manifests)))
 	if tick == 0 {
 		return // refused; there is nothing worth passing on
 	}
@@ -722,9 +722,9 @@ func (c *Corrections) signal() {
 	}
 }
 
-// answerManifest indexes this instance's own world against one manifest and
-// answers it.
-func (c *Corrections) answerManifest(body []byte, arrived int64) uint64 {
+// answerManifest indexes this instance's own world against one manifest, which came on
+// from, and answers it there.
+func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) uint64 {
 	m := c.tel
 	m.ManifestRecv.Add(arrived)
 	m.ManifestBytesRecv.Add(int64(len(body)))
@@ -737,7 +737,6 @@ func (c *Corrections) answerManifest(body []byte, arrived int64) uint64 {
 		}
 		return 0
 	}
-	from := c.selectiveSource()
 	if !c.authority.admit(want.Header.Term, from) || want.Header.Run != c.followRun().Run {
 		m.BaselineRefusals.Add(1)
 		return 0
@@ -883,7 +882,8 @@ func (c *Corrections) applyRepair(body []byte) {
 	}
 	m.ShardsRecv.Add(int64(len(set.Shards)))
 
-	if !c.authority.admit(set.Header.Term, set.Served) {
+	// From nobody: it answers a request made under the held term, and only says who served it
+	if !c.authority.admit(set.Header.Term, 0) {
 		m.ShardsRefused.Add(1)
 		return
 	}

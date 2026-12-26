@@ -5,6 +5,7 @@ package converge
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"time"
 
@@ -455,6 +456,63 @@ func TestARootMismatchIsRepairedInOneRoundTrip(t *testing.T) {
 	deliver([]*run{guest}, 1) // and lands
 	if guest.stat("snapshot.pages_repaired") == 0 {
 		t.Fatalf("no repair landed one round trip after the root (%d shards sent)", host.stat("snapshot.shards_sent"))
+	}
+}
+
+// draining is a run whose drain beside its apply loop brings what then does.
+type draining struct {
+	*stub
+	then func()
+}
+
+func (d draining) DrainOffTick() { d.then() }
+
+// TestALaterTermIsChargedToTheLinkThatBroughtIt: an index of a term never handed over is
+// its own link's, which is no way up from then on, whichever link brings the next while a
+// repair read with it lands. A repair's is nobody's, whomever it names as its server.
+func TestALaterTermIsChargedToTheLinkThatBroughtIt(t *testing.T) {
+	t.Parallel()
+	const relay, beside = 3, 4
+	host, guest := exchange(t)
+	guest.world.path = relay
+	diverge(guest, 9)
+	repair, tick := outstandingRepair(t, host, guest, nil)
+	index := func(term network.AuthorityTerm) []byte {
+		host.c.publishMu.Lock()
+		held, _ := host.c.retainedAtLocked(tick)
+		host.c.publishMu.Unlock()
+		m := held.index.Summary()
+		m.Header.Term = term
+		body, err := snapshot.EncodeManifest(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	installs, landed := guest.world.installs(), false
+	guest.c.inst = draining{guest.world, func() {
+		if !landed && guest.world.installs() > installs {
+			landed = true
+			guest.c.ReceiveSelective(uint8(network.MsgStateManifest), relay, index(network.FirstTerm))
+		}
+	}}
+	guest.c.selective.shardSets = [][]byte{repair} // its last chunk in
+	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), beside, index(network.FirstTerm+1))
+	if guest.c.Apply(); !landed || guest.stat("network.term_refused") != 1 {
+		t.Fatalf("the relay's index came as the repair landed %t, and %d later terms were refused; want it, and one", landed, guest.stat("network.term_refused"))
+	}
+	if let := guest.world.letGo; !guest.world.WayUp(relay) || !slices.Equal(let, []uint32{beside}) {
+		t.Errorf("a later term off link %d, the relay's own index come meanwhile, let go of %v, want that link alone", beside, let)
+	}
+
+	diverge(guest, 13)
+	later, _ := outstandingRepair(t, host, guest, func(set *snapshot.CorrectionShardSet) {
+		set.Header.Term, set.Served = network.FirstTerm+1, relay
+	})
+	guest.c.applyRepair(later)
+	if guest.stat("network.term_refused") != 2 || !guest.world.WayUp(relay) {
+		t.Errorf("a repair of a later term that names the relay was refused %d times in all and left it the way up %t, want 2 and so",
+			guest.stat("network.term_refused"), guest.world.WayUp(relay))
 	}
 }
 

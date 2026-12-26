@@ -12,33 +12,67 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// TestSuccessionReadsTheChain covers the list survivors walk and the property that
-// makes it safe without agreement: a chain and any prefix of it name the same first
-// candidates. Nobody away, held or without a port is one: nobody could dial it.
+// TestSuccessionReadsTheChain: in every session of four, the list survivors walk is the
+// chain's own order with exactly those gone who can take no term: the one lost, one away,
+// one another holds, one the roster does not know and one listed by its door alone. A
+// chain and any prefix of it name the same first candidates, so survivors that hold
+// either agree without asking each other.
 func TestSuccessionReadsTheChain(t *testing.T) {
-	roster := []RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1}, {ID: 3, Slot: 2},
-		{ID: 4, Slot: 3, Away: true}, {ID: 5, Slot: 4, Holder: 3}, {ID: 6, Slot: 5}}
-	chain := SuccessionChain{{ID: 3, Addr: "a"}, {ID: 4, Addr: "d"}, {ID: 5, Addr: "e"}, {ID: 2, Addr: "b"}, {ID: 9, Addr: "x"}}
-
-	for _, c := range []struct {
-		lost  link.PeerID
-		chain SuccessionChain
-		want  []link.PeerID
+	const size = 4
+	states := []struct {
+		candidate bool
+		entry     *RosterEntry // nil for one the roster does not know
+		listed    ChainEntry   // zero for one on no chain
 	}{
-		{1, chain, []link.PeerID{3, 2}},  // confirmation order, not identity order
-		{1, chain[:1], []link.PeerID{3}}, // a prefix agrees with its extension
-		{3, chain, []link.PeerID{2}},     // losing a candidate with the authority leaves the rest
-		{1, nil, nil},                    // no port, no candidate
-	} {
-		if got := SuccessionCandidates(roster, c.lost, c.chain); !slices.Equal(got, c.want) {
-			t.Fatalf("candidates after %d's loss with chain %v = %v, want %v", c.lost, c.chain, got, c.want)
+		{true, &RosterEntry{}, ChainEntry{Addr: "a"}},
+		{true, &RosterEntry{Bot: true}, ChainEntry{Addr: "a", Door: "d"}}, // a run a graph plays
+		{false, &RosterEntry{Away: true}, ChainEntry{Addr: "a"}},
+		{false, &RosterEntry{Bot: true, Holder: 9}, ChainEntry{Addr: "a"}},
+		{false, nil, ChainEntry{Addr: "a"}},
+		{false, &RosterEntry{}, ChainEntry{Door: "d"}},
+		{false, &RosterEntry{}, ChainEntry{}},
+	}
+	var orders [][]link.PeerID
+	for n := range 1 << (2 * size) {
+		order := []link.PeerID{1 + link.PeerID(n&3), 1 + link.PeerID(n>>2&3), 1 + link.PeerID(n>>4&3), 1 + link.PeerID(n>>6&3)}
+		if len(slices.Compact(slices.Sorted(slices.Values(order)))) == size {
+			orders = append(orders, order)
+		}
+	}
+	for n := range len(states) * len(states) * len(states) * len(states) {
+		var in [size + 1]int
+		var roster []RosterEntry
+		for id := 1; id <= size; id++ {
+			in[id], n = n%len(states), n/len(states)
+			if e := states[in[id]].entry; e != nil {
+				roster = append(roster, RosterEntry{ID: link.PeerID(id), Slot: uint8(id), Holder: e.Holder, Bot: e.Bot, Away: e.Away})
+			}
+		}
+		for _, order := range orders {
+			for lost := range link.PeerID(size + 1) {
+				var chain SuccessionChain
+				var want []link.PeerID
+				for _, id := range order {
+					s := states[in[id]]
+					if s.listed == (ChainEntry{}) {
+						continue
+					}
+					chain = append(chain, ChainEntry{ID: id, Addr: s.listed.Addr, Door: s.listed.Door})
+					if s.candidate && id != lost {
+						want = append(want, id)
+					}
+					if got := SuccessionCandidates(roster, lost, chain); !slices.Equal(got, want) {
+						t.Fatalf("candidates after %d's loss with chain %v and roster %+v = %v, want %v", lost, chain, roster, got, want)
+					}
+				}
+			}
 		}
 	}
 }
 
 // TestEachCandidateTakesItsOwnTerm: the k-th candidate's record names the term k
-// past the one its receiver holds, so two hosts' records never tie, and one for a
-// term no candidate takes or naming another candidate is refused.
+// past the one its receiver holds, so the records of two hosts down one list never tie,
+// and one for a term no candidate takes or naming another candidate is refused.
 func TestEachCandidateTakesItsOwnTerm(t *testing.T) {
 	roster := []RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1}, {ID: 3, Slot: 2}}
 	chain := SuccessionChain{{ID: 3, Addr: "a"}, {ID: 2, Addr: "b"}}
@@ -112,19 +146,16 @@ func TestChainAppendKeepsPosition(t *testing.T) {
 	}
 }
 
-// TestADoorListsWithoutMakingACandidate: a door rides a participant's entry, or an
-// entry of its own with no address, which the chain lists and the succession skips.
-func TestADoorListsWithoutMakingACandidate(t *testing.T) {
+// TestADoorRidesItsParticipantsEntry: a door joins a participant's entry, or an entry of
+// its own with no address, which the chain lists and nobody looks an address up from until
+// one comes.
+func TestADoorRidesItsParticipantsEntry(t *testing.T) {
 	c := SuccessionChain(nil).Append(3, "c").WithDoor(3, "c:7778").WithDoor(4, "d:7778")
 	if door, ok := c.Door(3); !ok || door != "c:7778" || c[0].Addr != "c" {
 		t.Fatalf("chain = %+v, want participant 3's door beside its address", c)
 	}
 	if _, ok := c.Lookup(4); ok || len(c) != 2 || !slices.Equal(c.Doors(), []string{"c:7778", "d:7778"}) {
 		t.Fatalf("chain = %+v, want participant 4 listed by its door alone", c)
-	}
-	roster := []RosterEntry{{ID: 1}, {ID: 3, Slot: 1}, {ID: 4, Slot: 2}}
-	if got := SuccessionCandidates(roster, 1, c); !slices.Equal(got, []link.PeerID{3}) {
-		t.Fatalf("candidates = %v, want the participant with an address alone", got)
 	}
 	if c = c.Append(4, "d"); len(c) != 2 || c[1].Addr != "d" || c[1].Door != "d:7778" {
 		t.Fatalf("chain = %+v, want participant 4's address on the entry its door made", c)
@@ -151,8 +182,9 @@ func (k peerKeys) LocalKey() Key               { return k.keys[k.local] }
 func (k peerKeys) KeyOf(id link.PeerID) string { return k.keys[id].ID() }
 
 // TestPeerLinkAdmitsOnlyAParticipant covers the handshake two participants use on
-// each other: it names the far end, each proving the roster's key for itself, and
-// refuses anyone the gate does not know or that holds another key than the roster's.
+// each other: each end proves the roster's key for itself, and refuses anyone the gate
+// does not know, that holds another key than the roster's or that is not the one dialed,
+// who is shown no proof.
 func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 	// The dial's session half is another than the gate's, as that of two participants
 	// who joined in different games is: the build half alone is compared.
@@ -188,31 +220,37 @@ func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 		}
 	}()
 
-	dial := func(local link.PeerID, with PeerKeys) (link.PeerID, error) {
+	dial := func(local, peer link.PeerID, with PeerKeys) error {
 		conn, err := net.Dial("tcp", ln.Addr().String())
 		if err != nil {
 			t.Fatalf("dial: %v", err)
 		}
 		defer conn.Close()
-		return PeerDialer(PeerIdentity{Protocol: ProtocolVersion, Session: 7}, with, time.Second)(conn, local)
+		return PeerDialer(PeerIdentity{Protocol: ProtocolVersion, Session: 7}, with, time.Second)(conn, local, peer)
 	}
-	from, err := dial(3, keys.as(3))
-	if err != nil || from != 2 {
-		t.Fatalf("peer link = (%d, %v), want participant 2", from, err)
+	if err := dial(3, 2, keys.as(3)); err != nil {
+		t.Fatalf("a dial of participant 2, which answers: %v", err)
 	}
 	if err := <-results; err != nil {
 		t.Fatalf("the acceptor refused a participant it knows: %v", err)
 	}
 
-	if _, err = dial(9, keys.as(9)); err == nil {
+	if err := dial(9, 2, keys.as(9)); err == nil {
 		t.Fatal("a participant the gate does not know opened a link")
 	}
 	<-results
+	// Participant 2 answers a dial of participant 4, and would prove its own key.
+	if err := dial(3, 4, keys.as(3)); err == nil {
+		t.Fatal("a dial of participant 4 opened a link to participant 2")
+	}
+	if err := <-results; err == nil || errors.Is(err, ErrPeerUnproven) {
+		t.Fatalf("a dialer went on to prove itself to a participant it did not dial (%v)", err)
+	}
 	// Participant 4 is in the session, but this dialer holds another key for itself
 	// than the roster's: the acceptor's verdict refuses it, and reaches it.
 	forged := peerKeys{local: 4, keys: maps.Clone(keys.keys)}
 	forged.keys[4] = NewKey()
-	if _, err = dial(4, forged); !errors.Is(err, ErrPeerUnproven) {
+	if err := dial(4, 2, forged); !errors.Is(err, ErrPeerUnproven) {
 		t.Fatalf("a dialer holding another key than the roster's was answered %v", err)
 	}
 	if err := <-results; !errors.Is(err, ErrPeerUnproven) {
@@ -222,7 +260,7 @@ func TestPeerLinkAdmitsOnlyAParticipant(t *testing.T) {
 	// refusal is the dialer's own.
 	doubting := peerKeys{local: 3, keys: maps.Clone(keys.keys)}
 	doubting.keys[2] = NewKey()
-	if _, err = dial(3, doubting); !errors.Is(err, ErrPeerUnproven) {
+	if err := dial(3, 2, doubting); !errors.Is(err, ErrPeerUnproven) {
 		t.Fatalf("a dialer took an acceptor that proved another key: %v", err)
 	}
 	if err := <-results; err != nil {
@@ -255,7 +293,7 @@ func TestAPeerLinkNamesItsBuildAlone(t *testing.T) {
 		return shown
 	}
 	dial := PeerDialer(whole, keys.as(3), time.Second)
-	if got := said(func(c net.Conn) (link.PeerID, error) { return dial(c, 3) }, nil); got.Identity != build {
+	if got := said(func(c net.Conn) (link.PeerID, error) { return 0, dial(c, 3, 2) }, nil); got.Identity != build {
 		t.Errorf("a hello says %+v; want its build alone", got.Identity)
 	}
 	accept := PeerAcceptor(PeerGate{Local: func() link.PeerID { return 2 }, Identity: whole, Keys: keys, Admit: func(from link.PeerID) error {
@@ -323,7 +361,7 @@ func TestAPeerProofIsGoodInItsRoleOnItsOwnLink(t *testing.T) {
 		if !errors.Is(err, c.want) || !errors.Is(verdict.Refused(), c.want) {
 			t.Errorf("a dialer's proof %s: the acceptor answered %v and returned %v", what, verdict.Refused(), err)
 		}
-		err = against(func(conn net.Conn) (link.PeerID, error) { return dial(conn, 3) }, func(far net.Conn, read func(any)) {
+		err = against(func(conn net.Conn) (link.PeerID, error) { return 0, dial(conn, 3, 2) }, func(far net.Conn, read func(any)) {
 			var hello peerHello
 			read(&hello)
 			_ = writePeer(far, MsgAck, peerWelcome{From: 2, Nonce: c.nonce})
@@ -386,7 +424,7 @@ func TestAParticipantsPortTakesPeerLinksAndJoins(t *testing.T) {
 	})
 	dialer := port("127.0.0.1:0", 3, nil)
 
-	if err := dialer.DialPeer(listener.ListenAddr()); err != nil {
+	if err := dialer.DialPeer(2, listener.ListenAddr()); err != nil {
 		t.Fatalf("peer dial: %v", err)
 	}
 	if !dialer.Connected(2) {
@@ -480,8 +518,7 @@ func TestAnAddressPastItsBudgetOpensNoPeerLink(t *testing.T) {
 			t.Fatalf("dial: %v", err)
 		}
 		defer conn.Close()
-		_, err = PeerDialer(build, keys.as(local), time.Second)(conn, local)
-		return err
+		return PeerDialer(build, keys.as(local), time.Second)(conn, local, 2)
 	}
 	if err := dial(3, ours); err != nil {
 		t.Fatalf("a dial within the budget was refused: %v", err)

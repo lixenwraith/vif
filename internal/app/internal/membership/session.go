@@ -1487,12 +1487,18 @@ func (m *Membership) nextParticipantLocked() network.RosterEntry {
 // participantDeparted is the departure hook the network resource calls when a
 // participant leaves.
 func (m *Membership) participantDeparted(id uint32, final bool) bool {
+	if final && link.PeerID(id) == m.joinedThrough {
+		m.joinedThrough = 0 // its identity may be another's next, whose door is not its own
+	}
 	return m.leaveRoster(link.PeerID(id), final)
 }
 
 // releaseParticipant returns an identity whose handshake did not complete, or whose
-// participant has left for good; a place taken back goes back to its Wraith.
+// participant has left for good; a place taken back goes back to its Wraith. Nobody speaks
+// for it from before that, as its next holder's record may be named at once. Called off
+// the world lock, on a door's accept goroutine.
 func (m *Membership) releaseParticipant(id link.PeerID) {
+	m.world.RunSafe(func() { m.carriedOnLocked(id, 0) })
 	if !m.giveBack(id) {
 		m.leaveRoster(id, true)
 	}

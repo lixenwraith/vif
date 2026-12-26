@@ -169,7 +169,8 @@ type NetworkSystem struct {
 	statUncommitted *atomic.Int64
 
 	// statUncarried counts raw artifacts from a participant this instance does not
-	// carry toward the authority, its player not relaying for others.
+	// carry toward the authority, its player not relaying for others, and departure
+	// notices from a link that does not carry the participant they name.
 	statUncarried *atomic.Int64
 
 	// The link measurement: the slowest link's round trip, variation, rate and
@@ -237,18 +238,23 @@ type NetworkSystem struct {
 	pathWorst int64
 	pathEpoch uint64
 
-	// downAt is, per link, the tick a raw artifact last arrived on it or the
+	// downAt is, per link, the tick a raw artifact was last taken on it or the
 	// participant on it joined through this instance: the links behind this one.
 	// relay is the participant this instance reaches the authority through when no
-	// link to it exists: the one it joined through, or the one that returned its
-	// own epochs committed once that was gone.
+	// link to it exists: the one it joined through, the one a record came through,
+	// or the one an epoch of its search went out on.
 	downAt [participantSlots]uint64
 	relay  uint32
+	search search
 
 	// served marks, per link, a participant that joined through this instance: one
 	// it carries toward the authority whatever its player chose. Any other it
 	// carries only once its player turned relaying on; see carries.
 	served [participantSlots]bool
+
+	// carriers is, per participant with no link here, whom it is behind: the one the
+	// session layer named, or whose link its last raw epoch was taken on (lead).
+	carriers [participantSlots]carrierRecord
 
 	// leadWindow holds the own lead's reading at each of the last
 	// NetworkBarrierRenegotiateTicks ticks, leadCount how many have been read, and
@@ -417,6 +423,41 @@ type lostChange struct {
 	arrived, marked, crossed bool
 }
 
+// carrierRecord is the participant another is behind, and the tick that was named or an
+// epoch of the other's last taken. ahead marks one named with a departure of the other's
+// still to apply here: it is of whoever has the place next.
+type carrierRecord struct {
+	via   uint32
+	at    uint64
+	ahead bool
+}
+
+// search is how an instance looks for a way up where it has none: the link each of its
+// last epochs was offered on, by number, none for one a relay that stood took, and the
+// links let go of, which are no way up until a record moves this run.
+type search struct {
+	offers [parameter.NetworkEpochWindow]offer
+	letGo  [participantSlots]bool
+}
+
+type offer struct {
+	epoch uint64
+	on    uint32
+}
+
+// tried reports a link one of those epochs was offered on, not let go of since.
+func (r *search) tried(link uint32) bool {
+	return link != 0 && !r.letGo[link] && slices.ContainsFunc(r.offers[:], func(o offer) bool { return o.on == link })
+}
+
+// on is the link an epoch was offered on, zero for none.
+func (r *search) on(epoch uint64) uint32 {
+	if o := r.offers[epoch%uint64(len(r.offers))]; o.epoch == epoch {
+		return o.on
+	}
+	return 0
+}
+
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
 type aheadMessage struct {
 	from uint32
@@ -550,6 +591,9 @@ func (s *NetworkSystem) Init() {
 	s.paceCount, s.paceLatest, s.paceKnown, s.paceSettled, s.paceStale = 0, 0, false, 0, false
 	s.pathAge, s.pathEpoch = 0, 0
 	s.downAt = [participantSlots]uint64{}
+	for i := range s.carriers {
+		s.carriers[i].at = 1 // who is behind whom stands; the ticks they were heard at start over
+	}
 	s.leadCount, s.leadPushed = 0, 0
 	s.snapshot = link.SnapshotAssembly{}
 
@@ -695,10 +739,19 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	if int(p.Slot) >= parameter.MaxPlayers {
 		return
 	}
-	if e := s.world.Resources.Player.Slot(p.Slot); e != 0 {
+	e := s.world.Resources.Player.Slot(p.Slot)
+	if e != 0 {
 		if c, _ := s.world.Components.Cursor.GetComponent(e); c.PeerID != p.Participant {
 			return
 		}
+	}
+	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
+		(e == 0 || s.departed[id] || s.world.Components.Wraith.HasEntity(e)) {
+		// A run that numbers from one, where the last under this identity may have left
+		// these ahead of the session
+		s.mu.Lock()
+		s.epochs[id], s.rawEpochs[id], s.seqs[id], s.appliedPeerSeq[id] = window{}, window{}, window{}, 0
+		s.mu.Unlock()
 	}
 	control := component.ControlRemote
 	if _, left := s.rosterBehind(p.Participant); p.Participant == s.participantID() && !left {
@@ -708,7 +761,8 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	t := s.world.Resources.Player.Template()
 	s.world.PushEvent(event.EventCursorSpawnRequest, &event.CursorSpawnRequestPayload{
 		Slot: p.Slot, Origin: t.Origin, X: t.X, Y: t.Y, Control: uint8(control), PeerID: p.Participant, Holder: p.Holder,
-		Bot: p.Bot, Heat: t.Heat, Energy: t.Energy, Key: p.Key, Name: p.Name, Record: p.Record,
+		Bot: p.Bot, Heat: t.Heat, Energy: t.Energy, Key: p.Key, Record: p.Record,
+		Name: link.PlainLine(p.Name, parameter.ParticipantNameMax), // shown on every screen
 	})
 	if control == component.ControlLocal {
 		s.world.PushEvent(event.EventCursorSetLocalRequest, &event.CursorSetLocalPayload{Slot: p.Slot})
@@ -716,7 +770,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	s.dueFor(p.Participant).spawning = true
 	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
-		s.departed[p.Participant], s.expiring[p.Participant] = false, false
+		s.departed[p.Participant], s.expiring[p.Participant], s.search.letGo[p.Participant] = false, false, false
 	}
 }
 
@@ -830,10 +884,28 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 	// a reset at this tick is rebuilding has left nothing yet: the session layer hears
 	// when the new game's announcement applies, and takes nobody back ahead of it.
 	// One whose arrival stands behind this departure is not away to anyone, and the
-	// link of a place a dial is taking back is that dial's: neither is closed.
+	// link of a place a dial is taking back is that dial's: neither is let go.
 	back, _ := s.rosterBehind(p.Participant)
 	if r := s.world.Resources.Network; r != nil && r.OnDeparture != nil && !back && !s.world.Resources.Player.Restores(p.Participant) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
+	}
+	if int(p.Participant) >= 0 && int(p.Participant) < len(s.carriers) {
+		if c := &s.carriers[p.Participant]; back || c.ahead {
+			c.ahead = false // of whoever has the place next
+		} else {
+			*c = carrierRecord{}
+		}
+		if !back {
+			// Its identity may be another's next, whose link leads to nobody this one's did, is
+			// not this run's way up and brought no later term
+			for id := range s.carriers {
+				if s.carriers[id].via == p.Participant {
+					s.carriers[id] = carrierRecord{}
+				}
+			}
+			s.search.letGo[p.Participant] = false
+			s.leaveRelay(p.Participant)
+		}
 	}
 	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
 		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
@@ -885,6 +957,16 @@ func (s *NetworkSystem) rosterBehind(participant uint32) (arrival, departure boo
 		}
 	})
 	return arrival, departure
+}
+
+// Gone reports a participant whose place waits, or is about to: away, or its departure
+// still to apply here, with no arrival of its behind. Caller holds the world lock.
+func (s *NetworkSystem) Gone(participant uint32) bool {
+	if _, back := s.arrivalScheduled(participant); back {
+		return false
+	}
+	_, leaving := s.rosterBehind(participant)
+	return leaving || s.away(participant)
 }
 
 // arrivalScheduled reports that the last roster change scheduled for participant is
@@ -971,8 +1053,8 @@ func (s *NetworkSystem) LeaveSession() {
 		et := a.frame.Event
 		return a.source != local || et == event.EventParticipantJoined || et == event.EventParticipantDeparted
 	})
-	s.relay = 0
-	s.served = [participantSlots]bool{}
+	s.relay, s.search = 0, search{}
+	s.served, s.carriers = [participantSlots]bool{}, [participantSlots]carrierRecord{}
 }
 
 // forgetLocked clears the sources gone names and drops the artifacts drop names,
@@ -2230,14 +2312,19 @@ func (s *NetworkSystem) rebuilds(participant uint32) bool {
 		int(participant) >= 0 && int(participant) < len(s.lost) && s.lost[participant].arrived
 }
 
-// announceDeparture crosses or forwards one departure, once for each time its
-// participant is in: an arrival scheduled since the last starts another, and one
-// whose cursor is still to make is left from the slot it arrives in. from is the
-// link a notice arrived on, or zero when this instance observed the disconnect itself.
+// announceDeparture crosses or forwards one departure, once for each time its participant
+// is in: an arrival scheduled since the last starts another, and one whose cursor is still
+// to make is left from the slot it arrives in. from is the link a notice arrived on, the
+// participant's carrier's, or its record's where that closed behind the notice; zero is a
+// disconnect observed here. It reports false for one announced already.
 func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed bool) bool {
 	into, arriving := s.arrivalScheduled(peerID)
 	if peerID == 0 || int(peerID) < 0 || int(peerID) >= len(s.departed) || s.departed[peerID] && !arriving {
 		return false
+	}
+	if from != 0 && from != s.Carrier(peerID) && (s.linked(from) || from != s.carriers[peerID].via) {
+		s.statUncarried.Add(1)
+		return true
 	}
 	s.departed[peerID] = true
 
@@ -2272,8 +2359,8 @@ func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed 
 	return true
 }
 
-// receiveDeparture handles a neighbor's notice: the coordinator turns it into the
-// crossing, anyone else passes it on.
+// receiveDeparture handles a neighbor's notice, taken for whom that neighbor carries:
+// the coordinator turns it into the crossing, anyone else passes it on.
 func (s *NetworkSystem) receiveDeparture(from uint32, body []byte) {
 	if from == 0 || int(from) < 0 || int(from) >= len(s.departed) || s.departed[from] {
 		return
@@ -2287,8 +2374,8 @@ func (s *NetworkSystem) receiveDeparture(from uint32, body []byte) {
 	if s.linked(p.Participant) {
 		return
 	}
-	// A notice dismisses only a seat, which its holder dropped and any neighbor
-	// passes on; a player leaves for good only by the authority's own word.
+	// A notice dismisses only a seat, which its holder dropped and the relays between
+	// pass on; a player leaves for good only by the authority's own word.
 	if p.Dismissed {
 		slot, ok := s.participantSlot(p.Participant)
 		c, _ := s.world.Components.Cursor.GetComponent(s.world.Resources.Player.Slot(slot))
@@ -2519,11 +2606,12 @@ func (s *NetworkSystem) receiveSessionRestart(from uint32, addr []byte) {
 		s.statDrop.Add(1)
 		return
 	}
-	if len(addr) > network.MaxSessionName {
-		s.statDrop.Add(1) // an address, not a document
+	to := string(addr)
+	if link.PlainLine(to, network.MaxSessionName) != to {
+		s.statDrop.Add(1) // an address, which prints on a line
 		return
 	}
-	r.OnSessionRestart(from, string(addr))
+	r.OnSessionRestart(from, to)
 }
 
 // publishTransportLoss exposes frames the link lost outside the barrier: inbound ones
@@ -2642,7 +2730,7 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 		s.world.Log().Warn("net", "msg", "frames not encoded", "frames", len(pending), "error", err.Error())
 		return
 	}
-	s.sendOwn(p, network.MsgEvent, body)
+	s.search.offers[epoch%uint64(len(s.search.offers))] = offer{epoch: epoch, on: s.sendOwn(p, network.MsgEvent, body, epoch)}
 	s.statSent.Add(int64(len(pending)))
 }
 
@@ -2662,49 +2750,27 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
-	if s.otherRun(from, network.MsgEvent, body, batch) {
+	if !s.mayBring(from, network.MsgEvent, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()
+	raw := !batch.Committed && batch.Source != authority
+	committing := raw && local == authority
+	if raw {
+		s.noteDown(from) // one of the last game's too, whose sender is told of this one so
+	}
+	if s.otherRun(from, network.MsgEvent, body, batch) {
+		return
+	}
 	if batch.Source == authority {
 		s.noteOwnRoster(batch.Frames) // ahead of any window: a refused epoch's world still comes
 	}
-	raw := !batch.Committed && batch.Source != authority
-	committing := raw && local == authority
-	if raw && batch.Source != local {
-		if !committing && !s.carries(from) {
-			s.statUncarried.Add(1)
-			return
-		}
-		s.noteDown(from)
-	}
-	switch {
-	case batch.Source == local && !s.superseding():
+	if batch.Source == local && !s.superseding() {
 		// Committed and returned: those behind this instance need it once, it
-		// measures the path to the authority, and it proves the link is one.
-		if batch.Committed && s.noteOwnCommit(batch) {
-			s.adoptRelay(from)
+		// measures the path to the authority, and it names one where there is none.
+		if s.noteOwnCommit(batch) {
+			s.adoptRelay(batch.ProducedTick)
 			s.forwardDown(from, network.MsgEvent, batch)
-		}
-		return
-	case committing && from != s.ingress(batch.Source, from):
-		// A raw epoch arrives on its producer's own link, or on its holder's for a bot
-		// behind one. A copy on another of one already admitted is a duplicate; any
-		// other is claimed.
-		s.mu.Lock()
-		dup := s.epochs[batch.Source].has(batch.ProducedTick, parameter.NetworkEpochWindow)
-		s.mu.Unlock()
-		if !dup {
-			s.statForged.Add(int64(max(1, len(batch.Frames))))
-		}
-		return
-	case raw && !committing:
-		s.mu.Lock()
-		fresh := s.rawEpochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
-		s.mu.Unlock()
-		s.statUncommitted.Add(1)
-		if fresh {
-			s.relayRaw(network.MsgEvent, batch)
 		}
 		return
 	}
@@ -2717,6 +2783,17 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
+	if raw && !committing {
+		s.mu.Lock()
+		fresh := s.rawEpochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
+		s.mu.Unlock()
+		s.statUncommitted.Add(1)
+		if fresh {
+			s.noteCarrier(batch.Source, from)
+			s.relayRaw(network.MsgEvent, batch)
+		}
+		return
+	}
 
 	next := s.localTick() + 1 // the tick a committing authority applies a late crossing at
 	s.mu.Lock()
@@ -2724,19 +2801,17 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	installed, superseded, refused, overflowed, late, void, repeated := 0, 0, 0, 0, 0, 0, 0
 	sourceFence := s.snapshotFences.Seq(link.PeerID(batch.Source))
 	held, arrivedLate := 0, false
-	if committing {
-		clear(s.tickLoad)
-	}
-	for _, a := range s.scheduled {
-		if a.source != batch.Source {
-			continue
-		}
-		held++
-		if committing && !a.void {
-			s.tickLoad[a.applyTick]++
-		}
-	}
 	if admitted {
+		clear(s.tickLoad)
+		for _, a := range s.scheduled {
+			if a.source != batch.Source {
+				continue
+			}
+			held++
+			if committing && !a.void {
+				s.tickLoad[a.applyTick]++
+			}
+		}
 		for i := range batch.Frames {
 			f := &batch.Frames[i]
 			// A batch inside the window may still carry a frame outside it: the
@@ -2812,6 +2887,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if committing && admitted {
 		s.heard(batch.Source)
+		s.noteCarrier(batch.Source, from)
 	}
 	if late > 0 {
 		s.statCommitLate.Add(int64(late))
@@ -2870,7 +2946,7 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 	s.forwardDown(from, kind, batch)
 }
 
-// noteDown records that a raw artifact arrived on from, or a participant joined
+// noteDown records that a raw artifact was taken on from, or a participant joined
 // through it: it is behind this instance until the epoch window passes in silence.
 func (s *NetworkSystem) noteDown(from uint32) {
 	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
@@ -2933,10 +3009,40 @@ func (s *NetworkSystem) Relays(id uint32) bool {
 }
 
 // FollowThrough takes the link a handoff came through as this instance's path to
-// the host it names, which it has no link of its own to. Caller holds the world lock.
+// the host it names, zero for a link of its own to that host. Either way the record moved
+// this run: its search is over, and no link let go of any more. Caller holds the world lock.
 func (s *NetworkSystem) FollowThrough(id uint32) {
+	s.search = search{}
 	if id != 0 {
 		s.relay = id
+	}
+}
+
+// LetGo has the link to id be no way up, the relay's or another's, dialed again or not,
+// until a record moves this run (FollowThrough): it brought a later term than this run
+// holds, and an epoch names none to tell that host's by. Caller holds the world lock.
+func (s *NetworkSystem) LetGo(id uint32) {
+	if int(id) >= 0 && int(id) < len(s.search.letGo) {
+		s.search.letGo[id] = true
+	}
+	s.leaveRelay(id)
+}
+
+// unheard reports that no epoch of this instance's came back committed for longer than
+// one may stand uncommitted.
+func (s *NetworkSystem) unheard() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.productionEpoch > s.ownCommitted.newest()+parameter.NetworkCommitLateTicks
+}
+
+// leaveRelay has the relay this instance follows, where it is id, be its way up no more.
+func (s *NetworkSystem) leaveRelay(id uint32) {
+	if s.relay == id {
+		s.relay = 0
+	}
+	if r := s.world.Resources.Network; r != nil && r.Relay == id {
+		r.Relay = 0 // which refreshLink reads a relay of none back from
 	}
 }
 
@@ -2952,15 +3058,49 @@ func (s *NetworkSystem) up() uint32 {
 	return 0
 }
 
-// adoptRelay takes the link that returned this instance's own epoch committed as
-// its path when it has none: the relay it joined through is gone, and this one
-// carried its artifacts to the authority and back.
-func (s *NetworkSystem) adoptRelay(from uint32) {
-	if from == 0 || from == s.relay || s.up() != 0 {
+// WayUp reports a link this instance hears its authority on: the authority's own, or
+// the relay's it follows, and none at the authority. By identity, whether it stands or
+// not: a drain reads what a link brought before it closed, and a relay's copies are
+// still on their way as a link to the authority opens. Caller holds the world lock.
+func (s *NetworkSystem) WayUp(from uint32) bool {
+	return from != 0 && !s.isCoordinator() && (from == s.authorityParticipant() || from == s.relay)
+}
+
+// adoptRelay follows the link this instance's epoch, come back committed, was offered on,
+// whichever brought the copy: the authority took it there. The newest to come back
+// decides, since of two relays in one line the nearer hears this instance on its own link
+// alone once it has. One whose link is gone or let go of, or offered on none, names none.
+func (s *NetworkSystem) adoptRelay(produced uint64) {
+	on := s.search.on(produced)
+	if on == 0 || s.search.letGo[on] || !s.linked(on) {
 		return
 	}
-	s.relay = from
-	s.world.Log().Info("net", "msg", "relay adopted", "relay", from)
+	for i := range s.search.offers {
+		if s.search.offers[i].epoch <= produced {
+			s.search.offers[i].on = 0
+		}
+	}
+	if on != s.relay {
+		s.relay = on
+		s.world.Log().Info("net", "msg", "relay adopted", "relay", on)
+	}
+}
+
+// offered is the link an instance with no way up sends a tick's artifacts on, so all the
+// authority takes of one tick came by one: each not behind it nor let go of in its turn, the
+// lowest identity first. That one joined first, so of two relays in one line it is mostly
+// the nearer, which then hears those behind this instance on its link too.
+func (s *NetworkSystem) offered(tick uint64) uint32 {
+	meter, ok := s.port().(engine.LinkMeasuringPort)
+	if !ok {
+		return 0
+	}
+	now, last := s.localTick(), s.search.on(tick-1)
+	links := slices.DeleteFunc(slices.Clone(meter.Peers()), func(id uint32) bool { return s.behind(id, now) || s.search.letGo[id] })
+	if len(links) == 0 {
+		return 0
+	}
+	return links[max(0, slices.IndexFunc(links, func(id uint32) bool { return id > last }))]
 }
 
 // Downstream lists the linked participants behind this instance: every link at
@@ -2978,7 +3118,8 @@ func (s *NetworkSystem) Downstream() []uint32 {
 	return slices.DeleteFunc(slices.Clone(peers), func(id uint32) bool { return !s.behind(id, tick) })
 }
 
-// relayRaw passes a raw artifact on toward the authority, one hop further.
+// relayRaw passes a raw artifact on toward the authority, one hop further, with the
+// epoch this instance has open.
 func (s *NetworkSystem) relayRaw(kind link.MessageType, batch event.WireBatch) {
 	batch.Hops++
 	if batch.Hops >= parameter.NetworkRelayHopLimit {
@@ -2992,33 +3133,23 @@ func (s *NetworkSystem) relayRaw(kind link.MessageType, batch event.WireBatch) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
-	s.sendUp(kind, body)
+	s.sendUp(kind, body, s.localTick()+1)
 }
 
-// sendUp carries one raw artifact toward the authority on the link to it. With no
-// such link and the authority alive this instance is behind a relay that left: it
-// offers the artifact on every link not behind it, and adoptRelay takes whichever
-// returns its epochs. With the authority lost it holds its own for the handoff to
-// resend.
-func (s *NetworkSystem) sendUp(kind link.MessageType, body []byte) {
-	p := s.port()
-	if to := s.up(); to != 0 {
-		if p == nil || !p.Send(to, uint8(kind), body) {
-			s.statDrop.Add(1)
-		}
-		return
+// sendUp carries one raw artifact of a tick's toward the authority on the link to it.
+// With no such link and the authority alive this instance is behind a relay that left:
+// it tries the others in turn (offered), and returns which, until one of its epochs comes
+// back (adoptRelay). With the authority lost it holds its own for the handoff to resend.
+func (s *NetworkSystem) sendUp(kind link.MessageType, body []byte, tick uint64) (tried uint32) {
+	p, to := s.port(), s.up()
+	if to == 0 && !s.statHostLost.Load() {
+		tried = s.offered(tick)
+		to = tried
 	}
-	meter, ok := p.(engine.LinkMeasuringPort)
-	if !ok || s.statHostLost.Load() {
+	if p == nil || to == 0 || !p.Send(to, uint8(kind), body) {
 		s.statDrop.Add(1)
-		return
 	}
-	tick := s.localTick()
-	for _, id := range meter.Peers() {
-		if !s.behind(id, tick) {
-			p.Send(id, uint8(kind), body)
-		}
-	}
+	return tried
 }
 
 // sendDown passes one artifact to the participants behind this instance but the
@@ -3051,17 +3182,17 @@ func (s *NetworkSystem) sendDown(except uint32, kind link.MessageType, body []by
 	return sent
 }
 
-// sendOwn sends one of this instance's own artifacts: the authority's are committed
-// as sent and go down every link, a guest's go up raw.
-func (s *NetworkSystem) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte) {
+// sendOwn sends one of this instance's own artifacts of a tick: the authority's are
+// committed as sent and go down every link, a guest's go up raw, or where sendUp tries.
+func (s *NetworkSystem) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte, tick uint64) (tried uint32) {
 	if s.isCoordinator() {
 		p.Broadcast(uint8(kind), body)
 		if f := s.feed(); f != nil {
 			f.Frame(kind, body)
 		}
-		return
+		return 0
 	}
-	s.sendUp(kind, body)
+	return s.sendUp(kind, body, tick)
 }
 
 // release sends each link what a drain or the tick's close left it, as one frame.
@@ -3071,25 +3202,147 @@ func (s *NetworkSystem) release(p engine.NetworkPort) {
 	}
 }
 
-// ingress is the link a participant's raw artifacts must reach the authority on: its
-// own, else its holder's, so a relay answers for its subtree and nobody else can
-// speak for it; else whichever link carried them. Caller MUST hold updateMutex.
-func (s *NetworkSystem) ingress(source, from uint32) uint32 {
-	if s.linked(source) {
-		return source
-	}
-	var holder uint32
-	s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
-		if c.PeerID == source {
-			holder = c.Holder
-			return false
+// mayBring reports whether link from may bring batch, which both intakes ask before
+// reading anything else it says. What the authority made or committed comes on the way up;
+// with none, so does the copy of an epoch this run offered (adoptRelay), and off a link it
+// tried the next game's epoch. A raw artifact comes on its source's ingress, and to a guest
+// on a link it carries. A refusal is counted, as claimed or as a second path's copy.
+func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event.WireBatch) bool {
+	local, authority := s.participantID(), s.authorityParticipant()
+	raw, own := !batch.Committed && batch.Source != authority, batch.Source == local
+	taken, width := &s.epochs[batch.Source], uint64(parameter.NetworkEpochWindow)
+	switch {
+	case raw && own:
+		// Back round the mesh, or the run's before in this one's place. Off the relay this run
+		// follows, or off any while none of its epochs comes back committed, it went round
+		// runs that each follow the next, and none of them has a way up
+		if from == s.relay || s.unheard() {
+			s.leaveRelay(s.relay)
 		}
+		return false
+	case raw && local != authority && !s.carries(from):
+		s.statUncarried.Add(1)
+		return false
+	case raw && from != 0 && from == s.ingress(batch.Source, from), !raw && s.WayUp(from):
 		return true
-	})
-	if holder != 0 && s.linked(holder) {
-		return holder
+	case raw && local != authority:
+		taken = &s.rawEpochs[batch.Source]
+	case batch.Source == authority && kind == network.MsgEvent && batch.Run == s.localRun()+1 && s.up() == 0 && s.search.tried(from):
+		return true // none of this game's epochs comes back to find a path by, once that is under way
+	case !raw && own && !s.superseding():
+		if kind == network.MsgEvent && s.search.on(batch.ProducedTick) != 0 && !s.search.letGo[from] {
+			return true
+		}
+		taken, width = &s.ownCommitted, parameter.NetworkSequenceWindow
 	}
-	return from
+	s.mu.Lock()
+	dup := taken.has(batch.ProducedTick, width)
+	s.mu.Unlock()
+	if dup {
+		s.statDuplicates.Add(1)
+	} else {
+		s.statForged.Add(int64(max(1, len(batch.Frames))))
+	}
+	return false
+}
+
+// ingress is the link a raw artifact of source must come on: its own, else its
+// carrier's, so a relay answers for its subtree and nobody else can speak for it. One
+// gone, or quiet for an epoch window, gives way to the link from; an identity nobody
+// holds, one away until its key is back included, has none. Caller MUST hold updateMutex.
+func (s *NetworkSystem) ingress(source, from uint32) uint32 {
+	on, heard := s.carrier(source, from)
+	switch {
+	case heard || on == from:
+		return on
+	case s.CrossedIn(source) && !s.away(source) && !s.world.Resources.Player.Restores(source):
+		return from // one a new game is rebuilding may be away, which no cursor says yet
+	}
+	return 0
+}
+
+// carrier is the link that speaks for a participant here, zero for none, and whether it
+// has of late: its own while that is down, another within the epoch window of the last
+// epoch taken there. A bot goes with its holder, where that leads anywhere. from is a link
+// that brought something, zero for none; see lead. Caller MUST hold updateMutex.
+func (s *NetworkSystem) carrier(id, from uint32) (on uint32, heard bool) {
+	if on = s.lead(id, from); on != id {
+		var holder uint32
+		s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
+			if c.PeerID == id {
+				holder = c.Holder
+				return false
+			}
+			return true
+		})
+		if with := s.lead(holder, from); with != 0 {
+			id, on = holder, with
+		}
+	}
+	switch on {
+	case 0:
+		return 0, false
+	case id:
+		return on, s.down(on)
+	}
+	return on, s.localTick() <= s.carriers[id].at+parameter.NetworkEpochWindow
+}
+
+// lead follows whom a participant is behind to a link here: the first of its own and
+// theirs that is down or is from, which one that turns to its peer link brings its first
+// on. Another peer link is the last resort, where no record leads past it. Two may name
+// each other, which leads nowhere. Caller MUST hold updateMutex.
+func (s *NetworkSystem) lead(id, from uint32) (on uint32) {
+	for range s.carriers {
+		if int(id) <= 0 || int(id) >= len(s.carriers) {
+			break
+		}
+		if s.linked(id) {
+			if on = id; id == from || s.down(id) {
+				break
+			}
+		}
+		id = s.carriers[id].via
+	}
+	return on
+}
+
+// Carrier is carrier for the session layer, zero for nobody carried here. Caller holds
+// the world lock.
+func (s *NetworkSystem) Carrier(id uint32) uint32 {
+	on, _ := s.carrier(id, 0)
+	return on
+}
+
+// CarriedOn names whom a participant with no link here is behind, who may be behind
+// another in turn. One that leads nowhere here, itself included, leaves the record as it
+// was; zero is a place given back. A departure of its already on its way here leaves the
+// one named now. This instance is behind nobody. Caller holds the world lock.
+func (s *NetworkSystem) CarriedOn(id, on uint32) {
+	if id == s.participantID() || id == on || int(id) < 0 || int(id) >= len(s.carriers) {
+		return
+	}
+	switch {
+	case on == 0:
+		s.carriers[id] = carrierRecord{}
+	case s.lead(on, 0) != 0:
+		_, leaving := s.rosterBehind(id)
+		s.carriers[id] = carrierRecord{via: on, at: s.localTick(), ahead: leaving}
+	}
+}
+
+// noteCarrier records that an epoch of source's was just taken on from: it is behind
+// whoever it was while that leads there, else behind from, and nobody on its own link.
+func (s *NetworkSystem) noteCarrier(source, from uint32) {
+	c := &s.carriers[source]
+	switch {
+	case source == from:
+		*c = carrierRecord{}
+		return
+	case s.lead(c.via, from) != from:
+		c.via = from
+	}
+	c.at = s.localTick()
 }
 
 // linked reports whether a participant is on a direct link of this instance.
@@ -3204,11 +3457,17 @@ func (s *NetworkSystem) ownLead() uint64 {
 
 // noteOwnCommit records an own epoch returned committed, reporting whether this is
 // its first copy, and takes the newest one's age at commit, and the worst since
-// the last reading, as the lead's.
+// the last reading, as the lead's. A copy of one this instance has yet to close is
+// claimed, and none of its own.
 func (s *NetworkSystem) noteOwnCommit(batch event.WireBatch) bool {
 	s.mu.Lock()
-	fresh := s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
+	made := batch.ProducedTick < s.productionEpoch
+	fresh := made && s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
 	s.mu.Unlock()
+	if !made {
+		s.statForged.Add(int64(max(1, len(batch.Frames))))
+		return false
+	}
 	if batch.ProducedTick > s.pathEpoch {
 		s.pathEpoch, s.pathAge = batch.ProducedTick, batch.Age
 	}
@@ -3528,7 +3787,8 @@ func actorEntity[T any](field func(*T) core.Entity) func(*engine.World, any) (co
 func actorSlot[T any](field func(*T) uint8) func(*engine.World, any) (core.Entity, bool) {
 	return func(w *engine.World, p any) (core.Entity, bool) {
 		if v, ok := p.(*T); ok {
-			return w.Resources.Player.Slot(field(v)), true
+			slot := field(v)
+			return w.Resources.Player.Slot(slot), int(slot) < parameter.MaxPlayers
 		}
 		return 0, true
 	}
@@ -3656,7 +3916,7 @@ func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 			s.statDrop.Add(1)
 			continue
 		}
-		s.sendOwn(p, network.MsgStateSync, body)
+		s.sendOwn(p, network.MsgStateSync, body, s.localTick())
 	}
 }
 
@@ -3709,35 +3969,26 @@ type pendingState struct {
 // scheduleCursorState takes an owner-authored sync the way scheduleCrossings takes
 // an epoch: the authority commits a guest's raw one to its next tick and relays it,
 // and every other instance writes one only as committed, at that tick, so a value
-// a stalled owner sends late lands on one tick everywhere.
+// a stalled owner sends late lands on one tick everywhere. Only one its slot's owner
+// made, inside the apply window and the slot's share, moves that slot's sequence on.
 func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 	batch, err := event.DecodeWireBatch(body)
 	if err != nil || batch.Source == 0 || int(batch.Source) < 0 || int(batch.Source) >= participantSlots {
 		s.statDrop.Add(1)
 		return
 	}
-	if s.otherRun(from, network.MsgStateSync, body, batch) {
+	if !s.mayBring(from, network.MsgStateSync, batch) || s.otherRun(from, network.MsgStateSync, body, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()
 	raw := !batch.Committed && batch.Source != authority
 	committing := raw && local == authority
 	own := batch.Source == local
-	switch {
-	case own && !batch.Committed:
-		return
-	case committing && from != s.ingress(batch.Source, from):
-		s.statForged.Add(1)
-		return
-	}
-	if raw && !own {
-		if !committing && !s.carries(from) {
-			s.statUncarried.Add(1)
-			return
-		}
+	if raw {
 		s.noteDown(from)
 	}
-	fresh := batch.Frames[:0]
+	waits := (!raw || committing) && !own // an own sync is only forwarded
+	fresh, horizon := batch.Frames[:0], s.localTick()+parameter.NetworkApplyWindowTicks
 	for _, f := range batch.Frames {
 		payload, err := f.Frame.Decode()
 		p, ok := payload.(*event.CursorStatePayload)
@@ -3750,20 +4001,30 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 		if raw && !committing {
 			seen = &s.rawStateSeen[p.Slot]
 		}
-		if p.Seq <= *seen {
-			continue // reordered, replayed, or back round the mesh
+		switch {
+		case !s.ownsSlot(batch.Source, p.Slot):
+			s.statForged.Add(1)
+			continue
+		case p.Seq <= *seen:
+			s.statDuplicates.Add(1) // reordered, replayed, or back round the mesh
+			continue
+		case !raw && f.ApplyTick > horizon:
+			s.statRefusedTick.Add(1)
+			continue
+		case waits && s.waitingFor(p.Slot) >= parameter.NetworkStatesPerSlot:
+			s.statScheduleFull.Add(1)
+			continue
 		}
 		*seen = p.Seq
 		if committing {
 			f.ApplyTick = s.localTick() + 1
 		}
-		if (!raw || committing) && !own { // an own sync is only forwarded
+		if waits {
 			s.states = append(s.states, pendingState{applyTick: f.ApplyTick, source: batch.Source, payload: p})
 		}
 		fresh = append(fresh, f)
 	}
 	if len(fresh) == 0 {
-		s.statDuplicates.Add(1)
 		return
 	}
 	batch.Frames = fresh
@@ -3772,6 +4033,27 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 		return
 	}
 	s.relayCommitted(from, committing, network.MsgStateSync, batch)
+}
+
+// ownsSlot reports whether a slot's syncs are source's to make: its cursor stands there,
+// or no participant's, or its arrival there is scheduled, which a guest behind its
+// session applies after it hears the first of them. Caller MUST hold updateMutex.
+func (s *NetworkSystem) ownsSlot(source uint32, slot uint8) bool {
+	if s.actsAsOwn(source, s.world.Resources.Player.Slot(slot)) {
+		return true
+	}
+	into, arriving := s.arrivalScheduled(source)
+	return arriving && into == slot
+}
+
+// waitingFor counts the syncs waiting for their tick in one slot.
+func (s *NetworkSystem) waitingFor(slot uint8) (n int) {
+	for i := range s.states {
+		if s.states[i].payload.Slot == slot {
+			n++
+		}
+	}
+	return n
 }
 
 // writeDueStates publishes the owner-authored syncs due by nextTick, in the order
@@ -3961,6 +4243,7 @@ type networkState struct {
 	encodeErr, suffixDropped                   int64
 	barrierActive                              bool
 	appliedPeerSeq, downAt                     [participantSlots]uint64
+	carriers                                   [participantSlots]carrierRecord
 	snapshotFences                             link.CrossingFences
 	syncSeq, ticks, lostSeq                    uint64
 	lastSync, stateSeen, rawStateSeen          [parameter.MaxPlayers]uint64
@@ -3990,7 +4273,7 @@ func (s *NetworkSystem) CopyState() any {
 		delayTicks: s.delayTicks, lastApplyTick: s.lastApplyTick, snapshotFloor: s.snapshotFloor,
 		lastApplyCount: s.lastApplyCount,
 		encodeErr:      s.encodeErr, suffixDropped: s.suffixDropped, barrierActive: s.barrierActive.Load(),
-		appliedPeerSeq: s.appliedPeerSeq, downAt: s.downAt, relay: s.relay, snapshotFences: slices.Clone(s.snapshotFences),
+		appliedPeerSeq: s.appliedPeerSeq, downAt: s.downAt, carriers: s.carriers, relay: s.relay, snapshotFences: slices.Clone(s.snapshotFences),
 		syncSeq: s.syncSeq, ticks: s.ticks, lostSeq: s.lostSeq, lastSync: s.lastSync, stateSeen: s.stateSeen,
 		rawStateSeen: s.rawStateSeen, states: clonePendingStates(s.states), departed: s.departed, expiring: s.expiring,
 		lost:        s.lost,
@@ -4019,7 +4302,8 @@ func (s *NetworkSystem) RestoreState(v any) error {
 	s.lastApplyCount = c.lastApplyCount
 	s.encodeErr, s.suffixDropped = c.encodeErr, c.suffixDropped
 	s.barrierActive.Store(c.barrierActive)
-	s.appliedPeerSeq, s.downAt, s.relay, s.snapshotFences = c.appliedPeerSeq, c.downAt, c.relay, slices.Clone(c.snapshotFences)
+	s.appliedPeerSeq, s.downAt, s.carriers = c.appliedPeerSeq, c.downAt, c.carriers
+	s.relay, s.snapshotFences = c.relay, slices.Clone(c.snapshotFences)
 	s.syncSeq, s.ticks, s.lostSeq, s.lastSync = c.syncSeq, c.ticks, c.lostSeq, c.lastSync
 	s.stateSeen, s.rawStateSeen, s.states, s.departed = c.stateSeen, c.rawStateSeen, clonePendingStates(c.states), c.departed
 	s.expiring, s.lost = c.expiring, c.lost
