@@ -1607,13 +1607,6 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 	}
 	authority, participant := NewKey(), NewKey()
 	issued, _ := SignPass(authority, PassBody{Authority: authority.Public(), Key: participant.Public(), Kind: AdmitPlay, Term: FirstTerm}, time.Now(), time.Hour)
-	check := func(shown *Signed, keys []string) (*PassBody, error) {
-		body, err := VerifyPass(shown, func(AuthorityTerm) []byte { return authority.Public() }, time.Now())
-		if err != nil {
-			return nil, &Refusal{Code: RefusalCredential, Reason: err.Error()}
-		}
-		return &body, nil
-	}
 	offer := testOffer()
 	seen := make(chan Admission, 1)
 	serve := func(c Coordinator) (*link.SocketPort, string) {
@@ -1621,7 +1614,7 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 			seen <- a
 			return offer, nil
 		}
-		c.Authority, c.Pass = func() string { return authority.ID() }, check
+		c.Authority, c.Pass = authority.ID, passOf(authority)
 		hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
 		hostCfg.ParticipantID = offer.Host
 		hostCfg.AcceptSession = HostAcceptor(c, 5*time.Second)
@@ -1781,11 +1774,16 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 // TestADialJoinsNoDoorThatDidNotProveItsPhrase: once a dial opened the exchange, a
 // session shown it in place of the challenge or of the final, or a final the phrase
 // does not make, is refused, whoever's the phrase. Given its phrase for this join, a
-// dial opens it wherever it is named, and refuses a door open to any key and one that
-// asks nothing, both of which a run showing its own doors' phrase joins.
+// dial opens it wherever it is named, a pass of that session's held or not, and refuses a
+// door open to any key and one that asks nothing. Its kept place comes back by its key.
 func TestADialJoinsNoDoorThatDidNotProveItsPhrase(t *testing.T) {
 	gated, _, _ := gatedDoors(t)
 	open, _, _ := tlsDoors(t, nil)
+	kept := NewKey()
+	pass, err := SignPass(doorsKey, PassBody{Authority: doorsKey.Public(), Key: kept.Public(), Kind: AdmitPlay, Term: FirstTerm}, time.Now(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	preview := testOffer()
 	preview.Assigned = 0
 	shown, _ := json.Marshal(preview)
@@ -1847,15 +1845,29 @@ func TestADialJoinsNoDoorThatDidNotProveItsPhrase(t *testing.T) {
 			}
 		}), true, false},
 	} {
-		for given, joins := range map[bool]bool{false: tt.others, true: tt.joined} {
+		for _, dial := range []struct{ given, passed, joins bool }{{false, false, tt.others}, {true, false, tt.joined}, {true, true, tt.joined}} {
 			cfg := DebugConfig(link.RolePeer, "")
-			cfg.Dial, cfg.Passphrase, cfg.PassphraseForJoin = tt.dial, gatePhrase, given
+			cfg.Dial, cfg.Passphrase, cfg.PassphraseForJoin = tt.dial, gatePhrase, dial.given
+			if dial.passed {
+				cfg.Kept = func(_, session string) ([]Key, []*Signed) {
+					if session != doorsKey.ID() {
+						return nil, nil
+					}
+					return []Key{kept}, []*Signed{pass}
+				}
+			}
 			pending, _, err := PreviewSession("holder:0", cfg)
+			if dial.joins && err != nil || !dial.joins && !errors.Is(err, &Refusal{Code: RefusalCredential}) {
+				t.Errorf("%s, a dial %+v: %v; want it joined %t", name, dial, err, dial.joins)
+			}
+			if err == nil && dial.passed && dial.joins {
+				seat, err := pending.Seat()
+				if e, _ := seat.Entry(seat.Assigned); err != nil || e.Key != kept.ID() || pending.Shown() != nil {
+					t.Errorf("%s gave the place under %q, %v, a pass shown %t; want the kept one, by the phrase", name, e.Key, err, pending.Shown() != nil)
+				}
+			}
 			if err == nil {
 				_ = pending.Close()
-			}
-			if joins && err != nil || !joins && !errors.Is(err, &Refusal{Code: RefusalCredential}) {
-				t.Errorf("%s, the phrase given for this join %t: %v; want it joined %t", name, given, err, joins)
 			}
 		}
 	}
@@ -1894,8 +1906,23 @@ func gatedDoors(t *testing.T) (serve func(net.Conn), served *tls.Config, ws stri
 	return tlsDoors(t, gate)
 }
 
-// tlsDoors is one session at two doors, gate's or, for nil, open to any key: a handshake
-// for streams that end TLS under served, the leaf it binds to, and a wss:// door serving it.
+// doorsKey is the authority of the session tlsDoors serves.
+var doorsKey = fixedKey(6)
+
+// passOf checks a pass as a door of authority's session does.
+func passOf(authority Key) func(*Signed, []string) (*PassBody, error) {
+	return func(shown *Signed, _ []string) (*PassBody, error) {
+		body, err := VerifyPass(shown, func(AuthorityTerm) []byte { return authority.Public() }, time.Now())
+		if err != nil {
+			return nil, &Refusal{Code: RefusalCredential, Reason: err.Error()}
+		}
+		return &body, nil
+	}
+}
+
+// tlsDoors is one session at two doors, gate's or, for nil, open to any key, which seats a
+// dial in the place its last key holds: a handshake for streams that end TLS under served,
+// the leaf it binds to, and a wss:// door serving it.
 func tlsDoors(t *testing.T, gate *PassphraseDoor) (serve func(net.Conn), served *tls.Config, ws string) {
 	t.Helper()
 	served, err := link.SelfSignedTLS(nil)
@@ -1908,8 +1935,15 @@ func tlsDoors(t *testing.T, gate *PassphraseDoor) (serve func(net.Conn), served 
 	hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
 	hostCfg.TLS, hostCfg.ParticipantID = served, offer.Host
 	hostCfg.AcceptSession = HostAcceptor(Coordinator{
-		Preview:    func(Admission) (SessionOffer, error) { return preview, nil },
-		Assign:     func(Admission) (SessionOffer, error) { return offer, nil },
+		Preview: func(Admission) (SessionOffer, error) { return preview, nil },
+		Assign: func(a Admission) (SessionOffer, error) {
+			seat, keys := offer, a.Keys()
+			seat.Roster = slices.Clone(offer.Roster)
+			seat.Roster[1].Key = keys[len(keys)-1]
+			return seat, nil
+		},
+		Authority:  doorsKey.ID,
+		Pass:       passOf(doorsKey),
 		Passphrase: func() *PassphraseDoor { return gate },
 		Binding:    LeafBinding(served),
 	}, 5*time.Second)

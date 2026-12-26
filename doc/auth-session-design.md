@@ -405,7 +405,8 @@ keeps the place, a Wraith's 2 minutes. A pass carries the admission past that, p
 the door that made it, and past the process that held it (D1): a phone the system
 suspended, a laptop that slept, a game that crashed, a machine rebooted or a page
 reopened comes back without its gate, no passphrase prompt, no KDF, no ticket from
-the site.
+the site. A run whose player gave the passphrase for its join runs the exchange each
+time all the same (§3.5).
 
 - **Issued** at every seat: the offer carries it (`SessionOffer.Pass`), signed by the
   authority with its own participant key (a fleet pod's is the key it makes at
@@ -483,21 +484,23 @@ its own and no higher than twice it (`dialCost`: 6 passes and 128 MiB at most, a
 site's sign-in takes), and the memory is returned to the system as each derivation
 ends. One with none is refused `RefusalSignIn`, whose advice names the passphrase:
 the refusal is the prompt, a dial retries with the phrase. A wrong one is refused
-`RefusalCredential`, saying no more. A pass spares the exchange on every redial.
+`RefusalCredential`, saying no more. A pass spares the exchange on a redial, but for a
+run given the phrase for its join.
 
 A dial that opened the exchange takes its next step or a refusal (`MsgJoinReply`) and
-nothing else (`readStep`), so the door it goes on with proved it holds the passphrase.
-One its player gave for the join (`:join <target> <passphrase>`, `-passphrase` with
-`-join` or `-spectate`; `Config.PassphraseForJoin`) says whose door it dials: that
-dial, and each its run makes of that session after it, also refuses a door that names
-no exchange, `RefusalCredential`; a pass it holds of that session it shows in the
-exchange's place, as every redial does. A run's own doors' phrase, shown to a door that
-asks, asks nothing of one that does not. The redial of a lost relay asks for no
-exchange either, since the door a relay keeps once its own host is gone takes keys
-alone ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)), nor does any
-dial of a run back in that relay's own session (`RestartAsk.Unasked`). A session a
-site has yet to make takes the site's ticket (§3.6), so a phrase given with one is
-refused before the site is asked.
+nothing else (`readStep`), so the door it goes on with proved it holds the
+passphrase. One its player gave for the join (`:join <target> <passphrase>`,
+`-passphrase` with `-join` or `-spectate`; `Config.PassphraseForJoin`) says whose
+door it dials: that dial, and each its run makes of that session after it, also
+refuses a door that names no exchange, `RefusalCredential`, and shows no pass,
+whatever it holds of that session, so the exchange runs and each door it joins has
+proved the phrase; its place comes back by its key. A run's own doors' phrase, shown
+to a door that asks, asks nothing of one that does not. The redial of a lost relay
+asks for no exchange either, since the door a relay keeps once its own host is gone
+takes keys alone ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)),
+nor does any dial of a run back in that relay's own session (`RestartAsk.Unasked`). A
+session a site has yet to make takes the site's ticket (§3.6), so a phrase given with
+one is refused before the site is asked.
 
 Over TLS both ends bind the exchange as they bind the dial's proofs (§3.3), to the
 leaf certificate the dial was shown, so a self-signed door, and one behind the
@@ -752,8 +755,9 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
 - Anonymous play stays possible (D12).
 - A dropped link, a crash, a restart or a reboot authenticates nothing again: a
   redial within the pass's life proves its key, with no prompt, no KDF and no request
-  to the site (D1, D13). Starting the game again on a signed-in device asks for no
-  password within 30 days of its last use and 90 of its sign-in (D11).
+  to the site (D1, D13), but that a run given its session's passphrase has the door
+  prove it again, at one KDF (§3.5). Starting the game again on a signed-in device
+  asks for no password within 30 days of its last use and 90 of its sign-in (D11).
 - Least privilege: a ticket admits one kind of admission to one session, once, for
   one key; a pass admits one key to one session, seating its holder once at a time
   where the session is gated. Pods and player hosts hold no key that mints a ticket;
@@ -786,7 +790,7 @@ The threats, and the part that meets each:
    sees its TLS; a pod sees none, and `-ca` or the site's pin is what a native dial
    holds the certificate there to, a browser's check what a page's is held to. The
    door itself is authenticated by the exchange alone, which a dial given its
-   session's passphrase runs unless it shows a pass (§3.5).
+   session's passphrase requires (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
    tickets (§3.6), and keep-out by key or account (§3.4). A host that names another's
    session is shown no key kept for it (§3.2).

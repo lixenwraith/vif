@@ -1017,9 +1017,9 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 }
 
 // answerAdmission proves this dial's keys over the door's nonce and its own channel,
-// shows the pass it holds for the session the door named, opens the passphrase exchange
-// where the door takes no bare key or its player gave the phrase for this join, and
-// reads the frame the door answers them with.
+// shows the pass it holds for the session the door named, or opens the passphrase
+// exchange where the door takes no bare key and it holds none, and always, showing no
+// pass, where its player gave the phrase for this join; then it reads the door's answer.
 func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link.Message, error) {
 	var ask AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {
@@ -1049,7 +1049,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		}
 	}
 	answer := AuthRequest{Keys: proofs, Bound: bound}
-	if slices.Contains(ask.Methods, MethodPass) {
+	if slices.Contains(ask.Methods, MethodPass) && !base.PassphraseForJoin {
 		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
 		base.shown = answer.Pass
 	}

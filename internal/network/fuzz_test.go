@@ -245,7 +245,7 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 // error or holds a seat of the session it was previewed, under none or a key it proved,
 // and past the start gate the same seat, its capture whole. The door is shown no key kept
 // for a session it does not name and never the passphrase; a dial given one for its
-// session, which no script proves it holds, joins on that session's pass alone.
+// session, which no script proves it holds, shows no pass and joins none.
 func FuzzADialHoldsOnlyTheSeatItChecked(f *testing.F) {
 	const phrase = "a phrase of this session's"
 	authority, fresh, kept, stranger := fixedKey(1), fixedKey(3), fixedKey(4), fixedKey(5)
@@ -354,16 +354,15 @@ func FuzzADialHoldsOnlyTheSeatItChecked(f *testing.F) {
 				proved[EncodeKey(p.Key)] = true
 			}
 		}
+		if showing == 2 && (err == nil || answer.Pass != nil) {
+			t.Fatalf("a dial given its session's phrase was previewed %+v, %v, its pass shown %t", shown, err, answer.Pass != nil)
+		}
 		if err != nil {
 			return
 		}
 		defer pending.Close()
-		var ask AuthResponse
-		if m, derr := link.Decode(bytes.NewReader(script)); derr == nil {
-			_ = json.Unmarshal(m.Payload, &ask)
-		}
-		if shown.Host == 0 || shown.Assigned != 0 || showing == 2 && (answer.Pass == nil || !slices.Contains(ask.Methods, MethodScram)) {
-			t.Fatalf("a dial of kind %d was previewed %+v by a door asking %v", showing, shown, ask.Methods)
+		if shown.Host == 0 || shown.Assigned != 0 {
+			t.Fatalf("a dial was previewed %+v", shown)
 		}
 		if asks {
 			_, _ = pending.RequestScenario("digest")

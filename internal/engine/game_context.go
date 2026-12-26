@@ -52,8 +52,8 @@ type NavigationDebugState struct {
 type SessionController interface {
 	// Empty authority keeps the run's policy, empty listing its listing.
 	BeginHosting(addr, authority, listing string) error
-	// Join shows target's door phrase, "" for none, and refuses one that asks for none;
-	// without a phrase a door that asks is shown the run's own.
+	// Join shows target's door phrase, "" for none, which that door must prove it
+	// holds too; without one a door that asks is shown the run's own.
 	Join(target, phrase string) error
 	// Spectate replaces the run with one that only watches target's session, from
 	// the slot named first: it takes no place there.

@@ -39,7 +39,7 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 			{names: []string{"cert"}, arg: "<file>", hint: "Certificate chain a wss:// door serves, PEM; for -host, -serve or :host"},
 			{names: []string{"key"}, arg: "<file>", hint: "The certificate's private key, PEM; default the -cert file"},
 			{names: []string{"selfsign"}, hint: "Serve wss:// with a certificate made for this run, in place of -cert: encrypted, and taken as it is by a terminal that joins"},
-			{names: []string{"passphrase"}, arg: "<phrase|new>", hint: "Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join or -spectate, the host's, and a door that asks for none is refused"},
+			{names: []string{"passphrase"}, arg: "<phrase|new>", hint: "Doors take this passphrase (Argon2-SCRAM), or one made now and printed; with -join or -spectate, the host's, which its door must prove it holds too"},
 			{names: []string{"passphrase-file"}, arg: "<file>", hint: "Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for -host or -serve"},
 			{names: []string{"admit"}, arg: "<open|ticket:key>", hint: "What a -host or -serve door admits beside a pass: open, or the site's tickets under the router's public key(s), comma-separated, and no bare key"},
 			{names: []string{"ca"}, arg: "<file|sha256:hex>", hint: "What the run trusts every door it dials over TLS by, a host's or a router's, in place of the system's roots and of a self-signed certificate taken as it is: a PEM file holding each one's issuer, or one certificate's own fingerprint"},
