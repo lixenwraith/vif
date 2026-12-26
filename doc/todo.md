@@ -2167,17 +2167,16 @@ with each guard off.
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `internal/event` (`wire_test.go`), `internal/snapshot`
-  (`codec_test.go`), `tool/vif-router` (`proxy_protocol_test.go`)
+- Affected files: `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
 Fuzz targets stand over both ends of the handshake, the peer link, a control
-connection's streams, the signed tokens, a beacon, a WebSocket frame, a player frame,
-and what `pkg/network` decodes: an opened stream's segments, a feed's records, the chunk
-assembly and an address. None reads a wire batch and its payloads (`fillValue`), a
-capture, a manifest, a shard set and a request (`filledWorld`), or the PROXY header and
-route frame. Owed: a target each that takes its input whole or refuses it, seeded from
-the encoder its package's tests hold.
+connection's streams, the signed tokens, a beacon, a WebSocket frame, a player frame, a
+wire batch and its payloads, a peer's crossings, a capture, an index, a repair and a
+request, and what `pkg/network` decodes: an opened stream's segments, a feed's records,
+the chunk assembly and an address. None reads the router's PROXY header and route frame.
+Owed: a target each that takes its input whole or refuses it, seeded from the encoder
+its package's tests hold.
 
 ### Publish the succession chain as an entry goes with no departure
 
@@ -2229,15 +2228,12 @@ holds from the first. It moves `ProtocolVersion`.
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `internal/app/divergence_test.go`, `correction_test.go`
+- Affected files: `internal/app/divergence_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
-Rules the documents state that a test would not miss:
-- The divergence harness asserts nothing: hold each shape's late commits to a
-  bound.
-- Six tests skip themselves green where a fixture is missing (`divergeGuest` under
-  three selective-repair tests, three codec tests): fail there.
+The divergence harness asserts nothing, so a shape that lands its commits later is
+only read by whoever runs it. Owed: each shape's late commits held to a bound.
 
 ### Run the fuzz targets and the divergence gate in CI
 

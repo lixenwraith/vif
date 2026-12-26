@@ -16,7 +16,7 @@ import (
 
 // filledWorld is a world with every store holding n rows of random leaves, the
 // first store's rows at the given entities.
-func filledWorld(t *testing.T, n int, seed uint64) engine.SharedWorldState {
+func filledWorld(t testing.TB, n int, seed uint64) engine.SharedWorldState {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, seed^0x9E3779B9))
 	var s engine.SharedWorldState
@@ -177,7 +177,7 @@ func TestASliceFieldKeepsItsNilness(t *testing.T) {
 		}
 	}
 	if emptied == 0 || nilled == 0 {
-		t.Skip("no component carries a slice")
+		t.Fatal("no component carries a slice")
 	}
 	for i := range engine.SharedWorldStoreNames {
 		plain := engine.SharedWorldEncodeStoreColumns(nil, &s, i)
