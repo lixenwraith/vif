@@ -1,6 +1,7 @@
 package renderer
 
 import (
+	"math/bits"
 	"testing"
 	"time"
 
@@ -53,16 +54,16 @@ func TestAWaveIsWalkedOverTheViewAlone(t *testing.T) {
 	w := engine.NewWorld()
 	game := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
 	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
-	above := int64(1) << 54 // rows, two columns each: its edge falls among the map's own
+	const above = 1 << (bits.UintSize - 10) // rows, two columns each: its band falls on rows 10 to 12
 	w.Components.Pulse.SetComponent(w.CreateEntity(core.DomainShared), component.PulseComponent{
 		PulseSpec: component.PulseSpec{Radius: float64(2*above + 24), Duration: time.Second, Style: component.PulseWave},
-		X:         40, Y: -int(above),
+		X:         40, Y: -above,
 	})
 	buf, started := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24), time.Now()
 	NewPulseRenderer(game).Render(render.RenderContext{
 		MapWidth: 80, MapHeight: 24, ViewportWidth: 80, ViewportHeight: 24, CellAspect: w.Resources.Config.CellAspect,
 	}, buf)
-	if zero := (terminal.Cell{}); buf.CellAt(0, 8) == zero || buf.CellAt(79, 8) == zero || buf.CellAt(0, 23) != zero {
+	if zero := (terminal.Cell{}); buf.CellAt(0, 10) == zero || buf.CellAt(79, 10) == zero || buf.CellAt(0, 23) != zero {
 		t.Fatal("its band lies on other rows than its own")
 	}
 	if took := time.Since(started); took > 5*time.Second {
