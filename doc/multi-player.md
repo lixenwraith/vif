@@ -675,21 +675,20 @@ the map; its cursor appears with its arrival.
 
 The session is a tree rooted at the authority: the shipped CLI builds a star, a
 guest seating bots or relaying people (`-relay`) adds a level, as a run behind it
-does again, to `NetworkRelayHopLimit` levels, and in a migrate
-session every participant but a seat or a browser also holds a peer link to the
-first candidate (§5.3). So
-the authority sees links, each a run with a cursor and any mix of bots and people
-behind it, and seats each cursor alike, whatever drives it and however far it is. Every
-link is up, down or beside. A participant's **up** link is the authority if it
-holds one, else the relay it joined through (`NetworkResource.Relay`) or adopted;
-its **down** links are those that send it raw artifacts or were served a join
-within the epoch window, every link at the authority. Raw artifacts go up;
-committed epochs and owner syncs go down with the sender's own; a link bundles
-them, released when a drain ends, when the tick closes and before any other frame,
-and correction chunks travel beside them, each admitted once within
-a bounded window; a peer link carries succession records and
-departure notices, which still flood. Corrections retain the authority's term,
-tick, hashes, and chunks across relays.
+does again, to `NetworkRelayHopLimit` levels, and in a migrate session every
+participant but a seat or a browser also holds a peer link to the first candidate
+(§5.3). So the authority sees links, each a run with a cursor and any mix of bots and
+people behind it, and seats each cursor alike, whatever drives it and however far it
+is. Every link is up, down or beside. A participant's **up** link is the authority if
+it holds one, else the relay it joined through (`NetworkResource.Relay`) or adopted;
+its **down** links are those that send it raw artifacts or were served a join within
+the epoch window, which a reset starts over for each, every link at the authority. Raw
+artifacts go up; committed epochs and owner syncs go down with the sender's own; a
+link bundles them, released when a drain ends, when the tick closes and before any
+other frame, and correction chunks travel beside them, each admitted once within a
+bounded window; a peer link carries succession records and departure notices, which
+still flood. Corrections retain the authority's term, tick, hashes, and chunks across
+relays.
 
 Every instance takes a participant's raw artifacts on one link
 (`NetworkSystem.ingress`): its own, or for a bot its holder's, where that link is down,

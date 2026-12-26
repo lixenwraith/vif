@@ -574,6 +574,75 @@ func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
 	}
 }
 
+// TestASuccessorsWorldOfATickIsTakenAfterItsPredecessors: under a hold the next host's world
+// is of the tick the lost one's was, and goes by the same name. What had come of that one,
+// half of it or all, is let go as the record is followed, and what came of the successor's
+// ahead of that stays, so its world is taken whole.
+func TestASuccessorsWorldOfATickIsTakenAfterItsPredecessors(t *testing.T) {
+	const next = "its successor's world of the tick"
+	for _, tc := range []struct{ lost, ahead int }{{2, 0}, {99, 0}, {0, 3}} { // chunks
+		port := &linkedPort{peers: []uint32{1, 3}}
+		s := sessionSystem(t, 2, 100, port)
+		var took []string
+		s.world.Resources.Network.OnCorrection = func(_ uint32, body []byte) { took = append(took, string(body)) }
+		chunks := func(world string) (frames [][]byte) {
+			frames, err := link.EncodeSnapshotChunksOf(0, 100, true, []byte(world), 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return frames
+		}
+		bring := func(from uint32, frames [][]byte) {
+			for _, f := range frames {
+				s.dispatchMessage(from, &link.Message{Type: network.MsgStateCorrection, Payload: f})
+			}
+		}
+		lost, world := chunks("the lost host's world"), chunks(next)
+		bring(1, lost[:min(tc.lost, len(lost))])
+		port.peers, took = []uint32{3}, nil
+		bring(3, world[:tc.ahead])
+		s.world.Resources.Network.Authority.Store(3)
+		s.FollowThrough(0)
+		if bring(3, world[tc.ahead:]); !slices.Equal(took, []string{next}) {
+			t.Errorf("after %d chunks of the lost host's world, with %d of its successor's ahead of its record, %q was taken, want that world",
+				min(tc.lost, len(lost)), tc.ahead, took)
+		}
+	}
+}
+
+// TestWhoeverIsBehindARunStaysSoOverAReset: a new game that waits for its host's press runs
+// no tick, so one behind a guest says nothing there until it is started, by the host's first
+// epoch, which its holder passes down. Its last of the game before may be the last word heard
+// of it: it stands behind its holder all the same, and starts as it does.
+func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
+	port := &linkedPort{peers: []uint32{1, 3}}
+	s := sessionSystem(t, 2, 100, port)
+	s.served[3] = true
+	s.scheduleCrossings(3, rawBatch(t, 3, 100))
+	passed := func(from uint32, kind link.MessageType, body []byte) (n int) {
+		port.sent = nil
+		s.dispatchMessage(from, &link.Message{Type: kind, Payload: body})
+		for _, f := range port.sent {
+			if f.to == 3 && f.kind == kind {
+				n++
+			}
+		}
+		return n
+	}
+	world, err := link.EncodeSnapshotChunksOf(1, 0, true, []byte("the game's first world"), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := passed(1, network.MsgStateCorrection, world[0]) // ahead of this run's own reset
+	s.world.Resources.Event.Queue.NextRun()
+	s.world.Resources.Game.State.SetGameTicks(0)
+	s.Init()
+	after, epoch := passed(1, network.MsgStateCorrection, world[1]), passed(1, network.MsgEvent, inRun(t, rawBatch(t, 1, 1), 1))
+	if before != 1 || after != 1 || epoch != 1 {
+		t.Fatalf("over a reset one behind this run was passed %d and %d chunks of the opening world and %d of the epoch that starts it, want one each", before, after, epoch)
+	}
+}
+
 // TestTheSelectiveExchangeIsTakenWhereItMayBeSaid: an index, a repair and a refusal come on
 // the way up, and a request on a link behind this instance, whom it answers; the authority,
 // whom every link is behind, takes requests alone. A run with no way up still reads an
