@@ -2,14 +2,20 @@ package system
 
 import (
 	"cmp"
+	"encoding/binary"
+	"maps"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lixenwraith/toml"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/fsm"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -303,4 +309,268 @@ func TestAWindowAdmitsEachNumberOnceWithinItsWidth(t *testing.T) {
 			}
 		}
 	}
+}
+
+// crossedScenario moves its machine by the two crossings no system takes, and by a local
+// event, which a peer's player may ask a transition for.
+const crossedScenario = `
+[regions.main]
+initial = "Quiet"
+[states.Quiet]
+transitions = [
+	{ trigger = "EventEmberSpent", target = "Stirred" },
+	{ trigger = "EventSquareHit", target = "Stirred" },
+	{ trigger = "EventMusicStart", target = "Stirred" },
+]
+[states.Stirred]
+transitions = [{ trigger = "Tick", target = "Quiet" }]
+`
+
+// crossedWorld is a participant's world in a session participant 1 authors: participants
+// 1 to 3 hold a cursor each, in slot order, and bodies stand for a crossing to act on.
+type crossedWorld struct {
+	*NetworkSystem
+	ctx   *engine.GameContext
+	sched *engine.Scheduler
+	takes map[event.EventType]bool // what a system here, or the scheduler, handles
+	seq   uint64
+}
+
+// newCrossedWorld runs local's world by a scheduler over every system of the package but
+// the sounds', which no crossing steers: what a crossing derives reaches them all.
+func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
+	t.Helper()
+	event.EnsureRegistry()
+	w := engine.NewWorld()
+	c := &crossedWorld{ctx: engine.NewGameContextWithClock(w, 82, 43, engine.NewManualClock()), takes: map[event.EventType]bool{}}
+	parse := func(doc string) map[string]any {
+		out, err := toml.NewParser([]byte(doc)).Parse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	set, err := CompileBehaviors(map[string]map[string]any{"warden": parse(wardenProgram)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Resources.Behaviors = set.Prototypes()
+	w.Resources.Network = engine.NewNetworkResource(&linkedPort{peers: []uint32{3 - local}})
+	w.Resources.Network.ParticipantID = local
+	c.NetworkSystem = NewNetworkSystem(w).(*NetworkSystem)
+	systems := []engine.System{c.NetworkSystem, NewMetaSystem(c.ctx), NewBehaviorSystem(w, set)}
+	for _, construct := range []func(*engine.World) engine.System{
+		NewAdaptationSystem, NewBoostSystem, NewBulletSystem, NewButtonSystem, NewCameraSystem, NewCombatSystem,
+		NewCompositeSystem, NewCursorSystem, NewDeathSystem, NewDevourerSystem, NewDrainSystem, NewEnergySystem,
+		NewEnvironmentSystem, NewExplosionSystem, NewEyeSystem, NewFadeoutSystem, NewFlashSystem, NewFuseSystem,
+		NewGatewaySystem, NewGeneticSystem, NewGlyphSystem, NewGoldSystem, NewHeatSystem, NewKrakenSystem,
+		NewLightningSystem, NewLootSystem, NewMarkerSystem, NewMaterializeSystem, NewMissileSystem,
+		NewMotionMarkerSystem, NewMountSystem, NewNavigationSystem, NewNuggetSystem, NewParticleSystem,
+		NewPickupSystem, NewPulseSystem, NewPylonSystem, NewQuasarSystem, NewShieldSystem, NewSnakeSystem,
+		NewSoftCollisionSystem, NewSpiritSystem, NewSplashSystem, NewSquareSystem, NewStormSystem, NewSwarmSystem,
+		NewTimerSystem, NewTowerSystem, NewTransientSystem, NewTypingSystem, NewWallSystem, NewWeaponSystem,
+	} {
+		systems = append(systems, construct(w))
+	}
+	for _, s := range systems {
+		w.AddSystem(s, engine.SystemProfile{})
+	}
+	if err := w.InitSystems(); err != nil {
+		t.Fatal(err)
+	}
+	c.sched, _, c.ctx.ResetChan = engine.NewScheduler(w, c.ctx.TimeCtl, parameter.GameUpdateInterval, nil)
+	handlers := []event.Handler{c.sched}
+	for _, s := range systems {
+		if h, ok := s.(event.Handler); ok {
+			c.sched.RegisterEventHandler(h)
+			handlers = append(handlers, h)
+		}
+	}
+	for _, h := range handlers {
+		for _, et := range h.EventTypes() {
+			c.takes[et] = true
+		}
+	}
+	if err := c.sched.LoadScenario(parse(crossedScenario), func(m *fsm.Machine[*engine.World]) {
+		m.RegisterAction("ReconcileSystems", fsm.Payload[struct{}], func(*engine.World, *struct{}) {})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for id := uint32(1); id <= 3; id++ {
+		at := &event.CursorSpawnRequestPayload{X: 10 * int(id), Y: 10, Slot: uint8(id - 1), Control: uint8(component.ControlRemote), PeerID: id}
+		if id == local {
+			at.Control = uint8(component.ControlLocal)
+		}
+		c.ctx.PushEventOrigin(event.EventCursorSpawnRequest, at, event.OriginSystem)
+	}
+	c.ctx.PushEventOrigin(event.EventGoldSpawnRequest, nil, event.OriginSystem)
+	c.ctx.PushEventOrigin(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 40, Y: 20}, event.OriginSystem)
+	c.sched.Settle()
+	c.sched.RunTicks(2)
+	return c
+}
+
+// tick runs n ticks, a hold a crossing left let go ahead of each, and fails the test where
+// the run neither completes one nor starts over.
+func (c *crossedWorld) tick(t *testing.T, n int) {
+	t.Helper()
+	for range n {
+		c.world.RunSafe(func() { c.ctx.Hold(false) })
+		run, at := c.localRun(), c.localTick()
+		if c.sched.RunTicks(1); c.localRun() == run && c.localTick() == at {
+			t.Fatalf("the world stands at tick %d", at)
+		}
+	}
+}
+
+// cross has source's crossing heard and run into the tick it applies at, and fails the test
+// unless it was dispatched there or refused and counted, once.
+func (c *crossedWorld) cross(t *testing.T, et event.EventType, source uint32, payload []byte) {
+	t.Helper()
+	tag, local, at := core.DomainPlayer, c.participantID(), c.localTick()+1
+	if event.ClassOf(et) == event.ClassStamped {
+		tag = core.DomainShared
+	}
+	c.seq++
+	body, err := event.EncodeWireBatch(event.WireBatch{Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
+		Frames: []event.ScheduledWireFrame{{Frame: event.WireFrame{Event: et, Domain: tag, Payload: payload, Seq: c.seq}, ApplyTick: at}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, before := 0, c.statForged.Load()+c.statDrop.Load()
+	c.sched.SetDispatchTap(func(ev event.GameEvent) {
+		if ev.Type == et && ev.Origin == event.OriginNetwork {
+			applied++
+		}
+	})
+	c.world.RunSafe(func() { c.scheduleCrossings(3-local, body) })
+	c.tick(t, 1)
+	c.sched.SetDispatchTap(nil)
+	refused := max(0, c.statForged.Load()+c.statDrop.Load()-before) // a new game counts from zero
+	if applied+int(refused) != 1 {
+		t.Fatalf("%s from %d was applied %d times and refused %d, want one of them once", event.GetEventName(et), source, applied, refused)
+	}
+}
+
+// played sets a payload's fields to what a peer's play might hold: own, the sender's cursor
+// in slot, as who acts, foe as whom it acts on, a program's name or a region's, a number a
+// cell of the map may have and the third of an enum, a swarm among the species.
+func played(v reflect.Value, name string, own, foe core.Entity, slot uint8) {
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Type().Field(i); f.IsExported() {
+				played(v.Field(i), f.Name, own, foe, slot)
+			}
+		}
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		played(v.Elem(), name, own, foe, slot)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		played(v.Index(0), name, own, foe, slot)
+	case reflect.Array:
+		for i := range v.Len() {
+			played(v.Index(i), name, own, foe, slot)
+		}
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Float64:
+		v.SetFloat(1)
+	case reflect.String:
+		if v.SetString("main"); name == "Program" {
+			v.SetString("warden")
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(12)
+	default:
+		entity := v.Type() == reflect.TypeFor[core.Entity]()
+		switch {
+		case entity && (name == "Entity" || name == "OwnerEntity" || name == "OriginEntity"):
+			v.SetUint(uint64(own))
+		case entity:
+			v.SetUint(uint64(foe))
+		case name == "Slot":
+			v.SetUint(uint64(slot))
+		case name != "ChainDepth": // zero names a root hit, which alone crosses
+			v.SetUint(2)
+		}
+	}
+}
+
+// FuzzAPeersCrossingAppliesOrIsRefused: whatever crossings a peer sends the authority's
+// world, or a guest's, each is applied at its tick or refused and counted, and the world
+// ticks on after it. A script is a run of them, each its place among the types that cross
+// and its payload behind a length; every type has something here that takes it.
+func FuzzAPeersCrossingAppliesOrIsRefused(f *testing.F) {
+	types := slices.Sorted(maps.Keys(crossingRules))
+	line := func(et event.EventType, payload any) []byte {
+		sent, encErr := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload})
+		if encErr != "" {
+			f.Fatalf("encode %s: %s", event.GetEventName(et), encErr)
+		}
+		out := append([]byte{byte(slices.Index(types, et))}, binary.AppendUvarint(nil, uint64(len(sent.Payload)))...)
+		return append(out, sent.Payload...)
+	}
+	from := func(host bool, et event.EventType) uint32 {
+		switch {
+		case host:
+			return 2
+		case crossingRules[et].by == byAuthority:
+			return 1
+		}
+		return 3
+	}
+	w := newCrossedWorld(f, 2)
+	warden := w.world.Components.Behavior.Entities()[0]
+	const most = 8 // the crossings a script runs
+	for run := range slices.Chunk(types, most) {
+		for _, host := range []bool{false, true} {
+			var made, bare []byte
+			for _, et := range run {
+				if !w.takes[et] && !strings.Contains(crossedScenario, event.GetEventName(et)) {
+					f.Errorf("nothing here takes %s", event.GetEventName(et))
+				}
+				payload, slot := event.NewPayloadStruct(et), uint8(from(host, et)-1)
+				if payload != nil {
+					played(reflect.ValueOf(payload).Elem(), "", w.world.Resources.Player.Slot(slot), warden, slot)
+				}
+				made, bare = append(made, line(et, payload)...), append(bare, line(et, nil)...)
+			}
+			f.Add(host, made)
+			f.Add(host, bare)
+		}
+	}
+	// A payload cut short; an ask, by a local event, and a transition of the first state past
+	// the root; a holder that leaves with its bot.
+	const quiet, asked = 2, 2
+	f.Add(false, []byte{byte(slices.Index(types, event.EventCursorMoveRequest)), 1, 0xff})
+	f.Add(true, line(event.EventFSMTransitionRequest, &event.FSMTransitionRequestPayload{Region: "main", Owner: quiet, Index: asked, Trigger: event.EventMusicStart}))
+	f.Add(false, line(event.EventFSMTransition, &event.FSMTransitionPayload{Region: "main", Owner: quiet, Trigger: event.EventEmberSpent}))
+	f.Add(false, append(line(event.EventParticipantJoined, &event.ParticipantJoinedPayload{Participant: 4, Slot: 3, Holder: 3, Bot: true}),
+		line(event.EventParticipantDeparted, &event.ParticipantDepartedPayload{Participant: 3, Slot: 2, Dismissed: true})...))
+
+	f.Fuzz(func(t *testing.T, host bool, script []byte) {
+		local := uint32(2)
+		if host {
+			local = 1
+		}
+		c := newCrossedWorld(t, local)
+		for range most {
+			if len(script) == 0 {
+				break
+			}
+			et := types[int(script[0])%len(types)]
+			n, k := binary.Uvarint(script[1:])
+			if k <= 0 {
+				return
+			}
+			script = script[1+k:]
+			payload := script[:min(n, uint64(len(script)))]
+			script = script[len(payload):]
+			c.cross(t, et, from(host, et), payload)
+			c.tick(t, 2)
+		}
+		c.tick(t, 8)
+	})
 }
