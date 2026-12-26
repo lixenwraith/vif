@@ -2190,9 +2190,10 @@ the encoder its package's tests hold.
 A joiner's address is noted and published as its handshake ends. One that then fails its
 gate is dropped on the host alone, no departure crossing for it, so every guest lists it
 until the next list and waits a window for it after a loss. A place taken back as a hold
-ends does the reverse: the host keeps its entry and the guests drop it. The holder marks
-the chain due whenever it drops an entry or takes one back, and publishes an empty chain
-too.
+ends does the reverse: the host keeps its entry and the guests drop it. So does a guest
+that applies a departure after the list that has the late survivor back (`takeBack`).
+The holder marks the chain due whenever it drops an entry and as a return applies, and
+publishes an empty chain too.
 
 ### Have an epoch name the term it was committed under
 

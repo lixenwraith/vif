@@ -1227,8 +1227,9 @@ func TestACandidateWhosePlayerTurnedTakingOverOffPassesItsTurn(t *testing.T) {
 
 // TestALateSurvivorIsTakenBack: a survivor whose membership report reaches the host
 // after the floor, a hop or a wait too late for it, is given its place back as a
-// key's return gives one; the same report again, or one from a participant the
-// floor kept, changes nothing.
+// key's return gives one, and with it its entry in the chain, which went at everyone as
+// its departure applied: at the next loss the group reads one list. The same report
+// again, or one from a participant the floor kept, changes nothing.
 func TestALateSurvivorIsTakenBack(t *testing.T) {
 	t.Parallel()
 	mesh := network.NewMesh()
@@ -1236,17 +1237,18 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 	mesh.Link(1, 3)
 	mesh.Link(1, 4)
 	mesh.Peer(2, 3)
+	chain := chainOf(2, 4, 3).WithDoor(4, "10.0.0.4:7001")
 	runs := make([]*run, 4)
 	for i := range runs {
 		runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(4))
-		runs[i].open(1, chainOf(2, 3), false)
+		runs[i].open(1, chain, false)
 	}
 	if err := runs[0].c.PublishDue(); err != nil {
 		t.Fatalf("keyframe: %v", err)
 	}
 	deliver(runs, 2)
 	_ = mesh.Node(1).Close()
-	host, near := runs[1], runs[2]
+	host, near, far := runs[1], runs[2], runs[3]
 	group := []*run{host, near} // the far survivor reaches nobody until its report does
 	for _, r := range group {
 		r.c.QueuePeerLost(1)
@@ -1260,16 +1262,26 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 	if len(host.world.departed) != 1 || len(host.world.departed[0]) != 1 || host.world.departed[0][0].ID != 4 {
 		t.Fatalf("at the floor the host kept %v as Wraiths; want the far survivor alone", host.world.departed)
 	}
+	for _, r := range group {
+		r.u.ForgetReachable(4) // as its departure applies
+	}
 
-	late := signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 4, Lost: 1})
-	host.u.onReport(3, late)
+	mesh.Peer(2, 4)
+	far.c.QueuePeerLost(1)
+	deliver(append(group, far), 5) // its notice, the answer, its report, the chain
 	if len(host.world.returned) != 1 || len(host.world.returned[0]) != 1 || host.world.returned[0][0].ID != 4 {
 		t.Fatalf("the late report gave back %v; want the far survivor's place", host.world.returned)
 	}
-	if i := slices.IndexFunc(host.world.WorldRoster(), func(p network.RosterEntry) bool { return p.ID == 4 }); i < 0 || host.world.WorldRoster()[i].Away {
-		t.Fatal("given back, the far survivor is still away")
+	near.world.roster = host.world.WorldRoster() // as its return applies
+	for _, r := range []*run{host, near, far} {
+		list := network.SuccessionCandidates(r.world.WorldRoster(), r.u.Holder(), r.u.Chain())
+		if door, _ := r.u.Chain().Door(4); !slices.Equal(list, []link.PeerID{3, 4}) || door != "10.0.0.4:7001" {
+			t.Errorf("the far survivor back, participant %d would walk down %v with its door at %q; want 3, then 4 with the door it had",
+				r.world.local, list, door)
+		}
 	}
-	host.u.onReport(3, late)
+	clear(host.u.reports) // each read as new
+	host.u.onReport(3, signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 4, Lost: 1}))
 	host.u.onReport(3, signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 3, Lost: 1}))
 	if len(host.world.returned) != 1 {
 		t.Fatalf("reports that give nothing back gave back %v", host.world.returned[1:])

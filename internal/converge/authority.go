@@ -1578,8 +1578,9 @@ func (u *Authority) onReport(from uint32, body []byte) {
 
 // takeBack gives a survivor whose membership report at this term reached the host it
 // authors after the floor its place back, with its seats', over the link it already
-// holds, as a key's return would: the floor sent it away for a report still on its
-// way, a dial that outlasted the window or a hop more than the floor allowed.
+// holds, as a key's return would: the floor sent it away for a report still on its way.
+// Its chain entry, gone at everyone with that departure, is put back as the record this
+// host took the term by has it, and published.
 func (u *Authority) takeBack(rep network.AuthorityReport) {
 	u.mu.Lock()
 	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term && u.reconcileAt == 0
@@ -1596,6 +1597,11 @@ func (u *Authority) takeBack(rep network.AuthorityReport) {
 	if len(back) == 0 {
 		return
 	}
+	u.mu.Lock()
+	addr, _ := u.record.Chain.Lookup(rep.From)
+	door, _ := u.record.Chain.Door(rep.From)
+	u.chain, u.chainDue = u.chain.Append(rep.From, addr).WithDoor(rep.From, door), true
+	u.mu.Unlock()
 	u.log.Info("session", "msg", "late survivor taken back", "peer", uint64(rep.From),
 		"term", uint64(rep.Term), "places", len(back))
 	u.inst.CrossReturns(back)

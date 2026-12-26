@@ -956,8 +956,9 @@ term departs the same way, its bots with it: a survivor that followed another ho
 or forked. The floor comes after play resumes rather than at once, so a survivor
 still arriving through a relay hop is not sent away. One whose report reaches the
 host after the floor is given its place back, with its bots', as a key's return
-gives one (`Authority.takeBack`, `Instance.CrossReturns`): the floor is the deadline
-for the report, not for the survivor.
+gives one, and its entry in the chain, which went at everyone with that departure
+(`Authority.takeBack`, `Instance.CrossReturns`): the floor is the deadline for the
+report, not for the survivor.
 
 A fork with no loop to take it into a session of its own (§5.1), left with **no link
 at all**, drops every cursor it does not simulate. Having no link is what makes the
