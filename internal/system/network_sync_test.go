@@ -843,11 +843,11 @@ func TestDismissalCannotAnnounceClosingLinksAsDepartures(t *testing.T) {
 	}
 }
 
-// TestANoticeIsTheWordOfWhoCarriesItsParticipant: a departure notice is taken on the
-// link that carries its participant, however long quiet, a bot's on its holder's or that
-// one's carrier's. On another, or naming this run itself, it is dropped and counted: the
-// authority crosses nothing, a relay passes it on to nobody, and neither marks anyone
-// gone. Nobody has while a link of its own stands here, and one lost here needs no notice.
+// TestANoticeIsTheWordOfWhoCarriesItsParticipant: a departure notice is taken on the link
+// that carries its participant, however long quiet or closed since, a bot's on its holder's
+// or that one's carrier's. On another, or naming this run itself, it is dropped and counted:
+// the authority crosses nothing, a relay passes it on to nobody, neither marks anyone gone.
+// Nobody has while a link of its own stands here, and one lost here needs no notice.
 func TestANoticeIsTheWordOfWhoCarriesItsParticipant(t *testing.T) {
 	type departure = event.ParticipantDepartedPayload
 	person, bot, self := departure{Participant: 7, Slot: 2}, departure{Participant: 8, Slot: 3}, departure{Participant: 1}
@@ -865,6 +865,11 @@ func TestANoticeIsTheWordOfWhoCarriesItsParticipant(t *testing.T) {
 	}{
 		"a person's a relay carries":           {carried, person, 2},
 		"a bot's whose holder a relay carries": {carried, bot, 2},
+		"a person's, no link standing any more": {func(t *testing.T) (*engine.World, *NetworkSystem) {
+			w, net := carried(t)
+			w.Resources.Network.Port = &linkedPort{}
+			return w, net
+		}, person, 2},
 		"a bot's whose holder is linked": {func(t *testing.T) (*engine.World, *NetworkSystem) {
 			w, net, _, _ := linkedHolderWorld(t)
 			return w, net
@@ -900,9 +905,8 @@ func TestANoticeIsTheWordOfWhoCarriesItsParticipant(t *testing.T) {
 
 	port := &linkedPort{peers: []uint32{1, 3, 5}}
 	relay := sessionSystem(t, 2, 100, port)
-	for _, id := range []uint32{5, 7} { // both behind 3, and 5 on a peer link here too
-		relay.CarriedOn(id, 3)
-	}
+	relay.CarriedOn(5, 3) // on a peer link here too
+	relay.CarriedOn(7, 5)
 	for _, tc := range []struct {
 		on, participant uint32
 		dropped         int64

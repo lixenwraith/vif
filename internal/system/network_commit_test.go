@@ -560,6 +560,53 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 	}
 }
 
+// TestARecordOutlivesADepartureAlreadyScheduled: a place is given to its next holder, the
+// last come back or a newcomer, while the departure that freed it may still wait to apply
+// here. The record of whom that one is behind stands through that one departure, so the
+// link it names, and no other, is taken for the place; whoever was behind the last holder
+// is not behind the next.
+func TestARecordOutlivesADepartureAlreadyScheduled(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change rosterChange
+		back   bool // whether a dial is taking the place back here
+	}{"a return": {change: leaves}, "a return through this run": {change: leaves, back: true}, "a newcomer": {change: dropped}} {
+		port := &linkedPort{peers: []uint32{1, 2, 3}}
+		s := sessionSystem(t, 5, 100, port)
+		r, back := s.world.Resources.Network, tc.back
+		r.Relaying = func() bool { return true }
+		r.OnDeparture = func(uint32, bool) bool { return back }
+		departs := func() {
+			t.Helper()
+			if !applyRoster(s.world, s) {
+				t.Fatalf("%s: no departure was due", name)
+			}
+		}
+		spawnRemoteCursor(t, s.world, 2, 10, 10, 7)
+		s.CarriedOn(7, 2)
+		s.CarriedOn(8, 7)
+		crossRoster(s, 1, tc.change)
+		s.CarriedOn(7, 3)
+		departs()
+		s.scheduleCrossings(2, rawBatch(t, 7, 100))
+		s.scheduleCrossings(3, rawBatch(t, 7, 101))
+		if on, behind := s.Carrier(7), s.Carrier(8) != 0; on != 3 || len(port.sent) != 1 || behind != back {
+			t.Fatalf("%s: participant 7 is carried on link %d, %d of its epochs on 2 and 3 were taken and 8 is behind it still %t, want 3, the one there and %t",
+				name, on, len(port.sent), behind, back)
+		}
+		back = false
+		crossRoster(s, 1, tc.change)
+		if departs(); s.Carrier(7) != 0 {
+			t.Fatalf("%s: departed again, participant 7 is carried on link %d", name, s.Carrier(7))
+		}
+		s.CarriedOn(7, 3) // with no departure ahead of it
+		crossRoster(s, 1, tc.change)
+		if departs(); s.Carrier(7) != 0 {
+			t.Fatalf("%s: departed since it was named, participant 7 is carried on link %d", name, s.Carrier(7))
+		}
+	}
+}
+
 // TestWhoIsBehindAParticipantIsTakenWhereItIs: a record names whom a participant is
 // behind, so those behind one, however deep and its bots, are taken where it is from the
 // moment it has a link here or is heard on another, not after a window of their own, and
@@ -799,11 +846,11 @@ func TestALeadFallsAsItsHigherReadingsAgeOut(t *testing.T) {
 
 // TestAGuestStampsWithTheAgeItsEpochsCommitAt: a reading is the age the authority
 // committed this guest's newest epoch at plus the relay tick, taken off the
-// committed copy on whichever link returns it; the authority's own is a tick, and
-// a guest no copy has reached keeps the default.
+// committed copy its way up returns; the authority's own is a tick, and a guest no
+// copy has reached keeps the default.
 func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 	t.Parallel()
-	port := &linkedPort{peers: []uint32{2}}
+	port := &linkedPort{peers: []uint32{1}}
 	guest := sessionSystem(t, 3, 100, port)
 	guest.Flush(100) // the copies below are of epochs it made
 	if got := guest.ownLead(); got != parameter.NetworkBarrierDelayTicks {
@@ -813,7 +860,7 @@ func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guest.scheduleCrossings(2, body)
+	guest.scheduleCrossings(1, body)
 	if got, want := guest.ownLead(), uint64(4+parameter.NetworkRelaySlackTicks); got != want {
 		t.Fatalf("lead with the newest epoch committed 4 ticks old = %d, want %d", got, want)
 	}
@@ -827,7 +874,7 @@ func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		guest.scheduleCrossings(2, body)
+		guest.scheduleCrossings(1, body)
 	}
 	if got, want := guest.ownLead(), uint64(9+parameter.NetworkRelaySlackTicks); got != want {
 		t.Fatalf("lead after a burst committed 9 and 6 ticks old = %d, want the worst, %d", got, want)
@@ -850,6 +897,7 @@ func TestACopyOfAnEpochNotMadeYetIsRefused(t *testing.T) {
 	for name, peers := range map[string][]uint32{"on the way up": {1, 5}, "with no way up": {4, 5}} {
 		port := &linkedPort{peers: peers}
 		guest := sessionSystem(t, 3, 100, port)
+		guest.Flush(99) // the epochs number from the tick after this one
 		guest.Flush(100)
 		guest.Carry(5) // who hears a copy that is this run's
 		returned := func(produced uint64) int {
@@ -1000,8 +1048,7 @@ func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 }
 
 // TestARepeatedEpochWalksNoSchedule: what a source holds in the schedule, and its load
-// tick by tick, is counted for an epoch the authority takes, not for one it took already,
-// which any link may send again as often as it likes.
+// tick by tick, is counted for an epoch the authority takes, not for one it took already.
 func TestARepeatedEpochWalksNoSchedule(t *testing.T) {
 	t.Parallel()
 	s := sessionSystem(t, 1, 100, &linkedPort{peers: []uint32{2}})
@@ -1563,11 +1610,19 @@ func committedFrames(t *testing.T, body []byte) []event.ScheduledWireFrame {
 
 // TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn: with neither the
 // authority nor its relay on a link, a participant offers each tick's artifacts, its own
-// and what it passes on, on one of the links not behind it in turn. The first own epoch to
-// come back committed names its path: the link that one went out on, whichever its copy
-// came by, since that is the one the authority hears it on. A sync's copy names none.
+// and what it passes on, on one of the links not behind it in turn. The newest offered
+// epoch to come back committed names its path: the link that one was offered on, whichever
+// its copy came by and whatever else stands by then. A sync's copy names none.
 func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testing.T) {
 	t.Parallel()
+	committed := func(b event.WireBatch) []byte {
+		b.Source, b.Committed = 3, true
+		body, err := event.EncodeWireBatch(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
 	port, far := &linkedPort{peers: []uint32{2, 4, 5}}, &linkedPort{peers: []uint32{2, 4}}
 	s, authority := sessionSystem(t, 3, 99, port), sessionSystem(t, 1, 99, far)
 	s.Flush(99) // the epochs number from the tick after this one
@@ -1602,74 +1657,161 @@ func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testin
 	if on, taken := tick(101); !slices.Equal(on, []uint32{4}) || taken != 0 {
 		t.Fatalf("the next tick's went out on %v and the authority, which hears them on 2, took %d, want the next link and none", on, taken)
 	}
-	port.sent = nil
-	s.scheduleCursorState(4, stateBatch(t, 3, 1, 104, true))
-	if len(port.sent) != 0 || s.up() != 0 {
-		t.Fatalf("a sync's copy went on to %v or named a path, %d", sentTo(port), s.up())
-	}
-	copied, err := event.EncodeWireBatch(event.WireBatch{Source: 3, ProducedTick: 100, Committed: true})
+	sync, err := event.DecodeWireBatch(stateBatch(t, 3, 1, 104, true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.scheduleCrossings(4, copied)
+	sync.ProducedTick, port.sent = 100, nil // as no sync names one
+	s.scheduleCursorState(4, committed(sync))
+	if len(port.sent) != 0 || s.up() != 0 {
+		t.Fatalf("a sync's copy went on to %v or named a path, %d", sentTo(port), s.up())
+	}
+	s.scheduleCrossings(4, committed(event.WireBatch{ProducedTick: 100}))
 	for n := uint64(102); n < 104; n++ {
 		if on, taken := tick(n); !slices.Equal(on, []uint32{2}) || taken != 3 {
 			t.Fatalf("its epoch committed on link 2 and back by 4, tick %d's went out on %v and the authority took %d, want link 2 and all 3", n, on, taken)
 		}
 	}
+
+	// Epoch 100 went to relay 7 while that stood, 101 was offered on link 2, 102 on 5 and 103 on 2
+	type copied struct {
+		epoch uint64
+		taken bool
+		up    uint32 // the way up after it
+	}
+	for name, tc := range map[string]struct {
+		since  func(*NetworkSystem, *linkedPort) // what passed before the copies came
+		by     uint32                            // the link they come by, 6 being behind this run
+		copies []copied
+	}{
+		"one its relay took, behind that one's close": {by: 7, copies: []copied{{100, true, 0}}},
+		"one its relay took, by another link":         {by: 6, copies: []copied{{100, false, 0}, {101, true, 2}}},
+		"one an epoch window older":                   {by: 6, copies: []copied{{101 - parameter.NetworkEpochWindow, false, 0}}},
+		"in the order they were offered":              {by: 6, copies: []copied{{101, true, 2}, {102, true, 5}, {103, true, 2}}},
+		"the later one first":                         {by: 6, copies: []copied{{102, true, 5}, {101, false, 5}}},
+		"with another link open": {since: func(_ *NetworkSystem, p *linkedPort) { p.peers = []uint32{2, 4, 5, 6} },
+			by: 6, copies: []copied{{101, true, 2}, {102, true, 5}}},
+		"with the link two were offered on gone": {since: func(_ *NetworkSystem, p *linkedPort) { p.peers = []uint32{5, 6} },
+			by: 6, copies: []copied{{101, true, 0}, {102, true, 5}, {103, true, 5}}},
+		"with that link let go of": {since: func(s *NetworkSystem, _ *linkedPort) { s.LetGo(2) },
+			by: 6, copies: []copied{{101, true, 0}, {102, true, 5}, {103, true, 5}}},
+		"by a link let go of":       {since: func(s *NetworkSystem, _ *linkedPort) { s.LetGo(6) }, by: 6, copies: []copied{{101, false, 0}}},
+		"after a record followed":   {since: func(s *NetworkSystem, _ *linkedPort) { s.FollowThrough(5) }, by: 6, copies: []copied{{101, false, 5}}},
+		"after one on its own link": {since: func(s *NetworkSystem, _ *linkedPort) { s.FollowThrough(0) }, by: 6, copies: []copied{{101, false, 0}}},
+		"after its session":         {since: func(s *NetworkSystem, _ *linkedPort) { s.LeaveSession() }, by: 6, copies: []copied{{101, false, 0}}},
+	} {
+		port := &linkedPort{peers: []uint32{2, 5, 6, 7}}
+		s := sessionSystem(t, 3, 99, port)
+		s.Carry(6)
+		s.FollowThrough(7)
+		for n := uint64(99); n <= 103; n++ {
+			if n == 101 {
+				port.peers = []uint32{2, 5, 6}
+			}
+			s.world.Resources.Game.State.SetGameTicks(n)
+			s.Flush(n)
+		}
+		if got := sentTo(port); !slices.Equal(got, []uint32{7, 7, 2, 5, 2}) {
+			t.Fatalf("a run's epochs went out on %v, want its relay's link while that stood, then each other not behind it in turn", got)
+		}
+		if tc.since != nil {
+			tc.since(s, port)
+		}
+		for _, c := range tc.copies {
+			s.scheduleCrossings(tc.by, committed(event.WireBatch{ProducedTick: c.epoch}))
+			if taken, up := s.ownCommitted.has(c.epoch, parameter.NetworkSequenceWindow), s.up(); taken != c.taken || up != c.up {
+				t.Fatalf("epochs back %s: %d's copy was taken %t and the way up is %d, want %t and %d", name, c.epoch, taken, up, c.taken, c.up)
+			}
+		}
+	}
 }
 
-// TestARelayLetGoIsNoWayUp: a relay that went over to a host this run does not follow
-// brings that one's copies, and an epoch names no term, so once it is let go nothing
-// committed is taken off its link, whether the run has one to its authority or looks for a
-// path from then on. A record followed through it makes it the way up again; letting go of
-// anybody else changes nothing.
-func TestARelayLetGoIsNoWayUp(t *testing.T) {
+// TestARunWhoseRelayFollowsItHasNoWayUp: two cut off together may each follow the other. A
+// run that hears its own raw epoch off the relay it follows looks for another path from then
+// on, and one that hears it off any other link keeps the one it has.
+func TestARunWhoseRelayFollowsItHasNoWayUp(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		peers  []uint32
-		sentOn []uint32 // where two ticks' epochs go once the relay is let go
-	}{
-		"with a link to its authority": {[]uint32{1, 2, 4}, []uint32{1, 1}},
-		"with no other path":           {[]uint32{2, 4}, []uint32{4, 2}},
-	} {
-		port := &linkedPort{peers: tc.peers}
+	port := &linkedPort{peers: []uint32{2, 4, 5}}
+	s := sessionSystem(t, 3, 100, port)
+	s.world.Resources.Network.Relay = 4 // the relay it joined through
+	s.refreshLink(port)
+	for _, step := range []struct{ on, up uint32 }{{5, 4}, {4, 0}} {
+		s.scheduleCrossings(step.on, rawBatch(t, 3, 100))
+		if s.refreshLink(port); s.up() != step.up {
+			t.Errorf("its own raw epoch heard off link %d, a run that follows 4 has %d as its way up, want %d", step.on, s.up(), step.up)
+		}
+	}
+}
+
+// TestALinkLetGoIsNoWayUp: a link that brought a later term than this run holds may bring
+// another host's copies, and an epoch names no term. Once it is let go, the relay's or not,
+// nothing committed is taken off it and nothing offered on it, dialed again or not, until a
+// record moves this run, over a link of its own too, or its session or that participant's
+// place ends. A run with no other link sends its artifacts nowhere and counts them.
+func TestALinkLetGoIsNoWayUp(t *testing.T) {
+	t.Parallel()
+	for name, linked := range map[string]bool{"with a link to its authority": true, "with no other path": false} {
+		port := &linkedPort{peers: []uint32{2, 4}}
+		if linked {
+			port.peers = []uint32{1, 2, 4}
+		}
 		s := sessionSystem(t, 3, 100, port)
 		s.Flush(100)
 		s.world.Resources.Network.Relay = 2 // the relay it joined through
-		produced := uint64(100)
-		// taken is how many of a committed copy and an epoch of the authority's this run
-		// schedules off the relay's link
-		taken := func() int {
-			produced++
+		redialed := func(id link.PeerID) {
+			s.drainWith(port, func(in []link.Inbound) int {
+				return copy(in, []link.Inbound{{Kind: link.InboundDisconnect, Peer: id}, {Kind: link.InboundConnect, Peer: id}})
+			})
+		}
+		tick := uint64(100)
+		for _, step := range []struct {
+			name  string
+			given func()
+			taken int      // of a committed copy and an epoch of the authority's, off link 2
+			on    []uint32 // where its next two epochs go with no link to its authority
+		}{
+			{name: "following it", taken: 2, on: []uint32{2, 2}},
+			{name: "let go", given: func() { s.LetGo(2) }, on: []uint32{4, 4}},
+			{name: "let go and dialed again", given: func() { redialed(2) }, on: []uint32{4, 4}},
+			{name: "let go, the other link too", given: func() { s.LetGo(4) }},
+			{name: "after a record followed on a link of its own", given: func() { s.FollowThrough(0) }, on: []uint32{2, 4}},
+			{name: "let go, its participant's place ended", given: func() {
+				s.LetGo(2)
+				s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+			}, on: []uint32{2, 4}},
+			{name: "let go in a session it left", given: func() {
+				s.LetGo(2)
+				s.LeaveSession()
+			}, on: []uint32{2, 4}},
+			{name: "after a record followed through it", given: func() {
+				s.LetGo(2)
+				s.FollowThrough(2)
+			}, taken: 2, on: []uint32{2, 2}},
+			{name: "following it, the other link let go", given: func() { s.LetGo(4) }, taken: 2, on: []uint32{2, 2}},
+		} {
+			if step.given != nil {
+				step.given()
+			}
 			s.refreshLink(port)
-			before := scheduledCount(s)
-			s.scheduleCrossings(2, boundsBatch(t, 4, produced, 200, 1, 0))
-			s.scheduleCrossings(2, seqBatch(t, 1, produced, 200, produced))
-			return scheduledCount(s) - before
-		}
-		if got := taken(); got != 2 {
-			t.Fatalf("%s: off the relay it follows %d of 2 were taken", name, got)
-		}
-		s.LetGo(4)
-		if got := taken(); got != 2 {
-			t.Fatalf("%s: with a participant beside its relay let go, %d of 2 off the relay were taken", name, got)
-		}
-		s.LetGo(2)
-		if got, claims := taken(), s.statForged.Load(); got != 0 || claims != 2 {
-			t.Fatalf("%s: off a relay let go %d were taken and %d counted, want none and 2", name, got, claims)
-		}
-		port.sent = nil
-		for tick := uint64(101); tick <= 102; tick++ {
-			s.world.Resources.Game.State.SetGameTicks(tick)
-			s.Flush(tick)
-		}
-		if got := sentTo(port); !slices.Equal(got, tc.sentOn) {
-			t.Fatalf("%s: its relay let go, a run's epochs went out on %v, want %v", name, got, tc.sentOn)
-		}
-		s.FollowThrough(2)
-		if got := taken(); got != 2 {
-			t.Fatalf("%s: with a record followed through the relay again, %d of 2 off it were taken", name, got)
+			before, claims := scheduledCount(s), s.statForged.Load()
+			s.scheduleCrossings(2, boundsBatch(t, 4, tick, 200, 1, 0))
+			s.scheduleCrossings(2, seqBatch(t, 1, tick, 200, tick))
+			if got, counted := scheduledCount(s)-before, s.statForged.Load()-claims; got != step.taken || counted != int64(2-step.taken) {
+				t.Fatalf("%s, %s: of 2 committed epochs off link 2 %d were taken and %d counted, want %d and the rest", name, step.name, got, counted, step.taken)
+			}
+			want, drops := step.on, s.statDrop.Load()
+			if linked {
+				want = []uint32{1, 1}
+			}
+			port.sent = nil
+			for range 2 {
+				tick++
+				s.world.Resources.Game.State.SetGameTicks(tick)
+				s.Flush(tick)
+			}
+			if got, dropped := sentTo(port), s.statDrop.Load()-drops; !slices.Equal(got, want) || dropped != int64(2-len(want)) {
+				t.Fatalf("%s, %s: two epochs of this run's went out on %v and %d were dropped, want %v and the rest", name, step.name, got, dropped, want)
+			}
 		}
 	}
 }

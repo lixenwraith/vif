@@ -799,8 +799,8 @@ a term it was never handed (`network.term_refused`) — a term is granted by a
 handoff record and never adopted from an artifact, so an unheralded higher term is
 a split brain to report rather than a fast successor to follow. Where the record of it
 would be taken from that link, the receiver asks for it there, once a second, with its
-own loss notice (`Authority.ask`), and a relay that brought it is no way up until a
-record names it again.
+own loss notice (`Authority.ask`), and the link that brought it is no way up until a
+record moves the receiver.
 
 | Message | Payload | Sent by |
 |---|---|---|
@@ -943,9 +943,10 @@ An instance sends only to the peers it is linked to, and knows each link as up,
 down or beside. A guest sends its own raw epochs and those of the participants
 behind it up its one link — the authority, else the relay it joined through or
 adopted (`NetworkResource.Relay`) — and a guest with no such link and the
-authority alive offers each tick's on one of the links not behind it in turn, adopting
-the one its first epoch to come back committed went out on, which is where the
-authority hears it; with the authority lost it holds them for the handoff to
+authority alive offers each tick's on one of the links not behind it in turn, following
+the one the newest of those epochs to come back committed went out on, which is where it
+is heard, and leaving a relay that sends its own raw epochs back, which follows it in
+turn; with the authority lost it holds them for the handoff to
 resend. The authority sends a committed copy down every link, the producer's
 included, which reads it for its age: a producer with nobody behind it (`Leaf`) gets
 its epoch's copy without the frames it holds and its sync's not at all. Each node

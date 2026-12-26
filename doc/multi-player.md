@@ -81,7 +81,7 @@ identity, and giving it a second name would cost the identity space its sentinel
 | Cadence | Each direct link gets a bounded correction plan derived from round-trip time, variation, delivered bytes, saturation, and correction demand. The whole-world convergence floor is fixed: a join whose link cannot carry one whole world per floor window is refused (`Corrections.AdmitLink`). Past admission it is reported as `snapshot.cadence_floor_breached` (D-24): by the authority for a link whose plan cannot hold it, and by a guest no whole world reached within the floor plus its grace. |
 | Playout lead | Per participant (§3.5): the worst recent age at which the authority committed its epochs, read off the committed copies, plus a relay tick; a participant behind a relay reads it off the same copies. The authority's is one tick. Nobody defers by anyone else's. Changes are local, journaled events. |
 | Commit and pacing | The authority commits every guest crossing — as stamped, late at its next tick, or void past `NetworkCommitLateTicks` — and relays only the committed copy. Every guest paces its tick interval so the authority's epochs land inside its band. A participant whose own crossings stay late is evicted by policy (§3.5). |
-| Mesh and relay | The session is a tree rooted at the authority. Raw epochs and syncs go up a participant's one link toward it — the authority, else the relay it joined through or adopted — bundled with those of the participants behind it; committed epochs, owner state, correction chunks and the producer's own committed copy go down, to the links that send raw artifacts or were served a join, a leaf's own copy as its age alone; succession records and departure notices flood every link. Each has its own duplicate suppression (epoch and sequence windows, sync sequence, chunk assembly, record content). A relay serves selective repair to the participants behind it from retained authority content, bounded by the transfer ceiling since it has no whole world to send instead, asks the authority for a whole world it cannot author, which reaches them through it, forwards its own committed copies to them, and names each with the tick it last proved in its own answer, which the authority's floor and flood count as a direct answer. The authority, and each relay on the way, takes a participant's raw artifacts on its own link, else its holder's, else — a person behind a relay — on the one that carries it (§5), and the authority retires one it holds no link to once it has had no news of it for the silence window (§5.4). |
+| Mesh and relay | The session is a tree rooted at the authority. Raw epochs and syncs go up a participant's one link toward it — the authority, else the relay it joined through or adopted — bundled with those of the participants behind it; committed epochs, owner state, correction chunks and the producer's own committed copy go down, to the links that send raw artifacts or were served a join, a leaf's own copy as its age alone; succession records and departure notices flood every link. Each has its own duplicate suppression (epoch and sequence windows, sync sequence, chunk assembly, record content). A relay serves selective repair to the participants behind it from retained authority content, bounded by the transfer ceiling since it has no whole world to send instead, asks the authority for a whole world it cannot author, which reaches them through it, forwards its own committed copies to them, and names each with the tick it last proved in its own answer, which the authority's floor and flood count as a direct answer. The authority, and each relay on the way, takes a participant's raw artifacts on its own link where that is down, else its holder's, else — a person behind a relay — on the one that carries it (§5), and the authority retires one it holds no link to once it has had no news of it for the silence window (§5.4). |
 | Reachability | In a migrate session a guest whose player lets it take over (`[play] takeover`, or a pinned `-listen`) binds a port of its own and declares it, and the coordinator publishes the whole succession chain on `MsgPeerList` and with the start gate. Every participant but a seat or a browser holds a link to the first candidate. A guest that did not ask, one that joined through a relay without `-listen`, a failed bind, or a host-policy session leaves a participant a leaf: it plays normally and is never a candidate (§5.1, §5.3). |
 | Host loss | The session's policy, its host's to choose and `host` unless it asked for `migrate`. `host`: nobody takes the session, and every survivor continues alone once its redial ends. `migrate` (`-authority migrate`, `:host <doors> migrate`): every survivor walks **the succession list**, each candidate taking a term of its own in its turn, with no vote, because every survivor reads the list from state it already holds identically; a guest whose own link dropped redials its host first. |
 | Hold | Only the host stops a session: its `:pause` crosses, every participant stops after the same tick, a joiner lands held, and the host's next epoch resumes everyone (§3.6). |
@@ -674,20 +674,20 @@ tick, hashes, and chunks across relays.
 
 Every instance takes a participant's raw artifacts on one link
 (`NetworkSystem.ingress`): its own, or for a bot its holder's, where that link is down,
-since one beside brings none; else the link that **carries** it, whichever leads here
-from whom it is behind. A person is behind the relay it joined at, named as it is given
-its place, at the authority and at each relay between, or as its membership report
-names one (`CarriedOn`), so nobody else speaks for it before its first epoch, and a
-relay whose own path moves takes those behind it along. Another link carries it only
-once that one has gone, another relay is named, or `NetworkEpochWindow` ticks passed
-with no epoch of its taken there, as when its run found another path (§5.1); a link of
-its own takes over as soon as it brings one, a peer link too. A departure, or a join
-given up, clears the
-record, and none is made for a place away until its return names one. A run whose relay
-departed, or brought a term it was not handed, forgets that one as its way up too
-(`NetworkSystem.LetGo`) until a record names it again: the identity may be another's
-next, and an epoch names no term, so another host's copies would pass for its own's
-([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)).
+one it joined by however quiet, since one beside brings none; else the link that
+**carries** it, whichever leads here from whom it is behind. A person is behind the
+relay it joined at, named as it is given its place, at the authority and at each relay
+between, or as its membership report names one (`CarriedOn`), so nobody else speaks for
+it before its first epoch, and a relay whose own path moves takes those behind it along.
+Another link carries it only once that one has gone, another relay is named, or
+`NetworkEpochWindow` ticks passed with no epoch of its taken there, as when its run
+found another path (§5.1); a link of its own takes over as soon as it brings one, a peer
+link too. A departure, or a join given up, clears the record, and none is made for a
+place away until its return names one. A run whose relay departed, or brought a term it
+was not handed, forgets that one as its way up too (`NetworkSystem.LetGo`): the identity
+may be another's next, and an epoch names no term
+([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)). A link that
+brought a later term stays no way up until a record moves the run.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
@@ -926,7 +926,9 @@ A participant with no path to its authority, a person whose relay's link went,
 first redials the door it joined that relay at for one window, as step 2 redials a
 host, and a relay still running admits it back into its place; refused, nothing
 answering, or past the window, it walks every candidate for one that carries it and
-forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`).
+forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`). One
+that let its relay go with the link standing (§5) walks at once, and redials that door
+as the link closes, its walk's time started over.
 A guest whose own link to a host still running dropped, and whose redial cannot
 reach that host, rejoins under its key through the candidates it walks to
 (`Membership.rejoinThrough`): the port of one relaying for others takes the join as

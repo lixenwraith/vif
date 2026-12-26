@@ -106,9 +106,9 @@ func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 }
 
 // TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource: the forward window comes
-// before the epoch window, which takes any tick above a source's newest: one epoch
-// near the end of the range would carry that there, and have every ordinary one after
-// it refused as late, a committed copy where it applies and a raw one at a relay.
+// before the epoch window, which takes any tick above a source's newest, so an epoch
+// near the end of the range leaves that where it was: a committed copy where it applies
+// and a raw one at a relay.
 func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
