@@ -59,9 +59,9 @@ type stub struct {
 
 	// What a walk asks of the run: whether it redials the authority it lost and
 	// which, whether it relays for others, whom it marked behind it and the link each
-	// one it holds none to is carried on, and whether it has lost every path to its
-	// authority, or found one through path since it joined. dialing is a redial's first
-	// look at its wait, made before Redial returns as a run's dial loop may make it.
+	// one it holds none to is carried on, whether it has lost every path to its
+	// authority, and the relay it follows it through. dialing is a redial's first look
+	// at its wait, made before Redial returns as a run's dial loop may make it.
 	redial    bool
 	redials   []link.PeerID
 	dialing   func(lost link.PeerID)
@@ -165,15 +165,24 @@ func (s *stub) Reaches() bool {
 }
 
 // WayUp is the link of the authority the run follows, or of the relay it follows it
-// through: the one a path was found through since, else the one its offer or its
-// record named.
+// through: the one its offer or its record named, or a path was found through since.
 func (s *stub) WayUp(from uint32) bool {
 	s.u.mu.Lock()
-	host, local, relay := s.u.holder, s.u.local, s.u.relay
+	host, local := s.u.holder, s.u.local
 	s.u.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return from != 0 && host != local && (from == uint32(host) || from == cmp.Or(s.path, uint32(relay)))
+	return from != 0 && host != local && (from == uint32(host) || from == s.path)
+}
+
+// LetGo drops the relay the run follows, which leaves it no way up but a link to its host.
+func (s *stub) LetGo(from uint32) {
+	linked := s.u.linked(s.u.Holder())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if from != 0 && from == s.path {
+		s.path, s.cut = 0, !linked
+	}
 }
 
 // Carries is a link served here, or any once relaying is on.
@@ -307,6 +316,9 @@ func (s *stub) AuthorityChanged(rec network.HandoffRecord, mine bool, via link.P
 	s.mu.Lock()
 	s.handoffs = append(s.handoffs, adopted{rec: rec, mine: mine, via: via})
 	s.cut = false
+	if via != 0 {
+		s.path = uint32(via)
+	}
 	s.mu.Unlock()
 	if mine {
 		s.u.corrections.BecomeAuthority(rec)
@@ -443,6 +455,7 @@ func (r *run) open(host link.PeerID, chain network.SuccessionChain, fixed bool) 
 
 // openThrough is open for a run that joined through relay, zero for its host's own door.
 func (r *run) openThrough(relay, host link.PeerID, chain network.SuccessionChain, fixed bool) {
+	r.world.path = uint32(relay)
 	r.u.Open(network.SessionOffer{
 		Host: host, Assigned: link.PeerID(r.world.local), Relay: relay, Term: network.FirstTerm,
 		Roster: r.world.WorldRoster(), Chain: chain, FixedAuthority: fixed,

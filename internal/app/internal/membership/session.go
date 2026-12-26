@@ -1488,7 +1488,7 @@ func (m *Membership) nextParticipantLocked() network.RosterEntry {
 // participant leaves.
 func (m *Membership) participantDeparted(id uint32, final bool) bool {
 	if final && link.PeerID(id) == m.joinedThrough {
-		m.joinedThrough = 0 // its identity may be another's next, which is no way up here
+		m.joinedThrough = 0 // its identity may be another's next, whose door is not its own
 	}
 	return m.leaveRoster(link.PeerID(id), final)
 }

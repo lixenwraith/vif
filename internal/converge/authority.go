@@ -86,8 +86,10 @@ type Authority struct {
 	// than applied over the first.
 	accepted map[network.AuthorityTerm]network.HandoffRecord
 
-	// nextAsk is when this instance may next ask for the record of a later term; see ask.
+	// nextAsk is when this instance may next ask for the record of a later term, and
+	// refused the last term whose record it said it refused; see ask.
 	nextAsk time.Time // [wall]
+	refused network.AuthorityTerm
 
 	// fork marks a local continuation: this instance lost the authority, no
 	// succession was possible, and what it is running is its own game from the last
@@ -133,9 +135,10 @@ type Authority struct {
 	resumeBy   time.Time // [wall]
 
 	// cutSince is when this instance lost every path to its authority, zero while it
-	// has one, and cutRedialing that it redials the relay it lost that path at,
-	// its walk waiting; see driveCutOff.
+	// has one, cutLinked that the relay it had one through is linked yet, let go, and
+	// cutRedialing that it redials that relay, its walk waiting; see driveCutOff.
 	cutSince     time.Time // [wall]
+	cutLinked    bool
 	cutRedialing bool
 
 	// reconcileAt is the tick at which a successor that took the term reconciles
@@ -476,7 +479,7 @@ func (u *Authority) Open(o network.SessionOffer, local link.PeerID) {
 	u.fixed = o.FixedAuthority
 	u.direct, u.relay = o.Relay == 0 && o.Host != local, o.Relay
 	u.fork = false
-	u.record = network.HandoffRecord{}
+	u.record, u.refused = network.HandoffRecord{}, 0
 	clear(u.accepted)
 	u.contested, u.lost, u.opened, u.walkFrom = 0, 0, time.Time{}, time.Time{}
 	u.redialing, u.published, u.cutSince, u.cutRedialing = false, false, time.Time{}, false
@@ -559,8 +562,8 @@ func (u *Authority) Migrating() bool {
 // admit is the wire gate: whether an artifact produced under term may be acted on.
 // Older is ignored, equal acted on, newer refused rather than adopted — only a
 // handoff record may raise this instance's term, so an artifact under a term nobody
-// handed it is a fork or a skipped succession. Both are reported, neither followed, and
-// the record that would hand it over is asked for (ask).
+// handed it is a fork or a skipped succession. Both are reported, neither followed: the
+// record that would hand it over is asked for, and the relay that brought it let go.
 func (u *Authority) admit(term network.AuthorityTerm, from uint32) bool {
 	u.mu.Lock()
 	held, fork := u.term, u.fork
@@ -583,6 +586,7 @@ func (u *Authority) admit(term network.AuthorityTerm, from uint32) bool {
 			"This instance is a local fork; the session has elected a new authority and cannot be rejoined", parameter.StatusAlert)
 	}
 	u.ask(from)
+	u.inst.LetGo(from)
 	return false
 }
 
@@ -610,6 +614,7 @@ func (u *Authority) ask(from uint32) {
 	if body, err := network.EncodeAuthorityReport(rep.Sign(u.inst.LocalKey())); err == nil {
 		port.Send(from, uint8(network.MsgAuthorityReport), body)
 	}
+	u.reach.await(now)
 }
 
 // refuse records and reports one artifact turned away by the term gate.
@@ -977,19 +982,25 @@ func (u *Authority) driveWalk(now time.Time) {
 }
 
 // driveCutOff gives up a session this instance has had no path to for as long as a
-// walk down the whole list takes: no candidate it reached carries it.
+// walk down the whole list takes: no candidate it reached carries it. It starts over as
+// the link of a relay let go closes, since only then does that one's door take it back.
 func (u *Authority) driveCutOff(cut bool, now time.Time) {
 	u.mu.Lock()
+	relay := u.relay
 	if !cut {
 		u.cutSince, u.cutRedialing = time.Time{}, false
-		u.mu.Unlock()
+	}
+	u.mu.Unlock()
+	if !cut {
 		return
 	}
-	opened := u.cutSince.IsZero()
+	linked := u.linked(relay)
+	u.mu.Lock()
+	opened := u.cutSince.IsZero() || u.cutLinked && !linked
 	if opened {
-		u.cutSince = now
+		u.cutSince, u.cutLinked = now, linked
 	}
-	since, holder, chain, relay := u.cutSince, u.holder, slices.Clone(u.chain), u.relay
+	since, holder, chain := u.cutSince, u.holder, slices.Clone(u.chain)
 	u.mu.Unlock()
 	if opened {
 		u.redialRelay(relay)
@@ -1631,7 +1642,13 @@ func (u *Authority) onHandoff(from uint32, body []byte) {
 		u.log.Warn("session", "msg", "handoff refused",
 			"peer", from, "term", uint64(rec.Term), "authority", uint64(rec.Authority),
 			"error", err.Error())
-		u.inst.SetStatusMessage("Refused a conflicting authority handoff: "+err.Error(), parameter.StatusAlert)
+		u.mu.Lock()
+		said := u.refused == rec.Term
+		u.refused = rec.Term
+		u.mu.Unlock()
+		if !said { // asked for again each pass while its host is linked
+			u.inst.SetStatusMessage("Refused a conflicting authority handoff: "+err.Error(), parameter.StatusAlert)
+		}
 	}
 }
 

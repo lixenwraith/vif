@@ -2194,6 +2194,23 @@ ends does the reverse: the host keeps its entry and the guests drop it. The hold
 the chain due whenever it drops an entry or takes one back, and publishes an empty chain
 too.
 
+### Have an epoch name the term it was committed under
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/event/wire.go` (`WireBatch`), `internal/system/network.go`
+  (`otherRun`, `mayBring`, `adoptRelay`), `internal/network/protocol.go`
+- Guide: [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity),
+  [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
+
+A correction, a manifest and a record name their authority term; an epoch and an owner
+sync name their game (`Run`) alone, so a run knows its host's copies by the link they
+came on. A relay that went over to a host the run does not follow is let go as the next
+index it sends names a later term, a correction's cadence after that host's first
+epochs, and is taken back while that host still commits the run's own, until its floor.
+The term beside `Run`, stamped as a batch is committed and read where `Run` is, holds
+both. It moves `ProtocolVersion`.
+
 ### Pin the netcode rules only examples hold
 
 - Priority: P2

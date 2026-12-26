@@ -407,6 +407,17 @@ func (r *Reach) retrySuccession() {
 	r.statAttempts.Add(1)
 }
 
+// await has the next pass of a walk wait one from now: what was asked of a relay let go
+// is a round trip away, and may be the way up back.
+func (r *Reach) await(now time.Time) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.nextPass = now.Add(parameter.NetworkRejoinPassInterval)
+	r.mu.Unlock()
+}
+
 // dial opens one peer link off this loop, one attempt per participant at a time, as a
 // connect nothing answers takes the whole timeout, on the transport it was decided on,
 // which a :leave may have replaced since; none in a session pinned to its host, which

@@ -799,7 +799,8 @@ a term it was never handed (`network.term_refused`) — a term is granted by a
 handoff record and never adopted from an artifact, so an unheralded higher term is
 a split brain to report rather than a fast successor to follow. Where the record of it
 would be taken from that link, the receiver asks for it there, once a second, with its
-own loss notice (`Authority.ask`).
+own loss notice (`Authority.ask`), and a relay that brought it is no way up until a
+record names it again.
 
 | Message | Payload | Sent by |
 |---|---|---|

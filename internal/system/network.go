@@ -868,12 +868,7 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 				s.carriers[id] = carrierRecord{}
 			}
 		}
-		if s.relay == p.Participant {
-			s.relay = 0
-		}
-		if r := s.world.Resources.Network; r != nil && r.Relay == p.Participant {
-			r.Relay = 0 // which refreshLink reads a relay of none back from
-		}
+		s.LetGo(p.Participant)
 	}
 	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
 		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
@@ -2968,6 +2963,18 @@ func (s *NetworkSystem) Relays(id uint32) bool {
 func (s *NetworkSystem) FollowThrough(id uint32) {
 	if id != 0 {
 		s.relay = id
+	}
+}
+
+// LetGo has the relay this instance follows, where it is id, be no way up any more:
+// that one departed, or went over to a host this run does not follow, whose copies name no
+// term to tell them by. FollowThrough takes it back. Caller holds the world lock.
+func (s *NetworkSystem) LetGo(id uint32) {
+	if s.relay == id {
+		s.relay = 0
+	}
+	if r := s.world.Resources.Network; r != nil && r.Relay == id {
+		r.Relay = 0 // which refreshLink reads a relay of none back from
 	}
 }
 

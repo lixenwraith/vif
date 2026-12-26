@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/system"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -133,6 +135,7 @@ func (behind) Up() uint32              { return 0 }
 func (behind) Carries(uint32) bool     { return false }
 func (behind) Carry(uint32)            {}
 func (behind) CarriedOn(_, _ uint32)   {}
+func (behind) LetGo(uint32)            {}
 func (behind) WayUp(uint32) bool       { return false }
 func (behind) Carrier(uint32) uint32   { return 0 }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
@@ -312,23 +315,31 @@ func TestARelayedArrivalCrossesOnce(t *testing.T) {
 	}
 }
 
-// TestARelayGoneForGoodIsNoWayUp: the relay a run joined through is named to the network
-// system as its authority changes while that relay's place is its own, away included, and
-// no more once it left for good, when its identity may be another's.
-func TestARelayGoneForGoodIsNoWayUp(t *testing.T) {
+// TestARunsRelayIsNamedAsItsSessionOpens: the relay a run joined through is named to the
+// network system as its session opens and not as its authority changes, since that system
+// forgets one that departed or went over to another host. It is still the door this run
+// redials while its place is its own, away included, and not once it left for good.
+func TestARunsRelayIsNamedAsItsSessionOpens(t *testing.T) {
 	t.Parallel()
 	const relay = 2
 	_, _, deep := relayedSession(t)
 	deep.world.Resources.Network = engine.NewNetworkResource(network.NewMesh().Node(3))
-	deep.joinedThrough = relay
+	_, deep.authority, _ = converge.New(tickless{}, snapshot.Telemetry{}, deep.world.Resources.Status)
+	deep.openAuthorityLocked(network.SessionOffer{Host: 1, Relay: relay, Term: network.FirstTerm, Roster: deep.sessionRoster}, 3)
+	r := deep.world.Resources.Network
+	if r.Relay != relay {
+		t.Fatalf("a run that joined through participant %d names %d", relay, r.Relay)
+	}
+	r.Relay = 0
+	if deep.publishAuthorityResourceLocked(); r.Relay != 0 {
+		t.Errorf("a relay forgotten since is named again, participant %d, as the authority changes", r.Relay)
+	}
 	for _, tt := range []struct {
 		final bool
-		want  uint32
+		want  link.PeerID
 	}{{false, relay}, {true, 0}} {
-		deep.participantDeparted(relay, tt.final)
-		deep.publishAuthorityResourceLocked()
-		if got := deep.world.Resources.Network.Relay; got != tt.want {
-			t.Errorf("its relay departed, for good %t: the way up is participant %d, want %d", tt.final, got, tt.want)
+		if deep.participantDeparted(relay, tt.final); deep.joinedThrough != tt.want {
+			t.Errorf("its relay departed, for good %t, a run redials the door of participant %d, want %d", tt.final, deep.joinedThrough, tt.want)
 		}
 	}
 }

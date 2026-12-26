@@ -61,9 +61,11 @@ type Instance interface {
 	// Reaches reports a path to the authority: a link to it, or a relay that carries
 	// this instance. WayUp reports a link it hears that authority on, the authority's
 	// own or that relay's, by identity: a frame is read after its link closed, and a
-	// path found since the join moves it.
+	// path found since the join moves it. LetGo drops from as that relay, until a record
+	// or a path found names it again.
 	Reaches() bool
 	WayUp(from uint32) bool
+	LetGo(from uint32)
 	// Carries reports a link whose participant this instance carries: one that joined
 	// through it, or any once its player turned relaying on. Carry marks one behind it,
 	// which the authority's artifacts then flow down to. CarriedOn names the link one it

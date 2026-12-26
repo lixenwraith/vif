@@ -683,8 +683,11 @@ once that one has gone, another relay is named, or `NetworkEpochWindow` ticks pa
 with no epoch of its taken there, as when its run found another path (§5.1); a link of
 its own takes over as soon as it brings one, a peer link too. A departure, or a join
 given up, clears the
-record, and none is made for a place away until its return names one; a run whose relay
-departed forgets that one as its way up too, since the identity may be another's next.
+record, and none is made for a place away until its return names one. A run whose relay
+departed, or brought a term it was not handed, forgets that one as its way up too
+(`NetworkSystem.LetGo`) until a record names it again: the identity may be another's
+next, and an epoch names no term, so another host's copies would pass for its own's
+([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)).
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it

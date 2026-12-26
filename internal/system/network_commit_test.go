@@ -1619,6 +1619,61 @@ func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testin
 	}
 }
 
+// TestARelayLetGoIsNoWayUp: a relay that went over to a host this run does not follow
+// brings that one's copies, and an epoch names no term, so once it is let go nothing
+// committed is taken off its link, whether the run has one to its authority or looks for a
+// path from then on. A record followed through it makes it the way up again; letting go of
+// anybody else changes nothing.
+func TestARelayLetGoIsNoWayUp(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		peers  []uint32
+		sentOn []uint32 // where two ticks' epochs go once the relay is let go
+	}{
+		"with a link to its authority": {[]uint32{1, 2, 4}, []uint32{1, 1}},
+		"with no other path":           {[]uint32{2, 4}, []uint32{4, 2}},
+	} {
+		port := &linkedPort{peers: tc.peers}
+		s := sessionSystem(t, 3, 100, port)
+		s.Flush(100)
+		s.world.Resources.Network.Relay = 2 // the relay it joined through
+		produced := uint64(100)
+		// taken is how many of a committed copy and an epoch of the authority's this run
+		// schedules off the relay's link
+		taken := func() int {
+			produced++
+			s.refreshLink(port)
+			before := scheduledCount(s)
+			s.scheduleCrossings(2, boundsBatch(t, 4, produced, 200, 1, 0))
+			s.scheduleCrossings(2, seqBatch(t, 1, produced, 200, produced))
+			return scheduledCount(s) - before
+		}
+		if got := taken(); got != 2 {
+			t.Fatalf("%s: off the relay it follows %d of 2 were taken", name, got)
+		}
+		s.LetGo(4)
+		if got := taken(); got != 2 {
+			t.Fatalf("%s: with a participant beside its relay let go, %d of 2 off the relay were taken", name, got)
+		}
+		s.LetGo(2)
+		if got, claims := taken(), s.statForged.Load(); got != 0 || claims != 2 {
+			t.Fatalf("%s: off a relay let go %d were taken and %d counted, want none and 2", name, got, claims)
+		}
+		port.sent = nil
+		for tick := uint64(101); tick <= 102; tick++ {
+			s.world.Resources.Game.State.SetGameTicks(tick)
+			s.Flush(tick)
+		}
+		if got := sentTo(port); !slices.Equal(got, tc.sentOn) {
+			t.Fatalf("%s: its relay let go, a run's epochs went out on %v, want %v", name, got, tc.sentOn)
+		}
+		s.FollowThrough(2)
+		if got := taken(); got != 2 {
+			t.Fatalf("%s: with a record followed through the relay again, %d of 2 off it were taken", name, got)
+		}
+	}
+}
+
 // TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt: a held session stands at one tick
 // with crossings still due after it, which a joiner given that world never heard.
 // They go to it as the committed epochs they went out in; an own crossing not yet

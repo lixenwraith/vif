@@ -126,6 +126,7 @@ type relayLinks interface {
 	Relays(id uint32) bool
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
+	LetGo(id uint32)
 }
 
 // links runs fn on the network system under the world lock; a run without one
@@ -160,6 +161,8 @@ func (m *Membership) Carries(id uint32) (carries bool) {
 func (m *Membership) Carry(id uint32) { m.links(func(l relayLinks) { l.Carry(id) }) }
 
 func (m *Membership) CarriedOn(id, on uint32) { m.links(func(l relayLinks) { l.CarriedOn(id, on) }) }
+
+func (m *Membership) LetGo(id uint32) { m.links(func(l relayLinks) { l.LetGo(id) }) }
 
 func (m *Membership) WayUp(from uint32) (up bool) {
 	m.links(func(l relayLinks) { up = l.WayUp(from) })
@@ -405,7 +408,10 @@ func (m *Membership) openAuthority(o network.SessionOffer, local link.PeerID) {
 	}
 	m.joinedThrough = o.Relay
 	m.authority.Open(o, local)
-	m.publishAuthorityResource()
+	m.world.RunSafe(func() {
+		m.nameRelayLocked()
+		m.publishAuthorityResourceLocked()
+	})
 }
 
 // openAuthorityLocked is openAuthority for a caller that already holds the world
@@ -417,7 +423,17 @@ func (m *Membership) openAuthorityLocked(o network.SessionOffer, local link.Peer
 	}
 	m.joinedThrough = o.Relay
 	m.authority.Open(o, local)
+	m.nameRelayLocked()
 	m.publishAuthorityResourceLocked()
+}
+
+// nameRelayLocked names the relay this run joined through to the network system, as its
+// session opens and not as its authority changes: it forgets one that departed or went
+// over to another host, whose link is no way up any more. Caller MUST hold updateMutex.
+func (m *Membership) nameRelayLocked() {
+	if r := m.world.Resources.Network; r != nil {
+		r.Relay = uint32(m.joinedThrough)
+	}
 }
 
 // applyAuthorityChange adopts the membership a handoff carries exactly, which keeps
@@ -790,7 +806,6 @@ func (m *Membership) publishAuthorityResourceLocked() {
 	if r := m.world.Resources.Network; r != nil {
 		r.Authority.Store(holder)
 		r.Term.Store(uint64(term))
-		r.Relay = uint32(m.joinedThrough)
 	}
 	m.world.LatchSession()
 }
