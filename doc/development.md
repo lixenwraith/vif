@@ -689,16 +689,17 @@ Tests cover `cmd/vif`, the headless/replay application harness
 (seeded soak, mutation, bisect, reset, journal density, replay, operator-state
 comparison, staged corrections, hosting, joins, migration, mesh reach and the
 dedicated host), the network protocol and handshake, the admission tokens and
-fuzz targets over the handshake frames a stranger's bytes reach, the router's in-band
-exchange, the account exchange against a stand-in service, convergence, snapshots, clocks,
-scheduler and time control, event journaling and authored scripts,
-input/help/mode commands, FSM staging and local-lifecycle reconciliation, the
-session lifecycle and probe, parameters, profiling, audio, genetics, vectors and
-geometry, cell mapping, physics, the WebSocket and link-pace packages, the session
-router, `vif-log`, and selected system and renderer surfaces. Coverage is
-selective: many gameplay systems and renderers, content parsing, the generator and
-the other `tool/*` commands have no focused test file. Programs under `sandbox/`
-are experiments, not tests.
+fuzz targets over what a stranger's bytes and then a peer's reach (the handshake frames,
+a wire batch and its payloads, a peer's crossings on a world that plays them, a capture
+and the exchange that corrects one, a player frame), the router's in-band exchange, the
+account exchange against a stand-in service, convergence, snapshots, clocks, scheduler
+and time control, event journaling and authored scripts, input/help/mode commands, FSM
+staging and local-lifecycle reconciliation, the session lifecycle and probe, parameters,
+profiling, audio, genetics, vectors and geometry, cell mapping, physics, the WebSocket
+and link-pace packages, the session router, `vif-log`, and selected system and renderer
+surfaces. Coverage is selective: many gameplay systems and renderers, content parsing,
+the generator and the other `tool/*` commands have no focused test file. Programs under
+`sandbox/` are experiments, not tests.
 
 `BenchmarkHeadlessTicks` in `internal/app` ticks a driven App on the embedded
 scenario, on `td` and on `cave`; run it with `-benchtime=1500x -benchmem` so

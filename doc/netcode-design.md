@@ -1146,7 +1146,9 @@ The approaches are in three batches, and §5 orders them.
   each store's changed rows, removed entities and order. A receiver bounds every
   count by the bytes left, at the fewest a row or an element of it takes in its
   columns, which the generator writes beside the count, and the entities a store
-  names by `parameter.SnapshotStoreMaxRows`. The manifest's rows, the shards and the
+  names by `parameter.SnapshotStoreMaxRows`; holding the rows to their ranges
+  (`World.ValidateSharedWorld`) takes 1.0 ms of the 12.6 a td world's stage does. The
+  manifest's rows, the shards and the
   journals stay JSON, so the manifest version and the journal schema hold; the
   integrity hash stays over the rows' hashes in capture order, which a receiver's
   row encoder reuses for every cell that held.
