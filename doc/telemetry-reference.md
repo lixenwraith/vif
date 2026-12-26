@@ -305,7 +305,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 |---|---|
 | `snapshot.bytes`, `snapshot.capture_us`, `snapshot.encode_us` (int) | The last shared-world capture this instance read: its encoded length, its cost under the world lock (the one stall a join is allowed), and its encoding cost outside the lock |
 | `snapshot.stage_us`, `snapshot.commit_us`, `snapshot.project_us`, `snapshot.write_us`, `snapshot.install_tick`, `snapshot.catch_up_ticks` (int) | The last install: staging cost, commit cost and its two parts under the live lock (the ticks the staging world simulated, then the comparison of its stores against the live ones in place and the write), the tick it described, and the ticks simulated afterwards to close the gap |
-| `snapshot.keyframes` (int) | Whole captures this host published, as a join gate or a cadence keyframe |
+| `snapshot.keyframes` (int) | Whole captures this host made, for a join, the keyframe cadence or a peer's request |
 | `snapshot.corrections_sent`, `snapshot.correction_bytes_sent` (int) | Corrections broadcast, keyframes and deltas together, and their total size |
 | `snapshot.corrections_applied` (int) | Corrections this instance installed |
 | `snapshot.corrections_refused` (int) | Corrections that could not be resolved: a delta against a keyframe not held, or a body its header does not describe. The next keyframe is self-sufficient |
@@ -325,7 +325,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.sections_compared`, `snapshot.pages_compared` (int) | Section hashes examined, and page hashes computed while descending into disagreeing sections |
 | `snapshot.hash_us` (int) | What indexing and comparing a capture cost outside the world lock. Read it beside `capture_us` |
 | `snapshot.selective_bytes` (int) | The measured wire cost of a non-keyframe correction, which the cadence controller and admission are priced from |
-| `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, pages in a repair that was not applied, and pages spliced into a capture whose root then verified |
+| `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, pages in a repair that was not applied with the requests refused, and pages spliced into a capture whose root then verified |
 | `snapshot.shard_bytes_sent`, `snapshot.shard_bytes_received`, `snapshot.request_bytes` (int) | Repair cost per peer from each end, and what this instance's own answers to indexes cost; a holder's sent figures include the in-process links of its own seats |
 | `snapshot.{pages,entities,cells}_repaired` (int), `snapshot.repair_sections` (string) | Pages a verified repair replaced, the distinct entities behind them and the rows it wrote, and the sections the last one moved, which the debug record `repair rows` names row by row |
 | `snapshot.proof_failures` (int) | Repairs whose rows or result did not reproduce their declared hash. Nothing was written |

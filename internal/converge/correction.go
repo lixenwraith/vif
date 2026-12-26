@@ -201,6 +201,10 @@ type peerPublisher struct {
 	// next round, so a lost or late frame costs a round trip rather than a stall.
 	flight owedSend
 	owed   *owedSend
+
+	// worldTick is the newest tick this peer had been sent, a whole world's or an index's,
+	// as the last frame of its last whole world left; see answered.
+	worldTick uint64
 }
 
 // owedSend is one thing a peer is owed: a correction body in chunks, or one answer
@@ -224,6 +228,13 @@ func (p *peerPublisher) owe(s owedSend) {
 		return
 	}
 	p.owed = &s
+}
+
+// answered reports a whole world on its way to this peer that a request naming tick was
+// made without: one owed, one leaving, or one that left behind the index of that tick,
+// which the peer reads after it.
+func (p *peerPublisher) answered(tick uint64) bool {
+	return p.flight.whole && len(p.flight.frames) > 0 || p.owed != nil && p.owed.whole || tick <= p.worldTick
 }
 
 // drains reports whether this peer's link delivers size bytes within
@@ -638,7 +649,9 @@ func (c *Corrections) releaseLocked(port engine.NetworkPort) {
 				p.refused++
 				break
 			}
-			p.flight.frames = p.flight.frames[1:]
+			if p.flight.frames = p.flight.frames[1:]; len(p.flight.frames) == 0 && p.flight.whole {
+				p.worldTick = max(p.flight.tick, p.manifestTick)
+			}
 		}
 		// What the link did not take waits on it, and a link past the bound would hold
 		// the next frame: the session's other frames share it and can keep it there
@@ -924,7 +937,10 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	c.nextBroadcast = 0
 	for _, p := range c.peers {
 		p.nextTick, p.manifestTick, p.answeredTick, p.provedTick = 0, 0, 0, 0
-		p.flight, p.owed = owedSend{}, nil
+		p.flight, p.owed, p.worldTick = owedSend{}, nil, 0
+		for i := range p.relayed {
+			p.relayed[i].Proved = 0
+		}
 	}
 	c.selective.retained = nil
 	c.tel.RelayRetained.Store(0)

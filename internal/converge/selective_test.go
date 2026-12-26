@@ -123,6 +123,190 @@ func TestWhatABusyLinkIsOwedFollowsWithoutAPublication(t *testing.T) {
 	t.Fatalf("the guest holds tick %d; the world owed behind the first never followed it", guest.world.installedTick())
 }
 
+// TestAWholeWorldOnItsWayAnswersItsPeer: a guest asks for a whole world in each answer
+// until it has read one, so while its link is owed one behind another transfer, is being
+// sent it, or has yet to deliver it, what the guest asks is answered already: one is made
+// for it and sent once, however many indexes the link brings it meanwhile.
+func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
+	t.Parallel()
+	host, guest, runs := slowLink(t)
+	for _, r := range runs {
+		r.world.port.(*link.MeshPort).SetShape(link.LinkShape{BytesPerTick: 5000})
+	}
+	repair, err := link.EncodeSnapshotChunksOf(1, 1, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.c.sendOwed(host.world.port, 2, owedSend{typ: network.MsgStateShard, frames: repair, tick: 1})
+	asked := int64(0)
+	for i, since := 0, 0; since < 8; i++ {
+		if i == 100 {
+			t.Fatal("the guest never held the world it asked for")
+		}
+		for _, r := range runs {
+			r.world.advance(1)
+		}
+		waits := guest.world.installs() == 0
+		if waits {
+			guest.c.wantWholeWorld()
+		}
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 1)
+		switch landed := guest.world.installs() > 0; {
+		case !landed:
+			asked = guest.stat("snapshot.request_bytes")
+		case waits:
+			discard(host) // an index read beside the world's last chunk is answered ahead of it
+		default:
+			since++
+		}
+	}
+	made, sent, size := host.stat("snapshot.keyframes"), host.stat("snapshot.correction_bytes_sent"), int64(len(host.c.keyBody))
+	if asked == 0 || made != 1 || sent != size || guest.world.installs() != 1 {
+		t.Fatalf("a guest that asked in %d bytes until its world landed had %d made, %d bytes of it sent and %d installed, want one of %d bytes",
+			asked, made, sent, guest.world.installs(), size)
+	}
+}
+
+// TestAKeyframeIsMadeOnRequestOnceACadence: one capture answers every link's request for a
+// whole world it is new enough for, and one that needs a newer inside the fastest cadence is
+// left for the peer's next answer, the peer kept in the exchange that brings it. A held
+// clock passes no cadence, so its tick's world is made at once.
+func TestAKeyframeIsMadeOnRequestOnceACadence(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}})
+	host, guests := runs[0], runs[1:]
+	round := func(asks func(*run)) (made int64) {
+		t.Helper()
+		before := host.stat("snapshot.keyframes")
+		for _, r := range runs {
+			r.world.advance(1)
+		}
+		for _, g := range guests {
+			asks(g)
+		}
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 3)
+		return host.stat("snapshot.keyframes") - before
+	}
+	holds := func(want uint64) {
+		t.Helper()
+		for i, g := range guests {
+			if got := g.world.installedTick(); got != want {
+				t.Fatalf("at tick %d guest %d last installed the world of %d, want %d", host.world.Position().Tick, i+2, got, want)
+			}
+		}
+	}
+	world := func(g *run) { g.c.wantWholeWorld() }
+	round(func(*run) {})
+	holds(2) // the first publication, which every later one is an index beside
+	round(func(*run) {})
+
+	if made := round(world); made != 1 {
+		t.Fatalf("two links asking at one tick had %d captures made, want one", made)
+	}
+	holds(4)
+	if made := round(world); made != 0 {
+		t.Fatalf("a tick after the last capture a request had %d made, want it left", made)
+	}
+	holds(4)
+	if made := round(func(*run) {}); made != 1 {
+		t.Fatalf("the answers that repeated the request had %d captures made, want one", made)
+	}
+	holds(6)
+
+	host.world.setHeld(true)
+	if made := round(world); made != 1 {
+		t.Fatalf("a held host asked for its tick's world made %d, want it", made)
+	}
+	holds(7)
+	host.world.setHeld(false)
+
+	// Another run's ticks start over, and a world the last one was sent answers none of it.
+	for _, r := range runs {
+		cap := capture(1, 0)
+		cap.Header.Run++
+		r.world.setWorld(seal(cap))
+		r.world.stamp.Run++
+	}
+	host.c.publishMu.Lock()
+	for _, p := range host.c.peers {
+		p.capacity = 1 // a link that takes no whole world on schedule
+	}
+	host.c.publishMu.Unlock()
+	round(world)
+	holds(2)
+
+	host.c.publishMu.Lock()
+	host.c.sizes.Keyframe = 1 // every repair is wider than the world it stands in for
+	host.c.publishMu.Unlock()
+	apart := func(g *run) { diverge(g, 9) }
+	if made := round(apart); made != 0 {
+		t.Fatalf("a tick after the last capture a repair too wide had %d made, want it left", made)
+	}
+	if made := round(apart); made != 1 {
+		t.Fatalf("a peer whose wide repair was left had %d captures made at its next index, want one", made)
+	}
+	holds(4)
+}
+
+// TestARequestNamesNoTickPastTheClock: a request answers an index this instance made, so
+// one that names a tick past its clock is no proof and is sent nothing. A proof it carries
+// of one behind its sender is none past the clock, the request taken all the same, and a
+// reset restarts the ticks, so what the run before it proved goes with it.
+func TestARequestNamesNoTickPastTheClock(t *testing.T) {
+	t.Parallel()
+	host, _ := exchange(t)
+	at := host.world.Position()
+	leaf := func() uint64 {
+		host.c.publishMu.Lock()
+		defer host.c.publishMu.Unlock()
+		return host.c.provedLocked([]uint32{2})[3]
+	}
+	for _, tc := range []struct {
+		when         string
+		tick, proved uint64
+		world, taken bool
+		leaf         uint64
+	}{
+		{"a proof past the clock", at.Tick + 1, 0, false, false, 0},
+		{"a whole world past the clock", at.Tick + 1, 0, true, false, 0},
+		{"a relayed proof past the clock", at.Tick, at.Tick + 1, false, true, 0},
+		{"a proof at the clock", at.Tick, at.Tick, false, true, at.Tick},
+	} {
+		body, err := snapshot.EncodeCorrectionRequest(snapshot.CorrectionRequest{
+			Version: snapshot.ManifestVersion, Schema: snapshot.Schema, Run: at.Run, Term: network.FirstTerm,
+			Tick: tc.tick, Keyframe: tc.world, Relayed: []snapshot.RelayedLeaf{{ID: 3, Proved: tc.proved}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused, made := host.stat("snapshot.shards_refused"), host.stat("snapshot.keyframes")
+		host.c.ReceiveSelective(uint8(network.MsgStateRequest), 2, body)
+		host.c.Apply()
+		if taken := host.c.Selective().PeerState[2].AnsweredTick == tc.tick; taken != tc.taken || (host.stat("snapshot.shards_refused") == refused) != tc.taken {
+			t.Errorf("%s was taken %t with %d refused, want %t", tc.when, taken, host.stat("snapshot.shards_refused")-refused, tc.taken)
+		}
+		if host.stat("snapshot.keyframes") != made {
+			t.Errorf("%s had a world made for it", tc.when)
+		}
+		if got := leaf(); got != tc.leaf {
+			t.Errorf("%s has the one behind it proved at %d, want %d", tc.when, got, tc.leaf)
+		}
+	}
+	host.world.mu.Lock()
+	host.world.stamp.Run++
+	host.world.mu.Unlock()
+	host.c.followRun()
+	if got := leaf(); got != 0 {
+		t.Errorf("another run has the one behind its relay proved at tick %d of the last", got)
+	}
+}
+
 // slowLink is a host and a guest on one link that drains far slower than the world
 // between them, which compresses poorly, so a keyframe spans many chunks.
 func slowLink(t *testing.T) (host, guest *run, runs []*run) {

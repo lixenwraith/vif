@@ -205,12 +205,18 @@ trip, never a stall. A request naming a tick the authority has let go was overta
 by the index since and is not answered unless it asks for a whole world, nor is one
 naming a tick the peer has since proved it holds, whose answer the receiver would
 refuse as outgrown, as it refuses an index or a repair no newer than the world it
-last proved rather than comparing it off its tick. Indexes to a peer are spaced by
-its round trip, so a descent's request finds its tick retained. A link that cannot
-deliver a keyframe within `SnapshotKeyframeDrain` takes none on schedule: it meets
-the floor with proofs, takes a whole world on request and reports constrained.
-Echoes carry the answering side's clock, and delivery rate is timed on it, since
-echoes a stalled path releases together arrive microseconds apart.
+last proved rather than comparing it off its tick. One naming a tick past the clock
+is refused, and a proof it relays from past the clock is none. A peer with a whole
+world on its way, owed, leaving or sent since the index it answers, is sent nothing
+more, since that world drops whatever it waits for. The world a request is sent is
+the last keyframe while that is new enough; a newer is captured once every
+`SnapshotCadenceMinTicks` at most, for all links together, and a peer left without
+asks again in its next answer. Indexes to a peer are spaced by its round trip, so
+a descent's request finds its tick retained. A link that cannot deliver a
+keyframe within `SnapshotKeyframeDrain` takes none on schedule: it meets the
+floor with proofs, takes a whole world on request and reports constrained. Echoes
+carry the answering side's clock, and delivery rate is timed on it, since echoes
+a stalled path releases together arrive microseconds apart.
 
 ### 2.1 The playout buffer
 

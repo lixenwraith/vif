@@ -284,7 +284,9 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		return
 	}
 
-	if !c.authority.admit(req.Term, pending.from) || req.Run != c.followRun().Run {
+	// It answers an index that left here, so one past the clock answers none.
+	at := c.followRun()
+	if !c.authority.admit(req.Term, pending.from) || req.Run != at.Run || req.Tick > at.Tick {
 		m.ShardsRefused.Add(1)
 		return
 	}
@@ -295,6 +297,11 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		p.silence = 0
 		p.answeredTick = req.Tick
 		p.relayed = slices.Clone(req.Relayed)
+		for i := range p.relayed {
+			if leaf := &p.relayed[i]; leaf.Proved > at.Tick {
+				leaf.Proved = 0 // no proof, and no reason to refuse its relay
+			}
+		}
 		if req.Converged() {
 			p.provedTick = max(p.provedTick, req.Tick)
 			// A partial answer owed for an older tick repairs a world the peer has
@@ -316,6 +323,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	if req.Converged() {
 		c.publishMu.Unlock()
 		return // the cheapest correction there is: the receiver already agrees
+	}
+	if p != nil && p.answered(req.Tick) {
+		c.publishMu.Unlock()
+		return // by the whole world on its way, which drops whatever the receiver waits for
 	}
 	// A repair for a tick the peer has since proved it holds would be refused on
 	// arrival as outgrown; only a whole world is still worth sending.
@@ -396,9 +407,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		// The peer is dropped out of the exchange for a few publications and served
 		// whole bodies, then tried again: the condition is the world's rather than
 		// the peer's and it ends when the storm does.
-		m.KeyframeFallback.Add(1)
-		c.widen(pending.from)
-		c.sendKeyframeTo(port, pending.from, req.Tick)
+		if c.sendKeyframeTo(port, pending.from, req.Tick) {
+			m.KeyframeFallback.Add(1)
+			c.widen(pending.from)
+		}
 		return
 	}
 	c.sendOwed(port, pending.from, owedSend{typ: network.MsgStateShard, frames: chunks, tick: req.Tick})
@@ -466,22 +478,26 @@ func requestedSections(req snapshot.CorrectionRequest) string {
 	return strings.Join(ids, ",")
 }
 
-// sendKeyframeTo pushes a whole compressed capture at one peer: the bounded fallback
-// every refusal in this protocol reaches. minTick is what the receiver asked about
-// and the keyframe must be at least that fresh, so a stale baseline is refreshed by
-// reading the world — the one capture this protocol pays outside the cadence, and
-// only after it has given up on repairing selectively.
-func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick uint64) {
+// sendKeyframeTo pushes a whole compressed capture at one peer and reports whether it did:
+// the bounded fallback every refusal in this protocol reaches. minTick is what the receiver
+// asked about, so a staler baseline is refreshed by reading the world, once a cadence for
+// every link together: a request that needs another sooner is left for the peer's next
+// answer. A held clock passes no cadence, and its one world answers every request.
+func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick uint64) bool {
 	if port == nil {
-		return
+		return false
 	}
 	c.publishMu.Lock()
-	c.followRunLocked()
+	at := c.followRunLocked()
 	if !c.haveKey || c.baseline.Header.Tick < minTick {
+		if c.haveKey && at.Tick < c.lastKeyTick+parameter.SnapshotCadenceMinTicks && !c.inst.Held() {
+			c.publishMu.Unlock()
+			return false
+		}
 		if _, _, err := c.takeKeyframe(); err != nil {
 			c.publishMu.Unlock()
 			c.log.Warn("converge", "msg", "keyframe fallback not captured", "error", err.Error())
-			return
+			return false
 		}
 	}
 	cap, body := c.baseline, c.keyBody
@@ -491,7 +507,7 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 		if err != nil {
 			c.publishMu.Unlock()
 			c.log.Warn("converge", "msg", "keyframe fallback not encoded", "error", err.Error())
-			return
+			return false
 		}
 		c.keyBody = body
 	}
@@ -506,7 +522,7 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 	c.publishMu.Unlock()
 	if err != nil {
 		c.log.Warn("converge", "msg", "keyframe fallback not chunked", "error", err.Error())
-		return
+		return false
 	}
 	// Counted where every other correction body is: a fallback is not free, and a
 	// wire total that omitted it would flatter the protocol that provoked it.
@@ -516,6 +532,7 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 		c.log.Debug("converge", "msg", "keyframe fallback sent",
 			"peer", id, "tick", cap.Header.Tick, "bytes", len(body))
 	}
+	return true
 }
 
 // === guest: answering the index ===
