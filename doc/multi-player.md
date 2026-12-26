@@ -1984,11 +1984,14 @@ domain a capture's RNG streams may carry, the placement budget and the storm bur
 a shared stream draws before it reads a live position, the owner-state sync an
 install must not stall, the agreed tick a shared-identity crossing waits for on its
 own producer, the peer link and succession chain rules that make a successor
-reachable, and the feed a viewer runs its host's world from, tick for tick, with
-the audience a router repeats it to. It also forces a capture to enter and retire a quasar while the receiver
-skips the release transition, and round-trips a delayed transition action by
-compiled identity. Run the generation and repository gates after focused network
-tests:
+reachable, the link each artifact, notice, list and record is taken on, and the
+feed a viewer runs its host's world from, tick for tick, with the audience a router
+repeats it to. It also forces a capture to enter and retire a quasar while the
+receiver skips the release transition, and round-trips a delayed transition action
+by compiled identity. The list survivors walk is checked over every session of four
+(`TestSuccessionReadsTheChain`), and the walk is fuzzed over links cut and
+participants gone (`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
+repository gates after focused network tests:
 
 ```sh
 go generate ./internal/manifest

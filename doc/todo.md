@@ -2195,6 +2195,20 @@ that applies a departure after the list that has the late survivor back (`takeBa
 The holder marks the chain due whenever it drops an entry and as a return applies, and
 publishes an empty chain too.
 
+### Count a relayed candidate's turns from where a direct one's begin
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/authority.go` (`driveWalk`, `redialWindowLocked`)
+- Guide: [Multiplayer §5.1](multi-player.md#51-succession)
+
+A survivor with a link of its own redials the lost host for a window before its walk
+begins, unless that host's door refuses it, and one a relay carries walks from the
+notice on. After a host that only went silent, a first candidate's turn and a relayed
+second's come at one moment, and both may host, each a game of its own. Shown on the
+walk's model (`FuzzAWalkEndsWithOneHostAGroup`), whose promise it does not break: each
+takes its own term.
+
 ### Have an epoch name the term it was committed under
 
 - Priority: P3
@@ -2216,16 +2230,11 @@ both. It moves `ProtocolVersion`.
 
 - Priority: P2
 - Status: open to contribution
-- Affected files: `internal/network/reach_test.go`,
-  `internal/converge/authority_test.go`, `internal/app/divergence_test.go`,
-  `correction_test.go`
+- Affected files: `internal/app/divergence_test.go`, `correction_test.go`
 - Guide: [Multiplayer §9](multi-player.md#9-verification),
   [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
 
 Rules the documents state that a test would not miss:
-- Every survivor reads one succession list and a walk ends with one host a group,
-  shown on four rosters: an exhaustive test of the list, then a fuzz of the walk
-  over link cuts (`session`, `route`, `dialingNode`).
 - The divergence harness asserts nothing: hold each shape's late commits to a
   bound.
 - Six tests skip themselves green where a fixture is missing (`divergeGuest` under

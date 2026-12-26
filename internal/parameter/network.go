@@ -439,8 +439,8 @@ const (
 	// NetworkSuccessionWindow is one turn of a succession on the wall clock, since
 	// the session stands frozen through it: a survivor redials its lost host for one,
 	// each candidate on the list hosts one turn after the one above it, and a host
-	// resumes its group within one. Each candidate takes a term of its own, so turns
-	// that overlap on skewed clocks never put two hosts on one term.
+	// resumes its group within one. Each candidate on a list takes a term of its own, so
+	// turns that overlap on skewed clocks never put two of them on one term.
 	NetworkSuccessionWindow = 5 * time.Second
 
 	// NetworkFollowWindow is how long a person a relay carries in a session pinned to

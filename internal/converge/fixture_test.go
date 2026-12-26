@@ -71,6 +71,10 @@ type stub struct {
 	cut       bool
 	path      uint32
 	letGo     []uint32 // who is no path since the last record
+	// behind lists who sends this run its raw artifacts where its ways up stand and fall
+	// with its links, as a network system's do: path is then the relay it follows, and
+	// cut says nothing. Nil where a criterion says both.
+	behind func() []uint32
 
 	// What the eviction and silence policies read, and what eviction decided; a zero
 	// rate is real time.
@@ -148,6 +152,9 @@ func (s *stub) Transport() engine.NetworkPort { return s.port }
 // Downstream is the links this stub serves, which in a tree built from the host
 // outward is everyone behind it.
 func (s *stub) Downstream() []uint32 {
+	if s.behind != nil {
+		return s.behind()
+	}
 	if port, ok := s.port.(*link.MeshPort); ok {
 		return port.Served()
 	}
@@ -159,9 +166,13 @@ func (s *stub) DrainOffTick() {}
 // Reaches is true unless a criterion cuts this instance off, or it is the authority,
 // which has no link to itself.
 func (s *stub) Reaches() bool {
-	hosts := s.u.isAuthority()
+	hosts, host := s.u.isAuthority(), uint32(s.u.Holder())
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if p, ok := s.port.(interface{ Peers() []uint32 }); ok && s.behind != nil {
+		up := p.Peers()
+		return !hosts && (slices.Contains(up, host) || slices.Contains(up, s.path))
+	}
 	return !s.cut && !hosts
 }
 
@@ -441,10 +452,11 @@ func newRun(t *testing.T, local uint32, port engine.NetworkPort, roster []networ
 		key:    keyOf(link.PeerID(local)),
 		roster: roster,
 		port:   port,
-		world:  capture(1, 0),
+		world:  firstWorld(),
 
 		carriedOn: make(map[uint32]uint32),
 	}
+	w.world.World.Positions = slices.Clone(w.world.World.Positions) // a repair writes them in place
 	c, u, r := New(w, snapshot.NewTelemetry(reg), reg)
 	w.u = u
 	t.Cleanup(c.Close)
@@ -506,6 +518,9 @@ func handoff(rec network.HandoffRecord) []byte {
 	}
 	return body
 }
+
+// firstWorld is the capture every run boots on, sealed once.
+var firstWorld = sync.OnceValue(func() snapshot.SharedCapture { return capture(1, 0) })
 
 // captureRows is how many placements the fixture world holds. It is many manifest
 // pages' worth on purpose: a one-page repair has to be cheaper than the whole
