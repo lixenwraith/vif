@@ -600,7 +600,7 @@ func TestABodyFarBehindShowsTheFrameItIsAt(t *testing.T) {
 	ctx, s, warden := newWardenWorld(t, wardenX+2, wardenY)
 	b, _ := ctx.World.Components.Behavior.GetPtr(warden)
 	proto := &ctx.World.Resources.Behaviors[b.Program]
-	frames := time.Duration(len(proto.Look.Frames))
+	frames, started := time.Duration(len(proto.Look.Frames)), time.Now()
 	for _, behind := range []time.Duration{0, proto.Pattern, 8*proto.Pattern - parameter.GameUpdateInterval, math.MaxInt64 - parameter.GameUpdateInterval} {
 		b.PatternIndex, b.PatternElapsed = 1, behind
 		stepBehaviors(ctx.World, s)
@@ -608,6 +608,9 @@ func TestABodyFarBehindShowsTheFrameItIsAt(t *testing.T) {
 		if want := int((1 + shown/proto.Pattern) % frames); b.PatternIndex != want || b.PatternElapsed != shown%proto.Pattern {
 			t.Errorf("%v on, a body shows frame %d for %v, want %d for %v", shown, b.PatternIndex, b.PatternElapsed, want, shown%proto.Pattern)
 		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("four steps took %v, a frame at a time", took)
 	}
 }
 
