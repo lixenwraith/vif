@@ -169,7 +169,8 @@ type NetworkSystem struct {
 	statUncommitted *atomic.Int64
 
 	// statUncarried counts raw artifacts from a participant this instance does not
-	// carry toward the authority, its player not relaying for others.
+	// carry toward the authority, its player not relaying for others, and departure
+	// notices from a link that does not carry the participant they name.
 	statUncarried *atomic.Int64
 
 	// The link measurement: the slowest link's round trip, variation, rate and
@@ -2255,11 +2256,16 @@ func (s *NetworkSystem) rebuilds(participant uint32) bool {
 // announceDeparture crosses or forwards one departure, once for each time its
 // participant is in: an arrival scheduled since the last starts another, and one
 // whose cursor is still to make is left from the slot it arrives in. from is the
-// link a notice arrived on, or zero when this instance observed the disconnect itself.
+// link a notice arrived on, which must be the participant's carrier, or zero when this
+// instance observed the disconnect itself. It reports false for one announced already.
 func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed bool) bool {
 	into, arriving := s.arrivalScheduled(peerID)
 	if peerID == 0 || int(peerID) < 0 || int(peerID) >= len(s.departed) || s.departed[peerID] && !arriving {
 		return false
+	}
+	if from != 0 && from != s.Carrier(peerID) {
+		s.statUncarried.Add(1)
+		return true
 	}
 	s.departed[peerID] = true
 
@@ -2294,8 +2300,8 @@ func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed 
 	return true
 }
 
-// receiveDeparture handles a neighbor's notice: the coordinator turns it into the
-// crossing, anyone else passes it on.
+// receiveDeparture handles a neighbor's notice, taken for whom that neighbor carries:
+// the coordinator turns it into the crossing, anyone else passes it on.
 func (s *NetworkSystem) receiveDeparture(from uint32, body []byte) {
 	if from == 0 || int(from) < 0 || int(from) >= len(s.departed) || s.departed[from] {
 		return
@@ -2309,8 +2315,8 @@ func (s *NetworkSystem) receiveDeparture(from uint32, body []byte) {
 	if s.linked(p.Participant) {
 		return
 	}
-	// A notice dismisses only a seat, which its holder dropped and any neighbor
-	// passes on; a player leaves for good only by the authority's own word.
+	// A notice dismisses only a seat, which its holder dropped and the relays between
+	// pass on; a player leaves for good only by the authority's own word.
 	if p.Dismissed {
 		slot, ok := s.participantSlot(p.Participant)
 		c, _ := s.world.Components.Cursor.GetComponent(s.world.Resources.Player.Slot(slot))
@@ -3176,13 +3182,13 @@ func (s *NetworkSystem) Carrier(id uint32) uint32 {
 }
 
 // CarriedOn names the link a participant with none here is carried on: on's own, or the
-// one that carries on. Naming nobody carried here leaves the record as it was. Caller
-// holds the world lock.
+// one that carries on. Naming nobody carried here leaves the record as it was, and this
+// instance itself is carried on none. Caller holds the world lock.
 func (s *NetworkSystem) CarriedOn(id, on uint32) {
 	if !s.linked(on) {
 		on = s.Carrier(on)
 	}
-	if on != 0 && int(id) >= 0 && int(id) < len(s.carriers) {
+	if on != 0 && id != s.participantID() && int(id) >= 0 && int(id) < len(s.carriers) {
 		s.carriers[id] = carrierRecord{on: on, at: s.localTick()}
 	}
 }

@@ -1614,11 +1614,7 @@ that applies, and hears of a lost link only from the instance its participant is
 behind. What those rules leave:
 - **Under a hold** the window does not run, a held authority taking no tick. A
   person whose relay left under one stays live until the hold ends and the window
-  passes, its key refused `RefusalReturning` meanwhile, past its dial's window. And a
-  departure the window crosses within a lead of a hold stays scheduled through it,
-  the relay's link standing: a key that comes back through another door, its old
-  link dropping after, is announced by the old relay behind its arrival
-  (`announceDeparture`) and retired again as the hold ends, which costs it a redial.
+  passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
 - **An arrival and a departure applying in one tick**, as those crossed under a
   hold do, both run before the arrival's cursor is made. A bot arriving as its
   holder departs is missed by the holder's group (`removeParticipant`) and stays
@@ -1645,7 +1641,7 @@ behind. What those rules leave:
   rest of the run. No code reads either, and two tests the first.
 
 What would close them: under a hold, the first rule below kept to one, the door
-reading as departing a person whose epochs last came in on a link that is; for one
+reading as departing a person carried on a link that is (`Carrier`); for one
 tick, the handlers asking what an arrival of that tick is about to make (`rosterDue`
 keeping its holder, and the spawn's refusal reaching the door); for telemetry, the
 capture's rebind marking each Wraith's source.

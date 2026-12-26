@@ -564,8 +564,10 @@ Roster changes are shared artifacts produced by the coordinator. The instance a
 participant is behind reports its lost link: the authority any link it holds, a
 guest one that joined through it or was behind it (`NetworkSystem.down`), since the
 loss of a link beside leaves the participant carried and its departure would close
-every link it has. The authority turns the report into one departure at one apply
-tick, which leaves the participant's cursor waiting as a **Wraith** (§5.4). A
+every link it has. A guest's report is a notice it floods, taken only on the link that
+carries the participant it names (below), at each relay it passes and at the authority;
+anyone else it reaches drops it. The authority turns the report into one departure at
+one apply tick, which leaves the participant's cursor waiting as a **Wraith** (§5.4). A
 person nobody is left to report, its relay gone, the authority retires on its own
 word once it has had no news of it for the silence window (§5.4).
 A mid-run join is admitted to transport before its capture is read, so
@@ -1891,8 +1893,9 @@ could make the netcode cheaper in [Netcode design](netcode-design.md).
    plaintext
    ([Auth and session design §2](auth-session-design.md#2-what-authenticates)).
    A participant proves its key at admission, peer links are proved both ways and
-   reports and handoff records are signed (§5.4); loss notices are structurally
-   checked alone. What bounds a stranger at the deployed fleet, and what does not,
+   reports and handoff records are signed (§5.4); a departure notice is taken only on
+   the link that carries the participant it names (§5).
+   What bounds a stranger at the deployed fleet, and what does not,
    is the [session fleet](kubernetes-fleet.md#4-security-posture)'s.
 
    §5.3 enlarges the surface and is stated as such rather than partly mitigated. A

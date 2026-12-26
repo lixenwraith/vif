@@ -515,7 +515,7 @@ history on a flushed block under 128 bytes, which is most bursts; 7 keeps it.
 
 Control messages carry join offer/reply, start/ready gates and disconnect notices
 (`MsgDisconnect`, 0x03: the lost link of a participant behind the sender, passed
-on until the coordinator crosses the departure, [Multiplayer
+on by who carries it until the coordinator crosses the departure, [Multiplayer
 §5](multi-player.md#5-membership-topology-and-authority-continuity)).
 `MsgSessionRoute` (0x05) is the exception to the coordinator speaking first: every
 join sends it as one frame before it reads, with the session name it was given or

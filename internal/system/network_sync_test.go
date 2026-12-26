@@ -538,16 +538,16 @@ func TestARestartAResetInterruptedIsCrossedAgain(t *testing.T) {
 	}
 }
 
-// TestANoticeDismissesOnlyASeat: a seat its holder dropped is gone for good on
-// whichever neighbor's word reaches the authority; a player whose link closed is
-// only ever away.
+// TestANoticeDismissesOnlyASeat: a seat its holder dropped is gone for good on the word
+// its carrier brings the authority; a player whose link closed is only ever away.
 func TestANoticeDismissesOnlyASeat(t *testing.T) {
 	for _, tc := range []struct {
 		participant uint32
 		slot        uint8
 	}{{8, 3}, {7, 2}} {
 		w, net, _ := holderWorld(t)
-		net.receiveDeparture(3, mustJSON(t, event.ParticipantDepartedPayload{Participant: tc.participant,
+		net.CarriedOn(7, 2)
+		net.receiveDeparture(2, mustJSON(t, event.ParticipantDepartedPayload{Participant: tc.participant,
 			Slot: tc.slot, Dismissed: true}))
 		want := event.ParticipantDepartedPayload{Participant: tc.participant, Slot: tc.slot, Dismissed: tc.participant == 8}
 		if got := departures(w); len(got) != 1 || got[0] != want {
@@ -840,6 +840,79 @@ func TestDismissalCannotAnnounceClosingLinksAsDepartures(t *testing.T) {
 	net.receiveDeparture(2, mustJSON(t, event.ParticipantDepartedPayload{Participant: 1, Slot: 0}))
 	if net.departed[1] {
 		t.Fatal("a retired participant announced the host's departure")
+	}
+}
+
+// TestANoticeIsTheWordOfWhoCarriesItsParticipant: a departure notice is taken on the
+// link that carries its participant, however long quiet, a bot's on its holder's or that
+// one's carrier's. On another, or naming this run itself, it is dropped and counted: the
+// authority crosses nothing, a relay passes it on to nobody, and neither marks anyone
+// gone. Nobody has while a link of its own stands here, and one lost here needs no notice.
+func TestANoticeIsTheWordOfWhoCarriesItsParticipant(t *testing.T) {
+	type departure = event.ParticipantDepartedPayload
+	person, bot, self := departure{Participant: 7, Slot: 2}, departure{Participant: 8, Slot: 3}, departure{Participant: 1}
+	carried := func(t *testing.T) (*engine.World, *NetworkSystem) {
+		w, net, _ := holderWorld(t)
+		net.CarriedOn(7, 2)
+		net.CarriedOn(1, 2) // as this run's own report, back round the mesh, would name it
+		w.Resources.Game.State.SetGameTicks(2 * parameter.NetworkEpochWindow)
+		return w, net
+	}
+	for name, tc := range map[string]struct {
+		world  func(*testing.T) (*engine.World, *NetworkSystem)
+		notice departure
+		on     uint32 // the link that may bring it, zero for none
+	}{
+		"a person's a relay carries":           {carried, person, 2},
+		"a bot's whose holder a relay carries": {carried, bot, 2},
+		"a bot's whose holder is linked": {func(t *testing.T) (*engine.World, *NetworkSystem) {
+			w, net, _, _ := linkedHolderWorld(t)
+			return w, net
+		}, bot, 7},
+		"this run's own": {carried, self, 0},
+	} {
+		w, net := tc.world(t)
+		dropped := int64(0)
+		for _, from := range []uint32{2, 3} {
+			if from == tc.on {
+				continue
+			}
+			net.receiveDeparture(from, mustJSON(t, tc.notice))
+			dropped++
+			if got := departures(w); len(got) != 0 || net.departed[tc.notice.Participant] || net.statUncarried.Load() != dropped {
+				t.Fatalf("%s: a notice on link %d crossed %+v, marked it gone %t and left %d counted, want none, not and %d",
+					name, from, got, net.departed[tc.notice.Participant], net.statUncarried.Load(), dropped)
+			}
+		}
+		if tc.on == 0 {
+			continue
+		}
+		net.receiveDeparture(tc.on, mustJSON(t, tc.notice))
+		if got := departures(w); !slices.Equal(got, []departure{tc.notice}) {
+			t.Fatalf("%s: a notice on link %d crossed %+v, want %+v", name, tc.on, got, tc.notice)
+		}
+	}
+
+	w, net := carried(t)
+	if net.noticeDeparture(7, false); !slices.Equal(departures(w), []departure{person}) {
+		t.Fatal("a link lost here crossed no departure, a relay being on record for its participant")
+	}
+
+	port := &linkedPort{peers: []uint32{1, 3, 5}}
+	relay := sessionSystem(t, 2, 100, port)
+	for _, id := range []uint32{5, 7} { // both behind 3, and 5 on a peer link here too
+		relay.CarriedOn(id, 3)
+	}
+	for _, tc := range []struct {
+		on, participant uint32
+		dropped         int64
+		passed          int
+	}{{5, 7, 1, 0}, {5, 2, 2, 0}, {3, 5, 2, 0}, {3, 7, 2, 1}} {
+		relay.receiveDeparture(tc.on, mustJSON(t, departure{Participant: tc.participant}))
+		if got := relay.statUncarried.Load(); got != tc.dropped || len(port.flooded) != tc.passed || relay.departed[tc.participant] != (tc.passed > 0) {
+			t.Fatalf("at a relay participant %d's notice on link %d left %d counted, %d passed on and it marked gone %t; want %d and %d",
+				tc.participant, tc.on, got, len(port.flooded), relay.departed[tc.participant], tc.dropped, tc.passed)
+		}
 	}
 }
 

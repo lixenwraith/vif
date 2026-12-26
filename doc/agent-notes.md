@@ -273,6 +273,10 @@ Tests · Locks · Docs · Git and branches.
   mutex is not: a request an `httptest` server holds for the test stalls it. A test
   that fails while a double holds something answers it first (`t.Errorf`, not
   `Fatalf`), or the bubble panics on the goroutines left.
+- `internal/app`'s suite waits on sockets and clocks more than it computes: its binary
+  built once (`go test -c`), its tests listed (`-test.list`) and dealt to three
+  processes run from the package's directory (`-test.run`) take a minute on four
+  cores, where one takes near three.
 - A step a test takes a fixed count of ticks, or a sleep, after starting a run on
   another goroutine holds only while that run builds slower: a viewer's first tick
   came 9 host ticks after its join, 19 under `-race`, 45 to 60 under load. Wait on
