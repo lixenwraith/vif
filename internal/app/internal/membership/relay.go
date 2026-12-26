@@ -604,12 +604,11 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 // passRelayJoinLocked sends a step asked on a link behind this run on toward the
 // authority, that link added to its path so the answer finds its way back. With no path
 // up, or from a link this run does not carry, or does not hear the asking relay on, a
-// step that waits is refused as mid-handoff, which its joiner retries past. A join given
-// up on the link its joiner is heard on leaves nobody to speak for it here either.
-// Caller MUST hold updateMutex.
+// step that waits is refused as mid-handoff, which its joiner retries past. Caller MUST
+// hold updateMutex.
 func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin) {
 	if req.Step == network.RelayAbandon && m.askedOnLocked(from, []link.PeerID{req.Leaf}) {
-		m.carriedOnLocked(req.Leaf, 0)
+		m.carriedOnLocked(req.Leaf, 0) // given up on the link its joiner is heard on
 	}
 	carried := false
 	m.linksLocked(func(l relayLinks) { carried = l.Carries(uint32(from)) })

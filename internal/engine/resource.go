@@ -1468,8 +1468,8 @@ type NetworkResource struct {
 	ParticipantID     uint32
 	BarrierDelayTicks uint64
 	// Relay is the participant this instance joined through when that is not the
-	// authority: its path to the authority until a link to it exists, or that relay
-	// departs or goes over to another host.
+	// authority: its path to the authority until a link to it exists. Zero again once
+	// the network system knows that relay for no way up.
 	Relay uint32
 
 	// Superseding is set while this run holds a place whose cursor the run it took

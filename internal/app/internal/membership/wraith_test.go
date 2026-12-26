@@ -368,6 +368,10 @@ func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("a join at relay %d names its joiner behind %v, want %v", tt.at.localParticipant(), got, tt.want)
 		}
+		relay.passRelayJoinLocked(9, network.RelayJoin{Step: network.RelayAbandon, Leaf: leaf})
+		if on := linksOf(relay).carried[uint32(leaf)]; on != tt.want[1] {
+			t.Errorf("a join given up on another link than its joiner's leaves that one behind %d at the relay, want %d", on, tt.want[1])
+		}
 		tt.at.relayRelease(leaf)
 		if h, r := linksOf(host).carried[uint32(leaf)], linksOf(relay).carried[uint32(leaf)]; h != 0 || r != 0 {
 			t.Errorf("a join relay %d gave up leaves its joiner behind %d at the host and %d at the relay", tt.at.localParticipant(), h, r)

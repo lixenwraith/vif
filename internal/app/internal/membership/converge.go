@@ -428,8 +428,8 @@ func (m *Membership) openAuthorityLocked(o network.SessionOffer, local link.Peer
 }
 
 // nameRelayLocked names the relay this run joined through to the network system, as its
-// session opens and not as its authority changes: it forgets one that departed or went
-// over to another host, whose link is no way up any more. Caller MUST hold updateMutex.
+// session opens and not as its authority changes, since that system forgets one it knows
+// for no way up (NetworkSystem.LetGo). Caller MUST hold updateMutex.
 func (m *Membership) nameRelayLocked() {
 	if r := m.world.Resources.Network; r != nil {
 		r.Relay = uint32(m.joinedThrough)
