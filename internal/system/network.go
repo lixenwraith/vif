@@ -3857,7 +3857,8 @@ type pendingState struct {
 // scheduleCursorState takes an owner-authored sync the way scheduleCrossings takes
 // an epoch: the authority commits a guest's raw one to its next tick and relays it,
 // and every other instance writes one only as committed, at that tick, so a value
-// a stalled owner sends late lands on one tick everywhere.
+// a stalled owner sends late lands on one tick everywhere. Only one its slot's owner
+// made, inside the apply window and the slot's share, moves that slot's sequence on.
 func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 	batch, err := event.DecodeWireBatch(body)
 	if err != nil || batch.Source == 0 || int(batch.Source) < 0 || int(batch.Source) >= participantSlots {
@@ -3874,7 +3875,8 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 	if raw {
 		s.noteDown(from)
 	}
-	fresh := batch.Frames[:0]
+	waits := (!raw || committing) && !own // an own sync is only forwarded
+	fresh, horizon := batch.Frames[:0], s.localTick()+parameter.NetworkApplyWindowTicks
 	for _, f := range batch.Frames {
 		payload, err := f.Frame.Decode()
 		p, ok := payload.(*event.CursorStatePayload)
@@ -3887,20 +3889,30 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 		if raw && !committing {
 			seen = &s.rawStateSeen[p.Slot]
 		}
-		if p.Seq <= *seen {
-			continue // reordered, replayed, or back round the mesh
+		switch {
+		case !s.ownsSlot(batch.Source, p.Slot):
+			s.statForged.Add(1)
+			continue
+		case p.Seq <= *seen:
+			s.statDuplicates.Add(1) // reordered, replayed, or back round the mesh
+			continue
+		case !raw && f.ApplyTick > horizon:
+			s.statRefusedTick.Add(1)
+			continue
+		case waits && s.waitingFor(p.Slot) >= parameter.NetworkStatesPerSlot:
+			s.statScheduleFull.Add(1)
+			continue
 		}
 		*seen = p.Seq
 		if committing {
 			f.ApplyTick = s.localTick() + 1
 		}
-		if (!raw || committing) && !own { // an own sync is only forwarded
+		if waits {
 			s.states = append(s.states, pendingState{applyTick: f.ApplyTick, source: batch.Source, payload: p})
 		}
 		fresh = append(fresh, f)
 	}
 	if len(fresh) == 0 {
-		s.statDuplicates.Add(1)
 		return
 	}
 	batch.Frames = fresh
@@ -3909,6 +3921,27 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 		return
 	}
 	s.relayCommitted(from, committing, network.MsgStateSync, batch)
+}
+
+// ownsSlot reports whether a slot's syncs are source's to make: its cursor stands there,
+// or no participant's, or its arrival there is scheduled, which a guest behind its
+// session applies after it hears the first of them. Caller MUST hold updateMutex.
+func (s *NetworkSystem) ownsSlot(source uint32, slot uint8) bool {
+	if s.actsAsOwn(source, s.world.Resources.Player.Slot(slot)) {
+		return true
+	}
+	into, arriving := s.arrivalScheduled(source)
+	return arriving && into == slot
+}
+
+// waitingFor counts the syncs waiting for their tick in one slot.
+func (s *NetworkSystem) waitingFor(slot uint8) (n int) {
+	for i := range s.states {
+		if s.states[i].payload.Slot == slot {
+			n++
+		}
+	}
+	return n
 }
 
 // writeDueStates publishes the owner-authored syncs due by nextTick, in the order

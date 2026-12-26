@@ -1029,6 +1029,106 @@ func TestAnOwnerSyncIsWrittenAtTheCommittedTick(t *testing.T) {
 	}
 }
 
+// TestASyncIsItsSlotsOwners: a sync is taken for a slot its source's cursor or nobody's
+// stands in, or one the source's scheduled arrival is into, whoever stands there yet, as
+// a guest behind its session reads them; at the authority, a relay and a guest alike.
+// Another's is dropped and counted ahead of the slot's sequence, so the owner's next lands.
+func TestASyncIsItsSlotsOwners(t *testing.T) {
+	t.Parallel()
+	const owner, other = 4, 5
+	for name, tc := range map[string]struct {
+		local     uint32
+		peers     []uint32
+		committed bool // as a guest hears it, on its authority's link, or raw on its source's
+	}{
+		"at the authority": {1, []uint32{owner, other}, false},
+		"at a relay":       {2, []uint32{1, owner, other}, false},
+		"at a guest":       {3, []uint32{1}, true},
+	} {
+		port := &linkedPort{peers: tc.peers}
+		s := sessionSystem(t, tc.local, 100, port)
+		s.world.Resources.Network.Relaying = func() bool { return true }
+		arrives := func(slot uint8) func() {
+			return func() {
+				s.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+					Payload: &event.ParticipantJoinedPayload{Participant: other, Slot: slot}})
+				s.scheduled[len(s.scheduled)-1].source = 1
+			}
+		}
+		claims := int64(0)
+		for _, step := range []struct {
+			name   string
+			given  func()
+			source uint32
+			seq    uint64
+			taken  bool
+		}{
+			{name: "one for a slot nobody stands in", source: other, seq: 1, taken: true},
+			{name: "another's than the owner's", given: func() { spawnRemoteCursor(t, s.world, 1, 10, 10, owner) }, source: other, seq: 9},
+			{name: "the owner's after it", source: owner, seq: 2, taken: true},
+			{name: "one whose source arrives in another slot", given: arrives(2), source: other, seq: 9},
+			{name: "one whose source arrives in that slot", given: arrives(1), source: other, seq: 3, taken: true},
+		} {
+			if step.given != nil {
+				step.given()
+			}
+			on := step.source
+			if tc.committed {
+				on = 1
+			}
+			before := len(s.states) + len(port.sent)
+			s.scheduleCursorState(on, stateBatch(t, step.source, step.seq, 101, tc.committed))
+			if !step.taken {
+				claims++
+			}
+			if taken := len(s.states)+len(port.sent) > before; taken != step.taken || s.statForged.Load() != claims {
+				t.Fatalf("%s, %s: taken %t with %d claims counted, want %t with %d", name, step.name, taken, s.statForged.Load(), step.taken, claims)
+			}
+		}
+	}
+}
+
+// TestSyncsWaitInsideTheApplyWindowAFewASlot: a committed sync waits for a tick inside the
+// window an epoch's frames are held to, and at most NetworkStatesPerSlot wait for a slot.
+// One past either is dropped and counted ahead of its slot's sequence and costs no other
+// slot its share; once those waiting are written there is room again.
+func TestSyncsWaitInsideTheApplyWindowAFewASlot(t *testing.T) {
+	t.Parallel()
+	const few, horizon = parameter.NetworkStatesPerSlot, 100 + parameter.NetworkApplyWindowTicks
+	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
+	took := func(slot uint8, seq, at uint64) bool {
+		t.Helper()
+		body, err := event.EncodeWireBatch(event.WireBatch{Source: 4, Committed: true,
+			Frames: []event.ScheduledWireFrame{{Frame: stateFrame(syncFor(7, slot, seq, 40)), ApplyTick: at}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := len(s.states)
+		s.scheduleCursorState(1, body)
+		return len(s.states) > before
+	}
+	if took(1, 9, horizon+1) || s.statRefusedTick.Load() != 1 {
+		t.Fatalf("a sync for a tick past the window was taken, or not counted (%d)", s.statRefusedTick.Load())
+	}
+	if !took(1, 1, horizon) {
+		t.Fatal("a sync at the window's last tick was refused, after one past it")
+	}
+	for seq := uint64(2); seq <= few; seq++ {
+		if !took(1, seq, 101) {
+			t.Fatalf("sync %d of the %d a slot may have waiting was refused", seq, few)
+		}
+	}
+	if took(1, few+1, 101) || s.statScheduleFull.Load() != 1 {
+		t.Fatalf("a sync past its slot's %d was taken, or not counted (%d)", few, s.statScheduleFull.Load())
+	}
+	if !took(2, 1, 101) {
+		t.Fatal("a slot's syncs filled another slot's share")
+	}
+	if s.writeDueStates(101); !took(1, few+1, 102) {
+		t.Fatal("a sync refused while its slot was full was refused again once those waiting were written")
+	}
+}
+
 // TestADepartedIdentityLeavesNoFence: an identity is handed out again and its next
 // holder's sequence starts at one, so nothing of the departed holder may keep its
 // fence up — including a crossing it had committed for a tick after its departure,

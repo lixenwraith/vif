@@ -955,7 +955,12 @@ produced only by the coordinator so it has one apply tick.
 `MsgStateSync` periodically copies the D-13 owner-authored cursor set but its
 presentation, is written at the tick the authority committed it to, and only when
 the payload's entity and roster slot agree, its sequence is newer than that slot's
-last and each value lies in the range its owner's systems produce (D-13).
+last and each value lies in the range its owner's systems produce (D-13). It waits for
+that tick only where the slot's cursor is its source's or nobody's, or its source's
+arrival there is scheduled, inside the apply window and `NetworkStatesPerSlot` a slot:
+all read, at a relay as at the authority, before it counts as the slot's newest, so no
+other's holds the owner's back.
+
 Disconnect drains through the same poll boundary and raises a local alert on the
 status bar. While the coordinator remains reachable, its roster crossing turns only
 the cursors of that participant and the bots it held into Wraiths, or despawns them

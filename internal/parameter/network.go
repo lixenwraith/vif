@@ -155,6 +155,10 @@ const (
 	// bytes: one status line, which nobody's terminal wraps.
 	SessionAnnounceMax = 120
 
+	// ParticipantNameMax bounds the account name a participant is shown under, in
+	// bytes: the longest a site's accounts take.
+	ParticipantNameMax = 32
+
 	// NetworkJoinReadyTimeout bounds how long a coordinator waits for a mid-run
 	// joiner to install the world it was sent and confirm it, a link and install
 	// bound: a participant that needs longer cannot keep the playout lead, and its
@@ -492,6 +496,11 @@ const (
 	// NetworkScheduledPerSource is one participant's share of the schedule, so a
 	// flooding peer fills its own share rather than everyone's.
 	NetworkScheduledPerSource = NetworkScheduledMax / MaxPlayers
+
+	// NetworkStatesPerSlot bounds the owner syncs one slot may have waiting for their
+	// tick: as many as an owner sends in the window one may wait inside, so a guest
+	// catching up holds every one and an owner that sends more fills its own share.
+	NetworkStatesPerSlot = NetworkApplyWindowTicks/NetworkSyncTicks + 1
 
 	// NetworkScheduledPerTick is one participant's share of one tick: the crossings
 	// it stamps for it, the authority commits to it and an instance behind applies
