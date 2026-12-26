@@ -719,38 +719,59 @@ func TestACapturePastWhatRetentionHoldsIsRefused(t *testing.T) {
 	}
 }
 
-// TestACaptureOfAGameThatEndedIsRefused: a capture is staged off the live lock, so a
-// reset may land before its commit. The game it describes is over then, and the new one's
-// world and clock stand as they were.
+// TestACaptureOfAGameThatEndedIsRefused: a capture is staged off the live lock, so a reset
+// may land before its commit, whole or by the half that clears the world and counts the run
+// on, the session's name to follow. The game it describes is over either way: the new one's
+// world and clock stand as they were, and so do its fences under a header of the old one's.
 func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
 	t.Parallel()
-	a := mustHeadless(t, 0x5EEDBEEF, 120, 40)
-	defer a.Close()
-	tickUntilCursor(t, a)
-	staged, err := a.StageShared(mustCaptureShared(t, a))
-	if err != nil {
-		t.Fatalf("stage: %v", err)
-	}
-	if !a.Reset(false) {
-		t.Fatal("the reset was refused")
-	}
-	a.Tick(4)
-	before, at := a.Snapshot(), a.Position()
-	if err := staged.Commit(); err == nil {
-		t.Fatal("a capture of the game before was written")
-	}
-	if got := a.Position(); got != at {
-		t.Fatalf("a capture of the game before moved the clock from %+v to %+v", at, got)
-	}
-	if idx, want, got, differs := snapshot.FirstDiff(before, a.Snapshot()); differs {
-		t.Fatalf("a capture of the game before changed the world, line %d\n  before: %s\n  after:  %s", idx, want, got)
+	for what, reset := range map[string]func(*App){
+		"a reset": func(a *App) {
+			if !a.Reset(false) {
+				t.Fatal("the reset was refused")
+			}
+			a.Tick(4)
+		},
+		"half a reset": func(a *App) {
+			for _, sys := range a.World().Systems() {
+				if h, ok := sys.(event.Handler); ok && sys.Name() == "meta" {
+					a.World().RunSafe(func() {
+						h.HandleEvent(event.GameEvent{Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{}})
+					})
+				}
+			}
+		},
+	} {
+		a := mustHeadless(t, 0x5EEDBEEF, 120, 40)
+		defer a.Close()
+		tickUntilCursor(t, a)
+		cap := mustCaptureShared(t, a)
+		staged, err := a.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		reset(a)
+		if a.Position().Run != cap.Header.Run+1 {
+			t.Fatalf("after %s the run is %d, want the next", what, a.Position().Run)
+		}
+		before, at, installed := a.Snapshot(), a.Position(), statOf(a, "snapshot.install_tick")
+		if err := staged.Commit(); err == nil {
+			t.Fatalf("a capture of the game before was written past %s", what)
+		}
+		a.glue.AdoptAuthority(cap.Header)
+		if got := a.Position(); got != at || statOf(a, "snapshot.install_tick") != installed {
+			t.Fatalf("past %s a capture of the game before moved the clock from %+v to %+v, or its header was adopted", what, at, got)
+		}
+		if idx, want, got, differs := snapshot.FirstDiff(before, a.Snapshot()); differs {
+			t.Fatalf("past %s a capture of the game before changed the world, line %d\n  before: %s\n  after:  %s", what, idx, want, got)
+		}
 	}
 }
 
 // TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten: a decoded world is held to what this one
 // could run before a row of it is written anywhere, by the join's path and the correction's:
-// the live world stands as it was, the correction is counted refused with a whole world
-// asked for, and the staging world serves the next, which is installed.
+// the live world stands as it was, the correction is counted refused, a whole world is
+// asked for once, and the staging world serves the next, which is installed.
 func TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten(t *testing.T) {
 	t.Parallel()
 	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
@@ -760,7 +781,7 @@ func TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	staging := stagingOf(staged)
+	staging, asked := stagingOf(staged), 0
 	staged.Discard()
 	for what, spoil := range map[string]func(*engine.SharedWorldState){
 		"a cursor of no slot":            func(w *engine.SharedWorldState) { w.Cursor[0].Value.Slot = parameter.MaxPlayers },
@@ -778,12 +799,19 @@ func TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten(t *testing.T) {
 		before, at, refused := guest.SnapshotShared(), guest.Position(), statOf(guest, "snapshot.corrections_refused")
 		guest.corrections.Receive(1, mustEncodeCorrection(t, cap))
 		guest.ApplyPendingCorrections()
-		if got := statOf(guest, "snapshot.corrections_refused") - refused; got != 1 || !guest.corrections.Selective().Keyframe {
-			t.Errorf("a correction of %s was refused %d times, a whole world wanted %t, want once and so", what, got, guest.corrections.Selective().Keyframe)
+		if got := statOf(guest, "snapshot.corrections_refused") - refused; got != 1 {
+			t.Errorf("a correction of %s was refused %d times, want once", what, got)
+		}
+		if guest.corrections.Selective().Keyframe {
+			asked++
 		}
 		if idx, want, got, differs := snapshot.FirstDiff(before, guest.SnapshotShared()); differs || guest.Position() != at {
 			t.Errorf("a correction of %s moved the live world, line %d\n  before: %s\n  after:  %s", what, idx, want, got)
 		}
+	}
+
+	if asked != 1 {
+		t.Errorf("a whole world was wanted after %d of the refusals, want the first of one convergence floor", asked)
 	}
 
 	advance()
