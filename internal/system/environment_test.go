@@ -310,6 +310,23 @@ func TestAWindBlowsNoHarderThanItsCeiling(t *testing.T) {
 	}
 }
 
+// TestAWindPullsNoBodyPastWhatOneHolds: however many fields blow on a body, each as hard as
+// one may, what they give it keeps to component.SpeedMax, past which its row is refused.
+func TestAWindPullsNoBodyPastWhatOneHolds(t *testing.T) {
+	w, s := newEnvironmentWorld(7)
+	swarm := addWindKinetic(w, core.DomainShared)
+	w.Components.Swarm.SetComponent(swarm, component.SwarmComponent{})
+	w.Positions.SetPosition(swarm, component.PositionComponent{X: 10, Y: 10})
+	for i := range 40 { // from one side, so that they add up
+		s.startWind(&event.WindStartPayload{Force: parameter.WindForceMax, Radial: true, X: -i, Y: 10, Duration: time.Minute})
+	}
+	setEnvironmentDelta(w, 1, parameter.GameUpdateInterval)
+	s.Update()
+	if x, y := windAcceleration(w, swarm); x != component.SpeedMax || math.Abs(y) > component.SpeedMax {
+		t.Fatalf("forty fields pull a body at %g, %g, want %g along the row they blow", x, y, component.SpeedMax)
+	}
+}
+
 func TestEnvironmentIsIndependentOfPlayerEntityCount(t *testing.T) {
 	build := func(extra int) (*engine.World, *EnvironmentSystem, core.Entity) {
 		w, s := newEnvironmentWorld(0xD371)

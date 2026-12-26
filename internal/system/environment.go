@@ -272,6 +272,13 @@ func (s *EnvironmentSystem) windOn(entity core.Entity) (x, y float64) {
 	return x, y
 }
 
+// pull is what the tick's wind gives a body of a mass, however little of it there is and
+// however many fields blow, within what a body may hold.
+func (s *EnvironmentSystem) pull(entity core.Entity, mass profile.Mass) (x, y float64) {
+	x, y = s.windOn(entity)
+	return vmath.Clamp(x/mass, -component.SpeedMax, component.SpeedMax), vmath.Clamp(y/mass, -component.SpeedMax, component.SpeedMax)
+}
+
 // applyPlanarWind writes acceleration only to the mobile species currently
 // backed by the ordinary 2D integrators. In particular it deliberately does not
 // range every Kinetic component, so tracers, missiles, bullets, loot, weapon
@@ -279,9 +286,7 @@ func (s *EnvironmentSystem) windOn(entity core.Entity) (x, y float64) {
 func (s *EnvironmentSystem) applyPlanarWind() {
 	push := func(entity core.Entity, mass profile.Mass) {
 		if kinetic, ok := s.world.Components.Kinetic.GetPtr(entity); ok {
-			x, y := s.windOn(entity)
-			kinetic.AccelX = x / mass
-			kinetic.AccelY = y / mass
+			kinetic.AccelX, kinetic.AccelY = s.pull(entity, mass)
 		}
 	}
 	apply := func(entities []core.Entity, mass profile.Mass) {
@@ -323,9 +328,9 @@ func (s *EnvironmentSystem) applyStormWind(seconds float64) {
 				continue
 			}
 			if kinetic, ok := s.world.Components.Kinetic.GetPtr(entity); ok {
-				x, y := s.windOn(entity)
-				kinetic.VelX += x / profile.MassStorm * seconds
-				kinetic.VelY += y / profile.MassStorm * seconds
+				x, y := s.pull(entity, profile.MassStorm)
+				kinetic.VelX += x * seconds
+				kinetic.VelY += y * seconds
 			}
 		}
 	})
