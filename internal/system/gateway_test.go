@@ -174,7 +174,8 @@ func TestAnInertPylonIsNoTarget(t *testing.T) {
 }
 
 // TestAGatewaysRateMovesOnceAnInterval: a gateway quickens once for each interval a
-// tick covers, a millisecond the shortest, and one far behind catches up a tick's worth
+// tick covers, a millisecond the shortest, and one far behind catches up a tick's worth;
+// one that slows stays as slow as a duration can say
 func TestAGatewaysRateMovesOnceAnInterval(t *testing.T) {
 	w, gateways := newGatewayWorld()
 	standGateway(w, gateways, 4, 1, component.SpeciesSwarm, time.Hour)
@@ -194,5 +195,12 @@ func TestAGatewaysRateMovesOnceAnInterval(t *testing.T) {
 		if moved := 60 - bits.TrailingZeros64(uint64(gw.BaseInterval)); moved < c.least || moved > c.most {
 			t.Errorf("at an interval of %v, %v behind, a tick moved the rate %d times, want %d to %d", c.interval, c.elapsed, moved, c.least, c.most)
 		}
+	}
+
+	gw.BaseInterval, gw.MinInterval, gw.RateMultiplier = math.MaxInt64/2, time.Second, 1.5
+	gw.RateAccelInterval, gw.RateAccelElapsed, gw.Accumulated = time.Millisecond, 0, 0
+	stepGateways(w, gateways)
+	if gw.BaseInterval < math.MaxInt64/2 {
+		t.Errorf("a gateway slowed further than %v spawns every %v, want no sooner", time.Duration(math.MaxInt64/2), gw.BaseInterval)
 	}
 }
