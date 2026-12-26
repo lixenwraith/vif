@@ -306,8 +306,22 @@ an install does not write, as the run's tick: `World.tick` stays as built, and t
 header's `TickInterval` moves only the clock. Without it a projection plays ticks
 the live world does not (`TestAStagingWorldPlaysItsRunsTick`).
 
-A capture ahead of the clock is a join or a jump and is adopted at its own tick;
-within `NetworkHoldTicks` it waits ([Netcode design §2.1](netcode-design.md#21-the-playout-buffer)).
+A projection goes no further than retention feeds it. A capture more than
+`SnapshotProjectTicks` (80) behind the clock, the `SnapshotReplayTicks` a crossing is
+kept and the `NetworkCommitLateTicks` one may land late, is refused ahead of its
+staging, and again under the live lock, since the clock went on meanwhile; so is one
+whose game a reset ended there. Nothing of the live world has moved by then. A guest
+whose host stood still is that far past everything it is sent: it installs nothing
+and answers no index while its pacing stands the gap out (§3.5), since nothing it
+asked for could be installed, and the first index inside the span it answers with the
+need of a whole world. Its host reads the silence as it does a lost answer's, and
+sends it bodies with the index beside each, so the first it answers ends that.
+
+A capture ahead of the clock is a join or a jump and is adopted at its own tick, a
+jump's no further than the horizon its chunks were taken inside ([Services
+§8](services-and-networking.md#8-wire-frame-and-session-messages)), which its header
+is held to as it is resolved; within `NetworkHoldTicks` it waits ([Netcode design
+§2.1](netcode-design.md#21-the-playout-buffer)).
 
 Consecutive simulation events are not coalesced on the wire. Two cursor placements
 may consume different glyphs or cause different collision and progression effects;

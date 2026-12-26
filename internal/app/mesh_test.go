@@ -565,6 +565,62 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 	}
 }
 
+// TestAStalledEndComesBackOntoTheAuthoritysWorld: one end stands still for 720 ticks while
+// the other plays on, then each runs as its scheduler paces it. A guest that stood still
+// takes the authority's clock in one jump, inside the horizon its epochs moved. One whose
+// host did is further ahead than a correction may be projected over: it waits the gap out,
+// asking for nothing it could not install, and is corrected again from there.
+func TestAStalledEndComesBackOntoTheAuthoritysWorld(t *testing.T) {
+	t.Parallel()
+	const stall = 720
+	for _, tc := range []struct {
+		name     string
+		hostWent bool // the host played on, and its guest stood still
+		within   int
+	}{
+		{"the guest", true, 2 * parameter.NetworkCommitLateTicks},
+		{"the host", false, stall + 2*parameter.NetworkPaceWindow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, 2, [][2]int{{1, 2}})
+			host, guest := apps[0], apps[1]
+			fight, _ := shapedFightOf(t, apps, link.LinkShape{})
+			fight(100)
+			for range stall {
+				if tc.hostWent {
+					host.Tick(1)
+					_ = host.corrections.PublishDue()
+				} else {
+					guest.Tick(1)
+					guest.ApplyPendingCorrections()
+				}
+			}
+
+			made, projected := statOf(host, "snapshot.keyframes"), int64(0)
+			for range tc.within {
+				fight(1)
+				projected = max(projected, statOf(guest, "snapshot.projected_ticks"))
+			}
+			made = statOf(host, "snapshot.keyframes") - made
+			if ahead := int64(tickOf(guest)) - int64(tickOf(host)); ahead < -parameter.NetworkHoldTicks || ahead > parameter.NetworkHoldTicks {
+				t.Fatalf("%d ticks after %s stood still the guest is %d ahead of its host", tc.within, tc.name, ahead)
+			}
+			if projected > parameter.SnapshotProjectTicks {
+				t.Fatalf("a correction was projected over %d ticks, want %d at most", projected, parameter.SnapshotProjectTicks)
+			}
+			if most := int64(2 * tc.within / parameter.SnapshotFloorKeyframeTicks); made > most {
+				t.Fatalf("the host made %d whole worlds in %d ticks, want %d at most, two a convergence floor", made, tc.within, most)
+			}
+			proofs := statOf(guest, "snapshot.corrections_hash_only")
+			fight(parameter.SnapshotFloorKeyframeTicks)
+			if statOf(guest, "snapshot.corrections_hash_only") == proofs || statBoolOf(guest, "snapshot.cadence_floor_breached") {
+				t.Fatalf("after %s stood still the guest never proved it holds its authority's world again", tc.name)
+			}
+		})
+	}
+}
+
 // wireBytes is what one participant has sent and received in total, which is the
 // measurement the relayed path is compared against the direct one by.
 func wireBytes(a *App) (manifest, shard, correction int64) {

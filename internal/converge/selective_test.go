@@ -832,6 +832,48 @@ func TestAWidenedPeerIsServedForItsWholeWindow(t *testing.T) {
 	}
 }
 
+// TestASilentPeerIsSentTheIndexBesideItsBody: a peer that answers nothing is owed bodies,
+// deltas on a baseline another link's keyframe may have moved past the one it holds, so the
+// index goes on to it beside each: the first it answers ends the silence.
+func TestASilentPeerIsSentTheIndexBesideItsBody(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	host.c.publishMu.Lock()
+	host.c.peers[2].capacity = 1 // a link that takes no whole world on schedule
+	host.world.advance(1)
+	_, _, err := host.c.takeKeyframe() // a join's, which this peer is not sent
+	host.c.publishMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.world.advance(1)
+	publish := func() int {
+		for _, r := range []*run{host, guest} {
+			r.world.advance(1)
+		}
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		return host.c.Selective().PeerState[2].Silence
+	}
+	bodies, silence := host.stat("snapshot.correction_bytes_sent"), 0
+	for range parameter.SnapshotManifestSilenceCorrections + 2 {
+		silence = publish()
+		discard(guest)
+	}
+	if silence < parameter.SnapshotManifestSilenceCorrections || host.stat("snapshot.correction_bytes_sent") == bodies {
+		t.Fatalf("a peer that answered nothing reads as silent for %d indexes and was sent no body", silence)
+	}
+	publish()
+	deliver([]*run{guest, host}, 2)
+	if guest.stat("snapshot.corrections_refused") != 1 {
+		t.Fatal("the body on a baseline the peer does not hold was not refused")
+	}
+	if silence := host.c.Selective().PeerState[2].Silence; silence != 0 || guest.stat("snapshot.corrections_hash_only") != 1 {
+		t.Fatalf("the peer heard again answered %d indexes, and %d stand unanswered, want one and none", guest.stat("snapshot.corrections_hash_only"), silence)
+	}
+}
+
 // TestAStaleRequestIsSupersededUnlessItAsksForAWorld: a request naming a tick the
 // authority has let go of was overtaken by the indexes sent since, so it costs the
 // peer no whole world; one that asks for a whole world gets it, whatever it names.

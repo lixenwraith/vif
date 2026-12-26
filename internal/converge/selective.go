@@ -125,9 +125,9 @@ func silenceLimit(p *peerPublisher, tick time.Duration) int {
 	return parameter.SnapshotManifestSilenceCorrections + inFlight
 }
 
-// publishManifest sends the index for one capture to the peers in the selective
-// protocol and returns the due peers it did not reach — the ones the caller owes a
-// whole body, because the index alone would leave them holding nothing they can act
+// publishManifest sends the index for one capture to the due peers in the selective
+// protocol and returns the ones the caller owes a whole body too: it did not reach them,
+// or they answer none, and the index alone would leave them holding nothing they can act
 // on. Naming them here keeps the skip recorded where it is made.
 // Caller MUST hold publishMu, and MUST NOT hold the world lock.
 func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.Manifest, due []uint32) ([]uint32, error) {
@@ -165,12 +165,11 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 		if err != nil {
 			return due, err
 		}
+		silent := p.silence >= silenceLimit(p, c.bounds.TickInterval)
 		switch {
 		case p.wide > 0:
 			// Diverged too widely to repair last time; owed a body instead.
 			p.wide--
-		case p.silence >= silenceLimit(p, c.bounds.TickInterval):
-			// Answering nothing; the index cannot reach it.
 		case !port.Send(id, uint8(network.MsgStateManifest), b):
 			p.refused++
 		default:
@@ -178,7 +177,11 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 			p.silence++
 			sent++
 			bytes += len(b)
-			continue
+			if !silent {
+				continue
+			}
+			// Answering nothing, so owed a body too. The index goes on beside it: a body names a
+			// baseline this peer may not hold, and the first index it answers ends the silence.
 		}
 		missed = append(missed, id)
 	}
@@ -776,6 +779,14 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		return 0
 	}
 
+	// No repair of a tick outrun could be installed, so an answer would cost the authority a
+	// whole world a cadence for nothing. The first index short of that asks for the one needed.
+	if c.outrun(want.Header.Tick) {
+		m.BaselineRefusals.Add(1)
+		c.wantWholeWorld()
+		return 0
+	}
+
 	started := time.Now() // [wall] telemetry only; outside the world lock
 	mine, index, err := c.worldAt(want)
 	if err != nil {
@@ -934,9 +945,10 @@ func (c *Corrections) applyRepair(body []byte) {
 	// and the commit does not index the same capture again.
 	c.retain(repaired, index, false)
 	if err := c.install(repaired); err != nil {
-		c.log.Warn("converge", "msg", "repair not installed",
-			"tick", repaired.Header.Tick, "error", err.Error())
-		c.requestKeyframe(awaiting.from, awaiting.manifest)
+		c.refuse("repair not installed", repaired.Header.Tick, err)
+		if !errors.Is(err, errOutrun) {
+			c.requestKeyframe(awaiting.from, awaiting.manifest)
+		}
 		return
 	}
 	c.proved(repaired.Header.Tick)

@@ -667,6 +667,85 @@ func TestACarrierRefusalLeavesTheLiveWorldUntouched(t *testing.T) {
 	}
 }
 
+// TestACapturePastWhatRetentionHoldsIsRefused: a capture is projected over the ticks what
+// this instance kept can feed and no further, read as the projection starts, since the
+// clock went on while the capture was staged. At the span it is written at the present; a
+// tick past it the live world, its clock and the deaths it holds unproved stand as they
+// were, which an install settles before it projects.
+func TestACapturePastWhatRetentionHoldsIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		behind  uint64
+		refused bool
+	}{{parameter.SnapshotProjectTicks, false}, {parameter.SnapshotProjectTicks + 1, true}} {
+		host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+		deliverCorrection(t, host, []*App{guest}, advance)
+		staged, err := guest.StageShared(mustCaptureShared(t, host))
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		if at := guest.Position().Tick; at != staged.Tick() {
+			t.Fatalf("the guest stands at tick %d as the capture of %d is staged", at, staged.Tick())
+		}
+		guest.World().RunSafe(func() {
+			w := guest.World() // a death this guest alone derived, which any install settles
+			w.PushEventFull(event.EventSpeciesKilled, &event.SpeciesKilledPayload{Entity: w.CreateEntity(core.DomainShared)},
+				event.OriginSystem, core.DomainShared)
+		})
+		guest.Settle()
+		guest.Tick(int(tc.behind))
+		before, at := guest.Snapshot(), guest.Position()
+		if held := statOf(guest, "snapshot.predictions_pending"); held != 1 {
+			t.Fatalf("the guest holds %d predicted deaths, want the one", held)
+		}
+
+		err = staged.Commit()
+		if refused := err != nil; refused != tc.refused {
+			t.Fatalf("a capture %d ticks behind the clock was refused %t (%v), want %t", tc.behind, refused, err, tc.refused)
+		}
+		if got := guest.Position(); got != at {
+			t.Fatalf("a capture %d ticks behind moved the clock from %+v to %+v", tc.behind, at, got)
+		}
+		if !tc.refused {
+			if got, held := statOf(guest, "snapshot.projected_ticks"), statOf(guest, "snapshot.predictions_pending"); got != int64(tc.behind) || held != 0 {
+				t.Fatalf("a capture %d ticks behind was projected over %d and left %d deaths unproved, want its distance and none", tc.behind, got, held)
+			}
+			continue
+		}
+		if idx, want, got, differs := snapshot.FirstDiff(before, guest.Snapshot()); differs {
+			t.Fatalf("the refused capture changed the live world, line %d\n  before: %s\n  after:  %s", idx, want, got)
+		}
+	}
+}
+
+// TestACaptureOfAGameThatEndedIsRefused: a capture is staged off the live lock, so a
+// reset may land before its commit. The game it describes is over then, and the new one's
+// world and clock stand as they were.
+func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
+	t.Parallel()
+	a := mustHeadless(t, 0x5EEDBEEF, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	staged, err := a.StageShared(mustCaptureShared(t, a))
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if !a.Reset(false) {
+		t.Fatal("the reset was refused")
+	}
+	a.Tick(4)
+	before, at := a.Snapshot(), a.Position()
+	if err := staged.Commit(); err == nil {
+		t.Fatal("a capture of the game before was written")
+	}
+	if got := a.Position(); got != at {
+		t.Fatalf("a capture of the game before moved the clock from %+v to %+v", at, got)
+	}
+	if idx, want, got, differs := snapshot.FirstDiff(before, a.Snapshot()); differs {
+		t.Fatalf("a capture of the game before changed the world, line %d\n  before: %s\n  after:  %s", idx, want, got)
+	}
+}
+
 // withUnregisterableGeneticState rewrites one carrier's record so that no build can
 // install it: a population for a species with no declaration beside it.
 //

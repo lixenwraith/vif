@@ -3,9 +3,11 @@
 package converge
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 )
@@ -79,6 +81,163 @@ func TestASecondWaitingCorrectionTakesTheStep(t *testing.T) {
 	guest.c.Apply()
 	if n, got := guest.world.installs(), guest.world.Position().Tick; n != 1 || got != far {
 		t.Fatalf("after the step the guest installed %d times and stands at tick %d", n, got)
+	}
+}
+
+// TestAJumpGoesNoFurtherThanTheHorizon: a correction past the hold window moves the clock
+// to its own tick, so it names none past the last its authority may have closed. One that
+// does is refused and is no proof of its tick, the next index is answered with the need of
+// a whole world, and one at that tick is adopted. A viewer never jumps: its waits.
+func TestAJumpGoesNoFurtherThanTheHorizon(t *testing.T) {
+	t.Parallel()
+	const horizon = 40
+	host, guest := exchange(t)
+	guest.world.horizon = horizon
+	installs := guest.world.installs()
+
+	deliverBody(t, guest, capture(horizon+1, 0))
+	if n, at := guest.world.installs()-installs, guest.world.Position().Tick; n != 0 || at != 1 {
+		t.Fatalf("a correction past the horizon installed %d times and left the clock at %d", n, at)
+	}
+	if refused, jumped := guest.stat("snapshot.corrections_refused"), guest.stat("snapshot.corrections_jumped"); refused != 1 || jumped != 0 {
+		t.Fatalf("a correction past the horizon was refused %d times and jumped to %d, want one refusal", refused, jumped)
+	}
+	host.world.advance(parameter.SnapshotCadenceMinTicks)
+	guest.world.advance(parameter.SnapshotCadenceMinTicks)
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver([]*run{host, guest}, 3)
+	if got, want := guest.world.installedTick(), host.world.Position().Tick; got != want {
+		t.Fatalf("the index after the refusal brought the world of tick %d, want the whole one of %d", got, want)
+	}
+
+	deliverBody(t, guest, capture(horizon, 0))
+	if at, jumped := guest.world.Position().Tick, guest.stat("snapshot.corrections_jumped"); at != horizon || jumped != 1 {
+		t.Fatalf("a correction at the horizon left the clock at %d after %d jumps, want it adopted there", at, jumped)
+	}
+
+	viewer, _ := follower(t, false)
+	viewer.world.local, viewer.world.horizon = 0, horizon
+	viewer.open(1, nil, false)
+	deliverBody(t, viewer, capture(horizon+1, 0))
+	if held, refused := viewer.stat("snapshot.corrections_held"), viewer.stat("snapshot.corrections_refused"); held != 1 || refused != 0 {
+		t.Fatalf("a viewer's starting point past the horizon was held %d times and refused %d, want it waited for", held, refused)
+	}
+}
+
+// TestAGuestPastARepairsReachWaitsItsClockOut: a guest whose host stood still is further
+// ahead than anything it is sent could be projected. It installs no body, answers no index
+// and applies no repair from there, so nothing is sent it for nothing, and once its clock
+// has waited the gap out the first index asks for a whole world, which it installs.
+func TestAGuestPastARepairsReachWaitsItsClockOut(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	installs := guest.world.installs()
+	diverge(guest, 9)
+	repair, _ := outstandingRepair(t, host, guest, nil)
+	discard(host)
+
+	guest.world.advance(parameter.SnapshotProjectTicks + 2)
+	asked := guest.stat("snapshot.request_bytes")
+	guest.c.applyRepair(repair)
+	deliverBody(t, guest, capture(host.world.Position().Tick, 0))
+	host.world.advance(1)
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver([]*run{guest}, 1)
+	if n, sent := guest.world.installs()-installs, guest.stat("snapshot.request_bytes")-asked; n != 0 || sent != 0 {
+		t.Fatalf("past what it could be projected the guest installed %d corrections and asked in %d bytes, want neither", n, sent)
+	}
+	if refused := guest.stat("snapshot.corrections_refused"); refused != 2 {
+		t.Fatalf("%d corrections were refused as too far behind, want the repair and the body", refused)
+	}
+
+	host.world.advance(1) // the guest stands, and the gap is the span
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver([]*run{host, guest}, 3)
+	if n, tick, pages := guest.world.installs()-installs, guest.world.installedTick(), guest.stat("snapshot.pages_repaired"); n != 1 || tick != host.world.Position().Tick || pages != 0 {
+		t.Fatalf("at the span the guest installed %d corrections, the last of tick %d with %d pages repaired, want the whole world of tick %d",
+			n, tick, pages, host.world.Position().Tick)
+	}
+}
+
+// TestAWorldThatCameTooLateIsNotAskedForAgain: a link that took longer over a whole world
+// than a projection is fed for would take as long over the next. That world is refused, and
+// what its guest lacks is left to the next index, which it compares and is repaired by.
+func TestAWorldThatCameTooLateIsNotAskedForAgain(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	const late = 5
+	for _, r := range runs {
+		r.world.advance(late + parameter.SnapshotProjectTicks)
+	}
+	host.c.publishMu.Lock()
+	_, _, err := host.c.takeKeyframe() // a join's: the publications after it are indexes
+	host.c.publishMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := host.stat("snapshot.keyframes")
+	deliverBody(t, guest, capture(late, 0))
+	if refused := guest.stat("snapshot.corrections_refused"); refused != 1 {
+		t.Fatalf("a world %d ticks behind the clock was refused %d times, want once", guest.world.Position().Tick-late, refused)
+	}
+
+	diverge(guest, 9)
+	for _, r := range runs {
+		r.world.advance(1)
+	}
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver(runs, 3)
+	if pages, again := guest.stat("snapshot.pages_repaired"), host.stat("snapshot.keyframes")-made; pages == 0 || again != 0 {
+		t.Fatalf("the index after it repaired %d pages with %d whole worlds made, want its pages alone", pages, again)
+	}
+}
+
+// TestALaterTermIsAskedForWhateverItsDistance: whose word a correction is comes before how
+// far off its tick lies. An index or a body of a term never handed over, behind what could
+// be projected, level, or past the horizon, asks its link for that term's record and lets
+// the link go: what a later host sends is how a run left behind by a succession hears of it.
+func TestALaterTermIsAskedForWhateverItsDistance(t *testing.T) {
+	t.Parallel()
+	const relay, clock, horizon = 2, 500, 540
+	notice := signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Lost: 1})
+	for _, tick := range []uint64{1, clock, horizon + 1} {
+		cap := capture(tick, 0)
+		cap.Header.Term = network.FirstTerm + 1
+		index, err := snapshot.BuildManifest(cap, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := snapshot.EncodeManifest(index.Summary())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := snapshot.EncodeCapture(seal(cap))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, bring := range map[string]func(*run){
+			"an index": func(r *run) { r.c.ReceiveSelective(uint8(network.MsgStateManifest), relay, manifest) },
+			"a body":   func(r *run) { r.c.Receive(relay, body) },
+		} {
+			r, mesh := follower(t, false)
+			r.world.horizon = horizon
+			r.world.advance(clock - 1)
+			bring(r)
+			r.c.Apply()
+			if asked := passed(mesh, notice); asked != 1 || !slices.Equal(r.world.letGo, []uint32{relay}) || r.world.installs() != 0 {
+				t.Errorf("%s of a later term at tick %d, the clock at %d, had its record asked for %d times, let go of %v and installed %d times, want once, its link and none",
+					what, tick, clock, asked, r.world.letGo, r.world.installs())
+			}
+		}
 	}
 }
 

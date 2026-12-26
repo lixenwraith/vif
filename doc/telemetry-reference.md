@@ -308,11 +308,11 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.keyframes` (int) | Whole captures this host made, for a join, the keyframe cadence or a peer's request |
 | `snapshot.corrections_sent`, `snapshot.correction_bytes_sent` (int) | Corrections broadcast, keyframes and deltas together, and their total size |
 | `snapshot.corrections_applied` (int) | Corrections this instance installed |
-| `snapshot.corrections_refused` (int) | Corrections that could not be resolved: a delta against a keyframe not held, a body that does not read, or one its header does not describe. The next keyframe is self-sufficient |
+| `snapshot.corrections_refused` (int) | Corrections that could not be resolved: a delta against a keyframe not held, a body that does not read, one its header does not describe or one past the horizon; and those that resolved and were not installed, one further behind than `SnapshotProjectTicks` among them. The next keyframe is self-sufficient |
 | `snapshot.corrections_superseded` (int) | Corrections a fresher one overtook before they applied, plus any the queue dropped |
 | `snapshot.corrections_held` (int) | Corrections the playout buffer deferred until this instance reached their tick. A steady rise with no applications beside it is the buffer stalling |
-| `snapshot.corrections_jumped` (int) | Corrections more than `parameter.NetworkHoldTicks` ahead of the clock, adopted at their own tick: a join, or a clock that had fallen behind |
-| `snapshot.projected_ticks` (int) | How far behind the clock the last correction was, which is how far staging simulated it forward |
+| `snapshot.corrections_jumped` (int) | Corrections more than `parameter.NetworkHoldTicks` ahead of the clock and inside the horizon, adopted at their own tick: a join, or a clock that had fallen behind |
+| `snapshot.projected_ticks` (int) | How far behind the clock the last correction was, which is how far staging simulated it forward, `parameter.SnapshotProjectTicks` at most |
 | `snapshot.correction_entries`, `snapshot.correction_entities`, `snapshot.correction_cells`, `snapshot.correction_tick` (int) | The last applied correction: component cells moved, distinct shared entities behind them, the largest placement move, and its tick. `NetworkSystem` reports `correction_entities` to peers as the correction magnitude |
 | `snapshot.predictions_pending` (int) | Predicted species kills held for authoritative confirmation |
 | `snapshot.predictions_confirmed` (int) | Held kills released as `EventSpeciesKillConfirmed`: proved by an authoritative capture, paid out past `PredictionLedgerMax`, or released once nothing corrects this instance |
@@ -329,7 +329,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.shard_bytes_sent`, `snapshot.shard_bytes_received`, `snapshot.request_bytes` (int) | Repair cost per peer from each end, and what this instance's own answers to indexes cost; a holder's sent figures include the in-process links of its own seats |
 | `snapshot.{pages,entities,cells}_repaired` (int), `snapshot.repair_sections` (string) | Pages a verified repair replaced, the distinct entities behind them and the rows it wrote, and the sections the last one moved, which the debug record `repair rows` names row by row |
 | `snapshot.proof_failures` (int) | Repairs whose rows or result did not reproduce their declared hash. Nothing was written |
-| `snapshot.baseline_refusals` (int) | Indexes or repairs describing a run, session or baseline this instance does not hold, and an index that does not read, stands past `NetworkSystem.Horizon` or, with no way up, came on any link |
+| `snapshot.baseline_refusals` (int) | Indexes or repairs describing a run, session or baseline this instance does not hold, and an index that does not read, came on a link that is not the way up, or names a tick this instance has proved past, one past `NetworkSystem.Horizon` or one further behind than `SnapshotProjectTicks` |
 | `snapshot.keyframe_fallbacks` (int) | Times the exchange gave up and a whole world was sent or asked for |
 | `snapshot.relay_retained` (int) | Authoritative records held for a neighbor to ask about. An index enters the ring only once its capture is provably the authority's |
 | `snapshot.relay_served`, `snapshot.relay_unserved` (int) | Repairs answered from that retention, and requests refused because the tick is not held |

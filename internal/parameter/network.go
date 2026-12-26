@@ -424,10 +424,10 @@ const (
 	SnapshotManifestRetention = 4
 
 	// SnapshotManifestSilenceCorrections is how many manifests, beyond those its
-	// round trip and backlog hold in flight, a peer may leave unanswered before it
-	// is sent whole bodies again. Every manifest is answered, so silence means the
-	// answer cannot get back — a peer reached only by relay, or an uplink that
-	// failed — and neither is repaired selectively.
+	// round trip and backlog hold in flight, a peer may leave unanswered before it is
+	// sent whole bodies beside them. Silence means an answer that cannot get back, or a
+	// guest too far past its host to install one (SnapshotProjectTicks), and neither is
+	// repaired selectively until it answers again.
 	SnapshotManifestSilenceCorrections = 3
 
 	// SnapshotReplayTicks, SnapshotReplayRecords and SnapshotReplayBytes bound what an
@@ -438,6 +438,11 @@ const (
 	SnapshotReplayTicks   = SnapshotFloorKeyframeTicks
 	SnapshotReplayRecords = 512
 	SnapshotReplayBytes   = 256 << 10
+
+	// SnapshotProjectTicks is how far behind its receiver's clock a capture may be and
+	// still be projected to it: what retention holds, and the ticks a crossing may land
+	// late past it. Nothing kept would feed a longer projection, so it is refused.
+	SnapshotProjectTicks = SnapshotReplayTicks + NetworkCommitLateTicks
 
 	// PredictionLedgerMax bounds the shared derivations a guest holds waiting for an
 	// authoritative world to prove them. Unlike the replay suffix it overflows by

@@ -223,8 +223,9 @@ a stalled path releases together arrive microseconds apart.
 The paths deliver worlds of different ages: a whole body is one one-way delay old,
 a selective repair three, the root and then a round trip for the page hashes.
 Adopting each capture's tick would step the clock by up to two one-way delays and
-every shared actor with it, so a capture behind the clock is projected
-(multi-player §3.3) and moves nothing; the buffer is for the other direction.
+every shared actor with it, so a capture behind the clock is projected,
+`SnapshotProjectTicks` at most (multi-player §3.3), and moves nothing; the buffer
+is for the other direction.
 
 A correction describing a tick this instance has not reached, within
 `NetworkHoldTicks`, is held until it has. A manifest ahead of the clock is held the
@@ -237,11 +238,11 @@ whose tick was read neither way is compared against the present and counted in
 `snapshot.manifests_off_tick`; the repair it buys is correct but carries state a
 tick-exact comparison would not have. The newest arrival while one waits replaces
 it, so at most one is ever delayed and never by more than the hold window. One
-further ahead is adopted at its own tick as the jump it is, counted in
-`snapshot.corrections_jumped`, and supersedes the one still waiting: installed
-after it, that one would rewind the world past every crossing applied since. A
-hash-only acknowledgment behind the clock is not adopted: the world already equals
-it, and adopting its tick would be the rewind.
+further ahead, inside the horizon, is adopted at its own tick as the jump it is,
+counted in `snapshot.corrections_jumped`, and supersedes the one still waiting:
+installed after it, that one would rewind the world past every crossing applied
+since. A hash-only acknowledgment behind the clock is not adopted: the world
+already equals it, and adopting its tick would be the rewind.
 
 The host publishes at the close of the tick it describes rather than on a timer's
 phase: `TickClosed` wakes its pump, so an index leaves with the epoch of the same

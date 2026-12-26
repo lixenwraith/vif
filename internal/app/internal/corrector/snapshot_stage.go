@@ -9,6 +9,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/journal"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 )
 
@@ -116,6 +117,16 @@ func (s *StagedInstall) Commit() error {
 	var journal *event.Journal
 
 	live.world.RunSafe(func() {
+		// The clock went on while the capture was staged, and a reset may have landed. One of
+		// a game that ended, and one its run has gone further past than its retention feeds,
+		// are refused before anything here is settled or written; a join's names another run.
+		if err = live.VerifyCaptureIdentity(header); err != nil {
+			return
+		}
+		if now := live.run.Position(); now.Run == header.Run && now.Tick > header.Tick+parameter.SnapshotProjectTicks {
+			err = fmt.Errorf("tick %d is too far behind %d to project", header.Tick, now.Tick)
+			return
+		}
 		// Placed before the settlement below: its confirmations dispatch after the write.
 		// The journal too, which an opening may have attached while this waited
 		journal = live.world.Resources.Event.Queue.Journal()

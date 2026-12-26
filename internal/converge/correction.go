@@ -436,9 +436,9 @@ func (c *Corrections) publishRound(force bool) error {
 
 	// A non-keyframe cadence leads with the index rather than the body. A peer
 	// still answering manifests is repaired selectively, which on a converged link
-	// moves no state at all; only the peers the index did not reach are owed the
-	// whole difference. The keyframe cadence is untouched: it is the convergence
-	// floor.
+	// moves no state at all; only the peers the index did not reach, or that answer
+	// none, are owed the whole difference. The keyframe cadence is untouched: it is
+	// the convergence floor.
 	bodyPeers := due
 	if !keyframe {
 		missed, mErr := c.publishManifest(port, index, due)
@@ -1199,9 +1199,23 @@ func (c *Corrections) Apply() {
 		return
 	}
 	if err := c.install(newest); err != nil {
-		c.log.Warn("converge", "msg", "correction not applied",
-			"tick", newest.Header.Tick, "error", err.Error())
+		c.refuse("correction not applied", newest.Header.Tick, err)
 	}
+}
+
+// refuse counts and says a correction that resolved and was not installed. One whose
+// install failed is asked for whole in the next answer. One outrun is not: the next index
+// is as far behind and left unanswered, or near enough to be compared (answerManifest).
+func (c *Corrections) refuse(msg string, tick uint64, err error) {
+	c.tel.Refused.Add(1)
+	if errors.Is(err, errOutrun) {
+		if c.log.On("converge", vlog.LevelDebug) {
+			c.log.Debug("converge", "msg", msg, "tick", tick, "error", err.Error())
+		}
+		return
+	}
+	c.wantWholeWorld()
+	c.log.Warn("converge", "msg", msg, "tick", tick, "error", err.Error())
 }
 
 // drainTransport translates whatever the endpoint is holding without advancing a
@@ -1239,6 +1253,12 @@ func (c *Corrections) resolve(r received) (snapshot.SharedCapture, error) {
 			return snapshot.SharedCapture{}, errRunAhead
 		}
 		return snapshot.SharedCapture{}, errors.New("correction describes a run this instance is not in")
+	}
+	// Held to this run's horizon again, since a body that waited for its run came under the last
+	// one's, and before it is a baseline, whose tick reads as proved. A viewer is never jumped.
+	if header.Tick > c.inst.Horizon() && !c.authority.watching() {
+		c.wantWholeWorld()
+		return snapshot.SharedCapture{}, errors.New("correction describes a tick past this instance's horizon")
 	}
 	if kind == snapshot.CorrectionKeyframe {
 		if !c.inst.Encoder().Verify(full) {
@@ -1281,8 +1301,21 @@ func (c *Corrections) superseded(tick uint64) bool {
 	return stale
 }
 
+// errOutrun refuses a correction this instance's clock has outrun; see outrun.
+var errOutrun = errors.New("correction is further behind this instance than a projection of it is fed")
+
+// outrun reports a tick this instance has run further past than what it kept could feed a
+// projection of its world over, as a guest whose host stood still has. Pacing stands the
+// gap out, and nothing sent meanwhile could be installed.
+func (c *Corrections) outrun(tick uint64) bool {
+	return c.inst.Position().Tick > tick+parameter.SnapshotProjectTicks
+}
+
 // commit installs one correction whose playout time has come.
 func (c *Corrections) commit(cap snapshot.SharedCapture) error {
+	if c.outrun(cap.Header.Tick) {
+		return errOutrun // ahead of its staging, which costs a tick or more
+	}
 	diff, err := c.inst.InstallCapture(cap)
 	if err != nil {
 		return err
@@ -1312,9 +1345,9 @@ func (c *Corrections) commit(cap snapshot.SharedCapture) error {
 
 // hold is the correction playout buffer: one ahead of the clock within
 // parameter.NetworkHoldTicks waits for its tick, a newer arrival replacing an older
-// one still waiting. One further ahead is a session this instance has fallen behind,
-// adopted at once as the one step the clock takes forward; one behind the clock is
-// projected by the commit instead. Reports whether the capture was deferred.
+// one still waiting. One further ahead, inside the horizon it was read under, is a
+// session this instance has fallen behind, adopted at once as the one step the clock
+// takes forward; one behind is the commit's. Reports whether the capture was deferred.
 func (c *Corrections) hold(cap snapshot.SharedCapture) bool {
 	at := c.inst.Position()
 	if cap.Header.Run != at.Run || reached(cap, at.Tick) {
@@ -1365,8 +1398,7 @@ func (c *Corrections) releaseHeld() {
 		return
 	}
 	if err := c.commit(cap); err != nil {
-		c.log.Warn("converge", "msg", "held correction not applied",
-			"tick", cap.Header.Tick, "error", err.Error())
+		c.refuse("held correction not applied", cap.Header.Tick, err)
 	}
 }
 

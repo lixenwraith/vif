@@ -76,10 +76,10 @@ type Instance interface {
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
 
-	// InstallCapture projects a capture proved by its integrity hash or the
-	// authority's root to this instance's tick, writes it, and reports the drift.
-	// AdoptAuthority takes a header whose world this instance provably holds;
-	// VerifyCaptureIdentity answers whether a header describes this session; Encoder
+	// InstallCapture projects a capture proved by its integrity hash or the authority's
+	// root to this instance's tick, writes it and reports the drift, or refuses it with
+	// nothing here moved. AdoptAuthority takes a header whose world this instance provably
+	// holds; VerifyCaptureIdentity answers whether a header describes this session; Encoder
 	// is the capture encodings every seal, index and body here shares.
 	CaptureShared() (snapshot.SharedCapture, error)
 	// CaptureSharedLocked is the read without its seal, for TickClosed, which runs
