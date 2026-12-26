@@ -368,10 +368,9 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			refused: envelope{4, 4, true}, real: envelope{2, 4, true}},
 		{name: "the authority's with no way up", local: 3, peers: []uint32{4, 5},
 			refused: envelope{4, 1, false}, real: envelope{1, 1, false}},
-		{name: "its own returned with no way up, by one behind it", local: 3, peers: []uint32{4, 5},
+		{name: "its own returned with no way up, by a link let go of", local: 3, peers: []uint32{4, 5},
+			given:   func(s *NetworkSystem) { s.LetGo(5) },
 			refused: envelope{5, 3, true}, real: envelope{1, 3, true}},
-		{name: "its own returned with no way up, by a link closed since", local: 3, peers: []uint32{4, 5},
-			refused: envelope{6, 3, true}, real: envelope{1, 3, true}},
 		{name: "the run's before in its place, returned with no way up", local: 3, peers: []uint32{4, 5},
 			given:   func(s *NetworkSystem) { s.world.RunSafe(func() { s.world.Supersede(true) }) },
 			refused: envelope{4, 3, true}, real: envelope{1, 3, true}},
@@ -434,7 +433,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			if tc.given != nil {
 				tc.given(s)
 			}
-			s.Flush(100) // so it has made the epoch some rows return
+			s.Flush(99) // the epochs number from the tick after this one
+			s.Flush(100)
 			port.sent = nil
 			send := func(e envelope) (held int) {
 				body := stateBatch(t, e.source, 1, 104, e.committed)
@@ -1687,6 +1687,7 @@ func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testin
 		"one its relay took, behind that one's close": {by: 7, copies: []copied{{100, true, 0}}},
 		"one its relay took, by another link":         {by: 6, copies: []copied{{100, false, 0}, {101, true, 2}}},
 		"one an epoch window older":                   {by: 6, copies: []copied{{101 - parameter.NetworkEpochWindow, false, 0}}},
+		"by a link closed since":                      {by: 8, copies: []copied{{101, true, 2}}},
 		"in the order they were offered":              {by: 6, copies: []copied{{101, true, 2}, {102, true, 5}, {103, true, 2}}},
 		"the later one first":                         {by: 6, copies: []copied{{102, true, 5}, {101, false, 5}}},
 		"with another link open": {since: func(_ *NetworkSystem, p *linkedPort) { p.peers = []uint32{2, 4, 5, 6} },
@@ -1736,7 +1737,7 @@ func TestARunInARingOfRelaysHasNoWayUp(t *testing.T) {
 		on     uint32
 		silent uint64 // epochs made since the last one that came back
 		up     uint32
-	}{{5, parameter.NetworkCommitLateTicks, 4}, {5, parameter.NetworkCommitLateTicks + 1, 0}, {4, 1, 0}} {
+	}{{5, parameter.NetworkCommitLateTicks, 4}, {5, parameter.NetworkCommitLateTicks + 1, 0}, {4, 2, 0}} {
 		port := &linkedPort{peers: []uint32{2, 4, 5}}
 		s := sessionSystem(t, 3, 99, port)
 		s.world.Resources.Network.Relay = 4 // the relay it joined through
@@ -1751,10 +1752,65 @@ func TestARunInARingOfRelaysHasNoWayUp(t *testing.T) {
 		for n := uint64(101); n < 100+tc.silent; n++ {
 			s.Flush(n)
 		}
-		s.scheduleCrossings(tc.on, rawBatch(t, 3, 100))
-		if s.refreshLink(port); s.up() != tc.up {
-			t.Errorf("its own raw epoch heard off link %d, %d epochs after the last committed, a run that follows 4 has %d as its way up, want %d",
-				tc.on, tc.silent, s.up(), tc.up)
+		port.sent = nil
+		s.scheduleCrossings(tc.on, rawBatch(t, 3, 101))
+		if s.refreshLink(port); s.up() != tc.up || s.search.letGo[4] {
+			t.Errorf("its own raw epoch heard off link %d, %d epochs after the last committed, a run that follows 4 has %d as its way up and let go of it %t, want %d and not",
+				tc.on, tc.silent, s.up(), s.search.letGo[4], tc.up)
+		}
+		if s.ownCommitted.has(101, parameter.NetworkSequenceWindow) || len(port.sent) != 0 {
+			t.Errorf("its own raw epoch heard off link %d was taken for one committed, or went on to %v", tc.on, sentTo(port))
+		}
+	}
+}
+
+// TestARunWithNoWayUpLeavesAGameItsHostLeft: once the next game is under way no epoch of
+// the last comes back committed to find a path by. A relay in it counts whom a raw one of
+// the last came from among those behind it, so the host's next goes down to them, and a run
+// with no way up takes that alone, to end its own game by, off a link it offered an epoch
+// on and has not let go of.
+func TestARunWithNoWayUpLeavesAGameItsHostLeft(t *testing.T) {
+	t.Parallel()
+	port := &linkedPort{peers: []uint32{1, 3}}
+	relay := sessionSystem(t, 2, 3, port)
+	relay.world.Resources.Event.Queue.RebaseStamp(1, 3)
+	relay.world.Resources.Network.Relaying = func() bool { return true }
+	relay.scheduleCrossings(3, inRun(t, rawBatch(t, 3, 150, 153), 0))
+	if got := relay.Downstream(); !slices.Equal(got, []uint32{3}) || len(port.sent) != 0 {
+		t.Errorf("after a raw epoch of the last game off link 3 a relay has %v behind it and passed on %d, want 3 and none", got, len(port.sent))
+	}
+
+	for name, tc := range map[string]struct {
+		on    uint32
+		game  uint64
+		sync  bool
+		since func(*NetworkSystem)
+		kept  int
+	}{
+		"off a link it offered an epoch on": {on: 4, game: 1, kept: 1},
+		"off one beside the way up it found since": {on: 5, game: 1, since: func(s *NetworkSystem) {
+			s.Flush(101) // on 5
+			s.scheduleCrossings(6, boundsBatch(t, 3, 100, 104, 1, 0))
+		}},
+		"but for a sync":             {on: 4, game: 1, sync: true},
+		"off one it offered none on": {on: 6, game: 1},
+		"off one let go of":          {on: 4, game: 1, since: func(s *NetworkSystem) { s.LetGo(4) }},
+		"of its own game":            {on: 4},
+		"of the game after the next": {on: 4, game: 2},
+	} {
+		s := sessionSystem(t, 3, 99, &linkedPort{peers: []uint32{4, 5, 6}})
+		s.Flush(99) // the epochs number from the tick after this one
+		s.Flush(100)
+		if tc.since != nil {
+			tc.since(s)
+		}
+		if tc.sync {
+			s.scheduleCursorState(tc.on, inRun(t, stateBatch(t, 1, 1, 104, false), tc.game))
+		} else {
+			s.scheduleCrossings(tc.on, inRun(t, rawBatch(t, 1, 100, 104), tc.game))
+		}
+		if kept, held := len(s.ahead), scheduledCount(s); kept != tc.kept || held != 0 {
+			t.Errorf("the host's epoch %s: %d kept for the next game and %d scheduled, want %d and none", name, kept, held, tc.kept)
 		}
 	}
 }
@@ -1794,6 +1850,10 @@ func TestALinkLetGoIsNoWayUp(t *testing.T) {
 			{name: "let go, its participant's place ended", given: func() {
 				s.LetGo(2)
 				s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+			}, on: []uint32{2, 4}},
+			{name: "let go, its participant's next run in", given: func() {
+				s.LetGo(2)
+				s.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
 			}, on: []uint32{2, 4}},
 			{name: "let go in a session it left", given: func() {
 				s.LetGo(2)

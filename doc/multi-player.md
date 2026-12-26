@@ -401,7 +401,8 @@ raw one on toward the authority. It takes both from its **way up** alone, the
 authority's link or the relay's it follows (`NetworkSystem.WayUp`), whatever an
 envelope says of itself, and the authority takes neither from anyone; one with no way
 up takes nothing but an epoch of its own back, and follows the link that one went out
-on (§5). A producer with a link of its own is heard only on it, where that is no peer
+on (§5), and, off a link it offered one on, the host's of the next game, which ends its
+own (§3.2). A producer with a link of its own is heard only on it, where that is no peer
 link that brings nothing, a bot behind its holder only on the holder's, and a person
 behind a relay on the link that carries it (§5); its identity on another is refused, at
 the authority and at each relay on the way, and one nobody holds has no link. A slow or

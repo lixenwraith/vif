@@ -445,6 +445,11 @@ type offer struct {
 	on    uint32
 }
 
+// tried reports a link one of those epochs was offered on, not let go of since.
+func (r *search) tried(link uint32) bool {
+	return link != 0 && !r.letGo[link] && slices.ContainsFunc(r.offers[:], func(o offer) bool { return o.on == link })
+}
+
 // on is the link an epoch was offered on, zero for none.
 func (r *search) on(epoch uint64) uint32 {
 	if o := r.offers[epoch%uint64(len(r.offers))]; o.epoch == epoch {
@@ -765,7 +770,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	s.dueFor(p.Participant).spawning = true
 	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
-		s.departed[p.Participant], s.expiring[p.Participant] = false, false
+		s.departed[p.Participant], s.expiring[p.Participant], s.search.letGo[p.Participant] = false, false, false
 	}
 }
 
@@ -2735,17 +2740,20 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
-	if !s.mayBring(from, network.MsgEvent, batch) || s.otherRun(from, network.MsgEvent, body, batch) {
+	if !s.mayBring(from, network.MsgEvent, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()
-	if batch.Source == authority {
-		s.noteOwnRoster(batch.Frames) // ahead of any window: a refused epoch's world still comes
-	}
 	raw := !batch.Committed && batch.Source != authority
 	committing := raw && local == authority
 	if raw {
-		s.noteDown(from)
+		s.noteDown(from) // one of the last game's too, whose sender is told of this one so
+	}
+	if s.otherRun(from, network.MsgEvent, body, batch) {
+		return
+	}
+	if batch.Source == authority {
+		s.noteOwnRoster(batch.Frames) // ahead of any window: a refused epoch's world still comes
 	}
 	if batch.Source == local && !s.superseding() {
 		// Committed and returned: those behind this instance need it once, it
@@ -3185,9 +3193,9 @@ func (s *NetworkSystem) release(p engine.NetworkPort) {
 }
 
 // mayBring reports whether link from may bring batch, which both intakes ask before
-// reading anything else it says. What the authority made or committed comes on the way
-// up, but for the copy of an epoch this run offered with none, which names one (adoptRelay)
-// off any link not let go of. A raw artifact comes on its source's ingress, and to a guest
+// reading anything else it says. What the authority made or committed comes on the way up;
+// with none, so does the copy of an epoch this run offered (adoptRelay), and off a link it
+// tried the next game's epoch. A raw artifact comes on its source's ingress, and to a guest
 // on a link it carries. A refusal is counted, as claimed or as a second path's copy.
 func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event.WireBatch) bool {
 	local, authority := s.participantID(), s.authorityParticipant()
@@ -3209,6 +3217,8 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 		return true
 	case raw && local != authority:
 		taken = &s.rawEpochs[batch.Source]
+	case batch.Source == authority && kind == network.MsgEvent && batch.Run == s.localRun()+1 && s.up() == 0 && s.search.tried(from):
+		return true // none of this game's epochs comes back to find a path by, once that is under way
 	case !raw && own && !s.superseding():
 		if kind == network.MsgEvent && s.search.on(batch.ProducedTick) != 0 && !s.search.letGo[from] {
 			return true
