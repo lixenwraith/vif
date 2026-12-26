@@ -895,7 +895,8 @@ request without it has re-armed the gateway and the last marked body is dead,
 `EventGatewayWaveDefeated { anchor_entity, x, y }` names the gateway's anchor and
 cell. `wad/scenario/base/magic` is the worked example.
 
-`EventWindStart { force, direction, duration }` starts the map's wind
+`EventWindStart { force, direction, duration }` starts the map's wind, at a force of
+`WindForceMax` (10,000) at most
 ([Gameplay §9](gameplay.md#9-walls-maps-navigation-and-environment)); with `radial =
 true` it blows about `x`, `y`, straight out at direction 0 and round the cell
 clockwise at a quarter turn, beside the map's wind and any radial one turned

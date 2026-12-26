@@ -367,6 +367,9 @@ func (s *NavigationSystem) derive(t *navTier) {
 	t.gen = s.gen
 }
 
+// maxTiers is the most tiers a run keeps: one cell's, the eye's and one a species
+const maxTiers = 2 + int(component.SpeciesMax)
+
 // validBody reports whether a footprint is one a body can have: its header on it,
 // and no larger than the largest a data species may declare
 func validBody(f vmath.Footprint) bool {
@@ -583,7 +586,7 @@ func (s *NavigationSystem) Update() {
 		group, ok := s.groups[groupID]
 		if !ok {
 			groupID = 0
-			group = s.groups[0]
+			group = s.getOrCreateGroup(0)
 		}
 		groupState := s.targets[groupID]
 		if !groupState.Valid || groupState.Count == 0 {
@@ -653,7 +656,7 @@ func (s *NavigationSystem) handleGroupUpdate(payload *event.TargetGroupUpdatePay
 		f.cache.MarkDirty()
 	}
 
-	posX, posY := payload.PosX, payload.PosY
+	posX, posY := component.ClampCell(payload.PosX), component.ClampCell(payload.PosY) // sight walks to it cell by cell
 	if payload.Type == component.TargetEntity && payload.Entity != 0 {
 		// Retarget payloads carry no coordinates; resolve now to avoid a (0,0) tick
 		pos, ok := s.world.Positions.GetPosition(payload.Entity)
@@ -775,12 +778,10 @@ func (s *NavigationSystem) pylonCells() []vmath.Point {
 }
 
 // flee answers the navigators whose behavior asked to flee since the last tick, and
-// drops the goal of one that stopped asking. On a tick a reader reads, a search out
-// from each body over its tier, scored by the cursors' field on the point tier and
-// kept out of the pylons, keeps its goal or draws another and sets the point it
-// steers at, which the body holds between reads. It draws again on reaching the
-// goal, when the goal falls out of the search or the cursors close on it, and when
-// its dwell runs out.
+// drops the goal of one that stopped. On a tick a reader reads, a search out from each
+// body, scored by the cursors' field and kept out of the pylons, keeps its goal or,
+// once that is reached, lost or closed on or its dwell runs out, draws another, and
+// sets the point the body steers at until the next.
 func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
 	var threat *navigation.FlowField
 	var shut []vmath.Point
@@ -1363,6 +1364,46 @@ func (s *NavigationSystem) deriveRouteGraphs(routes []navRouteGraph) {
 	})
 }
 
+// bodies is the footprints a record names, one a tier, or an error for a record no run
+// leaves: a group no run has, a body none could have or more of them than a run keeps
+// tiers, more route graphs than gateways, and more targets than a group holds or one
+// off every map.
+func (snap *navSnapshot) bodies(gateways int) ([]vmath.Footprint, error) {
+	var feet []vmath.Footprint
+	valid := func(foot vmath.Footprint) bool {
+		if !slices.Contains(feet, foot) {
+			feet = append(feet, foot)
+		}
+		return validBody(foot) && len(feet) <= maxTiers
+	}
+	for _, phase := range snap.Groups {
+		if phase.GroupID >= component.MaxTargetGroups+parameter.MaxPlayers {
+			return nil, fmt.Errorf("navigation: invalid cache group %d", phase.GroupID)
+		}
+		for _, f := range phase.Fields {
+			if !valid(f.Footprint) || len(f.LastTargets) > parameter.MaxTargetsPerGroup {
+				return nil, fmt.Errorf("navigation: invalid tier %+v toward %d targets", f.Footprint, len(f.LastTargets))
+			}
+		}
+	}
+	for i, r := range snap.Routes {
+		if !valid(r.Footprint) || i >= gateways {
+			return nil, fmt.Errorf("navigation: invalid route graph %d of %d gateways for %+v", i, gateways, r.Footprint)
+		}
+	}
+	for _, g := range snap.Targets {
+		if int(g.GroupID) >= component.MaxTargetGroups || g.State.Count < 0 || g.State.Count > len(g.State.Targets) {
+			return nil, fmt.Errorf("navigation: invalid target group %d", g.GroupID)
+		}
+		for _, t := range g.State.Targets[:g.State.Count] {
+			if t.PosX != component.ClampCell(t.PosX) || t.PosY != component.ClampCell(t.PosY) {
+				return nil, fmt.Errorf("navigation: target group %d stands at %d,%d", g.GroupID, t.PosX, t.PosY)
+			}
+		}
+	}
+	return feet, nil
+}
+
 // LoadShared restores the recompute phase and derives now what the capture does not
 // carry: the tiers it names from the installed walls, each computed field from the
 // targets its phase belongs to, and the route graphs. Left to the next tick, Update
@@ -1373,21 +1414,13 @@ func (s *NavigationSystem) LoadShared(data []byte) error {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("navigation: phase: %w", err)
 	}
+	feet, err := snap.bodies(s.world.Components.Gateway.CountEntities())
+	if err != nil {
+		return err
+	}
 	s.routeRebuildTicks, s.refreshTicks = snap.RouteRebuildTicks, snap.RefreshTicks
 
 	s.applyWalls()
-	var feet []vmath.Footprint
-	for _, phase := range snap.Groups {
-		if int(phase.GroupID) >= len(s.targets) {
-			return fmt.Errorf("navigation: invalid cache group %d", phase.GroupID)
-		}
-		for _, f := range phase.Fields {
-			if !validBody(f.Footprint) {
-				return fmt.Errorf("navigation: invalid tier %+v", f.Footprint)
-			}
-			feet = append(feet, f.Footprint)
-		}
-	}
 	for i := len(s.tiers) - 1; i >= 2; i-- {
 		if !slices.Contains(feet, s.tiers[i].foot) {
 			s.tiers = slices.Delete(s.tiers, i, i+1)
@@ -1413,9 +1446,6 @@ func (s *NavigationSystem) LoadShared(data []byte) error {
 		s.world.Resources.Target.SetGroup(id, engine.TargetGroupState{})
 	}
 	for _, g := range snap.Targets {
-		if int(g.GroupID) >= component.MaxTargetGroups || g.State.Count < 0 || g.State.Count > len(g.State.Targets) {
-			return fmt.Errorf("navigation: invalid target group %d", g.GroupID)
-		}
 		s.world.Resources.Target.SetGroup(g.GroupID, g.State)
 	}
 	s.showDebug()

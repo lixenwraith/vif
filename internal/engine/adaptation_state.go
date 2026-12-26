@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"fmt"
 	"sort"
 	"time"
+
+	"github.com/lixenwraith/vif/pkg/navigation"
 )
 
 // AdaptationState is AdaptationResource's export contract (D-19): the weights,
@@ -85,13 +88,24 @@ func (ar *AdaptationResource) SaveState(now time.Time) AdaptationState {
 	return out
 }
 
-// LoadState installs exported routing, rebasing every age onto the instant the
-// receiving world is resuming at. The resource is replaced rather than merged:
-// a partial install would leave one gateway's weights from the capture beside
-// another's from whatever this instance had learned on its own.
-func (ar *AdaptationResource) LoadState(state AdaptationState, now time.Time) {
+// LoadState installs exported routing whole, rebasing every age onto the instant the
+// receiving world is resuming at. A state PopRoute could not draw from leaves the
+// resource as it stood: more routes than a graph holds, a population without a weight
+// for each, or a head outside its pool.
+func (ar *AdaptationResource) LoadState(state AdaptationState, now time.Time) error {
 	if ar == nil {
-		return
+		return nil
+	}
+	for _, es := range state.Entries {
+		if es.RouteCount < 0 || es.RouteCount > navigation.RouteGraphMaxRoutes {
+			return fmt.Errorf("gateway %d has %d routes", es.ID, es.RouteCount)
+		}
+		for _, ps := range es.Populations {
+			if len(ps.Weights) != es.RouteCount || ps.Head < 0 || ps.Head > len(ps.Pool) {
+				return fmt.Errorf("gateway %d's sub-type %d weighs %d of %d routes and stands at %d of %d draws",
+					es.ID, ps.SubType, len(ps.Weights), es.RouteCount, ps.Head, len(ps.Pool))
+			}
+		}
 	}
 	ar.Entries = make(map[uint32]*AdaptationEntry, len(state.Entries))
 	for _, es := range state.Entries {
@@ -113,4 +127,5 @@ func (ar *AdaptationResource) LoadState(state AdaptationState, now time.Time) {
 		}
 		ar.Entries[es.ID] = entry
 	}
+	return nil
 }

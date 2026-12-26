@@ -2,6 +2,7 @@ package system
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -722,6 +723,7 @@ func TestACaveRecordNoStartLeavesIsRefused(t *testing.T) {
 		func(c *caveState) { c.Pace = vmath.Ramp{To: 1, Done: 1, Span: 1} },
 		func(c *caveState) { c.Phase = vmath.CellSpan },
 		func(c *caveState) { c.Offset = -1 },
+		func(c *caveState) { c.Offset = cave.MaxColumn + 1 },
 		func(c *caveState) { c.Mask = component.WallBlockNone },
 		func(c *caveState) { c.Config.MinGap = 0 },
 		func(c *caveState) { *c = caveState{Offset: 3} },
@@ -783,5 +785,32 @@ func TestAWalledMazeAnswersWithItsRoomAndAFarBlock(t *testing.T) {
 	}
 	if d, ok := dist[[2]int{laid.FarX / 5, laid.FarY / 3}]; !ok || 4*d < 3*far {
 		t.Errorf("the far block (%d, %d) is %d blocks from the room, reached %t, the farthest %d: want it within the last quarter", laid.FarX, laid.FarY, d, ok, far)
+	}
+}
+
+// TestAWallCompositeAnchorsOnTheMap: a composite's header stands on the map, at the
+// edge where its request anchors it past one, and each wall keeps the cell asked
+func TestAWallCompositeAnchorsOnTheMap(t *testing.T) {
+	w, walls, _ := newCaveWorld(t, 30, 12)
+	cfg := w.Resources.Config
+	const far = math.MaxInt / 2
+	for i, c := range []struct{ at, header vmath.Point }{
+		{vmath.Point{X: 3, Y: 2}, vmath.Point{X: 3, Y: 2}},
+		{vmath.Point{X: -far, Y: far}, vmath.Point{X: 0, Y: cfg.MapHeight - 1}},
+		{vmath.Point{X: far, Y: -far}, vmath.Point{X: cfg.MapWidth - 1, Y: 0}},
+	} {
+		wall := vmath.Point{X: 5 + i, Y: 4}
+		walls.HandleEvent(event.GameEvent{Type: event.EventWallBatchSpawnRequest, Payload: &event.WallBatchSpawnRequestPayload{
+			X: c.at.X, Y: c.at.Y, Composite: true, BlockMask: component.WallBlockAll,
+			Cells: []component.WallCellDef{{OffsetX: wall.X - c.at.X, OffsetY: wall.Y - c.at.Y}},
+		}})
+		headers := w.Components.Header.Entities()
+		header, _ := w.Components.Header.GetComponent(headers[len(headers)-1])
+		at, _ := w.Positions.GetPosition(headers[len(headers)-1])
+		m := header.MemberEntries[0]
+		stood, _ := w.Positions.GetPosition(m.Entity)
+		if at != c.header || stood != wall || at.X+m.OffsetX != wall.X || at.Y+m.OffsetY != wall.Y {
+			t.Errorf("anchored at %v, the header stands at %v and its wall at %v by %d,%d, want %v and %v", c.at, at, stood, m.OffsetX, m.OffsetY, c.header, wall)
+		}
 	}
 }

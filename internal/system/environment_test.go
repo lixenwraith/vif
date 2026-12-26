@@ -285,6 +285,31 @@ func TestInvalidWindDoesNotReplaceActiveWind(t *testing.T) {
 	}
 }
 
+// TestAWindBlowsNoHarderThanItsCeiling: a field asked for past parameter.WindForceMax blows
+// at it, and a record of one past it is refused with the wind that blows left as it was.
+func TestAWindBlowsNoHarderThanItsCeiling(t *testing.T) {
+	_, s := newEnvironmentWorld(7)
+	s.startWind(&event.WindStartPayload{Force: 1e90, Direction: 1, Duration: time.Second})
+	if len(s.winds) != 1 || s.winds[0].Force != parameter.WindForceMax {
+		t.Fatalf("a wind asked for at 1e90 blows as %+v, want %g", s.winds, parameter.WindForceMax)
+	}
+	good, err := s.SaveShared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.winds[0].Force = math.Nextafter(parameter.WindForceMax, math.Inf(1))
+	bad, err := s.SaveShared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LoadShared(good); err != nil || s.winds[0].Force != parameter.WindForceMax {
+		t.Fatalf("a record at the ceiling left %+v: %v", s.winds, err)
+	}
+	if err := s.LoadShared(bad); err == nil || s.winds[0].Force != parameter.WindForceMax {
+		t.Fatalf("a record past the ceiling left %+v: %v, want it refused", s.winds, err)
+	}
+}
+
 func TestEnvironmentIsIndependentOfPlayerEntityCount(t *testing.T) {
 	build := func(extra int) (*engine.World, *EnvironmentSystem, core.Entity) {
 		w, s := newEnvironmentWorld(0xD371)

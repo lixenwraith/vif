@@ -3,6 +3,7 @@ package cave
 import (
 	"cmp"
 	"hash/fnv"
+	"math"
 	"strconv"
 	"testing"
 )
@@ -70,6 +71,49 @@ func TestAnOpeningKeepsTheCaveBeforeItAndHoldsItsGapPast(t *testing.T) {
 				if i <= c.Open.At && col != s.At(i) ||
 					i >= c.Open.At+16 && (col.Top != (s.Height-want)/2 || s.Height-col.Top-col.Bottom != want) {
 					t.Fatalf("%+v column %d = %+v, the cave's %+v, want a gap of %d past column %d", c, i, col, s.At(i), want, c.Open.At+16)
+				}
+			}
+		}
+	}
+}
+
+// No length runs past MaxLength nor a height below none, whatever the sums a check
+// takes of them come to, and a cave with every length at it keeps its walls and gap at
+// the last column a scroll reaches
+func TestACavesLengthsAreBounded(t *testing.T) {
+	for i, past := range []func(c *Config, n int){
+		func(c *Config, n int) { c.Height = n },
+		func(c *Config, n int) { c.MinWall = n },
+		func(c *Config, n int) { c.MinGap, c.MaxGap = n, n },
+		func(c *Config, n int) { c.MaxGap = n },
+		func(c *Config, n int) { c.Swing = n },
+		func(c *Config, n int) { c.Detail = n },
+		func(c *Config, n int) { c.Ramp = n },
+		func(c *Config, n int) { c.Reach = n },
+		func(c *Config, n int) { c.Mouth = n },
+		func(c *Config, n int) { c.Open = Opening{Gap: n, Ramp: 1} },
+		func(c *Config, n int) { c.Open = Opening{Ramp: n} },
+	} {
+		for _, n := range []int{math.MinInt, math.MinInt / 2, MaxLength + 1, math.MaxInt/2 + 1, math.MaxInt} {
+			c := Config{Height: MaxLength, MinGap: 1, MaxGap: MaxLength, MinWall: 1, Wavelength: 8, Octaves: 2}
+			if past(&c, n); c.Validate() == nil {
+				t.Errorf("length %d of %d is taken: %+v", i, n, c)
+			}
+		}
+	}
+	const l = MaxLength
+	for _, c := range []Config{
+		{Height: l, MinGap: 5, MaxGap: l - 6, MinWall: 3, Wavelength: MaxWavelength, Swing: l, Detail: l / 8, Ramp: l},
+		{Height: l, MinGap: 5, MaxGap: l, MinWall: 3, Wavelength: MaxWavelength, Swing: l, Detail: l / 8, Ramp: l, Octaves: MaxOctaves, Reach: l, Mouth: l,
+			Open: Opening{At: 3 * l, Gap: l, Ramp: l}},
+	} {
+		if err := c.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		for _, from := range []int64{2*l + 1, 3 * l, 3*l + l/2, 5 * l, MaxColumn} {
+			for i := from; i < from+MaxWavelength; i += 97 {
+				if col := c.At(i); col.Top < c.MinWall || col.Bottom < c.MinWall || c.Height-col.Top-col.Bottom < c.MinGap {
+					t.Fatalf("%+v column %d = %+v", c, i, col)
 				}
 			}
 		}

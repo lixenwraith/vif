@@ -8,6 +8,10 @@ const (
 	// WindForceVariationRatio varies force uniformly within +/- this fraction.
 	WindForceVariationRatio = 0.10
 
+	// WindForceMax is the most force one field blows at, ten of the strongest gust there
+	// is (SquareWindForce): what it gives a body in its life keeps to component.SpeedMax.
+	WindForceMax = 10 * SquareWindForce
+
 	// WindDirectionVariation is the half-width of the direction spread in
 	// radians (approximately five degrees).
 	WindDirectionVariation = 0.08726646259971647

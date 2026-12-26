@@ -400,12 +400,13 @@ func (s *WallSystem) executeBatchSpawn(payload *event.WallBatchSpawnRequestPaylo
 		return result
 	}
 
+	// A header anchored past an edge stands at it, so its members' offsets and what a
+	// cave's scroll carries it to stay cells a component may hold
 	var headerEntity core.Entity
+	anchor := component.PositionComponent{X: min(max(payload.X, 0), config.MapWidth-1), Y: min(max(payload.Y, 0), config.MapHeight-1)}
 	if payload.Composite {
 		headerEntity = s.world.CreateEntity(core.DomainShared)
-		s.world.Positions.SetPosition(headerEntity, component.PositionComponent{
-			X: payload.X, Y: payload.Y,
-		})
+		s.world.Positions.SetPosition(headerEntity, anchor)
 		s.world.Components.Protection.SetComponent(headerEntity, component.ProtectionComponent{
 			Mask: component.ProtectAll ^ component.ProtectFromDeath,
 		})
@@ -451,8 +452,8 @@ func (s *WallSystem) executeBatchSpawn(payload *event.WallBatchSpawnRequestPaylo
 			})
 			members = append(members, component.MemberEntry{
 				Entity:  entity,
-				OffsetX: cell.OffsetX,
-				OffsetY: cell.OffsetY,
+				OffsetX: rc.x - anchor.X,
+				OffsetY: rc.y - anchor.Y,
 			})
 		}
 
@@ -1778,7 +1779,7 @@ func (c caveState) validate() error {
 	limit := caveRate(parameter.CaveMaxSpeed)
 	if p := c.Pace; p.From < 0 || p.From > limit || p.To < 0 || p.To > limit || p.Span < 0 || p.Done < 0 ||
 		p.Span > 0 && p.Done >= p.Span || p.Span == 0 && (p.From != 0 || p.Done != 0) ||
-		c.Phase < 0 || c.Phase >= vmath.CellSpan || c.Offset < 0 || c.Mask == component.WallBlockNone {
+		c.Phase < 0 || c.Phase >= vmath.CellSpan || c.Offset < 0 || c.Offset > cave.MaxColumn || c.Mask == component.WallBlockNone {
 		return errors.New("wall: cave scroll out of range")
 	}
 	if _, ok := pattern.ParseArtPreset(c.Art); c.Art != "" && !ok {

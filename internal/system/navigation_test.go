@@ -2,6 +2,8 @@ package system
 
 import (
 	"bytes"
+	"encoding/json"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -193,6 +195,98 @@ func TestABodyTheEyeDoesNotHoldRoutesByATierOfItsOwn(t *testing.T) {
 	again, _ := joiner.SaveShared()
 	if !bytes.Equal(phase, again) || joiner.tierOf(big) != tier || !slices.Equal(joiner.tiers[tier].pass.Bits().Words, nav.tiers[tier].pass.Bits().Words) {
 		t.Fatal("an install did not derive the tier its capture names")
+	}
+}
+
+// TestANavigationRecordNoRunLeavesIsRefused: a record names the groups and bodies this
+// system could keep, no more of either than a run holds, a route graph a gateway at
+// most, and targets no map is far from, or it is refused with nothing of it written.
+func TestANavigationRecordNoRunLeavesIsRefused(t *testing.T) {
+	world := engine.NewWorld()
+	engine.NewGameContextWithClock(world, 60, 30, engine.NewManualClock())
+	ready(NewCursorSystem(world)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 50, Y: 7, Control: uint8(component.ControlLocal)}})
+	world.Resources.Event.Queue.Consume()
+	world.Components.Gateway.SetComponent(world.CreateEntity(core.DomainShared), component.GatewayComponent{RouteDistID: 9})
+	nav := ready(NewNavigationSystem(world)).(*NavigationSystem)
+	nav.HandleEvent(event.GameEvent{Type: event.EventTargetGroupUpdate, Payload: &event.TargetGroupUpdatePayload{
+		GroupID: 3, Type: component.TargetPosition, PosX: math.MaxInt, PosY: math.MinInt}})
+	nav.Update()
+	nav.handleRouteGraphRequest(&event.RouteGraphRequestPayload{RouteGraphID: 9, SourceX: 12, SourceY: 7})
+	good, _ := nav.SaveShared()
+	if at := nav.targets[3].Targets[0]; at.PosX != component.CellMax || at.PosY != component.CellMin {
+		t.Fatalf("a target set off every map stands at %+v", at)
+	}
+	if err := nav.LoadShared(good); err != nil || world.Resources.RouteGraph.Get(9) == nil {
+		t.Fatalf("the record a run leaves: %v", err)
+	}
+	wide := vmath.Footprint{Width: parameter.BehaviorFootprintMax + 1, Height: 1}
+	bodies := func(n int) (fields []navFieldPhase) {
+		for i := range n {
+			foot := vmath.Footprint{Width: i%parameter.BehaviorFootprintMax + 1, Height: i/parameter.BehaviorFootprintMax + 1}
+			fields = append(fields, navFieldPhase{Footprint: foot})
+		}
+		return fields
+	}
+	for i, bad := range []func(s *navSnapshot){
+		func(s *navSnapshot) { s.Groups[0].GroupID = component.MaxTargetGroups + parameter.MaxPlayers },
+		func(s *navSnapshot) { s.Groups[0].Fields[0].Footprint = wide },
+		func(s *navSnapshot) { s.Groups[0].Fields = bodies(maxTiers + 1) },
+		func(s *navSnapshot) {
+			s.Groups[0].Fields[0].LastTargets = make([]vmath.Point, parameter.MaxTargetsPerGroup+1)
+		},
+		func(s *navSnapshot) { s.Routes[0].Footprint = wide },
+		func(s *navSnapshot) { s.Routes = append(s.Routes, s.Routes[0]) },
+		func(s *navSnapshot) { s.Targets[0].GroupID = component.MaxTargetGroups },
+		func(s *navSnapshot) { s.Targets[0].State.Count = parameter.MaxTargetsPerGroup + 1 },
+		func(s *navSnapshot) { s.Targets[0].State.Count = -1 },
+		func(s *navSnapshot) { s.Targets[1].State.Targets[0].PosX = component.CellMax + 1 },
+		func(s *navSnapshot) { s.Targets[1].State.Targets[0].PosY = component.CellMin - 1 },
+	} {
+		var snap navSnapshot
+		if err := json.Unmarshal(good, &snap); err != nil {
+			t.Fatal(err)
+		}
+		snap.RouteRebuildTicks++
+		bad(&snap)
+		record, _ := json.Marshal(snap)
+		if err := nav.LoadShared(record); err == nil {
+			t.Errorf("record %d loaded", i)
+		}
+		if held, _ := nav.SaveShared(); !bytes.Equal(held, good) {
+			t.Fatalf("record %d left the system at\n%s\nwant\n%s", i, held, good)
+		}
+	}
+	var most navSnapshot
+	most.Groups = []navGroupPhase{{Fields: bodies(maxTiers)}}
+	record, _ := json.Marshal(most)
+	if err := nav.LoadShared(record); err != nil {
+		t.Fatalf("a record of every tier a run could keep: %v", err)
+	}
+}
+
+// TestANavigatorOfNoGroupTakesTheCursors: a system that lost its cursors' group, to a
+// removal or a record without it, makes it again for the body that steers by it.
+func TestANavigatorOfNoGroupTakesTheCursors(t *testing.T) {
+	world := engine.NewWorld()
+	engine.NewGameContextWithClock(world, 60, 30, engine.NewManualClock())
+	ready(NewCursorSystem(world)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 50, Y: 7, Control: uint8(component.ControlLocal)}})
+	world.Resources.Event.Queue.Consume()
+	for y := range 20 {
+		wall := world.CreateEntity(core.DomainShared)
+		world.Positions.SetPosition(wall, component.PositionComponent{X: 30, Y: y})
+		world.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockKinetic})
+	}
+	body := world.CreateEntity(core.DomainShared)
+	world.Positions.SetPosition(body, component.PositionComponent{X: 12, Y: 7})
+	world.Components.Navigation.SetComponent(body, component.NavigationComponent{Footprint: vmath.CellFootprint})
+	nav := ready(NewNavigationSystem(world)).(*NavigationSystem)
+	nav.HandleEvent(event.GameEvent{Type: event.EventTargetGroupRemove, Payload: &event.TargetGroupRemovePayload{GroupID: 0}})
+	nav.Update()
+	nav.Update()
+	if got, _ := world.Components.Navigation.GetComponent(body); got.FlowX == 0 && got.FlowY == 0 {
+		t.Fatal("the body steers by no field")
 	}
 }
 
