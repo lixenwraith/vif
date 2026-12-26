@@ -3,6 +3,7 @@ package event_test
 import (
 	"encoding/binary"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -163,6 +164,9 @@ func TestAMalformedWireBodyIsRefused(t *testing.T) {
 		{"the tick sentinel as an event", append(header(1), frame(0, 1, "")...)},
 		{"a domain outside the enum", append(header(1), frame(move, byte(core.DomainCount), "")...)},
 		{"a reserved frame flag", append(header(1), frame(move, 0x80, "")...)},
+		{"a reserved batch flag", append([]byte{0x80}, whole[1:]...)},
+		{"a source past 32 bits", slices.Concat([]byte{0}, binary.AppendUvarint(nil, 1<<32+1), whole[2:])},
+		{"a byte past the last frame", append(slices.Clone(whole), 0)},
 	} {
 		if _, err := event.DecodeWireBatch(c.body); err == nil {
 			t.Errorf("%s was decoded", c.name)

@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/lixenwraith/vif/internal/core"
 )
@@ -232,7 +233,8 @@ func DecodeWireBatch(b []byte) (WireBatch, error) {
 	var out WireBatch
 	flags := r.u8()
 	out.Committed, out.Leaf = flags&batchCommitted != 0, flags&batchLeaf != 0
-	out.Source = uint32(r.uvarint())
+	source := r.uvarint()
+	out.Source = uint32(source)
 	out.Run = r.uvarint()
 	out.ProducedTick = r.uvarint()
 	out.Hops = r.u8()
@@ -240,6 +242,9 @@ func DecodeWireBatch(b []byte) (WireBatch, error) {
 	n := r.uvarint()
 	if r.err != nil {
 		return WireBatch{}, r.err
+	}
+	if flags&^(batchCommitted|batchLeaf) != 0 || source > math.MaxUint32 {
+		return WireBatch{}, fmt.Errorf("wire: unknown batch flags %#x or source %d", flags, source)
 	}
 	if n > uint64(len(r.b))/minFrameBytes {
 		return WireBatch{}, fmt.Errorf("wire: %d frames claimed in %d bytes", n, len(r.b))
@@ -268,6 +273,9 @@ func DecodeWireBatch(b []byte) (WireBatch, error) {
 		}
 		f.Frame.Event, f.Frame.Domain, f.Frame.Seq, f.ApplyTick = EventType(et), core.Domain(fl&frameDomain), seq, tick
 		out.Frames = append(out.Frames, f)
+	}
+	if len(r.b) != 0 {
+		return WireBatch{}, fmt.Errorf("wire: %d bytes past the last frame", len(r.b))
 	}
 	return out, nil
 }

@@ -446,7 +446,7 @@ func (x *Index[E]) FindPlacementAroundExclusion[P Coord](
 		for _, idx := range order {
 			dx, dy := offsets[idx][0]*pass.scale, offsets[idx][1]*pass.scale
 			slot := vmath.Area{X: a.X + dx, Y: a.Y + dy, Width: objectW, Height: objectH}
-			if slot.X < 0 || slot.X+objectW > w || slot.Y < 0 || slot.Y+objectH > h {
+			if slot.X < 0 || slot.X > w-objectW || slot.Y < 0 || slot.Y > h-objectH {
 				continue
 			}
 			if pass.checked && additionalCheck != nil && !additionalCheck(as[P](Point3{X: slot.X, Y: slot.Y, Z: a.Z}), objectW, objectH) {

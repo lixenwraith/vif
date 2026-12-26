@@ -2,6 +2,7 @@ package position
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -559,6 +560,26 @@ func TestABodyWithDepthStandsWhereEachLayerOfItDoes(t *testing.T) {
 		if want, found := vol.FindFreeAreaSpiral(c, f, mask, radius); got != want.Flat() || ok != found ||
 			vol.HasAreaLineOfSight(a.Flat(), b.Flat(), f, mask) != vol.HasAreaLineOfSight(a, b, f, mask) {
 			t.Fatalf("body %+v, mask %d: from the flat points %v, %v and %v it answers otherwise than from their cells of the first layer", f, mask, c, a, b)
+		}
+	}
+}
+
+// TestAnAreaPastTheMapIsNeverFree: an area whose cell lies off the map, as far as an int
+// goes on either axis or its layer, is not free, as it does not lie whole inside.
+func TestAnAreaPastTheMapIsNeverFree(t *testing.T) {
+	x := New[entity](frame{}, func(entity) (Mask, bool) { return 0, false })
+	x.Resize(20, 10, 2)
+	body := func(at Point3) vmath.Box {
+		return vmath.Box{X: at.X, Y: at.Y, Z: at.Z, Width: 3, Height: 2, Depth: 1}
+	}
+	if in := (Point3{X: 17, Y: 8, Z: 1}); !x.IsAreaFree(body(in), 1) {
+		t.Fatalf("an area at %v, whole inside an empty map, is not free", in)
+	}
+	for _, far := range []int{math.MinInt, -1, 18, math.MaxInt - 1, math.MaxInt} {
+		for _, at := range []Point3{{X: far}, {Y: far}, {Z: far}} {
+			if x.IsAreaFree(body(at), 1) {
+				t.Errorf("an area at %v of a 20x10 map two layers deep is free", at)
+			}
 		}
 	}
 }

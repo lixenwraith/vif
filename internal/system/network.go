@@ -838,23 +838,36 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 	if p.Participant == 0 {
 		return
 	}
-	if r := s.world.Resources.Network; r != nil && p.Dismissed && p.Participant == r.ParticipantID && r.OnDismissed != nil {
-		// A dismissed instance must not relay its closing links as fresh departures.
-		s.enabled = false
-		r.OnDismissed(p.Shed, p.Dropped)
-	}
+	s.noteDismissal(p)
 	// One crossing retires the whole holder group at the same simulation boundary,
-	// in the same way: a holder's bots wait with it, or go with it.
+	// in the same way: a holder's bots wait with it, or go with it. A group is one deep,
+	// whomever its cursors name, since who is held holds nobody.
 	var children []event.ParticipantDepartedPayload
 	for _, e := range s.world.Components.Cursor.Entities() {
 		c, ok := s.world.Components.Cursor.GetComponent(e)
-		if ok && c.Holder == p.Participant {
+		if ok && c.Holder == p.Participant && c.PeerID != p.Participant {
 			children = append(children, event.ParticipantDepartedPayload{Participant: c.PeerID, Slot: c.Slot, Dismissed: p.Dismissed, Dropped: p.Dropped})
 		}
 	}
 	for i := range children {
-		s.removeParticipant(&children[i])
+		s.noteDismissal(&children[i])
+		s.retire(&children[i])
 	}
+	s.retire(p)
+}
+
+// noteDismissal tells the session layer of this instance's own dismissal. A dismissed
+// instance must not relay its closing links as fresh departures.
+func (s *NetworkSystem) noteDismissal(p *event.ParticipantDepartedPayload) {
+	if r := s.world.Resources.Network; r != nil && p.Dismissed && p.Participant == r.ParticipantID && r.OnDismissed != nil {
+		s.enabled = false
+		r.OnDismissed(p.Shed, p.Dropped)
+	}
+}
+
+// retire is one participant's part in a departure: its records here, its place, its link
+// and its cursor.
+func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload) {
 	s.forgetParticipant(p.Participant)
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant] = true, false
