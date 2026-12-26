@@ -871,20 +871,22 @@ func TestAPlayerDomainShownAgainGoesWhole(t *testing.T) {
 	t.Parallel()
 	host, guest, viewer := watchedSession(t)
 	began := host.Position().Tick
-	show := func(shown bool, ticks int) (glyphs int) {
+	show := func(shown bool, ticks int) (viewed, played int) {
 		host.Context().SpectatePlayer.Store(shown)
 		play(ticks, host, guest)
+		played = playerGlyphs(host) // a viewer holds what its player held a tick before
+		play(1, host, guest)
 		followTo(t, host, viewer)
-		return playerGlyphs(viewer)
+		return playerGlyphs(viewer), played
 	}
-	if n := show(true, parameter.FeedRecordTicks); n == 0 || n != playerGlyphs(host) {
-		t.Fatalf("a viewer holds %d of its host's %d player glyphs", n, playerGlyphs(host))
+	if n, want := show(true, parameter.FeedRecordTicks); n == 0 || n != want {
+		t.Fatalf("a viewer holds %d of its host's %d player glyphs", n, want)
 	}
-	if n := show(false, parameter.FeedPlayerStaleTicks+parameter.FeedRecordTicks); n != 0 {
+	if n, _ := show(false, parameter.FeedPlayerStaleTicks+parameter.FeedRecordTicks); n != 0 {
 		t.Fatalf("a viewer holds %d player glyphs of a domain its host shows no more", n)
 	}
-	if n := show(true, parameter.FeedRecordTicks); n == 0 || n != playerGlyphs(host) {
-		t.Fatalf("shown again, a viewer holds %d of its host's %d player glyphs", n, playerGlyphs(host))
+	if n, want := show(true, parameter.FeedRecordTicks); n == 0 || n != want {
+		t.Fatalf("shown again, a viewer holds %d of its host's %d player glyphs", n, want)
 	}
 	if at := host.Position().Tick; at >= began+parameter.FeedSyncTicks {
 		t.Fatalf("the host ran to tick %d, past the cut the domain was hidden under", at)
