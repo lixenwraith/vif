@@ -29,14 +29,15 @@ type audience struct {
 }
 
 // shownDomain is a run's own player domain as the audience it is shown to holds it:
-// the coder of the frames sent, the cut its last whole one went under, and over
-// while that cut's is too large for a record.
+// the coder of the frames sent for slot, the cut and the feed's tick the last went
+// under, and over while that cut's whole one is too large for a record.
 type shownDomain struct {
-	to    *audience
-	coder engine.PlayerCoder
-	cut   uint64
-	over  bool
-	frame []byte
+	to        *audience
+	slot      uint8
+	coder     engine.PlayerCoder
+	cut, tick uint64
+	over      bool
+	frame     []byte
 }
 
 // showing is one played cursor's player domain as a viewer's feed carried it last,
@@ -345,8 +346,9 @@ func (m *Membership) fedPlayers() *audience {
 }
 
 // showPlayer sends the audience that is shown this run's player domain, its own or
-// its holder's, the frame of the tick just closed, whole as each cut's first, so a
-// viewer that begins at any holds it. Caller MUST hold updateMutex.
+// its holder's, the frame of the tick just closed: whole as each cut's first, so a
+// viewer that begins at any holds it, and once the last is one its viewers have let go
+// of (takeShown). Caller MUST hold updateMutex.
 func (m *Membership) showPlayer() {
 	feeds, roster := m.fedPlayers, m.world.Resources.Player
 	if m.wiring.fed != nil {
@@ -354,19 +356,19 @@ func (m *Membership) showPlayer() {
 	}
 	a := feeds()
 	if a == nil || !roster.Valid() {
-		m.shown.coder.Reset() // its viewers let go of a domain shown no more: shown again, it goes whole
 		return
 	}
 	st, slot := &m.shown, roster.LocalSlot()
-	if st.to != a {
-		*st = shownDomain{to: a}
+	if st.to != a || st.slot != slot {
+		*st = shownDomain{to: a, slot: slot}
 	}
-	sent := a.writer.Extra(network.MsgPlayerDomain, func(cut uint64) []byte {
+	sent := a.writer.Extra(network.MsgPlayerDomain, func(cut, tick uint64) []byte {
 		if st.over && cut == st.cut {
 			return nil
 		}
-		st.frame = st.coder.Encode(append(st.frame[:0], slot), m.world, cut != st.cut, parameter.FeedPlayerFrameBytes)
-		st.cut, st.over = cut, false
+		whole := cut != st.cut || tick > st.tick+parameter.FeedPlayerStaleTicks
+		st.frame = st.coder.Encode(append(st.frame[:0], slot), m.world, whole, parameter.FeedPlayerFrameBytes)
+		st.cut, st.tick, st.over = cut, tick, false
 		return st.frame
 	})
 	if !sent {

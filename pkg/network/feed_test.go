@@ -437,7 +437,7 @@ func TestAFeedSendsItsExtraFramesOnlyToThoseThatTakeThem(t *testing.T) {
 	origin, w := feedOrigin(t, feedConfig())
 	made := 0
 	extra := func(body string) {
-		w.Extra(testControl, func(cut uint64) []byte {
+		w.Extra(testControl, func(cut, _ uint64) []byte {
 			made++
 			return fmt.Appendf(nil, "%s@%d", body, cut)
 		})
@@ -711,7 +711,7 @@ func FuzzFeedRecords(f *testing.F) {
 		for tick := uint64(41); tick < 60; tick++ {
 			w.Frame(testEpoch, fmt.Appendf(nil, "epoch %d", tick))
 			w.Frame(testControl, bytes.Repeat([]byte("control"), int(tick)))
-			w.Extra(testControl, func(cut uint64) []byte { return fmt.Appendf(nil, "extra %d@%d", tick, cut) })
+			w.Extra(testControl, func(cut, _ uint64) []byte { return fmt.Appendf(nil, "extra %d@%d", tick, cut) })
 			w.Mark(tick)
 			if tick == 50 {
 				w.Sync(w.Cut(tick), []byte("world@50"))

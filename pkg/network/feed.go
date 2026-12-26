@@ -171,15 +171,15 @@ func (w *FeedWriter) Frame(kind MessageType, payload []byte) {
 }
 
 // Extra adds one frame beside the tick the next mark closes, the one frame makes
-// under the cut the stream stands at, nil for none, and reports a frame too large
-// for a record. Nothing is made while no subscriber takes extra records.
-func (w *FeedWriter) Extra(kind MessageType, frame func(cut uint64) []byte) bool {
+// under the cut and past the tick the stream stands at, nil for none, and reports a
+// frame too large for a record. Nothing is made while no subscriber takes extra records.
+func (w *FeedWriter) Extra(kind MessageType, frame func(cut, tick uint64) []byte) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.hub.extras.Load() == 0 {
 		return true
 	}
-	payload := frame(w.cuts)
+	payload := frame(w.cuts, w.tick)
 	switch {
 	case payload == nil:
 		return true
