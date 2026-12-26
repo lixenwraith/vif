@@ -728,10 +728,11 @@ state inside its count. An index's header, and what a repair carries, are held a
 Its rows are held as it is staged, before one is written: each names an entity the
 Shared allocator issued, once in its store, every float is a number, every field is
 inside the range its component's tag gives ([Development
-§3](development.md#3-generated-code)), and a data species stands at a program, a state
-and a frame this scenario declares (`World.ValidateSharedWorld`). A system's importer
-refuses a record no run leaves before it takes any of it, and the machine's one that
-names a region or a state this scenario lacks.
+§3](development.md#3-generated-code)), and a data species stands at a program, a
+state and a frame this scenario declares (`World.ValidateSharedWorld`). The systems
+whose record steers a loop or an index, adaptation, navigation, the wall and the
+environment, refuse one no run leaves before they take any of it, as the machine does
+one that names a region or a state this scenario lacks.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
@@ -786,10 +787,10 @@ its root.
 
 A manifest and a request are one frame each. A shard set is chunked and paced as a
 correction body is (`SnapshotCorrectionChunkBytes`), so on a slow link an epoch
-behind it waits a few chunks, and it is bounded by the keyframe it stands in for:
-the one the authority has measured, or at a relay, which measures none, the whole
-worlds it installed. A repair wider than that is not a repair: the host answers it
-with a keyframe, which is self-sufficient. All use a capture's 10-byte envelope. A
+behind it waits a few chunks, and it is bounded by the keyframe it stands in for, or
+at a relay, which has no whole world to send instead, by the transfer ceiling alone. A
+repair wider than that is not a repair: the host answers it with a keyframe, which is
+self-sufficient. All use a capture's 10-byte envelope. A
 shard set is deflated in it and passes the link raw; a manifest, a request and a
 relay's unserved notice carry the plain codec, because they repeat their predecessors
 and compress against them on the link's stream. A request names sections the build
@@ -1065,8 +1066,8 @@ never cross it. A link that cannot carry one whole world per floor window is
 refused at admission — measured from the join's own transfer, which is the only
 rate available before a probe has completed a round trip — and reported as an
 unrecoverable operating condition mid-session, on the host from its estimate and
-on the guest from `snapshot.cadence_keyframe_age_ticks`, which is whether one
-actually arrived.
+on the guest from `snapshot.cadence_keyframe_age_ticks`, which is how long since one
+was installed or proved there.
 
 Beside them the authority surface says who is publishing at all.
 `network.authority` groups the term this instance holds, the participant it
