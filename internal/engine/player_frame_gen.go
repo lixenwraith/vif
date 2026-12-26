@@ -81,10 +81,10 @@ func restorePlayerRows(s *PlayerWorldState, f *playerFrame) bool {
 	return ok
 }
 
-// reconcilePlayerWorld brings this world's player domain to s, the rows of f, a
-// store at a time: the rows s lacks leave, then each of its rows f stamps past since,
-// or that the store lacks, is written. emptied names the entities a store let go.
-// Caller MUST hold updateMutex.
+// reconcilePlayerWorld brings this world's player domain to s, the rows of f, a store at a
+// time: the rows s lacks leave, then each of its rows f stamps past since, or that the store
+// lacks, is written, but for one past its ranges. emptied names the entities a store let go
+// or was left without. Caller MUST hold updateMutex.
 func (w *World) reconcilePlayerWorld(s *PlayerWorldState, f *playerFrame, since uint32, emptied *[]core.Entity) {
 	reconcilePlayerPositions(w.Positions, s.Positions, f[0].stamps, since, emptied)
 	reconcilePlayerStore(w.Components.Glyph, s.Glyph, f[1].stamps, since, outsideGlyph, emptied)

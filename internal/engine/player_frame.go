@@ -80,9 +80,9 @@ func restoreRows[T any](dst []StoreEntry[T], s *storeLeaves, restore func(*T, *l
 }
 
 // reconcilePlayerStore brings a store's player rows to rows, which are by entity: those it
-// lacks leave, named in emptied, then each one stamped past since, or that the store does
-// not hold, is written. One past the ranges outside holds it to, nil for none, is left out
-// until it is back inside them, with the rows beside it written.
+// lacks leave, then each one stamped past since, or that the store does not hold, is
+// written. One past the ranges outside holds it to, nil for none, is left out until it is
+// back inside them, with the rows beside it written. emptied names both.
 func reconcilePlayerStore[T any](s *Store[T], rows []StoreEntry[T], stamps []uint32, since uint32, outside func(*T) string, emptied *[]core.Entity) {
 	n := len(*emptied)
 	for _, e := range s.entities {

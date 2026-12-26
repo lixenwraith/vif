@@ -1779,7 +1779,8 @@ content among it.
   that fit go smallest first, so a shot's or a drain's few rows never wait, then of
   those left the one whose turn it is, whatever its size, and the rest wait for a
   later frame (`PlayerCoder.choose`). Rows gone and set never wait, so an entity a
-  viewer holds is whole, and a frame that left changes waiting says it is partial.
+  viewer holds is whole but for a row past its ranges, and a frame that left changes
+  waiting says it is partial.
   A storm of particles is what meets it: hundreds of rows a tick in three or four
   stores, each then sent one frame in that many.
 - **Extra records** (`link.FeedExtra`, `FeedWriter.Extra`) carry the frames: beside

@@ -276,30 +276,39 @@ func TestADecoderHoldsOneDomainsWorth(t *testing.T) {
 
 // TestAViewersRowIsHeldToItsRanges: a player's row is written into a viewer's world inside
 // the ranges a decoded shared one is held to. One past them is left out until it is back
-// inside, whether the viewer held it, the rows beside it and the frames after it written.
+// inside, whether the viewer held it, the rows beside it and the frames after it written, and
+// an entity of no other row goes with it.
 func TestAViewersRowIsHeldToItsRanges(t *testing.T) {
 	played, viewer := NewWorld(), NewWorld()
 	var enc, dec PlayerCoder
 	glyph, beside := played.CreateEntity(core.DomainPlayer), played.CreateEntity(core.DomainPlayer)
+	kind, spot := played.CreateEntity(core.DomainPlayer), played.CreateEntity(core.DomainPlayer) // one row each
 	for i, tc := range []struct {
-		kind  component.GlyphType
-		x     int
-		taken bool
-	}{{component.GlyphGold + 1, 1, false}, {component.GlyphGold, 2, true}, {component.GlyphGold + 1, 3, false}, {component.GlyphGold, component.CellMax + 1, true}} {
-		played.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'a', Type: tc.kind})
+		kind         component.GlyphType
+		x            int
+		taken, stood bool
+	}{
+		{component.GlyphGold + 1, 1, false, true}, {component.GlyphGold, 2, true, true},
+		{component.GlyphGold + 1, 3, false, true}, {component.GlyphGold, component.CellMax + 1, true, false},
+	} {
+		for _, e := range []core.Entity{glyph, kind} {
+			played.Components.Glyph.SetComponent(e, component.GlyphComponent{Rune: 'a', Type: tc.kind})
+		}
+		for _, e := range []core.Entity{glyph, spot} {
+			played.Positions.SetPosition(e, component.PositionComponent{X: tc.x, Y: 1})
+		}
 		played.Components.Glyph.SetComponent(beside, component.GlyphComponent{Rune: rune('b' + i), Type: component.GlyphGold})
-		played.Positions.SetPosition(glyph, component.PositionComponent{X: tc.x, Y: 1})
 		if err := dec.Decode(enc.Encode(nil, played, i == 0, 0)); err != nil {
 			t.Fatal(err)
 		}
 		if err := dec.Install(viewer, i == 0); err != nil {
 			t.Fatalf("frame %d: %v", i, err)
 		}
-		if held := viewer.Components.Glyph.HasEntity(glyph); held != tc.taken {
-			t.Errorf("frame %d wrote a glyph of type %d %t, want %t", i, tc.kind, held, tc.taken)
+		if held := viewer.Components.Glyph.HasEntity(glyph); held != tc.taken || viewer.HasEntity(kind) != tc.taken {
+			t.Errorf("frame %d wrote a glyph of type %d %t, its entity alone %t, want %t", i, tc.kind, held, viewer.HasEntity(kind), tc.taken)
 		}
-		if held := viewer.Positions.HasPosition(glyph); held != (tc.x <= component.CellMax) {
-			t.Errorf("frame %d placed a glyph at column %d %t", i, tc.x, held)
+		if held := viewer.Positions.HasPosition(glyph); held != tc.stood || viewer.HasEntity(spot) != tc.stood {
+			t.Errorf("frame %d placed a glyph at column %d %t, its entity alone %t, want %t", i, tc.x, held, viewer.HasEntity(spot), tc.stood)
 		}
 		if g, _ := viewer.Components.Glyph.GetComponent(beside); g.Rune != rune('b'+i) {
 			t.Errorf("frame %d left the glyph beside it %q", i, g.Rune)
