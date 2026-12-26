@@ -236,10 +236,13 @@ func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(id string, pages uint32) (CorrectionManifest, error) {
+	read := func(pages uint32, ids ...string) (CorrectionManifest, error) {
 		t.Helper()
 		sum := m.Summary()
-		sum.Root, sum.Partition = sum.Root+1, map[string]uint32{id: pages}
+		sum.Root, sum.Partition = sum.Root+1, map[string]uint32{}
+		for _, id := range ids {
+			sum.Partition[id] = pages
+		}
 		body, err := EncodeManifest(sum)
 		if err != nil {
 			t.Fatal(err)
@@ -247,7 +250,7 @@ func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
 		return DecodeManifest(body)
 	}
 	for _, pages := range []uint32{0, 3, 2 * most} {
-		if _, err := read(id, pages); err == nil {
+		if _, err := read(pages, id); err == nil {
 			t.Errorf("a manifest of %d pages was read", pages)
 		}
 		if _, ok := m.repartition(id, pages); ok {
@@ -262,17 +265,23 @@ func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
 			t.Errorf("a shard set of %d pages passed", pages)
 		}
 	}
-	if _, err := read(StoreSectionPrefix+"none", 1); err == nil {
-		t.Error("a manifest paging a section this build lacks was read")
+	for _, unknown := range []string{StoreSectionPrefix + "none", "wall"} {
+		if _, err := read(1, unknown); err == nil {
+			t.Errorf("a manifest paging %q, a section this build lacks, was read", unknown)
+		}
 	}
-	want, err := read(id, most)
+	want, err := read(most, m.Sections()...)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a manifest paging every section at the bound: %v", err)
 	}
 	req, _, _ := CompareRequest(m, want)
-	i := slices.IndexFunc(req.Sections, func(s SectionRequest) bool { return s.ID == id })
-	if len(req.Sections) != len(m.list) || req.Sections[i].Pages != most || len(req.Sections[i].Hash) != most {
-		t.Errorf("a partition at the bound was answered with %d sections and %+v", len(req.Sections), req.Sections[i])
+	if len(req.Sections) != len(m.list) {
+		t.Errorf("%d of %d sections were answered", len(req.Sections), len(m.list))
+	}
+	for _, s := range req.Sections {
+		if s.Pages != most || len(s.Hash) != most {
+			t.Errorf("%s was answered with %d hashes of %d pages, want %d", s.ID, len(s.Hash), s.Pages, most)
+		}
 	}
 }
 

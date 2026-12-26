@@ -294,10 +294,7 @@ func RepairRows(before, after SharedCapture, limit int) []string {
 			}
 		}
 	}
-	for _, part := range []struct {
-		id   string
-		rows func(SharedCapture) ([]ManifestRow, error)
-	}{{SectionMeta, metaRows}, {SectionStreams, streamRows}, {SectionSystems, systemRows}, {SectionStatus, statusRows}, {SectionFSM, fsmRows}} {
+	for _, part := range fixedSections {
 		a, errA := part.rows(before)
 		b, errB := part.rows(after)
 		if errA != nil || errB != nil {
@@ -506,17 +503,10 @@ func applyShard(mine *SharedCapture, cursors map[core.Entity]bool, sh Correction
 		return len(entities), nil
 	}
 
-	switch sh.Section {
-	case SectionMeta:
-		return 0, applyMetaShard(mine, sh)
-	case SectionStreams:
-		return 0, applyStreamShard(mine, sh)
-	case SectionSystems:
-		return 0, applySystemShard(mine, sh)
-	case SectionStatus:
-		return 0, applyStatusShard(mine, sh)
-	case SectionFSM:
-		return 0, applyFSMShard(mine, sh)
+	for _, s := range fixedSections {
+		if s.id == sh.Section {
+			return 0, s.apply(mine, sh)
+		}
 	}
 	return 0, fmt.Errorf("shard names section %q, which this build does not index", sh.Section)
 }

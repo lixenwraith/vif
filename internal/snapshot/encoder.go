@@ -352,8 +352,8 @@ func (e *Encoder) build(cap SharedCapture, authority uint32, stores [][]engine.S
 		},
 		authority: authority,
 		enc:       e,
-		sections:  make(map[string]*section, engine.SharedWorldStoreCount+5),
-		index:     make(map[string]int, engine.SharedWorldStoreCount+5),
+		sections:  make(map[string]*section, engine.SharedWorldStoreCount+len(fixedSections)),
+		index:     make(map[string]int, engine.SharedWorldStoreCount+len(fixedSections)),
 	}
 	secs, err := e.sectionsOver(cap, nil, stores, cursors)
 	if err != nil {
@@ -382,13 +382,22 @@ func (e *Encoder) sectionsFor(cap SharedCapture, want map[string]bool) ([]*secti
 // order the root absorbs them, over rows already encoded.
 func (e *Encoder) sectionsOver(cap SharedCapture, want map[string]bool, stores [][]engine.StoreRow, cursors map[core.Entity]bool) ([]*section, error) {
 	wants := func(id string) bool { return want == nil || want[id] }
-	out := make([]*section, 0, engine.SharedWorldStoreCount+5)
-	if wants(SectionMeta) {
-		rows, err := metaRows(cap)
-		if err != nil {
-			return nil, err
+	out := make([]*section, 0, engine.SharedWorldStoreCount+len(fixedSections))
+	fixed := func(sections []fixedSection) error {
+		for _, s := range sections {
+			if !wants(s.id) {
+				continue
+			}
+			rows, err := s.rows(cap)
+			if err != nil {
+				return err
+			}
+			out = append(out, newSection(s.id, rows))
 		}
-		out = append(out, newSection(SectionMeta, rows))
+		return nil
+	}
+	if err := fixed(fixedSections[:1]); err != nil {
+		return nil, err
 	}
 	e.mu.Lock()
 	if e.sections == nil {
@@ -405,18 +414,8 @@ func (e *Encoder) sectionsOver(cap SharedCapture, want map[string]bool, stores [
 		}
 	}
 	e.mu.Unlock()
-	for _, part := range []struct {
-		id   string
-		rows func(SharedCapture) ([]ManifestRow, error)
-	}{{SectionStreams, streamRows}, {SectionSystems, systemRows}, {SectionStatus, statusRows}, {SectionFSM, fsmRows}} {
-		if !wants(part.id) {
-			continue
-		}
-		rows, err := part.rows(cap)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, newSection(part.id, rows))
+	if err := fixed(fixedSections[1:]); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

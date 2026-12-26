@@ -35,14 +35,30 @@ const (
 // sections above, so a component named "status" could not collide with one.
 const StoreSectionPrefix = "w."
 
+// fixedSection is one section that is no component store: how its rows are read off a
+// capture and how a repaired page of them is written into one.
+type fixedSection struct {
+	id    string
+	rows  func(SharedCapture) ([]ManifestRow, error)
+	apply func(*SharedCapture, CorrectionShard) error
+}
+
+// fixedSections holds them in the order the root absorbs them, the first ahead of the
+// stores and the rest behind.
+var fixedSections = []fixedSection{
+	{SectionMeta, metaRows, applyMetaShard},
+	{SectionStreams, streamRows, applyStreamShard},
+	{SectionSystems, systemRows, applySystemShard},
+	{SectionStatus, statusRows, applyStatusShard},
+	{SectionFSM, fsmRows, applyFSMShard},
+}
+
 // isSection reports whether this build indexes a section named id.
 func isSection(id string) bool {
-	switch id {
-	case SectionMeta, SectionStreams, SectionSystems, SectionStatus, SectionFSM:
-		return true
+	if store, ok := strings.CutPrefix(id, StoreSectionPrefix); ok {
+		return slices.Contains(engine.SharedWorldStoreNames, store)
 	}
-	store, ok := strings.CutPrefix(id, StoreSectionPrefix)
-	return ok && slices.Contains(engine.SharedWorldStoreNames, store)
+	return slices.ContainsFunc(fixedSections, func(s fixedSection) bool { return s.id == id })
 }
 
 // Hash domain separators. Each level absorbs its own prefix first, so a value

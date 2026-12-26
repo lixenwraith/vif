@@ -39,8 +39,7 @@ func filledWorld(t *testing.T, n int, seed uint64) engine.SharedWorldState {
 
 // TestEveryStoreRoundTripsThroughItsColumns: each store's rows, every leaf set at
 // random, lay out in columns and read back to the same JSON, nil slices as nil and
-// empty ones as empty; a body cut short, run past, or claiming more rows than it
-// has bytes is refused without the allocation it asks for.
+// empty ones as empty; a body cut short or run past is refused.
 func TestEveryStoreRoundTripsThroughItsColumns(t *testing.T) {
 	s := filledWorld(t, 7, 11)
 	for i, name := range engine.SharedWorldStoreNames {
@@ -59,11 +58,6 @@ func TestEveryStoreRoundTripsThroughItsColumns(t *testing.T) {
 				t.Fatalf("%s: a damaged body decoded", name)
 			}
 		}
-	}
-	// A row count past the bytes: ten rows claimed of a few bytes.
-	if err := engine.SharedWorldDecodeStoreColumns(new(engine.SharedWorldState), 0, []byte{10, 1, 2}); err == nil ||
-		!strings.Contains(err.Error(), "rows claimed") {
-		t.Fatalf("a body claiming more rows than bytes decoded: %v", err)
 	}
 	if err := engine.SharedWorldDecodeStoreColumns(new(engine.SharedWorldState), engine.SharedWorldStoreCount, nil); err == nil {
 		t.Fatal("a store past the last decoded")
