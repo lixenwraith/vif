@@ -991,6 +991,62 @@ func TestASurvivorCarriesOnlyWhomItRelaysFor(t *testing.T) {
 	}
 }
 
+// TestAReportMarksItsSenderBehindOnlyWhoCarriesIt: a survivor's word that it follows its
+// host through this instance puts it behind this one, for the host's artifacts to flow on
+// down to it, only where this one carries it, as it does one that joined through it.
+func TestAReportMarksItsSenderBehindOnlyWhoCarriesIt(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}}) // 3 joined through 2 as well
+	for _, c := range []struct {
+		via, from link.PeerID
+		want      []uint32
+	}{{2, 3, []uint32{3}}, {3, 2, nil}} {
+		r := runs[c.via-1]
+		r.u.Receive(uint8(network.MsgAuthorityReport), uint32(c.from),
+			signed(network.AuthorityReport{Term: network.FirstTerm, From: c.from, Lost: 1, Via: c.via}))
+		if !slices.Equal(r.world.carried, c.want) {
+			t.Errorf("on participant %d's word that it goes through it, participant %d marked %v behind it; want %v", c.from, c.via, r.world.carried, c.want)
+		}
+	}
+}
+
+// TestAReportIsKeptOnlyForATermTheListReaches: a report is kept for the lost authority's
+// term, the one held, and each a candidate could take past that, no more of them than the
+// chain is long; a participant that names any other leaves nothing.
+func TestAReportIsKeptOnlyForATermTheListReaches(t *testing.T) {
+	t.Parallel()
+	walking, following := session(t, 4, nil)[1], session(t, 4, nil)[1]
+	walking.u.beginSuccession(1)
+	rec := record(following.u, network.FirstTerm+2, 3, 1)
+	rec.Chain = following.u.Chain()
+	if err := following.u.adopt(rec, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		when string
+		r    *run
+		want []network.AuthorityTerm
+	}{
+		{"walking down a list of three", walking, []network.AuthorityTerm{1, 2, 3, 4}},
+		{"following the second of them", following, []network.AuthorityTerm{1, 2, 3, 4, 5, 6}},
+	} {
+		for term := range network.AuthorityTerm(12) {
+			c.r.u.Receive(uint8(network.MsgAuthorityReport), 4, signed(network.AuthorityReport{Term: term, From: 4, Lost: 1}))
+		}
+		var kept []network.AuthorityTerm
+		c.r.u.mu.Lock()
+		for k := range c.r.u.reports {
+			if k.from == 4 {
+				kept = append(kept, k.term)
+			}
+		}
+		c.r.u.mu.Unlock()
+		if slices.Sort(kept); !slices.Equal(kept, c.want) {
+			t.Errorf("%s, a participant keeps another's reports of terms %v; want %v", c.when, kept, c.want)
+		}
+	}
+}
+
 // dialingNode is a mesh node that opens links as a socket port does: a dial names
 // a participant, which the node links to, or refuses while down, as a connect that
 // does not go through, or with the refusal its far end answers. Each is recorded as

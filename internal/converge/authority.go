@@ -829,12 +829,13 @@ func (u *Authority) currentRoster() []network.RosterEntry {
 
 // recordReport notes one report, reporting whether it was new. The set is what ends
 // the flood: a report says one thing and says it once. One naming a term before the
-// lost authority's is history.
+// lost authority's is history, and one further past the held term than the chain is long
+// is no candidate's, so a sender leaves no more of them than the list reaches terms.
 func (u *Authority) recordReport(rep network.AuthorityReport) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	k := reportKey{from: rep.From, term: rep.Term}
-	if u.term == 0 || rep.From == 0 || rep.Term < u.reportsFor {
+	if u.term == 0 || rep.From == 0 || rep.Term < u.reportsFor || rep.Term > u.term+network.AuthorityTerm(len(u.chain)) {
 		return false
 	}
 	if _, seen := u.reports[k]; seen {
@@ -1474,9 +1475,9 @@ func (u *Authority) onReport(from uint32, body []byte) {
 		u.statRefused.Add(1)
 		return
 	}
-	// A survivor that follows its host through this instance names it, and the
-	// host's artifacts flow on down to it from here.
-	if rep.Via != 0 && rep.Via == u.Local() && from == uint32(rep.From) {
+	// A survivor that follows its host through this instance names it, and the host's
+	// artifacts flow on down to it from here, where this instance carries it at all.
+	if rep.Via != 0 && rep.Via == u.Local() && from == uint32(rep.From) && u.inst.Carries(from) {
 		u.inst.Carry(from)
 	}
 	// A sender that lost an authority still linked here was cut off, closed or

@@ -804,16 +804,17 @@ a split brain to report rather than a fast successor to follow.
 | `MsgAuthorityHandoff` (0x2E) | term, authority, predecessor, the roster, the anchor, the succession chain without the predecessor, and the newest tick the host retains | the candidate whose turn came, before it publishes anything |
 
 Both are flooded and deduplicated by content rather than by a hop count: a report
-says one thing once and a handoff is adopted once; a survivor forwards a record only
-to the links it carries. A notice carries no election input, because the election
-has none — it carries the *news*, which is load-bearing on its own: the departure
-crossing that would have said the authority is gone has exactly one producer and
-that producer is what went, so a participant two links away learns of the loss here
+says one thing once, kept only for a term the session can be at, from the lost one to
+the last its list could reach, and a handoff is adopted once; a survivor forwards a
+record only to the links it carries. A notice carries no election input, because the
+election has none — it carries the *news*, which is load-bearing on its own: the
+departure crossing that would have said the authority is gone has exactly one producer
+and that producer is what went, so a participant two links away learns of the loss here
 or not at all. The host's first act under its term is to cross that departure
 itself. A membership report is how the host counts its group: it resumes once every
 survivor's has reached it ([Multiplayer](multi-player.md#51-succession) §5.1), and a
-survivor that follows it through a relay names that relay, which carries it from
-then on.
+survivor that follows it through a relay names that relay, which passes on to it from
+then on if it is one the relay carries at all.
 
 There is no vote. `network.SuccessionCandidates` lists the chain's participants in
 join order, less the one lost, one away and a bot, and candidate *k* takes the lost
