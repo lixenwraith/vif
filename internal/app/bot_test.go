@@ -2143,6 +2143,10 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 		t.Fatal("the person's early link to the next host would not drop")
 	}
 	waitUntil(t, func() bool { return person.membership.SessionTransport().PeerCount() == 1 }, "the person on its relay's link alone")
+	// What that link brought is read while the next host's own stands, off which it heeds none
+	waitUntil(t, func() bool { return !next.membership.SessionTransport().(engine.PeerDialingPort).Connected(id) }, "the next host seeing that link close")
+	read := next.Position().Tick + 2
+	waitUntil(t, func() bool { return next.Position().Tick >= read }, "the next host past what that link brought")
 
 	leave() // the host and its bot go
 	for _, a := range []*App{next, relay, person} {
