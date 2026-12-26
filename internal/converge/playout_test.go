@@ -146,7 +146,8 @@ func TestAGuestPastARepairsReachWaitsItsClockOut(t *testing.T) {
 	discard(host)
 
 	guest.world.advance(parameter.SnapshotProjectTicks + 2)
-	asked := guest.stat("snapshot.request_bytes")
+	guest.world.stages = 1 // one begun would show on its clock
+	at, asked := guest.world.Position().Tick, guest.stat("snapshot.request_bytes")
 	guest.c.applyRepair(repair)
 	deliverBody(t, guest, capture(host.world.Position().Tick, 0))
 	host.world.advance(1)
@@ -154,8 +155,9 @@ func TestAGuestPastARepairsReachWaitsItsClockOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	deliver([]*run{guest}, 1)
-	if n, sent := guest.world.installs()-installs, guest.stat("snapshot.request_bytes")-asked; n != 0 || sent != 0 {
-		t.Fatalf("past what it could be projected the guest installed %d corrections and asked in %d bytes, want neither", n, sent)
+	n, staged, sent := guest.world.installs()-installs, guest.world.Position().Tick-at, guest.stat("snapshot.request_bytes")-asked
+	if guest.world.stages = 0; n != 0 || staged != 0 || sent != 0 {
+		t.Fatalf("past what it could be projected the guest installed %d corrections, staged %d and asked in %d bytes, want none", n, staged, sent)
 	}
 	if refused := guest.stat("snapshot.corrections_refused"); refused != 2 {
 		t.Fatalf("%d corrections were refused as too far behind, want the repair and the body", refused)
