@@ -486,7 +486,7 @@ func session(t *testing.T, n int, links [][2]int) []*run {
 	}
 	var chain network.SuccessionChain
 	for id := 2; id <= n; id++ {
-		chain = append(chain, network.ChainEntry{ID: link.PeerID(id), Addr: "mesh"})
+		chain = append(chain, network.ChainEntry{ID: link.PeerID(id), Addr: "mesh:7777"})
 	}
 	runs := make([]*run, n)
 	for i := range runs {

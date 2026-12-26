@@ -11,6 +11,8 @@ import (
 	"time"
 
 	link "github.com/lixenwraith/vif/pkg/network"
+
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // ChainEntry is one participant, where it listens for peer links and joins, and
@@ -91,12 +93,68 @@ func (c SuccessionChain) Without(id link.PeerID) SuccessionChain {
 	return slices.DeleteFunc(slices.Clone(c), func(e ChainEntry) bool { return e.ID == id })
 }
 
-// PeerListRecord is the MsgPeerList body. It rides the authority's term and is
-// refused below the term the receiver holds.
+// Valid reports a chain a session can hold: no more participants than it has identities,
+// each named once and reached at an address, a door or both.
+func (c SuccessionChain) Valid() bool {
+	if len(c) > parameter.MaxPlayers+1 {
+		return false
+	}
+	for i, e := range c {
+		twice := slices.ContainsFunc(c[:i], func(o ChainEntry) bool { return o.ID == e.ID })
+		_, door := ChainDoor(e.Door)
+		if e.ID == 0 || twice || e.Addr+e.Door == "" || e.Addr != "" && !ChainAddr(e.Addr) || e.Door != "" && !door {
+			return false
+		}
+	}
+	return true
+}
+
+// ChainDoor reads a door a chain names, an address or a link: everyone is sent it, dials
+// it and is shown it, so it is a line at most, names a host and is no site.
+func ChainDoor(text string) (link.Endpoint, bool) {
+	e, err := link.ParseEndpoint(text)
+	return e, err == nil && len(text) <= link.PlainLineMax && e.Scheme != link.SchemeSite && !e.Hostless()
+}
+
+// ChainAddr reports an address a chain names a participant at, a tcp host:port with
+// nothing else to it, held to what a door is.
+func ChainAddr(text string) bool {
+	e, ok := ChainDoor(text)
+	return ok && e.Scheme == link.SchemeTCP && e.Addr == text
+}
+
+// PeerListRecord is the MsgPeerList body: the chain as the holder of Term publishes
+// it. A receiver takes one of the term it holds alone, whichever link brought it.
 type PeerListRecord struct {
 	Term      AuthorityTerm   `json:"term"`
 	Authority link.PeerID     `json:"authority"`
 	Chain     SuccessionChain `json:"chain"`
+
+	// Sig is Authority's signature over the rest (Sign), so a forwarded list is still
+	// its holder's; a receiver checks it against the authority key of Term.
+	Sig []byte `json:"sig,omitempty"`
+}
+
+// Sign makes r its holder's, under key.
+func (r PeerListRecord) Sign(key Key) PeerListRecord {
+	r.Sig = nil
+	if key.Valid() {
+		r.Sig = ed25519.Sign(key.private, r.signable())
+	}
+	return r
+}
+
+// Verify reports that r's signature is Authority's, whose key for Term is given.
+func (r PeerListRecord) Verify(key string) bool {
+	pub := DecodeKey(key)
+	sig := r.Sig
+	r.Sig = nil
+	return pub != nil && ed25519.Verify(ed25519.PublicKey(pub), r.signable(), sig)
+}
+
+func (r PeerListRecord) signable() []byte {
+	body, _ := json.Marshal(r) // plain data cannot fail to encode
+	return signable("peers", body)
 }
 
 func EncodePeerList(r PeerListRecord) ([]byte, error) { return json.Marshal(r) }

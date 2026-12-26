@@ -555,9 +555,9 @@ func TestADialProvesEveryKeyItNamesOrNone(t *testing.T) {
 	}
 }
 
-// TestASuccessionMessageIsItsAuthorsAlone: a report and a handoff record verify
-// under the key of the participant they name as author, as encoded and decoded, and
-// under no other key, altered, or unsigned.
+// TestASuccessionMessageIsItsAuthorsAlone: a report, a handoff record and a chain
+// verify under the key of the participant they name as author, as encoded and decoded,
+// and under no other key, altered, unsigned, or signed as another kind of message.
 func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
 	author, other := NewKey(), NewKey()
 	rep := AuthorityReport{Term: FirstTerm, From: 3, Lost: 1, Via: 2}.Sign(author)
@@ -579,6 +579,13 @@ func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
 	got.Authority = 3
 	if got.Verify(author.ID()) || rec.Verify(other.ID()) {
 		t.Fatal("an altered or another's record verifies")
+	}
+	list := PeerListRecord{Term: FirstTerm, Authority: 1, Chain: SuccessionChain{{ID: 2, Addr: "10.0.0.2:7777"}}}
+	plain, _ := json.Marshal(list)
+	reported := list
+	reported.Sig = ed25519.Sign(author.private, signable("report", plain))
+	if list = list.Sign(author); !list.Verify(author.ID()) || reported.Verify(author.ID()) {
+		t.Fatal("a chain does not verify as its holder's list, or does under a signature made for a report")
 	}
 }
 

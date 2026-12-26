@@ -172,20 +172,13 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.mu.Unlock()
 	addr, ok := resolveDeclared(door, remote)
 	if !ok {
-		if e, ok := address(door); !ok || e.Addr == "" || e.Scheme == link.SchemeSite {
+		if _, ok := network.ChainDoor(door); !ok {
 			return
 		}
 		addr = door
 	}
 	r.authority.noteDoor(id, addr)
 	r.log.Info("admit", "msg", "relay door noted", "peer", uint64(id), "door", addr)
-}
-
-// address reads what a participant says it is reached at, no address where it is none
-// or longer than a line: the chain takes it to everyone, who dial it and are shown it.
-func address(text string) (link.Endpoint, bool) {
-	e, err := link.ParseEndpoint(text)
-	return e, err == nil && len(text) <= link.PlainLineMax
 }
 
 // resolveDeclared completes a declared address from the connection it arrived on.
@@ -202,7 +195,7 @@ func resolveDeclared(declared, remote string) (string, bool) {
 		}
 		addr = net.JoinHostPort(peer, port)
 	}
-	if e, ok := address(addr); !ok || e.Scheme != link.SchemeTCP {
+	if !network.ChainAddr(addr) {
 		return "", false
 	}
 	return addr, true
@@ -386,10 +379,13 @@ func (r *Reach) retrySuccession() {
 
 // dial opens one peer link off this loop, one attempt per participant at a time, as a
 // connect nothing answers takes the whole timeout, on the transport it was decided on,
-// which a :leave may have replaced since. One refused for a time waits that out. A link
-// opened during a succession is announced: the record naming the new host was flooded
-// before the link existed, so the far end has to be asked.
+// which a :leave may have replaced since; none in a session pinned to its host, which
+// nobody takes over. One refused for a time waits that out. A link opened is announced:
+// a record naming the new host was flooded before it, so the far end has to be asked.
 func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string) {
+	if r.authority.Fixed() {
+		return
+	}
 	r.mu.Lock()
 	if r.dialing[id] || time.Since(r.admitted[id]) < parameter.NetworkRejoinPassInterval || time.Now().Before(r.told[id]) { // [wall]
 		r.mu.Unlock()

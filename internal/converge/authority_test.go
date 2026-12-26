@@ -16,12 +16,12 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// chainOf renders identities as chain entries; an in-process session needs no
-// addresses, because its links already exist.
+// chainOf renders identities as chain entries, at an address nobody dials: an
+// in-process session's links already exist.
 func chainOf(ids ...link.PeerID) network.SuccessionChain {
 	var out network.SuccessionChain
 	for _, id := range ids {
-		out = append(out, network.ChainEntry{ID: id, Addr: "mesh"})
+		out = append(out, network.ChainEntry{ID: id, Addr: "mesh:7777"})
 	}
 	return out
 }
@@ -125,29 +125,84 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 	}
 }
 
-// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain under a term this
-// instance has left, or from another than the holder it follows, moves no candidate and
-// is counted as refused; that holder's is taken.
+// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken, off any link,
+// only of exactly the term held, under its authority's key, a dedicated host's with no
+// cursor included, and naming each participant once, where it could be dialed; any other
+// moves no candidate and counts as refused. The holder takes none, and counts none.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
-	guest := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})[2]
-	if err := guest.u.adopt(record(guest.u, network.FirstTerm+1, 2, 1), 0); err != nil {
-		t.Fatal(err)
+	const held, routed = network.FirstTerm + 1, "vifs://router.example:7777/0123456789abcdef"
+	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+	for _, r := range runs[1:] {
+		if err := r.u.adopt(record(r.u, held, 2, 1), 0); err != nil {
+			t.Fatal(err)
+		}
+		r.world.roster = slices.DeleteFunc(r.world.roster, func(p network.RosterEntry) bool { return p.ID == 2 })
 	}
-	for _, tt := range []struct {
-		term  network.AuthorityTerm
-		by    link.PeerID
-		taken bool
-	}{{network.FirstTerm, 2, false}, {network.FirstTerm + 1, 1, false}, {network.FirstTerm + 1, 2, true}} {
-		body, err := network.EncodePeerList(network.PeerListRecord{Term: tt.term, Authority: tt.by, Chain: chainOf(1, 3)})
+	check := func(what string, r *run, rec network.PeerListRecord, taken, refused bool) {
+		t.Helper()
+		body, err := network.EncodePeerList(rec)
 		if err != nil {
 			t.Fatal(err)
 		}
-		before := guest.stat("network.term_refused")
-		guest.u.Receive(uint8(network.MsgPeerList), 2, body)
-		taken, refused := slices.Equal(guest.u.Chain(), chainOf(1, 3)), guest.stat("network.term_refused") != before
-		if taken != tt.taken || refused == tt.taken {
-			t.Errorf("a chain of term %d from %d was taken: %t, and counted as refused: %t; want it taken: %t", tt.term, tt.by, taken, refused, tt.taken)
+		r.u.mu.Lock()
+		r.u.chain = nil
+		r.u.mu.Unlock()
+		before := r.stat("network.term_refused")
+		r.u.Receive(uint8(network.MsgPeerList), 1, body) // never the holder's link
+		if took, counted := len(r.u.Chain()) != 0, r.stat("network.term_refused") != before; took != taken || counted != refused {
+			t.Errorf("a chain %s was taken: %t, and counted as refused: %t; want %t and %t", what, took, counted, taken, refused)
+		}
+	}
+	by := func(key network.Key, term network.AuthorityTerm, authority link.PeerID, chain ...network.ChainEntry) network.PeerListRecord {
+		return network.PeerListRecord{Term: term, Authority: authority, Chain: chain}.Sign(key)
+	}
+	holder, unsigned := keyOf(2), network.Key{}
+	whole := []network.ChainEntry{{ID: 1, Addr: "10.0.0.1:7777"}, {ID: 3, Addr: "10.0.0.3:7777", Door: routed}, {ID: 4, Door: "10.0.0.4:7001"}}
+	crowd := make([]network.ChainEntry, parameter.MaxPlayers+2)
+	for i := range crowd {
+		crowd[i] = network.ChainEntry{ID: link.PeerID(i + 1), Addr: "10.0.0.1:7777"}
+	}
+	altered := by(holder, held, 2, whole...)
+	altered.Chain = whole[:1]
+
+	check("its holder's", runs[2], by(holder, held, 2, whole...), true, false)
+	check("its holder's, of everyone a session has a place for", runs[2], by(holder, held, 2, crowd[1:]...), true, false)
+	check("its holder's, come back to it", runs[1], by(holder, held, 2, whole...), false, false)
+	for what, rec := range map[string]network.PeerListRecord{
+		"of the term before":                    by(holder, held-1, 2, whole...),
+		"of a term ahead":                       by(holder, held+1, 2, whole...),
+		"in another participant's name":         by(holder, held, 1, whole...),
+		"signed by the authority before":        by(keyOf(1), held, 2, whole...),
+		"unsigned":                              by(unsigned, held, 2, whole...),
+		"altered since it was signed":           altered,
+		"of more than a session has places for": by(holder, held, 2, crowd...),
+		"naming nobody":                         by(holder, held, 2, network.ChainEntry{Addr: "10.0.0.3:7777"}),
+		"naming a participant twice":            by(holder, held, 2, whole[1], whole[1]),
+		"naming one reached at nothing":         by(holder, held, 2, network.ChainEntry{ID: 3}),
+		"with an address that is none":          by(holder, held, 2, network.ChainEntry{ID: 3, Addr: "mesh"}),
+		"with an address of no host":            by(holder, held, 2, network.ChainEntry{ID: 3, Addr: ":7777"}),
+		"with a link for an address":            by(holder, held, 2, network.ChainEntry{ID: 3, Addr: routed}),
+		"with a WebSocket for an address":       by(holder, held, 2, network.ChainEntry{ID: 3, Addr: "ws://10.0.0.3:7777"}),
+		"with a site for a door":                by(holder, held, 2, network.ChainEntry{ID: 3, Door: "https://site.example"}),
+		"with a door longer than a line":        by(holder, held, 2, network.ChainEntry{ID: 3, Door: routed + strings.Repeat("n", link.PlainLineMax)}),
+	} {
+		check(what, runs[2], rec, false, true)
+	}
+}
+
+// TestAPublishedChainIsItsHoldersOnEveryLink: the chain a holder publishes is signed as
+// its own, so one linked to another participant alone takes it as that one passed it on,
+// and coming back to its holder round a mesh it counts as no refusal anywhere.
+func TestAPublishedChainIsItsHoldersOnEveryLink(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}})
+	runs[0].u.appendChain(4, "10.0.0.4:7777")
+	want := runs[0].u.Chain()
+	deliver(runs, 3)
+	for i, r := range runs {
+		if refused := r.stat("network.term_refused"); refused != 0 || !slices.Equal(r.u.Chain(), want) {
+			t.Errorf("participant %d holds the chain %v and refused %d; want the holder's %v and none", i+1, r.u.Chain(), refused, want)
 		}
 	}
 }
@@ -1134,6 +1189,55 @@ func TestABotDialsNobody(t *testing.T) {
 	bot.u.drive()
 	if dialed := waitDials(t, bot, node, 0); len(dialed) != 0 {
 		t.Fatalf("the bot dialed %v; want nobody", dialed)
+	}
+}
+
+// TestAPinnedSessionDialsNobodyItsChainNames: nobody takes a session pinned to its host
+// over, so nobody dials there whatever its chain names, neither the host followed through
+// a relay, nor the first candidate, nor the walk's or a cut-off participant's, where one
+// that migrates has each dialed. The notice of a lost host goes again all the same.
+func TestAPinnedSessionDialsNobodyItsChainNames(t *testing.T) {
+	t.Parallel()
+	for _, pinned := range []bool{false, true} {
+		mesh := network.NewMesh()
+		mesh.Link(1, 2)
+		mesh.Link(2, 4)
+		node := &dialingNode{MeshPort: mesh.Node(4), mesh: mesh, down: true}
+		r := newRun(t, 4, node, roster(4))
+		r.u.Open(network.SessionOffer{Host: 1, Assigned: 4, Relay: 2, Term: network.FirstTerm, Roster: roster(4),
+			Chain: network.SuccessionChain{{ID: 1, Addr: "1"}, {ID: 3, Addr: "3"}}, FixedAuthority: pinned}, 4)
+		for _, pass := range []struct {
+			when string
+			set  func()
+			want []string
+		}{
+			{"following its host through a relay", func() {}, []string{"1", "3"}},
+			{"cut off", func() { r.world.cut = true }, []string{"3"}},
+			{"its host lost", func() { r.world.cut = false; r.u.beginSuccession(1) }, []string{"3"}},
+		} {
+			from := len(node.dials())
+			pass.set()
+			r.r.mu.Lock()
+			r.r.nextPass = time.Time{}
+			r.r.mu.Unlock()
+			r.u.drive()
+			if pinned {
+				pass.want = nil
+			}
+			dialed := slices.Sorted(slices.Values(waitDials(t, r, node, from+len(pass.want))[from:]))
+			if !slices.Equal(slices.Compact(dialed), pass.want) {
+				t.Errorf("pinned %t, a participant %s dialed %v; want %v", pinned, pass.when, dialed, pass.want)
+			}
+		}
+		notices, in := 0, make([]link.Inbound, 16)
+		for _, m := range in[:mesh.Node(2).Drain(in)] {
+			if m.Msg != nil && m.Msg.Type == network.MsgAuthorityReport {
+				notices++
+			}
+		}
+		if notices < 2 {
+			t.Errorf("pinned %t, a survivor said %d time(s) that its host went; want it said again on a later pass", pinned, notices)
+		}
 	}
 }
 

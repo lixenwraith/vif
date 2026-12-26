@@ -72,7 +72,8 @@ type Authority struct {
 	chainDue bool
 
 	// termKeys is the authority key of each term since the first, the offer's then
-	// each record's, which doors verify passes against and a record carries on.
+	// each record's, which doors verify passes against, a chain broadcast is checked
+	// against and a record carries on.
 	termKeys []string
 
 	// record is the handoff this instance is authoring under, kept so a survivor
@@ -1383,9 +1384,10 @@ func (u *Authority) noteDoor(id link.PeerID, door string) {
 	}
 }
 
-// PublishChain floods the chain whole. The coordinator also runs it as the session
-// opens: each offer handed out during the lobby named the chain as it stood at that
-// moment, so a participant admitted early holds a prefix until it is told the rest.
+// PublishChain floods the chain whole, signed as this instance's own. The coordinator
+// also runs it as the session opens: each offer handed out during the lobby named the
+// chain as it stood at that moment, so a participant admitted early holds a prefix until
+// it is told the rest.
 func (u *Authority) PublishChain() {
 	u.mu.Lock()
 	chain, holder := slices.Clone(u.chain), u.holder
@@ -1396,7 +1398,7 @@ func (u *Authority) PublishChain() {
 	}
 	body, err := network.EncodePeerList(network.PeerListRecord{
 		Term: term, Authority: holder, Chain: chain,
-	})
+	}.Sign(u.inst.LocalKey()))
 	if err != nil {
 		return
 	}
@@ -1414,26 +1416,30 @@ func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Unlock()
 }
 
-// onPeerList adopts one chain broadcast, refused below the term this instance holds,
-// or from another than its holder, so a stale one cannot resurrect a departed peer:
-// checked and taken under one lock, since a session opens or moves beside it.
+// onPeerList adopts one chain broadcast, of exactly the term this instance holds, so one
+// of a term it left resurrects no departed peer, and under that term's authority key, so
+// any link may bring it; not the roster's key, since a dedicated host drives no cursor.
+// Checked and taken under one lock, as a session opens or moves beside it. The holder
+// takes none, its own coming back round a mesh.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
 	if err != nil {
 		return
 	}
 	u.mu.Lock()
-	stale := rec.Term < u.term || u.term != 0 && rec.Authority != u.holder
-	changed := !stale && !slices.Equal(u.chain, rec.Chain)
+	mine := u.holder == u.local
+	taken := !mine && rec.Term == u.term && rec.Authority == u.holder && rec.Chain.Valid() &&
+		rec.Verify(network.EncodeKey(network.TermKey(u.termKeys, u.term)))
+	changed := taken && !slices.Equal(u.chain, rec.Chain)
 	if changed {
 		u.chain = rec.Chain
 	}
 	u.mu.Unlock()
 	switch {
-	case stale:
-		u.statRefused.Add(1)
 	case changed:
 		u.flood(network.MsgPeerList, from, body)
+	case !mine && !taken:
+		u.statRefused.Add(1)
 	}
 }
 

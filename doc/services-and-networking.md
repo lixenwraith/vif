@@ -595,17 +595,17 @@ checked against the roster's key for it; a record carries the authority key of e
 term and the keep-out list whole, as the offer does (`TermKeys`, `KeepOut`), so a
 successor's door verifies every pass the session issued; 0x2D is retired rather
 than reused.
-`MsgPeerList` (0x20) is the address map and `MsgConnect`/`MsgAck` (0x02/0x04) open
-a peer link ([Multiplayer](multi-player.md) §5.3) in two round trips: a hello with the
-dialer's nonce, a welcome with the acceptor's, the dialer's proof, and the acceptor's
-verdict, its own proof or a refusal. Either proof covers both nonces and both
-identities under its role's domain, and is checked against the roster's key for its
-signer. The port packs the epochs and syncs a link
-is sent (`Traits.Bundles`) into one `MsgBundle` (0x19) while they fit a frame
-and releases each link's when a drain ends and when the tick closes: raw epochs go
-up and committed copies down with the sender's own, a frame or two a link a tick
-whatever the roster. A frame of any other kind releases the link's bundle before
-it, so a link reads its frames in the order they were sent; a correction chunk
+`MsgPeerList` (0x20) is the address map, which its term's holder signs under the
+authority key of that term. `MsgConnect`/`MsgAck` (0x02/0x04) open a peer link
+([Multiplayer](multi-player.md) §5.3) in two round trips: a hello with the dialer's
+nonce, a welcome with the acceptor's, the dialer's proof, and the acceptor's verdict,
+its own proof or a refusal. Either proof covers both nonces and both identities under
+its role's domain, and is checked against the roster's key for its signer. The port
+packs the epochs and syncs a link is sent (`Traits.Bundles`) into one `MsgBundle` (0x19)
+while they fit a frame and releases each link's when a drain ends and when the tick
+closes: raw epochs go up and committed copies down with the sender's own, a frame or two
+a link a tick whatever the roster. A frame of any other kind releases the link's bundle
+before it, so a link reads its frames in the order they were sent; a correction chunk
 travels alone. A guest admitting a participant, its own bot or a dial at its
 `-relay` door, asks the coordinator with `MsgRelayJoin` (0x21), on its own link or up
 the relays it is behind, for the challenge that dial proves its keys over

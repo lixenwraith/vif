@@ -727,7 +727,7 @@ answers:
 |---|---|
 | Who binds a port? | The coordinator: the instance started with `-host` or `-serve`, or a solo run that opened itself with `:host`; a session a solo run opens for its bots, or goes on in after `:leave` or a fork, binds none until `:host` opens it, but for a relay's fork from a host-policy session, whose `-relay` door goes on for the people it relayed (§5.5). In a **migrate** session a participant whose player turned Take over as host on binds one too, for peer links and joins, which it takes once it hosts, and while its player relays for others as its `-relay` door would (§5.3): `-listen` pins it, and asks for it by itself, the default is the coordinator's own port, and a machine already using that port falls back to an OS-assigned one; a successor's `:host` can open a second beside it. A player who did not ask, a bind that fails, a bot, a browser build, a person who joined through a relay without `-listen`, and every host-policy session leave a participant with no port of its own. A joined participant may also bind a `-relay` address, which admits people who cannot reach the host, and as the host's door once its run hosts. |
 | Who authors? | The participant holding the current term. It is the coordinator until a handoff moves it, and a handoff moves *authorship only*. |
-| How is a participant reached? | The coordinator is reached by `-join <address>`, or by the `vif://address/name` link a deployment issues when one address serves several sessions, `vifs://` where TLS fronts it, or through a guest's `-relay` door when the coordinator's cannot be, which the chain names and `vif-router` reaches through a reverse tunnel (§5.6); on one local network a visible host is also found with no address typed (§5.7). A participant that took the session over is joined the same way, at the address its `:session` names. Everyone else is reached through the **succession chain**: every participant that declared a port, in join order, with the address it declared and the door it admits people at, if one. The coordinator publishes it whole on `MsgPeerList` and carries it in the start gate's offer and the handoff record, beside the roster; a preview and a seat's offer carry none of it (`handshake`, which clears the chain alone: a new offer field only a seated participant should hold is cleared there too), so a dial learns where a session's players listen only once it holds a place and its build was checked. |
+| How is a participant reached? | The coordinator is reached by `-join <address>`, or by the `vif://address/name` link a deployment issues when one address serves several sessions, `vifs://` where TLS fronts it, or through a guest's `-relay` door when the coordinator's cannot be, which the chain names and `vif-router` reaches through a reverse tunnel (§5.6); on one local network a visible host is also found with no address typed (§5.7). A participant that took the session over is joined the same way, at the address its `:session` names. Everyone else is reached through the **succession chain**: every participant that declared a port, in join order, with the address it declared and the door it admits people at, if one. The coordinator publishes it whole on `MsgPeerList`, signed, and carries it in the start gate's offer and the handoff record, beside the roster; a preview and a seat's offer carry none of it (`handshake`, which clears the chain alone: a new offer field only a seated participant should hold is cleared there too), so a dial learns where a session's players listen only once it holds a place and its build was checked. |
 
 **A relay authors nothing and still answers for what is behind it.** The term
 holder is the session's one authority, named to every participant, and it moves
@@ -757,15 +757,16 @@ whose player turned **Take over as host** on (`[play] takeover`, `:takeover on`,
 saved and off by default) or pinned `-listen`. Both are off unless asked because a
 migrating session shares the address of each guest that may take it over with the
 other players, and a session whose host drops would otherwise expose a guest's
-address on the open internet for a game its player never offered to host. With no
-guest willing, nobody takes a migrate session over: each survivor redials, finds no
-candidate and forks, as under `host`, but it reads `Migrating` meanwhile and its
-fork keeps every other player's place (§5.5). The policy is the
-session's from its first offer (`SessionOffer.FixedAuthority`, `Authority.Fixed`):
-a successor keeps offering it, a scenario change reopens the door under it
-(`RestartAsk.Migrate`), and `:session` names it. Under `host` the address *is* the
-session: an orchestrator replacing a pod at the same address is the reconnect its
-guests want, and a guest's own port would be for nothing.
+address on the open internet for a game its player never offered to host; nobody in a
+session under `host` dials whom its chain names. With no guest willing, nobody takes a
+migrate session over: each survivor redials, finds no candidate and forks, as under
+`host`, but it reads `Migrating` meanwhile and its fork keeps every other player's
+place (§5.5). The policy is the session's from its first offer
+(`SessionOffer.FixedAuthority`, `Authority.Fixed`): a successor keeps offering it, a
+scenario change reopens the door under it (`RestartAsk.Migrate`), and `:session` names
+it. Under `host` the address *is* the session: an orchestrator replacing a pod at the
+same address is the reconnect its guests want, and a guest's own port would be for
+nothing.
 
 A host started with `-no-cheats` refuses the grants (`:god`, `:demon`, `:energy`,
 `:heat`, `:boost`, `:w`) to the whole session the same way: every offer carries it
@@ -962,12 +963,13 @@ started the world.
    the next session's, and turned off it passes this run's turn on the list
    (`Authority.trySucceed`).
 2. The coordinator puts every declared address, and every door a relay tells it of
-   (§5.6), in the chain and publishes the whole chain on `MsgPeerList` between two ticks, never under the lock it took the address
-   under, and again as the session opens so a participant admitted early is not left
-   holding a prefix. It completes a declared `:7777` from the join
-   connection's remote address, because a participant knows which port it bound and
-   not which address the world reaches it at. What reads as no address, or is longer
-   than a line, joins no chain, since everyone dials the chain and is shown it.
+   (§5.6), in the chain and publishes the whole chain, signed, on `MsgPeerList` between
+   two ticks, never under the lock it took the address under, and again as the session
+   opens so a participant admitted early is not left holding a prefix. It completes a
+   declared `:7777` from the join connection's remote address, because a participant
+   knows which port it bound and not which address the world reaches it at. What reads
+   as no address, or is longer than a line, joins no chain, since everyone dials the
+   chain and is shown it.
 3. Every participant but a seat and a browser, which dials no `host:port`, dials
    the first candidate and keeps that link warm, so the instance that will have to
    author already has one when it does. A **successor chain** rather than a full
@@ -1018,10 +1020,12 @@ so any two participants hold a chain and one of its prefixes — and a prefix an
 extension list the same candidates in the same order as far as the prefix goes. That
 is the whole of the agreement, and it needs no barrier crossing.
 
-**A stale chain must not resurrect a departed peer.** `MsgPeerList` carries the
-authority's term and is refused below the term the receiver holds, like every other
-authoritative artifact. A departure drops the entry locally on every instance,
-because the departure crossing already reaches every instance at one agreed tick.
+**A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
+holder of the term it names, so any link may carry it, and is taken only for the term
+the receiver holds (`Authority.onPeerList`), each entry held to what a dial can use
+(`SuccessionChain.Valid`); the holder takes none, its own coming back round a mesh. A
+departure drops the entry locally on every instance, because the departure crossing
+already reaches every instance at one agreed tick.
 
 **Binding is eager, not lazy.** Binding at the moment of succession would fail at
 the worst possible time. The port is held for the session and used only after a

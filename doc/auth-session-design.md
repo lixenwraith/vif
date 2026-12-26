@@ -221,8 +221,10 @@ What each surface checks, and what it trusts:
   over.
 - **Succession messages** (`MsgAuthorityReport`, `MsgAuthorityHandoff`) carry
   their author's signature, which a receiver checks against the roster's key for
-  the participant they name before it acts; `MsgPeerList` is unsigned, and a forged
-  chain costs a dial that no key answers.
+  the participant they name before it acts. `MsgPeerList` carries its term's holder's,
+  checked as a pass is, against the term's authority key, since a dedicated host drives
+  no cursor for the roster to name; it lists an entry a participant at most, each at an
+  address that reads as one.
 - `MsgAuthRequest` (0x30) and `MsgAuthResponse` (0x31) carry the exchange: the
   methods `key`, `pass`, `ticket` and `scram`.
 
