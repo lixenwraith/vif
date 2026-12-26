@@ -195,11 +195,10 @@ guest's last epochs of a run reach the authority a round trip after the reset ap
 there. The run after this one is the exception: its first world and epochs reach a
 guest whose reset is still on its way, so the chunk header carries the run, the
 assembly orders transfers by run, then tick, then a whole world after a difference of
-its tick, whose baseline a receiver may not hold, and starts over under another
-authority, whose world of a held tick goes by its predecessor's name; `Apply` keeps
-such a body at the head of its inbox until the reset enters it, and the barrier keeps
-the epochs and syncs for it, and ends the run itself on the authority's word where no
-reset comes (multi-player §3.2).
+its tick, whose baseline a receiver may not hold, `Apply` keeps such a body at the
+head of its inbox until the reset enters it, and the barrier keeps the epochs and
+syncs for it, and ends the run itself on the authority's word where no reset comes
+(multi-player §3.2).
 
 A body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
 backlog, the bytes sent beyond what its latest echo reports received, is within
@@ -247,18 +246,16 @@ A correction describing a tick this instance has not reached, within
 same way, and the world it is compared against is read at the close of exactly the
 tick it names (`Corrections.TickClosed`, under the tick's lock), so a guest that runs
 past that tick before the corrector answers still answers for it. Each manifest also
-promises the tick of the next one (`CorrectionManifest.Next`), which a guest reads as
-it closes too, so an index that arrives late is still compared tick-exactly. One whose
-tick was read neither way, or was read of a world a body has moved since, is left
-to the next where that one's tick is yet to close: against the present every row that
-moves would differ, and buy a whole world. With none to wait for, as under a hold, it
-is compared so and counted in `snapshot.manifests_off_tick`; the repair it buys is
-correct but carries state a tick-exact comparison would not have. The newest arrival
-while one waits replaces it, so at most one is ever delayed and never by more than the
-hold window. One further ahead, inside the horizon, is adopted at its own tick as the
-jump it is, counted in `snapshot.corrections_jumped`, and supersedes the one still
-waiting: installed after it, that one would rewind the world past every crossing
-applied since. A hash-only acknowledgment behind the clock is not adopted: the world
+promises the tick of the next one (`CorrectionManifest.Next`), which a guest reads
+as it closes too, so an index that arrives late is still compared tick-exactly. One
+whose tick was read neither way is compared against the present and counted in
+`snapshot.manifests_off_tick`; the repair it buys is correct but carries state a
+tick-exact comparison would not have. The newest arrival while one waits replaces
+it, so at most one is ever delayed and never by more than the hold window. One
+further ahead, inside the horizon, is adopted at its own tick as the jump it is,
+counted in `snapshot.corrections_jumped`, and supersedes the one still waiting:
+installed after it, that one would rewind the world past every crossing applied
+since. A hash-only acknowledgment behind the clock is not adopted: the world
 already equals it, and adopting its tick would be the rewind.
 
 The host publishes at the close of the tick it describes rather than on a timer's

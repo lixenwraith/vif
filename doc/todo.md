@@ -2236,6 +2236,39 @@ index it sends names a later term, a correction's cadence after that host's firs
 epochs. The term beside `Run`, stamped as a batch is committed and read where `Run` is,
 holds from the first. It moves `ProtocolVersion`.
 
+### Have a chunk name the term it was made under
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `pkg/network/snapshot.go` (`SnapshotAssembly`),
+  `internal/converge/correction.go`, `internal/converge/selective.go`
+- Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline),
+  [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)
+
+A chunk names its run, its tick and whether its body is whole, so under a hold the next
+host's world of the held tick goes by the name its predecessor's did. A guest on a slow
+link that had part of that one takes neither, and stands unproved until the resume. The
+term beside the tick, ordered after it so that a far one holds up no other tick, tells
+them apart. Clearing the assembly as the record is followed does not: the next host's
+first chunks may come ahead of its record, or by the relay that brought the last one's.
+It moves `ProtocolVersion`.
+
+### Compare the first index after a gap at its own tick
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/selective.go` (`worldAt`, `flushForward`)
+- Guide: [Netcode design §2.1](netcode-design.md#21-the-playout-buffer)
+
+An index's tick is read as it closes where the index before it promised that tick. The
+first after a gap, as behind the bodies a widened peer is sent, may come a tick past its
+own and is compared with the present, where every row that moves differs: it buys a
+whole world, and with it the next gap. In a model of the exchange at 4x, with installs a
+cadence long and a guest apart everywhere, that never ended; left to the next index, it
+took four installs. What leaves one has to spare an index ahead of the clock, which is
+answered for its jump, one beside a body of its own tick, and one behind a relay, which
+passes on only the indexes it retains, so that the next may never come.
+
 ### Pin the netcode rules only examples hold
 
 - Priority: P2
