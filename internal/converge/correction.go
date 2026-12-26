@@ -1348,9 +1348,8 @@ func (c *Corrections) commit(cap snapshot.SharedCapture) error {
 	c.drainTransport()
 	c.installedMu.Lock()
 	c.lastInstalled = cap.Header.Tick
-	if c.installed.Header.Tick == cap.Header.Tick {
-		c.keyTick = max(c.keyTick, cap.Header.Tick) // whole: a difference's index is answered still
-	}
+	// To the whole world it is or was read from: the index beside a difference is answered yet
+	c.keyTick = max(c.keyTick, min(cap.Header.Tick, c.installed.Header.Tick))
 	c.offerProvedLocked(cap)
 	c.installedMu.Unlock()
 

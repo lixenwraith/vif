@@ -213,8 +213,9 @@ func TestAWorldThatCameTooLateIsNotAskedForAgain(t *testing.T) {
 }
 
 // TestAWorldNotInstalledMeetsNoFloor: a whole world counts toward the convergence floor
-// where it is installed, not as it resolves. A guest whose every install fails says that it
-// is predicting alone, and asks for a whole world once a floor, not in every answer.
+// where it is installed, itself or by the difference read over it, not as it resolves. A
+// guest whose every install fails says that it is predicting alone, and asks for a whole
+// world once a floor, not in every answer.
 func TestAWorldNotInstalledMeetsNoFloor(t *testing.T) {
 	t.Parallel()
 	host, guest := exchange(t)
@@ -239,6 +240,25 @@ func TestAWorldNotInstalledMeetsNoFloor(t *testing.T) {
 	}
 	if n := host.stat("snapshot.keyframes") - made; n > 2*floors {
 		t.Errorf("%d whole worlds were made for it over %d floors, want one asked for and one on schedule in each", n, floors)
+	}
+
+	guest.world.fails = nil
+	guest.world.advance(1)
+	at := guest.world.Position().Tick
+	whole, next := capture(at-1, 0), capture(at, 1)
+	body, err := snapshot.EncodeCapture(whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.c.Receive(1, body)
+	if body, err = snapshot.EncodeCorrectionDelta(snapshot.DiffCapture(whole, next)); err != nil {
+		t.Fatal(err)
+	}
+	guest.c.Receive(1, body)
+	guest.c.Apply()
+	guest.c.Apply() // which reads the floor
+	if age, tick := guest.stat("snapshot.cadence_keyframe_age_ticks"), guest.world.installedTick(); age != 1 || tick != at {
+		t.Errorf("a whole world installed by the difference of tick %d after it reads as %d ticks old at tick %d, want one", tick, age, at)
 	}
 }
 
