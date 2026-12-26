@@ -90,11 +90,12 @@ type HeaderComponent struct {
 	SkipPositionSync bool
 }
 
-// MemberEntry represents a single member in a composite group
+// MemberEntry represents a single member in a composite group, no further from its
+// Phantom Head than a map is long, so one on a map keeps it on cells a component may hold
 type MemberEntry struct {
 	Entity  core.Entity
-	OffsetX int `in:"CellMin..CellMax"` // Relative to Phantom Head
-	OffsetY int `in:"CellMin..CellMax"` // Relative to Phantom Head
+	OffsetX int `in:"CellMin..-CellMin"` // Relative to Phantom Head
+	OffsetY int `in:"CellMin..-CellMin"` // Relative to Phantom Head
 }
 
 // DetachSnapshot returns a copy whose member table shares no storage with this

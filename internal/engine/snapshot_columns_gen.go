@@ -5889,10 +5889,10 @@ func outsideHeader(v *component.HeaderComponent) string {
 		return "Behavior"
 	}
 	for i := range v.MemberEntries {
-		if v.MemberEntries[i].OffsetX < component.CellMin || v.MemberEntries[i].OffsetX > component.CellMax {
+		if v.MemberEntries[i].OffsetX < component.CellMin || v.MemberEntries[i].OffsetX > -component.CellMin {
 			return "MemberEntries.OffsetX"
 		}
-		if v.MemberEntries[i].OffsetY < component.CellMin || v.MemberEntries[i].OffsetY > component.CellMax {
+		if v.MemberEntries[i].OffsetY < component.CellMin || v.MemberEntries[i].OffsetY > -component.CellMin {
 			return "MemberEntries.OffsetY"
 		}
 	}
