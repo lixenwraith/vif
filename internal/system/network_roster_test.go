@@ -347,11 +347,12 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 // the tick the run's own arrival applies at holds that arrival, so the cursor is
 // the run's to drive from the install, or from the arrival's late frames. A world
 // short of it leaves it, and so does an arrival its identity's departure follows,
-// another's, one no authority crossed, or one of the game before.
+// another's, one no authority crossed, one off the way up, or one of the game before.
 func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		changes   []rosterChange
 		who, from uint32 // whose changes, and who crossed them: 7's and its authority's unless named
+		on        uint32 // the link the changes come on: the authority's unless named
 		installed uint64 // the tick of the world installed, the arrival applying at 5
 		late      bool   // the arrival's frames reach the run after the install
 		reset     bool   // a new game starts between the arrival's frames and the install
@@ -363,6 +364,7 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 		"its departure behind the arrival": {changes: []rosterChange{leaves, arrives, leaves}, installed: 5},
 		"another's arrival":                {changes: []rosterChange{arrives}, who: 9, installed: 5},
 		"an arrival a guest crossed":       {changes: []rosterChange{leaves, arrives}, from: 9, installed: 5},
+		"an arrival on another's link":     {changes: []rosterChange{leaves, arrives}, on: 9, installed: 5},
 		"an arrival of the game before":    {changes: []rosterChange{leaves, arrives}, reset: true, installed: 5},
 	} {
 		who := cmp.Or(tc.who, 7)
@@ -381,7 +383,7 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 		}
 		w, net := returnedWorld(t)
 		if !tc.late {
-			net.scheduleCrossings(1, body)
+			net.scheduleCrossings(cmp.Or(tc.on, 1), body)
 		}
 		if tc.reset {
 			net.Init()

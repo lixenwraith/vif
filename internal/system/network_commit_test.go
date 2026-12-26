@@ -325,6 +325,104 @@ func TestARawEpochOnAnotherLinkIsRefused(t *testing.T) {
 	}
 }
 
+// TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt: what says the authority made or
+// committed it is taken on this instance's way up alone, its authority's link or its
+// relay's, and by the authority on none. On another link it is read no further: nothing
+// is scheduled, kept or passed on and a claim is counted, or a duplicate once its epoch
+// was taken, and the real one of its tick still is.
+func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
+	t.Parallel()
+	type envelope struct {
+		on, source uint32 // the link it comes on, and whose it says it is
+		committed  bool
+	}
+	follows := func(relay uint32) func(*NetworkSystem) {
+		return func(s *NetworkSystem) { s.FollowThrough(relay) }
+	}
+	for _, tc := range []struct {
+		name          string
+		local         uint32
+		peers         []uint32
+		given         func(*NetworkSystem)
+		run           uint64
+		refused, real envelope
+	}{
+		{name: "a committed copy at the authority", local: 1, peers: []uint32{2, 3},
+			refused: envelope{3, 2, true}, real: envelope{2, 2, false}},
+		{name: "a committed copy at the authority, on its source's own link", local: 1, peers: []uint32{2, 3},
+			refused: envelope{2, 2, true}, real: envelope{2, 2, false}},
+		{name: "the authority's own, at the authority", local: 1, peers: []uint32{2, 3},
+			refused: envelope{2, 1, false}, real: envelope{2, 2, false}},
+		{name: "the authority's own returned to it", local: 1, peers: []uint32{2, 3},
+			refused: envelope{2, 1, true}, real: envelope{2, 2, false}},
+		{name: "a committed copy at an authority, on the relay's link it followed before its term", local: 3, peers: []uint32{2, 4},
+			given: func(s *NetworkSystem) {
+				s.FollowThrough(2)
+				s.world.Resources.Network.Authority.Store(3)
+			}, refused: envelope{2, 4, true}, real: envelope{4, 4, false}},
+		{name: "a committed copy beside the authority's link", local: 3, peers: []uint32{1, 2, 5},
+			refused: envelope{2, 2, true}, real: envelope{1, 2, true}},
+		{name: "a committed copy on no link", local: 3, peers: []uint32{1, 2, 5},
+			refused: envelope{0, 2, true}, real: envelope{1, 2, true}},
+		{name: "the authority's beside its link", local: 3, peers: []uint32{1, 2, 5},
+			refused: envelope{2, 1, false}, real: envelope{1, 1, false}},
+		{name: "the authority's of the next run, beside its link", local: 3, peers: []uint32{1, 2, 5}, run: 1,
+			refused: envelope{2, 1, false}, real: envelope{1, 1, false}},
+		{name: "its own returned beside the authority's link", local: 3, peers: []uint32{1, 2, 5},
+			refused: envelope{2, 3, true}, real: envelope{1, 3, true}},
+		{name: "a committed copy beside the relay's link", local: 3, peers: []uint32{2, 4, 5}, given: follows(2),
+			refused: envelope{4, 4, true}, real: envelope{2, 4, true}},
+		{name: "the authority's beside the relay's link", local: 3, peers: []uint32{2, 4, 5}, given: follows(2),
+			refused: envelope{4, 1, false}, real: envelope{2, 1, false}},
+		{name: "a relay's copy on its way as a link to the authority opened", local: 3, peers: []uint32{1, 2, 4, 5}, given: follows(2),
+			refused: envelope{4, 4, true}, real: envelope{2, 4, true}},
+		{name: "the authority's with no way up", local: 3, peers: []uint32{4, 5},
+			refused: envelope{4, 1, false}, real: envelope{1, 1, false}},
+		{name: "the run's before in its place, returned with no way up", local: 3, peers: []uint32{4, 5},
+			given:   func(s *NetworkSystem) { s.world.RunSafe(func() { s.world.Supersede(true) }) },
+			refused: envelope{4, 3, true}, real: envelope{1, 3, true}},
+	} {
+		for kind, what := range map[link.MessageType]string{network.MsgEvent: "epoch", network.MsgStateSync: "sync"} {
+			port := &linkedPort{peers: tc.peers}
+			s := sessionSystem(t, tc.local, 100, port)
+			s.Carry(5) // who a guest passes on to what it takes
+			resumed := 0
+			s.world.Resources.Network.OnAuthorityAhead = func() { resumed++ }
+			if tc.given != nil {
+				tc.given(s)
+			}
+			send := func(e envelope) (held int) {
+				body := stateBatch(t, e.source, 1, 104, e.committed)
+				if kind == network.MsgEvent {
+					if body = rawBatch(t, e.source, 100, 104); e.committed {
+						body = boundsBatch(t, e.source, 100, 104, 1, 0)
+					}
+				}
+				s.dispatchMessage(e.on, &link.Message{Type: kind, Payload: inRun(t, body, tc.run)})
+				return scheduledCount(s) + len(s.states) + len(s.ahead) + len(port.sent) + resumed
+			}
+			if held, claims := send(tc.refused), s.statForged.Load(); held != 0 || claims != 1 {
+				t.Errorf("%s: the %s on link %d left %d held or passed on and %d claims counted, want none and one",
+					tc.name, what, tc.refused.on, held, claims)
+				continue
+			}
+			if held, claims := send(tc.real), s.statForged.Load(); held == 0 || claims != 1 {
+				t.Errorf("%s: the real %s on link %d was not taken, %d claims counted, want the one before it",
+					tc.name, what, tc.real.on, claims)
+				continue
+			}
+			if kind != network.MsgEvent || tc.run != 0 || tc.refused.source != tc.real.source {
+				continue
+			}
+			send(tc.refused)
+			if claims, dup := s.statForged.Load(), s.statDuplicates.Load(); claims != 1 || dup != 1 {
+				t.Errorf("%s: a second path's copy of the epoch taken left %d claims and %d duplicates counted, want one of each",
+					tc.name, claims, dup)
+			}
+		}
+	}
+}
+
 // TestAnAuthorityCountsItsNewsOfAParticipant: each epoch of a participant the
 // authority commits is news of it, on whichever link carries one it holds no link
 // to, and so is each roster change of its the authority crosses; a copy of an epoch
@@ -1026,22 +1124,26 @@ func committedFrames(t *testing.T, body []byte) []event.ScheduledWireFrame {
 
 // TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs: with neither the
 // authority nor its relay on a link, a participant offers its raw epoch on every
-// link not behind it, and the first link to return the committed copy is its path
-// from then on.
+// link not behind it, and the first of those to return the committed copy is its path
+// from then on. Nothing else committed is taken there: not its sync, and nothing a
+// link behind it returns.
 func TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs(t *testing.T) {
 	t.Parallel()
-	port := &linkedPort{peers: []uint32{2, 4}}
+	port := &linkedPort{peers: []uint32{2, 4, 5}}
 	s := sessionSystem(t, 3, 100, port)
-	s.Flush(100)
-	if got := sentTo(port); !slices.Equal(got, []uint32{2, 4}) {
-		t.Fatalf("a participant with no path sent to %v, want its epoch offered on both links", got)
-	}
-	port.sent = nil
-	body, err := event.EncodeWireBatch(event.WireBatch{Source: 3, ProducedTick: 100, Committed: true})
+	s.Carry(5)
+	copied, err := event.EncodeWireBatch(event.WireBatch{Source: 3, ProducedTick: 100, Committed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.scheduleCrossings(2, body)
+	s.scheduleCrossings(5, copied)
+	s.scheduleCursorState(4, stateBatch(t, 3, 1, 104, true))
+	s.Flush(100)
+	if got := sentTo(port); !slices.Equal(got, []uint32{2, 4}) {
+		t.Fatalf("a participant with no path sent to %v, want its epoch offered on both links not behind it", got)
+	}
+	s.scheduleCrossings(2, copied)
+	port.sent = nil
 	s.Flush(101)
 	if got := sentTo(port); !slices.Equal(got, []uint32{2}) || port.sent[0].kind != network.MsgEvent {
 		t.Fatalf("after its epoch came back through participant 2 it sent %v, want its epoch to 2 alone", got)
@@ -1112,7 +1214,7 @@ func TestOnlyTheAuthorityRunningPastAGuestResumesIt(t *testing.T) {
 		return body
 	}
 	guest.scheduleCrossings(1, epoch(1, 100))
-	guest.scheduleCrossings(3, epoch(3, 101))
+	guest.scheduleCrossings(1, epoch(3, 101))
 	if resumed != 0 {
 		t.Fatalf("epochs at the guest's tick and from another participant resumed it %d times", resumed)
 	}

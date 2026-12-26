@@ -2662,7 +2662,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
-	if s.otherRun(from, network.MsgEvent, body, batch) {
+	if !s.mayBring(from, network.MsgEvent, batch) || s.otherRun(from, network.MsgEvent, body, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()
@@ -2952,6 +2952,14 @@ func (s *NetworkSystem) up() uint32 {
 	return 0
 }
 
+// WayUp reports a link this instance hears its authority on: the authority's own, or
+// the relay's it follows, and none at the authority. By identity, whether it stands or
+// not: a drain reads what a link brought before it closed, and a relay's copies are
+// still on their way as a link to the authority opens. Caller holds the world lock.
+func (s *NetworkSystem) WayUp(from uint32) bool {
+	return from != 0 && !s.isCoordinator() && (from == s.authorityParticipant() || from == s.relay)
+}
+
 // adoptRelay takes the link that returned this instance's own epoch committed as
 // its path when it has none: the relay it joined through is gone, and this one
 // carried its artifacts to the authority and back.
@@ -3069,6 +3077,33 @@ func (s *NetworkSystem) release(p engine.NetworkPort) {
 	if b, ok := p.(engine.BundlingPort); ok {
 		b.Release()
 	}
+}
+
+// mayBring reports whether link from may bring batch, which both intakes ask before
+// reading anything else it says. What the authority made or committed comes on the way
+// up alone; with none, a guest still takes the copy of its own epoch, to find one by
+// (adoptRelay). A refusal is counted, as claimed or as a second path's copy.
+func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event.WireBatch) bool {
+	local, authority := s.participantID(), s.authorityParticipant()
+	taken, width := &s.epochs[batch.Source], uint64(parameter.NetworkEpochWindow)
+	switch {
+	case !batch.Committed && batch.Source != authority, s.WayUp(from):
+		return true
+	case batch.Source == local && !s.superseding():
+		if kind == network.MsgEvent && local != authority && s.up() == 0 && !s.behind(from, s.localTick()) {
+			return true
+		}
+		taken, width = &s.ownCommitted, parameter.NetworkSequenceWindow
+	}
+	s.mu.Lock()
+	dup := taken.has(batch.ProducedTick, width)
+	s.mu.Unlock()
+	if dup {
+		s.statDuplicates.Add(1)
+	} else {
+		s.statForged.Add(int64(max(1, len(batch.Frames))))
+	}
+	return false
 }
 
 // ingress is the link a participant's raw artifacts must reach the authority on: its
@@ -3716,7 +3751,7 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 		s.statDrop.Add(1)
 		return
 	}
-	if s.otherRun(from, network.MsgStateSync, body, batch) {
+	if !s.mayBring(from, network.MsgStateSync, batch) || s.otherRun(from, network.MsgStateSync, body, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()

@@ -883,8 +883,10 @@ journaled `EventPlayoutLead`. The authority commits: it applies a guest's raw
 crossing at its stamped tick when on time, at its own next tick when late, at the
 next with room past its source's share of a tick, and as void past
 `NetworkCommitLateTicks`, and every other instance applies another's
-crossings only from the authority's committed copy ([Multiplayer](multi-player.md)
-§3.1, §3.5). An arriving epoch is admitted only inside a forward window. The schedule keeps what
+crossings only from the authority's committed copy, taken from its way up
+([Multiplayer](multi-player.md) §3.1, §3.5).
+
+An arriving epoch is admitted only inside a forward window. The schedule keeps what
 is not yet due, so an apply tick beyond anything this run reaches is not a schedule
 but a reservation nothing retires — and `window.admit` takes any tick above a
 source's high-water mark, so one frame naming a large one would carry that mark

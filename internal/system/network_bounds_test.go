@@ -54,25 +54,23 @@ func scheduledCount(s *NetworkSystem) int {
 	return len(s.scheduled)
 }
 
-// TestTheScheduleRefusesATickItWillNotReach covers the forward window.
-//
-// The schedule keeps what is not yet due, so an apply tick beyond anything this
-// run reaches is not a schedule but a reservation nothing retires. The window has
-// to admit a fresh join — the largest gap two participants legitimately hold — and
-// refuse the tick that is only a number.
+// TestTheScheduleRefusesATickItWillNotReach: the schedule keeps what is not yet due,
+// so an apply tick beyond anything this run reaches is a reservation nothing retires.
+// The window admits a fresh join, the largest gap two participants hold, and refuses
+// the tick that is only a number.
 func TestTheScheduleRefusesATickItWillNotReach(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 
 	inside := uint64(parameter.NetworkApplyWindowTicks)
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1, inside, 3, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1, inside, 3, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("artifacts inside the window scheduled = %d, want 3", got)
 	}
 
 	// A frame past the horizon inside a batch that is not: the apply tick is per
 	// frame and is not derived from the epoch's.
-	s.scheduleCrossings(2, boundsBatch(t, 2, 2, inside+1, 4, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 2, inside+1, 4, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("a frame past the horizon was scheduled: held %d, want 3", got)
 	}
@@ -81,42 +79,35 @@ func TestTheScheduleRefusesATickItWillNotReach(t *testing.T) {
 	}
 }
 
-// TestTheTopParticipantIdentityIsAdmitted covers a full roster's last guest.
-//
-// The coordinator hands out 1..MaxPlayers+1, and the arrays this system indexes by
-// identity did not all have room for the top of that range. Participant
-// MaxPlayers+1 therefore had its epochs, corrections, digests and departure dropped
-// by whichever array was one short — a dedicated host holding the whole roster
-// silently ignored one of its players, and nothing said so.
+// TestTheTopParticipantIdentityIsAdmitted: the coordinator hands out 1..MaxPlayers+1,
+// so every array indexed by identity has room for the top of that range, a full
+// roster's last guest on a dedicated host.
 func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 	top := uint32(parameter.MaxPlayers + 1)
 
-	s.scheduleCrossings(top, boundsBatch(t, top, 1, 2, 3, 0))
+	s.scheduleCrossings(1, boundsBatch(t, top, 1, 2, 3, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("participant %d had %d of its 3 artifacts scheduled", top, got)
 	}
 }
 
-// TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource is the reason the window
-// runs before the epoch window rather than after it.
-//
-// admit() takes any tick above a source's high-water mark. A single frame naming a
-// tick near the end of the range would carry that mark there, and every ordinary
-// epoch that followed — on this instance and on everything it relays to — would
-// then be refused as late.
+// TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource: the forward window comes
+// before the epoch window, which takes any tick above a source's newest: one epoch
+// near the end of the range would carry that there, and have every ordinary one after
+// it refused as late.
 func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1<<62, 1<<62, 1, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1<<62, 1<<62, 1, 0))
 	if got := scheduledCount(s); got != 0 {
 		t.Fatalf("an epoch from beyond the horizon scheduled %d artifacts", got)
 	}
 
 	// The source is still usable, which is the whole point.
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1, 2, 2, 0))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1, 2, 2, 0))
 	if got := scheduledCount(s); got != 2 {
 		t.Fatalf("ordinary artifacts after a refused epoch scheduled = %d, want 2", got)
 	}
@@ -132,7 +123,7 @@ func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 		t.Parallel()
 		s := boundsSystem(t)
 		for epoch := range uint64(64) {
-			s.scheduleCrossings(2, boundsBatch(t, 2, epoch+1, 10, 128, 0))
+			s.scheduleCrossings(1, boundsBatch(t, 2, epoch+1, 10, 128, 0))
 		}
 		if got := scheduledCount(s); got > parameter.NetworkScheduledPerSource {
 			t.Fatalf("held %d artifacts from one peer, its share is %d", got, parameter.NetworkScheduledPerSource)
@@ -146,7 +137,7 @@ func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 		t.Parallel()
 		s := boundsSystem(t)
 		for epoch := range uint64(64) {
-			s.scheduleCrossings(2, boundsBatch(t, 2, epoch+1, 10, 8, 8<<10))
+			s.scheduleCrossings(1, boundsBatch(t, 2, epoch+1, 10, 8, 8<<10))
 		}
 		s.mu.Lock()
 		held := s.scheduledBytes
@@ -166,7 +157,7 @@ func TestDrainingTheScheduleReturnsItsBudget(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
 
-	s.scheduleCrossings(2, boundsBatch(t, 2, 1, 4, 6, 1<<10))
+	s.scheduleCrossings(1, boundsBatch(t, 2, 1, 4, 6, 1<<10))
 	s.mu.Lock()
 	before := s.scheduledBytes
 	s.mu.Unlock()
@@ -191,7 +182,7 @@ func TestAnInstanceBehindAppliesASourcesShareATick(t *testing.T) {
 	const share, pad = parameter.NetworkScheduledPerTick, 8
 	s := boundsSystem(t)
 	for _, tick := range []uint64{4, 5, 6, 20} {
-		s.scheduleCrossings(2, boundsBatch(t, 2, tick, tick, share, pad))
+		s.scheduleCrossings(1, boundsBatch(t, 2, tick, tick, share, pad))
 	}
 	for i, c := range []struct{ tick, oldest uint64 }{{6, 5}, {7, 6}, {8, 20}} {
 		s.applyDue(c.tick)
