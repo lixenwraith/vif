@@ -182,3 +182,27 @@ func TestAConfuseKicksItsBodyAWayDrawnAnewEachPeriod(t *testing.T) {
 		t.Fatal("every kick went the same way")
 	}
 }
+
+// TestAStatusOfAPeriodUnderATicksTicksNone: a status ticks at its period, and one of
+// a period shorter than the shortest any has runs out its time without a tick
+func TestAStatusOfAPeriodUnderATicksTicksNone(t *testing.T) {
+	w, first, _ := testCursorWorld(t)
+	combat := ready(NewCombatSystem(w)).(*CombatSystem)
+	target := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(target, component.PositionComponent{X: 8, Y: 5})
+	w.Components.Combat.SetComponent(target, component.CombatComponent{
+		OwnerEntity: target, CombatEntityType: component.CombatEntitySwarm, HitPoints: 100,
+	})
+	state, _ := w.Components.Combat.GetPtr(target)
+	w.Resources.Time.DeltaTime = parameter.GameUpdateInterval
+	for period, want := range map[time.Duration]int{parameter.GameUpdateInterval: 99, 1: 100, -time.Hour: 100} {
+		state.HitPoints = 100
+		state.Status[component.StatusBurn] = component.Status{
+			Remaining: parameter.GameUpdateInterval, Period: period, Timer: max(period, 0), Magnitude: 1, Source: first, Attack: component.CombatAttackBurn,
+		}
+		combat.Update()
+		if state.HitPoints != want || state.Status[component.StatusBurn] != (component.Status{}) {
+			t.Errorf("a tick of a status of period %v leaves %d of 100 hit points and %+v, want %d and none", period, state.HitPoints, state.Status[component.StatusBurn], want)
+		}
+	}
+}

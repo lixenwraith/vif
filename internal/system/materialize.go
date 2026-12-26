@@ -141,7 +141,7 @@ func (s *MaterializeSystem) spawnMaterializeEffect(domain core.Domain, p *event.
 		return
 	}
 	foot := p.Footprint
-	if !foot.Valid() {
+	if !foot.Valid() || max(foot.Width, foot.Height) > component.CellMax {
 		foot = s.world.Resources.Footprint(p.Species)
 	}
 	if !foot.Valid() {

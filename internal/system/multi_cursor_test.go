@@ -3,6 +3,7 @@ package system
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -144,6 +145,17 @@ func spawnRemoteCursor(t *testing.T, w *engine.World, slot uint8, x, y int, peer
 		t.Fatalf("remote cursor component = %#v, want remote control for peer %d", c, peer)
 	}
 	return e
+}
+
+// TestACursorsHeatIsNoneAtTheLeast: a cursor asked for with less heat than none has none
+func TestACursorsHeatIsNoneAtTheLeast(t *testing.T) {
+	w := engine.NewWorld()
+	engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+	ready(NewCursorSystem(w)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 5, Y: 5, Heat: -3, Control: uint8(component.ControlLocal)}})
+	if heat, ok := w.Components.Heat.GetComponent(w.Resources.Player.Slot(0)); !ok || heat.Current != 0 {
+		t.Fatalf("the cursor stands with heat %+v, want none", heat)
+	}
 }
 
 // TestRemoteCursorJoinsTheRosterWithoutBecomingLocal asserts the roster half of
@@ -1042,6 +1054,29 @@ func TestDamageImmunityBudgetIsPerAttacker(t *testing.T) {
 	if got.RemainingDamageImmunity != parameter.CombatDamageImmunityDuration {
 		t.Fatalf("window = %v, want %v: a later attacker extended it",
 			got.RemainingDamageImmunity, parameter.CombatDamageImmunityDuration)
+	}
+}
+
+// TestAHitOfNoVelocityMovesNothing: a participant's hit that names a velocity which is
+// no number leaves its target moving as it was, and one that names one moves it
+func TestAHitOfNoVelocityMovesNothing(t *testing.T) {
+	w, first, _ := testCursorWorld(t)
+	combat := ready(NewCombatSystem(w)).(*CombatSystem)
+	target := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(target, component.PositionComponent{X: 8, Y: 5})
+	w.Components.Kinetic.SetComponent(target, component.KineticComponent{})
+	for _, v := range [][2]float64{{math.NaN(), 0}, {0, math.Inf(1)}, {math.Inf(-1), math.Inf(1)}, {40, 8}} {
+		w.Components.Combat.SetComponent(target, component.CombatComponent{
+			OwnerEntity: target, CombatEntityType: component.CombatEntitySwarm, HitPoints: 1 << 20,
+		})
+		combat.applyHitDirect(&event.CombatAttackDirectRequestPayload{
+			OwnerEntity: first, OriginEntity: first, TargetEntity: target, HitEntity: target,
+			OriginVelX: v[0], OriginVelY: v[1], HasVelocity: true, AttackType: component.CombatAttackTracer,
+		})
+		got, _ := w.Components.Kinetic.GetComponent(target)
+		if moved := got != (component.KineticComponent{}); moved != (v[0] == 40) {
+			t.Errorf("a hit at %v leaves its target at %+v", v, got)
+		}
 	}
 }
 

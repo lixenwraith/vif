@@ -441,7 +441,7 @@ func (s *CursorSystem) equip(e core.Entity, x, y, heat, energy int) {
 	// A crosshair aims, which a fixed cursor and one walking blocks do not
 	config := w.Resources.Config
 	w.Components.Ping.SetComponent(e, component.PingComponent{ShowCrosshair: !config.CursorsFixed && !config.Stepped()})
-	w.Components.Heat.SetComponent(e, component.HeatComponent{Current: heat})
+	w.Components.Heat.SetComponent(e, component.HeatComponent{Current: max(heat, 0)})
 	w.Components.Energy.SetComponent(e, component.EnergyComponent{Current: int64(energy)})
 	w.Components.Shield.SetComponent(e, component.ShieldComponent{Radius: parameter.PlayerShieldRadius})
 	w.Components.Boost.SetComponent(e, component.BoostComponent{})

@@ -248,6 +248,12 @@ func TestTheLandingMarkerBlinksOnTheFootprintCenterUntilTheLanding(t *testing.T)
 		}
 	}
 
+	b.Machine.Elapsed = -visual.LandingBlinkStep
+	w.Components.Behavior.SetComponent(raider, b)
+	if bg := marked(30, 6); bg != visual.RgbLandingBlink[0] {
+		t.Fatalf("a state entered later than its frame marked %v, want the first step's %v", bg, visual.RgbLandingBlink[0])
+	}
+
 	// The 4x2 swarm, its header second on the top row, centers a cell right and down
 	sw := component.SwarmComponent{LockedTargetX: 10, LockedTargetY: 15, TeleportTargetX: 20, TeleportTargetY: 15}
 	for _, tc := range []struct {

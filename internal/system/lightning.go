@@ -97,6 +97,9 @@ func (s *LightningSystem) HandleEvent(ev event.GameEvent) {
 }
 
 func (s *LightningSystem) spawnLightning(p *event.LightningSpawnRequestPayload) {
+	if p.ColorType > component.LightningPurple {
+		return
+	}
 	e := s.world.CreateEntity(core.DomainPlayer)
 
 	pathSeed := p.PathSeed
@@ -106,10 +109,10 @@ func (s *LightningSystem) spawnLightning(p *event.LightningSpawnRequestPayload) 
 
 	lc := component.LightningComponent{
 		Owner:        p.Owner,
-		OriginX:      p.OriginX,
-		OriginY:      p.OriginY,
-		TargetX:      p.TargetX,
-		TargetY:      p.TargetY,
+		OriginX:      component.ClampCell(p.OriginX),
+		OriginY:      component.ClampCell(p.OriginY),
+		TargetX:      component.ClampCell(p.TargetX),
+		TargetY:      component.ClampCell(p.TargetY),
 		OriginEntity: p.OriginEntity,
 		TargetEntity: p.TargetEntity,
 		ColorType:    p.ColorType,
@@ -136,8 +139,8 @@ func (s *LightningSystem) updateTarget(p *event.LightningUpdateRequestPayload) {
 		if !ok || lc.Owner != p.Owner {
 			continue
 		}
-		lc.TargetX = p.TargetX
-		lc.TargetY = p.TargetY
+		lc.TargetX = component.ClampCell(p.TargetX)
+		lc.TargetY = component.ClampCell(p.TargetY)
 		lc.TargetEntity = p.TargetEntity
 		if lc.Tracked {
 			armTimer(s.world, e, component.TimerLifetime, parameter.LightningTrackedLease)

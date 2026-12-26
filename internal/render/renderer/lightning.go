@@ -123,7 +123,7 @@ func (r *LightningRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 // fadeStep is the step of LightningFade a life is at, since past the tick that aged it
 func fadeStep(life component.Countdown, since time.Duration) int {
 	steps := time.Duration(len(visual.LightningFade))
-	return int(min(steps*(life.Duration-life.Remaining+since)/max(life.Duration, 1), steps-1))
+	return int(max(min(steps*(life.Duration-life.Remaining+since)/max(life.Duration, 1), steps-1), 0))
 }
 
 // gather lists the live bolts run by run. One no other left its end with is turned about,

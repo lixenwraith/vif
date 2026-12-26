@@ -109,7 +109,7 @@ func (r *LandingRenderer) Render(ctx render.RenderContext, buf *render.RenderBuf
 func (r *LandingRenderer) mark(ctx render.RenderContext, buf *render.RenderBuffer, footprint vmath.Area, elapsed time.Duration) {
 	c := footprint.Center()
 	if screenX, screenY, visible := ctx.MapToScreen(c.X, c.Y); visible {
-		r.renderCell(buf, screenX, screenY, int(elapsed/visual.LandingBlinkStep))
+		r.renderCell(buf, screenX, screenY, int(max(elapsed, 0)/visual.LandingBlinkStep))
 	}
 }
 

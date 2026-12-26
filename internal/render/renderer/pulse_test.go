@@ -46,3 +46,26 @@ func TestAWavePulseDrawsAFlatBandBehindItsEdge(t *testing.T) {
 		t.Fatalf("the rim draws %v left of the center and %v right of it, want one tone", left, right)
 	}
 }
+
+// TestAWaveIsWalkedOverTheViewAlone: a wave whose band grazes the map from however far
+// off, a row of it wider than any count of columns, costs its frame those the map shows
+func TestAWaveIsWalkedOverTheViewAlone(t *testing.T) {
+	w := engine.NewWorld()
+	game := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
+	w.Resources.Config.ColorMode = terminal.ColorModeTrueColor
+	above := int64(1) << 54 // rows, two columns each: its edge falls among the map's own
+	w.Components.Pulse.SetComponent(w.CreateEntity(core.DomainShared), component.PulseComponent{
+		PulseSpec: component.PulseSpec{Radius: float64(2*above + 24), Duration: time.Second, Style: component.PulseWave},
+		X:         40, Y: -int(above),
+	})
+	buf, started := render.NewRenderBuffer(terminal.ColorModeTrueColor, 80, 24), time.Now()
+	NewPulseRenderer(game).Render(render.RenderContext{
+		MapWidth: 80, MapHeight: 24, ViewportWidth: 80, ViewportHeight: 24, CellAspect: w.Resources.Config.CellAspect,
+	}, buf)
+	if zero := (terminal.Cell{}); buf.CellAt(0, 8) == zero || buf.CellAt(79, 8) == zero || buf.CellAt(0, 23) != zero {
+		t.Fatal("its band lies on other rows than its own")
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("a frame took %v", took)
+	}
+}

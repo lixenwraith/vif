@@ -236,6 +236,51 @@ func TestAnOrbStandsOnTheSideItsLineFaces(t *testing.T) {
 	}
 }
 
+// TestAnOrbOfALineOnNoSideTurnsOnItsOrbit: a kind held by a line that faces no side
+// of the square, as one through its middle, has its orb where a kind on no line has
+func TestAnOrbOfALineOnNoSideTurnsOnItsOrbit(t *testing.T) {
+	w, _, sq := newSquare(t)
+	cfg := w.Resources.Config
+	sq.Lines = [component.SquareLines]uint8{}
+	idle := sq.OrbOf(0, time.Second, cfg.CellAspect, cfg.MapWidth, cfg.MapHeight)
+	for l := component.SquareEdges; l < component.SquareLines; l++ {
+		sq.Lines = [component.SquareLines]uint8{}
+		sq.Lines[l] = 1
+		if got := sq.OrbOf(0, time.Second, cfg.CellAspect, cfg.MapWidth, cfg.MapHeight); got != idle {
+			t.Errorf("held by line %d the orb stands at %v, want %v", l, got, idle)
+		}
+	}
+}
+
+// TestASquareAskedTallerThanAnyMapIsFitted: whatever rows a request asks its blocks,
+// they are as many as its map has room for
+func TestASquareAskedTallerThanAnyMapIsFitted(t *testing.T) {
+	w, _, sq := newSquare(t)
+	cfg := w.Resources.Config
+	sq.MaxHeight = cfg.MapHeight
+	sq.Fit(40, 18, cfg.MapWidth, cfg.MapHeight, cfg.CellAspect)
+	want := sq.Height
+	sq.MaxHeight = math.MaxInt
+	if sq.Fit(40, 18, cfg.MapWidth, cfg.MapHeight, cfg.CellAspect); sq.Height != want || want < 2 || want*component.SquareSide > cfg.MapHeight {
+		t.Fatalf("blocks of %d rows on a map of %d, want %d and room for two", sq.Height, cfg.MapHeight, want)
+	}
+}
+
+// TestASquareOfOneKindStillLightsItsSpell: where one kind holds every place, no draw
+// finds places no kind fills, and a spell lights the last it drew
+func TestASquareOfOneKindStillLightsItsSpell(t *testing.T) {
+	w, s, sq := newSquare(t)
+	sq.Kinds = [component.SquareBlocks]component.SquareKind{}
+	for range int(parameter.SquareSpellWait/parameter.GameUpdateInterval) + 1 {
+		if stepSquare(w, s); sq.Spell != 0 {
+			break
+		}
+	}
+	if n := bits.OnesCount16(sq.Spell); n != parameter.SquareSpellPlaces {
+		t.Fatalf("a square of one kind lit %d places, want %d", n, parameter.SquareSpellPlaces)
+	}
+}
+
 // TestASquareSizesItsCursorsShieldToCoverIt: the cursor standing on the square
 // takes a shield reaching past the square's corners, its orbs' orbit with it, and
 // under that stepped shield its kills earn it no boost

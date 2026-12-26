@@ -270,10 +270,10 @@ func (s *BehaviorSystem) Update() {
 
 		// A stun freezes the animation as it freezes the step
 		if !c.combat.Held() && len(c.proto.Look.Frames) > 1 {
-			b.PatternElapsed += dt
-			for b.PatternElapsed >= c.proto.Pattern {
-				b.PatternElapsed -= c.proto.Pattern
-				b.PatternIndex = (b.PatternIndex + 1) % len(c.proto.Look.Frames)
+			if b.PatternElapsed += dt; b.PatternElapsed >= c.proto.Pattern {
+				frames := len(c.proto.Look.Frames)
+				b.PatternIndex = (b.PatternIndex + int(b.PatternElapsed/c.proto.Pattern%time.Duration(frames))) % frames
+				b.PatternElapsed %= c.proto.Pattern
 			}
 		}
 

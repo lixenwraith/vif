@@ -204,6 +204,9 @@ func TestAFleeRunsDownACorridorAwayFromItsThreat(t *testing.T) {
 	if _, _, ok := fl.Score(vmath.Point{X: 21, Y: 1}); ok {
 		t.Fatal("a cell past the reach settled")
 	}
+	if _, _, ok := fl.Score(vmath.Point{X: 12, Y: 1 + 1<<(bits.UintSize-3)}); ok {
+		t.Fatal("a cell far below the grid is read as the one its index wraps to")
+	}
 
 	// Walled in on the row above the corridor
 	fl.Search(g, &refCosts, 10, 0, threat, nil, terms)

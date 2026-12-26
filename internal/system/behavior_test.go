@@ -440,6 +440,28 @@ transitions = [{ trigger = "Timeout", target = "Fire" }]
 	}
 }
 
+// TestAMountsRayIsNoWiderThanAMap: a mount names a lane there is, and a ray's width
+// and a muzzle no map is wider than, or no host carries it
+func TestAMountsRayIsNoWiderThanAMap(t *testing.T) {
+	const most = parameter.MaxMapWidth
+	for _, c := range []struct {
+		lane, width int
+		muzzle      float64
+		taken       bool
+	}{
+		{component.MountLanes, most, most, true},
+		{0, 0, -most, true},
+		{component.MountLanes + 1, 0, 0, false},
+		{0, most + 1, 0, false},
+		{0, 0, most + 1, false},
+		{0, 0, -most - 1, false},
+	} {
+		if fault := mountFault(&event.MountRequestPayload{Weapon: component.WeaponRod, Lane: c.lane, Width: c.width, Muzzle: c.muzzle}); (fault == "") != c.taken {
+			t.Errorf("%+v: fault %q", c, fault)
+		}
+	}
+}
+
 // TestAChanceByMeanWaitRollsEachStepsShare: mean_ms fires once a mean wait whatever
 // the tick, where a percent is a roll a step
 func TestAChanceByMeanWaitRollsEachStepsShare(t *testing.T) {
@@ -569,6 +591,23 @@ transitions = [{ trigger = "Timeout", target = "Fly" }]
 	reg := w.Resources.Status.Ints
 	if left, count := reg.Get("behavior.warden.left").Load(), reg.Get("behavior.warden.count").Load(); left != 1 || count != 0 {
 		t.Fatalf("behavior.warden.left = %d and count = %d, want 1 and 0", left, count)
+	}
+}
+
+// TestABodyFarBehindShowsTheFrameItIsAt: a body whose frame has shown for many of its
+// pattern's lengths is at the frame that many on, however many, in one step
+func TestABodyFarBehindShowsTheFrameItIsAt(t *testing.T) {
+	ctx, s, warden := newWardenWorld(t, wardenX+2, wardenY)
+	b, _ := ctx.World.Components.Behavior.GetPtr(warden)
+	proto := &ctx.World.Resources.Behaviors[b.Program]
+	frames := time.Duration(len(proto.Look.Frames))
+	for _, behind := range []time.Duration{0, proto.Pattern, 8*proto.Pattern - parameter.GameUpdateInterval, math.MaxInt64 - parameter.GameUpdateInterval} {
+		b.PatternIndex, b.PatternElapsed = 1, behind
+		stepBehaviors(ctx.World, s)
+		shown := behind + parameter.GameUpdateInterval
+		if want := int((1 + shown/proto.Pattern) % frames); b.PatternIndex != want || b.PatternElapsed != shown%proto.Pattern {
+			t.Errorf("%v on, a body shows frame %d for %v, want %d for %v", shown, b.PatternIndex, b.PatternElapsed, want, shown%proto.Pattern)
+		}
 	}
 }
 

@@ -39,6 +39,14 @@ func (r *MarkerRenderer) Render(ctx render.RenderContext, buf *render.RenderBuff
 	})
 }
 
+// markerBounds is the cells of a marker the map shows, so one wider than any map
+// costs what is seen of it
+func markerBounds(ctx render.RenderContext, marker *component.MarkerComponent) (minX, minY, maxX, maxY int) {
+	minX, minY, maxX, maxY = ctx.VisibleMapBounds()
+	return max(minX, marker.X), max(minY, marker.Y),
+		min(maxX, marker.X+marker.Width-1), min(maxY, marker.Y+marker.Height-1)
+}
+
 func (r *MarkerRenderer) renderRectangle(ctx render.RenderContext, buf *render.RenderBuffer, marker *component.MarkerComponent) {
 	alpha := marker.Intensity
 	if alpha <= 0 {
@@ -48,11 +56,9 @@ func (r *MarkerRenderer) renderRectangle(ctx render.RenderContext, buf *render.R
 		alpha = 1.0
 	}
 
-	for dy := range marker.Height {
-		for dx := range marker.Width {
-			mapX := marker.X + dx
-			mapY := marker.Y + dy
-
+	minX, minY, maxX, maxY := markerBounds(ctx, marker)
+	for mapY := minY; mapY <= maxY; mapY++ {
+		for mapX := minX; mapX <= maxX; mapX++ {
 			screenX, screenY, visible := ctx.MapToScreen(mapX, mapY)
 			if !visible {
 				continue
@@ -68,11 +74,9 @@ func (r *MarkerRenderer) renderInvert(ctx render.RenderContext, buf *render.Rend
 		return
 	}
 
-	for dy := range marker.Height {
-		for dx := range marker.Width {
-			mapX := marker.X + dx
-			mapY := marker.Y + dy
-
+	minX, minY, maxX, maxY := markerBounds(ctx, marker)
+	for mapY := minY; mapY <= maxY; mapY++ {
+		for mapX := minX; mapX <= maxX; mapX++ {
 			screenX, screenY, visible := ctx.MapToScreen(mapX, mapY)
 			if !visible {
 				continue

@@ -1,6 +1,8 @@
 package system
 
 import (
+	"math"
+	"math/bits"
 	"slices"
 	"testing"
 	"time"
@@ -167,6 +169,30 @@ func TestAnInertPylonIsNoTarget(t *testing.T) {
 		}
 		if aimed := len(FindNearestTargets(w, 30, 10, 1, position.ScopeAll, 0)) > 0; aimed == inert {
 			t.Fatalf("a pylon stood inert=%t is aimed at: %t", inert, aimed)
+		}
+	}
+}
+
+// TestAGatewaysRateMovesOnceAnInterval: a gateway quickens once for each interval a
+// tick covers, a millisecond the shortest, and one far behind catches up a tick's worth
+func TestAGatewaysRateMovesOnceAnInterval(t *testing.T) {
+	w, gateways := newGatewayWorld()
+	standGateway(w, gateways, 4, 1, component.SpeciesSwarm, time.Hour)
+	gw, _ := w.Components.Gateway.GetPtr(w.Components.Gateway.Entities()[0])
+	steps := int(parameter.GameUpdateInterval / time.Millisecond)
+	for _, c := range []struct {
+		interval, elapsed time.Duration
+		most, least       int
+	}{
+		{time.Millisecond, 0, steps, steps},
+		{parameter.GameUpdateInterval, 0, 1, 1},
+		{1, math.MaxInt64 / 2, steps + 1, 1},
+	} {
+		gw.BaseInterval, gw.MinInterval, gw.RateMultiplier = 1<<60, 0, 0.5
+		gw.RateAccelInterval, gw.RateAccelElapsed, gw.Accumulated = c.interval, c.elapsed, 0
+		stepGateways(w, gateways)
+		if moved := 60 - bits.TrailingZeros64(uint64(gw.BaseInterval)); moved < c.least || moved > c.most {
+			t.Errorf("at an interval of %v, %v behind, a tick moved the rate %d times, want %d to %d", c.interval, c.elapsed, moved, c.least, c.most)
 		}
 	}
 }

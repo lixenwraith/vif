@@ -264,7 +264,7 @@ func (s *CombatSystem) Update() {
 				continue
 			}
 			slot.Remaining -= dt
-			if slot.Period > 0 {
+			if slot.Period >= parameter.GameUpdateInterval { // the shortest a status ticks at
 				for slot.Timer -= dt; slot.Timer <= 0; slot.Timer += slot.Period {
 					s.tickStatus(combatEntity, combatComp, component.StatusKind(k), slot)
 				}
@@ -968,9 +968,12 @@ func (s *CombatSystem) applyEnergyDrain(ownerEntity, targetEntity core.Entity, c
 
 // applyCollision lands a direct hit's knockback: on the hit member's own kinetic
 // when it has one (a snake body segment), else on the target's, pushed from the
-// struck member's side of the header. False when the window refused it or
-// nothing kinetic was there to push.
+// struck member's side of the header. False when the window refused it, nothing
+// kinetic was there to push, or the velocity its sender gave is no number.
 func (s *CombatSystem) applyCollision(id event.CrossingID, salt uint64, target *component.CombatComponent, originVelX, originVelY float64, targetEntity, hitEntity core.Entity, attack *profile.AttackProfile) bool {
+	if !engine.Finite(originVelX) || !engine.Finite(originVelY) {
+		return false
+	}
 	body := targetEntity
 	offsetX, offsetY := 0, 0
 	if hitEntity != targetEntity {

@@ -166,7 +166,7 @@ func (f *Flee) Toward(p vmath.Point, ahead int32) (vmath.Point, bool) {
 
 // index is p's cell index, ok when the last search settled it
 func (f *Flee) index(p vmath.Point) (int32, bool) {
-	if f.w == 0 || p.X < 0 || p.Y < 0 || p.X >= f.w || p.Y*f.w+p.X >= len(f.seen) {
+	if f.w == 0 || p.X < 0 || p.Y < 0 || p.X >= f.w || p.Y >= len(f.seen)/f.w {
 		return 0, false
 	}
 	idx := int32(p.Y*f.w + p.X)
