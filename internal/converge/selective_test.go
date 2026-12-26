@@ -5,6 +5,7 @@ package converge
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"time"
 
@@ -500,8 +501,8 @@ func TestALaterTermIsChargedToTheLinkThatBroughtIt(t *testing.T) {
 	if guest.c.Apply(); !landed || guest.stat("network.term_refused") != 1 {
 		t.Fatalf("the relay's index came as the repair landed %t, and %d later terms were refused; want it, and one", landed, guest.stat("network.term_refused"))
 	}
-	if !guest.world.WayUp(relay) {
-		t.Error("a later term off a link beside let go of the relay, whose own index came meanwhile")
+	if let := guest.world.letGo; !guest.world.WayUp(relay) || !slices.Equal(let, []uint32{beside}) {
+		t.Errorf("a later term off link %d, the relay's own index come meanwhile, let go of %v, want that link alone", beside, let)
 	}
 
 	diverge(guest, 13)
