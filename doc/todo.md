@@ -2269,6 +2269,24 @@ took four installs. What leaves one has to spare an index ahead of the clock, wh
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
 
+### Give a reset's two halves one mark
+
+- Priority: P3
+- Status: needs decision
+- Affected files: `internal/engine/scheduler.go` (`executeReset`, `ResetPending`),
+  `internal/system/meta.go` (`handleGameReset`), `internal/system/network.go`
+  (`DrainOffTick`, `takeAhead`), `internal/converge/correction.go` (`publishRound`)
+- Guide: [Multiplayer §5.4](multi-player.md#54-wraiths)
+
+Between a reset's settle and `Init` the world lock is free, the clock and the run are the
+new game's and the barrier is the last one's. An off-tick drain there takes what was kept
+for the next run against that barrier, which refuses the host's first epoch as one it has
+passed, so the guest's new game waits for its first whole world. What a round the host
+reads there holds is unchecked. `ResetPending` is false from the channel's receive to the
+lock. Owed: one mark the settle sets and `Init` clears, which a drain and a round wait
+on, or the second half run under the first's hold of the lock; the choice is the
+maintainer's.
+
 ### Pin the netcode rules only examples hold
 
 - Priority: P2

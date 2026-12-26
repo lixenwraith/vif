@@ -199,6 +199,13 @@ Tests · Locks · Docs · Git and branches.
   `PushEventFull(..., event.OriginSession, core.DomainPlayer)`, as
   `crossArrivalLocked` does: `PushCrossing` stamps the ambient origin, which off the
   tick's goroutine is whatever the tick last set.
+- Between a reset's settle and `Init`
+  ([Multiplayer §5.4](multi-player.md#54-wraiths)) the tick counter and the run are the
+  new game's, and what `Init` re-bases (the barrier, its epoch, who is behind) is the
+  last one's. An off-tick drain runs there, so code it reaches counts in neither alone,
+  as `NetworkSystem.noteDown` does. A hold brings no tick and no index after its one
+  round: a need left to the next of either waits for the resume, so it is asked at once
+  (`Corrections.askHeld`).
 - A run's tick is `World.TickInterval`
   ([Runtime §3](runtime.md#3-runtime-clocks-and-cadence)), which code converting
   ticks to time reads; `parameter.GameUpdateInterval` is only its default. A
