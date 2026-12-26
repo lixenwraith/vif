@@ -189,13 +189,12 @@ type NetworkSystem struct {
 	// only reason the report says anything about the world at all.
 	statMagnitude *atomic.Int64
 
-	// snapshot reassembles the authority's correction, whose size is a function of the
-	// world, so it arrives in pieces. One per node rather than one per peer: the flood
-	// ends because a node relays only chunks it admitted, and an assembly per peer admits
-	// a chunk once per path instead, which is a cycle the mesh closes. snapshotFrom is the
-	// link the last chunk it took came on.
-	snapshot     link.SnapshotAssembly
-	snapshotFrom uint32
+	// snapshot reassembles the authority's correction, which is the only message
+	// whose size is a function of the world and so the only one that arrives in
+	// pieces. One per node rather than one per peer: the flood terminates because a
+	// node relays only chunks it admitted, and an assembly per peer admits the same
+	// chunk once per path instead, which is a cycle the mesh closes.
+	snapshot link.SnapshotAssembly
 
 	// authorityTick is the newest tick of this run the authority is known to have
 	// closed, by its epochs, and farTick what the last one past the apply window named;
@@ -597,7 +596,10 @@ func (s *NetworkSystem) Init() {
 	s.paceCount, s.paceLatest, s.paceKnown, s.paceSettled, s.paceStale = 0, 0, false, 0, false
 	s.pathAge, s.pathEpoch = 0, 0
 	for i := range s.carriers { // who is behind whom stands; the ticks they were heard at start over
-		s.carriers[i].at, s.downAt[i] = 1, min(s.downAt[i], 1)
+		stood := s.behind(uint32(i), s.productionEpoch) // as the last game ended, whose epoch this is still
+		if s.carriers[i].at, s.downAt[i] = 1, 0; stood {
+			s.downAt[i] = 1
+		}
 	}
 	s.leadCount, s.leadPushed = 0, 0
 	s.authorityTick, s.farTick = 0, 0 // the chunk assembly orders by run: the new one's first world may be half here
@@ -2576,7 +2578,6 @@ func (s *NetworkSystem) receiveCorrection(from uint32, body []byte) {
 		s.statDuplicates.Add(1)
 		return
 	}
-	s.snapshotFrom = from
 	// Passed on to the participants behind this instance, as every committed
 	// artifact is: without it a relayed session would have crossings but no
 	// corrections.
@@ -3080,15 +3081,11 @@ func (s *NetworkSystem) Relays(id uint32) bool {
 
 // FollowThrough takes the link a handoff came through as this instance's path to
 // the host it names, zero for a link of its own to that host. Either way the record moved
-// this run: its search is over, and no link let go of any more. What came of a world by
-// another way goes, since that host's of a held tick has its name. Caller holds the world lock.
+// this run: its search is over, and no link let go of any more. Caller holds the world lock.
 func (s *NetworkSystem) FollowThrough(id uint32) {
 	s.search = search{}
 	if id != 0 {
 		s.relay = id
-	}
-	if s.snapshotFrom != s.up() {
-		s.snapshot = link.SnapshotAssembly{}
 	}
 }
 
