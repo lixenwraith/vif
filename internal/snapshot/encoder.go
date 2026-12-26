@@ -200,9 +200,9 @@ func appendMember(dst []byte, name string, plain []byte) []byte {
 	return append(append(strconv.AppendQuote(dst, name), ':'), plain...)
 }
 
-// DecodeCapture parses what EncodeCapture produced, part by part. It validates
-// nothing about the world: the caller passes the result to VerifyCapture or
-// InstallShared.
+// DecodeCapture parses what EncodeCapture produced, part by part, held beside its rows
+// to what a capture is read from. It says nothing of the world: the caller passes the
+// result to VerifyCapture or InstallShared.
 func DecodeCapture(b []byte) (SharedCapture, error) {
 	parts, err := decodeSections(b)
 	if err != nil {
@@ -251,6 +251,9 @@ func captureFromParts(parts []sectionPart) (SharedCapture, error) {
 		if err != nil {
 			return SharedCapture{}, fmt.Errorf("capture decode: %w", err)
 		}
+	}
+	if err := validParts(cap.Header, cap.Streams, cap.Status); err != nil {
+		return SharedCapture{}, fmt.Errorf("capture decode: %w", err)
 	}
 	return cap, nil
 }

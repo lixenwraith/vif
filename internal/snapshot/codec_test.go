@@ -66,7 +66,7 @@ func TestSnapshotWireEnvelopeRoundTripsAndIsBounded(t *testing.T) {
 // writes and no other, and expand to a ceiling of their own, a frame's being the frame.
 func TestEachArtifactTakesOneCodecUpToItsCeiling(t *testing.T) {
 	const frame = link.MaxPayloadSize - snapshotWireHeader
-	var h CaptureHeader
+	h := runHeader()
 	for _, tt := range []struct {
 		name   string
 		codec  byte
@@ -138,7 +138,8 @@ func enveloped(t *testing.T, codec byte, object []byte, n int) []byte {
 // inside both ceilings and read back equal, as is the repair, its rows JSON, that gives a
 // map walled a cell at a time whole.
 func TestTheLargestWorldTravels(t *testing.T) {
-	const width = 500
+	const width, height = 500, parameter.MaxMapCells / 500
+	h := CaptureHeader{MapWidth: width, MapHeight: height}
 	r := rand.New(rand.NewPCG(1, 2))
 	ink := func() color.RGB { return color.RGB{R: uint8(r.Uint32()), G: uint8(r.Uint32()), B: uint8(r.Uint32())} }
 	var w engine.SharedWorldState
@@ -150,13 +151,13 @@ func TestTheLargestWorldTravels(t *testing.T) {
 		w.Wall = append(w.Wall, engine.StoreEntry[component.WallComponent]{Entity: e, Value: component.WallComponent{
 			BlockMask: component.WallBlockAll, Rune: 0x2580 + r.Int32N(32), FgColor: ink(), RenderFg: true, BgColor: ink(), RenderBg: true}})
 	}
-	walls := SharedCapture{World: w}
+	walls := SharedCapture{Header: h, World: w}
 	w.Header = []engine.StoreEntry[component.HeaderComponent]{{Entity: 1, Value: component.HeaderComponent{MemberEntries: members}}}
 	for _, m := range members {
 		w.Member = append(w.Member, engine.StoreEntry[component.MemberComponent]{Entity: m.Entity, Value: component.MemberComponent{HeaderEntity: 1}})
 		w.Protection = append(w.Protection, engine.StoreEntry[component.ProtectionComponent]{Entity: m.Entity, Value: component.ProtectionComponent{Mask: component.ProtectAll}})
 	}
-	picture := SharedCapture{World: w}
+	picture := SharedCapture{Header: h, World: w}
 
 	body, err := EncodeCapture(picture)
 	if err != nil {
@@ -172,7 +173,7 @@ func TestTheLargestWorldTravels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := BuildManifest(SharedCapture{}, 1)
+	mine, err := BuildManifest(SharedCapture{Header: h}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +188,7 @@ func TestTheLargestWorldTravels(t *testing.T) {
 	if set, err = DecodeShardSet(body); err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateShardSet(set, 0, 1, theirs.Root(), CaptureHeader{}); err != nil {
+	if err := ValidateShardSet(set, h.Tick, 1, theirs.Root(), h); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("a map walled a cell at a time, repaired: %d bytes plain, %d on the wire", binary.BigEndian.Uint32(body[6:]), len(body))
@@ -199,7 +200,7 @@ func TestTheLargestWorldTravels(t *testing.T) {
 // part, a store that moved is deflated again alone, and a damaged body is refused.
 func TestACaptureTravelsAsSectionsFromCachedBlobs(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
-	var cap SharedCapture
+	cap := SharedCapture{Header: runHeader()}
 	cap.Header.Tick = 7
 	world := reflect.ValueOf(&cap.World).Elem()
 	for i := range world.NumField() {
@@ -264,6 +265,152 @@ func TestACaptureTravelsAsSectionsFromCachedBlobs(t *testing.T) {
 		bad := mutate.fn(append([]byte(nil), second...))
 		if _, err := DecodeCapture(bad); err == nil {
 			t.Fatalf("%s: a damaged body decoded", mutate.name)
+		}
+	}
+}
+
+// readBack sends a capture as each artifact that carries one or its header: a keyframe, a
+// delta, an index, and the repair that gives the whole of it to a world holding none, and
+// returns what reading each came to.
+func readBack(t *testing.T, cap SharedCapture) map[string]error {
+	t.Helper()
+	written := func(body []byte, err error) []byte {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	index := func(cap SharedCapture) *Manifest {
+		t.Helper()
+		m, err := BuildManifest(cap, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	out := map[string]error{}
+	_, out["keyframe"] = DecodeCapture(written(EncodeCapture(cap)))
+	_, _, _, out["delta"] = DecodeCorrection(written(EncodeCorrectionDelta(DiffCapture(SharedCapture{}, cap))))
+	mine := SharedCapture{Header: cap.Header}
+	have, theirs := index(mine), index(cap)
+	_, out["index"] = DecodeManifest(written(EncodeManifest(theirs.Summary())))
+	req, _, _ := CompareRequest(have, theirs.Summary())
+	set, _, err := BuildShardSet(theirs, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set, err = DecodeShardSet(written(EncodeShardSet(set))); err == nil {
+		if err = ValidateShardSet(set, cap.Header.Tick, 1, theirs.Root(), cap.Header); err == nil {
+			_, err = ApplyShardSet(&mine, have, set)
+		}
+	}
+	out["repair"] = err
+	return out
+}
+
+// runHeader is a header a run could write, at every bound a reader holds one to.
+func runHeader() CaptureHeader {
+	h := CaptureHeader{Tick: parameter.SnapshotTickMax, MapWidth: parameter.MaxMapCells / 250, MapHeight: 250}
+	for id := range link.PeerID(parameter.MaxPlayers + 1) {
+		h.Crossings = append(h.Crossings, link.CrossingFence{Source: id + 1, Seq: 9})
+	}
+	return h
+}
+
+// TestADecodedHeaderIsOneARunWrites: whatever carries a header, a map the grid does not
+// hold, a tick past the last the clock counts, or fences out of their normal form or of
+// more participants than a session names is refused as it is read.
+func TestADecodedHeaderIsOneARunWrites(t *testing.T) {
+	for what, err := range readBack(t, SharedCapture{Header: runHeader()}) {
+		if err != nil {
+			t.Errorf("%s: a header at every bound was refused: %v", what, err)
+		}
+	}
+	for fault, change := range map[string]func(*CaptureHeader){
+		"no map":                       func(h *CaptureHeader) { h.MapWidth, h.MapHeight = 0, 0 },
+		"a map below zero":             func(h *CaptureHeader) { h.MapHeight = -1 },
+		"a map too wide":               func(h *CaptureHeader) { h.MapWidth, h.MapHeight = parameter.MaxMapWidth+1, 1 },
+		"a map too tall":               func(h *CaptureHeader) { h.MapWidth, h.MapHeight = 1, parameter.MaxMapHeight+1 },
+		"a map of too many cells":      func(h *CaptureHeader) { h.MapWidth++ },
+		"a tick past the clock's":      func(h *CaptureHeader) { h.Tick++ },
+		"a source twice":               func(h *CaptureHeader) { h.Crossings[1].Source = 1 },
+		"sources out of order":         func(h *CaptureHeader) { slices.Reverse(h.Crossings) },
+		"more sources than identities": func(h *CaptureHeader) { h.Crossings = append(h.Crossings, link.CrossingFence{Source: 99, Seq: 1}) },
+	} {
+		h := runHeader()
+		change(&h)
+		for what, err := range readBack(t, SharedCapture{Header: h}) {
+			if err == nil {
+				t.Errorf("%s: a header with %s was read", what, fault)
+			}
+		}
+	}
+}
+
+// TestADecodedStreamIsTheSharedDomains: a capture resumes the shared domain's streams
+// alone, and a row is named by its domain, so a stream of another is refused in a
+// keyframe, in a delta and in a repair.
+func TestADecodedStreamIsTheSharedDomains(t *testing.T) {
+	cap := SharedCapture{Header: runHeader(), Streams: []engine.StreamState{{Label: "a"}, {Label: "b"}}}
+	for what, err := range readBack(t, cap) {
+		if err != nil {
+			t.Errorf("%s: the shared domain's streams were refused: %v", what, err)
+		}
+	}
+	cap.Streams[1].Domain = core.DomainPlayer
+	for what, err := range readBack(t, cap) {
+		if err == nil && what != "index" {
+			t.Errorf("%s: a player stream was read", what)
+		}
+	}
+}
+
+// TestADecodedStatusIsTheComparedSurface: the cells an install writes are the ones a
+// capture is read from, those SharedKey admits, once each, and the state the machine
+// stands in is one it counts; a keyframe, a delta and a repair with others are refused.
+func TestADecodedStatusIsTheComparedSurface(t *testing.T) {
+	surface := func() StatusState {
+		return StatusState{
+			Ints:    []IntCell{{Key: "fsm.state_count", Value: 3}, {Key: "fsm.state_index", Value: 2}, {Key: "nav.recomputes"}},
+			Bools:   []BoolCell{{Key: "storm.active"}, {Key: "swarm.active"}},
+			Floats:  []FloatCell{{Key: "storm.a"}, {Key: "storm.b"}},
+			Strings: []StringCell{{Key: "fsm.state"}, {Key: "fsm.state_b"}},
+		}
+	}
+	read := func(change func(*StatusState)) map[string]error {
+		t.Helper()
+		cap := SharedCapture{Header: runHeader(), Status: surface()}
+		change(&cap.Status)
+		out := readBack(t, cap)
+		delete(out, "index")
+		return out
+	}
+	for name, change := range map[string]func(*StatusState){
+		"as a run writes them":       func(*StatusState) {},
+		"of a machine with no state": func(s *StatusState) { s.Ints[0].Value, s.Ints[1].Value = 0, 0 },
+		"of no kind":                 func(s *StatusState) { *s = StatusState{} },
+	} {
+		for what, err := range read(change) {
+			if err != nil {
+				t.Errorf("%s: cells %s were refused: %v", what, name, err)
+			}
+		}
+	}
+	for fault, change := range map[string]func(*StatusState){
+		"an integer the surface leaves out": func(s *StatusState) { s.Ints[2].Key = "nav.entities" },
+		"a boolean the surface leaves out":  func(s *StatusState) { s.Bools[0].Key = "energy.full" },
+		"a float the surface leaves out":    func(s *StatusState) { s.Floats[0].Key = "energy.damage_multiplier" },
+		"a string the surface leaves out":   func(s *StatusState) { s.Strings[0].Key = "content.source" },
+		"a cell twice":                      func(s *StatusState) { s.Bools[1] = s.Bools[0] },
+		"a state past its count":            func(s *StatusState) { s.Ints[1].Value = 3 },
+		"a state below zero":                func(s *StatusState) { s.Ints[1].Value = -1 },
+		"a state of a machine with none":    func(s *StatusState) { s.Ints[0].Value = 0 },
+	} {
+		for what, err := range read(change) {
+			if err == nil {
+				t.Errorf("%s: status cells with %s were read", what, fault)
+			}
 		}
 	}
 }

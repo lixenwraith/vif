@@ -147,6 +147,9 @@ func deltaFromPart(plain []byte) (SharedCaptureDelta, error) {
 	if err := json.Unmarshal(plain[k:k+int(n)], &rest); err != nil {
 		return SharedCaptureDelta{}, err
 	}
+	if err := validParts(rest.Header, rest.Streams, rest.Status); err != nil {
+		return SharedCaptureDelta{}, err
+	}
 	world, err := engine.SharedWorldDecodeDelta(plain[k+int(n):])
 	if err != nil {
 		return SharedCaptureDelta{}, err

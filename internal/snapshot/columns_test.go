@@ -208,7 +208,7 @@ func TestASliceFieldKeepsItsNilness(t *testing.T) {
 // entities and order, nil and not, travel in the delta part and read back equal;
 // DecodeCorrection names the shape, and DecodeCapture refuses a delta.
 func TestADeltaTravelsInColumnsAndIsToldFromAKeyframe(t *testing.T) {
-	base := SharedCapture{World: filledWorld(t, 6, 21)}
+	base := SharedCapture{Header: runHeader(), World: filledWorld(t, 6, 21)}
 	base.Header.Tick = 40
 	next := base
 	next.Header.Tick = 44

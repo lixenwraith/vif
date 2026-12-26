@@ -721,6 +721,12 @@ Walled a cell at a time in one style it is 2.5 MiB and 10 kB, and
 29 kB. As JSON the two walled maps' rows are 37 MiB and 24, and a repair past its
 ceiling is answered with the whole world.
 
+What a capture carries beside its rows is held, as it is read, to what one is taken
+from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, and its
+crossing fences to their normal form, one an identity; its streams to the Shared
+domain; its status cells to the keys `SharedKey` admits, once each, with the machine's
+state inside its count. An index's header, and what a repair carries, are held alike.
+
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
 twenty-byte header make a receiver hold the whole ceiling. The reservation is

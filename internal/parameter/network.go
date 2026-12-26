@@ -392,6 +392,11 @@ const (
 	// should cost freshness, never the newest authority.
 	SnapshotCorrectionQueue = 4
 
+	// SnapshotTickMax is the last tick a capture may describe. The clock an install sets
+	// from it stands 217 years past its epoch at the longest tick, inside the 262 an
+	// instant's nanoseconds hold, and no sum on a tick wraps.
+	SnapshotTickMax = 1 << 36
+
 	// === Hash-guided selective correction ===
 
 	// SnapshotManifestPageRows is how many rows a manifest page holds at the nominal

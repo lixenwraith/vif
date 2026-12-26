@@ -21,7 +21,7 @@ import (
 // exported leaf of every store moves once, a float to positive and negative zero.
 func TestEncoderReuseMatchesAFreshEncoding(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	var cap SharedCapture
+	cap := SharedCapture{Header: runHeader()}
 	world := reflect.ValueOf(&cap.World).Elem()
 	for i := range world.NumField() {
 		f := world.Field(i)
@@ -232,7 +232,7 @@ func TestPagesStayBounded(t *testing.T) {
 // as is a section this build does not index; one at the bound is answered in full.
 func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
 	const id, most = StoreSectionPrefix + "wall", parameter.SnapshotManifestMaxPages
-	m, err := BuildManifest(SharedCapture{World: filledWorld(t, 3, 31)}, 1)
+	m, err := BuildManifest(SharedCapture{Header: runHeader(), World: filledWorld(t, 3, 31)}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

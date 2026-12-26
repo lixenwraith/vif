@@ -486,7 +486,8 @@ A carrier is also where a status cell the compared surface excludes has to live.
 `SharedKey` answers what two instances must agree on, and a capture reads through
 it, so an excluded cell is carried by nobody: `kills.*` is a mixed-domain
 aggregate and `energy.damage_multiplier` sits under a player-profile prefix, yet
-both steer shared FSM regions. `meta` carries them.
+both steer shared FSM regions. `meta` carries them, and a capture that names an
+excluded cell is refused as it is read.
 
 A capture also carries every Shared RNG stream position (D-8), FSM runtime state,
 Shared component stores, allocator counters, the compared status surface, and one

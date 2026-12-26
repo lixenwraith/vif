@@ -133,6 +133,9 @@ func DecodeManifest(b []byte) (CorrectionManifest, error) {
 	if err := DecodePlainJSON(b, &m); err != nil {
 		return CorrectionManifest{}, fmt.Errorf("manifest decode: %w", err)
 	}
+	if err := m.Header.validate(); err != nil {
+		return CorrectionManifest{}, fmt.Errorf("manifest decode: %w", err)
+	}
 	for id, pages := range m.Partition {
 		if !isSection(id) || !validPages(pages) {
 			return CorrectionManifest{}, fmt.Errorf("manifest partitions %q into %d pages", id, pages)
@@ -174,6 +177,9 @@ func EncodeShardSet(s CorrectionShardSet) ([]byte, error) { return EncodeJSON(s)
 func DecodeShardSet(b []byte) (CorrectionShardSet, error) {
 	var s CorrectionShardSet
 	if err := DecodeJSON(b, &s); err != nil {
+		return CorrectionShardSet{}, fmt.Errorf("shard set decode: %w", err)
+	}
+	if err := s.Header.validate(); err != nil {
 		return CorrectionShardSet{}, fmt.Errorf("shard set decode: %w", err)
 	}
 	return s, nil
@@ -455,6 +461,11 @@ func ApplyShardSet(mine *SharedCapture, index *Manifest, set CorrectionShardSet)
 		rep.Sections = append(rep.Sections, id)
 	}
 	slices.Sort(rep.Sections)
+	if touched[SectionStatus] { // whole again only once every page of it is in
+		if err := mine.Status.validate(); err != nil {
+			return ShardRepair{}, err
+		}
+	}
 
 	mine.Header = set.Header
 	mine.Header.Integrity = 0
