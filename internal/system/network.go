@@ -96,7 +96,6 @@ type NetworkSystem struct {
 	// aheadSince. aheadAt is the tick the authority's first one came at, zero with
 	// none: its word that this run has ended, whatever became of the reset (leaveRun).
 	ahead      []aheadMessage
-	aheadBytes int
 	aheadRun   uint64
 	aheadSince uint64
 	aheadAt    uint64
@@ -465,9 +464,9 @@ func (r *search) on(epoch uint64) uint32 {
 
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
 type aheadMessage struct {
-	from uint32
-	kind link.MessageType
-	body []byte
+	from, source uint32
+	kind         link.MessageType
+	body         []byte
 }
 
 // barrierArtifact is one encoded local or peer crossing waiting for its apply tick,
@@ -1050,7 +1049,7 @@ func (s *NetworkSystem) LeaveSession() {
 	s.enabled = true
 	s.states = s.states[:0] // owner syncs are other participants'; an own one is only forwarded
 	s.lost = [participantSlots]lostChange{}
-	s.ahead, s.aheadBytes, s.aheadAt = nil, 0, 0
+	s.ahead, s.aheadAt = nil, 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	local := s.localSource
@@ -1431,9 +1430,9 @@ func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick 
 }
 
 // retainApplied keeps a tick's applied peer and barrier-bound artifacts, in apply
-// order, so a projection over a capture that lacks one can re-apply it. Bounded by
-// age and by count, like the local suffix; a peer frame the next capture holds is
-// pruned by its fence.
+// order, so a projection over a capture that lacks one can re-apply it. Bounded as the
+// local suffix is, by age, count and bytes, the oldest going first; a peer frame the
+// next capture holds is pruned by its fence.
 func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	if len(batch) == 0 {
 		return
@@ -1442,16 +1441,15 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	defer s.mu.Unlock()
 	s.applied = append(s.applied, batch...)
 	newest := batch[len(batch)-1].applyTick
-	kept := s.applied[:0]
-	for _, r := range s.applied {
-		if r.applyTick+parameter.SnapshotReplayTicks >= newest {
-			kept = append(kept, r)
+	s.applied = slices.DeleteFunc(s.applied, func(a barrierArtifact) bool { return a.applyTick+parameter.SnapshotReplayTicks < newest })
+	cut, bytes := len(s.applied), 0
+	for cut > 0 && len(s.applied)-cut < parameter.SnapshotReplayRecords {
+		if bytes += frameBytes(s.applied[cut-1].frame); bytes > parameter.SnapshotReplayBytes {
+			break
 		}
+		cut--
 	}
-	s.applied = kept
-	if n := len(s.applied); n > parameter.SnapshotReplayRecords {
-		s.applied = append(s.applied[:0], s.applied[n-parameter.SnapshotReplayRecords:]...)
-	}
+	s.applied = slices.Delete(s.applied, 0, cut)
 }
 
 // RetainedAfter returns the applied artifacts a capture at tick with these fences
@@ -1831,26 +1829,31 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 	return s.barrierActive.Load()
 }
 
-// otherRun takes a batch of another run than this instance's and reports whether
-// it did. A reset applies at one agreed tick, so the next run's first epochs can
-// come before a late reset has landed: one of the next run is kept for it, within
-// the schedule's bounds, and any other refused, as what a guest sent a round trip
-// before the reset reaches its authority after.
+// otherRun takes a batch of another run than this instance's and reports whether it did. A
+// reset applies at one agreed tick, so the next run's first epochs can come before a late
+// one has landed: they are kept for it, each source's within its share of the schedule, so
+// a link fills those of whom it speaks for alone. Any other run's is refused, as what a
+// guest sent a round trip before the reset reaches its authority after.
 func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte, batch event.WireBatch) bool {
 	run := s.localRun()
-	switch {
-	case batch.Run == run:
+	if batch.Run == run {
 		return false
-	case batch.Run != run+1 || len(s.ahead) >= parameter.NetworkScheduledMax ||
-		s.aheadBytes+len(body) > parameter.NetworkScheduledBytes:
+	}
+	held, bytes := 0, len(body)
+	for _, m := range s.ahead {
+		if m.source == batch.Source {
+			held, bytes = held+1, bytes+len(m.body)
+		}
+	}
+	if batch.Run != run+1 || held >= parameter.NetworkScheduledPerSource || bytes > parameter.NetworkScheduledBytes/parameter.MaxPlayers {
 		s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
 		return true
 	}
 	if len(s.ahead) == 0 {
 		s.aheadSince = s.localTick()
 	}
-	s.ahead = append(s.ahead, aheadMessage{from: from, kind: kind, body: slices.Clone(body)})
-	s.aheadBytes, s.aheadRun = s.aheadBytes+len(body), batch.Run
+	s.ahead = append(s.ahead, aheadMessage{from: from, source: batch.Source, kind: kind, body: slices.Clone(body)})
+	s.aheadRun = batch.Run
 	// The authority's own batch says its run has ended this one and is under way:
 	// a held instance goes on from it, as from any epoch its host produced past it
 	if authority := s.authorityParticipant(); batch.Source == authority && s.participantID() != authority {
@@ -1870,7 +1873,7 @@ func (s *NetworkSystem) takeAhead() {
 		return
 	}
 	kept := s.ahead
-	s.ahead, s.aheadBytes, s.aheadAt = nil, 0, 0
+	s.ahead, s.aheadAt = nil, 0
 	for _, m := range kept {
 		s.dispatchMessage(m.from, &link.Message{Type: m.kind, Payload: m.body})
 	}
@@ -1885,7 +1888,7 @@ func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 	if len(s.ahead) != 0 && nextTick > s.aheadSince+parameter.NetworkCommitLateTicks {
 		// A reset this long after would commit none of what waited for it
 		s.statRefusedTick.Add(int64(len(s.ahead)))
-		s.ahead, s.aheadBytes, s.aheadAt = nil, 0, 0
+		s.ahead, s.aheadAt = nil, 0
 	}
 	if !s.enabled || s.aheadAt == 0 || nextTick <= s.aheadAt+1 {
 		return false

@@ -1618,6 +1618,79 @@ func TestAGuestFollowsItsAuthorityIntoTheNextRun(t *testing.T) {
 	}
 }
 
+// TestTheNextRunWaitsInItsSourcesShare: what comes of the run after this one waits within
+// its source's share of the schedule, in count and in bytes, so a link fills the shares of
+// those it speaks for and no other's. A share holds every epoch a source closes and every
+// sync it sends before a run still waiting for its reset gives them up.
+func TestTheNextRunWaitsInItsSourcesShare(t *testing.T) {
+	t.Parallel()
+	const share = parameter.NetworkScheduledPerSource
+	for name, tc := range map[string]struct{ pad, sent, kept int }{
+		"by count": {pad: 0, sent: share + 40, kept: share},
+		"by bytes": {pad: 4 << 10, sent: 100, kept: parameter.NetworkScheduledBytes / parameter.MaxPlayers / (4<<10 + 24)},
+	} {
+		s := sessionSystem(t, 1, 100, &linkedPort{peers: []uint32{2, 3}})
+		for i := range tc.sent {
+			s.scheduleCrossings(2, inRun(t, uncommitted(t, boundsBatch(t, 2, uint64(i+1), uint64(i+1), 1, tc.pad)), 1))
+		}
+		if got := len(s.ahead); got > tc.kept || got < tc.kept-2 {
+			t.Errorf("%s: %d of a source's %d epochs wait, want its share, %d", name, got, tc.sent, tc.kept)
+		}
+		filled := len(s.ahead)
+		s.scheduleCrossings(3, inRun(t, rawBatch(t, 3, 1, 4), 1))
+		if len(s.ahead) != filled+1 {
+			t.Errorf("%s: with one source's share full another's epoch was refused", name)
+		}
+	}
+
+	guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	for at := range uint64(parameter.NetworkCommitLateTicks) {
+		for source := range uint32(parameter.MaxPlayers) {
+			guest.scheduleCrossings(1, inRun(t, boundsBatch(t, source+1, at+1, at+1, 1, 0), 1))
+			if at%parameter.NetworkSyncTicks == 0 {
+				guest.scheduleCursorState(1, inRun(t, stateBatch(t, source+1, at+1, at+1, true), 1))
+			}
+		}
+	}
+	if refused := guest.statRefusedTick.Load(); refused != 0 {
+		t.Errorf("a full roster's epochs and syncs up to the commit bound had %d refused, want every one kept", refused)
+	}
+}
+
+// uncommitted is a batch as its producer sends it, no authority having committed it.
+func uncommitted(t *testing.T, body []byte) []byte {
+	t.Helper()
+	batch, err := event.DecodeWireBatch(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.Committed = false
+	if body, err = event.EncodeWireBatch(batch); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// TestWhatAProjectionAppliesAgainIsBounded: the applied artifacts kept for a projection
+// keep to the replay suffix's records and to its bytes, the oldest going first.
+func TestWhatAProjectionAppliesAgainIsBounded(t *testing.T) {
+	t.Parallel()
+	const applied = 2 * parameter.SnapshotReplayRecords
+	for _, tc := range []struct{ pad, kept int }{
+		{0, parameter.SnapshotReplayRecords},
+		{1 << 10, parameter.SnapshotReplayBytes >> 10},
+	} {
+		s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
+		for i := range uint64(applied) {
+			s.retainApplied([]barrierArtifact{{source: 2, applyTick: 100, frame: event.WireFrame{Seq: i + 1, Payload: make([]byte, tc.pad)}}})
+		}
+		if got := len(s.applied); got != tc.kept || s.applied[got-1].frame.Seq != applied {
+			t.Errorf("of %d artifacts of %d bytes, %d are kept up to number %d, want the newest %d",
+				applied, tc.pad, got, s.applied[got-1].frame.Seq, tc.kept)
+		}
+	}
+}
+
 // TestAnInstallThatHoldsAnOwnCrossingClosesItsFence: a capture installed past the
 // tick an own crossing was stamped for holds it, the authority having committed it
 // late. The pruned copy never dispatches, so the install closes its place in the

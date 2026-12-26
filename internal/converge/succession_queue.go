@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // authorityFrame is one queued succession message.
@@ -17,7 +18,13 @@ type authorityFrame struct {
 // lock, so it takes the bytes and nothing else.
 func (c *Corrections) ReceiveAuthorityFrame(kind uint8, from uint32, body []byte) {
 	c.authorityMu.Lock()
-	if len(c.authorityIn) < maxQueuedAuthorityFrames {
+	held := 0
+	for _, f := range c.authorityIn {
+		if f.from == from {
+			held++
+		}
+	}
+	if held < maxQueuedAuthorityFrames {
 		c.authorityIn = append(c.authorityIn, authorityFrame{kind: kind, from: from, body: body})
 	}
 	c.authorityMu.Unlock()
@@ -41,11 +48,11 @@ func (c *Corrections) QueuePeerLost(id uint32) {
 	}
 }
 
-// maxQueuedAuthorityFrames bounds what one succession may buffer. A report is
-// idempotent and a handoff adopted once, so the ceiling is far
-// above what a roster can produce; reaching it means a peer that is not running a
-// succession.
-const maxQueuedAuthorityFrames = 256
+// maxQueuedAuthorityFrames bounds what one link may have waiting here, so one that floods
+// fills its own share: a notice, a membership report, a record and a chain for every
+// participant whose word it passes on, which are idempotent and sent again, so it is far
+// above what one drain of a succession brings.
+const maxQueuedAuthorityFrames = 4 * parameter.MaxPlayers
 
 // driveAuthority drains the succession queue and advances the election. It runs
 // between two ticks, from whichever loop this instance has.

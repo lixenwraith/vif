@@ -635,6 +635,21 @@ func TestASuccessionFrameItsAuthorDidNotSignMovesNothing(t *testing.T) {
 	}
 }
 
+// TestALinkFillsItsOwnShareOfTheSuccessionQueue: a link that floods succession messages
+// leaves room for another's, whose notice is then read as it would have been alone.
+func TestALinkFillsItsOwnShareOfTheSuccessionQueue(t *testing.T) {
+	t.Parallel()
+	r, mesh := follower(t, false)
+	for range 20 * maxQueuedAuthorityFrames {
+		r.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 4, []byte("a flood"))
+	}
+	_ = mesh.Node(1).Close()
+	r.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 2, signed(network.AuthorityReport{Term: network.FirstTerm, From: 2, Lost: 1}))
+	if r.c.Apply(); !r.u.Migrating() {
+		t.Fatal("its relay's notice of the loss went unread behind another link's flood")
+	}
+}
+
 // TestTheHostResumesOnceItsGroupIsIn: the new host holds its group still until
 // every survivor's membership has reached it, the lost authority's own bots and the
 // Wraiths aside, or until the window runs out on whoever is missing.

@@ -249,19 +249,20 @@ Two deliberate asymmetries in how the fences are computed:
 A batch names its run and one naming another is refused, so a run has to end on
 every instance. The reset applies at one agreed tick, and a guest it reaches late
 is still in the old run as its host's first epochs of the next arrive: they and
-their syncs are kept for the guest's own reset, `NetworkCommitLateTicks` at most,
-and taken as it lands (`otherRun`, `takeAhead`), as the host keeps those of a guest
-that ran a tick ahead. Only the authority ends a run, by its reset or a transition
-its machine took into one, and all it sent of a run precedes its first epoch of the
-next. A guest still in the old run a tick after that epoch, its clock past the
-authority's last epoch of it, has lost what would have ended it (a refused epoch, a
-relay that left, a transition its own machine refused), which nothing sends again:
-it ends the run itself (`leaveRun`), applying nothing more of it, and the new
-game's first correction brings what its roster missed. Two resets settled in one
-tick would advance the run twice, so the tick that leaves a run applies nothing
-else, and a new path to a reset is checked against that. A held guest takes that
-epoch as its resume: a new game its host starts from a hold sends a guest standing
-a tick past that hold no later epoch of the old one.
+their syncs are kept for the guest's own reset, `NetworkCommitLateTicks` at most and
+each source's within its share of the schedule (`NetworkScheduledPerSource`, and as
+much of `NetworkScheduledBytes`), and taken as it lands (`otherRun`, `takeAhead`), as
+the host keeps those of a guest that ran a tick ahead. Only the authority ends a run,
+by its reset or a transition its machine took into one, and all it sent of a run
+precedes its first epoch of the next. A guest still in the old run a tick after that
+epoch, its clock past the authority's last epoch of it, has lost what would have
+ended it (a refused epoch, a relay that left, a transition its own machine refused),
+which nothing sends again: it ends the run itself (`leaveRun`), applying nothing more
+of it, and the new game's first correction brings what its roster missed. Two resets
+settled in one tick would advance the run twice, so the tick that leaves a run
+applies nothing else, and a new path to a reset is checked against that. A held guest
+takes that epoch as its resume: a new game its host starts from a hold sends a guest
+standing a tick past that hold no later epoch of the old one.
 
 ### 3.3 Projection
 
