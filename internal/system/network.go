@@ -189,11 +189,10 @@ type NetworkSystem struct {
 	// only reason the report says anything about the world at all.
 	statMagnitude *atomic.Int64
 
-	// snapshot reassembles the authority's correction, which is the only message
-	// whose size is a function of the world and so the only one that arrives in
-	// pieces. One per node rather than one per peer: the flood terminates because a
-	// node relays only chunks it admitted, and an assembly per peer admits the same
-	// chunk once per path instead, which is a cycle the mesh closes. snapshotFrom is the
+	// snapshot reassembles the authority's correction, whose size is a function of the
+	// world, so it arrives in pieces. One per node rather than one per peer: the flood
+	// ends because a node relays only chunks it admitted, and an assembly per peer admits
+	// a chunk once per path instead, which is a cycle the mesh closes. snapshotFrom is the
 	// link the last chunk it took came on.
 	snapshot     link.SnapshotAssembly
 	snapshotFrom uint32
