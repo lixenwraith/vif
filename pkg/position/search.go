@@ -401,12 +401,11 @@ func exclusionSlots(objectW, objectH int, exclusion Exclusion, padding int) [8][
 	}
 }
 
-// FindPlacementAroundExclusion finds a place on the anchor's layer for a
-// width×height object outside the exclusion around the anchor, padding cells off
-// it, and returns its offset from the anchor: the 8 slots in pattern order, then
-// at twice the distance, then without additionalCheck, then clamped to the map,
-// then, with found false, the slot overlapping the fewest blocked cells. A slot
-// the clamp moved onto the exclusion is taken only where it moved every one there.
+// FindPlacementAroundExclusion finds a place on the anchor's layer for a width×height object
+// outside the exclusion around the anchor, padding cells off it, and returns its offset from
+// the anchor: the 8 slots in pattern order, then at twice the distance, then without
+// additionalCheck, then clamped to the map, a slot moved onto the exclusion only where every
+// one was; then, with found false, the slot overlapping the fewest blocked cells.
 func (x *Index[E]) FindPlacementAroundExclusion[P Coord](
 	anchor P,
 	objectW, objectH int,
