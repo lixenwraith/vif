@@ -325,6 +325,13 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 	if w.Resources.Event.Queue.Consume(); net.statAppliedLocal.Load() != local {
 		t.Fatal("the crossing of the run it replaced applied as this run's own")
 	}
+	// A raw one comes back round the mesh, and is nobody's to pass on
+	net.Carry(9)
+	net.scheduleCrossings(9, rawBatch(t, 7, 1))
+	net.scheduleCursorState(9, stateBatch(t, 7, 1, 0, false))
+	if raw, claims := net.rawEpochs[7].newest(), net.statForged.Load(); raw != 0 || net.rawStateSeen[1] != 0 || claims != 0 {
+		t.Fatalf("a superseding run passed on raw epoch %d and sync %d of its own identity, %d claims counted", raw, net.rawStateSeen[1], claims)
+	}
 
 	crossRoster(net, 1, leaves, arrives, leaves)
 	if applyRoster(w, net); drives(w) || !w.Session().Superseding {

@@ -569,9 +569,10 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 		return
 	}
 	if n := len(ans.Path); n > 0 {
-		down := ans
+		down, on := ans, ans.Path[n-1]
 		down.Path = ans.Path[:n-1]
-		if !m.sendDeskLocked(ans.Path[n-1], network.MsgRelayAdmit, down) && ans.Offer.Assigned != 0 {
+		m.carriedOnLocked(ans.Offer.Assigned, on)
+		if !m.sendDeskLocked(on, network.MsgRelayAdmit, down) && ans.Offer.Assigned != 0 {
 			m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: ans.Offer.Assigned, Path: ans.Path})
 		}
 		return
@@ -796,8 +797,19 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 		join.vouched = join.vouched || back
 		m.relayed[offer.Assigned] = &join
 		m.sessionMu.Unlock()
+		m.carriedOnLocked(offer.Assigned, on)
 	}
 	return offer, m.settleStaleLink(err, m.sessionTransportLocked())
+}
+
+// carriedOnLocked names the link a relayed joiner's artifacts come on from the moment it
+// is given its place, at the authority and at each relay its offer passes on the way
+// down, so nobody else speaks for it first; an answer with no place in it names none.
+// Caller MUST hold updateMutex.
+func (m *Membership) carriedOnLocked(leaf, on link.PeerID) {
+	if leaf != 0 {
+		m.linksLocked(func(l relayLinks) { l.CarriedOn(uint32(leaf), uint32(on)) })
+	}
 }
 
 // relayedOnLocked counts the joins on their way in to a new place on one link; one that

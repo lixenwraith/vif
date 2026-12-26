@@ -237,7 +237,7 @@ type NetworkSystem struct {
 	pathWorst int64
 	pathEpoch uint64
 
-	// downAt is, per link, the tick a raw artifact last arrived on it or the
+	// downAt is, per link, the tick a raw artifact was last taken on it or the
 	// participant on it joined through this instance: the links behind this one.
 	// relay is the participant this instance reaches the authority through when no
 	// link to it exists: the one it joined through, or the one that returned its
@@ -249,6 +249,10 @@ type NetworkSystem struct {
 	// it carries toward the authority whatever its player chose. Any other it
 	// carries only once its player turned relaying on; see carries.
 	served [participantSlots]bool
+
+	// carriers is, per participant, the link its last raw epoch was taken on, or the
+	// session layer named it on since: who speaks for one with no link here (carrier).
+	carriers [participantSlots]carrierRecord
 
 	// leadWindow holds the own lead's reading at each of the last
 	// NetworkBarrierRenegotiateTicks ticks, leadCount how many have been read, and
@@ -417,6 +421,13 @@ type lostChange struct {
 	arrived, marked, crossed bool
 }
 
+// carrierRecord is the link a participant is carried on and the tick it was last heard
+// there.
+type carrierRecord struct {
+	on uint32
+	at uint64
+}
+
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
 type aheadMessage struct {
 	from uint32
@@ -550,6 +561,9 @@ func (s *NetworkSystem) Init() {
 	s.paceCount, s.paceLatest, s.paceKnown, s.paceSettled, s.paceStale = 0, 0, false, 0, false
 	s.pathAge, s.pathEpoch = 0, 0
 	s.downAt = [participantSlots]uint64{}
+	for i := range s.carriers {
+		s.carriers[i].at = 1 // the links stand; the ticks they were heard at start over
+	}
 	s.leadCount, s.leadPushed = 0, 0
 	s.snapshot = link.SnapshotAssembly{}
 
@@ -699,6 +713,11 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 		if c, _ := s.world.Components.Cursor.GetComponent(e); c.PeerID != p.Participant {
 			return
 		}
+	} else if id := p.Participant; int(id) >= 0 && int(id) < participantSlots {
+		// A new place: whoever held the identity last may have left these ahead
+		s.mu.Lock()
+		s.epochs[id], s.rawEpochs[id], s.seqs[id] = window{}, window{}, window{}
+		s.mu.Unlock()
 	}
 	control := component.ControlRemote
 	if _, left := s.rosterBehind(p.Participant); p.Participant == s.participantID() && !left {
@@ -830,10 +849,13 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 	// a reset at this tick is rebuilding has left nothing yet: the session layer hears
 	// when the new game's announcement applies, and takes nobody back ahead of it.
 	// One whose arrival stands behind this departure is not away to anyone, and the
-	// link of a place a dial is taking back is that dial's: neither is closed.
+	// link of a place a dial is taking back is that dial's: neither is let go.
 	back, _ := s.rosterBehind(p.Participant)
 	if r := s.world.Resources.Network; r != nil && r.OnDeparture != nil && !back && !s.world.Resources.Player.Restores(p.Participant) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
+	}
+	if !back && int(p.Participant) >= 0 && int(p.Participant) < len(s.carriers) {
+		s.carriers[p.Participant] = carrierRecord{}
 	}
 	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
 		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
@@ -972,7 +994,7 @@ func (s *NetworkSystem) LeaveSession() {
 		return a.source != local || et == event.EventParticipantJoined || et == event.EventParticipantDeparted
 	})
 	s.relay = 0
-	s.served = [participantSlots]bool{}
+	s.served, s.carriers = [participantSlots]bool{}, [participantSlots]carrierRecord{}
 }
 
 // forgetLocked clears the sources gone names and drops the artifacts drop names,
@@ -2671,40 +2693,15 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	raw := !batch.Committed && batch.Source != authority
 	committing := raw && local == authority
-	if raw && batch.Source != local {
-		if !committing && !s.carries(from) {
-			s.statUncarried.Add(1)
-			return
-		}
+	if raw {
 		s.noteDown(from)
 	}
-	switch {
-	case batch.Source == local && !s.superseding():
+	if batch.Source == local && !s.superseding() {
 		// Committed and returned: those behind this instance need it once, it
 		// measures the path to the authority, and it proves the link is one.
-		if batch.Committed && s.noteOwnCommit(batch) {
+		if s.noteOwnCommit(batch) {
 			s.adoptRelay(from)
 			s.forwardDown(from, network.MsgEvent, batch)
-		}
-		return
-	case committing && from != s.ingress(batch.Source, from):
-		// A raw epoch arrives on its producer's own link, or on its holder's for a bot
-		// behind one. A copy on another of one already admitted is a duplicate; any
-		// other is claimed.
-		s.mu.Lock()
-		dup := s.epochs[batch.Source].has(batch.ProducedTick, parameter.NetworkEpochWindow)
-		s.mu.Unlock()
-		if !dup {
-			s.statForged.Add(int64(max(1, len(batch.Frames))))
-		}
-		return
-	case raw && !committing:
-		s.mu.Lock()
-		fresh := s.rawEpochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
-		s.mu.Unlock()
-		s.statUncommitted.Add(1)
-		if fresh {
-			s.relayRaw(network.MsgEvent, batch)
 		}
 		return
 	}
@@ -2715,6 +2712,17 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	horizon := s.localTick() + parameter.NetworkApplyWindowTicks
 	if batch.ProducedTick > horizon {
 		s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
+		return
+	}
+	if raw && !committing {
+		s.mu.Lock()
+		fresh := s.rawEpochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
+		s.mu.Unlock()
+		s.statUncommitted.Add(1)
+		if fresh {
+			s.carriers[batch.Source] = carrierRecord{on: from, at: s.localTick()}
+			s.relayRaw(network.MsgEvent, batch)
+		}
 		return
 	}
 
@@ -2812,6 +2820,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if committing && admitted {
 		s.heard(batch.Source)
+		s.carriers[batch.Source] = carrierRecord{on: from, at: s.localTick()}
 	}
 	if late > 0 {
 		s.statCommitLate.Add(int64(late))
@@ -2870,7 +2879,7 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 	s.forwardDown(from, kind, batch)
 }
 
-// noteDown records that a raw artifact arrived on from, or a participant joined
+// noteDown records that a raw artifact was taken on from, or a participant joined
 // through it: it is behind this instance until the epoch window passes in silence.
 func (s *NetworkSystem) noteDown(from uint32) {
 	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
@@ -3081,15 +3090,24 @@ func (s *NetworkSystem) release(p engine.NetworkPort) {
 
 // mayBring reports whether link from may bring batch, which both intakes ask before
 // reading anything else it says. What the authority made or committed comes on the way
-// up alone; with none, a guest still takes the copy of its own epoch, to find one by
-// (adoptRelay). A refusal is counted, as claimed or as a second path's copy.
+// up; with none, a guest still takes the copy of its own epoch, to find one by
+// (adoptRelay). A raw artifact comes on its source's ingress, and to a guest on a link
+// it carries. A refusal is counted, as claimed or as a second path's copy.
 func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event.WireBatch) bool {
 	local, authority := s.participantID(), s.authorityParticipant()
+	raw, own := !batch.Committed && batch.Source != authority, batch.Source == local
 	taken, width := &s.epochs[batch.Source], uint64(parameter.NetworkEpochWindow)
 	switch {
-	case !batch.Committed && batch.Source != authority, s.WayUp(from):
+	case raw && own:
+		return false // back round the mesh, or the run's before in this one's place
+	case raw && local != authority && !s.carries(from):
+		s.statUncarried.Add(1)
+		return false
+	case raw && from == s.ingress(batch.Source, from), !raw && s.WayUp(from):
 		return true
-	case batch.Source == local && !s.superseding():
+	case raw && local != authority:
+		taken = &s.rawEpochs[batch.Source]
+	case !raw && own && !s.superseding():
 		if kind == network.MsgEvent && local != authority && s.up() == 0 && !s.behind(from, s.localTick()) {
 			return true
 		}
@@ -3106,25 +3124,67 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 	return false
 }
 
-// ingress is the link a participant's raw artifacts must reach the authority on: its
-// own, else its holder's, so a relay answers for its subtree and nobody else can
-// speak for it; else whichever link carried them. Caller MUST hold updateMutex.
+// ingress is the link a raw artifact of source must come on: its own, else its
+// carrier's, so a relay answers for its subtree and nobody else can speak for it. One
+// gone, or quiet for an epoch window, gives way to the link from; an identity nobody
+// holds has no link. Caller MUST hold updateMutex.
 func (s *NetworkSystem) ingress(source, from uint32) uint32 {
-	if s.linked(source) {
-		return source
+	on, heard := s.carrier(source)
+	switch {
+	case source == from || on == from:
+		return from
+	case heard:
+		return on
+	case s.CrossedIn(source):
+		return from
 	}
+	return 0
+}
+
+// carrier is the link that speaks for a participant here, zero for none, and whether it
+// has of late: its own, or a bot's holder's, where that is down, since a guest's peer
+// link carries no raw artifact; else the one recorded for either, while it stands and
+// however long quiet. Caller MUST hold updateMutex.
+func (s *NetworkSystem) carrier(id uint32) (on uint32, heard bool) {
 	var holder uint32
 	s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
-		if c.PeerID == source {
+		if c.PeerID == id {
 			holder = c.Holder
 			return false
 		}
 		return true
 	})
-	if holder != 0 && s.linked(holder) {
-		return holder
+	for _, of := range [...]uint32{id, holder} {
+		if s.linked(of) && s.down(of) {
+			return of, true
+		}
 	}
-	return from
+	for _, of := range [...]uint32{holder, id} {
+		if int(of) >= 0 && int(of) < len(s.carriers) && s.linked(s.carriers[of].on) {
+			c := s.carriers[of]
+			return c.on, s.localTick() <= c.at+parameter.NetworkEpochWindow
+		}
+	}
+	return 0, false
+}
+
+// Carrier is carrier for the session layer, zero for nobody carried here. Caller holds
+// the world lock.
+func (s *NetworkSystem) Carrier(id uint32) uint32 {
+	on, _ := s.carrier(id)
+	return on
+}
+
+// CarriedOn names the link a participant with none here is carried on: on's own, or the
+// one that carries on. Naming nobody carried here leaves the record as it was. Caller
+// holds the world lock.
+func (s *NetworkSystem) CarriedOn(id, on uint32) {
+	if !s.linked(on) {
+		on = s.Carrier(on)
+	}
+	if on != 0 && int(id) >= 0 && int(id) < len(s.carriers) {
+		s.carriers[id] = carrierRecord{on: on, at: s.localTick()}
+	}
 }
 
 // linked reports whether a participant is on a direct link of this instance.
@@ -3758,18 +3818,7 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 	raw := !batch.Committed && batch.Source != authority
 	committing := raw && local == authority
 	own := batch.Source == local
-	switch {
-	case own && !batch.Committed:
-		return
-	case committing && from != s.ingress(batch.Source, from):
-		s.statForged.Add(1)
-		return
-	}
-	if raw && !own {
-		if !committing && !s.carries(from) {
-			s.statUncarried.Add(1)
-			return
-		}
+	if raw {
 		s.noteDown(from)
 	}
 	fresh := batch.Frames[:0]
@@ -3996,6 +4045,7 @@ type networkState struct {
 	encodeErr, suffixDropped                   int64
 	barrierActive                              bool
 	appliedPeerSeq, downAt                     [participantSlots]uint64
+	carriers                                   [participantSlots]carrierRecord
 	snapshotFences                             link.CrossingFences
 	syncSeq, ticks, lostSeq                    uint64
 	lastSync, stateSeen, rawStateSeen          [parameter.MaxPlayers]uint64
@@ -4025,7 +4075,7 @@ func (s *NetworkSystem) CopyState() any {
 		delayTicks: s.delayTicks, lastApplyTick: s.lastApplyTick, snapshotFloor: s.snapshotFloor,
 		lastApplyCount: s.lastApplyCount,
 		encodeErr:      s.encodeErr, suffixDropped: s.suffixDropped, barrierActive: s.barrierActive.Load(),
-		appliedPeerSeq: s.appliedPeerSeq, downAt: s.downAt, relay: s.relay, snapshotFences: slices.Clone(s.snapshotFences),
+		appliedPeerSeq: s.appliedPeerSeq, downAt: s.downAt, carriers: s.carriers, relay: s.relay, snapshotFences: slices.Clone(s.snapshotFences),
 		syncSeq: s.syncSeq, ticks: s.ticks, lostSeq: s.lostSeq, lastSync: s.lastSync, stateSeen: s.stateSeen,
 		rawStateSeen: s.rawStateSeen, states: clonePendingStates(s.states), departed: s.departed, expiring: s.expiring,
 		lost:        s.lost,
@@ -4054,7 +4104,8 @@ func (s *NetworkSystem) RestoreState(v any) error {
 	s.lastApplyCount = c.lastApplyCount
 	s.encodeErr, s.suffixDropped = c.encodeErr, c.suffixDropped
 	s.barrierActive.Store(c.barrierActive)
-	s.appliedPeerSeq, s.downAt, s.relay, s.snapshotFences = c.appliedPeerSeq, c.downAt, c.relay, slices.Clone(c.snapshotFences)
+	s.appliedPeerSeq, s.downAt, s.carriers = c.appliedPeerSeq, c.downAt, c.carriers
+	s.relay, s.snapshotFences = c.relay, slices.Clone(c.snapshotFences)
 	s.syncSeq, s.ticks, s.lostSeq, s.lastSync = c.syncSeq, c.ticks, c.lostSeq, c.lastSync
 	s.stateSeen, s.rawStateSeen, s.states, s.departed = c.stateSeen, c.rawStateSeen, clonePendingStates(c.states), c.departed
 	s.expiring, s.lost = c.expiring, c.lost

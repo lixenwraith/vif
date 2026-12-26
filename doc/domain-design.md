@@ -709,9 +709,11 @@ Both the already-scheduled queue and later arrivals apply the same classificatio
 The session is a tree rooted at the authority, and every link is up, down or
 beside. A raw epoch travels only up: a participant sends its own and those of the
 participants behind it as one `MsgBundle` a tick on its link to the authority,
-else to the relay it joined through or adopted, and the authority takes a
+else to the relay it joined through or adopted, and each instance on the way takes a
 participant's raw artifacts on its own link, else on its holder's for a bot, else —
-a person behind a relay — on any. When the authority commits one it is the copy's
+a person behind a relay — on the one that carries it ([Multiplayer
+§5](multi-player.md#5-membership-topology-and-authority-continuity)).
+When the authority commits one it is the copy's
 origin: the hop count restarts and the copy goes down every link, the producer's
 included, so the producer knows what was committed; each relay passes a copy it
 admitted down to the links behind it. A per-source 64-epoch window admits

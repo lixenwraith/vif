@@ -85,15 +85,23 @@ func (w wire) Send(to uint32, kind uint8, body []byte) bool {
 func (wire) Heard(uint32) (time.Time, bool) { return time.Now(), true }
 func (wire) Disconnect(uint32) bool         { return true }
 
-// guestLinks is a network system whose way to the host is one link up, and that carries
-// whoever is behind it.
-type guestLinks struct {
+// sessionLinks is a network system whose way to the host is one link up, the host's own
+// none, that carries whoever is behind it, each on the link carried names.
+type sessionLinks struct {
 	behind
-	up uint32
+	up      uint32
+	carried map[uint32]uint32
 }
 
-func (g guestLinks) Up() uint32        { return g.up }
-func (guestLinks) Carries(uint32) bool { return true }
+func (l sessionLinks) Up() uint32              { return l.up }
+func (sessionLinks) Carries(uint32) bool       { return true }
+func (l sessionLinks) CarriedOn(id, on uint32) { l.carried[id] = on }
+
+// linksOf is the network system relayedSession gave a run.
+func linksOf(m *Membership) (links sessionLinks) {
+	m.linksLocked(func(l relayLinks) { links = l.(sessionLinks) })
+	return links
+}
 
 // relayedSession is a session in memory of three runs in a row, each over a bare world
 // and linked to the one before it: the host, participant 1, a guest that relays for
@@ -111,9 +119,7 @@ func relayedSession(t *testing.T) (host, relay, deep *Membership) {
 		m.run, m.scenario, m.cfg, m.wiring = stubRun{mode: config.ModeHeadless}, &sc, &config.Membership{}, &Wiring{}
 		m.life, m.places, m.log = lifecycle.New(lifecycle.Policy{}), NewPlaceKeeper(nil), vlog.Default()
 		m.world.Resources.Network = engine.NewNetworkResource(wire{id: id, runs: runs})
-		if id != engine.CoordinatorParticipant {
-			m.world.AddSystem(guestLinks{up: id - 1}, engine.SystemProfile{})
-		}
+		m.world.AddSystem(sessionLinks{up: id - 1, carried: make(map[uint32]uint32)}, engine.SystemProfile{})
 		runs[id] = m
 		roster = append(roster, network.RosterEntry{ID: link.PeerID(id), Slot: uint8(id - 1), Key: m.ownKey()})
 	}
@@ -121,6 +127,7 @@ func relayedSession(t *testing.T) (host, relay, deep *Membership) {
 		m.sessionRoster = slices.Clone(roster)
 	}
 	runs[1].lateJoins.Store(true)
+	linksOf(runs[1]).carried[3] = 2 // as its own join named it
 	return runs[1], runs[2], runs[3]
 }
 

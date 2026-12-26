@@ -16,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/system"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -116,6 +117,10 @@ func TestASessionARunOpensIsAwayOnlyFromWhomItKept(t *testing.T) {
 	}
 }
 
+// The session layer finds the network system by asserting relayLinks at run time, so one
+// method short it would find none and answer every question about paths as if alone.
+var _ relayLinks = (*system.NetworkSystem)(nil)
+
 // behind is a network system passing on the raw artifacts of the participants named.
 type behind []uint32
 
@@ -127,6 +132,7 @@ func (behind) Reaches() bool           { return true }
 func (behind) Up() uint32              { return 0 }
 func (behind) Carries(uint32) bool     { return false }
 func (behind) Carry(uint32)            {}
+func (behind) CarriedOn(_, _ uint32)   {}
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
 
 // TestAPinnedForkTakesAlongThePeopleBehindIt: whom a fork from a pinned session takes
@@ -301,6 +307,35 @@ func TestARelayedArrivalCrossesOnce(t *testing.T) {
 	}
 	if crossed != 1 {
 		t.Errorf("the arrival crossed %d times, want once", crossed)
+	}
+}
+
+// TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn: a place given to a relayed join
+// names the link its joiner's artifacts come on: at the host the one the join was asked
+// on, and at each relay between them the one the question came up on. The relay it
+// joins at holds a link to it and names none, and a join refused names nobody.
+func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
+	t.Parallel()
+	host, relay, deep := relayedSession(t)
+	for _, tt := range []struct {
+		at   *Membership
+		want [3]uint32 // the link named at the host, the relay and the one behind it
+	}{{deep, [3]uint32{2, 3, 0}}, {relay, [3]uint32{2, 0, 0}}} {
+		leaf, err := relayedPlace(tt.at, nil, network.NewKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got [3]uint32
+		for i, m := range []*Membership{host, relay, deep} {
+			got[i] = linksOf(m).carried[uint32(leaf)]
+		}
+		if got != tt.want {
+			t.Errorf("a join at relay %d names the links %v, want %v", tt.at.localParticipant(), got, tt.want)
+		}
+	}
+	_, err := deep.relayAssign(3, network.Admission{Nonce: "not issued"})
+	if on, named := linksOf(relay).carried[0]; err == nil || named {
+		t.Errorf("a join answered %v named nobody carried on link %d at the relay it passed", err, on)
 	}
 }
 

@@ -115,14 +115,15 @@ func (m *Membership) Downstream() (out []uint32) {
 }
 
 // relayLinks is the network system as the session layer asks it about paths:
-// whether this run reaches its authority and on which link, and whose artifacts it
-// carries there.
+// whether this run reaches its authority and on which link, whose artifacts it
+// carries there, and on which link one it holds none to is carried here.
 type relayLinks interface {
 	Reaches() bool
 	Up() uint32
 	Carries(id uint32) bool
 	Relays(id uint32) bool
 	Carry(id uint32)
+	CarriedOn(id, on uint32)
 }
 
 // links runs fn on the network system under the world lock; a run without one

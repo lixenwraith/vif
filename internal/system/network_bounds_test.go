@@ -96,7 +96,7 @@ func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 // TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource: the forward window comes
 // before the epoch window, which takes any tick above a source's newest: one epoch
 // near the end of the range would carry that there, and have every ordinary one after
-// it refused as late.
+// it refused as late, a committed copy where it applies and a raw one at a relay.
 func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
@@ -110,6 +110,18 @@ func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 	s.scheduleCrossings(1, boundsBatch(t, 2, 1, 2, 2, 0))
 	if got := scheduledCount(s); got != 2 {
 		t.Fatalf("ordinary artifacts after a refused epoch scheduled = %d, want 2", got)
+	}
+
+	port := &linkedPort{peers: []uint32{1, 3}}
+	relay := sessionSystem(t, 2, 100, port)
+	relay.Carry(3)
+	relay.scheduleCrossings(3, rawBatch(t, 3, 1<<62))
+	if got := relay.statRefusedTick.Load(); len(port.sent) != 0 || got != 1 {
+		t.Fatalf("a relay passed on %d raw epochs from beyond the horizon and counted %d, want none and one", len(port.sent), got)
+	}
+	relay.scheduleCrossings(3, rawBatch(t, 3, 100))
+	if len(port.sent) != 1 {
+		t.Fatalf("a relay passed on %d of its source's ordinary epochs after a refused one, want 1", len(port.sent))
 	}
 }
 
