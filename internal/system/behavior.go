@@ -609,6 +609,8 @@ func (s *BehaviorSystem) leave(header core.Entity, program uint8, effect compone
 // column and row keep the footprint inside the map, and the edge's reflection
 // sets it back on the cell it stood on, which the walls left free.
 func (s *BehaviorSystem) integrate(c *behaviorCtx) {
+	k := &c.kinetic.Kinetic
+	k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, bodySpeedMax)
 	pos, ok := s.world.Positions.GetPosition(c.entity)
 	if c.frozen || !ok {
 		return
@@ -618,7 +620,7 @@ func (s *BehaviorSystem) integrate(c *behaviorCtx) {
 		return s.world.Positions.BlocksArea(vmath.Area{X: left, Y: top, Width: foot.Width, Height: foot.Height}, component.WallBlockKinetic)
 	}
 	x, y, motion := physics.IntegrateWithBounce(
-		&c.kinetic.Kinetic,
+		k,
 		c.dtSec,
 		foot.HeaderX, foot.HeaderY,
 		foot.HeaderX, config.MapWidth-(foot.Width-foot.HeaderX),
@@ -1274,7 +1276,8 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		if m.Duration <= 0 {
 			return
 		}
-		remaining := max(m.Duration-m.Elapsed, parameter.BehaviorChargeRemainingMin).Seconds()
+		// No less than the tick: a step sooner than its end would carry it past the cell
+		remaining := max((m.Duration - m.Elapsed).Seconds(), c.dtSec)
 		x, y := vmath.Point{X: c.behavior.TargetX, Y: c.behavior.TargetY}.Center()
 		c.kinetic.VelX = (x - c.kinetic.PreciseX) / remaining
 		c.kinetic.VelY = (y - c.kinetic.PreciseY) / remaining

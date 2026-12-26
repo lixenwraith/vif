@@ -1080,6 +1080,32 @@ func TestAHitOfNoVelocityMovesNothing(t *testing.T) {
 	}
 }
 
+// TestAHitThrowsNoFasterThanARowSays: a wind throws at the speed its hit carries, which a
+// participant's crossing names. However great, its target ends at a speed its row may say,
+// thrown by a strength it may, and one a gale blows at throws as it did.
+func TestAHitThrowsNoFasterThanARowSays(t *testing.T) {
+	w, first, _ := testCursorWorld(t)
+	combat := ready(NewCombatSystem(w)).(*CombatSystem)
+	target := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(target, component.PositionComponent{X: 8, Y: 5})
+	for _, carried := range []float64{parameter.BoostGaleWind, 1e7, 1e60, 1e99} {
+		w.Components.Kinetic.SetComponent(target, component.KineticComponent{})
+		w.Components.Combat.SetComponent(target, component.CombatComponent{
+			OwnerEntity: target, CombatEntityType: component.CombatEntitySwarm, HitPoints: 1 << 20,
+		})
+		combat.applyHitDirect(&event.CombatAttackDirectRequestPayload{
+			OwnerEntity: first, OriginEntity: first, TargetEntity: target, HitEntity: target,
+			OriginVelX: carried, HasVelocity: true, AttackType: component.CombatAttackGale,
+		})
+		k, _ := w.Components.Kinetic.GetComponent(target)
+		c, _ := w.Components.Combat.GetComponent(target)
+		speed, strength := math.Hypot(k.VelX, k.VelY), c.KineticStrength
+		if most := bodySpeedMax * (1 + 1e-9); !(speed > 0 && speed <= most && strength > 0 && strength <= most) {
+			t.Errorf("a gale at %g throws its target at %g with strength %g, want neither past %g", carried, speed, strength, bodySpeedMax)
+		}
+	}
+}
+
 func TestKnockbackAndStunImmunityCoverAllPlayersAndWeapons(t *testing.T) {
 	w, first, second := testCursorWorld(t)
 	combat := ready(NewCombatSystem(w)).(*CombatSystem)

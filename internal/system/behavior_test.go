@@ -198,6 +198,46 @@ func TestAWardenWindsUpPastItsRangeThenChargesTheCellItStored(t *testing.T) {
 	}
 }
 
+// TestAChargeHeldBackGoesNoFurtherThanItsCell: a charge a wall held back asks for the rest
+// of its way in the rest of its time, which may be a sliver of a tick. Its step still takes
+// the tick, so it lands on the cell it stored and not past it.
+func TestAChargeHeldBackGoesNoFurtherThanItsCell(t *testing.T) {
+	ctx, s, header := newWardenWorld(t, wardenX+40, wardenY)
+	w := ctx.World
+	b, _ := w.Components.Behavior.GetPtr(header)
+	k, _ := w.Components.Kinetic.GetPtr(header)
+	stepBehaviors(w, s)
+	stepWhile(t, w, s, b, wardenWind)
+	at, _ := w.Positions.GetPosition(header)
+	b.Machine.Elapsed = b.Machine.Duration - parameter.GameUpdateInterval - time.Millisecond // a step advances it first
+	left := float64(b.TargetX - at.X)
+	stepBehaviors(w, s)
+	at, _ = w.Positions.GetPosition(header)
+	if most := left/parameter.GameUpdateInterval.Seconds() + 20; left < 20 || at.X != b.TargetX || k.VelX > most {
+		t.Fatalf("a millisecond before its end a charge %g columns short lands at column %d at %g columns a second, want its cell's %d at %g at most",
+			left, at.X, k.VelX, b.TargetX, most)
+	}
+}
+
+// TestADataSpeciesMovesWithinWhatItsRowSays: whatever its physics, its charge and what hit
+// it add up to, a body moves at bodySpeedMax at most, every bounce kept, so its row stays one
+// a peer's decoded world may hold.
+func TestADataSpeciesMovesWithinWhatItsRowSays(t *testing.T) {
+	ctx, s, header := newWardenWorld(t, wardenX+8, wardenY)
+	w := ctx.World
+	b, _ := w.Components.Behavior.GetPtr(header)
+	w.Resources.Behaviors[b.Program].Restitution = 1
+	k, _ := w.Components.Kinetic.GetPtr(header)
+	for tick := range 20 {
+		k.VelX, k.VelY = 3*component.SpeedMax, -component.SpeedMax
+		stepBehaviors(w, s)
+		world := w.CaptureSharedWorld()
+		if err := w.ValidateSharedWorld(&world); err != nil || math.Hypot(k.VelX, k.VelY) > bodySpeedMax*(1+1e-9) {
+			t.Fatalf("tick %d: a body moves at %g, %g, want %g at most: %v", tick, k.VelX, k.VelY, bodySpeedMax, err)
+		}
+	}
+}
+
 // TestALandingProbedAtItsPostFliesTheBodyBackToItsSpawnCell: to = "post" names the
 // cell the header spawned on, so a sortie that stored its target's cell stores its
 // post next

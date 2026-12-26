@@ -1281,8 +1281,9 @@ target = "Roam"
 - The physics: a key `[prototype.physics]` leaves out keeps its default, the
   `Behavior*` values in `internal/parameter`: speed 8, accel 6, drag 2, no arrival
   steering, the homing's half-cell snap and restitution 0.5.
-  `Home` steers by all but the restitution, which every move bounces by. Each value
-  is finite and at least 0, accel above it, and restitution at most 1. `cave`'s
+  `Home` steers by all but the restitution, which every move bounces by. Each value is
+  finite and 0 to 100,000 (`component.SpeedMax`), accel above 0, and restitution at
+  most 1; a body moves at half that at most, whatever its charge or its orbit asks. `cave`'s
   first raider rank gives the snake's values and each later rank its own, slower.
 - `trigger`: `Timeout` (a timed entry ran out; it takes no guard, so guard its
   candidates), `Tick` (before the state's tick) or `AfterTick` (after it, so

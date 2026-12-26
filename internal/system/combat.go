@@ -370,8 +370,19 @@ func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, 
 	if attack.Wind {
 		ratio *= math.Hypot(dirX, dirY)
 	}
-	return physics.OffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
+	x, y := physics.OffsetCollisionImpulse(dirX, dirY, offsetX, offsetY, p.OffsetInfluence,
 		ratio, p.AngleSpread, p.ImpulseMin, p.ImpulseMax, rng)
+	return vmath.ClampMagnitude(x, y, bodySpeedMax)
+}
+
+// bodySpeedMax is the most a data species moves at or a hit throws a body at, whatever a
+// program or a crossing asks: half what a row may say, room for a push before it moves again.
+const bodySpeedMax = component.SpeedMax / 2
+
+// throw lands a knockback on a body.
+func throw(k *physics.Kinetic, impulseX, impulseY float64, mode physics.ImpulseMode) {
+	physics.ApplyImpulseMode(k, impulseX, impulseY, mode)
+	k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, bodySpeedMax)
 }
 
 // attack is the profile an attack family from attacker lands on target with: a data
@@ -998,7 +1009,7 @@ func (s *CombatSystem) applyCollision(id event.CrossingID, salt uint64, target *
 		s.statKineticImmune.Add(1)
 		return false
 	}
-	physics.ApplyImpulseMode(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
+	throw(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
 	s.statKnock.Add(1)
 	return true
 }
@@ -1065,7 +1076,7 @@ func (s *CombatSystem) applyAreaKnockback(payload *event.CombatAttackAreaRequest
 		s.statKineticImmune.Add(1)
 		return false
 	}
-	physics.ApplyImpulseMode(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
+	throw(&kinetic.Kinetic, impulseX, impulseY, attack.Collision.Mode)
 	s.statKnock.Add(1)
 	return true
 }

@@ -309,6 +309,8 @@ func (d *prototypeDoc) prototype(name string, species component.SpeciesType, loo
 			fail("physics: %s %v is not finite", k.key, *v)
 		case *v < 0:
 			fail("physics: %s %v is negative", k.key, *v)
+		case *v > component.SpeedMax:
+			fail("physics: %s %v is past %v", k.key, *v, float64(component.SpeedMax))
 		default:
 			*k.set = *v
 		}
