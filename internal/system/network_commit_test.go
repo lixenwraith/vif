@@ -549,25 +549,28 @@ func TestACorrectionIsTakenOffTheWayUpWhereThereIsOne(t *testing.T) {
 }
 
 // TestAResetKeepsTheFirstWorldOfTheRunItEnters: the next run's first world comes as a
-// guest's own reset is on its way, which may land between two of its chunks. What came of
-// it is kept, and what came of the run that ends goes with that.
+// guest's own reset is on its way, which may land between two of its chunks: the transfer
+// completes past it, behind a half of the last run's as ahead of it.
 func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
 	t.Parallel()
-	for run, taken := range []int{0, 1} {
-		s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
-		var took int
-		s.world.Resources.Network.OnCorrection = func(uint32, []byte) { took++ }
-		chunks, err := link.EncodeSnapshotChunksOf(uint64(run), 100, true, []byte("a world"), 4)
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	var took []string
+	s.world.Resources.Network.OnCorrection = func(_ uint32, body []byte) { took = append(took, string(body)) }
+	chunk := func(run uint64, body string, i int) {
+		t.Helper()
+		chunks, err := link.EncodeSnapshotChunksOf(run, 100, true, []byte(body), 4)
 		if err != nil || len(chunks) != 2 {
 			t.Fatalf("%d chunks: %v", len(chunks), err)
 		}
-		s.dispatchMessage(1, &link.Message{Type: network.MsgStateCorrection, Payload: chunks[0]})
-		s.world.Resources.Event.Queue.NextRun()
-		s.Init()
-		s.dispatchMessage(1, &link.Message{Type: network.MsgStateCorrection, Payload: chunks[1]})
-		if took != taken {
-			t.Errorf("entering run 1 between two chunks of a world of run %d, %d were taken, want %d", run, took, taken)
-		}
+		s.dispatchMessage(1, &link.Message{Type: network.MsgStateCorrection, Payload: chunks[i]})
+	}
+	chunk(0, "the old", 0)
+	chunk(1, "the new", 0)
+	s.world.Resources.Event.Queue.NextRun()
+	s.Init()
+	chunk(1, "the new", 1)
+	if !slices.Equal(took, []string{"the new"}) {
+		t.Errorf("a reset between two chunks of the next run's world left %q taken, want that world", took)
 	}
 }
 
