@@ -1,6 +1,8 @@
 package renderer
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -252,6 +254,11 @@ func TestTheLandingMarkerBlinksOnTheFootprintCenterUntilTheLanding(t *testing.T)
 	w.Components.Behavior.SetComponent(raider, b)
 	if bg := marked(30, 6); bg != visual.RgbLandingBlink[0] {
 		t.Fatalf("a state entered later than its frame marked %v, want the first step's %v", bg, visual.RgbLandingBlink[0])
+	}
+	b.Machine.Elapsed = (math.MaxInt32 + 1) * visual.LandingBlinkStep // a step past a 32-bit count
+	w.Components.Behavior.SetComponent(raider, b)
+	if bg := marked(30, 6); !slices.Contains(visual.RgbLandingBlink[:], bg) {
+		t.Fatalf("a state never left marked %v, want a step's color", bg)
 	}
 
 	// The 4x2 swarm, its header second on the top row, centers a cell right and down
