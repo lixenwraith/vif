@@ -9,6 +9,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/journal"
+	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -566,34 +567,40 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 }
 
 // TestAStalledEndComesBackOntoTheAuthoritysWorld: one end stands still for 720 ticks while
-// the other plays on, then each runs as its scheduler paces it. A guest that stood still
-// takes the authority's clock in one jump, inside the horizon its epochs moved. One whose
-// host did is further ahead than a correction may be projected over: it waits the gap out,
-// asking for nothing it could not install, and is corrected again from there.
+// the rest play on, then each runs as its scheduler paces it. A guest that stood still
+// takes the authority's clock in one jump, inside the horizon its epochs moved, behind a
+// relay too, which sends a quiet link none. One whose host did is further ahead than a
+// correction may be projected over: it waits the gap out, asking for nothing meanwhile.
 func TestAStalledEndComesBackOntoTheAuthoritysWorld(t *testing.T) {
 	t.Parallel()
 	const stall = 720
 	for _, tc := range []struct {
-		name     string
-		hostWent bool // the host played on, and its guest stood still
-		within   int
+		name   string
+		links  [][2]int
+		stands int // which of them stands still
+		within int
 	}{
-		{"the guest", true, 2 * parameter.NetworkCommitLateTicks},
-		{"the host", false, stall + 2*parameter.NetworkPaceWindow},
+		{"the guest", [][2]int{{1, 2}}, 1, 2 * parameter.NetworkCommitLateTicks},
+		{"a relay's guest", [][2]int{{1, 2}, {2, 3}}, 2, 2 * parameter.NetworkCommitLateTicks},
+		{"the host", [][2]int{{1, 2}}, 0, stall + 2*parameter.NetworkPaceWindow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			apps := meshSession(t, 0x5EEDBEEF, 2, [][2]int{{1, 2}})
-			host, guest := apps[0], apps[1]
+			apps := meshSession(t, 0x5EEDBEEF, len(tc.links)+1, tc.links)
+			host, guest := apps[0], apps[len(apps)-1]
 			fight, _ := shapedFightOf(t, apps, link.LinkShape{})
+			mode.ExecuteCommand(host.Context(), "speed 8") // the stall inside what a link and a silent person are given
 			fight(100)
 			for range stall {
-				if tc.hostWent {
-					host.Tick(1)
-					_ = host.corrections.PublishDue()
-				} else {
-					guest.Tick(1)
-					guest.ApplyPendingCorrections()
+				for i, a := range apps {
+					if i == tc.stands {
+						continue
+					}
+					if a.Tick(1); a == host {
+						_ = host.corrections.PublishDue()
+					} else {
+						a.ApplyPendingCorrections()
+					}
 				}
 			}
 
