@@ -1462,9 +1462,9 @@ func (u *Authority) ForgetReachable(id link.PeerID) {
 
 // onPeerList adopts one chain broadcast of exactly the term held, so one of a term it left
 // resurrects no departed peer, under that term's authority key, which the roster lacks for
-// a dedicated host. It comes down the ways up, or two would go round a ring of guests for
-// good: taken on a link this instance heeds, and passed on off its holder's own link where
-// that stands, an old relay's being a way up still. The holder takes none.
+// a dedicated host. Taken on a link this instance heeds, and passed on only off its way
+// up, its holder's own link where that stands, an old relay's being one still: two would
+// go round a ring of guests for good. The holder takes none.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
 	if err != nil || !u.heeds(from) {
@@ -1480,7 +1480,7 @@ func (u *Authority) onPeerList(from uint32, body []byte) {
 	}
 	u.mu.Unlock()
 	switch {
-	case changed && (from == uint32(rec.Authority) || !u.linked(rec.Authority)):
+	case changed && u.inst.WayUp(from) && (from == uint32(rec.Authority) || !u.linked(rec.Authority)):
 		u.flood(network.MsgPeerList, from, body)
 	case !mine && !taken:
 		u.statRefused.Add(1)

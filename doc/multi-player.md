@@ -1054,9 +1054,9 @@ is the whole of the agreement, and it needs no barrier crossing.
 holder of the term it names and taken only for the term the receiver holds
 (`Authority.onPeerList`), each entry held to what a dial can use
 (`SuccessionChain.Valid`). It is taken where news of the authority is (§5.1), and passed
-on only as the holder's own link brought it where one stands, so it comes down a tree:
-of two published close together everyone ends on the newer, and neither goes round a
-ring of guests. A
+on only as the way up brought it, the holder's own link where that stands, so it comes
+down a tree: of two published close together everyone ends on the newer, and neither
+goes round a ring of guests. A
 departure drops the entry locally on every instance, because the departure crossing
 already reaches every instance at one agreed tick.
 

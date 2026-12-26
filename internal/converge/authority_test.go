@@ -203,39 +203,47 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	check("its holder's, off any link with no way up", runs[2], 1, by(holder, held, 2, whole...), true, false)
 }
 
-// TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes at once,
-// everyone holds the second in the end, one behind a relay or two as they passed it on,
-// and neither goes round a ring of guests for good: a relayed one, its relay and the first
-// candidate, or three that each joined through another, one of them relayed again since.
+// TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes, at once
+// or while any one guest stands still, everyone holds the second in the end, one behind a
+// relay or two as they passed it on, and neither goes round a ring of guests for good: a
+// relayed one, its relay and the first candidate; three that each joined through another,
+// one of them relayed again since; or three whose relay goes with the chains sent.
 func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	t.Parallel()
 	for ring, c := range map[string]struct {
 		links [][2]int
 		up    map[int]uint32 // whom each follows the holder through, or once did
+		cut   bool           // that one having gone
 	}{
-		"of a relay":    {[][2]int{{1, 2}, {1, 4}, {2, 3}, {2, 4}, {3, 4}, {3, 5}}, map[int]uint32{3: 2, 5: 3}},
-		"of old relays": {[][2]int{{1, 3}, {1, 4}, {2, 3}, {2, 4}, {3, 4}, {2, 5}}, map[int]uint32{2: 4, 3: 2, 4: 3, 5: 2}},
+		"of a relay":    {[][2]int{{1, 2}, {1, 4}, {2, 3}, {2, 4}, {3, 4}, {3, 5}}, map[int]uint32{3: 2, 5: 3}, false},
+		"of old relays": {[][2]int{{1, 3}, {1, 4}, {2, 3}, {2, 4}, {3, 4}, {2, 5}}, map[int]uint32{2: 4, 3: 2, 4: 3, 5: 2}, false},
+		"with no relay": {[][2]int{{1, 2}, {2, 3}, {2, 4}, {2, 5}, {3, 4}, {3, 5}, {4, 5}}, map[int]uint32{3: 2, 4: 2, 5: 2}, true},
 	} {
-		runs := session(t, 5, c.links)
-		for id, up := range c.up {
-			runs[id-1].world.path = up
-		}
-		for _, addr := range []string{"10.0.0.4:7777", "10.0.0.4:7778"} {
-			runs[0].u.appendChain(4, addr)
-			runs[0].u.PublishChain()
-		}
-		want := runs[0].u.Chain()
-		deliver(runs, 6)
-		for i, r := range runs {
-			in, left := make([]link.Inbound, 64), 0
-			for _, m := range in[:r.world.port.(*link.MeshPort).Drain(in)] {
-				if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
-					left++
+		for _, still := range []uint32{0, 2, 3, 4, 5} {
+			runs := session(t, 5, c.links)
+			for id, up := range c.up {
+				runs[id-1].world.path, runs[id-1].world.cut = up, c.cut
+			}
+			for _, addr := range []string{"10.0.0.4:7777", "10.0.0.4:7778"} {
+				runs[0].u.appendChain(4, addr)
+				runs[0].u.PublishChain()
+				if still != 0 {
+					deliver(slices.DeleteFunc(slices.Clone(runs), func(r *run) bool { return r.world.local == still }), 3)
 				}
 			}
-			if refused := r.stat("network.term_refused"); refused != 0 || left != 0 || !slices.Equal(r.u.Chain(), want) {
-				t.Errorf("round a ring %s, participant %d holds %v, refused %d and is sent %d more; want the holder's %v and none",
-					ring, i+1, r.u.Chain(), refused, left, want)
+			want := runs[0].u.Chain()
+			deliver(runs, 6)
+			for i, r := range runs {
+				in, left := make([]link.Inbound, 64), 0
+				for _, m := range in[:r.world.port.(*link.MeshPort).Drain(in)] {
+					if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
+						left++
+					}
+				}
+				if refused := r.stat("network.term_refused"); refused != 0 || left != 0 || !slices.Equal(r.u.Chain(), want) {
+					t.Errorf("round a ring %s, participant %d still, participant %d holds %v, refused %d and is sent %d more; want the holder's %v and none",
+						ring, still, i+1, r.u.Chain(), refused, left, want)
+				}
 			}
 		}
 	}

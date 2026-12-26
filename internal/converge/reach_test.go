@@ -67,7 +67,8 @@ func TestADeclaredAddressIsCompletedFromTheConnection(t *testing.T) {
 // TestADoorIsNotedAsTheLinkItIs: a relay's door joins the chain as the port it bound,
 // held to a declared address's rule, or as the link a router gave it, which names a
 // session, at a host the others reach and a port a dial takes. What is no link, a site or
-// longer than a line joins as nothing.
+// longer than a line joins as nothing. A relay another host admitted is where the door it
+// has already says.
 func TestADoorIsNotedAsTheLinkItIs(t *testing.T) {
 	t.Parallel()
 	const name, afar, here = "/0123456789abcdef", "203.0.113.9:51000", "127.0.0.1:51000"
@@ -94,6 +95,20 @@ func TestADoorIsNotedAsTheLinkItIs(t *testing.T) {
 		host.r.NoteDoor(2, tt.door)
 		if got, _ := host.u.Chain().Door(2); got != tt.want {
 			t.Errorf("a relay's door sent as %.60q is noted as %.60q, want %q", tt.door, got, tt.want)
+		}
+	}
+	host.r.Forget(2)
+	for _, tt := range []struct{ had, door, want string }{
+		{"vif://127.0.0.1:7777/before", "vif://127.0.0.1:7777" + name, "vif://127.0.0.1:7777" + name},
+		{"vif://[fe80::9%eth0]:7777/before", "vif://[fe80::7%eth0]:7777" + name, "vif://[fe80::7%eth0]:7777" + name},
+		{"203.0.113.9:7001", "vif://127.0.0.1:7777" + name, "203.0.113.9:7001"},
+		{"", "vif://127.0.0.1:7777" + name, ""},
+	} {
+		host.u.ForgetReachable(2)
+		host.u.noteDoor(2, tt.had)
+		host.r.NoteDoor(2, tt.door)
+		if got, _ := host.u.Chain().Door(2); got != tt.want {
+			t.Errorf("the door %q of a relay another host admitted, sent as %q since, is noted as %q, want %q", tt.had, tt.door, got, tt.want)
 		}
 	}
 }

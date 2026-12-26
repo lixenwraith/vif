@@ -169,8 +169,8 @@ func (r *Reach) NoteDeclared(id link.PeerID, report network.JoinerReport) {
 
 // NoteDoor puts one participant's door in the chain: a bare port completed from the
 // stream it joined on, as a declared port is, or a link a router gave it, which names a
-// session, as it is written. Only the coordinator runs it, under the world lock the step
-// arrived under.
+// session, as it is written. One another host admitted is where the door it has says.
+// Only the coordinator runs it, under the world lock the step arrived under.
 func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	if r == nil || id == 0 || door == "" {
 		return
@@ -181,6 +181,11 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	addr, ok := resolveDeclared(door, remote)
 	if !ok {
 		own, _, _ := net.SplitHostPort(remote)
+		if remote == "" {
+			had, _ := r.authority.Chain().Door(id)
+			e, _ := link.ParseEndpoint(had)
+			own = e.Hostname()
+		}
 		if e, ok := network.ChainDoor(door); !ok || e.Name == "" || !othersReach(e.Hostname(), own) {
 			return
 		}
