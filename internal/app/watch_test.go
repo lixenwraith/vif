@@ -222,11 +222,9 @@ func TestAViewerHoldsItsHostsWorldTickForTick(t *testing.T) {
 
 // TestAFeedOverAFightReadsItsCost is the feed's reading, run with VIF_FEED=1: a
 // session of VIF_FEED_PLAYERS (2) fights for VIF_FEED_TICKS (2400) with a viewer in
-// step. It prints the feed's bytes, counted once however many viewers it is copied
-// to, beside what the host sent each guest, and each starting point: its size, its
-// capture's stall on the host, its encoding, and what it moved of the viewer's world.
-// VIF_FEED_DOMAIN=player has the host show its own player domain, whose extra
-// records it prints.
+// step. It prints the feed's bytes beside what the host sent each guest, and each
+// starting point: its size, its stall on the host, its encoding and what it moved.
+// VIF_FEED_DOMAIN=player adds the host's own player domain.
 func TestAFeedOverAFightReadsItsCost(t *testing.T) {
 	if os.Getenv("VIF_FEED") == "" {
 		t.Skip("set VIF_FEED=1 to run the feed's reading")

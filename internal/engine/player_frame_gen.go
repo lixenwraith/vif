@@ -627,7 +627,7 @@ func leavesSpirit(dst []int64, v *component.SpiritComponent) []int64 {
 func setLeavesSpirit(v *component.SpiritComponent, r *leafReader) {
 	takeUint(&v.Pattern, r)
 	takeInt(&v.Color, r)
-	takeSlice(&v.Parts, r)
+	takeSlice(&v.Parts, r, 8)
 	for i := range v.Parts {
 		takeFloat(&v.Parts[i].FromX, r)
 		takeFloat(&v.Parts[i].FromY, r)
@@ -741,7 +741,7 @@ func leavesFlash(dst []int64, v *component.FlashComponent) []int64 {
 }
 
 func setLeavesFlash(v *component.FlashComponent, r *leafReader) {
-	takeSlice(&v.Cells, r)
+	takeSlice(&v.Cells, r, 10)
 	for i := range v.Cells {
 		takeInt(&v.Cells[i].X, r)
 		takeInt(&v.Cells[i].Y, r)
@@ -774,7 +774,7 @@ func leavesFadeout(dst []int64, v *component.FadeoutComponent) []int64 {
 }
 
 func setLeavesFadeout(v *component.FadeoutComponent, r *leafReader) {
-	takeSlice(&v.Cells, r)
+	takeSlice(&v.Cells, r, 10)
 	for i := range v.Cells {
 		takeInt(&v.Cells[i].X, r)
 		takeInt(&v.Cells[i].Y, r)

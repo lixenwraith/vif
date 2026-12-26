@@ -274,6 +274,22 @@ func TestADecoderHoldsOneDomainsWorth(t *testing.T) {
 	}
 }
 
+// TestALengthIsHeldToTheLeavesItsElementsTake: a row that names more of a slice's elements
+// than the leaves behind the length lay out is refused at the length, with none made.
+func TestALengthIsHeldToTheLeavesItsElementsTake(t *testing.T) {
+	const cells = 3
+	leaves := leavesFlash(nil, &component.FlashComponent{Cells: make([]component.EffectCell, cells)})
+	var v component.FlashComponent
+	r := leafReader{src: leaves}
+	if setLeavesFlash(&v, &r); r.bad || r.pos != len(leaves) || len(v.Cells) != cells {
+		t.Fatalf("%d cells of %d leaves read as %d, refused %t", cells, len(leaves), len(v.Cells), r.bad)
+	}
+	r = leafReader{src: leaves[:len(leaves)-1]}
+	if setLeavesFlash(&v, &r); !r.bad || v.Cells != nil {
+		t.Fatalf("%d cells a leaf short made %d, refused %t", cells, len(v.Cells), r.bad)
+	}
+}
+
 // cutFrames lays frames out as FuzzPlayerFramesAreTakenWholeOrRefused reads them, each
 // behind its length.
 func cutFrames(frames ...[]byte) (out []byte) {

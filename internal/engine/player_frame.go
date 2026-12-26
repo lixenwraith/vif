@@ -752,11 +752,12 @@ func takeString[T ~string](p *T, r *leafReader) {
 	*p = T(b)
 }
 
-func takeSlice[T any](p *[]T, r *leafReader) {
+// takeSlice reads a slice's length, an element taking least leaves or more.
+func takeSlice[T any](p *[]T, r *leafReader, least int) {
 	switch n := r.next(); {
 	case n == 0:
 		*p = nil
-	case n < 0 || n-1 > int64(len(r.src)-r.pos):
+	case n < 0 || n-1 > int64((len(r.src)-r.pos)/least):
 		r.bad = true
 		*p = nil
 	default:

@@ -41,7 +41,7 @@ func columnFuncs(defs Definitions) []ColumnFunc {
 		out = append(out, ColumnFunc{
 			Field:  fields[i],
 			Type:   name,
-			Least:  1 + leastBytes(obj.Type()), // its entity's
+			Least:  1 + least(obj.Type(), true), // its entity's
 			Encode: strings.Join(g.enc, "\n"),
 			Decode: strings.Join(g.dec, "\n"),
 		})
@@ -88,11 +88,11 @@ func (g *columnGen) walk(t types.Type, loops []string, expr, where string) {
 		g.elements(u.Elem(), loops, expr, where)
 	case *types.Slice:
 		// What an element takes at the least bounds what a length may claim.
-		least := leastBytes(u.Elem())
-		if least == 0 {
+		n := least(u.Elem(), true)
+		if n == 0 {
 			panic(fmt.Sprintf("%s: a slice of %s, which has no column, cannot be bounded", where, u.Elem()))
 		}
-		g.column(loops, "dst = appendLen(dst, "+expr+")", fmt.Sprintf("readSlice(&%s, r, %d)", expr, least))
+		g.column(loops, "dst = appendLen(dst, "+expr+")", fmt.Sprintf("readSlice(&%s, r, %d)", expr, n))
 		g.elements(u.Elem(), loops, expr, where)
 	default:
 		panic(fmt.Sprintf("%s: %s has no column layout", where, t))
@@ -125,15 +125,15 @@ func basicColumn(u *types.Basic, where string) string {
 	panic(fmt.Sprintf("%s: %s has no column layout", where, u))
 }
 
-// leastBytes is the fewest bytes a value of t takes in its columns: a varint, a bool
-// and a length one each, a float its width.
-func leastBytes(t types.Type) int {
+// least is the fewest a value of t lays out to: a varint, a bool and a length one each,
+// and a float its width in columns, one as a leaf.
+func least(t types.Type, columns bool) int {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		switch u.Kind() {
-		case types.Float32:
+		switch k := u.Kind(); {
+		case columns && k == types.Float32:
 			return 4
-		case types.Float64:
+		case columns && k == types.Float64:
 			return 8
 		}
 		return 1
@@ -141,12 +141,12 @@ func leastBytes(t types.Type) int {
 		n := 0
 		for i := range u.NumFields() {
 			if f := u.Field(i); f.Exported() && reflect.StructTag(u.Tag(i)).Get("json") != "-" {
-				n += leastBytes(f.Type())
+				n += least(f.Type(), columns)
 			}
 		}
 		return n
 	case *types.Array:
-		return int(u.Len()) * leastBytes(u.Elem())
+		return int(u.Len()) * least(u.Elem(), columns)
 	case *types.Slice:
 		return 1 // its length
 	}
