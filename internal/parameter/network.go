@@ -613,6 +613,11 @@ const (
 	// its feed has sent no frame of: the run that played it left, or shows it no more.
 	FeedPlayerStaleTicks = 2 * FeedRecordTicks
 
+	// FeedPlayerHeld is the most rows and leaves a viewer holds of one player domain:
+	// what the largest record could carry whole at a byte each, so a domain grown past
+	// it is one its host could not send the next viewer either.
+	FeedPlayerHeld = 1 << 20
+
 	// FeedPlayerFrameBytes is what the changed rows of one tick's player frame may
 	// weigh before its larger stores take turns: a calm tick's fit whole, and in a
 	// storm of particles the few rows of a shot or a drain never wait behind them.

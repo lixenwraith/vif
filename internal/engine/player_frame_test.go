@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"encoding/binary"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -230,43 +232,117 @@ func TestAFrameOverItsBudgetSendsItsFewRowsAndTheRestInTurn(t *testing.T) {
 	}
 }
 
-// FuzzAPlayerFrameIsTakenWholeOrRefused: whatever bytes come as a frame, a decoder
-// takes them or refuses them, a refusal dropping what it held so that only a whole
-// frame starts it again, and what it took installs.
-func FuzzAPlayerFrameIsTakenWholeOrRefused(f *testing.F) {
-	src, glyph, mote, _ := playedWorld()
+// setFrame is a frame that sets n one-leaf rows of a store whole, from entity first on.
+func setFrame(flags byte, store, first, n int) []byte {
+	var rows storeLeaves
+	set := make([]int32, n)
+	for i := range n {
+		rows.leaves = append(rows.leaves, 1)
+		rows.add(core.MakeEntity(core.DomainPlayer, uint64(first+i)), 0)
+		set[i] = int32(i)
+	}
+	dst := binary.AppendUvarint([]byte{flags}, 1<<store)
+	dst = appendSet(appendIDs(dst, 0, nil), set, &rows)
+	return append(dst, 0) // no row changed
+}
+
+// TestADecoderHoldsOneDomainsWorth: frames of differences add rows to the domain held up
+// to parameter.FeedPlayerHeld rows and leaves over all its stores. The one that would pass
+// it is refused with what was held, and a whole frame starts the decoder again.
+func TestADecoderHoldsOneDomainsWorth(t *testing.T) {
+	t.Parallel()
+	const frames = 4
+	const rows = parameter.FeedPlayerHeld / frames / 2 // a row and its leaf each
+	var dec PlayerCoder
+	for i := range frames {
+		flags := byte(0)
+		if i == 0 {
+			flags = playerFrameKey
+		}
+		if err := dec.Decode(setFrame(flags, 3+i%2, 1+i*rows, rows)); err != nil {
+			t.Fatalf("frame %d of %d, %d rows each: %v", i+1, frames, rows, err)
+		}
+	}
+	if err := dec.Decode(setFrame(0, 3, 1+frames*rows, 1)); err == nil {
+		t.Fatalf("a row past the %d rows and leaves a decoder holds was taken", parameter.FeedPlayerHeld)
+	}
+	if err := dec.Decode(setFrame(0, 3, 1, 1)); !errors.Is(err, ErrPlayerFrameUnkeyed) {
+		t.Fatalf("after a refused frame differences read %v, want nothing held to apply them to", err)
+	}
+	if err := dec.Decode(setFrame(playerFrameKey, 3, 1, 1)); err != nil {
+		t.Fatalf("a whole frame did not start the decoder again: %v", err)
+	}
+}
+
+// cutFrames lays frames out as FuzzPlayerFramesAreTakenWholeOrRefused reads them, each
+// behind its length.
+func cutFrames(frames ...[]byte) (out []byte) {
+	for _, frame := range frames {
+		out = append(binary.AppendUvarint(out, uint64(len(frame))), frame...)
+	}
+	return out
+}
+
+// FuzzPlayerFramesAreTakenWholeOrRefused: whatever bytes come as a run of frames, a
+// decoder takes each or refuses it. One it took installs or is refused there, leaves no
+// more held than parameter.FeedPlayerHeld and touches no shared entity; one refused
+// drops what was held, so that only a whole frame starts the decoder again.
+func FuzzPlayerFramesAreTakenWholeOrRefused(f *testing.F) {
+	src, glyph, mote, flight := playedWorld()
 	var enc PlayerCoder
 	whole := enc.Encode(nil, src, false, 0)
 	src.DestroyEntity(glyph)
 	k, _ := src.Components.Kinetic.GetPtr(mote)
 	k.PreciseX = 1
 	differences := enc.Encode(nil, src, false, 0)
+	s, _ := src.Components.Spirit.GetPtr(flight)
+	s.Parts = append(s.Parts, component.SpiritPart{ToY: 8})
+	later := enc.Encode(nil, src, false, 0)
+	f.Add(cutFrames(whole, differences, later))
+	f.Add(cutFrames(differences, whole, later))
+	f.Add(cutFrames(whole, later, differences, whole, differences))
+	f.Add(cutFrames(whole, setFrame(0, 3, 40, 3), setFrame(playerFrameKey, 5, 1, 2), setFrame(0, 5, 2, 4)))
 	for _, frame := range [][]byte{whole, differences} {
-		for n := range len(frame) + 1 {
-			f.Add(frame[:n], n%2 == 0)
+		for n := 0; n <= len(frame); n += 1 + len(frame)/16 {
+			f.Add(cutFrames(whole, frame[:n], differences))
 		}
 	}
-	f.Fuzz(func(t *testing.T, frame []byte, held bool) {
+	f.Fuzz(func(t *testing.T, stream []byte) {
 		var dec PlayerCoder
-		if held {
-			if err := dec.Decode(whole); err != nil {
-				t.Fatal(err)
-			}
-		}
 		w := NewWorld()
-		if err := dec.Decode(frame); err == nil {
-			err = dec.Install(w, false)
-			for _, e := range w.Positions.Entities() {
-				if err == nil && e.Domain() != core.DomainPlayer {
-					t.Fatalf("a frame installed shared entity %d", e.ID())
-				}
-			}
-			if err == nil {
+		shared := w.CreateEntity(core.DomainShared)
+		w.Positions.SetPosition(shared, component.PositionComponent{X: 5, Y: 5})
+		for len(stream) > 0 {
+			n, k := binary.Uvarint(stream)
+			if k <= 0 {
 				return
 			}
-		}
-		if err := dec.Decode(differences); err == nil {
-			t.Fatal("a decoder that refused a frame took differences from it")
+			stream = stream[k:]
+			n = min(n, uint64(len(stream)))
+			frame := stream[:n]
+			stream = stream[n:]
+			keyed := len(frame) > 0 && frame[0]&playerFrameKey != 0
+			held := dec.held
+			err := dec.Decode(frame)
+			if err == nil && !held && !keyed {
+				t.Fatal("a decoder holding nothing took differences")
+			}
+			if err == nil {
+				size := 0
+				for i := range dec.last {
+					size += len(dec.last[i].entities) + len(dec.last[i].leaves)
+				}
+				if size > parameter.FeedPlayerHeld {
+					t.Fatalf("a decoder holds %d rows and leaves", size)
+				}
+				err = dec.Install(w, false)
+			}
+			if err != nil && dec.held {
+				t.Fatalf("a decoder that refused a frame (%v) kept what it held", err)
+			}
+			if got := w.CaptureSharedWorld().Positions; len(got) != 1 || got[0].Entity != shared {
+				t.Fatalf("a frame left the shared world holding %+v", got)
+			}
 		}
 		if err := dec.Decode(whole); err != nil {
 			t.Fatalf("a whole frame did not start a decoder again: %v", err)

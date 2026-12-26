@@ -10,6 +10,8 @@ import (
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
@@ -189,5 +191,40 @@ func TestAHostsOwnOneSeatRefusesADialForGood(t *testing.T) {
 	if err := m.fullLocked(); !errors.Is(err, &network.Refusal{Code: network.RefusalNoSeat}) || network.RetryOf(err) != network.RetryNever ||
 		!strings.Contains(err.Error(), "seats one player, so others can only spectate") {
 		t.Fatalf("a dial at a host whose one seat is its own was refused %v; want no seat, for good, others spectating", err)
+	}
+}
+
+// TestAViewerLetsGoOfADomainItsFeedShowsNoMore: a slot a viewer's feed has sent no frame
+// of for parameter.FeedPlayerStaleTicks is let go with what its coder held, the one shown
+// emptied from the viewer's world, and the slot's next whole frame starts it again.
+func TestAViewerLetsGoOfADomainItsFeedShowsNoMore(t *testing.T) {
+	t.Parallel()
+	const slot = 1
+	played := engine.NewWorld()
+	glyph := played.CreateEntity(core.DomainPlayer)
+	played.Components.Glyph.SetComponent(glyph, component.GlyphComponent{Rune: 'a'})
+	var enc engine.PlayerCoder
+	frame := func(whole bool) []byte { return enc.Encode([]byte{slot}, played, whole, 0) }
+
+	m := wraithWorld(component.CursorComponent{Slot: slot, PeerID: 2})(-1)
+	m.world.Watch()
+	m.world.Follow(slot, 0)
+	holds := func() bool { return m.world.Components.Glyph.HasEntity(glyph) }
+	m.receivePlayerFrame(frame(true))
+	for range parameter.FeedPlayerStaleTicks {
+		if m.takeShown(); !holds() {
+			t.Fatal("a viewer let go of the domain it looks at before it was stale")
+		}
+	}
+	if m.takeShown(); m.showings[slot] != nil || holds() {
+		t.Fatalf("past the stale ticks the slot is kept %t and its domain shown %t, want neither", m.showings[slot] != nil, holds())
+	}
+	m.receivePlayerFrame(frame(false))
+	if m.takeShown(); holds() {
+		t.Fatal("differences from a domain let go of were shown")
+	}
+	m.receivePlayerFrame(frame(true))
+	if m.takeShown(); !holds() {
+		t.Fatal("a whole frame did not show the slot again")
 	}
 }

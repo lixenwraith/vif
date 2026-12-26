@@ -866,6 +866,33 @@ func TestASpectatorOfThePlayerDomainHoldsWhatItsPlayerHeld(t *testing.T) {
 	holds(want, mustWatching(t, host.HostAddr())) // from that point and the frames since
 }
 
+// TestAPlayerDomainShownAgainGoesWhole: a host that shows its player domain again after its
+// viewers let go of it sends it whole, under the cut it stopped under, rather than the
+// differences from a frame nobody holds.
+func TestAPlayerDomainShownAgainGoesWhole(t *testing.T) {
+	t.Parallel()
+	host, guest, viewer := watchedSession(t)
+	began := host.Position().Tick
+	show := func(shown bool, ticks int) (glyphs int) {
+		host.Context().SpectatePlayer.Store(shown)
+		play(ticks, host, guest)
+		followTo(t, host, viewer)
+		return playerGlyphs(viewer)
+	}
+	if n := show(true, parameter.FeedRecordTicks); n == 0 || n != playerGlyphs(host) {
+		t.Fatalf("a viewer holds %d of its host's %d player glyphs", n, playerGlyphs(host))
+	}
+	if n := show(false, parameter.FeedPlayerStaleTicks+parameter.FeedRecordTicks); n != 0 {
+		t.Fatalf("a viewer holds %d player glyphs of a domain its host shows no more", n)
+	}
+	if n := show(true, parameter.FeedRecordTicks); n == 0 || n != playerGlyphs(host) {
+		t.Fatalf("shown again, a viewer holds %d of its host's %d player glyphs", n, playerGlyphs(host))
+	}
+	if at := host.Position().Tick; at >= began+parameter.FeedSyncTicks {
+		t.Fatalf("the host ran to tick %d, past the cut the domain was hidden under", at)
+	}
+}
+
 // TestABotsPlayerDomainReachesItsHoldersSpectators: a bot is a run of its own in its
 // holder's process, so a host whose spectate domain is player feeds its bots'
 // player domains as its own, and a viewer looking from one holds what the bot does.

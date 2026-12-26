@@ -426,8 +426,10 @@ func appendChanges(dst []byte, moved []int32, last, next *storeLeaves) []byte {
 	return dst
 }
 
-// Decode takes one frame Encode wrote and holds what it makes of the frame held. A
-// frame it cannot apply drops that: the next whole one starts it again.
+// Decode takes one frame Encode wrote and holds what it makes of the frame held, of
+// parameter.FeedPlayerHeld rows and leaves at most, as frames of differences could add
+// to it without end. A frame it cannot apply drops that: the next whole one starts it
+// again.
 func (c *PlayerCoder) Decode(frame []byte) error {
 	if len(frame) == 0 || frame[0]&^(playerFrameKey|playerFramePartial|playerFrameBlasts|playerFrameView) != 0 {
 		c.held = false
@@ -447,9 +449,15 @@ func (c *PlayerCoder) Decode(frame []byte) error {
 	if stores>>playerStoreCount != 0 {
 		r.fail("a store past the last")
 	}
+	held := 0
 	for i := range c.next {
+		holds := &c.last[i]
 		if stores&(1<<i) != 0 {
-			c.decodeStore(r, &c.last[i], &c.next[i])
+			c.decodeStore(r, holds, &c.next[i])
+			holds = &c.next[i]
+		}
+		if held += len(holds.entities) + len(holds.leaves); held > parameter.FeedPlayerHeld {
+			r.fail("a domain of over %d rows and leaves", parameter.FeedPlayerHeld)
 		}
 	}
 	if frame[0]&playerFrameBlasts != 0 {

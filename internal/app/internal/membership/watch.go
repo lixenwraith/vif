@@ -354,6 +354,7 @@ func (m *Membership) showPlayer() {
 	}
 	a := feeds()
 	if a == nil || !roster.Valid() {
+		m.shown.coder.Reset() // its viewers let go of a domain shown no more: shown again, it goes whole
 		return
 	}
 	st, slot := &m.shown, roster.LocalSlot()
@@ -398,8 +399,8 @@ func (m *Membership) receivePlayerFrame(body []byte) {
 
 // takeShown brings a viewer's player domain to that of the player it looks from,
 // where its feed still carries one, whole as it turns to that player, and empties
-// the one left of a player it does not: nothing else of a viewer's lays there.
-// Caller MUST hold updateMutex.
+// the one left of a player it does not: nothing else of a viewer's lays there. A slot
+// its feed has long sent no frame of is let go. Caller MUST hold updateMutex.
 func (m *Membership) takeShown() {
 	if !m.world.Watches() {
 		return
@@ -409,7 +410,9 @@ func (m *Membership) takeShown() {
 		if st == nil {
 			continue
 		}
-		if st.age++; st.age <= parameter.FeedPlayerStaleTicks && slot == int(m.world.Resources.Player.ViewSlot()) {
+		if st.age++; st.age > parameter.FeedPlayerStaleTicks {
+			m.showings[slot] = nil
+		} else if slot == int(m.world.Resources.Player.ViewSlot()) {
 			held = st
 		}
 	}

@@ -1784,8 +1784,12 @@ content among it.
   are written, and its own systems move what waits. Nothing Shared reads the
   player domain (D-1, D-12) and a viewer crosses nothing, so its shared world stays
   its host's. A domain its feed sent no frame of for `FeedPlayerStaleTicks` (20) is
-  emptied with the views (`engine.Uninstall`), its run gone or its host's domain
-  changed, and looking from another player it takes that one's whole, or none.
+  emptied with the views (`engine.Uninstall`) and its frames let go, its run gone or
+  its host's domain changed, so a run whose domain was not shown sends it whole
+  again; and looking from another player it takes that one's whole, or none. It holds
+  `FeedPlayerHeld` (1,048,576) rows and leaves of a domain at most, what one record
+  could carry whole, so a frame that would pass that is refused and the next whole
+  one awaited.
 
 Its cost is [Netcode design §3.8](netcode-design.md#38-the-feed).
 
