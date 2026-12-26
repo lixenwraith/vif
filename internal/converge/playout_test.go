@@ -245,22 +245,26 @@ func TestAWorldNotInstalledMeetsNoFloor(t *testing.T) {
 	}
 
 	guest.world.fails = nil
-	guest.world.advance(1)
-	at := guest.world.Position().Tick
-	whole, next := capture(at-1, 0), capture(at, 1)
-	body, err := snapshot.EncodeCapture(whole)
-	if err != nil {
-		t.Fatal(err)
-	}
-	guest.c.Receive(1, body)
-	if body, err = snapshot.EncodeCorrectionDelta(snapshot.DiffCapture(whole, next)); err != nil {
-		t.Fatal(err)
-	}
-	guest.c.Receive(1, body)
-	guest.c.Apply()
-	guest.c.Apply() // which reads the floor
-	if age, tick := guest.stat("snapshot.cadence_keyframe_age_ticks"), guest.world.installedTick(); age != 1 || tick != at {
-		t.Errorf("a whole world installed by the difference of tick %d after it reads as %d ticks old at tick %d, want one", tick, age, at)
+	for _, early := range []uint64{0, 2} { // one read at its tick, and one held for it
+		guest.world.advance(1)
+		at := guest.world.Position().Tick + early
+		whole, next := capture(at-1, 0), capture(at, 1)
+		body, err := snapshot.EncodeCapture(whole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guest.c.Receive(1, body)
+		if body, err = snapshot.EncodeCorrectionDelta(snapshot.DiffCapture(whole, next)); err != nil {
+			t.Fatal(err)
+		}
+		guest.c.Receive(1, body)
+		guest.c.Apply()
+		guest.world.advance(early)
+		guest.c.Apply()
+		guest.c.Apply() // which reads the floor
+		if age, tick := guest.stat("snapshot.cadence_keyframe_age_ticks"), guest.world.installedTick(); age != 1 || tick != at {
+			t.Errorf("%d ticks early, a whole world installed by the difference of tick %d after it reads as %d ticks old at tick %d, want one", early, tick, age, at)
+		}
 	}
 }
 
