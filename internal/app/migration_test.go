@@ -197,6 +197,41 @@ func TestASurvivorIsCarriedWhereItsReportNames(t *testing.T) {
 	}
 }
 
+// TestAPersonToldNothingOfItsNextHostAsksForItsRecord: a relay that took the term over,
+// none of what it sent of that having come, brings its index next. The person it carries
+// asks it for the record and has no way up until that comes, and follows it then.
+func TestAPersonToldNothingOfItsNextHostAsksForItsRecord(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x5EEDBEEF, 3, [][2]int{{1, 2}, {2, 3}}, 2)
+	localCursors(t, apps)
+	primeRetention(t, apps)
+
+	relay, person := apps[1], apps[2]
+	transportOf(t, person).SetShape(link.LinkShape{LossEvery: 1})
+	closeParticipant(apps[0])
+	if !settleAuthority(t, apps[1:2], func() bool { return relay.authority.State().Authoring() }) {
+		t.Fatalf("the relay took no term over: %+v", authorityOf(relay))
+	}
+	person.ApplyPendingCorrections()
+	transportOf(t, person).SetShape(link.LinkShape{})
+	if got := authorityOf(person); got.Authority != 1 || got.Migrating {
+		t.Fatalf("told nothing, the person holds %+v, want its lost host still", got)
+	}
+
+	if err := relay.corrections.Publish(); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	person.ApplyPendingCorrections()
+	if person.membership.Reaches() {
+		t.Fatal("the relay that brought a later term is the person's way up with no record of it")
+	}
+	relay.ApplyPendingCorrections()
+	person.ApplyPendingCorrections()
+	if got := authorityOf(person); got.Authority != 2 || got.Fork || !person.membership.Reaches() {
+		t.Fatalf("answered, the person holds %+v with a way up %t, want its relay's term", got, person.membership.Reaches())
+	}
+}
+
 // TestTheFirstGuestSucceedsAHostThatLeaves is the case every real session is, and the
 // one a quorum rule could never serve: one survivor out of a roster of two is a
 // majority of nothing, so under a vote it could only fork — a guest playing on with a
