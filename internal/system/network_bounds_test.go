@@ -139,7 +139,7 @@ func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 
 // TestTheScheduleIsBoundedByCountAndByBytes covers both ceilings. Two bounds
 // because a peer can spend the budget either way: many small artifacts, or few
-// large ones; the count is one participant's share, so a flood fills only its own.
+// large ones; each is one participant's share, so a flood fills only its own.
 func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 	t.Parallel()
 
@@ -166,8 +166,8 @@ func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 		s.mu.Lock()
 		held := s.scheduledBytes
 		s.mu.Unlock()
-		if held > parameter.NetworkScheduledBytes {
-			t.Fatalf("held %d bytes, ceiling is %d", held, parameter.NetworkScheduledBytes)
+		if held > parameter.NetworkScheduledBytes/parameter.MaxPlayers {
+			t.Fatalf("held %d bytes from one peer, its share is %d", held, parameter.NetworkScheduledBytes/parameter.MaxPlayers)
 		}
 		if s.statScheduleFull.Load() == 0 {
 			t.Fatal("the byte ceiling turned nothing away")

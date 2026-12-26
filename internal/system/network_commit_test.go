@@ -1671,22 +1671,28 @@ func uncommitted(t *testing.T, body []byte) []byte {
 	return body
 }
 
-// TestWhatAProjectionAppliesAgainIsBounded: the applied artifacts kept for a projection
-// keep to the replay suffix's records and to its bytes, the oldest going first.
+// TestWhatAProjectionAppliesAgainIsBounded: of the applied artifacts kept for a projection
+// each source's keep to the replay suffix's records and to its bytes, its oldest going
+// first and no other's with them, and all of them to its ticks.
 func TestWhatAProjectionAppliesAgainIsBounded(t *testing.T) {
 	t.Parallel()
-	const applied = 2 * parameter.SnapshotReplayRecords
+	const applied, tick = 2 * parameter.SnapshotReplayRecords, 100
 	for _, tc := range []struct{ pad, kept int }{
 		{0, parameter.SnapshotReplayRecords},
 		{1 << 10, parameter.SnapshotReplayBytes >> 10},
 	} {
-		s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
+		s := sessionSystem(t, 3, tick, &linkedPort{peers: []uint32{1}})
+		s.retainApplied([]barrierArtifact{{source: 1, applyTick: tick}})
 		for i := range uint64(applied) {
-			s.retainApplied([]barrierArtifact{{source: 2, applyTick: 100, frame: event.WireFrame{Seq: i + 1, Payload: make([]byte, tc.pad)}}})
+			s.retainApplied([]barrierArtifact{{source: 2, applyTick: tick, frame: event.WireFrame{Seq: i + 1, Payload: make([]byte, tc.pad)}}})
 		}
-		if got := len(s.applied); got != tc.kept || s.applied[got-1].frame.Seq != applied {
-			t.Errorf("of %d artifacts of %d bytes, %d are kept up to number %d, want the newest %d",
-				applied, tc.pad, got, s.applied[got-1].frame.Seq, tc.kept)
+		if got := len(s.applied) - 1; got != tc.kept || s.applied[0].source != 1 || s.applied[1].frame.Seq != uint64(applied-tc.kept+1) {
+			t.Errorf("of %d artifacts of %d bytes, %d are kept from number %d behind one of source %d, want the newest %d behind source 1's",
+				applied, tc.pad, got, s.applied[1].frame.Seq, s.applied[0].source, tc.kept)
+		}
+		s.retainApplied([]barrierArtifact{{source: 1, applyTick: tick + parameter.SnapshotReplayTicks + 1}})
+		if got := len(s.applied); got != 1 {
+			t.Errorf("%d artifacts are kept past the replay suffix's ticks, want the newest alone", got)
 		}
 	}
 }

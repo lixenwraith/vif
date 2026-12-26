@@ -935,28 +935,28 @@ ceiling, which is the largest gap two participants legitimately hold at once, pl
 one convergence floor for a peer running ahead. `NetworkScheduledMax` and
 `NetworkScheduledBytes` bound what is held inside that window — a count for many
 small artifacts and a byte total for few large ones, the same pair the replay
-suffix uses — and `NetworkScheduledPerSource` gives each participant an equal share
-of the count, so a flooding peer fills its own share rather than everyone's, here as
-in the port's queue. Those bound what is held, and `NetworkIngressBytesPerSecond` how
-fast, read from each link's own count of the bytes it decoded, whatever became of the
-frames (`LinkMeasuringPort.Ingress`); none bounds how much lands on one tick, where
-sixteen shares aimed together were 4,096 crossings into an event queue of 2,048, which
-drops its oldest unread. So a source
-lands `NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks
-after, wherever a tick is chosen: an instance stamps its own so, the commit moves a
-guest's past it on, and an instance behind its session applies its overdue copies
-a share a tick, oldest first. Every share landing at once is a quarter of the queue
-(`EventQueueSize / (4 * MaxPlayers)`), the rest left to the tick's own events and
-to what the crossings' handlers push, and a fight's most from one source on one
-tick was 19 (netcode design §3.5's harness). A larger queue would hold such a tick
-and still run it whole, and a schedule under the queue's size would bound what a
-source holds across its lead instead of what it lands at once. Both
-refusals are counted separately from a decode failure
-(`network.artifacts_refused_tick`, `network.artifacts_schedule_full`), because a
-frame this instance read and refused is a different diagnosis from one it could not
-read. What a source holds in the schedule, and its load a tick, are counted only for an
-epoch not taken already: one sent again against a full schedule costs 0.2 µs, and 6.3 µs
-where the counting comes first.
+suffix uses — and each participant has an equal share of both
+(`NetworkScheduledPerSource`), so a flooding peer fills its own rather than
+everyone's, here as in the port's queue. Those bound what is held, and
+`NetworkIngressBytesPerSecond` how fast, read from each link's own count of the bytes
+it decoded, whatever became of the frames (`LinkMeasuringPort.Ingress`); none bounds
+how much lands on one tick, where sixteen shares aimed together were 4,096 crossings
+into an event queue of 2,048, which drops its oldest unread. So a source lands
+`NetworkScheduledPerTick` (32) crossings on a tick and the rest on the ticks after,
+wherever a tick is chosen: an instance stamps its own so, the commit moves a guest's
+past it on, and an instance behind its session applies its overdue copies a share a
+tick, oldest first. Every share landing at once is a quarter of the queue
+(`EventQueueSize / (4 * MaxPlayers)`), the rest left to the tick's own events and to
+what the crossings' handlers push, and a fight's most from one source on one tick was
+19 (netcode design §3.5's harness). A larger queue would hold such a tick and still
+run it whole, and a schedule under the queue's size would bound what a source holds
+across its lead instead of what it lands at once. Both refusals are counted
+separately from a decode failure (`network.artifacts_refused_tick`,
+`network.artifacts_schedule_full`), because a frame this instance read and refused is
+a different diagnosis from one it could not read. What a source holds in the
+schedule, and its load a tick, are counted only for an epoch not taken already: one
+sent again against a full schedule costs 0.2 µs, and 6.3 µs where the counting comes
+first.
 
 The barrier is engaged for the life of a session run rather than while a peer is
 attached: the tick an artifact applies at is what a replay or a mid-run catch-up

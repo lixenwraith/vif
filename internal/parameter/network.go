@@ -430,11 +430,11 @@ const (
 	// failed — and neither is repaired selectively.
 	SnapshotManifestSilenceCorrections = 3
 
-	// SnapshotReplayTicks, SnapshotReplayRecords and SnapshotReplayBytes bound the
-	// suffix of its own crossings an instance retains for replay after a correction:
-	// the useful span (one convergence floor), a participant acting far faster than
-	// the cadence, and a pathological payload. A replay that needs a dropped record
-	// is refused whole rather than run partial, since a partial replay is a guess.
+	// SnapshotReplayTicks, SnapshotReplayRecords and SnapshotReplayBytes bound what an
+	// instance retains of one source's crossings for replay after a correction: the useful
+	// span (one convergence floor), a participant acting far faster than the cadence, and a
+	// pathological payload. A replay that needs a dropped record of its own is refused
+	// whole, since a partial one is a guess; the others' go as far as they reach.
 	SnapshotReplayTicks   = SnapshotFloorKeyframeTicks
 	SnapshotReplayRecords = 512
 	SnapshotReplayBytes   = 256 << 10
@@ -503,8 +503,8 @@ const (
 	NetworkScheduledMax   = 4096
 	NetworkScheduledBytes = 4 << 20
 
-	// NetworkScheduledPerSource is one participant's share of the schedule, so a
-	// flooding peer fills its own share rather than everyone's.
+	// NetworkScheduledPerSource is one participant's share of the schedule's count, as an
+	// equal part of its bytes is, so a flooding peer fills its own rather than everyone's.
 	NetworkScheduledPerSource = NetworkScheduledMax / MaxPlayers
 
 	// NetworkStatesPerSlot bounds the owner syncs one slot may have waiting for their

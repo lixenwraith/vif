@@ -336,7 +336,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.relay_bytes_sent`, `snapshot.relay_bytes_received` (int) | Relayed answer cost, priced against the relaying participant's own link |
 | `snapshot.replay_suffix_records` (int) | Crossings retained for replay |
 | `snapshot.replay_records` (int) | Crossings re-applied in a projection, cumulative |
-| `snapshot.replay_overflow` (int) | Retained crossings dropped by the tick, count or byte bound |
+| `snapshot.replay_overflow` (int) | Retained crossings of its own this instance dropped by the tick, count or byte bound |
 | `snapshot.replay_skipped` (int), `snapshot.replay_suffix_unavailable` (bool) | Corrections installed without replay because the suffix was incomplete, and whether that was so at the last correction |
 | `snapshot.cadence_ticks` (int) | The correction cadence in force: the publication timeline's base, the fastest peer's plan |
 | `snapshot.cadence_keyframe_interval`, `snapshot.cadence_keyframe_period_ticks` (int) | Corrections between whole captures, and the product of the two: ticks between whole authoritative worlds. A period above `SnapshotFloorKeyframeTicks` is a controller defect |

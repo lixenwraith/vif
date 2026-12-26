@@ -288,10 +288,12 @@ source: it retains each artifact until a capture read at or past it is installed
 and the staging world's barrier, which outlives an install, schedules nothing of
 its own, so each projection applies an artifact once. A crossing still pending on
 the live barrier is not fed — the barrier applies it at its tick, or its next once
-that has passed, and an install leaves the barrier and the D-18 queue alone. Retention is bounded by ticks, records
-and bytes; if the local suffix has a hole, none of this instance's own crossings
-are fed and the replay is reported skipped, rather than guessing at a partial
-history; the others' and the barrier-bound ones still are.
+that has passed, and an install leaves the barrier and the D-18 queue alone.
+Retention is bounded by ticks, and each source's by records and bytes, so one that
+crosses far faster than the rest drops its own; if the local suffix has a hole, none
+of this instance's own crossings are fed and the replay is reported skipped, rather
+than guessing at a partial history; the others' and the barrier-bound ones still
+are.
 
 The whole commit — projection and write — runs under the live world lock, so no
 live tick can land between the tick the projection reached and the write. The write

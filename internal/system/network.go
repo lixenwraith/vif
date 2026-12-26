@@ -1430,9 +1430,9 @@ func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick 
 }
 
 // retainApplied keeps a tick's applied peer and barrier-bound artifacts, in apply
-// order, so a projection over a capture that lacks one can re-apply it. Bounded as the
-// local suffix is, by age, count and bytes, the oldest going first; a peer frame the
-// next capture holds is pruned by its fence.
+// order, so a projection over a capture that lacks one can re-apply it. Each source's
+// are bounded as the local suffix is, by age, count and bytes, its oldest going first; a
+// peer frame the next capture holds is pruned by its fence.
 func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	if len(batch) == 0 {
 		return
@@ -1441,15 +1441,16 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	defer s.mu.Unlock()
 	s.applied = append(s.applied, batch...)
 	newest := batch[len(batch)-1].applyTick
-	s.applied = slices.DeleteFunc(s.applied, func(a barrierArtifact) bool { return a.applyTick+parameter.SnapshotReplayTicks < newest })
-	cut, bytes := len(s.applied), 0
-	for cut > 0 && len(s.applied)-cut < parameter.SnapshotReplayRecords {
-		if bytes += frameBytes(s.applied[cut-1].frame); bytes > parameter.SnapshotReplayBytes {
-			break
+	var records, bytes [participantSlots]int
+	first := len(s.applied) // what is kept gathers from the end, in its order
+	for _, a := range slices.Backward(s.applied) {
+		records[a.source], bytes[a.source] = records[a.source]+1, bytes[a.source]+frameBytes(a.frame)
+		if a.applyTick+parameter.SnapshotReplayTicks >= newest && records[a.source] <= parameter.SnapshotReplayRecords && bytes[a.source] <= parameter.SnapshotReplayBytes {
+			first--
+			s.applied[first] = a
 		}
-		cut--
 	}
-	s.applied = slices.Delete(s.applied, 0, cut)
+	s.applied = slices.Delete(s.applied, 0, first)
 }
 
 // RetainedAfter returns the applied artifacts a capture at tick with these fences
@@ -2846,14 +2847,14 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	admitted := s.epochs[batch.Source].admit(batch.ProducedTick, parameter.NetworkEpochWindow)
 	installed, superseded, refused, overflowed, late, void, repeated := 0, 0, 0, 0, 0, 0, 0
 	sourceFence := s.snapshotFences.Seq(link.PeerID(batch.Source))
-	held, arrivedLate := 0, false
+	held, heldBytes, arrivedLate := 0, 0, false
 	if admitted {
 		clear(s.tickLoad)
 		for _, a := range s.scheduled {
 			if a.source != batch.Source {
 				continue
 			}
-			held++
+			held, heldBytes = held+1, heldBytes+frameBytes(a.frame)
 			if committing && !a.void {
 				s.tickLoad[a.applyTick]++
 			}
@@ -2908,8 +2909,8 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 				continue
 			}
 			n := frameBytes(a.frame)
-			if held >= parameter.NetworkScheduledPerSource || len(s.scheduled) >= parameter.NetworkScheduledMax ||
-				s.scheduledBytes+n > parameter.NetworkScheduledBytes {
+			if held >= parameter.NetworkScheduledPerSource || heldBytes+n > parameter.NetworkScheduledBytes/parameter.MaxPlayers ||
+				len(s.scheduled) >= parameter.NetworkScheduledMax || s.scheduledBytes+n > parameter.NetworkScheduledBytes {
 				overflowed++
 				if committing {
 					f.Frame.Event = event.EventNone // refused here, so committed to nobody
@@ -2918,7 +2919,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 			}
 			s.scheduled = append(s.scheduled, a)
 			s.scheduledBytes += n
-			held++
+			held, heldBytes = held+1, heldBytes+n
 			if committing && !a.void {
 				s.tickLoad[a.applyTick]++
 			}
