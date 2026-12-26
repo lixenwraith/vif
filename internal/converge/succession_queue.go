@@ -5,6 +5,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // authorityFrame is one queued succession message.
@@ -141,6 +142,7 @@ func (c *Corrections) BecomeAuthority(rec network.HandoffRecord) {
 func (c *Corrections) FollowAuthority(rec network.HandoffRecord) {
 	c.selectiveMu.Lock()
 	c.selective.awaiting = nil
+	c.selective.shards = link.SnapshotAssembly{} // a repair of a held tick goes by its name again
 	c.selective.wantKeyframe = false
 	c.selective.source = 0
 	c.selectiveMu.Unlock()

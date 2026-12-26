@@ -45,7 +45,7 @@ type Telemetry struct {
 	// The index exchange: what it cost, and how often it proved convergence
 	// outright. HashOnly is the case the design is for, InPlace the share of it
 	// indexed off the live world as its tick closed, with no capture; ManifestsOffTick
-	// counts the ones that arrived after their tick and were compared against a later world.
+	// counts the ones compared against the world of a tick past their own.
 	ManifestSent, ManifestRecv, ManifestBytesSent, ManifestBytesRecv     *atomic.Int64
 	HashOnly, InPlace, SectionsCompared, PagesCompared, ManifestsOffTick *atomic.Int64
 

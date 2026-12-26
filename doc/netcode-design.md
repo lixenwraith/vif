@@ -195,10 +195,11 @@ guest's last epochs of a run reach the authority a round trip after the reset ap
 there. The run after this one is the exception: its first world and epochs reach a
 guest whose reset is still on its way, so the chunk header carries the run, the
 assembly orders transfers by run, then tick, then a whole world after a difference of
-its tick, whose baseline a receiver may not hold, `Apply` keeps such a body at the
-head of its inbox until the reset enters it, and the barrier keeps the epochs and
-syncs for it, and ends the run itself on the authority's word where no reset comes
-(multi-player §3.2).
+its tick, whose baseline a receiver may not hold, and starts over under another
+authority, whose world of a held tick goes by its predecessor's name; `Apply` keeps
+such a body at the head of its inbox until the reset enters it, and the barrier keeps
+the epochs and syncs for it, and ends the run itself on the authority's word where no
+reset comes (multi-player §3.2).
 
 A body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
 backlog, the bytes sent beyond what its latest echo reports received, is within
@@ -218,18 +219,19 @@ relays from past the clock is none. A peer with a whole world on its way, owed,
 leaving or sent since the index it answers, is sent nothing more, since that world
 drops whatever it waits for; under a hold, which brings no later index, the held
 tick's follows one of an earlier, and a relay asked for a world it cannot author asks
-for it at once. The world a request is sent is the last keyframe read under the term
-held while that is new enough; a newer is captured once every
-`SnapshotCadenceMinTicks` at most, for all links together, and a peer left without
-asks again in its next answer. Indexes to a peer are spaced by its round trip, so a
-descent's request finds its tick retained. A link that cannot deliver a keyframe
-within `SnapshotKeyframeDrain` takes none on schedule but a held game's first, which no
-epoch waits behind: it has each round's index, meets the floor with proofs, takes a
-whole world on request and reports constrained. A receiver takes what one drain brings
-it in the order it can use it, the repairs, then the bodies, then the newest index, so
-it asks for no world it has in hand; and it measures the floor from the last world it
-installed or proved. Echoes carry the answering side's clock, and delivery rate is timed
-on it, since echoes a stalled path releases together arrive microseconds apart.
+for it at once, the authority itself where they are linked. The world a request is
+sent is the last keyframe read under the term held while that is new enough; a newer
+is captured once every `SnapshotCadenceMinTicks` at most, for all links together, and
+a peer left without asks again in its next answer. Indexes to a peer are spaced by its
+round trip, so a descent's request finds its tick retained. A link that cannot deliver
+a keyframe within `SnapshotKeyframeDrain` takes none on schedule but a held game's
+first, which no epoch waits behind: it has each round's index, meets the floor with
+proofs, takes a whole world on request and reports constrained. A receiver takes what
+one drain brings it in the order it can use it, the repairs, then the bodies, then the
+newest index, so it asks for no world it has in hand; and it measures the floor from
+the last world it installed or proved. Echoes carry the answering side's clock, and
+delivery rate is timed on it, since echoes a stalled path releases together arrive
+microseconds apart.
 
 ### 2.1 The playout buffer
 
@@ -245,16 +247,18 @@ A correction describing a tick this instance has not reached, within
 same way, and the world it is compared against is read at the close of exactly the
 tick it names (`Corrections.TickClosed`, under the tick's lock), so a guest that runs
 past that tick before the corrector answers still answers for it. Each manifest also
-promises the tick of the next one (`CorrectionManifest.Next`), which a guest reads
-as it closes too, so an index that arrives late is still compared tick-exactly. One
-whose tick was read neither way is compared against the present and counted in
-`snapshot.manifests_off_tick`; the repair it buys is correct but carries state a
-tick-exact comparison would not have. The newest arrival while one waits replaces
-it, so at most one is ever delayed and never by more than the hold window. One
-further ahead, inside the horizon, is adopted at its own tick as the jump it is,
-counted in `snapshot.corrections_jumped`, and supersedes the one still waiting:
-installed after it, that one would rewind the world past every crossing applied
-since. A hash-only acknowledgment behind the clock is not adopted: the world
+promises the tick of the next one (`CorrectionManifest.Next`), which a guest reads as
+it closes too, so an index that arrives late is still compared tick-exactly. One whose
+tick was read neither way, or was read of a world an install has moved since, is left
+to the next where that one's tick is yet to close: against the present every row that
+moves would differ, and buy a whole world. With none to wait for, as under a hold, it
+is compared so and counted in `snapshot.manifests_off_tick`; the repair it buys is
+correct but carries state a tick-exact comparison would not have. The newest arrival
+while one waits replaces it, so at most one is ever delayed and never by more than the
+hold window. One further ahead, inside the horizon, is adopted at its own tick as the
+jump it is, counted in `snapshot.corrections_jumped`, and supersedes the one still
+waiting: installed after it, that one would rewind the world past every crossing
+applied since. A hash-only acknowledgment behind the clock is not adopted: the world
 already equals it, and adopting its tick would be the rewind.
 
 The host publishes at the close of the tick it describes rather than on a timer's

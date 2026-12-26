@@ -180,39 +180,74 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 	}
 }
 
-// TestAnIndexIsComparedWithTheWorldAsInstalled: ticks an index names or promises are read as
-// they close, and a body the same drain brought is installed after that. The index is
-// compared with the world the body left, however many closed meanwhile, so a guest asks for
-// nothing it was just sent; one compared past its own tick is counted.
+// TestAnIndexIsComparedWithTheWorldAsInstalled: a body one drain brings with an index is
+// installed over what the ticks it names were read of. At its tick still, the index is
+// compared with the world as installed; past it, where every row that moves would differ, it
+// waits for the next, whose tick is read as it closes. One with none to wait for, or whose
+// guest wants a whole world whatever it says, is answered off its tick and counted.
 func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 	t.Parallel()
-	for _, past := range []int64{0, 1} {
+	const cadence = parameter.SnapshotCorrectionTicks
+	for _, tc := range []struct {
+		past               uint64 // of the index's tick, as it is answered
+		wants              bool
+		proves, left, asks bool
+	}{
+		{past: 0, proves: true},
+		{past: 1, left: true},
+		{past: 1, wants: true, asks: true},
+		{past: cadence, asks: true},
+	} {
 		host, guest := exchange(t)
-		host.world.advance(1)
+		runs := []*run{host, guest}
+		for _, r := range runs {
+			r.world.moves = true
+			r.world.advance(cadence - 2)
+		}
 		before, err := snapshot.EncodeCapture(host.world.world)
 		if err != nil {
 			t.Fatal(err)
 		}
 		host.world.advance(1)
 		tick := host.world.Position().Tick
-		guest.world.advance(1)
 		diverge(guest, 9)
 		guest.c.selectiveMu.Lock()
 		guest.c.selective.want = []uint64{tick, tick + 1}
 		guest.c.selectiveMu.Unlock()
-		for range past + 1 {
-			guest.world.advance(1)
-			guest.c.TickClosed(guest.world.Position().Tick)
+		closes := func(until uint64) {
+			for guest.world.Position().Tick < until {
+				guest.world.advance(1)
+				guest.c.TickClosed(guest.world.Position().Tick)
+			}
 		}
+		closes(tick + tc.past)
 		if err := host.c.Publish(); err != nil {
 			t.Fatal(err)
 		}
-		proved := guest.stat("snapshot.corrections_hash_only")
+		proved, off, asked := guest.stat("snapshot.corrections_hash_only"), guest.stat("snapshot.manifests_off_tick"), guest.stat("snapshot.request_bytes")
 		guest.c.Receive(1, before)
+		guest.c.applyBodies()
+		if tc.wants {
+			guest.c.wantWholeWorld()
+		}
 		deliver([]*run{guest}, 1)
-		if n, off := guest.stat("snapshot.corrections_hash_only")-proved, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != past {
-			t.Errorf("%d ticks past the index of tick %d, beside the whole world of the one before it, it was proved %d times and read %d off its tick, want once and %d",
-				past, tick, n, off, past)
+		proves, counted := guest.stat("snapshot.corrections_hash_only") > proved, guest.stat("snapshot.manifests_off_tick") > off
+		if answered := guest.stat("snapshot.request_bytes") > asked; proves != tc.proves || counted != tc.asks || answered == tc.left {
+			t.Errorf("%d ticks past the index of tick %d, a world wanted %t: proved %t, compared off its tick %t, answered %t, want %+v",
+				tc.past, tick, tc.wants, proves, counted, answered, tc)
+		}
+		if !tc.left {
+			continue
+		}
+		installs, made := guest.world.installs(), host.stat("snapshot.keyframes")
+		host.world.advance(cadence)
+		closes(tick + cadence)
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 3)
+		if n, worlds := guest.world.installs()-installs, host.stat("snapshot.keyframes")-made; guest.stat("snapshot.corrections_hash_only") == proved || n != 0 || worlds != 0 {
+			t.Errorf("the index after the one left brings %d installs and %d whole worlds, want it proved with neither", n, worlds)
 		}
 	}
 }
@@ -551,7 +586,8 @@ func TestAManifestNoNewerThanTheProvedWorldIsRefused(t *testing.T) {
 		t.Fatal("the guest did not prove the published tick")
 	}
 	host.c.publishMu.Lock()
-	held, ok := host.c.retainedAtLocked(guest.c.provedTick())
+	at, _ := guest.c.provedTick()
+	held, ok := host.c.retainedAtLocked(at)
 	host.c.publishMu.Unlock()
 	if !ok {
 		t.Fatal("the host retained no index for the proved tick")
@@ -631,8 +667,8 @@ func TestARequestThePeerHasOutgrownIsNotServed(t *testing.T) {
 	}
 	deliver([]*run{guest}, 1)
 	deliver([]*run{host}, 1)
-	if guest.c.provedTick() <= tick {
-		t.Fatalf("the guest proved %d, not past %d", guest.c.provedTick(), tick)
+	if proved, _ := guest.c.provedTick(); proved <= tick {
+		t.Fatalf("the guest proved %d, not past %d", proved, tick)
 	}
 	sent, refused := host.stat("snapshot.shards_sent"), host.stat("snapshot.shards_refused")
 	host.c.ReceiveSelective(uint8(network.MsgStateRequest), 2, body)
@@ -914,11 +950,10 @@ func TestAWholeWorldFollowsTheDifferenceOfItsTick(t *testing.T) {
 	}
 }
 
-// TestAHeldTickIsProvedWhateverWasOnItsWay: a hold brings its links one round. A link whose
-// answer to it meets an older world still leaving, or one just landed, is owed the held
-// tick's behind that, one too slow for the keyframe that round may be has its index, and
-// the need of one behind a relay goes up at once: each ends holding the held world proved,
-// the first tick of a game among them, which a join through it is served.
+// TestAHeldTickIsProvedWhateverWasOnItsWay: a hold brings its links one round. Whatever that
+// round, or its answer, meets on the link, a world still leaving, a repair begun, a relay's
+// own need, and whoever sends it, at a game's first tick as at any, each guest ends holding
+// the held world proved, which a join through it is served.
 func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 	t.Parallel()
 	rounds := func(host *run, runs []*run, until func() bool) bool {
@@ -932,6 +967,40 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			}
 		}
 		return false
+	}
+	// starts has r at the first tick of the next game, held for its host's press
+	starts := func(r *run, spread int) {
+		world := capture(0, spread)
+		world.Header.Run++
+		r.world.setWorld(seal(world))
+		r.world.stamp = event.Stamp{Run: world.Header.Run}
+		r.world.setHeld(true)
+	}
+	// read is a game so held whose host's world a joiner's gate took ahead of the round, the
+	// last of the runs apart from it
+	read := func(links [][2]int) (*run, *run, []*run) {
+		runs := session(t, len(links)+1, links)
+		rounds(runs[0], runs, func() bool { return true })
+		for i, r := range runs {
+			starts(r, 9*(i/len(links)))
+		}
+		if _, _, err := runs[0].c.KeyframeAt(2, 0, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return runs[0], runs[len(links)], runs
+	}
+	// succeeds has the second of three take the term, the first gone with what it had sent
+	succeeds := func(runs []*run) (*run, *run, []*run) {
+		discard(runs[2])
+		rec := network.HandoffRecord{Term: network.FirstTerm + 1, Authority: 2, Predecessor: 1}
+		for _, r := range runs[1:] {
+			r.u.mu.Lock()
+			r.u.term, r.u.holder = rec.Term, rec.Authority
+			r.u.mu.Unlock()
+		}
+		runs[1].c.BecomeAuthority(rec)
+		runs[2].c.FollowAuthority(rec)
+		return runs[1], runs[2], runs[1:]
 	}
 	for what, hold := range map[string]func() (host, guest *run, runs []*run){
 		"a world asked for again as an older one leaves": func() (*run, *run, []*run) {
@@ -985,13 +1054,70 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 					ticks := 0
 					rounds(runs[0], runs, func() bool { ticks++; return ticks > 20 })
 				}
-				world := capture(0, 0)
-				world.Header.Run++
-				r.world.setWorld(seal(world))
-				r.world.stamp = event.Stamp{Run: world.Header.Run}
-				r.world.setHeld(true)
+				starts(r, 0)
 			}
 			return runs[0], runs[2], runs
+		},
+		"a game held at its first tick, whose world a join had read": func() (*run, *run, []*run) {
+			return read([][2]int{{1, 2}})
+		},
+		"a game held at its first tick, whose world a join had read, behind a relay": func() (*run, *run, []*run) {
+			return read([][2]int{{1, 2}, {2, 3}})
+		},
+		"a game held at its first tick, whose host went as its world was leaving": func() (*run, *run, []*run) {
+			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+			rounds(runs[0], runs, func() bool { return true })
+			for i, r := range runs {
+				starts(r, 9*(i/2))
+			}
+			if err := runs[0].c.PublishDue(); err != nil {
+				t.Fatal(err)
+			}
+			deliver(runs[1:2], 1)
+			return succeeds(runs)
+		},
+		"a tick whose host went with a repair of it begun": func() (*run, *run, []*run) {
+			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+			rounds(runs[0], runs, func() bool { return true })
+			for _, r := range runs {
+				r.world.advance(4)
+				r.world.setHeld(true)
+			}
+			diverge(runs[2], 9)
+			if err := runs[0].c.PublishDue(); err != nil {
+				t.Fatal(err)
+			}
+			deliver(runs[1:], 1)
+			repair, err := link.EncodeSnapshotChunksOf(1, runs[0].world.Position().Tick, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runs[2].c.ReceiveSelective(uint8(network.MsgStateShard), 1, repair[0])
+			return succeeds(runs)
+		},
+		"a guest past the tick, whose reading of it an install wrote over": func() (*run, *run, []*run) {
+			host, guest := exchange(t)
+			for _, r := range []*run{host, guest} {
+				r.world.moves = true
+				r.world.advance(3)
+			}
+			before, err := snapshot.EncodeCapture(host.world.world)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host.world.advance(1)
+			host.world.setHeld(true)
+			diverge(guest, 9)
+			guest.c.selectiveMu.Lock()
+			guest.c.selective.want = []uint64{host.world.Position().Tick}
+			guest.c.selectiveMu.Unlock()
+			for range 2 {
+				guest.world.advance(1)
+				guest.c.TickClosed(guest.world.Position().Tick)
+			}
+			guest.world.setHeld(true)
+			guest.c.Receive(1, before)
+			return host, guest, []*run{host, guest}
 		},
 		"a peer out of the exchange whose world waits behind a repair": func() (*run, *run, []*run) {
 			host, guest, runs := slowLink(t)
@@ -1028,6 +1154,61 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			return ok
 		}) {
 			t.Errorf("%s: the guest never proved the held tick %d, the world it installed last is of %d", what, at, guest.world.installedTick())
+		}
+	}
+}
+
+// TestAHeldNeedGoesUpOnce: two relays that each heard the held index last from the other pass
+// the need of one behind them to the authority where they hold a link to it, and to each
+// other once at most where they hold none: what a hold is asked ends.
+func TestAHeldNeedGoesUpOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		links [][2]int
+		a     int // the relay the one that asks is behind, the last of the runs, and the next is the other
+		sent  int64
+	}{
+		{links: [][2]int{{1, 2}, {1, 3}, {2, 3}, {2, 4}}, a: 1, sent: 1},
+		{links: [][2]int{{1, 2}, {2, 3}, {2, 4}, {3, 4}, {3, 5}}, a: 2},
+	} {
+		runs := session(t, len(tc.links), tc.links)
+		host, a, b, leaf := runs[0], runs[tc.a], runs[tc.a+1], runs[len(runs)-1]
+		for range 2 {
+			if err := host.c.Publish(); err != nil {
+				t.Fatal(err)
+			}
+			deliver(runs, 3)
+			for _, r := range runs {
+				r.world.advance(1)
+			}
+		}
+		a.world.path, b.world.path = b.world.local, a.world.local
+		a.world.behind = func() []uint32 { return []uint32{b.world.local, leaf.world.local} }
+		b.world.behind = func() []uint32 { return []uint32{a.world.local} }
+		for _, r := range runs {
+			r.world.advance(2)
+			r.world.setHeld(true)
+		}
+		if err := host.c.PublishDue(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 6)
+		a.c.selectiveMu.Lock()
+		a.c.selective.source = b.world.local
+		a.c.selectiveMu.Unlock()
+		b.c.selectiveMu.Lock()
+		b.c.selective.source = a.world.local
+		b.c.selectiveMu.Unlock()
+		sent := host.stat("snapshot.keyframe_fallbacks")
+		leaf.c.requestKeyframe(a.world.local, leaf.c.selective.newest)
+		deliver(runs, 20)
+		asked := func() int64 { return a.stat("snapshot.request_bytes") + b.stat("snapshot.request_bytes") }
+		was := asked()
+		if deliver(runs, 100); asked() != was {
+			t.Errorf("over %v the relays asked in %d more bytes a hundred rounds on", tc.links, asked()-was)
+		}
+		if n := host.stat("snapshot.keyframe_fallbacks") - sent; n != tc.sent {
+			t.Errorf("over %v the authority sent %d whole worlds for the one behind them, want %d", tc.links, n, tc.sent)
 		}
 	}
 }

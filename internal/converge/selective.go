@@ -54,6 +54,9 @@ type readWorld struct {
 	index   *snapshot.Manifest // nil over a whole capture
 }
 
+// errLeftToNext leaves an index unanswered for the one after it; see worldAt.
+var errLeftToNext = errors.New("no reading of the index's tick stands, and the next is yet to close")
+
 // selectiveState is the exchange half of the correction protocol, on whichever side
 // this run turns out to be. selectiveMu rather than publishMu covers it, and that is
 // a lock-order rule: the order here is publishMu then the world lock, and inbound
@@ -375,8 +378,7 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	if !authored {
 		if req.Keyframe {
 			c.sendUnserved(port, pending.from, req, "a relay cannot author a whole world")
-			c.wantWholeWorld()
-			if c.inst.Held() {
+			if asked := c.wantWholeWorld(); !asked && c.inst.Held() {
 				c.askHeld()
 			}
 			return
@@ -453,19 +455,25 @@ func (c *Corrections) widen(id uint32) {
 
 // wantWholeWorld makes this instance's next answer to its source ask for a whole
 // world: a relay asked for one it cannot author passes the need up this way, since
-// the keyframe it is sent goes down to the participants behind it.
-func (c *Corrections) wantWholeWorld() {
+// the keyframe it is sent goes down to the participants behind it. It reports whether one
+// was wanted already.
+func (c *Corrections) wantWholeWorld() (already bool) {
 	c.selectiveMu.Lock()
-	c.selective.wantKeyframe = true
-	c.selectiveMu.Unlock()
+	defer c.selectiveMu.Unlock()
+	already, c.selective.wantKeyframe = c.selective.wantKeyframe, true
+	return already
 }
 
-// askHeld asks this instance's source for the whole world of the newest index it was sent,
-// for a hold, which brings no later one to carry the need.
+// askHeld asks for the whole world of the newest index this instance was sent, for a hold,
+// which brings no later one to carry the need: the authority where it has a link to it, since
+// the source may be hearing it from this instance, and else that source.
 func (c *Corrections) askHeld() {
 	c.selectiveMu.Lock()
 	newest, from := c.selective.newest, c.selective.source
 	c.selectiveMu.Unlock()
+	if host := c.authority.Holder(); c.authority.linked(host) {
+		from = uint32(host)
+	}
 	if newest.Header.Run == c.inst.Position().Run {
 		c.requestKeyframe(from, newest)
 	}
@@ -609,8 +617,8 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 		c.selectiveMu.Unlock()
 		return
 	}
-	tick := c.answerManifest(newest, from, int64(len(manifests)))
-	if tick == 0 {
+	tick, ok := c.answerManifest(newest, from, int64(len(manifests)))
+	if !ok {
 		return // refused; there is nothing worth passing on
 	}
 	c.holdForward(newest, from, tick)
@@ -665,8 +673,10 @@ func (c *Corrections) holdsRetention(tick uint64) bool {
 }
 
 // worldAt is this instance's world at the tick want names: the reading TickClosed
-// took there, with its index when one was built in place against want, or the
-// present when neither was taken, which is counted.
+// took there, with its index when one was built in place against want, or the present.
+// Off its tick every row that moves would differ, and buy a whole world: with no reading,
+// want is left to the next index where that is of a tick yet to close, and is counted where
+// it is not, where a hold brings none, or where a whole world is asked for whatever it says.
 func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.SharedCapture, *snapshot.Manifest, error) {
 	var (
 		at    readWorld
@@ -683,6 +693,7 @@ func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.Shared
 		}
 	}
 	c.selective.at = kept
+	asks := c.selective.wantKeyframe
 	c.selectiveMu.Unlock()
 	if found && at.index == nil {
 		return at.capture, nil, nil
@@ -692,10 +703,12 @@ func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.Shared
 		return at.capture, at.index, nil
 	}
 	// An index built against another manifest proves nothing about this one, and
-	// its capture holds no rows to repair: the present answers, off its tick unless an
-	// install took the reading of the tick that stands.
+	// its capture holds no rows to repair: the present answers.
 	cap, err := c.inst.CaptureShared()
 	if cap.Header.Tick != want.Header.Tick {
+		if want.Next > cap.Header.Tick && !asks && !c.inst.Held() {
+			return cap, nil, errLeftToNext
+		}
 		c.tel.ManifestsOffTick.Add(1)
 	}
 	return cap, nil, err
@@ -767,8 +780,8 @@ func (c *Corrections) signal() {
 }
 
 // answerManifest indexes this instance's own world against one manifest, which came on
-// from, and answers it there.
-func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) uint64 {
+// from, and answers it there. It returns the tick answered, and whether any was.
+func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) (tick uint64, ok bool) {
 	m := c.tel
 	m.ManifestRecv.Add(arrived)
 	m.ManifestBytesRecv.Add(int64(len(body)))
@@ -779,36 +792,36 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", "manifest refused", "error", err.Error())
 		}
-		return 0
+		return 0, false
 	}
 	// An index of the term held is its authority's word, so it is answered where that
 	// is heard alone, and names no tick that authority is not known to be near.
 	if !c.authority.admit(want.Header.Term, from) || !c.inst.WayUp(from) ||
 		want.Header.Run != c.followRun().Run || want.Header.Tick > c.inst.Horizon() {
 		m.BaselineRefusals.Add(1)
-		return 0
+		return 0, false
 	}
 	if want.Version != snapshot.ManifestVersion || want.Header.Schema != snapshot.Schema {
 		m.BaselineRefusals.Add(1)
 		c.requestKeyframe(from, want)
-		return 0
+		return 0, false
 	}
 	if err := c.inst.VerifyCaptureIdentity(want.Header); err != nil {
 		m.BaselineRefusals.Add(1)
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", "manifest describes another session", "error", err.Error())
 		}
-		return 0
+		return 0, false
 	}
 	// A manifest or index no newer than the world this instance has proved buys
 	// nothing: compared off its tick, it would ask for a repair refused on arrival.
-	if proved := c.provedTick(); want.Header.Tick <= proved {
+	if proved, ok := c.provedTick(); ok && want.Header.Tick <= proved {
 		m.BaselineRefusals.Add(1)
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", "manifest names a tick this instance has proved past",
 				"tick", want.Header.Tick, "proved", proved)
 		}
-		return 0
+		return 0, false
 	}
 
 	// No repair of a tick outrun could be installed, so an answer would cost the authority a
@@ -816,7 +829,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 	if want.Header.Outrun(c.inst.Position().Tick) != nil {
 		m.BaselineRefusals.Add(1)
 		c.wantWholeWorld()
-		return 0
+		return 0, false
 	}
 
 	// A copy, by a second way up, of an index another link was asked about: two repairs of
@@ -827,14 +840,18 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 	})
 	c.selectiveMu.Unlock()
 	if awaited {
-		return 0
+		return 0, false
 	}
 
 	started := time.Now() // [wall] telemetry only; outside the world lock
 	mine, index, err := c.worldAt(want)
+	if errors.Is(err, errLeftToNext) {
+		m.BaselineRefusals.Add(1)
+		return 0, false
+	}
 	if err != nil {
 		c.log.Warn("converge", "msg", "manifest comparison not captured", "error", err.Error())
-		return 0
+		return 0, false
 	}
 	whole := index == nil
 	if whole {
@@ -843,7 +860,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		mine.Header.Term = want.Header.Term
 		if index, err = c.inst.Encoder().Build(mine, want.Authority); err != nil {
 			c.log.Warn("converge", "msg", "manifest comparison not indexed", "error", err.Error())
-			return 0
+			return 0, false
 		}
 	}
 	req, sections, pages := snapshot.CompareRequest(index, want)
@@ -890,7 +907,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 		c.selective.awaiting = nil
 		c.selectiveMu.Unlock()
 	}
-	return want.Header.Tick
+	return want.Header.Tick, true
 }
 
 // adoptAuthority takes a capture this instance's own world already equals: fences,
