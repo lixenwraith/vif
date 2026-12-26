@@ -1494,11 +1494,13 @@ func (m *Membership) participantDeparted(id uint32, final bool) bool {
 }
 
 // releaseParticipant returns an identity whose handshake did not complete, or whose
-// participant has left for good; a place taken back goes back to its Wraith.
+// participant has left for good; a place taken back goes back to its Wraith. Either way
+// nobody speaks for it. Called off the world lock, on a door's accept goroutine.
 func (m *Membership) releaseParticipant(id link.PeerID) {
 	if !m.giveBack(id) {
 		m.leaveRoster(id, true)
 	}
+	m.world.RunSafe(func() { m.carriedOnLocked(id, 0) })
 }
 
 // leaveRoster forgets the links a departed participant held. A final departure

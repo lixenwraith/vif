@@ -196,8 +196,8 @@ type Membership struct {
 	gameStop   context.CancelFunc
 	doorKept   string
 
-	// joinedThrough is the relay this run joined the session through, zero on a
-	// dial to the authority; the barrier reaches the authority through it.
+	// joinedThrough is the relay this run joined the session through, whose door it
+	// redials: zero on a dial to the authority, and once that relay left for good.
 	joinedThrough link.PeerID
 
 	// audience is who watches the session this run hosts, opened by its first

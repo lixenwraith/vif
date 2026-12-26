@@ -87,10 +87,13 @@ func (w wire) Send(to uint32, kind uint8, body []byte) bool {
 // Every participant is on a link that answers.
 func (wire) Heard(uint32) (time.Time, bool) { return time.Now(), true }
 func (wire) Disconnect(uint32) bool         { return true }
+func (wire) IsRunning() bool                { return true }
+func (w wire) PeerCount() int               { return len(w.runs) - 1 }
 
 // sessionLinks is a network system of relayedSession's row: its way to the host is one
 // link up, the host's own none, and it carries whoever is behind it, one link down, each
-// behind whom carried names, unless its player stopped relaying.
+// behind whom carried names, unless its player stopped relaying. One behind whom carried
+// names nobody has a link of its own.
 type sessionLinks struct {
 	behind
 	up      uint32
@@ -102,11 +105,10 @@ func (l *sessionLinks) Up() uint32              { return l.up }
 func (l *sessionLinks) WayUp(from uint32) bool  { return from != 0 && from == l.up }
 func (l *sessionLinks) Carries(uint32) bool     { return !l.stopped }
 func (l *sessionLinks) CarriedOn(id, on uint32) { l.carried[id] = on }
-func (l *sessionLinks) Carrier(id uint32) uint32 {
-	if on := l.carried[id]; on == 0 || on == l.up+2 {
-		return on
+func (l *sessionLinks) Carrier(id uint32) (on uint32) {
+	for on = l.carried[id]; on != l.up+2 && l.carried[on] != 0; on = l.carried[on] {
 	}
-	return l.Carrier(l.carried[id])
+	return on
 }
 
 // linksOf is the network system relayedSession gave a run.
@@ -326,9 +328,8 @@ func TestARelayedStepNotTakenIsAnswered(t *testing.T) {
 }
 
 // TestARelayedStepsAnswerComesFromTheWayUp: a relay takes the answer to a step from the
-// link it reaches the host on, never from one behind it, which would seat a joiner on
-// another's word: its own, which wakes the wait, and one it passes down, which names the
-// joiner as behind the relay that asked.
+// link it reaches the host on, never from one behind it: its own, which wakes the wait,
+// and one it passes down, which names the joiner as behind the relay that asked.
 func TestARelayedStepsAnswerComesFromTheWayUp(t *testing.T) {
 	t.Parallel()
 	const host, behind, asked, joiner = 1, 3, 9, 4
@@ -348,7 +349,8 @@ func TestARelayedStepsAnswerComesFromTheWayUp(t *testing.T) {
 
 // TestARelayPassesOnAStepOnlyOfWhomItHearsThere: a relay sends a step on toward the host
 // where it hears the relay that asked on the link the step came on. In the name of one it
-// hears elsewhere, or nowhere, the step goes no further and is refused as mid-handoff.
+// hears elsewhere, or nowhere, the step goes no further and its asker is told to ask again
+// in a moment.
 func TestARelayPassesOnAStepOnlyOfWhomItHearsThere(t *testing.T) {
 	t.Parallel()
 	const behind, asked = 3, 9
@@ -356,13 +358,19 @@ func TestARelayPassesOnAStepOnlyOfWhomItHearsThere(t *testing.T) {
 		on   uint32 // whom the relay hears participant 9 behind
 		want int
 	}{"heard there": {behind, 1}, "heard on another link": {5, 0}, "heard on none": {0, 0}} {
-		host, relay, deep := relayedSession(t)
+		host, relay, _ := relayedSession(t)
+		_, _, asker := relayedSession(t)
 		linksOf(host).carried[asked], linksOf(relay).carried[asked] = 2, tt.on
+		linksOf(asker).up, relay.SessionTransport().(wire).runs[asked] = behind, asker
 		waits := make(chan network.RelayAdmit, 1)
-		deep.relay.nonce, deep.relay.answer = 7, waits
+		asker.relay.nonce, asker.relay.answer = 7, waits
 		relay.passRelayJoinLocked(behind, network.RelayJoin{Step: network.RelayNonce, Nonce: 7, Path: []link.PeerID{asked}})
-		if issued := len(host.relayNonces); issued != tt.want {
-			t.Errorf("a step of a relay %s was issued %d challenges, want %d", name, issued, tt.want)
+		if len(waits) != 1 {
+			t.Fatalf("a step of a relay %s was answered %d times, want once", name, len(waits))
+		}
+		issued, refused := len(host.relayNonces), (<-waits).Refused()
+		if issued != tt.want || (refused == nil) != (tt.want == 1) || refused != nil && network.RetryOf(refused) != network.RetrySoon {
+			t.Errorf("a step of a relay %s was issued %d challenges and answered %v, want %d, or a retry in a moment", name, issued, refused, tt.want)
 		}
 	}
 }

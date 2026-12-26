@@ -583,6 +583,7 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 		m.carriedOnLocked(ans.Offer.Assigned, on)
 		m.carriedOnLocked(ans.Offer.Assigned, ans.Path[0]) // the relay it joins at, wherever that moves
 		if !m.sendDeskLocked(on, network.MsgRelayAdmit, down) && ans.Offer.Assigned != 0 {
+			m.carriedOnLocked(ans.Offer.Assigned, 0)
 			m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: ans.Offer.Assigned, Path: ans.Path})
 		}
 		return
@@ -601,11 +602,15 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 }
 
 // passRelayJoinLocked sends a step asked on a link behind this run on toward the
-// authority, that link added to its path so the answer finds its way back. With no
-// path up, or from a link this run does not carry or hears the asking relay off, a step
-// that waits is refused as mid-handoff, which its joiner retries past. Caller MUST hold
-// updateMutex.
+// authority, that link added to its path so the answer finds its way back. With no path
+// up, or from a link this run does not carry, or does not hear the asking relay on, a
+// step that waits is refused as mid-handoff, which its joiner retries past. A join given
+// up on the link its joiner is heard on leaves nobody to speak for it here either.
+// Caller MUST hold updateMutex.
 func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin) {
+	if req.Step == network.RelayAbandon && m.askedOnLocked(from, []link.PeerID{req.Leaf}) {
+		m.carriedOnLocked(req.Leaf, 0)
+	}
 	carried := false
 	m.linksLocked(func(l relayLinks) { carried = l.Carries(uint32(from)) })
 	if up := m.upLinkLocked(); carried && up != from && m.askedOnLocked(from, req.Path) &&

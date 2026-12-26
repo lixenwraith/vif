@@ -456,7 +456,15 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 	m.sessionOffer.KeepOut = slices.Clone(m.keepOut)
 	m.sessionMu.Unlock()
 
-	m.publishAuthorityResource()
+	m.world.RunSafe(func() {
+		m.publishAuthorityResourceLocked()
+		// Nobody speaks for a place that waits, or one the predecessor gave and did not finish
+		for id := link.PeerID(1); id <= parameter.MaxPlayers+1; id++ {
+			if !slices.ContainsFunc(rec.Roster, func(p network.RosterEntry) bool { return p.ID == id && !p.Away }) {
+				m.carriedOnLocked(id, 0)
+			}
+		}
+	})
 	if m.corrections == nil {
 		return
 	}
@@ -793,14 +801,9 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 	}
 }
 
-// publishAuthorityResource hands the transport the two cells the barrier reads:
+// publishAuthorityResourceLocked hands the transport the two cells the barrier reads:
 // which participant may produce a roster crossing, and under which generation.
-func (m *Membership) publishAuthorityResource() {
-	m.world.RunSafe(m.publishAuthorityResourceLocked)
-}
-
-// publishAuthorityResourceLocked is the same write for a caller that holds the
-// world lock. Caller MUST hold updateMutex.
+// Caller MUST hold updateMutex.
 func (m *Membership) publishAuthorityResourceLocked() {
 	term, holder := m.AuthorityStamp()
 	if r := m.world.Resources.Network; r != nil {

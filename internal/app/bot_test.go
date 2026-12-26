@@ -2122,7 +2122,7 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 
 	// The person's chain names the next host where nothing answers and its early link
 	// there drops, which is what a walk whose dial does not go through holds; the record
-	// it follows brings the address. From its relay, so the person floods the list to nobody.
+	// it follows brings the address. The next host passes the list over, its way up another.
 	chain := person.authority.Chain()
 	for i := range chain {
 		if chain[i].ID == nextID {
