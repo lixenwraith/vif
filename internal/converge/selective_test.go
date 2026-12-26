@@ -1134,16 +1134,21 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 
 // TestAHeldNeedGoesUpOnce: two relays that each heard the held index last from the other pass
 // the need of one behind them to the authority where they hold a link to it, and to each
-// other once at most where they hold none: what a hold is asked ends.
+// other once at most where they hold none: what a hold is asked ends. One that wanted a
+// whole world itself and had asked for none passes it as one that wanted none, and a need
+// that follows the world it was sent goes up as the first did.
 func TestAHeldNeedGoesUpOnce(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		links [][2]int
 		a     int // the relay the one that asks is behind, the last of the runs, and the next is the other
+		stood bool
 		sent  int64
 	}{
 		{links: [][2]int{{1, 2}, {1, 3}, {2, 3}, {2, 4}}, a: 1, sent: 1},
+		{links: [][2]int{{1, 2}, {1, 3}, {2, 3}, {2, 4}}, a: 1, stood: true, sent: 1},
 		{links: [][2]int{{1, 2}, {2, 3}, {2, 4}, {3, 4}, {3, 5}}, a: 2},
+		{links: [][2]int{{1, 2}, {2, 3}, {2, 4}, {3, 4}, {3, 5}}, a: 2, stood: true},
 	} {
 		runs := session(t, len(tc.links), tc.links)
 		host, a, b, leaf := runs[0], runs[tc.a], runs[tc.a+1], runs[len(runs)-1]
@@ -1173,16 +1178,27 @@ func TestAHeldNeedGoesUpOnce(t *testing.T) {
 		b.c.selectiveMu.Lock()
 		b.c.selective.source = a.world.local
 		b.c.selectiveMu.Unlock()
+		if tc.stood && !a.c.wantAnother() { // as an install it refused leaves it: wanted, and nothing sent
+			t.Fatalf("over %v the relay's first refusal wanted no whole world", tc.links)
+		}
 		sent := host.stat("snapshot.keyframe_fallbacks")
 		leaf.c.requestKeyframe(a.world.local, leaf.c.selective.newest)
 		deliver(runs, 20)
 		asked := func() int64 { return a.stat("snapshot.request_bytes") + b.stat("snapshot.request_bytes") }
 		was := asked()
 		if deliver(runs, 100); asked() != was {
-			t.Errorf("over %v the relays asked in %d more bytes a hundred rounds on", tc.links, asked()-was)
+			t.Errorf("over %v, stood %t, the relays asked in %d more bytes a hundred rounds on", tc.links, tc.stood, asked()-was)
 		}
 		if n := host.stat("snapshot.keyframe_fallbacks") - sent; n != tc.sent {
-			t.Errorf("over %v the authority sent %d whole worlds for the one behind them, want %d", tc.links, n, tc.sent)
+			t.Errorf("over %v, stood %t, the authority sent %d whole worlds for the one behind them, want %d", tc.links, tc.stood, n, tc.sent)
+		}
+		if tc.sent == 0 {
+			continue
+		}
+		was = asked() // the world came, so one asked for after it is another need
+		leaf.c.requestKeyframe(a.world.local, leaf.c.selective.newest)
+		if deliver(runs, 20); asked() == was {
+			t.Errorf("over %v, stood %t, a need that followed the whole world was not passed up", tc.links, tc.stood)
 		}
 	}
 }
