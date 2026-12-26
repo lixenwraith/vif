@@ -291,11 +291,14 @@ func (s *stub) InstallCapture(cap snapshot.SharedCapture) (engine.WorldDifferenc
 		return engine.WorldDifference{}, fmt.Errorf("commit a staged capture: %w", err)
 	}
 	s.installed = append(s.installed, cap)
-	s.world = cap
 	// Forward only, as App projects a capture behind the clock to the present.
-	if cap.Header.Tick > s.stamp.Tick {
+	if cap.Header.Tick >= s.stamp.Tick {
 		s.stamp.Tick = cap.Header.Tick
+	} else {
+		cap.Header.Tick = s.stamp.Tick
+		cap = seal(cap)
 	}
+	s.world = cap
 	return engine.WorldDifference{Entries: 1, Entities: 1}, nil
 }
 
@@ -454,8 +457,9 @@ type run struct {
 	reg   *status.Registry
 
 	// chunks reassembles a correction the way NetworkSystem does on a run that has
-	// one, kept past a completed transfer to know a copy of it by: a capture is the one
-	// message whose size is a function of the world, so it arrives in pieces.
+	// one, kept past a completed transfer to know a copy of it by and passed on to those
+	// behind: a capture is the one message whose size is a function of the world, so it
+	// arrives in pieces.
 	chunks link.SnapshotAssembly
 }
 
@@ -654,9 +658,16 @@ func route(r *run, in link.Inbound) {
 	case network.MsgStateCorrection:
 		if admitted, done, err := r.chunks.AddChunk(in.Msg.Payload, math.MaxUint64, math.MaxUint64); err != nil {
 			r.chunks = link.SnapshotAssembly{}
-		} else if admitted && done {
-			_, body := r.chunks.Result()
-			r.c.Receive(uint32(in.Peer), body)
+		} else if admitted {
+			if _, peers := r.c.links(); r.c.canRelay(peers) {
+				for _, id := range behindLinks(peers, uint32(in.Peer)) {
+					r.world.port.Send(id, uint8(in.Msg.Type), in.Msg.Payload)
+				}
+			}
+			if done {
+				_, body := r.chunks.Result()
+				r.c.Receive(uint32(in.Peer), body)
+			}
 		}
 	case network.MsgStateManifest, network.MsgStateRequest,
 		network.MsgStateShard, network.MsgStateUnserved:

@@ -93,11 +93,11 @@ func (c *Corrections) Leave(reopen func() error) error {
 	return nil
 }
 
-// BecomeAuthority turns a receiver into the publisher for a new term, seeded from
-// the last whole capture it installed in this run. That capture is the one every
-// other survivor installed too, so it is already the baseline a delta may name —
-// without it the successor would publish a keyframe to everyone at once. A plan is
-// a statement about this instance's links, so the per-peer schedule is not inherited.
+// BecomeAuthority turns a receiver into the publisher for a new term, seeded from the last
+// whole capture that reached it in this run. It reached the other survivors too, so a delta
+// may name it already, without which the successor would publish a keyframe to everyone at
+// once; no request is answered with it, since it is of the term that ended. A plan is a
+// statement about this instance's links, so the per-peer schedule is not inherited.
 func (c *Corrections) BecomeAuthority(rec network.HandoffRecord) {
 	c.publishMu.Lock()
 	run := c.followRunLocked().Run
@@ -150,8 +150,12 @@ func (c *Corrections) FollowAuthority(rec network.HandoffRecord) {
 	c.publishMu.Unlock()
 
 	// Whatever is waiting on the clock was authored under the term this instance
-	// has just left, and the successor's first correction supersedes it anyway.
+	// has just left, and the successor's first correction supersedes it anyway. What was
+	// asked in place of a world refused was asked of the authority that went.
 	c.dropHeld()
+	c.installedMu.Lock()
+	c.haveRefused = false
+	c.installedMu.Unlock()
 
 	c.log.Info("session", "msg", "following a new authority",
 		"term", uint64(rec.Term), "authority", uint64(rec.Authority))

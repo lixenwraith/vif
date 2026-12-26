@@ -262,6 +262,53 @@ func TestAWorldNotInstalledMeetsNoFloor(t *testing.T) {
 	}
 }
 
+// TestAnotherWorldIsAskedForOnceAFloor: what comes in place of a world a guest could not
+// take may fail alike, so one is asked for once a convergence floor. That is of the
+// authority that was asked and of the game it was asked in: another of either is asked anew.
+func TestAnotherWorldIsAskedForOnceAFloor(t *testing.T) {
+	t.Parallel()
+	guest := receiver(t)
+	for _, tc := range []struct {
+		when string
+		then func()
+		asks bool
+	}{
+		{"at first", func() {}, true},
+		{"a tick on", func() { guest.world.advance(1) }, false},
+		{"a floor on", func() { guest.world.advance(parameter.SnapshotFloorKeyframeTicks) }, true},
+		{"under another authority", func() { guest.c.FollowAuthority(network.HandoffRecord{Term: network.FirstTerm + 1, Authority: 3}) }, true},
+		{"in the next game", func() { guest.world.stamp.Run++; guest.c.followRun() }, true},
+	} {
+		tc.then()
+		if asks := guest.c.wantAnother(); asks != tc.asks || guest.c.Selective().Keyframe != asks {
+			t.Errorf("%s another world is asked for %t, want %t", tc.when, asks, tc.asks)
+		}
+	}
+}
+
+// TestAHeldRepairMeetsTheFloorWhereItIsInstalled: a repair of a tick this instance has yet
+// to reach waits for it, and counts as the authority's world held there and no sooner.
+func TestAHeldRepairMeetsTheFloorWhereItIsInstalled(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	diverge(guest, 9)
+	repair, tick := outstandingRepair(t, host, guest, nil)
+	guest.world.mu.Lock()
+	guest.world.stamp.Tick = tick - 2
+	guest.world.mu.Unlock()
+	if guest.c.applyRepair(repair); !guest.c.holding() {
+		t.Fatalf("a repair of tick %d was not held at tick %d", tick, tick-2)
+	}
+	if at, _ := guest.c.provedTick(); at >= tick {
+		t.Fatalf("a repair of tick %d counts as held there as it waits, at tick %d", tick, tick-2)
+	}
+	guest.world.advance(2)
+	guest.c.Apply()
+	if at, _ := guest.c.provedTick(); at != tick {
+		t.Fatalf("a repair of tick %d, installed there, counts for tick %d", tick, at)
+	}
+}
+
 // TestALaterTermIsAskedForWhateverItsDistance: whose word a correction is comes before how
 // far off its tick lies. An index or a body of a term never handed over, behind what could
 // be projected, level, or past the horizon, asks its link for that term's record and lets
@@ -364,7 +411,8 @@ func (b *breaking) Encoder() *snapshot.Encoder {
 
 // TestABodyThatBreaksItsReaderIsRefused: a panic as a body is resolved, at its proof or at
 // the index kept of it, is that body's refusal: counted as any other, with no baseline left
-// of it and a whole world asked for, and the next body is taken as if it had never come.
+// of it and a whole world asked for once a floor, and the next body is taken as if it had
+// never come.
 func TestABodyThatBreaksItsReaderIsRefused(t *testing.T) {
 	t.Parallel()
 	for at := 1; at <= 2; at++ {
@@ -376,6 +424,10 @@ func TestABodyThatBreaksItsReaderIsRefused(t *testing.T) {
 		if refused := guest.stat("snapshot.corrections_refused"); refused != 1 || based || guest.world.installs() != 0 || !guest.c.Selective().Keyframe {
 			t.Fatalf("a panic at use %d of the encoder: %d refused, a baseline kept %t, %d installed, a whole world wanted %t; want one, neither and it",
 				at, refused, based, guest.world.installs(), guest.c.Selective().Keyframe)
+		}
+		run.left = at
+		if deliverBody(t, guest, capture(1, 4)); guest.c.Selective().Keyframe {
+			t.Fatalf("a second panic at use %d of the encoder within a floor asked for a whole world again", at)
 		}
 		deliverBody(t, guest, capture(2, 3))
 		if guest.world.advance(1); guest.world.installs() != 1 {

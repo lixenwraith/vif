@@ -170,8 +170,9 @@ func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.M
 			p.wide = 0 // a world made for another link moved the baseline a body names
 		}
 		switch {
-		case p.wide > 0:
-			// Diverged too widely to repair last time; owed a body instead.
+		case p.wide > 0 && (p.owed == nil || !p.owed.whole):
+			// Diverged too widely to repair last time; owed a body instead, once the whole
+			// world it names has left: nothing partial is owed beside that.
 			p.wide--
 		case !port.Send(id, uint8(network.MsgStateManifest), b):
 			p.refused++
@@ -375,6 +376,9 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		if req.Keyframe {
 			c.sendUnserved(port, pending.from, req, "a relay cannot author a whole world")
 			c.wantWholeWorld()
+			if c.inst.Held() {
+				c.askHeld()
+			}
 			return
 		}
 		if c.serveRelayed(port, pending, req) {
@@ -456,6 +460,17 @@ func (c *Corrections) wantWholeWorld() {
 	c.selectiveMu.Unlock()
 }
 
+// askHeld asks this instance's source for the whole world of the newest index it was sent,
+// for a hold, which brings no later one to carry the need.
+func (c *Corrections) askHeld() {
+	c.selectiveMu.Lock()
+	newest, from := c.selective.newest, c.selective.source
+	c.selectiveMu.Unlock()
+	if newest.Header.Run == c.inst.Position().Run {
+		c.requestKeyframe(from, newest)
+	}
+}
+
 // repairIsWorthSending reports whether a repair of this size is still cheaper than
 // the whole world it stands in for: the keyframe this instance has measured, or the
 // transfer ceiling where it has none. A relay serving from retention bounds by the
@@ -500,8 +515,9 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 	}
 	c.publishMu.Lock()
 	at := c.followRunLocked()
-	if !c.haveKey || c.baseline.Header.Tick < minTick {
-		if c.haveKey && at.Tick < c.lastKeyTick+parameter.SnapshotCadenceMinTicks && !c.inst.Held() {
+	made := c.haveKey && c.baseline.Header.Term == c.authority.Term() // a successor's seed was not
+	if !made || c.baseline.Header.Tick < minTick {
+		if made && at.Tick < c.lastKeyTick+parameter.SnapshotCadenceMinTicks && !c.inst.Held() {
 			c.publishMu.Unlock()
 			return false
 		}
@@ -676,9 +692,12 @@ func (c *Corrections) worldAt(want snapshot.CorrectionManifest) (snapshot.Shared
 		return at.capture, at.index, nil
 	}
 	// An index built against another manifest proves nothing about this one, and
-	// its capture holds no rows to repair: the present answers, off its tick.
-	c.tel.ManifestsOffTick.Add(1)
+	// its capture holds no rows to repair: the present answers, off its tick unless an
+	// install took the reading of the tick that stands.
 	cap, err := c.inst.CaptureShared()
+	if cap.Header.Tick != want.Header.Tick {
+		c.tel.ManifestsOffTick.Add(1)
+	}
 	return cap, nil, err
 }
 
@@ -783,7 +802,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 	}
 	// A manifest or index no newer than the world this instance has proved buys
 	// nothing: compared off its tick, it would ask for a repair refused on arrival.
-	if proved := c.provedTick(); want.Header.Tick <= proved {
+	if proved, ok := c.provedTick(); ok && want.Header.Tick <= proved {
 		m.BaselineRefusals.Add(1)
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", "manifest names a tick this instance has proved past",
@@ -968,13 +987,12 @@ func (c *Corrections) applyRepair(body []byte) {
 	// The rebuilt index reproduced the authority's root, so it is retained as is
 	// and the commit does not index the same capture again.
 	c.retain(repaired, index, false)
-	if err := c.install(repaired); err != nil {
+	if err := c.install(repaired, true); err != nil {
 		if c.refuse("repair not installed", repaired.Header.Tick, err) {
 			c.requestKeyframe(awaiting.from, awaiting.manifest)
 		}
 		return
 	}
-	c.proved(repaired.Header.Tick)
 	// Installing may be what finally lets this instance answer for the tick it is
 	// holding a manifest to forward for.
 	c.flushForward()

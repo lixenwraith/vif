@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
@@ -73,7 +74,11 @@ func TestBaselineBytesFollowTheirBaseline(t *testing.T) {
 	cap.Header.Term++
 	host.c.installed, host.c.haveBase = seal(cap), true
 	host.c.BecomeAuthority(network.HandoffRecord{Term: cap.Header.Term})
+	made := host.stat("snapshot.keyframes")
 	check() // Succession replaces the baseline even at the same tick.
+	if host.stat("snapshot.keyframes") != made+1 {
+		t.Fatal("a request was answered with the world a successor was seeded with, of another term than it holds")
+	}
 }
 
 // TestAWholeWorldLeavesAsItsLinkDrains: a body owed a peer goes out a chunk at a
@@ -165,6 +170,45 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 	if asked == 0 || made != 1 || sent != size || guest.world.installs() != 1 {
 		t.Fatalf("a guest that asked in %d bytes until its world landed had %d made, %d bytes of it sent and %d installed, want one of %d bytes",
 			asked, made, sent, guest.world.installs(), size)
+	}
+}
+
+// TestAnIndexIsComparedWithTheWorldAsInstalled: the tick an index names is read as it
+// closes, and a body the same drain brought is installed after that. The index is compared
+// with the world the body left at that tick, so a guest asks for nothing it was just sent.
+func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	host.world.advance(1)
+	before, err := snapshot.EncodeCapture(host.world.world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.world.advance(1)
+	guest.world.advance(2)
+	diverge(guest, 9)
+	tick := guest.world.Position().Tick
+	guest.c.selectiveMu.Lock()
+	guest.c.selective.want = []uint64{tick}
+	guest.c.selectiveMu.Unlock()
+	guest.c.TickClosed(tick)
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	proved := guest.stat("snapshot.corrections_hash_only")
+	guest.c.Receive(1, before)
+	deliver([]*run{guest}, 1)
+	if n, off := guest.stat("snapshot.corrections_hash_only")-proved, guest.stat("snapshot.manifests_off_tick"); n != 1 || off != 0 {
+		t.Fatalf("the index of tick %d, beside the whole world of the one before it, was proved %d times and read %d off its tick, want it proved there", tick, n, off)
+	}
+
+	host.world.advance(1)
+	guest.world.advance(2) // past the tick of the next, which nothing read
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	if deliver([]*run{guest}, 1); guest.stat("snapshot.manifests_off_tick") != 1 {
+		t.Fatalf("an index compared a tick past its own counts %d off its tick, want one", guest.stat("snapshot.manifests_off_tick"))
 	}
 }
 
@@ -502,7 +546,8 @@ func TestAManifestNoNewerThanTheProvedWorldIsRefused(t *testing.T) {
 		t.Fatal("the guest did not prove the published tick")
 	}
 	host.c.publishMu.Lock()
-	held, ok := host.c.retainedAtLocked(guest.c.provedTick())
+	at, _ := guest.c.provedTick()
+	held, ok := host.c.retainedAtLocked(at)
 	host.c.publishMu.Unlock()
 	if !ok {
 		t.Fatal("the host retained no index for the proved tick")
@@ -582,8 +627,8 @@ func TestARequestThePeerHasOutgrownIsNotServed(t *testing.T) {
 	}
 	deliver([]*run{guest}, 1)
 	deliver([]*run{host}, 1)
-	if guest.c.provedTick() <= tick {
-		t.Fatalf("the guest proved %d, not past %d", guest.c.provedTick(), tick)
+	if proved, _ := guest.c.provedTick(); proved <= tick {
+		t.Fatalf("the guest proved %d, not past %d", proved, tick)
 	}
 	sent, refused := host.stat("snapshot.shards_sent"), host.stat("snapshot.shards_refused")
 	host.c.ReceiveSelective(uint8(network.MsgStateRequest), 2, body)
@@ -867,8 +912,9 @@ func TestAWholeWorldFollowsTheDifferenceOfItsTick(t *testing.T) {
 
 // TestAHeldTickIsProvedWhateverWasOnItsWay: a hold brings its links one round. A link whose
 // answer to it meets an older world still leaving, or one just landed, is owed the held
-// tick's behind that, and one too slow for the keyframe that round may be has its index
-// instead: each ends holding the held world proved, which a join through it is served.
+// tick's behind that, one too slow for the keyframe that round may be has its index, and
+// the need of one behind a relay goes up at once: each ends holding the held world proved,
+// the first tick of a game among them, which a join through it is served.
 func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 	t.Parallel()
 	rounds := func(host *run, runs []*run, until func() bool) bool {
@@ -924,6 +970,46 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			}
 			return runs[0], runs[2], runs
 		},
+		"a game held at its first tick, on a link too slow for its keyframe": func() (*run, *run, []*run) {
+			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}})
+			rounds(runs[0], runs, func() bool { return true })
+			runs[0].c.publishMu.Lock()
+			runs[0].c.peers[3].capacity = 1
+			runs[0].c.publishMu.Unlock()
+			for _, r := range runs {
+				world := capture(0, 0)
+				world.Header.Run++
+				r.world.setWorld(seal(world))
+				r.world.stamp = event.Stamp{Run: world.Header.Run}
+				r.world.setHeld(true)
+			}
+			return runs[0], runs[2], runs
+		},
+		"a peer out of the exchange whose world waits behind a repair": func() (*run, *run, []*run) {
+			host, guest, runs := slowLink(t)
+			repair, err := link.EncodeSnapshotChunksOf(1, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host.c.sendOwed(host.world.port, 2, owedSend{typ: network.MsgStateShard, frames: repair, tick: 1})
+			host.c.sendKeyframeTo(host.world.port, 2, host.world.Position().Tick)
+			host.c.widen(2)
+			for _, r := range runs {
+				r.world.advance(4)
+				r.world.setHeld(true)
+			}
+			return host, guest, runs
+		},
+		"one behind a relay that needs a whole world": func() (*run, *run, []*run) {
+			runs := session(t, 3, [][2]int{{1, 2}, {2, 3}})
+			rounds(runs[0], runs, func() bool { return true })
+			for _, r := range runs {
+				r.world.advance(4)
+				r.world.setHeld(true)
+			}
+			runs[2].c.wantWholeWorld()
+			return runs[0], runs[2], runs
+		},
 	} {
 		host, guest, runs := hold()
 		at := host.world.Position().Tick
@@ -935,6 +1021,39 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 		}) {
 			t.Errorf("%s: the guest never proved the held tick %d, the world it installed last is of %d", what, at, guest.world.installedTick())
 		}
+	}
+}
+
+// TestAPeersStandingEndsWithItsGame: a peer read as silent, or out of the exchange for a
+// wide repair, is in it again from the next game's first round. On a link too slow for a
+// keyframe that round is the index alone, whoever nobody can answer for: no whole world of
+// that game was read yet for a difference to name.
+func TestAPeersStandingEndsWithItsGame(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	host.world.mu.Lock()
+	host.world.roster = append(roster(2), network.RosterEntry{ID: 3, Slot: 2}) // whom no link here is behind
+	host.world.mu.Unlock()
+	host.c.widen(2)
+	host.c.publishMu.Lock()
+	host.c.peers[2].capacity, host.c.peers[2].silence = 1, 99
+	host.c.publishMu.Unlock()
+	for i, r := range runs {
+		world := capture(1, 9*i)
+		world.Header.Run++
+		r.world.setWorld(seal(world))
+		r.world.stamp.Run++
+	}
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	if silence := host.c.Selective().PeerState[2].Silence; silence != 1 {
+		t.Errorf("a peer sent the first index of a game reads as silent for %d", silence)
+	}
+	deliver(runs, 3)
+	if pages, refused := guest.stat("snapshot.pages_repaired"), guest.stat("snapshot.corrections_refused"); pages == 0 || refused != 0 {
+		t.Errorf("the first round of a new game repaired %d pages with %d bodies refused, want its pages and no body", pages, refused)
 	}
 }
 
@@ -1173,13 +1292,13 @@ func TestARepairTravelsInChunksAndIsBoundedByTheKeyframe(t *testing.T) {
 	if host.c.repairIsWorthSending(4 * link.MaxPayloadSize) {
 		t.Fatal("a repair wider than the keyframe was sent")
 	}
-	// A relay measures no keyframe of its own and prices against the whole world
-	// it installed, here the one the exchange opened with.
+	// A guest that takes the term has measured no keyframe of its own and prices against
+	// the whole world it installed, here the one the exchange opened with.
 	if guest.c.repairIsWorthSending(link.MaxSnapshotBytes / 2) {
-		t.Fatal("a relay sent a repair wider than the keyframe it installed")
+		t.Fatal("a successor would send a repair wider than the keyframe it installed")
 	}
 	if !guest.c.repairIsWorthSending(64) {
-		t.Fatal("a relay refused a repair narrower than the keyframe it installed")
+		t.Fatal("a successor would refuse a repair narrower than the keyframe it installed")
 	}
 
 	host.c.publishMu.Lock()

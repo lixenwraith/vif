@@ -67,8 +67,8 @@ const (
 	// The selective-correction exchange: a manifest indexes the capture a correction
 	// would carry, sent on each peer's cadence; a request, sent back to the peer the
 	// manifest came from, holds the page hashes of a receiver whose root differs; a
-	// shard set is that peer's repair, the pages that differ, chunked as a correction
-	// body is and bounded by the keyframe it stands in for, which answers a wider one.
+	// shard set is that peer's repair, the pages that differ, chunked as a correction body
+	// is and, off the authority, bounded by the keyframe it stands in for.
 	MsgStateManifest link.MessageType = 0x28 // Live: a correction manifest, root and partition
 	MsgStateRequest  link.MessageType = 0x29 // Live: one receiver's answer to a manifest
 	MsgStateShard    link.MessageType = 0x2A // Live: the pages one request asked for

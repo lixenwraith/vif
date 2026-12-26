@@ -36,7 +36,7 @@ type Telemetry struct {
 	Constrained, FloorBreached                     *atomic.Bool
 
 	// KeyframeAge is the receiving end of the floor: ticks since a whole
-	// authoritative world last arrived. Held is how many corrections the playout
+	// authoritative world was last installed or proved. Held is how many corrections the playout
 	// buffer deferred, Jumped how many moved the clock forward past it, and
 	// Projected how far behind the clock the last one arrived — the ticks the
 	// staging world simulated so the live one never revisited them.
