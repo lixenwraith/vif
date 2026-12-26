@@ -223,13 +223,13 @@ held while that is new enough; a newer is captured once every
 `SnapshotCadenceMinTicks` at most, for all links together, and a peer left without
 asks again in its next answer. Indexes to a peer are spaced by its round trip, so a
 descent's request finds its tick retained. A link that cannot deliver a keyframe
-within `SnapshotKeyframeDrain` takes none on schedule: it has that round's index,
-meets the floor with proofs, takes a whole world on request and reports constrained. A
-receiver takes what one drain brings it in the order it can use it, the repairs, then
-the bodies, then the newest index, so it asks for no world it has in hand; and it
-measures the floor from the last world it installed or proved. Echoes carry the
-answering side's clock, and delivery rate is timed on it, since echoes a stalled path
-releases together arrive microseconds apart.
+within `SnapshotKeyframeDrain` takes none on schedule but a held game's first, which no
+epoch waits behind: it has each round's index, meets the floor with proofs, takes a
+whole world on request and reports constrained. A receiver takes what one drain brings
+it in the order it can use it, the repairs, then the bodies, then the newest index, so
+it asks for no world it has in hand; and it measures the floor from the last world it
+installed or proved. Echoes carry the answering side's clock, and delivery rate is timed
+on it, since echoes a stalled path releases together arrive microseconds apart.
 
 ### 2.1 The playout buffer
 
