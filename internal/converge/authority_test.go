@@ -1261,6 +1261,7 @@ type walker struct {
 	node    *dialingNode
 	gone    bool
 	away    [8]bool   // whose departure it has applied, by identity
+	lost    [8]bool   // whose link a step dropped while it hosted them, by identity
 	read    int       // how many of its records were checked
 	hosted  time.Time // when it last had a host, on the clocks its walk reads
 	walking bool      // as its last round ended
@@ -1281,8 +1282,8 @@ func newParty(t *testing.T, size int, joined, peers []byte, listed, relays, far 
 	for id := link.PeerID(1); int(id) <= size; id++ {
 		w := &walker{node: &dialingNode{MeshPort: mesh.Node(id), mesh: mesh}, hosted: time.Now()}
 		w.node.far = func(to uint32) bool {
-			by := p.runs[to-1] // one that lost its host is away there, which dials it no more
-			return by.gone || far>>to&1 != 0 || w.u.isAuthority() && (by.u.Holder() != id || by.u.Migrating())
+			by := p.runs[to-1] // one that lost its host's link is away there, which dials it no more
+			return by.gone || far>>to&1 != 0 || w.lost[to] || w.u.isAuthority() && (by.u.Holder() != id || by.u.Migrating())
 		}
 		w.run = newRun(t, uint32(id), w.node, roster(size))
 		w.world.world, w.world.redial, w.world.relaying = world, true, relays>>id&1 != 0
@@ -1322,6 +1323,11 @@ func (p *party) play(script []byte) {
 	for _, step := range script {
 		switch a, b := p.who(step>>3), p.who(step); {
 		case step < stepGo:
+			if p.host(b) == a {
+				a.lost[b.world.local] = true
+			} else if p.host(a) == b {
+				b.lost[a.world.local] = true
+			}
 			a.node.Disconnect(b.world.local)
 		case step < stepWait:
 			p.leave(b)
