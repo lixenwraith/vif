@@ -1648,7 +1648,7 @@ func encodeColumns{{ .Field }}(dst []byte, rows []StoreEntry[component.{{ .Type 
 }
 
 func decodeColumns{{ .Field }}(r *columnReader) []StoreEntry[component.{{ .Type }}] {
-	n := r.rows()
+	n := r.rowsOf({{ .Least }})
 	if n == 0 {
 		return nil
 	}

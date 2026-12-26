@@ -1128,10 +1128,12 @@ The approaches are in three batches, and §5 orders them.
   their rows hold; the smaller travel together in one part; a delta correction is
   one part, its JSON behind a length and then the world delta in the same columns,
   each store's changed rows, removed entities and order. A receiver bounds every
-  count by the bytes left, each row and element costing a byte at least. The
-  manifest's rows, the shards and the journals stay JSON, so the manifest version
-  and the journal schema hold; the integrity hash stays over the rows' hashes in
-  capture order, which a receiver's row encoder reuses for every cell that held.
+  count by the bytes left, at the fewest a row or an element of it takes in its
+  columns, which the generator writes beside the count, and the entities a store
+  names by `parameter.SnapshotStoreMaxRows`. The manifest's rows, the shards and the
+  journals stay JSON, so the manifest version and the journal schema hold; the
+  integrity hash stays over the rows' hashes in capture order, which a receiver's
+  row encoder reuses for every cell that held.
   `vif-log` reads journals, which no wire body reaches, so it renders nothing new.
   A repair is worth sending while it costs less than the keyframe it stands in for
   (`repairIsWorthSending`), so with the world a twentieth of its bytes a repair

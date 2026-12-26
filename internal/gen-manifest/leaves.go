@@ -75,7 +75,7 @@ func (g *leafGen) walk(t types.Type, expr, where string, depth int) {
 		g.elements(u.Elem(), expr, where, depth)
 	case *types.Slice:
 		// An element costs a leaf at least, which bounds what a length may claim.
-		if leaves(u.Elem()) == 0 {
+		if leastBytes(u.Elem()) == 0 {
 			panic(fmt.Sprintf("%s: a slice of %s, which has no leaf, cannot be bounded", where, u.Elem()))
 		}
 		g.put = append(g.put, "dst = putLen(dst, "+expr+")")

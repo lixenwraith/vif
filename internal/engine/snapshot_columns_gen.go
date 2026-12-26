@@ -689,7 +689,7 @@ func encodeColumnsPositions(dst []byte, rows []StoreEntry[component.PositionComp
 }
 
 func decodeColumnsPositions(r *columnReader) []StoreEntry[component.PositionComponent] {
-	n := r.rows()
+	n := r.rowsOf(3)
 	if n == 0 {
 		return nil
 	}
@@ -719,7 +719,7 @@ func encodeColumnsGlyph(dst []byte, rows []StoreEntry[component.GlyphComponent])
 }
 
 func decodeColumnsGlyph(r *columnReader) []StoreEntry[component.GlyphComponent] {
-	n := r.rows()
+	n := r.rowsOf(4)
 	if n == 0 {
 		return nil
 	}
@@ -755,7 +755,7 @@ func encodeColumnsSigil(dst []byte, rows []StoreEntry[component.SigilComponent])
 }
 
 func decodeColumnsSigil(r *columnReader) []StoreEntry[component.SigilComponent] {
-	n := r.rows()
+	n := r.rowsOf(5)
 	if n == 0 {
 		return nil
 	}
@@ -785,7 +785,7 @@ func encodeColumnsNugget(dst []byte, rows []StoreEntry[component.NuggetComponent
 }
 
 func decodeColumnsNugget(r *columnReader) []StoreEntry[component.NuggetComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
@@ -824,7 +824,7 @@ func encodeColumnsCursor(dst []byte, rows []StoreEntry[component.CursorComponent
 }
 
 func decodeColumnsCursor(r *columnReader) []StoreEntry[component.CursorComponent] {
-	n := r.rows()
+	n := r.rowsOf(8)
 	if n == 0 {
 		return nil
 	}
@@ -869,7 +869,7 @@ func encodeColumnsWraith(dst []byte, rows []StoreEntry[component.WraithComponent
 }
 
 func decodeColumnsWraith(r *columnReader) []StoreEntry[component.WraithComponent] {
-	n := r.rows()
+	n := r.rowsOf(4)
 	if n == 0 {
 		return nil
 	}
@@ -896,7 +896,7 @@ func encodeColumnsProtection(dst []byte, rows []StoreEntry[component.ProtectionC
 }
 
 func decodeColumnsProtection(r *columnReader) []StoreEntry[component.ProtectionComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
@@ -932,7 +932,7 @@ func encodeColumnsKinetic(dst []byte, rows []StoreEntry[component.KineticCompone
 }
 
 func decodeColumnsKinetic(r *columnReader) []StoreEntry[component.KineticComponent] {
-	n := r.rows()
+	n := r.rowsOf(49)
 	if n == 0 {
 		return nil
 	}
@@ -1001,7 +1001,7 @@ func encodeColumnsWall(dst []byte, rows []StoreEntry[component.WallComponent]) [
 }
 
 func decodeColumnsWall(r *columnReader) []StoreEntry[component.WallComponent] {
-	n := r.rows()
+	n := r.rowsOf(13)
 	if n == 0 {
 		return nil
 	}
@@ -1109,7 +1109,7 @@ func encodeColumnsLoot(dst []byte, rows []StoreEntry[component.LootComponent]) [
 }
 
 func decodeColumnsLoot(r *columnReader) []StoreEntry[component.LootComponent] {
-	n := r.rows()
+	n := r.rowsOf(34)
 	if n == 0 {
 		return nil
 	}
@@ -1232,7 +1232,7 @@ func encodeColumnsGateway(dst []byte, rows []StoreEntry[component.GatewayCompone
 }
 
 func decodeColumnsGateway(r *columnReader) []StoreEntry[component.GatewayComponent] {
-	n := r.rows()
+	n := r.rowsOf(25)
 	if n == 0 {
 		return nil
 	}
@@ -1304,7 +1304,7 @@ func encodeColumnsEnergy(dst []byte, rows []StoreEntry[component.EnergyComponent
 }
 
 func decodeColumnsEnergy(r *columnReader) []StoreEntry[component.EnergyComponent] {
-	n := r.rows()
+	n := r.rowsOf(3)
 	if n == 0 {
 		return nil
 	}
@@ -1343,7 +1343,7 @@ func encodeColumnsHeat(dst []byte, rows []StoreEntry[component.HeatComponent]) [
 }
 
 func decodeColumnsHeat(r *columnReader) []StoreEntry[component.HeatComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -1406,7 +1406,7 @@ func encodeColumnsShield(dst []byte, rows []StoreEntry[component.ShieldComponent
 }
 
 func decodeColumnsShield(r *columnReader) []StoreEntry[component.ShieldComponent] {
-	n := r.rows()
+	n := r.rowsOf(18)
 	if n == 0 {
 		return nil
 	}
@@ -1467,7 +1467,7 @@ func encodeColumnsBoost(dst []byte, rows []StoreEntry[component.BoostComponent])
 }
 
 func decodeColumnsBoost(r *columnReader) []StoreEntry[component.BoostComponent] {
-	n := r.rows()
+	n := r.rowsOf(17)
 	if n == 0 {
 		return nil
 	}
@@ -1542,7 +1542,7 @@ func encodeColumnsWeapon(dst []byte, rows []StoreEntry[component.WeaponComponent
 }
 
 func decodeColumnsWeapon(r *columnReader) []StoreEntry[component.WeaponComponent] {
-	n := r.rows()
+	n := r.rowsOf(86)
 	if n == 0 {
 		return nil
 	}
@@ -1631,7 +1631,7 @@ func encodeColumnsOrb(dst []byte, rows []StoreEntry[component.OrbComponent]) []b
 }
 
 func decodeColumnsOrb(r *columnReader) []StoreEntry[component.OrbComponent] {
-	n := r.rows()
+	n := r.rowsOf(53)
 	if n == 0 {
 		return nil
 	}
@@ -1688,7 +1688,7 @@ func encodeColumnsPing(dst []byte, rows []StoreEntry[component.PingComponent]) [
 }
 
 func decodeColumnsPing(r *columnReader) []StoreEntry[component.PingComponent] {
-	n := r.rows()
+	n := r.rowsOf(5)
 	if n == 0 {
 		return nil
 	}
@@ -1733,7 +1733,7 @@ func encodeColumnsCursorView(dst []byte, rows []StoreEntry[component.CursorViewC
 }
 
 func decodeColumnsCursorView(r *columnReader) []StoreEntry[component.CursorViewComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -1793,7 +1793,7 @@ func encodeColumnsParticle(dst []byte, rows []StoreEntry[component.ParticleCompo
 }
 
 func decodeColumnsParticle(r *columnReader) []StoreEntry[component.ParticleComponent] {
-	n := r.rows()
+	n := r.rowsOf(24)
 	if n == 0 {
 		return nil
 	}
@@ -1875,7 +1875,7 @@ func encodeColumnsTracer(dst []byte, rows []StoreEntry[component.TracerComponent
 }
 
 func decodeColumnsTracer(r *columnReader) []StoreEntry[component.TracerComponent] {
-	n := r.rows()
+	n := r.rowsOf(66)
 	if n == 0 {
 		return nil
 	}
@@ -1987,7 +1987,7 @@ func encodeColumnsNavigation(dst []byte, rows []StoreEntry[component.NavigationC
 }
 
 func decodeColumnsNavigation(r *columnReader) []StoreEntry[component.NavigationComponent] {
-	n := r.rows()
+	n := r.rowsOf(55)
 	if n == 0 {
 		return nil
 	}
@@ -2127,7 +2127,7 @@ func encodeColumnsCombat(dst []byte, rows []StoreEntry[component.CombatComponent
 }
 
 func decodeColumnsCombat(r *columnReader) []StoreEntry[component.CombatComponent] {
-	n := r.rows()
+	n := r.rowsOf(66)
 	if n == 0 {
 		return nil
 	}
@@ -2233,14 +2233,14 @@ func encodeColumnsGenotype(dst []byte, rows []StoreEntry[component.GenotypeCompo
 }
 
 func decodeColumnsGenotype(r *columnReader) []StoreEntry[component.GenotypeComponent] {
-	n := r.rows()
+	n := r.rowsOf(14)
 	if n == 0 {
 		return nil
 	}
 	rows := make([]StoreEntry[component.GenotypeComponent], n)
 	readEntityColumn(rows, r)
 	for i := range rows {
-		readSlice(&rows[i].Value.Genes, r)
+		readSlice(&rows[i].Value.Genes, r, 8)
 	}
 	for i := range rows {
 		for j := range rows[i].Value.Genes {
@@ -2304,7 +2304,7 @@ func encodeColumnsLightning(dst []byte, rows []StoreEntry[component.LightningCom
 }
 
 func decodeColumnsLightning(r *columnReader) []StoreEntry[component.LightningComponent] {
-	n := r.rows()
+	n := r.rowsOf(12)
 	if n == 0 {
 		return nil
 	}
@@ -2394,7 +2394,7 @@ func encodeColumnsMissile(dst []byte, rows []StoreEntry[component.MissileCompone
 }
 
 func decodeColumnsMissile(r *columnReader) []StoreEntry[component.MissileComponent] {
-	n := r.rows()
+	n := r.rowsOf(418)
 	if n == 0 {
 		return nil
 	}
@@ -2520,7 +2520,7 @@ func encodeColumnsMount(dst []byte, rows []StoreEntry[component.MountComponent])
 }
 
 func decodeColumnsMount(r *columnReader) []StoreEntry[component.MountComponent] {
-	n := r.rows()
+	n := r.rowsOf(52)
 	if n == 0 {
 		return nil
 	}
@@ -2655,7 +2655,7 @@ func encodeColumnsRay(dst []byte, rows []StoreEntry[component.RayComponent]) []b
 }
 
 func decodeColumnsRay(r *columnReader) []StoreEntry[component.RayComponent] {
-	n := r.rows()
+	n := r.rowsOf(32)
 	if n == 0 {
 		return nil
 	}
@@ -2787,7 +2787,7 @@ func encodeColumnsPulse(dst []byte, rows []StoreEntry[component.PulseComponent])
 }
 
 func decodeColumnsPulse(r *columnReader) []StoreEntry[component.PulseComponent] {
-	n := r.rows()
+	n := r.rowsOf(37)
 	if n == 0 {
 		return nil
 	}
@@ -2926,7 +2926,7 @@ func encodeColumnsSpirit(dst []byte, rows []StoreEntry[component.SpiritComponent
 }
 
 func decodeColumnsSpirit(r *columnReader) []StoreEntry[component.SpiritComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -2939,7 +2939,7 @@ func decodeColumnsSpirit(r *columnReader) []StoreEntry[component.SpiritComponent
 		readInt(&rows[i].Value.Color, r)
 	}
 	for i := range rows {
-		readSlice(&rows[i].Value.Parts, r)
+		readSlice(&rows[i].Value.Parts, r, 36)
 	}
 	for i := range rows {
 		for j := range rows[i].Value.Parts {
@@ -3017,7 +3017,7 @@ func encodeColumnsChain(dst []byte, rows []StoreEntry[component.ChainComponent])
 }
 
 func decodeColumnsChain(r *columnReader) []StoreEntry[component.ChainComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -3086,7 +3086,7 @@ func encodeColumnsMaterialize(dst []byte, rows []StoreEntry[component.Materializ
 }
 
 func decodeColumnsMaterialize(r *columnReader) []StoreEntry[component.MaterializeComponent] {
-	n := r.rows()
+	n := r.rowsOf(13)
 	if n == 0 {
 		return nil
 	}
@@ -3140,7 +3140,7 @@ func encodeColumnsTarget(dst []byte, rows []StoreEntry[component.TargetComponent
 }
 
 func decodeColumnsTarget(r *columnReader) []StoreEntry[component.TargetComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
@@ -3161,7 +3161,7 @@ func encodeColumnsTargetAnchor(dst []byte, rows []StoreEntry[component.TargetAnc
 }
 
 func decodeColumnsTargetAnchor(r *columnReader) []StoreEntry[component.TargetAnchorComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
@@ -3188,7 +3188,7 @@ func encodeColumnsDrain(dst []byte, rows []StoreEntry[component.DrainComponent])
 }
 
 func decodeColumnsDrain(r *columnReader) []StoreEntry[component.DrainComponent] {
-	n := r.rows()
+	n := r.rowsOf(4)
 	if n == 0 {
 		return nil
 	}
@@ -3233,7 +3233,7 @@ func encodeColumnsQuasar(dst []byte, rows []StoreEntry[component.QuasarComponent
 }
 
 func decodeColumnsQuasar(r *columnReader) []StoreEntry[component.QuasarComponent] {
-	n := r.rows()
+	n := r.rowsOf(22)
 	if n == 0 {
 		return nil
 	}
@@ -3314,7 +3314,7 @@ func encodeColumnsSwarm(dst []byte, rows []StoreEntry[component.SwarmComponent])
 }
 
 func decodeColumnsSwarm(r *columnReader) []StoreEntry[component.SwarmComponent] {
-	n := r.rows()
+	n := r.rowsOf(44)
 	if n == 0 {
 		return nil
 	}
@@ -3384,7 +3384,7 @@ func encodeColumnsStorm(dst []byte, rows []StoreEntry[component.StormComponent])
 }
 
 func decodeColumnsStorm(r *columnReader) []StoreEntry[component.StormComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -3454,7 +3454,7 @@ func encodeColumnsStormCircle(dst []byte, rows []StoreEntry[component.StormCircl
 }
 
 func decodeColumnsStormCircle(r *columnReader) []StoreEntry[component.StormCircleComponent] {
-	n := r.rows()
+	n := r.rowsOf(58)
 	if n == 0 {
 		return nil
 	}
@@ -3529,7 +3529,7 @@ func encodeColumnsBullet(dst []byte, rows []StoreEntry[component.BulletComponent
 }
 
 func decodeColumnsBullet(r *columnReader) []StoreEntry[component.BulletComponent] {
-	n := r.rows()
+	n := r.rowsOf(6)
 	if n == 0 {
 		return nil
 	}
@@ -3577,7 +3577,7 @@ func encodeColumnsPylon(dst []byte, rows []StoreEntry[component.PylonComponent])
 }
 
 func decodeColumnsPylon(r *columnReader) []StoreEntry[component.PylonComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -3634,7 +3634,7 @@ func encodeColumnsSnake(dst []byte, rows []StoreEntry[component.SnakeComponent])
 }
 
 func decodeColumnsSnake(r *columnReader) []StoreEntry[component.SnakeComponent] {
-	n := r.rows()
+	n := r.rowsOf(9)
 	if n == 0 {
 		return nil
 	}
@@ -3704,7 +3704,7 @@ func encodeColumnsSnakeHead(dst []byte, rows []StoreEntry[component.SnakeHeadCom
 }
 
 func decodeColumnsSnakeHead(r *columnReader) []StoreEntry[component.SnakeHeadComponent] {
-	n := r.rows()
+	n := r.rowsOf(278)
 	if n == 0 {
 		return nil
 	}
@@ -3768,14 +3768,14 @@ func encodeColumnsSnakeBody(dst []byte, rows []StoreEntry[component.SnakeBodyCom
 }
 
 func decodeColumnsSnakeBody(r *columnReader) []StoreEntry[component.SnakeBodyComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
 	rows := make([]StoreEntry[component.SnakeBodyComponent], n)
 	readEntityColumn(rows, r)
 	for i := range rows {
-		readSlice(&rows[i].Value.Segments, r)
+		readSlice(&rows[i].Value.Segments, r, 17)
 	}
 	for i := range rows {
 		for j := range rows[i].Value.Segments {
@@ -3810,7 +3810,7 @@ func encodeColumnsSnakeMember(dst []byte, rows []StoreEntry[component.SnakeMembe
 }
 
 func decodeColumnsSnakeMember(r *columnReader) []StoreEntry[component.SnakeMemberComponent] {
-	n := r.rows()
+	n := r.rowsOf(4)
 	if n == 0 {
 		return nil
 	}
@@ -3846,7 +3846,7 @@ func encodeColumnsEye(dst []byte, rows []StoreEntry[component.EyeComponent]) []b
 }
 
 func decodeColumnsEye(r *columnReader) []StoreEntry[component.EyeComponent] {
-	n := r.rows()
+	n := r.rowsOf(5)
 	if n == 0 {
 		return nil
 	}
@@ -3894,7 +3894,7 @@ func encodeColumnsTower(dst []byte, rows []StoreEntry[component.TowerComponent])
 }
 
 func decodeColumnsTower(r *columnReader) []StoreEntry[component.TowerComponent] {
-	n := r.rows()
+	n := r.rowsOf(8)
 	if n == 0 {
 		return nil
 	}
@@ -4001,7 +4001,7 @@ func encodeColumnsSquare(dst []byte, rows []StoreEntry[component.SquareComponent
 }
 
 func decodeColumnsSquare(r *columnReader) []StoreEntry[component.SquareComponent] {
-	n := r.rows()
+	n := r.rowsOf(62)
 	if n == 0 {
 		return nil
 	}
@@ -4132,7 +4132,7 @@ func encodeColumnsKraken(dst []byte, rows []StoreEntry[component.KrakenComponent
 }
 
 func decodeColumnsKraken(r *columnReader) []StoreEntry[component.KrakenComponent] {
-	n := r.rows()
+	n := r.rowsOf(72)
 	if n == 0 {
 		return nil
 	}
@@ -4220,7 +4220,7 @@ func encodeColumnsDevourer(dst []byte, rows []StoreEntry[component.DevourerCompo
 }
 
 func decodeColumnsDevourer(r *columnReader) []StoreEntry[component.DevourerComponent] {
-	n := r.rows()
+	n := r.rowsOf(29)
 	if n == 0 {
 		return nil
 	}
@@ -4278,7 +4278,7 @@ func encodeColumnsDevourerGut(dst []byte, rows []StoreEntry[component.DevourerGu
 }
 
 func decodeColumnsDevourerGut(r *columnReader) []StoreEntry[component.DevourerGutComponent] {
-	n := r.rows()
+	n := r.rowsOf(27)
 	if n == 0 {
 		return nil
 	}
@@ -4359,7 +4359,7 @@ func encodeColumnsBehavior(dst []byte, rows []StoreEntry[component.BehaviorCompo
 }
 
 func decodeColumnsBehavior(r *columnReader) []StoreEntry[component.BehaviorComponent] {
-	n := r.rows()
+	n := r.rowsOf(18)
 	if n == 0 {
 		return nil
 	}
@@ -4458,7 +4458,7 @@ func encodeColumnsHeader(dst []byte, rows []StoreEntry[component.HeaderComponent
 }
 
 func decodeColumnsHeader(r *columnReader) []StoreEntry[component.HeaderComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}
@@ -4471,7 +4471,7 @@ func decodeColumnsHeader(r *columnReader) []StoreEntry[component.HeaderComponent
 		readUint(&rows[i].Value.Type, r)
 	}
 	for i := range rows {
-		readSlice(&rows[i].Value.MemberEntries, r)
+		readSlice(&rows[i].Value.MemberEntries, r, 3)
 	}
 	for i := range rows {
 		for j := range rows[i].Value.MemberEntries {
@@ -4509,7 +4509,7 @@ func encodeColumnsMember(dst []byte, rows []StoreEntry[component.MemberComponent
 }
 
 func decodeColumnsMember(r *columnReader) []StoreEntry[component.MemberComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
@@ -4530,7 +4530,7 @@ func encodeColumnsGold(dst []byte, rows []StoreEntry[component.GoldComponent]) [
 }
 
 func decodeColumnsGold(r *columnReader) []StoreEntry[component.GoldComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
@@ -4601,14 +4601,14 @@ func encodeColumnsFlash(dst []byte, rows []StoreEntry[component.FlashComponent])
 }
 
 func decodeColumnsFlash(r *columnReader) []StoreEntry[component.FlashComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
 	rows := make([]StoreEntry[component.FlashComponent], n)
 	readEntityColumn(rows, r)
 	for i := range rows {
-		readSlice(&rows[i].Value.Cells, r)
+		readSlice(&rows[i].Value.Cells, r, 10)
 	}
 	for i := range rows {
 		for j := range rows[i].Value.Cells {
@@ -4722,14 +4722,14 @@ func encodeColumnsFadeout(dst []byte, rows []StoreEntry[component.FadeoutCompone
 }
 
 func decodeColumnsFadeout(r *columnReader) []StoreEntry[component.FadeoutComponent] {
-	n := r.rows()
+	n := r.rowsOf(2)
 	if n == 0 {
 		return nil
 	}
 	rows := make([]StoreEntry[component.FadeoutComponent], n)
 	readEntityColumn(rows, r)
 	for i := range rows {
-		readSlice(&rows[i].Value.Cells, r)
+		readSlice(&rows[i].Value.Cells, r, 10)
 	}
 	for i := range rows {
 		for j := range rows[i].Value.Cells {
@@ -4849,7 +4849,7 @@ func encodeColumnsSplash(dst []byte, rows []StoreEntry[component.SplashComponent
 }
 
 func decodeColumnsSplash(r *columnReader) []StoreEntry[component.SplashComponent] {
-	n := r.rows()
+	n := r.rowsOf(57)
 	if n == 0 {
 		return nil
 	}
@@ -4953,7 +4953,7 @@ func encodeColumnsVision(dst []byte, rows []StoreEntry[component.VisionComponent
 }
 
 func decodeColumnsVision(r *columnReader) []StoreEntry[component.VisionComponent] {
-	n := r.rows()
+	n := r.rowsOf(18)
 	if n == 0 {
 		return nil
 	}
@@ -5031,7 +5031,7 @@ func encodeColumnsMarker(dst []byte, rows []StoreEntry[component.MarkerComponent
 }
 
 func decodeColumnsMarker(r *columnReader) []StoreEntry[component.MarkerComponent] {
-	n := r.rows()
+	n := r.rowsOf(26)
 	if n == 0 {
 		return nil
 	}
@@ -5103,7 +5103,7 @@ func encodeColumnsButton(dst []byte, rows []StoreEntry[component.ButtonComponent
 }
 
 func decodeColumnsButton(r *columnReader) []StoreEntry[component.ButtonComponent] {
-	n := r.rows()
+	n := r.rowsOf(9)
 	if n == 0 {
 		return nil
 	}
@@ -5143,7 +5143,7 @@ func encodeColumnsDeath(dst []byte, rows []StoreEntry[component.DeathComponent])
 }
 
 func decodeColumnsDeath(r *columnReader) []StoreEntry[component.DeathComponent] {
-	n := r.rows()
+	n := r.rowsOf(1)
 	if n == 0 {
 		return nil
 	}
@@ -5169,7 +5169,7 @@ func encodeColumnsTimer(dst []byte, rows []StoreEntry[component.TimerComponent])
 }
 
 func decodeColumnsTimer(r *columnReader) []StoreEntry[component.TimerComponent] {
-	n := r.rows()
+	n := r.rowsOf(7)
 	if n == 0 {
 		return nil
 	}

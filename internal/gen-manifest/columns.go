@@ -13,6 +13,7 @@ import (
 type ColumnFunc struct {
 	Field  string
 	Type   string
+	Least  int // the fewest bytes a row takes
 	Encode string
 	Decode string
 }
@@ -40,6 +41,7 @@ func columnFuncs(defs Definitions) []ColumnFunc {
 		out = append(out, ColumnFunc{
 			Field:  fields[i],
 			Type:   name,
+			Least:  1 + leastBytes(obj.Type()), // its entity's
 			Encode: strings.Join(g.enc, "\n"),
 			Decode: strings.Join(g.dec, "\n"),
 		})
@@ -85,11 +87,12 @@ func (g *columnGen) walk(t types.Type, loops []string, expr, where string) {
 	case *types.Array:
 		g.elements(u.Elem(), loops, expr, where)
 	case *types.Slice:
-		// An element costs a byte at least, which bounds what a length may claim.
-		if leaves(u.Elem()) == 0 {
+		// What an element takes at the least bounds what a length may claim.
+		least := leastBytes(u.Elem())
+		if least == 0 {
 			panic(fmt.Sprintf("%s: a slice of %s, which has no column, cannot be bounded", where, u.Elem()))
 		}
-		g.column(loops, "dst = appendLen(dst, "+expr+")", "readSlice(&"+expr+", r)")
+		g.column(loops, "dst = appendLen(dst, "+expr+")", fmt.Sprintf("readSlice(&%s, r, %d)", expr, least))
 		g.elements(u.Elem(), loops, expr, where)
 	default:
 		panic(fmt.Sprintf("%s: %s has no column layout", where, t))
@@ -122,24 +125,28 @@ func basicColumn(u *types.Basic, where string) string {
 	panic(fmt.Sprintf("%s: %s has no column layout", where, u))
 }
 
-// leaves counts the columns t lays out to.
-func leaves(t types.Type) int {
+// leastBytes is the fewest bytes a value of t takes in its columns: a varint, a bool
+// and a length one each, a float its width.
+func leastBytes(t types.Type) int {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
+		switch u.Kind() {
+		case types.Float32:
+			return 4
+		case types.Float64:
+			return 8
+		}
 		return 1
 	case *types.Struct:
 		n := 0
 		for i := range u.NumFields() {
 			if f := u.Field(i); f.Exported() && reflect.StructTag(u.Tag(i)).Get("json") != "-" {
-				n += leaves(f.Type())
+				n += leastBytes(f.Type())
 			}
 		}
 		return n
 	case *types.Array:
-		if u.Len() == 0 {
-			return 0
-		}
-		return leaves(u.Elem())
+		return int(u.Len()) * leastBytes(u.Elem())
 	case *types.Slice:
 		return 1 // its length
 	}

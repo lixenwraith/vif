@@ -1,14 +1,17 @@
 package snapshot
 
 import (
+	"encoding/binary"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // filledWorld is a world with every store holding n rows of random leaves, the
@@ -64,6 +67,92 @@ func TestEveryStoreRoundTripsThroughItsColumns(t *testing.T) {
 	}
 	if err := engine.SharedWorldDecodeStoreColumns(new(engine.SharedWorldState), engine.SharedWorldStoreCount, nil); err == nil {
 		t.Fatal("a store past the last decoded")
+	}
+}
+
+// leastBytes is the fewest bytes a value of t takes in its columns: a varint, a bool
+// and a length one each, a float its width.
+func leastBytes(t reflect.Type) int {
+	switch t.Kind() {
+	case reflect.Struct:
+		n := 0
+		for i := range t.NumField() {
+			if f := t.Field(i); f.IsExported() && f.Tag.Get("json") != "-" {
+				n += leastBytes(f.Type)
+			}
+		}
+		return n
+	case reflect.Array:
+		return t.Len() * leastBytes(t.Elem())
+	case reflect.Float32, reflect.Float64:
+		return int(t.Size())
+	}
+	return 1
+}
+
+// TestACountIsCheckedAtWhatItsRowsWeigh: a store's row count and a slice's length are
+// admitted while the bytes left hold as many of the least a row or an element takes,
+// and refused at the count, before one is made, where they do not.
+func TestACountIsCheckedAtWhatItsRowsWeigh(t *testing.T) {
+	const n = 40
+	decode := func(i int, body []byte) (reflect.Value, error) {
+		var s engine.SharedWorldState
+		err := engine.SharedWorldDecodeStoreColumns(&s, i, body)
+		return reflect.ValueOf(s).Field(i + 3), err
+	}
+	refused := func(err error) bool { return err != nil && strings.Contains(err.Error(), "rows claimed") }
+	lists := 0
+	for i, name := range engine.SharedWorldStoreNames {
+		c := reflect.TypeFor[engine.SharedWorldState]().Field(i + 3).Type.Elem().Field(1).Type
+		row := 1 + leastBytes(c)
+		body := append([]byte{n}, make([]byte, n*row)...)
+		if rows, err := decode(i, body); err != nil || rows.Len() != n {
+			t.Fatalf("%s: %d rows of %d bytes decoded to %d: %v", name, n, row, rows.Len(), err)
+		}
+		if _, err := decode(i, body[:len(body)-1]); !refused(err) {
+			t.Fatalf("%s: %d rows a byte short of %d each: %v", name, n, row, err)
+		}
+		for k, at := 0, 2; k < c.NumField(); k++ { // past the count and the entity
+			f := c.Field(k)
+			if f.Type.Kind() == reflect.Slice {
+				lists++
+				body := append([]byte{1}, make([]byte, row+n*leastBytes(f.Type.Elem()))...)
+				body[at] = n + 1
+				rows, err := decode(i, body)
+				if err != nil || rows.Index(0).Field(1).Field(k).Len() != n {
+					t.Fatalf("%s.%s: %d elements did not decode: %v", name, f.Name, n, err)
+				}
+				if _, err := decode(i, body[:len(body)-2]); !refused(err) {
+					t.Fatalf("%s.%s: %d elements two bytes short: %v", name, f.Name, n, err)
+				}
+			}
+			at += leastBytes(f.Type)
+		}
+	}
+	if lists == 0 {
+		t.Fatal("no component carries a slice")
+	}
+}
+
+// TestAStoreNamesNoMoreEntitiesThanItMayHold: a store's rows, and the entities a delta
+// removes from it or orders it by, are refused past parameter.SnapshotStoreMaxRows,
+// whatever the bytes behind them.
+func TestAStoreNamesNoMoreEntitiesThanItMayHold(t *testing.T) {
+	const most = parameter.SnapshotStoreMaxRows
+	death := slices.Index(engine.SharedWorldStoreNames, "death") // an entity alone
+	for _, over := range []uint64{0, 1} {
+		rows := append(binary.AppendUvarint(nil, most+over), make([]byte, most+over)...)
+		if err := engine.SharedWorldDecodeStoreColumns(new(engine.SharedWorldState), death, rows); (err != nil) != (over > 0) {
+			t.Fatalf("a store of %d rows past its ceiling: %v", over, err)
+		}
+		// The delta's three scalars and no changed row, then the list
+		for list, body := range [][]byte{make([]byte, 4), make([]byte, 5)} {
+			body = append(binary.AppendUvarint(body, most+over+1), make([]byte, most+over)...)
+			body = append(body, make([]byte, 3*engine.SharedWorldStoreCount-2-list)...)
+			if _, err := engine.SharedWorldDecodeDelta(body); (err != nil) != (over > 0) {
+				t.Fatalf("list %d of a delta, %d past its ceiling: %v", list, over, err)
+			}
+		}
 	}
 }
 
