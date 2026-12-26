@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -244,6 +245,43 @@ func TestAPressAtTheGateChoosesAmongTheKeptPlaces(t *testing.T) {
 	}
 	if got := link.PeerID(waiting.membership.LocalParticipant()); got != left[1].id {
 		t.Fatalf("the press of slot %X seated participant %d, want %d, who waited there", left[1].slot, got, left[1].id)
+	}
+}
+
+// TestAPlaceKeptAtAnotherHostIsItsPlayersToAskFor: a join that reaches the session at
+// another host's name than its user's place was kept under shows that door no key of
+// it: the gate waits though the start wait is off, says the slot and where the place
+// was kept, and the press of its digit seats the run back there, any other key anew.
+func TestAPlaceKeptAtAnotherHostIsItsPlayersToAskFor(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3045
+	for _, back := range []bool{false, true} {
+		host := hostingRun(t, seed, 4)
+		user := &keptPlaces{}
+		left := leavePlaces(t, host, seed, user, 1)[0]
+		at := strings.Replace(host.HostAddr(), "127.0.0.1", "localhost", 1)
+		cfg := joinerConfig(at, true)
+		cfg.Membership.PlaceStore, cfg.Play = user.process(), paths.DefaultPlay()
+		cfg.Play.Wait = false
+		waiting, err := newSessionApp(cfg)
+		if err != nil {
+			t.Fatalf("join: %v", err)
+		}
+		t.Cleanup(waiting.Close)
+		want := fmt.Sprintf("Click or press a key to join %s; %X takes back your place from %s", at, left.slot, host.HostAddr())
+		if got := waiting.joinPrompt(); got != want {
+			t.Fatalf("the gate asks %q, want %q", got, want)
+		}
+		key := press.Rune
+		if back {
+			key = rune(fmt.Sprintf("%x", left.slot)[0])
+		}
+		if next, err := pressGate(waiting, cfg.host.Presentation.(*pressPresentation), key).answer(t); next != nil || err != nil {
+			t.Fatalf("the press of %q was answered %v, %v", key, next, err)
+		}
+		if got := link.PeerID(waiting.membership.LocalParticipant()); (got == left.id) != back {
+			t.Fatalf("the press of %q seated participant %d, the place kept was %d's; want it taken back %t", key, got, left.id, back)
+		}
 	}
 }
 
@@ -556,10 +594,33 @@ func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 	}
 }
 
+// TestAPlaceAPressNamedIsAskedForInTheNextGame: the slot a press named, of the places of
+// its user's that wait, is what the run that follows asks for where that press found its
+// session playing another game.
+func TestAPlaceAPressNamedIsAskedForInTheNextGame(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	const seed = 0x3042
+	host := hostingRun(t, seed, 4)
+	user := &keptPlaces{}
+	left := leavePlaces(t, host, seed, user, 2)
+	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
+	was := host.JoinAnchor().Anchor.Session
+	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
+	waitUntil(t, func() bool { return host.JoinAnchor().Anchor.Session != was }, "the host's next game")
+	next, err := pressGate(waiting, screen, rune(fmt.Sprintf("%x", left[1].slot)[0])).answer(t)
+	if err != nil || next == nil {
+		t.Fatalf("a press into a replaced game was answered %+v, %v; want a rejoin", next, err)
+	}
+	if again, _ := waiting.cfg.restarted(next); again.Membership.JoinPlace != (JoinPlace{Named: true, Slot: left[1].slot}) {
+		t.Fatalf("the run that follows asks for %+v; want the place on slot %X", again.Membership.JoinPlace, left[1].slot)
+	}
+}
+
 // TestANewGameLandingInAGateJoinsTheNewOne: a game that starts inside a join's start
 // gate is not the one its run was built on. The host refuses the gate it landed in
 // at once, the gate waiting behind hands over the new game, which its run reads as
-// that, and the run that follows joins the new game seated, with this one's bots.
+// that, and the run that follows joins the new game seated, with this one's bots and
+// the passphrase it shows.
 func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	host := mustHeadless(t, 0x3035, 120, 40)
@@ -575,7 +636,9 @@ func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 		t.Fatalf("the first joiner's reply: %v", err)
 	}
 	waitUntil(t, func() bool { return portOf(t, host).Connected(uint32(offered.Assigned)) }, "the first joiner in its gate")
-	guest, err := newSessionApp(joinerConfig(host.HostAddr(), false, "default"))
+	joiner := joinerConfig(host.HostAddr(), false, "default")
+	joiner.Membership.Passphrase = doorPhrase
+	guest, err := newSessionApp(joiner)
 	if err != nil {
 		t.Fatalf("join: %v", err)
 	}
@@ -604,8 +667,8 @@ func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 
 	t.Cleanup(tickInBackground(host))
 	next, err := guest.Loop()
-	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) {
-		t.Fatalf("a gate handing over another game ended its run with %+v, %v; want a rejoin, unpressed, with its bot", next, err)
+	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) || next.Passphrase != doorPhrase {
+		t.Fatalf("a gate handing over another game ended its run with %+v, %v; want a rejoin, unpressed, with its bot and its passphrase", next, err)
 	}
 	leave()
 	again, _ := guest.cfg.restarted(next)
@@ -711,6 +774,30 @@ func TestARetriedOpenDialsAfresh(t *testing.T) {
 	t.Cleanup(a.Close)
 	if !a.membership.HoldsPlace() || a.membership.LocalParticipant() == 0 {
 		t.Fatalf("the reopened run is seated %v as participant %d", a.membership.HoldsPlace(), a.membership.LocalParticipant())
+	}
+}
+
+// TestARejoinLetsGoOfASlotThatWaitsNoMore: a slot named for a place that has run out is
+// refused to the join its player started, and a run brought back to its session with that
+// word takes a new place there.
+func TestARejoinLetsGoOfASlotThatWaitsNoMore(t *testing.T) {
+	// Not parallel: this drives a real socket against wall-clock deadlines.
+	host := hostingRun(t, 0x3043, 4)
+	cfg := joinerConfig(host.HostAddr(), false)
+	cfg.Membership.JoinPlace = JoinPlace{Named: true, Slot: 9}
+	if a, err := openRun(cfg, false); !errors.Is(err, membership.ErrPlaceGone) {
+		if a != nil {
+			a.Close()
+		}
+		t.Fatalf("a join naming a slot nobody waits on was answered %v; want it refused", err)
+	}
+	a, err := openRun(cfg, true)
+	if err != nil {
+		t.Fatalf("a rejoin naming a slot nobody waits on: %v; want a new place", err)
+	}
+	t.Cleanup(a.Close)
+	if !a.membership.HoldsPlace() {
+		t.Fatal("the rejoined run holds no place")
 	}
 }
 

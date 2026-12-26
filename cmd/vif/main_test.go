@@ -868,7 +868,7 @@ func TestSessionFlags(t *testing.T) {
 	}
 	for _, bad := range []sessionFlags{{serve: ":7777", name: "UPPER_x!"}, {host: ":7777", passphrase: "eight or more", admit: "ticket:key"},
 		{host: ":7777", passphrase: "eight or more", passphraseFile: "p"}, {join: "host.example:7777", passphraseFile: "p"},
-		{serve: ":7777", passphraseFile: "p", admit: "ticket:key"},
+		{serve: ":7777", passphraseFile: "p", admit: "ticket:key"}, {join: "https://site.example", passphrase: "eight or more"},
 		{host: ":7777", slow: converge.SlowPolicy{Window: -time.Second}}, {host: ":7777", slow: converge.SlowPolicy{LatePerSecond: math.NaN()}},
 		{host: ":7777", slow: converge.SlowPolicy{LatePerSecond: math.Inf(1)}},
 		{host: ":7777", slow: converge.SlowPolicy{BytesPerSecond: -1}}, {host: ":7777", shed: converge.ShedPolicy{Window: -time.Second}}} {
@@ -897,6 +897,18 @@ func TestSessionFlags(t *testing.T) {
 		// Windows keeps no modes that say who else may read or write a file
 		if (phrase != file.phrase || (err == nil) != (file.phrase != "") || err != nil && strings.Count(err.Error(), path) != 1) && (file.mode&0o077 == 0 || runtime.GOOS != "windows") {
 			t.Errorf("-passphrase-file of a %v file holding %q read %q, %v", file.mode, file.text, phrase, err)
+		}
+	}
+	was := flagSession
+	t.Cleanup(func() { flagSession = was })
+	for _, tt := range []struct {
+		session sessionFlags
+		joins   bool // the phrase is the host's, for its door to prove
+	}{{sessionFlags{join: "host.example:7777"}, true}, {sessionFlags{spectate: "host.example:7777"}, true}, {sessionFlags{host: ":7777"}, false}} {
+		tt.session.passphrase = "eight or more"
+		flagSession = tt.session
+		if m := buildConfig().Membership; m.Passphrase != "eight or more" || m.PassphraseForJoin != tt.joins {
+			t.Errorf("%+v built the passphrase %q, for the join %t; want it, %t", tt.session, m.Passphrase, m.PassphraseForJoin, tt.joins)
 		}
 	}
 	if bots, err := app.BotSpecs("2"); err != nil || !slices.Equal(bots, []string{"", ""}) {

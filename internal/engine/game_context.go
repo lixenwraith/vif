@@ -52,7 +52,9 @@ type NavigationDebugState struct {
 type SessionController interface {
 	// Empty authority keeps the run's policy, empty listing its listing.
 	BeginHosting(addr, authority, listing string) error
-	Join(target string) error
+	// Join shows target's door phrase, "" for none, which that door must prove it
+	// holds too; without one a door that asks is shown the run's own.
+	Join(target, phrase string) error
 	// Spectate replaces the run with one that only watches target's session, from
 	// the slot named first: it takes no place there.
 	Spectate(target string, slot uint8) error
@@ -62,9 +64,9 @@ type SessionController interface {
 	Register(site, name, password string) error
 	Login(site, name, password string) error
 	Logout(site string) error
-	// SetPassphrase sets what this run's doors take and its dials show, the phrase
-	// given or one made for "new", and returns it to be shown once; a run in a
-	// session others hold is refused, since that session's doors keep theirs.
+	// SetPassphrase sets what this run's doors take, the phrase given or one made for
+	// "new", and returns it to be shown once; a run in a session others hold is
+	// refused, since that session's doors keep theirs.
 	SetPassphrase(phrase string) (string, error)
 	RequestSession(site string, players, bots int, scenario string) error
 	// SiteScenarios is what site offers a requested session to play, as it last

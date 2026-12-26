@@ -2,6 +2,7 @@ package converge
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -938,21 +939,25 @@ func TestASurvivorCarriesOnlyWhomItRelaysFor(t *testing.T) {
 
 // dialingNode is a mesh node that opens links as a socket port does: a dial names
 // a participant, which the node links to, or refuses while down, as a connect that
-// does not go through.
+// does not go through, or with the refusal its far end answers.
 type dialingNode struct {
 	*link.MeshPort
 	mesh *link.Mesh
 
-	mu     sync.Mutex
-	down   bool
-	dialed []string
+	mu      sync.Mutex
+	down    bool
+	refusal error
+	dialed  []string
 }
 
 func (d *dialingNode) DialPeer(addr string) error {
 	d.mu.Lock()
 	d.dialed = append(d.dialed, addr)
-	down := d.down
+	down, refusal := d.down, d.refusal
 	d.mu.Unlock()
+	if refusal != nil {
+		return refusal
+	}
 	if down {
 		return errors.New("no route")
 	}
@@ -973,6 +978,12 @@ func (d *dialingNode) dials() []string {
 func (d *dialingNode) setDown(down bool) {
 	d.mu.Lock()
 	d.down = down
+	d.mu.Unlock()
+}
+
+func (d *dialingNode) refuse(err error) {
+	d.mu.Lock()
+	d.refusal = err
 	d.mu.Unlock()
 }
 
@@ -1126,12 +1137,10 @@ func TestABotDialsNobody(t *testing.T) {
 	}
 }
 
-// TestTheSuccessorDialIsPaced: a participant keeps a link to the first candidate
-// warm; one its connect does not reach is dialed after a growing wait and then left,
-// as a followed host is, and another successor, or a link to it that stood and
-// dropped, starts the attempts over.
-func TestTheSuccessorDialIsPaced(t *testing.T) {
-	t.Parallel()
+// successorOutOfReach is a session of four whose last participant can dial, but does
+// not reach the first candidate, participant 2.
+func successorOutOfReach(t *testing.T) (*run, *dialingNode) {
+	t.Helper()
 	mesh := network.NewMesh()
 	mesh.Link(1, 2)
 	mesh.Link(1, 3)
@@ -1147,7 +1156,61 @@ func TestTheSuccessorDialIsPaced(t *testing.T) {
 		runs[i] = newRun(t, uint32(i+1), port, roster(4))
 		runs[i].open(1, chain, false)
 	}
-	far := runs[3]
+	return runs[3], node
+}
+
+// TestADialRefusedForATimeWaitsItOut: a peer port that turns this address away says for
+// how long, and the dials kept to a successor and to a followed host, as a walk's, go to
+// it no sooner and spend no attempt, its word held to a budget's window.
+func TestADialRefusedForATimeWaitsItOut(t *testing.T) {
+	t.Parallel()
+	for name, out := range map[string]func(*testing.T) (*run, *dialingNode){"a successor": successorOutOfReach, "a followed host": followThroughRelay} {
+		far, node := out(t)
+		drive := func(passed bool) { // as every pace's wait passing, and the port's own where passed
+			far.r.mu.Lock()
+			far.r.nextSucc, far.r.nextHost, far.r.nextPass = time.Time{}, time.Time{}, time.Time{}
+			if passed {
+				delete(far.r.told, 2)
+			}
+			far.r.mu.Unlock()
+			far.u.drive()
+			far.r.dial(node, 2, "2")
+		}
+		node.refuse(fmt.Errorf("peer dial: %w", &network.Refusal{Code: network.RefusalBudget, Reason: "too often", Wait: time.Hour}))
+		base := len(node.dials())
+		from := time.Now()
+		drive(false)
+		waitDials(t, far, node, base+1)
+		far.r.mu.Lock()
+		until, tries := far.r.told[2], far.r.succTries+far.r.hostTries
+		far.r.mu.Unlock()
+		if until.Before(from.Add(parameter.NetworkAdmitWindow)) || until.After(time.Now().Add(parameter.NetworkAdmitWindow)) {
+			t.Fatalf("%s: told to wait an hour, the next dial is due in %v; want a window, %v", name, time.Until(until), parameter.NetworkAdmitWindow)
+		}
+		drive(false)
+		dialed := waitDials(t, far, node, base+1)
+		far.r.mu.Lock()
+		spent := far.r.succTries + far.r.hostTries - tries
+		far.r.mu.Unlock()
+		if len(dialed) != base+1 || spent != 0 {
+			t.Fatalf("%s: inside the wait it was told it dialed %d more and spent %d attempt(s)", name, len(dialed)-base-1, spent)
+		}
+		node.refuse(nil)
+		node.setDown(false)
+		drive(true)
+		if waitDials(t, far, node, base+2); !node.Connected(2) {
+			t.Fatalf("%s: past the wait it did not dial again", name)
+		}
+	}
+}
+
+// TestTheSuccessorDialIsPaced: a participant keeps a link to the first candidate
+// warm; one its connect does not reach is dialed after a growing wait and then left,
+// as a followed host is, and another successor, or a link to it that stood and
+// dropped, starts the attempts over.
+func TestTheSuccessorDialIsPaced(t *testing.T) {
+	t.Parallel()
+	far, node := successorOutOfReach(t)
 	passWait := func() {
 		far.r.mu.Lock()
 		far.r.nextSucc = time.Time{}
@@ -1191,7 +1254,7 @@ func TestTheSuccessorDialIsPaced(t *testing.T) {
 	}
 	far.u.drive() // linked: the attempts start over on a drop
 	node.setDown(true)
-	_ = mesh.Node(3).Close()
+	_ = node.mesh.Node(3).Close()
 	for deadline := time.Now().Add(time.Second); node.Connected(3); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the successor's link did not drop with its node")
@@ -1306,7 +1369,7 @@ func TestCrossedPeerDialsKeepTheLowerIdentitysLink(t *testing.T) {
 	if err := low.r.admitPeerLink(3); !errors.Is(err, link.ErrLinkStands) {
 		t.Fatalf("dialing participant 3, participant 2 admitted its crossed dial (%v)", err)
 	}
-	if err := high.r.admitPeerLink(2); err != nil {
+	if err := errors.Join(high.r.admitPeerLink(2), high.r.openPeerLink(2)); err != nil {
 		t.Fatalf("dialing participant 2, participant 3 refused its crossed dial: %v", err)
 	}
 	delete(high.r.dialing, 2)

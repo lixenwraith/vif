@@ -16,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/service"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/vlog"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // Corrector is the glue over one run's world. What a capture, a staged install and
@@ -87,11 +88,12 @@ type AnchorField struct {
 	Want, Got any
 }
 
-// FirstAnchorMismatch reports the first field this run does not reproduce.
+// FirstAnchorMismatch reports the first field this run does not reproduce, as a line,
+// since an anchor may be a host's.
 func FirstAnchorMismatch(kind string, fields []AnchorField) error {
 	for _, f := range fields {
 		if f.Want != f.Got {
-			return fmt.Errorf("%s mismatch: %s recorded %v, this run has %v", kind, f.Name, f.Want, f.Got)
+			return link.PlainFailure(fmt.Errorf("%s mismatch: %s recorded %v, this run has %v", kind, f.Name, f.Want, f.Got))
 		}
 	}
 	return nil

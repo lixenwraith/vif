@@ -202,14 +202,16 @@ func namedByHub(h *network.TunnelHub, id string) []any {
 	return named(id, n != 0, n)
 }
 
-// plain is err's text without the two ends a connection error names: a record names
-// an address only where the router refuses a connection.
+// plain is err as a record says it: one line of what prints (link.PlainLine), since an
+// error quotes a far end's words, and without the two ends a connection error names, an
+// address being a record's only where the router refuses a connection.
 func plain(err error) string {
+	text := err.Error()
 	var op *net.OpError
-	if !errors.As(err, &op) || op.Err == nil {
-		return err.Error()
+	if errors.As(err, &op) && op.Err != nil {
+		text = strings.Replace(text, op.Error(), op.Op+": "+op.Err.Error(), 1)
 	}
-	return strings.Replace(err.Error(), op.Error(), op.Op+": "+op.Err.Error(), 1)
+	return link.PlainLine(text, link.PlainLineMax)
 }
 
 // tcpRouter is the native front door: one port for every session, which places a
@@ -304,7 +306,7 @@ func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 		src, err := readProxyHeader(conn)
 		said()
 		if err != nil {
-			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", err)
+			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", plain(err))
 			_ = conn.Close()
 			return nil, nil, nil, false
 		}
@@ -361,12 +363,11 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 	r.closed(at, in, out, started)
 }
 
-// exchange runs the door's exchange through the router: the question goes to the
-// dialer, its answer comes back, its proofs are checked over the door's nonce, and
-// a dial showing no pass is given a ticket under the router's key naming the first
-// key it proved and the account its sign-in names, else its address. The sign-in
-// never reaches the door, the rest of the answer goes on as the dial wrote it
-// (network.RelayAnswer), and a door that asked nothing has its frame passed on.
+// exchange runs the door's exchange through the router: the question goes to the dialer
+// and its answer comes back, its proofs checked as the door will check them (DoorBinding).
+// A dial showing no pass is given a ticket naming the first key it proved and the account
+// its sign-in names, else its address. The sign-in never reaches the door, the rest goes
+// on as the dial wrote it (RelayAnswer), and a door that asked nothing is passed on.
 func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.Addr, signIn string) error {
 	deadline := time.Now().Add(routeTimeout)
 	_ = client.SetDeadline(deadline)
@@ -397,7 +398,11 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 	if err := json.Unmarshal(answer.Payload, &ans); err != nil {
 		return err
 	}
-	if _, err := network.VerifyProofs(ans.Keys, ask.Nonce, nil); err != nil {
+	binding, err := network.DoorBinding(ans.Bound, ask.Leaf)
+	if err == nil {
+		_, err = network.VerifyProofs(ans.Keys, ask.Nonce, binding)
+	}
+	if err != nil {
 		network.RefuseJoin(client, err, routeTimeout)
 		return err
 	}
@@ -410,6 +415,9 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 			subject = network.SubjectOf(client.RemoteAddr())
 		}
 		body := network.TicketBody{Session: at.name, Kind: network.AdmitPlay, Subject: subject, Key: ans.Keys[0].Key}
+		if at.door {
+			body.Door = at.id
+		}
 		if who := r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn)); who != nil {
 			// A signed-in player's dials count against the account, not the address
 			// it shares, so the address's charge at the route frame is given back.
@@ -438,12 +446,11 @@ func (r *tcpRouter) closed(at placement, in, out int64, started time.Time) {
 		"bytes_in", in, "bytes_out", out, "seconds", int64(time.Since(started)/time.Second))...)
 }
 
-// place answers the route frame with the session's pod or door, the frame replayed
-// to it, or with a refusal the dialer reads as its reason; every refusal precedes a
-// dial, the join budget is charged to from and the ceiling to what was placed, which
-// the release gives back. A run's publication (tunnels) is taken here, holding no
-// placement, and a dial that only watches is charged and dials nothing. said gives up
-// the client's place in the waiting room once its first frame is read.
+// place answers the route frame with the session's pod or door, the frame replayed to it,
+// or with a refusal the dialer reads as its reason. Every refusal precedes a dial; the join
+// budget is charged to from and the ceiling to what was placed, which the release gives
+// back. A run's publication (tunnels) is taken here, holding no placement, and a dial that
+// only watches dials nothing. said gives up the client's place in the waiting room.
 func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn, func(), placement) {
 	_ = client.SetDeadline(time.Now().Add(routeTimeout))
 	first, err := link.DecodeWithin(client, network.MaxTunnelFrame)
@@ -553,10 +560,10 @@ func (r *tcpRouter) lookup(id string, kind network.AdmissionKind) (string, error
 	case err == nil || errors.As(err, &refused):
 	case errors.Is(err, errSessionUnroutable):
 		// Which check found the pod out of reach is for the log.
-		r.log.Warn("session unroutable", append(namedByHub(r.tunnels, id), "error", err)...)
+		r.log.Warn("session unroutable", append(namedByHub(r.tunnels, id), "error", plain(err))...)
 		err = errSessionUnroutable
 	default:
-		r.log.Error("route session", append(namedByHub(r.tunnels, id), "error", err)...)
+		r.log.Error("route session", append(namedByHub(r.tunnels, id), "error", plain(err))...)
 		err = errors.New("could not resolve the session")
 	}
 	return podIP, err
@@ -628,7 +635,7 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 		if err != nil {
 			release()
 			refund()
-			r.log.Info("door refused", "game", req.Game != nil, "error", err)
+			r.log.Info("door refused", "game", req.Game != nil, "error", plain(err))
 			return
 		}
 		r.log.Info("door published", "door", door.Number(), "doors", r.tunnels.Count(),

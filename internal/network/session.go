@@ -188,10 +188,10 @@ const (
 )
 
 // RelayJoin is a relay's request. Nonce pairs it with its answer; Leaf names the
-// participant once Assign has. RelayReady carries what the participant reported;
-// Assign carries the keys the dial proved over Challenge, which RelayNonce was
-// answered with, so the coordinator checks the proofs and the relay can take
-// nobody's place; Door is where the relay admits people.
+// participant once Assign has. RelayReady carries what the participant reported; Assign
+// the keys the dial proved over Challenge, which RelayNonce was answered with, and what
+// its door found them bound to, so the coordinator checks the proofs and the relay can
+// take nobody's place; Door is where the relay admits people.
 type RelayJoin struct {
 	Step      RelayStep    `json:"step"`
 	Nonce     uint32       `json:"nonce"`
@@ -199,6 +199,7 @@ type RelayJoin struct {
 	Keys      []Proof      `json:"keys,omitempty"`
 	Pass      *Signed      `json:"pass,omitempty"`
 	Challenge string       `json:"challenge,omitempty"`
+	Binding   []byte       `json:"binding,omitempty"`
 	Report    JoinerReport `json:"report,omitzero"`
 	Door      string       `json:"door,omitempty"`
 	Seat      SeatChoice   `json:"seat,omitzero"`
@@ -225,6 +226,9 @@ func (o SessionOffer) Validate() error {
 	}
 	if o.Term < FirstTerm {
 		return errors.New("join offer carries no authority term")
+	}
+	if err := listsFit(o.Term, o.TermKeys, o.KeepOut); err != nil {
+		return fmt.Errorf("join offer %w", err)
 	}
 	ids := make(map[link.PeerID]bool, len(o.Roster))
 	slots := make(map[uint8]bool, len(o.Roster))
@@ -272,7 +276,8 @@ func (o SessionOffer) Validate() error {
 }
 
 // ValidatePreview rejects a preview no dialer can prepare on: one naming no host or
-// term, one that already assigns a place, or one relayed by the host itself.
+// term, one whose lists no session wrote (listsFit), one that already assigns a place,
+// or one relayed by the host itself.
 func (o SessionOffer) ValidatePreview() error {
 	switch {
 	case o.Host == 0 || o.Assigned != 0:
@@ -281,6 +286,9 @@ func (o SessionOffer) ValidatePreview() error {
 		return errors.New("join preview carries no authority term")
 	case o.Relay == o.Host:
 		return errors.New("join preview names the host as its own relay")
+	}
+	if err := listsFit(o.Term, o.TermKeys, o.KeepOut); err != nil {
+		return fmt.Errorf("join preview %w", err)
 	}
 	return nil
 }
@@ -338,7 +346,7 @@ type Coordinator struct {
 	// arrives, since a run sets it after its port is made; Gated says the session's
 	// doors take no bare key, for a door with none to check, which then admits a pass
 	// alone; Binding is the leaf this door serves where it ends TLS (LeafBinding),
-	// which the exchange is bound to there, as to a tunnel's (leafOf).
+	// which every dial's proofs are bound to there, as to a tunnel's (leafOf).
 	Passphrase func() *PassphraseDoor
 	Gated      func() bool
 	Binding    []byte
@@ -445,7 +453,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 		if err = link.NewMessage(MsgJoinOffer, body).Encode(conn); err != nil {
 			return 0, err
 		}
-		msg, err := link.Decode(conn)
+		msg, err := link.DecodeWithin(conn, maxJoinStep)
 		if err != nil {
 			return 0, err
 		}
@@ -457,7 +465,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 			if err = serveScenario(conn, c, string(msg.Payload), timeout); err != nil {
 				return 0, err
 			}
-			if msg, err = link.Decode(conn); err != nil {
+			if msg, err = link.DecodeWithin(conn, maxJoinStep); err != nil {
 				return 0, err
 			}
 		}
@@ -529,7 +537,7 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 		if window > 0 {
 			_ = h.conn.SetDeadline(time.Now().Add(window))
 		}
-		msg, err := link.Decode(h.conn)
+		msg, err := link.DecodeWithin(h.conn, maxJoinStep)
 		if ne := net.Error(nil); prepared && errors.As(err, &ne) && ne.Timeout() {
 			err = &Refusal{Code: RefusalUnpressed, Reason: fmt.Sprintf("no press came within %s", window)}
 			RefuseJoin(h.conn, err, h.timeout)
@@ -540,7 +548,7 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 		}
 		switch {
 		case msg.Type == MsgJoinSeat:
-			if len(msg.Payload) > maxSeatChoice || len(msg.Payload) > 0 && json.Unmarshal(msg.Payload, &a.Seat) != nil {
+			if len(msg.Payload) > 0 && json.Unmarshal(msg.Payload, &a.Seat) != nil {
 				return errors.New("join handshake: a seat of another form")
 			}
 			return nil
@@ -710,7 +718,7 @@ func ServeWatch(conn net.Conn, c Coordinator, timeout time.Duration) error {
 		return err
 	}
 	for asked := false; ; {
-		msg, err := link.Decode(conn)
+		msg, err := link.DecodeWithin(conn, maxJoinStep)
 		if err != nil {
 			return err
 		}
@@ -858,12 +866,14 @@ func NewFeedPort(conn net.Conn) *link.FeedPort {
 	return link.NewFeedPort(conn, kinds, FeedConfig(0))
 }
 
-// Admission is what a dial proved at the door: the nonce it was asked and the keys
-// it answered with, the first its own for a new place. A relay carries both on to
-// its authority, which checks the proofs itself.
+// Admission is what a dial proved at the door: the nonce it was asked, the keys it
+// answered with, the first its own for a new place, and what the proofs were bound to
+// (DoorBinding). A relay carries all three on to its authority, which checks the proofs
+// itself.
 type Admission struct {
-	Nonce  string
-	Proofs []Proof
+	Nonce   string
+	Proofs  []Proof
+	Binding []byte
 	// Shown is the pass the dial showed, for a relay to carry on, and Pass its body
 	// once the door's Pass hook verified it; a dial that showed none has nil for both.
 	// Ticket is the router's ticket the dial carried, verified; nil without one.
@@ -884,8 +894,10 @@ type SeatChoice struct {
 	Drop []string `json:"drop,omitempty"`
 }
 
-// maxSeatChoice bounds a seat's frame: a key, or one for each place of a full roster.
-const maxSeatChoice = 2048
+// maxJoinStep bounds each frame a dial sends past its proofs: a seat naming each key it
+// proved (PlacesKept), a scenario's digest, or its reply, whose record of the place it
+// comes back to is the most of it.
+const maxJoinStep = 4096
 
 // payload is the choice as its seat frame carries it, nothing for the zero one.
 func (c SeatChoice) payload() []byte {
@@ -930,11 +942,9 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		door = c.Passphrase()
 	}
 	open := door == nil && c.Ticket == nil && (c.Gated == nil || !c.Gated())
-	question := AuthResponse{Nonce: nonce}
-	var leaf []byte
+	question := AuthResponse{Nonce: nonce, Leaf: leafOf(conn, c.Binding)}
 	if door != nil {
-		leaf = leafOf(conn, c.Binding)
-		question.Methods, question.Binds = append(question.Methods, MethodScram), leaf != nil
+		question.Methods = append(question.Methods, MethodScram)
 	}
 	if c.Ticket != nil {
 		question.Methods = append(question.Methods, MethodTicket)
@@ -962,12 +972,16 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 	if err := json.Unmarshal(msg.Payload, &ans); err != nil {
 		return Admission{}, fmt.Errorf("join handshake admission: %w", err)
 	}
-	keys, err := VerifyProofs(ans.Keys, nonce, nil)
+	var keys []string
+	binding, err := DoorBinding(ans.Bound, question.Leaf)
+	if err == nil {
+		keys, err = VerifyProofs(ans.Keys, nonce, binding)
+	}
 	if err != nil {
 		RefuseJoin(conn, err, timeout)
 		return Admission{}, err
 	}
-	adm := Admission{Nonce: nonce, Proofs: ans.Keys}
+	adm := Admission{Nonce: nonce, Proofs: ans.Keys, Binding: binding}
 	if ans.Pass != nil {
 		if c.Pass == nil || question.Authority == "" {
 			err = &Refusal{Code: RefusalCredential, Reason: "this door takes no pass"}
@@ -986,7 +1000,7 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		case c.Ticket != nil && ans.Ticket != nil:
 			adm.Ticket, err = c.Ticket(ans.Ticket, keys)
 		case door != nil && len(ans.Scram) != 0:
-			err = door.serve(conn, ans.Scram, ans.Bound, leaf)
+			err = door.serve(conn, ans.Scram, binding)
 		case c.Ticket != nil:
 			err = &Refusal{Code: RefusalSignIn, Reason: "this door takes the site's ticket, and the dial came with none"}
 		case door != nil:
@@ -1002,9 +1016,10 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 	return adm, nil
 }
 
-// answerAdmission proves this dial's keys over the door's nonce, shows the pass it
-// holds for the session the door named, opens the passphrase exchange where the door
-// takes no bare key, and reads the frame the door answers them with.
+// answerAdmission proves this dial's keys over the door's nonce and its own channel,
+// shows the pass it holds for the session the door named, or opens the passphrase
+// exchange where the door takes no bare key and it holds none, and always, showing no
+// pass, where its player gave the phrase for this join; then it reads the door's answer.
 func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link.Message, error) {
 	var ask AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {
@@ -1016,20 +1031,30 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if ask.Nonce == "" {
 		return nil, &Refusal{Code: RefusalSignIn, Reason: "this door asks for a credential this build cannot show"}
 	}
+	bound, binding, err := ask.bindTo(conn)
+	if err != nil {
+		return nil, err
+	}
+	scram := slices.Contains(ask.Methods, MethodScram)
+	if base.PassphraseForJoin && !scram {
+		return nil, errNoExchange
+	}
 	keys, passes := base.Keys, base.Passes
 	if base.Kept != nil {
-		kept, shown := base.Kept(ask.Authority)
+		kept, shown := base.Kept(base.Address, ask.Authority)
 		keys, passes = append(slices.Clip(keys), kept...), append(slices.Clip(passes), shown...)
+		base.Keys = keys // what a seat's offer may give back (SeatAs)
 	}
 	proofs := make([]Proof, 0, len(keys))
 	for _, k := range keys {
 		if k.Valid() {
-			proofs = append(proofs, k.Prove(ask.Nonce, nil))
+			proofs = append(proofs, k.Prove(ask.Nonce, binding))
 		}
 	}
-	answer := AuthRequest{Keys: proofs}
-	if slices.Contains(ask.Methods, MethodPass) {
+	answer := AuthRequest{Keys: proofs, Bound: bound}
+	if slices.Contains(ask.Methods, MethodPass) && !base.PassphraseForJoin {
 		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
+		base.shown = answer.Pass
 	}
 	// A door that takes the site's ticket is answered with the keys alone: the
 	// router between adds the ticket, and a dial that reached it by another way is
@@ -1044,10 +1069,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		answer.SignIn = base.SignIn
 	}
 	var client *auth.ScramClient
-	var binding []byte
-	if !slices.Contains(ask.Methods, MethodKey) && !slices.Contains(ask.Methods, MethodTicket) && answer.Pass == nil {
+	bare := slices.Contains(ask.Methods, MethodKey) || slices.Contains(ask.Methods, MethodTicket)
+	if answer.Pass == nil && (base.PassphraseForJoin || !bare) {
 		switch {
-		case !slices.Contains(ask.Methods, MethodScram):
+		case !scram:
 			return nil, &Refusal{Code: RefusalSignIn, Reason: "this door takes a pass alone; the host's door takes the passphrase"}
 		case base.Passphrase == "":
 			return nil, &Refusal{Code: RefusalSignIn, Reason: "this door takes a passphrase, and this dial has none"}
@@ -1057,17 +1082,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 		if err != nil {
 			return nil, err
 		}
-		// Shown a leaf, the dial binds to it where the question binds, and says it
-		// declined where the question binds none, which a door that binds refuses:
-		// its question lost the binding on the way.
-		leaf := bindingOf(conn)
-		switch {
-		case leaf != nil && ask.Binds:
-			answer.Bound = BoundLeaf
-		case leaf != nil:
-			answer.Bound, leaf = BoundDeclined, nil
-		}
-		answer.Scram, binding = rawJSON(first), exchangeBinding(answer.Bound, leaf)
+		answer.Scram = rawJSON(first)
 	}
 	body, err := json.Marshal(answer)
 	if err != nil {
@@ -1076,11 +1091,10 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if err := link.NewMessage(MsgAuthRequest, body).Encode(conn); err != nil {
 		return nil, err
 	}
-	msg, err := link.Decode(conn)
-	if err != nil || client == nil {
-		return msg, err
+	if client != nil {
+		return finishPassphrase(conn, client, binding)
 	}
-	return finishPassphrase(conn, client, msg, binding)
+	return link.Decode(conn)
 }
 
 // RefusalCode is the kind of a join refusal, which a dialer acts on rather than on
@@ -1089,7 +1103,7 @@ type RefusalCode uint8
 
 const (
 	RefusalFull       RefusalCode = iota + 1 // no room for another participant
-	RefusalStarting                          // the lobby is closing on its roster
+	RefusalStarting                          // the lobby is closing on its roster, or a relay brings in all it may
 	RefusalHandoff                           // the session is electing an authority
 	RefusalEnding                            // the session is draining or has expired
 	RefusalIdentity                          // another build, or another session
@@ -1209,6 +1223,7 @@ func (f *refusalField) Refuse(err error) {
 		f.Code, f.Error = r.Code, r.Reason
 		f.Wait = int((r.Wait + time.Second - 1) / time.Second)
 	}
+	f.Error = cmp.Or(link.PlainLine(f.Error, link.PlainLineMax), "no reason given") // as its reader takes it
 }
 
 // Refused is the refusal this frame carries, nil when it carries none, and a
@@ -1311,6 +1326,10 @@ func (p *PendingJoin) Key() Key {
 	}
 	return p.base.Keys[0]
 }
+
+// Shown is the pass the dial showed its door, nil for none: what admitted it where
+// the door asks for more than a key.
+func (p *PendingJoin) Shown() *Signed { return p.base.shown }
 
 // Deferred returns the session traffic read off the stream during the gate, oldest
 // first. Every frame came from Peer, the only one this stream has. Valid after
@@ -1547,8 +1566,12 @@ func openJoinOn(conn net.Conn, base *Config, kind link.MessageType) (*PendingJoi
 		return nil, err
 	}
 	msg, err := link.Decode(conn)
-	if err == nil && msg.Type == MsgAuthResponse {
+	switch {
+	case err != nil:
+	case msg.Type == MsgAuthResponse:
 		msg, err = answerAdmission(conn, base, msg)
+	case base.PassphraseForJoin && msg.Type != MsgJoinReply:
+		err = errNoExchange // it asked the dial for nothing at all
 	}
 	_ = conn.SetDeadline(time.Time{})
 	if err != nil {
@@ -1571,7 +1594,7 @@ func openJoinOn(conn net.Conn, base *Config, kind link.MessageType) (*PendingJoi
 	var preview SessionOffer
 	if err := json.Unmarshal(msg.Payload, &preview); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("join handshake preview: %w", err)
+		return nil, link.PlainFailure(fmt.Errorf("join handshake preview: %w", err))
 	}
 	return &PendingJoin{conn: link.NewStream(conn), base: *base, offer: preview}, nil
 }
@@ -1632,7 +1655,7 @@ func (p *PendingJoin) SeatAs(choice SeatChoice) (SessionOffer, error) {
 	}
 	var offer SessionOffer
 	if err := json.Unmarshal(msg.Payload, &offer); err != nil {
-		return SessionOffer{}, fmt.Errorf("join handshake offer: %w", err)
+		return SessionOffer{}, link.PlainFailure(fmt.Errorf("join handshake offer: %w", err))
 	}
 	if err := offer.Validate(); err != nil {
 		return SessionOffer{}, err
@@ -1646,6 +1669,12 @@ func (p *PendingJoin) SeatAs(choice SeatChoice) (SessionOffer, error) {
 	if p.offer.Host != 0 && (offer.Host != p.offer.Host || offer.Relay != p.offer.Relay) {
 		return SessionOffer{}, fmt.Errorf("join handshake: seated by participant %d through %d, previewed by %d through %d",
 			offer.Host, offer.Relay, p.offer.Host, p.offer.Relay)
+	}
+	// The offer's place is one the dial proved it holds, or a new one under its own key:
+	// a keeper gives its run the place that key names (network.Config.Kept).
+	if e, _ := offer.Entry(offer.Assigned); e.Key != "" &&
+		!slices.ContainsFunc(p.base.Keys, func(k Key) bool { return k.Valid() && k.ID() == e.Key }) {
+		return SessionOffer{}, errors.New("join handshake: seated under a key this dial did not prove")
 	}
 	p.offer = offer
 	return offer, nil
@@ -1805,7 +1834,7 @@ func (p *PendingJoin) WaitStart() (SessionOffer, error) {
 	}
 	var final SessionOffer
 	if err := json.Unmarshal(msg.Payload, &final); err != nil {
-		return SessionOffer{}, fmt.Errorf("join start roster: %w", err)
+		return SessionOffer{}, link.PlainFailure(fmt.Errorf("join start roster: %w", err))
 	}
 	if err := final.Validate(); err != nil {
 		return SessionOffer{}, err

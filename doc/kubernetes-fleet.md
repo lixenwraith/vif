@@ -122,10 +122,14 @@ What bounds a stranger:
   then takes only as D-20 allows, never a `Tick` one;
 - the join identity check, which refuses a peer that is not running this session
   before it is given a roster slot;
-- fuzz targets on the two handshakes a stranger's bytes reach, the join and the peer
-  link (`internal/network`, framed by `pkg/network`): whatever a dialer sends, malformed, oversized, replayed
-  or cut short, is answered with an offer or a reason, and holds an identity or a
-  link only once admitted;
+- a person a player's `-relay` door brings in needs a pass the pod verified or the
+  place its own key holds, and the relays on one link hold four new places at most on
+  their way in, twenty seconds each;
+- fuzz targets on what a stranger's bytes reach, the join, the peer link and a
+  published door's streams (`internal/network`, framed by `pkg/network`): whatever a
+  dialer sends, malformed, oversized, replayed or cut short, is answered with an offer
+  or a reason, and holds an identity or a link only once admitted, and whatever a door
+  answers, the dial ends or holds a seat it checked;
 - the start gate, which waits on whoever is still on the link for one world install.
   A participant that goes silent is dropped at that bound and one that drops is
   excused rather than fatal, so neither holding a fresh session open nor ending
@@ -480,12 +484,15 @@ alone, so no dial goes around the router's checks.
 | Browser | `wss://<site>/vif/ws/<session-id>` | the site's edge, the router, the pod's 7777 | the router: another origin before the upgrade, the rest as the front door does (below) |
 | Tunnel | `vif://<site>:7777/<session-id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
-Any of these links joins from either client. A browser cannot dial a `vif://` link,
-and a link can be typed onto another route's port, so a client that no route answers
-looks the name up in the site's `GET /vif/api/sessions` and dials the routes listed
-for it, or, for a name the list holds not, a private routed game's or a relay's
-door, the name at each route's prefix its `limits` name (`join_prefix`, `ws_prefix`);
-a route's own refusal stands, and so does its failure where the site names neither
+Any of these links joins from either client, a native one at a published door where
+the routes serve one certificate
+([Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
+browser cannot dial a `vif://` link, and a link can be typed onto another route's
+port, so a client that no route answers looks the name up in the site's
+`GET /vif/api/sessions` and dials the routes listed for it, or, for a name the list
+holds not, a private routed game's or a relay's door, the name at each route's prefix
+its `limits` name (`join_prefix`, `ws_prefix`); a route's own refusal stands, and so
+does its failure where the site names neither
 ([Services §6](services-and-networking.md#6-operator-session-surface)). A private
 game stays on no list, its name the only way in.
 

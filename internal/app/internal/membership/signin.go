@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
@@ -142,12 +143,16 @@ func signIns(doc []byte) map[string]string {
 	return tokens
 }
 
-// siteHost is the host a site, a link or an address names, the one a sign-in is
-// kept under: a site's front door and its API share it.
+// siteHost is the host a site, a link or an address names, in lower case, which a
+// sign-in and a place are kept under: a site's front door and its API share it. One
+// that names none is this machine's, where a dial of it goes.
 func siteHost(target string) string {
 	e, err := link.ParseEndpoint(target)
-	if err != nil {
+	switch {
+	case err != nil:
 		return target
+	case e.Hostless():
+		return "localhost"
 	}
-	return e.Hostname()
+	return strings.ToLower(e.Hostname())
 }

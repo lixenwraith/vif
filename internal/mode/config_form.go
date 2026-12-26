@@ -104,7 +104,7 @@ var configForms = map[string]configFormSpec{
 		fields:      []configFormField{{label: "Target", input: inputURI}},
 		unavailable: engine.SessionController.JoinError,
 		submit: func(ctx *engine.GameContext, f *tui.FormState) error {
-			if err := ctx.SessionCtl.Join(strings.TrimSpace(f.Value(0))); err != nil {
+			if err := ctx.SessionCtl.Join(strings.TrimSpace(f.Value(0)), ""); err != nil {
 				return err
 			}
 			ctx.MacroClearFlag.Store(true)
@@ -542,7 +542,7 @@ func nearbyConfigOptions(ctx *engine.GameContext) []configNode {
 				return sessionRefusal(engine.SessionController.JoinError)(ctx)
 			},
 			activate: func(r *Router) {
-				if err := r.ctx.SessionCtl.Join(g.Target); err != nil {
+				if err := r.ctx.SessionCtl.Join(g.Target, ""); err != nil {
 					setCommandError(r.ctx, "Join: "+err.Error())
 					return
 				}

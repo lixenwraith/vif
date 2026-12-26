@@ -637,8 +637,9 @@ func TestScenarioChangeNeedsARestartLoop(t *testing.T) {
 	}
 }
 
-// TestARefusedJoinLeavesTheRunPlaying pins that :join dials while the run plays on:
-// a host that refuses it leaves the game as it was rather than ending it.
+// TestARefusedJoinLeavesTheRunPlaying pins that :join dials while the run plays on: a
+// host that refuses it, or whose door does not prove the passphrase given for the
+// join, leaves the game, and the run's own passphrase, as they were.
 func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 	t.Parallel()
 	host, err := NewHeadless(Config{Seed: 0x3021, Width: 120, Height: 40, Membership: Membership{SessionName: "this"},
@@ -655,23 +656,26 @@ func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 	defer a.Close()
 	tickUntilCursor(t, a)
 	a.cfg.Mode = ModePlay // :join serves Run's loop; the rule is its dial
+	a.cfg.Membership.Passphrase = otherPhrase
 
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr() + "/that") })
-	if err != nil {
-		t.Fatalf("join refused before dialing: %v", err)
-	}
-	deadline := time.Now().Add(socketWait) // [wall] a link bound
-	for dialing(a) {
-		if time.Now().After(deadline) {
-			t.Fatal("the dial never finished")
+	for _, join := range []struct{ name, phrase, want string }{
+		{"/that", "", "Join failed: join " + host.HostAddr()},
+		{"/this", doorPhrase, "this door takes no passphrase"},
+	} {
+		a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr()+join.name, join.phrase) })
+		if err != nil {
+			t.Fatalf("join refused before dialing: %v", err)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	if req := a.restart.Load(); req != nil {
-		t.Fatalf("a refused join replaced the run: %+v", req)
-	}
-	if got := a.Context().GetStatusMessage(); !strings.Contains(got, "Join failed") {
-		t.Fatalf("status bar says %q; want the refusal", got)
+		waitUntil(t, func() bool { return !dialing(a) }, "the dial's end")
+		if req := a.restart.Load(); req != nil {
+			t.Fatalf("a refused join replaced the run: %+v", req)
+		}
+		if got := a.Context().GetStatusMessage(); !strings.Contains(got, "Join failed") || !strings.Contains(got, join.want) {
+			t.Fatalf("status bar says %q; want the refusal, %q", got, join.want)
+		}
+		if got := a.membership.Passphrase(); got != otherPhrase {
+			t.Fatalf("after a refused join this run's doors take %q; want its own passphrase", got)
+		}
 	}
 }
 
@@ -902,7 +906,7 @@ func TestARunWithOnlyItsBotsJoinsAnotherSessionWithThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForSeats(t, a, 1)
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr()) })
+	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr(), "") })
 	if err != nil {
 		t.Fatalf(":join beside its own bot: %v", err)
 	}
@@ -2887,6 +2891,8 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 		func(c *Config) { c.Membership.PlaceStore = &keptPlaces{} })
 	person.World().RunSafe(func() {
 		person.cfg.Membership.JoinAddress = relayAddr
+		// Given for the join, as the door it redials asks for none (returnAcceptor)
+		person.cfg.Membership.Passphrase, person.cfg.Membership.PassphraseForJoin = doorPhrase, true
 		person.cfg.Mode = ModePlay // the mode whose loop takes a redial on
 	})
 	stopPerson := tickInBackground(person)
@@ -2982,6 +2988,9 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	stopPerson()
 	person.Close()
 	next, _ := person.cfg.restarted(req)
+	if next.Membership.PassphraseForJoin {
+		t.Error("in its relay's session the person's next redial has the door prove a passphrase it asks nobody for")
+	}
 	next.Mode = ModeHeadless // driven here, as every run in this test is
 	taken = true
 	back, err := newScriptApp(next, joinDeadline(socketWait))
@@ -3874,7 +3883,7 @@ func TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting(t *testing.T) {
 	}
 	proofs := []network.Proof{network.NewKey().Prove(challenge, nil), a.key.Prove(challenge, nil)}
 	relayStep(a.host, relayID, network.RelayJoin{Step: network.RelayAssign, Nonce: 8, Keys: proofs, Challenge: "not issued"})
-	if ans := relayAnswerAny(t, relayPort, 8); !errors.Is(ans.Refused(), &network.Refusal{Code: network.RefusalCredential}) || kept() {
+	if ans := relayAnswerAny(t, relayPort, 8); network.RetryOf(ans.Refused()) != network.RetrySoon || kept() {
 		t.Fatalf("proofs over a challenge the coordinator never issued were answered %v, the place held %t", ans.Refused(), kept())
 	}
 	relayStep(a.host, relayID, network.RelayJoin{Step: network.RelayAssign, Nonce: 9, Keys: proofs, Challenge: challenge})
@@ -4416,12 +4425,27 @@ func TestAHostTakesJoinsAtEveryDoor(t *testing.T) {
 	waitForCursors(t, host, 2)
 }
 
+// TestASessionLineShowsWhatPrintsOfItsHostsChain: the doors a guest's :session names are
+// its host's word for them, shown as one line of what prints.
+func TestASessionLineShowsWhatPrintsOfItsHostsChain(t *testing.T) {
+	t.Parallel()
+	guest := meshSession(t, 0xA1A4, 2, [][2]int{{1, 2}})[1]
+	door := "vifs://router.example:7777/\x1b[2J" + strings.Repeat("n", link.PlainLineMax)
+	guest.authority.Open(network.SessionOffer{Host: 1, Assigned: 2, Term: network.FirstTerm, Chain: network.SuccessionChain{{ID: 3, Door: door}}}, 2)
+	_, said, named := strings.Cut(guest.SessionSummary(), "relaying at ")
+	if said, _, _ = strings.Cut(said, ","); !named || said != link.PlainLine(door, link.PlainLineMax) {
+		t.Fatalf(":session names its host's doors as %.80q; want what prints of them within a line", said)
+	}
+}
+
 // TestARestartNamesTheDoorAGuestCameInBy: a host's own doors are bind addresses, so
-// a guest told the session restarts there dials the address it joined by; a
-// successor's address names a host, and is where the guest goes.
+// a guest told the session restarts there dials the address it joined by, as one told
+// what no session is dialed at does; a successor's address names a host, and is where
+// the guest goes, its first door's where it names several.
 func TestARestartNamesTheDoorAGuestCameInBy(t *testing.T) {
 	t.Parallel()
-	for payload, want := range map[string]string{":7777,wss://:7778": "", "ws://:7778": "", "10.0.0.5:7777": "10.0.0.5:7777"} {
+	for payload, want := range map[string]string{":7777,wss://:7778": "", "ws://:7778": "", "10.0.0.5:7777": "10.0.0.5:7777",
+		"10.0.0.5:7777,wss://:7778": "10.0.0.5:7777", "https://site.example": "", "no\x07address:7777": ""} {
 		apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
 		localCursors(t, apps)
 		guest := apps[1]

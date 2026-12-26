@@ -1,6 +1,7 @@
 package membership
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -69,5 +71,280 @@ func TestATicketedDoorBudgetsTheTicketsSubject(t *testing.T) {
 	m.cfg.TicketKeys = nil
 	if m.joinBudget() == nil || m.ticketHook(network.AdmitPlay) != nil || hostNetwork(*m.cfg, "").HandshakeShare == 0 {
 		t.Fatal("an open door's budget, gate or share an address")
+	}
+}
+
+// TestATicketedDoorTakesATicketForItsOwnDoorAlone: the hook admits a ticket naming the
+// router's id for the game this run routes, as its tunnel holds it when the dial comes,
+// and in a run that routes none one naming no door; any other door's is refused, and
+// every one while the game has no name yet.
+func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
+	router, dialer := network.NewKey(), network.NewKey()
+	m := &Membership{
+		cfg:        &config.Membership{SessionName: "s", TicketKeys: [][]byte{router.Public()}},
+		admissions: network.NewAdmissionLimiter(),
+	}
+	hook := m.ticketHook(network.AdmitPlay)
+	doors := []string{"", "0011223344556677", "8899aabbccddeeff"}
+	ended, end := context.WithCancel(context.Background())
+	end()
+	const unnamed = "none yet"
+	for _, held := range append(doors, unnamed) {
+		switch held {
+		case "":
+		case unnamed:
+			m.game = &network.DoorTunnel{}
+		default:
+			// A tunnel holds the name it resumes from its start, as a rebuilt run's does.
+			m.game = &network.DoorTunnel{Resumes: network.DoorName{ID: held}}
+			_ = m.game.Run(ended, nil, nil, nil)
+		}
+		for _, named := range doors {
+			ticket, err := network.SignTicket(router, network.TicketBody{Session: "s", Door: named, Kind: network.AdmitPlay,
+				Subject: "acct:7", Key: dialer.Public()}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = hook(ticket, []string{dialer.ID()})
+			if admitted := err == nil; admitted != (named == held) || !admitted && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+				t.Errorf("a run holding door %q answered a ticket for door %q with %v", held, named, err)
+			}
+		}
+	}
+}
+
+// TestATicketedDoorGoesByItsSessionsNameNow: the doors a run opens once it left a session
+// its flags named take tickets for the session they open, which has none, and refuse the
+// left one's.
+func TestATicketedDoorGoesByItsSessionsNameNow(t *testing.T) {
+	t.Parallel()
+	router, dialer := network.NewKey(), network.NewKey()
+	m := &Membership{cfg: &config.Membership{SessionName: "s", TicketKeys: [][]byte{router.Public()}}, admissions: network.NewAdmissionLimiter()}
+	_ = m.ticketHook(network.AdmitPlay)
+	m.cfg.SessionName = ""
+	hook := m.ticketHook(network.AdmitPlay)
+	for session, open := range map[string]bool{"": true, "s": false} {
+		ticket, err := network.SignTicket(router, network.TicketBody{Session: session, Kind: network.AdmitPlay,
+			Subject: "acct:7", Key: dialer.Public()}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hook(ticket, []string{dialer.ID()}); (err == nil) != open {
+			t.Errorf("the doors opened after leaving session s answered a ticket for session %q with %v", session, err)
+		}
+	}
+}
+
+// phraseGated has m's session take a passphrase, whose verifier its offers carry.
+func phraseGated(m *Membership) {
+	m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: parameter.DoorArgonTime,
+		Memory: parameter.DoorArgonMemory, Threads: parameter.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
+}
+
+// TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass: where the doors take the
+// site's ticket, which no relay checks, a person a relay brings in shows a pass of the
+// session's or takes its own place back, under a host the session moved to as well: the
+// relay's word is for its own bots. A session open or gated by a passphrase, which a
+// relay's door takes as the host's does, takes its word for a person too.
+func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
+	t.Parallel()
+	newcomer, away := network.NewKey(), network.NewKey()
+	open := func(*Membership) {}
+	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
+	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
+	byItsOwn := func(m *Membership) { m.sessionOffer.Gated, m.cfg.Passphrase = true, "a phrase of its own" }
+	for _, join := range []struct {
+		name   string
+		gate   func(*Membership)
+		key    network.Key
+		pass   bool // the dial shows the session's pass over its key
+		holder link.PeerID
+		in     bool
+	}{
+		{"a person with no pass", ticketed, newcomer, false, 0, false},
+		{"a person with no pass, the session taken over", takenOver, newcomer, false, 0, false},
+		{"a person with no pass, the session taken over by a run holding a phrase", byItsOwn, newcomer, false, 0, false},
+		{"a person with a pass", ticketed, newcomer, true, 0, true},
+		{"a person taking its own place back", ticketed, away, false, 0, true},
+		{"the relay's own bot", ticketed, newcomer, false, 2, true},
+		{"a person at a passphrase session", phraseGated, newcomer, false, 0, true},
+		{"a person at an open session", open, newcomer, false, 0, true},
+	} {
+		host, relay, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+		join.gate(host)
+		var pass *network.Signed
+		if join.pass {
+			pass = host.issuePassLocked(network.RosterEntry{Key: join.key.ID()}, nil)
+		}
+		leaf, err := relayedPlace(relay, pass, join.key)
+		if err != nil {
+			t.Fatalf("%s was given no place: %v", join.name, err)
+		}
+		err = host.admitRelayedLocked(2, leaf, network.JoinerReport{Holder: join.holder})
+		if join.in && err != nil || !join.in && !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+			t.Errorf("%s was answered %v; want it taken %t, or else told to sign in", join.name, err, join.in)
+		}
+	}
+}
+
+// TestARelayedNewcomerHasNoPassTillItIsIn: where a relay's door takes a pass alone, the
+// place a relay's newcomer or bot is given comes with none, since nobody has vouched for
+// it yet; a dial that showed one, and a person back in its own place, are given theirs,
+// as is everyone where the relay's word is taken.
+func TestARelayedNewcomerHasNoPassTillItIsIn(t *testing.T) {
+	t.Parallel()
+	newcomer, person, bot := network.NewKey(), network.NewKey(), network.NewKey()
+	open := func(*Membership) {}
+	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
+	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
+	for _, join := range []struct {
+		name  string
+		gate  func(*Membership)
+		key   network.Key
+		pass  bool
+		given bool
+	}{
+		{"a newcomer", ticketed, newcomer, false, false},
+		{"a newcomer, the session taken over", takenOver, newcomer, false, false},
+		{"the relay's bot back in its place", ticketed, bot, false, false},
+		{"a person back in its own", ticketed, person, false, true},
+		{"a newcomer that showed a pass", ticketed, newcomer, true, true},
+		{"a newcomer at a passphrase session", phraseGated, newcomer, false, true},
+		{"a newcomer at an open session", open, newcomer, false, true},
+	} {
+		host, relay, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: person.ID()},
+			network.RosterEntry{ID: 5, Slot: 4, Away: true, Holder: 2, Key: bot.ID()})
+		join.gate(host)
+		challenge, err := relay.relayNonce()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := network.NewKey()
+		dial := network.Admission{Nonce: challenge, Proofs: []network.Proof{fresh.Prove(challenge, nil), join.key.Prove(challenge, nil)}}
+		if join.pass {
+			dial.Shown = host.issuePassLocked(network.RosterEntry{Key: join.key.ID()}, nil)
+		}
+		if offer, err := relay.relayAssign(2, dial); err != nil || (offer.Pass != nil) != join.given {
+			t.Errorf("%s was given a pass %t, %v; want %t", join.name, offer.Pass != nil, err, join.given)
+		}
+	}
+}
+
+// TestAPassSeatsItsHolderOnceAtATime: in a gated session a pass gives a new place only
+// while its holder is linked in none: not in the place its key holds, nor in the last new
+// one it gave, each in use while its link answers, and a seat refused gives nothing up.
+// One away bars none, and is taken back by its own key all the same. An open session asks
+// for no pass, and gives a new place on one as it does on a bare key.
+func TestAPassSeatsItsHolderOnceAtATime(t *testing.T) {
+	t.Parallel()
+	key, anew := network.NewKey(), network.SeatChoice{New: true}
+	// session is one a holder joined under key, and a seat of its on the pass that gave.
+	session := func(gated bool) (host *Membership, first link.PeerID, seat func(network.SeatChoice, ...network.Key) (link.PeerID, error)) {
+		host, _, _ = relayedSession(t)
+		if gated {
+			host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
+		}
+		offer, err := host.assignWith(network.Admission{Proofs: []network.Proof{{Key: key.Public()}}}, seatAnyone)
+		pass, ok := network.PeekPass(offer.Pass)
+		if err != nil || !ok {
+			t.Fatalf("the holder's first seat: %v, a pass %t", err, ok)
+		}
+		return host, offer.Assigned, func(choice network.SeatChoice, also ...network.Key) (link.PeerID, error) {
+			dial := network.Admission{Pass: &pass, Seat: choice}
+			for _, k := range append([]network.Key{network.NewKey(), key}, also...) {
+				dial.Proofs = append(dial.Proofs, network.Proof{Key: k.Public()})
+			}
+			offer, err := host.assignWith(dial, seatAnyone)
+			return offer.Assigned, err
+		}
+	}
+	inUse := &network.Refusal{Code: network.RefusalInUse}
+
+	host, first, seat := session(true)
+	for _, choice := range []network.SeatChoice{{}, anew} {
+		if id, err := seat(choice); !errors.Is(err, inUse) {
+			t.Errorf("with the pass's own place linked, a seat asking %+v was given %d, %v; want it in use", choice, id, err)
+		}
+	}
+	waits := network.NewKey()
+	host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 9, Slot: 9, Away: true, Key: waits.ID()})
+	id, err := seat(network.SeatChoice{New: true, Drop: []string{waits.ID()}}, waits)
+	if dismissed := host.nextDismissal(); !errors.Is(err, inUse) || dismissed != 0 {
+		t.Errorf("a seat giving up a place that waits was given %d, %v, and %d dismissed; want it in use, and nobody", id, err, dismissed)
+	}
+	host.leaveRoster(first, false)
+	second, err := seat(anew)
+	if err != nil {
+		t.Fatalf("with the pass's own place away, a new one was refused: %v", err)
+	}
+	if id, err := seat(anew); !errors.Is(err, inUse) {
+		t.Errorf("with the new place the pass gave linked, it gave %d, %v; want that place in use", id, err)
+	}
+	if id, err := seat(network.SeatChoice{}); err != nil || id != first {
+		t.Errorf("the pass's own place away was given back as %d, %v; want %d, by its key alone", id, err, first)
+	}
+	if id, err := seat(anew); !errors.Is(err, &network.Refusal{Code: network.RefusalReturning}) {
+		t.Errorf("with the pass's own place coming back on another dial, it gave %d, %v; want a retry", id, err)
+	}
+	host.releaseParticipant(first)
+	host.leaveRoster(second, false)
+	if _, err := seat(anew); err != nil {
+		t.Errorf("with every place the pass gave away, a new one was refused: %v", err)
+	}
+	for range parameter.MaxPlayers { // holders who come on a pass each and leave for good
+		dial := network.Admission{Pass: &network.PassBody{Key: network.NewKey().Public()}, Proofs: []network.Proof{{Key: network.NewKey().Public()}}}
+		offer, err := host.assignWith(dial, seatAnyone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host.leaveRoster(offer.Assigned, true)
+	}
+	if notes, places := len(host.passSeats), len(host.sessionRoster); notes > places {
+		t.Errorf("the host notes %d places passes gave, of the %d it holds", notes, places)
+	}
+
+	_, _, seat = session(false)
+	if _, err := seat(anew); err != nil {
+		t.Errorf("an open session refused a new place on a pass whose holder is linked: %v", err)
+	}
+}
+
+// TestAHoldersBotsAreAskedNoPass: a stream of a run's own bots, a host's or a relay's,
+// asks them nothing of a gated session's, a pass among it, so a holder whose bots keep
+// one pass between them has each of them seated.
+func TestAHoldersBotsAreAskedNoPass(t *testing.T) {
+	t.Parallel()
+	host, relay, _ := relayedSession(t)
+	host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
+	key := network.NewKey()
+	pass := host.issuePassLocked(network.RosterEntry{Key: key.ID()}, nil)
+	for i := range 2 {
+		if err := joinAt(host.sessionAcceptor(nil, false), network.JoinerReport{Holder: 1}, pass, key); err != nil {
+			t.Errorf("the host's bot %d: %v", i+1, err)
+		}
+		if err := joinAt(relay.relayAcceptor(nil, false), network.JoinerReport{Holder: 2}, pass, key); err != nil {
+			t.Errorf("the relay's bot %d: %v", i+1, err)
+		}
+	}
+}
+
+// TestADoorTakesAPassToPlayAlone: every door that takes a pass seats a player on it, a
+// viewer's taking none, so one the session signed for another kind of admission is
+// refused there.
+func TestADoorTakesAPassToPlayAlone(t *testing.T) {
+	t.Parallel()
+	host, _, _ := relayedSession(t)
+	key, session := network.NewKey(), network.DecodeKey(host.firstTermKey())
+	for _, kind := range []network.AdmissionKind{network.AdmitPlay, network.AdmitWatch, network.AdmitCreate, network.AdmitPublish} {
+		pass, err := network.SignPass(host.LocalKey(), network.PassBody{Authority: session, Key: key.Public(), Kind: kind, Term: network.FirstTerm}, time.Now(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = host.checkPass(pass, []string{key.ID()})
+		if want := kind == network.AdmitPlay; want && err != nil || !want && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+			t.Errorf("a pass to %s was answered %v; want it taken %t", kind, err, want)
+		}
 	}
 }

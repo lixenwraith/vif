@@ -207,14 +207,17 @@ func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) fun
 		Assign: func(a network.Admission) (network.SessionOffer, error) {
 			return m.assignWith(a, seatReturning)
 		},
-		Release:     m.releaseParticipant,
-		Admit:       admit,
-		Report:      m.noteJoinerReport,
+		Release: m.releaseParticipant,
+		Admit:   admit,
+		Report: func(id link.PeerID, r network.JoinerReport) error {
+			return m.noteJoinerReport(id, r, m.wayHolder(true))
+		},
 		Prepared:    m.showJoinerPrepared,
 		Name:        name,
 		Authority:   m.firstTermKey,
 		Pass:        m.checkPass,
 		Scenario:    m.scenarioBody,
+		Binding:     network.LeafBinding(m.cfg.TLS),
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
@@ -282,7 +285,7 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 	local := func() link.PeerID { return link.PeerID(m.localParticipant()) }
 	// A router's door builds one for each connection, on that connection's goroutine
 	m.sessionMu.Lock()
-	name := m.cfg.SessionName
+	name, served := m.cfg.SessionName, m.cfg.TLS
 	m.sessionMu.Unlock()
 	c := network.Coordinator{
 		Preview: func(a network.Admission) (network.SessionOffer, error) {
@@ -313,19 +316,19 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 		Admit: admit,
 		Report: func(id link.PeerID, r network.JoinerReport) error {
 			if m.relayDoorHosts() {
-				return m.noteJoinerReport(id, r)
+				return m.noteJoinerReport(id, r, m.wayHolder(door))
 			}
-			return m.relayReport(local(), id, r)
+			return m.relayReport(m.wayHolder(door), id, r)
 		},
 		Prepared:    m.showJoinerPrepared,
 		Name:        name,
 		Authority:   m.firstTermKey,
-		Pass:        m.checkPass,
 		Scenario:    m.scenarioBody,
+		Binding:     network.LeafBinding(served),
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
-		c.Passphrase, c.Gated = m.passphraseDoor, m.gated
+		c.Passphrase, c.Gated, c.Pass = m.passphraseDoor, m.gated, m.checkPass
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
 }
@@ -344,14 +347,16 @@ func (m *Membership) relayPreview(local link.PeerID) (network.SessionOffer, erro
 	if m.authority != nil && m.authority.Migrating() {
 		return network.SessionOffer{}, errSessionHandoff
 	}
-	anchor := m.JoinAnchor()
+	anchor, roster := m.JoinAnchor(), m.WorldRoster()
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	o := handshake(m.offerLocked(anchor, 0))
-	// What the authority's offers say, which this run's own carried: it does not
-	// keep the roster, nor set the ceiling.
-	o.Roster = slices.Clone(m.sessionOffer.Roster)
-	o.Players, o.Relay = m.sessionOffer.Players, local
+	// This run keeps no roster past its own join's but the cursors', which name no host
+	// that drives none, and sets no ceiling: its own offer said both.
+	if host, ok := m.sessionOffer.Entry(m.sessionOffer.Host); ok && host.Slot == parameter.NoPlayerSlot {
+		roster = append([]network.RosterEntry{host}, roster...)
+	}
+	o.Roster, o.Players, o.Relay = roster, m.sessionOffer.Players, local
 	return o, nil
 }
 
@@ -372,7 +377,7 @@ func (m *Membership) relayNonce() (string, error) {
 // the keys the joiner proved takes back, and names this run as the far end of its
 // stream. The proofs and the challenge they answer travel whole.
 func (m *Membership) relayAssign(local link.PeerID, a network.Admission) (network.SessionOffer, error) {
-	ans, err := m.askAuthority(network.RelayJoin{Step: network.RelayAssign, Keys: a.Proofs, Pass: a.Shown, Challenge: a.Nonce, Seat: a.Seat})
+	ans, err := m.askAuthority(network.RelayJoin{Step: network.RelayAssign, Keys: a.Proofs, Pass: a.Shown, Challenge: a.Nonce, Binding: a.Binding, Seat: a.Seat})
 	if err != nil {
 		return network.SessionOffer{}, err
 	}
@@ -388,11 +393,12 @@ func (m *Membership) relayAssign(local link.PeerID, a network.Admission) (networ
 	return offer, nil
 }
 
-// relayReport takes what a joiner said of itself: this run's own bot, advertising
-// nothing, or a person, kept for the authority to admit it on.
-func (m *Membership) relayReport(local, id link.PeerID, r network.JoinerReport) error {
-	if r.Holder != 0 && (r.Holder != local || r.Listen != "") {
-		return errors.New("a bot joins through its own holder, and advertises no listener")
+// relayReport takes what a joiner said of itself, kept for the authority to admit it
+// on: this run's own bot, advertising nothing, on a stream whose holder is this run, or
+// a person at a door, which has none (wayHolder).
+func (m *Membership) relayReport(holder, id link.PeerID, r network.JoinerReport) error {
+	if r.Holder != holder || holder != 0 && r.Listen != "" {
+		return errNotItsHolder
 	}
 	d := &m.relay
 	d.mu.Lock()
@@ -570,6 +576,13 @@ func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 		}
 		return
 	}
+	if e, ok := ans.Offer.Entry(ans.Offer.Assigned); ok && !e.Away && m.linkedLocked(e.ID) {
+		// A host that took the session over knows no join on its way in, and gave out
+		// again the identity of one whose link still stands here
+		m.tellAuthorityLocked(network.RelayJoin{Step: network.RelayAbandon, Leaf: e.ID})
+		ans.Offer = network.SessionOffer{}
+		ans.Refuse(errSessionHandoff)
+	}
 	d := &m.relay
 	d.mu.Lock()
 	waiting := d.answer != nil && ans.Nonce == d.nonce
@@ -611,7 +624,7 @@ func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin
 func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	var req network.RelayJoin
 	if err := json.Unmarshal(body, &req); err != nil {
-		m.log.Warn("session", "msg", "relayed join step unreadable", "relay", from, "error", err.Error())
+		m.log.Warn("session", "msg", "relayed join step unreadable", "relay", from, "error", link.PlainFailure(err).Error())
 		return
 	}
 	if !m.world.IsSessionCoordinator() {
@@ -622,8 +635,9 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	if len(req.Path) > 0 {
 		relay = req.Path[0]
 	}
-	// A participant this run holds a link to asks on it: no relay speaks for one
-	spoken := relay != from && m.linkedLocked(relay)
+	// A participant this run holds a link to asks on it: no relay speaks for one, nor
+	// for this run, which seats its own bots, nor for nobody
+	spoken := relay != from && (relay == 0 || relay == m.authorityID() || m.linkedLocked(relay))
 	switch req.Step {
 	case network.RelayAbandon:
 		if !spoken {
@@ -642,19 +656,11 @@ func (m *Membership) decideRelayJoinLocked(from link.PeerID, body []byte) {
 	case spoken:
 		err = errors.New("a participant asks on its own link, and no relay for it")
 	case req.Step == network.RelayNonce:
-		ans.Challenge = m.issueRelayNonce(relay)
+		ans.Challenge = m.issueRelayNonce(from, relay)
 	case req.Step == network.RelayAssign && !m.lateJoins.Load():
 		err = errSessionStarting
 	case req.Step == network.RelayAssign:
-		var keys []string
-		var pass *network.PassBody
-		if keys, err = m.relayedKeys(relay, req); err == nil && req.Pass != nil {
-			pass, err = m.checkPass(req.Pass, keys)
-		}
-		if err == nil {
-			ans.Offer, err = m.assignFor(m.joinAnchorLocked(), relay, m.departingLocked(), keys, req.Seat, pass, nil, m.relaySeatingLocked())
-			err = m.settleStaleLink(err, m.sessionTransportLocked())
-		}
+		ans.Offer, err = m.assignRelayedLocked(from, relay, req)
 	case req.Step == network.RelayReady:
 		err = m.admitRelayedLocked(relay, req.Leaf, req.Report)
 	default:
@@ -674,46 +680,58 @@ func (m *Membership) linkedLocked(id link.PeerID) bool {
 }
 
 // relayNonce is one challenge issued to a relay's door, good for one dial's proofs
-// for relayNonceLife, so a relay that carries a dial proves nothing itself.
+// for relayNonceLife, so a relay that carries a dial proves nothing itself: the relay
+// that asked, and the link it was asked on, whose share it is in (relayedJoin).
 type relayNonce struct {
-	relay  link.PeerID
-	issued time.Time // [wall] a handshake's bound
+	relay, on link.PeerID
+	issued    time.Time // [wall] a handshake's bound
 }
 
 // relayNonceLife is how long a challenge waits for its proofs: a dial's connect and
-// its ready period; relayNoncesKept bounds the challenges outstanding at once.
-const (
-	relayNonceLife  = parameter.NetworkJoinConnectTimeout + parameter.NetworkJoinPressWindow
-	relayNoncesKept = 64
-)
+// its ready period.
+const relayNonceLife = parameter.NetworkJoinConnectTimeout + parameter.NetworkJoinPressWindow
 
-// issueRelayNonce makes the challenge a relay's door asks its next dial, sweeping
-// the ones that ran out; past the bound the oldest gives way.
-func (m *Membership) issueRelayNonce(relay link.PeerID) string {
+// relayNoncesKept is a link's share of the challenges outstanding, each held from a
+// door's question to its dial's seat: what one door holds at once, in a handshake or
+// waiting for a press.
+var relayNoncesKept = link.DefaultConfig().MaxHandshakes + link.DefaultConfig().MaxPrepared
+
+// issueRelayNonce makes the challenge a relay's door asks its next dial, sweeping the
+// ones that ran out; past the share of the link it is asked on, that relay's own oldest
+// there gives way, the link's where it has none, and no other link's.
+func (m *Membership) issueRelayNonce(on, relay link.PeerID) string {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	now := time.Now() // [wall]
 	if m.relayNonces == nil {
 		m.relayNonces = make(map[string]relayNonce)
 	}
+	held, oldest := 0, ""
 	for n, r := range m.relayNonces {
-		if now.Sub(r.issued) > relayNonceLife {
+		switch {
+		case now.Sub(r.issued) > relayNonceLife:
 			delete(m.relayNonces, n)
-		}
-	}
-	for len(m.relayNonces) >= relayNoncesKept {
-		oldest, at := "", now
-		for n, r := range m.relayNonces {
-			if r.issued.Before(at) {
-				oldest, at = n, r.issued
+		case r.on == on:
+			held++
+			was := m.relayNonces[oldest]
+			if own := r.relay == relay; oldest == "" || own && was.relay != relay ||
+				own == (was.relay == relay) && r.issued.Before(was.issued) {
+				oldest = n
 			}
 		}
+	}
+	if held >= relayNoncesKept {
 		delete(m.relayNonces, oldest)
 	}
 	nonce := network.NewNonce()
-	m.relayNonces[nonce] = relayNonce{relay: relay, issued: now}
+	m.relayNonces[nonce] = relayNonce{relay: relay, on: on, issued: now}
 	return nonce
 }
+
+// errChallengeGone refuses a relayed dial whose challenge this run holds no more, or never
+// issued: it gave way to a newer (issueRelayNonce), ran out, or was the host's before.
+var errChallengeGone = &network.Refusal{Code: network.RefusalStarting,
+	Reason: "the challenge the relayed dial answered is held no more"}
 
 // relayedKeys checks the proofs a relay carried on against the challenge this
 // coordinator issued its door, spent here, and returns the keys they prove.
@@ -722,39 +740,142 @@ func (m *Membership) relayedKeys(relay link.PeerID, req network.RelayJoin) ([]st
 	r, ok := m.relayNonces[req.Challenge]
 	delete(m.relayNonces, req.Challenge)
 	m.sessionMu.Unlock()
-	if !ok || r.relay != relay || time.Since(r.issued) > relayNonceLife { // [wall]
-		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the relayed dial answered no challenge of this session's"}
+	switch {
+	case !ok || time.Since(r.issued) > relayNonceLife: // [wall]
+		return nil, errChallengeGone
+	case r.relay != relay:
+		return nil, &network.Refusal{Code: network.RefusalCredential, Reason: "the relayed dial answered another relay's challenge"}
 	}
-	return network.VerifyProofs(req.Keys, req.Challenge, nil)
+	return network.VerifyProofs(req.Keys, req.Challenge, req.Binding)
 }
 
-// relayedSlot is the slot of a participant joining through relay, if it is one: a
-// new place the assignment held under that relay, or one taken back through it,
-// which keeps the holder it left with.
-func (m *Membership) relayedSlot(relay, leaf link.PeerID) (uint8, bool) {
+// relayedJoin is a join a relay carries, from the place it is given until its arrival
+// crosses or the place goes back: the relay it came in by, and the link it was asked
+// on, which its joins are counted against since a path is its relays' own word. vouched
+// says its dial showed a pass of this session's, or took its own place back.
+type relayedJoin struct {
+	relay, on link.PeerID
+	given     time.Time // [wall] a handshake's bound
+	vouched   bool
+}
+
+// relayedKept is how many joins the relays on one link have on their way in at once: a
+// quarter of a full roster, so a link whose joins stall leaves places for the others, and
+// a holder that seats a whole session of bots has them all in within playSeat's retries.
+const relayedKept = parameter.MaxPlayers / 4
+
+// relayedLife is how long a place given through a relay waits for its arrival. The
+// handshake past the offer, the gate's world and its install each take
+// NetworkJoinReadyTimeout at most, and the relay's two questions around them one more.
+const relayedLife = 4 * parameter.NetworkJoinReadyTimeout
+
+// errRelayBusy refuses a join through a link with relayedKept on their way in already.
+var errRelayBusy = &network.Refusal{Code: network.RefusalStarting,
+	Reason: "the relay is bringing in as many players as it may at once"}
+
+// assignRelayedLocked gives a join a relay carries its place, by the keys its dial
+// proved over the relay's challenge, and keeps the join until its arrival crosses.
+// Caller MUST hold updateMutex.
+func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.RelayJoin) (network.SessionOffer, error) {
+	keys, err := m.relayedKeys(relay, req)
+	var pass *network.PassBody
+	if err == nil && req.Pass != nil {
+		pass, err = m.checkPass(req.Pass, keys)
+	}
+	if err != nil {
+		return network.SessionOffer{}, err
+	}
+	join := relayedJoin{relay: relay, on: on, given: time.Now(), vouched: pass != nil}
+	offer, err := m.assignFor(m.joinAnchorLocked(), join, m.departingLocked(), keys, req.Seat, pass, nil, m.relaySeatingLocked())
+	if offer.Assigned != 0 {
+		m.sessionMu.Lock()
+		if m.relayed == nil {
+			m.relayed = make(map[link.PeerID]*relayedJoin)
+		}
+		_, back := m.returning[offer.Assigned]
+		join.vouched = join.vouched || back
+		m.relayed[offer.Assigned] = &join
+		m.sessionMu.Unlock()
+	}
+	return offer, m.settleStaleLink(err, m.sessionTransportLocked())
+}
+
+// relayedOnLocked counts the joins on their way in to a new place on one link; one that
+// takes its own back takes none. Caller holds sessionMu.
+func (m *Membership) relayedOnLocked(on link.PeerID) (n int) {
+	for leaf, j := range m.relayed {
+		if _, back := m.returning[leaf]; j.on == on && !back {
+			n++
+		}
+	}
+	return n
+}
+
+// retireRelayedLocked abandons each relayed join out of time, or whose link's participant
+// is away, as its relay would, which may never say. Caller MUST hold updateMutex.
+func (m *Membership) retireRelayedLocked() {
+	late := make(map[link.PeerID]link.PeerID)
+	m.sessionMu.Lock()
+	for leaf, j := range m.relayed {
+		if _, away := m.awayLocked(j.on); away || time.Since(j.given) > relayedLife { // [wall]
+			late[leaf] = j.relay
+		}
+	}
+	m.sessionMu.Unlock()
+	for leaf, relay := range late {
+		m.log.Warn("session", "msg", "relayed join out of time", "peer", leaf, "relay", relay)
+		m.abandonRelayedLocked(relay, leaf)
+	}
+}
+
+// relayedSlot is the slot of a participant relay brought in or is bringing, if it is
+// one, and its join while its arrival is still to cross. That join says whose it is,
+// since a place taken back keeps the holder it left with; a bot in is its holder's, and
+// one away is its Wraith's.
+func (m *Membership) relayedSlot(relay, leaf link.PeerID) (slot uint8, join *relayedJoin, ok bool) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == leaf })
 	if i < 0 {
-		return 0, false
+		return 0, nil, false
 	}
-	through := m.sessionRoster[i].Holder
-	if r, back := m.returning[leaf]; back {
-		through = r.via
+	p := m.sessionRoster[i]
+	if join = m.relayed[leaf]; join != nil {
+		return p.Slot, join, join.relay == relay
 	}
-	return m.sessionRoster[i].Slot, through == relay
+	return p.Slot, nil, p.Holder == relay && !p.Away
 }
 
+// errUnvouched refuses a person a relay brings in to a session that takes the site's
+// ticket, whose dial showed this run nothing of its own.
+var errUnvouched = &network.Refusal{Code: network.RefusalSignIn,
+	Reason: "this session takes the site's ticket, and the dial its relay carried showed no pass"}
+
+// passAlone reports a session a relay's door takes a pass alone for, being gated with no
+// passphrase to ask: its host takes the site's ticket, which no relay checks, this run
+// or the one it took the session over from.
+func (m *Membership) passAlone() bool {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	return m.passAloneLocked()
+}
+
+// passAloneLocked is passAlone for a caller holding sessionMu.
+func (m *Membership) passAloneLocked() bool { return m.gatedLocked() && m.doorVerifierLocked() == nil }
+
 // admitRelayedLocked crosses the arrival of a participant that installed its relay's
-// world. Its report settles what the assignment only guessed: a bot keeps the
-// relay as its holder, a person holds nothing and may declare an address.
-// Caller MUST hold updateMutex.
+// world, which spends its join. Its report settles what the assignment only guessed: a
+// bot keeps the relay as its holder, a person holds nothing and may declare an address,
+// and is not the relay's to vouch for (passAlone). Caller MUST hold updateMutex.
 func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.JoinerReport) error {
-	slot, ok := m.relayedSlot(relay, leaf)
-	if !ok {
+	slot, join, ok := m.relayedSlot(relay, leaf)
+	if !ok || join == nil {
 		return fmt.Errorf("participant %d is not joining through participant %d", leaf, relay)
 	}
-	if err := m.noteJoinerReport(leaf, report); err != nil {
+	if report.Holder == 0 && !join.vouched && m.passAlone() {
+		return errUnvouched
+	}
+	if err := m.noteJoinerReport(leaf, report, 0, relay); err != nil {
 		return err
 	}
 	m.crossArrivalLocked(leaf, slot)
@@ -768,7 +889,7 @@ func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.
 // since a new game drops a dismissal with no cursor to remove and the place would
 // stay taken, and one that crossed in is dismissed. Caller MUST hold updateMutex.
 func (m *Membership) abandonRelayedLocked(relay, leaf link.PeerID) {
-	slot, ok := m.relayedSlot(relay, leaf)
+	slot, _, ok := m.relayedSlot(relay, leaf)
 	if !ok || m.giveBack(leaf) {
 		return
 	}

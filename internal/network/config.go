@@ -24,14 +24,25 @@ type Config struct {
 	// it shows the one for the session the door names (ChoosePass), or none.
 	Passes []*Signed
 
+	// shown is the one the dial showed its door, nil until it answered or where it
+	// showed none (PendingJoin.Shown).
+	shown *Signed
+
 	// Kept is the places the dial keeps for the session a door names by its first
-	// authority key (AuthResponse.Authority): their keys, proved after Keys, and
-	// their passes, so no other session's door is shown them. Nil keeps none.
-	Kept func(session string) ([]Key, []*Signed)
+	// authority key (AuthResponse.Authority), at the host of door, the address dialed:
+	// their keys, proved after Keys, and their passes, so neither another session's door
+	// nor another host's is shown them. Nil keeps none.
+	Kept func(door, session string) ([]Key, []*Signed)
 
 	// Passphrase is what the dial shows a door that takes one and no bare key, in the
 	// SCRAM exchange whose KDF runs here; empty shows none, and such a door refuses it.
 	Passphrase string
+
+	// PassphraseForJoin says Passphrase was given for the session this dial joins, whose
+	// door must then prove it holds it: one that names no exchange is refused, and none is
+	// shown a pass in its place. A run's own doors' phrase, shown to a door that asks, asks
+	// nothing of one that does not.
+	PassphraseForJoin bool
 
 	// Ticket is the admission ticket the dial shows a door that takes one, over the
 	// first of Keys: a router's own dial. A player's dial carries none; the router

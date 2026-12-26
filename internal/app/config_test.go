@@ -274,6 +274,16 @@ func TestARestartKeepsTheCommandLineAndTakesWhatItNames(t *testing.T) {
 	}
 }
 
+// TestAPlaceAskedForIsItsJoinsAlone: the place -place names is asked of the session that
+// join is of, and none of the next one its run is brought to.
+func TestAPlaceAskedForIsItsJoinsAlone(t *testing.T) {
+	t.Parallel()
+	line := runConfig{Config: Config{Membership: Membership{JoinAddress: "10.0.0.1:7777", JoinPlace: JoinPlace{Named: true, Slot: 3}}}}
+	if next, _ := line.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true}, Seated: true}); next.Membership.JoinPlace != (JoinPlace{}) {
+		t.Fatalf("a run asks the next session it is brought to for %+v; want nothing", next.Membership.JoinPlace)
+	}
+}
+
 // TestASitesPinHoldsForTheSessionItJoined: a run restarted into a site's session holds
 // the pin that came with it through a rejoin, by a successor's address too, and a
 // redial; the run that follows nobody, the next :join, though at the same door, and the

@@ -370,6 +370,9 @@ func (r *tcpRouter) open(a *audience) error {
 	cfg.SessionName, cfg.ConnectTimeout, cfg.Keys = name, routeTimeout, []network.Key{network.NewKey()}
 	if r.ticket.Valid() {
 		body := network.TicketBody{Session: name, Kind: network.AdmitWatch, Subject: feedSubject, Key: cfg.Keys[0].Public()}
+		if door {
+			body.Door = a.id
+		}
 		if cfg.Ticket, err = network.SignTicket(r.ticket, body, time.Now()); err != nil {
 			_ = conn.Close()
 			return fail("ticket", err)

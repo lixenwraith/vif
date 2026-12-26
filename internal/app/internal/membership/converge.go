@@ -175,6 +175,9 @@ func (m *Membership) DrainOffTick() {
 			m.hostResumed = false
 			m.releaseHold("Resumed by the host")
 		}
+		if m.ctx.TimeCtl.Held() && m.world.IsSessionCoordinator() {
+			m.retireRelayedLocked() // no tick of a held session's does (nextDismissal)
+		}
 		feed, _ = m.sessionTransportLocked().(*link.FeedPort)
 	})
 	if feed != nil {
@@ -408,16 +411,16 @@ func (m *Membership) openAuthorityLocked(o network.SessionOffer, local link.Peer
 }
 
 // applyAuthorityChange adopts the membership a handoff carries exactly, which keeps
-// roster, slots and anchor identical on every survivor, and switches this
-// instance's role. Who is away is ordered by their Wraiths' waits, and a place a
-// dial was taking back is the predecessor's to have finished. via is the link this
-// run follows the new host through, zero for a link of its own.
+// roster, slots and anchor identical on every survivor, and switches this instance's
+// role. Who is away is ordered by their Wraiths' waits, and a place a dial was taking
+// back, or a relay was bringing a joiner in to, is the predecessor's to have finished.
+// via is the link this run follows the new host through, zero for a link of its own.
 func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, via link.PeerID) {
 	var away []link.PeerID
 	m.world.RunSafe(func() { away = m.awayOrderLocked(rec.Roster) })
 	m.sessionMu.Lock()
 	m.sessionRoster = slices.Clone(rec.Roster)
-	m.awayOrder, m.yielding, m.returning = away, 0, nil
+	m.awayOrder, m.yielding, m.returning, m.relayed = away, 0, nil, nil
 	m.sessionOffer.Host = rec.Authority
 	m.sessionOffer.Term = rec.Term
 	m.sessionOffer.Anchor = rec.Anchor
@@ -600,6 +603,7 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	door, relay := false, false
 	m.world.RunSafe(func() {
 		cfg, wire, base = *m.cfg, *m.wiring, m.run.JoinBase()
+		cfg.JoinPlace = config.JoinPlace{} // its player's word was for the join
 		door = m.redialsLocked() && !m.leaving.Load() && !m.run.Replacing()
 		relay = lost == m.joinedThrough
 	})
@@ -608,8 +612,8 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	}
 	// The relay this run joined through answers at the door it joined at; a host
 	// where the chain says, else at the door this run joined at.
-	addr := cfg.JoinAddress
-	if a, ok := m.authority.Chain().Lookup(lost); ok && !relay {
+	addr, chain := cfg.JoinAddress, m.authority.Chain()
+	if a, ok := chain.Lookup(lost); ok && !relay {
 		addr = a
 	}
 	c := m.place.Swap(nil)
@@ -617,6 +621,7 @@ func (m *Membership) redial(lost link.PeerID) bool {
 		return false
 	}
 	m.lent.Store(c)
+	m.places.found(c, chain)
 	m.places.lend(c)
 	if relay {
 		m.log.Info("session", "msg", "redialing the lost relay", "relay", uint64(lost), "dial", link.Shown(addr))
@@ -627,19 +632,30 @@ func (m *Membership) redial(lost link.PeerID) bool {
 	return true
 }
 
-// redialDoor dials the lost host, or the lost relay, at addr while this run waits on
-// it, each dial after a wait that grows (network.Redial). Admitted back into its own
-// place, the run is replaced by the one admitted; a refusal no retry helps, a host's
-// door nothing answers at, or a place that is not this run's begins the walk, which a
-// lost host's run then rejoins through (rejoinThrough). A run that stays in its
-// session holds its place again.
+// letGo gives up the place of a session this run left: the one held, or the one its
+// redial still has on loan, which ends some wait later.
+func (m *Membership) letGo(held *place) {
+	if held != nil {
+		m.places.release(held)
+	} else if c := m.lent.Load(); c != nil {
+		m.places.unlend(c)
+	}
+}
+
+// redialDoor dials the lost host, or relay, at addr while this run waits on it, each
+// dial after a wait that grows (network.Redial). Admitted back into its own place, the
+// run is replaced by the one admitted; a refusal no retry helps, a host's door nothing
+// answers at, or another place begins the walk, which a lost host's run rejoins through
+// (rejoinThrough). A run that stays in its session holds its place again.
 func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBase, addr string, lost link.PeerID, c *place, relay bool) {
 	defer m.lent.Store(nil) // after the place is held again, where it is
+	defer m.places.unlend(c)
 	dial := cfg
 	dial.JoinAddress = addr
 	notice := "Host connection restored"
 	if relay {
-		notice = "Relay connection restored"
+		// One whose own host is gone keeps a door that asks no phrase (reopenRelayDoor).
+		notice, dial.PassphraseForJoin = "Relay connection restored", false
 	}
 	if !relay && m.authority.Fixed() {
 		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's
@@ -672,7 +688,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		if relay && d.Offer().Host != m.authority.Holder() && m.authority.Fixed() {
 			// A relay above forked a session of its own, which kept this run's place: in
 			// a pinned session nobody else takes the host's place over.
-			back.Notice = "Host connection lost; playing on in your relay's session"
+			back.Notice, back.Unasked = "Host connection lost; playing on in your relay's session", true
 		}
 		if d.place == c && m.authority.RedialAdmitted(lost) && m.run.ReplaceWith(back) {
 			m.log.Info("session", "msg", "the redial admitted this run back", "peer", uint64(lost))
@@ -713,6 +729,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 			return false
 		}
 		chain := m.authority.Chain()
+		m.places.found(c, chain)
 		for _, id := range targets {
 			// Its door, where it admits anyone, before its port, which takes a join only
 			// while its player relays for others.

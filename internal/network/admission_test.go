@@ -9,15 +9,20 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lixenwraith/auth/signed"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // TestAProofIsGoodAtOneDoorForOneNonce: a key's proof verifies under the nonce and
-// the binding it was made for and under no other, and only as that key's.
+// the binding it was made for and under no other, and only as that key's. So a door
+// ending its own TLS, open to any key, takes a dial straight at it and refuses the proof
+// a stranger between carried on, whatever that did to how the two bind; a dial that reads
+// another leaf in the door's question than it was shown proves nothing there.
 func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 	k, other := NewKey(), NewKey()
 	nonce, binding := NewNonce(), ChannelBinding([]byte("a leaf certificate"))
@@ -38,6 +43,32 @@ func TestAProofIsGoodAtOneDoorForOneNonce(t *testing.T) {
 	}
 	if len(nonce) < 20 || nonce == NewNonce() {
 		t.Errorf("a nonce is %q", nonce)
+	}
+	door, served, ws := tlsDoors(t, nil)
+	middleTLS, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{"vifs://" + tlsListen(t, served, door), ws} {
+		scheme := strings.SplitN(at, ":", 2)[0]
+		if err := dialPhrase(at, nil)(""); err != nil {
+			t.Errorf("a dial straight at a %s door: %v", scheme, err)
+		}
+		if err := dialPhrase(at, hideTLS)(""); err != nil {
+			t.Errorf("a page's dial at a %s door: %v", scheme, err)
+		}
+		for name, tt := range unbindings(middleTLS) {
+			var answered atomic.Bool
+			middle := middleOf(t, at, middleTLS, tt.ask, func(_ AuthResponse, a *AuthRequest) {
+				answered.Store(true)
+				if tt.ans != nil {
+					tt.ans(a)
+				}
+			})
+			if err := dialPhrase(middle, nil)(""); !unbound(err, answered.Load(), tt.stops) {
+				t.Errorf("%s at a %s door: %v, the dial's answer sent %t", name, scheme, err, answered.Load())
+			}
+		}
 	}
 }
 
@@ -197,15 +228,22 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if _, err := SignTicket(router, TicketBody{Session: strings.Repeat("n", MaxSessionName+1), Kind: AdmitPlay, Subject: "s"}, now); err == nil {
 		t.Error("a ticket for an overlong name is signed")
 	}
+	if _, err := SignTicket(router, TicketBody{Session: "x", Door: "a name no router gives", Kind: AdmitPlay, Subject: "s"}, now); err == nil {
+		t.Error("a ticket for a door no router names is signed")
+	}
 }
 
 // TestATicketGateAdmitsAProvedKeyToItsSessionOnce: the gate admits a ticket under
-// either of the router's keys, for its session and its door's kind, over a key the
-// dial proved, once; each of those missing refuses it, and a refusal spends nothing.
-// One expired under the key a rotation left is refused as expired.
+// either of the router's keys, for its session, the door its run holds as the dial
+// comes, none at a pod, and its door's kind, over a key the dial proved, once; each of
+// those missing refuses it, and a refusal spends nothing. One expired under the key a
+// rotation left is refused as expired.
 func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	router, participant, stranger, previous := NewKey(), NewKey(), NewKey(), NewKey()
+	const door, another = "0011223344556677", "8899aabbccddeeff"
+	held := door
 	gate := &TicketGate{Keys: [][]byte{previous.Public(), router.Public()}, Session: "0123456789abcdef"}
+	routed := &TicketGate{Keys: gate.Keys, Session: gate.Session, Door: func() string { return held }}
 	own := TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:192.0.2.1", Key: participant.Public()}
 	ticket := func(signer Key, edit func(*TicketBody)) *Signed {
 		body := own
@@ -218,20 +256,25 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 		}
 		return s
 	}
-	good, proved := ticket(router, nil), []string{participant.ID()}
+	at := func(door string) *Signed { return ticket(router, func(b *TicketBody) { b.Door = door }) }
+	good, atDoor, proved := ticket(router, nil), at(door), []string{participant.ID()}
 	for why, refused := range map[string]struct {
+		gate  *TicketGate
 		shown *Signed
 		keys  []string
 		kind  AdmissionKind
 	}{
-		"another session's":                  {ticket(router, func(b *TicketBody) { b.Session = "fedcba9876543210" }), proved, AdmitPlay},
-		"to play, at a door to watch":        {good, proved, AdmitWatch},
-		"over a key the dial did not prove":  {good, []string{stranger.ID()}, AdmitPlay},
-		"naming no key":                      {ticket(router, func(b *TicketBody) { b.Key = nil }), proved, AdmitPlay},
-		"under a key the gate does not hold": {ticket(stranger, nil), proved, AdmitPlay},
+		"another session's":                  {gate, ticket(router, func(b *TicketBody) { b.Session = "fedcba9876543210" }), proved, AdmitPlay},
+		"for a door, at a pod":               {gate, atDoor, proved, AdmitPlay},
+		"for a pod, at a door":               {routed, good, proved, AdmitPlay},
+		"for another door":                   {routed, at(another), proved, AdmitPlay},
+		"to play, at a door to watch":        {gate, good, proved, AdmitWatch},
+		"over a key the dial did not prove":  {gate, good, []string{stranger.ID()}, AdmitPlay},
+		"naming no key":                      {gate, ticket(router, func(b *TicketBody) { b.Key = nil }), proved, AdmitPlay},
+		"under a key the gate does not hold": {gate, ticket(stranger, nil), proved, AdmitPlay},
 	} {
 		var refusal *Refusal
-		if body, err := gate.Admit(refused.shown, refused.keys, refused.kind); !errors.As(err, &refusal) || refusal.Code != RefusalCredential {
+		if body, err := refused.gate.Admit(refused.shown, refused.keys, refused.kind); !errors.As(err, &refusal) || refusal.Code != RefusalCredential {
 			t.Errorf("a ticket %s was answered %+v, %v", why, body, err)
 		}
 	}
@@ -240,6 +283,15 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	}
 	if body, err := gate.Admit(good, proved, AdmitPlay); err == nil {
 		t.Fatalf("a spent ticket admitted again: %+v", body)
+	}
+	// The door's tunnel comes back under another name, and then under its own.
+	held = another
+	if body, err := routed.Admit(atDoor, proved, AdmitPlay); err == nil {
+		t.Fatalf("a ticket for the name a door held before admitted: %+v", body)
+	}
+	held = door
+	if body, err := routed.Admit(atDoor, proved, AdmitPlay); err != nil || body.Door != door {
+		t.Fatalf("a ticket for the name a door holds was answered %+v, %v", body, err)
 	}
 	stale, err := SignTicket(previous, own, time.Now().Add(-parameter.TicketLifetime-parameter.AuthClockLeeway-time.Second))
 	if err != nil {
@@ -397,7 +449,7 @@ func TestAnAdmissionFrameFitsItsBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, err := SignTicket(authority, TicketBody{Session: long, Kind: AdmitPublish, Subject: strings.Repeat("s", maxSubject),
+	ticket, err := SignTicket(authority, TicketBody{Session: long, Door: "0011223344556677", Kind: AdmitPublish, Subject: strings.Repeat("s", maxSubject),
 		Name: strings.Repeat("ß", 64), Key: participant.Public()}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -603,6 +655,42 @@ func TestAHandoffRecordNamesAKeyATerm(t *testing.T) {
 		r.KeepOut = make([]string, tt.keepOut)
 		if err := r.Validate(roster, chain, FirstTerm); (err == nil) != tt.ok {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestAnOfferNamesAKeyATermOrNone: an offer and a preview that name term keys name one
+// for every term up to theirs and keep out no more than a session holds, as a handoff
+// record does; one naming none is a fixture's, taken while its term counts no more
+// terms than a list could name.
+func TestAnOfferNamesAKeyATermOrNone(t *testing.T) {
+	first, second := NewKey().ID(), NewKey().ID()
+	for name, tt := range map[string]struct {
+		term    AuthorityTerm
+		keys    []string
+		keepOut int
+		ok      bool
+	}{
+		"none":                        {FirstTerm + 1, nil, 0, true},
+		"one a term":                  {FirstTerm + 1, []string{first, second}, parameter.KeepOutKept, true},
+		"none for an earlier term":    {FirstTerm + 1, []string{"", second}, 0, true},
+		"a term short":                {FirstTerm + 1, []string{second}, 0, false},
+		"a term over":                 {FirstTerm, []string{first, second}, 0, false},
+		"one of a term past counting": {math.MaxUint64, []string{first}, 0, false},
+		"none, for the most terms":    {maxTermUnkeyed, nil, 0, true},
+		"none, for one term more":     {maxTermUnkeyed + 1, nil, 0, false},
+		"none, for a term past all":   {math.MaxUint64, nil, 0, false},
+		"too many kept out":           {FirstTerm, []string{first}, parameter.KeepOutKept + 1, false},
+	} {
+		offer := testOffer()
+		offer.Term, offer.TermKeys, offer.KeepOut = tt.term, tt.keys, make([]string, tt.keepOut)
+		preview := offer
+		preview.Assigned = 0
+		if err := offer.Validate(); (err == nil) != tt.ok {
+			t.Errorf("an offer naming %s: %v", name, err)
+		}
+		if err := preview.ValidatePreview(); (err == nil) != tt.ok {
+			t.Errorf("a preview naming %s: %v", name, err)
 		}
 	}
 }

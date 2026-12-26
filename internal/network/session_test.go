@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -259,7 +260,7 @@ func TestTheCoordinatorAssignsWithTheKeysADialProves(t *testing.T) {
 		}
 	}
 
-	bad := NewKey().Prove("another-challenge", nil)
+	bad := NewKey().Prove("another-challenge", exchangeBinding("", nil))
 	for name, script := range map[string][]byte{
 		"a proof over another nonce": frames(MsgAuthRequest, AuthRequest{Keys: []Proof{bad}}),
 		"no proof":                   frames(MsgAuthRequest, AuthRequest{}),
@@ -583,7 +584,7 @@ func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
 		Report:  func(link.PeerID, JoinerReport) error { panic("a report it cannot take") },
 	}, time.Second)
 	conn := &scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{},
-		MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+		MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}},
 		MsgJoinSeat, []byte{}, MsgJoinReply, sessionReply{}))}
 	func() {
 		defer func() {
@@ -595,6 +596,48 @@ func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
 	}()
 	if !slices.Equal(released, []link.PeerID{offer.Assigned}) {
 		t.Fatalf("a handshake that panicked gave back %v, want the %d it was assigned", released, offer.Assigned)
+	}
+}
+
+// TestAStepPastAdmissionIsReadWithinItsBound: what a dial sends once its proofs are
+// taken, to a seat or for a feed, is refused by its header past maxJoinStep, which the
+// reply of a joiner that says all it can, its place's record too, stays within.
+func TestAStepPastAdmissionIsReadWithinItsBound(t *testing.T) {
+	const nonce = "a-fixed-challenge"
+	offer := testOffer()
+	offer.Identity = sampleIdentity()
+	door := Coordinator{
+		Nonce:    func() (string, error) { return nonce, nil },
+		Assign:   func(Admission) (SessionOffer, error) { return offer, nil },
+		Scenario: func(string) ([]byte, error) { return []byte("a deflated scenario"), nil },
+		Watch:    func(Admission) (SessionOffer, error) { return SessionOffer{}, nil },
+		Feed:     func(net.Conn, Admission) error { return nil },
+	}
+	join := HostAcceptor(door, time.Second)
+	proofs := AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}}
+	long := bytes.Repeat([]byte(" "), maxJoinStep+1)
+	for name, tt := range map[string]struct {
+		before []any
+		serve  func(net.Conn) error
+	}{
+		"before its offer": {[]any{MsgSessionRoute, []byte{}, MsgAuthRequest, proofs}, func(c net.Conn) error { _, err := join(c); return err }},
+		"after it":         {[]any{MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}}, func(c net.Conn) error { _, err := join(c); return err }},
+		"after its scenario": {[]any{MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}, MsgScenarioRequest, []byte("digest")},
+			func(c net.Conn) error { _, err := join(c); return err }},
+		"for a feed": {[]any{MsgAuthRequest, proofs}, func(c net.Conn) error { return ServeWatch(c, door, time.Second) }},
+	} {
+		for _, kind := range []link.MessageType{MsgJoinSeat, MsgJoinPrepared, MsgScenarioRequest, MsgJoinReply} {
+			conn := &scripted{in: bytes.NewReader(frames(append(slices.Clone(tt.before), kind, long)...))}
+			if err := tt.serve(conn); err == nil || conn.in.Len() != len(long) {
+				t.Errorf("message %#x of %d bytes %s: %v, %d of them read; want it refused unread", kind, len(long), name, err, len(long)-conn.in.Len())
+			}
+		}
+	}
+	whole := sessionReply{Identity: offer.Identity, Width: math.MaxInt32, Height: math.MaxInt32, Holder: math.MaxUint32, Bot: true,
+		Listen: "vifs://" + strings.Repeat("a", 253) + ":65535/" + strings.Repeat("n", MaxSessionName),
+		Record: &event.CursorRecord{Charges: slices.Repeat([]int{math.MaxInt}, 16), Run: math.MaxUint64, Energy: math.MinInt64, Heat: math.MinInt, HitPoints: math.MinInt}}
+	if id, err := join(&scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}, MsgJoinReply, whole))}); err != nil || id != offer.Assigned {
+		t.Fatalf("a joiner that said all it can was admitted as %d, %v; want %d", id, err, offer.Assigned)
 	}
 }
 
@@ -1530,13 +1573,14 @@ func TestADoorAdmitsThePassItsAuthorityIssued(t *testing.T) {
 	noPass := HostAcceptor(Coordinator{Assign: assign, Nonce: fixed}, time.Second)
 	forged := &Signed{Body: issued.Body, Sig: slices.Clone(issued.Sig)}
 	forged.Sig[0] ^= 1
+	unbound := exchangeBinding("", nil) // what a scripted stream, shown no leaf, binds to
 	for name, tt := range map[string]struct {
 		accept func(net.Conn) (link.PeerID, error)
 		answer AuthRequest
 	}{
-		"a forged pass":                    {withPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, nil)}, Pass: forged}},
-		"a pass over a key not proved":     {withPass, AuthRequest{Keys: []Proof{stranger.Prove(nonce, nil)}, Pass: issued}},
-		"a pass at a door that takes none": {noPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, nil)}, Pass: issued}},
+		"a forged pass":                    {withPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, unbound)}, Pass: forged}},
+		"a pass over a key not proved":     {withPass, AuthRequest{Keys: []Proof{stranger.Prove(nonce, unbound)}, Pass: issued}},
+		"a pass at a door that takes none": {noPass, AuthRequest{Keys: []Proof{participant.Prove(nonce, unbound)}, Pass: issued}},
 	} {
 		conn := &scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{}, MsgAuthRequest, tt.answer))}
 		if _, err := tt.accept(conn); !errors.Is(err, &Refusal{Code: RefusalCredential}) || len(seen) != 0 {
@@ -1563,13 +1607,6 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 	}
 	authority, participant := NewKey(), NewKey()
 	issued, _ := SignPass(authority, PassBody{Authority: authority.Public(), Key: participant.Public(), Kind: AdmitPlay, Term: FirstTerm}, time.Now(), time.Hour)
-	check := func(shown *Signed, keys []string) (*PassBody, error) {
-		body, err := VerifyPass(shown, func(AuthorityTerm) []byte { return authority.Public() }, time.Now())
-		if err != nil {
-			return nil, &Refusal{Code: RefusalCredential, Reason: err.Error()}
-		}
-		return &body, nil
-	}
 	offer := testOffer()
 	seen := make(chan Admission, 1)
 	serve := func(c Coordinator) (*link.SocketPort, string) {
@@ -1577,7 +1614,7 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 			seen <- a
 			return offer, nil
 		}
-		c.Authority, c.Pass = func() string { return authority.ID() }, check
+		c.Authority, c.Pass = authority.ID, passOf(authority)
 		hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
 		hostCfg.ParticipantID = offer.Host
 		hostCfg.AcceptSession = HostAcceptor(c, 5*time.Second)
@@ -1706,9 +1743,9 @@ func TestAPassphraseDoorTakesThePhraseHoweverItsStreamIsBound(t *testing.T) {
 
 // TestAMachineInTheMiddleCannotUnbindAPassphraseExchange: a stranger that ends a
 // dial's TLS under a leaf of its own and dials the door on is refused the phrase at a
-// vifs:// door and a wss:// one, relaying the frames as they are or dropping the
-// door's binding, stripping the dial's claim or flipping it: the proof covers the
-// claim, so it cannot have both ends skip binding.
+// vifs:// door and a wss:// one, whatever it does to how the two bind, a key of its own
+// proved in the dial's place: the exchange covers the claim and the leaf by itself, and
+// opens at no door that names another leaf than the dial was shown.
 func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	door, served, ws := gatedDoors(t)
 	vifs := "vifs://" + tlsListen(t, served, door)
@@ -1716,31 +1753,163 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unbind := func(ask *AuthResponse) { ask.Binds = false }
-	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
-	for name, tt := range map[string]struct {
-		ask func(*AuthResponse)
-		ans func(*AuthRequest)
-	}{
-		"as they are":                                    {},
-		"the dial's claim stripped":                      {ans: claim("")},
-		"the door's binding dropped":                     {ask: unbind},
-		"the door's binding dropped, the claim stripped": {ask: unbind, ans: claim("")},
-		"the door's binding dropped, the claim flipped":  {ask: unbind, ans: claim(BoundLeaf)},
-	} {
+	own := NewKey()
+	for name, tt := range unbindings(middleTLS) {
 		for _, at := range []string{vifs, ws} {
-			middle := middleOf(t, at, middleTLS, tt.ask, tt.ans)
-			if err := dialPhrase(middle, nil)(gatePhrase); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
-				t.Errorf("%s at %s: %v", name, strings.SplitN(at, ":", 2)[0], err)
+			var answered atomic.Bool
+			middle := middleOf(t, at, middleTLS, tt.ask, func(q AuthResponse, a *AuthRequest) {
+				answered.Store(true)
+				if tt.ans != nil {
+					tt.ans(a)
+				}
+				if binding, err := DoorBinding(a.Bound, q.Leaf); err == nil {
+					a.Keys = []Proof{own.Prove(q.Nonce, binding)}
+				}
+			})
+			if err := dialPhrase(middle, nil)(gatePhrase); !unbound(err, answered.Load(), tt.stops) {
+				t.Errorf("%s at %s: %v, the dial's answer sent %t", name, strings.SplitN(at, ":", 2)[0], err, answered.Load())
 			}
 		}
 	}
 }
 
+// TestADialJoinsNoDoorThatDidNotProveItsPhrase: once a dial opened the exchange, a
+// session shown it in place of the challenge or of the final, or a final the phrase
+// does not make, is refused, whoever's the phrase. Given its phrase for this join, a
+// dial opens it wherever it is named, a pass of that session's held or not, and refuses a
+// door open to any key and one that asks nothing. Its kept place comes back by its key.
+func TestADialJoinsNoDoorThatDidNotProveItsPhrase(t *testing.T) {
+	gated, _, _ := gatedDoors(t)
+	open, _, _ := tlsDoors(t, nil)
+	kept := NewKey()
+	pass, err := SignPass(doorsKey, PassBody{Authority: doorsKey.Public(), Key: kept.Public(), Kind: AdmitPlay, Term: FirstTerm}, time.Now(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := testOffer()
+	preview.Assigned = 0
+	shown, _ := json.Marshal(preview)
+	// at runs door on a stream that shows the dial each frame of the door's as edit has
+	// it, counted from the question at 0.
+	at := func(door func(net.Conn), edit func(int, *link.Message)) func() (net.Conn, error) {
+		return func() (net.Conn, error) {
+			dial, near := link.Pipe()
+			far, served := link.Pipe()
+			door(served)
+			go func() { _, _ = io.Copy(far, near) }()
+			go func() {
+				defer near.Close()
+				for n := 0; ; n++ {
+					m, err := link.Decode(far)
+					if err != nil {
+						return
+					}
+					edit(n, m)
+					if m.Encode(near) != nil {
+						return
+					}
+				}
+			}()
+			return dial, nil
+		}
+	}
+	asItIs := func(int, *link.Message) {}
+	previewAt := func(step int) func(int, *link.Message) {
+		return func(n int, m *link.Message) {
+			if n == step {
+				*m = *link.NewMessage(MsgJoinPreview, shown)
+			}
+		}
+	}
+	rewrite := func(m *link.Message, edit func(*AuthResponse)) {
+		var ask AuthResponse
+		_ = json.Unmarshal(m.Payload, &ask)
+		edit(&ask)
+		m.Payload, _ = json.Marshal(ask)
+	}
+	for name, tt := range map[string]struct {
+		dial           func() (net.Conn, error)
+		others, joined bool // a run showing its own doors' phrase joins, and one given it for this join
+	}{
+		"the gated door":                      {at(gated, asItIs), true, true},
+		"a preview in place of the challenge": {at(gated, previewAt(1)), false, false},
+		"a preview in place of the final":     {at(gated, previewAt(2)), false, false},
+		"a preview in place of the question":  {at(gated, previewAt(0)), true, false},
+		"a door open to any key":              {at(open, asItIs), true, false},
+		"a final that signs nothing": {at(gated, func(n int, m *link.Message) {
+			if n == 2 {
+				rewrite(m, func(ask *AuthResponse) { ask.Scram = json.RawMessage("{}") })
+			}
+		}), false, false},
+		"one that names a key too, then a preview": {at(gated, func(n int, m *link.Message) {
+			if previewAt(1)(n, m); n == 0 {
+				rewrite(m, func(ask *AuthResponse) { ask.Methods = append(ask.Methods, MethodKey) })
+			}
+		}), true, false},
+	} {
+		for _, dial := range []struct{ given, passed, joins bool }{{false, false, tt.others}, {true, false, tt.joined}, {true, true, tt.joined}} {
+			cfg := DebugConfig(link.RolePeer, "")
+			cfg.Dial, cfg.Passphrase, cfg.PassphraseForJoin = tt.dial, gatePhrase, dial.given
+			if dial.passed {
+				cfg.Kept = func(_, session string) ([]Key, []*Signed) {
+					if session != doorsKey.ID() {
+						return nil, nil
+					}
+					return []Key{kept}, []*Signed{pass}
+				}
+			}
+			pending, _, err := PreviewSession("holder:0", cfg)
+			if dial.joins && err != nil || !dial.joins && !errors.Is(err, &Refusal{Code: RefusalCredential}) {
+				t.Errorf("%s, a dial %+v: %v; want it joined %t", name, dial, err, dial.joins)
+			}
+			if err == nil && dial.passed && dial.joins {
+				seat, err := pending.Seat()
+				if e, _ := seat.Entry(seat.Assigned); err != nil || e.Key != kept.ID() || pending.Shown() != nil {
+					t.Errorf("%s gave the place under %q, %v, a pass shown %t; want the kept one, by the phrase", name, e.Key, err, pending.Shown() != nil)
+				}
+			}
+			if err == nil {
+				_ = pending.Close()
+			}
+		}
+	}
+}
+
+// unbinding is what a stranger did to how a dial and its door bind: to the leaf the door
+// named, and to the dial's claim. stops says the dial read another leaf than it was shown.
+type unbinding struct {
+	ask   func(*AuthResponse)
+	ans   func(*AuthRequest)
+	stops bool
+}
+
+// unbindings is what a stranger between a dial and a door ending its own TLS may do to
+// how the two bind, relaying their frames under own, its leaf.
+func unbindings(own *tls.Config) map[string]unbinding {
+	unbind := func(ask *AuthResponse) { ask.Leaf = nil }
+	rename := func(ask *AuthResponse) { ask.Leaf = LeafBinding(own) }
+	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
+	return map[string]unbinding{
+		"as they are":                                 {stops: true},
+		"its own leaf named":                          {ask: rename},
+		"its own leaf named, the claim stripped":      {ask: rename, ans: claim("")},
+		"the door's leaf dropped":                     {ask: unbind},
+		"the door's leaf dropped, the claim stripped": {ask: unbind, ans: claim("")},
+		"the door's leaf dropped, the claim flipped":  {ask: unbind, ans: claim(BoundLeaf)},
+	}
+}
+
+// unbound reports a dial a stranger was between refused as it has to be: by the door once
+// it answered, or, reading another leaf than it was shown, by itself and before that,
+// saying where to join.
+func unbound(err error, answered, stops bool) bool {
+	return errors.Is(err, &Refusal{Code: RefusalCredential}) && answered != stops &&
+		strings.Contains(err.Error(), "join by the link its host shares") == stops
+}
+
 const gatePhrase = "open sesame now"
 
-// gatedDoors is one session behind gatePhrase at two doors: a handshake for streams
-// that end TLS under served, the leaf it binds to, and a wss:// door serving it.
+// gatedDoors is tlsDoors behind gatePhrase.
 func gatedDoors(t *testing.T) (serve func(net.Conn), served *tls.Config, ws string) {
 	t.Helper()
 	gate, err := NewPassphraseDoor(gatePhrase)
@@ -1748,14 +1917,47 @@ func gatedDoors(t *testing.T) (serve func(net.Conn), served *tls.Config, ws stri
 		t.Fatal(err)
 	}
 	t.Cleanup(gate.Close)
-	if served, err = link.SelfSignedTLS(nil); err != nil {
+	return tlsDoors(t, gate)
+}
+
+// doorsKey is the authority of the session tlsDoors serves.
+var doorsKey = fixedKey(6)
+
+// passOf checks a pass as a door of authority's session does.
+func passOf(authority Key) func(*Signed, []string) (*PassBody, error) {
+	return func(shown *Signed, _ []string) (*PassBody, error) {
+		body, err := VerifyPass(shown, func(AuthorityTerm) []byte { return authority.Public() }, time.Now())
+		if err != nil {
+			return nil, &Refusal{Code: RefusalCredential, Reason: err.Error()}
+		}
+		return &body, nil
+	}
+}
+
+// tlsDoors is one session at two doors, gate's or, for nil, open to any key, which seats a
+// dial in the place its last key holds: a handshake for streams that end TLS under served,
+// the leaf it binds to, and a wss:// door serving it.
+func tlsDoors(t *testing.T, gate *PassphraseDoor) (serve func(net.Conn), served *tls.Config, ws string) {
+	t.Helper()
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	offer := testOffer()
+	preview := offer
+	preview.Assigned = 0
 	hostCfg := DebugConfig(link.RoleHost, "wss://127.0.0.1:0")
 	hostCfg.TLS, hostCfg.ParticipantID = served, offer.Host
 	hostCfg.AcceptSession = HostAcceptor(Coordinator{
-		Assign:     func(Admission) (SessionOffer, error) { return offer, nil },
+		Preview: func(Admission) (SessionOffer, error) { return preview, nil },
+		Assign: func(a Admission) (SessionOffer, error) {
+			seat, keys := offer, a.Keys()
+			seat.Roster = slices.Clone(offer.Roster)
+			seat.Roster[1].Key = keys[len(keys)-1]
+			return seat, nil
+		},
+		Authority:  doorsKey.ID,
+		Pass:       passOf(doorsKey),
 		Passphrase: func() *PassphraseDoor { return gate },
 		Binding:    LeafBinding(served),
 	}, 5*time.Second)
@@ -1793,35 +1995,40 @@ func dialPhrase(addr string, over func(net.Conn) net.Conn) func(phrase string) e
 // leaf, or a front door's splice to a door that ends none.
 func hideTLS(conn net.Conn) net.Conn { return struct{ net.Conn }{conn} }
 
-// middleOf is a stranger between a dial and the door at at: it ends the dial's TLS
-// under its own leaf, dials the door, and relays each frame, the door's question
-// and the dial's answer rewritten by ask and ans where given. It returns its address.
-func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse), ans func(*AuthRequest)) string {
+// middleOf is a stranger between a dial and the door at at: it ends the dial's TLS under
+// its own leaf, dials the door, and relays each frame, the door's question and the dial's
+// answer to it rewritten by ask and ans where given, ans told the question as the door
+// asked it. It returns its address.
+func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse), ans func(AuthResponse, *AuthRequest)) string {
 	t.Helper()
-	rewrite := func(m *link.Message) {
-		switch {
-		case m.Type == MsgAuthResponse && ask != nil:
+	rewrite := func(m *link.Message, asked *atomic.Pointer[AuthResponse]) {
+		switch m.Type {
+		case MsgAuthResponse:
 			var q AuthResponse
 			if json.Unmarshal(m.Payload, &q) == nil && q.Nonce != "" {
-				ask(&q)
-				m.Payload, _ = json.Marshal(q)
+				door := q
+				asked.Store(&door)
+				if ask != nil {
+					ask(&q)
+					m.Payload, _ = json.Marshal(q)
+				}
 			}
-		case m.Type == MsgAuthRequest && ans != nil:
+		case MsgAuthRequest:
 			var a AuthRequest
-			if json.Unmarshal(m.Payload, &a) == nil && len(a.Keys) != 0 {
-				ans(&a)
+			if ans != nil && json.Unmarshal(m.Payload, &a) == nil && len(a.Keys) != 0 {
+				ans(*asked.Load(), &a)
 				m.Payload, _ = json.Marshal(a)
 			}
 		}
 	}
-	relay := func(dst, src net.Conn) {
+	relay := func(dst, src net.Conn, asked *atomic.Pointer[AuthResponse]) {
 		defer dst.Close()
 		for {
 			m, err := link.Decode(src)
 			if err != nil {
 				return
 			}
-			rewrite(m)
+			rewrite(m, asked)
 			if m.Encode(dst) != nil {
 				return
 			}
@@ -1833,8 +2040,9 @@ func middleOf(t *testing.T, at string, own *tls.Config, ask func(*AuthResponse),
 		if err != nil {
 			return
 		}
-		go relay(up, conn)
-		relay(conn, up)
+		var asked atomic.Pointer[AuthResponse]
+		go relay(up, conn, &asked)
+		relay(conn, up, &asked)
 	}
 	if strings.HasPrefix(at, "wss://") {
 		cfg := DebugConfig(link.RoleHost, "")

@@ -34,8 +34,14 @@ func (stubRun) Scripted() bool { return false }
 // Position is a run that has not ticked.
 func (stubRun) Position() event.Stamp { return event.Stamp{} }
 
+// BuildAnchor is a game that names nothing, the same one in every run.
+func (stubRun) BuildAnchor() event.JournalAnchor { return event.JournalAnchor{} }
+
 // LobbyEvents is a lobby nobody types into.
 func (stubRun) LobbyEvents() <-chan terminal.Event { return nil }
+
+// ShowJoinStatus is a screen nobody reads.
+func (stubRun) ShowJoinStatus(string) {}
 
 // TestPlayersAndTheScenarioRangeSetTheCeilingAndTheParty: -players and max_players
 // are cursor ceilings, the lower holding, of which SessionCapacity is the guest half.
@@ -131,7 +137,7 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 		t.Fatal("a one-place session whose player left reads as seating no dial; its door takes that player back")
 	}
 	for range 2 {
-		_, err := m.assignFor(event.JoinAnchor{}, 0, nil, []string{network.NewKey().ID()}, network.SeatChoice{}, nil, nil, seatAnyone)
+		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID()}, network.SeatChoice{}, nil, nil, seatAnyone)
 		if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || m.dismissWraith.Load() != 0 {
 			t.Fatalf("a newcomer to a one-place session whose player left was answered %v, participant %d dismissed; want it full, nobody dismissed",
 				err, m.dismissWraith.Load())
@@ -139,6 +145,34 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 	}
 	if p, err := m.keyedLocked([]string{key}, 0, nil, false); err != nil || p.ID != 2 {
 		t.Fatalf("the player's own key took back place %d (%v); want its own, 2", p.ID, err)
+	}
+}
+
+// TestASeatInPlaceOfItsOwnAsksForNoOthers: in a full session a player asking for a new
+// place, giving up the one that waits for it, is told a place is on its way, which is
+// that one alone, whether it is the session's one or another player's has waited longer.
+func TestASeatInPlaceOfItsOwnAsksForNoOthers(t *testing.T) {
+	t.Parallel()
+	sc, err := resource.LoadScenario(resource.Options{Embedded: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := network.NewKey().ID()
+	for _, waiting := range [][]link.PeerID{{2}, {3, 2}} {
+		m := &Membership{run: stubRun{mode: config.ModeServer}, scenario: &sc, cfg: &config.Membership{Participants: len(waiting)},
+			wiring: &Wiring{}, life: lifecycle.New(lifecycle.Policy{}), awayOrder: waiting,
+			sessionRoster: []network.RosterEntry{{ID: engine.CoordinatorParticipant, Slot: parameter.NoPlayerSlot},
+				{ID: 2, Slot: 0, Away: true, Key: own}}}
+		if len(waiting) > 1 {
+			m.sessionRoster = append(m.sessionRoster, network.RosterEntry{ID: 3, Slot: 1, Away: true, Key: network.NewKey().ID()})
+		}
+		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID(), own},
+			network.SeatChoice{New: true, Drop: []string{own}}, nil, nil, seatAnyone)
+		others := m.dismissWraith.Load()
+		if given := m.nextDismissal(); !errors.Is(err, &network.Refusal{Code: network.RefusalYielding}) || others != 0 || given != 2 {
+			t.Errorf("in a session of %d, a seat in place of its own was answered %v, %d dismissed and %d asked for; want its own, 2, on its way",
+				len(waiting), err, given, others)
+		}
 	}
 }
 

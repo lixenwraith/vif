@@ -143,9 +143,10 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 }
 
 // openRun builds the App, retrying while the coordinator this participant follows
-// rebuilds itself, each dial after a wait that grows (network.Redial). A first -join
-// retries only a refusal that passes in moments: it reports a host that is not there
-// at once, which is what an operator dialing by hand wants.
+// rebuilds itself, each dial after a wait that grows (network.Redial) and for any place
+// once the one named has run out. A first -join retries only a refusal that passes in
+// moments: it reports a host that is not there at once, which is what an operator dialing
+// by hand wants.
 func openRun(cfg runConfig, rejoin bool) (*App, error) {
 	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
 	var pace network.Redial
@@ -161,6 +162,9 @@ func openRun(cfg runConfig, rejoin bool) (*App, error) {
 		// A dial the run before handed over ends with the attempt that failed on it,
 		// as a seat refused once the world was built does: the next one dials afresh.
 		cfg.wiring.dialed = nil
+		if errors.Is(err, membership.ErrPlaceGone) {
+			cfg.Membership.JoinPlace = JoinPlace{}
+		}
 		time.Sleep(pace.Next()) // [wall] a link wait
 	}
 }
@@ -188,7 +192,7 @@ func (a *App) Loop() (*restartRequest, error) {
 				return next, err
 			}
 		}
-		if next, err := a.joinAnew(a.membership.StartJoinSession(sigChan)); next != nil || err != nil {
+		if next, err := a.joinAnew(a.membership.StartJoinSession(sigChan), a.cfg.Membership.JoinPlace); next != nil || err != nil {
 			return next, err
 		}
 	}
@@ -616,13 +620,11 @@ func hearRendered(hear func(share float64)) {
 	}
 }
 
-// awaitJoinPress seats this joining run at its player's press, its world built and
-// checked and its session told it is ready, in the place the press asks for
-// (joinPlace). Its keys go down the loop's pipe, so the operator's (command line,
-// menu, help, mute, quit) work over the wait as over a held game and seat nobody. A
-// press past the host's ready period dials again (TakeSeat); one made after the
-// session started another game seats the run that joins it anew, and one that seats
-// nobody leaves the gate standing with why, for the next or a quit.
+// awaitJoinPress seats this joining run, its world built and its session told, at its
+// player's press, in the place that asks for (joinPlace). Keys go down the loop's pipe,
+// so the operator's work over the wait and seat nobody. A press past the host's ready
+// period dials again (TakeSeat), one made once the session plays another game seats the
+// run that joins that, and one refused leaves the gate standing with why.
 func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) {
 	a.gate.Store(true)
 	defer a.gate.Store(false)
@@ -640,7 +642,7 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 					return true
 				}
 				if pressed = a.joinPressed(ev, intent); pressed {
-					place = joinPlace(ev, a.cfg.Membership.JoinPlace, a.membership.KeptPlaces())
+					place = joinPlace(ev, a.cfg.Membership.JoinPlace, append(a.membership.KeptPlaces(), a.membership.PlacesElsewhere()...))
 				}
 				return pressed
 			}) {
@@ -654,7 +656,7 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 			err := a.membership.TakeSeat(true, place, signals)
 			if err == nil || a.membership.HoldsPlace() || errors.Is(err, membership.ErrSessionCanceled) ||
 				errors.Is(err, membership.ErrSessionMoved) {
-				return a.joinAnew(err)
+				return a.joinAnew(err, place)
 			}
 			a.log.Info("session", "msg", "join refused at its press", "join", link.Shown(a.cfg.Membership.JoinAddress),
 				"error", err.Error())
@@ -664,15 +666,15 @@ func (a *App) awaitJoinPress(signals <-chan os.Signal) (*restartRequest, error) 
 }
 
 // joinAnew answers a seat or a start gate that found its session playing another
-// game with the run that joins that one: pressed already, and holding the bots this
-// run was to seat once it was in. Any other failure is the join's own.
-func (a *App) joinAnew(err error) (*restartRequest, error) {
+// game with the run that joins that one: pressed already, asking for place, and holding
+// the bots this run was to seat once it was in. Any other failure is the join's own.
+func (a *App) joinAnew(err error, place JoinPlace) (*restartRequest, error) {
 	if !errors.Is(err, membership.ErrSessionMoved) {
 		return nil, err
 	}
 	a.log.Info("session", "msg", "joining the session's new game", "join", link.Shown(a.cfg.Membership.JoinAddress))
 	return &restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true, Follow: a.cfg.Membership.Follow},
-		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots}, nil
+		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots, Passphrase: a.cfg.Membership.Passphrase, Place: place}, nil
 }
 
 // joinPressed reports whether ev is the press that seats a waiting join: one that
@@ -726,8 +728,20 @@ func joinPlace(ev terminal.Event, named config.JoinPlace, kept []membership.Kept
 // joinPrompt is the status line a join waiting for its press stands with, asking for
 // the press the player's last suggests, as startPrompt does, and saying which places
 // of this run's wait in the session: one, which the press comes back to, or several,
-// which it chooses among; a touch takes the first.
+// which it chooses among, a touch taking the first; then each kept at another host,
+// which this one is shown at its digit's press alone.
 func (a *App) joinPrompt() string {
+	prompt := a.joinAsk()
+	if a.cfg.Membership.JoinPlace == (config.JoinPlace{}) {
+		for _, k := range a.membership.PlacesElsewhere() {
+			prompt += fmt.Sprintf("; %X takes back your place from %s", k.Slot, link.Shown(k.At))
+		}
+	}
+	return prompt
+}
+
+// joinAsk is joinPrompt of the places this run's dial proved.
+func (a *App) joinAsk() string {
 	host := link.Shown(a.cfg.Membership.JoinAddress)
 	press := "Click or press a key"
 	switch {
@@ -764,11 +778,10 @@ func (a *App) identityOffered() bool {
 }
 
 // askIdentity takes the events that are the identity button's and its window's, and
-// reports whether ev was one: the button's click or its key (StartIdentityKey)
-// opens the window; there Enter, Y or its first button resets the identity
-// (ResetIdentity), Escape, N, its second button or a click outside closes it, and
-// every other key and click is the window's to ignore. The command line and an
-// overlay keep their own keys.
+// reports whether ev was one. The button's click or its key (StartIdentityKey) opens
+// the window; there Enter, Y or its first button resets the identity (ResetIdentity),
+// Escape, N, its second button or a click outside closes it, and all else is the
+// window's to ignore. The command line and an overlay keep their own keys.
 func (a *App) askIdentity(ev terminal.Event) bool {
 	if a.ctx.IsCommandMode() || a.ctx.IsOverlayMode() || a.orchestrator == nil {
 		return false

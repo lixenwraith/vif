@@ -601,27 +601,14 @@ func serveWithBots(t *testing.T, cfg Config) (*App, <-chan error) {
 	return a, gate
 }
 
-// TestASeatNeverSizesTheMap: a server sizes its map from a person's terminal and never
-// from a seat's, which is its holder's screen; a lobby of seats alone plays on the
-// screen a bot is given, whatever they report.
-func TestASeatNeverSizesTheMap(t *testing.T) {
-	// Not parallel: this binds real sockets.
-	seat := network.JoinerReport{Holder: engine.CoordinatorParticipant, Width: 200, Height: 60}
-
-	alone, addr := sizingLobby(t, 0, 0, resource.Options{Embedded: true})
-	sizedBy(t, addr, seat)
-	if got := alone.Context().Width; got != BotWidth {
-		t.Fatalf("geometry = %d after a 200-wide seat alone, want a bot's %d", got, BotWidth)
-	}
-
-	joined, addr := sizingLobby(t, 0, 0, pairScenario(t))
-	first := reported(t, joined, addr, 1, seat)
-	reported(t, joined, addr, 2, network.JoinerReport{Width: 160, Height: 45})
-	if _, err := first.WaitStart(); err != nil {
-		t.Fatalf("the lobby never closed on its seat and its person: %v", err)
-	}
-	if got := joined.Context().Width; got != 160 {
-		t.Fatalf("geometry = %d, want the person's 160 over the seat's 200", got)
+// TestALobbyOfBotsAlonePlaysOnABotsScreen: a server whose lobby closes with no person in
+// it plays on the screen a bot is given, whatever the bots' own runs report.
+func TestALobbyOfBotsAlonePlaysOnABotsScreen(t *testing.T) {
+	// Not parallel: this binds a real socket.
+	a, addr := sizingLobby(t, 0, 0, resource.Options{Embedded: true})
+	sizedBy(t, addr, network.JoinerReport{Bot: true, Width: 200, Height: 60})
+	if got := a.Context().Width; got != BotWidth {
+		t.Fatalf("geometry = %d after a 200-wide bot alone, want a bot's %d", got, BotWidth)
 	}
 }
 

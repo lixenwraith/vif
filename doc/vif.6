@@ -48,7 +48,7 @@ The certificate's private key, PEM; default the \-cert file
 Serve wss:// with a certificate made for this run, in place of \-cert: encrypted, and taken as it is by a terminal that joins
 .TP
 .B \-passphrase <phrase|new>
-Doors take this passphrase (Argon2\-SCRAM), or one made now and printed; with \-join, the one shown to a door that asks
+Doors take this passphrase (Argon2\-SCRAM), or one made now and printed; with \-join or \-spectate, the host's, which its door must prove it holds too
 .TP
 .B \-passphrase\-file <file>
 Doors take the passphrase this file holds, its one line, kept off the command line: a file of yours that no other user may read; for \-host or \-serve

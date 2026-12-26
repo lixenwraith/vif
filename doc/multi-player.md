@@ -608,7 +608,10 @@ them, as its preview's roster holds them (`Membership.KeptPlaces`): one, "…to 
 *host* on slot S", which any press comes back to, or several, "Press S, T or U to
 rejoin *host* on that slot", where a slot's digit takes that place and any other
 press, a touch's too, the first (`joinPlace`); a run that seats without a press
-waits for one where it keeps several. `-place <slot|new>` names the place at the
+waits for one where it keeps several, or one kept at another host. That one is named
+after them, "; S takes back your place from *link*", and this host is shown its key by
+the dial its digit asks for, any other press leaving it unproved
+(`Membership.PlacesElsewhere`). `-place <slot|new>` names the place at the
 launch. A join that waits with a place kept may reset its identity instead: its
 start screen shows a round `!` under the prompt, on every host alike, which a
 click, a tap or the `!` key opens as a question (Reset Identity:
@@ -661,39 +664,56 @@ a bounded window; a peer link carries succession records and
 departure notices, which still flood. Corrections retain the authority's term,
 tick, hashes, and chunks across relays.
 
-A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a
-person at the guest's `-relay` address — is served by the guest as a coordinator
-would: it asks the authority to allocate the identity and, once
-the joiner installed the world the guest last proved, to cross its arrival with
-what the joiner reported (`MsgRelayJoin`). It asks on its link to the authority,
-or, holding none, on its up link: each relay on the way passes the question on,
-adding the link it came up on, and the answer comes back down those links
-(`RelayJoin.Path`, `Membership.passRelayJoinLocked`); the authority reads the first
-of them as the relay that asked, and refuses one naming a participant it holds a
-link to. A guest that took the session over asks
-nobody, its door admitting as the host's does into the term it holds. A bot declares its holder and dials no
-peer links, since it shares its holder's fate; its holder's departure takes its
-bot group at the same crossing, to wait with it or to go with it. A person declares no holder: it keeps its slot when
-its relay leaves, and, having no link then, redials the relay's door for a window,
-walks the chain like a survivor does and plays on through whichever participant
-relays for others (§5.1), forking when none does (`Reach.cutOff`,
-`NetworkSystem.sendUp`). It is a leaf unless `-listen`
-names an address, since it could not reach the host itself. The holder identity is retained in the roster and
-Shared cursor across captures, resets and succession, and beside it whether a bot
-drives the cursor (`CursorComponent.Bot`): every held one, whatever it reports, and
-a run a graph plays itself (`-bot`), which holds nothing and says so at its seat
-(`JoinerReport.Bot`) and of the cursor it boots (`SessionState.Bot`, a note its
-replay reads). Hosts may remove any remote
-slot with `:player drop`; removing a bot alone leaves its holder and siblings.
-`:bot drop` also lets a guest remove its own bot. Both accept decimal or hex slots.
-Holder checks are structural; they do not authenticate a peer. The player's view of
-these rules is [Bots](bots.md#ownership-and-leaving).
+A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
+at the guest's `-relay` address — is served by the guest as a coordinator would: it
+asks the authority to allocate the identity and, once the joiner installed the world
+the guest last proved, to cross its arrival with what the joiner reported
+(`MsgRelayJoin`). It asks on its link to the authority, or, holding none, on its up
+link: each relay on the way passes the question on, adding the link it came up on,
+and the answer comes back down those links (`RelayJoin.Path`,
+`Membership.passRelayJoinLocked`); the authority reads the first of them as the relay
+that asked, and refuses one naming a participant it holds a link to, itself or
+nobody. A guest that took the session over asks nobody, its door admitting as the
+host's does into the term it holds. A bot declares its holder and dials no peer
+links, since it shares its holder's fate; its holder's departure takes its bot group
+at the same crossing, to wait with it or to go with it. A person declares no holder:
+it keeps its slot when its relay leaves, and, having no link then, redials the
+relay's door for a window, walks the chain like a survivor does and plays on through
+whichever participant relays for others (§5.1), forking when none does
+(`Reach.cutOff`, `NetworkSystem.sendUp`). It is a leaf unless `-listen` names an
+address, since it could not reach the host itself. The holder identity is retained in
+the roster and Shared cursor across captures, resets and succession, and beside it
+whether a bot drives the cursor (`CursorComponent.Bot`): every held one, whatever it
+reports, and a run a graph plays itself (`-bot`), which holds nothing and says so at
+its seat (`JoinerReport.Bot`) and of the cursor it boots (`SessionState.Bot`, a note
+its replay reads). Hosts may remove any remote slot with `:player drop`; removing a
+bot alone leaves its holder and siblings. `:bot drop` also lets a guest remove its
+own bot. Both accept decimal or hex slots. A joiner names the holder its way in
+stands for and no other (`Membership.wayHolder`): nobody at a door, this run on a
+stream of its own bots', and through a relay nobody or that relay, so a bot joins
+through its holder alone. The player's view of these rules is
+[Bots](bots.md#ownership-and-leaving).
+
+The authority keeps each relayed join from the place it gives until the arrival
+crosses (`relayedJoin`). A relay's word that its joiner is in is taken for one of
+them alone, from the relay it was given through, and once. One with no arrival by
+`relayedLife` (20 s: the handshake past the offer, the gate's world, its install, and
+the relay's questions around them), or whose link's participant is away, is retired as
+an abandoned one is, a place taken back to its Wraith and a new one's identity to the
+pool, on the authority's next tick or, while the session stands held, between two
+(`DrainOffTick`). The relays on one of its links have `relayedKept` (4) new places on
+their way in between them, counted on the link since a path is its relays' word, and
+the next is refused `RefusalStarting`, which a seat and a person's dial retry in a
+moment; a player back for the place its key holds takes none of them. A session
+opened, left or taken over starts with none, so its new host may give out again the
+identity of a join still on its way in: the relay whose link that joiner stands on
+gives it back, and has the dial it was for retry (`receiveRelayAdmit`).
 
 A relayed join's frames are taken under the world lock (`onRelayJoin`), and its steps
 are asked from the handshake's goroutine, which takes that lock to send
 (`tellAuthority`), so a step the frame handler sends goes by `tellAuthorityLocked`. A
-place taken back through a relay keeps its own holder meanwhile (`returnPlace.via`),
-or a person with bots waiting reads as a bot holding bots.
+place taken back through a relay keeps its own holder meanwhile, the join saying which
+relay carries it, or a person with bots waiting reads as a bot holding bots.
 
 ### 5.0 Who listens, who authors, who can be reached
 
@@ -943,7 +963,8 @@ started the world.
    under, and again as the session opens so a participant admitted early is not left
    holding a prefix. It completes a declared `:7777` from the join
    connection's remote address, because a participant knows which port it bound and
-   not which address the world reaches it at.
+   not which address the world reaches it at. What reads as no address, or is longer
+   than a line, joins no chain, since everyone dials the chain and is shown it.
 3. Every participant but a seat and a browser, which dials no `host:port`, dials
    the first candidate and keeps that link warm, so the instance that will have to
    author already has one when it does. A **successor chain** rather than a full
@@ -955,15 +976,21 @@ started the world.
    authority go; another first candidate, or a link that stood and dropped, starts
    the attempts over.
 4. Two participants that dial each other exchange `MsgConnect`/`MsgAck` — who is
-   calling, running which build — and nothing else: they already hold identities the
-   coordinator assigned, so a peer link allocates nothing, offers nothing and
-   captures nothing. Each signs with its own key, a run built on a dial the run
-   before it made included, a `:join`'s or a redial's (`openDial`). Admission is roster membership, read from the world rather than
-   from the coordinator's own list, and deliberately *not* the term: a survivor
-   still electing is exactly who needs to open one. Two that dial each other at
-   once, as a new host dials its successor while that survivor walks to it, keep
-   the lower identity's link: it refuses the other's while its own dial is out, and
-   neither dials one whose link it admitted until that link has had a pass to land.
+   calling, running which build, and each end's proof of its key, the dialer's first
+   — and nothing else: they already hold identities the coordinator assigned, so a
+   peer link allocates nothing, offers nothing and captures nothing. Each signs with
+   its own key, a run built on a dial the run before it made included, a `:join`'s or
+   a redial's (`openDial`). Admission is roster membership, read from the world
+   rather than from the coordinator's own list, and deliberately *not* the term: a
+   survivor still electing is exactly who needs to open one. A dial spends its
+   address's budget of peer links as its hello is read, as many as a join door's and
+   apart from them, since a walk dials once a second; one past it reads how long to
+   wait (`RefusalBudget`), which the dialer does, spending no attempt. Two that dial
+   each other at once, as a new host dials its successor while that survivor walks to
+   it, keep the lower identity's link: it refuses the other's while its own dial is
+   out, at the hello and again at the proof, since that dial may start between the
+   two, or have landed, and neither dials one that proved its link here until that
+   link has had a pass to land. A hello alone marks nobody and holds back no dial.
 5. The same port takes joins, which open with the session's name
    (`MsgSessionRoute`, empty for none) where a peer link opens with `MsgConnect`, so
    its first byte says which handshake runs. A join is turned away until this
@@ -1063,22 +1090,22 @@ session keeps the order they left in.
 
 A reset clears the barrier, so the new game announces again each roster change it
 interrupted: an arrival or a departure still scheduled, a departure applied at the
-reset's own tick to a cursor already cleared, and a link whose loss was noticed
-while the cursors were cleared or its arrival waited to be crossed again
+reset's own tick to a cursor already cleared, and a link whose loss was noticed while
+the cursors were cleared or its arrival waited to be crossed again
 (`NetworkSystem.rebuilds`). Every instance keeps those its barrier would have
 applied, nothing a guest forged among them, and an arrival stands for a departure
 ahead of it (`NetworkSystem.keepLost`). The place of a participant the reset is
 rebuilding stays taken, and the session layer hears of its leaving when the new
 game's announcement applies, so it takes nobody back ahead of the Wraith
-(`PlayerResource.Restores`). At the new game's first flush the authority crosses
-each again as it was, an arrival first and a dismissal with its flags, bar a
-departure with no arrival ahead of it whose Wraith already waits or that has no
-cursor to remove (`announceLost`). So a relayed join abandoned before its arrival
-crossed gives its identity back at once, never by a dismissal a new game would drop
-with its place still taken (`NetworkSystem.CrossedIn`).
-An arrival applying at the reset's own tick joins the roster the reset rebuilds, in
-its slot or over its own cursor's entry, a Wraith or not, and the boot's spawn
-builds it with the rest from the template (`PlayerResource.JoinRestore`).
+(`PlayerResource.Restores`). At the new game's first flush the authority crosses each
+again as it was, an arrival first and a dismissal with its flags, bar a departure
+with no arrival ahead of it whose Wraith already waits or that has no cursor to
+remove (`announceLost`). So a relayed join abandoned, or out of its time, before its
+arrival crossed gives its identity back at once, never by a dismissal a new game
+would drop with its place still taken (`NetworkSystem.CrossedIn`). An arrival
+applying at the reset's own tick joins the roster the reset rebuilds, in its slot or
+over its own cursor's entry, a Wraith or not, and the boot's spawn builds it with the
+rest from the template (`PlayerResource.JoinRestore`).
 
 Between the reset's settle and that spawn no cursor stands: the reset's tick settles
 on after `MetaSystem.handleGameReset` clears the world and closes with no flush,
@@ -1138,22 +1165,27 @@ a terminal's or a desktop window's in a file each under the user's state directo
 held by one process at a time, and Android's in the app's files, so a restart, a
 crash or a reboot comes back to them, unless `[session] resume_after_restart` is
 off. When the door asks (`MsgAuthResponse`, a nonce), before it assigns a place, a
-dial proves its keys over the nonce (`MsgAuthRequest`), unbound on every route: a
+dial proves its keys over the nonce and the certificate the door's stream shows it, if
+any (`MsgAuthRequest`,
+[Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)): a
 fresh one first for the place it may be given, then those it keeps of its kind for
-the session the door names, a seat its bots' and a player its own, its process's first and then those no process
-of the user's holds, lowest slot first, held for the dial until it is seated or
-dropped ([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key an away entry carries
-takes that place back, a full session's too: the same identity,
+the session the door names at the host it dials, the one it was kept under or another
+that session's chain named, a seat its bots' and a player its own, its process's first
+and then those no process of the user's holds, lowest slot first, held for the dial
+until it is seated or dropped
+([Auth and session design §3.2](auth-session-design.md#32-participant-keys)). A key
+an away entry carries takes that place back, a full session's too: the same identity,
 slot and cursor, held for that dial until its arrival crosses, so no newcomer is
 given it and no wait runs out on it (`NetworkResource.WraithKept`). A join that does
 not complete gives it back to the Wraith. The seat says which (`SeatChoice`, the
 `MsgJoinSeat` frame's body, carried on by a relay): nothing, the first place that
 waits under a key the dial proved; `Take`, the one under that key; or `New`, a new
 place under its first key, each place `Drop` names given up, its Wraith dismissed at
-the authority's next tick (`seatKeysLocked`, `nextDismissal`). A new identity gives up
+the authority's next tick (`giveUpLocked`, `nextDismissal`). A new identity gives up
 each of its user's places that waits there, which its dial proved and no running
 process holds, and the user's store forgets them (`PlaceKeeper.giveUp`), so what the
-user kept in the game is cleared whole. A holder's bots come back the same way once
+user kept in the game is cleared whole; in a full session the room is theirs to leave,
+and no other player's place is asked for. A holder's bots come back the same way once
 it seats them again.
 
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the
@@ -1162,45 +1194,49 @@ to this session, naming the session's first authority key so no other session ta
 it, good for `PassLifetime` and renewed by a redial past half of it. The keeper keeps
 it beside the key (`place.Pass`); a dial shows the one for the first authority key
 the door's question names (`network.ChoosePass`), and every door checks it under the
-key of the term it names, which the offer and the handoff record carry for every
-term (`TermKeys`), then the proof over the key it names, then the keep-out list
+key of the term it names, which the offer and the handoff record carry for every term
+(`TermKeys`), then the proof over the key it names, then the keep-out list
 (`Membership.checkPass`); a relay checks before it carries the dial on, and the
-authority again. At an open door it buys nothing yet: it is what a later gate, a
-passphrase or the site's ticket, lets a returning player skip. `:player drop` keeps
-the dropped participant's key out (`KeepOut`, carried by the offer and the record
-and fed by the departure crossing on every instance, `KeepOutKept` at most), so its
-redial is refused `RefusalDropped` at the authority's door, a successor's and a
-relay's; the dropped person plays on alone, as after `:leave`, and a dropped bot's
-run ends. A fresh key is admitted: the session name is a routing key, not an
-identity, and what a drop holds past the keys is the account its ticket named
+authority again. At an open door it buys nothing: it is what a gate, a passphrase or
+the site's ticket, lets a returning player skip. In a gated session it seats its holder
+once at a time, giving a new place only while the place its key holds and the last new
+one it gave are away or gone (`passSeatedLocked`). `:player drop` keeps the dropped
+participant's key out (`KeepOut`, carried by the offer and the record and fed by the
+departure crossing on every instance, `KeepOutKept` at most), so its redial is
+refused `RefusalDropped` at the authority's door, a successor's and a relay's; the
+dropped person plays on alone, as after `:leave`, and a dropped bot's run ends. A
+fresh key is admitted: the session name is a routing key, not an identity, and what a
+drop holds past the keys is the account its ticket named
 ([Auth and session design §3.4](auth-session-design.md#34-session-passes)).
 
 **The passphrase.** A host that sets one (`-passphrase <phrase|new>`, or
 `-passphrase-file <file>`, read from a file of its own no other user may read and
-kept off the command line, refused when given empty or holding none; `:host <doors>
-[host|migrate] passphrase [<phrase>]`; `new` or none makes one of 16 characters,
-printed once and shown by `:session`) derives a SCRAM credential from it and serves
-the exchange at every door of its own: the question names it in place of a bare
-key, the dial given the phrase (`-passphrase`, `:join <target> <passphrase>`) runs
-Argon2id once, 64 MiB over three passes, proves the phrase and verifies that the
-door holds it too, and only then reads the preview. A dial without one is refused
-with the advice to join with it; a wrong one is refused, saying no more. Over TLS
-both ends bind the exchange to the certificate the dial was shown, the door's own or,
-behind the router, the front door's, the dial's word on how it bound under its
-proof, so a self-signed door and one behind the router are proved both ways; a page,
-which reads no certificate, runs it unbound. A pass spares the phrase on every
+kept off the command line, refused when given empty or holding none;
+`:host <doors> [host|migrate] passphrase [<phrase>]`; `new` or none makes one of 16
+characters, printed once and shown by `:session`) derives a SCRAM credential from it
+and serves the exchange at every door of its own: the question names it in place of a
+bare key, the dial that shows the phrase runs Argon2id once, 64 MiB over three
+passes, proves the phrase and verifies that the door holds it too, and only then
+reads the preview. A dial given the phrase for its join (`-passphrase` with `-join`,
+`:join <target> <passphrase>`) refuses a door that asks for none, and shows no pass,
+so the door proves the phrase at each. One without a phrase is refused with the
+advice to join with it; a wrong one is refused, saying no more. Over TLS both ends
+bind the exchange to the certificate the dial was shown, the door's own or, behind
+the router, the front door's, the dial's word on how it bound under its proof, so a
+self-signed door and one behind the router are proved both ways; a page, which reads
+no certificate, runs it unbound. A pass spares any other run the phrase on every
 redial. The offer carries the credential's verifier, never the phrase, so a relay's
-door and a successor's serve the same exchange, and a newcomer joins there as at
-the host's.
-A door reads its credential as each dial arrives (`Coordinator.Passphrase`), so a
-phrase typed after the run's port was made, behind its bots or a session it left,
-gates the door it was typed for. From there the phrase is the session's: a run in
-a session others hold sets none (`Control.SetPassphrase`), nor does a `:host` or
-`:join` the run refuses; a restart keeps the phrase its player typed
-(`restartRequest.Passphrase`), and a scenario change reopens the door under the
-verifier it took (`RestartAsk.Door`), which a host that took the session over
+door and a successor's serve the same exchange, and a newcomer joins there as at the
+host's. A door reads its credential as each dial arrives (`Coordinator.Passphrase`),
+so a phrase typed after the run's port was made, behind its bots or a session it
+left, gates the door it was typed for. From there the phrase is the session's: a run
+in a session others hold sets none (`Control.SetPassphrase`), nor does a `:host` the
+run refuses. A `:join`'s phrase is its session's (`RestartAsk.JoinPhrase`), the
+joined run's from there, and one refused leaves the run its own; a restart keeps the
+phrase (`restartRequest.Passphrase`), and a scenario change reopens the door under
+the verifier it took (`RestartAsk.Door`), which a host that took the session over
 holds without the phrase. A run's own bots join on a stream inside the process and
-are asked no credential (`sessionAcceptor`).
+are asked no credential, a pass included (`sessionAcceptor`, `relayAcceptor`).
 
 A player brings back what its cursor held when it left (`event.CursorRecord`: energy,
 heat, health and loadout), the last sync its run sent (`NetworkResource.OnOwnState`),
@@ -1236,13 +1272,13 @@ from each other in turn; a run redialing its own place, whose host has yet to se
 the link it lost stop, dials on through that answer (`redialEnds`). A place held through a relay waits for the relay to see its
 link go, or with the relay gone for the silence window, and one another dial is
 taking back is refused `RefusalReturning`. The roster carries public keys alone
-and a proof is good for one nonce at one door, so no other peer can take a place
-from what it reads; a relay carries a dial's proofs to the authority over a
-challenge it asked the authority for (`RelayNonce`), so it can take none either. A
-proof whose signature fails is refused `RefusalCredential`. A link outside TLS stays
-plaintext by decision ([Auth and session design](auth-session-design.md)), so what
-the key does not stop there is whoever is on the path taking the stream after the
-proof.
+and a proof is good for one nonce on the channel it was made on, so no other peer can
+take a place from what it reads; a relay carries a dial's proofs to the authority
+over a challenge it asked the authority for (`RelayNonce`), so it can take none
+either. A proof whose signature fails is refused `RefusalCredential`. A link outside
+TLS stays plaintext by decision ([Auth and session design](auth-session-design.md)),
+so what the key does not stop there is whoever is on the path taking the stream after
+the proof.
 
 **Under a hold.** A held session reaches no tick to apply a departure at (§3.6), so
 its door reads as away each participant whose last roster change scheduled is the
@@ -2091,11 +2127,13 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
   - A host admits `NetworkAdmitBurst` (20) dials from one address per
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
     test lobby past a burst of dials fills a window more per burst (`lobbySession`
-    sizes its wait so); a dial refused after admission counts and a budget refusal does not. A
-    dial reaching a host with `MaxHandshakes` (8) handshakes in flight, or
-    `HandshakeShare` (4) from its own address, is closed unanswered, which the dialer
-    reads as `io.EOF` ("connected, but no vif session answered there"), and is retried
-    as a refusal is (`scriptedRun`).
+    sizes its wait so); a dial refused after admission counts and a budget refusal
+    does not. A participant's own port takes as many peer links from one address,
+    counted the same way and apart from joins. A dial reaching a host with
+    `MaxHandshakes` (8) handshakes in flight, or `HandshakeShare` (4) from its own
+    address, is closed unanswered, which the dialer reads as `io.EOF` ("connected,
+    but no vif session answered there"), and is retried as a refusal is
+    (`scriptedRun`).
   - A guest joined through `quietable` (`host_test.go`) is a run whose machine slept
     once `quiet` stops the link carrying: its host's transport still holds the link,
     which a `Close` would end at once.

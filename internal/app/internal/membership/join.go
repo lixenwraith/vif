@@ -446,7 +446,7 @@ func (m *Membership) restartWaitsLocked() {
 // run was playing: a reset starts another, which takes none of it.
 func (m *Membership) keepRecord(p *event.CursorStatePayload) {
 	if c := m.place.Load(); c != nil {
-		m.places.keep(c, p.Record(m.run.Position().Run))
+		m.places.keep(c, p.Record(m.run.Position().Run), m.sessionChain)
 	}
 }
 

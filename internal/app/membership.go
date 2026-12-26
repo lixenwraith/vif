@@ -406,12 +406,8 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 		// this listener. The gate holds the App rather than closing over it for the
 		// same reason: it does not exist yet, nor does the identity it answers with.
 		cfg.wiring.networkConfig.PreboundListener = listener
-		cfg.wiring.networkConfig.AcceptPeer = network.PeerAcceptor(network.PeerGate{
-			Local:    gate.Local,
-			Identity: membership.IdentityFromAnchor(offer.Anchor),
-			Admit:    gate.Admit,
-			Keys:     gate,
-		}, cfg.wiring.networkConfig.ConnectTimeout)
+		cfg.wiring.networkConfig.AcceptPeer = network.PeerAcceptor(gate.Gate(membership.IdentityFromAnchor(offer.Anchor)),
+			cfg.wiring.networkConfig.ConnectTimeout)
 	}
 	a, err := newApp(cfg)
 	if err != nil {

@@ -592,6 +592,7 @@ type askingPod struct {
 	addr    string
 	tickets chan network.TicketBody
 	keys    chan []string
+	ended   chan error // how each handshake it answered ended
 	gate    *network.TicketGate
 }
 
@@ -603,34 +604,78 @@ func startAskingPod(t *testing.T, router network.Key) *askingPod {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	pod := &askingPod{addr: listener.Addr().String(), tickets: make(chan network.TicketBody, 8), keys: make(chan []string, 8),
-		gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
+		ended: make(chan error, 32), gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
 	go func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			go func() {
-				defer conn.Close()
-				c := network.Coordinator{
-					Name: routedID,
-					Ticket: func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
-						body, err := pod.gate.Admit(shown, keys, network.AdmitPlay)
-						if err == nil {
-							pod.tickets <- *body
-							pod.keys <- keys
-						}
-						return body, err
-					},
-					Assign: func(network.Admission) (network.SessionOffer, error) {
-						return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
-					},
-				}
-				_, _ = network.HostAcceptor(c, 2*time.Second)(conn)
-			}()
+			go pod.answer(conn)
 		}
 	}()
 	return pod
+}
+
+// answer runs the pod's handshake on a dial, its own listener's or a tunnel's stream.
+func (pod *askingPod) answer(conn net.Conn) {
+	defer conn.Close()
+	c := network.Coordinator{
+		Name: routedID,
+		Ticket: func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
+			body, err := pod.gate.Admit(shown, keys, network.AdmitPlay)
+			if err == nil {
+				pod.tickets <- *body
+				pod.keys <- keys
+			}
+			return body, err
+		},
+		Assign: func(network.Admission) (network.SessionOffer, error) {
+			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
+		},
+	}
+	_, err := network.HostAcceptor(c, 2*time.Second)(conn)
+	pod.ended <- err
+}
+
+// publish has the stand-in publish tunnel until the test ends, answering each stream of
+// it as it answers a dial, its gate taking tickets for that door alone; it returns the
+// door's name.
+func (pod *askingPod) publish(t *testing.T, tunnel *network.DoorTunnel) string {
+	t.Helper()
+	pod.gate.Door = func() string { return tunnel.Held().ID }
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tunnel.Run(ctx, nil, pod.answer, nil)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	eventually(t, "the door published", func() bool { return tunnel.Door() != "" })
+	return tunnel.Held().ID
+}
+
+// TestATicketNamesTheDoorItsDialWasPlacedOn: a dial placed on a door a run published is
+// given a ticket naming the router's id for that door, which the door's gate admits, and
+// one placed on a pod a ticket naming none, though the door answers to the pod's name.
+func TestATicketNamesTheDoorItsDialWasPlacedOn(t *testing.T) {
+	router := network.NewKey()
+	pod, run := startAskingPod(t, router), startAskingPod(t, router)
+	addr, _ := startDoorFrontDoor(t, &testPod{addr: pod.addr}, 2, nil, func(r *tcpRouter) {
+		r.ticket, r.holds, r.sessions = router, newHolds(4), &fakeSessionAllocator{podIP: "127.0.0.1"}
+	})
+	door := run.publish(t, &network.DoorTunnel{Router: addr, Session: routedID})
+	for _, tc := range []struct {
+		what, dialed, door string
+		at                 *askingPod
+	}{{"a pod", routedID, "", pod}, {"a published door", door, door, run}} {
+		if err := join(addr, tc.dialed); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+			t.Fatalf("a dial placed on %s ended %v, want the stand-in's refusal past its ticket", tc.what, err)
+		}
+		if ticket := <-tc.at.tickets; ticket.Door != tc.door || ticket.Session != routedID {
+			t.Errorf("a dial placed on %s came with a ticket for door %q of session %q, want door %q", tc.what, ticket.Door, ticket.Session, tc.door)
+		}
+	}
 }
 
 // TestTheFrontDoorMintsATicketForTheKeyTheDialProves: the pod's question reaches
@@ -720,7 +765,8 @@ func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
 	if _, err := link.Decode(dialer); err != nil {
 		t.Fatal(err)
 	}
-	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, nil)})
+	unbound, _ := network.DoorBinding("", nil)
+	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, unbound)})
 	const unknown = `{"account":"a <b> & c","terms":[1,2]}`
 	answer := `{"keys":` + string(proof) + `,"SIGN_IN":"secret","publish":` + unknown + `}`
 	go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
@@ -742,6 +788,78 @@ func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
 	if typed.SignIn != "" || typed.Ticket == nil {
 		t.Errorf("the door received sign-in %q and ticket %v; want none and the router's", typed.SignIn, typed.Ticket)
 	}
+}
+
+// TestTheExchangeChecksAProofAsItsDoorWill: behind an edge that ends TLS the router is
+// shown no leaf, so it checks a dial's proof over the one the door named, its tunnel's: a
+// dial through the same edge is given its ticket at the door, and a proof made over
+// another leaf is refused by the router and never reaches the door.
+func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
+	router := network.NewKey()
+	run := startAskingPod(t, router)
+	addr, _ := startDoorFrontDoor(t, startPod(t), 2, nil, func(r *tcpRouter) { r.ticket, r.holds = router, newHolds(4) })
+	edge := edgeBefore(t, addr)
+	id := run.publish(t, &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID})
+
+	if err := join("vifs://"+edge, id); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+		t.Fatalf("a dial through the edge its door is published over ended %v, want the stand-in's refusal past its ticket", err)
+	}
+	if ticket, keys := <-run.tickets, <-run.keys; network.EncodeKey(ticket.Key) != keys[0] {
+		t.Fatalf("the ticket names %+v for keys %q", ticket, keys)
+	}
+	<-run.ended
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = link.NewMessage(network.MsgSessionRoute, []byte(id)).Encode(conn)
+	question, err := link.Decode(conn)
+	var ask network.AuthResponse
+	if err != nil || json.Unmarshal(question.Payload, &ask) != nil {
+		t.Fatalf("the door asked %+v, %v", question, err)
+	}
+	elsewhere, _ := network.DoorBinding(network.BoundLeaf, []byte("another leaf"))
+	answer, _ := json.Marshal(network.AuthRequest{Bound: network.BoundLeaf, Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, elsewhere)}})
+	_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(conn)
+	if reply, err := link.Decode(conn); err != nil || reply.Type != network.MsgJoinReply {
+		t.Fatalf("a proof over another leaf was answered %+v, %v; want it refused", reply, err)
+	}
+	if err := <-run.ended; err == nil || errors.As(err, new(*network.Refusal)) {
+		t.Fatalf("the door ended the dial of a proof over another leaf with %v, want its stream closed by the router", err)
+	}
+}
+
+// edgeBefore ends TLS under a certificate of its own ahead of the front door at addr and
+// splices on in the clear, as a site's edge does; it returns its address.
+func edgeBefore(t *testing.T, addr string) string {
+	t.Helper()
+	own, err := link.SelfSignedTLS([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				up, err := net.Dial("tcp", addr)
+				if err != nil {
+					_ = conn.Close()
+					return
+				}
+				splice(conn, up)
+			}()
+		}
+	}()
+	return listener.Addr().String()
 }
 
 // TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS: with -route-proxy-protocol the
@@ -1013,7 +1131,9 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		t.Fatal(err)
 	}
 	watched := newAudiences(8, 8)
+	var front *tcpRouter
 	addr, hub := startDoorFrontDoor(t, startPod(t), 4, nil, routesGames, func(r *tcpRouter) {
+		front = r
 		r.log, r.sessions, r.ticket, r.accounts, r.tls, r.audiences = logger, &fakeSessionAllocator{podIP: "127.0.0.1"},
 			router, accounts, secure, watched
 		_, r.game, _ = net.SplitHostPort(pod.addr)
@@ -1046,6 +1166,15 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 		_ = raw.(*net.TCPConn).SetLinger(0)
 		_ = raw.Close()
 	}
+
+	// A run that hung up before its door was named.
+	gone, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = gone.Close()
+	published, _ := json.Marshal(network.PublishRequest{Protocol: network.ProtocolVersion})
+	front.tunnel(gone, gone.RemoteAddr(), link.NewMessage(network.MsgSessionPublish, published))
 
 	// A private routed game, whose door serves the feed of a host showing it.
 	feeding := startFeedingPod(t, network.Key{})
@@ -1141,10 +1270,77 @@ func TestTheRoutersRecordsNameNobody(t *testing.T) {
 			t.Errorf("the router's record names an address: %s", line)
 		}
 	}
-	for _, want := range []string{"door published", "door route opened", "session feed opened", "session watched",
+	for _, want := range []string{"door refused", "door published", "door route opened", "session feed opened", "session watched",
 		"door dropped", "session route closed", "session route admission ended", refusedWithoutAHeader} {
 		if !strings.Contains(logs.String(), `"msg":"`+want+`"`) {
 			t.Errorf("no %q record among the router's:\n%s", want, logs.String())
+		}
+	}
+}
+
+// TestAFarEndsWordsReachARecordAsOnePrintableLine: why a pod says it is not live, what a
+// failed lookup quotes, a pod's question and its preview that no build reads, and the
+// source an edge's header names are each, in the router's records, what prints of them
+// within link.PlainLineMax.
+func TestAFarEndsWordsReachARecordAsOnePrintableLine(t *testing.T) {
+	const said, want = "not\x1b[2J ready\r\n\u202e yet", "not[2J ready yet"
+	long := said + strings.Repeat("x", 2*link.PlainLineMax)
+	logs := &accountingLog{}
+	logged := func(r *tcpRouter) { r.log = slog.New(slog.NewJSONHandler(logs, nil)) }
+	// asking is a pod whose question, or its preview for the router's watch, names a number
+	// no field holds.
+	asking, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = asking.Close() })
+	go func() {
+		for {
+			conn, err := asking.Accept()
+			if err != nil {
+				return
+			}
+			kind, field := network.MsgAuthResponse, "code"
+			if first, err := link.DecodeWithin(conn, network.MaxSessionName); err == nil && first.Type == network.MsgSessionWatch {
+				kind, field = network.MsgJoinPreview, "host"
+			}
+			_ = link.NewMessage(kind, []byte(`{"`+field+`":`+strings.Repeat("7", 2*link.PlainLineMax)+`}`)).Encode(conn)
+			_ = conn.Close()
+		}
+	}()
+	pod := &testPod{addr: asking.Addr().String()}
+	at := func(sessions sessionAllocator, with ...func(*tcpRouter)) string {
+		return startFrontDoor(t, sessions, newHolds(4), network.NewAdmissionLimiter(), pod, append(with, logged)...)
+	}
+	up := &fakeSessionAllocator{podIP: "127.0.0.1"}
+	_ = join(at(&fakeSessionAllocator{routeErr: fmt.Errorf("%w: a pod is not live: %s", errSessionUnroutable, long)}), routedID)
+	_ = join(at(&fakeSessionAllocator{routeErr: errors.New("list Pods: " + long)}), routedID)
+	_ = join(at(up, func(r *tcpRouter) { r.ticket = network.NewKey() }), routedID)
+	_, _, _ = spectate(at(up, func(r *tcpRouter) { r.audiences = newAudiences(1, 0) }), routedID, nil)
+	edge, err := net.Dial("tcp", at(up, func(r *tcpRouter) { r.proxyProtocol = true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer edge.Close()
+	_, _ = io.WriteString(edge, "PROXY TCP4 not\x1b[2J\u202e 10.9.9.9 4000 7777\r\n")
+	for message, quoted := range map[string]string{
+		"session unroutable":                           want,
+		"route session":                                want,
+		"session route admission ended":                "number 777",
+		"session feed not opened":                      "number 777",
+		"front door connection without a PROXY header": "not[2J:4000",
+	} {
+		var record struct{ Msg, Error string }
+		eventually(t, "the record "+message, func() bool {
+			for _, line := range strings.Split(logs.String(), "\n") {
+				if json.Unmarshal([]byte(line), &record) == nil && record.Msg == message {
+					return true
+				}
+			}
+			return false
+		})
+		if text := record.Error; !strings.Contains(text, quoted) || link.PlainLine(text, link.PlainLineMax) != text {
+			t.Errorf("%q records %d bytes, %.200q; want what prints of %q within %d", message, len(text), text, quoted, link.PlainLineMax)
 		}
 	}
 }

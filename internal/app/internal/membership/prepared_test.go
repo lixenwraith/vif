@@ -184,7 +184,7 @@ func TestAJoinPinsItsDoorByTheSiteItNamesAlone(t *testing.T) {
 		m := &Membership{run: run, world: world, ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()),
 			cfg:    &config.Membership{Trust: tt.ca, DoorPin: link.DoorPin{Addr: at, TLS: other}},
 			wiring: &Wiring{Places: NewPlaceKeeper(nil)}, log: vlog.Default()}
-		world.RunSafe(func() { err = Control{m}.Join(tt.target) })
+		world.RunSafe(func() { err = Control{m}.Join(tt.target, "") })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,6 +350,50 @@ func TestAViewersDialShowsNoSignIn(t *testing.T) {
 	}
 }
 
+// TestAJoinThatFailsSaysWhyInALine: why a run cannot prepare on the session it is shown, or
+// install the world its start gate hands it, may quote what the host sent, and reaches the
+// player and the log as what prints of it within link.PlainLineMax, its cause kept.
+func TestAJoinThatFailsSaysWhyInALine(t *testing.T) {
+	t.Parallel()
+	seated := network.SessionOffer{Host: 1, Assigned: 2, Term: network.FirstTerm, Identity: buildIdentity(),
+		Roster: []network.RosterEntry{{ID: 1}, {ID: 2, Slot: 1}}}
+	preview := seated
+	preview.Assigned = 0
+	cfg := network.DebugConfig(link.RoleHost, "127.0.0.1:0")
+	cfg.AcceptSession = network.HostAcceptor(network.Coordinator{
+		Preview: func(network.Admission) (network.SessionOffer, error) { return preview, nil },
+		Assign:  func(network.Admission) (network.SessionOffer, error) { return seated, nil },
+	}, time.Second)
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("the scenario holds unknown keys\x07 " + strings.Repeat("key, ", link.PlainLineMax))
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	_, err := DialJoin(config.Membership{JoinAddress: door.Addr().String()}, wire, unpreparedBase{cause: cause}, vlog.Default())
+	if !errors.Is(err, cause) || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
+		t.Fatalf("a join that cannot prepare fails as %.200q; want what prints of its cause within %d bytes", err, link.PlainLineMax)
+	}
+
+	_, run, _ := relayedSession(t)
+	run.pendingJoin, run.sessionOffer, err = network.DialSession(door.Addr().String(), network.DebugConfig(link.RolePeer, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.pendingJoin.Complete(nil, network.JoinerReport{Identity: buildIdentity()}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !door.Connected(2) && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	full := &network.Refusal{Code: network.RefusalFull, Reason: strings.Repeat("n", link.PlainLineMax)}
+	door.Send(2, uint8(network.MsgJoinReply), network.RefusalReply(full))
+	if err = run.StartJoinSession(nil); !errors.Is(err, full) || len(err.Error()) > link.PlainLineMax {
+		t.Fatalf("a gate that fails says %.80q; want its refusal within %d bytes", err, link.PlainLineMax)
+	}
+}
+
 // joiningRun is a player's run that hands over what a join asks its replacement to be.
 type joiningRun struct {
 	stubRun
@@ -370,4 +414,14 @@ func (anyBase) ValidateWith(config.Membership) error { return nil }
 
 func (anyBase) Prepare(config.Membership, *network.PendingJoin, network.SessionOffer, *vlog.Log) (resource.Options, JoinScenario, error) {
 	return resource.Options{}, JoinScenario{}, nil
+}
+
+// unpreparedBase prepares on no preview, for cause.
+type unpreparedBase struct {
+	anyBase
+	cause error
+}
+
+func (b unpreparedBase) Prepare(config.Membership, *network.PendingJoin, network.SessionOffer, *vlog.Log) (resource.Options, JoinScenario, error) {
+	return resource.Options{}, JoinScenario{}, b.cause
 }

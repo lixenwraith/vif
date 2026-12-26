@@ -42,16 +42,16 @@ func (m *memoryDoc) Update(edit func([]byte) ([]byte, error)) error {
 }
 
 // TestASignInIsKeptBySiteAndShownToItsDoors: a sign-in is kept under the site's
-// host, which the site's front door, its browser route and its origin share, past
-// the keeper's life, over a document this build cannot parse; a forgotten one is
-// handed back once, for the site to revoke, and leaves the store.
+// host, however it is cased, which the site's front door, its browser route and its
+// origin share, past the keeper's life, over a document this build cannot parse; a
+// forgotten one is handed back once, for the site to revoke, and leaves the store.
 func TestASignInIsKeptBySiteAndShownToItsDoors(t *testing.T) {
 	store := &memoryDoc{doc: []byte("null")}
 	k := NewSignInKeeper(store)
-	if _, err := k.Set("https://example.com", "tok"); err != nil {
+	if _, err := k.Set("https://Example.com", "tok"); err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"vifs://example.com:7777/0123456789abcdef", "wss://example.com/vif/ws/0123456789abcdef", "example.com:7777", "https://example.com"} {
+	for _, target := range []string{"vifs://example.com:7777/0123456789abcdef", "wss://example.com/vif/ws/0123456789abcdef", "EXAMPLE.com:7777", "https://example.com"} {
 		if got := k.Token(target); got != "tok" {
 			t.Fatalf("%s: %q, want the site's sign-in", target, got)
 		}
@@ -575,7 +575,8 @@ func TestTheSignInsFileIsPrivate(t *testing.T) {
 
 // TestAnAccountCommandTakesAnHTTPSSiteAlone: an http:// site is refused at once by
 // :register, :login and :logout, and the sign-in its host's https site holds is
-// neither forgotten nor sent there.
+// neither forgotten nor sent there. A link's host is its https site, an IPv6 address
+// in the brackets a URL gives one.
 func TestAnAccountCommandTakesAnHTTPSSiteAlone(t *testing.T) {
 	k := NewSignInKeeper(&memoryDoc{doc: []byte("null")})
 	if _, err := k.Set("https://example.com", "tok"); err != nil {
@@ -595,6 +596,14 @@ func TestAnAccountCommandTakesAnHTTPSSiteAlone(t *testing.T) {
 	if got := k.Token("https://example.com"); got != "tok" {
 		t.Fatalf("the https site's sign-in reads %q after them", got)
 	}
+	for link, want := range map[string]string{"vifs://example.com:7777/0123": "https://example.com", "[2001:db8::1]:7777": "https://[2001:db8::1]"} {
+		if site, err := accountSite(link); err != nil || site != want {
+			t.Errorf("%s names the site %q, %v; want %q", link, site, err, want)
+		}
+	}
+	if site, err := accountSite(":7777"); err == nil {
+		t.Errorf("an address with no host names the site %q", site)
+	}
 }
 
 // TestJoiningKeepsTheSecureScheme: a vifs:// link joins under TLS, so the address a
@@ -606,7 +615,7 @@ func TestJoiningKeepsTheSecureScheme(t *testing.T) {
 		"vif://example.com:7777/0123456789abcdef":   "example.com:7777",
 		"wss://example.com/vif/ws/0123456789abcdef": "wss://example.com/vif/ws/0123456789abcdef",
 	} {
-		s, err := Joining(base, target)
+		s, err := Joining(base, target, "")
 		if err != nil || s.JoinAddress != want {
 			t.Fatalf("%s: %q %v, want %q", target, s.JoinAddress, err, want)
 		}

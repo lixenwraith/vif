@@ -104,8 +104,15 @@ type Membership struct {
 	lent   atomic.Pointer[place]
 
 	// relayNonces are the challenges this coordinator issued to its relays' doors,
-	// each good for one dial's proofs; guarded by sessionMu.
+	// each good for one dial's proofs, and relayed the joins it gave a place to and
+	// whose arrival is still to cross, by participant; both guarded by sessionMu.
 	relayNonces map[string]relayNonce
+	relayed     map[link.PeerID]*relayedJoin
+
+	// passSeats is the key the last new place a pass gave went under, by the key that
+	// pass names, for the places the roster still holds; guarded by sessionMu. It is this
+	// run's alone: a successor knows a pass's holder by the place its own key holds.
+	passSeats map[string]string
 
 	// keepOut is the keys and accounts the session keeps out, oldest first and
 	// parameter.KeepOutKept at most: the offer's or the record's, then each drop of
@@ -145,6 +152,14 @@ type Membership struct {
 	// joiner confirmed.
 	midRunGate sync.Mutex
 
+	// deflated is the scenario as this run's doors serve it, made for the first joiner
+	// that asks and kept for the run, whose scenario never changes (scenarioBody).
+	deflated struct {
+		once sync.Once
+		body []byte
+		err  error
+	}
+
 	// firstPerson is the geometry the first person to join reported, and personJoined
 	// whether one has, both guarded by sessionMu. A dedicated host with no -size takes
 	// its map from that report, the only real terminal the session ever sees: a seat
@@ -168,11 +183,11 @@ type Membership struct {
 	seatSerial uint64
 
 	relay relayDesk
-	// tunnelMu guards the -relay door: tunnelStop ends one published through a router
-	// (publishDoor); relayBound is where the run bound one itself (serveRelay);
-	// returnDoor names the session whose people a pinned fork's door alone takes back
-	// (reopenRelayDoor); game is the host's own routed door, which gameStop ends
-	// (publishGameLocked); doorKept is its document's name in DoorStore (keepDoor).
+	// tunnelMu guards the -relay door, and nests with sessionMu in neither order:
+	// tunnelStop ends one published through a router (publishDoor); relayBound is where the
+	// run bound one itself (serveRelay); returnDoor names the session whose people a pinned
+	// fork's door alone takes back (reopenRelayDoor); game is the host's own routed door,
+	// which gameStop ends (publishGameLocked); doorKept its document's name (keepDoor).
 	tunnelMu   sync.Mutex
 	tunnelStop context.CancelFunc
 	relayBound string
@@ -269,9 +284,15 @@ type RestartAsk struct {
 	Join   string
 	Dialed *JoinDial
 
-	// DoorPin is the pin of Join's door, where a site made its session, which the next
-	// run's dials of that session read too.
-	DoorPin link.DoorPin
+	// Unasked says Dialed came back into its relay's own session, whose door asks nobody
+	// a passphrase (returnAcceptor), so no dial of the next run's has it prove one.
+	Unasked bool
+
+	// DoorPin is the pin of Join's door, where a site made its session, and
+	// JoinPhrase the passphrase given for it, which the next run's dials of that
+	// session read too.
+	DoorPin    link.DoorPin
+	JoinPhrase string
 
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
@@ -359,11 +380,18 @@ type Wiring struct {
 // Joining is s pointed at the session a :join names, as -join would have built it.
 // -players and -authority go: they set a session this run no longer hosts, and the one
 // it joins has its own, which its offer carries. The pin of the door it joined at
-// before goes too. A viewer that joins takes a place.
-func Joining(s config.Membership, target string) (config.Membership, error) {
+// before goes too, and phrase, where one was given for this join, takes the place of
+// the run's own. A viewer that joins takes a place.
+func Joining(s config.Membership, target, phrase string) (config.Membership, error) {
 	e, err := link.ParseEndpoint(target)
+	if err == nil && phrase != "" {
+		err = network.CheckPassphrase(phrase)
+	}
 	if err != nil {
 		return s, err
+	}
+	if s.PassphraseForJoin = phrase != ""; s.PassphraseForJoin {
+		s.Passphrase = phrase
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
 	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, link.DoorPin{}

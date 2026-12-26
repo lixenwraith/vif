@@ -500,11 +500,11 @@ const (
 	// and to what the crossings' handlers push.
 	NetworkScheduledPerTick = EventQueueSize / (4 * MaxPlayers)
 
-	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often
-	// one dialing address is admitted, each join costing the session a whole world.
-	// Keyed by address, an identity being released as its connection drops; one NAT is
-	// one key, so the burst covers a household, four players each joining, coming back
-	// and spectating, beside one run's redials. Tracked bounds the limiter itself.
+	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often one
+	// dialing address is admitted, a join costing the session a whole world, and apart
+	// from its joins links a peer. One NAT is one key, so the burst covers a household,
+	// four players each joining, coming back and spectating, beside one run's redials.
+	// Tracked bounds the limiter itself.
 	NetworkAdmitWindow  = time.Minute
 	NetworkAdmitBurst   = 20
 	NetworkAdmitTracked = 1024

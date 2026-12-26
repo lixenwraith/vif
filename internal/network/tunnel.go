@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -149,14 +150,15 @@ type listing struct {
 }
 
 // lostDoor is a door whose control connection went: its token, for the run that held
-// it to resume the name by until a deadline, and the routed game it was, listed as its
-// host away meanwhile. Dropped, it lists none and its name is kept to refuse that run.
+// it to resume the name by until a deadline, the address it was published from, and the
+// routed game it was, listed as its host away meanwhile. Dropped, it lists none and its
+// name is kept to refuse that run.
 type lostDoor struct {
-	resume  string
-	n       uint64
-	until   time.Time
-	listing *listing
-	dropped bool
+	resume, from string
+	n            uint64
+	until        time.Time
+	listing      *listing
+	dropped      bool
 }
 
 // RoutedGame is a public routed game the hub lists: its door's name, when that was
@@ -289,13 +291,13 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 			return nil, &Refusal{Code: RefusalIdentity, Reason: "a door's name is 16 hex characters"}
 		}
 		switch d, live := h.doors[id]; {
-		case live && d.resume == resume:
+		case live && sameToken(d.resume, resume):
 			old, game, n = d, d.listing, d.n
 		case live:
 			return nil, ErrDoorTaken
 		default:
 			l, ok := h.lost[id]
-			if !ok || l.resume != resume {
+			if !ok || !sameToken(l.resume, resume) {
 				return nil, ErrNoDoorToResume
 			}
 			if l.dropped {
@@ -367,19 +369,34 @@ func (h *TunnelHub) drop(d *PublishedDoor) {
 	}
 }
 
-// lose keeps a door's name for its run to resume, and no more names than the doors
-// the hub carries, lostKept at least: past that the one lost longest is forgotten.
-// Caller holds mu.
+// sameToken compares a door's token with one a run shows, in the same time whatever it shows.
+func sameToken(held, shown string) bool {
+	return subtle.ConstantTimeCompare([]byte(held), []byte(shown)) == 1
+}
+
+// lose keeps a door's name for its run to resume, and no more names than the doors the
+// hub carries, lostKept at least: past that its address's own give way, the oldest first,
+// so one that loses doors in turn ages out no other's, and where it holds no other the
+// one lost longest of all. Caller holds mu.
 func (h *TunnelHub) lose(id string, l lostDoor) {
 	if old, ok := h.lost[id]; ok && old.listing != l.listing {
 		h.unlist(old.listing)
 	}
 	h.lost[id] = l
-	h.losses = append(h.losses, lossDue{id, l.until})
-	for len(h.lost) > max(h.max, lostKept) && len(h.losses) > 0 {
-		h.forget(h.losses[0])
-		h.losses = h.losses[1:]
+	if most := max(h.max, lostKept); len(h.lost) > most {
+		h.losses = slices.DeleteFunc(h.losses, func(due lossDue) bool {
+			own := len(h.lost) > most && h.lost[due.id].from == l.from
+			if own {
+				h.forget(due)
+			}
+			return own
+		})
+		for len(h.lost) > most && len(h.losses) > 0 {
+			h.forget(h.losses[0])
+			h.losses = h.losses[1:]
+		}
 	}
+	h.losses = append(h.losses, lossDue{id, l.until})
 }
 
 // expire forgets each lost door whose window has passed, and passes over a loss
@@ -480,7 +497,7 @@ func (h *TunnelHub) remove(d *PublishedDoor) {
 		h.unlist(d.listing)
 		return
 	}
-	h.lose(d.id, lostDoor{resume: d.resume, n: d.n, until: time.Now().Add(h.resumeWindow), listing: d.listing})
+	h.lose(d.id, lostDoor{resume: d.resume, from: d.from, n: d.n, until: time.Now().Add(h.resumeWindow), listing: d.listing})
 }
 
 // Games lists every public routed game, the oldest first (GamesAfter).
@@ -541,14 +558,14 @@ func (h *TunnelHub) Drop(id, text string) bool {
 	h.mu.Lock()
 	now := time.Now()
 	d, lost := h.doors[id], h.lost[id]
-	held, resume, n := lost.resume != "" && !lost.dropped && now.Before(lost.until), lost.resume, lost.n
+	held := lost.resume != "" && !lost.dropped && now.Before(lost.until)
 	if d != nil {
-		held, resume, n = true, d.resume, d.n
+		held, lost = true, lostDoor{resume: d.resume, from: d.from, n: d.n}
 		h.drop(d)
 		h.unlist(d.listing)
 	}
 	if held {
-		h.lose(id, lostDoor{resume: resume, n: n, until: now.Add(h.resumeWindow), dropped: true})
+		h.lose(id, lostDoor{resume: lost.resume, from: lost.from, n: lost.n, until: now.Add(h.resumeWindow), dropped: true})
 	}
 	game := d != nil && d.listing != nil
 	h.mu.Unlock()

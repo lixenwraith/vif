@@ -23,14 +23,19 @@ type Reach struct {
 	inst      Instance
 	authority *Authority
 	log       *vlog.Log
+	// budget is the peer links one address may dial here in a window, apart from the
+	// join door's, which a survivor's walk, dialing once a second, would spend.
+	budget *network.AdmissionLimiter
 
 	mu       sync.Mutex
 	listener net.Listener
 	declared string
 	dialing  map[link.PeerID]bool
-	// admitted is when each participant's own link here was last admitted, which
-	// lands within a pass; a dial to it meanwhile would cross that link.
+	// admitted is when each participant last proved its own link here, which lands
+	// within a pass; a dial to it meanwhile would cross that link. told is until when
+	// each asked this end not to dial it, its port's budget for this address spent.
 	admitted map[link.PeerID]time.Time
+	told     map[link.PeerID]time.Time
 	nextPass time.Time
 	passes   int
 	remotes  map[link.PeerID]string // where each joiner's stream came from, for a door it declares later
@@ -55,8 +60,10 @@ type Reach struct {
 func newReach(inst Instance, reg *status.Registry) *Reach {
 	return &Reach{
 		inst:          inst,
+		budget:        network.NewAdmissionLimiter(),
 		dialing:       make(map[link.PeerID]bool, parameter.MaxPlayers),
 		admitted:      make(map[link.PeerID]time.Time, parameter.MaxPlayers),
+		told:          make(map[link.PeerID]time.Time),
 		remotes:       make(map[link.PeerID]string, parameter.MaxPlayers),
 		statChain:     reg.Ints.Get("network.chain"),
 		statAttempts:  reg.Ints.Get("network.rejoin_attempts"),
@@ -165,7 +172,7 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.mu.Unlock()
 	addr, ok := resolveDeclared(door, remote)
 	if !ok {
-		if e, err := link.ParseEndpoint(door); err != nil || e.Addr == "" || e.Scheme == link.SchemeSite {
+		if e, ok := address(door); !ok || e.Addr == "" || e.Scheme == link.SchemeSite {
 			return
 		}
 		addr = door
@@ -174,20 +181,31 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.log.Info("admit", "msg", "relay door noted", "peer", uint64(id), "door", addr)
 }
 
+// address reads what a participant says it is reached at, no address where it is none
+// or longer than a line: the chain takes it to everyone, who dial it and are shown it.
+func address(text string) (link.Endpoint, bool) {
+	e, err := link.ParseEndpoint(text)
+	return e, err == nil && len(text) <= link.PlainLineMax
+}
+
 // resolveDeclared completes a declared address from the connection it arrived on.
 func resolveDeclared(declared, remote string) (string, bool) {
 	host, port, err := net.SplitHostPort(declared)
 	if err != nil || port == "" || port == "0" {
 		return "", false
 	}
-	if !unspecifiedHost(host) {
-		return declared, true
+	addr := declared
+	if unspecifiedHost(host) {
+		peer, _, err := net.SplitHostPort(remote)
+		if err != nil || peer == "" {
+			return "", false
+		}
+		addr = net.JoinHostPort(peer, port)
 	}
-	peer, _, err := net.SplitHostPort(remote)
-	if err != nil || peer == "" {
+	if e, ok := address(addr); !ok || e.Scheme != link.SchemeTCP {
 		return "", false
 	}
-	return net.JoinHostPort(peer, port), true
+	return addr, true
 }
 
 // Forget drops a departed participant's in-flight dial.
@@ -197,6 +215,7 @@ func (r *Reach) Forget(id link.PeerID) {
 	}
 	r.mu.Lock()
 	delete(r.dialing, id)
+	delete(r.told, id)
 	delete(r.remotes, id)
 	r.mu.Unlock()
 }
@@ -277,7 +296,7 @@ func (r *Reach) dialSuccessor() {
 		r.successor, r.succTries, r.nextSucc = successor, 0, time.Time{}
 	}
 	r.succLinked = linked
-	due := !linked && r.succTries < parameter.NetworkHostDialAttempts && !now.Before(r.nextSucc)
+	due := !linked && r.succTries < parameter.NetworkHostDialAttempts && !now.Before(r.nextSucc) && !now.Before(r.told[successor])
 	if due {
 		r.succTries++
 		r.nextSucc = now.Add(parameter.NetworkRejoinPassInterval << (r.succTries - 1))
@@ -318,7 +337,7 @@ func (r *Reach) dialHost() {
 	if r.hostFor != host {
 		r.hostFor, r.hostTries, r.nextHost = host, 0, time.Time{}
 	}
-	due := r.hostTries < parameter.NetworkHostDialAttempts && !now.Before(r.nextHost)
+	due := r.hostTries < parameter.NetworkHostDialAttempts && !now.Before(r.nextHost) && !now.Before(r.told[host])
 	if due {
 		r.hostTries++
 		r.nextHost = now.Add(parameter.NetworkRejoinPassInterval << (r.hostTries - 1))
@@ -365,14 +384,14 @@ func (r *Reach) retrySuccession() {
 	r.statAttempts.Add(1)
 }
 
-// dial opens one peer link off this loop, one attempt per participant at a time, as
-// a connect nothing answers takes the whole timeout, and on the transport it was
-// decided on, which a :leave may have replaced since. A link opened during a
-// succession is announced: the record naming the new host was flooded before the
-// link existed, so the far end has to be asked.
+// dial opens one peer link off this loop, one attempt per participant at a time, as a
+// connect nothing answers takes the whole timeout, on the transport it was decided on,
+// which a :leave may have replaced since. One refused for a time waits that out. A link
+// opened during a succession is announced: the record naming the new host was flooded
+// before the link existed, so the far end has to be asked.
 func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string) {
 	r.mu.Lock()
-	if r.dialing[id] || time.Since(r.admitted[id]) < parameter.NetworkRejoinPassInterval { // [wall]
+	if r.dialing[id] || time.Since(r.admitted[id]) < parameter.NetworkRejoinPassInterval || time.Now().Before(r.told[id]) { // [wall]
 		r.mu.Unlock()
 		return
 	}
@@ -386,6 +405,13 @@ func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string)
 			r.mu.Unlock()
 		}()
 		if err := dialer.DialPeer(addr); err != nil {
+			if refused := new(*network.Refusal); errors.As(err, refused) && (*refused).Wait > 0 {
+				// The far end's word, held to a budget's window
+				until := time.Now().Add(min((*refused).Wait, parameter.NetworkAdmitWindow)) // [wall]
+				r.mu.Lock()
+				r.told[id] = until
+				r.mu.Unlock()
+			}
 			if r.log.On("admit", vlog.LevelDebug) {
 				r.log.Debug("admit", "msg", "peer dial failed",
 					"peer", uint64(id), "address", addr, "error", err.Error())
@@ -435,19 +461,47 @@ func (g *PeerLinkGate) KeyOf(id link.PeerID) string {
 	return r.authority.keyOf(id)
 }
 
-// Admit is the acceptor hook: it answers nothing until the run is bound.
+// Gate is what a peer port of a run of identity admits by (network.PeerAcceptor): this
+// gate's every hook.
+func (g *PeerLinkGate) Gate(identity network.PeerIdentity) network.PeerGate {
+	return network.PeerGate{Local: g.Local, Identity: identity, Keys: g, Charge: g.Charge, Admit: g.Admit, Opened: g.Opened}
+}
+
+// Charge is the acceptor's budget hook: it charges nothing until the run is bound,
+// and Admit then refuses the dial.
+func (g *PeerLinkGate) Charge(addr net.Addr) error {
+	r := g.reach.Load()
+	if r == nil {
+		return nil
+	}
+	return r.budget.Admit(addr)
+}
+
+// errUnbound refuses a peer link at a port whose run is still being built.
+var errUnbound = errors.New("peer link: this participant has no session yet")
+
+// Admit is the acceptor's hook at the hello and Opened its hook at the proof: both
+// refuse every dial until the run is bound.
 func (g *PeerLinkGate) Admit(from link.PeerID) error {
 	r := g.reach.Load()
 	if r == nil {
-		return errors.New("peer link: this participant has no session yet")
+		return errUnbound
 	}
 	return r.admitPeerLink(from)
 }
 
-// admitPeerLink admits a participant of this session that is not this instance.
-// The world's roster, not the coordinator's lobby: only the coordinator fills that
-// one. Not the term either — a survivor still electing is exactly who needs to open
-// a link.
+func (g *PeerLinkGate) Opened(from link.PeerID) error {
+	r := g.reach.Load()
+	if r == nil {
+		return errUnbound
+	}
+	return r.openPeerLink(from)
+}
+
+// admitPeerLink checks that from is a participant of this session that is not this
+// instance, and marks nothing: a hello proves nobody. The world's roster, not the
+// coordinator's lobby: only the coordinator fills that one. Not the term either — a
+// survivor still electing is exactly who needs to open a link.
 func (r *Reach) admitPeerLink(from link.PeerID) error {
 	local := link.PeerID(r.inst.LocalParticipant())
 	if from == 0 || from == local {
@@ -457,14 +511,36 @@ func (r *Reach) admitPeerLink(from link.PeerID) error {
 		func(p network.RosterEntry) bool { return p.ID == from }) {
 		return fmt.Errorf("peer link: participant %d is not in this session", from)
 	}
-	// Two participants dialing each other would each keep the link it took first and
-	// close the other, leaving neither when they took different ones: both keep the
-	// lower identity's.
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.crossedLocked(local, from)
+}
+
+// openPeerLink marks the link of a participant that proved its key. This end's own
+// dial to it may have started since the hello, so the two are weighed again, under the
+// lock a dial starts under: one started later finds the mark, and one that landed left
+// its link, read once mu is let go, since the transport is the world lock's.
+func (r *Reach) openPeerLink(from link.PeerID) error {
+	local := link.PeerID(r.inst.LocalParticipant())
+	r.mu.Lock()
+	err := r.crossedLocked(local, from)
+	if err == nil {
+		r.admitted[from] = time.Now() // [wall]
+	}
+	r.mu.Unlock()
+	if port, ok := r.inst.Transport().(interface{ Connected(uint32) bool }); ok && err == nil && port.Connected(uint32(from)) {
+		err = fmt.Errorf("peer link: participant %d is linked to %d already: %w", local, from, link.ErrLinkStands)
+	}
+	return err
+}
+
+// crossedLocked refuses the link of a participant this end, the lower identity, is
+// dialing itself. Two dialing each other would each keep the link it took first and
+// close the other, leaving neither when they took different ones: both keep the lower
+// identity's. Caller holds mu.
+func (r *Reach) crossedLocked(local, from link.PeerID) error {
 	if r.dialing[from] && local < from {
 		return fmt.Errorf("peer link: participant %d dials %d itself: %w", local, from, link.ErrLinkStands)
 	}
-	r.admitted[from] = time.Now() // [wall]
 	return nil
 }

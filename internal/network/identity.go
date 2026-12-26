@@ -8,7 +8,7 @@ import (
 )
 
 // ProtocolVersion changes when peers cannot share the session wire contract.
-const ProtocolVersion uint32 = 78
+const ProtocolVersion uint32 = 79
 
 // PeerIdentity is the simulation contract verified by both sides before admission.
 // Build identity is checked before construction; session identity after construction.
@@ -40,6 +40,9 @@ func (local PeerIdentity) SessionFrom(an event.JournalAnchor) PeerIdentity {
 	local.ScenarioDigest = an.ScenarioDigest
 	return local
 }
+
+// buildHalf is what a peer says of itself to an end that has proved nothing.
+func (local PeerIdentity) buildHalf() PeerIdentity { return local.SessionFrom(event.JournalAnchor{}) }
 
 // identityField is one comparable pair, named for the refusal message.
 type identityField struct {

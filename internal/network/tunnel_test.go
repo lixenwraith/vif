@@ -939,3 +939,59 @@ func TestAHubKeepsNoMoreLostNamesThanItsLeast(t *testing.T) {
 		t.Fatalf("the name lost last: %v", err)
 	}
 }
+
+// TestAnAddressAgesOutItsOwnLostNamesFirst: past the names a hub keeps, an address that
+// loses doors in turn has its own oldest forgotten, a dropped one as a lost one, and
+// another's kept; one that holds no other has the name lost longest of all forgotten. An
+// edge that named no peer is one address, and each name still goes as its window ends.
+func TestAnAddressAgesOutItsOwnLostNamesFirst(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ losing, other string }{{"10.0.0.1", "10.0.0.2"}, {"10.0.0.1", ""}, {"", "10.0.0.2"}} {
+		hub := NewTunnelHub(func(id string) string { return id }, 2, 0)
+		publish := func(from string) *PublishedDoor {
+			t.Helper()
+			d, err := publishTo(t, hub, from, PublishRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		lose := func(from string) *PublishedDoor { d := publish(from); hub.remove(d); return d }
+		drop := func(d *PublishedDoor) *PublishedDoor { hub.Drop(d.id, ""); return d }
+		kept := func(what string, d *PublishedDoor, want bool) {
+			t.Helper()
+			if _, ok := hub.lost[d.id]; ok != want {
+				t.Fatalf("%q losing doors beside %q: %s is kept %t, want %t", tt.losing, tt.other, what, ok, want)
+			}
+		}
+		lost, dropped := lose(tt.other), drop(publish(tt.other))
+		own := []*PublishedDoor{drop(publish(tt.losing)), drop(lose(tt.losing))}
+		for range lostKept + 6 {
+			own = append(own, lose(tt.losing))
+		}
+		kept("the other's lost name", lost, true)
+		kept("the other's dropped name", dropped, true)
+		oldest := own[len(own)-(lostKept-2)] // beside the other's two
+		kept("the oldest of its own there is room for", oldest, true)
+		if n := len(hub.lost); n != lostKept {
+			t.Fatalf("%q losing doors beside %q: the hub keeps %d names, want %d", tt.losing, tt.other, n, lostKept)
+		}
+		lose("10.0.0.3")
+		kept("the name lost longest, a third address holding none,", lost, false)
+		lose(tt.other)
+		kept("the other's dropped name, the other losing its next,", dropped, false)
+		kept("the oldest of its own there is room for", oldest, true)
+
+		due := hub.lost[own[len(own)-lostKept/2].id].until
+		hub.expire(due)
+		for _, l := range hub.lost {
+			if !due.Before(l.until) {
+				t.Fatalf("a name due %s is kept at %s", l.until, due)
+			}
+		}
+		left := len(hub.lost)
+		if hub.expire(due.Add(hub.resumeWindow)); left == 0 || len(hub.lost) != 0 {
+			t.Fatalf("%d names are kept as half the windows end and %d once all have", left, len(hub.lost))
+		}
+	}
+}

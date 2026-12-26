@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
@@ -142,12 +143,11 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	waitForMotion(t, host, cursorOf(t, host, person.membership.LocalParticipant()), "the person's cursor on the host")
 }
 
-// TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://
-// under TLS, publishes the host's own door through it and binds none, a listing word
-// needing one: the router names the link, shown with the one a page joins by, the game
-// is listed as its player asked in the lifetime's words, a person dialing the link
-// joins it and the router hears its game change, its tick as it runs; a host that
-// quits leaves the listing at once.
+// TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://,
+// publishes the host's own door through it and binds none, a listing word needing one:
+// the router names the link, shown with a page's, lists the game as its player asked in
+// the lifetime's words, a person dialing the link joins it and the router hears its
+// game change, its tick as it runs; a host that quits leaves the listing at once.
 func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
@@ -436,10 +436,10 @@ func TestARoutedGamesViewerIsToldItsHostClosedIt(t *testing.T) {
 }
 
 // TestADoorBehindTheRouterTakesThePassphrase: a routed game's door and a relay's,
-// published through a front door under TLS, bind the passphrase exchange to the
-// leaf their tunnel is shown, the one a dial over that TLS is shown too: the
-// session's phrase is admitted at each, and another refused, as is the phrase
-// itself through a stranger who ends the dial's TLS on the way to the router.
+// published through a front door under TLS, bind the passphrase exchange to the leaf
+// their tunnel is shown, which a dial over that TLS is shown too: each admits the
+// session's phrase, the relay's authority seating the dial on proofs bound to it, and
+// refuses another. A dial whose TLS a stranger ends shows it to neither.
 func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	router, _ := routerStandIn(t, "vifs://")
@@ -463,11 +463,16 @@ func TestADoorBehindTheRouterTakesThePassphrase(t *testing.T) {
 		if err := previewWith(at, doorPhrase); err != nil {
 			t.Errorf("%s refused the session's passphrase: %v", name, err)
 		}
+		if at == door {
+			if id := seatWith(t, at, doorPhrase); id == 0 {
+				t.Errorf("%s seated nobody", name)
+			}
+		}
 		if err := previewWith(at, otherPhrase); !errors.Is(err, wrong) {
 			t.Errorf("%s, another phrase: %v; want it refused", name, err)
 		}
 		if err := previewWith(strings.Replace(at, router, stranger, 1), doorPhrase); !errors.Is(err, wrong) {
-			t.Errorf("%s through a stranger's TLS: %v; want it refused", name, err)
+			t.Errorf("%s through a stranger's TLS: %v; want the dial stopped", name, err)
 		}
 	}
 }
@@ -534,6 +539,24 @@ func previewWith(at, phrase string) error {
 		_ = pending.Close()
 	}
 	return err
+}
+
+// seatWith joins the door at the link at showing phrase and returns the participant its
+// seat assigned, which it gives back.
+func seatWith(t *testing.T, at, phrase string) link.PeerID {
+	t.Helper()
+	e, err := link.ParseEndpoint(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Passphrase = e.Name, phrase
+	pending, offer, err := network.DialSession(e.Dialable(), cfg)
+	if err != nil {
+		t.Fatalf("a seat at %s: %v", at, err)
+	}
+	_ = pending.Close()
+	return offer.Assigned
 }
 
 // gatedHost is a run its player opened behind doorPhrase with :host, ticking.
@@ -621,14 +644,16 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 	}
 }
 
-// TestARestartKeepsThePassphraseItsPlayerTyped: the phrase :host or :join set is
-// the next run's too, so a door a scenario change reopens takes it and a run that
-// joined with it shows it again when its session moves.
+// TestARestartKeepsThePassphraseItsPlayerTyped: the phrase :host set is the next
+// run's too, so a door a scenario change reopens takes it, and the one :join was
+// given is the joined run's, which each door of its session must prove; the run it
+// falls back to keeps its own.
 func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	root := t.TempDir()
 	writeScenario(t, root, "other", "A scenario this root holds.")
-	line := runConfig{Config: Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Dir: root}}}
+	line := runConfig{Config: Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Dir: root},
+		Membership: Membership{Passphrase: otherPhrase}}}
 	host, err := NewHeadless(line.Config)
 	if err != nil {
 		t.Fatal(err)
@@ -649,8 +674,15 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	waitUntil(t, func() bool { return guest.restart.Load() != nil }, "the join admitted; status "+guest.Context().GetStatusMessage())
 	joined := guest.restart.Load()
 	defer joined.Dialed.Abandon(errors.New("the test is over"))
-	if next, _ := line.restarted(joined); next.Membership.Passphrase != doorPhrase {
-		t.Fatalf("the run that joined shows %q at its next dial; want the phrase its player typed", next.Membership.Passphrase)
+	next, solo := line.restarted(joined)
+	again, _ := next.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true}, Passphrase: next.Membership.Passphrase})
+	for name, run := range map[string]Membership{"the run that joined": next.Membership, "its rejoin": again.Membership} {
+		if run.Passphrase != doorPhrase || !run.PassphraseForJoin {
+			t.Fatalf("%s shows %q, its session's doors to prove it %t; want the phrase its player typed, proved", name, run.Passphrase, run.PassphraseForJoin)
+		}
+	}
+	if solo.Membership.Passphrase != otherPhrase {
+		t.Fatalf("the run that join falls back to takes %q; want its own phrase", solo.Membership.Passphrase)
 	}
 
 	host.World().RunSafe(func() { host.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
@@ -717,6 +749,38 @@ func TestBotsAreSeatedInAGatedSession(t *testing.T) {
 		Passphrase: doorPhrase}}, "default", nil)
 	waitForCursors(t, host, 4)
 	waitForCursors(t, guest, 4)
+}
+
+// TestAReturningUsersNextRunIsSeatedBesideTheFirst: a pass gives its holder a new place
+// once its Wraith is gone, and the keeper forgets the old place with it, so another run
+// of that user, given the passphrase, shows no pass whose holder plays already.
+func TestAReturningUsersNextRunIsSeatedBesideTheFirst(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := mustHosting(t, Membership{Passphrase: doorPhrase})
+	user := &keptPlaces{}
+	join := func(what string) (*App, *keptPlaces) {
+		t.Helper()
+		process := user.process()
+		stop := tickInBackground(host)
+		defer stop()
+		run, err := scriptedRun(Config{Mode: ModeHeadless, Width: 120, Height: 40,
+			Membership: Membership{JoinAddress: host.HostAddr(), PlaceStore: process, Passphrase: doorPhrase}}, socketWait)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		t.Cleanup(run.Close)
+		arrival(t, host, run)
+		return run, process
+	}
+	left, process := join("the user's first run")
+	slot := left.membership.LocalSlot()
+	left.Close()
+	process.end()
+	waitUntil(t, func() bool { host.Tick(1); return wraithIn(host, slot) }, "the run that left waiting as a Wraith")
+	host.Tick(int(parameter.WraithTimeout/parameter.GameUpdateInterval) + 1)
+	waitUntil(t, func() bool { host.Tick(1); return !cursorIn(host, slot) }, "its Wraith gone")
+	join("a run that comes back past the wait, on the pass")
+	join("another beside it")
 }
 
 // TestARunsDoorRecordsADialItRefusedOnceAsItsOwn: a dial a run's door turns away is

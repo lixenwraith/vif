@@ -158,7 +158,7 @@ flags so no caller can bypass the start/ready gate. The entry points:
 | `-spectate-domain shared\|player`, `:domain [shared\|player]` | What a session this run hosts shows its spectators: `shared`, the default, the world its players share; `player`, with it the player domain of each cursor this run's own process plays, the host's and its bots'. A guest's is never shown, and the door a router routes is fed the shared domain whatever the host's. The flag stands for its run; the command and the menu's row are saved in `[play] spectate_domain` ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
 | `-name <name>` | With `-host` or `-serve`, the name this session answers to, so one address can serve several. A host that sets one refuses a dial that names nothing, so it is taken with a front door that routes on the name or not at all. |
 | `:host <doors> [host\|migrate] [public\|private]` | Open a run that is **already playing**, at one or more doors, under the authority policy named. The port is bound before anything is written, so one the run cannot have leaves it solo; then the session's port is created, attached and started, unless the run's bots already opened one; the world latches as shared (D-14) and the barrier takes ownership of this instance's crossings from that tick; last the port serves the listener, and a router it names publishes the game's door, listed as the word says ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A successor serves it beside the port its session reaches it at, or takes that port when the address names it, and hosts from then on. A run that hosts already, or is in any other session it joined, refuses it by its [session role](multi-player.md#1-vocabulary-and-boundaries). |
-| `-place <slot\|new>` | With `-join`, the place the join comes back to in its session: the slot of one this user left there, or `new`, a new identity's, which gives up each place kept there. Unnamed, the first that waits, and the start gate asks where several do. |
+| `-place <slot\|new>` | With `-join`, the place the join comes back to in its session: the slot of one this user left there, or `new`, a new identity's, which gives up each place kept there. Unnamed, the first that waits; the start gate asks where several do, or where one was kept at another host, which the door dialed here is shown only once its slot is named. |
 | `:join <target>` | The targets `-join` takes. Dials while this run plays on and replaces the run only once the host has admitted it, so a refusal leaves the game as it was. The next run is built from the live seats, play settings and journal; the dial carries only its handshake and resolved scenario. A run that hosts, or is in a joined session that still has others in it, refuses it by its session role. |
 | `:leave` | Takes a host or a guest out of its session into one of its own, as the same participant under the next term, the world as it stands ([Multiplayer §5.5](multi-player.md#55-leaving-a-session)). The command only asks: the run's loop serves it outside the world lock, since closing the port it leaves waits for handshakes that take that lock, and refuses a dial at the old door meanwhile. Its bots leave first, their places kept as Wraiths in the session left, and are seated again once that door is shut. A solo run, one whose session holds only its own bots, and a server refuse it by its session role. |
 | `:lan [on\|off]` | Sets whether the run announces the session it hosts to its local network, and alone reports the sessions found there: a beacon and a probe on one UDP socket, open only while the run announces or looks ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)). |
@@ -301,8 +301,10 @@ network, no answer, a certificate this machine does not trust; a dial that conne
 to something that offers no session says so, and a host's refusal is prefixed as
 one. Anything else keeps the system's words. What a far end says for itself reads as
 one line of what prints, `PlainLineMax` (512) bytes at most (`PlainLine`): a site's, a
-route's or a host's refusal, the build a mismatch quotes, a scenario's name and
-description, why a feed ended.
+route's or a host's refusal, which its writer cuts the same way, the build a mismatch
+quotes, a scenario's name and description, the doors `:session` names, why a feed
+ended, and why a handshake failed (`PlainFailure`), since an error quotes a number a
+frame holds whole: on a status line as in a run's log and the router's.
 
 `network.Dial` is where a WebSocket route diverges and stops diverging: a `ws://` or
 `wss://` target is opened as the page's own WebSocket in a browser, or with
@@ -351,7 +353,8 @@ back brings of the game it left (`Record`). It travels with the reply rather tha
 the dial because only after construction does a joiner know the terminal it got.
 The geometry is advisory: only a dedicated host given no `-size` reads it, sizing a
 cropping map from the first person that reports one, never a bot seat (see
-[Runtime](runtime.md) §1.2).
+[Runtime](runtime.md) §1.2). The holder is the one the joiner's way in stands for, or
+the join is refused.
 
 ### 7.2 Join identity, and who decides it
 
@@ -375,15 +378,17 @@ names, and the same name may cover an edit. The anchor's `scenario_id` is a look
 hint and what the log records say. The corpus is player domain and not compared.
 
 `MsgSessionRestart` is the coordinator saying the session is rebuilding on another
-scenario. Its payload is the address to redial — the doors the authority listens
-at, or the address it declared when it inherited the session, so a restart follows
-a migrated authority — and the offer a participant is given when it redials names
-what is being played. A host's own doors are bind addresses with no host, and a
-guest reads them as the session staying where it joined it: it redials the address
-it came in by, whichever door that was; a successor's address names a host, and is
-where it goes. It is taken only from the participant the term names,
-because one that could make its peers tear down and redial on demand could empty a
-session. See [Runtime and concurrency](runtime.md) for the restart itself.
+scenario. Its payload is the address to redial — the doors the authority listens at,
+or the address it declared when it inherited the session, so a restart follows a
+migrated authority — and the offer a participant is given when it redials names what
+is being played. A host's own doors are bind addresses with no host, and a guest
+reads them as the session staying where it joined it: it redials the address it came
+in by, whichever door that was, as it does for what is no door a session is dialed
+at; an address that names a host, a successor's under its own `-listen`, is where it
+goes ([todo](todo.md#bring-a-restarted-sessions-guests-back-to-its-door)). It is
+taken only from the participant the term names, because one that could make its peers
+tear down and redial on demand could empty a session. See
+[Runtime and concurrency](runtime.md) for the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks
 the coordinator for one while it prepares, on the preview and before its seat: `MsgScenarioRequest`
@@ -393,7 +398,7 @@ scenario before it reports an identity that would otherwise be refused, and befo
 it holds a place it may never take. One request fits a handshake; a dial that seats
 at once makes it between the offer and the reply instead. The coordinator serves
 only the digest it is playing, refusing anything else rather than acting as a file
-service.
+service, and deflates that scenario once for the run.
 
 The received scenario is held in memory for the life of the run, the staging
 world a correction resolves against included, and reaches disk only in the
@@ -430,15 +435,18 @@ made about a dialer before it costs the session anything. The expensive part of 
 join is not the handshake but what follows it: on a running host the admission
 sends a whole world, so a peer that joins and leaves in a loop costs one capture
 per connect.
-`network.AdmissionLimiter` gives each dialing host
-`parameter.NetworkAdmitBurst` admissions per `NetworkAdmitWindow`, keyed by address
-rather than by identity — an identity is what the attack consumes and is released
-the moment the connection drops. A holder's bot seats join on in-process streams
-(`network.Pipe`), which have no dialer and spend nothing. A refusal is written back
-as a `MsgJoinReply` carrying its reason and what is left of the window
-(`Refusal.Wait`, read as "retry in 37s"), for the same reason a mid-succession
-refusal is: a dialer that can read why it was turned away backs off, where one that
-only sees the stream end retries immediately.
+`network.AdmissionLimiter` gives each dialing host `parameter.NetworkAdmitBurst`
+admissions per `NetworkAdmitWindow`, keyed by address rather than by identity — an
+identity is what the attack consumes and is released the moment the connection drops.
+A holder's bot seats join on in-process streams (`network.Pipe`), which have no
+dialer and spend nothing. A refusal is written back as a `MsgJoinReply` carrying its
+reason and what is left of the window (`Refusal.Wait`, read as "retry in 37s"), for
+the same reason a mid-succession refusal is: a dialer that can read why it was turned
+away backs off, where one that only sees the stream end retries immediately. A
+participant's own port budgets peer links by the same rule in a table of its run's
+own (`converge.Reach`, `PeerGate.Charge`): a dial is charged as its hello is read,
+and a join at the same port spends the join budget alone, so a survivor's walk, a
+dial a second, costs its address no join.
 
 The mechanism is `pkg/network`'s `Limiter`, which knows no session: a table of
 keys (`BudgetKey`: an address's host, an IPv6 host's /64, or a name), each row
@@ -527,51 +535,53 @@ door names `ticket` in place of `key`: the router between runs this exchange thr
 itself and puts the ticket it mints in the dial's answer (`AuthRequest.Ticket`), which
 the pod verifies under the router's key, spends and checks the proof against
 (`TicketGate`); a dial that reaches the pod by another way carries none and is
-refused. A door with a passphrase names `scram` in place of `key`, and says whether
-it binds the exchange to the TLS leaf its stream shows (`binds`): the dial's answer
-opens the exchange, saying how it bound (`bound`), a second 0x31 carries the
-challenge, a second 0x30 the proof and a third 0x31 the door's final, verified
-before the dial reads on; a pass shown skips the three ([Auth and session design
-§3.5](auth-session-design.md#35-passphrase-doors)). It is asked rather than sent
-with the route, so a front door that refuses the route has read all the dialer sent
-and its refusal arrives whole, and so the nonce is the door's. 0x06, which carried
-claims, is retired.
-The coordinator then previews the session (`MsgJoinPreview`, 0x07): the offer a seat
-would carry, naming nobody, after the checks a seat makes that allocate nothing
-(`Coordinator.Preview`); a full session previews only for a dialer one of whose
-keys holds a place there, or while a player who left holds one past a session's one
-place, which waits for its own player, and whether that place is taken back or given
-up is the seat's to settle. On the preview the dialer
-checks the build identity, asks for the scenario it lacks, builds and checks its
-world, and says it is ready (`MsgJoinPrepared`, 0x08), which opens its **ready
-period**, `NetworkJoinPressWindow`, and tells the coordinator's player who is about
-to join (`Coordinator.Prepared`, a status notice naming the dialer's address), since
-nothing stands for the dialer on the map before its seat. It asks for its place (`MsgJoinSeat`, 0x09) at
-its player's press, or at once when nobody is to press, naming which of the places
-its keys hold it takes, or a new one and what it gives up (`SeatChoice`), and only
-then does the coordinator allocate; the handshake goes on as an offer and a reply. A ready period
-that runs out ends the handshake with `RefusalUnpressed`, with nothing to give back,
-so a dialer that never presses delays nobody and keeps nobody from the place. The
-dialer measures the period from its own readiness, and a press after it dials again
-and seats at once ([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)).
-A join refused before an identity is allocated — a name that is not this
-session's, a dialing host past its admission budget, a session electing a new
-authority, closing its lobby, ending, full, its one seat the host's own
-(`RefusalNoSeat`, for good), full while a Wraith gives up its place for this dial,
-a kept place whose link went quiet or already coming back, one another run of its
-player's plays under (`RefusalInUse`, for good), or a seat asked for past its ready
-period — is answered
-with a `MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than
-by closing the stream. The dialer acts on
-the kind, never the wording: one table gives each kind's retry (`RetryOf`: a seat
-and a first join retry only a `RetrySoon` kind, a rejoin anything but
-`RetryNever`) and the advice its player reads after the reason, and `cmd/vif` exits
-76 (`EX_PROTOCOL`) on any refusal. Every loop that dials again waits by one rule
-(`network.Redial`): `parameter.SessionRedialBackoff`, a second, twice as long after
-each refusal since, `SessionRedialMost` (16 s) at most, so one run dials seven times
-in its first minute and leaves its address's budget to others. A state that can
-last, as a lobby does for a dial that only watches, still takes a refusal a person
-retries instead (`ErrUnstarted`,
+refused. A door whose stream shows a TLS leaf names it (`leaf`): a dial shown the same
+binds its proofs to it, one shown another stops there, and the answer says how they
+were bound (`bound`,
+[Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
+door with a passphrase names `scram` in place of `key`: the dial's answer opens the
+exchange, bound as its proofs are, a second 0x31 carries the challenge, a second 0x30
+the proof and a third 0x31 the door's final, verified before the dial reads on, and
+any other frame but a refusal in place of one ends the dial; a pass shown skips the
+three ([§3.5](auth-session-design.md#35-passphrase-doors)). The question is asked
+rather than sent with the route, so a front door that refuses the route has read all
+the dialer sent and its refusal arrives whole, and so the nonce is the door's. 0x06,
+which carried claims, is retired. The coordinator then previews the session
+(`MsgJoinPreview`, 0x07): the offer a seat would carry, naming nobody, after the
+checks a seat makes that allocate nothing (`Coordinator.Preview`); a full session
+previews only for a dialer one of whose keys holds a place there, or while a player
+who left holds one past a session's one place, which waits for its own player, and
+whether that place is taken back or given up is the seat's to settle. On the preview
+the dialer checks the build identity, asks for the scenario it lacks, builds and
+checks its world, and says it is ready (`MsgJoinPrepared`, 0x08), which opens its
+**ready period**, `NetworkJoinPressWindow`, and tells the coordinator's player who is
+about to join (`Coordinator.Prepared`, a status notice naming the dialer's address),
+since nothing stands for the dialer on the map before its seat. It asks for its place
+(`MsgJoinSeat`, 0x09) at its player's press, or at once when nobody is to press,
+naming which of the places its keys hold it takes, or a new one and what it gives up
+(`SeatChoice`), and only then does the coordinator allocate; the handshake goes on as
+an offer and a reply. A ready period that runs out ends the handshake with
+`RefusalUnpressed`, with nothing to give back, so a dialer that never presses delays
+nobody and keeps nobody from the place. The dialer measures the period from its own
+readiness, and a press after it dials again and seats at once
+([Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)). A
+join refused before an identity is allocated — a name that is not this session's, a
+dialing host past its admission budget, a session electing a new authority, closing
+its lobby, ending, full, its one seat the host's own (`RefusalNoSeat`, for good),
+full while a Wraith gives up its place for this dial, a kept place whose link went
+quiet or already coming back, one another run of its player's plays under
+(`RefusalInUse`, for good), one through a relay whose link has as many on their way
+in as it may, or a seat asked for past its ready period — is answered with a
+`MsgJoinReply` carrying its kind and reason (`network.Refusal`) rather than by
+closing the stream. The dialer acts on the kind, never the wording: one table gives
+each kind's retry (`RetryOf`: a seat and a first join retry only a `RetrySoon` kind,
+a rejoin anything but `RetryNever`) and the advice its player reads after the reason,
+and `cmd/vif` exits 76 (`EX_PROTOCOL`) on any refusal. Every loop that dials again
+waits by one rule (`network.Redial`): `parameter.SessionRedialBackoff`, a second,
+twice as long after each refusal since, `SessionRedialMost` (16 s) at most, so one
+run dials seven times in its first minute and leaves its address's budget to others.
+A state that can last, as a lobby does for a dial that only watches, still takes a
+refusal a person retries instead (`ErrUnstarted`,
 [Multiplayer §5.8](multi-player.md#58-watching-a-session)). A
 relayed join's answer (`RelayAdmit`) and a peer link's `MsgAck` carry the same two
 fields. Gameplay uses `MsgEvent` for a closed crossing epoch and `MsgStateSync`
@@ -586,10 +596,11 @@ term and the keep-out list whole, as the offer does (`TermKeys`, `KeepOut`), so 
 successor's door verifies every pass the session issued; 0x2D is retired rather
 than reused.
 `MsgPeerList` (0x20) is the address map and `MsgConnect`/`MsgAck` (0x02/0x04) open
-a peer link ([Multiplayer](multi-player.md) §5.3): a hello with the dialer's nonce,
-a welcome with the acceptor's proof over it and a nonce of its own, the dialer's
-proof over that, and the acceptor's verdict, each end proving the roster's key for
-itself. The port packs the epochs and syncs a link
+a peer link ([Multiplayer](multi-player.md) §5.3) in two round trips: a hello with the
+dialer's nonce, a welcome with the acceptor's, the dialer's proof, and the acceptor's
+verdict, its own proof or a refusal. Either proof covers both nonces and both
+identities under its role's domain, and is checked against the roster's key for its
+signer. The port packs the epochs and syncs a link
 is sent (`Traits.Bundles`) into one `MsgBundle` (0x19) while they fit a frame
 and releases each link's when a drain ends and when the tick closes: raw epochs go
 up and committed copies down with the sender's own, a frame or two a link a tick

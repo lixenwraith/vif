@@ -104,9 +104,12 @@ type Membership struct {
 	Bots []string
 
 	// Passphrase is what this run's own doors take, -passphrase or :host's, derived
-	// once into the credential every door serves, and what its dials show a door
-	// that takes one, :join's. Empty opens its doors and shows none.
-	Passphrase string
+	// once into the credential every door serves, and what its dials show a door that
+	// asks for one. Empty opens its doors and shows none. PassphraseForJoin says it was
+	// given for the session JoinAddress names, with -join or :join, whose door must
+	// prove it holds it (network.Config.PassphraseForJoin).
+	Passphrase        string
+	PassphraseForJoin bool
 
 	// TicketKeys are the router's public keys a dedicated host's doors take the site's
 	// tickets under (-admit ticket), in place of a bare key; none admits keys as any

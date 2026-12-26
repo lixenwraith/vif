@@ -1467,18 +1467,11 @@ func handleJoinCommand(ctx *engine.GameContext, args []string) CommandResult {
 		setCommandError(ctx, "Usage: :join <target> [passphrase]  (e.g. :join host:7777, a ws(s):// URL, or an https:// site for a new session)")
 		return CommandResult{Continue: true}
 	}
+	phrase := ""
 	if len(args) == 2 {
-		// A :join this run refuses sets no phrase: its doors keep the one they took.
-		err := ctx.SessionCtl.JoinError()
-		if err == nil {
-			_, err = ctx.SessionCtl.SetPassphrase(args[1])
-		}
-		if err != nil {
-			setCommandError(ctx, "Join: "+err.Error())
-			return CommandResult{Continue: true}
-		}
+		phrase = args[1]
 	}
-	if err := ctx.SessionCtl.Join(args[0]); err != nil {
+	if err := ctx.SessionCtl.Join(args[0], phrase); err != nil {
 		setCommandError(ctx, "Join: "+err.Error())
 		return CommandResult{Continue: true}
 	}

@@ -164,8 +164,8 @@ func TestATokenOfAnotherShapeIsNoSignIn(t *testing.T) {
 
 // TestAFarEndsWordsAreOnePrintableLine: a site's refusal of an account, a host's of a
 // join, whether this build knows its kind or not, and what a mismatch quotes of the
-// other build are each what prints of them, within link.PlainLineMax. A refusal of
-// which nothing prints is a refusal still.
+// other build are each what prints of them, within link.PlainLineMax, as is a refusal
+// this end writes. One of which nothing prints is a refusal still.
 func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
 	long := said + strings.Repeat("x", 2*link.PlainLineMax)
@@ -190,7 +190,7 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 		Watch: func(Admission) (SessionOffer, error) { return testOffer(), nil },
 		Feed:  func(net.Conn, Admission) error { return nil },
 	}, time.Second)
-	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, nil)}},
+	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}},
 		MsgJoinReply, sessionReply{refusalField: refusalField{Error: long}})
 	for what, err := range map[string]error{
 		"a watcher that leaves":        watch(&scripted{in: bytes.NewReader(watcher)}),
@@ -213,17 +213,41 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	}))
 	defer misread.Close()
 	var rows struct{ Rows map[string]string }
+	number := []byte(`{"host":` + strings.Repeat("7", 2*link.PlainLineMax) + `}`)
+	dial := func(script []byte) (*PendingJoin, error) {
+		cfg := DefaultConfig()
+		cfg.Dial = func() (net.Conn, error) { return &scripted{in: bytes.NewReader(script)}, nil }
+		p, _, err := PreviewSession("holder:0", cfg)
+		return p, err
+	}
+	previewed := testOffer()
+	previewed.Assigned = 0
+	_, previews := dial(frames(MsgJoinPreview, number))
+	seated, err := dial(frames(MsgJoinPreview, previewed, MsgJoinOffer, number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, offers := seated.Seat()
 	for what, err := range map[string]error{
-		"answers no HTTP":                  post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
-		"answers what this build misreads": post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
+		"a site that answers no HTTP":              post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
+		"a site whose answer this build misreads":  post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
+		"a host whose preview this build misreads": previews,
+		"a host whose offer this build misreads":   offers,
 	} {
 		if err == nil || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
-			t.Errorf("a site that %s fails as %q", what, err)
+			t.Errorf("%s fails as %q", what, err)
 		}
 	}
 	for _, code := range []RefusalCode{0, RefusalFull} {
 		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {
 			t.Errorf("a refusal of kind %d of which nothing prints reads %v, want one with no reason given", code, err)
+		}
+	}
+	for cause, wrote := range map[error]string{errors.New(long): link.PlainLine(long, link.PlainLineMax),
+		&Refusal{Code: RefusalFull, Reason: long}: link.PlainLine(long, link.PlainLineMax), errors.New("\x1b"): "no reason given"} {
+		var f refusalField
+		if f.Refuse(cause); f.Error != wrote {
+			t.Errorf("a refusal is written as %d bytes, %.200q; want %.200q", len(f.Error), f.Error, wrote)
 		}
 	}
 }

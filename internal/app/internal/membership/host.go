@@ -34,7 +34,7 @@ type Control struct{ m *Membership }
 func (c Control) BeginHosting(addr, authority, listing string) error {
 	return c.m.beginHostingLocked(addr, authority, listing)
 }
-func (c Control) Join(target string) error { return c.m.joinLocked(target) }
+func (c Control) Join(target, phrase string) error { return c.m.joinLocked(target, phrase) }
 func (c Control) Spectate(target string, slot uint8) error {
 	return c.m.spectateLocked(target, slot)
 }
@@ -76,9 +76,9 @@ func (c Control) JoinError() error  { return c.m.joinErrorLocked() }
 func (c Control) Leave() error      { return c.m.leaveLocked() }
 func (c Control) LeaveError() error { return c.m.leaveErrorLocked() }
 
-// SetPassphrase sets what this run's doors take and its dials show: the phrase
-// given, or one made for "new" or none, returned to be shown once. A run in a
-// session others hold keeps the one it has, which every door of that session takes.
+// SetPassphrase sets what this run's doors take, which its dials show a door that
+// asks: the phrase given, or one made for "new" or none, returned to be shown once. A
+// run in a session others hold keeps the one every door of that session takes.
 func (c Control) SetPassphrase(phrase string) (string, error) {
 	if phrase == "" || phrase == "new" {
 		phrase = network.GeneratePassphrase()
@@ -106,9 +106,10 @@ func (m *Membership) Passphrase() string {
 }
 
 // passphraseDoor is the credential this run's doors take, derived once: its own
-// passphrase's in a session it opened, the session's verifier in one it joined or
-// reopened holding no phrase (SessionOffer.Door); nil opens them. One that cannot
-// be had leaves the doors gated rather than open, since what gates them stands.
+// passphrase's in a session it opened or joined open, the session's verifier in one it
+// joined or reopened holding no phrase (SessionOffer.Door), nil in one gated without a
+// phrase, or by nothing. One that cannot be had leaves the doors gated rather than open,
+// since what gates them stands.
 func (m *Membership) passphraseDoor() *network.PassphraseDoor {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
@@ -123,8 +124,9 @@ func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 	var d *network.PassphraseDoor
 	var err error
 	switch {
-	// A session this run opened takes its phrase before what it last offered.
-	case m.cfg.Passphrase != "" && (m.midRunPort != nil || m.sessionOffer.Door == nil):
+	// A session this run opened takes its phrase before what it last offered; one it
+	// joined that is gated by no phrase takes none, its host's gate being the ticket.
+	case m.cfg.Passphrase != "" && (m.midRunPort != nil || m.sessionOffer.Door == nil && !m.sessionOffer.Gated):
 		d, err = network.NewPassphraseDoor(m.cfg.Passphrase)
 	case m.sessionOffer.Door != nil:
 		d, err = network.OpenDoor(m.sessionOffer.Door)
@@ -161,6 +163,26 @@ func (m *Membership) gatedLocked() bool {
 	return m.cfg.Passphrase != "" || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
 }
 
+// ticketGate is the one gate this run takes its router's tickets and orders at while its
+// session keeps its name, so an id is spent once. A ticket names the door it was signed
+// for, and this run's is the game it routes, by the name its tunnel holds as the dial
+// comes: "" in a run that routes none, and what no ticket names until that game has one.
+func (m *Membership) ticketGate() *network.TicketGate {
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	if m.tickets == nil || m.tickets.Session != m.cfg.SessionName {
+		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName, Door: func() string {
+			m.tunnelMu.Lock() // a handshake's goroutine asks, which holds no lock of the run's
+			defer m.tunnelMu.Unlock()
+			if m.game == nil {
+				return ""
+			}
+			return cmp.Or(m.game.Held().ID, "unnamed")
+		}}
+	}
+	return m.tickets
+}
+
 // ticketHook is the door's check of the site's ticket to play or to watch, for a
 // host whose doors take them (-admit ticket); nil for doors that take none. Every
 // dial reaches such a host from the router's address, so the join budget is charged
@@ -169,13 +191,9 @@ func (m *Membership) ticketHook(kind network.AdmissionKind) func(*network.Signed
 	if len(m.cfg.TicketKeys) == 0 {
 		return nil
 	}
-	m.sessionMu.Lock()
-	defer m.sessionMu.Unlock()
-	if m.tickets == nil {
-		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName}
-	}
+	gate := m.ticketGate()
 	return func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
-		body, err := m.tickets.Admit(shown, keys, kind)
+		body, err := gate.Admit(shown, keys, kind)
 		if err != nil {
 			return nil, err
 		}
@@ -197,13 +215,7 @@ func (m *Membership) Order(raw []byte) error {
 	if err := json.Unmarshal(raw, &shown); err != nil {
 		return errors.New("an order of another form")
 	}
-	m.sessionMu.Lock()
-	if m.tickets == nil {
-		m.tickets = &network.TicketGate{Keys: m.cfg.TicketKeys, Session: m.cfg.SessionName}
-	}
-	gate := m.tickets
-	m.sessionMu.Unlock()
-	body, err := gate.Order(&shown)
+	body, err := m.ticketGate().Order(&shown)
 	if err != nil {
 		return err
 	}
@@ -324,7 +336,9 @@ func accountSite(target string) (string, error) {
 	switch host := siteHost(target); {
 	case e.Scheme == link.SchemeSite && strings.HasPrefix(e.Addr, "https://"):
 		return e.Addr, nil
-	case e.Scheme != link.SchemeSite && host != "":
+	case e.Scheme != link.SchemeSite && strings.Contains(host, ":"):
+		return "https://[" + host + "]", nil // an IPv6 address
+	case e.Scheme != link.SchemeSite && !e.Hostless():
 		return "https://" + host, nil
 	}
 	return "", errors.New("a site is an https:// origin or its host")
@@ -406,7 +420,7 @@ func (c Control) RequestSession(site string, players, bots int, scenario string)
 	if bots < 0 || bots >= parameter.MaxPlayers {
 		return fmt.Errorf("bots must be 0..%d, beside at least one player", parameter.MaxPlayers-1)
 	}
-	return c.m.joinSessionLocked(site, players, bots, scenario, nil)
+	return c.m.joinSessionLocked(site, "", players, bots, scenario, nil)
 }
 
 func (c Control) SiteScenarios(site string) ([]engine.SiteScenario, string) {
@@ -609,10 +623,11 @@ func (m *Membership) receiveSessionRestart(from uint32, addr string) {
 		return // a coordinator hears its own broadcast back on a mesh; a driven run has no loop
 	}
 	// A host's own doors are bind addresses with no host or a router routing its game,
-	// and say the session stayed where this run joined it; a successor's address names
-	// a host, and says where.
-	if doors, router, err := config.HostDoors(addr); err == nil && (router != "" || doors[0].Hostless()) {
-		addr = ""
+	// and say the session stayed where this run joined it, as what is no door does; a
+	// successor's address names a host, and says where.
+	doors, router, err := config.HostDoors(addr)
+	if addr = ""; err == nil && router == "" && !doors[0].Hostless() {
+		addr = doors[0].Dialable()
 	}
 	if m.run.ReplaceWith(&RestartAsk{Rejoin: true, Join: addr}) {
 		m.ctx.SetStatusMessage("Session restarting; rejoining "+link.Shown(cmp.Or(addr, m.cfg.JoinAddress))+"...", parameter.StatusProgress)
@@ -620,12 +635,13 @@ func (m *Membership) receiveSessionRestart(from uint32, addr string) {
 	}
 }
 
-// joinLocked dials target while this run plays on, and replaces the run only once
-// the host has admitted it: a refusal leaves the game as it was. A run left alone
-// by its session may join another, and so may one whose session is its own bots',
-// which the next run seats in the new one. Caller MUST hold updateMutex.
-func (m *Membership) joinLocked(target string) error {
-	return m.joinSessionLocked(target, 0, 0, "", nil)
+// joinLocked dials target while this run plays on, showing its door phrase where one
+// is given, and replaces the run only once the host has admitted it: a refusal leaves
+// the game, and the run's own phrase, as they were. A run left alone by its session may
+// join another, and so may one whose session is its own bots', which the next run seats
+// in the new one. Caller MUST hold updateMutex.
+func (m *Membership) joinLocked(target, phrase string) error {
+	return m.joinSessionLocked(target, phrase, 0, 0, "", nil)
 }
 
 // spectateLocked is joinLocked for a session this run only watches, looking from
@@ -635,7 +651,7 @@ func (m *Membership) spectateLocked(target string, slot uint8) error {
 	if e, err := link.ParseEndpoint(target); err == nil && e.Scheme == link.SchemeSite {
 		return errors.New("a site makes sessions to join; spectate one by its own link")
 	}
-	return m.joinSessionLocked(target, 0, 0, "", &slot)
+	return m.joinSessionLocked(target, "", 0, 0, "", &slot)
 }
 
 // sessionRole is what a run is to its session, read from what the session wrote
@@ -716,28 +732,32 @@ func (m *Membership) joinErrorLocked() error {
 // joinSessionLocked dials target off the lock, a site's new session where it names
 // one, and replaces this run with one in that session: playing in it, or only
 // watching it from the slot watch names. Caller MUST hold updateMutex.
-func (m *Membership) joinSessionLocked(target string, players, bots int, scenario string, watch *uint8) error {
+func (m *Membership) joinSessionLocked(target, phrase string, players, bots int, scenario string, watch *uint8) error {
 	if err := m.joinErrorLocked(); err != nil {
 		return err
 	}
 	entering := func(s config.Membership, target string) (config.Membership, error) {
-		s, err := Joining(s, target)
+		s, err := Joining(s, target, phrase)
 		if err == nil && watch != nil {
 			s = Watching(s, *watch)
 		}
 		return s, err
 	}
-	doing, failed, ask := "Joining ", "Join failed: ", RestartAsk{Press: true}
+	doing, failed, ask := "Joining ", "Join failed: ", RestartAsk{Press: true, JoinPhrase: phrase}
 	if watch != nil {
 		doing, failed, ask = "Spectating ", "Spectate failed: ", RestartAsk{Watch: true, Follow: *watch}
 	}
 	// A site is asked for a session off the lock, since it answers once the pod is up.
 	site, err := link.ParseEndpoint(target)
 	next, wire, base := *m.cfg, *m.wiring, m.run.JoinBase()
-	if err == nil && site.Scheme != link.SchemeSite {
+	switch {
+	case err != nil:
+	case site.Scheme != link.SchemeSite:
 		if next, err = entering(*m.cfg, target); err == nil {
 			err = base.ValidateWith(next)
 		}
+	case phrase != "":
+		err = errors.New("a session a site makes takes no passphrase; join with none")
 	}
 	if err != nil {
 		return err
@@ -1058,12 +1078,12 @@ func (m *Membership) GameDoor() string {
 }
 
 // openAwayLocked starts who is away from a session this run opens: whom it kept a
-// place for, longest first. Who was on the way back to the session it left stays
-// with that session, as does a place it asked a Wraith there to give up: an
-// identity it hands out again is somebody new. Caller holds sessionMu and MUST hold
-// updateMutex.
+// place for, longest first. Who was on the way back to the session it left, or in
+// through a relay, stays with that session, as does a place it asked a Wraith there to
+// give up: an identity it hands out again is somebody new. Caller holds sessionMu and
+// MUST hold updateMutex.
 func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
-	m.awayOrder, m.yielding, m.returning, m.dropping = m.awayOrderLocked(kept), 0, nil, nil
+	m.awayOrder, m.yielding, m.returning, m.relayed, m.dropping = m.awayOrderLocked(kept), 0, nil, nil, nil
 	m.dismissWraith.Store(0)
 }
 
@@ -1402,9 +1422,7 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 		}
 		return nil, 0, err
 	}
-	if prior != nil {
-		m.places.release(prior)
-	}
+	m.letGo(prior)
 	m.places.keepFor(carried, m.firstTermKey())
 	for _, sys := range m.world.Systems() {
 		if s, ok := sys.(interface{ LeaveSession() }); ok {
@@ -1592,7 +1610,7 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	}
 	switch doors := m.sessionChain().Doors(); {
 	case len(doors) > 0 && shown:
-		line += ", relaying at " + strings.Join(doors, " ")
+		line += ", relaying at " + link.PlainLine(strings.Join(doors, " "), link.PlainLineMax)
 	case len(doors) > 0:
 		line += fmt.Sprintf(", relaying at %d door(s)", len(doors))
 	}
@@ -1857,7 +1875,8 @@ func (m *Membership) crossParticipantArrival(id link.PeerID, slot uint8) {
 
 // crossArrivalLocked is crossParticipantArrival under the world lock. A participant
 // back in a place its key took back is no longer away from here, and brings the
-// record it left with. Caller MUST hold updateMutex.
+// record it left with; the join a relay carried it by is spent. Caller MUST hold
+// updateMutex.
 func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionMu.Lock()
 	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
@@ -1868,6 +1887,7 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(m.sessionRoster[i].Holder),
 		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.returning[id].record}
 	delete(m.returning, id)
+	delete(m.relayed, id)
 	m.sessionRoster[i].Away = false
 	m.awayOrder = slices.DeleteFunc(m.awayOrder, func(away link.PeerID) bool { return away == id })
 	m.sessionMu.Unlock()

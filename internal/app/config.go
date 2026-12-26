@@ -243,6 +243,7 @@ func JoinNotice(notice, line string) string {
 func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.Notice, c.wiring.dialed, c.Membership.Bots, c.Play = next.Notice, nil, next.Bots, next.Play
 	c.wiring.membership.BotsCarried = c.wiring.membership.BotsCarried || next.Seated
+	c.Membership.JoinPlace = next.Place
 	c.Membership.Passphrase, c.wiring.membership.Door = next.Passphrase, next.Door
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
 	c.wiring.console, c.wiring.keys = next.Console, next.keys
@@ -271,10 +272,11 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	case next.Join == "" && next.Dialed != nil:
 		solo := c.alone()
 		c.wiring.dialed = next.Dialed
+		c.Membership.PassphraseForJoin = c.Membership.PassphraseForJoin && !next.Unasked
 		return c, solo
 	case next.Join != "":
 		solo := c.alone()
-		joined, err := membership.Joining(c.Membership, next.Join)
+		joined, err := membership.Joining(c.Membership, next.Join, next.JoinPhrase)
 		if err != nil { // parsed when latched, so a solo run is what is left
 			next.Dialed.Abandon(err)
 			solo.Notice = "Join failed: " + err.Error()

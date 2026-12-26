@@ -488,11 +488,11 @@ func (s Scenario) MarshalCompressed() ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// UnmarshalScenarioCompressed inflates a transferred body and reads it. The inflate
-// is bounded at the same ceiling the uncompressed form is held to, so a few
-// kilobytes on the wire cannot be made to allocate a megabyte here, and a stream
-// that claims to be larger is refused before anything parses it.
-func UnmarshalScenarioCompressed(name string, body []byte) (Scenario, error) {
+// UnmarshalScenarioCompressed inflates a transferred body and reads it as the scenario
+// digest names. The inflate is bounded at the same ceiling the uncompressed form is
+// held to, so a few kilobytes on the wire allocate no more here than a scenario may be,
+// and a stream that inflates past it or to another scenario is refused unparsed.
+func UnmarshalScenarioCompressed(name, digest string, body []byte) (Scenario, error) {
 	r := flate.NewReader(bytes.NewReader(body))
 	defer r.Close()
 	plain, err := io.ReadAll(io.LimitReader(r, parameter.ScenarioMaxBytes+1))
@@ -502,6 +502,9 @@ func UnmarshalScenarioCompressed(name string, body []byte) (Scenario, error) {
 	if len(plain) > parameter.ScenarioMaxBytes {
 		return Scenario{}, fmt.Errorf("scenario %s: inflates past the %d-byte ceiling",
 			name, parameter.ScenarioMaxBytes)
+	}
+	if got := digestOf(plain); got != digest {
+		return Scenario{}, fmt.Errorf("scenario %s: arrived as %s", name, got[:shortDigest])
 	}
 	return UnmarshalScenario(name, plain)
 }

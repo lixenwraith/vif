@@ -20,6 +20,11 @@ type AuthorityTerm uint64
 // FirstTerm is the term the instance that opens a session authors under.
 const FirstTerm AuthorityTerm = 1
 
+// maxTermUnkeyed is the last term an offer may name with no authority keys, as a
+// hand-built fixture's does: who adopts one holds an entry for every term up to it, so
+// this is near the most a frame could carry keys for.
+const maxTermUnkeyed = 1 << 10
+
 // AuthorityReport floods loss news beyond the lost authority's direct neighbors. A
 // notice names the term the lost authority held; a survivor that adopted a record
 // reports that record's term, and Via the neighbor it reaches its host through,
@@ -152,17 +157,29 @@ func (h HandoffRecord) Validate(roster []RosterEntry, chain SuccessionChain, hel
 		return fmt.Errorf("handoff names participant %d for term %d; this roster's candidate for it is %d",
 			h.Authority, h.Term, want)
 	}
-	// A record from a hand-built fixture names no term keys; one that names them
-	// names one a term, its author's last, since that is the key its passes bear.
-	if n := int(h.Term-FirstTerm) + 1; len(h.TermKeys) != 0 && len(h.TermKeys) != n {
-		return fmt.Errorf("handoff names the authority keys of %d terms; term %d is the %dth", len(h.TermKeys), h.Term, n)
+	if err := listsFit(h.Term, h.TermKeys, h.KeepOut); err != nil {
+		return fmt.Errorf("handoff %w", err)
 	}
+	// Its author's key is the last, since that is the key its passes bear.
 	if i := slices.IndexFunc(h.Roster, func(p RosterEntry) bool { return p.ID == h.Authority }); i >= 0 &&
 		len(h.TermKeys) != 0 && h.Roster[i].Key != "" && h.TermKeys[len(h.TermKeys)-1] != h.Roster[i].Key {
 		return errors.New("handoff names an authority key for its term that is not its author's")
 	}
-	if len(h.KeepOut) > parameter.KeepOutKept {
-		return fmt.Errorf("handoff keeps out %d keys; a session keeps %d at most", len(h.KeepOut), parameter.KeepOutKept)
+	return nil
+}
+
+// listsFit refuses the lists a session moves whole, in an offer as in a handoff record,
+// where no session wrote them: term keys that name one a term up to term, or none, as a
+// hand-built fixture's do, and no more kept out than a session keeps. Terms are compared
+// unsigned, since one past an int would read as fewer.
+func listsFit(term AuthorityTerm, termKeys, keepOut []string) error {
+	switch n := uint64(term-FirstTerm) + 1; {
+	case len(termKeys) != 0 && uint64(len(termKeys)) != n:
+		return fmt.Errorf("names the authority keys of %d terms; term %d is the %dth", len(termKeys), term, n)
+	case len(termKeys) == 0 && term > maxTermUnkeyed:
+		return fmt.Errorf("names no authority key of its %d terms", n)
+	case len(keepOut) > parameter.KeepOutKept:
+		return fmt.Errorf("keeps out %d keys; a session keeps %d at most", len(keepOut), parameter.KeepOutKept)
 	}
 	return nil
 }

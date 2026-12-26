@@ -1590,9 +1590,10 @@ What would close it:
 - Guide: [Multi-player §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
 A start gate's press names a kept place by its slot's digit, which a touch cannot
-say: a tap takes the first place that waits. Closes with the waiting slots as
-buttons on each start screen and under the gate's ask, beside the one that resets
-the identity.
+say: a tap takes the first place that waits, and one kept at another host not at all,
+joining anew beside it. Closes with the waiting slots as buttons on each start
+screen and under the gate's ask, those kept elsewhere among them, beside the one that
+resets the identity.
 
 ### Close what a relayed player's departure still leaves open
 
@@ -2166,17 +2167,16 @@ with each guard off.
 - Priority: P2
 - Status: open to contribution
 - Affected files: `internal/event` (`wire_test.go`), `internal/snapshot`
-  (`codec_test.go`), `internal/network` (`fuzz_test.go`, `mux_test.go`),
-  `tool/vif-router` (`proxy_protocol_test.go`)
+  (`codec_test.go`), `tool/vif-router` (`proxy_protocol_test.go`)
 - Guide: [Development §5](development.md#5-validation-and-tests)
 
-Fuzz targets stand over the handshake's frames, the signed tokens, a beacon, a
-WebSocket frame, a player frame, and what `pkg/network` decodes: an opened stream's
-segments, a feed's records, the chunk assembly and an address. None reads a wire batch
-and its payloads (`fillValue`), a capture, a manifest, a shard set and a request
-(`filledWorld`), the dialer's side of the join (`scripted`, `frames`), the mux's
-frames (`rawPeer`), or the PROXY header and route frame. Owed: a target each that takes
-its input whole or refuses it, seeded from the encoder its package's tests hold.
+Fuzz targets stand over both ends of the handshake, the peer link, a control
+connection's streams, the signed tokens, a beacon, a WebSocket frame, a player frame,
+and what `pkg/network` decodes: an opened stream's segments, a feed's records, the chunk
+assembly and an address. None reads a wire batch and its payloads (`fillValue`), a
+capture, a manifest, a shard set and a request (`filledWorld`), or the PROXY header and
+route frame. Owed: a target each that takes its input whole or refuses it, seeded from
+the encoder its package's tests hold.
 
 ### Pin the netcode rules only examples hold
 
@@ -2209,29 +2209,15 @@ Rules the documents state that a test would not miss:
 - Priority: P3
 - Status: open to contribution
 - Affected files: `internal/system/network.go` (`actorSlot`, `noteOwnCommit`,
-  `receiveSessionRestart`, `addParticipant`), `internal/converge/correction.go`,
-  `internal/app/internal/membership` (`relay.go`, `session.go`),
-  `internal/network` (`session.go`, `tunnel.go`), `internal/paths/paths.go`
+  `addParticipant`), `internal/converge/correction.go`
 - Guide: [Multiplayer §2](multi-player.md#2-current-contract)
 
 - An input's slot stands for a cursor before it is range-checked (`actorSlot`).
 - An own epoch's returned copy is believed about its number (`noteOwnCommit`):
   refuse one at or past the epoch being produced.
-- A restart's address is dialed as sent: parse it, and refuse a site's scheme.
 - A participant's name is shown as the roster carries it: the announcement's
   filter, shared, with a ceiling.
 - The correction and pump loops start without the crash handler (`core.Go`).
-- One relay's challenges can push out another's (`issueRelayNonce`): a share a
-  relay.
-- A pass's kind is not checked at the door (`checkPass`).
-- Handshake frames past the admission are read at the wire's ceiling, and a
-  scenario is deflated anew for each request: a bound a step, and the body kept.
-- A dial proves every place it keeps, past the count a door takes (`PlacesKept`).
-- A received scenario is parsed before its digest is compared.
-- A place file's mode, a link in its place and its size are not looked at
-  (`lockPlace`): `Lstat`, refuse what others may read, bound the read.
-- The hub compares a resume token with `==`, and one address ages other hosts'
-  kept names out: a constant-time compare, and its own oldest first.
 
 ### Run the fuzz targets and the divergence gate in CI
 
@@ -2416,28 +2402,8 @@ confirming a relay's admission, a successor's record carrying no more than the
 roster lets it, the verifier's reach), which needs a limit, and which is accepted as
 the price of play without a server; then plug the holes found, one PR each. A relay
 names the relay behind it that asked for a join (`RelayJoin.Path`), which the
-authority holds only to naming nobody it has a link to: a relay can ask as any
-participant behind another.
-
-### Bind a dial's key proof to its channel and its kept places to their host
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/network/admission.go`, `internal/network/session.go`
-  (`askAdmission`, `answerAdmission`), `internal/network/identity.go`,
-  `internal/app/internal/membership/place.go` (`proofs`, `keptFor`), `relay.go`
-  (`relayedKeys`), `tool/vif-router/tcp_proxy.go`, `standin.go`
-- Guide: [Auth and session design §3.2](auth-session-design.md#32-participant-keys),
-  [§3.5](auth-session-design.md#35-passphrase-doors)
-
-`Key.Prove`, `SignProof`, `VerifyProof` and `VerifyProofs` take a `binding` every
-caller leaves nil, and a dial proves the places it keeps for whatever session a
-door's question names. Owed: where a door binds (`AuthResponse.Binds`) and the dial
-was shown a leaf, the proof signs what the passphrase exchange binds to
-(`exchangeBinding`, `AuthRequest.Bound`), the router and a relay's authority
-verifying under the same; and a dial offers a kept place only at the host it was
-kept under (`place.Link`) or one its session's chain named, a place elsewhere being
-the player's to ask for (`-place`). `ProtocolVersion` goes up.
+authority holds only to naming a participant, not itself, that it has no link to: a
+relay can ask as any participant behind another.
 
 ### Review what a relay hosts once its host is gone
 
@@ -2479,16 +2445,10 @@ What it still leaves:
   whose process restarts as its relay forks proves no place at the fork's door,
   which names another session than its key was kept for, and is turned away; and a
   door the router publishes is covered by no test.
-- A holder is the joiner's own word at the host (`noteJoinerReport`), so a place a
-  direct guest of the host claimed was a relayed person's bot is kept too, and that
-  person's own `-relay` door could seat it.
 - `:host <addr> migrate` on the kept session moves a policy its people already hold
   as pinned: `beginHostingLocked` guards only a successor asking to pin, so the
   people who came back at `returnAcceptor` give up at this host's loss while its
   newcomers walk the list. Refuse a word other than the session's, as there.
-- A relayed join whose relay loses its uplink before the join crosses in may leave
-  its roster entry on the host (`relayRelease` drops `tellAuthority`'s false), read
-  in code alone: that key would then be refused through that relay as a stale link.
 
 ### Derive a door's passphrase off the world lock
 
@@ -2580,6 +2540,45 @@ it as its address while the route frame still names the session, so the router p
 on another door or on none. Closed by taking the door as a `:join` takes its target
 (`membership.Joining`): the link's address, and its name where it has one, with a test
 over a router's stand-in (`routerStandIn`).
+
+### Bring a restarted session's guests back to its door
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/app/internal/membership/host.go` (`receiveSessionRestart`,
+  `changeScenarioLocked`), `internal/system/network.go` (`receiveSessionRestart`)
+- Guide: [Services §7.2](services-and-networking.md#72-join-identity-and-who-decides-it)
+
+A scenario change tells the guests where the session reopens, and two notices miss:
+
+- A successor on the default listener says `:port`, which a guest reads as the session
+  staying at the address it joined by, the first host's, gone since; and a first host
+  that binds a named address sends there a guest that came in by another. The chain
+  tells the two apart as a redial reads it (`redial`): it names a successor's host, to
+  dial at the reopened door's port, and never the first, whose guests go back to the
+  address each came in by.
+- The notice is the host's whole door list within `MaxSessionName` (64 bytes), so one at
+  a tcp door, a `wss` one and a router with a long name is dropped unread. An address's
+  bound (`link.PlainLineMax`) holds it.
+
+### Have each door behind the router name the certificate its dials are shown
+
+- Priority: P2
+- Status: open to contribution
+- Affected files: `internal/network/tunnel.go` (`DoorTunnel`),
+  `internal/network/admission.go` (`leafOf`), `tool/vif-router/tcp_proxy.go`
+  (`exchange`)
+- Guide: [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)
+
+A door published through the router names the leaf its tunnel was shown as it opened,
+and a native dial binds its proofs to the one it is shown itself. Where the two
+differ the dial stops, and says so (`errOtherLeaf`): on a `wss` route that serves a
+certificate of its own always, and once the edge renewed its own under a standing
+tunnel until the control connection is dialed anew. A page, which reads no leaf,
+joins. A pod, which the router dials in the clear, names none, so a dial's proofs
+there are bound to none. Owed: a question that names the certificate each route shows
+its dials now, which the door or the router learns, with a test over two leaves and
+over the route.
 
 ### Drop a participant and drain from the router
 
