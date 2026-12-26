@@ -430,19 +430,19 @@ const (
 	// repaired selectively until it answers again.
 	SnapshotManifestSilenceCorrections = 3
 
+	// SnapshotProjectTicks is how far behind its receiver's clock a capture may be and
+	// still be projected to it: one convergence floor, and the ticks a crossing may land
+	// late past it. One further behind is refused, and what retention keeps feeds the rest.
+	SnapshotProjectTicks = SnapshotFloorKeyframeTicks + NetworkCommitLateTicks
+
 	// SnapshotReplayTicks, SnapshotReplayRecords and SnapshotReplayBytes bound what an
-	// instance retains of one source's crossings for replay after a correction: the useful
-	// span (one convergence floor), a participant acting far faster than the cadence, and a
-	// pathological payload. A replay that needs a dropped record of its own is refused
-	// whole, since a partial one is a guess; the others' go as far as they reach.
-	SnapshotReplayTicks   = SnapshotFloorKeyframeTicks
+	// instance retains of one source's crossings for replay after a correction: the longest
+	// projection's ticks and those its first may have been committed late by, a participant
+	// acting far faster than the cadence, and a pathological payload. With one of its own
+	// dropped it replays none, a partial replay being a guess; the others' go as they reach.
+	SnapshotReplayTicks   = SnapshotProjectTicks + NetworkCommitLateTicks
 	SnapshotReplayRecords = 512
 	SnapshotReplayBytes   = 256 << 10
-
-	// SnapshotProjectTicks is how far behind its receiver's clock a capture may be and
-	// still be projected to it: what retention holds, and the ticks a crossing may land
-	// late past it. Nothing kept would feed a longer projection, so it is refused.
-	SnapshotProjectTicks = SnapshotReplayTicks + NetworkCommitLateTicks
 
 	// PredictionLedgerMax bounds the shared derivations a guest holds waiting for an
 	// authoritative world to prove them. Unlike the replay suffix it overflows by

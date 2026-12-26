@@ -143,42 +143,39 @@ func TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource(t *testing.T) {
 	}
 }
 
-// TestTheScheduleIsBoundedByCountAndByBytes covers both ceilings. Two bounds
-// because a peer can spend the budget either way: many small artifacts, or few
-// large ones; each is one participant's share, so a flood fills only its own.
+// TestTheScheduleIsBoundedByCountAndByBytes: a peer can spend the schedule either way, by
+// many small artifacts or by few large ones. Each source fills a share of its own and no
+// other's, and the shares of the players a session seats are the whole: with those full one
+// more identity finds no room.
 func TestTheScheduleIsBoundedByCountAndByBytes(t *testing.T) {
 	t.Parallel()
-
-	t.Run("count", func(t *testing.T) {
-		t.Parallel()
+	const epochs = 8
+	for _, tc := range []struct {
+		by             string
+		artifacts, pad int
+		share          int
+	}{
+		{"count", 128, 0, parameter.NetworkScheduledPerSource},
+		{"bytes", 8, 8 << 10, parameter.NetworkScheduledBytes / parameter.MaxPlayers >> 13},
+	} {
 		s := boundsSystem(t)
-		for epoch := range uint64(64) {
-			s.scheduleCrossings(1, boundsBatch(t, 2, epoch+1, 10, 128, 0))
+		for n := range parameter.MaxPlayers + 1 {
+			held, room := scheduledCount(s), tc.share
+			if n == parameter.MaxPlayers {
+				room = 0
+			}
+			for epoch := range uint64(epochs) {
+				s.scheduleCrossings(1, boundsBatch(t, uint32(n+1), epoch+1, 10, tc.artifacts, tc.pad))
+			}
+			if got := scheduledCount(s) - held; got != room {
+				t.Fatalf("by %s, source %d has %d of its %d artifacts scheduled beside %d of the others', want %d",
+					tc.by, n+1, got, epochs*tc.artifacts, held, room)
+			}
 		}
-		if got := scheduledCount(s); got > parameter.NetworkScheduledPerSource {
-			t.Fatalf("held %d artifacts from one peer, its share is %d", got, parameter.NetworkScheduledPerSource)
+		if got, want := s.statScheduleFull.Load(), int64(epochs*tc.artifacts*(parameter.MaxPlayers+1)-scheduledCount(s)); got != want {
+			t.Fatalf("by %s, %d artifacts were counted turned away, want %d", tc.by, got, want)
 		}
-		if s.statScheduleFull.Load() == 0 {
-			t.Fatal("the count ceiling turned nothing away")
-		}
-	})
-
-	t.Run("bytes", func(t *testing.T) {
-		t.Parallel()
-		s := boundsSystem(t)
-		for epoch := range uint64(64) {
-			s.scheduleCrossings(1, boundsBatch(t, 2, epoch+1, 10, 8, 8<<10))
-		}
-		s.mu.Lock()
-		held := s.scheduledBytes
-		s.mu.Unlock()
-		if held > parameter.NetworkScheduledBytes/parameter.MaxPlayers {
-			t.Fatalf("held %d bytes from one peer, its share is %d", held, parameter.NetworkScheduledBytes/parameter.MaxPlayers)
-		}
-		if s.statScheduleFull.Load() == 0 {
-			t.Fatal("the byte ceiling turned nothing away")
-		}
-	})
+	}
 }
 
 // TestDrainingTheScheduleReturnsItsBudget pins the accounting. A ceiling that only

@@ -294,10 +294,10 @@ type NetworkSystem struct {
 type localCrossing struct {
 	frame event.ScheduledWireFrame
 
-	// produced is the tick this instance published the artifact on — the epoch it
-	// belongs to, not the tick the session applies it at. It bounds retention age;
-	// the frame's source-local sequence, compared against the capture's fence for
-	// this source, decides whether a particular correction already contains it.
+	// produced is the tick this instance published the artifact on, or again at a
+	// handoff: the epoch it belongs to, not the tick the session applies it at. The
+	// frame's source-local sequence, compared against the capture's fence for this
+	// source, decides whether a particular correction already contains it.
 	produced uint64
 	origin   event.Origin
 	bytes    int
@@ -1403,10 +1403,11 @@ func barrierBound(et event.EventType) bool {
 	}
 }
 
-// retainLocked keeps an own crossing for projection. Ticks hold the suffix inside
-// what a correction can rebase onto, records bound a fast producer and bytes a
-// pathological payload. lostSeq refuses a suffix with a hole past the correction
-// fence: that is a different history, not a shorter one. Caller holds mu.
+// retainLocked keeps an own crossing for projection. Ticks, from the one it is due at
+// or went out again on, hold the suffix inside what a correction can rebase onto,
+// records bound a fast producer and bytes a pathological payload. lostSeq refuses a
+// suffix with a hole past the correction fence: that is a different history, not a
+// shorter one. Caller holds mu.
 func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick uint64, origin event.Origin) {
 	rec := localCrossing{
 		frame:    event.ScheduledWireFrame{Frame: frame, ApplyTick: applyTick},
@@ -1417,13 +1418,9 @@ func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick 
 	s.suffix = append(s.suffix, rec)
 	s.suffixBytes += rec.bytes
 
-	horizon := uint64(0)
-	if produced > parameter.SnapshotReplayTicks {
-		horizon = produced - parameter.SnapshotReplayTicks
-	}
 	cut, bytes := 0, s.suffixBytes
 	drop := func() { bytes -= s.suffix[cut].bytes; cut++ }
-	for cut < len(s.suffix) && s.suffix[cut].produced < horizon {
+	for max(s.suffix[cut].produced, s.suffix[cut].frame.ApplyTick)+parameter.SnapshotReplayTicks < produced {
 		drop()
 	}
 	for len(s.suffix)-cut > parameter.SnapshotReplayRecords {
@@ -1457,14 +1454,17 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 	newest := batch[len(batch)-1].applyTick
 	var records, bytes [participantSlots]int
 	first := len(s.applied) // what is kept gathers from the end, in its order
-	for _, a := range slices.Backward(s.applied) {
+	for i := len(s.applied) - 1; i >= 0; i-- {
+		a := &s.applied[i]
 		records[a.source], bytes[a.source] = records[a.source]+1, bytes[a.source]+frameBytes(a.frame)
 		if a.applyTick+parameter.SnapshotReplayTicks >= newest && records[a.source] <= parameter.SnapshotReplayRecords && bytes[a.source] <= parameter.SnapshotReplayBytes {
-			first--
-			s.applied[first] = a
+			if first--; first != i {
+				s.applied[first] = *a
+			}
 		}
 	}
-	s.applied = slices.Delete(s.applied, 0, first)
+	clear(s.applied[:first]) // cut off the front, the rest moving only as an append outgrows it
+	s.applied = s.applied[first:]
 }
 
 // RetainedAfter returns the applied artifacts a capture at tick with these fences
@@ -2628,7 +2628,7 @@ func (s *NetworkSystem) exchanges(kind link.MessageType, from uint32) bool {
 // noteAuthorityTick takes what an epoch of the authority's says of its clock. One past
 // the apply window is refused, and one alone could name any tick, so it is believed once
 // another stands within a window of it: a run that stopped hears how far behind it is,
-// whatever it missed, and no single epoch moves the horizon.
+// whatever it missed, and no single epoch past that window moves the horizon.
 func (s *NetworkSystem) noteAuthorityTick(produced uint64) {
 	const window = parameter.NetworkApplyWindowTicks
 	produced = min(produced, parameter.SnapshotTickMax)
@@ -2981,7 +2981,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statScheduleFull.Add(int64(overflowed))
 		s.world.Log().Warn("net", "msg", "barrier schedule full",
 			"source", batch.Source, "produced_tick", batch.ProducedTick,
-			"dropped", overflowed, "held", held, "bytes", s.scheduledBytes)
+			"dropped", overflowed, "held", held, "bytes", heldBytes)
 	}
 	if superseded > 0 {
 		s.statSuperseded.Add(int64(superseded))

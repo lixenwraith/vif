@@ -470,12 +470,12 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 	}
 }
 
-// TestACorrectionIsTakenOffTheWayUpAlone: a correction's chunk is assembled, and passed to
+// TestACorrectionIsTakenOffTheWayUpWhereThereIsOne: a correction's chunk is assembled, and passed to
 // those behind this instance, off its way up, the authority's link or its relay's, and off
 // no other link; with no way up off any, as a later host's comes beside its record. The
 // authority takes none, so it passes none on. One describing a tick past the horizon, or a
 // run past the next, is refused, and a transfer after it completes.
-func TestACorrectionIsTakenOffTheWayUpAlone(t *testing.T) {
+func TestACorrectionIsTakenOffTheWayUpWhereThereIsOne(t *testing.T) {
 	t.Parallel()
 	const tick = 100
 	chunks := func(run, tick uint64) [][]byte {
@@ -621,6 +621,7 @@ func TestAStoppedRunHearsHowFarItsAuthorityWent(t *testing.T) {
 		}
 	}
 	s.Init()
+	s.scheduleCrossings(1, rawBatch(t, 1, tick+went+window+2)) // beside the last far one of the run before
 	if got := s.Horizon(); got != tick+window {
 		t.Fatalf("in a new run a correction may describe tick %d, want its clock's window %d", got, tick+window)
 	}

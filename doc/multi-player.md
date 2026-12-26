@@ -281,19 +281,19 @@ late-arriving record lives.
 
 The projection is fed what the capture does not contain and this instance applied
 after it: its own ordinary crossings past the capture's fence for its source, the
-other participants' ordinary crossings past theirs, and the barrier-bound artifacts
-due after the capture's tick, each at its own apply tick. Fences, not ticks, choose
-membership; production ticks only bound retention age. The live barrier is the one
-source: it retains each artifact until a capture read at or past it is installed,
-and the staging world's barrier, which outlives an install, schedules nothing of
-its own, so each projection applies an artifact once. A crossing still pending on
-the live barrier is not fed — the barrier applies it at its tick, or its next once
-that has passed, and an install leaves the barrier and the D-18 queue alone.
-Retention is bounded by ticks, and each source's by records and bytes, so one that
-crosses far faster than the rest drops its own; if the local suffix has a hole, none
-of this instance's own crossings are fed and the replay is reported skipped, rather
-than guessing at a partial history; the others' and the barrier-bound ones still
-are.
+other participants' ordinary crossings past theirs, and the barrier-bound
+artifacts due after the capture's tick, each at its own apply tick. Fences, not
+ticks, choose membership; the tick a crossing was due at only bounds its age. The
+live barrier is the one source: it retains each artifact until a capture read at
+or past it is installed, and the staging world's barrier, which outlives an
+install, schedules nothing of its own, so each projection applies an artifact
+once. A crossing still pending on the live barrier is not fed — the barrier
+applies it at its tick, or its next once that has passed, and an install leaves
+the barrier and the D-18 queue alone. Retention is bounded by ticks, and each
+source's by records and bytes, so one that crosses far faster than the rest drops
+its own; if the local suffix has a hole, none of this instance's own crossings are
+fed and the replay is reported skipped, rather than guessing at a partial history;
+the others' and the barrier-bound ones still are.
 
 The whole commit — projection and write — runs under the live world lock, so no
 live tick can land between the tick the projection reached and the write. The write
@@ -306,16 +306,17 @@ an install does not write, as the run's tick: `World.tick` stays as built, and t
 header's `TickInterval` moves only the clock. Without it a projection plays ticks
 the live world does not (`TestAStagingWorldPlaysItsRunsTick`).
 
-A projection goes no further than retention feeds it. A capture more than
-`SnapshotProjectTicks` (80) behind the clock, the `SnapshotReplayTicks` a crossing is
-kept and the `NetworkCommitLateTicks` one may land late, is refused ahead of its
-staging, and again under the live lock, since the clock went on meanwhile; so is one
-whose game a reset ended there. Nothing of the live world has moved by then. A guest
-whose host stood still is that far past everything it is sent: it installs nothing
-and answers no index while its pacing stands the gap out (§3.5), since nothing it
-asked for could be installed, and the first index inside the span it answers with the
-need of a whole world. Its host reads the silence as it does a lost answer's, and
-sends it bodies with the index beside each, so the first it answers ends that.
+A projection goes no further than `SnapshotProjectTicks` (80), and retention keeps
+all that one as long may lack, `SnapshotReplayTicks` (100) of crossings, the first of
+which may have been committed `NetworkCommitLateTicks` past the tick it was due at. A
+capture further behind the clock is refused ahead of its staging, and again under the
+live lock, since the clock went on meanwhile; so is one whose game a reset ended
+there. Nothing of the live world has moved by then. A guest whose host stood still is
+that far past everything it is sent: it installs nothing and answers no index while
+its pacing stands the gap out (§3.5), since nothing it asked for could be installed,
+and the first index inside the span it answers with the need of a whole world. Its
+host reads the silence as it does a lost answer's, and sends it bodies with the index
+beside each, so the first it answers ends that.
 
 A capture ahead of the clock is a join or a jump and is adopted at its own tick, a
 jump's no further than the horizon its chunks were taken inside ([Services
@@ -1764,13 +1765,14 @@ content among it.
   writes as it closes each tick: its slot, then every store a player entity may sit
   in as integers, a row a component's leaves in declaration order
   (`player_frame_gen.go`), a float as its count of `FeedPlayerQuantum` (1/256), an
-  entity as its step from the one before, a leaf a column. A coder's first frame,
-  and the first under each cut of the feed, is whole, so a viewer that begins at any
-  starting point holds it; any other carries each store's rows gone, rows set and,
-  of a row that changed, every leaf's difference. After the stores comes what its
-  player sees that no store holds: the explosion centers, whole, as they change and
-  never as they age (`TransientResource.ExplosionSeq`), so a blast only its player's
-  instance drew, a special fire's, is drawn too, and the view of the cursor it drives
+  entity as its step from the one before, a leaf a column. A coder's first frame, the
+  first under each cut of the feed, so that a viewer that begins at any starting
+  point holds it, and one more than `FeedPlayerStaleTicks` after the last are whole;
+  any other carries each store's rows gone, rows set and, of a row that changed,
+  every leaf's difference. After the stores comes what its player sees that no store
+  holds: the explosion centers, whole, as they change and never as they age
+  (`TransientResource.ExplosionSeq`), so a blast only its player's instance drew, a
+  special fire's, is drawn too, and the view of the cursor it drives
   (`CursorViewComponent`: error flash, burst, energy blink) as that changes; a whole
   frame carries both.
 - **A frame's budget** is `FeedPlayerFrameBytes` (512) of changed rows: the stores
