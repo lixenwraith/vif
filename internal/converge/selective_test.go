@@ -183,18 +183,19 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 // TestAnIndexIsComparedWithTheWorldAsInstalled: a body one drain brings with an index is
 // installed over what the ticks it names were read of. At its tick still, the index is
 // compared with the world as installed; past it, where every row that moves would differ, it
-// waits for the next, whose tick is read as it closes. One with none to wait for, or whose
-// guest wants a whole world whatever it says, is answered off its tick and counted.
+// waits for the next, whose tick is read as it closes, unless the install moved nothing. One
+// with none to wait for, or whose guest wants a whole world, is answered off its tick.
 func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 	t.Parallel()
 	const cadence = parameter.SnapshotCorrectionTicks
 	for _, tc := range []struct {
 		past               uint64 // of the index's tick, as it is answered
-		wants              bool
+		level, wants       bool
 		proves, left, asks bool
 	}{
 		{past: 0, proves: true},
 		{past: 1, left: true},
+		{past: 1, level: true, proves: true},
 		{past: 1, wants: true, asks: true},
 		{past: cadence, asks: true},
 	} {
@@ -210,7 +211,9 @@ func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 		}
 		host.world.advance(1)
 		tick := host.world.Position().Tick
-		diverge(guest, 9)
+		if !tc.level {
+			diverge(guest, 9)
+		}
 		guest.c.selectiveMu.Lock()
 		guest.c.selective.want = []uint64{tick, tick + 1}
 		guest.c.selectiveMu.Unlock()
@@ -233,8 +236,8 @@ func TestAnIndexIsComparedWithTheWorldAsInstalled(t *testing.T) {
 		deliver([]*run{guest}, 1)
 		proves, counted := guest.stat("snapshot.corrections_hash_only") > proved, guest.stat("snapshot.manifests_off_tick") > off
 		if answered := guest.stat("snapshot.request_bytes") > asked; proves != tc.proves || counted != tc.asks || answered == tc.left {
-			t.Errorf("%d ticks past the index of tick %d, a world wanted %t: proved %t, compared off its tick %t, answered %t, want %+v",
-				tc.past, tick, tc.wants, proves, counted, answered, tc)
+			t.Errorf("%d ticks past the index of tick %d: proved %t, compared off its tick %t, answered %t, want %+v",
+				tc.past, tick, proves, counted, answered, tc)
 		}
 		if !tc.left {
 			continue

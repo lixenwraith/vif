@@ -298,8 +298,12 @@ func (s *stub) InstallCapture(cap snapshot.SharedCapture) (engine.WorldDifferenc
 	} else {
 		cap = s.after(cap, s.stamp.Tick-cap.Header.Tick)
 	}
+	var diff engine.WorldDifference
+	if !slices.Equal(s.world.World.Positions, cap.World.Positions) {
+		diff = engine.WorldDifference{Entries: 1, Entities: 1}
+	}
 	s.world = cap
-	return engine.WorldDifference{Entries: 1, Entities: 1}, nil
+	return diff, nil
 }
 
 func (s *stub) VerifyCaptureIdentity(snapshot.CaptureHeader) error { return nil }
