@@ -168,6 +168,35 @@ func TestASessionStandsStillWhileItsHostChanges(t *testing.T) {
 	}
 }
 
+// TestASurvivorIsCarriedWhereItsReportNames: a survivor that follows the next host
+// through its relay names that relay in its report, which its host resumes on, so it is
+// heard on the relay's link alone from there, with no artifact of its read yet.
+func TestASurvivorIsCarriedWhereItsReportNames(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x5EEDBEEF, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2, 3)
+	localCursors(t, apps)
+	primeRetention(t, apps)
+
+	closeParticipant(apps[0])
+	next, survivors := apps[1], apps[1:]
+	if !settleAuthority(t, survivors, func() bool {
+		return next.authority.State().Authoring() && !next.Context().TimeCtl.Held()
+	}) {
+		t.Fatalf("participant 2 never resumed the session: %+v", authorityOf(next))
+	}
+	var on uint32
+	next.World().RunSafe(func() {
+		for _, sys := range next.World().Systems() {
+			if c, ok := sys.(interface{ Carrier(uint32) uint32 }); ok {
+				on = c.Carrier(4)
+			}
+		}
+	})
+	if on != 3 {
+		t.Fatalf("as participant 2 resumes, participant 4, behind participant 3, is carried on link %d, want 3", on)
+	}
+}
+
 // TestTheFirstGuestSucceedsAHostThatLeaves is the case every real session is, and the
 // one a quorum rule could never serve: one survivor out of a roster of two is a
 // majority of nothing, so under a vote it could only fork — a guest playing on with a
