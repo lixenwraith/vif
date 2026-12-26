@@ -379,7 +379,7 @@ func (s *CombatSystem) knockbackImpulse(target core.Entity, dirX, dirY float64, 
 // program or a crossing asks: half what a row may say, room for a push before it moves again.
 const bodySpeedMax = component.SpeedMax / 2
 
-// throw lands a knockback on a body.
+// throw lands a knockback on a body, which flies no faster for one that adds to its speed.
 func throw(k *physics.Kinetic, impulseX, impulseY float64, mode physics.ImpulseMode) {
 	physics.ApplyImpulseMode(k, impulseX, impulseY, mode)
 	k.VelX, k.VelY = vmath.ClampMagnitude(k.VelX, k.VelY, bodySpeedMax)

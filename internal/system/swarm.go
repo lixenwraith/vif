@@ -534,8 +534,8 @@ func (s *SwarmSystem) charge(c *swarmCtx) {
 	if k == nil {
 		return
 	}
-	// No less than the tick: a step sooner than its end would carry it past the cell
-	remaining := max((sw.Machine.Duration - sw.Machine.Elapsed).Seconds(), c.dtSec)
+	// Positive: an expired charge leaves on its timeout before this tick
+	remaining := (sw.Machine.Duration - sw.Machine.Elapsed).Seconds()
 	k.VelX = (sw.ChargeTargetX - k.PreciseX) / remaining
 	k.VelY = (sw.ChargeTargetY - k.PreciseY) / remaining
 	c.hitWall = s.integrateAndSync(c.entity, c.dtSec)

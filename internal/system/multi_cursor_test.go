@@ -14,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/profile"
 	"github.com/lixenwraith/vif/pkg/position"
+	"github.com/lixenwraith/vmath/physics"
 )
 
 func TestSnakePursuitKeepsItsRouteUntilAReachableTargetIsMuchCloser(t *testing.T) {
@@ -1080,28 +1081,34 @@ func TestAHitOfNoVelocityMovesNothing(t *testing.T) {
 	}
 }
 
-// TestAHitThrowsNoFasterThanARowSays: a wind throws at the speed its hit carries, which a
-// participant's crossing names. However great, its target ends at a speed its row may say,
-// thrown by a strength it may, and one a gale blows at throws as it did.
+// TestAHitThrowsNoFasterThanARowSays: a gale throws at the speed its hit carries, which a
+// participant's crossing names, and a tracer adds to what a drain flies at. However great
+// either is, the target ends at bodySpeedMax at most, its window opened at no more.
 func TestAHitThrowsNoFasterThanARowSays(t *testing.T) {
 	w, first, _ := testCursorWorld(t)
 	combat := ready(NewCombatSystem(w)).(*CombatSystem)
 	target := w.CreateEntity(core.DomainShared)
 	w.Positions.SetPosition(target, component.PositionComponent{X: 8, Y: 5})
-	for _, carried := range []float64{parameter.BoostGaleWind, 1e7, 1e60, 1e99} {
-		w.Components.Kinetic.SetComponent(target, component.KineticComponent{})
+	for _, tc := range []struct {
+		attack  component.CombatAttackType
+		carried float64
+	}{
+		{component.CombatAttackGale, parameter.BoostGaleWind}, {component.CombatAttackGale, 1e7},
+		{component.CombatAttackGale, 1e99}, {component.CombatAttackTracer, 40},
+	} {
+		w.Components.Kinetic.SetComponent(target, component.KineticComponent{Kinetic: physics.Kinetic{VelX: bodySpeedMax}})
 		w.Components.Combat.SetComponent(target, component.CombatComponent{
-			OwnerEntity: target, CombatEntityType: component.CombatEntitySwarm, HitPoints: 1 << 20,
+			OwnerEntity: target, CombatEntityType: component.CombatEntityDrain, HitPoints: 1 << 20,
 		})
 		combat.applyHitDirect(&event.CombatAttackDirectRequestPayload{
 			OwnerEntity: first, OriginEntity: first, TargetEntity: target, HitEntity: target,
-			OriginVelX: carried, HasVelocity: true, AttackType: component.CombatAttackGale,
+			OriginVelX: tc.carried, HasVelocity: true, AttackType: tc.attack,
 		})
 		k, _ := w.Components.Kinetic.GetComponent(target)
 		c, _ := w.Components.Combat.GetComponent(target)
 		speed, strength := math.Hypot(k.VelX, k.VelY), c.KineticStrength
 		if most := bodySpeedMax * (1 + 1e-9); !(speed > 0 && speed <= most && strength > 0 && strength <= most) {
-			t.Errorf("a gale at %g throws its target at %g with strength %g, want neither past %g", carried, speed, strength, bodySpeedMax)
+			t.Errorf("a %v at %g throws its target at %g with strength %g, want neither past %g", tc.attack, tc.carried, speed, strength, bodySpeedMax)
 		}
 	}
 }

@@ -1,5 +1,7 @@
 package parameter
 
+import "time"
+
 // Data species: species a scenario defines by behavior programs
 const (
 	// BehaviorProgramsMax is how many programs a scenario may declare, the rows the
@@ -47,6 +49,10 @@ const (
 	// state flags, the swarm's charge to its lock: the pulses run the entry's end, so
 	// a raider timed as the swarm draws the swarm's line and another its own lock's
 	BehaviorChargeLinePulseShare = float64(SwarmChargeDuration) / float64(SwarmLockDuration)
+
+	// BehaviorChargeRemainingMin floors the time a charge divides its distance by,
+	// so the last tick of an entry does not ask for unbounded speed
+	BehaviorChargeRemainingMin = time.Millisecond
 
 	// BehaviorOrbitPull is the share of its distance off the circle an orbiting body
 	// closes each second (1/sec), so a body arriving off the circle settles onto it

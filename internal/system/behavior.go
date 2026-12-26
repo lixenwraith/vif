@@ -1276,8 +1276,7 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		if m.Duration <= 0 {
 			return
 		}
-		// No less than the tick: a step sooner than its end would carry it past the cell
-		remaining := max((m.Duration - m.Elapsed).Seconds(), c.dtSec)
+		remaining := max(m.Duration-m.Elapsed, parameter.BehaviorChargeRemainingMin).Seconds()
 		x, y := vmath.Point{X: c.behavior.TargetX, Y: c.behavior.TargetY}.Center()
 		c.kinetic.VelX = (x - c.kinetic.PreciseX) / remaining
 		c.kinetic.VelY = (y - c.kinetic.PreciseY) / remaining
