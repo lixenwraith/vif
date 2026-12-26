@@ -221,8 +221,8 @@ flowchart TD
 
 A component field that a reader indexes, divides, loops or allocates by carries the
 range a run keeps it in as a tag, `in:"low..high"`: both ends inclusive, either left
-out, each a constant expression over the component package's names, `parameter` and
-`math`. A field of another module's struct names its leaves
+out, each a constant expression over the component package's names and `parameter`. A
+field of another module's struct names its leaves
 (`in:"X, Y: CellMin..CellMax; Width: ..8"`), and every float is held to being a number
 with no tag. From them the generator writes the check a peer's decoded world and a
 viewer's player rows pass before they are written (`World.ValidateSharedWorld`), and
