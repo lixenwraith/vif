@@ -85,10 +85,7 @@ func BindAdvertised(log *vlog.Log, want, hostAddr string) (net.Listener, string)
 		}
 		want = ":" + port
 	}
-	explicit := true
-	if host, _, err := net.SplitHostPort(want); err == nil && unspecifiedHost(host) {
-		explicit = false
-	}
+	explicit := !link.Endpoint{Addr: want}.Hostless()
 	ln, err := link.BindPeer(want)
 	if err != nil {
 		// A port a participant could not take makes it a leaf, never an error.
@@ -105,11 +102,6 @@ func BindAdvertised(log *vlog.Log, want, hostAddr string) (net.Listener, string)
 		return ln, bound
 	}
 	return ln, ":" + port
-}
-
-// unspecifiedHost reports an address naming a port and no reachable host.
-func unspecifiedHost(host string) bool {
-	return host == "" || hostIP(host).Unmap().WithZone("").IsUnspecified()
 }
 
 // hostIP is the address host names: a loopback for localhost, none for another name.
@@ -204,7 +196,7 @@ func resolveDeclared(declared, remote string) (string, bool) {
 	}
 	own, _, _ := net.SplitHostPort(remote)
 	addr := declared
-	if unspecifiedHost(host) {
+	if (link.Endpoint{Addr: declared}).Hostless() {
 		host, addr = own, net.JoinHostPort(own, port)
 	}
 	if !network.ChainAddr(addr) || !othersReach(host, own) {
@@ -216,12 +208,12 @@ func resolveDeclared(declared, remote string) (string, bool) {
 // othersReach reports whether the session's others could reach host, named by one whose
 // stream came from own. A loopback or a link-local address is each dialer's own machine
 // or link, so it is good only from one that came from a loopback, or a link-local one, as
-// two runs on one machine or one link do. An unspecified address and a multicast group
-// reach nobody.
+// two runs on one machine or one link do. A multicast group reaches nobody, and a chain
+// names no unspecified address (network.ChainDoor).
 func othersReach(host, own string) bool {
 	at, from := hostIP(host), hostIP(own)
 	switch {
-	case unspecifiedHost(host), at.IsMulticast():
+	case at.IsMulticast():
 		return false
 	case at.IsLoopback():
 		return from.IsLoopback()

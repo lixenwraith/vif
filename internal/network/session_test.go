@@ -1364,7 +1364,7 @@ func TestAHostServesEveryDoorItNames(t *testing.T) {
 		}
 	}
 	for addr, hostless := range map[string]bool{":7777": true, "0.0.0.0:7777": true, "ws://:7778": true, "wss://[::]:7778": true,
-		"127.0.0.1:7777": false, "host.example:7777": false, "ws://host.example:7778": false} {
+		"[::%eth0]:7777": true, "[::ffff:0.0.0.0]:7777": true, "[fe80::1%eth0]:7777": false, "127.0.0.1:7777": false, "host.example:7777": false, "ws://host.example:7778": false} {
 		e, err := link.ParseEndpoint(addr)
 		if err != nil || e.Hostless() != hostless {
 			t.Errorf("%s hostless: %v, %v; want %v", addr, e.Hostless(), err, hostless)
