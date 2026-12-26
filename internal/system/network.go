@@ -3131,7 +3131,7 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 func (s *NetworkSystem) ingress(source, from uint32) uint32 {
 	on, heard := s.carrier(source)
 	switch {
-	case source == from || on == from:
+	case on == from, source == from && s.linked(source): // a peer link too, once it brings one
 		return from
 	case heard:
 		return on

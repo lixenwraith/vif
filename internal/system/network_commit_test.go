@@ -389,6 +389,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			}, refused: envelope{3, 4, false}, real: envelope{2, 4, false}},
 		{name: "one of nobody in the session", local: 1, peers: []uint32{2, 3},
 			refused: envelope{3, 4, false}, real: envelope{3, 3, false}},
+		{name: "one a link left behind it, closed as its participant was dismissed", local: 1, peers: []uint32{2, 3},
+			refused: envelope{4, 4, false}, real: envelope{3, 3, false}},
 		{name: "a guest's raw one at its relay", local: 2, peers: []uint32{1, 3, 5}, given: crossedIn(5, 0),
 			refused: envelope{3, 5, false}, real: envelope{5, 5, false}},
 		{name: "one of a person behind another relay, at one it holds a peer link to", local: 2, peers: []uint32{1, 3, 4, 5}, given: carried(4, 5),
