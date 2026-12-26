@@ -366,6 +366,10 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			refused: envelope{4, 4, true}, real: envelope{2, 4, true}},
 		{name: "the authority's with no way up", local: 3, peers: []uint32{4, 5},
 			refused: envelope{4, 1, false}, real: envelope{1, 1, false}},
+		{name: "its own returned with no way up, by one behind it", local: 3, peers: []uint32{4, 5},
+			refused: envelope{5, 3, true}, real: envelope{1, 3, true}},
+		{name: "its own returned with no way up, by a link closed since", local: 3, peers: []uint32{4, 5},
+			refused: envelope{6, 3, true}, real: envelope{1, 3, true}},
 		{name: "the run's before in its place, returned with no way up", local: 3, peers: []uint32{4, 5},
 			given:   func(s *NetworkSystem) { s.world.RunSafe(func() { s.world.Supersede(true) }) },
 			refused: envelope{4, 3, true}, real: envelope{1, 3, true}},
@@ -398,6 +402,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			refused: envelope{3, 4, false}, real: envelope{3, 3, false}},
 		{name: "one a link left behind it, closed as its participant was dismissed", local: 1, peers: []uint32{2, 3},
 			refused: envelope{4, 4, false}, real: envelope{3, 3, false}},
+		{name: "one of a participant still in, off its own link closed since", local: 1, peers: []uint32{2, 3}, given: crossedIn(4, 0),
+			refused: envelope{3, 5, false}, real: envelope{4, 4, false}},
 		{name: "one of a participant a new game may be rebuilding away", local: 1, peers: []uint32{2, 3},
 			given: func(s *NetworkSystem) {
 				s.world.Resources.Player.PrepareRestore([]engine.CursorRosterEntry{{Slot: 3, PeerID: 4, Wraith: true}})
@@ -436,7 +442,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 				s.dispatchMessage(e.on, &link.Message{Type: kind, Payload: inRun(t, body, tc.run)})
 				return scheduledCount(s) + len(s.states) + len(s.ahead) + len(port.sent) + resumed
 			}
-			held, claims, down := send(tc.refused), s.statForged.Load(), s.downAt[tc.refused.on] != 0
+			was := s.downAt[tc.refused.on]
+			held, claims, down := send(tc.refused), s.statForged.Load(), s.downAt[tc.refused.on] != was
 			if held != 0 || claims != 1 || down {
 				t.Errorf("%s: the %s on link %d left %d held or passed on, %d claims counted and the link down %t, want none, one and not",
 					tc.name, what, tc.refused.on, held, claims, down)
@@ -1150,18 +1157,36 @@ func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	}
 }
 
-// TestANewPlaceStartsItsIdentitysWindowsOver: the last holder of an identity may have
-// left its epochs, raw or committed, and its sequences ahead of the session, where the
-// next one's would read as repeats, so an arrival into a place no cursor of its stands
-// in starts all three over. One back to its own cursor goes on in them.
-func TestANewPlaceStartsItsIdentitysWindowsOver(t *testing.T) {
+// TestARunThatComesInStartsItsIdentitysWindowsOver: the last run under an identity may
+// have left its epochs, raw or committed, its sequences and its fence ahead of the session,
+// where the first of the next, which numbers from one, would read as repeats. An arrival
+// starts all four over, into a new place, its own Wraith's, or its own as its departure
+// applies in the same tick; one whose cursor stood all along goes on in them.
+func TestARunThatComesInStartsItsIdentitysWindowsOver(t *testing.T) {
 	t.Parallel()
-	for _, back := range []bool{false, true} {
+	const ahead, late = 99 + parameter.NetworkApplyWindowTicks, 100 + parameter.NetworkApplyWindowTicks
+	departs := func(t *testing.T, s *NetworkSystem) {
+		s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 4, Slot: 3})
+	}
+	for name, tc := range map[string]struct {
+		stands bool // its cursor, before anything
+		leaves func(*testing.T, *NetworkSystem)
+		over   bool
+	}{
+		"into a new place": {over: true},
+		"into its Wraith's": {stands: true, leaves: func(t *testing.T, s *NetworkSystem) {
+			departs(t, s)
+			s.world.Components.Wraith.SetComponent(s.world.Resources.Player.Slot(3), component.WraithComponent{})
+			s.departed[4] = false // as on a guest that joined since it left
+		}, over: true},
+		"as its departure applies":         {stands: true, leaves: departs, over: true},
+		"where its cursor stood all along": {stands: true},
+	} {
 		port := &linkedPort{peers: []uint32{1, 3}}
 		s := sessionSystem(t, 2, 100, port)
 		s.Carry(3)
 		s.CarriedOn(4, 3)
-		if back {
+		if tc.stands {
 			spawnRemoteCursor(t, s.world, 3, 10, 10, 4)
 		}
 		taken := func(produced uint64) (raw, copied int) {
@@ -1171,14 +1196,25 @@ func TestANewPlaceStartsItsIdentitysWindowsOver(t *testing.T) {
 			s.scheduleCrossings(1, boundsBatch(t, 4, produced, 104, 2, 0))
 			return raw, scheduledCount(s) - copied
 		}
-		if raw, copied := taken(100 + parameter.NetworkApplyWindowTicks); raw != 1 || copied != 2 {
-			t.Fatalf("the last holder's epoch ahead of the session: %d raw passed on and %d crossings scheduled, want 1 and 2", raw, copied)
+		if raw, copied := taken(ahead); raw != 1 || copied != 2 {
+			t.Fatalf("%s: the last run's epoch ahead of the session: %d raw passed on and %d crossings scheduled, want 1 and 2", name, raw, copied)
 		}
+		if tc.leaves != nil {
+			tc.leaves(t, s)
+		}
+		s.scheduleCrossings(1, boundsBatch(t, 4, late, 104, 2, 0)) // read a moment after it left
+		s.noteAppliedFrom(4, 900)
+		s.CarriedOn(4, 3) // as its return's join does
 		s.addParticipant(&event.ParticipantJoinedPayload{Participant: 4, Slot: 3})
+		s.world.Components.Wraith.RemoveEntity(s.world.Resources.Player.Slot(3))
 		raw, copied := taken(101)
-		if fresh := raw == 1 && copied == 2; fresh == back || back && raw+copied != 0 {
-			t.Fatalf("after an arrival, back to its own cursor %t, the session's next epoch of its: %d raw passed on and %d crossings scheduled",
-				back, raw, copied)
+		wantRaw, wantCopied, wantFence := 0, 0, uint64(900)
+		if tc.over {
+			wantRaw, wantCopied, wantFence = 1, 2, 0
+		}
+		if fence := s.AppliedCrossingFences().Seq(4); raw != wantRaw || copied != wantCopied || fence != wantFence {
+			t.Fatalf("an arrival %s: the session's next epoch of its had %d raw passed on and %d crossings scheduled, its fence at %d; want %d, %d and %d",
+				name, raw, copied, fence, wantRaw, wantCopied, wantFence)
 		}
 	}
 }
@@ -1472,32 +1508,61 @@ func committedFrames(t *testing.T, body []byte) []event.ScheduledWireFrame {
 	return b.Frames
 }
 
-// TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs: with neither the
-// authority nor its relay on a link, a participant offers its raw epoch on every
-// link not behind it, and the first of those to return the committed copy is its path
-// from then on. Nothing else committed is taken there: not its sync, nor its epoch off a
-// link behind it, or one closed since, as a relay's that departed is.
-func TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs(t *testing.T) {
+// TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn: with neither the
+// authority nor its relay on a link, a participant offers each tick's artifacts, its own
+// and what it passes on, on one of the links not behind it in turn. The first own epoch to
+// come back committed names its path: the link that one went out on, whichever its copy
+// came by, since that is the one the authority hears it on. A sync's copy names none.
+func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testing.T) {
 	t.Parallel()
-	port := &linkedPort{peers: []uint32{2, 4, 5}}
-	s := sessionSystem(t, 3, 100, port)
+	port, far := &linkedPort{peers: []uint32{2, 4, 5}}, &linkedPort{peers: []uint32{2, 4}}
+	s, authority := sessionSystem(t, 3, 99, port), sessionSystem(t, 1, 99, far)
+	s.Flush(99) // the epochs number from the tick after this one
 	s.Carry(5)
+	own, _ := s.world.Components.Cursor.GetPtr(spawnRemoteCursor(t, s.world, 1, 10, 10, 3))
+	own.Control = component.ControlLocal
+	for slot, id := range []uint32{3, 5} {
+		spawnRemoteCursor(t, authority.world, uint8(slot+1), 10, 10, id)
+	}
+	// tick passes on the epoch 5 sent in one tick, closes that tick with an epoch and a sync
+	// of its own, and gives the authority each where it went, as the relay there does: the
+	// links used, and how many of the three it took
+	tick := func(n uint64) (on []uint32, taken int) {
+		for _, of := range []*NetworkSystem{s, authority} {
+			of.world.Resources.Game.State.SetGameTicks(n - 1)
+		}
+		port.sent = nil
+		s.scheduleCrossings(5, rawBatch(t, 5, n))
+		s.world.Resources.Game.State.SetGameTicks(n)
+		s.Flush(n)
+		for _, f := range port.sent {
+			before := len(far.sent)
+			if authority.dispatchMessage(f.to, &link.Message{Type: f.kind, Payload: f.body}); len(far.sent) > before {
+				taken++
+			}
+		}
+		return slices.Compact(sentTo(port)), taken
+	}
+	if on, taken := tick(100); !slices.Equal(on, []uint32{2}) || taken != 3 {
+		t.Fatalf("with no path a tick's artifacts went out on %v and the authority took %d, want one link and all 3", on, taken)
+	}
+	if on, taken := tick(101); !slices.Equal(on, []uint32{4}) || taken != 0 {
+		t.Fatalf("the next tick's went out on %v and the authority, which hears them on 2, took %d, want the next link and none", on, taken)
+	}
+	port.sent = nil
+	s.scheduleCursorState(4, stateBatch(t, 3, 1, 104, true))
+	if len(port.sent) != 0 || s.up() != 0 {
+		t.Fatalf("a sync's copy went on to %v or named a path, %d", sentTo(port), s.up())
+	}
 	copied, err := event.EncodeWireBatch(event.WireBatch{Source: 3, ProducedTick: 100, Committed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.scheduleCrossings(5, copied)
-	s.scheduleCrossings(6, copied)
-	s.scheduleCursorState(4, stateBatch(t, 3, 1, 104, true))
-	s.Flush(100)
-	if got := sentTo(port); !slices.Equal(got, []uint32{2, 4}) {
-		t.Fatalf("a participant with no path sent to %v, want its epoch offered on both links not behind it", got)
-	}
-	s.scheduleCrossings(2, copied)
-	port.sent = nil
-	s.Flush(101)
-	if got := sentTo(port); !slices.Equal(got, []uint32{2}) || port.sent[0].kind != network.MsgEvent {
-		t.Fatalf("after its epoch came back through participant 2 it sent %v, want its epoch to 2 alone", got)
+	s.scheduleCrossings(4, copied)
+	for n := uint64(102); n < 104; n++ {
+		if on, taken := tick(n); !slices.Equal(on, []uint32{2}) || taken != 3 {
+			t.Fatalf("its epoch committed on link 2 and back by 4, tick %d's went out on %v and the authority took %d, want link 2 and all 3", n, on, taken)
+		}
 	}
 }
 

@@ -710,14 +710,18 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	if int(p.Slot) >= parameter.MaxPlayers {
 		return
 	}
-	if e := s.world.Resources.Player.Slot(p.Slot); e != 0 {
+	e := s.world.Resources.Player.Slot(p.Slot)
+	if e != 0 {
 		if c, _ := s.world.Components.Cursor.GetComponent(e); c.PeerID != p.Participant {
 			return
 		}
-	} else if id := p.Participant; int(id) >= 0 && int(id) < participantSlots {
-		// A new place: whoever held the identity last may have left these ahead
+	}
+	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
+		(e == 0 || s.departed[id] || s.world.Components.Wraith.HasEntity(e)) {
+		// A run that numbers from one, where the last under this identity may have left
+		// these ahead of the session
 		s.mu.Lock()
-		s.epochs[id], s.rawEpochs[id], s.seqs[id] = window{}, window{}, window{}
+		s.epochs[id], s.rawEpochs[id], s.seqs[id], s.appliedPeerSeq[id] = window{}, window{}, window{}, 0
 		s.mu.Unlock()
 	}
 	control := component.ControlRemote
@@ -2682,7 +2686,7 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 		s.world.Log().Warn("net", "msg", "frames not encoded", "frames", len(pending), "error", err.Error())
 		return
 	}
-	s.sendOwn(p, network.MsgEvent, body)
+	s.sendOwn(p, network.MsgEvent, body, epoch)
 	s.statSent.Add(int64(len(pending)))
 }
 
@@ -2716,9 +2720,9 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	}
 	if batch.Source == local && !s.superseding() {
 		// Committed and returned: those behind this instance need it once, it
-		// measures the path to the authority, and it proves the link is one.
+		// measures the path to the authority, and it names one where there is none.
 		if s.noteOwnCommit(batch) {
-			s.adoptRelay(from)
+			s.adoptRelay(batch.ProducedTick)
 			s.forwardDown(from, network.MsgEvent, batch)
 		}
 		return
@@ -2987,15 +2991,31 @@ func (s *NetworkSystem) WayUp(from uint32) bool {
 	return from != 0 && !s.isCoordinator() && (from == s.authorityParticipant() || from == s.relay)
 }
 
-// adoptRelay takes the link that returned this instance's own epoch committed as
-// its path when it has none: the relay it joined through is gone, and this one
-// carried its artifacts to the authority and back.
-func (s *NetworkSystem) adoptRelay(from uint32) {
-	if from == 0 || from == s.relay || s.up() != 0 {
+// adoptRelay takes a path for this instance when it has none, its relay being gone: the
+// link its own epoch, come back committed, went out on. That one the authority took it
+// by and hears this instance on, whichever link the copy came back by first.
+func (s *NetworkSystem) adoptRelay(produced uint64) {
+	if s.up() != 0 {
 		return
 	}
-	s.relay = from
-	s.world.Log().Info("net", "msg", "relay adopted", "relay", from)
+	if s.relay = s.offered(produced); s.relay != 0 {
+		s.world.Log().Info("net", "msg", "relay adopted", "relay", s.relay)
+	}
+}
+
+// offered is the link an instance with no way up sends a tick's artifacts on: each not
+// behind it in its turn, so all the authority takes of one tick came by one.
+func (s *NetworkSystem) offered(tick uint64) uint32 {
+	meter, ok := s.port().(engine.LinkMeasuringPort)
+	if !ok {
+		return 0
+	}
+	now := s.localTick()
+	links := slices.DeleteFunc(slices.Clone(meter.Peers()), func(id uint32) bool { return s.behind(id, now) })
+	if len(links) == 0 {
+		return 0
+	}
+	return links[tick%uint64(len(links))]
 }
 
 // Downstream lists the linked participants behind this instance: every link at
@@ -3013,7 +3033,8 @@ func (s *NetworkSystem) Downstream() []uint32 {
 	return slices.DeleteFunc(slices.Clone(peers), func(id uint32) bool { return !s.behind(id, tick) })
 }
 
-// relayRaw passes a raw artifact on toward the authority, one hop further.
+// relayRaw passes a raw artifact on toward the authority, one hop further, with the
+// epoch this instance has open.
 func (s *NetworkSystem) relayRaw(kind link.MessageType, batch event.WireBatch) {
 	batch.Hops++
 	if batch.Hops >= parameter.NetworkRelayHopLimit {
@@ -3027,32 +3048,20 @@ func (s *NetworkSystem) relayRaw(kind link.MessageType, batch event.WireBatch) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
-	s.sendUp(kind, body)
+	s.sendUp(kind, body, s.localTick()+1)
 }
 
-// sendUp carries one raw artifact toward the authority on the link to it. With no
-// such link and the authority alive this instance is behind a relay that left: it
-// offers the artifact on every link not behind it, and adoptRelay takes whichever
-// returns its epochs. With the authority lost it holds its own for the handoff to
-// resend.
-func (s *NetworkSystem) sendUp(kind link.MessageType, body []byte) {
-	p := s.port()
-	if to := s.up(); to != 0 {
-		if p == nil || !p.Send(to, uint8(kind), body) {
-			s.statDrop.Add(1)
-		}
-		return
+// sendUp carries one raw artifact of a tick's toward the authority on the link to it.
+// With no such link and the authority alive this instance is behind a relay that left:
+// it tries the links not behind it in turn (offered), until one of its epochs comes back
+// (adoptRelay). With the authority lost it holds its own for the handoff to resend.
+func (s *NetworkSystem) sendUp(kind link.MessageType, body []byte, tick uint64) {
+	p, to := s.port(), s.up()
+	if to == 0 && !s.statHostLost.Load() {
+		to = s.offered(tick)
 	}
-	meter, ok := p.(engine.LinkMeasuringPort)
-	if !ok || s.statHostLost.Load() {
+	if p == nil || to == 0 || !p.Send(to, uint8(kind), body) {
 		s.statDrop.Add(1)
-		return
-	}
-	tick := s.localTick()
-	for _, id := range meter.Peers() {
-		if !s.behind(id, tick) {
-			p.Send(id, uint8(kind), body)
-		}
 	}
 }
 
@@ -3086,9 +3095,9 @@ func (s *NetworkSystem) sendDown(except uint32, kind link.MessageType, body []by
 	return sent
 }
 
-// sendOwn sends one of this instance's own artifacts: the authority's are committed
-// as sent and go down every link, a guest's go up raw.
-func (s *NetworkSystem) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte) {
+// sendOwn sends one of this instance's own artifacts of a tick: the authority's are
+// committed as sent and go down every link, a guest's go up raw.
+func (s *NetworkSystem) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte, tick uint64) {
 	if s.isCoordinator() {
 		p.Broadcast(uint8(kind), body)
 		if f := s.feed(); f != nil {
@@ -3096,7 +3105,7 @@ func (s *NetworkSystem) sendOwn(p engine.NetworkPort, kind link.MessageType, bod
 		}
 		return
 	}
-	s.sendUp(kind, body)
+	s.sendUp(kind, body, tick)
 }
 
 // release sends each link what a drain or the tick's close left it, as one frame.
@@ -3804,7 +3813,7 @@ func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 			s.statDrop.Add(1)
 			continue
 		}
-		s.sendOwn(p, network.MsgStateSync, body)
+		s.sendOwn(p, network.MsgStateSync, body, s.localTick())
 	}
 }
 

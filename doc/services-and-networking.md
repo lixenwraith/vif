@@ -939,8 +939,9 @@ An instance sends only to the peers it is linked to, and knows each link as up,
 down or beside. A guest sends its own raw epochs and those of the participants
 behind it up its one link — the authority, else the relay it joined through or
 adopted (`NetworkResource.Relay`) — and a guest with no such link and the
-authority alive offers them on every link not behind it, adopting the first that
-returns them committed; with the authority lost it holds them for the handoff to
+authority alive offers each tick's on one of the links not behind it in turn, adopting
+the one its first epoch to come back committed went out on, which is where the
+authority hears it; with the authority lost it holds them for the handoff to
 resend. The authority sends a committed copy down every link, the producer's
 included, which reads it for its age: a producer with nobody behind it (`Leaf`) gets
 its epoch's copy without the frames it holds and its sync's not at all. Each node

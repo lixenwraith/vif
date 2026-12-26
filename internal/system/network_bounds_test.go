@@ -81,7 +81,8 @@ func TestTheScheduleRefusesATickItWillNotReach(t *testing.T) {
 
 // TestTheTopParticipantIdentityIsAdmitted: the coordinator hands out 1..MaxPlayers+1,
 // so every array indexed by identity has room for the top of that range, a full
-// roster's last guest on a dedicated host.
+// roster's last guest on a dedicated host: where its copies apply, and where its raw
+// epochs are committed and passed on by the link it is named behind.
 func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 	t.Parallel()
 	s := boundsSystem(t)
@@ -90,6 +91,16 @@ func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 	s.scheduleCrossings(1, boundsBatch(t, top, 1, 2, 3, 0))
 	if got := scheduledCount(s); got != 3 {
 		t.Fatalf("participant %d had %d of its 3 artifacts scheduled", top, got)
+	}
+	for _, local := range []uint32{1, 2} {
+		port := &linkedPort{peers: []uint32{1, 3}[2-local:]}
+		s := sessionSystem(t, local, 100, port)
+		s.Carry(3)
+		s.CarriedOn(top, 3)
+		s.scheduleCrossings(3, rawBatch(t, top, 100))
+		if on := s.Carrier(top); on != 3 || !slices.Equal(sourcesOf(port), []uint32{top}) {
+			t.Fatalf("at %d participant %d is carried on link %d and epochs of %v went on, want link 3 and one of its", local, top, on, sourcesOf(port))
+		}
 	}
 }
 

@@ -400,13 +400,13 @@ another's crossings only from that copy or the authority's own epochs, and passe
 raw one on toward the authority. It takes both from its **way up** alone, the
 authority's link or the relay's it follows (`NetworkSystem.WayUp`), whatever an
 envelope says of itself, and the authority takes neither from anyone; one with no way
-up takes nothing but an epoch of its own back, from the link it then follows (§5). A
-producer with a link of its own is heard only on it, where that is no peer link that
-brings nothing, a bot behind its holder only on the holder's, and a person behind a
-relay on the link that carries it (§5); its
-identity on another is refused, at the authority and at each relay on the way, and one
-nobody holds has no link. A slow or stalling participant therefore delays only its own
-actions and pays for the corrections that repair its own early copies.
+up takes nothing but an epoch of its own back, and follows the link that one went out
+on (§5). A producer with a link of its own is heard only on it, where that is no peer
+link that brings nothing, a bot behind its holder only on the holder's, and a person
+behind a relay on the link that carries it (§5); its identity on another is refused, at
+the authority and at each relay on the way, and one nobody holds has no link. A slow or
+stalling participant therefore delays only its own actions and pays for the corrections
+that repair its own early copies.
 
 A guest paces its clock against the authority (`observeAuthorityEpoch`): it trims its
 tick interval, by up to `NetworkPacePermilleMax`, until the latest authority epoch of
