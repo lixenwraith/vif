@@ -968,8 +968,9 @@ started the world.
    opens so a participant admitted early is not left holding a prefix. It completes a
    declared `:7777` from the join connection's remote address, because a participant
    knows which port it bound and not which address the world reaches it at. What reads
-   as no address, or is longer than a line, joins no chain, since everyone dials the
-   chain and is shown it.
+   as no address, gives its port as no number or is longer than a line joins no chain,
+   since everyone dials the chain and is shown it, nor does a multicast address, or a
+   loopback or link-local one but from a joiner whose own is one (`resolveDeclared`).
 3. Every participant but a seat and a browser, which dials no `host:port`, dials
    the first candidate and keeps that link warm, so the instance that will have to
    author already has one when it does. A **successor chain** rather than a full
@@ -1434,7 +1435,8 @@ close that, and they compose.
 declared, its **door**: the address it admits people at, as the world reaches it
 (`ChainEntry.Door`). A run tells the authority its door once it has one, on its own
 link (`MsgRelayJoin`, step `RelayDoor`); the authority completes a bare `:port` from
-the run's join connection as it completes a declared port, and the chain goes out
+the run's join connection and holds it to the rule of a declared port, a router's link
+naming its session, and the chain goes out
 as it always has, on `MsgPeerList`, in the offer and in the handoff record, so every
 participant holds every door, `:session` names them, and a run with no path to its
 authority rejoins at one (`Membership.rejoinThrough` dials a candidate's door before

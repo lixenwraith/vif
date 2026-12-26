@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -107,11 +109,16 @@ func BindAdvertised(log *vlog.Log, want, hostAddr string) (net.Listener, string)
 
 // unspecifiedHost reports an address naming a port and no reachable host.
 func unspecifiedHost(host string) bool {
-	if host == "" {
-		return true
+	return host == "" || hostIP(host).Unmap().WithZone("").IsUnspecified()
+}
+
+// hostIP is the address host names: a loopback for localhost, none for another name.
+func hostIP(host string) netip.Addr {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return netip.IPv6Loopback()
 	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsUnspecified()
+	ip, _ := netip.ParseAddr(host)
+	return ip
 }
 
 // AdoptListener records the bound port and says what will be done with it.
@@ -161,8 +168,9 @@ func (r *Reach) NoteDeclared(id link.PeerID, report network.JoinerReport) {
 }
 
 // NoteDoor puts one participant's door in the chain: a bare port completed from the
-// stream it joined on, as a declared port is, or a link reached as it is written.
-// Only the coordinator runs it, under the world lock the step arrived under.
+// stream it joined on, as a declared port is, or a link a router gave it, which names a
+// session, as it is written. Only the coordinator runs it, under the world lock the step
+// arrived under.
 func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	if r == nil || id == 0 || door == "" {
 		return
@@ -172,7 +180,8 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.mu.Unlock()
 	addr, ok := resolveDeclared(door, remote)
 	if !ok {
-		if _, ok := network.ChainDoor(door); !ok {
+		own, _, _ := net.SplitHostPort(remote)
+		if e, ok := network.ChainDoor(door); !ok || e.Name == "" || !othersReach(e.Hostname(), own) {
 			return
 		}
 		addr = door
@@ -181,24 +190,40 @@ func (r *Reach) NoteDoor(id link.PeerID, door string) {
 	r.log.Info("admit", "msg", "relay door noted", "peer", uint64(id), "door", addr)
 }
 
-// resolveDeclared completes a declared address from the connection it arrived on.
+// resolveDeclared completes a declared address from the connection it arrived on, and
+// refuses one no other participant could use.
 func resolveDeclared(declared, remote string) (string, bool) {
 	host, port, err := net.SplitHostPort(declared)
-	if err != nil || port == "" || port == "0" {
+	if err != nil {
 		return "", false
 	}
+	own, _, _ := net.SplitHostPort(remote)
 	addr := declared
 	if unspecifiedHost(host) {
-		peer, _, err := net.SplitHostPort(remote)
-		if err != nil || peer == "" {
-			return "", false
-		}
-		addr = net.JoinHostPort(peer, port)
+		host, addr = own, net.JoinHostPort(own, port)
 	}
-	if !network.ChainAddr(addr) {
+	if !network.ChainAddr(addr) || !othersReach(host, own) {
 		return "", false
 	}
 	return addr, true
+}
+
+// othersReach reports whether the session's others could reach host, named by one whose
+// stream came from own. A loopback or a link-local address is each dialer's own machine
+// or link, so it is good only from one that came from a loopback, or a link-local one, as
+// two runs on one machine or one link do. An unspecified address and a multicast group
+// reach nobody.
+func othersReach(host, own string) bool {
+	at, from := hostIP(host), hostIP(own)
+	switch {
+	case unspecifiedHost(host), at.IsMulticast():
+		return false
+	case at.IsLoopback():
+		return from.IsLoopback()
+	case at.IsLinkLocalUnicast():
+		return from.IsLinkLocalUnicast()
+	}
+	return true
 }
 
 // Forget drops a departed participant's in-flight dial.

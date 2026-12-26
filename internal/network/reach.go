@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"time"
 
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -116,11 +117,13 @@ func ChainDoor(text string) (link.Endpoint, bool) {
 	return e, err == nil && len(text) <= link.PlainLineMax && e.Scheme != link.SchemeSite && !e.Hostless()
 }
 
-// ChainAddr reports an address a chain names a participant at, a tcp host:port with
-// nothing else to it, held to what a door is.
+// ChainAddr reports an address a chain names a participant at, held to what a door is: a
+// tcp host:port with nothing else to it, the port a number a dial takes.
 func ChainAddr(text string) bool {
 	e, ok := ChainDoor(text)
-	return ok && e.Scheme == link.SchemeTCP && e.Addr == text
+	_, port, _ := net.SplitHostPort(text)
+	n, err := strconv.ParseUint(port, 10, 16)
+	return ok && e.Scheme == link.SchemeTCP && e.Addr == text && err == nil && n != 0
 }
 
 // PeerListRecord is the MsgPeerList body: the chain as the holder of Term publishes

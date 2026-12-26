@@ -17,50 +17,80 @@ import (
 // TestADeclaredAddressIsCompletedFromTheConnection is why a guest declares a port
 // and not an address: it knows which port it bound and not which address the world
 // reaches it at, and only the far end of an established stream knows both. What is no
-// address, or is longer than a line, is none: everyone is sent it, and shown it.
+// address, is longer than a line, or names the machine or the link of whoever dials it
+// is none, but from a joiner on that machine or link: everyone is sent it, and shown it.
 func TestADeclaredAddressIsCompletedFromTheConnection(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		declared, remote, want string
-		ok                     bool
-	}{
-		{":7777", "203.0.113.9:51000", "203.0.113.9:7777", true},
-		{"0.0.0.0:7777", "203.0.113.9:51000", "203.0.113.9:7777", true},
-		{"10.0.0.4:7777", "203.0.113.9:51000", "10.0.0.4:7777", true},
-		{":0", "203.0.113.9:51000", "", false},
-		{"nonsense", "203.0.113.9:51000", "", false},
-		{":7777", "", "", false},
-		{"a host\x07:7777", "203.0.113.9:51000", "", false},
-		{":7777", "no host, a relay's word:51000", "", false},
-		{"10.0.0.4:" + strings.Repeat("7", link.PlainLineMax), "203.0.113.9:51000", "", false},
+	const afar, onLink, here = "203.0.113.9:51000", "[fe80::9%eth0]:51000", "127.0.0.1:51000"
+	for _, c := range []struct{ declared, remote, want string }{
+		{":7777", afar, "203.0.113.9:7777"},
+		{"0.0.0.0:7777", afar, "203.0.113.9:7777"},
+		{"[::%eth0]:7777", afar, "203.0.113.9:7777"},
+		{"[::ffff:0.0.0.0]:7777", afar, "203.0.113.9:7777"},
+		{"10.0.0.4:7777", afar, "10.0.0.4:7777"},
+		{"10.0.0.4:65535", "", "10.0.0.4:65535"},
+		{"player.example:7777", afar, "player.example:7777"},
+		{":7777", here, "127.0.0.1:7777"},
+		{"[::1]:7777", here, "[::1]:7777"},
+		{"localhost:7777", here, "localhost:7777"},
+		{":7777", onLink, "[fe80::9%eth0]:7777"},
+		{"169.254.7.7:7777", onLink, "169.254.7.7:7777"},
+
+		{"nonsense", afar, ""},
+		{":7777", "", ""},
+		{"a host\x07:7777", afar, ""},
+		{":7777", "no host, a relay's word:51000", ""},
+		{":7777", "[::]:51000", ""},
+		{"10.0.0.4:" + strings.Repeat("0", link.PlainLineMax) + "7777", afar, ""},
+		{":0", afar, ""},
+		{"10.0.0.4:http", afar, ""},
+		{"10.0.0.4:65536", afar, ""},
+		{"127.0.0.1:7777", afar, ""},
+		{"127.0.0.1:7777", onLink, ""},
+		{"127.0.0.1:7777", "", ""},
+		{"[::ffff:127.0.0.1]:7777", afar, ""},
+		{"[::1%lo]:7777", afar, ""},
+		{"LocalHost.:7777", afar, ""},
+		{"169.254.7.7:7777", afar, ""},
+		{"169.254.7.7:7777", here, ""},
+		{"[fe80::7%eth0]:7777", afar, ""},
+		{"224.0.0.9:7777", afar, ""},
+		{"[ff02::9%eth0]:7777", onLink, ""},
+		{":7777", "224.0.0.9:51000", ""},
 	} {
-		got, ok := resolveDeclared(c.declared, c.remote)
-		if ok != c.ok || got != c.want {
-			t.Errorf("resolveDeclared(%q, %q) = (%q, %t), want (%q, %t)",
-				c.declared, c.remote, got, ok, c.want, c.ok)
+		if got, ok := resolveDeclared(c.declared, c.remote); got != c.want || ok != (c.want != "") {
+			t.Errorf("%.40q declared over a stream from %q is (%.40q, %t), want %q", c.declared, c.remote, got, ok, c.want)
 		}
 	}
 }
 
-// TestADoorIsNotedAsTheLinkItIs: a relay's door joins the chain as the port it bound or
-// the link a router gave it, and as nothing where it is no link, a site or longer than
-// a line.
+// TestADoorIsNotedAsTheLinkItIs: a relay's door joins the chain as the port it bound,
+// held to a declared address's rule, or as the link a router gave it, which names a
+// session, at a host the others reach. What is no link, a site or longer than a line
+// joins as nothing.
 func TestADoorIsNotedAsTheLinkItIs(t *testing.T) {
 	t.Parallel()
+	const name, afar, here = "/0123456789abcdef", "203.0.113.9:51000", "127.0.0.1:51000"
 	host := session(t, 2, [][2]int{{1, 2}})[0]
-	host.r.NoteDeclared(2, network.JoinerReport{Remote: "203.0.113.9:51000"})
-	const routed = "vifs://router.example:7777/0123456789abcdef"
-	for _, tt := range []struct{ door, want string }{
-		{"https://site.example", ""},
-		{"vifs://router.example:7777/\x1b[2J", ""},
-		{"vifs://router.example:7777/" + strings.Repeat("n", link.PlainLineMax), ""},
-		{"no link", ""},
-		{routed, routed},
-		{":7001", "203.0.113.9:7001"},
+	for _, tt := range []struct{ door, remote, want string }{
+		{"https://site.example" + name, afar, ""},
+		{"vifs://router.example:7777/\x1b[2J", afar, ""},
+		{"vifs://router.example:7777/" + strings.Repeat("n", link.PlainLineMax), afar, ""},
+		{"no link", afar, ""},
+		{"127.0.0.1:7001", afar, ""},
+		{"10.0.0.4:http", afar, ""},
+		{"vif://10.0.0.4:7001", afar, ""},
+		{"vif://127.0.0.1:7777" + name, afar, ""},
+		{"vif://[::%eth0]:7777" + name, afar, ""},
+		{"vifs://router.example:7777" + name, afar, "vifs://router.example:7777" + name},
+		{":7001", afar, "203.0.113.9:7001"},
+		{"vif://127.0.0.1:7777" + name, here, "vif://127.0.0.1:7777" + name},
 	} {
+		host.u.ForgetReachable(2)
+		host.r.NoteDeclared(2, network.JoinerReport{Remote: tt.remote})
 		host.r.NoteDoor(2, tt.door)
 		if got, _ := host.u.Chain().Door(2); got != tt.want {
-			t.Errorf("a relay's door sent as %.40q is noted as %.40q, want %q", tt.door, got, tt.want)
+			t.Errorf("a relay's door sent as %.60q is noted as %.60q, want %q", tt.door, got, tt.want)
 		}
 	}
 }
