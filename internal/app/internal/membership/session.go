@@ -1487,6 +1487,9 @@ func (m *Membership) nextParticipantLocked() network.RosterEntry {
 // participantDeparted is the departure hook the network resource calls when a
 // participant leaves.
 func (m *Membership) participantDeparted(id uint32, final bool) bool {
+	if final && link.PeerID(id) == m.joinedThrough {
+		m.joinedThrough = 0 // its identity may be another's next, which is no way up here
+	}
 	return m.leaveRoster(link.PeerID(id), final)
 }
 

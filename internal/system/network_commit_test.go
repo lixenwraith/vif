@@ -391,6 +391,10 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 			refused: envelope{3, 4, false}, real: envelope{3, 3, false}},
 		{name: "one a link left behind it, closed as its participant was dismissed", local: 1, peers: []uint32{2, 3},
 			refused: envelope{4, 4, false}, real: envelope{3, 3, false}},
+		{name: "one of a participant a new game may be rebuilding away", local: 1, peers: []uint32{2, 3},
+			given: func(s *NetworkSystem) {
+				s.world.Resources.Player.PrepareRestore([]engine.CursorRosterEntry{{Slot: 3, PeerID: 4, Wraith: true}})
+			}, refused: envelope{3, 4, false}, real: envelope{3, 3, false}},
 		{name: "a guest's raw one at its relay", local: 2, peers: []uint32{1, 3, 5}, given: crossedIn(5, 0),
 			refused: envelope{3, 5, false}, real: envelope{5, 5, false}},
 		{name: "one of a person behind another relay, at one it holds a peer link to", local: 2, peers: []uint32{1, 3, 4, 5}, given: carried(4, 5),
@@ -446,7 +450,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 // TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet: a participant with no link here is
 // taken on the one it was named on, or its first epoch came on. Another takes that one's
 // place once it is gone, or an epoch window after the last epoch taken there; until one
-// does it stands however long quiet, over a reset too, until its participant departs.
+// does it stands however long quiet, over a reset too. A departure ends it, and the run's
+// way up through that participant: away, it is taken on the link its return names alone.
 func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 	t.Parallel()
 	const window = parameter.NetworkEpochWindow
@@ -454,9 +459,20 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 		links := slices.DeleteFunc([]uint32{1, 2, 3}, func(id uint32) bool { return id == local })
 		port := &linkedPort{peers: links}
 		s := sessionSystem(t, local, 100, port)
-		s.world.Resources.Network.Relaying = func() bool { return true }
+		r := s.world.Resources.Network
+		r.Relaying = func() bool { return true }
 		spawnRemoteCursor(t, s.world, 3, 10, 10, 4)
-		departs := func() { s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 4, Slot: 3}) }
+		r.Relay = 4 // the relay this run follows too, which the authority has none of
+		follows := local != 1
+		departs := func(id uint32, slot uint8, back bool) {
+			r.OnDeparture = func(uint32, bool) bool { return back }
+			s.removeParticipant(&event.ParticipantDepartedPayload{Participant: id, Slot: slot})
+			cursors := ready(NewCursorSystem(s.world)).(*CursorSystem)
+			for _, ev := range s.world.Resources.Event.Queue.Consume() {
+				cursors.HandleEvent(ev) // it waits, a Wraith
+			}
+			follows = follows && (id != 4 || back)
+		}
 		for _, step := range []struct {
 			name    string
 			given   func()
@@ -473,7 +489,8 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 				s.world.Resources.Game.State.SetGameTicks(103 + window)
 				s.scheduleCrossings(2, rawBatch(t, 4, 103)) // a copy of that one is not another
 			}, on: 3, tick: 103 + window, carrier: 2},
-			{name: "one on another past it", on: 3, tick: 104 + window, taken: true, carrier: 3},
+			{name: "one on another past it, somebody else departed", given: func() { departs(6, 5, false) },
+				on: 3, tick: 104 + window, taken: true, carrier: 3},
 			{name: "one where it is carried, long quiet", on: 3, tick: 1000, taken: true, carrier: 3},
 			{name: "one on another, its link gone", given: func() {
 				port.peers = slices.DeleteFunc(slices.Clone(links), func(id uint32) bool { return id == 3 })
@@ -484,23 +501,25 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 				s.Init()
 			}, on: 3, tick: 1 + window, carrier: 2},
 			{name: "one on another past that", on: 3, tick: 2 + window, taken: true, carrier: 3},
-			{name: "one on another, its place taken back as it departed", given: func() {
-				s.world.Resources.Network.OnDeparture = func(uint32, bool) bool { return true }
-				departs()
-			}, on: 2, tick: 3 + window, carrier: 3},
-			{name: "one on another, departed", given: func() {
-				s.world.Resources.Network.OnDeparture = nil
-				departs()
-			}, on: 2, tick: 4 + window, taken: true, carrier: 2},
+			{name: "one on another, its place taken back as it departed", given: func() { departs(4, 3, true) },
+				on: 2, tick: 3 + window, carrier: 3},
+			{name: "one where it came, departed", given: func() { departs(4, 3, false) }, on: 3, tick: 4 + window},
+			{name: "one on the link its return named", given: func() { s.CarriedOn(4, 2) }, on: 2, tick: 5 + window, taken: true, carrier: 2},
+			{name: "one there, that return given up", given: func() { s.CarriedOn(4, 0) }, on: 2, tick: 6 + window},
+			{name: "one there again, named anew", given: func() { s.CarriedOn(4, 2) }, on: 2, tick: 7 + window, taken: true, carrier: 2},
 		} {
 			if step.given != nil {
 				step.given()
 			}
 			s.world.Resources.Game.State.SetGameTicks(step.tick)
 			port.sent = nil
+			s.refreshLink(port)
 			s.scheduleCrossings(step.on, rawBatch(t, 4, step.tick))
 			if taken, carrier := len(port.sent) != 0, s.Carrier(4); taken != step.taken || carrier != step.carrier {
 				t.Fatalf("%s, %s: taken %t and carried on link %d, want %t and %d", name, step.name, taken, carrier, step.taken, step.carrier)
+			}
+			if up := s.WayUp(4); up != follows {
+				t.Fatalf("%s, %s: its participant is this run's way up %t, want %t", name, step.name, up, follows)
 			}
 		}
 
@@ -1260,8 +1279,8 @@ func committedFrames(t *testing.T, body []byte) []event.ScheduledWireFrame {
 // TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs: with neither the
 // authority nor its relay on a link, a participant offers its raw epoch on every
 // link not behind it, and the first of those to return the committed copy is its path
-// from then on. Nothing else committed is taken there: not its sync, and nothing a
-// link behind it returns.
+// from then on. Nothing else committed is taken there: not its sync, nor its epoch off a
+// link behind it, or one closed since, as a relay's that departed is.
 func TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs(t *testing.T) {
 	t.Parallel()
 	port := &linkedPort{peers: []uint32{2, 4, 5}}
@@ -1272,6 +1291,7 @@ func TestAParticipantWithNoPathAdoptsTheLinkThatReturnsItsEpochs(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.scheduleCrossings(5, copied)
+	s.scheduleCrossings(6, copied)
 	s.scheduleCursorState(4, stateBatch(t, 3, 1, 104, true))
 	s.Flush(100)
 	if got := sentTo(port); !slices.Equal(got, []uint32{2, 4}) {

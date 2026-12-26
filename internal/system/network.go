@@ -856,7 +856,15 @@ func (s *NetworkSystem) removeParticipant(p *event.ParticipantDepartedPayload) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
 	}
 	if !back && int(p.Participant) >= 0 && int(p.Participant) < len(s.carriers) {
+		// Its identity may be another's next, whose link is neither its carrier's nor
+		// this run's way up
 		s.carriers[p.Participant] = carrierRecord{}
+		if s.relay == p.Participant {
+			s.relay = 0
+		}
+		if r := s.world.Resources.Network; r != nil && r.Relay == p.Participant {
+			r.Relay = 0 // which refreshLink reads a relay of none back from
+		}
 	}
 	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
 		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
@@ -3114,7 +3122,7 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 	case raw && local != authority:
 		taken = &s.rawEpochs[batch.Source]
 	case !raw && own && !s.superseding():
-		if kind == network.MsgEvent && local != authority && s.up() == 0 && !s.behind(from, s.localTick()) {
+		if kind == network.MsgEvent && local != authority && s.up() == 0 && s.linked(from) && !s.behind(from, s.localTick()) {
 			return true
 		}
 		taken, width = &s.ownCommitted, parameter.NetworkSequenceWindow
@@ -3133,7 +3141,7 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 // ingress is the link a raw artifact of source must come on: its own, else its
 // carrier's, so a relay answers for its subtree and nobody else can speak for it. One
 // gone, or quiet for an epoch window, gives way to the link from; an identity nobody
-// holds has no link. Caller MUST hold updateMutex.
+// holds, one away until its key is back included, has none. Caller MUST hold updateMutex.
 func (s *NetworkSystem) ingress(source, from uint32) uint32 {
 	on, heard := s.carrier(source)
 	switch {
@@ -3141,8 +3149,8 @@ func (s *NetworkSystem) ingress(source, from uint32) uint32 {
 		return from
 	case heard:
 		return on
-	case s.CrossedIn(source):
-		return from
+	case s.CrossedIn(source) && !s.away(source) && !s.world.Resources.Player.Restores(source):
+		return from // one a new game is rebuilding may be away, which no cursor says yet
 	}
 	return 0
 }
@@ -3182,13 +3190,20 @@ func (s *NetworkSystem) Carrier(id uint32) uint32 {
 }
 
 // CarriedOn names the link a participant with none here is carried on: on's own, or the
-// one that carries on. Naming nobody carried here leaves the record as it was, and this
-// instance itself is carried on none. Caller holds the world lock.
+// one that carries on, whom nobody carrying leaves the record as it was. Zero is a place
+// given back, carried on none, as this instance itself is. Caller holds the world lock.
 func (s *NetworkSystem) CarriedOn(id, on uint32) {
+	if id == s.participantID() || int(id) < 0 || int(id) >= len(s.carriers) {
+		return
+	}
+	if on == 0 {
+		s.carriers[id] = carrierRecord{}
+		return
+	}
 	if !s.linked(on) {
 		on = s.Carrier(on)
 	}
-	if on != 0 && id != s.participantID() && int(id) >= 0 && int(id) < len(s.carriers) {
+	if on != 0 {
 		s.carriers[id] = carrierRecord{on: on, at: s.localTick()}
 	}
 }

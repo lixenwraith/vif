@@ -312,10 +312,32 @@ func TestARelayedArrivalCrossesOnce(t *testing.T) {
 	}
 }
 
+// TestARelayGoneForGoodIsNoWayUp: the relay a run joined through is named to the network
+// system as its authority changes while that relay's place is its own, away included, and
+// no more once it left for good, when its identity may be another's.
+func TestARelayGoneForGoodIsNoWayUp(t *testing.T) {
+	t.Parallel()
+	const relay = 2
+	_, _, deep := relayedSession(t)
+	deep.world.Resources.Network = engine.NewNetworkResource(network.NewMesh().Node(3))
+	deep.joinedThrough = relay
+	for _, tt := range []struct {
+		final bool
+		want  uint32
+	}{{false, relay}, {true, 0}} {
+		deep.participantDeparted(relay, tt.final)
+		deep.publishAuthorityResourceLocked()
+		if got := deep.world.Resources.Network.Relay; got != tt.want {
+			t.Errorf("its relay departed, for good %t: the way up is participant %d, want %d", tt.final, got, tt.want)
+		}
+	}
+}
+
 // TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn: a place given to a relayed join
 // names the link its joiner's artifacts come on: at the host the one the join was asked
 // on, and at each relay between them the one the question came up on. The relay it
-// joins at holds a link to it and names none, and a join refused names nobody.
+// joins at holds a link to it and names none, a join refused names nobody, and one
+// abandoned leaves the host with no link for its joiner.
 func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
 	t.Parallel()
 	host, relay, deep := relayedSession(t)
@@ -333,6 +355,10 @@ func TestARelayedPlaceNamesTheLinkItsJoinerIsCarriedOn(t *testing.T) {
 		}
 		if got != tt.want {
 			t.Errorf("a join at relay %d names the links %v, want %v", tt.at.localParticipant(), got, tt.want)
+		}
+		host.abandonRelayedLocked(link.PeerID(tt.at.localParticipant()), leaf)
+		if on := linksOf(host).carried[uint32(leaf)]; on != 0 {
+			t.Errorf("a join relay %d abandoned leaves its joiner carried on link %d", tt.at.localParticipant(), on)
 		}
 	}
 	_, err := deep.relayAssign(3, network.Admission{Nonce: "not issued"})

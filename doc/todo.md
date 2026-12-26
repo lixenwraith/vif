@@ -1553,9 +1553,10 @@ with `MeshPort.Disconnect` and linked again with `Mesh.Peer`, ended with 2 on te
 linked again as 2 takes the term, does not split: neither guest marks the other,
 and both end on term 2.
 
-A relayed person the silence window retired (§5.4) that finds another path only
-afterwards is a third case, with no split: the host admits its epochs for a Wraith,
-and it plays on unseen until its key comes back through a door. Its authority is
+A relayed person the silence window retired (§5.4) is a third case, with no split.
+Through another's link the host hears it no more, and it goes on alone as its walk
+ends; over a link of its own opened since, the host admits its epochs for a Wraith and
+it plays on unseen until its key comes back through a door. Its authority is
 not lost, so it walks nothing and sends no notice for the remedy below to answer;
 an epoch it produced after its departure applied is the evidence a host has.
 

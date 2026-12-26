@@ -678,7 +678,9 @@ is carried on the link its join was asked on, named as it is given its place, at
 authority and at each relay between (`CarriedOn`), so nobody else speaks for it before
 its first epoch. Another link carries it only once that one has gone, another relayed
 join names one, or `NetworkEpochWindow` ticks passed with no epoch of its taken there,
-as when its run found another path (§5.1). A departure clears the record.
+as when its run found another path (§5.1). A departure, or a join given up, clears the
+record, and none is made for a place away until its return names one; a run whose relay
+departed forgets that one as its way up too, since the identity may be another's next.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
@@ -1177,8 +1179,10 @@ one cut off redials its relay for one and dials every candidate through two more
 (§5.1), and the dial of a key coming back, retried for `SessionRejoinWindow`,
 outlasts it. A run that sends nothing that long with its links up, a frozen loop,
 waits as a Wraith as well: its relay closes its link as the departure applies, and
-a player's run redials the relay's door and takes the place back by its key. One
-that finds another path only after the window plays on unheard
+a player's run redials the relay's door and takes the place back by its key. Nobody
+speaks for a place that waits, so one that finds another path only after the window is
+not heard through it: it goes on alone as its walk ends, and its key takes the place
+back; over a link of its own to the authority it plays on unheard
 ([todo](todo.md#hear-a-participant-again-once-its-link-reopens)).
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the

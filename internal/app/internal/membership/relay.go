@@ -826,8 +826,8 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 
 // carriedOnLocked names the link a relayed joiner's artifacts come on from the moment it
 // is given its place, at the authority and at each relay its offer passes on the way
-// down, so nobody else speaks for it first; an answer with no place in it names none.
-// Caller MUST hold updateMutex.
+// down, so nobody else speaks for it first; an answer with no place in it names none. On
+// 0, as its join is abandoned, nobody does. Caller MUST hold updateMutex.
 func (m *Membership) carriedOnLocked(leaf, on link.PeerID) {
 	if leaf != 0 {
 		m.linksLocked(func(l relayLinks) { l.CarriedOn(uint32(leaf), uint32(on)) })
@@ -924,7 +924,11 @@ func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.
 // stay taken, and one that crossed in is dismissed. Caller MUST hold updateMutex.
 func (m *Membership) abandonRelayedLocked(relay, leaf link.PeerID) {
 	slot, _, ok := m.relayedSlot(relay, leaf)
-	if !ok || m.giveBack(leaf) {
+	if !ok {
+		return
+	}
+	m.carriedOnLocked(leaf, 0)
+	if m.giveBack(leaf) {
 		return
 	}
 	for _, sys := range m.world.Systems() {
