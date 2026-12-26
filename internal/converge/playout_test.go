@@ -172,38 +172,42 @@ func TestAGuestPastARepairsReachWaitsItsClockOut(t *testing.T) {
 }
 
 // TestAWorldThatCameTooLateIsNotAskedForAgain: a link that took longer over a whole world
-// than a projection is fed for would take as long over the next. That world is refused, and
-// what its guest lacks is left to the next index, which it compares and is repaired by.
+// than a projection is fed for would take as long over the next. That world is refused, as it
+// comes or once it is staged, and what its guest lacks is left to the next index, which it
+// compares and is repaired by.
 func TestAWorldThatCameTooLateIsNotAskedForAgain(t *testing.T) {
 	t.Parallel()
-	host, guest := exchange(t)
-	runs := []*run{host, guest}
-	const late = 5
-	for _, r := range runs {
-		r.world.advance(late + parameter.SnapshotProjectTicks)
-	}
-	host.c.publishMu.Lock()
-	_, _, err := host.c.takeKeyframe() // a join's: the publications after it are indexes
-	host.c.publishMu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	made := host.stat("snapshot.keyframes")
-	deliverBody(t, guest, capture(late, 0))
-	if refused := guest.stat("snapshot.corrections_refused"); refused != 1 {
-		t.Fatalf("a world %d ticks behind the clock was refused %d times, want once", guest.world.Position().Tick-late, refused)
-	}
+	for _, stages := range []uint64{0, 1} {
+		host, guest := exchange(t)
+		runs := []*run{host, guest}
+		const late = 5
+		for _, r := range runs {
+			r.world.advance(late + parameter.SnapshotProjectTicks - stages)
+		}
+		guest.world.stages = stages
+		host.c.publishMu.Lock()
+		_, _, err := host.c.takeKeyframe() // a join's: the publications after it are indexes
+		host.c.publishMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		made := host.stat("snapshot.keyframes")
+		deliverBody(t, guest, capture(late, 0))
+		if refused := guest.stat("snapshot.corrections_refused"); refused != 1 {
+			t.Fatalf("staged in %d ticks, a world %d behind the clock was refused %d times, want once", stages, guest.world.Position().Tick-late, refused)
+		}
 
-	diverge(guest, 9)
-	for _, r := range runs {
-		r.world.advance(1)
-	}
-	if err := host.c.Publish(); err != nil {
-		t.Fatal(err)
-	}
-	deliver(runs, 3)
-	if pages, again := guest.stat("snapshot.pages_repaired"), host.stat("snapshot.keyframes")-made; pages == 0 || again != 0 {
-		t.Fatalf("the index after it repaired %d pages with %d whole worlds made, want its pages alone", pages, again)
+		diverge(guest, 9)
+		for _, r := range runs {
+			r.world.advance(1)
+		}
+		if err := host.c.Publish(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 3)
+		if pages, again := guest.stat("snapshot.pages_repaired"), host.stat("snapshot.keyframes")-made; pages == 0 || again != 0 {
+			t.Fatalf("staged in %d ticks, the index after it repaired %d pages with %d whole worlds made, want its pages alone", stages, pages, again)
+		}
 	}
 }
 

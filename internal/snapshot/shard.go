@@ -39,8 +39,8 @@ type CorrectionRequest struct {
 	Term    network.AuthorityTerm `json:"term,omitempty"`
 
 	// Keyframe asks for a whole world instead of a repair. A receiver sets it when
-	// it has nothing to compare against, when a repair failed its proof, or when
-	// the convergence floor has elapsed without one arriving.
+	// it has nothing to compare against, or a repair or a world failed its proof or
+	// its install.
 	Keyframe bool `json:"keyframe,omitempty"`
 
 	// Sections is empty exactly when the roots matched, which is the healthy case
@@ -82,7 +82,7 @@ type CorrectionShard struct {
 // CorrectionShardSet is one atomic repair: one set, one baseline, all or nothing.
 // It repeats the manifest's header, root and section summaries, so it is validated
 // on its own and can never be read against, or merged with, another; a newer set
-// replaces an older one, and every refusal ends at the keyframe fallback.
+// replaces an older one, and one that fails its proof ends at the keyframe fallback.
 type CorrectionShardSet struct {
 	Version int           `json:"version"`
 	Schema  int           `json:"schema"`
@@ -148,7 +148,8 @@ func DecodeManifest(b []byte) (CorrectionManifest, error) {
 func EncodeCorrectionRequest(r CorrectionRequest) ([]byte, error) { return EncodePlainJSON(r) }
 
 // DecodeCorrectionRequest parses what EncodeCorrectionRequest produced: the build's
-// sections, each once and with a hash a page, and the leaves of one session at most.
+// sections, each once and with a hash a page, and the leaves of one session at most, each
+// once and in the order of their identities.
 func DecodeCorrectionRequest(b []byte) (CorrectionRequest, error) {
 	var r CorrectionRequest
 	if err := DecodePlainJSON(b, &r); err != nil {
@@ -156,6 +157,13 @@ func DecodeCorrectionRequest(b []byte) (CorrectionRequest, error) {
 	}
 	if len(r.Relayed) > parameter.MaxPlayers {
 		return CorrectionRequest{}, fmt.Errorf("correction request answers for %d participants", len(r.Relayed))
+	}
+	last := uint32(0)
+	for _, leaf := range r.Relayed {
+		if leaf.ID <= last {
+			return CorrectionRequest{}, fmt.Errorf("correction request names participant %d after %d", leaf.ID, last)
+		}
+		last = leaf.ID
 	}
 	seen := make(map[string]bool)
 	for _, s := range r.Sections {

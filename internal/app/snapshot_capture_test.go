@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -700,8 +701,8 @@ func TestACapturePastWhatRetentionHoldsIsRefused(t *testing.T) {
 		}
 
 		err = staged.Commit()
-		if refused := err != nil; refused != tc.refused {
-			t.Fatalf("a capture %d ticks behind the clock was refused %t (%v), want %t", tc.behind, refused, err, tc.refused)
+		if refused := errors.Is(err, snapshot.ErrOutrun); refused != tc.refused {
+			t.Fatalf("a capture %d ticks behind the clock was refused as outrun %t (%v), want %t", tc.behind, refused, err, tc.refused)
 		}
 		if got := guest.Position(); got != at {
 			t.Fatalf("a capture %d ticks behind moved the clock from %+v to %+v", tc.behind, at, got)
@@ -794,10 +795,10 @@ func TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten(t *testing.T) {
 	}
 }
 
-// TestACaptureThatBreaksItsStagingIsRefused: a panic as a capture is staged is that
-// capture's refusal, by the join's path and the correction's: the world it was half written
-// into goes, the live one stands as it was, and the correction is counted refused and a
-// whole world asked for. The next is staged in a world of its own and installed.
+// TestACaptureThatBreaksItsStagingIsRefused: a panic as a capture is proved or staged is
+// that capture's refusal, by the join's path and the correction's: the world it was half
+// written into goes, the live one stands as it was, and the correction is counted refused and
+// a whole world asked for. The next is staged in a world of its own and installed.
 func TestACaptureThatBreaksItsStagingIsRefused(t *testing.T) {
 	t.Parallel()
 	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
@@ -813,6 +814,13 @@ func TestACaptureThatBreaksItsStagingIsRefused(t *testing.T) {
 		staged.Discard()
 		staging.world.Resources.Rand = nil // what an install reads once the stores are written
 		return staging
+	}
+
+	live := guest.World().Resources.Rand
+	guest.World().Resources.Rand = nil // what a capture's identity is proved against
+	_, err := guest.StageShared(cap)
+	if guest.World().Resources.Rand = live; err == nil {
+		t.Fatal("a capture whose proof panicked was staged")
 	}
 
 	first := broken()

@@ -1210,7 +1210,7 @@ func (c *Corrections) Apply() {
 // is as far behind and left unanswered, or near enough to be compared (answerManifest).
 func (c *Corrections) refuse(msg string, tick uint64, err error) {
 	c.tel.Refused.Add(1)
-	if errors.Is(err, errOutrun) {
+	if errors.Is(err, snapshot.ErrOutrun) {
 		if c.log.On("converge", vlog.LevelDebug) {
 			c.log.Debug("converge", "msg", msg, "tick", tick, "error", err.Error())
 		}
@@ -1312,20 +1312,11 @@ func (c *Corrections) superseded(tick uint64) bool {
 	return stale
 }
 
-// errOutrun refuses a correction this instance's clock has outrun; see outrun.
-var errOutrun = errors.New("correction is further behind this instance than a projection of it is fed")
-
-// outrun reports a tick this instance has run further past than what it kept could feed a
-// projection of its world over, as a guest whose host stood still has. Pacing stands the
-// gap out, and nothing sent meanwhile could be installed.
-func (c *Corrections) outrun(tick uint64) bool {
-	return c.inst.Position().Tick > tick+parameter.SnapshotProjectTicks
-}
-
 // commit installs one correction whose playout time has come.
 func (c *Corrections) commit(cap snapshot.SharedCapture) error {
-	if c.outrun(cap.Header.Tick) {
-		return errOutrun // ahead of its staging, which costs a tick or more
+	// Ahead of its staging, which costs a tick or more: the install asks again past it
+	if err := cap.Header.Outrun(c.inst.Position().Tick); err != nil {
+		return err
 	}
 	diff, err := c.inst.InstallCapture(cap)
 	if err != nil {

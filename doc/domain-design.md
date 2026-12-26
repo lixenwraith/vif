@@ -608,7 +608,8 @@ A correction exchange is selective:
 4. returned pages prove their own hash and must reconstruct the authority root;
 5. the world they make is held to what this one could run before a row of it is
    staged;
-6. any refusal leaves the live world untouched and falls back to a keyframe.
+6. any refusal leaves the live world untouched: a proof or an install that fails falls
+   back to a keyframe, and a repair the clock has outrun waits for the next index.
 
 The manifest root excludes tick-local header values so worlds at different
 prediction ticks can compare. A repair must match the manifest's authority term,

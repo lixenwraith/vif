@@ -55,7 +55,8 @@ type Telemetry struct {
 	ShardBytesSent, ShardBytesRecv, RequestBytes, SelectiveBytes          *atomic.Int64
 
 	// What a repair moved, and what refused one. Neither refusal is an error
-	// condition: both end at the keyframe fallback.
+	// condition: a failed proof ends at the keyframe fallback, a baseline this
+	// instance has moved past at the next index.
 	PagesRepaired, EntitiesRepaired, CellsRepaired    *atomic.Int64
 	RepairSections                                    *status.AtomicString // the sections the last repair moved
 	ProofFailures, BaselineRefusals, KeyframeFallback *atomic.Int64

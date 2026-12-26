@@ -10,7 +10,6 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/journal"
-	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 )
 
@@ -42,16 +41,18 @@ type StagedInstall struct {
 // asks whether this build can load the capture, which is what the second world is
 // for.
 func (c *Corrector) StageShared(cap snapshot.SharedCapture) (*StagedInstall, error) {
-	if err := c.VerifyCapture(cap); err != nil {
-		return nil, err
-	}
-	return c.stageProved(cap)
+	return c.stage(cap, c.VerifyCapture)
 }
 
 // stageProved is StageShared for a capture the correction protocol has proved: a
 // body's integrity is checked as it is resolved and a repair reproduces the
 // authority's root, so hashing it again would prove nothing new.
-func (c *Corrector) stageProved(cap snapshot.SharedCapture) (st *StagedInstall, err error) {
+func (c *Corrector) stageProved(cap snapshot.SharedCapture) (*StagedInstall, error) {
+	return c.stage(cap, func(cap snapshot.SharedCapture) error { return c.VerifyCaptureIdentity(cap.Header) })
+}
+
+// stage resolves a capture verify takes into the staging world.
+func (c *Corrector) stage(cap snapshot.SharedCapture, verify func(snapshot.SharedCapture) error) (st *StagedInstall, err error) {
 	// A panic in here is the capture's refusal: nothing of the live world is written before
 	// Commit, which has no such net, and the staging one, half written by then, goes. Its
 	// lock went with the panic (World.RunSafe).
@@ -64,7 +65,7 @@ func (c *Corrector) stageProved(cap snapshot.SharedCapture) (st *StagedInstall, 
 		}
 	}()
 	started := time.Now() // [wall] telemetry only; the install carries no instant
-	if err := c.VerifyCaptureIdentity(cap.Header); err != nil {
+	if err := verify(cap); err != nil {
 		return nil, err
 	}
 
@@ -137,14 +138,15 @@ func (s *StagedInstall) Commit() error {
 
 	live.world.RunSafe(func() {
 		// The clock went on while the capture was staged, and a reset may have landed. One of
-		// a game that ended, and one its run has gone further past than its retention feeds,
-		// are refused before anything here is settled or written; a join's names another run.
+		// a game that ended, and one its run has outrun, are refused before anything here is
+		// settled or written; a join's names another run.
 		if err = live.VerifyCaptureIdentity(header); err != nil {
 			return
 		}
-		if now := live.run.Position(); now.Run == header.Run && now.Tick > header.Tick+parameter.SnapshotProjectTicks {
-			err = fmt.Errorf("tick %d is too far behind %d to project", header.Tick, now.Tick)
-			return
+		if now := live.run.Position(); now.Run == header.Run {
+			if err = header.Outrun(now.Tick); err != nil {
+				return
+			}
 		}
 		// Placed before the settlement below: its confirmations dispatch after the write.
 		// The journal too, which an opening may have attached while this waited
@@ -175,17 +177,18 @@ func (s *StagedInstall) Commit() error {
 		// The two worlds are compared and written in place, at the tick the
 		// projection reached; a journal takes the delta that write recorded.
 		s.difference, written, err = live.WriteStagedLocked(sg, header, tick, journal != nil)
-		if err == nil {
-			barrier = live.run.BarrierLocked()
-		}
 		writeDur = time.Since(writing)
-		if err == nil {
-			m := live.telemetry
-			m.InstallTick.Store(int64(header.Tick))
-			m.Projected.Store(int64(behind))
-			m.ProjectUS.Store(projectDur.Microseconds())
-			m.WriteUS.Store(writeDur.Microseconds())
+		if err != nil {
+			live.log.Error("converge", "msg", "staged capture failed its live install",
+				"tick", header.Tick, "error", err.Error())
+			return
 		}
+		barrier = live.run.BarrierLocked()
+		m := live.telemetry
+		m.InstallTick.Store(int64(header.Tick))
+		m.Projected.Store(int64(behind))
+		m.ProjectUS.Store(projectDur.Microseconds())
+		m.WriteUS.Store(writeDur.Microseconds())
 	})
 	var journalErr error
 	if err == nil && journal != nil {
@@ -200,8 +203,6 @@ func (s *StagedInstall) Commit() error {
 	s.committed = true
 	s.release()
 	if err != nil {
-		s.live.log.Error("converge", "msg", "staged capture failed its live install",
-			"tick", header.Tick, "error", err.Error())
 		return fmt.Errorf("commit a staged capture: %w", err)
 	}
 	if journal != nil {

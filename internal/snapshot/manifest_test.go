@@ -333,8 +333,8 @@ func TestAManifestsPartitionIsHeldToItsBound(t *testing.T) {
 }
 
 // TestARequestIsHeldToTheIndexItAnswers: a request names sections of the build's index,
-// each once and with a hash a page, and no more participants behind its sender than a
-// session holds; anything else is refused where it is read.
+// each once and with a hash a page, and participants behind its sender, each once and no
+// more than a session holds; anything else is refused where it is read.
 func TestARequestIsHeldToTheIndexItAnswers(t *testing.T) {
 	m, err := BuildManifest(SharedCapture{World: filledWorld(t, 3, 32)}, 1)
 	if err != nil {
@@ -345,7 +345,9 @@ func TestARequestIsHeldToTheIndexItAnswers(t *testing.T) {
 	read := func(change func(*CorrectionRequest)) error {
 		t.Helper()
 		req, _, _ := CompareRequest(m, want)
-		req.Relayed = make([]RelayedLeaf, parameter.MaxPlayers)
+		for id := range uint32(parameter.MaxPlayers) {
+			req.Relayed = append(req.Relayed, RelayedLeaf{ID: id + 1})
+		}
 		change(&req)
 		body, err := EncodeCorrectionRequest(req)
 		if err != nil {
@@ -358,11 +360,15 @@ func TestARequestIsHeldToTheIndexItAnswers(t *testing.T) {
 		t.Fatalf("a request naming the whole index was refused: %v", err)
 	}
 	for what, change := range map[string]func(*CorrectionRequest){
-		"a section this build lacks":             func(r *CorrectionRequest) { r.Sections[1].ID = StoreSectionPrefix + "none" },
-		"a section twice":                        func(r *CorrectionRequest) { r.Sections[1] = r.Sections[0] },
-		"more hashes than pages":                 func(r *CorrectionRequest) { r.Sections[1].Hash = append(r.Sections[1].Hash, 1) },
-		"fewer hashes than pages":                func(r *CorrectionRequest) { r.Sections[1].Hash = nil },
-		"more participants than a session holds": func(r *CorrectionRequest) { r.Relayed = append(r.Relayed, RelayedLeaf{ID: 1}) },
+		"a section this build lacks": func(r *CorrectionRequest) { r.Sections[1].ID = StoreSectionPrefix + "none" },
+		"a section twice":            func(r *CorrectionRequest) { r.Sections[1] = r.Sections[0] },
+		"more hashes than pages":     func(r *CorrectionRequest) { r.Sections[1].Hash = append(r.Sections[1].Hash, 1) },
+		"fewer hashes than pages":    func(r *CorrectionRequest) { r.Sections[1].Hash = nil },
+		"more participants than a session holds": func(r *CorrectionRequest) {
+			r.Relayed = append(r.Relayed, RelayedLeaf{ID: parameter.MaxPlayers + 1})
+		},
+		"a participant twice": func(r *CorrectionRequest) { r.Relayed[1] = r.Relayed[0] },
+		"nobody":              func(r *CorrectionRequest) { r.Relayed[0].ID = 0 },
 	} {
 		if err := read(change); err == nil {
 			t.Errorf("a request naming %s was read", what)

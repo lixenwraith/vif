@@ -411,7 +411,6 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		// whole bodies, then tried again: the condition is the world's rather than
 		// the peer's and it ends when the storm does.
 		if c.sendKeyframeTo(port, pending.from, req.Tick) {
-			m.KeyframeFallback.Add(1)
 			c.widen(pending.from)
 		}
 		return
@@ -482,7 +481,7 @@ func requestedSections(req snapshot.CorrectionRequest) string {
 }
 
 // sendKeyframeTo pushes a whole compressed capture at one peer and reports whether it did:
-// the bounded fallback every refusal in this protocol reaches. minTick is what the receiver
+// the bounded fallback of what a repair cannot answer. minTick is what the receiver
 // asked about, so a staler baseline is refreshed by reading the world, once a cadence for
 // every link together: a request that needs another sooner is left for the peer's next
 // answer. A held clock passes no cadence, and its one world answers every request.
@@ -781,7 +780,7 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) ui
 
 	// No repair of a tick outrun could be installed, so an answer would cost the authority a
 	// whole world a cadence for nothing. The first index short of that asks for the one needed.
-	if c.outrun(want.Header.Tick) {
+	if want.Header.Outrun(c.inst.Position().Tick) != nil {
 		m.BaselineRefusals.Add(1)
 		c.wantWholeWorld()
 		return 0
@@ -957,7 +956,7 @@ func (c *Corrections) applyRepair(body []byte) {
 	c.retain(repaired, index, false)
 	if err := c.install(repaired); err != nil {
 		c.refuse("repair not installed", repaired.Header.Tick, err)
-		if !errors.Is(err, errOutrun) {
+		if !errors.Is(err, snapshot.ErrOutrun) {
 			c.requestKeyframe(awaiting.from, awaiting.manifest)
 		}
 		return

@@ -1005,7 +1005,8 @@ func TestAPeerThatProvedTheWorldIsNotSentAKeyframe(t *testing.T) {
 
 // TestARepairTravelsInChunksAndIsBoundedByTheKeyframe: a shard set leaves as a body
 // does, in chunks the receiver applies only once whole, and a repair's width is
-// judged against the keyframe it stands in for rather than against a frame.
+// judged against the keyframe it stands in for rather than against a frame. One wider
+// is answered with that world, and counted once.
 func TestARepairTravelsInChunksAndIsBoundedByTheKeyframe(t *testing.T) {
 	t.Parallel()
 	host, guest := exchange(t)
@@ -1046,5 +1047,21 @@ func TestARepairTravelsInChunksAndIsBoundedByTheKeyframe(t *testing.T) {
 	}
 	if !guest.c.repairIsWorthSending(64) {
 		t.Fatal("a relay refused a repair narrower than the keyframe it installed")
+	}
+
+	host.c.publishMu.Lock()
+	host.c.sizes.Keyframe = 1
+	host.c.publishMu.Unlock()
+	fallbacks := host.stat("snapshot.keyframe_fallbacks")
+	diverge(guest, 9)
+	for _, r := range []*run{host, guest} {
+		r.world.advance(1)
+	}
+	if err := host.c.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	deliver([]*run{host, guest}, 3)
+	if got := host.stat("snapshot.keyframe_fallbacks") - fallbacks; got != 1 {
+		t.Fatalf("a repair wider than the world counted %d fallbacks, want the one world sent for it", got)
 	}
 }

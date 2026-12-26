@@ -47,6 +47,7 @@ type stub struct {
 	u        *Authority // whose offer and records name this run's way up
 	world    snapshot.SharedCapture
 	enc      snapshot.Encoder
+	stages   uint64 // the ticks its clock goes on while a capture is staged
 
 	installed []snapshot.SharedCapture
 	adopted   []snapshot.CaptureHeader
@@ -281,6 +282,10 @@ func (s *stub) IndexSharedLocked(authority uint32, term network.AuthorityTerm) (
 func (s *stub) InstallCapture(cap snapshot.SharedCapture) (engine.WorldDifference, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stamp.Tick += s.stages
+	if err := cap.Header.Outrun(s.stamp.Tick); err != nil {
+		return engine.WorldDifference{}, fmt.Errorf("commit a staged capture: %w", err)
+	}
 	s.installed = append(s.installed, cap)
 	s.world = cap
 	// Forward only, as App projects a capture behind the clock to the present.
