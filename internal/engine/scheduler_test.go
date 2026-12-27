@@ -310,3 +310,37 @@ func TestWhoeverTakesTheWorldLockWaitsAResetOut(t *testing.T) {
 		})
 	}
 }
+
+// TestAStandEndsAsTheClockMovesOn: a guest stands its pace step out a tick for each it is
+// ahead, and goes on at once where a correction puts its clock on its authority's.
+func TestAStandEndsAsTheClockMovesOn(t *testing.T) {
+	t.Parallel()
+	const tick, step = 50 * time.Millisecond, 40
+	synctest.Test(t, func(t *testing.T) {
+		w := NewWorld()
+		w.Resources.Network = &NetworkResource{}
+		ctx, drawn := NewGameContextWithClock(w, 80, 24, NewPausableClock()), make(chan struct{})
+		close(drawn)
+		s, _ := NewScheduler(w, ctx.TimeCtl, tick, drawn)
+		s.Start()
+		defer s.Stop()
+		ticks := w.Resources.Game.State.GetGameTicks
+		stand := func() uint64 {
+			w.Resources.Network.PaceStep.Store(step)
+			time.Sleep(3 * tick)
+			return ticks()
+		}
+		at := stand()
+		if time.Sleep((step - 5) * tick); ticks() != at {
+			t.Fatalf("a step of %d was over after %d ticks", step, step-2)
+		}
+		if time.Sleep(10 * tick); ticks() == at {
+			t.Fatalf("a step of %d still stands after %d ticks", step, step+8)
+		}
+		at = stand()
+		w.RunSafe(func() { w.Resources.Game.State.SetGameTicks(at + 10) })
+		if time.Sleep(3 * tick); ticks() < at+12 {
+			t.Fatalf("a clock put on from tick %d to %d stands at %d", at, at+10, ticks())
+		}
+	})
+}

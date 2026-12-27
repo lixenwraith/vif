@@ -504,13 +504,17 @@ func drive(cfg runConfig, kind, name string, signals <-chan os.Signal, hold func
 			trim, step := a.scheduler.TakePace()
 			tick := a.ctx.TimeCtl.Scale().Wall(a.ctx.World.TickInterval())
 			// A guest ahead of its host stands the ticks out, seconds of them after a
-			// stall, and drains its link at each, as a played run's corrector does.
-			for ; step > 0; step-- {
+			// stall, and drains its link at each, as a played run's corrector does, until
+			// a correction puts its clock on the host's.
+			for at := a.Position().Tick; step > 0; step-- {
 				nextTick = nextTick.Add(tick)
 				if !membership.WaitScriptTick(signals, time.Until(nextTick)) {
 					return false, nil
 				}
-				a.ApplyPendingCorrections()
+				if a.ApplyPendingCorrections(); a.Position().Tick != at {
+					step = 0
+					break
+				}
 			}
 			nextTick = nextTick.Add(engine.PacedInterval(tick, trim, step))
 			if !membership.WaitScriptTick(signals, time.Until(nextTick)) {

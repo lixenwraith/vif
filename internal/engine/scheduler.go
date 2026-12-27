@@ -31,6 +31,8 @@ type Scheduler struct {
 	stepping         bool      // scheduler-goroutine only; opens the pause gate for one tick
 	gameStartTime    time.Time // Game session start for elapsed calculation
 	nextTickDeadline time.Time // Next tick deadline for drift correction
+	standing         bool      // the deadline waits a pace step out, from tick stoodAt
+	stoodAt          uint64
 
 	// Control channels
 	stopChan  chan struct{}
@@ -799,6 +801,10 @@ func (s *Scheduler) schedulerLoop() {
 				wasPaused = false
 			}
 			gameNow := s.ctl.Now()
+			if s.standing && s.world.Resources.Game.State.GetGameTicks() != s.stoodAt {
+				// A correction put the clock on the authority's: nothing is left to wait out
+				s.nextTickDeadline, s.standing = gameNow, false
+			}
 			deadline := s.nextTickDeadline
 
 			if !gameNow.Before(deadline) {
@@ -820,6 +826,7 @@ func (s *Scheduler) schedulerLoop() {
 
 				trim, step := s.TakePace()
 				s.nextTickDeadline = anchor.Add(PacedInterval(s.tickInterval, trim, step))
+				s.standing, s.stoodAt = step > 0, s.world.Resources.Game.State.GetGameTicks()
 				if s.waiting {
 					// Looked for again soon, and owed nothing for the wait
 					s.nextTickDeadline = s.ctl.Now().Add(s.tickInterval / parameter.FollowPollDivisor)
@@ -842,6 +849,9 @@ func (s *Scheduler) schedulerLoop() {
 
 			}
 			sleepDuration = max(s.ctl.ToReal(deadline.Sub(gameNow)), 0)
+			if s.standing {
+				sleepDuration = min(sleepDuration, s.ctl.ToReal(s.tickInterval))
+			}
 		}
 
 		if sleepDuration > 0 {
@@ -1340,7 +1350,7 @@ func appendEventTypeCounts(dst []byte, counts *[event.EventTypeCount]int64) []by
 func (s *Scheduler) executeReset() {
 	s.world.updateMutex.Lock()
 	defer s.world.updateMutex.Unlock()
-	s.nextTickDeadline = s.ctl.Now().Add(s.tickInterval)
+	s.nextTickDeadline, s.standing = s.ctl.Now().Add(s.tickInterval), false
 	s.resetLocked()
 }
 
