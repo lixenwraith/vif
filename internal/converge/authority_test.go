@@ -304,7 +304,7 @@ func TestTheChainsHolderAloneChangesIt(t *testing.T) {
 // TestASurvivorStandsFrozenThroughTheWalk: a survivor stops its run when its
 // authority goes, reading as a migration, and with no record it stands until the last
 // candidate's turn has passed on the wall clock, since no tick passes to count it;
-// the fork it ends in is told to the run.
+// the fork it ends in is told to the run. One whose list names nobody stands for nothing.
 func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 	t.Parallel()
 	run := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})[2]
@@ -322,6 +322,12 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 	if !run.u.State().Fork || run.world.forked != 1 || run.world.frozen {
 		t.Fatalf("past the last turn: fork %v, told %d times, frozen %v",
 			run.u.State().Fork, run.world.forked, run.world.frozen)
+	}
+
+	lone := session(t, 2, [][2]int{{1, 2}})[1]
+	lone.open(1, nil, false)
+	if lone.u.beginSuccession(1); !lone.u.State().Fork || lone.world.frozen {
+		t.Fatalf("as a walk down an empty list opens: fork %v, frozen %v; want the fork at once", lone.u.State().Fork, lone.world.frozen)
 	}
 }
 
