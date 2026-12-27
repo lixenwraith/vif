@@ -733,6 +733,9 @@ func TestACrossedExplosionIsOneItsProducerMakes(t *testing.T) {
 				t.Errorf("family %d was taken %g wide, want at most %g", family, radius, most.widest)
 			}
 		}
+		if got, asks := one(family, 5, 5, 0, 1), most.widest >= parameter.ExplosionFieldRadius; got != asks {
+			t.Errorf("family %d with no radius named, which lands the field's own, was taken %t, want %t", family, got, asks)
+		}
 		if most.scale < math.MaxUint8 && one(family, 5, 5, 1, most.scale+1) {
 			t.Errorf("family %d was taken scaled past %d times", family, most.scale)
 		}
@@ -779,11 +782,12 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 	land := func(source uint32, species component.SpeciesType) bool {
 		return c.admits(event.EventSpeciesLandRequest, source, &event.SpeciesLandRequestPayload{Species: species, X: 20, Y: 12})
 	}
-	sweep := func(cursor core.Entity, rows ...event.FuseSource) {
+	sweepIn := func(domain core.Domain, cursor core.Entity, rows ...event.FuseSource) {
 		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: rows, Cursor: cursor,
-			Target: component.SpeciesQuasar, Effect: event.FuseEffectMaterialize}, event.OriginSystem, core.DomainShared)
+			Target: component.SpeciesQuasar, Effect: event.FuseEffectMaterialize}, event.OriginSystem, domain)
 		c.sched.Settle()
 	}
+	sweep := func(cursor core.Entity, rows ...event.FuseSource) { sweepIn(core.DomainShared, cursor, rows...) }
 	crossed := func(source uint32) {
 		t.Helper()
 		frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest,
@@ -800,9 +804,16 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 			t.Errorf("species %d was landed with no sweep electing its sender", species)
 		}
 	}
+	if sweepIn(core.DomainPlayer, c.world.Resources.Player.Slot(1), drains); land(2, component.SpeciesQuasar) {
+		t.Fatal("a participant's own sweep, which no other instance runs, elected it")
+	}
 	sweep(c.world.Resources.Player.Slot(1), drains)
 	if !land(2, component.SpeciesQuasar) || land(3, component.SpeciesQuasar) || land(2, component.SpeciesStorm) {
 		t.Fatal("a sweep does not elect its cursor's participant alone, to its target alone")
+	}
+	c.world.PushEventFull(event.EventSpeciesLandRequest, &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}, event.OriginSystem, core.DomainShared)
+	if c.sched.Settle(); !land(2, component.SpeciesQuasar) {
+		t.Fatal("a Shared carrier's landing spent a participant's election")
 	}
 	sweep(c.world.Resources.Player.Slot(1), drains) // its second fuses while the first's landing crosses
 	for left := 1; left >= 0; left-- {
@@ -1089,6 +1100,30 @@ func TestASystemRefusesTheAuthoredPayloadItCannotRun(t *testing.T) {
 		if made := c.world.Components.Missile.CountEntities() + mazes + graphs + c.world.Components.Particle.CountEntities(); made != tc.made {
 			t.Errorf("%s made %d, want %d", name, made, tc.made)
 		}
+	}
+}
+
+// TestAMazeLaysTheRoomsItsMapHasRoomFor: a maze asked for more rooms than its map has room
+// for, though a larger one has it, is the maze of as many as it has.
+func TestAMazeLaysTheRoomsItsMapHasRoomFor(t *testing.T) {
+	t.Parallel()
+	maze := event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3}
+	laid := func(rooms int) map[component.PositionComponent]bool {
+		c, p := newCrossedWorld(t, 1), maze
+		p.RoomCount = rooms
+		c.world.PushEventFull(event.EventMazeSpawnRequest, &p, event.OriginSystem, core.DomainShared)
+		c.sched.Settle()
+		walls := map[component.PositionComponent]bool{}
+		for _, e := range c.world.Components.Wall.Entities() {
+			at, _ := c.world.Positions.GetPosition(e)
+			walls[at] = true
+		}
+		return walls
+	}
+	config := newCrossedWorld(t, 1).world.Resources.Config
+	here, most := maze.RoomsOn(config.MapWidth, config.MapHeight), maze.RoomsOn(parameter.MaxMapWidth, parameter.MaxMapHeight)
+	if want, got := laid(here), laid(most); len(want) == 0 || !maps.Equal(got, want) {
+		t.Errorf("asked for %d rooms, a maze lays %d cells of wall, and for the %d its map has room for %d, not the same", most, len(got), here, len(want))
 	}
 }
 

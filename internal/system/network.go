@@ -3926,12 +3926,11 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 	return local, peer
 }
 
-// A peer's artifact is of a type a producer sends (crossingRules) in the shape it
-// sends it (event.Crosses), never a Shared or Local event made to look applied, and
-// from one who may author it: the authority, which sent the frame or under which it
-// applies, a participant that plays (plays), or any, as no cursor but its own
-// (actsAsOwn). What it says inside that is what its producer sends (holds), read off
-// Shared state alone, so every instance answers alike at its tick.
+// A peer's artifact is of a type a producer sends (crossingRules) in the shape it sends
+// it (event.Crosses), never a Shared or Local event made to look applied, from one who
+// may author it, the authority, a participant that plays (plays) or any, as no cursor but
+// its own (actsAsOwn), and says what its producer sends (holds), read off Shared state
+// alone, so every instance answers alike at its tick.
 func (s *NetworkSystem) admissibleFromSource(et event.EventType, domain core.Domain, payload any, source uint32, authored bool) bool {
 	rule, sent := crossingRules[et]
 	if !sent || !event.Crosses(et, domain, payload) {
